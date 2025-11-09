@@ -1,0 +1,20 @@
+{
+  "name": "docuscan-ocr-proxy",
+  "version": "1.0.0",
+  "description": "A small proxy to call Tencent Cloud ExtractDocMulti for the front-end code.html",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.2",
+    "express": "^4.21.2",
+    "form-data": "^4.0.0",
+    "node-fetch": "^2.6.7",
+    "tencentcloud-sdk-nodejs": "^4.1.116"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}
