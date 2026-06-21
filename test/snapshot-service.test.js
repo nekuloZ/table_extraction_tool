@@ -168,3 +168,33 @@ test("原图地址指向应用解密接口", async () => {
     mimeType: "image/png",
   });
 });
+
+test("详情查询将 PostgreSQL DATE 标准化后再查上一条", async () => {
+  let previousDate;
+  const service = createSnapshotService({
+    repository: {
+      async getSnapshot() {
+        return {
+          id: 2,
+          business_date: new Date("2026-06-21T00:00:00.000Z"),
+          metrics: { dealItems: { value: 2, kind: "counter" } },
+        };
+      },
+      async getPreviousSnapshot(businessDate) {
+        previousDate = businessDate;
+        return {
+          id: 1,
+          metrics: { dealItems: { value: 1, kind: "counter" } },
+        };
+      },
+    },
+    storage: {},
+    ocr: {},
+  });
+
+  const detail = await service.getSnapshotDetails(2);
+
+  assert.equal(previousDate, "2026-06-21");
+  assert.equal(detail.snapshot.businessDate, "2026-06-21");
+  assert.equal(detail.comparison.dealItems.delta, 1);
+});

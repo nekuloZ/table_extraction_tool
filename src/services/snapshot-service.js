@@ -14,11 +14,20 @@ function normalizeIp(value) {
   return String(value || "").replace(/^::ffff:/, "") || null;
 }
 
+function normalizeBusinessDate(value) {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const text = String(value || "");
+  const match = text.match(/^\d{4}-\d{2}-\d{2}/);
+  return match ? match[0] : text;
+}
+
 function serializeSnapshot(row, { includeRaw = false } = {}) {
   const snapshot = {
     id: Number(row.id),
     uploadedAt: row.uploaded_at || row.uploadedAt || null,
-    businessDate: String(row.business_date || row.businessDate || ""),
+    businessDate: normalizeBusinessDate(
+      row.business_date || row.businessDate
+    ),
     sourceIp: row.source_ip || row.sourceIp || null,
     imageObjectKey: row.image_object_key || row.imageObjectKey || null,
     originalFilename:
@@ -192,6 +201,7 @@ function createSnapshotService({
 
 module.exports = {
   createSnapshotService,
+  normalizeBusinessDate,
   normalizeIp,
   publicError,
   serializeSnapshot,
