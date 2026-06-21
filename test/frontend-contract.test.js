@@ -25,6 +25,6 @@ test("页面包含核心指标、实时流量和当天历史模块", () => {
 });
 
 test("页面加载独立样式和应用脚本", () => {
-  assert.match(html, /public\/styles\.css/);
-  assert.match(html, /public\/app\.js/);
+  assert.match(html, /href="\/styles\.css"/);
+  assert.match(html, /src="\/app\.js"/);
 });
