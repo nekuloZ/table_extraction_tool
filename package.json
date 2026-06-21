@@ -4,7 +4,8 @@
   "description": "A small proxy to call Tencent Cloud ExtractDocMulti for the front-end code.html",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "dotenv": "^17.2.2",

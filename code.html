@@ -116,8 +116,10 @@
     </main>
   </div>
 
+  <script src="./data-processing.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
+    const { RESULT_FIELDS, formatValue } = window.DataProcessing;
     const baseInput = $("baseUrl"), baseStatus = $("baseStatus");
     baseInput.value = localStorage.getItem("docuscan_base") || "";
     $("saveBase").onclick = () => {
@@ -381,15 +383,7 @@
       thead.innerHTML = ""; tbody.innerHTML = "";
       // We will render a single horizontal row with chosen keys in the requested order
       let rows = [];
-      const desired = [
-        '曝光次数',
-        '累计观看人数',
-        '成交件数',
-        '商品点击-成交率(人数)',
-        '退款金额',
-        '直播间成交金额',
-        '千川消耗'
-      ];
+      const desired = RESULT_FIELDS;
       // helper: normalize keys for fuzzy matching
       const normalizeKey = (s) => String(s || '').toLowerCase().replace(/\s|\-|\(|\)|，|,/g, ''); 
       const desiredNorm = {};
@@ -452,37 +446,6 @@
           });
         });
       }
-      // helper: format values according to rules
-      function formatValue(key, raw) {
-        if (!raw) return "";
-        const s = String(raw).trim();
-        // If value contains a percent sign, preserve it (e.g. '21.27%')
-        if (s.includes('%')) {
-          const m = s.replace(/,/g, '').match(/([0-9]+(?:\.[0-9]+)?)/);
-          return m ? m[1] + '%' : s;
-        }
-        // Special case: for 直播间成交金额, ignore any trailing '万' and just return the numeric part
-        if (key === '直播间成交金额') {
-          let t = s.replace(/^¥/, '').replace(/,/g, '').replace(/\s/g, '');
-          t = t.replace(/万/g, ''); // ignore '万'
-          const m = t.match(/([0-9]+(?:\.[0-9]+)?)/);
-          return m ? m[1] : t;
-        }
-        // remove currency symbols and spaces
-        const clean = s.replace(/[,\s]/g, '').replace(/^¥/, '');
-        // handle values like '62.69万' -> multiply by 10000
-        const wanMatch = clean.match(/^([0-9]+(?:\.[0-9]+)?)万$/i);
-        if (wanMatch) {
-          return String(Number(wanMatch[1]) * 10000);
-        }
-        // handle numbers with only digits and dots
-        if (/^[0-9.]+$/.test(clean)) return clean;
-        // handle numbers with currency and decimals like '¥17,908.07'
-        const numMatch = s.replace(/,/g, '').match(/([0-9]+(?:\.[0-9]+)?)/);
-        if (numMatch) return numMatch[1];
-        return s;
-      }
-
       // Build single horizontal row from desired keys using map
       const headerRow = document.createElement("tr");
       desired.forEach(k => {
