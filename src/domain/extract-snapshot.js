@@ -1,0 +1,163 @@
+const { scaleWanToBase } = require("../../data-processing");
+const { METRIC_DEFINITIONS } = require("./metric-definitions");
+
+function normalizeText(value) {
+  return String(value || "")
+    .trim()
+    .replace(/\s+/g, "")
+    .replace(/[（]/g, "(")
+    .replace(/[）]/g, ")");
+}
+
+function getBox(detection) {
+  const points = Array.isArray(detection.Polygon) ? detection.Polygon : [];
+  const xs = points.map((point) => Number(point.X));
+  const ys = points.map((point) => Number(point.Y));
+  const left = xs.length ? Math.min(...xs) : 0;
+  const right = xs.length ? Math.max(...xs) : left;
+  const top = ys.length ? Math.min(...ys) : 0;
+  const bottom = ys.length ? Math.max(...ys) : top;
+
+  return {
+    left,
+    right,
+    top,
+    bottom,
+    centerX: (left + right) / 2,
+    centerY: (top + bottom) / 2,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+function parseMetricValue(raw, kind) {
+  const original = String(raw || "").trim();
+  if (!original || /^[—-]+$/.test(original)) return null;
+
+  const normalized = original
+    .replace(/[￥¥,，\s]/g, "")
+    .replace(/元$/, "")
+    .replace(/%$/, "");
+  const match = normalized.match(/^(-?\d+(?:\.\d+)?)(万)?$/);
+  if (!match) return null;
+
+  const numericText = match[2] ? scaleWanToBase(match[1]) : match[1];
+  const value = Number(numericText);
+  if (!Number.isFinite(value)) return null;
+
+  return {
+    value,
+    raw: original,
+    kind,
+  };
+}
+
+function isInModule(box, module, width, height) {
+  if (module === "core") {
+    return box.centerX < width * 0.8 && box.centerY < height * 0.28;
+  }
+  if (module === "realtime") {
+    return box.centerX >= width * 0.78 && box.centerY < height * 0.58;
+  }
+  return true;
+}
+
+function findLabel(detections, definition, width, height) {
+  const aliases = new Set(definition.aliases.map(normalizeText));
+  return detections.find((detection) => {
+    const box = getBox(detection);
+    return (
+      aliases.has(normalizeText(detection.DetectedText)) &&
+      isInModule(box, definition.module, width, height)
+    );
+  });
+}
+
+function findValue(detections, labelDetection, definition) {
+  const labelBox = getBox(labelDetection);
+  const candidates = [];
+
+  for (const detection of detections) {
+    if (detection === labelDetection) continue;
+    const parsed = parseMetricValue(detection.DetectedText, definition.kind);
+    if (!parsed) continue;
+
+    const box = getBox(detection);
+    const verticalGap = box.top - labelBox.bottom;
+    if (verticalGap < -2 || verticalGap > 65) continue;
+
+    const horizontalDistance = Math.abs(box.left - labelBox.left);
+    const maxHorizontalDistance = Math.max(labelBox.width * 0.8, 90);
+    if (horizontalDistance > maxHorizontalDistance) continue;
+
+    candidates.push({
+      detection,
+      parsed,
+      box,
+      score: verticalGap * 4 + horizontalDistance,
+    });
+  }
+
+  candidates.sort((a, b) => a.score - b.score);
+  return candidates[0] || null;
+}
+
+function classifyModule(box, width, height) {
+  if (box.centerX < width * 0.8 && box.centerY < height * 0.28) return "core";
+  if (box.centerX >= width * 0.78 && box.centerY < height * 0.58) {
+    return "realtime";
+  }
+  if (box.centerX < width * 0.8 && box.centerY < height * 0.64) return "trend";
+  if (box.centerX < width * 0.8 && box.centerY < height * 0.9) return "channels";
+  if (box.centerY >= height * 0.9) return "products";
+  return "other";
+}
+
+function extractSnapshot({ detections = [], width, height }) {
+  const metrics = {};
+
+  for (const definition of METRIC_DEFINITIONS) {
+    const labelDetection = findLabel(detections, definition, width, height);
+    if (!labelDetection) continue;
+    const valueMatch = findValue(detections, labelDetection, definition);
+    if (!valueMatch) continue;
+
+    metrics[definition.key] = {
+      label: definition.label,
+      value: valueMatch.parsed.value,
+      raw: valueMatch.parsed.raw,
+      kind: definition.kind,
+      confidence: Number(valueMatch.detection.Confidence) || null,
+      labelBox: getBox(labelDetection),
+      valueBox: valueMatch.box,
+    };
+  }
+
+  const modules = {
+    core: { texts: [] },
+    realtime: { texts: [] },
+    trend: { texts: [] },
+    channels: { texts: [] },
+    products: { texts: [] },
+    other: { texts: [] },
+  };
+
+  for (const detection of detections) {
+    const text = String(detection.DetectedText || "").trim();
+    if (!text) continue;
+    const moduleName = classifyModule(getBox(detection), width, height);
+    modules[moduleName].texts.push(text);
+  }
+
+  return {
+    metrics,
+    modules,
+  };
+}
+
+module.exports = {
+  extractSnapshot,
+  getBox,
+  normalizeText,
+  parseMetricValue,
+};

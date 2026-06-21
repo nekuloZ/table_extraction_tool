@@ -1,0 +1,31 @@
+const MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS snapshots (
+      id BIGSERIAL PRIMARY KEY,
+      uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      business_date DATE NOT NULL,
+      source_ip INET,
+      image_object_key TEXT NOT NULL,
+      original_filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      image_width INTEGER NOT NULL,
+      image_height INTEGER NOT NULL,
+      file_size INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('success', 'failed')),
+      ocr_request_id TEXT,
+      ocr_elapsed_ms INTEGER,
+      metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+      modules JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ocr_raw JSONB,
+      error_message TEXT
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS snapshots_business_time_idx
+    ON snapshots (business_date, uploaded_at DESC, id DESC)
+  `,
+];
+
+module.exports = {
+  MIGRATIONS,
+};

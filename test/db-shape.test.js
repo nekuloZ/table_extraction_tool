@@ -1,0 +1,50 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  MIGRATIONS,
+  createSnapshotRepository,
+  toShanghaiDate,
+} = require("../src/db");
+
+test("上海日期在 UTC 前一日下午跨入新的一天", () => {
+  assert.equal(
+    toShanghaiDate(new Date("2026-06-20T16:30:00.000Z")),
+    "2026-06-21"
+  );
+});
+
+test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
+  const sql = MIGRATIONS.join("\n");
+
+  assert.match(sql, /source_ip INET/i);
+  assert.match(sql, /metrics JSONB/i);
+  assert.match(sql, /modules JSONB/i);
+  assert.match(sql, /business_date, uploaded_at/i);
+});
+
+test("仓库按同一天和递增 id 查询紧邻上一条", async () => {
+  const queries = [];
+  const pool = {
+    async query(text, values) {
+      queries.push({ text, values });
+      return {
+        rows: [
+          {
+            id: 9,
+            business_date: "2026-06-21",
+            metrics: { dealItems: { value: 1 } },
+          },
+        ],
+      };
+    },
+  };
+  const repository = createSnapshotRepository(pool);
+
+  const previous = await repository.getPreviousSnapshot("2026-06-21", 10);
+
+  assert.equal(previous.id, 9);
+  assert.match(queries[0].text, /business_date = \$1/i);
+  assert.match(queries[0].text, /id < \$2/i);
+  assert.deepEqual(queries[0].values, ["2026-06-21", 10]);
+});

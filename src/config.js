@@ -1,0 +1,67 @@
+const path = require("node:path");
+const dotenv = require("dotenv");
+
+dotenv.config({ path: path.join(__dirname, "..", ".env") });
+
+function parsePositiveInteger(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseTrustProxy(value) {
+  if (!value) return false;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) ? parsed : value;
+}
+
+function loadConfig(env = process.env) {
+  const nodeEnv = env.NODE_ENV || "development";
+  const required = [
+    "DATABASE_URL",
+    "TENCENT_SECRET_ID",
+    "TENCENT_SECRET_KEY",
+    "R2_ENDPOINT",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+  ];
+  const missing = required.filter((name) => !env[name]);
+
+  if (nodeEnv === "production" && missing.length > 0) {
+    throw new Error(`Missing required configuration: ${missing.join(", ")}`);
+  }
+
+  const maxUploadMb = parsePositiveInteger(env.MAX_UPLOAD_MB, 8);
+
+  return {
+    nodeEnv,
+    port: parsePositiveInteger(env.PORT, 27890),
+    databaseUrl: env.DATABASE_URL || "",
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
+    maxUploadBytes: maxUploadMb * 1024 * 1024,
+    uploadRateLimit: parsePositiveInteger(env.UPLOAD_RATE_LIMIT, 30),
+    tencent: {
+      secretId: env.TENCENT_SECRET_ID || "",
+      secretKey: env.TENCENT_SECRET_KEY || "",
+      region: env.TENCENT_REGION || "ap-guangzhou",
+    },
+    r2: {
+      endpoint: env.R2_ENDPOINT || "",
+      accessKeyId: env.R2_ACCESS_KEY_ID || "",
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY || "",
+      bucket: env.R2_BUCKET || "",
+      prefix: env.R2_PREFIX || "table-extraction",
+      signedUrlExpirySeconds: parsePositiveInteger(
+        env.R2_SIGNED_URL_EXPIRY_SECONDS,
+        900
+      ),
+    },
+  };
+}
+
+module.exports = {
+  loadConfig,
+  parseTrustProxy,
+};
