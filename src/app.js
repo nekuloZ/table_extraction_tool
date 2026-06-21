@@ -2,7 +2,7 @@ const path = require("node:path");
 const express = require("express");
 const helmet = require("helmet");
 
-function createApp({ config, snapshotRouter } = {}) {
+function createApp({ config, snapshotRouter, healthCheck } = {}) {
   const app = express();
 
   app.set("trust proxy", config?.trustProxy ?? false);
@@ -15,8 +15,13 @@ function createApp({ config, snapshotRouter } = {}) {
   );
   app.use(express.json({ limit: "1mb" }));
 
-  app.get("/health", (req, res) => {
-    res.json({ status: "ok" });
+  app.get("/health", async (req, res, next) => {
+    try {
+      const dependencies = healthCheck ? await healthCheck() : {};
+      res.json({ status: "ok", dependencies });
+    } catch (error) {
+      next(error);
+    }
   });
 
   if (snapshotRouter) {
@@ -33,7 +38,7 @@ function createApp({ config, snapshotRouter } = {}) {
 
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    console.error(error);
+    if (!error.status || error.status >= 500) console.error(error);
     res.status(error.status || 500).json({
       error: error.expose ? error.message : "Internal server error",
     });

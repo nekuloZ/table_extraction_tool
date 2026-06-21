@@ -1,0 +1,142 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const { createSnapshotService } = require("../src/services/snapshot-service");
+
+function detection(text, left, top, right, bottom) {
+  return {
+    DetectedText: text,
+    Confidence: 100,
+    Polygon: [
+      { X: left, Y: top },
+      { X: right, Y: top },
+      { X: right, Y: bottom },
+      { X: left, Y: bottom },
+    ],
+  };
+}
+
+test("上传按 R2、OCR、解析、数据库顺序保存并比较上一条", async () => {
+  const calls = [];
+  const repository = {
+    async insertSnapshot(snapshot) {
+      calls.push(["db", snapshot]);
+      return {
+        id: 2,
+        uploaded_at: "2026-06-21T06:30:00.000Z",
+        business_date: "2026-06-21",
+        source_ip: "203.0.113.10",
+        ...snapshot,
+      };
+    },
+    async getPreviousSnapshot() {
+      return {
+        id: 1,
+        metrics: {
+          dealItems: { value: 1, kind: "counter" },
+        },
+      };
+    },
+  };
+  const service = createSnapshotService({
+    repository,
+    storage: {
+      async uploadBuffer() {
+        calls.push(["r2"]);
+        return "table-extraction/2026/06/21/image.png";
+      },
+    },
+    ocr: {
+      async recognize() {
+        calls.push(["ocr"]);
+        return {
+          requestId: "request-1",
+          elapsedMs: 1200,
+          raw: { RequestId: "request-1" },
+          detections: [
+            detection("成交件数", 100, 20, 170, 40),
+            detection("2", 100, 50, 120, 75),
+          ],
+        };
+      },
+    },
+    readImageSize: () => ({ width: 1334, height: 773, type: "png" }),
+    now: () => new Date("2026-06-21T06:30:00.000Z"),
+  });
+
+  const result = await service.uploadSnapshot({
+    file: {
+      buffer: Buffer.from("image"),
+      originalname: "dashboard.png",
+      mimetype: "image/png",
+      size: 5,
+    },
+    sourceIp: "::ffff:203.0.113.10",
+  });
+
+  assert.deepEqual(
+    calls.slice(0, 2).map(([name]) => name),
+    ["r2", "ocr"]
+  );
+  assert.equal(calls[2][0], "db");
+  assert.equal(result.snapshot.metrics.dealItems.value, 2);
+  assert.equal(result.comparison.dealItems.growthRate, 100);
+  assert.equal(result.snapshot.sourceIp, "203.0.113.10");
+});
+
+test("低分辨率图片在产生 OCR 费用前被拒绝", async () => {
+  let uploaded = false;
+  const service = createSnapshotService({
+    repository: {},
+    storage: {
+      async uploadBuffer() {
+        uploaded = true;
+      },
+    },
+    ocr: {},
+    readImageSize: () => ({ width: 129, height: 99, type: "png" }),
+  });
+
+  await assert.rejects(
+    service.uploadSnapshot({
+      file: {
+        buffer: Buffer.from("tiny"),
+        originalname: "tiny.png",
+        mimetype: "image/png",
+        size: 4,
+      },
+      sourceIp: "127.0.0.1",
+    }),
+    /图片分辨率过低/
+  );
+  assert.equal(uploaded, false);
+});
+
+test("当天历史按时间倒序返回，并逐条与上一条比较", async () => {
+  const service = createSnapshotService({
+    repository: {
+      async listSnapshots() {
+        return [
+          {
+            id: 2,
+            uploaded_at: "2026-06-21T06:30:00.000Z",
+            metrics: { dealItems: { value: 3, kind: "counter" } },
+          },
+          {
+            id: 1,
+            uploaded_at: "2026-06-21T06:00:00.000Z",
+            metrics: { dealItems: { value: 2, kind: "counter" } },
+          },
+        ];
+      },
+    },
+    storage: {},
+    ocr: {},
+  });
+
+  const rows = await service.listDay("2026-06-21");
+
+  assert.equal(rows[0].snapshot.id, 2);
+  assert.equal(rows[0].comparison.dealItems.delta, 1);
+  assert.deepEqual(rows[1].comparison, {});
+});
