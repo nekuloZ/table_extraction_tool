@@ -140,3 +140,31 @@ test("当天历史按时间倒序返回，并逐条与上一条比较", async ()
   assert.equal(rows[0].comparison.dealItems.delta, 1);
   assert.deepEqual(rows[1].comparison, {});
 });
+
+test("原图地址指向应用解密接口", async () => {
+  const service = createSnapshotService({
+    repository: {
+      async getSnapshot() {
+        return {
+          id: 9,
+          image_object_key: "table-extraction/encrypted.bin",
+          mime_type: "image/png",
+        };
+      },
+    },
+    storage: {
+      async downloadBuffer() {
+        return Buffer.from("image");
+      },
+    },
+    ocr: {},
+  });
+
+  assert.deepEqual(await service.getImageUrl(9), {
+    url: "/api/snapshots/9/image",
+  });
+  assert.deepEqual(await service.getImage(9), {
+    buffer: Buffer.from("image"),
+    mimeType: "image/png",
+  });
+});

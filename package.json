@@ -1,7 +1,7 @@
 {
-  "name": "docuscan-ocr-proxy",
+  "name": "table-extraction-dashboard",
   "version": "1.0.0",
-  "description": "A small proxy to call Tencent Cloud ExtractDocMulti for the front-end code.html",
+  "description": "Tencent OCR dashboard with global snapshot history and growth comparison",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -24,5 +24,9 @@
   "type": "commonjs",
   "devDependencies": {
     "supertest": "^7.2.2"
+  },
+  "overrides": {
+    "form-data": "4.0.6",
+    "uuid": "11.1.1"
   }
 }

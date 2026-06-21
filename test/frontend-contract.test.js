@@ -1,0 +1,30 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const html = fs.readFileSync(
+  path.join(__dirname, "..", "code.html"),
+  "utf8"
+);
+
+test("页面以上传截图为唯一主操作", () => {
+  assert.match(html, /id="uploadButton"/);
+  assert.match(html, /id="dropzone"/);
+  assert.doesNotMatch(html, /id="baseUrl"/);
+  assert.doesNotMatch(html, /fetch-url/);
+});
+
+test("页面包含核心指标、实时流量和当天历史模块", () => {
+  assert.match(html, /id="coreMetrics"/);
+  assert.match(html, /id="realtimeMetrics"/);
+  assert.match(html, /id="historyList"/);
+  assert.match(html, /id="viewDetailsButton"/);
+  assert.match(html, /id="channelModule"/);
+  assert.match(html, /id="productModule"/);
+});
+
+test("页面加载独立样式和应用脚本", () => {
+  assert.match(html, /public\/styles\.css/);
+  assert.match(html, /public\/app\.js/);
+});

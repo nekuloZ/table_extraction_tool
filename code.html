@@ -1,481 +1,212 @@
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DocuScan · Extract Tables</title>
-  <link rel="icon" type="image/x-icon" href="data:image/x-icon;base64," />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&display=swap" rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-  <style type="text/tailwindcss">
-    :root { --primary-color: #1173d4; }
-    body { font-family: 'Inter', sans-serif; }
-    .dropzone.dragover { border-color: #1173d4; background: #f0f7ff; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
-  </style>
-</head>
-
-<body class="bg-gray-50 text-gray-800">
-  <div class="relative flex min-h-screen w-full flex-col overflow-x-hidden">
-    <header
-      class="sticky top-0 z-50 flex items-center justify-between whitespace-nowrap border-b border-gray-200 bg-white/80 px-4 py-3 backdrop-blur-sm sm:px-6 lg:px-8">
-      <div class="flex items-center gap-3">
-        <svg class="h-8 w-8 text-[var(--primary-color)]" viewBox="0 0 48 48" fill="none"
-          xmlns="http://www.w3.org/2000/svg">
-          <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"
-            d="M39.475 21.6262C40.358 21.4363 40.6863 21.5589 40.7581 21.5934C40.7876 21.655 40.8547 21.857 40.8082 22.3336C40.7408 23.0255 40.4502 24.0046 39.8572 25.2301C38.6799 27.6631 36.5085 30.6631 33.5858 33.5858C30.6631 36.5085 27.6632 38.6799 25.2301 39.8572C24.0046 40.4502 23.0255 40.7407 22.3336 40.8082C21.8571 40.8547 21.6551 40.7875 21.5934 40.7581C21.5589 40.6863 21.4363 40.358 21.6262 39.475C21.8562 38.4054 22.4689 36.9657 23.5038 35.2817C24.7575 33.2417 26.5497 30.9744 28.7621 28.762C30.9744 26.5497 33.2417 24.7574 35.2817 23.5037C36.9657 22.4689 38.4054 21.8562 39.475 21.6262ZM4.41189 29.2403L18.7597 43.5881C19.8813 44.7097 21.4027 44.9179 22.7217 44.7893C24.0585 44.659 25.5148 44.1631 26.9723 43.4579C29.9052 42.0387 33.2618 39.5667 36.4142 36.4142C39.5667 33.2618 42.0387 29.9052 43.4579 26.9723C44.1631 25.5148 44.659 24.0585 44.7893 22.7217C44.9179 21.4027 44.7097 19.8813 43.5881 18.7597L29.2403 4.41187C27.8527 3.02428 25.8765 3.02573 24.2861 3.36776C22.6081 3.72863 20.7334 4.58419 18.8396 5.74801C16.4978 7.18716 13.9881 9.18353 11.5858 11.5858C9.18354 13.988 7.18717 16.4978 5.74802 18.8396C4.58421 20.7334 3.72865 22.6081 3.36778 24.2861C3.02574 25.8765 3.02429 27.8527 4.41189 29.2403Z" />
-        </svg>
-        <h1 class="text-xl font-bold tracking-tight text-gray-900">DocuScan</h1>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="上传直播经营看板截图，识别核心指标并按时间比较增长变化。"
+    />
+    <title>经营快照台</title>
+    <link rel="stylesheet" href="/public/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">数</span>
+        <div>
+          <strong>经营快照台</strong>
+          <span>OCR · 时间线 · 增长比较</span>
+        </div>
       </div>
-      <div class="flex items-center gap-3 text-sm">
-        <label class="hidden sm:block text-gray-600">Backend:</label>
-        <input id="baseUrl" class="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm"
-          placeholder="https://your-domain" />
-        <button id="saveBase"
-          class="rounded-md bg-[var(--primary-color)] px-3 py-2 font-semibold text-white">Save</button>
-        <span id="baseStatus" class="text-xs text-gray-500"></span>
+      <div class="topbar-actions">
+        <label class="date-control">
+          <span>查看日期</span>
+          <input id="historyDate" type="date" />
+        </label>
+        <button id="refreshButton" class="button button-quiet" type="button">
+          刷新记录
+        </button>
       </div>
     </header>
 
-    <main class="flex flex-1 justify-center py-8 sm:py-12">
-      <div class="container mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-        <div class="text-center">
-          <h2 class="text-3xl font-extrabold tracking-tight text-gray-900 sm:text-4xl">Extract Tables from Images</h2>
-          <p class="mt-4 max-w-2xl mx-auto text-lg text-gray-500">Upload an image (JPG/PNG/PDF), we call backend <span
-              class="mono">/ocr/base64</span> to extract text / structure.</p>
-        </div>
-
-        <div class="mt-10">
-          <div id="dropzone"
-            class="dropzone flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 bg-white p-12 text-center transition">
-            <span class="material-symbols-outlined text-6xl text-gray-400"> upload_file </span>
-            <p class="mt-4 text-lg font-semibold text-gray-700">Drag & drop a file here, or click to browse</p>
-            <p class="mt-1 text-sm text-gray-500">Supported: JPG, PNG, PDF</p>
-            <div class="mt-6 flex items-center gap-3">
-              <input id="file" type="file" accept=".jpg,.jpeg,.png,.pdf,image/*,application/pdf" class="hidden" />
-              <button id="pick"
-                class="rounded-md bg-gray-100 px-5 py-2.5 text-sm font-semibold text-gray-800 shadow-sm transition hover:bg-gray-200 focus:outline-none">Choose
-                File</button>
-              <input id="pdfPage" class="w-28 rounded-md border border-gray-300 px-2 py-1 text-sm"
-                placeholder="PDF page # (opt)" />
+    <main class="workspace">
+      <section class="main-column">
+        <section class="upload-panel" aria-labelledby="uploadTitle">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">新建快照</p>
+              <h1 id="uploadTitle">上传完整经营看板</h1>
+              <p>保留整张图片识别。支持 PNG、JPEG，建议使用原始高清截图。</p>
             </div>
-            <div class="mt-4 flex items-center gap-3">
-              <input id="imageUrl" class="w-80 rounded-md border border-gray-300 px-3 py-2 text-sm" placeholder="Image URL (paste and click Use)" />
-              <button id="useUrl" class="rounded-md bg-gray-100 px-4 py-2 text-sm font-semibold">Use URL</button>
-            </div>
-            <div id="fileInfo" class="mt-3 text-sm text-gray-500"></div>
-            <div id="uploadStatus" class="mt-2 text-sm text-gray-500"></div>
-            <div class="mt-3">
-              <img id="previewImg" alt="preview" class="max-h-48 w-auto rounded-md hidden border border-gray-200" />
+            <div class="upload-guidance">
+              <span>最低 600 × 400</span>
+              <span>最大 8 MB</span>
             </div>
           </div>
-        </div>
 
-        <div class="mt-12">
-          <div class="flex items-center justify-between">
-            <h3 class="text-2xl font-bold text-gray-900">Extracted Result</h3>
-            <div class="flex gap-2">
-              <button id="copyText"
-                class="rounded-md bg-[var(--primary-color)] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-600">Copy
-                Text</button>
-              <button id="copyTSV"
-                class="rounded-md bg-gray-800 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-gray-700">Copy
-                TSV</button>
-            </div>
-          </div>
-          <div class="mt-4 grid gap-6">
-            <div class="rounded-lg border border-gray-200 bg-white p-4 overflow-auto col-span-full">
-              <h4 class="mb-2 font-semibold">Table (preview)</h4>
-              <div class="overflow-auto">
-                <table id="tableOut" class="min-w-full divide-y divide-gray-200 text-sm">
-                  <thead id="thead" class="bg-gray-50"></thead>
-                  <tbody id="tbody" class="divide-y divide-gray-200 bg-white"></tbody>
-                </table>
+          <div id="dropzone" class="dropzone" tabindex="0" role="button">
+            <input
+              id="fileInput"
+              type="file"
+              accept="image/png,image/jpeg"
+              hidden
+            />
+            <div class="dropzone-copy">
+              <span class="upload-glyph" aria-hidden="true">↑</span>
+              <div>
+                <strong>拖入截图，或直接粘贴</strong>
+                <span id="selectedFile">尚未选择图片</span>
               </div>
             </div>
-            <div class="rounded-lg border border-gray-200 bg-white p-4 lg:col-span-1">
-              <h4 class="mb-2 font-semibold">Full Text</h4>
-              <textarea id="fullText" class="h-64 w-full resize-vertical rounded-md border border-gray-300 p-3 mono"
-                placeholder="OCR text..." readonly></textarea>
+            <button id="uploadButton" class="button button-primary" type="button">
+              选择并上传
+            </button>
+          </div>
+
+          <div id="uploadFeedback" class="upload-feedback" aria-live="polite">
+            <span class="status-dot"></span>
+            <span id="uploadStatus">等待上传</span>
+            <span id="uploadDetail"></span>
+          </div>
+        </section>
+
+        <section class="snapshot-header">
+          <div>
+            <p class="eyebrow">最新识别结果</p>
+            <h2 id="snapshotTitle">今天还没有快照</h2>
+          </div>
+          <div class="snapshot-actions">
+            <div id="snapshotMeta" class="snapshot-meta"></div>
+            <button
+              id="viewDetailsButton"
+              class="button button-secondary button-compact"
+              type="button"
+              disabled
+            >
+              查看原图与 OCR
+            </button>
+          </div>
+        </section>
+
+        <section class="module module-core" aria-labelledby="coreTitle">
+          <div class="module-heading">
+            <div>
+              <span class="module-index">01</span>
+              <div>
+                <h2 id="coreTitle">核心指标</h2>
+                <p>成交、流量与转化的主指标，与上一张截图比较。</p>
+              </div>
+            </div>
+            <span id="baselineBadge" class="badge">等待数据</span>
+          </div>
+          <div id="coreMetrics" class="metric-grid metric-grid-core">
+            <div class="empty-state">上传截图后显示核心指标</div>
+          </div>
+        </section>
+
+        <section class="module" aria-labelledby="realtimeTitle">
+          <div class="module-heading">
+            <div>
+              <span class="module-index">02</span>
+              <div>
+                <h2 id="realtimeTitle">实时流量</h2>
+                <p>整图右侧近 5 分钟数据。</p>
+              </div>
             </div>
           </div>
-
-          <div class="mt-6 rounded-lg border border-gray-200 bg-white p-4">
-            <details>
-              <summary class="cursor-pointer font-semibold">Raw JSON (debug)</summary>
-              <pre id="rawJson"
-                class="mt-3 max-h-96 overflow-auto rounded-md bg-gray-900 p-3 text-xs text-gray-100"></pre>
-            </details>
+          <div id="realtimeMetrics" class="metric-grid metric-grid-realtime">
+            <div class="empty-state">暂无实时流量数据</div>
           </div>
+        </section>
+
+        <div class="module-pair">
+          <section class="module text-module" aria-labelledby="channelTitle">
+            <div class="module-heading compact">
+              <div>
+                <span class="module-index">03</span>
+                <div>
+                  <h2 id="channelTitle">渠道结构</h2>
+                  <p>保留整图渠道区域的 OCR 结果。</p>
+                </div>
+              </div>
+            </div>
+            <div id="channelModule" class="ocr-lines">
+              <div class="empty-state">暂无渠道数据</div>
+            </div>
+          </section>
+
+          <section class="module text-module" aria-labelledby="productTitle">
+            <div class="module-heading compact">
+              <div>
+                <span class="module-index">04</span>
+                <div>
+                  <h2 id="productTitle">商品表现</h2>
+                  <p>保留底部商品区域的 OCR 结果。</p>
+                </div>
+              </div>
+            </div>
+            <div id="productModule" class="ocr-lines">
+              <div class="empty-state">暂无商品数据</div>
+            </div>
+          </section>
+        </div>
+
+        <section class="module text-module" aria-labelledby="trendTitle">
+          <div class="module-heading compact">
+            <div>
+              <span class="module-index">05</span>
+              <div>
+                <h2 id="trendTitle">趋势与诊断</h2>
+                <p>图表标题、时间刻度和诊断信息，完整原图可在历史中打开。</p>
+              </div>
+            </div>
+          </div>
+          <div id="trendModule" class="ocr-lines">
+            <div class="empty-state">暂无趋势文字</div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="history-column" aria-labelledby="historyTitle">
+        <div class="history-heading">
+          <div>
+            <p class="eyebrow">当天历史</p>
+            <h2 id="historyTitle">上传时间线</h2>
+          </div>
+          <span id="historyCount" class="count-badge">0</span>
+        </div>
+        <p class="history-help">
+          每条记录与时间上紧邻的上一条比较，IP 仅用于标记来源。
+        </p>
+        <div id="historyList" class="history-list">
+          <div class="empty-state">今天还没有上传记录</div>
+        </div>
+      </aside>
+    </main>
+
+    <dialog id="detailDialog" class="detail-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">快照详情</p>
+          <h2 id="dialogTitle">识别详情</h2>
+        </div>
+        <button id="closeDialog" class="icon-button" type="button" aria-label="关闭">
+          ×
+        </button>
+      </div>
+      <div class="dialog-grid">
+        <div class="image-stage">
+          <img id="snapshotImage" alt="上传的经营看板原图" />
+          <div id="imageLoading" class="image-loading">正在获取私有图片…</div>
+        </div>
+        <div class="raw-panel">
+          <h3>OCR 原始文字</h3>
+          <pre id="rawText">暂无数据</pre>
         </div>
       </div>
-    </main>
-  </div>
+    </dialog>
 
-  <script src="./data-processing.js"></script>
-  <script>
-    const $ = (id) => document.getElementById(id);
-    const { RESULT_FIELDS, formatValue } = window.DataProcessing;
-    const baseInput = $("baseUrl"), baseStatus = $("baseStatus");
-    baseInput.value = localStorage.getItem("docuscan_base") || "";
-    $("saveBase").onclick = () => {
-      const v = (baseInput.value || "").trim().replace(/\/+$/, "");
-      if (!v) { baseStatus.textContent = "Enter backend URL"; baseStatus.className = "text-xs text-red-600"; return; }
-      localStorage.setItem("docuscan_base", v);
-      baseStatus.textContent = "Saved"; baseStatus.className = "text-xs text-green-600";
-      setTimeout(() => baseStatus.textContent = "", 1500);
-    };
-
-    const dropzone = $("dropzone");
-    const fileInput = $("file");
-    const pickBtn = $("pick");
-    const fileInfo = $("fileInfo");
-    const uploadStatus = $("uploadStatus");
-    const pdfPage = $("pdfPage");
-
-    pickBtn.onclick = () => fileInput.click();
-  const imageUrlInput = $("imageUrl");
-  const useUrlBtn = $("useUrl");
-  const previewImg = $("previewImg");
-    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
-    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
-    dropzone.addEventListener("drop", (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); if (e.dataTransfer.files?.length) handleFile(e.dataTransfer.files[0]); });
-    fileInput.addEventListener("change", () => { if (fileInput.files?.length) handleFile(fileInput.files[0]); });
-
-    async function handleFile(file) {
-      fileInfo.textContent = `${file.name} • ${Math.round(file.size / 1024)} KB • ${file.type || "unknown"}`;
-      if (!/^(image\/|application\/pdf)/.test(file.type)) {
-        uploadStatus.textContent = "Unsupported file type"; uploadStatus.className = "text-sm text-red-600"; return;
-      }
-      try {
-        uploadStatus.textContent = "Reading file…"; uploadStatus.className = "text-sm text-gray-600";
-        const base64 = await toBase64(file);
-        // show preview
-        previewImg.src = URL.createObjectURL(file);
-        previewImg.classList.remove('hidden');
-        await callOCR(base64, file.type.includes("pdf"));
-      } catch (e) {
-        uploadStatus.textContent = "Error: " + e.message; uploadStatus.className = "text-sm text-red-600";
-      }
-    }
-
-    // Paste-to-upload: listen for images pasted from clipboard
-    window.addEventListener('paste', async (e) => {
-      try {
-        const items = e.clipboardData && e.clipboardData.items;
-        if (!items) return;
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i];
-          if (it.kind === 'file' && it.type.startsWith('image/')) {
-            const blob = it.getAsFile();
-            // show preview
-            previewImg.src = URL.createObjectURL(blob);
-            previewImg.classList.remove('hidden');
-            uploadStatus.textContent = 'Pasted image detected, uploading…'; uploadStatus.className = 'text-sm text-gray-600';
-            const b64 = await toBase64(blob);
-            await callOCR(b64, false);
-            break;
-          }
-        }
-      } catch (err) {
-        uploadStatus.textContent = 'Paste error: ' + (err && err.message ? err.message : err);
-        uploadStatus.className = 'text-sm text-red-600';
-      }
-    });
-
-    // Use image URL: fetch binary, convert to base64, then call OCR
-    useUrlBtn.onclick = async () => {
-      const url = (imageUrlInput.value || "").trim();
-      if (!url) { uploadStatus.textContent = "Enter image URL"; uploadStatus.className = "text-sm text-red-600"; return; }
-      try {
-        uploadStatus.textContent = "Fetching image via proxy…"; uploadStatus.className = "text-sm text-gray-600";
-        // Try backend proxy first to avoid CORS/feishu private link issues
-        const proxyRes = await fetch('/fetch-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
-        if (proxyRes.ok) {
-          const j = await proxyRes.json();
-          const data = j.data;
-          if (!data) throw new Error('proxy returned no data');
-          // show preview
-          previewImg.src = data;
-          previewImg.classList.remove('hidden');
-          // strip prefix when calling OCR (callOCR handles prefix)
-          const isPdf = data.startsWith('data:application/pdf') || url.toLowerCase().endsWith('.pdf');
-          await callOCR(data, isPdf);
-          return;
-        }
-        // fallback: try client-side fetch (may fail for private links)
-        const fallback = await proxyRes.text();
-        throw new Error('proxy fetch failed: ' + fallback);
-      } catch (e) {
-        // fallback to client fetch
-        try {
-          uploadStatus.textContent = "Proxy failed, trying client fetch…"; uploadStatus.className = "text-sm text-gray-600";
-          const r = await fetch(url);
-          if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
-          const blob = await r.blob();
-          const base64 = await toBase64(blob);
-          previewImg.src = url;
-          previewImg.classList.remove('hidden');
-          await callOCR(base64, blob.type === 'application/pdf' || url.toLowerCase().endsWith('.pdf'));
-        } catch (e2) {
-          uploadStatus.textContent = 'Error: ' + (e2.message || e.message); uploadStatus.className = 'text-sm text-red-600';
-        }
-      }
-    };
-
-    function toBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const res = reader.result;
-          // res is like 'data:xxx;base64,AAAA'; strip prefix
-          const idx = res.indexOf("base64,");
-          resolve(idx >= 0 ? res.slice(idx + 7) : res);
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-    }
-
-    async function post(path, body) {
-      const base = (baseInput.value || localStorage.getItem("docuscan_base") || "").replace(/\/+$/, "");
-      if (!base) throw new Error("Backend URL not set");
-      const res = await fetch(base + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
-      if (!res.ok) { throw new Error(`${res.status} ${res.statusText}: ${await res.text()}`); }
-      return res.json();
-    }
-
-    // Robust clipboard copy helper with fallback for older environments
-    async function copyToClipboard(text) {
-      try {
-        if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          await navigator.clipboard.writeText(text);
-          return true;
-        }
-      } catch (e) {
-        // ignore and fallback to textarea
-      }
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        // Move element off-screen
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        const ok = document.execCommand && document.execCommand('copy');
-        document.body.removeChild(ta);
-        return !!ok;
-      } catch (e) {
-        return false;
-      }
-    }
-
-    $("copyText").onclick = async () => {
-      const ok = await copyToClipboard($("fullText").value || "");
-      uploadStatus.textContent = ok ? 'Copied text to clipboard' : 'Copy failed';
-      uploadStatus.className = ok ? 'text-sm text-green-600' : 'text-sm text-red-600';
-      setTimeout(() => { uploadStatus.textContent = ''; }, 1500);
-    };
-
-    $("copyTSV").onclick = async () => {
-      // Copy TSV in header order. Prefer user-edited values in window.currentTableMap when available.
-      const header = Array.from($("thead").querySelectorAll("th")).map(th => th.textContent || "");
-      const firstRow = $("tbody").querySelector("tr");
-      const cells = firstRow ? Array.from(firstRow.children).map(td => td.textContent || "") : [];
-      const tableMap = window.currentTableMap || {};
-      const values = header.map((h, idx) => {
-        if (tableMap.hasOwnProperty(h)) return tableMap[h] || "";
-        return cells[idx] || "";
-      });
-      // Copy only the values row
-      const ok = await copyToClipboard(values.join("\t"));
-      uploadStatus.textContent = ok ? 'Copied TSV to clipboard' : 'Copy failed';
-      uploadStatus.className = ok ? 'text-sm text-green-600' : 'text-sm text-red-600';
-      setTimeout(() => { uploadStatus.textContent = ''; }, 1500);
-    };
-
-    async function callOCR(base64, isPDF) {
-      uploadStatus.textContent = "Uploading to backend /ocr/base64…"; uploadStatus.className = "text-sm text-gray-600";
-      const page = parseInt(pdfPage.value || "0", 10);
-      const payload = { imageBase64: base64 };
-      if (isPDF && page > 0) payload.pdfPageNumber = page;
-      const resp = await post("/ocr/base64", payload);
-      uploadStatus.textContent = "Done";
-      $("rawJson").textContent = JSON.stringify(resp, null, 2);
-
-      // Fill full text using multiple heuristics and also check ProviderRaw
-      const R = resp.Response || resp.response || resp;
-      const PR = (R && (R.ProviderRaw || R.providerRaw)) || {};
-      const extractWords = (obj, providerRaw) => {
-        const out = [];
-        if (!obj && !providerRaw) return out;
-        const pushText = (s) => { if (s) out.push(s); };
-
-        // WordList / TextDetections (common)
-        const source = obj || {};
-        if (Array.isArray(source.WordList) && source.WordList.length) {
-          source.WordList.forEach(w => pushText(w.DetectedText || w.Text || ""));
-        }
-        if (Array.isArray(source.TextDetections) && source.TextDetections.length) {
-          source.TextDetections.forEach(t => pushText(t.DetectedText || t.Text || ""));
-        }
-
-        // StructuralList on top-level Response
-        if (Array.isArray(source.StructuralList) && source.StructuralList.length) {
-          source.StructuralList.forEach(item => {
-            const k = item.Key || item.Label || "";
-            const v = item.Value || item.Content || item.Text || "";
-            if (k || v) pushText((k ? k + ": " : "") + v);
-          });
-        }
-
-        // ProviderRaw structures (some providers nest real structure here)
-        if (providerRaw) {
-          if (Array.isArray(providerRaw.StructuralList) && providerRaw.StructuralList.length) {
-            providerRaw.StructuralList.forEach(groupItem => {
-              // groupItem may contain Groups -> Lines
-              (groupItem.Groups || []).forEach(g => {
-                (g.Lines || []).forEach(line => {
-                  const k = (line.Key && (line.Key.AutoName || line.Key.Text || line.Key.Label)) || "";
-                  const v = (line.Value && (line.Value.AutoContent || line.Value.Content || line.Value.Text)) || "";
-                  if (k || v) pushText((k ? k + ": " : "") + v);
-                });
-              });
-            });
-          }
-          if (Array.isArray(providerRaw.Groups) && providerRaw.Groups.length) {
-            providerRaw.Groups.forEach(g => {
-              (g.Lines || []).forEach(line => {
-                const k = (line.Key && (line.Key.AutoName || line.Key.Text || line.Key.Label)) || "";
-                const v = (line.Value && (line.Value.AutoContent || line.Value.Content || line.Value.Text)) || "";
-                if (k || v) pushText((k ? k + ": " : "") + v);
-              });
-            });
-          }
-        }
-
-        // fallback: plain Text field
-        if (typeof source.Text === "string") pushText(source.Text);
-        return out.filter(Boolean);
-      };
-
-      const words = extractWords(R, PR);
-      $("fullText").value = words.join("\n");
-
-      // Try to render table
-      renderTableFromResponse(resp);
-    }
-
-    function renderTableFromResponse(resp) {
-      // This is a *best-effort* renderer.
-      // Prefer 'Tables' or 'StructuralList' if provided; otherwise fallback to plain text.
-      const thead = $("thead"), tbody = $("tbody");
-      thead.innerHTML = ""; tbody.innerHTML = "";
-      // We will render a single horizontal row with chosen keys in the requested order
-      let rows = [];
-      const desired = RESULT_FIELDS;
-      // helper: normalize keys for fuzzy matching
-      const normalizeKey = (s) => String(s || '').toLowerCase().replace(/\s|\-|\(|\)|，|,/g, ''); 
-      const desiredNorm = {};
-      desired.forEach(k => desiredNorm[normalizeKey(k)] = k);
-      const map = {}; // key -> value
-
-      // Heuristics: look for Response.Tables[0].Cells or StructuralList with rows
-      const R = resp.Response || resp.response || resp;
-      const PR = (R && (R.ProviderRaw || R.providerRaw)) || {};
-  if (R && Array.isArray(R.Tables) && R.Tables.length) {
-        const t = R.Tables[0];
-        if (Array.isArray(t.Cells)) {
-          const maxRow = Math.max(...t.Cells.map(c => c.RowIndex || 0));
-          const maxCol = Math.max(...t.Cells.map(c => c.ColIndex || 0));
-          rows = Array.from({ length: maxRow + 1 }, () => Array(maxCol + 1).fill(""));
-          t.Cells.forEach(c => { rows[c.RowIndex || 0][c.ColIndex || 0] = c.Text || c.DetectedText || ""; });
-        }
-      } else if (Array.isArray(R.StructuralList) && R.StructuralList.length) {
-        R.StructuralList.forEach(item => {
-          const rawK = (item.Key && (item.Key.AutoName || item.Key.Text || item.Key.Label)) || item.Key || item.Label || "";
-          const rawV = (item.Value && (item.Value.AutoContent || item.Value.Content || item.Value.Text)) || item.Value || item.Content || item.Text || "";
-          const nk = normalizeKey(rawK);
-          // direct store raw key as well
-          map[rawK] = rawV;
-          // if normalized matches desired, map to desired key
-          if (desiredNorm[nk]) map[desiredNorm[nk]] = rawV;
-        });
-      } else if (Array.isArray(R.Groups) && R.Groups.length) {
-        // Support Groups -> Lines -> Key/Value structures (Tencent ExtractDoc format)
-        R.Groups.forEach(g => {
-          (g.Lines || []).forEach(line => {
-            const rawK = (line.Key && (line.Key.AutoName || line.Key.Text || line.Key.Label)) || "";
-            const rawV = (line.Value && (line.Value.AutoContent || line.Value.Content || line.Value.Text)) || "";
-            const nk = normalizeKey(rawK);
-            map[rawK] = rawV;
-            if (desiredNorm[nk]) map[desiredNorm[nk]] = rawV;
-          });
-        });
-      } else if (Array.isArray(PR.StructuralList) && PR.StructuralList.length) {
-        // ProviderRaw.StructuralList contains Groups -> Lines
-        PR.StructuralList.forEach(groupItem => {
-          (groupItem.Groups || []).forEach(g => {
-            (g.Lines || []).forEach(line => {
-              const rawK = (line.Key && (line.Key.AutoName || line.Key.Text || line.Key.Label)) || "";
-              const rawV = (line.Value && (line.Value.AutoContent || line.Value.Content || line.Value.Text)) || "";
-              const nk = normalizeKey(rawK);
-              map[rawK] = rawV;
-              if (desiredNorm[nk]) map[desiredNorm[nk]] = rawV;
-            });
-          });
-        });
-      } else if (Array.isArray(PR.Groups) && PR.Groups.length) {
-        PR.Groups.forEach(g => {
-          (g.Lines || []).forEach(line => {
-            const rawK = (line.Key && (line.Key.AutoName || line.Key.Text || line.Key.Label)) || "";
-            const rawV = (line.Value && (line.Value.AutoContent || line.Value.Content || line.Value.Text)) || "";
-            const nk = normalizeKey(rawK);
-            map[rawK] = rawV;
-            if (desiredNorm[nk]) map[desiredNorm[nk]] = rawV;
-          });
-        });
-      }
-      // Build single horizontal row from desired keys using map
-      const headerRow = document.createElement("tr");
-      desired.forEach(k => {
-        const th = document.createElement("th");
-        th.className = "px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-gray-500 bg-gray-50";
-        th.textContent = k;
-        headerRow.appendChild(th);
-      });
-      thead.appendChild(headerRow);
-
-      // store current values globally so edits persist for copy/export
-      window.currentTableMap = window.currentTableMap || {};
-      const tr = document.createElement("tr");
-      desired.forEach(k => {
-        const td = document.createElement("td");
-        td.className = "px-3 py-2 text-sm text-gray-700 whitespace-pre-wrap";
-        td.contentEditable = true;
-        const initial = formatValue(k, map[k]) || "";
-        td.textContent = initial;
-        // save initial
-        window.currentTableMap[k] = initial;
-        // on edit, update map
-        td.addEventListener('input', (e) => {
-          window.currentTableMap[k] = td.textContent || '';
-        });
-        tr.appendChild(td);
-      });
-      tbody.appendChild(tr);
-    }
-  </script>
-</body>
-
+    <script src="/public/app.js" defer></script>
+  </body>
 </html>

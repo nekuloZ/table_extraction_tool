@@ -1,0 +1,26 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const request = require("supertest");
+
+const { createApp } = require("../src/app");
+
+function buildApp() {
+  return createApp({
+    config: { trustProxy: false },
+    healthCheck: async () => ({ database: "ok", r2: "ok" }),
+  });
+}
+
+test("只公开页面和前端静态资源", async () => {
+  const app = buildApp();
+
+  await request(app).get("/").expect(200).expect("Content-Type", /html/);
+  await request(app).get("/code.html").expect(200).expect("Content-Type", /html/);
+  await request(app).get("/app.js").expect(200).expect("Content-Type", /javascript/);
+});
+
+test("不通过静态目录公开服务端源码", async () => {
+  const response = await request(buildApp()).get("/server.js");
+
+  assert.equal(response.status, 404);
+});

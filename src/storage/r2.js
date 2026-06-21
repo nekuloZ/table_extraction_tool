@@ -2,6 +2,10 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const { Client: MinioClient } = require("minio");
 
+const ENCRYPTION_MAGIC = Buffer.from("R2E1");
+const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
+
 function getDateParts(date) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Shanghai",
@@ -55,11 +59,61 @@ function createMinioClient(config) {
   });
 }
 
+function decodeEncryptionKey(value) {
+  const key = Buffer.from(String(value || ""), "base64");
+  if (key.length !== 32) {
+    throw new Error("R2_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
+  }
+  return key;
+}
+
+function encryptBuffer(buffer, key, randomBytes = crypto.randomBytes) {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(buffer), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return Buffer.concat([ENCRYPTION_MAGIC, iv, authTag, ciphertext]);
+}
+
+function decryptBuffer(buffer, key) {
+  const minimumLength =
+    ENCRYPTION_MAGIC.length + IV_BYTES + AUTH_TAG_BYTES;
+  if (
+    buffer.length < minimumLength ||
+    !buffer.subarray(0, ENCRYPTION_MAGIC.length).equals(ENCRYPTION_MAGIC)
+  ) {
+    throw new Error("Invalid encrypted R2 object");
+  }
+  const ivStart = ENCRYPTION_MAGIC.length;
+  const tagStart = ivStart + IV_BYTES;
+  const dataStart = tagStart + AUTH_TAG_BYTES;
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    key,
+    buffer.subarray(ivStart, tagStart)
+  );
+  decipher.setAuthTag(buffer.subarray(tagStart, dataStart));
+  return Buffer.concat([
+    decipher.update(buffer.subarray(dataStart)),
+    decipher.final(),
+  ]);
+}
+
+async function streamToBuffer(stream) {
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
 function createR2Storage(config, dependencies = {}) {
   const client = dependencies.client || createMinioClient(config);
+  const encryptionKey = decodeEncryptionKey(config.encryptionKey);
   const randomId =
     dependencies.randomId ||
     (() => crypto.randomUUID().replaceAll("-", ""));
+  const randomBytes = dependencies.randomBytes || crypto.randomBytes;
 
   return {
     async assertBucket() {
@@ -76,21 +130,29 @@ function createR2Storage(config, dependencies = {}) {
         now,
         randomId: randomId(),
       });
+      const encrypted = encryptBuffer(
+        buffer,
+        encryptionKey,
+        randomBytes
+      );
       await client.putObject(
         config.bucket,
         objectKey,
-        buffer,
-        buffer.length,
-        { "Content-Type": contentType }
+        encrypted,
+        encrypted.length,
+        {
+          "Content-Type": "application/octet-stream",
+          "X-Amz-Meta-Original-Content-Type": contentType,
+        }
       );
       return objectKey;
     },
 
-    getSignedUrl(objectKey) {
-      return client.presignedGetObject(
-        config.bucket,
-        objectKey,
-        config.signedUrlExpirySeconds
+    async downloadBuffer(objectKey) {
+      const stream = await client.getObject(config.bucket, objectKey);
+      return decryptBuffer(
+        await streamToBuffer(stream),
+        encryptionKey
       );
     },
   };
@@ -99,5 +161,8 @@ function createR2Storage(config, dependencies = {}) {
 module.exports = {
   buildObjectKey,
   createR2Storage,
+  decodeEncryptionKey,
+  decryptBuffer,
+  encryptBuffer,
   sanitizeFilename,
 };

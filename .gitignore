@@ -29,4 +29,6 @@ Thumbs.db
 # Build outputs
 dist/
 build/
+.runtime/
+.npm-cache/
 

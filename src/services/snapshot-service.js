@@ -173,9 +173,18 @@ function createSnapshotService({
       const row = await repository.getSnapshot(id);
       if (!row) throw publicError("记录不存在", 404);
       return {
-        url: await storage.getSignedUrl(
+        url: `/api/snapshots/${Number(row.id || id)}/image`,
+      };
+    },
+
+    async getImage(id) {
+      const row = await repository.getSnapshot(id);
+      if (!row) throw publicError("记录不存在", 404);
+      return {
+        buffer: await storage.downloadBuffer(
           row.image_object_key || row.imageObjectKey
         ),
+        mimeType: row.mime_type || row.mimeType || "application/octet-stream",
       };
     },
   };

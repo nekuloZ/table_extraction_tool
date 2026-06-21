@@ -66,6 +66,19 @@ function createSnapshotsRouter({ service, config }) {
     }
   });
 
+  router.get("/:id/image", async (req, res, next) => {
+    try {
+      const image = await service.getImage(req.params.id);
+      res.set({
+        "Content-Type": image.mimeType,
+        "Cache-Control": "private, no-store",
+      });
+      res.send(image.buffer);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/:id", async (req, res, next) => {
     try {
       res.json({ data: await service.getSnapshotDetails(req.params.id) });

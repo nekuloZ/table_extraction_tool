@@ -26,6 +26,7 @@ function loadConfig(env = process.env) {
     "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY",
     "R2_BUCKET",
+    "R2_ENCRYPTION_KEY",
   ];
   const missing = required.filter((name) => !env[name]);
 
@@ -53,10 +54,7 @@ function loadConfig(env = process.env) {
       secretAccessKey: env.R2_SECRET_ACCESS_KEY || "",
       bucket: env.R2_BUCKET || "",
       prefix: env.R2_PREFIX || "table-extraction",
-      signedUrlExpirySeconds: parsePositiveInteger(
-        env.R2_SIGNED_URL_EXPIRY_SECONDS,
-        900
-      ),
+      encryptionKey: env.R2_ENCRYPTION_KEY || "",
     },
   };
 }

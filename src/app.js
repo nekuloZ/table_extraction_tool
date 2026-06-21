@@ -28,12 +28,14 @@ function createApp({ config, snapshotRouter, healthCheck } = {}) {
     app.use("/api/snapshots", snapshotRouter);
   }
 
-  const publicDir = path.join(__dirname, "..", "public");
-  const legacyDir = path.join(__dirname, "..");
+  const publicDir = path.resolve(__dirname, "..", "public");
+  const pagePath = path.resolve(__dirname, "..", "code.html");
   app.use(express.static(publicDir));
-  app.use(express.static(legacyDir));
   app.get("/", (req, res) => {
-    res.sendFile(path.join(legacyDir, "code.html"));
+    res.sendFile(pagePath, { dotfiles: "allow" });
+  });
+  app.get("/code.html", (req, res) => {
+    res.sendFile(pagePath, { dotfiles: "allow" });
   });
 
   app.use((error, req, res, next) => {
