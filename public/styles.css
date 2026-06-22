@@ -216,7 +216,7 @@ input:focus-visible,
   min-height: 120px;
   gap: 20px;
   padding: 24px;
-  cursor: pointer;
+  cursor: default;
   background: #f7f6f1;
   border: 2px dashed #a9b2ae;
   border-radius: var(--radius-lg);
@@ -227,10 +227,17 @@ input:focus-visible,
 }
 
 .dropzone:hover,
-.dropzone.is-dragging {
+.dropzone.is-dragging,
+.dropzone.is-paste-ready,
+.dropzone:focus-visible {
   background: #eef3ff;
   border-color: var(--color-primary);
   transform: translateY(-1px);
+}
+
+.dropzone:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-focus) 55%, transparent);
+  outline-offset: 3px;
 }
 
 .dropzone-copy {
@@ -294,6 +301,35 @@ input:focus-visible,
 
 .button-primary:hover:not(:disabled) {
   background: var(--color-primary-hover);
+}
+
+.upload-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
+.button-secondary {
+  color: var(--color-primary);
+  background: #fff;
+  border-color: #b8c9ee;
+}
+
+.button-secondary:hover:not(:disabled) {
+  background: #eef3ff;
+  border-color: var(--color-primary);
+}
+
+.button kbd {
+  padding: 2px 5px;
+  margin-left: 5px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
 }
 
 .button-quiet {
@@ -791,7 +827,12 @@ input:focus-visible,
     min-height: 180px;
   }
 
-  .button-primary {
+  .upload-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .upload-actions .button {
     width: 100%;
   }
 

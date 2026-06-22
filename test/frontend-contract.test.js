@@ -10,6 +10,8 @@ const html = fs.readFileSync(
 
 test("页面以上传截图为唯一主操作", () => {
   assert.match(html, /id="uploadButton"/);
+  assert.match(html, /id="pasteButton"/);
+  assert.match(html, /Ctrl\+V/);
   assert.match(html, /id="dropzone"/);
   assert.doesNotMatch(html, /id="baseUrl"/);
   assert.doesNotMatch(html, /fetch-url/);

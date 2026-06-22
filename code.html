@@ -45,7 +45,13 @@
             </div>
           </div>
 
-          <div id="dropzone" class="dropzone" tabindex="0" role="button">
+          <div
+            id="dropzone"
+            class="dropzone"
+            tabindex="0"
+            role="group"
+            aria-label="截图上传与粘贴区域"
+          >
             <input
               id="fileInput"
               type="file"
@@ -55,13 +61,23 @@
             <div class="dropzone-copy">
               <span class="upload-glyph" aria-hidden="true">↑</span>
               <div>
-                <strong>拖入截图，或直接粘贴</strong>
-                <span id="selectedFile">尚未选择图片</span>
+                <strong>直接粘贴、拖入或选择截图</strong>
+                <span id="selectedFile">按 Ctrl+V 粘贴剪贴板图片</span>
               </div>
             </div>
-            <button id="uploadButton" class="button button-primary" type="button">
-              选择并上传
-            </button>
+            <div class="upload-actions">
+              <button
+                id="pasteButton"
+                class="button button-secondary"
+                type="button"
+                aria-keyshortcuts="Control+V Meta+V"
+              >
+                粘贴截图 <kbd>Ctrl+V</kbd>
+              </button>
+              <button id="uploadButton" class="button button-primary" type="button">
+                选择文件
+              </button>
+            </div>
           </div>
 
           <div id="uploadFeedback" class="upload-feedback" aria-live="polite">

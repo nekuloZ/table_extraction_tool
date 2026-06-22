@@ -302,7 +302,9 @@ async function uploadFile(file) {
   }
 
   state.uploading = true;
+  $("dropzone").classList.remove("is-paste-ready");
   $("uploadButton").disabled = true;
+  $("pasteButton").disabled = true;
   $("selectedFile").textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
   setUploadStatus("busy", "正在上传原图", "随后进行整图 OCR");
   const formData = new FormData();
@@ -326,6 +328,7 @@ async function uploadFile(file) {
   } finally {
     state.uploading = false;
     $("uploadButton").disabled = false;
+    $("pasteButton").disabled = false;
     $("fileInput").value = "";
   }
 }
@@ -374,15 +377,60 @@ $("refreshButton").addEventListener("click", loadHistory);
 
 const dropzone = $("dropzone");
 const fileInput = $("fileInput");
+const pasteButton = $("pasteButton");
+
+function clipboardFile(blob) {
+  const extension = blob.type === "image/jpeg" ? "jpg" : "png";
+  return new File([blob], `clipboard-${Date.now()}.${extension}`, {
+    type: blob.type,
+  });
+}
+
+function waitForPaste() {
+  dropzone.classList.add("is-paste-ready");
+  pasteButton.focus();
+  setUploadStatus(
+    "busy",
+    "等待粘贴截图",
+    "现在按 Ctrl+V（Mac 请按 ⌘V）"
+  );
+}
+
+async function pasteFromClipboard() {
+  waitForPaste();
+  if (!navigator.clipboard?.read) return;
+
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const imageType = item.types.find((type) => type.startsWith("image/"));
+      if (!imageType) continue;
+      uploadFile(clipboardFile(await item.getType(imageType)));
+      return;
+    }
+    setUploadStatus("error", "剪贴板中没有图片", "请先复制截图");
+  } catch {
+    // HTTP 页面或浏览器权限限制时，保留 Ctrl+V 粘贴方式。
+  }
+}
+
 $("uploadButton").addEventListener("click", (event) => {
   event.stopPropagation();
   fileInput.click();
 });
-dropzone.addEventListener("click", () => fileInput.click());
+pasteButton.addEventListener("click", (event) => {
+  event.stopPropagation();
+  pasteFromClipboard();
+});
+dropzone.addEventListener("click", (event) => {
+  if (event.target.closest("button")) return;
+  dropzone.focus();
+  waitForPaste();
+});
 dropzone.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    fileInput.click();
+    waitForPaste();
   }
 });
 fileInput.addEventListener("change", () => uploadFile(fileInput.files[0]));
@@ -402,7 +450,14 @@ window.addEventListener("paste", (event) => {
   const imageItem = [...(event.clipboardData?.items || [])].find(
     (item) => item.kind === "file" && item.type.startsWith("image/")
   );
-  if (imageItem) uploadFile(imageItem.getAsFile());
+  if (imageItem) {
+    event.preventDefault();
+    uploadFile(imageItem.getAsFile());
+    return;
+  }
+  if (dropzone.classList.contains("is-paste-ready")) {
+    setUploadStatus("error", "剪贴板中没有图片", "请先复制截图");
+  }
 });
 
 $("historyList").addEventListener("dblclick", (event) => {
