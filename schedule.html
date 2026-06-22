@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="直播部门排班导入与维护，支持 Excel、CSV、粘贴和手工编辑。"
+      content="直播部门 24 小时可视化排班，支持拖动调整、复制、导入和快捷编辑。"
     />
     <title>排班表 · 经营快照台</title>
     <link rel="stylesheet" href="/styles.css" />
@@ -16,7 +16,7 @@
         <span class="brand-mark" aria-hidden="true">班</span>
         <div>
           <strong>直播排班表</strong>
-          <span>导入 · 校验 · 增删改查</span>
+          <span>全天安排一眼看清</span>
         </div>
       </div>
       <div class="topbar-actions">
@@ -28,101 +28,144 @@
     </header>
 
     <main class="schedule-workspace">
-      <section class="schedule-hero">
-        <div>
-          <p class="eyebrow">直播部门基础数据</p>
-          <h1>排班管理</h1>
-          <p>
-            每天导入一次排班，也可以逐条维护。连续且内容相同的小时段会自动合并。
-          </p>
+      <section class="schedule-commandbar" aria-label="排班操作">
+        <div class="schedule-title">
+          <p class="eyebrow">直播部门 · 当日排班</p>
+          <h1>24 小时排班</h1>
+          <p id="scheduleSummary">正在读取当天安排…</p>
         </div>
-        <div class="schedule-hero-actions">
+
+        <div class="date-stepper" aria-label="切换排班日期">
+          <button
+            id="previousDayButton"
+            class="quiet-icon-button"
+            type="button"
+            aria-label="前一天"
+          >
+            ‹
+          </button>
+          <label class="date-display">
+            <span id="dateWeekday">选择日期</span>
+            <input id="scheduleDate" type="date" />
+          </label>
+          <button
+            id="nextDayButton"
+            class="quiet-icon-button"
+            type="button"
+            aria-label="后一天"
+          >
+            ›
+          </button>
+          <button id="todayButton" class="text-button" type="button">今天</button>
+        </div>
+
+        <div class="schedule-primary-actions">
           <button id="importButton" class="button button-secondary" type="button">
-            导入排班
+            导入
           </button>
           <button id="addEntryButton" class="button button-primary" type="button">
-            新增排班
+            新增班次
           </button>
         </div>
       </section>
 
-      <section class="schedule-panel">
-        <div class="schedule-toolbar">
-          <label>
-            <span>排班日期</span>
-            <input id="scheduleDate" type="date" />
-          </label>
-          <label>
-            <span>直播间</span>
-            <select id="roomFilter">
-              <option value="">全部直播间</option>
-            </select>
-          </label>
-          <div id="scheduleSummary" class="schedule-summary">
-            正在读取排班…
-          </div>
+      <div
+        id="copyBanner"
+        class="copy-banner"
+        role="status"
+        aria-live="polite"
+        hidden
+      >
+        <div>
+          <strong>已复制班次</strong>
+          <span id="copyBannerText">点击任意直播间空白位置即可粘贴</span>
         </div>
+        <button id="cancelCopyButton" class="text-button" type="button">
+          取消复制
+        </button>
+      </div>
 
-        <div id="scheduleFeedback" class="inline-feedback" aria-live="polite"></div>
+      <div
+        id="scheduleFeedback"
+        class="inline-feedback schedule-feedback"
+        aria-live="polite"
+      ></div>
 
-        <div class="schedule-table-wrap">
-          <table class="schedule-table">
-            <thead>
-              <tr>
-                <th>时段</th>
-                <th>直播间</th>
-                <th>主播 / 交接顺序</th>
-                <th>直播账号</th>
-                <th>直播运营</th>
-                <th>备注</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody id="scheduleRows">
-              <tr>
-                <td colspan="7" class="empty-cell">正在读取排班…</td>
-              </tr>
-            </tbody>
-          </table>
+      <section id="scheduleTimeline" class="timeline-shell" aria-label="全天排班时间轴">
+        <div class="timeline-help">
+          <span>拖动卡片调整时间，拖动两侧改变时长</span>
+          <span>空白处点击新增，拖动可框选时段</span>
+        </div>
+        <div id="timelineScroller" class="timeline-scroller">
+          <div class="timeline-canvas">
+            <div class="timeline-corner">直播间</div>
+            <div id="timelineRuler" class="timeline-ruler" aria-hidden="true"></div>
+            <div id="scheduleLanes" class="schedule-lanes">
+              <div class="timeline-loading">正在读取排班…</div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
 
-    <dialog id="entryDialog" class="form-dialog">
+    <aside id="quickEditor" class="quick-editor" aria-hidden="true" inert>
       <form id="entryForm">
-        <div class="dialog-header">
+        <div class="quick-editor-header">
           <div>
-            <p class="eyebrow">排班记录</p>
-            <h2 id="entryDialogTitle">新增排班</h2>
+            <p class="eyebrow">班次详情</p>
+            <h2 id="entryEditorTitle">新增班次</h2>
           </div>
           <button
-            class="icon-button dialog-close"
+            id="closeEditorButton"
+            class="quiet-icon-button"
             type="button"
-            aria-label="关闭"
+            aria-label="关闭编辑面板"
           >
             ×
           </button>
         </div>
 
         <input id="entryId" type="hidden" />
-        <div class="form-grid">
-          <label>
-            <span>日期</span>
-            <input id="entryDate" type="date" required />
-          </label>
-          <label>
+        <input id="entryDate" type="hidden" />
+
+        <div class="quick-editor-body">
+          <label class="compact-field">
             <span>直播间</span>
-            <input id="entryRoom" type="text" required />
+            <input
+              id="entryRoom"
+              type="text"
+              list="roomOptions"
+              autocomplete="off"
+              required
+            />
+            <datalist id="roomOptions"></datalist>
           </label>
-          <label>
-            <span>开始时间</span>
-            <input id="entryStart" type="text" placeholder="14:00" required />
-          </label>
-          <label>
-            <span>结束时间</span>
-            <input id="entryEnd" type="text" placeholder="16:00 或 24:00" required />
-          </label>
-          <label class="form-span-2">
+
+          <div class="time-range-fields">
+            <label class="compact-field">
+              <span>开始</span>
+              <input
+                id="entryStart"
+                type="text"
+                inputmode="numeric"
+                placeholder="14:00"
+                required
+              />
+            </label>
+            <span aria-hidden="true">—</span>
+            <label class="compact-field">
+              <span>结束</span>
+              <input
+                id="entryEnd"
+                type="text"
+                inputmode="numeric"
+                placeholder="15:00"
+                required
+              />
+            </label>
+          </div>
+
+          <label class="compact-field">
             <span>主播 / 交接顺序</span>
             <input
               id="entryHosts"
@@ -130,30 +173,52 @@
               placeholder="曾广钰 / 卢家博"
             />
           </label>
-          <label>
-            <span>直播账号</span>
-            <input id="entryAccount" type="text" placeholder="大号" />
-          </label>
-          <label>
-            <span>直播运营</span>
-            <input id="entryOperator" type="text" placeholder="陈豪" />
-          </label>
-          <label class="form-span-2">
-            <span>备注</span>
-            <input id="entryNotes" type="text" />
-          </label>
+
+          <details class="optional-fields">
+            <summary>账号、运营与备注</summary>
+            <div>
+              <label class="compact-field">
+                <span>直播账号</span>
+                <input id="entryAccount" type="text" placeholder="大号" />
+              </label>
+              <label class="compact-field">
+                <span>直播运营</span>
+                <input id="entryOperator" type="text" placeholder="陈豪" />
+              </label>
+              <label class="compact-field">
+                <span>备注</span>
+                <input id="entryNotes" type="text" />
+              </label>
+            </div>
+          </details>
+
+          <div id="entryError" class="form-error" aria-live="polite"></div>
         </div>
-        <div id="entryError" class="form-error" aria-live="polite"></div>
-        <div class="dialog-actions">
-          <button class="button button-secondary dialog-close" type="button">
-            取消
-          </button>
-          <button class="button button-primary" type="submit">
-            保存排班
-          </button>
+
+        <div class="quick-editor-actions">
+          <div>
+            <button
+              id="copyEntryButton"
+              class="text-button"
+              type="button"
+              data-action="copy"
+            >
+              复制
+            </button>
+            <button
+              id="deleteEntryButton"
+              class="text-button danger-action"
+              type="button"
+              data-action="delete"
+            >
+              删除
+            </button>
+          </div>
+          <button class="button button-primary" type="submit">保存</button>
         </div>
       </form>
-    </dialog>
+    </aside>
+    <button id="editorScrim" class="editor-scrim" type="button" aria-label="关闭编辑面板"></button>
 
     <dialog id="importDialog" class="import-dialog">
       <div class="dialog-header">
@@ -161,13 +226,7 @@
           <p class="eyebrow">批量导入</p>
           <h2>导入排班表</h2>
         </div>
-        <button
-          class="icon-button import-close"
-          type="button"
-          aria-label="关闭"
-        >
-          ×
-        </button>
+        <button class="icon-button import-close" type="button" aria-label="关闭">×</button>
       </div>
 
       <div class="import-source-grid">
@@ -209,6 +268,7 @@
       </div>
     </dialog>
 
+    <script src="/schedule-timeline.js" defer></script>
     <script src="/schedule.js" defer></script>
   </body>
 </html>

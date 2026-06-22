@@ -11,13 +11,32 @@ const app = fs.readFileSync(
   path.join(__dirname, "..", "public", "schedule.js"),
   "utf8"
 );
+const timelinePath = path.join(
+  __dirname,
+  "..",
+  "public",
+  "schedule-timeline.js"
+);
 
-test("排班页面包含导入、预览和增删改查入口", () => {
+test("排班页面直接展示 24 小时时间轴和轻量编辑面板", () => {
   assert.match(html, /id="importButton"/);
-  assert.match(html, /id="addEntryButton"/);
+  assert.match(html, /id="scheduleTimeline"/);
+  assert.match(html, /id="timelineRuler"/);
+  assert.match(html, /id="scheduleLanes"/);
+  assert.match(html, /id="quickEditor"/);
+  assert.match(html, /id="previousDayButton"/);
+  assert.match(html, /id="nextDayButton"/);
   assert.match(html, /id="schedulePaste"/);
   assert.match(html, /accept="\.xlsx,\.csv"/);
   assert.match(html, /id="confirmImportButton"/);
-  assert.match(app, /data-action="edit"/);
+  assert.doesNotMatch(html, /id="roomFilter"/);
+  assert.doesNotMatch(html, /class="schedule-table"/);
+});
+
+test("排班时间轴支持拖动调整、复制和空白处新增", () => {
+  assert.equal(fs.existsSync(timelinePath), true);
+  assert.match(app, /pointerdown/);
+  assert.match(app, /data-action="copy"/);
+  assert.match(app, /createDraftAt/);
   assert.match(app, /data-action="delete"/);
 });

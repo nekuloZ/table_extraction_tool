@@ -52,6 +52,30 @@ test("手工新增排班并拒绝同直播间重叠时段", async () => {
   );
 });
 
+test("排班时长不能少于 30 分钟", async () => {
+  const service = createScheduleService({
+    repository: {
+      async findOverlap() {
+        return null;
+      },
+      async createEntry() {
+        throw new Error("不应写入数据库");
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-06-22",
+      roomName: "华强北1号直播间",
+      startMinute: 840,
+      endMinute: 869,
+      hostNames: "曾广钰",
+    }),
+    /至少 30 分钟/
+  );
+});
+
 test("导入按日期和直播间整体替换", async () => {
   const groups = [];
   const service = createScheduleService({

@@ -41,6 +41,9 @@ function normalizeEntry(input, { source = "manual" } = {}) {
   if (startMinute >= 1440 || endMinute <= startMinute) {
     throw scheduleError("结束时间必须晚于开始时间");
   }
+  if (endMinute - startMinute < 30) {
+    throw scheduleError("单场直播至少 30 分钟");
+  }
   const hostNames = Array.isArray(input.hostNames)
     ? [...new Set(input.hostNames.map((name) => String(name).trim()).filter(Boolean))]
     : splitHosts(input.hostNames);
