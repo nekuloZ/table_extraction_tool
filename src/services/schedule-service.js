@@ -24,9 +24,9 @@ function normalizeDate(value) {
   return text;
 }
 
-function normalizeMinute(value, name) {
+function normalizeMinute(value, name, maximum = 1440) {
   const minute = Number(value);
-  if (!Number.isInteger(minute) || minute < 0 || minute > 1440) {
+  if (!Number.isInteger(minute) || minute < 0 || minute > maximum) {
     throw scheduleError(`${name}无效`);
   }
   return minute;
@@ -36,13 +36,16 @@ function normalizeEntry(input, { source = "manual" } = {}) {
   const scheduleDate = normalizeDate(input.scheduleDate);
   const roomName = String(input.roomName || "").trim();
   const startMinute = normalizeMinute(input.startMinute, "开始时间");
-  const endMinute = normalizeMinute(input.endMinute, "结束时间");
+  const endMinute = normalizeMinute(input.endMinute, "结束时间", 2880);
   if (!roomName) throw scheduleError("请填写直播间名称");
   if (startMinute >= 1440 || endMinute <= startMinute) {
     throw scheduleError("结束时间必须晚于开始时间");
   }
   if (endMinute - startMinute < 30) {
     throw scheduleError("单场直播至少 30 分钟");
+  }
+  if (endMinute - startMinute > 1440) {
+    throw scheduleError("单场直播不能超过 24 小时");
   }
   const hostNames = Array.isArray(input.hostNames)
     ? [...new Set(input.hostNames.map((name) => String(name).trim()).filter(Boolean))]
@@ -64,6 +67,12 @@ function normalizeEntry(input, { source = "manual" } = {}) {
 function normalizeBusinessDate(value) {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   return String(value || "").slice(0, 10);
+}
+
+function addDays(value, days) {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function serializeEntry(row) {
@@ -241,6 +250,19 @@ function createScheduleService({ repository, now = () => new Date() }) {
       return (await repository.listEntries(date)).map(serializeEntry);
     },
 
+    async listWeek(startValue, roomValue) {
+      const startDate = normalizeDate(startValue);
+      const roomName = String(roomValue || "").trim();
+      if (!roomName) throw scheduleError("请选择直播间");
+      if (repository.findRoomByName && !(await repository.findRoomByName(roomName))) {
+        throw scheduleError("请选择已配置的直播间");
+      }
+      const endDate = addDays(startDate, 7);
+      return (
+        await repository.listWeekEntries(startDate, endDate, roomName)
+      ).map(serializeEntry);
+    },
+
     previewText(text) {
       if (!String(text || "").trim()) {
         throw scheduleError("请粘贴排班表内容");
@@ -318,6 +340,27 @@ function createScheduleService({ repository, now = () => new Date() }) {
         targetDate,
         count: entries.length,
         entries,
+      };
+    },
+
+    async copyWeek(input) {
+      const sourceStart = normalizeDate(input?.sourceStart);
+      const targetStart = normalizeDate(input?.targetStart);
+      if (sourceStart === targetStart) {
+        throw scheduleError("来源周和目标周不能相同");
+      }
+      if (targetStart !== addDays(sourceStart, 7)) {
+        throw scheduleError("目标周必须紧接来源周");
+      }
+      const rows = await repository.copyWeek(sourceStart, targetStart);
+      if (!rows.length) {
+        throw scheduleError("上一周没有可复制的排班");
+      }
+      return {
+        sourceStart,
+        targetStart,
+        count: rows.length,
+        entries: rows.map(serializeEntry),
       };
     },
   };

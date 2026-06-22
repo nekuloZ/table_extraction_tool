@@ -10,8 +10,34 @@
     <title>经营快照台</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body>
-    <header class="topbar">
+  <body class="workspace-body">
+    <div class="app-shell">
+      <aside class="app-sidebar">
+        <a class="sidebar-brand" href="/live-data">
+          <span class="brand-mark" aria-hidden="true">播</span>
+          <span>
+            <strong>直播工作台</strong>
+            <small>运营与数据</small>
+          </span>
+        </a>
+        <nav class="sidebar-nav" aria-label="直播模块导航">
+          <span class="sidebar-section-label">直播模块</span>
+          <a class="sidebar-link" href="/schedule">
+            <span aria-hidden="true">班</span>
+            直播排班
+          </a>
+          <a class="sidebar-link" href="/streamers">
+            <span aria-hidden="true">人</span>
+            主播管理
+          </a>
+          <a class="sidebar-link is-active" href="/live-data">
+            <span aria-hidden="true">数</span>
+            直播数据
+          </a>
+        </nav>
+      </aside>
+      <div class="app-content app-main-scroll">
+    <header class="topbar page-topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">数</span>
         <div>
@@ -20,10 +46,6 @@
         </div>
       </div>
       <div class="topbar-actions">
-        <nav class="topnav" aria-label="工作台导航">
-          <a class="topnav-link is-active" href="/">数据看板</a>
-          <a class="topnav-link" href="/schedule">排班表</a>
-        </nav>
         <label class="date-control">
           <span>查看日期</span>
           <input id="historyDate" type="date" />
@@ -213,5 +235,7 @@
     </dialog>
 
     <script src="/app.js" defer></script>
+      </div>
+    </div>
   </body>
 </html>

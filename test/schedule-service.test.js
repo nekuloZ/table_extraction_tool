@@ -76,6 +76,78 @@ test("排班时长不能少于 30 分钟", async () => {
   );
 });
 
+test("排班允许从当天晚上跨到次日凌晨", async () => {
+  const savedEntries = [];
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async findStreamersByNames() {
+        return [];
+      },
+      async findOverlap() {
+        return null;
+      },
+      async createEntry(entry) {
+        savedEntries.push(entry);
+        return {
+          id: 1,
+          schedule_date: entry.scheduleDate,
+          room_name: entry.roomName,
+          start_minute: entry.startMinute,
+          end_minute: entry.endMinute,
+          host_names: [],
+          source: entry.source,
+        };
+      },
+    },
+  });
+
+  const saved = await service.create({
+    scheduleDate: "2026-06-22",
+    roomName: "直播间 1",
+    startMinute: 1320,
+    endMinute: 1560,
+  });
+
+  assert.equal(saved.endMinute, 1560);
+  assert.equal(savedEntries[0].endMinute, 1560);
+});
+
+test("按周读取指定直播间并包含从前一天延续的班次", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async listWeekEntries(startDate, endDate, roomName) {
+        calls.push([startDate, endDate, roomName]);
+        return [
+          {
+            id: 1,
+            schedule_date: "2026-06-21",
+            room_name: roomName,
+            start_minute: 1380,
+            end_minute: 1560,
+            host_names: ["曾广钰"],
+          },
+        ];
+      },
+    },
+  });
+
+  const entries = await service.listWeek("2026-06-22", "直播间 1");
+
+  assert.equal(entries[0].endMinute, 1560);
+  assert.deepEqual(calls[0], [
+    "2026-06-22",
+    "2026-06-29",
+    "直播间 1",
+  ]);
+});
+
 test("导入按日期和直播间整体替换", async () => {
   const groups = [];
   const service = createScheduleService({
@@ -288,5 +360,53 @@ test("复制前一天会整体替换目标日期并保留班次内容", async ()
       targetDate: "2026-06-23",
     }),
     /不能相同/
+  );
+});
+
+test("复制上一周会整体替换目标周", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async copyWeek(sourceStart, targetStart) {
+        calls.push([sourceStart, targetStart]);
+        return [
+          {
+            id: 1,
+            schedule_date: targetStart,
+            room_name: "直播间 1",
+            start_minute: 600,
+            end_minute: 660,
+            host_names: [],
+          },
+        ];
+      },
+    },
+  });
+
+  const result = await service.copyWeek({
+    sourceStart: "2026-06-15",
+    targetStart: "2026-06-22",
+  });
+
+  assert.equal(result.count, 1);
+  assert.deepEqual(calls[0], ["2026-06-15", "2026-06-22"]);
+});
+
+test("复制上一周只接受紧接的下一周作为目标", async () => {
+  const service = createScheduleService({
+    repository: {
+      async copyWeek() {
+        throw new Error("不应调用仓库");
+      },
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      service.copyWeek({
+        sourceStart: "2026-06-15",
+        targetStart: "2026-06-23",
+      }),
+    /目标周必须紧接来源周/
   );
 });

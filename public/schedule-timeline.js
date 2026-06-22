@@ -68,6 +68,42 @@
     };
   }
 
+  function dateOffset(dateText, weekStart) {
+    const date = new Date(`${dateText}T12:00:00Z`);
+    const start = new Date(`${weekStart}T12:00:00Z`);
+    return Math.round((date - start) / 86_400_000);
+  }
+
+  function splitEntryForWeek(entry, weekStart) {
+    const startDay = dateOffset(entry.scheduleDate, weekStart);
+    const segments = [];
+    let remainingEnd = Number(entry.endMinute);
+    let dayOffset = 0;
+    let segmentStart = Number(entry.startMinute);
+
+    while (remainingEnd > dayOffset * DAY_MINUTES) {
+      const dayIndex = startDay + dayOffset;
+      const localEnd = Math.min(
+        DAY_MINUTES,
+        remainingEnd - dayOffset * DAY_MINUTES
+      );
+      if (dayIndex >= 0 && dayIndex < 7 && localEnd > segmentStart) {
+        segments.push({
+          ...entry,
+          dayIndex,
+          startMinute: segmentStart,
+          endMinute: localEnd,
+          continuation: dayOffset > 0,
+          segmentKey: `${entry.id}-${dayIndex}-${dayOffset}`,
+        });
+      }
+      dayOffset += 1;
+      segmentStart = 0;
+      if (dayOffset > 1) break;
+    }
+    return segments;
+  }
+
   return {
     DAY_MINUTES,
     MIN_DURATION,
@@ -78,5 +114,6 @@
     pointerMinute,
     resizeEntry,
     snapMinute,
+    splitEntryForWeek,
   };
 });

@@ -71,14 +71,15 @@ function parseTimeRange(value) {
   );
   if (!match) return null;
   const startMinute = timeToMinute(match[1], match[2]);
-  const endMinute = timeToMinute(match[3], match[4]);
+  let endMinute = timeToMinute(match[3], match[4]);
   if (
     startMinute === null ||
     endMinute === null ||
-    startMinute >= endMinute
+    startMinute === endMinute
   ) {
     return null;
   }
+  if (endMinute < startMinute) endMinute += 1440;
   return { startMinute, endMinute };
 }
 

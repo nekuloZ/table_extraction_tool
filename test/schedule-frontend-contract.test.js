@@ -18,41 +18,45 @@ const timelinePath = path.join(
   "schedule-timeline.js"
 );
 
-test("排班页面展示竖向时间轴、五个直播间列和轻量编辑面板", () => {
+test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
   assert.match(html, /id="importButton"/);
   assert.match(html, /id="scheduleTimeline"/);
   assert.match(html, /id="timeAxis"/);
-  assert.match(html, /id="roomHeaders"/);
-  assert.match(html, /id="roomColumns"/);
+  assert.match(html, /id="roomTabs"/);
+  assert.match(html, /id="weekHeaders"/);
+  assert.match(html, /id="dayColumns"/);
   assert.match(html, /id="quickEditor"/);
-  assert.match(html, /id="previousDayButton"/);
-  assert.match(html, /id="nextDayButton"/);
+  assert.match(html, /id="previousWeekButton"/);
+  assert.match(html, /id="nextWeekButton"/);
   assert.match(html, /id="schedulePaste"/);
   assert.match(html, /accept="\.xlsx,\.csv"/);
   assert.match(html, /id="confirmImportButton"/);
   assert.doesNotMatch(html, /id="roomFilter"/);
   assert.doesNotMatch(html, /class="schedule-table"/);
-  assert.match(app, /data-room-slot/);
-  assert.match(app, /data-action="rename-room"/);
+  assert.match(app, /splitEntryForWeek/);
+  assert.match(app, /data-room-name/);
 });
 
-test("排班时间轴支持拖动调整和空白处新增", () => {
+test("排班时间轴支持空白处新增和班次删除", () => {
   assert.equal(fs.existsSync(timelinePath), true);
   assert.match(app, /pointerdown/);
   assert.match(app, /createDraftAt/);
   assert.match(app, /data-action="delete"/);
 });
 
-test("排班使用统一直播间和主播字典，并按整天复制前一天", () => {
-  assert.match(html, /id="copyPreviousDayButton"/);
-  assert.match(html, /id="streamerManagerButton"/);
-  assert.match(html, /id="streamerDialog"/);
+test("排班使用统一直播间和主播字典，并可复制上一周", () => {
+  assert.match(html, /id="copyPreviousWeekButton"/);
   assert.match(html, /id="entryHosts"/);
   assert.match(app, /\/api\/schedules\/streamers/);
-  assert.match(app, /\/api\/schedules\/copy-day/);
+  assert.match(app, /\/api\/schedules\/week/);
   assert.match(app, /<select[^>]+data-field="roomName"/);
   assert.match(app, /class="preview-host-picker" data-field="hosts"/);
-  assert.doesNotMatch(html, /id="copyBanner"/);
-  assert.doesNotMatch(html, /id="copyEntryButton"/);
-  assert.doesNotMatch(app, /data-action="copy"/);
+  assert.doesNotMatch(html, /id="streamerDialog"/);
+});
+
+test("直播工作台使用左侧导航并提供三个子路由", () => {
+  assert.match(html, /class="app-sidebar"/);
+  assert.match(html, /href="\/schedule"/);
+  assert.match(html, /href="\/streamers"/);
+  assert.match(html, /href="\/live-data"/);
 });

@@ -8,36 +8,31 @@ const css = fs.readFileSync(
   "utf8"
 );
 
-test("五个直播间列自适应铺满可视宽度", () => {
+test("周一至周日七列自适应铺满可视宽度", () => {
   assert.match(
     css,
-    /\.timeline-canvas-vertical\s*\{[^}]*width:\s*100%/s
+    /\.weekly-timeline-canvas\s*\{[^}]*width:\s*100%/s
   );
   assert.match(
     css,
-    /\.room-headers\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s
+    /\.week-headers\s*\{[^}]*grid-template-columns:\s*repeat\(7,\s*minmax\(0,\s*1fr\)\)/s
   );
   assert.match(
     css,
-    /\.room-columns\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s
-  );
-});
-
-test("表头从网格首行开始且时间轴不产生内部纵向滚动", () => {
-  assert.match(
-    css,
-    /\.timeline-canvas-vertical \.timeline-corner\s*\{[^}]*top:\s*auto/s
-  );
-  assert.match(css, /\.room-headers\s*\{[^}]*top:\s*auto/s);
-  assert.match(
-    css,
-    /\.timeline-scroller\s*\{[^}]*overflow-y:\s*hidden/s
+    /\.day-columns\s*\{[^}]*grid-template-columns:\s*repeat\(7,\s*minmax\(0,\s*1fr\)\)/s
   );
 });
 
-test("首尾时间标签保持在时间轴可视范围内", () => {
-  assert.match(css, /\.time-tick:first-child span\s*\{/);
-  assert.match(css, /\.time-tick:last-child span\s*\{/);
+test("桌面周排班画布使用视口剩余高度完整显示 24 小时", () => {
+  assert.match(
+    css,
+    /\.schedule-page\s*\{[^}]*height:\s*100dvh/s
+  );
+  assert.match(
+    css,
+    /\.weekly-timeline-canvas\s*\{[^}]*--day-grid-height:\s*calc\(/s
+  );
+  assert.match(css, /\.day-column\s*\{[^}]*height:\s*var\(--day-grid-height\)/s);
 });
 
 test("移动端排班操作使用两列网格避免按钮裁切", () => {

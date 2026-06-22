@@ -45,22 +45,28 @@ docker compose ps
 
 ### 排班表
 
-访问 `/schedule` 管理直播排班：
+直播模块使用统一左侧导航：
 
-- 左侧纵向展示 24 小时时间轴，横向固定五个直播间列
-- 直播间列名可行内修改，并同步该直播间已有排班
-- 每 15 分钟一条辅助线、每 30 分钟显示时间，支持 5 分钟精度调整
-- 可纵向拖动班次、拉伸起止时间
-- 点击空白处新增，点击班次使用轻量侧边编辑
-- 支持把前一天整日排班复制到当前日期后继续微调
-- 主播使用统一字典，可在排班页内新增、改名、停用和删除
-- 手工排班与导入预览中的直播间、主播均使用统一下拉选项
+- `/schedule`：直播排班
+- `/streamers`：主播管理
+- `/live-data`：直播数据
+
+排班页面按单个直播间查看一周：
+
+- 顶部用标签页切换五个可改名直播间，横向固定周一至周日七列
+- 纵向展示完整 24 小时，桌面端根据视口剩余高度压缩到一屏
+- 每 30 分钟显示时间刻度，点击空白处新增，点击班次使用轻量侧边编辑
+- 支持跨日班次，例如 `22:00-02:00`；次日显示“接上日”延续段
+- 支持复制上一周到当前周后继续微调
+- 主播使用统一字典，在独立主播管理页新增、改名、停用和删除
+- 手工排班与导入预览中的直播间、主播均使用统一选项
 - 支持粘贴 Excel 表格、上传 `.xlsx` 或 `.csv`，导入前提供可编辑预览
 - 导入会替换同一日期、同一直播间的已有排班
 
 排班 API：
 
 - `GET /api/schedules?date=YYYY-MM-DD`
+- `GET /api/schedules/week?start=YYYY-MM-DD&room=直播间名称`
 - `GET /api/schedules/rooms`
 - `PUT /api/schedules/rooms/:slot`
 - `GET /api/schedules/streamers`
@@ -68,6 +74,7 @@ docker compose ps
 - `PUT /api/schedules/streamers/:id`
 - `DELETE /api/schedules/streamers/:id`
 - `POST /api/schedules/copy-day`
+- `POST /api/schedules/copy-week`
 - `POST /api/schedules/preview-text`
 - `POST /api/schedules/preview-file`
 - `POST /api/schedules/import`

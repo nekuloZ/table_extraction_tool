@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="管理直播排班使用的主播字典。" />
+    <title>主播管理 · 直播工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="workspace-body">
+    <div class="app-shell">
+      <aside class="app-sidebar">
+        <a class="sidebar-brand" href="/live-data">
+          <span class="brand-mark" aria-hidden="true">播</span>
+          <span>
+            <strong>直播工作台</strong>
+            <small>运营与数据</small>
+          </span>
+        </a>
+        <nav class="sidebar-nav" aria-label="直播模块导航">
+          <span class="sidebar-section-label">直播模块</span>
+          <a class="sidebar-link" href="/schedule">
+            <span aria-hidden="true">班</span>
+            直播排班
+          </a>
+          <a class="sidebar-link is-active" href="/streamers">
+            <span aria-hidden="true">人</span>
+            主播管理
+          </a>
+          <a class="sidebar-link" href="/live-data">
+            <span aria-hidden="true">数</span>
+            直播数据
+          </a>
+        </nav>
+      </aside>
+
+      <main class="app-content app-main-scroll">
+        <section class="management-page">
+          <header class="management-header">
+            <div>
+              <p class="eyebrow">直播模块 · 人员字典</p>
+              <h1>主播管理</h1>
+              <p>排班与导入统一使用已启用的主播，避免同名和错字。</p>
+            </div>
+          </header>
+
+          <form id="streamerForm" class="streamer-create-form management-create-form">
+            <label>
+              <span>主播姓名</span>
+              <input
+                id="streamerName"
+                name="name"
+                maxlength="40"
+                autocomplete="off"
+                placeholder="输入主播姓名"
+                required
+              />
+            </label>
+            <button class="button button-primary" type="submit">新增主播</button>
+          </form>
+
+          <div
+            id="streamerFeedback"
+            class="inline-feedback streamer-feedback"
+            aria-live="polite"
+          ></div>
+          <section class="management-list-shell">
+            <div class="management-list-heading">
+              <div>
+                <h2>主播列表</h2>
+                <p>已用于排班的主播不能删除，可改为停用。</p>
+              </div>
+              <span id="streamerCount" class="count-badge">0</span>
+            </div>
+            <div id="streamerList" class="streamer-list management-streamer-list">
+              <div class="timeline-loading">正在读取主播…</div>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+    <script src="/streamers.js" defer></script>
+  </body>
+</html>

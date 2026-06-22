@@ -32,7 +32,7 @@ const MIGRATIONS = [
       start_minute SMALLINT NOT NULL
         CHECK (start_minute >= 0 AND start_minute < 1440),
       end_minute SMALLINT NOT NULL
-        CHECK (end_minute > 0 AND end_minute <= 1440),
+        CHECK (end_minute > 0 AND end_minute <= 2880),
       host_names JSONB NOT NULL DEFAULT '[]'::jsonb,
       account_name TEXT,
       operator_name TEXT,
@@ -103,6 +103,25 @@ const MIGRATIONS = [
     CROSS JOIN LATERAL jsonb_array_elements_text(host_names) AS host(value)
     WHERE BTRIM(host.value) <> ''
     ON CONFLICT DO NOTHING
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'schedule_entries'::regclass
+          AND conname = 'schedule_entries_end_minute_check'
+          AND pg_get_constraintdef(oid) LIKE '%2880%'
+      ) THEN
+        ALTER TABLE schedule_entries
+          DROP CONSTRAINT IF EXISTS schedule_entries_end_minute_check;
+        ALTER TABLE schedule_entries
+          ADD CONSTRAINT schedule_entries_end_minute_check
+          CHECK (end_minute > 0 AND end_minute <= 2880);
+      END IF;
+    END
+    $migration$
   `,
 ];
 

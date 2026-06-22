@@ -34,6 +34,13 @@ test("解析全角时间并支持 24:00", () => {
   });
 });
 
+test("解析跨日时段时将结束时间延伸到次日", () => {
+  assert.deepEqual(parseTimeRange("22:00-2:00"), {
+    startMinute: 1320,
+    endMinute: 1560,
+  });
+});
+
 test("解析粘贴排班并合并连续相同时段", async () => {
   const result = await parseScheduleText(pastedSchedule);
 

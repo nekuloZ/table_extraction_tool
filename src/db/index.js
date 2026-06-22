@@ -327,6 +327,25 @@ function createScheduleRepository(pool) {
       return result.rows;
     },
 
+    async listWeekEntries(startDate, endDate, roomName) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM schedule_entries
+          WHERE room_name = $3
+            AND (
+              schedule_date + start_minute * INTERVAL '1 minute'
+            ) < $2::date
+            AND (
+              schedule_date + end_minute * INTERVAL '1 minute'
+            ) > $1::date
+          ORDER BY schedule_date, start_minute, end_minute, id
+        `,
+        [startDate, endDate, roomName]
+      );
+      return result.rows;
+    },
+
     async getEntry(id) {
       const result = await pool.query(
         "SELECT * FROM schedule_entries WHERE id = $1 LIMIT 1",
@@ -340,12 +359,19 @@ function createScheduleRepository(pool) {
         `
           SELECT *
           FROM schedule_entries
-          WHERE schedule_date = $1
-            AND room_name = $2
-            AND start_minute < $4
-            AND end_minute > $3
+          WHERE room_name = $2
+            AND (
+              schedule_date + start_minute * INTERVAL '1 minute'
+            ) < (
+              $1::date + $4 * INTERVAL '1 minute'
+            )
+            AND (
+              schedule_date + end_minute * INTERVAL '1 minute'
+            ) > (
+              $1::date + $3 * INTERVAL '1 minute'
+            )
             AND ($5::bigint IS NULL OR id <> $5)
-          ORDER BY start_minute
+          ORDER BY schedule_date, start_minute
           LIMIT 1
         `,
         [
@@ -505,6 +531,65 @@ function createScheduleRepository(pool) {
             RETURNING *
           `,
           [sourceDate, targetDate]
+        );
+        await client.query("COMMIT");
+        return copied.rows;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async copyWeek(sourceStart, targetStart) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const sourceEnd = await client.query(
+          "SELECT ($1::date + INTERVAL '7 days')::date AS value",
+          [sourceStart]
+        );
+        const targetEnd = await client.query(
+          "SELECT ($1::date + INTERVAL '7 days')::date AS value",
+          [targetStart]
+        );
+        const source = await client.query(
+          `
+            SELECT 1
+            FROM schedule_entries
+            WHERE schedule_date >= $1 AND schedule_date < $2
+            LIMIT 1
+          `,
+          [sourceStart, sourceEnd.rows[0].value]
+        );
+        if (!source.rows.length) {
+          await client.query("ROLLBACK");
+          return [];
+        }
+        await client.query(
+          `
+            DELETE FROM schedule_entries
+            WHERE schedule_date >= $1 AND schedule_date < $2
+          `,
+          [targetStart, targetEnd.rows[0].value]
+        );
+        const copied = await client.query(
+          `
+            INSERT INTO schedule_entries (
+              schedule_date, room_name, start_minute, end_minute,
+              host_names, account_name, operator_name, notes, source
+            )
+            SELECT
+              schedule_date + ($2::date - $1::date),
+              room_name, start_minute, end_minute,
+              host_names, account_name, operator_name, notes, 'manual'
+            FROM schedule_entries
+            WHERE schedule_date >= $1 AND schedule_date < $3
+            ORDER BY schedule_date, room_name, start_minute, id
+            RETURNING *
+          `,
+          [sourceStart, targetStart, sourceEnd.rows[0].value]
         );
         await client.query("COMMIT");
         return copied.rows;

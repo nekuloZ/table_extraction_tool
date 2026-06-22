@@ -43,6 +43,11 @@ function createApp({
     "..",
     "schedule.html"
   );
+  const streamersPagePath = path.resolve(
+    __dirname,
+    "..",
+    "streamers.html"
+  );
   app.use(express.static(publicDir));
   app.get("/", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
@@ -52,6 +57,12 @@ function createApp({
   });
   app.get(["/schedule", "/schedule.html"], (req, res) => {
     res.sendFile(schedulePagePath, { dotfiles: "allow" });
+  });
+  app.get(["/streamers", "/streamers.html"], (req, res) => {
+    res.sendFile(streamersPagePath, { dotfiles: "allow" });
+  });
+  app.get("/live-data", (req, res) => {
+    res.sendFile(pagePath, { dotfiles: "allow" });
   });
 
   app.use((error, req, res, next) => {

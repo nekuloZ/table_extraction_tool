@@ -119,3 +119,45 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
 
   assert.equal(calls.at(-1)[0], "copy-day");
 });
+
+test("排班 API 支持按周和直播间读取", async () => {
+  const calls = [];
+  const service = {
+    async listWeek(startDate, roomName) {
+      calls.push([startDate, roomName]);
+      return [{ id: 1, roomName }];
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/week?start=2026-06-22&room=直播间%201")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data[0].id, 1));
+
+  assert.deepEqual(calls[0], ["2026-06-22", "直播间 1"]);
+});
+
+test("排班 API 支持复制上一周", async () => {
+  const service = {
+    async copyWeek(input) {
+      return { count: 8, ...input };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .post("/api/schedules/copy-week")
+    .send({
+      sourceStart: "2026-06-15",
+      targetStart: "2026-06-22",
+    })
+    .expect(201)
+    .expect(({ body }) => assert.equal(body.data.count, 8));
+});

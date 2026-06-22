@@ -64,6 +64,16 @@ function createSchedulesRouter({ service }) {
     }
   });
 
+  router.get("/week", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listWeek(req.query.start, req.query.room),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });
@@ -106,6 +116,16 @@ function createSchedulesRouter({ service }) {
     try {
       res.status(201).json({
         data: await service.copyDay(req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/copy-week", async (req, res, next) => {
+    try {
+      res.status(201).json({
+        data: await service.copyWeek(req.body),
       });
     } catch (error) {
       next(error);

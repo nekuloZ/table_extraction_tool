@@ -5,107 +5,130 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="直播部门 24 小时可视化排班，支持统一直播间、主播管理、整日复制和导入。"
+      content="按直播间查看周一至周日排班，支持跨日直播、导入和快捷编辑。"
     />
-    <title>排班表 · 经营快照台</title>
+    <title>直播排班 · 直播工作台</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">班</span>
-        <div>
-          <strong>直播排班表</strong>
-          <span>全天安排一眼看清</span>
-        </div>
-      </div>
-      <div class="topbar-actions">
-        <nav class="topnav" aria-label="工作台导航">
-          <a class="topnav-link" href="/">数据看板</a>
-          <a class="topnav-link is-active" href="/schedule">排班表</a>
-        </nav>
-      </div>
-    </header>
-
-    <main class="schedule-workspace">
-      <section class="schedule-commandbar" aria-label="排班操作">
-        <div class="schedule-title">
-          <p class="eyebrow">直播部门 · 当日排班</p>
-          <h1>24 小时排班</h1>
-          <p id="scheduleSummary">正在读取当天安排…</p>
-        </div>
-
-        <div class="date-stepper" aria-label="切换排班日期">
-          <button
-            id="previousDayButton"
-            class="quiet-icon-button"
-            type="button"
-            aria-label="前一天"
-          >
-            ‹
-          </button>
-          <label class="date-display">
-            <span id="dateWeekday">选择日期</span>
-            <input id="scheduleDate" type="date" />
-          </label>
-          <button
-            id="nextDayButton"
-            class="quiet-icon-button"
-            type="button"
-            aria-label="后一天"
-          >
-            ›
-          </button>
-          <button id="todayButton" class="text-button" type="button">今天</button>
-        </div>
-
-        <div class="schedule-primary-actions">
-          <button
-            id="streamerManagerButton"
-            class="button button-secondary"
-            type="button"
-          >
+  <body class="workspace-body schedule-body">
+    <div class="app-shell">
+      <aside class="app-sidebar">
+        <a class="sidebar-brand" href="/live-data">
+          <span class="brand-mark" aria-hidden="true">播</span>
+          <span>
+            <strong>直播工作台</strong>
+            <small>运营与数据</small>
+          </span>
+        </a>
+        <nav class="sidebar-nav" aria-label="直播模块导航">
+          <span class="sidebar-section-label">直播模块</span>
+          <a class="sidebar-link is-active" href="/schedule">
+            <span aria-hidden="true">班</span>
+            直播排班
+          </a>
+          <a class="sidebar-link" href="/streamers">
+            <span aria-hidden="true">人</span>
             主播管理
-          </button>
+          </a>
+          <a class="sidebar-link" href="/live-data">
+            <span aria-hidden="true">数</span>
+            直播数据
+          </a>
+        </nav>
+      </aside>
+
+      <main class="app-content schedule-page">
+        <header class="schedule-page-header">
+          <div class="schedule-title">
+            <p class="eyebrow">直播模块 · 周排班</p>
+            <h1>直播排班</h1>
+            <p id="scheduleSummary">正在读取本周安排…</p>
+          </div>
+
+          <div class="week-stepper" aria-label="切换排班周">
+            <button
+              id="previousWeekButton"
+              class="quiet-icon-button"
+              type="button"
+              aria-label="上一周"
+            >‹</button>
+            <label class="week-display">
+              <span id="weekLabel">选择周</span>
+              <input id="weekDate" type="date" />
+            </label>
+            <button
+              id="nextWeekButton"
+              class="quiet-icon-button"
+              type="button"
+              aria-label="下一周"
+            >›</button>
+            <button id="currentWeekButton" class="text-button" type="button">
+              本周
+            </button>
+          </div>
+
+          <div class="schedule-primary-actions">
+            <button
+              id="copyPreviousWeekButton"
+              class="button button-secondary"
+              type="button"
+            >复制上周</button>
+            <button id="importButton" class="button button-secondary" type="button">
+              导入
+            </button>
+            <button id="addEntryButton" class="button button-primary" type="button">
+              新增班次
+            </button>
+          </div>
+        </header>
+
+        <section class="room-tabbar" aria-label="切换直播间">
+          <div id="roomTabs" class="room-tabs" role="tablist"></div>
           <button
-            id="copyPreviousDayButton"
-            class="button button-secondary"
+            id="renameRoomButton"
+            class="text-button"
             type="button"
-          >
-            复制前一天
-          </button>
-          <button id="importButton" class="button button-secondary" type="button">
-            导入
-          </button>
-          <button id="addEntryButton" class="button button-primary" type="button">
-            新增班次
-          </button>
-        </div>
-      </section>
+          >修改名称</button>
+          <form id="roomRenameForm" class="active-room-rename" hidden>
+            <input
+              id="activeRoomName"
+              maxlength="40"
+              aria-label="直播间新名称"
+              required
+            />
+            <button class="text-button" type="submit">保存</button>
+            <button
+              id="cancelRoomRenameButton"
+              class="text-button"
+              type="button"
+            >取消</button>
+          </form>
+        </section>
 
-      <div
-        id="scheduleFeedback"
-        class="inline-feedback schedule-feedback"
-        aria-live="polite"
-      ></div>
+        <div
+          id="scheduleFeedback"
+          class="inline-feedback schedule-feedback"
+          aria-live="polite"
+        ></div>
 
-      <section id="scheduleTimeline" class="timeline-shell" aria-label="全天排班时间轴">
-        <div class="timeline-help">
-          <span>纵向是时间，横向固定 5 个直播间</span>
-          <span>15 分钟细刻度 · 5 分钟吸附 · 最短 30 分钟</span>
-        </div>
-        <div id="timelineScroller" class="timeline-scroller">
-          <div class="timeline-canvas timeline-canvas-vertical">
-            <div class="timeline-corner">时间</div>
-            <div id="roomHeaders" class="room-headers" aria-label="直播间列"></div>
-            <div id="timeAxis" class="time-axis" aria-hidden="true"></div>
-            <div id="roomColumns" class="room-columns">
-              <div class="timeline-loading">正在读取排班…</div>
+        <section id="scheduleTimeline" class="timeline-shell weekly-timeline-shell" aria-label="本周排班时间轴">
+          <div class="timeline-help">
+            <span>横向周一至周日 · 当前仅显示一个直播间</span>
+            <span>结束早于开始时自动按次日 · 最短 30 分钟</span>
+          </div>
+          <div id="timelineScroller" class="timeline-scroller weekly-timeline-scroller">
+            <div class="weekly-timeline-canvas">
+              <div class="timeline-corner">时间</div>
+              <div id="weekHeaders" class="week-headers" aria-label="本周日期"></div>
+              <div id="timeAxis" class="time-axis" aria-hidden="true"></div>
+              <div id="dayColumns" class="day-columns">
+                <div class="timeline-loading">正在读取排班…</div>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
 
     <aside id="quickEditor" class="quick-editor" aria-hidden="true" inert>
       <form id="entryForm">
@@ -119,46 +142,31 @@
             class="quiet-icon-button"
             type="button"
             aria-label="关闭编辑面板"
-          >
-            ×
-          </button>
+          >×</button>
         </div>
 
         <input id="entryId" type="hidden" />
-        <input id="entryDate" type="hidden" />
-
         <div class="quick-editor-body">
           <label class="compact-field">
-            <span>直播间</span>
-            <select
-              id="entryRoom"
-              required
-            ></select>
+            <span>日期</span>
+            <input id="entryDate" type="date" required />
           </label>
-
+          <label class="compact-field">
+            <span>直播间</span>
+            <select id="entryRoom" required></select>
+          </label>
           <div class="time-range-fields">
             <label class="compact-field">
               <span>开始</span>
-              <input
-                id="entryStart"
-                type="text"
-                inputmode="numeric"
-                placeholder="14:00"
-                required
-              />
+              <input id="entryStart" inputmode="numeric" placeholder="22:00" required />
             </label>
             <span aria-hidden="true">—</span>
             <label class="compact-field">
               <span>结束</span>
-              <input
-                id="entryEnd"
-                type="text"
-                inputmode="numeric"
-                placeholder="15:00"
-                required
-              />
+              <input id="entryEnd" inputmode="numeric" placeholder="02:00" required />
             </label>
           </div>
+          <p class="field-help">结束时间早于开始时间时，自动识别为次日结束。</p>
 
           <div class="compact-field">
             <span>主播 / 交接顺序</span>
@@ -167,11 +175,7 @@
                 <span id="entryHostsLabel">选择主播</span>
                 <span aria-hidden="true">⌄</span>
               </summary>
-              <div
-                id="entryHosts"
-                class="host-picker-options"
-                aria-label="选择主播"
-              ></div>
+              <div id="entryHosts" class="host-picker-options" aria-label="选择主播"></div>
             </details>
           </div>
 
@@ -192,21 +196,16 @@
               </label>
             </div>
           </details>
-
           <div id="entryError" class="form-error" aria-live="polite"></div>
         </div>
 
         <div class="quick-editor-actions">
-          <div>
-            <button
-              id="deleteEntryButton"
-              class="text-button danger-action"
-              type="button"
-              data-action="delete"
-            >
-              删除
-            </button>
-          </div>
+          <button
+            id="deleteEntryButton"
+            class="text-button danger-action"
+            type="button"
+            data-action="delete"
+          >删除</button>
           <button class="button button-primary" type="submit">保存</button>
         </div>
       </form>
@@ -221,15 +220,10 @@
         </div>
         <button class="icon-button import-close" type="button" aria-label="关闭">×</button>
       </div>
-
       <div class="import-source-grid">
         <section>
           <h3>粘贴 Excel 表格</h3>
-          <textarea
-            id="schedulePaste"
-            rows="10"
-            placeholder="从 Excel 复制后直接粘贴到这里…"
-          ></textarea>
+          <textarea id="schedulePaste" rows="10" placeholder="从 Excel 复制后直接粘贴到这里…"></textarea>
           <button id="previewPasteButton" class="button button-secondary" type="button">
             解析粘贴内容
           </button>
@@ -245,62 +239,14 @@
           </button>
         </section>
       </div>
-
       <div id="importMessages" class="import-messages" aria-live="polite"></div>
       <div id="importPreview" class="import-preview">
         <div class="empty-state">解析后将在这里预览排班</div>
       </div>
-
       <div class="dialog-actions">
-        <button class="button button-secondary import-close" type="button">
-          取消
-        </button>
+        <button class="button button-secondary import-close" type="button">取消</button>
         <button id="confirmImportButton" class="button button-primary" type="button" disabled>
           确认导入并替换
-        </button>
-      </div>
-    </dialog>
-
-    <dialog id="streamerDialog" class="streamer-dialog">
-      <div class="dialog-header">
-        <div>
-          <p class="eyebrow">人员字典</p>
-          <h2>主播管理</h2>
-          <p>排班和导入只使用这里已启用的主播。</p>
-        </div>
-        <button
-          class="icon-button streamer-close"
-          type="button"
-          aria-label="关闭主播管理"
-        >×</button>
-      </div>
-
-      <form id="streamerForm" class="streamer-create-form">
-        <label>
-          <span>主播姓名</span>
-          <input
-            id="streamerName"
-            name="name"
-            maxlength="40"
-            autocomplete="off"
-            required
-          />
-        </label>
-        <button class="button button-primary" type="submit">新增主播</button>
-      </form>
-
-      <div
-        id="streamerFeedback"
-        class="inline-feedback streamer-feedback"
-        aria-live="polite"
-      ></div>
-      <div id="streamerList" class="streamer-list">
-        <div class="timeline-loading">正在读取主播…</div>
-      </div>
-
-      <div class="dialog-actions">
-        <button class="button button-secondary streamer-close" type="button">
-          完成
         </button>
       </div>
     </dialog>

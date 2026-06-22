@@ -34,3 +34,11 @@ test("不通过静态目录公开服务端源码", async () => {
 
   assert.equal(response.status, 404);
 });
+
+test("直播模块提供排班、主播和直播数据子路由", async () => {
+  const app = createApp({ config: { trustProxy: false } });
+
+  await request(app).get("/schedule").expect(200);
+  await request(app).get("/streamers").expect(200);
+  await request(app).get("/live-data").expect(200);
+});
