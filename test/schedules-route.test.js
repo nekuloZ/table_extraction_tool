@@ -72,3 +72,50 @@ test("排班 API 支持读取五个直播间和行内改名", async () => {
       assert.equal(body.data.name, "华强北2号直播间");
     });
 });
+
+test("排班 API 支持主播 CRUD 和整日复制", async () => {
+  const calls = [];
+  const service = {
+    async listStreamers() {
+      return [{ id: 1, name: "曾广钰", isActive: true }];
+    },
+    async createStreamer(input) {
+      calls.push(["create-streamer", input]);
+      return { id: 2, ...input, isActive: true };
+    },
+    async updateStreamer(id, input) {
+      calls.push(["update-streamer", id, input]);
+      return { id: Number(id), ...input };
+    },
+    async removeStreamer(id) {
+      calls.push(["remove-streamer", id]);
+      return { id: Number(id) };
+    },
+    async copyDay(input) {
+      calls.push(["copy-day", input]);
+      return { count: 3, entries: [] };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app).get("/api/schedules/streamers").expect(200);
+  await request(app)
+    .post("/api/schedules/streamers")
+    .send({ name: "卢家博" })
+    .expect(201);
+  await request(app)
+    .put("/api/schedules/streamers/1")
+    .send({ name: "曾广钰", isActive: false })
+    .expect(200);
+  await request(app).delete("/api/schedules/streamers/2").expect(200);
+  await request(app)
+    .post("/api/schedules/copy-day")
+    .send({ sourceDate: "2026-06-22", targetDate: "2026-06-23" })
+    .expect(201)
+    .expect(({ body }) => assert.equal(body.data.count, 3));
+
+  assert.equal(calls.at(-1)[0], "copy-day");
+});

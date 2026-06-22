@@ -26,6 +26,44 @@ function createSchedulesRouter({ service }) {
     }
   });
 
+  router.get("/streamers", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listStreamers() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/streamers", async (req, res, next) => {
+    try {
+      res.status(201).json({
+        data: await service.createStreamer(req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put("/streamers/:id", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.updateStreamer(req.params.id, req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/streamers/:id", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.removeStreamer(req.params.id),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });
@@ -58,6 +96,16 @@ function createSchedulesRouter({ service }) {
     try {
       res.status(201).json({
         data: await service.importGroups(req.body.groups),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/copy-day", async (req, res, next) => {
+    try {
+      res.status(201).json({
+        data: await service.copyDay(req.body),
       });
     } catch (error) {
       next(error);

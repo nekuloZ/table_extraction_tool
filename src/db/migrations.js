@@ -83,6 +83,27 @@ const MIGRATIONS = [
     FROM generate_series(1, 5) AS slot
     ON CONFLICT (slot_index) DO NOTHING
   `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_streamers (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS schedule_streamers_name_lower_uidx
+    ON schedule_streamers (LOWER(name))
+  `,
+  `
+    INSERT INTO schedule_streamers (name)
+    SELECT DISTINCT BTRIM(host.value)
+    FROM schedule_entries
+    CROSS JOIN LATERAL jsonb_array_elements_text(host_names) AS host(value)
+    WHERE BTRIM(host.value) <> ''
+    ON CONFLICT DO NOTHING
+  `,
 ];
 
 module.exports = {

@@ -27,25 +27,6 @@
     };
   }
 
-  function copyEntryAt(entry, target) {
-    const duration = Number(entry.endMinute) - Number(entry.startMinute);
-    const startMinute = clamp(
-      snapMinute(target.startMinute),
-      0,
-      DAY_MINUTES - duration
-    );
-    return {
-      scheduleDate: target.scheduleDate,
-      roomName: target.roomName,
-      startMinute,
-      endMinute: startMinute + duration,
-      hostNames: [...(entry.hostNames || [])],
-      accountName: entry.accountName || "",
-      operatorName: entry.operatorName || "",
-      notes: entry.notes || "",
-    };
-  }
-
   function pointerMinute(clientY, rect) {
     if (!rect?.height) return 0;
     return snapMinute(((clientY - rect.top) / rect.height) * DAY_MINUTES);
@@ -92,7 +73,6 @@
     MIN_DURATION,
     SNAP_MINUTES,
     clamp,
-    copyEntryAt,
     entryLayout,
     moveEntry,
     pointerMinute,

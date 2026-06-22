@@ -167,6 +167,153 @@ function createScheduleRepository(pool) {
       }
     },
 
+    async listStreamers() {
+      const result = await pool.query(
+        `
+          SELECT id, name, is_active
+          FROM schedule_streamers
+          ORDER BY is_active DESC, name, id
+        `
+      );
+      return result.rows;
+    },
+
+    async getStreamer(id) {
+      const result = await pool.query(
+        `
+          SELECT id, name, is_active
+          FROM schedule_streamers
+          WHERE id = $1
+          LIMIT 1
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async findStreamerByName(name) {
+      const result = await pool.query(
+        `
+          SELECT id, name, is_active
+          FROM schedule_streamers
+          WHERE LOWER(name) = LOWER($1)
+          LIMIT 1
+        `,
+        [name]
+      );
+      return result.rows[0] || null;
+    },
+
+    async findStreamersByNames(names) {
+      if (!names.length) return [];
+      const result = await pool.query(
+        `
+          SELECT id, name, is_active
+          FROM schedule_streamers
+          WHERE LOWER(name) = ANY($1::text[])
+        `,
+        [names.map((name) => name.toLowerCase())]
+      );
+      return result.rows;
+    },
+
+    async createStreamer(streamer) {
+      const result = await pool.query(
+        `
+          INSERT INTO schedule_streamers (name, is_active)
+          VALUES ($1, $2)
+          RETURNING id, name, is_active
+        `,
+        [streamer.name, streamer.isActive]
+      );
+      return result.rows[0];
+    },
+
+    async updateStreamer(id, streamer, previousName) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        if (streamer.name !== previousName) {
+          await client.query(
+            `
+              UPDATE schedule_entries
+              SET
+                host_names = (
+                  SELECT COALESCE(
+                    jsonb_agg(
+                      to_jsonb(
+                        CASE
+                          WHEN LOWER(host.value) = LOWER($1) THEN $2
+                          ELSE host.value
+                        END
+                      )
+                      ORDER BY host.position
+                    ),
+                    '[]'::jsonb
+                  )
+                  FROM jsonb_array_elements_text(host_names)
+                    WITH ORDINALITY AS host(value, position)
+                ),
+                updated_at = NOW()
+              WHERE EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements_text(host_names) AS used(value)
+                WHERE LOWER(used.value) = LOWER($1)
+              )
+            `,
+            [previousName, streamer.name]
+          );
+        }
+        const result = await client.query(
+          `
+            UPDATE schedule_streamers
+            SET name = $1, is_active = $2, updated_at = NOW()
+            WHERE id = $3
+            RETURNING id, name, is_active
+          `,
+          [streamer.name, streamer.isActive, id]
+        );
+        await client.query("COMMIT");
+        return result.rows[0] || null;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async isStreamerUsed(id) {
+      const result = await pool.query(
+        `
+          SELECT 1
+          FROM schedule_streamers streamer
+          JOIN schedule_entries entry
+            ON EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(entry.host_names) AS host(value)
+              WHERE LOWER(host.value) = LOWER(streamer.name)
+            )
+          WHERE streamer.id = $1
+          LIMIT 1
+        `,
+        [id]
+      );
+      return Boolean(result.rows[0]);
+    },
+
+    async deleteStreamer(id) {
+      const result = await pool.query(
+        `
+          DELETE FROM schedule_streamers
+          WHERE id = $1
+          RETURNING id
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
     async listEntries(scheduleDate) {
       const result = await pool.query(
         `
@@ -314,6 +461,53 @@ function createScheduleRepository(pool) {
         }
         await client.query("COMMIT");
         return rows;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async copyDay(sourceDate, targetDate) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const source = await client.query(
+          `
+            SELECT *
+            FROM schedule_entries
+            WHERE schedule_date = $1
+            ORDER BY room_name, start_minute, end_minute, id
+          `,
+          [sourceDate]
+        );
+        if (!source.rows.length) {
+          await client.query("ROLLBACK");
+          return [];
+        }
+        await client.query(
+          "DELETE FROM schedule_entries WHERE schedule_date = $1",
+          [targetDate]
+        );
+        const copied = await client.query(
+          `
+            INSERT INTO schedule_entries (
+              schedule_date, room_name, start_minute, end_minute,
+              host_names, account_name, operator_name, notes, source
+            )
+            SELECT
+              $2, room_name, start_minute, end_minute,
+              host_names, account_name, operator_name, notes, 'manual'
+            FROM schedule_entries
+            WHERE schedule_date = $1
+            ORDER BY room_name, start_minute, end_minute, id
+            RETURNING *
+          `,
+          [sourceDate, targetDate]
+        );
+        await client.query("COMMIT");
+        return copied.rows;
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;

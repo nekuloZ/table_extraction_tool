@@ -50,14 +50,24 @@ docker compose ps
 - 左侧纵向展示 24 小时时间轴，横向固定五个直播间列
 - 直播间列名可行内修改，并同步该直播间已有排班
 - 每 15 分钟一条辅助线、每 30 分钟显示时间，支持 5 分钟精度调整
-- 可纵向拖动班次、拉伸起止时间、复制后点击空白位置粘贴
+- 可纵向拖动班次、拉伸起止时间
 - 点击空白处新增，点击班次使用轻量侧边编辑
+- 支持把前一天整日排班复制到当前日期后继续微调
+- 主播使用统一字典，可在排班页内新增、改名、停用和删除
+- 手工排班与导入预览中的直播间、主播均使用统一下拉选项
 - 支持粘贴 Excel 表格、上传 `.xlsx` 或 `.csv`，导入前提供可编辑预览
 - 导入会替换同一日期、同一直播间的已有排班
 
 排班 API：
 
 - `GET /api/schedules?date=YYYY-MM-DD`
+- `GET /api/schedules/rooms`
+- `PUT /api/schedules/rooms/:slot`
+- `GET /api/schedules/streamers`
+- `POST /api/schedules/streamers`
+- `PUT /api/schedules/streamers/:id`
+- `DELETE /api/schedules/streamers/:id`
+- `POST /api/schedules/copy-day`
 - `POST /api/schedules/preview-text`
 - `POST /api/schedules/preview-file`
 - `POST /api/schedules/import`

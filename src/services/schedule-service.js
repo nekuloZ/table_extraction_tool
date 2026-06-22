@@ -92,6 +92,29 @@ function serializeRoom(row) {
   };
 }
 
+function serializeStreamer(row) {
+  return {
+    id: Number(row.id),
+    name: String(row.name || ""),
+    isActive: Boolean(row.is_active ?? row.isActive),
+  };
+}
+
+function normalizeStreamer(input, { defaultActive = true } = {}) {
+  const name = String(input?.name || "").trim();
+  if (!name) throw scheduleError("主播名称不能为空");
+  if (name.length > 40) {
+    throw scheduleError("主播名称不能超过 40 个字符");
+  }
+  return {
+    name,
+    isActive:
+      input?.isActive === undefined
+        ? defaultActive
+        : Boolean(input.isActive),
+  };
+}
+
 function validateGroup(group) {
   const scheduleDate = normalizeDate(group.scheduleDate);
   const roomName = String(group.roomName || "").trim();
@@ -120,6 +143,36 @@ function validateGroup(group) {
 }
 
 function createScheduleService({ repository, now = () => new Date() }) {
+  async function validateReferences(entry, { allowedInactiveNames = [] } = {}) {
+    if (repository.findRoomByName) {
+      const room = await repository.findRoomByName(entry.roomName);
+      if (!room) {
+        throw scheduleError("请选择已配置的直播间");
+      }
+    }
+    if (entry.hostNames.length && repository.findStreamersByNames) {
+      const streamers = await repository.findStreamersByNames(entry.hostNames);
+      const activeNames = new Set(
+        streamers
+          .filter((streamer) => streamer.is_active ?? streamer.isActive)
+          .map((streamer) => String(streamer.name).toLowerCase())
+      );
+      const allowedNames = new Set(
+        allowedInactiveNames.map((name) => String(name).toLowerCase())
+      );
+      const invalidNames = entry.hostNames.filter(
+        (name) =>
+          !activeNames.has(name.toLowerCase()) &&
+          !allowedNames.has(name.toLowerCase())
+      );
+      if (invalidNames.length) {
+        throw scheduleError(
+          `主播未录入或已停用：${invalidNames.join("、")}`
+        );
+      }
+    }
+  }
+
   return {
     async listRooms() {
       return (await repository.listRooms()).map(serializeRoom);
@@ -144,6 +197,45 @@ function createScheduleService({ repository, now = () => new Date() }) {
       return serializeRoom(room);
     },
 
+    async listStreamers() {
+      return (await repository.listStreamers()).map(serializeStreamer);
+    },
+
+    async createStreamer(input) {
+      const streamer = normalizeStreamer(input);
+      const existing = await repository.findStreamerByName(streamer.name);
+      if (existing) throw scheduleError("主播名称已存在");
+      return serializeStreamer(await repository.createStreamer(streamer));
+    },
+
+    async updateStreamer(id, input) {
+      const existing = await repository.getStreamer(id);
+      if (!existing) throw scheduleError("主播不存在", 404);
+      const streamer = normalizeStreamer(input, {
+        defaultActive: Boolean(existing.is_active ?? existing.isActive),
+      });
+      const duplicate = await repository.findStreamerByName(streamer.name);
+      if (duplicate && Number(duplicate.id) !== Number(id)) {
+        throw scheduleError("主播名称已存在");
+      }
+      const updated = await repository.updateStreamer(
+        id,
+        streamer,
+        existing.name
+      );
+      if (!updated) throw scheduleError("主播不存在", 404);
+      return serializeStreamer(updated);
+    },
+
+    async removeStreamer(id) {
+      if (await repository.isStreamerUsed(id)) {
+        throw scheduleError("主播已用于排班，请停用而不是删除");
+      }
+      const removed = await repository.deleteStreamer(id);
+      if (!removed) throw scheduleError("主播不存在", 404);
+      return { id: Number(removed.id) };
+    },
+
     async listDay(scheduleDate = toShanghaiDate(now())) {
       const date = normalizeDate(scheduleDate);
       return (await repository.listEntries(date)).map(serializeEntry);
@@ -165,7 +257,11 @@ function createScheduleService({ repository, now = () => new Date() }) {
         throw scheduleError("没有可导入的排班数据");
       }
       const imported = [];
-      for (const group of groups.map(validateGroup)) {
+      for (const groupInput of groups) {
+        const group = validateGroup(groupInput);
+        for (const entry of group.entries) {
+          await validateReferences(entry);
+        }
         const rows = await repository.replaceGroup(group);
         imported.push({
           scheduleDate: group.scheduleDate,
@@ -178,6 +274,7 @@ function createScheduleService({ repository, now = () => new Date() }) {
 
     async create(input) {
       const entry = normalizeEntry(input);
+      await validateReferences(entry);
       const overlap = await repository.findOverlap(entry);
       if (overlap) {
         throw scheduleError("该直播间已有重叠排班");
@@ -189,6 +286,9 @@ function createScheduleService({ repository, now = () => new Date() }) {
       const existing = await repository.getEntry(id);
       if (!existing) throw scheduleError("排班记录不存在", 404);
       const entry = normalizeEntry(input);
+      await validateReferences(entry, {
+        allowedInactiveNames: serializeEntry(existing).hostNames,
+      });
       const overlap = await repository.findOverlap(entry, id);
       if (overlap) {
         throw scheduleError("该直播间已有重叠排班");
@@ -201,6 +301,25 @@ function createScheduleService({ repository, now = () => new Date() }) {
       if (!removed) throw scheduleError("排班记录不存在", 404);
       return { id: Number(removed.id) };
     },
+
+    async copyDay(input) {
+      const sourceDate = normalizeDate(input?.sourceDate);
+      const targetDate = normalizeDate(input?.targetDate);
+      if (sourceDate === targetDate) {
+        throw scheduleError("来源日期和目标日期不能相同");
+      }
+      const rows = await repository.copyDay(sourceDate, targetDate);
+      if (!rows.length) {
+        throw scheduleError("前一天没有可复制的排班");
+      }
+      const entries = rows.map(serializeEntry);
+      return {
+        sourceDate,
+        targetDate,
+        count: entries.length,
+        entries,
+      };
+    },
   };
 }
 
@@ -210,5 +329,6 @@ module.exports = {
   scheduleError,
   serializeEntry,
   serializeRoom,
+  serializeStreamer,
   validateGroup,
 };

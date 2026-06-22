@@ -3,9 +3,10 @@ const timeline = window.ScheduleTimeline;
 
 const state = {
   rooms: [],
+  streamers: [],
   entries: [],
   previewGroups: [],
-  copiedEntry: null,
+  previewHasErrors: false,
   drag: null,
   creation: null,
   initialScrollDone: false,
@@ -189,6 +190,57 @@ function renderRoomOptions(selectedName = "") {
     .join("");
 }
 
+function orderedStreamers(selectedNames = []) {
+  const selected = new Set(selectedNames);
+  const byName = new Map(state.streamers.map((streamer) => [streamer.name, streamer]));
+  return [
+    ...selectedNames.map(
+      (name) =>
+        byName.get(name) || {
+          id: `historical-${name}`,
+          name,
+          isActive: false,
+        }
+    ),
+    ...state.streamers.filter((streamer) => !selected.has(streamer.name)),
+  ];
+}
+
+function renderHostPicker(selectedNames = []) {
+  const selected = new Set(selectedNames);
+  $("entryHosts").innerHTML = orderedStreamers(selectedNames)
+    .map(
+      (streamer) => `
+        <label class="${streamer.isActive ? "" : "is-inactive"}">
+          <input
+            type="checkbox"
+            value="${escapeHtml(streamer.name)}"
+            ${selected.has(streamer.name) ? "checked" : ""}
+            ${streamer.isActive || selected.has(streamer.name) ? "" : "disabled"}
+          />
+          <span>${escapeHtml(streamer.name)}</span>
+          ${streamer.isActive ? "" : "<small>已停用</small>"}
+        </label>
+      `
+    )
+    .join("");
+  updateHostPickerLabel();
+  $("entryHostPicker").open = false;
+}
+
+function selectedHostNames() {
+  return [...$("entryHosts").querySelectorAll('input[type="checkbox"]:checked')].map(
+    (input) => input.value
+  );
+}
+
+function updateHostPickerLabel() {
+  const names = selectedHostNames();
+  $("entryHostsLabel").textContent = names.length
+    ? names.join(" → ")
+    : "选择主播";
+}
+
 function currentTimeMarker() {
   if ($("scheduleDate").value !== shanghaiDate()) return "";
   const minute = shanghaiMinute();
@@ -221,7 +273,6 @@ function renderCard(entry, roomIndex) {
         ${meta ? `<span class="schedule-card-meta">${escapeHtml(meta)}</span>` : ""}
       </div>
       <div class="schedule-card-actions">
-        <button type="button" data-action="copy" data-id="${entry.id}">复制</button>
         <button type="button" data-action="delete" data-id="${entry.id}">删除</button>
       </div>
       <button class="resize-handle resize-end" type="button" data-resize="end" aria-label="调整结束时间"></button>
@@ -299,11 +350,13 @@ async function loadSchedule() {
   setFeedback("正在读取排班…");
   closeEditor();
   try {
-    const [rooms, entries] = await Promise.all([
+    const [rooms, streamers, entries] = await Promise.all([
       api("/api/schedules/rooms"),
+      api("/api/schedules/streamers"),
       api(`/api/schedules?date=${encodeURIComponent($("scheduleDate").value)}`),
     ]);
     state.rooms = rooms;
+    state.streamers = streamers;
     state.entries = entries;
     renderSchedule();
     scrollTimelineToUsefulTime();
@@ -364,6 +417,162 @@ async function renameRoom(form) {
   }
 }
 
+function setStreamerFeedback(message, mode = "") {
+  const target = $("streamerFeedback");
+  target.className = `inline-feedback streamer-feedback${mode ? ` is-${mode}` : ""}`;
+  target.textContent = message;
+}
+
+function renderStreamerList() {
+  $("streamerList").innerHTML = state.streamers.length
+    ? state.streamers
+        .map(
+          (streamer) => `
+            <form class="streamer-row" data-streamer-id="${streamer.id}">
+              <label>
+                <span class="sr-only">主播姓名</span>
+                <input
+                  name="name"
+                  value="${escapeHtml(streamer.name)}"
+                  maxlength="40"
+                  required
+                />
+              </label>
+              <label class="streamer-status">
+                <input
+                  name="isActive"
+                  type="checkbox"
+                  ${streamer.isActive ? "checked" : ""}
+                />
+                <span>${streamer.isActive ? "已启用" : "已停用"}</span>
+              </label>
+              <div class="streamer-row-actions">
+                <button class="text-button" type="submit">保存</button>
+                <button
+                  class="text-button danger-action"
+                  type="button"
+                  data-action="delete-streamer"
+                >删除</button>
+              </div>
+            </form>
+          `
+        )
+        .join("")
+    : `
+      <div class="empty-state">
+        <strong>还没有主播</strong>
+        <span>在上方输入姓名后新增，随后即可用于排班。</span>
+      </div>
+    `;
+}
+
+async function createStreamer(event) {
+  event.preventDefault();
+  const button = event.submitter;
+  try {
+    button.disabled = true;
+    const streamer = await api("/api/schedules/streamers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("streamerName").value }),
+    });
+    state.streamers.push(streamer);
+    state.streamers.sort(
+      (left, right) =>
+        Number(right.isActive) - Number(left.isActive) ||
+        left.name.localeCompare(right.name, "zh-CN")
+    );
+    $("streamerForm").reset();
+    renderStreamerList();
+    setStreamerFeedback(`已新增主播“${streamer.name}”`, "success");
+  } catch (error) {
+    setStreamerFeedback(error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function updateStreamer(form) {
+  const id = Number(form.dataset.streamerId);
+  const button = form.querySelector('button[type="submit"]');
+  try {
+    button.disabled = true;
+    const streamer = await api(`/api/schedules/streamers/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: form.elements.name.value,
+        isActive: form.elements.isActive.checked,
+      }),
+    });
+    const index = state.streamers.findIndex((item) => item.id === id);
+    if (index >= 0) state.streamers[index] = streamer;
+    await loadSchedule();
+    renderStreamerList();
+    setStreamerFeedback(`已更新主播“${streamer.name}”`, "success");
+  } catch (error) {
+    setStreamerFeedback(error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deleteStreamer(form) {
+  const id = Number(form.dataset.streamerId);
+  const streamer = state.streamers.find((item) => item.id === id);
+  if (!streamer || !window.confirm(`删除主播“${streamer.name}”？`)) return;
+  try {
+    await api(`/api/schedules/streamers/${id}`, { method: "DELETE" });
+    state.streamers = state.streamers.filter((item) => item.id !== id);
+    renderStreamerList();
+    setStreamerFeedback(`已删除主播“${streamer.name}”`, "success");
+  } catch (error) {
+    setStreamerFeedback(error.message, "error");
+  }
+}
+
+function openStreamerManager() {
+  renderStreamerList();
+  setStreamerFeedback("");
+  $("streamerDialog").showModal();
+  setTimeout(() => $("streamerName").focus(), 0);
+}
+
+async function copyPreviousDay() {
+  const targetDate = $("scheduleDate").value;
+  const sourceDate = addDays(targetDate, -1);
+  if (
+    state.entries.length &&
+    !window.confirm(
+      `${targetDate} 已有 ${state.entries.length} 个班次。复制后会整体替换，是否继续？`
+    )
+  ) {
+    return;
+  }
+  const button = $("copyPreviousDayButton");
+  const originalText = button.textContent;
+  try {
+    button.disabled = true;
+    button.textContent = "复制中…";
+    const result = await api("/api/schedules/copy-day", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceDate, targetDate }),
+    });
+    state.initialScrollDone = false;
+    await loadSchedule();
+    setFeedback(
+      `已从 ${sourceDate} 复制 ${result.count} 个班次，可继续微调`,
+      "success"
+    );
+  } catch (error) {
+    setFeedback(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
 function showEditor() {
   $("quickEditor").classList.add("is-open");
   $("quickEditor").setAttribute("aria-hidden", "false");
@@ -388,15 +597,14 @@ function openEntryEditor(entry = null) {
   renderRoomOptions(selectedRoom);
   $("entryStart").value = minuteToTime(entry?.startMinute ?? 540);
   $("entryEnd").value = minuteToTime(entry?.endMinute ?? 600);
-  $("entryHosts").value = (entry?.hostNames || []).join(" / ");
+  renderHostPicker(entry?.hostNames || []);
   $("entryAccount").value = entry?.accountName || "";
   $("entryOperator").value = entry?.operatorName || "";
   $("entryNotes").value = entry?.notes || "";
   $("entryError").textContent = "";
-  $("copyEntryButton").hidden = !isExisting;
   $("deleteEntryButton").hidden = !isExisting;
   showEditor();
-  setTimeout(() => $("entryHosts").focus(), 180);
+  setTimeout(() => $("entryHostPicker").focus(), 180);
 }
 
 function createDraftAt(roomName, startMinute, endMinute = null) {
@@ -427,7 +635,7 @@ function editorPayload() {
     roomName: $("entryRoom").value,
     startMinute,
     endMinute,
-    hostNames: $("entryHosts").value,
+    hostNames: selectedHostNames(),
     accountName: $("entryAccount").value,
     operatorName: $("entryOperator").value,
     notes: $("entryNotes").value,
@@ -456,44 +664,6 @@ async function saveEntry(event) {
   } finally {
     submitButton.disabled = false;
     submitButton.textContent = "保存";
-  }
-}
-
-function renderCopyState() {
-  $("copyBanner").hidden = !state.copiedEntry;
-  if (!state.copiedEntry) return;
-  const duration =
-    state.copiedEntry.endMinute - state.copiedEntry.startMinute;
-  $("copyBannerText").textContent =
-    `${(state.copiedEntry.hostNames || []).join(" / ") || "未安排主播"} · ${duration} 分钟。点击任意直播间列空白处粘贴。`;
-}
-
-function copyEntry(entry) {
-  state.copiedEntry = { ...entry, hostNames: [...(entry.hostNames || [])] };
-  renderCopyState();
-  closeEditor();
-  setFeedback("班次已复制，请选择直播间和时间", "success");
-}
-
-async function pasteEntry(roomName, startMinute) {
-  if (!state.copiedEntry) return;
-  try {
-    const payload = timeline.copyEntryAt(state.copiedEntry, {
-      scheduleDate: $("scheduleDate").value,
-      roomName,
-      startMinute,
-    });
-    await api("/api/schedules", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    state.copiedEntry = null;
-    renderCopyState();
-    await loadSchedule();
-    setFeedback("班次已粘贴", "success");
-  } catch (error) {
-    setFeedback(`${error.message}，请选择其他空白时段`, "error");
   }
 }
 
@@ -653,10 +823,6 @@ async function finishColumnSelection() {
   state.creation = null;
   $("timelineSelection")?.remove();
   const start = Math.min(selection.startMinute, selection.currentMinute);
-  if (state.copiedEntry) {
-    await pasteEntry(selection.roomName, start);
-    return;
-  }
   const end = selection.moved
     ? Math.max(start + 30, Math.max(selection.startMinute, selection.currentMinute))
     : Math.min(1440, start + 60);
@@ -683,11 +849,66 @@ function renderImportMessages(result) {
   $("importMessages").innerHTML = messages.join("");
 }
 
+function importRoomOptions(selectedName) {
+  const matched = state.rooms.some((room) => room.name === selectedName);
+  return [
+    matched
+      ? ""
+      : `<option value="" selected>请选择（识别到：${escapeHtml(selectedName || "未知")}）</option>`,
+    ...state.rooms.map(
+      (room) =>
+        `<option value="${escapeHtml(room.name)}"${room.name === selectedName ? " selected" : ""}>${escapeHtml(room.name)}</option>`
+    ),
+  ].join("");
+}
+
+function importHostOptions(selectedNames = []) {
+  const selected = new Set(selectedNames);
+  const known = new Set(state.streamers.map((streamer) => streamer.name));
+  return orderedStreamers(selectedNames)
+    .filter((streamer) => streamer.isActive || selected.has(streamer.name))
+    .map((streamer) => {
+      const unknown = !known.has(streamer.name);
+      return `
+        <label>
+          <input
+            type="checkbox"
+            value="${escapeHtml(streamer.name)}"
+            ${selected.has(streamer.name) ? "checked" : ""}
+            ${unknown ? 'data-unknown="true"' : ""}
+          />
+          <span>${escapeHtml(streamer.name)}${unknown ? "（未录入）" : ""}</span>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+function updateImportHostLabel(picker) {
+  const names = [
+    ...picker.querySelectorAll('input[type="checkbox"]:checked'),
+  ].map((input) => input.value);
+  picker.querySelector("summary span").textContent = names.length
+    ? names.join(" → ")
+    : "选择主播";
+}
+
+function syncImportConfirmState() {
+  const hasGroups = document.querySelectorAll(".preview-group").length > 0;
+  const hasMissingRoom = [...document.querySelectorAll(
+    '.preview-group select[data-field="roomName"]'
+  )].some((select) => !select.value);
+  const hasUnknownHost = [...document.querySelectorAll(
+    '.preview-group [data-field="hosts"] input[data-unknown="true"]:checked'
+  )].some(Boolean);
+  $("confirmImportButton").disabled =
+    state.previewHasErrors || !hasGroups || hasMissingRoom || hasUnknownHost;
+}
+
 function renderPreview(result) {
   state.previewGroups = result.groups || [];
+  state.previewHasErrors = (result.errors || []).length > 0;
   renderImportMessages(result);
-  $("confirmImportButton").disabled =
-    !state.previewGroups.length || (result.errors || []).length > 0;
   $("importPreview").innerHTML = state.previewGroups.length
     ? state.previewGroups
         .map(
@@ -700,7 +921,9 @@ function renderPreview(result) {
                 </label>
                 <label>
                   <span>直播间</span>
-                  <input data-field="roomName" type="text" value="${escapeHtml(group.roomName)}" />
+                  <select data-field="roomName" required>
+                    ${importRoomOptions(group.roomName)}
+                  </select>
                 </label>
                 <span>${group.entries.length} 个合并时段</span>
               </div>
@@ -719,7 +942,17 @@ function renderPreview(result) {
                           <tr data-row="${rowIndex}">
                             <td><input data-field="start" value="${minuteToTime(entry.startMinute)}" /></td>
                             <td><input data-field="end" value="${minuteToTime(entry.endMinute)}" /></td>
-                            <td><input data-field="hosts" value="${escapeHtml((entry.hostNames || []).join(" / "))}" /></td>
+                            <td>
+                              <details class="preview-host-picker" data-field="hosts">
+                                <summary>
+                                  <span>${escapeHtml((entry.hostNames || []).join(" → ") || "选择主播")}</span>
+                                  <span aria-hidden="true">⌄</span>
+                                </summary>
+                                <div class="preview-host-options">
+                                  ${importHostOptions(entry.hostNames || [])}
+                                </div>
+                              </details>
+                            </td>
                             <td><input data-field="accountName" value="${escapeHtml(entry.accountName || "")}" /></td>
                             <td><input data-field="operatorName" value="${escapeHtml(entry.operatorName || "")}" /></td>
                           </tr>
@@ -735,6 +968,7 @@ function renderPreview(result) {
         )
         .join("")
     : '<div class="empty-state">未解析到可导入的排班</div>';
+  syncImportConfirmState();
 }
 
 async function previewPaste() {
@@ -780,7 +1014,11 @@ function collectPreviewGroups() {
         row.querySelector('[data-field="start"]').value
       ),
       endMinute: timeToMinute(row.querySelector('[data-field="end"]').value),
-      hostNames: row.querySelector('[data-field="hosts"]').value,
+      hostNames: [
+        ...row.querySelectorAll(
+          '[data-field="hosts"] input[type="checkbox"]:checked'
+        ),
+      ].map((input) => input.value),
       accountName: row.querySelector('[data-field="accountName"]').value,
       operatorName: row.querySelector('[data-field="operatorName"]').value,
       notes: "",
@@ -835,6 +1073,8 @@ $("addEntryButton").addEventListener("click", () => {
       : 540;
   createDraftAt(state.rooms[0]?.name || "", Math.min(start, 1380));
 });
+$("copyPreviousDayButton").addEventListener("click", copyPreviousDay);
+$("streamerManagerButton").addEventListener("click", openStreamerManager);
 $("roomHeaders").addEventListener("click", (event) => {
   const rename = event.target.closest('[data-action="rename-room"]');
   if (rename) startRoomRename(Number(rename.dataset.slot));
@@ -861,7 +1101,6 @@ $("roomColumns").addEventListener("click", (event) => {
   const entry = state.entries.find(
     (item) => item.id === Number(action.dataset.id)
   );
-  if (action.dataset.action === "copy") copyEntry(entry);
   if (action.dataset.action === "delete") deleteEntry(entry);
 });
 $("roomColumns").addEventListener("keydown", (event) => {
@@ -876,24 +1115,14 @@ $("roomColumns").addEventListener("keydown", (event) => {
 window.addEventListener("pointermove", handlePointerMove);
 window.addEventListener("pointerup", handlePointerUp);
 $("entryForm").addEventListener("submit", saveEntry);
+$("entryHosts").addEventListener("change", updateHostPickerLabel);
 $("closeEditorButton").addEventListener("click", closeEditor);
 $("editorScrim").addEventListener("click", closeEditor);
-$("copyEntryButton").addEventListener("click", () => {
-  const entry = state.entries.find(
-    (item) => item.id === Number($("entryId").value)
-  );
-  if (entry) copyEntry(entry);
-});
 $("deleteEntryButton").addEventListener("click", () => {
   const entry = state.entries.find(
     (item) => item.id === Number($("entryId").value)
   );
   deleteEntry(entry);
-});
-$("cancelCopyButton").addEventListener("click", () => {
-  state.copiedEntry = null;
-  renderCopyState();
-  setFeedback("已取消复制");
 });
 $("importButton").addEventListener("click", () => {
   renderPreview({ groups: [], errors: [], warnings: [] });
@@ -905,14 +1134,33 @@ document.querySelectorAll(".import-close").forEach((button) => {
 $("previewPasteButton").addEventListener("click", previewPaste);
 $("previewFileButton").addEventListener("click", previewFile);
 $("confirmImportButton").addEventListener("click", confirmImport);
+$("importPreview").addEventListener("change", (event) => {
+  const picker = event.target.closest('[data-field="hosts"]');
+  if (picker) updateImportHostLabel(picker);
+  syncImportConfirmState();
+});
+$("streamerForm").addEventListener("submit", createStreamer);
+$("streamerList").addEventListener("submit", (event) => {
+  event.preventDefault();
+  updateStreamer(event.target);
+});
+$("streamerList").addEventListener("click", (event) => {
+  const button = event.target.closest('[data-action="delete-streamer"]');
+  if (button) deleteStreamer(button.closest(".streamer-row"));
+});
+$("streamerList").addEventListener("change", (event) => {
+  if (event.target.name === "isActive") {
+    const label = event.target.closest(".streamer-status").querySelector("span");
+    label.textContent = event.target.checked ? "已启用" : "已停用";
+  }
+});
+document.querySelectorAll(".streamer-close").forEach((button) => {
+  button.addEventListener("click", () => $("streamerDialog").close());
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     const openRename = document.querySelector(".room-rename-form:not([hidden])");
     if (openRename) cancelRoomRename(openRename);
-    if (state.copiedEntry) {
-      state.copiedEntry = null;
-      renderCopyState();
-    }
     closeEditor();
   }
 });

@@ -36,10 +36,23 @@ test("排班页面展示竖向时间轴、五个直播间列和轻量编辑面�
   assert.match(app, /data-action="rename-room"/);
 });
 
-test("排班时间轴支持拖动调整、复制和空白处新增", () => {
+test("排班时间轴支持拖动调整和空白处新增", () => {
   assert.equal(fs.existsSync(timelinePath), true);
   assert.match(app, /pointerdown/);
-  assert.match(app, /data-action="copy"/);
   assert.match(app, /createDraftAt/);
   assert.match(app, /data-action="delete"/);
+});
+
+test("排班使用统一直播间和主播字典，并按整天复制前一天", () => {
+  assert.match(html, /id="copyPreviousDayButton"/);
+  assert.match(html, /id="streamerManagerButton"/);
+  assert.match(html, /id="streamerDialog"/);
+  assert.match(html, /id="entryHosts"/);
+  assert.match(app, /\/api\/schedules\/streamers/);
+  assert.match(app, /\/api\/schedules\/copy-day/);
+  assert.match(app, /<select[^>]+data-field="roomName"/);
+  assert.match(app, /class="preview-host-picker" data-field="hosts"/);
+  assert.doesNotMatch(html, /id="copyBanner"/);
+  assert.doesNotMatch(html, /id="copyEntryButton"/);
+  assert.doesNotMatch(app, /data-action="copy"/);
 });

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="直播部门 24 小时可视化排班，支持拖动调整、复制、导入和快捷编辑。"
+      content="直播部门 24 小时可视化排班，支持统一直播间、主播管理、整日复制和导入。"
     />
     <title>排班表 · 经营快照台</title>
     <link rel="stylesheet" href="/styles.css" />
@@ -60,6 +60,20 @@
         </div>
 
         <div class="schedule-primary-actions">
+          <button
+            id="streamerManagerButton"
+            class="button button-secondary"
+            type="button"
+          >
+            主播管理
+          </button>
+          <button
+            id="copyPreviousDayButton"
+            class="button button-secondary"
+            type="button"
+          >
+            复制前一天
+          </button>
           <button id="importButton" class="button button-secondary" type="button">
             导入
           </button>
@@ -68,22 +82,6 @@
           </button>
         </div>
       </section>
-
-      <div
-        id="copyBanner"
-        class="copy-banner"
-        role="status"
-        aria-live="polite"
-        hidden
-      >
-        <div>
-          <strong>已复制班次</strong>
-          <span id="copyBannerText">点击任意直播间空白位置即可粘贴</span>
-        </div>
-        <button id="cancelCopyButton" class="text-button" type="button">
-          取消复制
-        </button>
-      </div>
 
       <div
         id="scheduleFeedback"
@@ -162,14 +160,20 @@
             </label>
           </div>
 
-          <label class="compact-field">
+          <div class="compact-field">
             <span>主播 / 交接顺序</span>
-            <input
-              id="entryHosts"
-              type="text"
-              placeholder="曾广钰 / 卢家博"
-            />
-          </label>
+            <details id="entryHostPicker" class="host-picker">
+              <summary>
+                <span id="entryHostsLabel">选择主播</span>
+                <span aria-hidden="true">⌄</span>
+              </summary>
+              <div
+                id="entryHosts"
+                class="host-picker-options"
+                aria-label="选择主播"
+              ></div>
+            </details>
+          </div>
 
           <details class="optional-fields">
             <summary>账号、运营与备注</summary>
@@ -194,14 +198,6 @@
 
         <div class="quick-editor-actions">
           <div>
-            <button
-              id="copyEntryButton"
-              class="text-button"
-              type="button"
-              data-action="copy"
-            >
-              复制
-            </button>
             <button
               id="deleteEntryButton"
               class="text-button danger-action"
@@ -261,6 +257,50 @@
         </button>
         <button id="confirmImportButton" class="button button-primary" type="button" disabled>
           确认导入并替换
+        </button>
+      </div>
+    </dialog>
+
+    <dialog id="streamerDialog" class="streamer-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">人员字典</p>
+          <h2>主播管理</h2>
+          <p>排班和导入只使用这里已启用的主播。</p>
+        </div>
+        <button
+          class="icon-button streamer-close"
+          type="button"
+          aria-label="关闭主播管理"
+        >×</button>
+      </div>
+
+      <form id="streamerForm" class="streamer-create-form">
+        <label>
+          <span>主播姓名</span>
+          <input
+            id="streamerName"
+            name="name"
+            maxlength="40"
+            autocomplete="off"
+            required
+          />
+        </label>
+        <button class="button button-primary" type="submit">新增主播</button>
+      </form>
+
+      <div
+        id="streamerFeedback"
+        class="inline-feedback streamer-feedback"
+        aria-live="polite"
+      ></div>
+      <div id="streamerList" class="streamer-list">
+        <div class="timeline-loading">正在读取主播…</div>
+      </div>
+
+      <div class="dialog-actions">
+        <button class="button button-secondary streamer-close" type="button">
+          完成
         </button>
       </div>
     </dialog>

@@ -39,3 +39,10 @@ test("首尾时间标签保持在时间轴可视范围内", () => {
   assert.match(css, /\.time-tick:first-child span\s*\{/);
   assert.match(css, /\.time-tick:last-child span\s*\{/);
 });
+
+test("移动端排班操作使用两列网格避免按钮裁切", () => {
+  assert.match(
+    css,
+    /@media \(max-width:\s*680px\)[\s\S]*?\.schedule-primary-actions\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s
+  );
+});

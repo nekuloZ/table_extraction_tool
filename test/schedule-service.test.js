@@ -146,3 +146,147 @@ test("直播间固定返回五列并支持改名", async () => {
     /名称已被使用/
   );
 });
+
+test("新增和导入排班只能使用已配置的直播间与启用主播", async () => {
+  const repository = {
+    async findRoomByName(name) {
+      return name === "直播间 1" ? { slot_index: 1, name } : null;
+    },
+    async findStreamersByNames(names) {
+      return names
+        .filter((name) => name === "曾广钰")
+        .map((name) => ({ id: 1, name, is_active: true }));
+    },
+    async findOverlap() {
+      return null;
+    },
+    async createEntry(entry) {
+      return {
+        id: 1,
+        schedule_date: entry.scheduleDate,
+        room_name: entry.roomName,
+        start_minute: entry.startMinute,
+        end_minute: entry.endMinute,
+        host_names: entry.hostNames,
+        source: entry.source,
+      };
+    },
+  };
+  const service = createScheduleService({ repository });
+
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-06-23",
+      roomName: "临时直播间",
+      startMinute: 600,
+      endMinute: 660,
+      hostNames: ["曾广钰"],
+    }),
+    /请选择已配置的直播间/
+  );
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-06-23",
+      roomName: "直播间 1",
+      startMinute: 600,
+      endMinute: 660,
+      hostNames: ["未录入主播"],
+    }),
+    /主播未录入或已停用/
+  );
+});
+
+test("主播支持增删改查，已用于排班时禁止删除", async () => {
+  const calls = [];
+  const repository = {
+    async listStreamers() {
+      return [{ id: 1, name: "曾广钰", is_active: true }];
+    },
+    async findStreamerByName(name) {
+      return name === "重复主播"
+        ? { id: 8, name, is_active: true }
+        : null;
+    },
+    async createStreamer(streamer) {
+      calls.push(["create", streamer]);
+      return { id: 2, name: streamer.name, is_active: streamer.isActive };
+    },
+    async getStreamer(id) {
+      return { id: Number(id), name: "曾广钰", is_active: true };
+    },
+    async updateStreamer(id, streamer, previousName) {
+      calls.push(["update", Number(id), streamer, previousName]);
+      return {
+        id: Number(id),
+        name: streamer.name,
+        is_active: streamer.isActive,
+      };
+    },
+    async isStreamerUsed(id) {
+      return Number(id) === 1;
+    },
+    async deleteStreamer(id) {
+      calls.push(["delete", Number(id)]);
+      return { id: Number(id) };
+    },
+  };
+  const service = createScheduleService({ repository });
+
+  assert.deepEqual(await service.listStreamers(), [
+    { id: 1, name: "曾广钰", isActive: true },
+  ]);
+  assert.deepEqual(
+    await service.createStreamer({ name: "卢家博" }),
+    { id: 2, name: "卢家博", isActive: true }
+  );
+  assert.deepEqual(
+    await service.updateStreamer(1, { name: "曾广钰（主号）", isActive: false }),
+    { id: 1, name: "曾广钰（主号）", isActive: false }
+  );
+  await assert.rejects(service.removeStreamer(1), /请停用而不是删除/);
+  assert.deepEqual(await service.removeStreamer(2), { id: 2 });
+  await assert.rejects(
+    service.createStreamer({ name: "重复主播" }),
+    /主播名称已存在/
+  );
+});
+
+test("复制前一天会整体替换目标日期并保留班次内容", async () => {
+  const calls = [];
+  const repository = {
+    async copyDay(sourceDate, targetDate) {
+      calls.push([sourceDate, targetDate]);
+      return [
+        {
+          id: 10,
+          schedule_date: targetDate,
+          room_name: "直播间 1",
+          start_minute: 600,
+          end_minute: 720,
+          host_names: ["曾广钰"],
+          account_name: "大号",
+          operator_name: "陈豪",
+          notes: "",
+          source: "manual",
+        },
+      ];
+    },
+  };
+  const service = createScheduleService({ repository });
+
+  const result = await service.copyDay({
+    sourceDate: "2026-06-22",
+    targetDate: "2026-06-23",
+  });
+
+  assert.equal(result.count, 1);
+  assert.equal(result.entries[0].scheduleDate, "2026-06-23");
+  assert.deepEqual(calls[0], ["2026-06-22", "2026-06-23"]);
+  await assert.rejects(
+    service.copyDay({
+      sourceDate: "2026-06-23",
+      targetDate: "2026-06-23",
+    }),
+    /不能相同/
+  );
+});
