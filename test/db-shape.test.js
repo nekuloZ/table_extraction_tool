@@ -21,6 +21,9 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /metrics JSONB/i);
   assert.match(sql, /modules JSONB/i);
   assert.match(sql, /business_date, uploaded_at/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_entries/i);
+  assert.match(sql, /host_names JSONB/i);
+  assert.match(sql, /start_minute SMALLINT/i);
 });
 
 test("仓库按同一天和递增 id 查询紧邻上一条", async () => {

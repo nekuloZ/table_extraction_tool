@@ -2,7 +2,11 @@ const { createApp } = require("./src/app");
 const { loadConfig } = require("./src/config");
 const { createDatabase } = require("./src/db");
 const { createTencentOcr } = require("./src/ocr/tencent");
+const { createSchedulesRouter } = require("./src/routes/schedules");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
+const {
+  createScheduleService,
+} = require("./src/services/schedule-service");
 const { createSnapshotService } = require("./src/services/snapshot-service");
 const { createR2Storage } = require("./src/storage/r2");
 
@@ -21,9 +25,16 @@ async function start() {
     ocr,
   });
   const snapshotRouter = createSnapshotsRouter({ service, config });
+  const scheduleService = createScheduleService({
+    repository: database.scheduleRepository,
+  });
+  const scheduleRouter = createSchedulesRouter({
+    service: scheduleService,
+  });
   const app = createApp({
     config,
     snapshotRouter,
+    scheduleRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");
       return { database: "ok", r2: "ok" };

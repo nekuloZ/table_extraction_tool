@@ -2,7 +2,12 @@ const path = require("node:path");
 const express = require("express");
 const helmet = require("helmet");
 
-function createApp({ config, snapshotRouter, healthCheck } = {}) {
+function createApp({
+  config,
+  snapshotRouter,
+  scheduleRouter,
+  healthCheck,
+} = {}) {
   const app = express();
 
   app.set("trust proxy", config?.trustProxy ?? false);
@@ -27,15 +32,26 @@ function createApp({ config, snapshotRouter, healthCheck } = {}) {
   if (snapshotRouter) {
     app.use("/api/snapshots", snapshotRouter);
   }
+  if (scheduleRouter) {
+    app.use("/api/schedules", scheduleRouter);
+  }
 
   const publicDir = path.resolve(__dirname, "..", "public");
   const pagePath = path.resolve(__dirname, "..", "code.html");
+  const schedulePagePath = path.resolve(
+    __dirname,
+    "..",
+    "schedule.html"
+  );
   app.use(express.static(publicDir));
   app.get("/", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
   });
   app.get("/code.html", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
+  });
+  app.get(["/schedule", "/schedule.html"], (req, res) => {
+    res.sendFile(schedulePagePath, { dotfiles: "allow" });
   });
 
   app.use((error, req, res, next) => {

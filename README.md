@@ -42,3 +42,23 @@ docker compose ps
 - `GET /api/snapshots/:id`：获取快照详情及 OCR 原始数据
 - `GET /api/snapshots/:id/image-url`：获取应用内原图地址
 - `GET /api/snapshots/:id/image`：解密并返回原图
+
+### 排班表
+
+访问 `/schedule` 管理直播排班：
+
+- 支持粘贴 Excel 表格、上传 `.xlsx` 或 `.csv`
+- 导入前提供可编辑预览
+- 连续且内容相同的小时排班自动合并
+- 支持按日期、直播间查询及逐条新增、编辑、删除
+- 导入会替换同一日期、同一直播间的已有排班
+
+排班 API：
+
+- `GET /api/schedules?date=YYYY-MM-DD`
+- `POST /api/schedules/preview-text`
+- `POST /api/schedules/preview-file`
+- `POST /api/schedules/import`
+- `POST /api/schedules`
+- `PUT /api/schedules/:id`
+- `DELETE /api/schedules/:id`

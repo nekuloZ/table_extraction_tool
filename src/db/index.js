@@ -97,6 +97,165 @@ function createSnapshotRepository(pool) {
   };
 }
 
+function createScheduleRepository(pool) {
+  return {
+    async listEntries(scheduleDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM schedule_entries
+          WHERE schedule_date = $1
+          ORDER BY room_name, start_minute, end_minute, id
+        `,
+        [scheduleDate]
+      );
+      return result.rows;
+    },
+
+    async getEntry(id) {
+      const result = await pool.query(
+        "SELECT * FROM schedule_entries WHERE id = $1 LIMIT 1",
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async findOverlap(entry, excludeId = null) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM schedule_entries
+          WHERE schedule_date = $1
+            AND room_name = $2
+            AND start_minute < $4
+            AND end_minute > $3
+            AND ($5::bigint IS NULL OR id <> $5)
+          ORDER BY start_minute
+          LIMIT 1
+        `,
+        [
+          entry.scheduleDate,
+          entry.roomName,
+          entry.startMinute,
+          entry.endMinute,
+          excludeId,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async createEntry(entry) {
+      const result = await pool.query(
+        `
+          INSERT INTO schedule_entries (
+            schedule_date, room_name, start_minute, end_minute,
+            host_names, account_name, operator_name, notes, source
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          RETURNING *
+        `,
+        [
+          entry.scheduleDate,
+          entry.roomName,
+          entry.startMinute,
+          entry.endMinute,
+          JSON.stringify(entry.hostNames || []),
+          entry.accountName || null,
+          entry.operatorName || null,
+          entry.notes || null,
+          entry.source || "manual",
+        ]
+      );
+      return result.rows[0];
+    },
+
+    async updateEntry(id, entry) {
+      const result = await pool.query(
+        `
+          UPDATE schedule_entries
+          SET
+            schedule_date = $1,
+            room_name = $2,
+            start_minute = $3,
+            end_minute = $4,
+            host_names = $5,
+            account_name = $6,
+            operator_name = $7,
+            notes = $8,
+            updated_at = NOW()
+          WHERE id = $9
+          RETURNING *
+        `,
+        [
+          entry.scheduleDate,
+          entry.roomName,
+          entry.startMinute,
+          entry.endMinute,
+          JSON.stringify(entry.hostNames || []),
+          entry.accountName || null,
+          entry.operatorName || null,
+          entry.notes || null,
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async deleteEntry(id) {
+      const result = await pool.query(
+        "DELETE FROM schedule_entries WHERE id = $1 RETURNING id",
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async replaceGroup(group) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          `
+            DELETE FROM schedule_entries
+            WHERE schedule_date = $1 AND room_name = $2
+          `,
+          [group.scheduleDate, group.roomName]
+        );
+        const rows = [];
+        for (const entry of group.entries) {
+          const result = await client.query(
+            `
+              INSERT INTO schedule_entries (
+                schedule_date, room_name, start_minute, end_minute,
+                host_names, account_name, operator_name, notes, source
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'import')
+              RETURNING *
+            `,
+            [
+              group.scheduleDate,
+              group.roomName,
+              entry.startMinute,
+              entry.endMinute,
+              JSON.stringify(entry.hostNames || []),
+              entry.accountName || null,
+              entry.operatorName || null,
+              entry.notes || null,
+            ]
+          );
+          rows.push(result.rows[0]);
+        }
+        await client.query("COMMIT");
+        return rows;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+  };
+}
+
 async function migrate(pool) {
   const client = await pool.connect();
   try {
@@ -125,6 +284,7 @@ function createDatabase({ connectionString, pool } = {}) {
   return {
     pool: databasePool,
     repository: createSnapshotRepository(databasePool),
+    scheduleRepository: createScheduleRepository(databasePool),
     migrate: () => migrate(databasePool),
     close: () => databasePool.end(),
   };
@@ -133,6 +293,7 @@ function createDatabase({ connectionString, pool } = {}) {
 module.exports = {
   MIGRATIONS,
   createDatabase,
+  createScheduleRepository,
   createSnapshotRepository,
   migrate,
   toShanghaiDate,

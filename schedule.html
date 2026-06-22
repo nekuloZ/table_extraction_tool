@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="直播部门排班导入与维护，支持 Excel、CSV、粘贴和手工编辑。"
+    />
+    <title>排班表 · 经营快照台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">班</span>
+        <div>
+          <strong>直播排班表</strong>
+          <span>导入 · 校验 · 增删改查</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <nav class="topnav" aria-label="工作台导航">
+          <a class="topnav-link" href="/">数据看板</a>
+          <a class="topnav-link is-active" href="/schedule">排班表</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="schedule-workspace">
+      <section class="schedule-hero">
+        <div>
+          <p class="eyebrow">直播部门基础数据</p>
+          <h1>排班管理</h1>
+          <p>
+            每天导入一次排班，也可以逐条维护。连续且内容相同的小时段会自动合并。
+          </p>
+        </div>
+        <div class="schedule-hero-actions">
+          <button id="importButton" class="button button-secondary" type="button">
+            导入排班
+          </button>
+          <button id="addEntryButton" class="button button-primary" type="button">
+            新增排班
+          </button>
+        </div>
+      </section>
+
+      <section class="schedule-panel">
+        <div class="schedule-toolbar">
+          <label>
+            <span>排班日期</span>
+            <input id="scheduleDate" type="date" />
+          </label>
+          <label>
+            <span>直播间</span>
+            <select id="roomFilter">
+              <option value="">全部直播间</option>
+            </select>
+          </label>
+          <div id="scheduleSummary" class="schedule-summary">
+            正在读取排班…
+          </div>
+        </div>
+
+        <div id="scheduleFeedback" class="inline-feedback" aria-live="polite"></div>
+
+        <div class="schedule-table-wrap">
+          <table class="schedule-table">
+            <thead>
+              <tr>
+                <th>时段</th>
+                <th>直播间</th>
+                <th>主播 / 交接顺序</th>
+                <th>直播账号</th>
+                <th>直播运营</th>
+                <th>备注</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleRows">
+              <tr>
+                <td colspan="7" class="empty-cell">正在读取排班…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="entryDialog" class="form-dialog">
+      <form id="entryForm">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">排班记录</p>
+            <h2 id="entryDialogTitle">新增排班</h2>
+          </div>
+          <button
+            class="icon-button dialog-close"
+            type="button"
+            aria-label="关闭"
+          >
+            ×
+          </button>
+        </div>
+
+        <input id="entryId" type="hidden" />
+        <div class="form-grid">
+          <label>
+            <span>日期</span>
+            <input id="entryDate" type="date" required />
+          </label>
+          <label>
+            <span>直播间</span>
+            <input id="entryRoom" type="text" required />
+          </label>
+          <label>
+            <span>开始时间</span>
+            <input id="entryStart" type="text" placeholder="14:00" required />
+          </label>
+          <label>
+            <span>结束时间</span>
+            <input id="entryEnd" type="text" placeholder="16:00 或 24:00" required />
+          </label>
+          <label class="form-span-2">
+            <span>主播 / 交接顺序</span>
+            <input
+              id="entryHosts"
+              type="text"
+              placeholder="曾广钰 / 卢家博"
+            />
+          </label>
+          <label>
+            <span>直播账号</span>
+            <input id="entryAccount" type="text" placeholder="大号" />
+          </label>
+          <label>
+            <span>直播运营</span>
+            <input id="entryOperator" type="text" placeholder="陈豪" />
+          </label>
+          <label class="form-span-2">
+            <span>备注</span>
+            <input id="entryNotes" type="text" />
+          </label>
+        </div>
+        <div id="entryError" class="form-error" aria-live="polite"></div>
+        <div class="dialog-actions">
+          <button class="button button-secondary dialog-close" type="button">
+            取消
+          </button>
+          <button class="button button-primary" type="submit">
+            保存排班
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="importDialog" class="import-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">批量导入</p>
+          <h2>导入排班表</h2>
+        </div>
+        <button
+          class="icon-button import-close"
+          type="button"
+          aria-label="关闭"
+        >
+          ×
+        </button>
+      </div>
+
+      <div class="import-source-grid">
+        <section>
+          <h3>粘贴 Excel 表格</h3>
+          <textarea
+            id="schedulePaste"
+            rows="10"
+            placeholder="从 Excel 复制后直接粘贴到这里…"
+          ></textarea>
+          <button id="previewPasteButton" class="button button-secondary" type="button">
+            解析粘贴内容
+          </button>
+        </section>
+        <section>
+          <h3>上传文件</h3>
+          <div class="file-import-box">
+            <input id="scheduleFile" type="file" accept=".xlsx,.csv" />
+            <p>支持 Excel `.xlsx` 和 `.csv`，最大 5 MB。</p>
+          </div>
+          <button id="previewFileButton" class="button button-secondary" type="button">
+            解析文件
+          </button>
+        </section>
+      </div>
+
+      <div id="importMessages" class="import-messages" aria-live="polite"></div>
+      <div id="importPreview" class="import-preview">
+        <div class="empty-state">解析后将在这里预览排班</div>
+      </div>
+
+      <div class="dialog-actions">
+        <button class="button button-secondary import-close" type="button">
+          取消
+        </button>
+        <button id="confirmImportButton" class="button button-primary" type="button" disabled>
+          确认导入并替换
+        </button>
+      </div>
+    </dialog>
+
+    <script src="/schedule.js" defer></script>
+  </body>
+</html>

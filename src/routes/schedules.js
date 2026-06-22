@@ -1,0 +1,91 @@
+const express = require("express");
+const multer = require("multer");
+
+function createSchedulesRouter({ service }) {
+  const router = express.Router();
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { files: 1, fileSize: 5 * 1024 * 1024 },
+  });
+
+  router.get("/", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listDay(req.query.date) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/preview-text", async (req, res, next) => {
+    try {
+      res.json({ data: await service.previewText(req.body.text) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post(
+    "/preview-file",
+    upload.single("file"),
+    async (req, res, next) => {
+      try {
+        res.json({ data: await service.previewFile(req.file) });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.post("/import", async (req, res, next) => {
+    try {
+      res.status(201).json({
+        data: await service.importGroups(req.body.groups),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.create(req.body) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put("/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.update(req.params.id, req.body) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.remove(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.use((error, req, res, next) => {
+    if (error instanceof multer.MulterError) {
+      res.status(400).json({
+        error:
+          error.code === "LIMIT_FILE_SIZE"
+            ? "排班文件不能超过 5 MB"
+            : "排班文件上传失败",
+      });
+      return;
+    }
+    next(error);
+  });
+
+  return router;
+}
+
+module.exports = {
+  createSchedulesRouter,
+};

@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY code.html server.js data-processing.js ./
+COPY code.html schedule.html server.js data-processing.js ./
 COPY public ./public
 COPY src ./src
 COPY scripts ./scripts

@@ -16,7 +16,13 @@ test("只公开页面和前端静态资源", async () => {
 
   await request(app).get("/").expect(200).expect("Content-Type", /html/);
   await request(app).get("/code.html").expect(200).expect("Content-Type", /html/);
+  await request(app).get("/schedule").expect(200).expect("Content-Type", /html/);
+  await request(app).get("/schedule.html").expect(200).expect("Content-Type", /html/);
   await request(app).get("/app.js").expect(200).expect("Content-Type", /javascript/);
+  await request(app)
+    .get("/schedule.js")
+    .expect(200)
+    .expect("Content-Type", /javascript/);
 });
 
 test("不通过静态目录公开服务端源码", async () => {

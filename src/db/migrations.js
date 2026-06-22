@@ -24,6 +24,32 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS snapshots_business_time_idx
     ON snapshots (business_date, uploaded_at DESC, id DESC)
   `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_entries (
+      id BIGSERIAL PRIMARY KEY,
+      schedule_date DATE NOT NULL,
+      room_name TEXT NOT NULL,
+      start_minute SMALLINT NOT NULL
+        CHECK (start_minute >= 0 AND start_minute < 1440),
+      end_minute SMALLINT NOT NULL
+        CHECK (end_minute > 0 AND end_minute <= 1440),
+      host_names JSONB NOT NULL DEFAULT '[]'::jsonb,
+      account_name TEXT,
+      operator_name TEXT,
+      notes TEXT,
+      source TEXT NOT NULL DEFAULT 'manual'
+        CHECK (source IN ('manual', 'import')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (end_minute > start_minute)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_entries_date_room_time_idx
+    ON schedule_entries (
+      schedule_date, room_name, start_minute, end_minute, id
+    )
+  `,
 ];
 
 module.exports = {
