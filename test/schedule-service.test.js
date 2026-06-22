@@ -109,3 +109,40 @@ test("导入按日期和直播间整体替换", async () => {
   assert.equal(result[0].count, 1);
   assert.equal(groups[0].entries[0].source, "import");
 });
+
+test("直播间固定返回五列并支持改名", async () => {
+  const renamed = [];
+  const service = createScheduleService({
+    repository: {
+      async listRooms() {
+        return Array.from({ length: 5 }, (_, index) => ({
+          slot_index: index + 1,
+          name: `直播间 ${index + 1}`,
+        }));
+      },
+      async findRoomByName(name) {
+        return name === "已存在直播间" ? { slot_index: 2 } : null;
+      },
+      async renameRoom(slotIndex, name) {
+        renamed.push([slotIndex, name]);
+        return { slot_index: slotIndex, name };
+      },
+    },
+  });
+
+  const rooms = await service.listRooms();
+  assert.equal(rooms.length, 5);
+  assert.deepEqual(rooms[0], { slotIndex: 1, name: "直播间 1" });
+
+  const room = await service.renameRoom(3, "华强北3号直播间");
+  assert.deepEqual(room, {
+    slotIndex: 3,
+    name: "华强北3号直播间",
+  });
+  assert.deepEqual(renamed[0], [3, "华强北3号直播间"]);
+
+  await assert.rejects(
+    service.renameRoom(3, "已存在直播间"),
+    /名称已被使用/
+  );
+});

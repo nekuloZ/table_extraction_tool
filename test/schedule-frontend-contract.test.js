@@ -18,11 +18,12 @@ const timelinePath = path.join(
   "schedule-timeline.js"
 );
 
-test("排班页面直接展示 24 小时时间轴和轻量编辑面板", () => {
+test("排班页面展示竖向时间轴、五个直播间列和轻量编辑面板", () => {
   assert.match(html, /id="importButton"/);
   assert.match(html, /id="scheduleTimeline"/);
-  assert.match(html, /id="timelineRuler"/);
-  assert.match(html, /id="scheduleLanes"/);
+  assert.match(html, /id="timeAxis"/);
+  assert.match(html, /id="roomHeaders"/);
+  assert.match(html, /id="roomColumns"/);
   assert.match(html, /id="quickEditor"/);
   assert.match(html, /id="previousDayButton"/);
   assert.match(html, /id="nextDayButton"/);
@@ -31,6 +32,8 @@ test("排班页面直接展示 24 小时时间轴和轻量编辑面板", () => {
   assert.match(html, /id="confirmImportButton"/);
   assert.doesNotMatch(html, /id="roomFilter"/);
   assert.doesNotMatch(html, /class="schedule-table"/);
+  assert.match(app, /data-room-slot/);
+  assert.match(app, /data-action="rename-room"/);
 });
 
 test("排班时间轴支持拖动调整、复制和空白处新增", () => {

@@ -2225,3 +2225,385 @@ textarea:focus-visible,
     transition: none;
   }
 }
+
+/* Schedule timeline v3: vertical time axis × five rooms */
+.timeline-canvas-vertical {
+  --time-axis-width: 76px;
+  --room-column-width: 220px;
+  --hour-height: 72px;
+  display: grid;
+  grid-template-columns:
+    var(--time-axis-width)
+    calc(var(--room-column-width) * 5);
+  grid-template-rows: 64px calc(var(--hour-height) * 24);
+  min-width: calc(var(--time-axis-width) + var(--room-column-width) * 5);
+}
+
+.timeline-canvas-vertical .timeline-corner {
+  position: sticky;
+  top: 72px;
+  left: 0;
+  z-index: 60;
+  grid-row: 1;
+  grid-column: 1;
+  height: 64px;
+  justify-content: center;
+  padding: 0;
+  background: #f7f6f1;
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.room-headers {
+  position: sticky;
+  top: 72px;
+  z-index: 50;
+  display: grid;
+  grid-row: 1;
+  grid-column: 2;
+  grid-template-columns: repeat(5, var(--room-column-width));
+  height: 64px;
+  background: #fbfaf6;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.room-header {
+  min-width: 0;
+  padding: 10px 12px;
+  background: #fbfaf6;
+  border-right: 1px solid var(--color-border);
+}
+
+.room-header:last-child {
+  border-right: 0;
+}
+
+.room-name-display {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+}
+
+.room-name-display > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.room-name-display span {
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.room-name-display strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-rename-button {
+  min-height: 28px;
+  padding: 0 7px;
+  cursor: pointer;
+  color: var(--color-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.room-rename-button:hover {
+  color: var(--color-primary);
+  background: #e8eefc;
+  border-color: #c9d6f2;
+}
+
+.room-rename-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+}
+
+.room-rename-form[hidden] {
+  display: none;
+}
+
+.room-rename-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  color: var(--color-ink);
+  background: #fff;
+  border: 1px solid var(--color-primary);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.room-rename-form button {
+  min-height: 30px;
+  padding: 0 5px;
+  cursor: pointer;
+  color: var(--color-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.room-rename-form button:hover {
+  background: #e8eefc;
+}
+
+.time-axis {
+  position: sticky;
+  left: 0;
+  z-index: 30;
+  grid-row: 2;
+  grid-column: 1;
+  height: calc(var(--hour-height) * 24);
+  background: #faf9f5;
+  border-right: 1px solid var(--color-border);
+}
+
+.time-tick {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+}
+
+.time-tick::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 1px;
+  content: "";
+  background: #d9d6cd;
+}
+
+.time-tick.is-hour::after {
+  width: 18px;
+  background: #979e9a;
+}
+
+.time-tick.is-half-hour::after {
+  width: 12px;
+  background: #b8bdb9;
+}
+
+.time-tick.is-quarter::after {
+  width: 7px;
+  background: #d5d7d3;
+}
+
+.time-tick span {
+  position: absolute;
+  top: 0;
+  right: 24px;
+  color: var(--color-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+}
+
+.time-tick.is-hour span {
+  color: var(--color-ink-soft);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.room-columns {
+  display: grid;
+  grid-row: 2;
+  grid-column: 2;
+  grid-template-columns: repeat(5, var(--room-column-width));
+  height: calc(var(--hour-height) * 24);
+}
+
+.room-column {
+  position: relative;
+  height: calc(var(--hour-height) * 24);
+  cursor: crosshair;
+  touch-action: pan-y;
+  background-color: #fffdf8;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(var(--hour-height) / 4 - 1px),
+      rgba(23, 33, 31, 0.055) calc(var(--hour-height) / 4 - 1px),
+      rgba(23, 33, 31, 0.055) calc(var(--hour-height) / 4)
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(var(--hour-height) / 2 - 1px),
+      rgba(23, 33, 31, 0.08) calc(var(--hour-height) / 2 - 1px),
+      rgba(23, 33, 31, 0.08) calc(var(--hour-height) / 2)
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(var(--hour-height) - 1px),
+      rgba(23, 33, 31, 0.17) calc(var(--hour-height) - 1px),
+      rgba(23, 33, 31, 0.17) var(--hour-height)
+    );
+  border-right: 1px solid var(--color-border);
+}
+
+.room-column:last-child {
+  border-right: 0;
+}
+
+.room-column:hover {
+  background-color: #fbfaf6;
+}
+
+.schedule-card-vertical {
+  top: 0;
+  right: 6px;
+  left: 6px;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.schedule-card-vertical .schedule-card-content {
+  justify-content: flex-start;
+  padding: 7px 10px;
+  gap: 2px;
+}
+
+.schedule-card-vertical .schedule-card-time {
+  order: -1;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.schedule-card-vertical.is-compact .schedule-card-content {
+  justify-content: center;
+  padding-block: 4px;
+}
+
+.schedule-card-vertical.is-compact .schedule-card-content strong,
+.schedule-card-vertical.is-compact .schedule-card-meta {
+  display: none;
+}
+
+.schedule-card-vertical .resize-handle {
+  right: 0;
+  left: 0;
+  width: 100%;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.schedule-card-vertical .resize-handle::after {
+  right: 44%;
+  left: 44%;
+  width: auto;
+  height: 2px;
+}
+
+.schedule-card-vertical .resize-start {
+  top: 0;
+  bottom: auto;
+}
+
+.schedule-card-vertical .resize-start::after {
+  top: 3px;
+}
+
+.schedule-card-vertical .resize-end {
+  top: auto;
+  bottom: 0;
+}
+
+.schedule-card-vertical .resize-end::after {
+  top: auto;
+  bottom: 3px;
+}
+
+.timeline-selection-vertical {
+  top: 0;
+  right: 8px;
+  left: 8px;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px;
+}
+
+.current-time-line-vertical {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.current-time-line-vertical span {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  padding: 2px 4px;
+  color: #8a3d22;
+  background: #fff3ec;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-field select {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  color: var(--color-ink);
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+}
+
+.room-columns > .timeline-empty,
+.room-columns > .timeline-loading {
+  grid-column: 1 / -1;
+  min-height: 320px;
+}
+
+@media (max-width: 680px) {
+  .timeline-canvas-vertical {
+    --time-axis-width: 68px;
+    --room-column-width: 176px;
+    --hour-height: 68px;
+  }
+
+  .timeline-canvas-vertical .timeline-corner,
+  .room-headers {
+    top: 0;
+  }
+
+  .room-header {
+    padding-inline: 9px;
+  }
+
+  .room-name-display strong {
+    font-size: 12px;
+  }
+}

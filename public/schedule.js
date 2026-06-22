@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 const timeline = window.ScheduleTimeline;
 
 const state = {
+  rooms: [],
   entries: [],
   previewGroups: [],
   copiedEntry: null,
@@ -117,10 +118,6 @@ function setFeedback(message, mode = "") {
   }
 }
 
-function roomsForDay() {
-  return [...new Set(state.entries.map((entry) => entry.roomName))];
-}
-
 function renderDateLabel() {
   const date = new Date(`${$("scheduleDate").value}T12:00:00`);
   $("dateWeekday").textContent = new Intl.DateTimeFormat("zh-CN", {
@@ -130,18 +127,73 @@ function renderDateLabel() {
   }).format(date);
 }
 
-function renderRuler() {
-  $("timelineRuler").innerHTML = Array.from({ length: 25 }, (_, hour) => {
-    const left = (hour / 24) * 100;
-    return `<span style="left:${left}%">${String(hour).padStart(2, "0")}:00</span>`;
+function renderTimeAxis() {
+  $("timeAxis").innerHTML = Array.from({ length: 97 }, (_, index) => {
+    const minute = index * 15;
+    const isHour = minute % 60 === 0;
+    const isHalfHour = minute % 30 === 0 && !isHour;
+    const type = isHour ? "is-hour" : isHalfHour ? "is-half-hour" : "is-quarter";
+    const label =
+      minute % 30 === 0
+        ? `<span>${minuteToTime(minute)}</span>`
+        : "";
+    return `
+      <div class="time-tick ${type}" style="top:${(minute / 1440) * 100}%">
+        ${label}
+      </div>
+    `;
   }).join("");
 }
 
-function renderCurrentTimeMarker() {
+function renderRoomHeaders() {
+  $("roomHeaders").innerHTML = state.rooms
+    .map(
+      (room) => `
+        <section class="room-header" data-room-slot="${room.slotIndex}">
+          <div class="room-name-display">
+            <div>
+              <span>直播间 ${room.slotIndex}</span>
+              <strong>${escapeHtml(room.name)}</strong>
+            </div>
+            <button
+              class="room-rename-button"
+              type="button"
+              data-action="rename-room"
+              data-slot="${room.slotIndex}"
+              aria-label="修改${escapeHtml(room.name)}名称"
+            >改名</button>
+          </div>
+          <form class="room-rename-form" data-slot="${room.slotIndex}" hidden>
+            <input
+              name="roomName"
+              value="${escapeHtml(room.name)}"
+              maxlength="40"
+              aria-label="直播间新名称"
+              required
+            />
+            <button type="submit">保存</button>
+            <button type="button" data-action="cancel-rename">取消</button>
+          </form>
+        </section>
+      `
+    )
+    .join("");
+}
+
+function renderRoomOptions(selectedName = "") {
+  $("entryRoom").innerHTML = state.rooms
+    .map(
+      (room) =>
+        `<option value="${escapeHtml(room.name)}"${room.name === selectedName ? " selected" : ""}>${escapeHtml(room.name)}</option>`
+    )
+    .join("");
+}
+
+function currentTimeMarker() {
   if ($("scheduleDate").value !== shanghaiDate()) return "";
   const minute = shanghaiMinute();
   return `
-    <div class="current-time-line" style="left:${(minute / 1440) * 100}%">
+    <div class="current-time-line-vertical" style="top:${(minute / 1440) * 100}%">
       <span>${minuteToTime(minute)}</span>
     </div>
   `;
@@ -149,22 +201,23 @@ function renderCurrentTimeMarker() {
 
 function renderCard(entry, roomIndex) {
   const layout = timeline.entryLayout(entry);
+  const duration = entry.endMinute - entry.startMinute;
   const hosts = entry.hostNames?.length
     ? entry.hostNames.join(" → ")
     : "待安排主播";
   const meta = [entry.accountName, entry.operatorName].filter(Boolean).join(" · ");
   return `
     <article
-      class="schedule-card tone-${roomIndex % 4}"
+      class="schedule-card schedule-card-vertical tone-${roomIndex % 4}${duration <= 45 ? " is-compact" : ""}"
       data-entry-id="${entry.id}"
       tabindex="0"
-      style="left:${layout.leftPercent}%;width:${layout.widthPercent}%"
+      style="top:${layout.topPercent}%;height:${layout.heightPercent}%"
       aria-label="${escapeHtml(`${minuteToTime(entry.startMinute)} 至 ${minuteToTime(entry.endMinute)}，${hosts}`)}"
     >
       <button class="resize-handle resize-start" type="button" data-resize="start" aria-label="调整开始时间"></button>
       <div class="schedule-card-content">
-        <strong>${escapeHtml(hosts)}</strong>
         <span class="schedule-card-time">${minuteToTime(entry.startMinute)}–${minuteToTime(entry.endMinute)}</span>
+        <strong>${escapeHtml(hosts)}</strong>
         ${meta ? `<span class="schedule-card-meta">${escapeHtml(meta)}</span>` : ""}
       </div>
       <div class="schedule-card-actions">
@@ -176,74 +229,67 @@ function renderCard(entry, roomIndex) {
   `;
 }
 
-function renderTimeline() {
-  const rooms = roomsForDay();
+function renderColumns() {
+  const configuredNames = new Set(state.rooms.map((room) => room.name));
+  const visibleEntries = state.entries.filter((entry) =>
+    configuredNames.has(entry.roomName)
+  );
+  const unmatchedCount = state.entries.length - visibleEntries.length;
   const hostCount = new Set(
-    state.entries.flatMap((entry) => entry.hostNames || [])
+    visibleEntries.flatMap((entry) => entry.hostNames || [])
   ).size;
-  const totalMinutes = state.entries.reduce(
+  const totalMinutes = visibleEntries.reduce(
     (sum, entry) => sum + entry.endMinute - entry.startMinute,
     0
   );
-  $("scheduleSummary").textContent = state.entries.length
-    ? `${rooms.length} 个直播间 · ${state.entries.length} 个班次 · ${hostCount} 位主播 · 共 ${Math.round(totalMinutes / 60 * 10) / 10} 小时`
-    : "当天暂无排班，点击“新增班次”或导入排班表";
+  $("scheduleSummary").textContent =
+    `${visibleEntries.length} 个班次 · ${hostCount} 位主播 · 共 ${Math.round((totalMinutes / 60) * 10) / 10} 小时` +
+    (unmatchedCount ? ` · ${unmatchedCount} 条排班未匹配当前直播间名称` : "");
 
-  $("roomOptions").innerHTML = rooms
-    .map((room) => `<option value="${escapeHtml(room)}"></option>`)
-    .join("");
-
-  if (!rooms.length) {
-    $("scheduleLanes").innerHTML = `
-      <div class="timeline-empty">
-        <strong>这一天还是空的</strong>
-        <span>新增第一条班次后，直播间会自动成为一条时间轴。</span>
-        <button type="button" class="button button-primary" data-empty-action="add">新增班次</button>
-      </div>
-    `;
-    return;
-  }
-
-  const marker = renderCurrentTimeMarker();
-  $("scheduleLanes").innerHTML = rooms
+  const marker = currentTimeMarker();
+  $("roomColumns").innerHTML = state.rooms
     .map((room, roomIndex) => {
-      const roomEntries = state.entries
-        .filter((entry) => entry.roomName === room)
+      const roomEntries = visibleEntries
+        .filter((entry) => entry.roomName === room.name)
         .sort((a, b) => a.startMinute - b.startMinute);
-      const coverage = roomEntries.reduce(
-        (sum, entry) => sum + entry.endMinute - entry.startMinute,
-        0
-      );
       return `
-        <div class="schedule-lane">
-          <div class="lane-label">
-            <strong>${escapeHtml(room)}</strong>
-            <span>${roomEntries.length} 班 · ${Math.round(coverage / 60 * 10) / 10}h</span>
-          </div>
-          <div class="lane-track" data-room="${escapeHtml(room)}">
-            ${marker}
-            ${roomEntries.map((entry) => renderCard(entry, roomIndex)).join("")}
-          </div>
+        <div
+          class="room-column"
+          data-room-slot="${room.slotIndex}"
+          data-room="${escapeHtml(room.name)}"
+          aria-label="${escapeHtml(room.name)}排班列"
+        >
+          ${marker}
+          ${roomEntries.map((entry) => renderCard(entry, roomIndex)).join("")}
         </div>
       `;
     })
     .join("");
 }
 
+function renderSchedule() {
+  renderRoomHeaders();
+  renderRoomOptions();
+  renderColumns();
+}
+
 function scrollTimelineToUsefulTime() {
-  if (state.initialScrollDone || !state.entries.length) return;
-  const firstMinute = Math.min(...state.entries.map((entry) => entry.startMinute));
+  if (state.initialScrollDone) return;
+  const firstMinute = state.entries.length
+    ? Math.min(...state.entries.map((entry) => entry.startMinute))
+    : 540;
   const targetMinute =
     $("scheduleDate").value === shanghaiDate()
       ? Math.min(firstMinute, shanghaiMinute())
       : firstMinute;
-  const scroller = $("timelineScroller");
-  const track = document.querySelector(".lane-track");
-  if (track) {
-    scroller.scrollLeft = Math.max(
-      0,
-      (targetMinute / 1440) * track.offsetWidth - 180
-    );
+  const canvas = document.querySelector(".room-column");
+  if (canvas) {
+    const target =
+      canvas.getBoundingClientRect().top +
+      window.scrollY +
+      (targetMinute / 1440) * canvas.offsetHeight -
+      180;
+    window.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   }
   state.initialScrollDone = true;
 }
@@ -253,20 +299,68 @@ async function loadSchedule() {
   setFeedback("正在读取排班…");
   closeEditor();
   try {
-    state.entries = await api(
-      `/api/schedules?date=${encodeURIComponent($("scheduleDate").value)}`
-    );
-    renderTimeline();
+    const [rooms, entries] = await Promise.all([
+      api("/api/schedules/rooms"),
+      api(`/api/schedules?date=${encodeURIComponent($("scheduleDate").value)}`),
+    ]);
+    state.rooms = rooms;
+    state.entries = entries;
+    renderSchedule();
     scrollTimelineToUsefulTime();
     setFeedback("");
   } catch (error) {
     setFeedback(error.message, "error");
-    $("scheduleLanes").innerHTML = `
+    $("roomHeaders").innerHTML = "";
+    $("roomColumns").innerHTML = `
       <div class="timeline-empty is-error">
         <strong>排班读取失败</strong>
         <span>${escapeHtml(error.message)}，请稍后重试。</span>
       </div>
     `;
+  }
+}
+
+function startRoomRename(slotIndex) {
+  const header = document.querySelector(`[data-room-slot="${slotIndex}"].room-header`);
+  if (!header) return;
+  header.querySelector(".room-name-display").hidden = true;
+  const form = header.querySelector(".room-rename-form");
+  form.hidden = false;
+  const input = form.elements.roomName;
+  input.focus();
+  input.select();
+}
+
+function cancelRoomRename(form) {
+  form.hidden = true;
+  form.closest(".room-header").querySelector(".room-name-display").hidden = false;
+}
+
+async function renameRoom(form) {
+  const slotIndex = Number(form.dataset.slot);
+  const room = state.rooms.find((item) => item.slotIndex === slotIndex);
+  const name = form.elements.roomName.value.trim();
+  if (!room || name === room.name) {
+    cancelRoomRename(form);
+    return;
+  }
+  const submit = form.querySelector('button[type="submit"]');
+  try {
+    submit.disabled = true;
+    const updated = await api(`/api/schedules/rooms/${slotIndex}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    state.entries.forEach((entry) => {
+      if (entry.roomName === room.name) entry.roomName = updated.name;
+    });
+    room.name = updated.name;
+    renderSchedule();
+    setFeedback(`直播间已改名为“${updated.name}”`, "success");
+  } catch (error) {
+    setFeedback(error.message, "error");
+    submit.disabled = false;
   }
 }
 
@@ -287,10 +381,11 @@ function closeEditor() {
 
 function openEntryEditor(entry = null) {
   const isExisting = Boolean(entry?.id);
+  const selectedRoom = entry?.roomName || state.rooms[0]?.name || "";
   $("entryEditorTitle").textContent = isExisting ? "编辑班次" : "新增班次";
   $("entryId").value = entry?.id || "";
   $("entryDate").value = entry?.scheduleDate || $("scheduleDate").value;
-  $("entryRoom").value = entry?.roomName || roomsForDay()[0] || "";
+  renderRoomOptions(selectedRoom);
   $("entryStart").value = minuteToTime(entry?.startMinute ?? 540);
   $("entryEnd").value = minuteToTime(entry?.endMinute ?? 600);
   $("entryHosts").value = (entry?.hostNames || []).join(" / ");
@@ -301,21 +396,19 @@ function openEntryEditor(entry = null) {
   $("copyEntryButton").hidden = !isExisting;
   $("deleteEntryButton").hidden = !isExisting;
   showEditor();
-  setTimeout(() => {
-    (isExisting ? $("entryHosts") : $("entryRoom")).focus();
-  }, 180);
+  setTimeout(() => $("entryHosts").focus(), 180);
 }
 
 function createDraftAt(roomName, startMinute, endMinute = null) {
-  const start = timeline.snapMinute(startMinute);
+  const start = Math.min(timeline.snapMinute(startMinute), 1410);
   const end = endMinute
     ? timeline.snapMinute(endMinute)
     : Math.min(1440, start + 60);
   openEntryEditor({
     scheduleDate: $("scheduleDate").value,
-    roomName,
-    startMinute: Math.min(start, 1410),
-    endMinute: Math.max(Math.min(end, 1440), Math.min(start, 1410) + 30),
+    roomName: roomName || state.rooms[0]?.name || "",
+    startMinute: start,
+    endMinute: Math.max(Math.min(end, 1440), start + 30),
     hostNames: [],
     accountName: "",
     operatorName: "",
@@ -331,7 +424,7 @@ function editorPayload() {
   }
   return {
     scheduleDate: $("entryDate").value,
-    roomName: $("entryRoom").value.trim(),
+    roomName: $("entryRoom").value,
     startMinute,
     endMinute,
     hostNames: $("entryHosts").value,
@@ -372,14 +465,14 @@ function renderCopyState() {
   const duration =
     state.copiedEntry.endMinute - state.copiedEntry.startMinute;
   $("copyBannerText").textContent =
-    `${(state.copiedEntry.hostNames || []).join(" / ") || "未安排主播"} · ${duration} 分钟。点击任意直播间空白位置粘贴。`;
+    `${(state.copiedEntry.hostNames || []).join(" / ") || "未安排主播"} · ${duration} 分钟。点击任意直播间列空白处粘贴。`;
 }
 
 function copyEntry(entry) {
   state.copiedEntry = { ...entry, hostNames: [...(entry.hostNames || [])] };
   renderCopyState();
   closeEditor();
-  setFeedback("班次已复制，请选择粘贴位置", "success");
+  setFeedback("班次已复制，请选择直播间和时间", "success");
 }
 
 async function pasteEntry(roomName, startMinute) {
@@ -400,7 +493,7 @@ async function pasteEntry(roomName, startMinute) {
     await loadSchedule();
     setFeedback("班次已粘贴", "success");
   } catch (error) {
-    setFeedback(`${error.message}，请选择其他空白位置`, "error");
+    setFeedback(`${error.message}，请选择其他空白时段`, "error");
   }
 }
 
@@ -427,8 +520,12 @@ function updateCardVisual(entry) {
   const card = document.querySelector(`[data-entry-id="${entry.id}"]`);
   if (!card) return;
   const layout = timeline.entryLayout(entry);
-  card.style.left = `${layout.leftPercent}%`;
-  card.style.width = `${layout.widthPercent}%`;
+  card.style.top = `${layout.topPercent}%`;
+  card.style.height = `${layout.heightPercent}%`;
+  card.classList.toggle(
+    "is-compact",
+    entry.endMinute - entry.startMinute <= 45
+  );
   const time = card.querySelector(".schedule-card-time");
   if (time) {
     time.textContent = `${minuteToTime(entry.startMinute)}–${minuteToTime(entry.endMinute)}`;
@@ -440,17 +537,17 @@ function startCardDrag(event, card) {
     (item) => item.id === Number(card.dataset.entryId)
   );
   if (!entry) return;
-  const track = card.closest(".lane-track");
+  const column = card.closest(".room-column");
   const resize = event.target.closest("[data-resize]")?.dataset.resize;
   state.drag = {
     id: entry.id,
     mode: resize ? `resize-${resize}` : "move",
-    startX: event.clientX,
+    startY: event.clientY,
     startMinute: timeline.pointerMinute(
-      event.clientX,
-      track.getBoundingClientRect()
+      event.clientY,
+      column.getBoundingClientRect()
     ),
-    trackRect: track.getBoundingClientRect(),
+    columnRect: column.getBoundingClientRect(),
     original: { ...entry, hostNames: [...(entry.hostNames || [])] },
     moved: false,
   };
@@ -458,23 +555,23 @@ function startCardDrag(event, card) {
   event.preventDefault();
 }
 
-function startLaneSelection(event, track) {
+function startColumnSelection(event, column) {
   const startMinute = timeline.pointerMinute(
-    event.clientX,
-    track.getBoundingClientRect()
+    event.clientY,
+    column.getBoundingClientRect()
   );
   state.creation = {
-    roomName: track.dataset.room,
-    startX: event.clientX,
+    roomName: column.dataset.room,
+    startY: event.clientY,
     startMinute,
     currentMinute: startMinute,
-    trackRect: track.getBoundingClientRect(),
+    columnRect: column.getBoundingClientRect(),
     moved: false,
   };
   const draft = document.createElement("div");
-  draft.className = "timeline-selection";
+  draft.className = "timeline-selection timeline-selection-vertical";
   draft.id = "timelineSelection";
-  track.append(draft);
+  column.append(draft);
   updateSelectionVisual();
   event.preventDefault();
 }
@@ -485,30 +582,28 @@ function updateSelectionVisual() {
   if (!selection || !element) return;
   const start = Math.min(selection.startMinute, selection.currentMinute);
   const rawEnd = Math.max(selection.startMinute, selection.currentMinute);
-  const end = Math.max(start + 30, rawEnd);
-  element.style.left = `${(start / 1440) * 100}%`;
-  element.style.width = `${((Math.min(end, 1440) - start) / 1440) * 100}%`;
-  element.textContent = `${minuteToTime(start)}–${minuteToTime(Math.min(end, 1440))}`;
+  const end = Math.min(1440, Math.max(start + 30, rawEnd));
+  element.style.top = `${(start / 1440) * 100}%`;
+  element.style.height = `${((end - start) / 1440) * 100}%`;
+  element.textContent = `${minuteToTime(start)}–${minuteToTime(end)}`;
 }
 
 function handlePointerMove(event) {
   if (state.drag) {
     const drag = state.drag;
-    const current = timeline.pointerMinute(event.clientX, drag.trackRect);
+    const current = timeline.pointerMinute(event.clientY, drag.columnRect);
     const delta = current - drag.startMinute;
-    drag.moved ||= Math.abs(event.clientX - drag.startX) > 4;
+    drag.moved ||= Math.abs(event.clientY - drag.startY) > 4;
     const index = state.entries.findIndex((entry) => entry.id === drag.id);
     if (index < 0) return;
-    let next;
-    if (drag.mode === "move") {
-      next = timeline.moveEntry(drag.original, delta);
-    } else {
-      next = timeline.resizeEntry(
-        drag.original,
-        drag.mode === "resize-start" ? "start" : "end",
-        current
-      );
-    }
+    const next =
+      drag.mode === "move"
+        ? timeline.moveEntry(drag.original, delta)
+        : timeline.resizeEntry(
+            drag.original,
+            drag.mode === "resize-start" ? "start" : "end",
+            current
+          );
     state.entries[index] = next;
     updateCardVisual(next);
     return;
@@ -516,11 +611,11 @@ function handlePointerMove(event) {
 
   if (state.creation) {
     state.creation.currentMinute = timeline.pointerMinute(
-      event.clientX,
-      state.creation.trackRect
+      event.clientY,
+      state.creation.columnRect
     );
     state.creation.moved ||=
-      Math.abs(event.clientX - state.creation.startX) > 4;
+      Math.abs(event.clientY - state.creation.startY) > 4;
     updateSelectionVisual();
   }
 }
@@ -547,12 +642,12 @@ async function finishCardDrag() {
   } catch (error) {
     const index = state.entries.findIndex((item) => item.id === drag.id);
     if (index >= 0) state.entries[index] = drag.original;
-    renderTimeline();
+    renderColumns();
     setFeedback(`${error.message}，已恢复原时间`, "error");
   }
 }
 
-async function finishLaneSelection() {
+async function finishColumnSelection() {
   const selection = state.creation;
   if (!selection) return;
   state.creation = null;
@@ -572,7 +667,7 @@ async function handlePointerUp() {
   if (state.drag) {
     await finishCardDrag();
   } else if (state.creation) {
-    await finishLaneSelection();
+    await finishColumnSelection();
   }
 }
 
@@ -720,7 +815,7 @@ function changeDay(offset) {
   loadSchedule();
 }
 
-renderRuler();
+renderTimeAxis();
 $("scheduleDate").value = shanghaiDate();
 $("scheduleDate").addEventListener("change", () => {
   state.initialScrollDone = false;
@@ -734,27 +829,33 @@ $("todayButton").addEventListener("click", () => {
   loadSchedule();
 });
 $("addEntryButton").addEventListener("click", () => {
-  const start = $("scheduleDate").value === shanghaiDate()
-    ? timeline.snapMinute(shanghaiMinute())
-    : 540;
-  createDraftAt(roomsForDay()[0] || "", Math.min(start, 1380));
+  const start =
+    $("scheduleDate").value === shanghaiDate()
+      ? timeline.snapMinute(shanghaiMinute())
+      : 540;
+  createDraftAt(state.rooms[0]?.name || "", Math.min(start, 1380));
 });
-$("scheduleLanes").addEventListener("pointerdown", (event) => {
+$("roomHeaders").addEventListener("click", (event) => {
+  const rename = event.target.closest('[data-action="rename-room"]');
+  if (rename) startRoomRename(Number(rename.dataset.slot));
+  const cancel = event.target.closest('[data-action="cancel-rename"]');
+  if (cancel) cancelRoomRename(cancel.closest("form"));
+});
+$("roomHeaders").addEventListener("submit", (event) => {
+  event.preventDefault();
+  renameRoom(event.target);
+});
+$("roomColumns").addEventListener("pointerdown", (event) => {
   if (event.target.closest("button[data-action]")) return;
   const card = event.target.closest(".schedule-card");
   if (card) {
     startCardDrag(event, card);
     return;
   }
-  const track = event.target.closest(".lane-track");
-  if (track) startLaneSelection(event, track);
+  const column = event.target.closest(".room-column");
+  if (column) startColumnSelection(event, column);
 });
-$("scheduleLanes").addEventListener("click", (event) => {
-  const addButton = event.target.closest('[data-empty-action="add"]');
-  if (addButton) {
-    createDraftAt("", 540);
-    return;
-  }
+$("roomColumns").addEventListener("click", (event) => {
   const action = event.target.closest("button[data-action]");
   if (!action) return;
   const entry = state.entries.find(
@@ -763,7 +864,7 @@ $("scheduleLanes").addEventListener("click", (event) => {
   if (action.dataset.action === "copy") copyEntry(entry);
   if (action.dataset.action === "delete") deleteEntry(entry);
 });
-$("scheduleLanes").addEventListener("keydown", (event) => {
+$("roomColumns").addEventListener("keydown", (event) => {
   const card = event.target.closest(".schedule-card");
   if (card && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
@@ -806,6 +907,8 @@ $("previewFileButton").addEventListener("click", previewFile);
 $("confirmImportButton").addEventListener("click", confirmImport);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
+    const openRename = document.querySelector(".room-rename-form:not([hidden])");
+    if (openRename) cancelRoomRename(openRename);
     if (state.copiedEntry) {
       state.copiedEntry = null;
       renderCopyState();

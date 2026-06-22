@@ -62,7 +62,16 @@ test("时间轴布局按一天 1440 分钟计算位置", () => {
 
   const { entryLayout } = require(modulePath);
   assert.deepEqual(entryLayout({ startMinute: 360, endMinute: 720 }), {
-    leftPercent: 25,
-    widthPercent: 25,
+    topPercent: 25,
+    heightPercent: 25,
   });
+});
+
+test("竖向时间轴根据指针纵坐标换算分钟", () => {
+  const { pointerMinute } = require(modulePath);
+
+  assert.equal(
+    pointerMinute(460, { top: 100, height: 1440 }),
+    360
+  );
 });

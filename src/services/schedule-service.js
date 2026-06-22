@@ -85,6 +85,13 @@ function serializeEntry(row) {
   };
 }
 
+function serializeRoom(row) {
+  return {
+    slotIndex: Number(row.slot_index ?? row.slotIndex),
+    name: String(row.name || ""),
+  };
+}
+
 function validateGroup(group) {
   const scheduleDate = normalizeDate(group.scheduleDate);
   const roomName = String(group.roomName || "").trim();
@@ -114,6 +121,29 @@ function validateGroup(group) {
 
 function createScheduleService({ repository, now = () => new Date() }) {
   return {
+    async listRooms() {
+      return (await repository.listRooms()).map(serializeRoom);
+    },
+
+    async renameRoom(slotValue, nameValue) {
+      const slotIndex = Number(slotValue);
+      const name = String(nameValue || "").trim();
+      if (!Number.isInteger(slotIndex) || slotIndex < 1 || slotIndex > 5) {
+        throw scheduleError("直播间序号无效");
+      }
+      if (!name) throw scheduleError("直播间名称不能为空");
+      if (name.length > 40) {
+        throw scheduleError("直播间名称不能超过 40 个字符");
+      }
+      const existing = await repository.findRoomByName(name);
+      if (existing && Number(existing.slot_index) !== slotIndex) {
+        throw scheduleError("该直播间名称已被使用");
+      }
+      const room = await repository.renameRoom(slotIndex, name);
+      if (!room) throw scheduleError("直播间不存在", 404);
+      return serializeRoom(room);
+    },
+
     async listDay(scheduleDate = toShanghaiDate(now())) {
       const date = normalizeDate(scheduleDate);
       return (await repository.listEntries(date)).map(serializeEntry);
@@ -179,5 +209,6 @@ module.exports = {
   normalizeEntry,
   scheduleError,
   serializeEntry,
+  serializeRoom,
   validateGroup,
 };

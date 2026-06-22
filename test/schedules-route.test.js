@@ -42,3 +42,33 @@ test("排班 API 支持粘贴预览和手工新增", async () => {
   assert.equal(calls[0][0], "preview");
   assert.equal(calls[1][0], "create");
 });
+
+test("排班 API 支持读取五个直播间和行内改名", async () => {
+  const service = {
+    async listRooms() {
+      return [{ slotIndex: 1, name: "直播间 1" }];
+    },
+    async renameRoom(slot, name) {
+      return { slotIndex: Number(slot), name };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/rooms")
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data[0].name, "直播间 1");
+    });
+  await request(app)
+    .put("/api/schedules/rooms/2")
+    .send({ name: "华强北2号直播间" })
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data.slotIndex, 2);
+      assert.equal(body.data.name, "华强北2号直播间");
+    });
+});

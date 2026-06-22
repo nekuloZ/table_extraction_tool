@@ -93,14 +93,15 @@
 
       <section id="scheduleTimeline" class="timeline-shell" aria-label="全天排班时间轴">
         <div class="timeline-help">
-          <span>拖动卡片调整时间，拖动两侧改变时长</span>
-          <span>空白处点击新增，拖动可框选时段</span>
+          <span>纵向是时间，横向固定 5 个直播间</span>
+          <span>15 分钟细刻度 · 5 分钟吸附 · 最短 30 分钟</span>
         </div>
         <div id="timelineScroller" class="timeline-scroller">
-          <div class="timeline-canvas">
-            <div class="timeline-corner">直播间</div>
-            <div id="timelineRuler" class="timeline-ruler" aria-hidden="true"></div>
-            <div id="scheduleLanes" class="schedule-lanes">
+          <div class="timeline-canvas timeline-canvas-vertical">
+            <div class="timeline-corner">时间</div>
+            <div id="roomHeaders" class="room-headers" aria-label="直播间列"></div>
+            <div id="timeAxis" class="time-axis" aria-hidden="true"></div>
+            <div id="roomColumns" class="room-columns">
               <div class="timeline-loading">正在读取排班…</div>
             </div>
           </div>
@@ -131,14 +132,10 @@
         <div class="quick-editor-body">
           <label class="compact-field">
             <span>直播间</span>
-            <input
+            <select
               id="entryRoom"
-              type="text"
-              list="roomOptions"
-              autocomplete="off"
               required
-            />
-            <datalist id="roomOptions"></datalist>
+            ></select>
           </label>
 
           <div class="time-range-fields">

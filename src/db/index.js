@@ -99,6 +99,74 @@ function createSnapshotRepository(pool) {
 
 function createScheduleRepository(pool) {
   return {
+    async listRooms() {
+      const result = await pool.query(
+        `
+          SELECT slot_index, name
+          FROM schedule_rooms
+          ORDER BY slot_index
+        `
+      );
+      return result.rows;
+    },
+
+    async findRoomByName(name) {
+      const result = await pool.query(
+        `
+          SELECT slot_index, name
+          FROM schedule_rooms
+          WHERE LOWER(name) = LOWER($1)
+          LIMIT 1
+        `,
+        [name]
+      );
+      return result.rows[0] || null;
+    },
+
+    async renameRoom(slotIndex, name) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const current = await client.query(
+          `
+            SELECT slot_index, name
+            FROM schedule_rooms
+            WHERE slot_index = $1
+            FOR UPDATE
+          `,
+          [slotIndex]
+        );
+        if (!current.rows[0]) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        await client.query(
+          `
+            UPDATE schedule_entries
+            SET room_name = $1, updated_at = NOW()
+            WHERE room_name = $2
+          `,
+          [name, current.rows[0].name]
+        );
+        const updated = await client.query(
+          `
+            UPDATE schedule_rooms
+            SET name = $1, updated_at = NOW()
+            WHERE slot_index = $2
+            RETURNING slot_index, name
+          `,
+          [name, slotIndex]
+        );
+        await client.query("COMMIT");
+        return updated.rows[0];
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
     async listEntries(scheduleDate) {
       const result = await pool.query(
         `

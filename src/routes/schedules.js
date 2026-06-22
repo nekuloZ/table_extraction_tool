@@ -8,6 +8,24 @@ function createSchedulesRouter({ service }) {
     limits: { files: 1, fileSize: 5 * 1024 * 1024 },
   });
 
+  router.get("/rooms", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listRooms() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put("/rooms/:slot", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.renameRoom(req.params.slot, req.body.name),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });

@@ -50,6 +50,39 @@ const MIGRATIONS = [
       schedule_date, room_name, start_minute, end_minute, id
     )
   `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_rooms (
+      slot_index SMALLINT PRIMARY KEY
+        CHECK (slot_index >= 1 AND slot_index <= 5),
+      name TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    WITH existing_rooms AS (
+      SELECT
+        room_name,
+        ROW_NUMBER() OVER (
+          ORDER BY MIN(created_at), room_name
+        )::SMALLINT AS slot_index
+      FROM schedule_entries
+      GROUP BY room_name
+      LIMIT 5
+    )
+    INSERT INTO schedule_rooms (slot_index, name)
+    SELECT
+      slot,
+      COALESCE(
+        (
+          SELECT room_name
+          FROM existing_rooms
+          WHERE existing_rooms.slot_index = slot
+        ),
+        '直播间 ' || slot
+      )
+    FROM generate_series(1, 5) AS slot
+    ON CONFLICT (slot_index) DO NOTHING
+  `,
 ];
 
 module.exports = {

@@ -20,8 +20,8 @@
 
   function entryLayout(entry) {
     return {
-      leftPercent: (Number(entry.startMinute) / DAY_MINUTES) * 100,
-      widthPercent:
+      topPercent: (Number(entry.startMinute) / DAY_MINUTES) * 100,
+      heightPercent:
         ((Number(entry.endMinute) - Number(entry.startMinute)) / DAY_MINUTES) *
         100,
     };
@@ -46,9 +46,9 @@
     };
   }
 
-  function pointerMinute(clientX, rect) {
-    if (!rect?.width) return 0;
-    return snapMinute(((clientX - rect.left) / rect.width) * DAY_MINUTES);
+  function pointerMinute(clientY, rect) {
+    if (!rect?.height) return 0;
+    return snapMinute(((clientY - rect.top) / rect.height) * DAY_MINUTES);
   }
 
   function moveEntry(entry, deltaMinutes) {
