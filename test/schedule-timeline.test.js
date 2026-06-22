@@ -105,3 +105,55 @@ test("从上周日跨入本周一的班次只展示本周延续段", () => {
     }
   );
 });
+
+test("周视图移动班次时保留时长并允许跨到次日", () => {
+  const { moveEntryInWeek } = require(modulePath);
+  const moved = moveEntryInWeek(
+    {
+      startMinute: 1320,
+      endMinute: 1560,
+    },
+    90
+  );
+
+  assert.deepEqual(moved, {
+    startMinute: 1410,
+    endMinute: 1650,
+  });
+});
+
+test("周视图拉伸结束时间时允许延伸到次日", () => {
+  const { resizeEntryInWeek } = require(modulePath);
+  const resized = resizeEntryInWeek(
+    {
+      startMinute: 1320,
+      endMinute: 1440,
+    },
+    "end",
+    1560
+  );
+
+  assert.deepEqual(resized, {
+    startMinute: 1320,
+    endMinute: 1560,
+  });
+});
+
+test("跨日视觉分段标记首段和末段手柄归属", () => {
+  const { splitEntryForWeek } = require(modulePath);
+  const segments = splitEntryForWeek(
+    {
+      id: 7,
+      scheduleDate: "2026-06-22",
+      startMinute: 1320,
+      endMinute: 1560,
+    },
+    "2026-06-22"
+  );
+
+  assert.equal(segments[0].isFirstSegment, true);
+  assert.equal(segments[0].isLastSegment, false);
+  assert.equal(segments[1].isFirstSegment, false);
+  assert.equal(segments[1].isLastSegment, true);
+  assert.equal(segments[1].segmentOffset, 1);
+});

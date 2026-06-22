@@ -37,9 +37,16 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
   assert.match(app, /data-room-name/);
 });
 
-test("排班时间轴支持空白处新增和班次删除", () => {
+test("排班时间轴支持拖动、拉伸、框选新增和班次删除", () => {
   assert.equal(fs.existsSync(timelinePath), true);
   assert.match(app, /pointerdown/);
+  assert.match(app, /pointermove/);
+  assert.match(app, /pointerup/);
+  assert.match(app, /data-resize="start"/);
+  assert.match(app, /data-resize="end"/);
+  assert.match(app, /timeline-selection-vertical/);
+  assert.match(app, /moveEntryInWeek/);
+  assert.match(app, /resizeEntryInWeek/);
   assert.match(app, /createDraftAt/);
   assert.match(app, /data-action="delete"/);
 });

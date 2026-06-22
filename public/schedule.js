@@ -9,6 +9,8 @@ const state = {
   weekStart: "",
   previewGroups: [],
   previewHasErrors: false,
+  interaction: null,
+  suppressClickUntil: 0,
 };
 
 function escapeHtml(value) {
@@ -33,6 +35,12 @@ function addDays(dateText, days) {
   const date = new Date(`${dateText}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+function dayDifference(dateText, baseDateText) {
+  const date = new Date(`${dateText}T12:00:00Z`);
+  const baseDate = new Date(`${baseDateText}T12:00:00Z`);
+  return Math.round((date - baseDate) / 86_400_000);
 }
 
 function shanghaiDate() {
@@ -241,10 +249,21 @@ function renderHostPicker(selectedNames = []) {
   $("entryHostPicker").open = false;
 }
 
+function cardTone(entry) {
+  const seed = entry.hostNames?.[0] || String(entry.id || "");
+  const index = [...seed].reduce(
+    (sum, character) => sum + character.codePointAt(0),
+    0
+  ) % 4;
+  return index ? ` tone-${index}` : "";
+}
+
 function renderCard(segment) {
   const entry = state.entries.find((item) => item.id === segment.id) || segment;
   const layout = timeline.entryLayout(segment);
   const duration = segment.endMinute - segment.startMinute;
+  const isDragging =
+    state.interaction?.entryId === entry.id && state.interaction.moved;
   const hosts = entry.hostNames?.length
     ? entry.hostNames.join(" → ")
     : "待安排主播";
@@ -253,12 +272,14 @@ function renderCard(segment) {
     : formatEntryRange(entry);
   return `
     <article
-      class="schedule-card schedule-card-vertical weekly-schedule-card${segment.continuation ? " is-continuation" : ""}${duration <= 60 ? " is-compact" : ""}"
+      class="schedule-card schedule-card-vertical weekly-schedule-card${cardTone(entry)}${segment.continuation ? " is-continuation" : ""}${duration <= 60 ? " is-compact" : ""}${isDragging ? " is-dragging" : ""}"
       data-entry-id="${entry.id}"
+      data-segment-offset="${segment.segmentOffset}"
       tabindex="0"
       style="top:${layout.topPercent}%;height:${layout.heightPercent}%"
       aria-label="${escapeHtml(`${timeLabel}，${hosts}`)}"
     >
+      ${segment.isFirstSegment ? '<button class="resize-handle resize-start" type="button" data-resize="start" aria-label="调整开始时间"></button>' : ""}
       <div class="schedule-card-content">
         <span class="schedule-card-time">${escapeHtml(timeLabel)}</span>
         <strong>${escapeHtml(hosts)}</strong>
@@ -266,6 +287,7 @@ function renderCard(segment) {
       <div class="schedule-card-actions">
         <button type="button" data-action="delete" data-id="${entry.id}">删除</button>
       </div>
+      ${segment.isLastSegment ? '<button class="resize-handle resize-end" type="button" data-resize="end" aria-label="调整结束时间"></button>' : ""}
     </article>
   `;
 }
@@ -455,6 +477,236 @@ function pointerMinute(event, column) {
     event.clientY,
     column.getBoundingClientRect()
   );
+}
+
+function entryPayload(entry) {
+  return {
+    scheduleDate: entry.scheduleDate,
+    roomName: entry.roomName,
+    startMinute: entry.startMinute,
+    endMinute: entry.endMinute,
+    hostNames: entry.hostNames || [],
+    accountName: entry.accountName || "",
+    operatorName: entry.operatorName || "",
+    notes: entry.notes || "",
+  };
+}
+
+function cloneEntry(entry) {
+  return {
+    ...entry,
+    hostNames: [...(entry.hostNames || [])],
+  };
+}
+
+function dayColumnAt(clientX) {
+  const columns = [...document.querySelectorAll(".day-column")];
+  return (
+    columns.find((column) => {
+      const rect = column.getBoundingClientRect();
+      return clientX >= rect.left && clientX <= rect.right;
+    }) || null
+  );
+}
+
+function clearInteractionClasses() {
+  document.body.classList.remove("is-schedule-interacting");
+  document
+    .querySelectorAll(".weekly-schedule-card.is-dragging")
+    .forEach((card) => card.classList.remove("is-dragging"));
+  document
+    .querySelectorAll(".day-column.is-interaction-target")
+    .forEach((column) => column.classList.remove("is-interaction-target"));
+}
+
+function markInteractionTarget(dateText) {
+  document
+    .querySelector(`[data-date="${dateText}"]`)
+    ?.classList.add("is-interaction-target");
+}
+
+function startCardInteraction(event, card) {
+  if (event.button !== 0) return;
+  const entry = state.entries.find(
+    (item) => item.id === Number(card.dataset.entryId)
+  );
+  const column = card.closest(".day-column");
+  if (!entry || !column) return;
+  const resizeEdge = event.target.closest("[data-resize]")?.dataset.resize;
+  const segmentOffset = Number(card.dataset.segmentOffset || 0);
+  state.interaction = {
+    type: resizeEdge ? `resize-${resizeEdge}` : "move",
+    entryId: entry.id,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    anchorMinute: pointerMinute(event, column) + segmentOffset * 1440,
+    segmentOffset,
+    sourceDate: column.dataset.date,
+    original: cloneEntry(entry),
+    moved: false,
+  };
+  card.classList.add("is-dragging");
+  document.body.classList.add("is-schedule-interacting");
+  event.preventDefault();
+}
+
+function startColumnSelection(event, column) {
+  if (event.button !== 0) return;
+  const minute = pointerMinute(event, column);
+  const selection = document.createElement("div");
+  selection.id = "timelineSelection";
+  selection.className = "timeline-selection timeline-selection-vertical";
+  column.append(selection);
+  state.interaction = {
+    type: "create",
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    scheduleDate: column.dataset.date,
+    column,
+    startMinute: minute,
+    currentMinute: minute,
+    moved: false,
+  };
+  document.body.classList.add("is-schedule-interacting");
+  updateSelectionVisual();
+  event.preventDefault();
+}
+
+function updateSelectionVisual() {
+  const interaction = state.interaction;
+  const selection = $("timelineSelection");
+  if (!selection || interaction?.type !== "create") return;
+  const start = Math.min(interaction.startMinute, interaction.currentMinute);
+  const end = Math.max(
+    start + 30,
+    Math.max(interaction.startMinute, interaction.currentMinute)
+  );
+  selection.style.top = `${(start / 1440) * 100}%`;
+  selection.style.height = `${((Math.min(1440, end) - start) / 1440) * 100}%`;
+  selection.textContent = `${minuteToClock(start)}–${minuteToClock(Math.min(1440, end))}`;
+}
+
+function updateEntryDuringInteraction(event, interaction) {
+  const index = state.entries.findIndex(
+    (entry) => entry.id === interaction.entryId
+  );
+  if (index < 0) return;
+  const targetColumn =
+    dayColumnAt(event.clientX) ||
+    document.querySelector(`[data-date="${interaction.sourceDate}"]`);
+  if (!targetColumn) return;
+  const localMinute = pointerMinute(event, targetColumn);
+  let next;
+
+  if (interaction.type === "move") {
+    const currentMinute = localMinute + interaction.segmentOffset * 1440;
+    next = timeline.moveEntryInWeek(
+      interaction.original,
+      currentMinute - interaction.anchorMinute
+    );
+    next.scheduleDate = addDays(
+      targetColumn.dataset.date,
+      -interaction.segmentOffset
+    );
+  } else if (interaction.type === "resize-start") {
+    next = timeline.resizeEntryInWeek(
+      interaction.original,
+      "start",
+      localMinute
+    );
+  } else {
+    const endDayOffset = dayDifference(
+      targetColumn.dataset.date,
+      interaction.original.scheduleDate
+    );
+    next = timeline.resizeEntryInWeek(
+      interaction.original,
+      "end",
+      endDayOffset * 1440 + localMinute
+    );
+  }
+
+  state.entries[index] = next;
+  renderDayColumns();
+  markInteractionTarget(targetColumn.dataset.date);
+}
+
+function handlePointerMove(event) {
+  const interaction = state.interaction;
+  if (!interaction || interaction.pointerId !== event.pointerId) return;
+  interaction.moved ||= Math.hypot(
+    event.clientX - interaction.startX,
+    event.clientY - interaction.startY
+  ) > 4;
+  if (!interaction.moved) return;
+
+  if (interaction.type === "create") {
+    interaction.currentMinute = pointerMinute(event, interaction.column);
+    updateSelectionVisual();
+  } else {
+    updateEntryDuringInteraction(event, interaction);
+  }
+  event.preventDefault();
+}
+
+async function finishPointerInteraction(event, { cancelled = false } = {}) {
+  const interaction = state.interaction;
+  if (!interaction || interaction.pointerId !== event.pointerId) return;
+  state.interaction = null;
+  state.suppressClickUntil = Date.now() + 350;
+  $("timelineSelection")?.remove();
+  clearInteractionClasses();
+
+  if (interaction.type === "create") {
+    if (cancelled) return;
+    const start = Math.min(
+      interaction.startMinute,
+      interaction.currentMinute
+    );
+    const end = interaction.moved
+      ? Math.max(
+          start + 30,
+          Math.max(interaction.startMinute, interaction.currentMinute)
+        )
+      : start + 60;
+    createDraftAt(
+      interaction.scheduleDate,
+      start,
+      Math.min(1440, end)
+    );
+    return;
+  }
+
+  const index = state.entries.findIndex(
+    (entry) => entry.id === interaction.entryId
+  );
+  if (index < 0) return;
+  if (cancelled) {
+    state.entries[index] = interaction.original;
+    renderDayColumns();
+    return;
+  }
+  if (!interaction.moved) {
+    openEntryEditor(state.entries[index]);
+    return;
+  }
+
+  try {
+    const saved = await api(`/api/schedules/${interaction.entryId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(entryPayload(state.entries[index])),
+    });
+    state.entries[index] = saved;
+    renderDayColumns();
+    setFeedback("班次时间已更新", "success");
+  } catch (error) {
+    state.entries[index] = interaction.original;
+    renderDayColumns();
+    setFeedback(`${error.message}，已恢复原时间`, "error");
+  }
 }
 
 function changeWeek(days) {
@@ -768,9 +1020,14 @@ $("addEntryButton").addEventListener("click", () => {
 });
 $("copyPreviousWeekButton").addEventListener("click", copyPreviousWeek);
 $("dayColumns").addEventListener("pointerdown", (event) => {
-  if (event.target.closest(".schedule-card")) return;
+  if (event.target.closest("button[data-action]")) return;
+  const card = event.target.closest(".schedule-card");
+  if (card) {
+    startCardInteraction(event, card);
+    return;
+  }
   const column = event.target.closest(".day-column");
-  if (column) createDraftAt(column.dataset.date, pointerMinute(event, column));
+  if (column) startColumnSelection(event, column);
 });
 $("dayColumns").addEventListener("click", (event) => {
   const action = event.target.closest("button[data-action]");
@@ -780,7 +1037,7 @@ $("dayColumns").addEventListener("click", (event) => {
   if (action?.dataset.action === "delete") {
     event.stopPropagation();
     deleteEntry(entry);
-  } else if (card) {
+  } else if (card && Date.now() > state.suppressClickUntil) {
     openEntryEditor(entry);
   }
 });
@@ -792,6 +1049,13 @@ $("dayColumns").addEventListener("keydown", (event) => {
       state.entries.find((entry) => entry.id === Number(card.dataset.entryId))
     );
   }
+});
+window.addEventListener("pointermove", handlePointerMove);
+window.addEventListener("pointerup", (event) => {
+  void finishPointerInteraction(event);
+});
+window.addEventListener("pointercancel", (event) => {
+  void finishPointerInteraction(event, { cancelled: true });
 });
 $("entryForm").addEventListener("submit", saveEntry);
 $("entryHosts").addEventListener("change", updateHostPickerLabel);

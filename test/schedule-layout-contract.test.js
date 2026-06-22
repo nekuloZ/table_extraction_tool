@@ -41,3 +41,18 @@ test("移动端排班操作使用两列网格避免按钮裁切", () => {
     /@media \(max-width:\s*680px\)[\s\S]*?\.schedule-primary-actions\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s
   );
 });
+
+test("时间块提供明确的拖动与上下拉伸视觉反馈", () => {
+  assert.match(
+    css,
+    /\.weekly-schedule-card\s*\{[^}]*cursor:\s*grab/s
+  );
+  assert.match(
+    css,
+    /\.weekly-schedule-card\s+\.resize-handle\s*\{[^}]*cursor:\s*ns-resize/s
+  );
+  assert.match(
+    css,
+    /\.weekly-schedule-card\.is-dragging\s*\{[^}]*cursor:\s*grabbing/s
+  );
+});

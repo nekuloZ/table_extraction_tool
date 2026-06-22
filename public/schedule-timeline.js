@@ -68,6 +68,49 @@
     };
   }
 
+  function snapMinuteInRange(value, minimum, maximum) {
+    return clamp(
+      Math.round(Number(value) / SNAP_MINUTES) * SNAP_MINUTES,
+      minimum,
+      maximum
+    );
+  }
+
+  function moveEntryInWeek(entry, deltaMinutes) {
+    const duration = Number(entry.endMinute) - Number(entry.startMinute);
+    const startMinute = snapMinuteInRange(
+      Number(entry.startMinute) + Number(deltaMinutes),
+      0,
+      DAY_MINUTES - SNAP_MINUTES
+    );
+    return {
+      ...entry,
+      startMinute,
+      endMinute: startMinute + duration,
+    };
+  }
+
+  function resizeEntryInWeek(entry, edge, minute) {
+    if (edge === "start") {
+      return {
+        ...entry,
+        startMinute: snapMinuteInRange(
+          minute,
+          0,
+          Math.min(DAY_MINUTES - SNAP_MINUTES, entry.endMinute - MIN_DURATION)
+        ),
+      };
+    }
+    return {
+      ...entry,
+      endMinute: snapMinuteInRange(
+        minute,
+        entry.startMinute + MIN_DURATION,
+        Math.min(DAY_MINUTES * 2, entry.startMinute + DAY_MINUTES)
+      ),
+    };
+  }
+
   function dateOffset(dateText, weekStart) {
     const date = new Date(`${dateText}T12:00:00Z`);
     const start = new Date(`${weekStart}T12:00:00Z`);
@@ -94,6 +137,10 @@
           startMinute: segmentStart,
           endMinute: localEnd,
           continuation: dayOffset > 0,
+          segmentOffset: dayOffset,
+          isFirstSegment: dayOffset === 0,
+          isLastSegment:
+            localEnd === remainingEnd - dayOffset * DAY_MINUTES,
           segmentKey: `${entry.id}-${dayIndex}-${dayOffset}`,
         });
       }
@@ -111,8 +158,10 @@
     clamp,
     entryLayout,
     moveEntry,
+    moveEntryInWeek,
     pointerMinute,
     resizeEntry,
+    resizeEntryInWeek,
     snapMinute,
     splitEntryForWeek,
   };
