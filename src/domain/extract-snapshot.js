@@ -62,23 +62,57 @@ function isInModule(box, module, width, height) {
   return true;
 }
 
+function projectDetection(detection, normalizedText, normalizedAlias) {
+  const sourceBox = getBox(detection);
+  const start = normalizedText.indexOf(normalizedAlias);
+  if (start < 0 || normalizedText === normalizedAlias) return detection;
+
+  const unitWidth = sourceBox.width / normalizedText.length;
+  const left = sourceBox.left + start * unitWidth;
+  const right = left + normalizedAlias.length * unitWidth;
+
+  return {
+    ...detection,
+    DetectedText: normalizedAlias,
+    Polygon: [
+      { X: left, Y: sourceBox.top },
+      { X: right, Y: sourceBox.top },
+      { X: right, Y: sourceBox.bottom },
+      { X: left, Y: sourceBox.bottom },
+    ],
+    SourceDetection: detection,
+  };
+}
+
 function findLabel(detections, definition, width, height) {
-  const aliases = new Set(definition.aliases.map(normalizeText));
-  return detections.find((detection) => {
+  const aliases = [...new Set(definition.aliases.map(normalizeText))].sort(
+    (a, b) => b.length - a.length
+  );
+
+  for (const detection of detections) {
     const box = getBox(detection);
-    return (
-      aliases.has(normalizeText(detection.DetectedText)) &&
-      isInModule(box, definition.module, width, height)
+    if (!isInModule(box, definition.module, width, height)) continue;
+
+    const normalizedText = normalizeText(detection.DetectedText);
+    const alias = aliases.find((candidate) =>
+      normalizedText.includes(candidate)
     );
-  });
+    if (alias) {
+      return projectDetection(detection, normalizedText, alias);
+    }
+  }
+
+  return null;
 }
 
 function findValue(detections, labelDetection, definition) {
   const labelBox = getBox(labelDetection);
+  const sourceDetection =
+    labelDetection.SourceDetection || labelDetection;
   const candidates = [];
 
   for (const detection of detections) {
-    if (detection === labelDetection) continue;
+    if (detection === sourceDetection) continue;
     const parsed = parseMetricValue(detection.DetectedText, definition.kind);
     if (!parsed) continue;
 
@@ -160,4 +194,5 @@ module.exports = {
   getBox,
   normalizeText,
   parseMetricValue,
+  projectDetection,
 };

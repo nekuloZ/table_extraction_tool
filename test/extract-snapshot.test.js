@@ -81,3 +81,30 @@ test("提取右侧实时流量并保留其他模块文字", () => {
   assert.ok(result.modules.channels.texts.includes("直播推荐"));
   assert.ok(result.modules.products.texts.includes("近5分钟商品点击次数"));
 });
+
+test("拆分同一 OCR 行中的复合标签并匹配各自数值", () => {
+  const result = extractSnapshot({
+    detections: [
+      detection(
+        "商品点击-成交率(人数) 曝光次数",
+        622,
+        34,
+        793,
+        51
+      ),
+      detection("22.14%", 621, 54, 692, 75),
+      detection("30.25万", 741, 54, 811, 75),
+      detection("曝光-观看率(次数)", 409, 96, 504, 115),
+      detection("3.63%", 409, 116, 470, 137),
+      detection("观看-成交率(人数)", 561, 96, 655, 115),
+      detection("5.94%", 559, 117, 622, 137),
+    ],
+    width: 1228,
+    height: 767,
+  });
+
+  assert.equal(result.metrics.clickConversionRate.value, 22.14);
+  assert.equal(result.metrics.exposureCount.value, 302500);
+  assert.equal(result.metrics.exposureViewRate.value, 3.63);
+  assert.equal(result.metrics.viewConversionRate.value, 5.94);
+});

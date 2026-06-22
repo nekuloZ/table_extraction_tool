@@ -23,7 +23,12 @@ const METRIC_DEFINITIONS = [
   {
     key: "clickConversionRate",
     label: "商品点击-成交率（人数）",
-    aliases: ["商品点击-成交率(人数)", "商品点击-成交率（人数）"],
+    aliases: [
+      "商品点击-成交率(人数)",
+      "商品点击-成交率（人数）",
+      "商品点击成交率(人数)",
+      "商品点击成交率（人数）",
+    ],
     kind: "ratio",
     module: "core",
   },
@@ -51,7 +56,7 @@ const METRIC_DEFINITIONS = [
   {
     key: "exposureCount",
     label: "曝光次数",
-    aliases: ["曝光次数"],
+    aliases: ["曝光次数", "商品曝光次数"],
     kind: "counter",
     module: "core",
   },
@@ -59,6 +64,18 @@ const METRIC_DEFINITIONS = [
     key: "viewConversionRate",
     label: "观看-成交率（人数）",
     aliases: ["观看-成交率(人数)", "观看-成交率（人数）"],
+    kind: "ratio",
+    module: "core",
+  },
+  {
+    key: "exposureViewRate",
+    label: "曝光-观看率（次数）",
+    aliases: [
+      "曝光-观看率(次数)",
+      "曝光-观看率（次数）",
+      "曝光观看率(次数)",
+      "曝光观看率（次数）",
+    ],
     kind: "ratio",
     module: "core",
   },
@@ -72,7 +89,7 @@ const METRIC_DEFINITIONS = [
   {
     key: "realtimeRevenue",
     label: "近5分钟成交金额",
-    aliases: ["成交金额"],
+    aliases: ["近5分钟成交金额", "成交金额"],
     kind: "currency",
     module: "realtime",
   },

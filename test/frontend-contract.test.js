@@ -30,3 +30,12 @@ test("页面加载独立样式和应用脚本", () => {
   assert.match(html, /href="\/styles\.css"/);
   assert.match(html, /src="\/app\.js"/);
 });
+
+test("前端支持曝光观看率新版指标", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "..", "public", "app.js"),
+    "utf8"
+  );
+  assert.match(app, /exposureViewRate/);
+  assert.match(app, /secondaryViewRate/);
+});

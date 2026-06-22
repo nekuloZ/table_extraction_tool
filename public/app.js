@@ -18,10 +18,17 @@ const metricMeta = {
     kind: "ratio",
     group: "core",
   },
+  exposureViewRate: {
+    label: "曝光-观看率（次数）",
+    kind: "ratio",
+    group: "core",
+    slot: "secondaryViewRate",
+  },
   viewInteractionRate: {
     label: "观看-互动率（人数）",
     kind: "ratio",
     group: "core",
+    slot: "secondaryViewRate",
   },
   realtimeRevenue: { label: "近5分钟成交金额", kind: "currency", group: "realtime" },
   onlineViewers: { label: "在线人数", kind: "counter", group: "realtime" },
@@ -146,9 +153,19 @@ function setUploadStatus(mode, status, detail = "") {
 
 function renderMetricGroup(group, targetId, snapshot, comparison) {
   const target = $(targetId);
-  const entries = Object.entries(metricMeta).filter(
+  const candidates = Object.entries(metricMeta).filter(
     ([, meta]) => meta.group === group
   );
+  const slots = new Map();
+  for (const entry of candidates) {
+    const [key, meta] = entry;
+    const slot = meta.slot || key;
+    const current = slots.get(slot);
+    if (!current || (!snapshot?.metrics?.[current[0]] && snapshot?.metrics?.[key])) {
+      slots.set(slot, entry);
+    }
+  }
+  const entries = [...slots.values()];
   target.innerHTML = entries
     .map(([key, meta]) => {
       const metric = snapshot?.metrics?.[key];
