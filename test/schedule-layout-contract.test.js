@@ -34,3 +34,8 @@ test("表头从网格首行开始且时间轴不产生内部纵向滚动", () =>
     /\.timeline-scroller\s*\{[^}]*overflow-y:\s*hidden/s
   );
 });
+
+test("首尾时间标签保持在时间轴可视范围内", () => {
+  assert.match(css, /\.time-tick:first-child span\s*\{/);
+  assert.match(css, /\.time-tick:last-child span\s*\{/);
+});

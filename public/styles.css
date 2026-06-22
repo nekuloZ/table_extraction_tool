@@ -2430,6 +2430,14 @@ textarea:focus-visible,
   font-weight: 800;
 }
 
+.time-tick:first-child span {
+  transform: translateY(3px);
+}
+
+.time-tick:last-child span {
+  transform: translateY(calc(-100% - 3px));
+}
+
 .room-columns {
   display: grid;
   grid-row: 2;
