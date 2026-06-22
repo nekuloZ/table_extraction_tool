@@ -1,5 +1,8 @@
 const { scaleWanToBase } = require("../../data-processing");
 const { METRIC_DEFINITIONS } = require("./metric-definitions");
+const {
+  extractModuleStructures,
+} = require("./extract-module-structures");
 
 function normalizeText(value) {
   return String(value || "")
@@ -182,6 +185,17 @@ function extractSnapshot({ detections = [], width, height }) {
     const moduleName = classifyModule(getBox(detection), width, height);
     modules[moduleName].texts.push(text);
   }
+
+  const structures = extractModuleStructures({
+    detections,
+    width,
+    height,
+    getBox,
+    normalizeText,
+  });
+  modules.channels.table = structures.channels;
+  modules.products.card = structures.products;
+  modules.trend.summary = structures.trend;
 
   return {
     metrics,

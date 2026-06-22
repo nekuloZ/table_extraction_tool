@@ -9,6 +9,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY code.html server.js data-processing.js ./
 COPY public ./public
 COPY src ./src
+COPY scripts ./scripts
 
 USER node
 EXPOSE 27890

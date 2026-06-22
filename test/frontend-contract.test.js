@@ -17,9 +17,10 @@ test("页面以上传截图为唯一主操作", () => {
   assert.doesNotMatch(html, /fetch-url/);
 });
 
-test("页面包含核心指标、实时流量和当天历史模块", () => {
+test("页面包含核心指标、结构化经营模块和当天历史", () => {
   assert.match(html, /id="coreMetrics"/);
-  assert.match(html, /id="realtimeMetrics"/);
+  assert.doesNotMatch(html, /id="realtimeMetrics"/);
+  assert.doesNotMatch(html, />实时流量</);
   assert.match(html, /id="historyList"/);
   assert.match(html, /id="viewDetailsButton"/);
   assert.match(html, /id="channelModule"/);

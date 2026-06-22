@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "reprocess": "node scripts/reprocess-snapshots.js"
   },
   "dependencies": {
     "dotenv": "^17.2.2",

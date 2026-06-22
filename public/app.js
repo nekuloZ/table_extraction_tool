@@ -30,10 +30,6 @@ const metricMeta = {
     group: "core",
     slot: "secondaryViewRate",
   },
-  realtimeRevenue: { label: "近5分钟成交金额", kind: "currency", group: "realtime" },
-  onlineViewers: { label: "在线人数", kind: "counter", group: "realtime" },
-  enteredViewers: { label: "进入人数", kind: "counter", group: "realtime" },
-  leftViewers: { label: "离开人数", kind: "counter", group: "realtime" },
 };
 
 const state = {
@@ -191,6 +187,130 @@ function renderTextModule(targetId, texts, emptyText) {
     : `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
 }
 
+function renderChannelModule(table) {
+  const target = $("channelModule");
+  const rows = table?.rows || [];
+  if (!rows.length) {
+    target.innerHTML = '<div class="empty-state">暂无可用的渠道表格</div>';
+    return;
+  }
+
+  target.innerHTML = `
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>渠道</th>
+            <th>流量占比</th>
+            <th>成交占比</th>
+            <th>千次观看成交</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows
+            .map(
+              (row) => `
+                <tr>
+                  <th scope="row">${escapeHtml(row.channel)}</th>
+                  <td>${escapeHtml(row.trafficShare || "—")}</td>
+                  <td>${escapeHtml(row.revenueShare || "—")}</td>
+                  <td class="money-cell">${escapeHtml(row.revenuePerThousand || "—")}</td>
+                </tr>
+              `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderProductModule(card) {
+  const target = $("productModule");
+  if (!card?.title && !Object.keys(card?.metrics || {}).length) {
+    target.innerHTML = '<div class="empty-state">暂无可用的商品数据</div>';
+    return;
+  }
+
+  const productMetrics = [
+    ["recentRevenue", "近 5 分钟成交"],
+    ["recentClicks", "近 5 分钟点击"],
+    ["totalRevenue", "累计成交金额"],
+    ["unpaidOrders", "未支付订单"],
+  ];
+  target.innerHTML = `
+    <article class="product-card">
+      <div class="product-card-heading">
+        <div>
+          <span class="eyebrow">当前商品</span>
+          <h3>${escapeHtml(card.title || "商品名称未识别")}</h3>
+        </div>
+        <div class="product-badges">
+          ${card.cartIndex ? `<span>购物车 ${escapeHtml(card.cartIndex)}</span>` : ""}
+          ${card.stock ? `<span>库存 ${escapeHtml(card.stock)}</span>` : ""}
+        </div>
+      </div>
+      <div class="product-metrics">
+        ${productMetrics
+          .map(
+            ([key, label]) => `
+              <div>
+                <span>${label}</span>
+                <strong>${escapeHtml(card.metrics?.[key] || "—")}</strong>
+              </div>
+            `
+          )
+          .join("")}
+      </div>
+    </article>
+  `;
+}
+
+function renderTrendModule(summary) {
+  const target = $("trendModule");
+  const diagnostics = summary?.diagnostics || [];
+  const hasContent =
+    diagnostics.length ||
+    summary?.timeRange ||
+    summary?.series?.length ||
+    summary?.timeLabels?.length;
+  if (!hasContent) {
+    target.innerHTML = '<div class="empty-state">暂无可用的趋势诊断</div>';
+    return;
+  }
+
+  const start = summary.timeLabels?.[0];
+  const end = summary.timeLabels?.[summary.timeLabels.length - 1];
+  target.innerHTML = `
+    ${
+      diagnostics.length
+        ? `<div class="diagnosis-callout">
+            <span class="diagnosis-icon">!</span>
+            <div>
+              <strong>诊断提示</strong>
+              ${diagnostics.map((text) => `<p>${escapeHtml(text)}</p>`).join("")}
+            </div>
+          </div>`
+        : ""
+    }
+    <dl class="trend-facts">
+      <div>
+        <dt>观察范围</dt>
+        <dd>${escapeHtml(summary.timeRange || "未识别")}</dd>
+      </div>
+      <div>
+        <dt>流量来源</dt>
+        <dd>${escapeHtml((summary.series || []).join("、") || "未识别")}</dd>
+      </div>
+      <div>
+        <dt>图表时段</dt>
+        <dd>${escapeHtml(start && end ? `${start} — ${end}` : "未识别")}</dd>
+      </div>
+    </dl>
+    <p class="module-footnote">折线走势和分钟级细节请通过“查看原图与 OCR”核对。</p>
+  `;
+}
+
 function renderSnapshot(record) {
   const { snapshot, comparison } = record || {};
   if (!snapshot) {
@@ -199,10 +319,9 @@ function renderSnapshot(record) {
     $("viewDetailsButton").disabled = true;
     $("baselineBadge").textContent = "等待数据";
     renderMetricGroup("core", "coreMetrics", null, {});
-    renderMetricGroup("realtime", "realtimeMetrics", null, {});
-    renderTextModule("channelModule", [], "暂无渠道数据");
-    renderTextModule("productModule", [], "暂无商品数据");
-    renderTextModule("trendModule", [], "暂无趋势文字");
+    renderChannelModule(null);
+    renderProductModule(null);
+    renderTrendModule(null);
     return;
   }
 
@@ -217,22 +336,9 @@ function renderSnapshot(record) {
   $("baselineBadge").textContent =
     Object.keys(comparison || {}).length > 0 ? "对比上一张" : "当天基线";
   renderMetricGroup("core", "coreMetrics", snapshot, comparison);
-  renderMetricGroup("realtime", "realtimeMetrics", snapshot, comparison);
-  renderTextModule(
-    "channelModule",
-    snapshot.modules?.channels?.texts,
-    "暂无渠道数据"
-  );
-  renderTextModule(
-    "productModule",
-    snapshot.modules?.products?.texts,
-    "暂无商品数据"
-  );
-  renderTextModule(
-    "trendModule",
-    snapshot.modules?.trend?.texts,
-    "暂无趋势文字"
-  );
+  renderChannelModule(snapshot.modules?.channels?.table);
+  renderProductModule(snapshot.modules?.products?.card);
+  renderTrendModule(snapshot.modules?.trend?.summary);
 }
 
 function historySummary(record) {

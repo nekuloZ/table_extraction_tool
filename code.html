@@ -121,67 +121,52 @@
           </div>
         </section>
 
-        <section class="module" aria-labelledby="realtimeTitle">
-          <div class="module-heading">
+        <section class="module" aria-labelledby="channelTitle">
+          <div class="module-heading compact">
             <div>
               <span class="module-index">02</span>
               <div>
-                <h2 id="realtimeTitle">实时流量</h2>
-                <p>整图右侧近 5 分钟数据。</p>
+                <h2 id="channelTitle">渠道结构</h2>
+                <p>按渠道对比流量贡献、成交贡献和千次观看产出。</p>
               </div>
             </div>
           </div>
-          <div id="realtimeMetrics" class="metric-grid metric-grid-realtime">
-            <div class="empty-state">暂无实时流量数据</div>
+          <div id="channelModule" class="structured-module">
+            <div class="empty-state">暂无渠道数据</div>
           </div>
         </section>
 
         <div class="module-pair">
-          <section class="module text-module" aria-labelledby="channelTitle">
+          <section class="module text-module" aria-labelledby="productTitle">
             <div class="module-heading compact">
               <div>
                 <span class="module-index">03</span>
                 <div>
-                  <h2 id="channelTitle">渠道结构</h2>
-                  <p>保留整图渠道区域的 OCR 结果。</p>
+                  <h2 id="productTitle">商品表现</h2>
+                  <p>聚合当前商品的成交、点击、库存和订单情况。</p>
                 </div>
               </div>
             </div>
-            <div id="channelModule" class="ocr-lines">
-              <div class="empty-state">暂无渠道数据</div>
+            <div id="productModule" class="structured-module">
+              <div class="empty-state">暂无商品数据</div>
             </div>
           </section>
 
-          <section class="module text-module" aria-labelledby="productTitle">
+          <section class="module text-module" aria-labelledby="trendTitle">
             <div class="module-heading compact">
               <div>
                 <span class="module-index">04</span>
                 <div>
-                  <h2 id="productTitle">商品表现</h2>
-                  <p>保留底部商品区域的 OCR 结果。</p>
+                  <h2 id="trendTitle">趋势与诊断</h2>
+                  <p>提炼诊断结论和观察范围，折线细节请查看原图。</p>
                 </div>
               </div>
             </div>
-            <div id="productModule" class="ocr-lines">
-              <div class="empty-state">暂无商品数据</div>
+            <div id="trendModule" class="structured-module">
+              <div class="empty-state">暂无趋势诊断</div>
             </div>
           </section>
         </div>
-
-        <section class="module text-module" aria-labelledby="trendTitle">
-          <div class="module-heading compact">
-            <div>
-              <span class="module-index">05</span>
-              <div>
-                <h2 id="trendTitle">趋势与诊断</h2>
-                <p>图表标题、时间刻度和诊断信息，完整原图可在历史中打开。</p>
-              </div>
-            </div>
-          </div>
-          <div id="trendModule" class="ocr-lines">
-            <div class="empty-state">暂无趋势文字</div>
-          </div>
-        </section>
       </section>
 
       <aside class="history-column" aria-labelledby="historyTitle">

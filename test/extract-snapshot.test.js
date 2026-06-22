@@ -108,3 +108,84 @@ test("拆分同一 OCR 行中的复合标签并匹配各自数值", () => {
   assert.equal(result.metrics.exposureViewRate.value, 3.63);
   assert.equal(result.metrics.viewConversionRate.value, 5.94);
 });
+
+test("将渠道、商品和趋势 OCR 整理为结构化模块", () => {
+  const result = extractSnapshot({
+    detections: [
+      detection(
+        "●2026/06/21 14:03开始投放全域推广，故本场流量不区分自然/付费",
+        38,
+        238,
+        383,
+        255
+      ),
+      detection("直播推荐x", 596, 198, 659, 214),
+      detection("短视频引流x", 669, 198, 743, 214),
+      detection("近8小时", 805, 198, 849, 214),
+      detection("14:03", 32, 481, 59, 504),
+      detection("20:43", 778, 490, 807, 504),
+      detection("渠道名称", 27, 550, 76, 567),
+      detection("流量占比", 160, 551, 210, 567),
+      detection("成交金额占比", 238, 551, 309, 567),
+      detection("渠道千次观看成交", 343, 551, 436, 567),
+      detection("渠道名称", 478, 551, 527, 567),
+      detection("流量占比", 611, 551, 660, 567),
+      detection("成交金额占比", 689, 551, 761, 567),
+      detection("渠道千次观看成交", 794, 551, 886, 565),
+      detection("直播推荐", 27, 572, 76, 588),
+      detection("28.37%", 167, 572, 210, 588),
+      detection("9.05%", 274, 572, 309, 588),
+      detection("￥1,043.21", 388, 574, 437, 586),
+      detection("抖音商城推荐", 477, 572, 550, 589),
+      detection("7.40%", 625, 572, 660, 588),
+      detection("8.06%", 724, 572, 761, 588),
+      detection("￥3,557.24", 835, 574, 888, 586),
+      detection("[华强北顶配吹风机]觅芬···", 86, 709, 264, 726),
+      detection("近5分钟成交金额", 298, 710, 388, 726),
+      detection("近5分钟商品点击次数", 478, 712, 589, 727),
+      detection("累计成交金额", 680, 712, 751, 726),
+      detection("未支付订单数", 780, 712, 852, 726),
+      detection("￥340", 299, 730, 343, 749),
+      detection("68", 477, 730, 500, 749),
+      detection("￥3.52万", 680, 730, 740, 749),
+      detection("2", 780, 731, 795, 749),
+      detection("购物车序号1 库存1,603.62万", 79, 733, 233, 749),
+    ],
+    width: 1228,
+    height: 767,
+  });
+
+  assert.deepEqual(result.modules.channels.table.rows, [
+    {
+      channel: "直播推荐",
+      trafficShare: "28.37%",
+      revenueShare: "9.05%",
+      revenuePerThousand: "￥1,043.21",
+    },
+    {
+      channel: "抖音商城推荐",
+      trafficShare: "7.40%",
+      revenueShare: "8.06%",
+      revenuePerThousand: "￥3,557.24",
+    },
+  ]);
+  assert.equal(
+    result.modules.products.card.title,
+    "[华强北顶配吹风机]觅芬···"
+  );
+  assert.equal(result.modules.products.card.stock, "1,603.62万");
+  assert.equal(result.modules.products.card.metrics.recentClicks, "68");
+  assert.equal(result.modules.products.card.metrics.totalRevenue, "￥3.52万");
+  assert.deepEqual(result.modules.trend.summary.diagnostics, [
+    "2026/06/21 14:03开始投放全域推广，故本场流量不区分自然/付费",
+  ]);
+  assert.equal(result.modules.trend.summary.timeRange, "近8小时");
+  assert.deepEqual(result.modules.trend.summary.series, [
+    "直播推荐",
+    "短视频引流",
+  ]);
+  assert.deepEqual(result.modules.trend.summary.timeLabels, [
+    "14:03",
+    "20:43",
+  ]);
+});
