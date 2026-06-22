@@ -2227,21 +2227,27 @@ textarea:focus-visible,
 }
 
 /* Schedule timeline v3: vertical time axis × five rooms */
+.timeline-scroller {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .timeline-canvas-vertical {
   --time-axis-width: 76px;
-  --room-column-width: 220px;
+  --room-grid-min-width: 900px;
   --hour-height: 72px;
   display: grid;
+  width: 100%;
   grid-template-columns:
     var(--time-axis-width)
-    calc(var(--room-column-width) * 5);
+    minmax(var(--room-grid-min-width), 1fr);
   grid-template-rows: 64px calc(var(--hour-height) * 24);
-  min-width: calc(var(--time-axis-width) + var(--room-column-width) * 5);
+  min-width: calc(var(--time-axis-width) + var(--room-grid-min-width));
 }
 
 .timeline-canvas-vertical .timeline-corner {
   position: sticky;
-  top: 72px;
+  top: auto;
   left: 0;
   z-index: 60;
   grid-row: 1;
@@ -2255,13 +2261,13 @@ textarea:focus-visible,
 }
 
 .room-headers {
-  position: sticky;
-  top: 72px;
+  position: relative;
+  top: auto;
   z-index: 50;
   display: grid;
   grid-row: 1;
   grid-column: 2;
-  grid-template-columns: repeat(5, var(--room-column-width));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   height: 64px;
   background: #fbfaf6;
   border-bottom: 1px solid var(--color-border);
@@ -2428,7 +2434,7 @@ textarea:focus-visible,
   display: grid;
   grid-row: 2;
   grid-column: 2;
-  grid-template-columns: repeat(5, var(--room-column-width));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   height: calc(var(--hour-height) * 24);
 }
 
@@ -2590,13 +2596,8 @@ textarea:focus-visible,
 @media (max-width: 680px) {
   .timeline-canvas-vertical {
     --time-axis-width: 68px;
-    --room-column-width: 176px;
+    --room-grid-min-width: 880px;
     --hour-height: 68px;
-  }
-
-  .timeline-canvas-vertical .timeline-corner,
-  .room-headers {
-    top: 0;
   }
 
   .room-header {
