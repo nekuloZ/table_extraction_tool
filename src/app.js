@@ -17,6 +17,8 @@ function createApp({
     helmet({
       contentSecurityPolicy: false,
       crossOriginResourcePolicy: { policy: "cross-origin" },
+      crossOriginOpenerPolicy: false,
+      originAgentCluster: false,
     })
   );
   app.use(express.json({ limit: "1mb" }));
