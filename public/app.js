@@ -312,11 +312,11 @@ function renderSheetList() {
 }
 
 function activeMetrics(sheet) {
-  return Object.keys(sheet.finalMetrics || {}).length
-    ? sheet.finalMetrics
-    : Object.keys(sheet.calculatedMetrics || {}).length
-      ? sheet.calculatedMetrics
-      : sheet.normalizedMetrics || {};
+  return {
+    ...(sheet.normalizedMetrics || {}),
+    ...(sheet.calculatedMetrics || {}),
+    ...(sheet.finalMetrics || {}),
+  };
 }
 
 function metricEntries(sheet, group) {

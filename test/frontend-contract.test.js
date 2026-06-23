@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 const html = fs.readFileSync(
   path.join(__dirname, "..", "code.html"),
@@ -51,6 +52,35 @@ test("前端按基础、业绩、每小时三组展示已确认指标口径", ()
   assert.match(app, /hourlyExposure/);
   assert.match(app, /hourlyNetRevenue/);
   assert.doesNotMatch(app, /商品点击-成交率/);
+});
+
+test("基础指标按字段合并，计算结果不应遮住 OCR 已识别字段", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "..", "public", "app.js"),
+    "utf8"
+  );
+  const start = app.indexOf("function activeMetrics");
+  const end = app.indexOf("\nfunction metricEntries", start);
+  const context = {};
+  vm.runInNewContext(
+    `${app.slice(start, end)}\nthis.activeMetrics = activeMetrics;`,
+    context
+  );
+
+  const metrics = context.activeMetrics({
+    normalizedMetrics: {
+      qianchuanSpend: { value: 1702.56, kind: "currency" },
+      liveRevenue: { value: 5795, kind: "currency" },
+    },
+    calculatedMetrics: {
+      liveRevenue: { value: 5795, kind: "currency" },
+      viewConversionRate: { value: 6.5499, kind: "ratio" },
+    },
+    finalMetrics: {},
+  });
+
+  assert.equal(metrics.qianchuanSpend.value, 1702.56);
+  assert.equal(metrics.viewConversionRate.value, 6.5499);
 });
 
 test("前端通过数据单 API 完成列表、上传与确认", () => {

@@ -1,36 +1,84 @@
 const { Pool } = require("pg");
 const {
-  extractSnapshot,
-} = require("../src/domain/extract-snapshot");
+  reprocessStoredSnapshots,
+} = require("../src/services/reprocess-snapshot-metrics");
 
 async function main() {
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
   });
-  const result = await pool.query(`
-    SELECT id, image_width, image_height, ocr_raw
-    FROM snapshots
-    WHERE status = 'success' AND ocr_raw IS NOT NULL
-    ORDER BY id
-  `);
-
-  for (const row of result.rows) {
-    const extracted = extractSnapshot({
-      detections: row.ocr_raw.TextDetections || [],
-      width: row.image_width,
-      height: row.image_height,
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(`
+      SELECT
+        id, image_width, image_height, ocr_raw, live_data_sheet_id
+      FROM snapshots
+      WHERE status = 'success' AND ocr_raw IS NOT NULL
+      ORDER BY id
+    `);
+    const summary = await reprocessStoredSnapshots({
+      snapshots: result.rows,
+      async getSheet(id) {
+        const sheetResult = await client.query(
+          "SELECT * FROM live_data_sheets WHERE id = $1 LIMIT 1",
+          [id]
+        );
+        return sheetResult.rows[0] || null;
+      },
+      async updateSnapshot(id, extracted) {
+        await client.query(
+          "UPDATE snapshots SET metrics = $1, modules = $2 WHERE id = $3",
+          [extracted.metrics, extracted.modules, id]
+        );
+      },
+      async updateSheet(id, metrics) {
+        await client.query(
+          `
+            UPDATE live_data_sheets
+            SET
+              raw_metrics = $1,
+              normalized_metrics = $2,
+              calculated_metrics = $3,
+              calculation_warnings = $4,
+              final_metrics = $5,
+              status = $6,
+              error_message = NULL,
+              updated_at = NOW()
+            WHERE id = $7
+          `,
+          [
+            metrics.raw_metrics,
+            metrics.normalized_metrics,
+            metrics.calculated_metrics,
+            metrics.calculation_warnings,
+            metrics.final_metrics,
+            metrics.status,
+            id,
+          ]
+        );
+      },
     });
-    await pool.query(
-      "UPDATE snapshots SET metrics = $1, modules = $2 WHERE id = $3",
-      [extracted.metrics, extracted.modules, row.id]
+    await client.query("COMMIT");
+    console.log(
+      `Reprocessed ${summary.reprocessedSnapshots} snapshot(s), updated ${summary.updatedSheets} live data sheet(s)`
     );
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
   }
-
-  await pool.end();
-  console.log(`Reprocessed ${result.rows.length} snapshot(s)`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  main,
+};
