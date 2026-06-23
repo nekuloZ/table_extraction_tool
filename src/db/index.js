@@ -25,11 +25,11 @@ function createSnapshotRepository(pool) {
             business_date, source_ip, image_object_key, original_filename,
             mime_type, image_width, image_height, file_size, status,
             ocr_request_id, ocr_elapsed_ms, metrics, modules, ocr_raw,
-            error_message
+            error_message, live_data_sheet_id
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9,
-            $10, $11, $12, $13, $14, $15
+            $10, $11, $12, $13, $14, $15, $16
           )
           RETURNING *
         `,
@@ -49,6 +49,7 @@ function createSnapshotRepository(pool) {
           snapshot.modules || {},
           snapshot.ocrRaw || null,
           snapshot.errorMessage || null,
+          snapshot.liveDataSheetId || null,
         ]
       );
       return result.rows[0];
@@ -91,6 +92,353 @@ function createSnapshotRepository(pool) {
       const result = await pool.query(
         "SELECT * FROM snapshots WHERE id = $1 LIMIT 1",
         [id]
+      );
+      return result.rows[0] || null;
+    },
+  };
+}
+
+function createLiveDataSheetRepository(pool) {
+  return {
+    async listByBusinessDate(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE business_date = $1
+          ORDER BY start_minute, room_name, id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
+    async listContinuationCandidates(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE business_date >= ($1::date - INTERVAL '1 day')::date
+            AND business_date <= $1::date
+          ORDER BY business_date, start_minute, room_name, id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
+    async getSheet(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE id = $1
+          LIMIT 1
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async createFromSchedule(snapshot) {
+      const result = await pool.query(
+        `
+          INSERT INTO live_data_sheets (
+            schedule_entry_id, business_date, room_name, host_name,
+            account_name, operator_name, start_minute, end_minute,
+            schedule_notes
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (schedule_entry_id) DO NOTHING
+          RETURNING *
+        `,
+        [
+          snapshot.schedule_entry_id,
+          snapshot.business_date,
+          snapshot.room_name,
+          snapshot.host_name,
+          snapshot.account_name,
+          snapshot.operator_name || null,
+          snapshot.start_minute,
+          snapshot.end_minute,
+          snapshot.schedule_notes || null,
+        ]
+      );
+      if (result.rows[0]) return result.rows[0];
+      const existing = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE schedule_entry_id = $1
+          LIMIT 1
+        `,
+        [snapshot.schedule_entry_id]
+      );
+      return existing.rows[0] || null;
+    },
+
+    async updateFromSchedule(id, snapshot) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            business_date = $1,
+            room_name = $2,
+            host_name = $3,
+            account_name = $4,
+            operator_name = $5,
+            start_minute = $6,
+            end_minute = $7,
+            schedule_notes = $8,
+            updated_at = NOW()
+          WHERE id = $9
+            AND locked_at IS NULL
+            AND current_snapshot_id IS NULL
+            AND status = 'pending'
+          RETURNING *
+        `,
+        [
+          snapshot.business_date,
+          snapshot.room_name,
+          snapshot.host_name,
+          snapshot.account_name,
+          snapshot.operator_name || null,
+          snapshot.start_minute,
+          snapshot.end_minute,
+          snapshot.schedule_notes || null,
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async updateContinuation(id, predecessorSheetId) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET predecessor_sheet_id = $1, updated_at = NOW()
+          WHERE id = $2 AND continuation_mode = 'auto'
+          RETURNING *
+        `,
+        [predecessorSheetId, id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markProcessing(id) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            status = 'processing',
+            locked_at = COALESCE(locked_at, NOW()),
+            error_message = NULL,
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async saveRecognition(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            current_snapshot_id = $1,
+            product_name = COALESCE($2, product_name),
+            raw_metrics = $3,
+            normalized_metrics = $4,
+            calculated_metrics = $5,
+            final_metrics = $6,
+            manual_overrides = $7,
+            calculation_warnings = $8,
+            upstream_changed = $9,
+            status = $10,
+            error_message = NULL,
+            updated_at = NOW()
+          WHERE id = $11
+          RETURNING *
+        `,
+        [
+          input.current_snapshot_id,
+          input.product_name || null,
+          input.raw_metrics || {},
+          input.normalized_metrics || {},
+          input.calculated_metrics || {},
+          input.final_metrics || {},
+          input.manual_overrides || {},
+          input.calculation_warnings || [],
+          Boolean(input.upstream_changed),
+          input.status,
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markFailed(id, message) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET status = 'failed', error_message = $1, updated_at = NOW()
+          WHERE id = $2
+          RETURNING *
+        `,
+        [message, id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async confirmSheet(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            manual_overrides = $1,
+            final_metrics = $2,
+            notes = $3,
+            upstream_changed = $4,
+            status = 'completed',
+            confirmed_at = NOW(),
+            locked_at = COALESCE(locked_at, NOW()),
+            updated_at = NOW()
+          WHERE id = $5
+          RETURNING *
+        `,
+        [
+          input.manual_overrides || {},
+          input.final_metrics || {},
+          input.notes || null,
+          Boolean(input.upstream_changed),
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markNotStarted(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            status = 'not_started',
+            not_started_reason = $1,
+            notes = $2,
+            final_metrics = '{}'::jsonb,
+            locked_at = COALESCE(locked_at, NOW()),
+            confirmed_at = NOW(),
+            updated_at = NOW()
+          WHERE id = $3
+          RETURNING *
+        `,
+        [input.not_started_reason, input.notes || null, id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listDependents(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE predecessor_sheet_id = $1
+          ORDER BY business_date, start_minute, id
+        `,
+        [id]
+      );
+      return result.rows;
+    },
+
+    async saveRecalculation(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            calculated_metrics = $1,
+            calculation_warnings = $2,
+            final_metrics = $3,
+            upstream_changed = $4,
+            status = $5,
+            updated_at = NOW()
+          WHERE id = $6
+          RETURNING *
+        `,
+        [
+          input.calculated_metrics || {},
+          input.calculation_warnings || [],
+          input.final_metrics || {},
+          Boolean(input.upstream_changed),
+          input.status,
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markUpstreamChanged(id) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            upstream_changed = TRUE,
+            status = 'needs_review',
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async updateContext(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            room_name = $1,
+            host_name = $2,
+            account_name = $3,
+            operator_name = $4,
+            product_name = $5,
+            start_minute = $6,
+            end_minute = $7,
+            notes = $8,
+            locked_at = COALESCE(locked_at, NOW()),
+            updated_at = NOW()
+          WHERE id = $9
+          RETURNING *
+        `,
+        [
+          input.room_name,
+          input.host_name,
+          input.account_name,
+          input.operator_name || null,
+          input.product_name || null,
+          input.start_minute,
+          input.end_minute,
+          input.notes || null,
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async setContinuation(id, mode, predecessorSheetId) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            continuation_mode = $1,
+            predecessor_sheet_id = $2,
+            updated_at = NOW()
+          WHERE id = $3
+          RETURNING *
+        `,
+        [mode, predecessorSheetId, id]
       );
       return result.rows[0] || null;
     },
@@ -632,6 +980,7 @@ function createDatabase({ connectionString, pool } = {}) {
     pool: databasePool,
     repository: createSnapshotRepository(databasePool),
     scheduleRepository: createScheduleRepository(databasePool),
+    liveDataSheetRepository: createLiveDataSheetRepository(databasePool),
     migrate: () => migrate(databasePool),
     close: () => databasePool.end(),
   };
@@ -640,6 +989,7 @@ function createDatabase({ connectionString, pool } = {}) {
 module.exports = {
   MIGRATIONS,
   createDatabase,
+  createLiveDataSheetRepository,
   createScheduleRepository,
   createSnapshotRepository,
   migrate,

@@ -34,12 +34,12 @@ test("手工新增排班并拒绝同直播间重叠时段", async () => {
     roomName: "华强北1号直播间",
     startMinute: 840,
     endMinute: 960,
-    hostNames: "曾广钰 / 卢家博",
+    hostNames: "曾广钰",
     accountName: "大号",
     operatorName: "陈豪",
   });
 
-  assert.deepEqual(saved.hostNames, ["曾广钰", "卢家博"]);
+  assert.deepEqual(saved.hostNames, ["曾广钰"]);
   assert.equal(created[0].source, "manual");
   await assert.rejects(
     service.create({
@@ -47,8 +47,45 @@ test("手工新增排班并拒绝同直播间重叠时段", async () => {
       roomName: "华强北1号直播间",
       startMinute: 900,
       endMinute: 1020,
+      hostNames: "卢家博",
+      accountName: "大号",
     }),
     /重叠排班/
+  );
+});
+
+test("一条排班只能有一位主播且必须填写账号", async () => {
+  const service = createScheduleService({
+    repository: {
+      async findOverlap() {
+        return null;
+      },
+      async createEntry() {
+        throw new Error("不应写入数据库");
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-06-22",
+      roomName: "华强北1号直播间",
+      startMinute: 840,
+      endMinute: 960,
+      hostNames: "曾广钰 / 卢家博",
+      accountName: "大号",
+    }),
+    /一条排班只能选择一位主播/
+  );
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-06-22",
+      roomName: "华强北1号直播间",
+      startMinute: 840,
+      endMinute: 960,
+      hostNames: "曾广钰",
+    }),
+    /请选择直播账号/
   );
 });
 
@@ -71,6 +108,7 @@ test("排班时长不能少于 30 分钟", async () => {
       startMinute: 840,
       endMinute: 869,
       hostNames: "曾广钰",
+      accountName: "大号",
     }),
     /至少 30 分钟/
   );
@@ -84,7 +122,7 @@ test("排班允许从当天晚上跨到次日凌晨", async () => {
         return { slot_index: 1, name };
       },
       async findStreamersByNames() {
-        return [];
+        return [{ id: 1, name: "曾广钰", is_active: true }];
       },
       async findOverlap() {
         return null;
@@ -97,7 +135,8 @@ test("排班允许从当天晚上跨到次日凌晨", async () => {
           room_name: entry.roomName,
           start_minute: entry.startMinute,
           end_minute: entry.endMinute,
-          host_names: [],
+          host_names: entry.hostNames,
+          account_name: entry.accountName,
           source: entry.source,
         };
       },
@@ -109,6 +148,8 @@ test("排班允许从当天晚上跨到次日凌晨", async () => {
     roomName: "直播间 1",
     startMinute: 1320,
     endMinute: 1560,
+    hostNames: ["曾广钰"],
+    accountName: "大号",
   });
 
   assert.equal(saved.endMinute, 1560);
@@ -253,6 +294,7 @@ test("新增和导入排班只能使用已配置的直播间与启用主播", as
       startMinute: 600,
       endMinute: 660,
       hostNames: ["曾广钰"],
+      accountName: "大号",
     }),
     /请选择已配置的直播间/
   );
@@ -263,6 +305,7 @@ test("新增和导入排班只能使用已配置的直播间与启用主播", as
       startMinute: 600,
       endMinute: 660,
       hostNames: ["未录入主播"],
+      accountName: "大号",
     }),
     /主播未录入或已停用/
   );

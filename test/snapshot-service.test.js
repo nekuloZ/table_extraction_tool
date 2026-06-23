@@ -84,6 +84,61 @@ test("上传按 R2、OCR、解析、数据库顺序保存并比较上一条", as
   assert.equal(result.snapshot.sourceIp, "203.0.113.10");
 });
 
+test("数据单上传使用数据单日期并把快照关联到数据单", async () => {
+  let inserted;
+  const service = createSnapshotService({
+    repository: {
+      async insertSnapshot(snapshot) {
+        inserted = snapshot;
+        return {
+          id: 3,
+          uploaded_at: "2026-06-23T06:30:00.000Z",
+          business_date: snapshot.businessDate,
+          live_data_sheet_id: snapshot.liveDataSheetId,
+          ...snapshot,
+        };
+      },
+    },
+    storage: {
+      async uploadBuffer() {
+        return "table-extraction/image.png";
+      },
+    },
+    ocr: {
+      async recognize() {
+        return {
+          requestId: "request-3",
+          elapsedMs: 100,
+          raw: {},
+          detections: [
+            detection("成交件数", 100, 20, 170, 40),
+            detection("2", 100, 50, 120, 75),
+          ],
+        };
+      },
+    },
+    readImageSize: () => ({ width: 1334, height: 773, type: "png" }),
+  });
+
+  const result = await service.uploadSnapshot({
+    file: {
+      buffer: Buffer.from("image"),
+      originalname: "dashboard.png",
+      mimetype: "image/png",
+      size: 5,
+    },
+    sourceIp: "127.0.0.1",
+    businessDate: "2026-06-22",
+    liveDataSheetId: 18,
+    compare: false,
+  });
+
+  assert.equal(inserted.businessDate, "2026-06-22");
+  assert.equal(inserted.liveDataSheetId, 18);
+  assert.equal(result.snapshot.liveDataSheetId, 18);
+  assert.deepEqual(result.comparison, {});
+});
+
 test("低分辨率图片在产生 OCR 费用前被拒绝", async () => {
   let uploaded = false;
   const service = createSnapshotService({

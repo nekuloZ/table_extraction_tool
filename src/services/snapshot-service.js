@@ -42,6 +42,11 @@ function serializeSnapshot(row, { includeRaw = false } = {}) {
     metrics: row.metrics || {},
     modules: row.modules || {},
     errorMessage: row.error_message || row.errorMessage || null,
+    liveDataSheetId:
+      row.live_data_sheet_id === null ||
+      row.live_data_sheet_id === undefined
+        ? row.liveDataSheetId || null
+        : Number(row.live_data_sheet_id),
   };
   if (includeRaw) snapshot.ocrRaw = row.ocr_raw || row.ocrRaw || null;
   return snapshot;
@@ -73,7 +78,13 @@ function createSnapshotService({
   now = () => new Date(),
 }) {
   return {
-    async uploadSnapshot({ file, sourceIp }) {
+    async uploadSnapshot({
+      file,
+      sourceIp,
+      businessDate: requestedBusinessDate,
+      liveDataSheetId,
+      compare = true,
+    }) {
       let dimensions;
       try {
         dimensions = readImageSize(file.buffer);
@@ -83,7 +94,9 @@ function createSnapshotService({
       validateImage(file, dimensions);
 
       const receivedAt = now();
-      const businessDate = toShanghaiDate(receivedAt);
+      const businessDate = requestedBusinessDate
+        ? normalizeBusinessDate(requestedBusinessDate)
+        : toShanghaiDate(receivedAt);
       const normalizedIp = normalizeIp(sourceIp);
       const imageObjectKey = await storage.uploadBuffer({
         buffer: file.buffer,
@@ -114,15 +127,16 @@ function createSnapshotService({
           metrics: extracted.metrics,
           modules: extracted.modules,
           ocrRaw: ocrResult.raw,
+          liveDataSheetId,
         });
-        const previous = await repository.getPreviousSnapshot(
-          businessDate,
-          row.id
-        );
         const snapshot = serializeSnapshot(row);
+        const previous =
+          compare && repository.getPreviousSnapshot
+            ? await repository.getPreviousSnapshot(businessDate, row.id)
+            : null;
         return {
           snapshot,
-          comparison: compareSnapshots(snapshot, previous),
+          comparison: compare ? compareSnapshots(snapshot, previous) : {},
         };
       } catch (error) {
         if (repository.insertSnapshot) {
@@ -140,6 +154,7 @@ function createSnapshotService({
               metrics: {},
               modules: {},
               errorMessage: error.message,
+              liveDataSheetId,
             })
             .catch(() => {});
         }

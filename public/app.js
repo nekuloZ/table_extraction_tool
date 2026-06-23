@@ -1,45 +1,72 @@
 const $ = (id) => document.getElementById(id);
 
 const metricMeta = {
-  liveRevenue: { label: "直播间成交金额", kind: "currency", group: "core" },
-  dealItems: { label: "成交件数", kind: "counter", group: "core" },
-  dealPeople: { label: "成交人数", kind: "counter", group: "core" },
+  liveRevenue: { label: "直播间成交金额", kind: "currency" },
+  dealItems: { label: "成交件数", kind: "counter" },
+  dealPeople: { label: "成交人数", kind: "counter" },
   clickConversionRate: {
     label: "商品点击-成交率（人数）",
     kind: "ratio",
-    group: "core",
   },
-  refundAmount: { label: "退款金额", kind: "currency", group: "core" },
-  qianchuanSpend: { label: "千川消耗", kind: "currency", group: "core" },
-  cumulativeViewers: { label: "累计观看人数", kind: "counter", group: "core" },
-  exposureCount: { label: "曝光次数", kind: "counter", group: "core" },
+  refundAmount: { label: "退款金额", kind: "currency" },
+  qianchuanSpend: { label: "千川消耗", kind: "currency" },
+  cumulativeViewers: { label: "累计观看人数", kind: "counter" },
+  exposureCount: { label: "曝光次数", kind: "counter" },
   viewConversionRate: {
     label: "观看-成交率（人数）",
     kind: "ratio",
-    group: "core",
   },
   exposureViewRate: {
     label: "曝光-观看率（次数）",
     kind: "ratio",
-    group: "core",
     slot: "secondaryViewRate",
   },
   viewInteractionRate: {
     label: "观看-互动率（人数）",
     kind: "ratio",
-    group: "core",
     slot: "secondaryViewRate",
   },
 };
 
+const statusMeta = {
+  pending: { label: "待上传", tone: "neutral" },
+  processing: { label: "识别中", tone: "info" },
+  failed: { label: "识别失败", tone: "danger" },
+  waiting_predecessor: { label: "等待前序", tone: "warning" },
+  needs_review: { label: "待确认", tone: "warning" },
+  completed: { label: "已完成", tone: "success" },
+  not_started: { label: "未开播", tone: "muted" },
+};
+
 const state = {
-  records: [],
+  sheets: [],
+  issues: [],
   selectedId: null,
+  rooms: [],
+  streamers: [],
   uploading: false,
 };
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, options);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error || `请求失败（${response.status}）`);
+  }
+  return payload.data;
+}
+
 function shanghaiDate() {
-  const parts = new Intl.DateTimeFormat("zh-CN", {
+  const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
     month: "2-digit",
@@ -53,551 +80,737 @@ function shanghaiDate() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function formatTimestamp(value) {
-  if (!value) return { time: "—", full: "—" };
-  const date = new Date(value);
-  return {
-    time: new Intl.DateTimeFormat("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    }).format(date),
-    full: new Intl.DateTimeFormat("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(date),
-  };
+function addDays(value, days) {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function minuteLabel(value, { compact = false } = {}) {
+  const minute = Number(value);
+  const day = Math.floor(minute / 1440);
+  const withinDay = minute % 1440;
+  const hour = Math.floor(withinDay / 60);
+  const minutes = withinDay % 60;
+  const time = `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  if (!day) return time;
+  return compact ? `次日 ${time}` : `次日 ${time}`;
+}
+
+function timeRange(sheet) {
+  return `${minuteLabel(sheet.startMinute)}–${minuteLabel(sheet.endMinute)}`;
+}
+
+function minuteToInput(value) {
+  const minute = Number(value) % 1440;
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(
+    minute % 60
+  ).padStart(2, "0")}`;
+}
+
+function inputToMinute(value) {
+  const [hour, minute] = String(value || "").split(":").map(Number);
+  return hour * 60 + minute;
 }
 
 function formatMetric(value, kind) {
-  if (!Number.isFinite(value)) return "—";
+  if (!Number.isFinite(Number(value))) return "—";
+  const number = Number(value);
   if (kind === "currency") {
     return new Intl.NumberFormat("zh-CN", {
       style: "currency",
       currency: "CNY",
-      minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      minimumFractionDigits: Number.isInteger(number) ? 0 : 2,
       maximumFractionDigits: 2,
-    }).format(value);
+    }).format(number);
   }
   if (kind === "ratio") {
-    return `${value.toLocaleString("zh-CN", { maximumFractionDigits: 4 })}%`;
+    return `${number.toLocaleString("zh-CN", {
+      maximumFractionDigits: 4,
+    })}%`;
   }
-  return value.toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+  return number.toLocaleString("zh-CN", { maximumFractionDigits: 4 });
 }
 
-function formatSigned(value, kind) {
-  const sign = value > 0 ? "+" : "";
-  if (kind === "currency") {
-    return `${sign}${formatMetric(value, kind)}`;
-  }
-  return `${sign}${value.toLocaleString("zh-CN", { maximumFractionDigits: 4 })}`;
-}
-
-function formatChange(change, kind) {
-  if (!change) return { text: "未识别到上一条可比数据", className: "" };
-  if (change.changeType === "percentage-point") {
-    const sign = change.delta > 0 ? "+" : "";
-    return {
-      text: `${sign}${change.delta.toFixed(2)} pp`,
-      className: change.delta > 0 ? "is-up" : change.delta < 0 ? "is-down" : "",
-    };
-  }
-  if (change.changeType === "new") {
-    return {
-      text: `新增 ${formatSigned(change.delta, kind)}`,
-      className: change.delta > 0 ? "is-up" : change.delta < 0 ? "is-down" : "",
-    };
-  }
-  const rateSign = change.growthRate > 0 ? "+" : "";
-  return {
-    text: `${formatSigned(change.delta, kind)} · ${rateSign}${change.growthRate.toFixed(2)}%`,
-    className:
-      change.delta > 0 ? "is-up" : change.delta < 0 ? "is-down" : "",
-  };
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload.error || `请求失败（${response.status}）`);
-  }
-  return payload.data;
+function showFeedback(message, mode = "success") {
+  const target = $("pageFeedback");
+  target.textContent = message;
+  target.className = `schedule-feedback is-${mode}`;
+  clearTimeout(showFeedback.timer);
+  showFeedback.timer = setTimeout(() => {
+    target.textContent = "";
+    target.className = "schedule-feedback";
+  }, 3600);
 }
 
 function setUploadStatus(mode, status, detail = "") {
-  const feedback = $("uploadFeedback");
-  feedback.className = `upload-feedback${mode ? ` is-${mode}` : ""}`;
+  $("uploadFeedback").className = `upload-feedback${mode ? ` is-${mode}` : ""}`;
   $("uploadStatus").textContent = status;
   $("uploadDetail").textContent = detail;
 }
 
-function renderMetricGroup(group, targetId, snapshot, comparison) {
-  const target = $(targetId);
-  const candidates = Object.entries(metricMeta).filter(
-    ([, meta]) => meta.group === group
+function selectedSheet() {
+  return state.sheets.find(
+    (sheet) => Number(sheet.id) === Number(state.selectedId)
   );
-  const slots = new Map();
-  for (const entry of candidates) {
-    const [key, meta] = entry;
-    const slot = meta.slot || key;
-    const current = slots.get(slot);
-    if (!current || (!snapshot?.metrics?.[current[0]] && snapshot?.metrics?.[key])) {
-      slots.set(slot, entry);
-    }
+}
+
+function renderProgress() {
+  const total = state.sheets.length;
+  const processed = state.sheets.filter((sheet) =>
+    ["completed", "not_started"].includes(sheet.status)
+  ).length;
+  const percent = total ? Math.round((processed / total) * 100) : 0;
+  $("sheetProgress").textContent = `${processed} / ${total}`;
+  $("progressBar").style.width = `${percent}%`;
+  $("progressHint").textContent = total
+    ? processed === total
+      ? "当天有排班的数据单已全部收口"
+      : `还有 ${total - processed} 条数据单需要处理`
+    : "当天没有可生成的数据单";
+  $("pageSummary").textContent = total
+    ? `${total} 场排班 · ${processed} 场已处理`
+    : "按排班顺序补齐每一场直播数据。";
+}
+
+function renderHostFilter() {
+  const select = $("hostFilter");
+  const current = select.value;
+  const hosts = [...new Set(state.sheets.map((sheet) => sheet.hostName).filter(Boolean))];
+  select.innerHTML = [
+    '<option value="">全部主播</option>',
+    ...hosts.map(
+      (host) =>
+        `<option value="${escapeHtml(host)}">${escapeHtml(host)}</option>`
+    ),
+  ].join("");
+  if (hosts.includes(current)) select.value = current;
+}
+
+function filteredSheets() {
+  const host = $("hostFilter").value;
+  const product = $("productFilter").value.trim().toLowerCase();
+  const status = $("statusFilter").value;
+  return state.sheets.filter(
+    (sheet) =>
+      (!host || sheet.hostName === host) &&
+      (!product || sheet.productName.toLowerCase().includes(product)) &&
+      (!status || sheet.status === status)
+  );
+}
+
+function renderIssues() {
+  const target = $("generationIssues");
+  if (!state.issues.length) {
+    target.hidden = true;
+    target.innerHTML = "";
+    return;
   }
-  const entries = [...slots.values()];
-  target.innerHTML = entries
-    .map(([key, meta]) => {
-      const metric = snapshot?.metrics?.[key];
-      const change = formatChange(comparison?.[key], meta.kind);
+  target.hidden = false;
+  target.innerHTML = `
+    <strong>${state.issues.length} 条排班未生成数据单</strong>
+    ${state.issues
+      .map((issue) => `<span>${escapeHtml(issue.message)}</span>`)
+      .join("")}
+  `;
+}
+
+function renderSheetList() {
+  renderHostFilter();
+  renderIssues();
+  const sheets = filteredSheets();
+  $("sheetCount").textContent = String(sheets.length);
+  if (!state.sheets.length) {
+    $("sheetList").innerHTML = `
+      <div class="detail-empty compact">
+        <strong>当天没有排班数据单</strong>
+        <p>请先在“直播排班”中安排场次。</p>
+        <a class="button button-secondary" href="/schedule">前往排班</a>
+      </div>
+    `;
+    return;
+  }
+  if (!sheets.length) {
+    $("sheetList").innerHTML =
+      '<div class="empty-state">没有符合当前筛选条件的数据单</div>';
+    return;
+  }
+  $("sheetList").innerHTML = sheets
+    .map((sheet) => {
+      const status = statusMeta[sheet.status] || statusMeta.pending;
+      const selected = Number(sheet.id) === Number(state.selectedId);
+      const continuation = sheet.predecessorSheetId
+        ? '<span class="sheet-tag is-continuation">接播</span>'
+        : "";
       return `
-        <article class="metric-card">
-          <span class="metric-label" title="${escapeHtml(meta.label)}">${escapeHtml(meta.label)}</span>
-          <strong class="metric-value">${metric ? escapeHtml(formatMetric(metric.value, meta.kind)) : "—"}</strong>
-          <span class="metric-change ${change.className}">${metric ? escapeHtml(change.text) : "未识别"}</span>
-        </article>
-      `;
-    })
-    .join("");
-}
-
-function renderTextModule(targetId, texts, emptyText) {
-  const target = $(targetId);
-  const filtered = [...new Set((texts || []).filter(Boolean))];
-  target.innerHTML = filtered.length
-    ? filtered
-        .map((text) => `<span class="ocr-line">${escapeHtml(text)}</span>`)
-        .join("")
-    : `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
-}
-
-function renderChannelModule(table) {
-  const target = $("channelModule");
-  const rows = table?.rows || [];
-  if (!rows.length) {
-    target.innerHTML = '<div class="empty-state">暂无可用的渠道表格</div>';
-    return;
-  }
-
-  target.innerHTML = `
-    <div class="data-table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>渠道</th>
-            <th>流量占比</th>
-            <th>成交占比</th>
-            <th>千次观看成交</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows
-            .map(
-              (row) => `
-                <tr>
-                  <th scope="row">${escapeHtml(row.channel)}</th>
-                  <td>${escapeHtml(row.trafficShare || "—")}</td>
-                  <td>${escapeHtml(row.revenueShare || "—")}</td>
-                  <td class="money-cell">${escapeHtml(row.revenuePerThousand || "—")}</td>
-                </tr>
-              `
-            )
-            .join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
-
-function renderProductModule(card) {
-  const target = $("productModule");
-  if (!card?.title && !Object.keys(card?.metrics || {}).length) {
-    target.innerHTML = '<div class="empty-state">暂无可用的商品数据</div>';
-    return;
-  }
-
-  const productMetrics = [
-    ["recentRevenue", "近 5 分钟成交"],
-    ["recentClicks", "近 5 分钟点击"],
-    ["totalRevenue", "累计成交金额"],
-    ["unpaidOrders", "未支付订单"],
-  ];
-  target.innerHTML = `
-    <article class="product-card">
-      <div class="product-card-heading">
-        <div>
-          <span class="eyebrow">当前商品</span>
-          <h3>${escapeHtml(card.title || "商品名称未识别")}</h3>
-        </div>
-        <div class="product-badges">
-          ${card.cartIndex ? `<span>购物车 ${escapeHtml(card.cartIndex)}</span>` : ""}
-          ${card.stock ? `<span>库存 ${escapeHtml(card.stock)}</span>` : ""}
-        </div>
-      </div>
-      <div class="product-metrics">
-        ${productMetrics
-          .map(
-            ([key, label]) => `
-              <div>
-                <span>${label}</span>
-                <strong>${escapeHtml(card.metrics?.[key] || "—")}</strong>
-              </div>
-            `
-          )
-          .join("")}
-      </div>
-    </article>
-  `;
-}
-
-function renderTrendModule(summary) {
-  const target = $("trendModule");
-  const diagnostics = summary?.diagnostics || [];
-  const hasContent =
-    diagnostics.length ||
-    summary?.timeRange ||
-    summary?.series?.length ||
-    summary?.timeLabels?.length;
-  if (!hasContent) {
-    target.innerHTML = '<div class="empty-state">暂无可用的趋势诊断</div>';
-    return;
-  }
-
-  const start = summary.timeLabels?.[0];
-  const end = summary.timeLabels?.[summary.timeLabels.length - 1];
-  target.innerHTML = `
-    ${
-      diagnostics.length
-        ? `<div class="diagnosis-callout">
-            <span class="diagnosis-icon">!</span>
-            <div>
-              <strong>诊断提示</strong>
-              ${diagnostics.map((text) => `<p>${escapeHtml(text)}</p>`).join("")}
-            </div>
-          </div>`
-        : ""
-    }
-    <dl class="trend-facts">
-      <div>
-        <dt>观察范围</dt>
-        <dd>${escapeHtml(summary.timeRange || "未识别")}</dd>
-      </div>
-      <div>
-        <dt>流量来源</dt>
-        <dd>${escapeHtml((summary.series || []).join("、") || "未识别")}</dd>
-      </div>
-      <div>
-        <dt>图表时段</dt>
-        <dd>${escapeHtml(start && end ? `${start} — ${end}` : "未识别")}</dd>
-      </div>
-    </dl>
-    <p class="module-footnote">折线走势和分钟级细节请通过“查看原图与 OCR”核对。</p>
-  `;
-}
-
-function renderSnapshot(record) {
-  const { snapshot, comparison } = record || {};
-  if (!snapshot) {
-    $("snapshotTitle").textContent = "今天还没有快照";
-    $("snapshotMeta").innerHTML = "";
-    $("viewDetailsButton").disabled = true;
-    $("baselineBadge").textContent = "等待数据";
-    renderMetricGroup("core", "coreMetrics", null, {});
-    renderChannelModule(null);
-    renderProductModule(null);
-    renderTrendModule(null);
-    return;
-  }
-
-  const time = formatTimestamp(snapshot.uploadedAt);
-  $("snapshotTitle").textContent = `${time.full} 快照`;
-  $("snapshotMeta").innerHTML = `
-    <span>来源 ${escapeHtml(snapshot.sourceIp || "未知")}</span>
-    <span>${snapshot.imageWidth} × ${snapshot.imageHeight}</span>
-    <span>OCR ${(snapshot.ocrElapsedMs / 1000).toFixed(2)}s</span>
-  `;
-  $("viewDetailsButton").disabled = false;
-  $("baselineBadge").textContent =
-    Object.keys(comparison || {}).length > 0 ? "对比上一张" : "当天基线";
-  renderMetricGroup("core", "coreMetrics", snapshot, comparison);
-  renderChannelModule(snapshot.modules?.channels?.table);
-  renderProductModule(snapshot.modules?.products?.card);
-  renderTrendModule(snapshot.modules?.trend?.summary);
-}
-
-function historySummary(record) {
-  const revenue = record.snapshot.metrics?.liveRevenue;
-  const change = record.comparison?.liveRevenue;
-  if (!revenue) return "核心金额未识别";
-  const formatted = formatMetric(revenue.value, "currency");
-  if (!change) return `${formatted} · 基线`;
-  const direction = change.delta > 0 ? "positive" : change.delta < 0 ? "negative" : "";
-  return `${formatted} · <span class="${direction}">${escapeHtml(formatSigned(change.delta, "currency"))}</span>`;
-}
-
-function renderHistory() {
-  $("historyCount").textContent = state.records.length;
-  if (state.records.length === 0) {
-    $("historyList").innerHTML =
-      '<div class="empty-state">今天还没有上传记录</div>';
-    renderSnapshot(null);
-    return;
-  }
-
-  $("historyList").innerHTML = state.records
-    .map((record) => {
-      const { snapshot } = record;
-      const time = formatTimestamp(snapshot.uploadedAt);
-      return `
-        <button class="history-item ${snapshot.id === state.selectedId ? "is-active" : ""}" type="button" data-id="${snapshot.id}">
-          <span class="history-time">
-            <strong>${escapeHtml(time.time)}</strong>
-            <span>#${snapshot.id}</span>
+        <button
+          class="sheet-list-item${selected ? " is-selected" : ""}"
+          type="button"
+          data-sheet-id="${sheet.id}"
+          aria-pressed="${selected}"
+        >
+          <span class="sheet-time">${escapeHtml(timeRange(sheet))}</span>
+          <span class="sheet-list-main">
+            <strong>${escapeHtml(sheet.hostName)}</strong>
+            <span>${escapeHtml(sheet.roomName)} · ${escapeHtml(sheet.accountName)}</span>
+            <small>${escapeHtml(sheet.productName || "产品待识别")} · ${escapeHtml(sheet.operatorName || "运营未填写")}</small>
           </span>
-          <span class="history-summary">${historySummary(record)}</span>
-          <span class="history-source">
-            <span>${escapeHtml(snapshot.sourceIp || "未知 IP")}</span>
-            <span>${snapshot.status === "success" ? "识别完成" : "识别失败"}</span>
+          <span class="sheet-list-state">
+            ${continuation}
+            <span class="sheet-status is-${status.tone}">${status.label}</span>
           </span>
         </button>
       `;
     })
     .join("");
-
-  document.querySelectorAll(".history-item").forEach((button) => {
-    button.addEventListener("click", () => selectRecord(Number(button.dataset.id)));
-  });
 }
 
-function selectRecord(id) {
-  state.selectedId = id;
-  const record = state.records.find((item) => item.snapshot.id === id);
-  renderSnapshot(record);
-  renderHistory();
-}
-
-async function loadHistory() {
-  const date = $("historyDate").value;
-  setUploadStatus("busy", "正在读取当天历史");
-  try {
-    state.records = await api(`/api/snapshots?date=${encodeURIComponent(date)}`);
-    if (
-      !state.selectedId ||
-      !state.records.some((record) => record.snapshot.id === state.selectedId)
-    ) {
-      state.selectedId = state.records[0]?.snapshot.id || null;
+function metricEntries(sheet) {
+  const source = Object.keys(sheet.finalMetrics || {}).length
+    ? sheet.finalMetrics
+    : Object.keys(sheet.calculatedMetrics || {}).length
+      ? sheet.calculatedMetrics
+      : sheet.normalizedMetrics || {};
+  const slots = new Map();
+  for (const [key, meta] of Object.entries(metricMeta)) {
+    const slot = meta.slot || key;
+    const currentKey = slots.get(slot);
+    if (!currentKey || (!source[currentKey] && source[key])) {
+      slots.set(slot, key);
     }
-    renderHistory();
-    renderSnapshot(
-      state.records.find((record) => record.snapshot.id === state.selectedId)
+  }
+  return [...slots.values()]
+    .filter((key) => source[key])
+    .map((key) => [key, metricMeta[key], source[key]]);
+}
+
+function renderMetrics(sheet) {
+  const target = $("coreMetrics");
+  const entries = metricEntries(sheet);
+  if (!entries.length) {
+    target.innerHTML =
+      '<div class="empty-state">上传截图后显示可校正指标</div>';
+    return;
+  }
+  const editable = !["processing", "waiting_predecessor", "not_started"].includes(
+    sheet.status
+  );
+  target.innerHTML = entries
+    .map(([key, meta, metric]) => {
+      const calculatedValue = sheet.calculatedMetrics?.[key]?.value;
+      const isAdjusted =
+        sheet.manualOverrides &&
+        Object.prototype.hasOwnProperty.call(sheet.manualOverrides, key);
+      return `
+        <label class="sheet-metric-field${isAdjusted ? " is-adjusted" : ""}">
+          <span>
+            <strong>${escapeHtml(meta.label)}</strong>
+            <small>${isAdjusted ? "人工修正" : sheet.predecessorSheetId && meta.kind !== "ratio" ? "已按接播扣减" : "识别值"}</small>
+          </span>
+          <span class="metric-input-wrap">
+            ${meta.kind === "currency" ? '<i aria-hidden="true">¥</i>' : ""}
+            <input
+              type="number"
+              step="any"
+              value="${metric.value ?? ""}"
+              data-metric-key="${key}"
+              data-calculated-value="${calculatedValue ?? metric.value ?? ""}"
+              aria-label="${escapeHtml(meta.label)}"
+              ${editable ? "" : "disabled"}
+            />
+            ${meta.kind === "ratio" ? '<i aria-hidden="true">%</i>' : ""}
+          </span>
+          <output>${escapeHtml(formatMetric(metric.value, meta.kind))}</output>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+function renderDetail() {
+  const sheet = selectedSheet();
+  $("detailEmpty").hidden = Boolean(sheet);
+  $("detailContent").hidden = !sheet;
+  if (!sheet) return;
+
+  const status = statusMeta[sheet.status] || statusMeta.pending;
+  $("detailTime").textContent = timeRange(sheet);
+  $("detailStatus").className = `sheet-status is-${status.tone}`;
+  $("detailStatus").textContent = status.label;
+  $("detailTitle").textContent = `${sheet.hostName} · ${sheet.roomName}`;
+  $("detailMeta").textContent = [
+    sheet.accountName,
+    sheet.operatorName || "运营未填写",
+    sheet.productName || "产品待识别",
+  ].join(" · ");
+
+  const predecessor = state.sheets.find(
+    (item) => Number(item.id) === Number(sheet.predecessorSheetId)
+  );
+  const continuationNotice = $("continuationNotice");
+  if (sheet.predecessorSheetId) {
+    continuationNotice.hidden = false;
+    continuationNotice.innerHTML = `
+      <strong>接播数据单</strong>
+      <span>累计指标将扣减${predecessor ? `前一场 ${escapeHtml(predecessor.hostName)}（${escapeHtml(timeRange(predecessor))}）` : "前序数据单"}的最终值。</span>
+    `;
+  } else {
+    continuationNotice.hidden = true;
+  }
+
+  const warningNotice = $("warningNotice");
+  const warnings = sheet.calculationWarnings || [];
+  if (sheet.upstreamChanged || warnings.length) {
+    warningNotice.hidden = false;
+    warningNotice.innerHTML = [
+      sheet.upstreamChanged
+        ? "<strong>前序数据已变化，请重新核对本场结果。</strong>"
+        : "",
+      ...warnings.map((warning) => `<span>${escapeHtml(warning.message)}</span>`),
+    ].join("");
+  } else {
+    warningNotice.hidden = true;
+  }
+
+  const hasSnapshot = Boolean(sheet.currentSnapshotId);
+  $("uploadTitle").textContent = hasSnapshot
+    ? "重新上传这场直播的截图"
+    : "选择这场直播的截图";
+  $("selectedFile").textContent = hasSnapshot
+    ? "当前已有识别结果，重新上传会替换当前结果"
+    : "支持 PNG、JPEG，最低 600 × 400";
+  $("viewImageButton").disabled = !hasSnapshot;
+  $("notStartedButton").disabled =
+    state.uploading || sheet.status === "processing";
+  const canConfirm =
+    Object.keys(sheet.calculatedMetrics || {}).length > 0 &&
+    !["processing", "waiting_predecessor", "not_started"].includes(sheet.status);
+  $("confirmButton").disabled = !canConfirm || state.uploading;
+  $("confirmButton").textContent =
+    sheet.status === "completed" ? "保存修正" : "确认并完成";
+  $("saveHint").textContent =
+    sheet.status === "waiting_predecessor"
+      ? "前序数据确认后会自动计算"
+      : sheet.status === "completed"
+        ? "已完成，可再次修正"
+        : "确认后计入当天完成进度";
+
+  if (sheet.status === "failed") {
+    setUploadStatus("error", "上次识别失败", "请重新上传清晰原图");
+  } else if (sheet.status === "processing") {
+    setUploadStatus("busy", "正在识别", "通常需要几秒钟");
+  } else if (hasSnapshot) {
+    setUploadStatus("success", "截图已识别", "请核对下方指标");
+  } else {
+    setUploadStatus("", "等待上传");
+  }
+  renderMetrics(sheet);
+}
+
+function renderAll() {
+  renderProgress();
+  renderSheetList();
+  renderDetail();
+}
+
+function applyFilters() {
+  const visible = filteredSheets();
+  if (
+    !visible.some(
+      (sheet) => Number(sheet.id) === Number(state.selectedId)
+    )
+  ) {
+    state.selectedId = visible[0]?.id || null;
+  }
+  renderSheetList();
+  renderDetail();
+}
+
+async function loadDay({ preserveSelection = true } = {}) {
+  const date = $("historyDate").value;
+  $("sheetList").innerHTML =
+    '<div class="timeline-loading">正在生成当天数据单…</div>';
+  try {
+    const result = await api(
+      `/api/live-data-sheets?date=${encodeURIComponent(date)}`
     );
-    setUploadStatus(
-      "success",
-      state.records.length ? "历史记录已更新" : "等待今天的第一张截图",
-      `${state.records.length} 条记录`
+    state.sheets = result.sheets || [];
+    state.issues = result.issues || [];
+    const selectionStillExists = state.sheets.some(
+      (sheet) => Number(sheet.id) === Number(state.selectedId)
     );
+    if (!preserveSelection || !selectionStillExists) {
+      state.selectedId =
+        state.sheets.find(
+          (sheet) => !["completed", "not_started"].includes(sheet.status)
+        )?.id ||
+        state.sheets[0]?.id ||
+        null;
+    }
+    renderAll();
   } catch (error) {
-    setUploadStatus("error", error.message);
+    state.sheets = [];
+    state.issues = [];
+    $("sheetList").innerHTML = `
+      <div class="detail-empty compact">
+        <strong>数据单加载失败</strong>
+        <p>${escapeHtml(error.message)}，请检查网络后重试。</p>
+        <button class="button button-secondary" type="button" data-action="retry">重新加载</button>
+      </div>
+    `;
+    renderProgress();
+    renderDetail();
+  }
+}
+
+async function loadDictionaries() {
+  try {
+    const [rooms, streamers] = await Promise.all([
+      api("/api/schedules/rooms"),
+      api("/api/schedules/streamers"),
+    ]);
+    state.rooms = rooms || [];
+    state.streamers = (streamers || []).filter((streamer) => streamer.isActive);
+  } catch {
+    state.rooms = [];
+    state.streamers = [];
   }
 }
 
 async function uploadFile(file) {
-  if (state.uploading) return;
-  if (!file || !["image/png", "image/jpeg"].includes(file.type)) {
-    setUploadStatus("error", "请选择 PNG 或 JPEG 图片");
+  const sheet = selectedSheet();
+  if (!sheet || !file || state.uploading) return;
+  if (!["image/png", "image/jpeg"].includes(file.type)) {
+    setUploadStatus("error", "文件格式不支持", "请选择 PNG 或 JPEG");
     return;
   }
-
   state.uploading = true;
-  $("dropzone").classList.remove("is-paste-ready");
   $("uploadButton").disabled = true;
   $("pasteButton").disabled = true;
-  $("selectedFile").textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
-  setUploadStatus("busy", "正在上传原图", "随后进行整图 OCR");
-  const formData = new FormData();
-  formData.append("image", file);
-
+  $("confirmButton").disabled = true;
+  setUploadStatus("busy", "正在上传并识别", file.name || "剪贴板截图");
+  const form = new FormData();
+  form.append("image", file, file.name || "clipboard.png");
   try {
-    const result = await api("/api/snapshots", {
+    await api(`/api/live-data-sheets/${sheet.id}/upload`, {
       method: "POST",
-      body: formData,
+      body: form,
     });
-    setUploadStatus(
-      "success",
-      "识别并保存完成",
-      `OCR ${(result.snapshot.ocrElapsedMs / 1000).toFixed(2)}s`
-    );
-    $("historyDate").value = result.snapshot.businessDate;
-    state.selectedId = result.snapshot.id;
-    await loadHistory();
+    showFeedback("截图识别完成，请核对真实指标");
+    await loadDay();
   } catch (error) {
-    setUploadStatus("error", error.message, "请检查图片清晰度后重试");
+    setUploadStatus("error", "上传或识别失败", error.message);
   } finally {
     state.uploading = false;
     $("uploadButton").disabled = false;
     $("pasteButton").disabled = false;
-    $("fileInput").value = "";
+    renderDetail();
   }
-}
-
-async function openDetails(id) {
-  const dialog = $("detailDialog");
-  const image = $("snapshotImage");
-  const loading = $("imageLoading");
-  image.classList.remove("is-ready");
-  image.removeAttribute("src");
-  loading.hidden = false;
-  $("rawText").textContent = "正在读取 OCR 结果…";
-  dialog.showModal();
-
-  try {
-    const [detail, imageResult] = await Promise.all([
-      api(`/api/snapshots/${id}`),
-      api(`/api/snapshots/${id}/image-url`),
-    ]);
-    const time = formatTimestamp(detail.snapshot.uploadedAt);
-    $("dialogTitle").textContent = `${time.full} · #${detail.snapshot.id}`;
-    const detections = detail.snapshot.ocrRaw?.TextDetections || [];
-    $("rawText").textContent =
-      detections.map((item) => item.DetectedText).filter(Boolean).join("\n") ||
-      "没有原始文字";
-    image.onload = () => {
-      loading.hidden = true;
-      image.classList.add("is-ready");
-    };
-    image.onerror = () => {
-      loading.textContent = "原图加载失败，请稍后重试";
-    };
-    image.src = imageResult.url;
-  } catch (error) {
-    loading.textContent = error.message;
-    $("rawText").textContent = error.message;
-  }
-}
-
-$("historyDate").value = shanghaiDate();
-$("historyDate").addEventListener("change", () => {
-  state.selectedId = null;
-  loadHistory();
-});
-$("refreshButton").addEventListener("click", loadHistory);
-
-const dropzone = $("dropzone");
-const fileInput = $("fileInput");
-const pasteButton = $("pasteButton");
-
-function clipboardFile(blob) {
-  const extension = blob.type === "image/jpeg" ? "jpg" : "png";
-  return new File([blob], `clipboard-${Date.now()}.${extension}`, {
-    type: blob.type,
-  });
-}
-
-function waitForPaste() {
-  dropzone.classList.add("is-paste-ready");
-  pasteButton.focus();
-  setUploadStatus(
-    "busy",
-    "等待粘贴截图",
-    "现在按 Ctrl+V（Mac 请按 ⌘V）"
-  );
 }
 
 async function pasteFromClipboard() {
-  waitForPaste();
-  if (!navigator.clipboard?.read) return;
-
   try {
     const items = await navigator.clipboard.read();
     for (const item of items) {
       const imageType = item.types.find((type) => type.startsWith("image/"));
       if (!imageType) continue;
-      uploadFile(clipboardFile(await item.getType(imageType)));
+      const blob = await item.getType(imageType);
+      await uploadFile(
+        new File([blob], "clipboard.png", { type: imageType })
+      );
       return;
     }
-    setUploadStatus("error", "剪贴板中没有图片", "请先复制截图");
-  } catch {
-    // HTTP 页面或浏览器权限限制时，保留 Ctrl+V 粘贴方式。
+    throw new Error("剪贴板中没有图片");
+  } catch (error) {
+    setUploadStatus(
+      "error",
+      "无法直接读取剪贴板",
+      `${error.message}，也可以在页面按 Ctrl+V`
+    );
   }
 }
 
-$("uploadButton").addEventListener("click", (event) => {
-  event.stopPropagation();
-  fileInput.click();
-});
-pasteButton.addEventListener("click", (event) => {
-  event.stopPropagation();
-  pasteFromClipboard();
-});
-dropzone.addEventListener("click", (event) => {
-  if (event.target.closest("button")) return;
-  dropzone.focus();
-  waitForPaste();
-});
-dropzone.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" || event.key === " ") {
-    event.preventDefault();
-    waitForPaste();
+function collectManualOverrides(sheet) {
+  const overrides = {};
+  document
+    .querySelectorAll("[data-metric-key]")
+    .forEach((input) => {
+      if (input.value === "") return;
+      const value = Number(input.value);
+      const calculated = Number(input.dataset.calculatedValue);
+      if (Number.isFinite(value) && value !== calculated) {
+        overrides[input.dataset.metricKey] = value;
+      }
+    });
+  return {
+    ...sheet.manualOverrides,
+    ...overrides,
+  };
+}
+
+async function confirmSelected() {
+  const sheet = selectedSheet();
+  if (!sheet) return;
+  const button = $("confirmButton");
+  button.disabled = true;
+  button.textContent = "正在保存…";
+  try {
+    await api(`/api/live-data-sheets/${sheet.id}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        manualOverrides: collectManualOverrides(sheet),
+      }),
+    });
+    showFeedback("数据单已完成");
+    await loadDay();
+  } catch (error) {
+    showFeedback(error.message, "error");
+    renderDetail();
   }
-});
-fileInput.addEventListener("change", () => uploadFile(fileInput.files[0]));
-dropzone.addEventListener("dragover", (event) => {
-  event.preventDefault();
-  dropzone.classList.add("is-dragging");
-});
-dropzone.addEventListener("dragleave", () =>
-  dropzone.classList.remove("is-dragging")
-);
-dropzone.addEventListener("drop", (event) => {
-  event.preventDefault();
-  dropzone.classList.remove("is-dragging");
-  uploadFile(event.dataTransfer.files[0]);
-});
-window.addEventListener("paste", (event) => {
-  const imageItem = [...(event.clipboardData?.items || [])].find(
-    (item) => item.kind === "file" && item.type.startsWith("image/")
+}
+
+function fillSelect(select, items, current, valueKey, labelKey) {
+  const values = items.map((item) => ({
+    value: String(item[valueKey]),
+    label: String(item[labelKey]),
+  }));
+  if (current && !values.some((item) => item.value === current)) {
+    values.unshift({ value: current, label: current });
+  }
+  select.innerHTML = values
+    .map(
+      (item) =>
+        `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`
+    )
+    .join("");
+  select.value = current;
+}
+
+function openContextDialog() {
+  const sheet = selectedSheet();
+  if (!sheet) return;
+  fillSelect($("contextRoom"), state.rooms, sheet.roomName, "name", "name");
+  fillSelect(
+    $("contextHost"),
+    state.streamers,
+    sheet.hostName,
+    "name",
+    "name"
   );
-  if (imageItem) {
-    event.preventDefault();
-    uploadFile(imageItem.getAsFile());
-    return;
+  $("contextAccount").value = sheet.accountName;
+  $("contextOperator").value = sheet.operatorName;
+  $("contextProduct").value = sheet.productName;
+  $("contextStart").value = minuteToInput(sheet.startMinute);
+  $("contextEnd").value = minuteToInput(sheet.endMinute);
+  $("contextNotes").value = sheet.notes || "";
+  $("contextContinuation").value = sheet.continuationMode || "auto";
+  const candidates = state.sheets.filter(
+    (item) =>
+      item.id !== sheet.id &&
+      item.roomName === sheet.roomName &&
+      item.accountName === sheet.accountName &&
+      item.startMinute < sheet.startMinute
+  );
+  $("contextPredecessor").innerHTML = candidates
+    .map(
+      (item) =>
+        `<option value="${item.id}">${escapeHtml(timeRange(item))} · ${escapeHtml(item.hostName)}</option>`
+    )
+    .join("");
+  if (sheet.predecessorSheetId) {
+    $("contextPredecessor").value = String(sheet.predecessorSheetId);
   }
-  if (dropzone.classList.contains("is-paste-ready")) {
-    setUploadStatus("error", "剪贴板中没有图片", "请先复制截图");
+  togglePredecessorField();
+  $("contextDialog").showModal();
+}
+
+function togglePredecessorField() {
+  $("predecessorField").hidden =
+    $("contextContinuation").value !== "manual_yes";
+}
+
+async function saveContext(event) {
+  event.preventDefault();
+  const sheet = selectedSheet();
+  if (!sheet) return;
+  let startMinute = inputToMinute($("contextStart").value);
+  let endMinute = inputToMinute($("contextEnd").value);
+  if (endMinute <= startMinute) endMinute += 1440;
+  const button = $("saveContextButton");
+  button.disabled = true;
+  button.textContent = "正在保存…";
+  try {
+    await api(`/api/live-data-sheets/${sheet.id}/context`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomName: $("contextRoom").value,
+        hostName: $("contextHost").value,
+        accountName: $("contextAccount").value,
+        operatorName: $("contextOperator").value,
+        productName: $("contextProduct").value,
+        startMinute,
+        endMinute,
+        notes: $("contextNotes").value,
+      }),
+    });
+    const mode = $("contextContinuation").value;
+    await api(`/api/live-data-sheets/${sheet.id}/continuation`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode,
+        predecessorSheetId:
+          mode === "manual_yes" ? Number($("contextPredecessor").value) : null,
+      }),
+    });
+    $("contextDialog").close();
+    showFeedback("数据单实际信息已更新");
+    await loadDay();
+  } catch (error) {
+    showFeedback(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "保存调整";
   }
-});
+}
 
-$("historyList").addEventListener("dblclick", (event) => {
-  const item = event.target.closest(".history-item");
-  if (item) openDetails(Number(item.dataset.id));
-});
-$("snapshotTitle").addEventListener("click", () => {
-  if (state.selectedId) openDetails(state.selectedId);
-});
-$("snapshotTitle").style.cursor = "pointer";
-$("viewDetailsButton").addEventListener("click", () => {
-  if (state.selectedId) openDetails(state.selectedId);
-});
+async function markNotStarted(event) {
+  event.preventDefault();
+  const sheet = selectedSheet();
+  if (!sheet) return;
+  try {
+    await api(`/api/live-data-sheets/${sheet.id}/not-started`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reason: $("notStartedReason").value,
+        notes: $("notStartedNotes").value,
+      }),
+    });
+    $("notStartedDialog").close();
+    event.target.reset();
+    showFeedback("已标记未开播，计入当天完成进度");
+    await loadDay();
+  } catch (error) {
+    showFeedback(error.message, "error");
+  }
+}
 
-$("closeDialog").addEventListener("click", () => $("detailDialog").close());
-$("detailDialog").addEventListener("click", (event) => {
-  if (event.target === $("detailDialog")) $("detailDialog").close();
-});
+function openImage() {
+  const sheet = selectedSheet();
+  if (!sheet?.currentSnapshotId) return;
+  $("imageLoading").hidden = false;
+  $("snapshotImage").removeAttribute("src");
+  $("snapshotImage").src = `/api/snapshots/${sheet.currentSnapshotId}/image`;
+  $("imageDialog").showModal();
+}
 
-loadHistory();
+function bindEvents() {
+  $("historyDate").addEventListener("change", () =>
+    loadDay({ preserveSelection: false })
+  );
+  $("previousDateButton").addEventListener("click", () => {
+    $("historyDate").value = addDays($("historyDate").value, -1);
+    loadDay({ preserveSelection: false });
+  });
+  $("nextDateButton").addEventListener("click", () => {
+    $("historyDate").value = addDays($("historyDate").value, 1);
+    loadDay({ preserveSelection: false });
+  });
+  $("todayButton").addEventListener("click", () => {
+    $("historyDate").value = shanghaiDate();
+    loadDay({ preserveSelection: false });
+  });
+  $("refreshButton").addEventListener("click", () => loadDay());
+  ["hostFilter", "statusFilter"].forEach((id) =>
+    $(id).addEventListener("change", applyFilters)
+  );
+  $("productFilter").addEventListener("input", applyFilters);
+  $("sheetList").addEventListener("click", (event) => {
+    const retry = event.target.closest('[data-action="retry"]');
+    if (retry) {
+      loadDay();
+      return;
+    }
+    const item = event.target.closest("[data-sheet-id]");
+    if (!item) return;
+    state.selectedId = Number(item.dataset.sheetId);
+    renderSheetList();
+    renderDetail();
+  });
+
+  $("uploadButton").addEventListener("click", () => $("fileInput").click());
+  $("dropzone").addEventListener("click", (event) => {
+    if (!event.target.closest("button")) $("fileInput").click();
+  });
+  $("dropzone").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      $("fileInput").click();
+    }
+  });
+  $("fileInput").addEventListener("change", (event) => {
+    uploadFile(event.target.files[0]);
+    event.target.value = "";
+  });
+  $("pasteButton").addEventListener("click", pasteFromClipboard);
+  document.addEventListener("paste", (event) => {
+    const file = [...(event.clipboardData?.files || [])].find((item) =>
+      item.type.startsWith("image/")
+    );
+    if (file) {
+      event.preventDefault();
+      uploadFile(file);
+    }
+  });
+  ["dragenter", "dragover"].forEach((type) =>
+    $("dropzone").addEventListener(type, (event) => {
+      event.preventDefault();
+      $("dropzone").classList.add("is-dragging");
+    })
+  );
+  ["dragleave", "drop"].forEach((type) =>
+    $("dropzone").addEventListener(type, (event) => {
+      event.preventDefault();
+      $("dropzone").classList.remove("is-dragging");
+    })
+  );
+  $("dropzone").addEventListener("drop", (event) =>
+    uploadFile(event.dataTransfer.files[0])
+  );
+
+  $("confirmButton").addEventListener("click", confirmSelected);
+  $("notStartedButton").addEventListener("click", () =>
+    $("notStartedDialog").showModal()
+  );
+  $("editContextButton").addEventListener("click", openContextDialog);
+  $("contextContinuation").addEventListener("change", togglePredecessorField);
+  $("contextForm").addEventListener("submit", saveContext);
+  $("notStartedForm").addEventListener("submit", markNotStarted);
+  $("viewImageButton").addEventListener("click", openImage);
+  $("snapshotImage").addEventListener("load", () => {
+    $("imageLoading").hidden = true;
+  });
+  $("snapshotImage").addEventListener("error", () => {
+    $("imageLoading").textContent = "图片读取失败，请稍后重试";
+  });
+  document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+    button.addEventListener("click", () => $(button.dataset.closeDialog).close());
+  });
+  document.querySelectorAll("dialog").forEach((dialog) => {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  });
+}
+
+async function initialize() {
+  $("historyDate").value = shanghaiDate();
+  bindEvents();
+  await loadDictionaries();
+  await loadDay({ preserveSelection: false });
+}
+
+initialize();

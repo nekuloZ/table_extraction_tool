@@ -1,14 +1,26 @@
 const { createApp } = require("./src/app");
 const { loadConfig } = require("./src/config");
-const { createDatabase } = require("./src/db");
+const { createDatabase, toShanghaiDate } = require("./src/db");
 const { createTencentOcr } = require("./src/ocr/tencent");
 const { createSchedulesRouter } = require("./src/routes/schedules");
+const {
+  createLiveDataSheetsRouter,
+} = require("./src/routes/live-data-sheets");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
+const {
+  createLiveDataSheetService,
+} = require("./src/services/live-data-sheet-service");
 const {
   createScheduleService,
 } = require("./src/services/schedule-service");
 const { createSnapshotService } = require("./src/services/snapshot-service");
 const { createR2Storage } = require("./src/storage/r2");
+
+function addDays(value, days) {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 async function start() {
   const config = loadConfig();
@@ -31,10 +43,20 @@ async function start() {
   const scheduleRouter = createSchedulesRouter({
     service: scheduleService,
   });
+  const liveDataSheetService = createLiveDataSheetService({
+    repository: database.liveDataSheetRepository,
+    scheduleRepository: database.scheduleRepository,
+    snapshotService: service,
+  });
+  const liveDataSheetRouter = createLiveDataSheetsRouter({
+    service: liveDataSheetService,
+    config,
+  });
   const app = createApp({
     config,
     snapshotRouter,
     scheduleRouter,
+    liveDataSheetRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");
       return { database: "ok", r2: "ok" };
@@ -44,9 +66,22 @@ async function start() {
   const server = app.listen(config.port, "0.0.0.0", () => {
     console.log(`OCR history dashboard listening on port ${config.port}`);
   });
+  const preGenerate = async () => {
+    const today = toShanghaiDate();
+    try {
+      await liveDataSheetService.ensureDay(today);
+      await liveDataSheetService.ensureDay(addDays(today, 1));
+    } catch (error) {
+      console.error("Live data sheet pre-generation failed", error);
+    }
+  };
+  await preGenerate();
+  const preGenerationTimer = setInterval(preGenerate, 60 * 60 * 1000);
+  preGenerationTimer.unref();
 
   async function shutdown(signal) {
     console.log(`Received ${signal}, shutting down`);
+    clearInterval(preGenerationTimer);
     server.close(async () => {
       await database.close();
       process.exit(0);

@@ -1,0 +1,385 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  createLiveDataSheetService,
+} = require("../src/services/live-data-sheet-service");
+
+function scheduleRow(overrides = {}) {
+  return {
+    id: 1,
+    schedule_date: "2026-06-22",
+    room_name: "直播间 1",
+    start_minute: 600,
+    end_minute: 720,
+    host_names: ["曾广钰"],
+    account_name: "大号",
+    operator_name: "陈豪",
+    notes: "",
+    ...overrides,
+  };
+}
+
+function createMemoryRepository(initial = []) {
+  const rows = initial.map((row) => ({ ...row }));
+  let nextId = rows.length + 1;
+  return {
+    rows,
+    async listByBusinessDate(date) {
+      return rows.filter((row) => row.business_date === date);
+    },
+    async createFromSchedule(snapshot) {
+      const row = {
+        id: nextId,
+        status: "pending",
+        continuation_mode: "auto",
+        predecessor_sheet_id: null,
+        current_snapshot_id: null,
+        locked_at: null,
+        ...snapshot,
+      };
+      nextId += 1;
+      rows.push(row);
+      return row;
+    },
+    async updateFromSchedule(id, snapshot) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, snapshot);
+      return row;
+    },
+    async updateContinuation(id, predecessorSheetId) {
+      const row = rows.find((item) => item.id === id);
+      row.predecessor_sheet_id = predecessorSheetId;
+      return row;
+    },
+  };
+}
+
+function createLifecycleRepository(initial) {
+  const rows = initial.map((row) => ({
+    raw_metrics: {},
+    normalized_metrics: {},
+    calculated_metrics: {},
+    final_metrics: {},
+    manual_overrides: {},
+    calculation_warnings: [],
+    upstream_changed: false,
+    ...row,
+  }));
+  const get = (id) => rows.find((row) => Number(row.id) === Number(id));
+  return {
+    rows,
+    async getSheet(id) {
+      return get(id) || null;
+    },
+    async markProcessing(id) {
+      Object.assign(get(id), { status: "processing", locked_at: new Date() });
+      return get(id);
+    },
+    async saveRecognition(id, input) {
+      Object.assign(get(id), input);
+      return get(id);
+    },
+    async markFailed(id, message) {
+      Object.assign(get(id), { status: "failed", error_message: message });
+      return get(id);
+    },
+    async confirmSheet(id, input) {
+      Object.assign(get(id), {
+        ...input,
+        status: "completed",
+        confirmed_at: new Date(),
+        locked_at: new Date(),
+      });
+      return get(id);
+    },
+    async markNotStarted(id, input) {
+      Object.assign(get(id), {
+        ...input,
+        status: "not_started",
+        final_metrics: {},
+        locked_at: new Date(),
+      });
+      return get(id);
+    },
+    async listDependents(id) {
+      return rows.filter(
+        (row) => Number(row.predecessor_sheet_id) === Number(id)
+      );
+    },
+    async saveRecalculation(id, input) {
+      Object.assign(get(id), input);
+      return get(id);
+    },
+    async markUpstreamChanged(id) {
+      Object.assign(get(id), {
+        upstream_changed: true,
+        status: "needs_review",
+      });
+      return get(id);
+    },
+  };
+}
+
+test("按排班幂等生成每日数据单并保留跨日班次", async () => {
+  const repository = createMemoryRepository();
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({
+            start_minute: 1320,
+            end_minute: 1560,
+          }),
+        ];
+      },
+    },
+  });
+
+  const first = await service.ensureDay("2026-06-22");
+  const second = await service.ensureDay("2026-06-22");
+
+  assert.equal(first.sheets.length, 1);
+  assert.equal(second.sheets.length, 1);
+  assert.equal(repository.rows.length, 1);
+  assert.equal(first.sheets[0].businessDate, "2026-06-22");
+  assert.equal(first.sheets[0].endMinute, 1560);
+});
+
+test("相邻场次同直播间同账号但主播变化时自动判定接播", async () => {
+  const repository = createMemoryRepository();
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow(),
+          scheduleRow({
+            id: 2,
+            start_minute: 720,
+            end_minute: 840,
+            host_names: ["卢家博"],
+          }),
+          scheduleRow({
+            id: 3,
+            start_minute: 840,
+            end_minute: 900,
+            host_names: ["陈晓"],
+            account_name: "小号",
+          }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets[1].predecessorSheetId, result.sheets[0].id);
+  assert.equal(result.sheets[2].predecessorSheetId, null);
+});
+
+test("不规范的多主播排班不会生成数据单并返回问题", async () => {
+  const repository = createMemoryRepository();
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({
+            host_names: ["曾广钰", "卢家博"],
+          }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets.length, 0);
+  assert.equal(result.issues.length, 1);
+  assert.match(result.issues[0].message, /只能对应一位主播/);
+});
+
+test("已经上传或人工锁定的数据单不再跟随排班变化", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 8,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      current_snapshot_id: 9,
+      locked_at: new Date(),
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({
+            start_minute: 660,
+            end_minute: 780,
+            host_names: ["卢家博"],
+          }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets[0].hostName, "曾广钰");
+  assert.equal(result.sheets[0].startMinute, 600);
+});
+
+test("上传识别后先进入待确认，确认后解锁等待中的接播数据单", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      predecessor_sheet_id: null,
+      continuation_mode: "auto",
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "waiting_predecessor",
+      predecessor_sheet_id: 1,
+      continuation_mode: "auto",
+      normalized_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+      },
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    snapshotService: {
+      async uploadSnapshot() {
+        return {
+          snapshot: {
+            id: 9,
+            metrics: {
+              liveRevenue: { value: 1000, kind: "currency" },
+            },
+          },
+        };
+      },
+    },
+  });
+
+  const recognized = await service.upload(1, {
+    file: { buffer: Buffer.from("image") },
+    sourceIp: "127.0.0.1",
+  });
+  assert.equal(recognized.status, "needs_review");
+  assert.deepEqual(recognized.finalMetrics, {});
+
+  const confirmed = await service.confirm(1, {
+    manualOverrides: { liveRevenue: 980 },
+  });
+  assert.equal(confirmed.status, "completed");
+  assert.equal(confirmed.finalMetrics.liveRevenue.value, 980);
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 520);
+  assert.equal(repository.rows[1].status, "needs_review");
+});
+
+test("未开播场次计为已处理，后续场次不再扣减它", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "waiting_predecessor",
+      predecessor_sheet_id: 1,
+      normalized_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+      },
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const result = await service.markNotStarted(1, {
+    reason: "临时停播",
+    notes: "设备故障",
+  });
+
+  assert.equal(result.status, "not_started");
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 1500);
+  assert.equal(repository.rows[1].status, "needs_review");
+});
+
+test("下游已有人工修正时，上游变化只标记复核不静默覆盖", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      status: "needs_review",
+      calculated_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      status: "completed",
+      predecessor_sheet_id: 1,
+      normalized_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 500, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 480, kind: "currency" },
+      },
+      manual_overrides: { liveRevenue: 480 },
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  await service.confirm(1, { manualOverrides: { liveRevenue: 990 } });
+
+  assert.equal(repository.rows[1].upstream_changed, true);
+  assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 480);
+});

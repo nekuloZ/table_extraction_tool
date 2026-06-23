@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="上传直播经营看板截图，识别核心指标并按时间比较增长变化。"
+      content="按排班场次补齐直播数据，上传中控截图并确认真实指标。"
     />
-    <title>经营快照台</title>
+    <title>直播数据单</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body class="workspace-body">
@@ -36,206 +37,276 @@
           </a>
         </nav>
       </aside>
-      <div class="app-content app-main-scroll">
-    <header class="topbar page-topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">数</span>
-        <div>
-          <strong>经营快照台</strong>
-          <span>OCR · 时间线 · 增长比较</span>
-        </div>
-      </div>
-      <div class="topbar-actions">
-        <label class="date-control">
-          <span>查看日期</span>
-          <input id="historyDate" type="date" />
-        </label>
-        <button id="refreshButton" class="button button-quiet" type="button">
-          刷新记录
-        </button>
-      </div>
-    </header>
 
-    <main class="workspace">
-      <section class="main-column">
-        <section class="upload-panel" aria-labelledby="uploadTitle">
-          <div class="section-heading">
+      <div class="app-content">
+        <main class="live-data-page">
+          <header class="live-data-header">
             <div>
-              <p class="eyebrow">新建快照</p>
-              <h1 id="uploadTitle">上传完整经营看板</h1>
-              <p>保留整张图片识别。支持 PNG、JPEG，建议使用原始高清截图。</p>
+              <p class="eyebrow">直播模块 · 每日数据单</p>
+              <h1>直播数据</h1>
+              <p id="pageSummary">按排班顺序补齐每一场直播数据。</p>
             </div>
-            <div class="upload-guidance">
-              <span>最低 600 × 400</span>
-              <span>最大 8 MB</span>
-            </div>
-          </div>
-
-          <div
-            id="dropzone"
-            class="dropzone"
-            tabindex="0"
-            role="group"
-            aria-label="截图上传与粘贴区域"
-          >
-            <input
-              id="fileInput"
-              type="file"
-              accept="image/png,image/jpeg"
-              hidden
-            />
-            <div class="dropzone-copy">
-              <span class="upload-glyph" aria-hidden="true">↑</span>
-              <div>
-                <strong>直接粘贴、拖入或选择截图</strong>
-                <span id="selectedFile">按 Ctrl+V 粘贴剪贴板图片</span>
+            <div class="live-data-header-actions">
+              <div class="date-stepper" aria-label="切换数据日期">
+                <button id="previousDateButton" class="quiet-icon-button" type="button" aria-label="前一天">‹</button>
+                <label class="live-date-control">
+                  <span>业务日期</span>
+                  <input id="historyDate" type="date" />
+                </label>
+                <button id="nextDateButton" class="quiet-icon-button" type="button" aria-label="后一天">›</button>
               </div>
+              <button id="todayButton" class="button button-secondary" type="button">今天</button>
+              <button id="refreshButton" class="button button-secondary" type="button">刷新</button>
             </div>
-            <div class="upload-actions">
-              <button
-                id="pasteButton"
-                class="button button-secondary"
-                type="button"
-                aria-keyshortcuts="Control+V Meta+V"
-              >
-                粘贴截图 <kbd>Ctrl+V</kbd>
-              </button>
-              <button id="uploadButton" class="button button-primary" type="button">
-                选择文件
-              </button>
-            </div>
-          </div>
+          </header>
 
-          <div id="uploadFeedback" class="upload-feedback" aria-live="polite">
-            <span class="status-dot"></span>
-            <span id="uploadStatus">等待上传</span>
-            <span id="uploadDetail"></span>
-          </div>
-        </section>
-
-        <section class="snapshot-header">
-          <div>
-            <p class="eyebrow">最新识别结果</p>
-            <h2 id="snapshotTitle">今天还没有快照</h2>
-          </div>
-          <div class="snapshot-actions">
-            <div id="snapshotMeta" class="snapshot-meta"></div>
-            <button
-              id="viewDetailsButton"
-              class="button button-secondary button-compact"
-              type="button"
-              disabled
-            >
-              查看原图与 OCR
-            </button>
-          </div>
-        </section>
-
-        <section class="module module-core" aria-labelledby="coreTitle">
-          <div class="module-heading">
+          <section class="live-progress-card" aria-label="当天补录进度">
             <div>
-              <span class="module-index">01</span>
-              <div>
-                <h2 id="coreTitle">核心指标</h2>
-                <p>成交、流量与转化的主指标，与上一张截图比较。</p>
-              </div>
+              <span>当天进度</span>
+              <strong id="sheetProgress">0 / 0</strong>
             </div>
-            <span id="baselineBadge" class="badge">等待数据</span>
-          </div>
-          <div id="coreMetrics" class="metric-grid metric-grid-core">
-            <div class="empty-state">上传截图后显示核心指标</div>
-          </div>
-        </section>
-
-        <section class="module" aria-labelledby="channelTitle">
-          <div class="module-heading compact">
-            <div>
-              <span class="module-index">02</span>
-              <div>
-                <h2 id="channelTitle">渠道结构</h2>
-                <p>按渠道对比流量贡献、成交贡献和千次观看产出。</p>
-              </div>
+            <div class="progress-track" aria-hidden="true">
+              <span id="progressBar"></span>
             </div>
-          </div>
-          <div id="channelModule" class="structured-module">
-            <div class="empty-state">暂无渠道数据</div>
-          </div>
-        </section>
-
-        <div class="module-pair">
-          <section class="module text-module" aria-labelledby="productTitle">
-            <div class="module-heading compact">
-              <div>
-                <span class="module-index">03</span>
-                <div>
-                  <h2 id="productTitle">商品表现</h2>
-                  <p>聚合当前商品的成交、点击、库存和订单情况。</p>
-                </div>
-              </div>
-            </div>
-            <div id="productModule" class="structured-module">
-              <div class="empty-state">暂无商品数据</div>
-            </div>
+            <p id="progressHint">正在读取排班数据单…</p>
           </section>
 
-          <section class="module text-module" aria-labelledby="trendTitle">
-            <div class="module-heading compact">
-              <div>
-                <span class="module-index">04</span>
+          <div id="pageFeedback" class="schedule-feedback" role="status" aria-live="polite"></div>
+
+          <section class="live-data-workspace">
+            <aside class="sheet-list-panel" aria-labelledby="sheetListTitle">
+              <div class="sheet-list-heading">
                 <div>
-                  <h2 id="trendTitle">趋势与诊断</h2>
-                  <p>提炼诊断结论和观察范围，折线细节请查看原图。</p>
+                  <p class="eyebrow">按时段排序</p>
+                  <h2 id="sheetListTitle">当天数据单</h2>
                 </div>
+                <span id="sheetCount" class="count-badge">0</span>
               </div>
-            </div>
-            <div id="trendModule" class="structured-module">
-              <div class="empty-state">暂无趋势诊断</div>
-            </div>
+
+              <div class="sheet-filters">
+                <label>
+                  <span>主播</span>
+                  <select id="hostFilter">
+                    <option value="">全部主播</option>
+                  </select>
+                </label>
+                <label>
+                  <span>产品</span>
+                  <input id="productFilter" type="search" placeholder="筛选产品" />
+                </label>
+                <label>
+                  <span>状态</span>
+                  <select id="statusFilter">
+                    <option value="">全部状态</option>
+                    <option value="pending">待上传</option>
+                    <option value="needs_review">待确认</option>
+                    <option value="waiting_predecessor">等待前序</option>
+                    <option value="completed">已完成</option>
+                    <option value="not_started">未开播</option>
+                    <option value="failed">识别失败</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="generationIssues" class="generation-issues" hidden></div>
+              <div id="sheetList" class="sheet-list" aria-live="polite">
+                <div class="timeline-loading">正在生成当天数据单…</div>
+              </div>
+            </aside>
+
+            <section id="sheetDetail" class="sheet-detail-panel" aria-live="polite">
+              <div id="detailEmpty" class="detail-empty">
+                <strong>选择一条数据单</strong>
+                <p>从左侧按排班时段选择，上传对应场次的中控截图。</p>
+              </div>
+
+              <div id="detailContent" hidden>
+                <header class="sheet-detail-header">
+                  <div>
+                    <div class="detail-title-line">
+                      <span id="detailTime" class="detail-time">—</span>
+                      <span id="detailStatus" class="sheet-status">待上传</span>
+                    </div>
+                    <h2 id="detailTitle">数据单</h2>
+                    <p id="detailMeta">—</p>
+                  </div>
+                  <button id="editContextButton" class="button button-secondary button-compact" type="button">
+                    调整实际信息
+                  </button>
+                </header>
+
+                <div id="continuationNotice" class="continuation-notice" hidden></div>
+                <div id="warningNotice" class="warning-notice" hidden></div>
+
+                <section class="sheet-section">
+                  <div class="sheet-section-heading">
+                    <div>
+                      <span class="section-step">01</span>
+                      <div>
+                        <h3>上传中控截图</h3>
+                        <p>每个数据单保留一张当前截图；重新上传会替换当前结果。</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="dropzone" class="sheet-dropzone" tabindex="0" role="button" aria-label="选择、拖入或粘贴截图">
+                    <input id="fileInput" type="file" accept="image/png,image/jpeg" hidden />
+                    <div class="dropzone-copy">
+                      <span class="upload-glyph" aria-hidden="true">↑</span>
+                      <div>
+                        <strong id="uploadTitle">选择这场直播的截图</strong>
+                        <span id="selectedFile">支持 PNG、JPEG，最低 600 × 400</span>
+                      </div>
+                    </div>
+                    <div class="upload-actions">
+                      <button id="pasteButton" class="button button-secondary" type="button">
+                        粘贴截图 <kbd>Ctrl+V</kbd>
+                      </button>
+                      <button id="uploadButton" class="button button-primary" type="button">选择文件</button>
+                    </div>
+                  </div>
+                  <div id="uploadFeedback" class="upload-feedback">
+                    <span class="status-dot"></span>
+                    <span id="uploadStatus">等待上传</span>
+                    <span id="uploadDetail"></span>
+                  </div>
+                </section>
+
+                <section class="sheet-section">
+                  <div class="sheet-section-heading">
+                    <div>
+                      <span class="section-step">02</span>
+                      <div>
+                        <h3>核对真实指标</h3>
+                        <p>接播场次已自动扣减前序累计值；比例指标保留当前截图值。</p>
+                      </div>
+                    </div>
+                    <button id="viewImageButton" class="text-button" type="button" disabled>查看原图</button>
+                  </div>
+                  <div id="coreMetrics" class="sheet-metric-grid">
+                    <div class="empty-state">上传截图后显示可校正指标</div>
+                  </div>
+                </section>
+
+                <footer class="sheet-detail-footer">
+                  <button id="notStartedButton" class="button button-secondary" type="button">标记未开播</button>
+                  <div>
+                    <span id="saveHint">上传后确认真实数据</span>
+                    <button id="confirmButton" class="button button-primary" type="button" disabled>确认并完成</button>
+                  </div>
+                </footer>
+              </div>
+            </section>
           </section>
-        </div>
-      </section>
+        </main>
+      </div>
+    </div>
 
-      <aside class="history-column" aria-labelledby="historyTitle">
-        <div class="history-heading">
+    <dialog id="contextDialog" class="form-dialog live-context-dialog">
+      <form id="contextForm" method="dialog">
+        <div class="dialog-header">
           <div>
-            <p class="eyebrow">当天历史</p>
-            <h2 id="historyTitle">上传时间线</h2>
+            <p class="eyebrow">少量特殊情况</p>
+            <h2>调整数据单实际信息</h2>
           </div>
-          <span id="historyCount" class="count-badge">0</span>
+          <button class="icon-button" type="button" data-close-dialog="contextDialog" aria-label="关闭">×</button>
         </div>
-        <p class="history-help">
-          每条记录与时间上紧邻的上一条比较，IP 仅用于标记来源。
-        </p>
-        <div id="historyList" class="history-list">
-          <div class="empty-state">今天还没有上传记录</div>
+        <div class="form-grid live-context-grid">
+          <label>
+            <span>直播间</span>
+            <select id="contextRoom" required></select>
+          </label>
+          <label>
+            <span>主播</span>
+            <select id="contextHost" required></select>
+          </label>
+          <label>
+            <span>直播账号</span>
+            <select id="contextAccount" required>
+              <option value="大号">大号</option>
+              <option value="小号">小号</option>
+            </select>
+          </label>
+          <label>
+            <span>直播运营</span>
+            <input id="contextOperator" type="text" />
+          </label>
+          <label>
+            <span>开始时间</span>
+            <input id="contextStart" type="time" step="300" required />
+          </label>
+          <label>
+            <span>结束时间</span>
+            <input id="contextEnd" type="time" step="300" required />
+          </label>
+          <label class="full-span">
+            <span>产品</span>
+            <input id="contextProduct" type="text" placeholder="识别后自动带入，也可人工修正" />
+          </label>
+          <label class="full-span">
+            <span>接播判断</span>
+            <select id="contextContinuation">
+              <option value="auto">按排班自动判断</option>
+              <option value="manual_no">明确不是接播</option>
+              <option value="manual_yes">明确是接播</option>
+            </select>
+          </label>
+          <label id="predecessorField" class="full-span" hidden>
+            <span>前序数据单</span>
+            <select id="contextPredecessor"></select>
+          </label>
+          <label class="full-span">
+            <span>备注</span>
+            <textarea id="contextNotes" rows="3"></textarea>
+          </label>
         </div>
-      </aside>
-    </main>
+        <div class="dialog-actions">
+          <button class="button button-secondary" type="button" data-close-dialog="contextDialog">取消</button>
+          <button id="saveContextButton" class="button button-primary" type="submit">保存调整</button>
+        </div>
+      </form>
+    </dialog>
 
-    <dialog id="detailDialog" class="detail-dialog">
+    <dialog id="notStartedDialog" class="form-dialog">
+      <form id="notStartedForm" method="dialog">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">数据单收口</p>
+            <h2>标记为未开播</h2>
+          </div>
+          <button class="icon-button" type="button" data-close-dialog="notStartedDialog" aria-label="关闭">×</button>
+        </div>
+        <div class="form-grid">
+          <label class="full-span">
+            <span>未开播原因</span>
+            <input id="notStartedReason" type="text" required placeholder="例如：设备故障、临时取消" />
+          </label>
+          <label class="full-span">
+            <span>备注</span>
+            <textarea id="notStartedNotes" rows="3"></textarea>
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button class="button button-secondary" type="button" data-close-dialog="notStartedDialog">取消</button>
+          <button class="button button-primary" type="submit">确认未开播</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="imageDialog" class="detail-dialog">
       <div class="dialog-header">
         <div>
-          <p class="eyebrow">快照详情</p>
-          <h2 id="dialogTitle">识别详情</h2>
+          <p class="eyebrow">当前数据单</p>
+          <h2>中控原图</h2>
         </div>
-        <button id="closeDialog" class="icon-button" type="button" aria-label="关闭">
-          ×
-        </button>
+        <button class="icon-button" type="button" data-close-dialog="imageDialog" aria-label="关闭">×</button>
       </div>
-      <div class="dialog-grid">
-        <div class="image-stage">
-          <img id="snapshotImage" alt="上传的经营看板原图" />
-          <div id="imageLoading" class="image-loading">正在获取私有图片…</div>
-        </div>
-        <div class="raw-panel">
-          <h3>OCR 原始文字</h3>
-          <pre id="rawText">暂无数据</pre>
-        </div>
+      <div class="image-stage live-image-stage">
+        <img id="snapshotImage" alt="当前数据单的中控截图" />
+        <div id="imageLoading" class="image-loading">正在读取私有图片…</div>
       </div>
     </dialog>
 
     <script src="/app.js" defer></script>
-      </div>
-    </div>
   </body>
 </html>

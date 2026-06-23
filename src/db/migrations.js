@@ -123,6 +123,108 @@ const MIGRATIONS = [
     END
     $migration$
   `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'schedule_entries'::regclass
+          AND conname = 'schedule_entries_single_host_check'
+      ) THEN
+        ALTER TABLE schedule_entries
+          ADD CONSTRAINT schedule_entries_single_host_check
+          CHECK (jsonb_array_length(host_names) = 1) NOT VALID;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'schedule_entries'::regclass
+          AND conname = 'schedule_entries_account_required_check'
+      ) THEN
+        ALTER TABLE schedule_entries
+          ADD CONSTRAINT schedule_entries_account_required_check
+          CHECK (BTRIM(COALESCE(account_name, '')) <> '') NOT VALID;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS live_data_sheets (
+      id BIGSERIAL PRIMARY KEY,
+      schedule_entry_id BIGINT UNIQUE
+        REFERENCES schedule_entries(id) ON DELETE SET NULL,
+      business_date DATE NOT NULL,
+      room_name TEXT NOT NULL,
+      host_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      operator_name TEXT,
+      product_name TEXT,
+      start_minute SMALLINT NOT NULL
+        CHECK (start_minute >= 0 AND start_minute < 1440),
+      end_minute SMALLINT NOT NULL
+        CHECK (end_minute > start_minute AND end_minute <= 2880),
+      schedule_notes TEXT,
+      predecessor_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE SET NULL,
+      continuation_mode TEXT NOT NULL DEFAULT 'auto'
+        CHECK (continuation_mode IN ('auto', 'manual_yes', 'manual_no')),
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (
+          status IN (
+            'pending', 'processing', 'failed', 'waiting_predecessor',
+            'needs_review', 'completed', 'not_started'
+          )
+        ),
+      current_snapshot_id BIGINT REFERENCES snapshots(id) ON DELETE SET NULL,
+      raw_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+      normalized_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+      calculated_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+      final_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+      manual_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+      calculation_warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
+      upstream_changed BOOLEAN NOT NULL DEFAULT FALSE,
+      not_started_reason TEXT,
+      error_message TEXT,
+      notes TEXT,
+      locked_at TIMESTAMPTZ,
+      confirmed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS live_data_sheets_date_time_idx
+    ON live_data_sheets (
+      business_date, start_minute, room_name, id
+    )
+  `,
+  `
+    ALTER TABLE snapshots
+      ADD COLUMN IF NOT EXISTS live_data_sheet_id BIGINT
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'snapshots'::regclass
+          AND conname = 'snapshots_live_data_sheet_id_fkey'
+      ) THEN
+        ALTER TABLE snapshots
+          ADD CONSTRAINT snapshots_live_data_sheet_id_fkey
+          FOREIGN KEY (live_data_sheet_id)
+          REFERENCES live_data_sheets(id)
+          ON DELETE SET NULL;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS snapshots_live_data_sheet_idx
+    ON snapshots (live_data_sheet_id, uploaded_at DESC, id DESC)
+  `,
 ];
 
 module.exports = {

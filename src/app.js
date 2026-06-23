@@ -6,6 +6,7 @@ function createApp({
   config,
   snapshotRouter,
   scheduleRouter,
+  liveDataSheetRouter,
   healthCheck,
 } = {}) {
   const app = express();
@@ -34,6 +35,9 @@ function createApp({
   }
   if (scheduleRouter) {
     app.use("/api/schedules", scheduleRouter);
+  }
+  if (liveDataSheetRouter) {
+    app.use("/api/live-data-sheets", liveDataSheetRouter);
   }
 
   const publicDir = path.resolve(__dirname, "..", "public");

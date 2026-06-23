@@ -50,6 +50,11 @@ function normalizeEntry(input, { source = "manual" } = {}) {
   const hostNames = Array.isArray(input.hostNames)
     ? [...new Set(input.hostNames.map((name) => String(name).trim()).filter(Boolean))]
     : splitHosts(input.hostNames);
+  if (hostNames.length !== 1) {
+    throw scheduleError("一条排班只能选择一位主播");
+  }
+  const accountName = String(input.accountName || "").trim();
+  if (!accountName) throw scheduleError("请选择直播账号");
 
   return {
     scheduleDate,
@@ -57,7 +62,7 @@ function normalizeEntry(input, { source = "manual" } = {}) {
     startMinute,
     endMinute,
     hostNames,
-    accountName: String(input.accountName || "").trim(),
+    accountName,
     operatorName: String(input.operatorName || "").trim(),
     notes: String(input.notes || "").trim(),
     source,

@@ -32,6 +32,16 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /schedule_streamers_name_lower_uidx/i);
   assert.match(sql, /DROP CONSTRAINT IF EXISTS schedule_entries_end_minute_check/i);
   assert.match(sql, /end_minute <= 2880/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS live_data_sheets/i);
+  assert.match(sql, /schedule_entry_id BIGINT/i);
+  assert.match(sql, /predecessor_sheet_id BIGINT/i);
+  assert.match(sql, /raw_metrics JSONB/i);
+  assert.match(sql, /normalized_metrics JSONB/i);
+  assert.match(sql, /calculated_metrics JSONB/i);
+  assert.match(sql, /final_metrics JSONB/i);
+  assert.match(sql, /manual_overrides JSONB/i);
+  assert.match(sql, /live_data_sheet_id BIGINT/i);
+  assert.match(sql, /jsonb_array_length\(host_names\) = 1/i);
 });
 
 test("仓库按同一天和递增 id 查询紧邻上一条", async () => {

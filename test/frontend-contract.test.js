@@ -8,23 +8,29 @@ const html = fs.readFileSync(
   "utf8"
 );
 
-test("页面以上传截图为唯一主操作", () => {
+test("直播数据页以排班数据单为主线并保留截图上传", () => {
+  assert.match(html, /id="sheetList"/);
+  assert.match(html, /id="sheetDetail"/);
+  assert.match(html, /id="sheetProgress"/);
+  assert.match(html, /id="hostFilter"/);
+  assert.match(html, /id="productFilter"/);
   assert.match(html, /id="uploadButton"/);
   assert.match(html, /id="pasteButton"/);
   assert.match(html, /Ctrl\+V/);
   assert.match(html, /id="dropzone"/);
-  assert.doesNotMatch(html, /id="baseUrl"/);
-  assert.doesNotMatch(html, /fetch-url/);
+  assert.doesNotMatch(html, /id="historyList"/);
+  assert.doesNotMatch(html, /上传时间线/);
 });
 
-test("页面包含核心指标、结构化经营模块和当天历史", () => {
+test("数据单详情支持指标校正、确认、未开播和实际信息调整", () => {
   assert.match(html, /id="coreMetrics"/);
   assert.doesNotMatch(html, /id="realtimeMetrics"/);
   assert.doesNotMatch(html, />实时流量</);
-  assert.match(html, /id="historyList"/);
-  assert.match(html, /id="viewDetailsButton"/);
-  assert.match(html, /id="channelModule"/);
-  assert.match(html, /id="productModule"/);
+  assert.match(html, /id="confirmButton"/);
+  assert.match(html, /id="notStartedButton"/);
+  assert.match(html, /id="editContextButton"/);
+  assert.match(html, /id="contextDialog"/);
+  assert.match(html, /id="notStartedDialog"/);
 });
 
 test("页面加载独立样式和应用脚本", () => {
@@ -39,4 +45,16 @@ test("前端支持曝光观看率新版指标", () => {
   );
   assert.match(app, /exposureViewRate/);
   assert.match(app, /secondaryViewRate/);
+});
+
+test("前端通过数据单 API 完成列表、上传与确认", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "..", "public", "app.js"),
+    "utf8"
+  );
+  assert.match(app, /\/api\/live-data-sheets\?date=/);
+  assert.match(app, /\/upload/);
+  assert.match(app, /\/confirm/);
+  assert.match(app, /\/not-started/);
+  assert.match(app, /\/context/);
 });

@@ -1,12 +1,17 @@
-# 经营快照台
+# 直播运营工作台
 
-上传直播经营截图后，服务使用腾讯云 `GeneralAccurateOCR` 识别整张图片，并按坐标拆分核心指标、实时流量、渠道、商品和趋势模块。
+系统以直播排班为前置输入，为每个排班场次生成每日数据单。运营上传对应场次的中控截图后，服务使用腾讯云 `GeneralAccurateOCR` 识别指标，并按接播规则计算真实数据。
 
 ## 当前规则
 
 - 不做账号系统。
-- 所有上传按服务器接收时间进入同一条全局时间线。
-- 当天每条记录与时间上紧邻的上一条比较增长率。
+- 一条排班只能选择一位主播，并必须填写直播账号。
+- 一个排班场次对应一个数据单；跨日班次仍是一场，归属开始日期。
+- 同直播间、同账号、相邻时段且主播变化时自动判断为接播。
+- 接播场次的累计指标扣减前序数据单最终值，比例指标保留当前截图值。
+- 每个有排班的场次都要完成数据单；未实际开播可标记“未开播”。
+- OCR 结果保存为原始值、标准化值、计算值和最终值，最终值可人工修正。
+- 重新上传会替换当前截图，但历史快照仍保留用于审计。
 - 日期边界固定为 `Asia/Shanghai`。
 - 上传来源只记录客户端 IP。
 - 原图使用 `AES-256-GCM` 加密后保存到 Cloudflare R2，由应用解密查看。
@@ -42,6 +47,18 @@ docker compose ps
 - `GET /api/snapshots/:id`：获取快照详情及 OCR 原始数据
 - `GET /api/snapshots/:id/image-url`：获取应用内原图地址
 - `GET /api/snapshots/:id/image`：解密并返回原图
+
+### 直播数据单
+
+- `GET /api/live-data-sheets?date=YYYY-MM-DD`：按排班顺序生成并列出当天数据单
+- `GET /api/live-data-sheets/:id`：获取单条数据单
+- `POST /api/live-data-sheets/:id/upload`：上传当前场次截图并执行 OCR
+- `POST /api/live-data-sheets/:id/confirm`：保存人工修正并完成数据单
+- `POST /api/live-data-sheets/:id/not-started`：标记未开播
+- `PATCH /api/live-data-sheets/:id/context`：调整少量实际信息
+- `PATCH /api/live-data-sheets/:id/continuation`：人工覆盖接播判断
+
+服务启动后每小时预生成当天和次日数据单；列表接口同时提供幂等补生成。
 
 ### 排班表
 
