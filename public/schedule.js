@@ -121,6 +121,15 @@ function formatEntryRange(entry) {
   return `${minuteToClock(entry.startMinute)}–${end}`;
 }
 
+function formatDuration(minutes) {
+  const total = Math.max(0, Number(minutes));
+  const hours = Math.floor(total / 60);
+  const remainder = total % 60;
+  if (!hours) return `${remainder}分钟`;
+  if (!remainder) return `${hours}小时`;
+  return `${hours}小时${remainder}分钟`;
+}
+
 function endInputValue(entry) {
   return entry.endMinute > 1440
     ? minuteToClock(entry.endMinute)
@@ -294,7 +303,8 @@ function cardTone(entry) {
 function renderCard(segment) {
   const entry = state.entries.find((item) => item.id === segment.id) || segment;
   const layout = timeline.entryLayout(segment);
-  const duration = segment.endMinute - segment.startMinute;
+  const segmentDuration = segment.endMinute - segment.startMinute;
+  const duration = formatDuration(entry.endMinute - entry.startMinute);
   const isSelected = state.selectedIds.has(entry.id);
   const isDragging =
     state.interaction?.type === "press" &&
@@ -303,12 +313,17 @@ function renderCard(segment) {
   const hosts = entry.hostNames?.length
     ? entry.hostNames.join(" → ")
     : "待安排主播";
+  const account = entry.accountName || "—";
+  const operator = entry.operatorName || "—";
   const timeLabel = segment.continuation
     ? `接上日 · 至 ${minuteToClock(entry.endMinute)}`
     : formatEntryRange(entry);
+  const description =
+    `${timeLabel}，时长 ${duration}，主播 ${hosts}，` +
+    `账号 ${account}，运营 ${operator}`;
   return `
     <article
-      class="schedule-card schedule-card-vertical weekly-schedule-card${cardTone(entry)}${segment.continuation ? " is-continuation" : ""}${duration <= 60 ? " is-compact" : ""}${isSelected ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}"
+      class="schedule-card schedule-card-vertical weekly-schedule-card${cardTone(entry)}${segment.continuation ? " is-continuation" : ""}${segmentDuration <= 60 ? " is-compact" : ""}${segmentDuration <= 30 ? " is-micro" : ""}${isSelected ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}"
       data-entry-id="${entry.id}"
       data-segment-offset="${segment.segmentOffset}"
       tabindex="0"
@@ -316,11 +331,16 @@ function renderCard(segment) {
       draggable="false"
       aria-pressed="${isSelected}"
       style="top:${layout.topPercent}%;height:${layout.heightPercent}%"
-      aria-label="${escapeHtml(`${timeLabel}，${hosts}`)}"
+      title="${escapeHtml(description)}"
+      aria-label="${escapeHtml(description)}"
     >
       <div class="schedule-card-content">
-        <span class="schedule-card-time">${escapeHtml(timeLabel)}</span>
+        <div class="schedule-card-heading">
+          <span class="schedule-card-time">${escapeHtml(timeLabel)}</span>
+          <span class="schedule-card-duration">${escapeHtml(duration)}</span>
+        </div>
         <strong>${escapeHtml(hosts)}</strong>
+        <span class="schedule-card-meta">账号 ${escapeHtml(account)} · 运营 ${escapeHtml(operator)}</span>
       </div>
     </article>
   `;
@@ -707,6 +727,7 @@ function startCardInteraction(event, card) {
   const segmentOffset = Number(card.dataset.segmentOffset || 0);
   const interaction = {
     type: "press",
+    entryId: entry.id,
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
@@ -824,8 +845,20 @@ async function finishPointerInteraction(event, { cancelled = false } = {}) {
     return;
   }
 
-  if (!interaction.active || !interaction.moved) {
-    if (cancelled && interaction.active) {
+  if (!interaction.active) {
+    if (cancelled) return;
+    const entry = state.entries.find(
+      (item) => item.id === interaction.entryId
+    );
+    if (entry) {
+      setSelection([entry.id]);
+      openEntryEditor(entry);
+    }
+    return;
+  }
+
+  if (!interaction.moved) {
+    if (cancelled) {
       applyEntrySnapshots(interaction.before);
       renderDayColumns();
     }
@@ -1252,6 +1285,14 @@ function isEditableTarget(target) {
   );
 }
 
+function isTextEditingTarget(target) {
+  return Boolean(
+    target?.closest(
+      "input, textarea, select, [contenteditable='true']"
+    )
+  );
+}
+
 renderTimeAxis();
 state.weekStart = mondayOf(shanghaiDate());
 $("weekDate").value = state.weekStart;
@@ -1343,6 +1384,7 @@ $("importPreview").addEventListener("change", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   const editable = isEditableTarget(event.target);
+  const editorOpen = $("quickEditor").classList.contains("is-open");
   const primaryModifier = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
 
@@ -1368,6 +1410,17 @@ document.addEventListener("keydown", (event) => {
     if (!selectedEntries().length) return;
     event.preventDefault();
     void moveSelectedByMinutes(event.key === "ArrowUp" ? -5 : 5);
+    return;
+  }
+
+  if (
+    !isTextEditingTarget(event.target) &&
+    !editorOpen &&
+    event.key === "Delete" &&
+    selectedEntries().length
+  ) {
+    event.preventDefault();
+    void deleteSelectedEntries();
     return;
   }
 

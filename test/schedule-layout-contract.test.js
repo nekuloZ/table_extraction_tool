@@ -64,3 +64,18 @@ test("时间块提供明确的选中、长按拖动和框选反馈", () => {
     /\.schedule-selection-toolbar\s*\{[^}]*display:\s*flex/s
   );
 });
+
+test("时间块以紧凑层级展示时长、账号和运营", () => {
+  assert.match(
+    css,
+    /\.schedule-card-heading\s*\{[^}]*display:\s*flex/s
+  );
+  assert.match(
+    css,
+    /\.schedule-card-duration\s*\{[^}]*white-space:\s*nowrap/s
+  );
+  assert.match(
+    css,
+    /\.weekly-schedule-card\s+\.schedule-card-meta\s*\{[^}]*text-overflow:\s*ellipsis/s
+  );
+});

@@ -55,13 +55,31 @@ test("排班时间轴统一为长按拖动、框选多选和选中工具条", ()
   assert.doesNotMatch(app, /data-action="delete"/);
 });
 
-test("排班快捷键只保留五分钟微调、复制、粘贴和撤回", () => {
+test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 删除", () => {
   assert.match(app, /ArrowUp/);
   assert.match(app, /ArrowDown/);
+  assert.match(app, /event\.key === "Delete"/);
+  assert.match(app, /deleteSelectedEntries/);
+  assert.match(app, /isTextEditingTarget/);
   assert.match(app, /copySelectedEntries/);
   assert.match(app, /pasteCopiedEntries/);
   assert.match(app, /undoLastAction/);
   assert.match(app, /event\.(ctrlKey|metaKey)/);
+});
+
+test("短按班次打开编辑面板，长按仍用于拖动", () => {
+  assert.match(app, /LONG_PRESS_MS/);
+  assert.match(app, /interaction\.entryId/);
+  assert.match(app, /if \(!interaction\.active\)/);
+  assert.match(app, /openEntryEditor\(entry\)/);
+});
+
+test("班次卡片显示直播时长、账号和运营", () => {
+  assert.match(app, /formatDuration/);
+  assert.match(app, /schedule-card-duration/);
+  assert.match(app, /schedule-card-meta/);
+  assert.match(app, /账号/);
+  assert.match(app, /运营/);
 });
 
 test("排班使用统一直播间和主播字典，并可复制上一周", () => {

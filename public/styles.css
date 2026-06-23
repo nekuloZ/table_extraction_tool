@@ -3412,10 +3412,29 @@ textarea:focus-visible,
   gap: 2px;
 }
 
+.schedule-card-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 5px;
+}
+
 .weekly-schedule-card .schedule-card-time {
+  overflow: hidden;
   font-size: 9px;
   font-weight: 800;
   line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-card-duration {
+  color: rgba(18, 54, 110, 0.72);
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .weekly-schedule-card .schedule-card-content strong {
@@ -3423,7 +3442,20 @@ textarea:focus-visible,
   line-height: 1.1;
 }
 
+.weekly-schedule-card .schedule-card-meta {
+  overflow: hidden;
+  font-size: 8px;
+  line-height: 1.1;
+  opacity: 0.72;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .weekly-schedule-card.is-compact .schedule-card-content strong {
+  display: none;
+}
+
+.weekly-schedule-card.is-micro .schedule-card-meta {
   display: none;
 }
 
