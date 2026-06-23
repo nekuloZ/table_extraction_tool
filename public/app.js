@@ -329,7 +329,8 @@ function metricEntries(sheet, group) {
 
 function renderEditableMetrics(sheet) {
   const target = $("basicMetrics");
-  const hasRecognition = Object.keys(sheet.calculatedMetrics || {}).length > 0;
+  const source = activeMetrics(sheet);
+  const hasRecognition = Object.keys(source).length > 0;
   if (!hasRecognition) {
     target.innerHTML =
       '<div class="empty-state">上传截图后显示基础数据</div>';
