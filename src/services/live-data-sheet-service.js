@@ -69,6 +69,16 @@ function durationMinutes(row) {
     Number(row.start_minute ?? row.startMinute);
 }
 
+function hasLegacyCalculatedMetrics(row) {
+  const calculated =
+    row.calculated_metrics || row.calculatedMetrics || {};
+  return [
+    "clickConversionRate",
+    "exposureViewRate",
+    "viewInteractionRate",
+  ].some((key) => Boolean(calculated[key]));
+}
+
 function serializeSheet(row) {
   return {
     id: Number(row.id),
@@ -291,6 +301,19 @@ function createLiveDataSheetService({
         await repository.updateContinuation(row.id, predecessor?.id || null);
       }
 
+      const rowsToRefresh = await repository.listByBusinessDate(businessDate);
+      for (const row of rowsToRefresh) {
+        if (
+          ["completed", "not_started", "processing"].includes(
+            String(row.status || "")
+          ) ||
+          !hasLegacyCalculatedMetrics(row)
+        ) {
+          continue;
+        }
+        await recalculateSheet(row);
+      }
+
       const sheets = await repository.listByBusinessDate(businessDate);
       sheets.sort(
         (left, right) =>
@@ -479,6 +502,7 @@ function createLiveDataSheetService({
 module.exports = {
   createLiveDataSheetService,
   findAutomaticPredecessor,
+  hasLegacyCalculatedMetrics,
   isScheduleLocked,
   scheduleSnapshot,
   serializeSheet,

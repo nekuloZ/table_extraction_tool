@@ -25,6 +25,9 @@ function createMemoryRepository(initial = []) {
   let nextId = rows.length + 1;
   return {
     rows,
+    async getSheet(id) {
+      return rows.find((row) => Number(row.id) === Number(id)) || null;
+    },
     async listByBusinessDate(date) {
       return rows.filter((row) => row.business_date === date);
     },
@@ -50,6 +53,11 @@ function createMemoryRepository(initial = []) {
     async updateContinuation(id, predecessorSheetId) {
       const row = rows.find((item) => item.id === id);
       row.predecessor_sheet_id = predecessorSheetId;
+      return row;
+    },
+    async saveRecalculation(id, input) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, input);
       return row;
     },
   };
@@ -239,6 +247,58 @@ test("已经上传或人工锁定的数据单不再跟随排班变化", async ()
 
   assert.equal(result.sheets[0].hostName, "曾广钰");
   assert.equal(result.sheets[0].startMinute, 600);
+});
+
+test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 8,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "failed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      normalized_metrics: {
+        liveRevenue: { value: 5795, kind: "currency" },
+        dealPeople: { value: 86, kind: "counter" },
+        cumulativeViewers: { value: 1313, kind: "counter" },
+        exposureCount: { value: 32600, kind: "counter" },
+      },
+      calculated_metrics: {
+        clickConversionRate: { value: 22.05, kind: "ratio" },
+        viewConversionRate: { value: 6.55, kind: "ratio" },
+      },
+      final_metrics: {},
+      current_snapshot_id: 9,
+      locked_at: new Date(),
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [scheduleRow()];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets[0].status, "needs_review");
+  assert.equal(
+    result.sheets[0].calculatedMetrics.viewConversionRate.value,
+    6.5499
+  );
+  assert.equal(
+    result.sheets[0].calculatedMetrics.clickConversionRate,
+    undefined
+  );
 });
 
 test("上传识别后先进入待确认，确认后解锁等待中的接播数据单", async () => {
