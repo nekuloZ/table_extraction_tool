@@ -65,21 +65,6 @@ function shanghaiDate() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function shanghaiMinute() {
-  const values = Object.fromEntries(
-    new Intl.DateTimeFormat("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(new Date())
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, part.value])
-  );
-  return Number(values.hour) * 60 + Number(values.minute);
-}
-
 function mondayOf(dateText) {
   const date = new Date(`${dateText}T12:00:00Z`);
   const weekday = date.getUTCDay() || 7;
@@ -458,12 +443,12 @@ function openEntryEditor(entry = null) {
 }
 
 function createDraftAt(scheduleDate, startMinute, endMinute = null) {
-  const start = Math.min(timeline.snapMinute(startMinute), 1410);
+  const start = Math.min(timeline.snapMinute(startMinute), 1435);
   openEntryEditor({
     scheduleDate,
     roomName: state.activeRoom,
     startMinute: start,
-    endMinute: endMinute ?? Math.min(1440, start + 60),
+    endMinute: endMinute ?? start + 60,
     hostNames: [],
     accountName: "",
     operatorName: "",
@@ -770,6 +755,29 @@ function startMarqueeSelection(event) {
   event.preventDefault();
 }
 
+function startCreateSelection(event, column) {
+  if (event.button !== 0 || state.isMutating) return;
+  clearSelection();
+  const minute = pointerMinute(event, column);
+  const selection = document.createElement("div");
+  selection.id = "scheduleCreateSelection";
+  selection.className = "schedule-create-selection";
+  column.append(selection);
+  state.interaction = {
+    type: "create",
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    scheduleDate: column.dataset.date,
+    column,
+    startMinute: minute,
+    currentMinute: minute,
+    moved: false,
+  };
+  document.body.classList.add("is-schedule-interacting");
+  event.preventDefault();
+}
+
 function updateMarqueeSelection() {
   const interaction = state.interaction;
   const marquee = $("selectionMarquee");
@@ -793,6 +801,25 @@ function updateMarqueeSelection() {
     }
   });
   setSelection(ids);
+}
+
+function updateCreateSelection() {
+  const interaction = state.interaction;
+  const selection = $("scheduleCreateSelection");
+  if (!selection || interaction?.type !== "create") return;
+  const start = Math.min(interaction.startMinute, interaction.currentMinute);
+  const end = Math.min(
+    1440,
+    Math.max(
+      start + 30,
+      Math.max(interaction.startMinute, interaction.currentMinute)
+    )
+  );
+  selection.style.top = `${(start / 1440) * 100}%`;
+  selection.style.height = `${((end - start) / 1440) * 100}%`;
+  selection.textContent =
+    `${minuteToClock(start)}–${minuteToClock(end)} · ` +
+    formatDuration(end - start);
 }
 
 function updatePressedEntries(event, interaction) {
@@ -827,6 +854,10 @@ function handlePointerMove(event) {
     interaction.currentX = event.clientX;
     interaction.currentY = event.clientY;
     updateMarqueeSelection();
+  } else if (interaction.type === "create") {
+    interaction.moved ||= moved;
+    interaction.currentMinute = pointerMinute(event, interaction.column);
+    updateCreateSelection();
   } else {
     updatePressedEntries(event, interaction);
   }
@@ -839,9 +870,27 @@ async function finishPointerInteraction(event, { cancelled = false } = {}) {
   state.interaction = null;
   clearTimeout(interaction.timer);
   $("selectionMarquee")?.remove();
+  $("scheduleCreateSelection")?.remove();
   clearInteractionClasses();
 
   if (interaction.type === "marquee") {
+    return;
+  }
+
+  if (interaction.type === "create") {
+    if (cancelled || !interaction.moved) return;
+    const start = Math.min(
+      interaction.startMinute,
+      interaction.currentMinute
+    );
+    const end = Math.min(
+      1440,
+      Math.max(
+        start + 30,
+        Math.max(interaction.startMinute, interaction.currentMinute)
+      )
+    );
+    createDraftAt(interaction.scheduleDate, start, end);
     return;
   }
 
@@ -1319,14 +1368,6 @@ $("roomTabs").addEventListener("click", (event) => {
 $("renameRoomButton").addEventListener("click", startRoomRename);
 $("cancelRoomRenameButton").addEventListener("click", cancelRoomRename);
 $("roomRenameForm").addEventListener("submit", renameActiveRoom);
-$("addEntryButton").addEventListener("click", () => {
-  createDraftAt(
-    state.weekStart,
-    state.weekStart === shanghaiDate()
-      ? timeline.snapMinute(shanghaiMinute())
-      : 540
-  );
-});
 $("copyPreviousWeekButton").addEventListener("click", copyPreviousWeek);
 $("dayColumns").addEventListener("pointerdown", (event) => {
   const card = event.target.closest(".schedule-card");
@@ -1335,7 +1376,18 @@ $("dayColumns").addEventListener("pointerdown", (event) => {
     return;
   }
   const column = event.target.closest(".day-column");
-  if (column) startMarqueeSelection(event);
+  if (!column) return;
+  if (event.shiftKey) {
+    startCreateSelection(event, column);
+  } else {
+    startMarqueeSelection(event);
+  }
+});
+$("dayColumns").addEventListener("dblclick", (event) => {
+  if (event.shiftKey || event.target.closest(".schedule-card")) return;
+  const column = event.target.closest(".day-column");
+  if (!column) return;
+  createDraftAt(column.dataset.date, pointerMinute(event, column));
 });
 $("dayColumns").addEventListener("keydown", (event) => {
   const card = event.target.closest(".schedule-card");
@@ -1366,6 +1418,12 @@ $("editSelectedButton").addEventListener("click", () => {
 });
 $("deleteSelectedButton").addEventListener("click", () => {
   void deleteSelectedEntries();
+});
+$("shortcutHelpButton").addEventListener("click", () => {
+  $("shortcutHelpDialog").showModal();
+});
+document.querySelectorAll(".shortcut-help-close").forEach((button) => {
+  button.addEventListener("click", () => $("shortcutHelpDialog").close());
 });
 $("importButton").addEventListener("click", () => {
   renderPreview({ groups: [], errors: [], warnings: [] });
@@ -1431,6 +1489,11 @@ document.addEventListener("keydown", (event) => {
   }
 
   if (event.key === "Escape") {
+    state.interaction = null;
+    $("selectionMarquee")?.remove();
+    $("scheduleCreateSelection")?.remove();
+    clearInteractionClasses();
+    if ($("shortcutHelpDialog").open) $("shortcutHelpDialog").close();
     cancelRoomRename();
     closeEditor();
     clearSelection();

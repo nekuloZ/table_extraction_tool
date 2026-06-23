@@ -33,6 +33,10 @@ test("桌面周排班画布使用视口剩余高度完整显示 24 小时", () =
     /\.weekly-timeline-canvas\s*\{[^}]*--day-grid-height:\s*calc\(/s
   );
   assert.match(css, /\.day-column\s*\{[^}]*height:\s*var\(--day-grid-height\)/s);
+  assert.match(
+    css,
+    /\.weekly-timeline-shell\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/s
+  );
 });
 
 test("移动端排班操作使用两列网格避免按钮裁切", () => {
@@ -77,5 +81,20 @@ test("时间块以紧凑层级展示时长、账号和运营", () => {
   assert.match(
     css,
     /\.weekly-schedule-card\s+\.schedule-card-meta\s*\{[^}]*text-overflow:\s*ellipsis/s
+  );
+});
+
+test("表内新增预览和快捷帮助不挤占时间轴高度", () => {
+  assert.match(
+    css,
+    /\.schedule-create-selection\s*\{[^}]*position:\s*absolute/s
+  );
+  assert.match(
+    css,
+    /\.shortcut-help-button\s*\{[^}]*border-radius:\s*50%/s
+  );
+  assert.match(
+    css,
+    /\.shortcut-help-dialog\s*\{[^}]*width:\s*min\(/s
   );
 });

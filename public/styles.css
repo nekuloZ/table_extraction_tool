@@ -3062,6 +3062,28 @@ textarea:focus-visible,
   white-space: nowrap;
 }
 
+.shortcut-help-button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  cursor: pointer;
+  place-items: center;
+  color: var(--color-primary);
+  background: #fff;
+  border: 1px solid #b7c9ee;
+  border-radius: 50%;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.shortcut-help-button:hover,
+.shortcut-help-button:focus-visible {
+  color: #fff;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
 .room-tabbar {
   min-width: 0;
   min-height: 38px;
@@ -3150,25 +3172,7 @@ textarea:focus-visible,
   display: grid;
   min-height: 0;
   height: 100%;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.weekly-timeline-shell .timeline-help {
-  min-height: 27px;
-  padding: 5px 10px;
-  font-size: 11px;
-}
-
-.timeline-interaction-hint {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.timeline-interaction-hint strong {
-  color: var(--color-primary);
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .schedule-selection-toolbar {
@@ -3207,7 +3211,7 @@ textarea:focus-visible,
   --time-axis-width: 60px;
   --week-min-width: 920px;
   --week-header-height: 38px;
-  --day-grid-height: calc(100dvh - 202px);
+  --day-grid-height: calc(100dvh - 175px);
   display: grid;
   width: 100%;
   min-width: calc(var(--time-axis-width) + var(--week-min-width));
@@ -3469,6 +3473,78 @@ textarea:focus-visible,
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.68) inset;
 }
 
+.schedule-create-selection {
+  position: absolute;
+  right: 5px;
+  left: 5px;
+  z-index: 22;
+  display: grid;
+  min-height: 14px;
+  padding: 2px 5px;
+  pointer-events: none;
+  place-items: center start;
+  color: #103f97;
+  background: rgba(215, 228, 255, 0.9);
+  border: 1px dashed #1857d8;
+  border-radius: 5px;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.shortcut-help-dialog {
+  width: min(560px, calc(100% - 32px));
+  padding: 0;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: 0 24px 80px rgba(23, 33, 31, 0.25);
+}
+
+.shortcut-help-dialog::backdrop {
+  background: rgba(16, 26, 23, 0.56);
+}
+
+.shortcut-help-content {
+  display: grid;
+  padding: 18px 20px 22px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.shortcut-help-content h3 {
+  margin: 0 0 10px;
+  color: var(--color-ink-soft);
+  font-size: 13px;
+}
+
+.shortcut-help-content dl {
+  display: grid;
+  margin: 0;
+  gap: 2px;
+}
+
+.shortcut-help-content dl > div {
+  display: grid;
+  padding: 8px 0;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.shortcut-help-content dt {
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.shortcut-help-content dd {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 .is-schedule-interacting {
   user-select: none;
 }
@@ -3590,7 +3666,7 @@ textarea:focus-visible,
   }
 
   .weekly-timeline-canvas {
-    --day-grid-height: calc(100dvh - 251px);
+    --day-grid-height: calc(100dvh - 224px);
   }
 }
 
@@ -3661,11 +3737,6 @@ textarea:focus-visible,
     height: auto;
   }
 
-  .weekly-timeline-shell .timeline-help {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .weekly-timeline-scroller {
     height: auto;
     overflow-x: auto;
@@ -3675,6 +3746,10 @@ textarea:focus-visible,
     --time-axis-width: 54px;
     --week-min-width: 840px;
     --day-grid-height: 960px;
+  }
+
+  .shortcut-help-content {
+    grid-template-columns: 1fr;
   }
 
   .management-page {

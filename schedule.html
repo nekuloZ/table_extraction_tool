@@ -76,14 +76,23 @@
             <button id="importButton" class="button button-secondary" type="button">
               导入
             </button>
-            <button id="addEntryButton" class="button button-primary" type="button">
-              新增班次
-            </button>
+            <button
+              id="shortcutHelpButton"
+              class="shortcut-help-button"
+              type="button"
+              aria-label="查看快捷操作"
+              title="快捷操作"
+            >?</button>
           </div>
         </header>
 
         <section class="room-tabbar" aria-label="切换直播间">
           <div id="roomTabs" class="room-tabs" role="tablist"></div>
+          <div id="selectionToolbar" class="schedule-selection-toolbar" hidden>
+            <span id="selectionCount">已选 0 个</span>
+            <button id="editSelectedButton" class="text-button" type="button">编辑</button>
+            <button id="deleteSelectedButton" class="text-button danger-action" type="button">删除</button>
+          </div>
           <button
             id="renameRoomButton"
             class="text-button"
@@ -112,17 +121,6 @@
         ></div>
 
         <section id="scheduleTimeline" class="timeline-shell weekly-timeline-shell" aria-label="本周排班时间轴">
-          <div class="timeline-help">
-            <span class="timeline-interaction-hint">
-              <strong>快捷操作</strong>
-              单击编辑 · 长按拖动 · 空白框选 · ↑↓ 微调 5 分钟 · Delete 删除 · Ctrl/Cmd + C/V/Z
-            </span>
-            <div id="selectionToolbar" class="schedule-selection-toolbar" hidden>
-              <span id="selectionCount">已选 0 个</span>
-              <button id="editSelectedButton" class="text-button" type="button">编辑</button>
-              <button id="deleteSelectedButton" class="text-button danger-action" type="button">删除</button>
-            </div>
-          </div>
           <div id="timelineScroller" class="timeline-scroller weekly-timeline-scroller">
             <div class="weekly-timeline-canvas">
               <div class="timeline-corner">时间</div>
@@ -218,6 +216,38 @@
       </form>
     </aside>
     <button id="editorScrim" class="editor-scrim" type="button" aria-label="关闭编辑面板"></button>
+
+    <dialog id="shortcutHelpDialog" class="shortcut-help-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">排班表</p>
+          <h2>快捷操作</h2>
+        </div>
+        <button class="icon-button shortcut-help-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="shortcut-help-content">
+        <section>
+          <h3>鼠标操作</h3>
+          <dl>
+            <div><dt>单击班次</dt><dd>打开编辑面板</dd></div>
+            <div><dt>长按班次拖动</dt><dd>调整时间或星期</dd></div>
+            <div><dt>拖动空白</dt><dd>框选多个班次</dd></div>
+            <div><dt>双击空白</dt><dd>新增默认 1 小时班次</dd></div>
+            <div><dt>Shift + 左键拖动</dt><dd>绘制自定义时长班次</dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3>键盘快捷键</h3>
+          <dl>
+            <div><dt>↑ / ↓</dt><dd>提前或延后 5 分钟</dd></div>
+            <div><dt>Delete</dt><dd>删除选中班次</dd></div>
+            <div><dt>Ctrl/Cmd + C / V</dt><dd>复制、粘贴班次</dd></div>
+            <div><dt>Ctrl/Cmd + Z</dt><dd>撤回最近操作</dd></div>
+            <div><dt>Esc</dt><dd>取消当前操作</dd></div>
+          </dl>
+        </section>
+      </div>
+    </dialog>
 
     <dialog id="importDialog" class="import-dialog">
       <div class="dialog-header">

@@ -55,6 +55,24 @@ test("排班时间轴统一为长按拖动、框选多选和选中工具条", ()
   assert.doesNotMatch(app, /data-action="delete"/);
 });
 
+test("排班支持双击空白新增一小时和 Shift 拖动新增自定义时长", () => {
+  assert.doesNotMatch(html, /id="addEntryButton"/);
+  assert.match(app, /dblclick/);
+  assert.match(app, /event\.shiftKey/);
+  assert.match(app, /startCreateSelection/);
+  assert.match(app, /schedule-create-selection/);
+  assert.match(app, /createDraftAt/);
+});
+
+test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高度", () => {
+  assert.match(html, /id="shortcutHelpButton"/);
+  assert.match(html, /id="shortcutHelpDialog"/);
+  assert.match(html, /双击空白/);
+  assert.match(html, /Shift/);
+  assert.doesNotMatch(html, /class="timeline-help"/);
+  assert.doesNotMatch(html, /timeline-interaction-hint/);
+});
+
 test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 删除", () => {
   assert.match(app, /ArrowUp/);
   assert.match(app, /ArrowDown/);
