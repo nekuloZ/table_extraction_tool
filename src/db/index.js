@@ -140,6 +140,19 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async getByScheduleEntryId(scheduleEntryId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE schedule_entry_id = $1
+          LIMIT 1
+        `,
+        [scheduleEntryId]
+      );
+      return result.rows[0] || null;
+    },
+
     async createFromSchedule(snapshot) {
       const result = await pool.query(
         `
@@ -192,9 +205,7 @@ function createLiveDataSheetRepository(pool) {
             schedule_notes = $8,
             updated_at = NOW()
           WHERE id = $9
-            AND locked_at IS NULL
-            AND current_snapshot_id IS NULL
-            AND status = 'pending'
+            AND context_overridden = FALSE
           RETURNING *
         `,
         [
@@ -407,6 +418,7 @@ function createLiveDataSheetRepository(pool) {
             start_minute = $6,
             end_minute = $7,
             notes = $8,
+            context_overridden = TRUE,
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW()
           WHERE id = $9

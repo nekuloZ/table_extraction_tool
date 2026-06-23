@@ -184,6 +184,7 @@ const MIGRATIONS = [
       manual_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
       calculation_warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
       upstream_changed BOOLEAN NOT NULL DEFAULT FALSE,
+      context_overridden BOOLEAN NOT NULL DEFAULT FALSE,
       not_started_reason TEXT,
       error_message TEXT,
       notes TEXT,
@@ -192,6 +193,11 @@ const MIGRATIONS = [
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS context_overridden BOOLEAN
+      NOT NULL DEFAULT FALSE
   `,
   `
     CREATE INDEX IF NOT EXISTS live_data_sheets_date_time_idx

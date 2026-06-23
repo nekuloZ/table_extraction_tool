@@ -28,6 +28,13 @@ function createMemoryRepository(initial = []) {
     async getSheet(id) {
       return rows.find((row) => Number(row.id) === Number(id)) || null;
     },
+    async getByScheduleEntryId(id) {
+      return (
+        rows.find(
+          (row) => Number(row.schedule_entry_id) === Number(id)
+        ) || null
+      );
+    },
     async listByBusinessDate(date) {
       return rows.filter((row) => row.business_date === date);
     },
@@ -126,6 +133,10 @@ function createLifecycleRepository(initial) {
       });
       return get(id);
     },
+    async updateContext(id, input) {
+      Object.assign(get(id), input, { context_overridden: true });
+      return get(id);
+    },
   };
 }
 
@@ -209,7 +220,7 @@ test("不规范的多主播排班不会生成数据单并返回问题", async ()
   assert.match(result.issues[0].message, /只能对应一位主播/);
 });
 
-test("已经上传或人工锁定的数据单不再跟随排班变化", async () => {
+test("已经上传的数据单仍按 schedule id 同步排班基础信息", async () => {
   const repository = createMemoryRepository([
     {
       id: 8,
@@ -226,6 +237,7 @@ test("已经上传或人工锁定的数据单不再跟随排班变化", async ()
       predecessor_sheet_id: null,
       current_snapshot_id: 9,
       locked_at: new Date(),
+      context_overridden: false,
     },
   ]);
   const service = createLiveDataSheetService({
@@ -245,8 +257,159 @@ test("已经上传或人工锁定的数据单不再跟随排班变化", async ()
 
   const result = await service.ensureDay("2026-06-22");
 
-  assert.equal(result.sheets[0].hostName, "曾广钰");
-  assert.equal(result.sheets[0].startMinute, 600);
+  assert.equal(result.sheets[0].hostName, "卢家博");
+  assert.equal(result.sheets[0].startMinute, 660);
+  assert.equal(result.sheets[0].endMinute, 780);
+});
+
+test("人工调整实际信息后不再被排班自动覆盖", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 8,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "实际主播",
+      account_name: "临时账号",
+      operator_name: "现场运营",
+      start_minute: 630,
+      end_minute: 750,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      current_snapshot_id: 9,
+      locked_at: new Date(),
+      context_overridden: true,
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [scheduleRow()];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets[0].hostName, "实际主播");
+  assert.equal(result.sheets[0].accountName, "临时账号");
+  assert.equal(result.sheets[0].startMinute, 630);
+});
+
+test("排班改期后仍通过 schedule id 更新原数据单", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 8,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      current_snapshot_id: 9,
+      context_overridden: false,
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({
+            schedule_date: "2026-06-23",
+          }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-23");
+
+  assert.equal(repository.rows.length, 1);
+  assert.equal(result.sheets[0].id, 8);
+  assert.equal(result.sheets[0].businessDate, "2026-06-23");
+});
+
+test("排班时间同步后重新计算每小时指标", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 8,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      current_snapshot_id: 9,
+      locked_at: new Date(),
+      context_overridden: false,
+      normalized_metrics: {
+        qianchuanSpend: { value: 1200, kind: "currency" },
+      },
+      calculated_metrics: {
+        qianchuanSpend: { value: 1200, kind: "currency" },
+        hourlySpend: { value: 600, kind: "currency" },
+      },
+      final_metrics: {},
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({
+            start_minute: 600,
+            end_minute: 840,
+          }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets[0].endMinute, 840);
+  assert.equal(result.sheets[0].calculatedMetrics.hourlySpend.value, 300);
+});
+
+test("调整数据单实际信息后标记为人工覆盖", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 8,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const result = await service.updateContext(8, {
+    hostName: "卢家博",
+  });
+
+  assert.equal(result.hostName, "卢家博");
+  assert.equal(result.contextOverridden, true);
 });
 
 test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => {

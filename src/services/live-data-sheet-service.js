@@ -48,13 +48,26 @@ function scheduleSnapshot(row) {
   };
 }
 
-function isScheduleLocked(row) {
+function isScheduleContextOverridden(row) {
   return Boolean(
-    row.locked_at ||
-      row.lockedAt ||
-      row.current_snapshot_id ||
-      row.currentSnapshotId ||
-      !["pending", ""].includes(String(row.status || "pending"))
+    row.context_overridden ?? row.contextOverridden
+  );
+}
+
+function scheduleContextChanged(row, snapshot) {
+  return (
+    dateText(row.business_date || row.businessDate) !==
+      snapshot.business_date ||
+    String(row.room_name || row.roomName || "") !== snapshot.room_name ||
+    String(row.host_name || row.hostName || "") !== snapshot.host_name ||
+    String(row.account_name || row.accountName || "") !==
+      snapshot.account_name ||
+    String(row.operator_name || row.operatorName || "") !==
+      snapshot.operator_name ||
+    Number(row.start_minute ?? row.startMinute) !== snapshot.start_minute ||
+    Number(row.end_minute ?? row.endMinute) !== snapshot.end_minute ||
+    String(row.schedule_notes || row.scheduleNotes || "") !==
+      snapshot.schedule_notes
   );
 }
 
@@ -128,6 +141,9 @@ function serializeSheet(row) {
       row.calculation_warnings || row.calculationWarnings || [],
     upstreamChanged: Boolean(
       row.upstream_changed ?? row.upstreamChanged
+    ),
+    contextOverridden: Boolean(
+      row.context_overridden ?? row.contextOverridden
     ),
     notStartedReason:
       row.not_started_reason || row.notStartedReason || "",
@@ -222,7 +238,10 @@ function createLiveDataSheetService({
     }
   }
 
-  async function recalculateSheet(sheet) {
+  async function recalculateSheet(
+    sheet,
+    { preserveCompletion = false } = {}
+  ) {
     const normalized =
       sheet.normalized_metrics || sheet.normalizedMetrics || {};
     if (!Object.keys(normalized).length) return sheet;
@@ -251,14 +270,24 @@ function createLiveDataSheetService({
           warnings: [],
           waitingPredecessor: true,
         };
+    const keepCompleted =
+      preserveCompletion && sheet.status === "completed";
     return repository.saveRecalculation(sheet.id, {
       calculated_metrics: calculation.metrics,
       calculation_warnings: calculation.warnings,
-      final_metrics: {},
+      final_metrics: keepCompleted
+        ? buildFinalMetrics(
+            calculation.metrics,
+            sheet.manual_overrides || sheet.manualOverrides || {},
+            { durationMinutes: durationMinutes(sheet) }
+          )
+        : {},
       upstream_changed: false,
       status: calculation.waitingPredecessor
         ? "waiting_predecessor"
-        : "needs_review",
+        : keepCompleted
+          ? "completed"
+          : "needs_review",
     });
   }
 
@@ -279,6 +308,7 @@ function createLiveDataSheetService({
         existingRows.map((row) => [Number(row.schedule_entry_id), row])
       );
       const issues = [];
+      let scheduleChanged = false;
 
       for (const scheduleRow of scheduleRows) {
         let snapshot;
@@ -291,11 +321,24 @@ function createLiveDataSheetService({
           });
           continue;
         }
-        const existing = existingByScheduleId.get(snapshot.schedule_entry_id);
+        const existing =
+          existingByScheduleId.get(snapshot.schedule_entry_id) ||
+          (repository.getByScheduleEntryId
+            ? await repository.getByScheduleEntryId(
+                snapshot.schedule_entry_id
+              )
+            : null);
         if (!existing) {
           await repository.createFromSchedule(snapshot);
-        } else if (!isScheduleLocked(existing)) {
-          await repository.updateFromSchedule(existing.id, snapshot);
+        } else if (
+          !isScheduleContextOverridden(existing) &&
+          scheduleContextChanged(existing, snapshot)
+        ) {
+          const updated = await repository.updateFromSchedule(
+            existing.id,
+            snapshot
+          );
+          scheduleChanged = scheduleChanged || Boolean(updated);
         }
       }
 
@@ -312,15 +355,29 @@ function createLiveDataSheetService({
 
       const rowsToRefresh = await repository.listByBusinessDate(businessDate);
       for (const row of rowsToRefresh) {
-        if (
-          ["completed", "not_started", "processing"].includes(
+        const hasNormalizedMetrics = Object.keys(
+          row.normalized_metrics || row.normalizedMetrics || {}
+        ).length > 0;
+        const refreshAfterScheduleSync =
+          scheduleChanged &&
+          hasNormalizedMetrics &&
+          !["not_started", "processing"].includes(
             String(row.status || "")
-          ) ||
-          !hasLegacyCalculatedMetrics(row)
+          );
+        if (
+          !refreshAfterScheduleSync &&
+          (
+            ["completed", "not_started", "processing"].includes(
+              String(row.status || "")
+            ) ||
+            !hasLegacyCalculatedMetrics(row)
+          )
         ) {
           continue;
         }
-        await recalculateSheet(row);
+        await recalculateSheet(row, {
+          preserveCompletion: refreshAfterScheduleSync,
+        });
       }
 
       const sheets = await repository.listByBusinessDate(businessDate);
@@ -512,7 +569,8 @@ module.exports = {
   createLiveDataSheetService,
   findAutomaticPredecessor,
   hasLegacyCalculatedMetrics,
-  isScheduleLocked,
+  isScheduleContextOverridden,
+  scheduleContextChanged,
   scheduleSnapshot,
   serializeSheet,
   sheetError,

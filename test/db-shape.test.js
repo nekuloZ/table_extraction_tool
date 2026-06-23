@@ -40,6 +40,7 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /calculated_metrics JSONB/i);
   assert.match(sql, /final_metrics JSONB/i);
   assert.match(sql, /manual_overrides JSONB/i);
+  assert.match(sql, /context_overridden BOOLEAN/i);
   assert.match(sql, /live_data_sheet_id BIGINT/i);
   assert.match(sql, /jsonb_array_length\(host_names\) = 1/i);
 });
