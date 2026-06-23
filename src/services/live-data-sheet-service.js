@@ -1,8 +1,9 @@
 const { toShanghaiDate } = require("../db");
 const {
-  applyManualOverrides,
+  buildFinalMetrics,
   calculateMetrics,
   normalizeMetrics,
+  numericValue,
 } = require("../domain/live-data-sheet-metrics");
 
 function sheetError(message, status = 400) {
@@ -61,6 +62,11 @@ function absoluteMinute(row, field) {
   const date = dateText(row.business_date || row.businessDate);
   const value = Number(row[field] ?? row[field.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())]);
   return Math.floor(Date.parse(`${date}T00:00:00Z`) / 60_000) + value;
+}
+
+function durationMinutes(row) {
+  return Number(row.end_minute ?? row.endMinute) -
+    Number(row.start_minute ?? row.startMinute);
 }
 
 function serializeSheet(row) {
@@ -168,7 +174,10 @@ function createLiveDataSheetService({
             isContinuation
               ? predecessor.final_metrics || predecessor.finalMetrics || {}
               : null,
-            { isContinuation }
+            {
+              isContinuation,
+              durationMinutes: durationMinutes(dependent),
+            }
           )
         : {
             metrics: {},
@@ -213,7 +222,10 @@ function createLiveDataSheetService({
           isContinuation
             ? predecessor.final_metrics || predecessor.finalMetrics || {}
             : null,
-          { isContinuation }
+          {
+            isContinuation,
+            durationMinutes: durationMinutes(sheet),
+          }
         )
       : {
           metrics: {},
@@ -325,7 +337,10 @@ function createLiveDataSheetService({
               isContinuation
                 ? predecessor.final_metrics || predecessor.finalMetrics || {}
                 : null,
-              { isContinuation }
+              {
+                isContinuation,
+                durationMinutes: durationMinutes(sheet),
+              }
             )
           : {
               metrics: {},
@@ -363,10 +378,18 @@ function createLiveDataSheetService({
       if (!Object.keys(calculated).length) {
         throw sheetError("请先上传并完成截图识别");
       }
-      const manualOverrides = input.manualOverrides || {};
+      const manualOverrides = {
+        ...(sheet.manual_overrides || sheet.manualOverrides || {}),
+        ...(input.manualOverrides || {}),
+      };
+      if (!Number.isFinite(numericValue(manualOverrides.netRevenue))) {
+        throw sheetError("请填写净成交金额");
+      }
       const updated = await repository.confirmSheet(sheet.id, {
         manual_overrides: manualOverrides,
-        final_metrics: applyManualOverrides(calculated, manualOverrides),
+        final_metrics: buildFinalMetrics(calculated, manualOverrides, {
+          durationMinutes: durationMinutes(sheet),
+        }),
         notes: String(input.notes || sheet.notes || ""),
         upstream_changed: false,
       });

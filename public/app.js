@@ -1,31 +1,77 @@
 const $ = (id) => document.getElementById(id);
 
 const metricMeta = {
-  liveRevenue: { label: "直播间成交金额", kind: "currency" },
-  dealItems: { label: "成交件数", kind: "counter" },
-  dealPeople: { label: "成交人数", kind: "counter" },
-  clickConversionRate: {
-    label: "商品点击-成交率（人数）",
-    kind: "ratio",
+  liveRevenue: {
+    label: "直播间成交金额",
+    kind: "currency",
+    group: "basic",
   },
-  refundAmount: { label: "退款金额", kind: "currency" },
-  qianchuanSpend: { label: "千川消耗", kind: "currency" },
-  cumulativeViewers: { label: "累计观看人数", kind: "counter" },
-  exposureCount: { label: "曝光次数", kind: "counter" },
+  dealPeople: { label: "成交人数", kind: "counter", group: "basic" },
+  dealItems: { label: "成交件数", kind: "counter", group: "basic" },
+  cumulativeViewers: {
+    label: "累计观看人数",
+    kind: "counter",
+    group: "basic",
+  },
+  exposureCount: { label: "曝光次数", kind: "counter", group: "basic" },
+  refundAmount: { label: "退款金额", kind: "currency", group: "basic" },
+  qianchuanSpend: {
+    label: "千川消耗",
+    kind: "currency",
+    group: "basic",
+  },
+  netRevenue: {
+    label: "净成交金额",
+    kind: "currency",
+    group: "basic",
+    manual: true,
+  },
+  revenuePerThousandViews: {
+    label: "千次观看成交金额",
+    kind: "currency",
+    group: "performance",
+  },
+  averageOrderValue: {
+    label: "客单价",
+    kind: "currency",
+    group: "performance",
+  },
+  returnRate: { label: "退货率", kind: "ratio", group: "performance" },
   viewConversionRate: {
     label: "观看-成交率（人数）",
     kind: "ratio",
+    group: "performance",
   },
-  exposureViewRate: {
-    label: "曝光-观看率（次数）",
+  paymentRoi: {
+    label: "整体支付 ROI",
+    kind: "multiple",
+    group: "performance",
+  },
+  netRevenueRoi: {
+    label: "净成交 ROI",
+    kind: "multiple",
+    group: "performance",
+  },
+  hourlyExposure: { label: "每小时曝光", kind: "counter", group: "hourly" },
+  hourlyViewers: { label: "每小时观看", kind: "counter", group: "hourly" },
+  exposureEntryRate: {
+    label: "曝光进入率（次数）",
     kind: "ratio",
-    slot: "secondaryViewRate",
+    group: "hourly",
   },
-  viewInteractionRate: {
-    label: "观看-互动率（人数）",
-    kind: "ratio",
-    slot: "secondaryViewRate",
+  hourlyOrders: { label: "每小时订单", kind: "counter", group: "hourly" },
+  hourlyOrderPeople: {
+    label: "每小时订单人数",
+    kind: "counter",
+    group: "hourly",
   },
+  hourlyGmv: { label: "每小时 GMV", kind: "currency", group: "hourly" },
+  hourlyNetRevenue: {
+    label: "每小时净成交",
+    kind: "currency",
+    group: "hourly",
+  },
+  hourlySpend: { label: "每小时消耗", kind: "currency", group: "hourly" },
 };
 
 const statusMeta = {
@@ -265,37 +311,34 @@ function renderSheetList() {
     .join("");
 }
 
-function metricEntries(sheet) {
-  const source = Object.keys(sheet.finalMetrics || {}).length
+function activeMetrics(sheet) {
+  return Object.keys(sheet.finalMetrics || {}).length
     ? sheet.finalMetrics
     : Object.keys(sheet.calculatedMetrics || {}).length
       ? sheet.calculatedMetrics
       : sheet.normalizedMetrics || {};
-  const slots = new Map();
-  for (const [key, meta] of Object.entries(metricMeta)) {
-    const slot = meta.slot || key;
-    const currentKey = slots.get(slot);
-    if (!currentKey || (!source[currentKey] && source[key])) {
-      slots.set(slot, key);
-    }
-  }
-  return [...slots.values()]
-    .filter((key) => source[key])
-    .map((key) => [key, metricMeta[key], source[key]]);
 }
 
-function renderMetrics(sheet) {
-  const target = $("coreMetrics");
-  const entries = metricEntries(sheet);
-  if (!entries.length) {
+function metricEntries(sheet, group) {
+  const source = activeMetrics(sheet);
+  return Object.entries(metricMeta)
+    .filter(([, meta]) => meta.group === group)
+    .filter(([key]) => group === "basic" || source[key])
+    .map(([key, meta]) => [key, meta, source[key] || null]);
+}
+
+function renderEditableMetrics(sheet) {
+  const target = $("basicMetrics");
+  const hasRecognition = Object.keys(sheet.calculatedMetrics || {}).length > 0;
+  if (!hasRecognition) {
     target.innerHTML =
-      '<div class="empty-state">上传截图后显示可校正指标</div>';
+      '<div class="empty-state">上传截图后显示基础数据</div>';
     return;
   }
   const editable = !["processing", "waiting_predecessor", "not_started"].includes(
     sheet.status
   );
-  target.innerHTML = entries
+  target.innerHTML = metricEntries(sheet, "basic")
     .map(([key, meta, metric]) => {
       const calculatedValue = sheet.calculatedMetrics?.[key]?.value;
       const isAdjusted =
@@ -305,26 +348,66 @@ function renderMetrics(sheet) {
         <label class="sheet-metric-field${isAdjusted ? " is-adjusted" : ""}">
           <span>
             <strong>${escapeHtml(meta.label)}</strong>
-            <small>${isAdjusted ? "人工修正" : sheet.predecessorSheetId && meta.kind !== "ratio" ? "已按接播扣减" : "识别值"}</small>
+            <small>${meta.manual ? "人工必填" : isAdjusted ? "人工修正" : sheet.predecessorSheetId ? "已按接播扣减" : "OCR 识别"}</small>
           </span>
           <span class="metric-input-wrap">
             ${meta.kind === "currency" ? '<i aria-hidden="true">¥</i>' : ""}
             <input
               type="number"
               step="any"
-              value="${metric.value ?? ""}"
+              value="${metric?.value ?? ""}"
               data-metric-key="${key}"
-              data-calculated-value="${calculatedValue ?? metric.value ?? ""}"
+              data-calculated-value="${calculatedValue ?? ""}"
+              data-has-calculated="${Number.isFinite(calculatedValue)}"
               aria-label="${escapeHtml(meta.label)}"
+              placeholder="${meta.manual ? "请输入" : "未识别"}"
+              ${meta.manual ? "required" : ""}
               ${editable ? "" : "disabled"}
             />
             ${meta.kind === "ratio" ? '<i aria-hidden="true">%</i>' : ""}
           </span>
-          <output>${escapeHtml(formatMetric(metric.value, meta.kind))}</output>
+          <output>${metric ? escapeHtml(formatMetric(metric.value, meta.kind)) : meta.manual ? "保存后计算净成交 ROI 和每小时净成交" : "OCR 未识别，可人工补充"}</output>
         </label>
       `;
     })
     .join("");
+}
+
+function renderReadonlyMetrics(sheet, group, targetId, emptyText) {
+  const target = $(targetId);
+  const entries = metricEntries(sheet, group);
+  target.innerHTML = entries.length
+    ? entries
+        .map(
+          ([, meta, metric]) => `
+            <article class="calculated-metric-card">
+              <span>${escapeHtml(meta.label)}</span>
+              <strong>${escapeHtml(formatMetric(metric.value, meta.kind))}</strong>
+            </article>
+          `
+        )
+        .join("")
+    : `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
+}
+
+function renderMetrics(sheet) {
+  const durationHours = (sheet.endMinute - sheet.startMinute) / 60;
+  $("hourlyDurationBadge").textContent = `${durationHours.toLocaleString("zh-CN", {
+    maximumFractionDigits: 2,
+  })} 小时`;
+  renderEditableMetrics(sheet);
+  renderReadonlyMetrics(
+    sheet,
+    "performance",
+    "performanceMetrics",
+    "基础数据完整后自动计算"
+  );
+  renderReadonlyMetrics(
+    sheet,
+    "hourly",
+    "hourlyMetrics",
+    "基础数据完整后自动计算"
+  );
 }
 
 function renderDetail() {
@@ -537,8 +620,14 @@ function collectManualOverrides(sheet) {
     .forEach((input) => {
       if (input.value === "") return;
       const value = Number(input.value);
-      const calculated = Number(input.dataset.calculatedValue);
-      if (Number.isFinite(value) && value !== calculated) {
+      const hasCalculated = input.dataset.hasCalculated === "true";
+      const calculated = hasCalculated
+        ? Number(input.dataset.calculatedValue)
+        : null;
+      if (
+        Number.isFinite(value) &&
+        (!hasCalculated || value !== calculated)
+      ) {
         overrides[input.dataset.metricKey] = value;
       }
     });

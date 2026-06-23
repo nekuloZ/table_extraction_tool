@@ -2,7 +2,7 @@ const {
   METRIC_DEFINITION_MAP,
 } = require("./metric-definitions");
 
-const CUMULATIVE_METRIC_KEYS = new Set([
+const BASE_METRIC_KEYS = [
   "liveRevenue",
   "dealItems",
   "dealPeople",
@@ -10,7 +10,12 @@ const CUMULATIVE_METRIC_KEYS = new Set([
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
-]);
+  "netRevenue",
+];
+
+const CUMULATIVE_METRIC_KEYS = new Set(
+  BASE_METRIC_KEYS.filter((key) => key !== "netRevenue")
+);
 
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;
@@ -46,10 +51,136 @@ function normalizeMetrics(metrics = {}) {
   );
 }
 
+function metric(key, value) {
+  const definition = METRIC_DEFINITION_MAP[key] || {};
+  return {
+    label: definition.label || key,
+    kind: definition.kind || "counter",
+    value,
+  };
+}
+
+function rounded(value) {
+  return Math.round((value + Number.EPSILON) * 10_000) / 10_000;
+}
+
+function ratioMetric(key, numerator, denominator, multiplier = 1) {
+  if (
+    !Number.isFinite(numerator) ||
+    !Number.isFinite(denominator) ||
+    denominator === 0
+  ) {
+    return null;
+  }
+  return metric(key, rounded((numerator / denominator) * multiplier));
+}
+
+function baseMetrics(metrics = {}) {
+  return Object.fromEntries(
+    BASE_METRIC_KEYS.filter((key) => metrics[key]).map((key) => [
+      key,
+      { ...metrics[key] },
+    ])
+  );
+}
+
+function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
+  const value = (key) => numericValue(metrics[key]?.value);
+  const derived = {};
+  const set = (key, result) => {
+    if (result) derived[key] = result;
+  };
+
+  set(
+    "revenuePerThousandViews",
+    ratioMetric(
+      "revenuePerThousandViews",
+      value("liveRevenue"),
+      value("cumulativeViewers"),
+      1000
+    )
+  );
+  set(
+    "averageOrderValue",
+    ratioMetric(
+      "averageOrderValue",
+      value("liveRevenue"),
+      value("dealPeople")
+    )
+  );
+  set(
+    "returnRate",
+    ratioMetric(
+      "returnRate",
+      value("refundAmount"),
+      value("liveRevenue"),
+      100
+    )
+  );
+  set(
+    "viewConversionRate",
+    ratioMetric(
+      "viewConversionRate",
+      value("dealPeople"),
+      value("cumulativeViewers"),
+      100
+    )
+  );
+  set(
+    "exposureEntryRate",
+    ratioMetric(
+      "exposureEntryRate",
+      value("cumulativeViewers"),
+      value("exposureCount"),
+      100
+    )
+  );
+  set(
+    "paymentRoi",
+    ratioMetric(
+      "paymentRoi",
+      value("liveRevenue"),
+      value("qianchuanSpend")
+    )
+  );
+  set(
+    "netRevenueRoi",
+    ratioMetric(
+      "netRevenueRoi",
+      value("netRevenue"),
+      value("qianchuanSpend")
+    )
+  );
+
+  const durationHours = Number(durationMinutes) / 60;
+  if (Number.isFinite(durationHours) && durationHours > 0) {
+    const hourlySources = {
+      hourlyExposure: "exposureCount",
+      hourlyViewers: "cumulativeViewers",
+      hourlyOrders: "dealItems",
+      hourlyOrderPeople: "dealPeople",
+      hourlyGmv: "liveRevenue",
+      hourlyNetRevenue: "netRevenue",
+      hourlySpend: "qianchuanSpend",
+    };
+    for (const [targetKey, sourceKey] of Object.entries(hourlySources)) {
+      const sourceValue = value(sourceKey);
+      if (Number.isFinite(sourceValue)) {
+        derived[targetKey] = metric(
+          targetKey,
+          rounded(sourceValue / durationHours)
+        );
+      }
+    }
+  }
+
+  return derived;
+}
+
 function calculateMetrics(
   currentMetrics,
   predecessorMetrics,
-  { isContinuation = false } = {}
+  { isContinuation = false, durationMinutes = 0 } = {}
 ) {
   if (isContinuation && !predecessorMetrics) {
     return {
@@ -60,34 +191,33 @@ function calculateMetrics(
   }
 
   const warnings = [];
-  const metrics = Object.fromEntries(
-    Object.entries(currentMetrics || {}).map(([key, metric]) => {
-      if (!isContinuation || !CUMULATIVE_METRIC_KEYS.has(key)) {
-        return [key, { ...metric }];
-      }
-      const predecessor = predecessorMetrics?.[key];
-      if (
-        metric?.value === null ||
-        metric?.value === undefined ||
-        predecessor?.value === null ||
-        predecessor?.value === undefined
-      ) {
-        return [key, { ...metric }];
-      }
-      const value = metric.value - predecessor.value;
-      if (value < 0) {
-        warnings.push({
-          code: "negative_continuation_delta",
-          metricKey: key,
-          message: `${metric.label || key}接播扣减后为负数，请人工确认`,
-        });
-      }
-      return [key, { ...metric, value }];
-    })
-  );
+  const base = baseMetrics(currentMetrics);
+  for (const [key, current] of Object.entries(base)) {
+    if (!isContinuation || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
+    const predecessor = predecessorMetrics?.[key];
+    if (
+      current?.value === null ||
+      current?.value === undefined ||
+      predecessor?.value === null ||
+      predecessor?.value === undefined
+    ) {
+      continue;
+    }
+    current.value = current.value - predecessor.value;
+    if (current.value < 0) {
+      warnings.push({
+        code: "negative_continuation_delta",
+        metricKey: key,
+        message: `${current.label || key}接播扣减后为负数，请人工确认`,
+      });
+    }
+  }
 
   return {
-    metrics,
+    metrics: {
+      ...base,
+      ...deriveMetrics(base, { durationMinutes }),
+    },
     warnings,
     waitingPredecessor: false,
   };
@@ -95,9 +225,9 @@ function calculateMetrics(
 
 function applyManualOverrides(calculatedMetrics, overrides = {}) {
   const result = Object.fromEntries(
-    Object.entries(calculatedMetrics || {}).map(([key, metric]) => [
+    Object.entries(calculatedMetrics || {}).map(([key, item]) => [
       key,
-      { ...metric },
+      { ...item },
     ])
   );
   for (const [key, value] of Object.entries(overrides || {})) {
@@ -105,20 +235,34 @@ function applyManualOverrides(calculatedMetrics, overrides = {}) {
       value && typeof value === "object" ? value.value : value
     );
     result[key] = {
-      ...(result[key] || {
-        label: METRIC_DEFINITION_MAP[key]?.label || key,
-        kind: METRIC_DEFINITION_MAP[key]?.kind || "counter",
-      }),
+      ...(result[key] || metric(key, null)),
       value: normalized,
     };
   }
   return result;
 }
 
+function buildFinalMetrics(
+  calculatedMetrics,
+  overrides = {},
+  { durationMinutes = 0 } = {}
+) {
+  const corrected = baseMetrics(
+    applyManualOverrides(calculatedMetrics, overrides)
+  );
+  return {
+    ...corrected,
+    ...deriveMetrics(corrected, { durationMinutes }),
+  };
+}
+
 module.exports = {
+  BASE_METRIC_KEYS,
   CUMULATIVE_METRIC_KEYS,
   applyManualOverrides,
+  buildFinalMetrics,
   calculateMetrics,
+  deriveMetrics,
   normalizeMetrics,
   numericValue,
 };

@@ -23,7 +23,9 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
 });
 
 test("数据单详情支持指标校正、确认、未开播和实际信息调整", () => {
-  assert.match(html, /id="coreMetrics"/);
+  assert.match(html, /id="basicMetrics"/);
+  assert.match(html, /id="performanceMetrics"/);
+  assert.match(html, /id="hourlyMetrics"/);
   assert.doesNotMatch(html, /id="realtimeMetrics"/);
   assert.doesNotMatch(html, />实时流量</);
   assert.match(html, /id="confirmButton"/);
@@ -38,13 +40,17 @@ test("页面加载独立样式和应用脚本", () => {
   assert.match(html, /src="\/app\.js"/);
 });
 
-test("前端支持曝光观看率新版指标", () => {
+test("前端按基础、业绩、每小时三组展示已确认指标口径", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),
     "utf8"
   );
-  assert.match(app, /exposureViewRate/);
-  assert.match(app, /secondaryViewRate/);
+  assert.match(app, /netRevenue/);
+  assert.match(app, /revenuePerThousandViews/);
+  assert.match(app, /exposureEntryRate/);
+  assert.match(app, /hourlyExposure/);
+  assert.match(app, /hourlyNetRevenue/);
+  assert.doesNotMatch(app, /商品点击-成交率/);
 });
 
 test("前端通过数据单 API 完成列表、上传与确认", () => {

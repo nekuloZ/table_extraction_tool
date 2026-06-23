@@ -178,13 +178,46 @@
                       <span class="section-step">02</span>
                       <div>
                         <h3>核对真实指标</h3>
-                        <p>接播场次已自动扣减前序累计值；比例指标保留当前截图值。</p>
+                        <p>接播先扣减累计值，再统一计算业绩和每小时指标。</p>
                       </div>
                     </div>
                     <button id="viewImageButton" class="text-button" type="button" disabled>查看原图</button>
                   </div>
-                  <div id="coreMetrics" class="sheet-metric-grid">
-                    <div class="empty-state">上传截图后显示可校正指标</div>
+                  <div class="metric-category">
+                    <div class="metric-category-heading">
+                      <div>
+                        <h4>基础数据</h4>
+                        <p>OCR 识别后可修正；净成交金额需要人工填写。</p>
+                      </div>
+                      <span class="metric-category-badge">可编辑</span>
+                    </div>
+                    <div id="basicMetrics" class="sheet-metric-grid">
+                      <div class="empty-state">上传截图后显示基础数据</div>
+                    </div>
+                  </div>
+                  <div class="metric-category">
+                    <div class="metric-category-heading">
+                      <div>
+                        <h4>业绩数据</h4>
+                        <p>基于当前主播真实基础数据自动计算。</p>
+                      </div>
+                      <span class="metric-category-badge">自动计算</span>
+                    </div>
+                    <div id="performanceMetrics" class="sheet-metric-grid is-readonly">
+                      <div class="empty-state">基础数据完整后自动计算</div>
+                    </div>
+                  </div>
+                  <div class="metric-category">
+                    <div class="metric-category-heading">
+                      <div>
+                        <h4>每小时数据</h4>
+                        <p>按当前数据单的实际直播时长折算。</p>
+                      </div>
+                      <span id="hourlyDurationBadge" class="metric-category-badge">— 小时</span>
+                    </div>
+                    <div id="hourlyMetrics" class="sheet-metric-grid is-readonly">
+                      <div class="empty-state">基础数据完整后自动计算</div>
+                    </div>
                   </div>
                 </section>
 
