@@ -42,7 +42,7 @@ const METRIC_DEFINITIONS = [
   {
     key: "qianchuanSpend",
     label: "千川消耗",
-    aliases: ["千川消耗"],
+    aliases: ["千川消耗", "千川消耗金额", "巨量千川消耗"],
     kind: "currency",
     module: "core",
   },

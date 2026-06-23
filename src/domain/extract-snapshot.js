@@ -87,35 +87,43 @@ function projectDetection(detection, normalizedText, normalizedAlias) {
   };
 }
 
-function findLabel(detections, definition, width, height) {
+function getSourceDetection(detection) {
+  return detection?.SourceDetection || detection;
+}
+
+function findLabel(detections, definition, usedDetections, usedLabels) {
   const aliases = [...new Set(definition.aliases.map(normalizeText))].sort(
     (a, b) => b.length - a.length
   );
 
   for (const detection of detections) {
-    const box = getBox(detection);
-    if (!isInModule(box, definition.module, width, height)) continue;
+    const source = getSourceDetection(detection);
+    if (usedDetections?.has(source)) continue;
 
     const normalizedText = normalizeText(detection.DetectedText);
     const alias = aliases.find((candidate) =>
       normalizedText.includes(candidate)
     );
-    if (alias) {
-      return projectDetection(detection, normalizedText, alias);
-    }
+    if (!alias) continue;
+
+    const existingAlias = usedLabels?.get(source);
+    if (existingAlias && existingAlias.includes(alias)) continue;
+
+    return projectDetection(detection, normalizedText, alias);
   }
 
   return null;
 }
 
-function findValue(detections, labelDetection, definition) {
+function findValue(detections, labelDetection, definition, usedDetections) {
   const labelBox = getBox(labelDetection);
-  const sourceDetection =
-    labelDetection.SourceDetection || labelDetection;
+  const sourceDetection = getSourceDetection(labelDetection);
   const candidates = [];
 
   for (const detection of detections) {
     if (detection === sourceDetection) continue;
+    if (usedDetections?.has(getSourceDetection(detection))) continue;
+
     const parsed = parseMetricValue(detection.DetectedText, definition.kind);
     if (!parsed) continue;
 
@@ -152,11 +160,23 @@ function classifyModule(box, width, height) {
 
 function extractSnapshot({ detections = [], width, height }) {
   const metrics = {};
+  const usedDetections = new Set();
+  const usedLabels = new Map();
 
   for (const definition of METRIC_DEFINITIONS) {
-    const labelDetection = findLabel(detections, definition, width, height);
+    const labelDetection = findLabel(
+      detections,
+      definition,
+      usedDetections,
+      usedLabels
+    );
     if (!labelDetection) continue;
-    const valueMatch = findValue(detections, labelDetection, definition);
+    const valueMatch = findValue(
+      detections,
+      labelDetection,
+      definition,
+      usedDetections
+    );
     if (!valueMatch) continue;
 
     metrics[definition.key] = {
@@ -168,6 +188,12 @@ function extractSnapshot({ detections = [], width, height }) {
       labelBox: getBox(labelDetection),
       valueBox: valueMatch.box,
     };
+
+    usedDetections.add(getSourceDetection(valueMatch.detection));
+    usedLabels.set(
+      getSourceDetection(labelDetection),
+      normalizeText(labelDetection.DetectedText)
+    );
   }
 
   const modules = {

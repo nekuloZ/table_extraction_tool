@@ -189,3 +189,18 @@ test("将渠道、商品和趋势 OCR 整理为结构化模块", () => {
     "20:43",
   ]);
 });
+
+test("指标位置不固定时仍可识别", () => {
+  const result = extractSnapshot({
+    detections: [
+      detection("直播间成交金额", 30, 41, 149, 63),
+      detection("￥971", 33, 67, 98, 94),
+      detection("千川消耗", 722, 650, 779, 670),
+      detection("￥297.35", 724, 676, 809, 700),
+    ],
+    width: 1334,
+    height: 773,
+  });
+
+  assert.equal(result.metrics.qianchuanSpend.value, 297.35);
+});
