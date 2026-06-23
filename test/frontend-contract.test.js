@@ -83,6 +83,30 @@ test("基础指标按字段合并，计算结果不应遮住 OCR 已识别字段
   assert.equal(metrics.viewConversionRate.value, 6.5499);
 });
 
+test("基础指标输入框按指标类型限制展示精度", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "..", "public", "app.js"),
+    "utf8"
+  );
+  const start = app.indexOf("function formatMetricInputValue");
+  const end = app.indexOf("\nfunction showFeedback", start);
+  const context = {};
+  vm.runInNewContext(
+    `${app.slice(start, end)}\nthis.formatMetricInputValue = formatMetricInputValue;`,
+    context
+  );
+
+  assert.equal(
+    context.formatMetricInputValue(891.3000000000002, "currency"),
+    "891.3"
+  );
+  assert.equal(
+    context.formatMetricInputValue(6.54991234, "ratio"),
+    "6.5499"
+  );
+  assert.equal(context.formatMetricInputValue(null, "currency"), "");
+});
+
 test("前端通过数据单 API 完成列表、上传与确认", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),

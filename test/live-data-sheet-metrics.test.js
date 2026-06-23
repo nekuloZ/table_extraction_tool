@@ -45,6 +45,24 @@ test("接播场次先扣减累计指标，再重算转化率且忽略商品点�
   assert.equal(result.metrics.clickConversionRate, undefined);
 });
 
+test("接播金额扣减不保留 JavaScript 浮点误差", () => {
+  const result = calculateMetrics(
+    normalizeMetrics({
+      qianchuanSpend: { value: 2593.86, kind: "currency" },
+    }),
+    normalizeMetrics({
+      qianchuanSpend: { value: 1702.56, kind: "currency" },
+    }),
+    {
+      isContinuation: true,
+      durationMinutes: 120,
+    }
+  );
+
+  assert.equal(result.metrics.qianchuanSpend.value, 891.3);
+  assert.equal(result.metrics.hourlySpend.value, 445.65);
+});
+
 test("业绩数据和每小时数据均由当前主播真实基础数据计算", () => {
   const result = calculateMetrics(
     normalizeMetrics({

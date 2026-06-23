@@ -203,7 +203,7 @@ function calculateMetrics(
     ) {
       continue;
     }
-    current.value = current.value - predecessor.value;
+    current.value = rounded(current.value - predecessor.value);
     if (current.value < 0) {
       warnings.push({
         code: "negative_continuation_delta",

@@ -178,6 +178,14 @@ function formatMetric(value, kind) {
   return number.toLocaleString("zh-CN", { maximumFractionDigits: 4 });
 }
 
+function formatMetricInputValue(value, kind) {
+  if (value === null || value === undefined || value === "") return "";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "";
+  const maximumFractionDigits = kind === "currency" ? 2 : 4;
+  return String(Number(number.toFixed(maximumFractionDigits)));
+}
+
 function showFeedback(message, mode = "success") {
   const target = $("pageFeedback");
   target.textContent = message;
@@ -342,6 +350,11 @@ function renderEditableMetrics(sheet) {
   target.innerHTML = metricEntries(sheet, "basic")
     .map(([key, meta, metric]) => {
       const calculatedValue = sheet.calculatedMetrics?.[key]?.value;
+      const inputValue = formatMetricInputValue(metric?.value, meta.kind);
+      const calculatedInputValue = formatMetricInputValue(
+        calculatedValue,
+        meta.kind
+      );
       const isAdjusted =
         sheet.manualOverrides &&
         Object.prototype.hasOwnProperty.call(sheet.manualOverrides, key);
@@ -356,9 +369,9 @@ function renderEditableMetrics(sheet) {
             <input
               type="number"
               step="any"
-              value="${metric?.value ?? ""}"
+              value="${inputValue}"
               data-metric-key="${key}"
-              data-calculated-value="${calculatedValue ?? ""}"
+              data-calculated-value="${calculatedInputValue}"
               data-has-calculated="${Number.isFinite(calculatedValue)}"
               aria-label="${escapeHtml(meta.label)}"
               placeholder="${meta.manual ? "请输入" : "未识别"}"
