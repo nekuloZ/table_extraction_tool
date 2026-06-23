@@ -97,4 +97,8 @@ test("表内新增预览和快捷帮助不挤占时间轴高度", () => {
     css,
     /\.shortcut-help-dialog\s*\{[^}]*width:\s*min\(/s
   );
+  assert.match(
+    css,
+    /\.schedule-draft-preview\s*\{[^}]*background:/s
+  );
 });

@@ -3,6 +3,7 @@ const timeline = window.ScheduleTimeline;
 const LONG_PRESS_MS = 180;
 const POINTER_MOVE_THRESHOLD = 5;
 const UNDO_LIMIT = 20;
+const DEFAULT_DRAFT_DURATION = 120;
 
 const state = {
   rooms: [],
@@ -18,6 +19,7 @@ const state = {
   clipboardPasteOffset: 1,
   undoStack: [],
   isMutating: false,
+  draftPreview: null,
 };
 
 function escapeHtml(value) {
@@ -331,10 +333,31 @@ function renderCard(segment) {
   `;
 }
 
+function renderDraftPreview(segment) {
+  const layout = timeline.entryLayout(segment);
+  const draft = state.draftPreview;
+  if (!draft) return "";
+  const timeLabel = segment.continuation
+    ? `接上日 · 至 ${minuteToClock(draft.endMinute)}`
+    : formatEntryRange(draft);
+  return `
+    <div
+      class="schedule-create-selection schedule-draft-preview"
+      style="top:${layout.topPercent}%;height:${layout.heightPercent}%"
+      aria-label="未保存草稿：${escapeHtml(timeLabel)}"
+    >
+      ${escapeHtml(timeLabel)} · ${escapeHtml(formatDuration(draft.endMinute - draft.startMinute))}
+    </div>
+  `;
+}
+
 function renderDayColumns() {
   const segments = state.entries.flatMap((entry) =>
     timeline.splitEntryForWeek(entry, state.weekStart)
   );
+  const draftSegments = state.draftPreview
+    ? timeline.splitEntryForWeek(state.draftPreview, state.weekStart)
+    : [];
   const today = shanghaiDate();
   $("dayColumns").innerHTML = Array.from({ length: 7 }, (_, dayIndex) => {
     const date = addDays(state.weekStart, dayIndex);
@@ -342,12 +365,16 @@ function renderDayColumns() {
       .filter((segment) => segment.dayIndex === dayIndex)
       .map(renderCard)
       .join("");
+    const draft = draftSegments
+      .filter((segment) => segment.dayIndex === dayIndex)
+      .map(renderDraftPreview)
+      .join("");
     return `
       <div
         class="day-column${date === today ? " is-today" : ""}"
         data-date="${date}"
         aria-label="${date} 排班"
-      >${cards}</div>
+      >${cards}${draft}</div>
     `;
   }).join("");
 
@@ -423,6 +450,10 @@ function closeEditor() {
   $("quickEditor").setAttribute("inert", "");
   $("editorScrim").classList.remove("is-visible");
   $("entryError").textContent = "";
+  if (state.draftPreview) {
+    state.draftPreview = null;
+    renderDayColumns();
+  }
 }
 
 function openEntryEditor(entry = null) {
@@ -444,16 +475,18 @@ function openEntryEditor(entry = null) {
 
 function createDraftAt(scheduleDate, startMinute, endMinute = null) {
   const start = Math.min(timeline.snapMinute(startMinute), 1435);
-  openEntryEditor({
+  state.draftPreview = {
     scheduleDate,
     roomName: state.activeRoom,
     startMinute: start,
-    endMinute: endMinute ?? start + 60,
+    endMinute: endMinute ?? start + DEFAULT_DRAFT_DURATION,
     hostNames: [],
     accountName: "",
     operatorName: "",
     notes: "",
-  });
+  };
+  renderDayColumns();
+  openEntryEditor(state.draftPreview);
 }
 
 function editorPayload() {

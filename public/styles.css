@@ -3492,6 +3492,16 @@ textarea:focus-visible,
   line-height: 1;
 }
 
+.schedule-draft-preview {
+  z-index: 20;
+  color: #0f3e94;
+  background: rgba(211, 226, 255, 0.94);
+  border-style: solid;
+  box-shadow:
+    0 6px 18px rgba(24, 87, 216, 0.16),
+    inset 3px 0 0 #1857d8;
+}
+
 .shortcut-help-dialog {
   width: min(560px, calc(100% - 32px));
   padding: 0;
