@@ -271,8 +271,11 @@ test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => 
         exposureCount: { value: 32600, kind: "counter" },
       },
       calculated_metrics: {
-        clickConversionRate: { value: 22.05, kind: "ratio" },
-        viewConversionRate: { value: 6.55, kind: "ratio" },
+        viewConversionRate: {
+          raw: "6.55%",
+          value: 6.55,
+          kind: "ratio",
+        },
       },
       final_metrics: {},
       current_snapshot_id: 9,

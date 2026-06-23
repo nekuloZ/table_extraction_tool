@@ -72,11 +72,20 @@ function durationMinutes(row) {
 function hasLegacyCalculatedMetrics(row) {
   const calculated =
     row.calculated_metrics || row.calculatedMetrics || {};
-  return [
+  const hasRemovedMetric = [
     "clickConversionRate",
     "exposureViewRate",
     "viewInteractionRate",
   ].some((key) => Boolean(calculated[key]));
+  const hasOcrDerivedMetric = [
+    "viewConversionRate",
+    "revenuePerThousandViews",
+  ].some(
+    (key) =>
+      calculated[key] &&
+      Object.prototype.hasOwnProperty.call(calculated[key], "raw")
+  );
+  return hasRemovedMetric || hasOcrDerivedMetric;
 }
 
 function serializeSheet(row) {
