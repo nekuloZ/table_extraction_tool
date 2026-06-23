@@ -37,18 +37,31 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
   assert.match(app, /data-room-name/);
 });
 
-test("排班时间轴支持拖动、拉伸、框选新增和班次删除", () => {
+test("排班时间轴统一为长按拖动、框选多选和选中工具条", () => {
   assert.equal(fs.existsSync(timelinePath), true);
   assert.match(app, /pointerdown/);
   assert.match(app, /pointermove/);
   assert.match(app, /pointerup/);
-  assert.match(app, /data-resize="start"/);
-  assert.match(app, /data-resize="end"/);
-  assert.match(app, /timeline-selection-vertical/);
-  assert.match(app, /moveEntryInWeek/);
-  assert.match(app, /resizeEntryInWeek/);
-  assert.match(app, /createDraftAt/);
-  assert.match(app, /data-action="delete"/);
+  assert.match(app, /LONG_PRESS_MS/);
+  assert.match(app, /selection-marquee/);
+  assert.match(app, /moveEntriesInWeek/);
+  assert.match(html, /id="selectionToolbar"/);
+  assert.match(html, /id="selectionCount"/);
+  assert.match(html, /id="editSelectedButton"/);
+  assert.match(html, /id="deleteSelectedButton"/);
+  assert.doesNotMatch(app, /data-resize="start"/);
+  assert.doesNotMatch(app, /data-resize="end"/);
+  assert.doesNotMatch(app, /timeline-selection-vertical/);
+  assert.doesNotMatch(app, /data-action="delete"/);
+});
+
+test("排班快捷键只保留五分钟微调、复制、粘贴和撤回", () => {
+  assert.match(app, /ArrowUp/);
+  assert.match(app, /ArrowDown/);
+  assert.match(app, /copySelectedEntries/);
+  assert.match(app, /pasteCopiedEntries/);
+  assert.match(app, /undoLastAction/);
+  assert.match(app, /event\.(ctrlKey|metaKey)/);
 });
 
 test("排班使用统一直播间和主播字典，并可复制上一周", () => {

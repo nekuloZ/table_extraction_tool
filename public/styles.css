@@ -3171,6 +3171,31 @@ textarea:focus-visible,
   letter-spacing: 0.04em;
 }
 
+.schedule-selection-toolbar {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border);
+}
+
+.schedule-selection-toolbar[hidden] {
+  display: none;
+}
+
+.schedule-selection-toolbar > span {
+  min-width: 54px;
+  color: var(--color-ink-soft);
+  font-weight: 800;
+}
+
+.schedule-selection-toolbar .text-button {
+  min-height: 22px;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
 .weekly-timeline-scroller {
   height: 100%;
   min-height: 0;
@@ -3348,6 +3373,22 @@ textarea:focus-visible,
   transform: translateY(-1px);
 }
 
+.weekly-schedule-card.is-selected {
+  z-index: 15;
+  border-color: #1857d8;
+  outline: 2px solid rgba(24, 87, 216, 0.78);
+  outline-offset: 1px;
+  box-shadow:
+    0 7px 18px rgba(23, 33, 31, 0.16),
+    inset 3px 0 0 #1857d8;
+}
+
+.weekly-schedule-card.is-pressing {
+  cursor: wait;
+  filter: saturate(1.06);
+  transform: scale(0.992);
+}
+
 .weekly-schedule-card.is-dragging {
   z-index: 18;
   cursor: grabbing;
@@ -3386,61 +3427,14 @@ textarea:focus-visible,
   display: none;
 }
 
-.weekly-schedule-card .schedule-card-actions {
-  top: 1px;
-  right: 2px;
-}
-
-.weekly-schedule-card .resize-handle {
-  right: 0;
-  left: 0;
-  z-index: 8;
-  width: 100%;
-  height: 11px;
-  cursor: ns-resize;
-}
-
-.weekly-schedule-card .resize-handle::after {
-  right: calc(50% - 11px);
-  left: calc(50% - 11px);
-  width: 22px;
-  height: 2px;
-  background: currentColor;
-}
-
-.weekly-schedule-card:hover .resize-handle::after,
-.weekly-schedule-card .resize-handle:focus-visible::after {
-  opacity: 0.65;
-}
-
-.weekly-schedule-card .resize-start {
-  top: 0;
-  bottom: auto;
-}
-
-.weekly-schedule-card .resize-start::after {
-  top: 3px;
-}
-
-.weekly-schedule-card .resize-end {
-  top: auto;
-  bottom: 0;
-}
-
-.weekly-schedule-card .resize-end::after {
-  top: auto;
-  bottom: 3px;
-}
-
-.weekly-timeline-canvas .timeline-selection-vertical {
-  right: 5px;
-  left: 5px;
-  min-height: 14px;
-  padding: 3px 5px;
-  color: #1648a5;
-  background: rgba(222, 232, 255, 0.88);
-  border-radius: 6px;
-  font-size: 9px;
+.selection-marquee {
+  position: fixed;
+  z-index: 350;
+  pointer-events: none;
+  background: rgba(24, 87, 216, 0.1);
+  border: 1px solid rgba(24, 87, 216, 0.82);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.68) inset;
 }
 
 .is-schedule-interacting {

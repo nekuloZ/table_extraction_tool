@@ -42,17 +42,25 @@ test("移动端排班操作使用两列网格避免按钮裁切", () => {
   );
 });
 
-test("时间块提供明确的拖动与上下拉伸视觉反馈", () => {
+test("时间块提供明确的选中、长按拖动和框选反馈", () => {
   assert.match(
     css,
     /\.weekly-schedule-card\s*\{[^}]*cursor:\s*grab/s
   );
   assert.match(
     css,
-    /\.weekly-schedule-card\s+\.resize-handle\s*\{[^}]*cursor:\s*ns-resize/s
+    /\.weekly-schedule-card\.is-selected\s*\{[^}]*outline:/s
   );
   assert.match(
     css,
     /\.weekly-schedule-card\.is-dragging\s*\{[^}]*cursor:\s*grabbing/s
+  );
+  assert.match(
+    css,
+    /\.selection-marquee\s*\{[^}]*position:\s*fixed/s
+  );
+  assert.match(
+    css,
+    /\.schedule-selection-toolbar\s*\{[^}]*display:\s*flex/s
   );
 });

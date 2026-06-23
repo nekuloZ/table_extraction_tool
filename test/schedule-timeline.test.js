@@ -106,40 +106,121 @@ test("从上周日跨入本周一的班次只展示本周延续段", () => {
   );
 });
 
-test("周视图移动班次时保留时长并允许跨到次日", () => {
-  const { moveEntryInWeek } = require(modulePath);
-  const moved = moveEntryInWeek(
+test("多选班次整体移动时保留间距、时长并按天平移", () => {
+  const { moveEntriesInWeek } = require(modulePath);
+  const moved = moveEntriesInWeek(
+    [
+      {
+        id: 1,
+        scheduleDate: "2026-06-22",
+        startMinute: 600,
+        endMinute: 720,
+      },
+      {
+        id: 2,
+        scheduleDate: "2026-06-23",
+        startMinute: 750,
+        endMinute: 840,
+      },
+    ],
+    5,
+    1
+  );
+
+  assert.deepEqual(moved, [
     {
+      id: 1,
+      scheduleDate: "2026-06-23",
+      startMinute: 605,
+      endMinute: 725,
+    },
+    {
+      id: 2,
+      scheduleDate: "2026-06-24",
+      startMinute: 755,
+      endMinute: 845,
+    },
+  ]);
+});
+
+test("多选班次靠近零点时使用统一偏移，避免组内间距变形", () => {
+  const { moveEntriesInWeek } = require(modulePath);
+  const moved = moveEntriesInWeek(
+    [
+      { id: 1, scheduleDate: "2026-06-22", startMinute: 15, endMinute: 75 },
+      { id: 2, scheduleDate: "2026-06-22", startMinute: 45, endMinute: 105 },
+    ],
+    -30,
+    0
+  );
+
+  assert.deepEqual(
+    moved.map(({ startMinute, endMinute }) => ({ startMinute, endMinute })),
+    [
+      { startMinute: 0, endMinute: 60 },
+      { startMinute: 30, endMinute: 90 },
+    ]
+  );
+});
+
+test("粘贴班次按天偏移并移除原记录标识", () => {
+  const { copyEntriesToDayOffset } = require(modulePath);
+  const copies = copyEntriesToDayOffset(
+    [
+      {
+        id: 12,
+        scheduleDate: "2026-06-22",
+        startMinute: 1320,
+        endMinute: 1560,
+        hostNames: ["曾广钰"],
+      },
+      {
+        id: 13,
+        scheduleDate: "2026-06-23",
+        startMinute: 600,
+        endMinute: 720,
+        hostNames: ["卢家博"],
+      },
+    ],
+    1
+  );
+
+  assert.deepEqual(copies, [
+    {
+      scheduleDate: "2026-06-23",
       startMinute: 1320,
       endMinute: 1560,
+      hostNames: ["曾广钰"],
     },
-    90
-  );
-
-  assert.deepEqual(moved, {
-    startMinute: 1410,
-    endMinute: 1650,
-  });
-});
-
-test("周视图拉伸结束时间时允许延伸到次日", () => {
-  const { resizeEntryInWeek } = require(modulePath);
-  const resized = resizeEntryInWeek(
     {
-      startMinute: 1320,
-      endMinute: 1440,
+      scheduleDate: "2026-06-24",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["卢家博"],
     },
-    "end",
-    1560
-  );
-
-  assert.deepEqual(resized, {
-    startMinute: 1320,
-    endMinute: 1560,
-  });
+  ]);
 });
 
-test("跨日视觉分段标记首段和末段手柄归属", () => {
+test("鼠标框选只选中与框选区域相交的班次", () => {
+  const { rectanglesIntersect } = require(modulePath);
+
+  assert.equal(
+    rectanglesIntersect(
+      { left: 10, top: 10, right: 80, bottom: 80 },
+      { left: 70, top: 70, right: 120, bottom: 120 }
+    ),
+    true
+  );
+  assert.equal(
+    rectanglesIntersect(
+      { left: 10, top: 10, right: 80, bottom: 80 },
+      { left: 81, top: 10, right: 120, bottom: 80 }
+    ),
+    false
+  );
+});
+
+test("跨日视觉分段保留首段和末段归属", () => {
   const { splitEntryForWeek } = require(modulePath);
   const segments = splitEntryForWeek(
     {

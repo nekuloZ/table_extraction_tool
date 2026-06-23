@@ -114,10 +114,14 @@
         <section id="scheduleTimeline" class="timeline-shell weekly-timeline-shell" aria-label="本周排班时间轴">
           <div class="timeline-help">
             <span class="timeline-interaction-hint">
-              <strong>鼠标操作</strong>
-              拖动班次调整时间或星期 · 拉上下边缘修改时长 · 拖动空白处新增
+              <strong>快捷操作</strong>
+              长按拖动 · 空白框选 · ↑↓ 微调 5 分钟 · Ctrl/Cmd + C/V/Z
             </span>
-            <span>5 分钟吸附 · 最短 30 分钟 · 跨日自动拆段</span>
+            <div id="selectionToolbar" class="schedule-selection-toolbar" hidden>
+              <span id="selectionCount">已选 0 个</span>
+              <button id="editSelectedButton" class="text-button" type="button">编辑</button>
+              <button id="deleteSelectedButton" class="text-button danger-action" type="button">删除</button>
+            </div>
           </div>
           <div id="timelineScroller" class="timeline-scroller weekly-timeline-scroller">
             <div class="weekly-timeline-canvas">

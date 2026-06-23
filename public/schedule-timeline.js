@@ -7,7 +7,6 @@
   }
 })(typeof globalThis === "object" ? globalThis : this, function createTimelineApi() {
   const DAY_MINUTES = 24 * 60;
-  const MIN_DURATION = 30;
   const SNAP_MINUTES = 5;
 
   function clamp(value, minimum, maximum) {
@@ -32,83 +31,53 @@
     return snapMinute(((clientY - rect.top) / rect.height) * DAY_MINUTES);
   }
 
-  function moveEntry(entry, deltaMinutes) {
-    const duration = entry.endMinute - entry.startMinute;
-    const startMinute = clamp(
-      snapMinute(entry.startMinute + deltaMinutes),
-      0,
-      DAY_MINUTES - duration
-    );
-    return {
-      ...entry,
-      startMinute,
-      endMinute: startMinute + duration,
-    };
+  function addDays(dateText, days) {
+    const date = new Date(`${dateText}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + Number(days));
+    return date.toISOString().slice(0, 10);
   }
 
-  function resizeEntry(entry, edge, minute) {
-    const snapped = snapMinute(minute);
-    if (edge === "start") {
+  function moveEntriesInWeek(entries, deltaMinutes, deltaDays = 0) {
+    if (!entries.length) return [];
+    const starts = entries.map((entry) => Number(entry.startMinute));
+    const snappedDelta = Math.round(Number(deltaMinutes) / SNAP_MINUTES) * SNAP_MINUTES;
+    const sharedDelta = clamp(
+      snappedDelta,
+      -Math.min(...starts),
+      DAY_MINUTES - SNAP_MINUTES - Math.max(...starts)
+    );
+
+    return entries.map((entry) => ({
+      ...entry,
+      scheduleDate: addDays(entry.scheduleDate, deltaDays),
+      startMinute: Number(entry.startMinute) + sharedDelta,
+      endMinute: Number(entry.endMinute) + sharedDelta,
+    }));
+  }
+
+  function copyEntriesToDayOffset(entries, dayOffset) {
+    return entries.map((entry) => {
+      const {
+        id,
+        createdAt,
+        updatedAt,
+        ...copy
+      } = entry;
       return {
-        ...entry,
-        startMinute: clamp(
-          snapped,
-          0,
-          entry.endMinute - MIN_DURATION
-        ),
+        ...copy,
+        scheduleDate: addDays(entry.scheduleDate, dayOffset),
+        hostNames: [...(entry.hostNames || [])],
       };
-    }
-    return {
-      ...entry,
-      endMinute: clamp(
-        snapped,
-        entry.startMinute + MIN_DURATION,
-        DAY_MINUTES
-      ),
-    };
+    });
   }
 
-  function snapMinuteInRange(value, minimum, maximum) {
-    return clamp(
-      Math.round(Number(value) / SNAP_MINUTES) * SNAP_MINUTES,
-      minimum,
-      maximum
+  function rectanglesIntersect(first, second) {
+    return !(
+      first.right < second.left ||
+      first.left > second.right ||
+      first.bottom < second.top ||
+      first.top > second.bottom
     );
-  }
-
-  function moveEntryInWeek(entry, deltaMinutes) {
-    const duration = Number(entry.endMinute) - Number(entry.startMinute);
-    const startMinute = snapMinuteInRange(
-      Number(entry.startMinute) + Number(deltaMinutes),
-      0,
-      DAY_MINUTES - SNAP_MINUTES
-    );
-    return {
-      ...entry,
-      startMinute,
-      endMinute: startMinute + duration,
-    };
-  }
-
-  function resizeEntryInWeek(entry, edge, minute) {
-    if (edge === "start") {
-      return {
-        ...entry,
-        startMinute: snapMinuteInRange(
-          minute,
-          0,
-          Math.min(DAY_MINUTES - SNAP_MINUTES, entry.endMinute - MIN_DURATION)
-        ),
-      };
-    }
-    return {
-      ...entry,
-      endMinute: snapMinuteInRange(
-        minute,
-        entry.startMinute + MIN_DURATION,
-        Math.min(DAY_MINUTES * 2, entry.startMinute + DAY_MINUTES)
-      ),
-    };
   }
 
   function dateOffset(dateText, weekStart) {
@@ -153,15 +122,13 @@
 
   return {
     DAY_MINUTES,
-    MIN_DURATION,
     SNAP_MINUTES,
     clamp,
+    copyEntriesToDayOffset,
     entryLayout,
-    moveEntry,
-    moveEntryInWeek,
+    moveEntriesInWeek,
     pointerMinute,
-    resizeEntry,
-    resizeEntryInWeek,
+    rectanglesIntersect,
     snapMinute,
     splitEntryForWeek,
   };
