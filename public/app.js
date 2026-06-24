@@ -474,7 +474,7 @@ function renderEditableMetrics(sheet) {
   );
   target.innerHTML = `
     <div class="metric-review-matrix">
-      ${chunkEntries(cells, 3)
+      ${chunkEntries(cells, 2)
         .map(
           (row) => `
             <div class="metric-review-matrix-row">

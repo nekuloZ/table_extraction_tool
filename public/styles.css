@@ -4352,7 +4352,7 @@ dialog [hidden] {
 }
 
 .metric-review-matrix-row {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .metric-review-cell {
@@ -4547,17 +4547,17 @@ dialog [hidden] {
   box-shadow: none;
 }
 
-.computed-metric-tables {
+.metric-categories {
   display: grid;
   margin-top: 14px;
   padding-top: 12px;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   border-top: 1px solid var(--color-border);
 }
 
 .metric-result-matrix {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .metric-result-cell {
@@ -4796,9 +4796,9 @@ dialog [hidden] {
     grid-template-columns: 1fr;
   }
 
+  .metric-categories,
   .metric-review-matrix-row,
-  .metric-result-matrix,
-  .computed-metric-tables {
+  .metric-result-matrix {
     grid-template-columns: 1fr;
   }
 

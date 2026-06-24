@@ -118,7 +118,7 @@ test("基础指标输入框按指标类型限制展示精度", () => {
   assert.equal(context.formatMetricInputValue(null, "currency"), "");
 });
 
-test("02 指标区使用三列结果矩阵并保留展开核对", () => {
+test("02 指标区三个模块并排，模块内部两列并保留展开核对", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),
     "utf8"
@@ -128,7 +128,7 @@ test("02 指标区使用三列结果矩阵并保留展开核对", () => {
     "utf8"
   );
 
-  assert.match(html, /class="computed-metric-tables"/);
+  assert.match(html, /class="metric-categories"/);
   assert.match(app, /metric-review-matrix/);
   assert.match(app, /metric-review-matrix-row/);
   assert.match(app, /metric-review-cell/);
@@ -143,11 +143,11 @@ test("02 指标区使用三列结果矩阵并保留展开核对", () => {
   assert.match(app, /sheet\.normalizedMetrics\?\.\[key\]/);
   assert.match(
     styles,
-    /\.metric-review-matrix-row\s*\{[^}]*grid-template-columns:\s*repeat\(3,/s
+    /\.metric-review-matrix-row\s*\{[^}]*grid-template-columns:\s*repeat\(2,/s
   );
   assert.match(
     styles,
-    /\.metric-result-matrix\s*\{[^}]*grid-template-columns:\s*repeat\(3,/s
+    /\.metric-result-matrix\s*\{[^}]*grid-template-columns:\s*repeat\(2,/s
   );
   assert.match(
     styles,
@@ -159,7 +159,7 @@ test("02 指标区使用三列结果矩阵并保留展开核对", () => {
   );
   assert.match(
     styles,
-    /\.computed-metric-tables\s*\{[^}]*grid-template-columns:\s*1fr/s
+    /\.metric-categories\s*\{[^}]*grid-template-columns:\s*repeat\(3,/s
   );
   assert.match(
     styles,
