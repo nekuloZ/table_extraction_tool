@@ -350,6 +350,7 @@ function renderEditableMetrics(sheet) {
   target.innerHTML = metricEntries(sheet, "basic")
     .map(([key, meta, metric]) => {
       const calculatedValue = sheet.calculatedMetrics?.[key]?.value;
+      const normalizedMetric = sheet.normalizedMetrics?.[key];
       const inputValue = formatMetricInputValue(metric?.value, meta.kind);
       const calculatedInputValue = formatMetricInputValue(
         calculatedValue,
@@ -358,11 +359,25 @@ function renderEditableMetrics(sheet) {
       const isAdjusted =
         sheet.manualOverrides &&
         Object.prototype.hasOwnProperty.call(sheet.manualOverrides, key);
+      const referenceMetric = isAdjusted
+        ? sheet.calculatedMetrics?.[key]
+        : normalizedMetric;
+      const referenceText = meta.manual
+        ? "人工录入"
+        : referenceMetric
+          ? `${isAdjusted ? "计算 " : sheet.predecessorSheetId ? "OCR " : ""}${formatMetric(
+              referenceMetric.value,
+              meta.kind
+            )}`
+          : "未识别";
       return `
         <label class="sheet-metric-field${isAdjusted ? " is-adjusted" : ""}">
-          <span>
-            <strong>${escapeHtml(meta.label)}</strong>
-            <small>${meta.manual ? "人工必填" : isAdjusted ? "人工修正" : sheet.predecessorSheetId ? "已按接播扣减" : "OCR 识别"}</small>
+          <span class="metric-field-copy">
+            <span class="metric-field-title">
+              <strong>${escapeHtml(meta.label)}</strong>
+              <small>${meta.manual ? "必填" : isAdjusted ? "已修正" : sheet.predecessorSheetId ? "接播扣减" : "OCR"}</small>
+            </span>
+            <span class="metric-field-reference">${escapeHtml(referenceText)}</span>
           </span>
           <span class="metric-input-wrap">
             ${meta.kind === "currency" ? '<i aria-hidden="true">¥</i>' : ""}
@@ -380,7 +395,6 @@ function renderEditableMetrics(sheet) {
             />
             ${meta.kind === "ratio" ? '<i aria-hidden="true">%</i>' : ""}
           </span>
-          <output>${metric ? escapeHtml(formatMetric(metric.value, meta.kind)) : meta.manual ? "保存后计算净成交 ROI 和每小时净成交" : "OCR 未识别，可人工补充"}</output>
         </label>
       `;
     })

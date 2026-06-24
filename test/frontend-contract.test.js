@@ -107,6 +107,30 @@ test("基础指标输入框按指标类型限制展示精度", () => {
   assert.equal(context.formatMetricInputValue(null, "currency"), "");
 });
 
+test("02 指标区使用紧凑核对布局并展示 OCR 参考值", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "..", "public", "app.js"),
+    "utf8"
+  );
+  const styles = fs.readFileSync(
+    path.join(__dirname, "..", "public", "styles.css"),
+    "utf8"
+  );
+
+  assert.match(app, /metric-field-reference/);
+  assert.match(app, /sheet\.normalizedMetrics\?\.\[key\]/);
+  assert.match(styles, /\.sheet-metric-grid\s*\{[^}]*repeat\(4,/s);
+  assert.match(styles, /#performanceMetrics\s*\{[^}]*repeat\(5,/s);
+  assert.match(styles, /#hourlyMetrics\s*\{[^}]*repeat\(4,/s);
+  assert.match(styles, /\.calculated-metric-card\s*\{[^}]*min-height:\s*52px/s);
+  assert.match(styles, /\.metric-field-copy\s*\{[^}]*display:\s*contents/s);
+  assert.match(styles, /\.metric-field-title\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s);
+  assert.doesNotMatch(
+    styles,
+    /\.sheet-metric-field output\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s
+  );
+});
+
 test("前端通过数据单 API 完成列表、上传与确认", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),

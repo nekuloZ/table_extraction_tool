@@ -4297,13 +4297,21 @@ dialog [hidden] {
 
 .sheet-metric-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.metric-review-section {
+  padding-block: 16px;
+}
+
+.metric-review-section > .sheet-section-heading {
+  margin-bottom: 10px;
 }
 
 .metric-category + .metric-category {
-  margin-top: 20px;
-  padding-top: 18px;
+  margin-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--color-border);
 }
 
@@ -4311,7 +4319,7 @@ dialog [hidden] {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 9px;
+  margin-bottom: 7px;
   gap: 16px;
 }
 
@@ -4341,19 +4349,27 @@ dialog [hidden] {
 }
 
 .sheet-metric-grid.is-readonly {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#performanceMetrics {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+#hourlyMetrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .calculated-metric-card {
   display: grid;
   min-width: 0;
-  min-height: 70px;
-  padding: 11px 12px;
+  min-height: 52px;
+  padding: 8px 10px;
   align-content: space-between;
-  gap: 8px;
+  gap: 4px;
   background: var(--color-surface-soft);
   border: 1px solid #e1ded5;
-  border-radius: 8px;
+  border-radius: 7px;
 }
 
 .calculated-metric-card span {
@@ -4366,7 +4382,7 @@ dialog [hidden] {
 
 .calculated-metric-card strong {
   overflow: hidden;
-  font-size: 17px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   text-overflow: ellipsis;
@@ -4375,14 +4391,16 @@ dialog [hidden] {
 
 .sheet-metric-field {
   display: grid;
+  align-items: center;
   min-width: 0;
-  padding: 11px 12px;
-  grid-template-columns: minmax(120px, 1fr) minmax(100px, 150px);
+  min-height: 64px;
+  padding: 8px 9px;
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 88px);
   grid-template-rows: auto auto;
-  gap: 5px 12px;
+  gap: 4px 6px;
   background: var(--color-surface-soft);
   border: 1px solid #e1ded5;
-  border-radius: 8px;
+  border-radius: 7px;
 }
 
 .sheet-metric-field.is-adjusted {
@@ -4390,10 +4408,16 @@ dialog [hidden] {
   border-color: #e7cc8f;
 }
 
-.sheet-metric-field > span:first-child {
-  display: grid;
+.metric-field-copy {
+  display: contents;
+}
+
+.metric-field-title {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  gap: 2px;
+  grid-column: 1 / -1;
+  gap: 5px;
 }
 
 .sheet-metric-field strong {
@@ -4404,14 +4428,32 @@ dialog [hidden] {
 }
 
 .sheet-metric-field small {
+  flex: 0 0 auto;
+  padding: 2px 4px;
+  color: var(--color-muted);
+  background: var(--color-surface-strong);
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.metric-field-reference {
+  overflow: hidden;
+  grid-column: 1;
   color: var(--color-muted);
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .metric-input-wrap {
   display: flex;
   align-items: center;
   min-width: 0;
+  grid-column: 2;
+  grid-row: 2;
   padding: 0 8px;
   background: #fff;
   border: 1px solid var(--color-border);
@@ -4432,12 +4474,12 @@ dialog [hidden] {
 .metric-input-wrap input {
   width: 100%;
   min-width: 0;
-  min-height: 34px;
+  min-height: 32px;
   padding: 4px;
   color: var(--color-ink);
   background: transparent;
   border: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -4446,15 +4488,6 @@ dialog [hidden] {
 .metric-input-wrap input:focus {
   outline: 0;
   box-shadow: none;
-}
-
-.sheet-metric-field output {
-  overflow: hidden;
-  grid-column: 1 / -1;
-  color: var(--color-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sheet-detail-footer {
@@ -4516,11 +4549,12 @@ dialog [hidden] {
   }
 
   .sheet-metric-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .sheet-metric-grid.is-readonly {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  #performanceMetrics,
+  #hourlyMetrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -4666,7 +4700,10 @@ dialog [hidden] {
     grid-template-columns: 1fr;
   }
 
-  .sheet-metric-grid.is-readonly {
+  .sheet-metric-grid,
+  .sheet-metric-grid.is-readonly,
+  #performanceMetrics,
+  #hourlyMetrics {
     grid-template-columns: 1fr;
   }
 }
