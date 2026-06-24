@@ -265,21 +265,8 @@ function renderRoomTabs() {
   for (const sheet of state.sheets) {
     counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
   }
-  const allCount = state.sheets.length;
-  target.innerHTML = [
-    `
-      <button
-        class="room-tab${state.selectedRoom === "" ? " is-active" : ""}"
-        type="button"
-        role="tab"
-        aria-selected="${state.selectedRoom === ""}"
-        data-room=""
-      >
-        <span>全部直播间</span>
-        <span class="room-tab-count">${allCount}</span>
-      </button>
-    `,
-    ...rooms.map((room) => {
+  target.innerHTML = rooms
+    .map((room) => {
       const active = state.selectedRoom === room;
       return `
         <button
@@ -293,8 +280,8 @@ function renderRoomTabs() {
           <span class="room-tab-count">${counts.get(room) || 0}</span>
         </button>
       `;
-    }),
-  ].join("");
+    })
+    .join("");
 }
 
 function filteredSheets() {
@@ -302,7 +289,7 @@ function filteredSheets() {
   const status = $("statusFilter").value;
   return state.sheets.filter(
     (sheet) =>
-      (!state.selectedRoom || sheet.roomName === state.selectedRoom) &&
+      sheet.roomName === state.selectedRoom &&
       (!host || sheet.hostName === host) &&
       (!status || sheet.status === status)
   );
@@ -711,8 +698,8 @@ async function loadDay({ preserveSelection = true } = {}) {
     state.sheets = result.sheets || [];
     state.issues = result.issues || [];
     const rooms = [...new Set(state.sheets.map((sheet) => sheet.roomName).filter(Boolean))];
-    if (state.selectedRoom && !rooms.includes(state.selectedRoom)) {
-      state.selectedRoom = "";
+    if (!rooms.includes(state.selectedRoom)) {
+      state.selectedRoom = rooms[0] || "";
     }
     const selectionStillExists = state.sheets.some(
       (sheet) => Number(sheet.id) === Number(state.selectedId)
