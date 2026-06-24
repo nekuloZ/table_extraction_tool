@@ -718,9 +718,45 @@ body.is-render-mode .comparison-page {
   font-weight: 800;
 }
 
+.comparison-page.is-daily-layout {
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+  row-gap: 18px;
+}
+
+.comparison-page.is-daily-layout > .comparison-header,
+.comparison-page.is-daily-layout > .comparison-toolbar,
+.comparison-page.is-daily-layout > #totalCard,
+.comparison-page.is-daily-layout > #insightStrip,
+.comparison-page.is-daily-layout > .comparison-results {
+  grid-column: 1 / -1;
+}
+
+.comparison-page.is-daily-layout > .chart-section {
+  min-width: 0;
+  margin: 0;
+}
+
+.comparison-page.is-daily-layout .chart-heading {
+  flex-wrap: wrap;
+}
+
 @media (max-width: 760px) {
   .comparison-page {
     padding: 16px;
+  }
+
+  .comparison-page.is-daily-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .comparison-page.is-daily-layout > .comparison-header,
+  .comparison-page.is-daily-layout > .comparison-toolbar,
+  .comparison-page.is-daily-layout > #totalCard,
+  .comparison-page.is-daily-layout > #insightStrip,
+  .comparison-page.is-daily-layout > .comparison-results,
+  .comparison-page.is-daily-layout > .chart-section {
+    grid-column: auto;
   }
 
   .comparison-header {
@@ -733,5 +769,9 @@ body.is-render-mode .comparison-page {
 
   .group-metric-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .total-metrics-primary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

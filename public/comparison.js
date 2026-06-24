@@ -248,6 +248,7 @@ function init() {
   renderParamForm();
   renderChartMetricSelector();
   renderCumulativeMetricSelector();
+  applyLayoutClass();
   bindEvents();
   runComparison();
 }
@@ -285,6 +286,12 @@ function buildDefaultParams(template) {
     }
   }
   return params;
+}
+
+function applyLayoutClass() {
+  document
+    .querySelector(".comparison-page")
+    ?.classList.toggle("is-daily-layout", state.templateId === "daily");
 }
 
 function renderTemplateTabs() {
@@ -428,6 +435,7 @@ function bindEvents() {
     renderParamForm();
     renderChartMetricSelector();
     renderCumulativeMetricSelector();
+    applyLayoutClass();
     runComparison();
   });
 
