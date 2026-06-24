@@ -18,6 +18,10 @@ COPY public ./public
 COPY src ./src
 COPY scripts ./scripts
 
+# 截图输出目录需要 node 用户可写
+RUN mkdir -p /app/public/comparison-generated \
+  && chown -R node:node /app/public
+
 USER node
 EXPOSE 27890
 
