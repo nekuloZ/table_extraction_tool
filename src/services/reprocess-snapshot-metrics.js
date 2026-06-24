@@ -25,7 +25,7 @@ function rebuildStoredSheetMetrics({ sheet, rawMetrics, predecessor }) {
     ? calculateMetrics(
         normalizedMetrics,
         isContinuation
-          ? predecessor.final_metrics || predecessor.finalMetrics || {}
+          ? predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
           : null,
         {
           isContinuation,

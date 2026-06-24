@@ -527,8 +527,85 @@ test("上传识别后先进入待确认，确认后解锁等待中的接播数�
   assert.equal(confirmed.status, "completed");
   assert.equal(confirmed.finalMetrics.liveRevenue.value, 980);
   assert.equal(confirmed.finalMetrics.netRevenue.value, 900);
-  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 520);
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
   assert.equal(repository.rows[1].status, "needs_review");
+});
+
+test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      predecessor_sheet_id: null,
+      continuation_mode: "auto",
+      normalized_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 900, kind: "currency" },
+        netRevenue: { value: 800, kind: "currency" },
+      },
+      manual_overrides: { liveRevenue: 900, netRevenue: 800 },
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "needs_review",
+      predecessor_sheet_id: 1,
+      continuation_mode: "auto",
+      normalized_metrics: {
+        liveRevenue: { value: 1300, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 300, kind: "currency" },
+      },
+      final_metrics: {},
+      manual_overrides: {},
+    },
+    {
+      id: 3,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "陈晓",
+      account_name: "大号",
+      start_minute: 840,
+      end_minute: 960,
+      status: "waiting_predecessor",
+      predecessor_sheet_id: 2,
+      continuation_mode: "auto",
+      normalized_metrics: {
+        liveRevenue: { value: 2200, kind: "currency" },
+      },
+      calculated_metrics: {},
+      final_metrics: {},
+      manual_overrides: {},
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  await service.confirm(2, {
+    manualOverrides: { liveRevenue: 400, netRevenue: 350 },
+  });
+
+  assert.equal(repository.rows[2].calculated_metrics.liveRevenue.value, 900);
+  assert.equal(repository.rows[2].status, "needs_review");
 });
 
 test("未开播场次计为已处理，后续场次不再扣减它", async () => {
