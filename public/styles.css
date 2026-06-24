@@ -3824,7 +3824,23 @@ dialog [hidden] {
   align-items: center;
   justify-content: space-between;
   min-width: 0;
-  gap: 24px;
+  gap: 16px;
+}
+
+.live-data-header > div:first-child {
+  flex: 0 0 auto;
+}
+
+.live-data-header .room-tabs {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.live-data-header-actions {
+  flex: 0 0 auto;
 }
 
 .live-data-header h1,
@@ -4005,7 +4021,6 @@ dialog [hidden] {
   padding: 10px 12px;
   gap: 6px;
   overflow-x: auto;
-  border-bottom: 1px solid var(--color-border);
 }
 
 .room-tab {
@@ -4027,8 +4042,18 @@ dialog [hidden] {
     color 150ms ease;
 }
 
+.live-data-header .room-tab {
+  padding: 5px 11px;
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(23, 33, 31, 0.04);
+}
+
 .room-tab:hover {
   background: var(--color-surface-strong);
+}
+
+.live-data-header .room-tab:hover {
+  background: var(--color-surface-soft);
 }
 
 .room-tab.is-active {
