@@ -143,11 +143,11 @@ test("02 指标区三个模块并排，模块内部两列并保留展开核对",
   assert.match(app, /sheet\.normalizedMetrics\?\.\[key\]/);
   assert.match(
     styles,
-    /\.metric-review-matrix-row\s*\{[^}]*grid-template-columns:\s*repeat\(2,/s
+    /\.metric-review-matrix-row\s*\{[^}]*grid-template-columns:\s*1fr/s
   );
   assert.match(
     styles,
-    /\.metric-result-matrix\s*\{[^}]*grid-template-columns:\s*repeat\(2,/s
+    /\.metric-result-matrix\s*\{[^}]*grid-template-columns:\s*1fr/s
   );
   assert.match(
     styles,
