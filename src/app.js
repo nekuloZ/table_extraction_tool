@@ -54,6 +54,11 @@ function createApp({
     "..",
     "streamers.html"
   );
+  const comparisonPagePath = path.resolve(
+    __dirname,
+    "..",
+    "comparison.html"
+  );
   app.use(express.static(publicDir));
   app.get("/", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
@@ -66,6 +71,9 @@ function createApp({
   });
   app.get(["/streamers", "/streamers.html"], (req, res) => {
     res.sendFile(streamersPagePath, { dotfiles: "allow" });
+  });
+  app.get("/live-comparison", (req, res) => {
+    res.sendFile(comparisonPagePath, { dotfiles: "allow" });
   });
   app.get("/live-data", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
