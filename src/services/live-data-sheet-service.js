@@ -258,7 +258,7 @@ function createLiveDataSheetService({
       ? calculateMetrics(
           normalized,
           isContinuation
-            ? predecessor.final_metrics || predecessor.finalMetrics || {}
+            ? predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
             : null,
           {
             isContinuation,
