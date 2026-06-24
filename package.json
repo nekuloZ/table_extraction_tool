@@ -18,6 +18,7 @@
     "minio": "^8.0.7",
     "multer": "^2.2.0",
     "pg": "^8.22.0",
+    "puppeteer-core": "^25.2.1",
     "tencentcloud-sdk-nodejs": "^4.1.253"
   },
   "keywords": [],

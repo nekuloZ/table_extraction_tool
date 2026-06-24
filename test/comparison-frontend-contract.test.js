@@ -25,6 +25,11 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="cumulativeChartContainer"/);
   assert.match(html, /id="scatterChartContainer"/);
   assert.match(html, /id="radarChartContainer"/);
+  assert.match(html, /id="insightsSection"/);
+  assert.match(html, /id="insightsList"/);
+  assert.match(html, /id="generateImageButton"/);
+  assert.match(html, /id="sendToFeishuButton"/);
+  assert.match(html, /id="shareChatId"/);
   assert.match(html, /id="totalCard"/);
 });
 
@@ -91,6 +96,10 @@ test("数据对比页使用相同的 activeMetrics 回退链", () => {
   assert.equal(metrics.netRevenueRoi.value, 4);
 });
 
-test("数据对比页复用直播数据单 API", () => {
-  assert.match(comparisonJs, /\/api\/live-data-sheets\?date=/);
+test("数据对比页包含洞察摘要与分享入口", () => {
+  assert.match(comparisonJs, /function generateInsights\(/);
+  assert.match(comparisonJs, /function renderInsights\(/);
+  assert.match(comparisonJs, /async function shareComparison\(/);
+  assert.match(comparisonJs, /\/api\/live-comparison\/share/);
+  assert.match(comparisonJs, /is-render-mode/);
 });

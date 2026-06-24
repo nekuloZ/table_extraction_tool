@@ -62,9 +62,18 @@
               <div id="templateTabs" class="template-tabs" role="tablist" aria-label="选择对比模板"></div>
             </div>
             <div id="paramForm" class="param-form" aria-live="polite"></div>
+            <div class="share-actions">
+              <div class="share-field">
+                <label for="shareChatId">飞书 chat_id</label>
+                <input id="shareChatId" type="text" placeholder="oc_xxx" />
+              </div>
+              <button id="generateImageButton" class="button button-secondary" type="button">生成日报图</button>
+              <button id="sendToFeishuButton" class="button button-primary" type="button">发送到飞书</button>
+            </div>
           </section>
 
           <div id="pageFeedback" class="schedule-feedback" role="status" aria-live="polite"></div>
+          <div id="shareResult" class="share-result" hidden></div>
 
           <section id="totalCard" class="total-card" hidden>
             <div class="total-card-heading">
@@ -74,6 +83,16 @@
               </div>
             </div>
             <div id="totalMetrics" class="total-metrics"></div>
+          </section>
+
+          <section id="insightsSection" class="insights-section" hidden aria-labelledby="insightsTitle">
+            <div class="results-heading">
+              <div>
+                <p class="eyebrow">自动结论</p>
+                <h2 id="insightsTitle">洞察摘要</h2>
+              </div>
+            </div>
+            <ul id="insightsList" class="insights-list"></ul>
           </section>
 
           <section class="comparison-results" aria-labelledby="resultsTitle">

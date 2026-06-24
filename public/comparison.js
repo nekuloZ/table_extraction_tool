@@ -126,6 +126,14 @@ const TIME_SLOT_RANGES = {
   night: [0, 360],
 };
 
+const INSIGHT_METRICS = [
+  { key: "netRevenue", label: "净成交" },
+  { key: "qianchuanSpend", label: "消耗" },
+  { key: "netRevenueRoi", label: "净成交 ROI" },
+  { key: "exposureEntryRate", label: "曝光进入率" },
+  { key: "viewConversionRate", label: "观看-成交率" },
+];
+
 const state = {
   templateId: "daily",
   params: {},
@@ -135,6 +143,7 @@ const state = {
   totals: null,
   chartMetric: "netRevenue+qianchuanSpend",
   cumulativeMetric: "both",
+  renderMode: false,
 };
 
 function shanghaiDate() {
@@ -171,8 +180,8 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-async function api(path) {
-  const response = await fetch(path);
+async function api(path, options = {}) {
+  const response = await fetch(path, options);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(payload.error || `请求失败（${response.status}）`);
@@ -227,8 +236,18 @@ function metricKind(key) {
 }
 
 function init() {
+  const url = new URL(location.href);
+  state.renderMode = url.searchParams.get("share") === "true";
+  if (state.renderMode) {
+    document.body.classList.add("is-render-mode");
+    applyRenderParams(url.searchParams);
+  }
+
   const template = getTemplate();
   state.params = buildDefaultParams(template);
+  if (state.renderMode) {
+    applyRenderParams(url.searchParams);
+  }
   state.chartMetric = "netRevenue+qianchuanSpend";
   state.cumulativeMetric = "both";
   renderTemplateTabs();
@@ -237,6 +256,20 @@ function init() {
   renderCumulativeMetricSelector();
   bindEvents();
   runComparison();
+}
+
+function applyRenderParams(params) {
+  const templateId = params.get("template");
+  if (templateId && TEMPLATES.some((t) => t.id === templateId)) {
+    state.templateId = templateId;
+  }
+  const template = getTemplate();
+  for (const field of template.params) {
+    const value = params.get(field.id);
+    if (value !== null) {
+      state.params[field.id] = value;
+    }
+  }
 }
 
 function getTemplate() {
@@ -288,10 +321,8 @@ function renderParamForm() {
     element.addEventListener("change", () => {
       state.params[field.id] = element.value;
       if (field.id === "date" || field.id === "startDate" || field.id === "endDate") {
-        // 日期变化后重新拉取数据并刷新选项
         runComparison();
       } else {
-        // 非日期参数变化仅重新计算
         computeAndRender();
       }
     });
@@ -395,6 +426,15 @@ function bindEvents() {
     state.cache = {};
     runComparison();
   });
+
+  const generateButton = $("generateImageButton");
+  const sendButton = $("sendToFeishuButton");
+  if (generateButton) {
+    generateButton.addEventListener("click", () => shareComparison({ send: false }));
+  }
+  if (sendButton) {
+    sendButton.addEventListener("click", () => shareComparison({ send: true }));
+  }
 }
 
 function showFeedback(message, mode = "info") {
@@ -402,6 +442,45 @@ function showFeedback(message, mode = "info") {
   target.textContent = message;
   target.className = `schedule-feedback ${mode ? `is-${mode}` : ""}`;
   target.hidden = !message;
+}
+
+function showShareResult(html) {
+  const target = $("shareResult");
+  target.innerHTML = html;
+  target.hidden = !html;
+}
+
+async function shareComparison({ send }) {
+  const chatId = ($("shareChatId")?.value || "").trim();
+  if (send && !chatId) {
+    showFeedback("请填写飞书 chat_id", "error");
+    return;
+  }
+
+  showFeedback("正在生成日报图…");
+  try {
+    const payload = {
+      template: state.templateId,
+      params: { ...state.params },
+      target: send ? { type: "feishu", chatId } : undefined,
+    };
+    const data = await api("/api/live-comparison/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (send) {
+      showShareResult(`<span>✅ 已发送到飞书 chat_id：${escapeHtml(data.target.chatId)}</span>`);
+      showFeedback("发送成功", "success");
+    } else {
+      showShareResult(`<a href="${escapeHtml(data.imageUrl)}" target="_blank">查看生成的日报图</a>`);
+      showFeedback("日报图已生成", "success");
+    }
+  } catch (error) {
+    console.error(error);
+    showFeedback(error.message || "分享失败", "error");
+  }
 }
 
 async function runComparison() {
@@ -522,6 +601,7 @@ function computeAndRender() {
   state.totals = template.showTotalCard ? buildTotals(filtered) : null;
 
   renderTotalCard();
+  renderInsights();
   renderGroups();
   renderChart();
   renderCumulativeChart();
@@ -704,6 +784,98 @@ function renderTotalCard() {
       `
     )
     .join("");
+}
+
+function renderInsights() {
+  const section = $("insightsSection");
+  const list = $("insightsList");
+  if (!state.groups.length) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  const insights = generateInsights();
+  if (!insights.length) {
+    list.innerHTML = `<li>当前对比组数据较为接近，没有显著异常。</li>`;
+    return;
+  }
+  list.innerHTML = insights.map((item) => `<li>${item}</li>`).join("");
+}
+
+function generateInsights() {
+  const insights = [];
+  const groups = state.groups;
+  if (groups.length < 2) return insights;
+
+  // 冠军项
+  for (const metric of INSIGHT_METRICS) {
+    const sorted = [...groups]
+      .filter((g) => Number.isFinite(g[metric.key]))
+      .sort((a, b) => b[metric.key] - a[metric.key]);
+    if (sorted.length > 0) {
+      const winner = sorted[0];
+      insights.push(
+        `<strong>${escapeHtml(winner.label)}</strong> 在 ${metric.label} 上领先，为 ${escapeHtml(formatMetric(winner[metric.key], metricKind(metric.key)))}。`
+      );
+    }
+  }
+
+  // 异常波动：某项比平均值高/低 30% 以上
+  for (const metric of INSIGHT_METRICS) {
+    const values = groups
+      .map((g) => g[metric.key])
+      .filter((v) => Number.isFinite(v));
+    if (values.length < 2) continue;
+    const avg = values.reduce((a, b) => a + b, 0) / values.length;
+    for (const group of groups) {
+      const value = group[metric.key];
+      if (!Number.isFinite(value) || avg === 0) continue;
+      const diff = (value - avg) / avg;
+      if (Math.abs(diff) >= 0.3) {
+        const direction = diff > 0 ? "高" : "低";
+        insights.push(
+          `<strong>${escapeHtml(group.label)}</strong> 的 ${metric.label} 比平均值 ${direction} ${escapeHtml(formatMetric(Math.abs(diff) * 100, "ratio"))}。`
+        );
+      }
+    }
+  }
+
+  // 效率对比：消耗最高但 ROI 最低
+  const bySpend = [...groups]
+    .filter((g) => Number.isFinite(g.qianchuanSpend) && g.qianchuanSpend > 0)
+    .sort((a, b) => b.qianchuanSpend - a.qianchuanSpend);
+  const byRoi = [...groups]
+    .filter((g) => Number.isFinite(g.netRevenueRoi))
+    .sort((a, b) => a.netRevenueRoi - b.netRevenueRoi);
+  if (bySpend.length && byRoi.length && bySpend[0].key === byRoi[0].key) {
+    const group = bySpend[0];
+    insights.push(
+      `<strong>${escapeHtml(group.label)}</strong> 消耗最高但 ROI 最低（${escapeHtml(formatMetric(group.netRevenueRoi, "multiple"))}），建议复盘投放效率。`
+    );
+  }
+
+  // 时长修正：某组时长明显短于其他
+  const durations = groups
+    .map((g) => g.durationHours)
+    .filter((v) => Number.isFinite(v));
+  if (durations.length >= 2) {
+    const avgDuration = durations.reduce((a, b) => a + b, 0) / durations.length;
+    for (const group of groups) {
+      if (group.durationHours < avgDuration * 0.6) {
+        insights.push(
+          `<strong>${escapeHtml(group.label)}</strong> 直播时长仅 ${escapeHtml(formatMetric(group.durationHours, "multiple"))} 小时，明显短于平均，可能影响对比公平性。`
+        );
+      }
+    }
+  }
+
+  // 去重并限制数量
+  const seen = new Set();
+  return insights.filter((item) => {
+    if (seen.has(item)) return false;
+    seen.add(item);
+    return true;
+  }).slice(0, 6);
 }
 
 function renderGroups() {
@@ -984,7 +1156,6 @@ function buildCumulativeSeries(sheets, key, maxMinutes, step) {
       const duration = sheet.endMinute - sheet.startMinute;
       if (duration <= 0) continue;
       const ratio = Math.min(minute / duration, 1);
-      // 使用 easeOutQuad 让曲线更自然，避免纯线性过于机械
       const eased = ratio * (2 - ratio);
       sum += total * eased;
     }
@@ -1001,11 +1172,11 @@ function renderScatterChart() {
   }
 
   const points = state.groups
-    .map((group) => ({
+    .map((group, index) => ({
       label: group.label,
       x: group.qianchuanSpend || 0,
       y: group.netRevenueRoi || 0,
-      color: CHART_COLORS[state.groups.indexOf(group) % CHART_COLORS.length],
+      color: CHART_COLORS[index % CHART_COLORS.length],
     }))
     .filter((point) => point.x > 0 || point.y > 0);
 

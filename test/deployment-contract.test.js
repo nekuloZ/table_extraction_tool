@@ -11,7 +11,8 @@ test("Docker 镜像包含运行时根目录依赖", () => {
 
   assert.match(
     dockerfile,
-    /COPY code\.html schedule\.html streamers\.html server\.js data-processing\.js \.\//
+    /COPY code\.html schedule\.html streamers\.html comparison\.html server\.js data-processing\.js \.\//
   );
   assert.match(dockerfile, /COPY scripts \.\/scripts/);
+  assert.match(dockerfile, /puppeteer-core/);
 });

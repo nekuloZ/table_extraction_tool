@@ -37,3 +37,5 @@ debug-screenshot.png
 debug-ocr-raw.json
 scripts/check-size.js
 
+# Auto-generated comparison images
+public/comparison-generated/

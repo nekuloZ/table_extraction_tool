@@ -1,12 +1,14 @@
 const { createApp } = require("./src/app");
 const { loadConfig } = require("./src/config");
 const { createDatabase, toShanghaiDate } = require("./src/db");
+const path = require("node:path");
 const { createTencentOcr } = require("./src/ocr/tencent");
 const { createSchedulesRouter } = require("./src/routes/schedules");
 const {
   createLiveDataSheetsRouter,
 } = require("./src/routes/live-data-sheets");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
+const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
 const {
   createLiveDataSheetService,
 } = require("./src/services/live-data-sheet-service");
@@ -14,6 +16,7 @@ const {
   createScheduleService,
 } = require("./src/services/schedule-service");
 const { createSnapshotService } = require("./src/services/snapshot-service");
+const { createLiveComparisonService } = require("./src/services/live-comparison-service");
 const { createR2Storage } = require("./src/storage/r2");
 
 function addDays(value, days) {
@@ -52,11 +55,19 @@ async function start() {
     service: liveDataSheetService,
     config,
   });
+  const liveComparisonService = createLiveComparisonService({
+    port: config.port,
+    publicDir: path.resolve(__dirname, "public"),
+  });
+  const liveComparisonRouter = createLiveComparisonRouter({
+    service: liveComparisonService,
+  });
   const app = createApp({
     config,
     snapshotRouter,
     scheduleRouter,
     liveDataSheetRouter,
+    liveComparisonRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");
       return { database: "ok", r2: "ok" };
