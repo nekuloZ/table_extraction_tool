@@ -878,6 +878,26 @@ function renderGroupCard(group, avgRoi) {
   `;
 }
 
+function smoothPath(points) {
+  if (points.length < 2) return "";
+  if (points.length === 2) {
+    return `M ${points[0].x} ${points[0].y} L ${points[1].x} ${points[1].y}`;
+  }
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] || points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] || p2;
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
 function renderChart() {
   const container = $("chartContainer");
   if (!state.groups.length) {
@@ -922,12 +942,15 @@ function renderChart() {
       const barHeight = (Math.abs(value) / maxValue) * chartHeight;
       const x = groupX + seriesIndex * barWidth;
       const y = padding.top + chartHeight - barHeight;
+      const delay = state.renderMode ? 0 : groupIndex * 60 + seriesIndex * 30;
       bars += `
         <rect
+          class="bar-chart-bar"
           x="${x}" y="${y}" width="${Math.max(barWidth - 2, 2)}" height="${barHeight}"
           fill="${s.gradient}"
           rx="3"
           ry="3"
+          style="animation-delay: ${delay}ms; ${state.renderMode ? 'animation: none;' : ''}"
         >
           <title>${escapeHtml(group.label)} · ${escapeHtml(s.label)}: ${escapeHtml(formatMetric(value, kind))}</title>
         </rect>
@@ -1037,6 +1060,8 @@ function renderCumulativeChart() {
   );
   const maxValue = Math.max(...allValues, 1);
 
+  const valuesCount = Math.floor(maxMinutes / minuteStep) + 1;
+
   const svgWidth = 640;
   const svgHeight = 320;
   const padding = { top: 20, right: 20, bottom: 50, left: 60 };
@@ -1059,30 +1084,29 @@ function renderCumulativeChart() {
   let areas = "";
   let paths = "";
   let dots = "";
+  const allSeriesData = [];
   groupSeries.forEach((group) => {
     group.points.forEach((point) => {
       const coordinates = point.values.map((value, index) => ({
         x: xScale(index * minuteStep),
         y: yScale(value),
         value,
+        minute: index * minuteStep,
       }));
-      const lineD = coordinates
-        .map((coord, index) => `${index === 0 ? "M" : "L"} ${coord.x} ${coord.y}`)
-        .join(" ");
+      allSeriesData.push({ group, point, coordinates });
+      const lineD = smoothPath(coordinates);
       const areaD = `${lineD} L ${coordinates[coordinates.length - 1].x} ${padding.top + chartHeight} L ${coordinates[0].x} ${padding.top + chartHeight} Z`;
       areas += `<path
+        class="cumulative-area"
         d="${areaD}"
         fill="${group.color}"
-        fill-opacity="0.1"
-        stroke="none"
+        fill-opacity="0.12"
       />`;
       paths += `<path
+        class="cumulative-path"
         d="${lineD}"
-        fill="none"
         stroke="${group.color}"
         stroke-width="2.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
         ${point.dashed ? 'stroke-dasharray="6 4"' : ""}
       >
         <title>${escapeHtml(group.label)} · ${escapeHtml(point.label)}</title>
@@ -1095,11 +1119,13 @@ function renderCumulativeChart() {
           stroke="${group.color}"
           stroke-width="1.5"
         >
-          <title>${escapeHtml(group.label)} · ${escapeHtml(point.label)} · ${index * minuteStep}′: ${escapeHtml(formatCompact(coord.value, "currency"))}</title>
+          <title>${escapeHtml(group.label)} · ${escapeHtml(point.label)} · ${coord.minute}′: ${escapeHtml(formatCompact(coord.value, "currency"))}</title>
         </circle>`;
       });
     });
   });
+
+  const overlayRect = `<rect class="cumulative-overlay" x="${padding.left}" y="${padding.top}" width="${chartWidth}" height="${chartHeight}" fill="transparent" />`;
 
   let axisLabels = "";
   for (let i = 0; i <= 5; i++) {
@@ -1140,10 +1166,45 @@ function renderCumulativeChart() {
       ${areas}
       ${paths}
       ${dots}
+      ${overlayRect}
       ${axisLabels}
     </svg>
     <div class="bar-chart-legend">${legend}</div>
   `;
+
+  const tooltip = document.createElement("div");
+  tooltip.className = "chart-tooltip";
+  container.appendChild(tooltip);
+
+  const overlay = container.querySelector(".cumulative-overlay");
+  if (overlay) {
+    overlay.addEventListener("mousemove", (event) => {
+      const svg = container.querySelector("svg");
+      const rect = svg.getBoundingClientRect();
+      const mouseX = event.clientX - rect.left;
+      const ratio = Math.min(Math.max((mouseX - padding.left) / chartWidth, 0), 1);
+      const index = Math.round(ratio * (valuesCount - 1));
+      const minute = index * minuteStep;
+      let html = `<div class="chart-tooltip-title">${minute}′</div>`;
+      allSeriesData.forEach(({ group, point, coordinates }) => {
+        const coord = coordinates[index];
+        if (!coord) return;
+        html += `
+          <div class="chart-tooltip-row">
+            <span><span class="chart-tooltip-dot" style="background:${group.color}"></span>${escapeHtml(group.label)} · ${escapeHtml(point.label)}</span>
+            <span>${escapeHtml(formatCompact(coord.value, "currency"))}</span>
+          </div>`;
+      });
+      tooltip.innerHTML = html;
+      tooltip.classList.add("is-visible");
+      const containerRect = container.getBoundingClientRect();
+      const left = event.clientX - containerRect.left + 12;
+      const top = event.clientY - containerRect.top + 12;
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    });
+    overlay.addEventListener("mouseleave", () => tooltip.classList.remove("is-visible"));
+  }
 }
 
 function buildCumulativeSeries(sheets, key, maxMinutes, step) {
@@ -1216,14 +1277,28 @@ function renderScatterChart() {
     <rect x="${avgXLine}" y="${avgYLine}" width="${svgWidth - padding.right - avgXLine}" height="${padding.top + chartHeight - avgYLine}" fill="var(--color-accent)" fill-opacity="0.04" />
   `;
 
+  const quadrantLabels = `
+    <text x="${padding.left + 8}" y="${padding.top + 14}" class="quadrant-label">低耗高效</text>
+    <text x="${svgWidth - padding.right - 8}" y="${padding.top + 14}" class="quadrant-label" text-anchor="end">高耗高效</text>
+    <text x="${padding.left + 8}" y="${svgHeight - padding.bottom - 8}" class="quadrant-label">低耗低效</text>
+    <text x="${svgWidth - padding.right - 8}" y="${svgHeight - padding.bottom - 8}" class="quadrant-label" text-anchor="end">高耗低效</text>
+  `;
+
+  const avgLabels = `
+    <text x="${avgXLine + 4}" y="${padding.top + 12}" class="bar-chart-label" style="fill:var(--color-accent)">平均消耗</text>
+    <text x="${svgWidth - padding.right - 4}" y="${avgYLine - 6}" class="bar-chart-label" text-anchor="end" style="fill:var(--color-primary)">平均 ROI</text>
+  `;
+
   let dots = "";
   let labels = "";
   points.forEach((point) => {
     const x = xScale(point.x);
     const y = yScale(point.y);
-    dots += `<circle cx="${x}" cy="${y}" r="6" fill="${point.color}" stroke="#fff" stroke-width="2">
+    dots += `<g class="scatter-dot">
+      <circle cx="${x}" cy="${y}" r="7" fill="${point.color}" stroke="#fff" stroke-width="2" />
+      <circle cx="${x}" cy="${y}" r="3" fill="#fff" />
       <title>${escapeHtml(point.label)}: 消耗 ${escapeHtml(formatCompact(point.x, "currency"))}, ROI ${escapeHtml(formatCompact(point.y, "multiple"))}</title>
-    </circle>`;
+    </g>`;
     labels += `<text x="${x}" y="${y - 12}" class="bar-chart-group-label" text-anchor="middle">${escapeHtml(point.label)}</text>`;
   });
 
@@ -1242,11 +1317,13 @@ function renderScatterChart() {
   container.innerHTML = `
     <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="ROI vs 消耗散点图">
       ${quadrants}
+      ${quadrantLabels}
       ${grid}
       <line x1="${padding.left}" y1="${padding.top}" x2="${padding.left}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
       <line x1="${padding.left}" y1="${padding.top + chartHeight}" x2="${svgWidth - padding.right}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
       <line x1="${avgXLine}" y1="${padding.top}" x2="${avgXLine}" y2="${padding.top + chartHeight}" stroke="var(--color-accent)" stroke-width="1.5" stroke-dasharray="6 4" />
       <line x1="${padding.left}" y1="${avgYLine}" x2="${svgWidth - padding.right}" y2="${avgYLine}" stroke="var(--color-primary)" stroke-width="1.5" stroke-dasharray="6 4" />
+      ${avgLabels}
       ${dots}
       ${labels}
       ${axisLabels}
@@ -1300,7 +1377,7 @@ function renderRadarChart() {
       const p = pointFor(i, level / 4, 1);
       points.push(`${p.x},${p.y}`);
     }
-    grid += `<polygon points="${points.join(" ")}" fill="none" stroke="var(--color-border)" stroke-width="1" />`;
+    grid += `<polygon class="radar-grid-level" points="${points.join(" ")}" />`;
   }
 
   for (let i = 0; i < dimensionCount; i++) {
