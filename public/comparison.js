@@ -1066,7 +1066,7 @@ function renderCumulativeChart() {
     })),
   }));
 
-  const allValues = groupSeries.flatMap((group) =
+  const allValues = groupSeries.flatMap((group) =>
     group.points.flatMap((point) => point.values)
   );
   const maxValue = Math.max(...allValues, 1);
@@ -1115,7 +1115,7 @@ function renderCumulativeChart() {
     axisLabels += `<text x="${x}" y="${svgHeight - padding.bottom + 16}" class="bar-chart-label" text-anchor="middle">${minute}′</text>`;
   }
 
-  const legendItems = groupSeries.flatMap((group) =
+  const legendItems = groupSeries.flatMap((group) =>
     group.points.map((point) => ({
       label: `${group.label} · ${point.label}`,
       color: group.color,
