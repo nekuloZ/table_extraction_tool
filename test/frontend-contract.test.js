@@ -14,7 +14,8 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
   assert.match(html, /id="sheetDetail"/);
   assert.match(html, /id="sheetProgress"/);
   assert.match(html, /id="hostFilter"/);
-  assert.match(html, /id="productFilter"/);
+  assert.match(html, /id="roomTabs"/);
+  assert.doesNotMatch(html, /id="productFilter"/);
   assert.match(html, /id="uploadButton"/);
   assert.match(html, /id="pasteButton"/);
   assert.match(html, /Ctrl\+V/);

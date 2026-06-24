@@ -88,6 +88,7 @@ const state = {
   sheets: [],
   issues: [],
   selectedId: null,
+  selectedRoom: "",
   rooms: [],
   streamers: [],
   uploading: false,
@@ -239,7 +240,10 @@ function renderProgress() {
 function renderHostFilter() {
   const select = $("hostFilter");
   const current = select.value;
-  const hosts = [...new Set(state.sheets.map((sheet) => sheet.hostName).filter(Boolean))];
+  const sheets = state.selectedRoom
+    ? state.sheets.filter((sheet) => sheet.roomName === state.selectedRoom)
+    : state.sheets;
+  const hosts = [...new Set(sheets.map((sheet) => sheet.hostName).filter(Boolean))];
   select.innerHTML = [
     '<option value="">全部主播</option>',
     ...hosts.map(
@@ -250,14 +254,56 @@ function renderHostFilter() {
   if (hosts.includes(current)) select.value = current;
 }
 
+function renderRoomTabs() {
+  const target = $("roomTabs");
+  const rooms = [...new Set(state.sheets.map((sheet) => sheet.roomName).filter(Boolean))];
+  if (!rooms.length) {
+    target.innerHTML = "";
+    return;
+  }
+  const counts = new Map();
+  for (const sheet of state.sheets) {
+    counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
+  }
+  const allCount = state.sheets.length;
+  target.innerHTML = [
+    `
+      <button
+        class="room-tab${state.selectedRoom === "" ? " is-active" : ""}"
+        type="button"
+        role="tab"
+        aria-selected="${state.selectedRoom === ""}"
+        data-room=""
+      >
+        <span>全部直播间</span>
+        <span class="room-tab-count">${allCount}</span>
+      </button>
+    `,
+    ...rooms.map((room) => {
+      const active = state.selectedRoom === room;
+      return `
+        <button
+          class="room-tab${active ? " is-active" : ""}"
+          type="button"
+          role="tab"
+          aria-selected="${active}"
+          data-room="${escapeHtml(room)}"
+        >
+          <span>${escapeHtml(room)}</span>
+          <span class="room-tab-count">${counts.get(room) || 0}</span>
+        </button>
+      `;
+    }),
+  ].join("");
+}
+
 function filteredSheets() {
   const host = $("hostFilter").value;
-  const product = $("productFilter").value.trim().toLowerCase();
   const status = $("statusFilter").value;
   return state.sheets.filter(
     (sheet) =>
+      (!state.selectedRoom || sheet.roomName === state.selectedRoom) &&
       (!host || sheet.hostName === host) &&
-      (!product || sheet.productName.toLowerCase().includes(product)) &&
       (!status || sheet.status === status)
   );
 }
@@ -279,6 +325,7 @@ function renderIssues() {
 }
 
 function renderSheetList() {
+  renderRoomTabs();
   renderHostFilter();
   renderIssues();
   const sheets = filteredSheets();
@@ -663,6 +710,10 @@ async function loadDay({ preserveSelection = true } = {}) {
     );
     state.sheets = result.sheets || [];
     state.issues = result.issues || [];
+    const rooms = [...new Set(state.sheets.map((sheet) => sheet.roomName).filter(Boolean))];
+    if (state.selectedRoom && !rooms.includes(state.selectedRoom)) {
+      state.selectedRoom = "";
+    }
     const selectionStillExists = state.sheets.some(
       (sheet) => Number(sheet.id) === Number(state.selectedId)
     );
@@ -960,7 +1011,13 @@ function bindEvents() {
   ["hostFilter", "statusFilter"].forEach((id) =>
     $(id).addEventListener("change", applyFilters)
   );
-  $("productFilter").addEventListener("input", applyFilters);
+  $("roomTabs").addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-room]");
+    if (!tab) return;
+    state.selectedRoom = tab.dataset.room || "";
+    $("hostFilter").value = "";
+    applyFilters();
+  });
   $("sheetList").addEventListener("click", (event) => {
     const retry = event.target.closest('[data-action="retry"]');
     if (retry) {
