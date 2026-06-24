@@ -113,7 +113,7 @@ test("基础指标输入框按指标类型限制展示精度", () => {
   );
   assert.equal(
     context.formatMetricInputValue(6.54991234, "ratio"),
-    "6.5499"
+    "6.55"
   );
   assert.equal(context.formatMetricInputValue(null, "currency"), "");
 });

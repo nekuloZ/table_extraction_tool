@@ -172,17 +172,26 @@ function formatMetric(value, kind) {
   }
   if (kind === "ratio") {
     return `${number.toLocaleString("zh-CN", {
-      maximumFractionDigits: 4,
+      maximumFractionDigits: 2,
     })}%`;
   }
-  return number.toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+  if (kind === "multiple") {
+    return number.toLocaleString("zh-CN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  return number.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
 }
 
 function formatMetricInputValue(value, kind) {
   if (value === null || value === undefined || value === "") return "";
   const number = Number(value);
   if (!Number.isFinite(number)) return "";
-  const maximumFractionDigits = kind === "currency" ? 2 : 4;
+  if (kind === "counter") {
+    return String(Math.round(number));
+  }
+  const maximumFractionDigits = kind === "currency" || kind === "ratio" || kind === "multiple" ? 2 : 4;
   return String(Number(number.toFixed(maximumFractionDigits)));
 }
 
