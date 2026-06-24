@@ -71,7 +71,7 @@ const TEMPLATES = [
       { id: "accountName", type: "select", label: "账号", required: false },
     ],
     groupBy: "hostName",
-    sortBy: "startMinute",
+    sortBy: "netRevenue",
     showTotalCard: true,
   },
   {
@@ -790,29 +790,95 @@ function renderTotalCard() {
   section.hidden = false;
   $("totalCardTitle").textContent = `${state.params.date} ${state.params.roomName || ""} 合计`;
 
-  const metrics = [
+  const primary = [
     { key: "liveRevenue", label: "今日总 GMV" },
     { key: "netRevenue", label: "今日净成交" },
-    { key: "refundAmount", label: "今日退款金额" },
-    { key: "returnRate", label: "今日退款率" },
     { key: "qianchuanSpend", label: "今日消耗" },
     { key: "netRevenueRoi", label: "整体 ROI" },
-    { key: "dealPeople", label: "总成交人数" },
-    { key: "averageOrderValue", label: "平均客单价" },
-    { key: "exposureEntryRate", label: "整体曝光进入率" },
-    { key: "viewConversionRate", label: "整体观看-成交率" },
   ];
 
-  $("totalMetrics").innerHTML = metrics
+  const secondary = [
+    { key: "returnRate", label: "退款率" },
+    { key: "dealPeople", label: "总成交人数" },
+    { key: "averageOrderValue", label: "平均客单价" },
+  ];
+
+  $("totalMetricsPrimary").innerHTML = primary
     .map(
       (metric) => `
-        <div class="total-metric">
+        <div class="total-metric is-primary">
           <small>${escapeHtml(metric.label)}</small>
           <strong>${escapeHtml(formatMetric(state.totals[metric.key], metricKind(metric.key)))}</strong>
         </div>
       `
     )
     .join("");
+
+  $("totalMetricsSecondary").innerHTML = secondary
+    .map(
+      (metric) => `
+        <div class="total-metric is-secondary">
+          <small>${escapeHtml(metric.label)}</small>
+          <strong>${escapeHtml(formatMetric(state.totals[metric.key], metricKind(metric.key)))}</strong>
+        </div>
+      `
+    )
+    .join("");
+
+  renderInsights();
+}
+
+function renderInsights() {
+  const strip = $("insightStrip");
+  const text = $("insightStripText");
+  if (!strip || !text || !state.groups.length) {
+    if (strip) strip.hidden = true;
+    return;
+  }
+
+  const sortedByRevenue = [...state.groups].sort(
+    (a, b) => (b.netRevenue || 0) - (a.netRevenue || 0)
+  );
+  const topRevenue = sortedByRevenue[0];
+
+  const spendThreshold =
+    state.groups.reduce((sum, g) => sum + (g.qianchuanSpend || 0), 0) /
+    state.groups.length *
+    0.3;
+  const roiCandidates = state.groups.filter((g) => (g.qianchuanSpend || 0) >= spendThreshold);
+  const topRoi = roiCandidates.length
+    ? roiCandidates.sort((a, b) => (b.netRevenueRoi || 0) - (a.netRevenueRoi || 0))[0]
+    : null;
+
+  const avgReturnRate =
+    state.groups.reduce((sum, g) => sum + (g.returnRate || 0), 0) / state.groups.length;
+  const riskRefund = state.groups
+    .filter((g) => (g.returnRate || 0) > 5 && (g.returnRate || 0) > avgReturnRate * 1.3)
+    .sort((a, b) => (b.returnRate || 0) - (a.returnRate || 0))[0];
+
+  const parts = [];
+  if (topRevenue) {
+    parts.push(
+      `${escapeHtml(topRevenue.label)} 净成交最高 ${formatMetric(topRevenue.netRevenue, "currency")}`
+    );
+  }
+  if (topRoi && topRoi.label !== topRevenue?.label) {
+    parts.push(
+      `${escapeHtml(topRoi.label)} ROI 最高 ${formatMetric(topRoi.netRevenueRoi, "multiple")}`
+    );
+  }
+  if (riskRefund) {
+    parts.push(
+      `${escapeHtml(riskRefund.label)} 退款率 ${formatMetric(riskRefund.returnRate, "ratio")} 需关注`
+    );
+  }
+
+  if (!parts.length) {
+    strip.hidden = true;
+    return;
+  }
+  text.innerHTML = parts.map((part) => `<span class="insight-item">${part}</span>`).join("");
+  strip.hidden = false;
 }
 
 function renderGroups() {
@@ -826,30 +892,34 @@ function renderGroups() {
   const avgRoi =
     state.groups.reduce((sum, group) => sum + (group.netRevenueRoi || 0), 0) /
       state.groups.length || 0;
+  const avgReturnRate =
+    state.groups.reduce((sum, group) => sum + (group.returnRate || 0), 0) /
+      state.groups.length || 0;
 
   container.innerHTML = state.groups
-    .map((group) => renderGroupCard(group, avgRoi))
+    .map((group, index) => renderGroupCard(group, index, avgRoi, avgReturnRate))
     .join("");
 }
 
-function renderGroupCard(group, avgRoi) {
+function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
   const metrics = [
     { key: "netRevenue", label: "净成交" },
-    { key: "refundAmount", label: "退款金额" },
-    { key: "returnRate", label: "退款率" },
     { key: "qianchuanSpend", label: "消耗" },
     { key: "netRevenueRoi", label: "净成交 ROI" },
-    { key: "paymentRoi", label: "整体 ROI" },
-    { key: "exposureEntryRate", label: "曝光进入率" },
-    { key: "viewConversionRate", label: "观看-成交率" },
-    { key: "averageOrderValue", label: "客单价" },
+    { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "成交人数" },
+    { key: "averageOrderValue", label: "客单价" },
   ];
+
+  const rankClass = rank === 0 ? "is-gold" : rank === 1 ? "is-silver" : rank === 2 ? "is-bronze" : "";
 
   return `
     <article class="comparison-group-card">
       <div class="group-card-header">
-        <h3 class="group-card-title">${escapeHtml(group.label)}</h3>
+        <div class="group-card-title-wrap">
+          <span class="group-card-rank ${rankClass}">${rank + 1}</span>
+          <h3 class="group-card-title">${escapeHtml(group.label)}</h3>
+        </div>
         <span class="group-card-meta">${group.sheets.length} 场 · ${formatMetric(
           group.durationHours,
           "multiple"
@@ -864,6 +934,9 @@ function renderGroupCard(group, avgRoi) {
               const diff = (value - avgRoi) / avgRoi;
               if (diff > 0.1) extraClass = "good";
               else if (diff < -0.1) extraClass = "bad";
+            }
+            if (metric.key === "returnRate" && value !== null && avgReturnRate > 0) {
+              if (value > 5 && value > avgReturnRate * 1.3) extraClass = "bad";
             }
             return `
               <div class="group-metric ${extraClass}">
@@ -1335,6 +1408,19 @@ function renderScatterChart() {
   `;
 }
 
+function donutSegment(cx, cy, outer, inner, startAngle, endAngle) {
+  const x1 = cx + outer * Math.cos(startAngle);
+  const y1 = cy + outer * Math.sin(startAngle);
+  const x2 = cx + outer * Math.cos(endAngle);
+  const y2 = cy + outer * Math.sin(endAngle);
+  const x3 = cx + inner * Math.cos(endAngle);
+  const y3 = cy + inner * Math.sin(endAngle);
+  const x4 = cx + inner * Math.cos(startAngle);
+  const y4 = cy + inner * Math.sin(startAngle);
+  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+  return `M ${x1} ${y1} A ${outer} ${outer} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${inner} ${inner} 0 ${largeArc} 0 ${x4} ${y4} Z`;
+}
+
 function renderRadarChart() {
   const container = $("radarChartContainer");
   if (!state.groups.length) {
@@ -1342,6 +1428,111 @@ function renderRadarChart() {
     return;
   }
 
+  const isDaily = state.templateId === "daily";
+  $("radarChartTitle").textContent = isDaily
+    ? "主播贡献与风险"
+    : "综合能力画像";
+  $("radarChartNote").textContent = isDaily
+    ? "净成交占比 / 退款率排行"
+    : "显示净成交 Top 5 组";
+
+  if (isDaily) {
+    renderDailyRadar(container);
+  } else {
+    renderAbilityRadar(container);
+  }
+}
+
+function renderDailyRadar(container) {
+  const groups = [...state.groups].sort(
+    (a, b) => (b.netRevenue || 0) - (a.netRevenue || 0)
+  );
+  const totalNet = groups.reduce((sum, group) => sum + (group.netRevenue || 0), 0) || 1;
+  const topGroups = groups.slice(0, 5);
+  const othersValue = groups
+    .slice(5)
+    .reduce((sum, group) => sum + (group.netRevenue || 0), 0);
+
+  const donutData = topGroups.map((group, index) => ({
+    label: group.label,
+    value: group.netRevenue || 0,
+    color: CHART_COLORS[index % CHART_COLORS.length],
+  }));
+  if (othersValue > 0) {
+    donutData.push({
+      label: "其他",
+      value: othersValue,
+      color: "var(--color-muted)",
+    });
+  }
+
+  const svgWidth = 640;
+  const svgHeight = 320;
+  const centerX = 170;
+  const centerY = 160;
+  const outerR = 110;
+  const innerR = 64;
+
+  let startAngle = -Math.PI / 2;
+  let paths = "";
+  donutData.forEach((slice) => {
+    const angle = (slice.value / totalNet) * Math.PI * 2;
+    const endAngle = startAngle + angle;
+    paths += `<path
+      d="${donutSegment(centerX, centerY, outerR, innerR, startAngle, endAngle)}"
+      fill="${slice.color}"
+      stroke="#fff"
+      stroke-width="2"
+    >
+      <title>${escapeHtml(slice.label)}: ${escapeHtml(formatMetric(slice.value, "currency"))} (${escapeHtml(formatMetric((slice.value / totalNet) * 100, "ratio"))})</title>
+    </path>`;
+    startAngle = endAngle;
+  });
+
+  const centerText = `
+    <text x="${centerX}" y="${centerY - 4}" text-anchor="middle" class="radar-center-label">净成交</text>
+    <text x="${centerX}" y="${centerY + 18}" text-anchor="middle" class="radar-center-value">${escapeHtml(formatCompact(totalNet, "currency"))}</text>
+  `;
+
+  const refundGroups = groups
+    .filter((group) => (group.returnRate || 0) > 0)
+    .sort((a, b) => (b.returnRate || 0) - (a.returnRate || 0))
+    .slice(0, 6);
+  const maxRefund = Math.max(...refundGroups.map((group) => group.returnRate || 0), 1);
+
+  const barAreaX = 340;
+  const barAreaY = 52;
+  const barAreaW = 270;
+  const barH = 26;
+  const barGap = 10;
+  let bars = "";
+  refundGroups.forEach((group, index) => {
+    const y = barAreaY + index * (barH + barGap);
+    const w = Math.max(((group.returnRate || 0) / maxRefund) * barAreaW, 2);
+    const color =
+      (group.returnRate || 0) > 15 ? "var(--color-danger)" : "var(--color-warning)";
+    bars += `
+      <text x="${barAreaX}" y="${y + 16}" class="bar-chart-group-label" text-anchor="start">${escapeHtml(group.label)}</text>
+      <rect x="${barAreaX}" y="${y + 4}" width="${w}" height="${barH - 8}" rx="4" fill="${color}" />
+      <text x="${barAreaX + w + 6}" y="${y + 16}" class="bar-chart-label">${escapeHtml(formatMetric(group.returnRate, "ratio"))}</text>
+    `;
+  });
+
+  const refundTitle = `
+    <text x="${barAreaX}" y="${barAreaY - 14}" class="bar-chart-group-label" text-anchor="start">退款率排行</text>
+  `;
+
+  container.innerHTML = `
+    <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="主播贡献与风险">
+      ${paths}
+      ${centerText}
+      ${refundTitle}
+      ${bars}
+    </svg>
+  `;
+}
+
+function renderAbilityRadar(container) {
   const topGroups = [...state.groups]
     .sort((a, b) => (b.netRevenue || 0) - (a.netRevenue || 0))
     .slice(0, 5);
