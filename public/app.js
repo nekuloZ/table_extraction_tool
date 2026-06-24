@@ -37,6 +37,11 @@ const metricMeta = {
     group: "performance",
   },
   returnRate: { label: "退货率", kind: "ratio", group: "performance" },
+  exposureEntryRate: {
+    label: "曝光进入率（次数）",
+    kind: "ratio",
+    group: "performance",
+  },
   viewConversionRate: {
     label: "观看-成交率（人数）",
     kind: "ratio",
@@ -54,11 +59,6 @@ const metricMeta = {
   },
   hourlyExposure: { label: "每小时曝光", kind: "counter", group: "hourly" },
   hourlyViewers: { label: "每小时观看", kind: "counter", group: "hourly" },
-  exposureEntryRate: {
-    label: "曝光进入率（次数）",
-    kind: "ratio",
-    group: "hourly",
-  },
   hourlyOrders: { label: "每小时订单", kind: "counter", group: "hourly" },
   hourlyOrderPeople: {
     label: "每小时订单人数",
@@ -335,6 +335,15 @@ function metricEntries(sheet, group) {
     .map(([key, meta]) => [key, meta, source[key] || null]);
 }
 
+function metricAuditStep(label, value, kind) {
+  return `
+    <span class="metric-audit-step">
+      <small>${escapeHtml(label)}</small>
+      <strong>${escapeHtml(formatMetric(value, kind))}</strong>
+    </span>
+  `;
+}
+
 function renderEditableMetrics(sheet) {
   const target = $("basicMetrics");
   const source = activeMetrics(sheet);
@@ -347,10 +356,12 @@ function renderEditableMetrics(sheet) {
   const editable = !["processing", "waiting_predecessor", "not_started"].includes(
     sheet.status
   );
-  target.innerHTML = metricEntries(sheet, "basic")
+  const rows = metricEntries(sheet, "basic")
     .map(([key, meta, metric]) => {
-      const calculatedValue = sheet.calculatedMetrics?.[key]?.value;
       const normalizedMetric = sheet.normalizedMetrics?.[key];
+      const calculatedMetric = sheet.calculatedMetrics?.[key];
+      const calculatedValue = calculatedMetric?.value;
+      const normalizedValue = normalizedMetric?.value;
       const inputValue = formatMetricInputValue(metric?.value, meta.kind);
       const calculatedInputValue = formatMetricInputValue(
         calculatedValue,
@@ -359,62 +370,150 @@ function renderEditableMetrics(sheet) {
       const isAdjusted =
         sheet.manualOverrides &&
         Object.prototype.hasOwnProperty.call(sheet.manualOverrides, key);
-      const referenceMetric = isAdjusted
-        ? sheet.calculatedMetrics?.[key]
-        : normalizedMetric;
-      const referenceText = meta.manual
+      const isContinuation = Boolean(sheet.predecessorSheetId);
+      const predecessorValue =
+        isContinuation &&
+        Number.isFinite(Number(normalizedValue)) &&
+        Number.isFinite(Number(calculatedValue))
+          ? Number((Number(normalizedValue) - Number(calculatedValue)).toFixed(4))
+          : null;
+      const sourceLabel = meta.manual
         ? "人工录入"
-        : referenceMetric
-          ? `${isAdjusted ? "计算 " : sheet.predecessorSheetId ? "OCR " : ""}${formatMetric(
-              referenceMetric.value,
-              meta.kind
-            )}`
-          : "未识别";
+        : isAdjusted
+          ? "已修正"
+          : isContinuation
+            ? "接播扣减"
+            : "OCR";
+      const expanded = isAdjusted || (meta.manual && !metric);
+      const auditSteps = [];
+      if (Number.isFinite(Number(normalizedValue))) {
+        auditSteps.push(
+          metricAuditStep(
+            isContinuation ? "OCR 累计值" : "OCR 识别值",
+            normalizedValue,
+            meta.kind
+          )
+        );
+      }
+      if (
+        predecessorValue !== null &&
+        Number.isFinite(Number(predecessorValue))
+      ) {
+        auditSteps.push(
+          metricAuditStep("前序确认值", predecessorValue, meta.kind)
+        );
+      }
+      if (
+        Number.isFinite(Number(calculatedValue)) &&
+        (isContinuation || isAdjusted)
+      ) {
+        auditSteps.push(
+          metricAuditStep("系统计算值", calculatedValue, meta.kind)
+        );
+      }
+      if (!auditSteps.length) {
+        auditSteps.push(
+          `<span class="metric-audit-note">${meta.manual ? "该指标由运营人工录入。" : "当前没有可核对的识别值。"}</span>`
+        );
+      }
       return `
-        <label class="sheet-metric-field${isAdjusted ? " is-adjusted" : ""}">
-          <span class="metric-field-copy">
-            <span class="metric-field-title">
-              <strong>${escapeHtml(meta.label)}</strong>
-              <small>${meta.manual ? "必填" : isAdjusted ? "已修正" : sheet.predecessorSheetId ? "接播扣减" : "OCR"}</small>
-            </span>
-            <span class="metric-field-reference">${escapeHtml(referenceText)}</span>
-          </span>
-          <span class="metric-input-wrap">
-            ${meta.kind === "currency" ? '<i aria-hidden="true">¥</i>' : ""}
-            <input
-              type="number"
-              step="any"
-              value="${inputValue}"
-              data-metric-key="${key}"
-              data-calculated-value="${calculatedInputValue}"
-              data-has-calculated="${Number.isFinite(calculatedValue)}"
-              aria-label="${escapeHtml(meta.label)}"
-              placeholder="${meta.manual ? "请输入" : "未识别"}"
-              ${meta.manual ? "required" : ""}
-              ${editable ? "" : "disabled"}
-            />
-            ${meta.kind === "ratio" ? '<i aria-hidden="true">%</i>' : ""}
-          </span>
-        </label>
+        <tr class="metric-review-row${isAdjusted ? " is-adjusted" : ""}${expanded ? " is-expanded" : ""}" data-review-key="${key}">
+          <th scope="row">${escapeHtml(meta.label)}</th>
+          <td class="metric-review-value">${escapeHtml(formatMetric(metric?.value, meta.kind))}</td>
+          <td><span class="metric-source is-${isAdjusted ? "adjusted" : meta.manual ? "manual" : isContinuation ? "continuation" : "ocr"}">${sourceLabel}</span></td>
+          <td>
+            <button
+              class="metric-review-toggle"
+              type="button"
+              aria-expanded="${expanded}"
+              aria-label="${expanded ? "收起" : "展开"}${escapeHtml(meta.label)}核对明细"
+            >⌄</button>
+          </td>
+        </tr>
+        <tr class="metric-review-detail-row" data-metric-key="${key}" ${expanded ? "" : "hidden"}>
+          <td colspan="4">
+            <div class="metric-audit-panel">
+              <div class="metric-audit-flow">${auditSteps.join('<span class="metric-audit-operator">→</span>')}</div>
+              <label class="metric-final-editor">
+                <span>最终保存值</span>
+                <span class="metric-input-wrap">
+                  ${meta.kind === "currency" ? '<i aria-hidden="true">¥</i>' : ""}
+                  <input
+                    type="number"
+                    step="any"
+                    value="${inputValue}"
+                    data-metric-key="${key}"
+                    data-calculated-value="${calculatedInputValue}"
+                    data-has-calculated="${Number.isFinite(calculatedValue)}"
+                    aria-label="${escapeHtml(meta.label)}最终保存值"
+                    placeholder="${meta.manual ? "请输入" : "未识别"}"
+                    ${meta.manual ? "required" : ""}
+                    ${editable ? "" : "disabled"}
+                  />
+                  ${meta.kind === "ratio" ? '<i aria-hidden="true">%</i>' : ""}
+                </span>
+              </label>
+            </div>
+          </td>
+        </tr>
       `;
     })
     .join("");
+  target.innerHTML = `
+    <table class="metric-review-table">
+      <thead>
+        <tr>
+          <th scope="col">指标</th>
+          <th scope="col">本场最终值</th>
+          <th scope="col">来源</th>
+          <th scope="col"><span class="visually-hidden">核对明细</span></th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `;
+  target.onclick = (event) => {
+    const row = event.target.closest(".metric-review-row");
+    if (!row || !target.contains(row)) return;
+    const toggle = row.querySelector(".metric-review-toggle");
+    const detail = row.nextElementSibling;
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!expanded));
+    toggle.setAttribute(
+      "aria-label",
+      `${expanded ? "展开" : "收起"}${row.cells[0].textContent}核对明细`
+    );
+    row.classList.toggle("is-expanded", !expanded);
+    detail.hidden = expanded;
+  };
 }
 
 function renderReadonlyMetrics(sheet, group, targetId, emptyText) {
   const target = $(targetId);
   const entries = metricEntries(sheet, group);
   target.innerHTML = entries.length
-    ? entries
-        .map(
-          ([, meta, metric]) => `
-            <article class="calculated-metric-card">
-              <span>${escapeHtml(meta.label)}</span>
-              <strong>${escapeHtml(formatMetric(metric.value, meta.kind))}</strong>
-            </article>
-          `
-        )
-        .join("")
+    ? `
+      <table class="metric-result-table">
+        <thead>
+          <tr>
+            <th scope="col">指标</th>
+            <th scope="col">数值</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${entries
+            .map(
+              ([, meta, metric]) => `
+                <tr>
+                  <th scope="row">${escapeHtml(meta.label)}</th>
+                  <td>${escapeHtml(formatMetric(metric.value, meta.kind))}</td>
+                </tr>
+              `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `
     : `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
 }
 

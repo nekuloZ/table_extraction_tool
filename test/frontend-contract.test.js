@@ -54,6 +54,17 @@ test("前端按基础、业绩、每小时三组展示已确认指标口径", ()
   assert.doesNotMatch(app, /商品点击-成交率/);
 });
 
+test("曝光进入率归入业绩数据而不是每小时数据", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "..", "public", "app.js"),
+    "utf8"
+  );
+  assert.match(
+    app,
+    /exposureEntryRate:\s*\{[^}]*group:\s*"performance"/s
+  );
+});
+
 test("基础指标按字段合并，计算结果不应遮住 OCR 已识别字段", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),
@@ -107,7 +118,7 @@ test("基础指标输入框按指标类型限制展示精度", () => {
   assert.equal(context.formatMetricInputValue(null, "currency"), "");
 });
 
-test("02 指标区使用紧凑核对布局并展示 OCR 参考值", () => {
+test("02 指标区使用结果优先的可展开核对表", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),
     "utf8"
@@ -117,18 +128,21 @@ test("02 指标区使用紧凑核对布局并展示 OCR 参考值", () => {
     "utf8"
   );
 
-  assert.match(app, /metric-field-reference/);
+  assert.match(html, /class="computed-metric-tables"/);
+  assert.match(app, /metric-review-row/);
+  assert.match(app, /metric-review-detail-row/);
+  assert.match(app, /metric-review-toggle/);
+  assert.match(app, /OCR 累计值/);
+  assert.match(app, /前序确认值/);
+  assert.match(app, /最终保存值/);
+  assert.match(app, /isAdjusted \|\| \(meta\.manual && !metric\)/);
   assert.match(app, /sheet\.normalizedMetrics\?\.\[key\]/);
-  assert.match(styles, /\.sheet-metric-grid\s*\{[^}]*repeat\(4,/s);
-  assert.match(styles, /#performanceMetrics\s*\{[^}]*repeat\(5,/s);
-  assert.match(styles, /#hourlyMetrics\s*\{[^}]*repeat\(4,/s);
-  assert.match(styles, /\.calculated-metric-card\s*\{[^}]*min-height:\s*52px/s);
-  assert.match(styles, /\.metric-field-copy\s*\{[^}]*display:\s*contents/s);
-  assert.match(styles, /\.metric-field-title\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s);
-  assert.doesNotMatch(
+  assert.match(
     styles,
-    /\.sheet-metric-field output\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s
+    /\.metric-review-table,\s*\.metric-result-table\s*\{[^}]*border-collapse:\s*collapse/s
   );
+  assert.match(styles, /\.computed-metric-tables\s*\{[^}]*grid-template-columns:\s*repeat\(2,/s);
+  assert.doesNotMatch(styles, /\.calculated-metric-card\s*\{/);
 });
 
 test("前端通过数据单 API 完成列表、上传与确认", () => {
