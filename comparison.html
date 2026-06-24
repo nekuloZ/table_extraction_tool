@@ -101,6 +101,44 @@
               <div class="empty-state">暂无图表数据</div>
             </div>
           </section>
+
+          <section class="chart-section" aria-labelledby="cumulativeChartTitle">
+            <div class="chart-heading">
+              <div>
+                <p class="eyebrow">累计趋势</p>
+                <h2 id="cumulativeChartTitle">累计 GMV / 消耗曲线</h2>
+              </div>
+              <div id="cumulativeMetricSelector" class="chart-metric-selector" role="group" aria-label="切换累计曲线指标"></div>
+            </div>
+            <div id="cumulativeChartContainer" class="chart-container">
+              <div class="empty-state">暂无累计数据</div>
+            </div>
+          </section>
+
+          <section class="chart-section" aria-labelledby="scatterChartTitle">
+            <div class="chart-heading">
+              <div>
+                <p class="eyebrow">效率矩阵</p>
+                <h2 id="scatterChartTitle">散点图：ROI vs 消耗</h2>
+              </div>
+            </div>
+            <div id="scatterChartContainer" class="chart-container">
+              <div class="empty-state">暂无散点数据</div>
+            </div>
+          </section>
+
+          <section class="chart-section" aria-labelledby="radarChartTitle">
+            <div class="chart-heading">
+              <div>
+                <p class="eyebrow">综合能力</p>
+                <h2 id="radarChartTitle">雷达图：综合能力画像</h2>
+              </div>
+              <span id="radarChartNote" class="group-card-meta">显示净成交 Top 5 组</span>
+            </div>
+            <div id="radarChartContainer" class="chart-container">
+              <div class="empty-state">暂无雷达数据</div>
+            </div>
+          </section>
         </main>
       </div>
     </div>

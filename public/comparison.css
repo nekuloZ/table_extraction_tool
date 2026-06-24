@@ -382,6 +382,11 @@
   border-radius: 2px;
 }
 
+.radar-chart {
+  display: block;
+  margin: 0 auto;
+}
+
 .empty-state {
   padding: 32px 20px;
   color: var(--color-muted);
