@@ -9,17 +9,26 @@
   --color-border: #d7d4ca;
   --color-primary: #1857d8;
   --color-primary-hover: #1248b7;
+  --color-primary-soft: #eef3ff;
   --color-accent: #f1683a;
   --color-success: #13795b;
   --color-danger: #b73a3a;
   --color-warning: #9a6700;
   --color-focus: #76a5ff;
+  --color-basic-tone: #1857d8;
+  --color-basic-soft: #eef3ff;
+  --color-performance-tone: #b57509;
+  --color-performance-soft: #fff6e6;
+  --color-hourly-tone: #5b6b7b;
+  --color-hourly-soft: #f0f2f5;
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
   --shadow-sm: 0 1px 2px rgba(23, 33, 31, 0.05);
   --shadow-md: 0 8px 24px rgba(23, 33, 31, 0.08);
+  --shadow-lg: 0 18px 48px rgba(23, 33, 31, 0.12);
+  --shadow-raised: 0 4px 12px rgba(23, 33, 31, 0.08);
   --z-modal: 300;
 }
 
@@ -36,9 +45,11 @@ body {
   min-width: 320px;
   color: var(--color-ink);
   background:
-    linear-gradient(rgba(23, 33, 31, 0.035) 1px, transparent 1px),
+    radial-gradient(circle at 8% 0%, rgba(24, 87, 216, 0.04), transparent 28%),
+    radial-gradient(circle at 92% 0%, rgba(241, 104, 58, 0.03), transparent 26%),
+    linear-gradient(rgba(23, 33, 31, 0.022) 1px, transparent 1px),
     var(--color-background);
-  background-size: 100% 32px;
+  background-size: 100% 100%, 100% 100%, 100% 32px;
   font-family: Bahnschrift, "Microsoft YaHei UI", "PingFang SC", sans-serif;
   font-size: 16px;
 }
@@ -314,7 +325,9 @@ textarea:focus-visible,
   transition:
     background 140ms ease,
     color 140ms ease,
-    border-color 140ms ease;
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 100ms ease;
 }
 
 .button:disabled {
@@ -324,11 +337,24 @@ textarea:focus-visible,
 
 .button-primary {
   color: white;
-  background: var(--color-primary);
+  background: linear-gradient(180deg, #2165e8 0%, var(--color-primary) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(24, 87, 216, 0.18);
 }
 
 .button-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover);
+  background: linear-gradient(180deg, #1a5bd6 0%, var(--color-primary-hover) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 3px 8px rgba(24, 87, 216, 0.22);
+}
+
+.button-primary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 1px rgba(24, 87, 216, 0.18);
 }
 
 .upload-actions {
@@ -342,11 +368,19 @@ textarea:focus-visible,
   color: var(--color-primary);
   background: #fff;
   border-color: #b8c9ee;
+  box-shadow: 0 1px 2px rgba(23, 33, 31, 0.04);
 }
 
 .button-secondary:hover:not(:disabled) {
   background: #eef3ff;
   border-color: var(--color-primary);
+  box-shadow: 0 2px 6px rgba(24, 87, 216, 0.1);
+}
+
+.button-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+  background: #e6efff;
+  box-shadow: 0 1px 1px rgba(24, 87, 216, 0.06);
 }
 
 .button kbd {
@@ -3999,6 +4033,7 @@ dialog [hidden] {
 
 .sheet-list {
   min-height: 0;
+  padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -4008,26 +4043,36 @@ dialog [hidden] {
   width: 100%;
   min-width: 0;
   padding: 12px;
+  margin-bottom: 6px;
   cursor: pointer;
   text-align: left;
   grid-template-columns: 64px minmax(0, 1fr) auto;
   gap: 10px;
   color: var(--color-ink);
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid #e8e5dc;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(23, 33, 31, 0.03);
   transition:
-    background 120ms ease,
-    box-shadow 120ms ease;
+    background 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 120ms ease;
 }
 
 .sheet-list-item:hover {
   background: var(--color-surface-soft);
+  border-color: color-mix(in srgb, var(--color-primary) 28%, transparent);
+  box-shadow: 0 3px 10px rgba(23, 33, 31, 0.05);
+  transform: translateY(-1px);
 }
 
 .sheet-list-item.is-selected {
-  background: #eef3ff;
-  box-shadow: inset 3px 0 0 var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 12%, transparent),
+    0 4px 12px rgba(24, 87, 216, 0.08);
 }
 
 .sheet-time {
@@ -4256,59 +4301,77 @@ dialog [hidden] {
   align-items: center;
   justify-content: space-between;
   min-height: 96px;
-  padding: 16px;
+  padding: 18px 20px;
   cursor: pointer;
   gap: 18px;
-  background: var(--color-surface-soft);
-  border: 1px dashed #9ca9a4;
-  border-radius: 10px;
+  color: var(--color-ink);
+  background:
+    linear-gradient(180deg, var(--color-surface-soft) 0%, #f4f3ee 100%);
+  border: 1.5px dashed #9ca9a4;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.6);
   transition:
-    background 120ms ease,
-    border-color 120ms ease;
+    background 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
 }
 
 .sheet-dropzone:hover,
 .sheet-dropzone.is-dragging,
 .sheet-dropzone:focus-visible {
-  background: #eef3ff;
+  background: var(--color-basic-soft);
   border-color: var(--color-primary);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.6),
+    0 0 0 4px color-mix(in srgb, var(--color-primary) 8%, transparent);
+  transform: translateY(-1px);
 }
 
 .sheet-dropzone .dropzone-copy strong {
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 800;
 }
 
 .sheet-dropzone .dropzone-copy span:last-child {
-  font-size: 11px;
+  color: var(--color-muted);
+  font-size: 12px;
 }
 
 .sheet-dropzone .upload-glyph {
-  width: 40px;
-  height: 40px;
-  flex-basis: 40px;
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  color: var(--color-primary);
   font-size: 24px;
+  background: #fff;
+  border: 1px solid #b8c9ee;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(24, 87, 216, 0.08);
 }
 
 .sheet-dropzone .button {
   min-height: 36px;
-  padding-inline: 12px;
+  padding-inline: 14px;
   font-size: 12px;
 }
 
 .metric-review-section {
-  padding-block: 16px;
+  padding-block: 20px;
 }
 
 .metric-review-section > .sheet-section-heading {
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .metric-category-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 7px;
-  gap: 16px;
+  padding: 14px 14px 12px;
+  margin-bottom: 0;
+  gap: 14px;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .metric-category-heading h4,
@@ -4317,30 +4380,34 @@ dialog [hidden] {
 }
 
 .metric-category-heading h4 {
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .metric-category-heading p {
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--color-muted);
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .metric-category-badge {
   flex: 0 0 auto;
-  padding: 4px 7px;
+  padding: 5px 9px;
   color: var(--color-ink-soft);
   background: var(--color-surface-strong);
   border-radius: 999px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .metric-review-matrix-wrap,
 .metric-result-matrix-wrap {
   overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 0;
 }
 
 .metric-review-matrix,
@@ -4358,25 +4425,36 @@ dialog [hidden] {
 .metric-review-cell {
   display: grid;
   min-width: 0;
-  min-height: 70px;
-  padding: 9px 11px;
+  min-height: 78px;
+  padding: 12px 14px;
   cursor: pointer;
-  gap: 7px;
+  gap: 8px;
   color: var(--color-ink);
   text-align: left;
   background: #fff;
   border: 0;
   box-shadow: inset 0 0 0 0.5px #e7e4db;
-  transition: background 120ms ease;
+  transition:
+    background 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
 }
 
 .metric-review-cell:hover,
 .metric-review-cell.is-expanded {
-  background: #f4f7fd;
+  background: var(--color-basic-soft);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-basic-tone) 22%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-basic-tone) 12%, transparent);
+  z-index: 1;
 }
 
 .metric-review-cell.is-adjusted {
-  background: #fff9e9;
+  background: var(--color-performance-soft);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-performance-tone) 22%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-performance-tone) 12%, transparent);
+  z-index: 1;
 }
 
 .metric-review-cell-heading,
@@ -4391,6 +4469,7 @@ dialog [hidden] {
 .metric-review-cell-heading strong {
   overflow: hidden;
   font-size: 12px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4399,7 +4478,7 @@ dialog [hidden] {
   display: inline-flex;
   min-height: 20px;
   align-items: center;
-  padding: 2px 6px;
+  padding: 2px 7px;
   color: var(--color-muted);
   background: var(--color-surface-strong);
   border-radius: 999px;
@@ -4409,14 +4488,14 @@ dialog [hidden] {
 }
 
 .metric-source.is-continuation {
-  color: #174aa9;
-  background: #e8eefc;
+  color: var(--color-basic-tone);
+  background: var(--color-basic-soft);
 }
 
 .metric-source.is-adjusted,
 .metric-source.is-manual {
-  color: #76510a;
-  background: #fff0cf;
+  color: var(--color-performance-tone);
+  background: var(--color-performance-soft);
 }
 
 .metric-review-value {
@@ -4431,14 +4510,22 @@ dialog [hidden] {
 
 .metric-review-toggle {
   display: grid;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
   place-items: center;
   color: var(--color-muted);
-  border-radius: 5px;
-  font-size: 14px;
-  transition: transform 120ms ease;
+  background: var(--color-surface-soft);
+  border-radius: 6px;
+  font-size: 13px;
+  transition:
+    transform 150ms ease,
+    background 150ms ease;
+}
+
+.metric-review-cell:hover .metric-review-toggle,
+.metric-review-cell.is-expanded .metric-review-toggle {
+  background: #fff;
 }
 
 .metric-review-cell[aria-expanded="true"] .metric-review-toggle {
@@ -4452,24 +4539,29 @@ dialog [hidden] {
 .metric-review-detail {
   min-width: 0;
   grid-column: 1 / -1;
-  background: #f5f7fc;
+  background: var(--color-basic-soft);
   box-shadow: inset 0 0 0 0.5px #e7e4db;
+}
+
+.metric-review-cell.is-adjusted + .metric-review-detail,
+.metric-review-cell.is-adjusted ~ .metric-review-detail {
+  background: var(--color-performance-soft);
 }
 
 .metric-audit-panel {
   display: grid;
   align-items: end;
   min-width: 0;
-  padding: 9px 11px 10px;
+  padding: 12px 14px 13px;
   grid-template-columns: minmax(0, 1fr) minmax(150px, 190px);
-  gap: 12px;
+  gap: 14px;
 }
 
 .metric-audit-flow {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 7px;
+  gap: 8px;
 }
 
 .metric-audit-step {
@@ -4487,6 +4579,7 @@ dialog [hidden] {
 
 .metric-audit-step strong {
   font-size: 13px;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4504,22 +4597,28 @@ dialog [hidden] {
 .metric-final-editor {
   display: grid;
   min-width: 0;
-  gap: 4px;
+  gap: 5px;
 }
 
 .metric-input-wrap {
   display: flex;
   align-items: center;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 10px;
   background: #fff;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 2px rgba(23, 33, 31, 0.04);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
 
 .metric-input-wrap:focus-within {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(24, 87, 216, 0.14);
+  box-shadow:
+    0 0 0 3px rgba(24, 87, 216, 0.12),
+    inset 0 1px 2px rgba(23, 33, 31, 0.04);
 }
 
 .metric-input-wrap i {
@@ -4531,12 +4630,12 @@ dialog [hidden] {
 .metric-input-wrap input {
   width: 100%;
   min-width: 0;
-  min-height: 30px;
-  padding: 4px;
+  min-height: 34px;
+  padding: 4px 6px;
   color: var(--color-ink);
   background: transparent;
   border: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -4549,11 +4648,59 @@ dialog [hidden] {
 
 .metric-categories {
   display: grid;
-  margin-top: 14px;
-  padding-top: 12px;
+  margin-top: 16px;
+  padding-top: 0;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  border-top: 1px solid var(--color-border);
+  gap: 16px;
+  border-top: 0;
+  align-items: start;
+}
+
+.metric-category {
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 1px 2px rgba(23, 33, 31, 0.04),
+    0 6px 20px rgba(23, 33, 31, 0.05);
+  transition:
+    box-shadow 200ms ease,
+    transform 200ms ease;
+}
+
+.metric-category:hover {
+  box-shadow:
+    0 1px 2px rgba(23, 33, 31, 0.03),
+    0 10px 28px rgba(23, 33, 31, 0.08);
+  transform: translateY(-1px);
+}
+
+.metric-category:nth-child(1) .metric-category-heading {
+  background: var(--color-basic-soft);
+  border-bottom-color: color-mix(in srgb, var(--color-basic-tone) 14%, transparent);
+}
+
+.metric-category:nth-child(1) .metric-category-heading h4 {
+  color: var(--color-basic-tone);
+}
+
+.metric-category:nth-child(2) .metric-category-heading {
+  background: var(--color-performance-soft);
+  border-bottom-color: color-mix(in srgb, var(--color-performance-tone) 14%, transparent);
+}
+
+.metric-category:nth-child(2) .metric-category-heading h4 {
+  color: var(--color-performance-tone);
+}
+
+.metric-category:nth-child(3) .metric-category-heading {
+  background: var(--color-hourly-soft);
+  border-bottom-color: color-mix(in srgb, var(--color-hourly-tone) 14%, transparent);
+}
+
+.metric-category:nth-child(3) .metric-category-heading h4 {
+  color: var(--color-hourly-tone);
 }
 
 .metric-result-matrix {
@@ -4564,12 +4711,17 @@ dialog [hidden] {
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 46px;
-  padding: 8px 11px;
+  min-height: 52px;
+  padding: 10px 14px;
   justify-content: space-between;
   gap: 10px;
   background: #fff;
   box-shadow: inset 0 0 0 0.5px #e7e4db;
+  transition: background 150ms ease;
+}
+
+.metric-result-cell:hover {
+  background: var(--color-surface-soft);
 }
 
 .metric-result-cell span {
@@ -4593,10 +4745,11 @@ dialog [hidden] {
 .sheet-detail-footer {
   position: sticky;
   bottom: 0;
-  padding: 14px 20px;
-  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  padding: 16px 20px;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
   border-top: 1px solid var(--color-border);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 -4px 20px rgba(23, 33, 31, 0.04);
 }
 
 .sheet-detail-footer > div {
