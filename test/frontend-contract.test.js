@@ -118,7 +118,7 @@ test("基础指标输入框按指标类型限制展示精度", () => {
   assert.equal(context.formatMetricInputValue(null, "currency"), "");
 });
 
-test("02 指标区使用结果优先的可展开核对表", () => {
+test("02 指标区使用三列结果矩阵并保留展开核对", () => {
   const app = fs.readFileSync(
     path.join(__dirname, "..", "public", "app.js"),
     "utf8"
@@ -129,9 +129,13 @@ test("02 指标区使用结果优先的可展开核对表", () => {
   );
 
   assert.match(html, /class="computed-metric-tables"/);
-  assert.match(app, /metric-review-row/);
-  assert.match(app, /metric-review-detail-row/);
+  assert.match(app, /metric-review-matrix/);
+  assert.match(app, /metric-review-matrix-row/);
+  assert.match(app, /metric-review-cell/);
+  assert.match(app, /metric-review-detail/);
   assert.match(app, /metric-review-toggle/);
+  assert.match(app, /metric-result-matrix/);
+  assert.match(app, /metric-result-cell/);
   assert.match(app, /OCR 累计值/);
   assert.match(app, /前序确认值/);
   assert.match(app, /最终保存值/);
@@ -139,10 +143,29 @@ test("02 指标区使用结果优先的可展开核对表", () => {
   assert.match(app, /sheet\.normalizedMetrics\?\.\[key\]/);
   assert.match(
     styles,
-    /\.metric-review-table,\s*\.metric-result-table\s*\{[^}]*border-collapse:\s*collapse/s
+    /\.metric-review-matrix-row\s*\{[^}]*grid-template-columns:\s*repeat\(3,/s
   );
-  assert.match(styles, /\.computed-metric-tables\s*\{[^}]*grid-template-columns:\s*repeat\(2,/s);
-  assert.doesNotMatch(styles, /\.calculated-metric-card\s*\{/);
+  assert.match(
+    styles,
+    /\.metric-result-matrix\s*\{[^}]*grid-template-columns:\s*repeat\(3,/s
+  );
+  assert.match(
+    styles,
+    /\.metric-review-value\s*\{[^}]*font-size:\s*16px/s
+  );
+  assert.match(
+    styles,
+    /\.metric-result-cell strong\s*\{[^}]*font-size:\s*15px/s
+  );
+  assert.match(
+    styles,
+    /\.computed-metric-tables\s*\{[^}]*grid-template-columns:\s*1fr/s
+  );
+  assert.match(
+    styles,
+    /\.metric-review-matrix,\s*\.metric-result-matrix,\s*\.metric-review-matrix-row\s*\{[^}]*gap:\s*0;[^}]*background:\s*#fff/s
+  );
+  assert.doesNotMatch(styles, /\.metric-review-table\s*\{/);
 });
 
 test("前端通过数据单 API 完成列表、上传与确认", () => {

@@ -344,6 +344,14 @@ function metricAuditStep(label, value, kind) {
   `;
 }
 
+function chunkEntries(entries, size) {
+  const chunks = [];
+  for (let index = 0; index < entries.length; index += size) {
+    chunks.push(entries.slice(index, index + size));
+  }
+  return chunks;
+}
+
 function renderEditableMetrics(sheet) {
   const target = $("basicMetrics");
   const source = activeMetrics(sheet);
@@ -356,8 +364,8 @@ function renderEditableMetrics(sheet) {
   const editable = !["processing", "waiting_predecessor", "not_started"].includes(
     sheet.status
   );
-  const rows = metricEntries(sheet, "basic")
-    .map(([key, meta, metric]) => {
+  const cells = metricEntries(sheet, "basic").map(
+    ([key, meta, metric]) => {
       const normalizedMetric = sheet.normalizedMetrics?.[key];
       const calculatedMetric = sheet.calculatedMetrics?.[key];
       const calculatedValue = calculatedMetric?.value;
@@ -416,22 +424,27 @@ function renderEditableMetrics(sheet) {
           `<span class="metric-audit-note">${meta.manual ? "该指标由运营人工录入。" : "当前没有可核对的识别值。"}</span>`
         );
       }
-      return `
-        <tr class="metric-review-row${isAdjusted ? " is-adjusted" : ""}${expanded ? " is-expanded" : ""}" data-review-key="${key}">
-          <th scope="row">${escapeHtml(meta.label)}</th>
-          <td class="metric-review-value">${escapeHtml(formatMetric(metric?.value, meta.kind))}</td>
-          <td><span class="metric-source is-${isAdjusted ? "adjusted" : meta.manual ? "manual" : isContinuation ? "continuation" : "ocr"}">${sourceLabel}</span></td>
-          <td>
-            <button
-              class="metric-review-toggle"
-              type="button"
-              aria-expanded="${expanded}"
-              aria-label="${expanded ? "收起" : "展开"}${escapeHtml(meta.label)}核对明细"
-            >⌄</button>
-          </td>
-        </tr>
-        <tr class="metric-review-detail-row" data-metric-key="${key}" ${expanded ? "" : "hidden"}>
-          <td colspan="4">
+      return {
+        summary: `
+          <button
+            class="metric-review-cell${isAdjusted ? " is-adjusted" : ""}${expanded ? " is-expanded" : ""}"
+            type="button"
+            data-review-key="${key}"
+            aria-expanded="${expanded}"
+            aria-label="${expanded ? "收起" : "展开"}${escapeHtml(meta.label)}核对明细"
+          >
+            <span class="metric-review-cell-heading">
+              <strong>${escapeHtml(meta.label)}</strong>
+              <span class="metric-source is-${isAdjusted ? "adjusted" : meta.manual ? "manual" : isContinuation ? "continuation" : "ocr"}">${sourceLabel}</span>
+            </span>
+            <span class="metric-review-cell-result">
+              <span class="metric-review-value">${escapeHtml(formatMetric(metric?.value, meta.kind))}</span>
+              <span class="metric-review-toggle" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        `,
+        detail: `
+          <div class="metric-review-detail" data-detail-key="${key}" ${expanded ? "" : "hidden"}>
             <div class="metric-audit-panel">
               <div class="metric-audit-flow">${auditSteps.join('<span class="metric-audit-operator">→</span>')}</div>
               <label class="metric-final-editor">
@@ -454,36 +467,39 @@ function renderEditableMetrics(sheet) {
                 </span>
               </label>
             </div>
-          </td>
-        </tr>
-      `;
-    })
-    .join("");
+          </div>
+        `,
+      };
+    }
+  );
   target.innerHTML = `
-    <table class="metric-review-table">
-      <thead>
-        <tr>
-          <th scope="col">指标</th>
-          <th scope="col">本场最终值</th>
-          <th scope="col">来源</th>
-          <th scope="col"><span class="visually-hidden">核对明细</span></th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
+    <div class="metric-review-matrix">
+      ${chunkEntries(cells, 3)
+        .map(
+          (row) => `
+            <div class="metric-review-matrix-row">
+              ${row.map((cell) => cell.summary).join("")}
+              ${row.map((cell) => cell.detail).join("")}
+            </div>
+          `
+        )
+        .join("")}
+    </div>
   `;
   target.onclick = (event) => {
-    const row = event.target.closest(".metric-review-row");
-    if (!row || !target.contains(row)) return;
-    const toggle = row.querySelector(".metric-review-toggle");
-    const detail = row.nextElementSibling;
-    const expanded = toggle.getAttribute("aria-expanded") === "true";
-    toggle.setAttribute("aria-expanded", String(!expanded));
-    toggle.setAttribute(
-      "aria-label",
-      `${expanded ? "展开" : "收起"}${row.cells[0].textContent}核对明细`
+    const cell = event.target.closest(".metric-review-cell");
+    if (!cell || !target.contains(cell)) return;
+    const row = cell.closest(".metric-review-matrix-row");
+    const detail = row.querySelector(
+      `[data-detail-key="${cell.dataset.reviewKey}"]`
     );
-    row.classList.toggle("is-expanded", !expanded);
+    const expanded = cell.getAttribute("aria-expanded") === "true";
+    cell.setAttribute("aria-expanded", String(!expanded));
+    cell.setAttribute(
+      "aria-label",
+      `${expanded ? "展开" : "收起"}${cell.querySelector("strong").textContent}核对明细`
+    );
+    cell.classList.toggle("is-expanded", !expanded);
     detail.hidden = expanded;
   };
 }
@@ -493,26 +509,18 @@ function renderReadonlyMetrics(sheet, group, targetId, emptyText) {
   const entries = metricEntries(sheet, group);
   target.innerHTML = entries.length
     ? `
-      <table class="metric-result-table">
-        <thead>
-          <tr>
-            <th scope="col">指标</th>
-            <th scope="col">数值</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${entries
-            .map(
-              ([, meta, metric]) => `
-                <tr>
-                  <th scope="row">${escapeHtml(meta.label)}</th>
-                  <td>${escapeHtml(formatMetric(metric.value, meta.kind))}</td>
-                </tr>
-              `
-            )
-            .join("")}
-        </tbody>
-      </table>
+      <div class="metric-result-matrix">
+        ${entries
+          .map(
+            ([, meta, metric]) => `
+              <div class="metric-result-cell">
+                <span>${escapeHtml(meta.label)}</span>
+                <strong>${escapeHtml(formatMetric(metric.value, meta.kind))}</strong>
+              </div>
+            `
+          )
+          .join("")}
+      </div>
     `
     : `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
 }
