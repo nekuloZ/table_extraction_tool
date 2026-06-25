@@ -1339,20 +1339,21 @@ function renderRhythmTimelineChart() {
     Math.max(1440, Math.max(...slots.map((slot) => slot.endMinute)))
   );
   const bestSlot = [...slots].sort((a, b) => (b.hourlyNetRevenue || 0) - (a.hourlyNetRevenue || 0))[0];
+  const maxHourlyNetRevenue = Math.max(...slots.map((slot) => slot.hourlyNetRevenue || 0), 1);
   const categories = slots.map((slot) => slot.label);
 
   chart.setOption(
     {
       animation: chartAnimation(),
       title: {
-        text: "直播节奏时间轴",
+        text: "直播时段效率",
         subtext: bestSlot
-          ? `最高每小时净成交：${bestSlot.label} ${formatClock(bestSlot.startMinute)}-${formatClock(bestSlot.endMinute)} · ${formatMetric(bestSlot.hourlyNetRevenue, "currency")}/小时`
-          : "按 ROI 和每小时净成交判断场次优先级",
+          ? `条长=直播时长 · 条粗=每小时净成交 · 颜色=效率判断 ｜ 最高：${bestSlot.label} ${formatClock(bestSlot.startMinute)}-${formatClock(bestSlot.endMinute)} · ${formatMetric(bestSlot.hourlyNetRevenue, "currency")}/小时`
+          : "条长=直播时长 · 条粗=每小时净成交 · 颜色=效率判断",
         left: 8,
         top: 6,
         textStyle: { fontSize: 13, color: "#1a1a1a", fontWeight: 900 },
-        subtextStyle: { fontSize: 11, color: "#8a8884", fontWeight: 700 },
+        subtextStyle: { fontSize: 10, color: "#8a8884", fontWeight: 700, width: "90%", overflow: "truncate" },
       },
       tooltip: {
         trigger: "item",
@@ -1371,7 +1372,7 @@ function renderRhythmTimelineChart() {
           ].join("<br>");
         },
       },
-      grid: { left: 80, right: 24, top: 64, bottom: 44, containLabel: true },
+      grid: { left: 80, right: 24, top: 72, bottom: 44, containLabel: true },
       xAxis: {
         type: "value",
         min: startMinute,
@@ -1402,7 +1403,7 @@ function renderRhythmTimelineChart() {
           renderItem: renderRhythmBar,
           encode: { x: [0, 1], y: 2 },
           data: slots.map((slot, index) => ({
-            value: [slot.startMinute, slot.endMinute, index],
+            value: [slot.startMinute, slot.endMinute, index, slot.hourlyNetRevenue, maxHourlyNetRevenue],
             slot,
             itemStyle: { color: slot.tone.color },
           })),
@@ -1475,11 +1476,16 @@ function renderRhythmBar(params, api) {
   const start = api.coord([api.value(0), categoryIndex]);
   const end = api.coord([api.value(1), categoryIndex]);
   const size = api.size([0, 1]);
-  const height = Math.min(22, Math.max(14, size[1] * 0.5));
+  const hourlyNetRevenue = Number(api.value(3)) || 0;
+  const maxHourlyNetRevenue = Number(api.value(4)) || 1;
+  const minHeight = 14;
+  const maxHeight = Math.min(32, size[1] * 0.72);
+  const normalized = hourlyNetRevenue / maxHourlyNetRevenue;
+  const height = Math.max(minHeight, minHeight + normalized * (maxHeight - minHeight));
   const width = Math.max(2, end[0] - start[0]);
   const slot = params.data?.slot;
   const labelText = slot ? formatMetric(slot.hourlyNetRevenue, "currency") : "";
-  const showLabel = slot && width > 60;
+  const showLabel = slot && width > 64;
   const shape = echarts.graphic.clipRectByRect(
     {
       x: start[0],

@@ -759,10 +759,6 @@
   margin: 0;
 }
 
-.comparison-page.is-daily-layout > .rhythm-section {
-  grid-column: 1 / -1;
-}
-
 /* 转化路径漏斗 -------------------------------------------- */
 .diagnostic-panel {
   display: grid;
