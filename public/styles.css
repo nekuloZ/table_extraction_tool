@@ -984,6 +984,12 @@ textarea:focus-visible,
   width: min(1120px, calc(100% - 32px));
 }
 
+.copy-day-dialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 0;
+}
+
+.copy-day-dialog::backdrop,
 .form-dialog::backdrop,
 .import-dialog::backdrop,
 .streamer-dialog::backdrop {
@@ -1031,6 +1037,40 @@ textarea:focus-visible,
   grid-template-columns: 1.3fr 0.7fr;
   gap: 16px;
   padding: 20px;
+}
+
+.copy-day-form {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.copy-day-form > p {
+  margin: 0;
+  color: var(--color-ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.copy-day-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.copy-day-form label > span {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.copy-day-form select {
+  min-height: 40px;
+  padding: 8px 10px;
+  color: var(--color-ink);
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
 }
 
 .import-source-grid section {
@@ -3244,8 +3284,8 @@ textarea:focus-visible,
 .weekly-timeline-canvas {
   --time-axis-width: 60px;
   --week-min-width: 920px;
-  --week-header-height: 38px;
-  --day-grid-height: calc(100dvh - 175px);
+  --week-header-height: 52px;
+  --day-grid-height: calc(100dvh - 189px);
   display: grid;
   width: 100%;
   min-width: calc(var(--time-axis-width) + var(--week-min-width));
@@ -3284,10 +3324,11 @@ textarea:focus-visible,
 
 .week-header {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-width: 0;
-  gap: 6px;
+  gap: 4px;
   color: var(--color-muted);
   border-right: 1px solid var(--color-border);
   font-size: 11px;
@@ -3295,6 +3336,13 @@ textarea:focus-visible,
 
 .week-header:last-child {
   border-right: 0;
+}
+
+.week-header-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .week-header strong {
@@ -3309,6 +3357,30 @@ textarea:focus-visible,
 
 .week-header.is-today strong {
   color: var(--color-primary);
+}
+
+.week-header-copy {
+  padding: 2px 8px;
+  color: var(--color-muted);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.week-header:hover .week-header-copy,
+.week-header:focus-within .week-header-copy {
+  opacity: 1;
+}
+
+.week-header-copy:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
 }
 
 .weekly-timeline-canvas .time-axis {

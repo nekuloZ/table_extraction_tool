@@ -253,6 +253,31 @@
       </div>
     </dialog>
 
+    <dialog id="copyDayDialog" class="copy-day-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">复制排班</p>
+          <h2>复制到指定列</h2>
+        </div>
+        <button id="closeCopyDayDialog" class="icon-button" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="copy-day-form">
+        <p>将某一列的排班整体复制到目标列，目标列现有排班会被替换。</p>
+        <label>
+          <span>来源列</span>
+          <select id="copyDaySource"></select>
+        </label>
+        <label>
+          <span>目标列</span>
+          <select id="copyDayTarget"></select>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button id="cancelCopyDayButton" class="button button-secondary" type="button">取消</button>
+        <button id="confirmCopyDayButton" class="button button-primary" type="button">确认复制</button>
+      </div>
+    </dialog>
+
     <dialog id="importDialog" class="import-dialog">
       <div class="dialog-header">
         <div>

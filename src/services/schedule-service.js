@@ -337,7 +337,7 @@ function createScheduleService({ repository, now = () => new Date() }) {
       }
       const rows = await repository.copyDay(sourceDate, targetDate);
       if (!rows.length) {
-        throw scheduleError("前一天没有可复制的排班");
+        throw scheduleError("来源日期没有可复制的排班");
       }
       const entries = rows.map(serializeEntry);
       return {

@@ -167,8 +167,17 @@ function renderWeekHeaders() {
       const date = addDays(state.weekStart, index);
       return `
         <div class="week-header${date === today ? " is-today" : ""}">
-          <strong>${weekday}</strong>
-          <span>${date.slice(5).replace("-", "/")}</span>
+          <div class="week-header-title">
+            <strong>${weekday}</strong>
+            <span>${date.slice(5).replace("-", "/")}</span>
+          </div>
+          <button
+            class="week-header-copy"
+            type="button"
+            data-date="${escapeHtml(date)}"
+            aria-label="复制 ${escapeHtml(weekday)} 排班"
+            title="复制此列"
+          >复制</button>
         </div>
       `;
     })
@@ -1359,6 +1368,54 @@ async function confirmImport() {
   }
 }
 
+function renderCopyDayOptions() {
+  const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const options = weekdays
+    .map((weekday, index) => {
+      const date = addDays(state.weekStart, index);
+      return `<option value="${escapeHtml(date)}">${escapeHtml(weekday)} (${date.slice(5).replace("-", "/")})</option>`;
+    })
+    .join("");
+  $("copyDaySource").innerHTML = options;
+  $("copyDayTarget").innerHTML = options;
+}
+
+function openCopyDayDialog(sourceDate) {
+  renderCopyDayOptions();
+  if (sourceDate) {
+    $("copyDaySource").value = sourceDate;
+  }
+  $("copyDayTarget").value = $("copyDaySource").value;
+  $("copyDayDialog").showModal();
+}
+
+async function confirmCopyDay() {
+  const sourceDate = $("copyDaySource").value;
+  const targetDate = $("copyDayTarget").value;
+  if (sourceDate === targetDate) {
+    setFeedback("来源列和目标列不能相同", "error");
+    return;
+  }
+  const button = $("confirmCopyDayButton");
+  try {
+    button.disabled = true;
+    button.textContent = "复制中…";
+    const result = await api("/api/schedules/copy-day", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceDate, targetDate }),
+    });
+    $("copyDayDialog").close();
+    await loadWeek();
+    setFeedback(`已复制 ${result.count} 个班次到目标列`, "success");
+  } catch (error) {
+    setFeedback(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "确认复制";
+  }
+}
+
 function isEditableTarget(target) {
   return Boolean(
     target?.closest(
@@ -1473,6 +1530,14 @@ $("importPreview").addEventListener("change", (event) => {
   if (picker) updateImportHostLabel(picker);
   syncImportConfirmState();
 });
+$("weekHeaders").addEventListener("click", (event) => {
+  const button = event.target.closest(".week-header-copy");
+  if (!button) return;
+  openCopyDayDialog(button.dataset.date);
+});
+$("closeCopyDayDialog").addEventListener("click", () => $("copyDayDialog").close());
+$("cancelCopyDayButton").addEventListener("click", () => $("copyDayDialog").close());
+$("confirmCopyDayButton").addEventListener("click", () => void confirmCopyDay());
 document.addEventListener("keydown", (event) => {
   const editable = isEditableTarget(event.target);
   const editorOpen = $("quickEditor").classList.contains("is-open");
