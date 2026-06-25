@@ -1219,25 +1219,33 @@ function renderCumulativeChart() {
     axisLabels += `<text x="${x}" y="${svgHeight - padding.bottom + 16}" class="bar-chart-label" text-anchor="middle">${minute}′</text>`;
   }
 
-  const legendItems = groupSeries.flatMap((group) =>
-    group.points.map((point) => ({
-      label: `${group.label} · ${point.label}`,
-      color: group.color,
-      dashed: point.dashed,
-    }))
-  );
-  const legend = legendItems
+  const legend = groupSeries
     .map(
-      (item) => `
+      (group) => `
         <span class="bar-chart-legend-item">
           <svg width="14" height="4" class="bar-chart-legend-swatch" style="display:inline-block">
-            <line x1="0" y1="2" x2="14" y2="2" stroke="${item.color}" stroke-width="2" ${item.dashed ? 'stroke-dasharray="4 3"' : ""} />
+            <line x1="0" y1="2" x2="14" y2="2" stroke="${group.color}" stroke-width="2" />
           </svg>
-          ${escapeHtml(item.label)}
+          ${escapeHtml(group.label)}
         </span>
       `
     )
     .join("");
+
+  const lineStyleNote = `
+    <span class="bar-chart-legend-item">
+      <svg width="14" height="4" style="display:inline-block">
+        <line x1="0" y1="2" x2="14" y2="2" stroke="var(--color-muted)" stroke-width="2" />
+      </svg>
+      GMV
+    </span>
+    <span class="bar-chart-legend-item">
+      <svg width="14" height="4" style="display:inline-block">
+        <line x1="0" y1="2" x2="14" y2="2" stroke="var(--color-muted)" stroke-width="2" stroke-dasharray="4 3" />
+      </svg>
+      消耗
+    </span>
+  `;
 
   container.innerHTML = `
     <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="累计 GMV 消耗曲线">
@@ -1250,7 +1258,7 @@ function renderCumulativeChart() {
       ${overlayRect}
       ${axisLabels}
     </svg>
-    <div class="bar-chart-legend">${legend}</div>
+    <div class="bar-chart-legend">${legend}${lineStyleNote}</div>
   `;
 
   const tooltip = document.createElement("div");
@@ -1366,8 +1374,8 @@ function renderScatterChart() {
   `;
 
   const avgLabels = `
-    <text x="${avgXLine + 4}" y="${padding.top + 12}" class="bar-chart-label" style="fill:var(--color-accent)">平均消耗</text>
-    <text x="${svgWidth - padding.right - 4}" y="${avgYLine - 6}" class="bar-chart-label" text-anchor="end" style="fill:var(--color-primary)">平均 ROI</text>
+    <text x="${avgXLine + 4}" y="${svgHeight - padding.bottom - 6}" class="bar-chart-label" style="fill:var(--color-accent)">平均消耗</text>
+    <text x="${padding.left + 4}" y="${avgYLine - 6}" class="bar-chart-label" style="fill:var(--color-primary)">平均 ROI</text>
   `;
 
   let dots = "";
@@ -1508,9 +1516,9 @@ function renderDailyRadar(container) {
     .slice(0, 6);
   const maxRefund = Math.max(...refundGroups.map((group) => group.returnRate || 0), 1);
 
-  const barAreaX = 340;
+  const barAreaX = 330;
   const barAreaY = 52;
-  const barAreaW = 270;
+  const barAreaW = 240;
   const barH = 26;
   const barGap = 10;
   let bars = "";
@@ -1520,7 +1528,7 @@ function renderDailyRadar(container) {
     const color =
       (group.returnRate || 0) > 15 ? "var(--color-danger)" : "var(--color-warning)";
     bars += `
-      <text x="${barAreaX}" y="${y + 16}" class="bar-chart-group-label" text-anchor="start">${escapeHtml(group.label)}</text>
+      <text x="${barAreaX - 8}" y="${y + 16}" class="bar-chart-group-label" text-anchor="end">${escapeHtml(group.label)}</text>
       <rect x="${barAreaX}" y="${y + 4}" width="${w}" height="${barH - 8}" rx="4" fill="${color}" />
       <text x="${barAreaX + w + 6}" y="${y + 16}" class="bar-chart-label">${escapeHtml(formatMetric(group.returnRate, "ratio"))}</text>
     `;
