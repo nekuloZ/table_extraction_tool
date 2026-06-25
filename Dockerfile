@@ -18,6 +18,9 @@ COPY public ./public
 COPY src ./src
 COPY scripts ./scripts
 
+# 将 echarts 打包到 public，避免前端依赖 CDN
+RUN cp node_modules/echarts/dist/echarts.min.js public/echarts.min.js
+
 # 截图输出目录需要 node 用户可写
 RUN mkdir -p /app/public/comparison-generated \
   && chown -R node:node /app/public

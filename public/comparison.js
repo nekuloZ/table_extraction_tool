@@ -250,6 +250,9 @@ function init() {
   renderCumulativeMetricSelector();
   applyLayoutClass();
   bindEvents();
+  window.addEventListener("resize", () => {
+    chartInstances.forEach((chart) => chart.resize());
+  });
   runComparison();
 }
 
@@ -959,6 +962,43 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
   `;
 }
 
+const chartInstances = new Map();
+
+function disposeChart(containerId) {
+  const existing = chartInstances.get(containerId);
+  if (existing) {
+    existing.dispose();
+    chartInstances.delete(containerId);
+  }
+  const container = $(containerId);
+  if (container) container.innerHTML = "";
+  return container;
+}
+
+function showEmptyChart(containerId, message) {
+  disposeChart(containerId);
+  const container = $(containerId);
+  if (container) container.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+}
+
+function initChart(containerId) {
+  const container = disposeChart(containerId);
+  if (!container) return null;
+  if (typeof echarts === "undefined") {
+    container.innerHTML = `<div class="empty-state">图表库加载失败</div>`;
+    return null;
+  }
+  const chart = echarts.init(container, null, { renderer: "svg" });
+  chartInstances.set(containerId, chart);
+  return chart;
+}
+
+function chartAnimation() {
+  return state.renderMode
+    ? false
+    : { duration: 800, easing: "cubicOut" };
+}
+
 function smoothPath(points) {
   if (points.length < 2) return "";
   if (points.length === 2) {
@@ -980,143 +1020,106 @@ function smoothPath(points) {
 }
 
 function renderChart() {
-  const container = $("chartContainer");
   if (!state.groups.length) {
-    container.innerHTML = `<div class="empty-state">暂无图表数据</div>`;
+    showEmptyChart("chartContainer", "暂无图表数据");
     return;
   }
+
+  const chart = initChart("chartContainer");
+  if (!chart) return;
 
   const metricKey = state.chartMetric;
   const dual = metricKey === "netRevenue+qianchuanSpend";
-  const series = dual
-    ? [
-        { key: "netRevenue", label: "净成交", gradient: "url(#barPrimary)" },
-        { key: "qianchuanSpend", label: "消耗", gradient: "url(#barSecondary)" },
-      ]
-    : [{ key: metricKey, label: metricMeta[metricKey]?.label || metricKey, gradient: "url(#barPrimary)" }];
-
+  const labels = state.groups.map((group) => group.label);
   const kind = dual ? "currency" : metricKind(metricKey);
-  const maxValue = Math.max(
-    ...state.groups.flatMap((group) =>
-      series.map((s) => Math.abs(group[s.key] || 0))
-    ),
-    1
-  );
 
-  const svgWidth = 640;
-  const svgHeight = 320;
-  const padding = { top: 20, right: 20, bottom: 60, left: 50 };
-  const chartWidth = svgWidth - padding.left - padding.right;
-  const chartHeight = svgHeight - padding.top - padding.bottom;
-  const groupCount = state.groups.length;
-  const groupWidth = chartWidth / groupCount;
-  const barGap = 6;
-  const seriesCount = series.length;
-  const barWidth = (groupWidth - barGap * 2) / seriesCount;
-
-  let bars = "";
-  let valueLabels = "";
-  state.groups.forEach((group, groupIndex) => {
-    const groupX = padding.left + groupIndex * groupWidth + barGap;
-    series.forEach((s, seriesIndex) => {
-      const value = group[s.key] || 0;
-      const barHeight = (Math.abs(value) / maxValue) * chartHeight;
-      const x = groupX + seriesIndex * barWidth;
-      const y = padding.top + chartHeight - barHeight;
-      const delay = state.renderMode ? 0 : groupIndex * 60 + seriesIndex * 30;
-      bars += `
-        <rect
-          class="bar-chart-bar"
-          x="${x}" y="${y}" width="${Math.max(barWidth - 2, 2)}" height="${barHeight}"
-          fill="${s.gradient}"
-          rx="3"
-          ry="3"
-          style="animation-delay: ${delay}ms; ${state.renderMode ? 'animation: none;' : ''}"
-        >
-          <title>${escapeHtml(group.label)} · ${escapeHtml(s.label)}: ${escapeHtml(formatMetric(value, kind))}</title>
-        </rect>
-      `;
-      if (barHeight > 14) {
-        valueLabels += `
-          <text
-            x="${x + (barWidth - 2) / 2}"
-            y="${y + 12}"
-            class="bar-chart-value-label"
-            text-anchor="middle"
-          >${escapeHtml(formatCompact(value, kind))}</text>
-        `;
-      }
+  const series = [];
+  if (dual) {
+    series.push({
+      name: "净成交",
+      type: "bar",
+      data: state.groups.map((group) => group.netRevenue || 0),
+      itemStyle: { color: "#1857d8", borderRadius: [3, 3, 0, 0] },
+      barMaxWidth: 40,
     });
-  });
-
-  const gridLines = 5;
-  let grid = "";
-  for (let i = 0; i <= gridLines; i++) {
-    const y = padding.top + (chartHeight / gridLines) * i;
-    grid += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" class="bar-chart-grid" />`;
+    series.push({
+      name: "消耗",
+      type: "bar",
+      data: state.groups.map((group) => group.qianchuanSpend || 0),
+      itemStyle: { color: "#f1683a", borderRadius: [3, 3, 0, 0] },
+      barMaxWidth: 40,
+    });
+  } else {
+    series.push({
+      name: metricMeta[metricKey]?.label || metricKey,
+      type: "bar",
+      data: state.groups.map((group) => group[metricKey] || 0),
+      itemStyle: { color: "#1857d8", borderRadius: [3, 3, 0, 0] },
+      barMaxWidth: 48,
+    });
   }
 
-  let groupLabels = "";
-  state.groups.forEach((group, index) => {
-    const x = padding.left + index * groupWidth + groupWidth / 2;
-    groupLabels += `<text x="${x}" y="${svgHeight - padding.bottom + 18}" class="bar-chart-group-label">${escapeHtml(group.label)}</text>`;
-  });
-
-  let axisLabels = "";
-  for (let i = 0; i <= gridLines; i++) {
-    const value = maxValue - (maxValue / gridLines) * i;
-    const y = padding.top + (chartHeight / gridLines) * i + 4;
-    axisLabels += `<text x="${padding.left - 8}" y="${y}" class="bar-chart-label" text-anchor="end">${escapeHtml(formatCompact(value, kind))}</text>`;
-  }
-
-  const legend = series
-    .map(
-      (s) => `
-        <span class="bar-chart-legend-item">
-          <svg width="12" height="12" class="bar-chart-legend-swatch">
-            <rect width="12" height="12" rx="3" fill="${s.gradient}" />
-          </svg>
-          ${escapeHtml(s.label)}
-        </span>
-      `
-    )
-    .join("");
-
-  container.innerHTML = `
-    <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="指标条形对比图">
-      <defs>
-        <linearGradient id="barPrimary" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--color-primary)" />
-          <stop offset="100%" stop-color="color-mix(in srgb, var(--color-primary) 65%, #1e3a8a)" />
-        </linearGradient>
-        <linearGradient id="barSecondary" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--color-accent)" />
-          <stop offset="100%" stop-color="color-mix(in srgb, var(--color-accent) 65%, #9a3412)" />
-        </linearGradient>
-      </defs>
-      ${grid}
-      <line x1="${padding.left}" y1="${padding.top}" x2="${padding.left}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
-      <line x1="${padding.left}" y1="${padding.top + chartHeight}" x2="${svgWidth - padding.right}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
-      ${bars}
-      ${valueLabels}
-      ${axisLabels}
-      ${groupLabels}
-    </svg>
-    <div class="bar-chart-legend">${legend}</div>
-  `;
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      color: ["#1857d8", "#f1683a"],
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) =>
+          params
+            .map(
+              (param) =>
+                `${param.marker} ${escapeHtml(param.seriesName)}: ${escapeHtml(
+                  formatMetric(param.value, kind)
+                )}`
+            )
+            .join("<br>"),
+      },
+      grid: { left: 50, right: 16, top: 24, bottom: 36, containLabel: true },
+      legend: {
+        bottom: 0,
+        textStyle: { fontSize: 11, color: "#42504c" },
+        itemWidth: 12,
+        itemHeight: 12,
+      },
+      xAxis: {
+        type: "category",
+        data: labels,
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+        axisLabel: { color: "#42504c", fontSize: 12, interval: 0 },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: "value",
+        axisLine: { show: false },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        axisLabel: {
+          color: "#71807b",
+          fontSize: 11,
+          formatter: (value) => formatCompact(value, kind),
+        },
+      },
+      series,
+    },
+    true
+  );
 }
 
 function renderCumulativeChart() {
-  const container = $("cumulativeChartContainer");
   if (!state.groups.length) {
-    container.innerHTML = `<div class="empty-state">暂无累计数据</div>`;
+    showEmptyChart("cumulativeChartContainer", "暂无累计数据");
     return;
   }
 
+  const chart = initChart("cumulativeChartContainer");
+  if (!chart) return;
+
   const metricKey = state.cumulativeMetric;
-  const series = metricKey === "both"
-    ? CUMULATIVE_METRICS
-    : CUMULATIVE_METRICS.filter((m) => m.key === metricKey);
+  const metrics =
+    metricKey === "both"
+      ? CUMULATIVE_METRICS
+      : CUMULATIVE_METRICS.filter((m) => m.key === metricKey);
 
   const maxDuration = Math.max(
     ...state.groups.flatMap((group) =>
@@ -1126,174 +1129,85 @@ function renderCumulativeChart() {
   );
   const maxMinutes = Math.min(Math.ceil(maxDuration / 10) * 10, 180);
   const minuteStep = 10;
-
-  const groupSeries = state.groups.map((group, index) => ({
-    label: group.label,
-    color: CHART_COLORS[index % CHART_COLORS.length],
-    points: series.map((s) => ({
-      ...s,
-      values: buildCumulativeSeries(group.sheets, s.key, maxMinutes, minuteStep),
-    })),
-  }));
-
-  const allValues = groupSeries.flatMap((group) =>
-    group.points.flatMap((point) => point.values)
-  );
-  const maxValue = Math.max(...allValues, 1);
-
-  const valuesCount = Math.floor(maxMinutes / minuteStep) + 1;
-
-  const svgWidth = 640;
-  const svgHeight = 320;
-  const padding = { top: 20, right: 20, bottom: 50, left: 60 };
-  const chartWidth = svgWidth - padding.left - padding.right;
-  const chartHeight = svgHeight - padding.top - padding.bottom;
-
-  const xScale = (minute) => padding.left + (minute / maxMinutes) * chartWidth;
-  const yScale = (value) => padding.top + chartHeight - (value / maxValue) * chartHeight;
-
-  let grid = "";
-  for (let i = 0; i <= 5; i++) {
-    const y = padding.top + (chartHeight / 5) * i;
-    grid += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" class="bar-chart-grid" />`;
-  }
-  for (let minute = 0; minute <= maxMinutes; minute += 30) {
-    const x = xScale(minute);
-    grid += `<line x1="${x}" y1="${padding.top}" x2="${x}" y2="${padding.top + chartHeight}" class="bar-chart-grid" />`;
+  const minutes = [];
+  for (let minute = 0; minute <= maxMinutes; minute += minuteStep) {
+    minutes.push(`${minute}′`);
   }
 
-  let areas = "";
-  let paths = "";
-  let dots = "";
-  const allSeriesData = [];
-  groupSeries.forEach((group) => {
-    group.points.forEach((point) => {
-      const coordinates = point.values.map((value, index) => ({
-        x: xScale(index * minuteStep),
-        y: yScale(value),
-        value,
-        minute: index * minuteStep,
-      }));
-      allSeriesData.push({ group, point, coordinates });
-      const lineD = smoothPath(coordinates);
-      const areaD = `${lineD} L ${coordinates[coordinates.length - 1].x} ${padding.top + chartHeight} L ${coordinates[0].x} ${padding.top + chartHeight} Z`;
-      areas += `<path
-        class="cumulative-area"
-        d="${areaD}"
-        fill="${group.color}"
-        fill-opacity="0.12"
-      />`;
-      paths += `<path
-        class="cumulative-path"
-        d="${lineD}"
-        stroke="${group.color}"
-        stroke-width="2.5"
-        ${point.dashed ? 'stroke-dasharray="6 4"' : ""}
-      >
-        <title>${escapeHtml(group.label)} · ${escapeHtml(point.label)}</title>
-      </path>`;
-      coordinates.forEach((coord, index) => {
-        if (index % 3 !== 0) return;
-        dots += `<circle
-          cx="${coord.x}" cy="${coord.y}" r="3"
-          fill="#fff"
-          stroke="${group.color}"
-          stroke-width="1.5"
-        >
-          <title>${escapeHtml(group.label)} · ${escapeHtml(point.label)} · ${coord.minute}′: ${escapeHtml(formatCompact(coord.value, "currency"))}</title>
-        </circle>`;
+  const series = [];
+  state.groups.forEach((group, index) => {
+    const color = CHART_COLORS[index % CHART_COLORS.length];
+    metrics.forEach((metric) => {
+      series.push({
+        name: `${group.label} · ${metric.label}`,
+        type: "line",
+        smooth: true,
+        data: buildCumulativeSeries(group.sheets, metric.key, maxMinutes, minuteStep),
+        symbol: "circle",
+        symbolSize: 4,
+        lineStyle: {
+          width: 2,
+          type: metric.dashed ? "dashed" : "solid",
+          color,
+        },
+        itemStyle: { color },
+        areaStyle: metric.dashed
+          ? undefined
+          : { color, opacity: 0.08 },
       });
     });
   });
 
-  const overlayRect = `<rect class="cumulative-overlay" x="${padding.left}" y="${padding.top}" width="${chartWidth}" height="${chartHeight}" fill="transparent" />`;
-
-  let axisLabels = "";
-  for (let i = 0; i <= 5; i++) {
-    const value = maxValue - (maxValue / 5) * i;
-    const y = padding.top + (chartHeight / 5) * i + 4;
-    axisLabels += `<text x="${padding.left - 8}" y="${y}" class="bar-chart-label" text-anchor="end">${escapeHtml(formatCompact(value, "currency"))}</text>`;
-  }
-  for (let minute = 0; minute <= maxMinutes; minute += 30) {
-    const x = xScale(minute);
-    axisLabels += `<text x="${x}" y="${svgHeight - padding.bottom + 16}" class="bar-chart-label" text-anchor="middle">${minute}′</text>`;
-  }
-
-  const legend = groupSeries
-    .map(
-      (group) => `
-        <span class="bar-chart-legend-item">
-          <svg width="14" height="4" class="bar-chart-legend-swatch" style="display:inline-block">
-            <line x1="0" y1="2" x2="14" y2="2" stroke="${group.color}" stroke-width="2" />
-          </svg>
-          ${escapeHtml(group.label)}
-        </span>
-      `
-    )
-    .join("");
-
-  const lineStyleNote = `
-    <span class="bar-chart-legend-item">
-      <svg width="14" height="4" style="display:inline-block">
-        <line x1="0" y1="2" x2="14" y2="2" stroke="var(--color-muted)" stroke-width="2" />
-      </svg>
-      GMV
-    </span>
-    <span class="bar-chart-legend-item">
-      <svg width="14" height="4" style="display:inline-block">
-        <line x1="0" y1="2" x2="14" y2="2" stroke="var(--color-muted)" stroke-width="2" stroke-dasharray="4 3" />
-      </svg>
-      消耗
-    </span>
-  `;
-
-  container.innerHTML = `
-    <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="累计 GMV 消耗曲线">
-      ${grid}
-      <line x1="${padding.left}" y1="${padding.top}" x2="${padding.left}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
-      <line x1="${padding.left}" y1="${padding.top + chartHeight}" x2="${svgWidth - padding.right}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
-      ${areas}
-      ${paths}
-      ${dots}
-      ${overlayRect}
-      ${axisLabels}
-    </svg>
-    <div class="bar-chart-legend">${legend}${lineStyleNote}</div>
-  `;
-
-  const tooltip = document.createElement("div");
-  tooltip.className = "chart-tooltip";
-  container.appendChild(tooltip);
-
-  const overlay = container.querySelector(".cumulative-overlay");
-  if (overlay) {
-    overlay.addEventListener("mousemove", (event) => {
-      const svg = container.querySelector("svg");
-      const rect = svg.getBoundingClientRect();
-      const mouseX = event.clientX - rect.left;
-      const ratio = Math.min(Math.max((mouseX - padding.left) / chartWidth, 0), 1);
-      const index = Math.round(ratio * (valuesCount - 1));
-      const minute = index * minuteStep;
-      let html = `<div class="chart-tooltip-title">${minute}′</div>`;
-      allSeriesData.forEach(({ group, point, coordinates }) => {
-        const coord = coordinates[index];
-        if (!coord) return;
-        html += `
-          <div class="chart-tooltip-row">
-            <span><span class="chart-tooltip-dot" style="background:${group.color}"></span>${escapeHtml(group.label)} · ${escapeHtml(point.label)}</span>
-            <span>${escapeHtml(formatCompact(coord.value, "currency"))}</span>
-          </div>`;
-      });
-      tooltip.innerHTML = html;
-      tooltip.classList.add("is-visible");
-      const containerRect = container.getBoundingClientRect();
-      const left = event.clientX - containerRect.left + 12;
-      const top = event.clientY - containerRect.top + 12;
-      tooltip.style.left = `${left}px`;
-      tooltip.style.top = `${top}px`;
-    });
-    overlay.addEventListener("mouseleave", () => tooltip.classList.remove("is-visible"));
-  }
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      color: CHART_COLORS,
+      tooltip: {
+        trigger: "axis",
+        formatter: (params) => {
+          const title = params[0]?.axisValue ?? "";
+          const rows = params.map(
+            (param) =>
+              `${param.marker} ${escapeHtml(param.seriesName)}: ${escapeHtml(
+                formatMetric(param.value, "currency")
+              )}`
+          );
+          return `${escapeHtml(title)}<br>${rows.join("<br>")}`;
+        },
+      },
+      grid: { left: 56, right: 16, top: 24, bottom: 40, containLabel: true },
+      legend: {
+        type: "scroll",
+        bottom: 0,
+        textStyle: { fontSize: 10, color: "#42504c" },
+        itemWidth: 12,
+        itemHeight: 8,
+        pageIconColor: "#1857d8",
+        pageTextStyle: { color: "#42504c" },
+      },
+      xAxis: {
+        type: "category",
+        boundaryGap: false,
+        data: minutes,
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+        axisLabel: { color: "#71807b", fontSize: 10, interval: 2 },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+      },
+      yAxis: {
+        type: "value",
+        axisLine: { show: false },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        axisLabel: {
+          color: "#71807b",
+          fontSize: 10,
+          formatter: (value) => formatCompact(value, "currency"),
+        },
+      },
+      series,
+    },
+    true
+  );
 }
 
 function buildCumulativeSeries(sheets, key, maxMinutes, step) {
@@ -1314,9 +1228,8 @@ function buildCumulativeSeries(sheets, key, maxMinutes, step) {
 }
 
 function renderScatterChart() {
-  const container = $("scatterChartContainer");
   if (!state.groups.length) {
-    container.innerHTML = `<div class="empty-state">暂无散点数据</div>`;
+    showEmptyChart("scatterChartContainer", "暂无散点数据");
     return;
   }
 
@@ -1330,120 +1243,111 @@ function renderScatterChart() {
     .filter((point) => point.x > 0 || point.y > 0);
 
   if (!points.length) {
-    container.innerHTML = `<div class="empty-state">暂无有效 ROI / 消耗数据</div>`;
+    showEmptyChart("scatterChartContainer", "暂无有效 ROI / 消耗数据");
     return;
   }
 
-  const maxX = Math.max(...points.map((p) => p.x), 1);
-  const maxY = Math.max(...points.map((p) => p.y), 1);
+  const chart = initChart("scatterChartContainer");
+  if (!chart) return;
+
   const avgX = points.reduce((sum, p) => sum + p.x, 0) / points.length;
   const avgY = points.reduce((sum, p) => sum + p.y, 0) / points.length;
 
-  const svgWidth = 640;
-  const svgHeight = 320;
-  const padding = { top: 20, right: 20, bottom: 50, left: 50 };
-  const chartWidth = svgWidth - padding.left - padding.right;
-  const chartHeight = svgHeight - padding.top - padding.bottom;
+  const series = points.map((point, index) => ({
+    name: point.label,
+    type: "scatter",
+    data: [[point.x, point.y]],
+    symbolSize: 16,
+    itemStyle: {
+      color: point.color,
+      borderColor: "#fff",
+      borderWidth: 2,
+      shadowBlur: 4,
+      shadowColor: "rgba(0,0,0,0.1)",
+    },
+    label: {
+      show: true,
+      formatter: point.label,
+      position: "top",
+      fontSize: 11,
+      color: "#42504c",
+      fontWeight: 700,
+    },
+    markLine:
+      index === 0
+        ? {
+            silent: true,
+            symbol: "none",
+            lineStyle: { width: 1.5 },
+            data: [
+              {
+                xAxis: avgX,
+                lineStyle: { type: "dashed", color: "#f1683a" },
+                label: {
+                  formatter: "平均消耗",
+                  position: "insideStartTop",
+                  color: "#f1683a",
+                  fontSize: 10,
+                },
+              },
+              {
+                yAxis: avgY,
+                lineStyle: { type: "dashed", color: "#1857d8" },
+                label: {
+                  formatter: "平均 ROI",
+                  position: "insideEndTop",
+                  color: "#1857d8",
+                  fontSize: 10,
+                },
+              },
+            ],
+          }
+        : undefined,
+  }));
 
-  const xScale = (value) => padding.left + (value / maxX) * chartWidth;
-  const yScale = (value) => padding.top + chartHeight - (value / maxY) * chartHeight;
-
-  let grid = "";
-  for (let i = 1; i < 5; i++) {
-    const y = padding.top + (chartHeight / 5) * i;
-    grid += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" class="bar-chart-grid" />`;
-  }
-  for (let i = 1; i < 5; i++) {
-    const x = padding.left + (chartWidth / 5) * i;
-    grid += `<line x1="${x}" y1="${padding.top}" x2="${x}" y2="${padding.top + chartHeight}" class="bar-chart-grid" />`;
-  }
-
-  const avgXLine = xScale(avgX);
-  const avgYLine = yScale(avgY);
-
-  const quadrants = `
-    <rect x="${padding.left}" y="${padding.top}" width="${avgXLine - padding.left}" height="${avgYLine - padding.top}" fill="var(--color-primary)" fill-opacity="0.04" />
-    <rect x="${avgXLine}" y="${avgYLine}" width="${svgWidth - padding.right - avgXLine}" height="${padding.top + chartHeight - avgYLine}" fill="var(--color-accent)" fill-opacity="0.04" />
-  `;
-
-  const quadrantLabels = `
-    <text x="${padding.left + 8}" y="${padding.top + 14}" class="quadrant-label">低耗高效</text>
-    <text x="${svgWidth - padding.right - 8}" y="${padding.top + 14}" class="quadrant-label" text-anchor="end">高耗高效</text>
-    <text x="${padding.left + 8}" y="${svgHeight - padding.bottom - 8}" class="quadrant-label">低耗低效</text>
-    <text x="${svgWidth - padding.right - 8}" y="${svgHeight - padding.bottom - 8}" class="quadrant-label" text-anchor="end">高耗低效</text>
-  `;
-
-  const avgLabels = `
-    <text x="${avgXLine + 4}" y="${svgHeight - padding.bottom - 6}" class="bar-chart-label" style="fill:var(--color-accent)">平均消耗</text>
-    <text x="${padding.left + 4}" y="${avgYLine - 6}" class="bar-chart-label" style="fill:var(--color-primary)">平均 ROI</text>
-  `;
-
-  let dots = "";
-  let labels = "";
-  points.forEach((point) => {
-    const x = xScale(point.x);
-    const y = yScale(point.y);
-    dots += `<g class="scatter-dot">
-      <circle cx="${x}" cy="${y}" r="7" fill="${point.color}" stroke="#fff" stroke-width="2" />
-      <circle cx="${x}" cy="${y}" r="3" fill="#fff" />
-      <title>${escapeHtml(point.label)}: 消耗 ${escapeHtml(formatCompact(point.x, "currency"))}, ROI ${escapeHtml(formatCompact(point.y, "multiple"))}</title>
-    </g>`;
-    labels += `<text x="${x}" y="${y - 12}" class="bar-chart-group-label" text-anchor="middle">${escapeHtml(point.label)}</text>`;
-  });
-
-  let axisLabels = "";
-  for (let i = 0; i <= 5; i++) {
-    const value = maxY - (maxY / 5) * i;
-    const y = padding.top + (chartHeight / 5) * i + 4;
-    axisLabels += `<text x="${padding.left - 8}" y="${y}" class="bar-chart-label" text-anchor="end">${escapeHtml(formatCompact(value, "multiple"))}</text>`;
-  }
-  for (let i = 0; i <= 5; i++) {
-    const value = (maxX / 5) * i;
-    const x = padding.left + (chartWidth / 5) * i;
-    axisLabels += `<text x="${x}" y="${svgHeight - padding.bottom + 16}" class="bar-chart-label" text-anchor="middle">${escapeHtml(formatCompact(value, "currency"))}</text>`;
-  }
-
-  container.innerHTML = `
-    <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="ROI vs 消耗散点图">
-      ${quadrants}
-      ${quadrantLabels}
-      ${grid}
-      <line x1="${padding.left}" y1="${padding.top}" x2="${padding.left}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
-      <line x1="${padding.left}" y1="${padding.top + chartHeight}" x2="${svgWidth - padding.right}" y2="${padding.top + chartHeight}" class="bar-chart-axis" />
-      <line x1="${avgXLine}" y1="${padding.top}" x2="${avgXLine}" y2="${padding.top + chartHeight}" stroke="var(--color-accent)" stroke-width="1.5" stroke-dasharray="6 4" />
-      <line x1="${padding.left}" y1="${avgYLine}" x2="${svgWidth - padding.right}" y2="${avgYLine}" stroke="var(--color-primary)" stroke-width="1.5" stroke-dasharray="6 4" />
-      ${avgLabels}
-      ${dots}
-      ${labels}
-      ${axisLabels}
-    </svg>
-    <div class="bar-chart-legend">
-      <span class="bar-chart-legend-item"><svg width="14" height="4" style="display:inline-block"><line x1="0" y1="2" x2="14" y2="2" stroke="var(--color-accent)" stroke-width="2" stroke-dasharray="4 3" /></svg> 平均消耗</span>
-      <span class="bar-chart-legend-item"><svg width="14" height="4" style="display:inline-block"><line x1="0" y1="2" x2="14" y2="2" stroke="var(--color-primary)" stroke-width="2" stroke-dasharray="4 3" /></svg> 平均 ROI</span>
-    </div>
-  `;
-}
-
-function donutSegment(cx, cy, outer, inner, startAngle, endAngle) {
-  const x1 = cx + outer * Math.cos(startAngle);
-  const y1 = cy + outer * Math.sin(startAngle);
-  const x2 = cx + outer * Math.cos(endAngle);
-  const y2 = cy + outer * Math.sin(endAngle);
-  const x3 = cx + inner * Math.cos(endAngle);
-  const y3 = cy + inner * Math.sin(endAngle);
-  const x4 = cx + inner * Math.cos(startAngle);
-  const y4 = cy + inner * Math.sin(startAngle);
-  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
-  return `M ${x1} ${y1} A ${outer} ${outer} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${inner} ${inner} 0 ${largeArc} 0 ${x4} ${y4} Z`;
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      color: CHART_COLORS,
+      tooltip: {
+        trigger: "item",
+        formatter: (params) =>
+          `${escapeHtml(params.seriesName)}<br>` +
+          `消耗：${escapeHtml(formatMetric(params.value[0], "currency"))}<br>` +
+          `ROI：${escapeHtml(formatMetric(params.value[1], "multiple"))}`,
+      },
+      grid: { left: 50, right: 16, top: 32, bottom: 32, containLabel: true },
+      xAxis: {
+        type: "value",
+        name: "消耗",
+        nameTextStyle: { color: "#71807b", fontSize: 11 },
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        axisLabel: {
+          color: "#71807b",
+          fontSize: 10,
+          formatter: (value) => formatCompact(value, "currency"),
+        },
+      },
+      yAxis: {
+        type: "value",
+        name: "ROI",
+        nameTextStyle: { color: "#71807b", fontSize: 11 },
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        axisLabel: {
+          color: "#71807b",
+          fontSize: 10,
+          formatter: (value) => formatCompact(value, "multiple"),
+        },
+      },
+      series,
+    },
+    true
+  );
 }
 
 function renderRadarChart() {
-  const container = $("radarChartContainer");
-  if (!state.groups.length) {
-    container.innerHTML = `<div class="empty-state">暂无雷达数据</div>`;
-    return;
-  }
-
   const isDaily = state.templateId === "daily";
   $("radarChartTitle").textContent = isDaily
     ? "主播贡献与风险"
@@ -1453,200 +1357,182 @@ function renderRadarChart() {
     : "显示净成交 Top 5 组";
 
   if (isDaily) {
-    renderDailyRadar(container);
+    renderDailyRadar();
   } else {
-    renderAbilityRadar(container);
+    renderAbilityRadar();
   }
 }
 
-function renderDailyRadar(container) {
+function renderDailyRadar() {
+  if (!state.groups.length) {
+    showEmptyChart("radarChartContainer", "暂无雷达数据");
+    return;
+  }
+
+  const chart = initChart("radarChartContainer");
+  if (!chart) return;
+
   const groups = [...state.groups].sort(
     (a, b) => (b.netRevenue || 0) - (a.netRevenue || 0)
   );
-  const totalNet = groups.reduce((sum, group) => sum + (group.netRevenue || 0), 0) || 1;
+  const totalNet =
+    groups.reduce((sum, group) => sum + (group.netRevenue || 0), 0) || 1;
   const topGroups = groups.slice(0, 5);
   const othersValue = groups
     .slice(5)
     .reduce((sum, group) => sum + (group.netRevenue || 0), 0);
 
-  const donutData = topGroups.map((group, index) => ({
-    label: group.label,
+  const pieData = topGroups.map((group, index) => ({
     value: group.netRevenue || 0,
-    color: CHART_COLORS[index % CHART_COLORS.length],
+    name: group.label,
+    itemStyle: { color: CHART_COLORS[index % CHART_COLORS.length] },
   }));
   if (othersValue > 0) {
-    donutData.push({
-      label: "其他",
-      value: othersValue,
-      color: "var(--color-muted)",
-    });
+    pieData.push({ value: othersValue, name: "其他", itemStyle: { color: "#71807b" } });
   }
-
-  const svgWidth = 640;
-  const svgHeight = 320;
-  const centerX = 170;
-  const centerY = 160;
-  const outerR = 110;
-  const innerR = 64;
-
-  let startAngle = -Math.PI / 2;
-  let paths = "";
-  donutData.forEach((slice) => {
-    const angle = (slice.value / totalNet) * Math.PI * 2;
-    const endAngle = startAngle + angle;
-    paths += `<path
-      d="${donutSegment(centerX, centerY, outerR, innerR, startAngle, endAngle)}"
-      fill="${slice.color}"
-      stroke="#fff"
-      stroke-width="2"
-    >
-      <title>${escapeHtml(slice.label)}: ${escapeHtml(formatMetric(slice.value, "currency"))} (${escapeHtml(formatMetric((slice.value / totalNet) * 100, "ratio"))})</title>
-    </path>`;
-    startAngle = endAngle;
-  });
-
-  const centerText = `
-    <text x="${centerX}" y="${centerY - 4}" text-anchor="middle" class="radar-center-label">净成交</text>
-    <text x="${centerX}" y="${centerY + 18}" text-anchor="middle" class="radar-center-value">${escapeHtml(formatCompact(totalNet, "currency"))}</text>
-  `;
 
   const refundGroups = groups
     .filter((group) => (group.returnRate || 0) > 0)
     .sort((a, b) => (b.returnRate || 0) - (a.returnRate || 0))
     .slice(0, 6);
-  const maxRefund = Math.max(...refundGroups.map((group) => group.returnRate || 0), 1);
+  const maxRefund = Math.max(
+    ...refundGroups.map((group) => group.returnRate || 0),
+    1
+  );
 
-  const barAreaX = 330;
-  const barAreaY = 52;
-  const barAreaW = 240;
-  const barH = 26;
-  const barGap = 10;
-  let bars = "";
-  refundGroups.forEach((group, index) => {
-    const y = barAreaY + index * (barH + barGap);
-    const w = Math.max(((group.returnRate || 0) / maxRefund) * barAreaW, 2);
-    const color =
-      (group.returnRate || 0) > 15 ? "var(--color-danger)" : "var(--color-warning)";
-    bars += `
-      <text x="${barAreaX - 8}" y="${y + 16}" class="bar-chart-group-label" text-anchor="end">${escapeHtml(group.label)}</text>
-      <rect x="${barAreaX}" y="${y + 4}" width="${w}" height="${barH - 8}" rx="4" fill="${color}" />
-      <text x="${barAreaX + w + 6}" y="${y + 16}" class="bar-chart-label">${escapeHtml(formatMetric(group.returnRate, "ratio"))}</text>
-    `;
-  });
-
-  const refundTitle = `
-    <text x="${barAreaX}" y="${barAreaY - 14}" class="bar-chart-group-label" text-anchor="start">退款率排行</text>
-  `;
-
-  container.innerHTML = `
-    <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart" role="img" aria-label="主播贡献与风险">
-      ${paths}
-      ${centerText}
-      ${refundTitle}
-      ${bars}
-    </svg>
-  `;
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      tooltip: {
+        trigger: "item",
+        formatter: (params) => {
+          if (params.seriesType === "pie") {
+            return `${escapeHtml(params.name)}: ${escapeHtml(
+              formatMetric(params.value, "currency")
+            )} (${escapeHtml(formatMetric(params.percent, "ratio"))})`;
+          }
+          return `${escapeHtml(params.name)}: ${escapeHtml(
+            formatMetric(params.value, "ratio")
+          )}`;
+        },
+      },
+      legend: { show: false },
+      grid: [{ left: "52%", top: "16%", right: "6%", bottom: "10%" }],
+      xAxis: [
+        {
+          type: "value",
+          gridIndex: 0,
+          show: false,
+          max: maxRefund * 1.15,
+        },
+      ],
+      yAxis: [
+        {
+          type: "category",
+          gridIndex: 0,
+          data: refundGroups.map((group) => group.label),
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { fontSize: 11, color: "#42504c" },
+        },
+      ],
+      series: [
+        {
+          name: "净成交占比",
+          type: "pie",
+          radius: ["40%", "65%"],
+          center: ["26%", "50%"],
+          data: pieData,
+          label: {
+            show: true,
+            formatter: "{b}\n{d}%",
+            fontSize: 10,
+            color: "#42504c",
+          },
+          labelLine: { length: 8, length2: 6 },
+        },
+        {
+          name: "退款率排行",
+          type: "bar",
+          xAxisIndex: 0,
+          yAxisIndex: 0,
+          data: refundGroups.map((group) => ({
+            value: group.returnRate || 0,
+            itemStyle: {
+              color: (group.returnRate || 0) > 15 ? "#b73a3a" : "#9a6700",
+            },
+          })),
+          barWidth: 14,
+          label: {
+            show: true,
+            position: "right",
+            formatter: "{c}%",
+            fontSize: 10,
+            color: "#42504c",
+          },
+        },
+      ],
+    },
+    true
+  );
 }
 
-function renderAbilityRadar(container) {
+function renderAbilityRadar() {
+  if (!state.groups.length) {
+    showEmptyChart("radarChartContainer", "暂无雷达数据");
+    return;
+  }
+
+  const chart = initChart("radarChartContainer");
+  if (!chart) return;
+
   const topGroups = [...state.groups]
     .sort((a, b) => (b.netRevenue || 0) - (a.netRevenue || 0))
     .slice(0, 5);
 
-  const dimensionCount = RADAR_DIMENSIONS.length;
-  const rawValues = {};
-  for (const dimension of RADAR_DIMENSIONS) {
-    const values = topGroups.map((group) => group[dimension.key] ?? 0);
-    const max = Math.max(...values, 0.0001);
-    rawValues[dimension.key] = { max };
-  }
+  const indicator = RADAR_DIMENSIONS.map((dimension) => ({
+    name: dimension.label,
+    max: Math.max(...topGroups.map((group) => group[dimension.key] ?? 0), 0.0001),
+  }));
 
-  const svgWidth = 420;
-  const svgHeight = 360;
-  const centerX = svgWidth / 2;
-  const centerY = svgHeight / 2 - 10;
-  const radius = 120;
+  const seriesData = topGroups.map((group, index) => ({
+    value: RADAR_DIMENSIONS.map((dimension) => group[dimension.key] ?? 0),
+    name: group.label,
+    itemStyle: { color: CHART_COLORS[index % CHART_COLORS.length] },
+    areaStyle: { opacity: 0.12 },
+    lineStyle: { width: 2 },
+    symbol: "circle",
+    symbolSize: 4,
+  }));
 
-  const angleFor = (index) => (Math.PI * 2 * index) / dimensionCount - Math.PI / 2;
-  const pointFor = (index, value, max) => {
-    const angle = angleFor(index);
-    const distance = (value / max) * radius;
-    return {
-      x: centerX + Math.cos(angle) * distance,
-      y: centerY + Math.sin(angle) * distance,
-    };
-  };
-
-  let grid = "";
-  for (let level = 1; level <= 4; level++) {
-    const points = [];
-    for (let i = 0; i < dimensionCount; i++) {
-      const p = pointFor(i, level / 4, 1);
-      points.push(`${p.x},${p.y}`);
-    }
-    grid += `<polygon class="radar-grid-level" points="${points.join(" ")}" />`;
-  }
-
-  for (let i = 0; i < dimensionCount; i++) {
-    const p = pointFor(i, 1, 1);
-    grid += `<line x1="${centerX}" y1="${centerY}" x2="${p.x}" y2="${p.y}" stroke="var(--color-border)" stroke-width="1" />`;
-  }
-
-  let axisLabels = "";
-  for (let i = 0; i < dimensionCount; i++) {
-    const angle = angleFor(i);
-    const labelRadius = radius + 22;
-    const x = centerX + Math.cos(angle) * labelRadius;
-    const y = centerY + Math.sin(angle) * labelRadius;
-    const anchor =
-      Math.abs(Math.cos(angle)) < 0.1 ? "middle" : Math.cos(angle) > 0 ? "start" : "end";
-    axisLabels += `<text x="${x}" y="${y + 4}" class="bar-chart-group-label" text-anchor="${anchor}">${escapeHtml(RADAR_DIMENSIONS[i].label)}</text>`;
-  }
-
-  let polygons = "";
-  let vertexDots = "";
-  topGroups.forEach((group, groupIndex) => {
-    const color = CHART_COLORS[groupIndex % CHART_COLORS.length];
-    const points = [];
-    for (let i = 0; i < dimensionCount; i++) {
-      const dimension = RADAR_DIMENSIONS[i];
-      const value = group[dimension.key] ?? 0;
-      const p = pointFor(i, value, rawValues[dimension.key].max);
-      points.push(`${p.x},${p.y}`);
-      vertexDots += `<circle cx="${p.x}" cy="${p.y}" r="3" fill="#fff" stroke="${color}" stroke-width="1.5" />`;
-    }
-    polygons += `<polygon
-      points="${points.join(" ")}"
-      fill="${color}"
-      fill-opacity="0.12"
-      stroke="${color}"
-      stroke-width="2"
-      stroke-linejoin="round"
-    >
-      <title>${escapeHtml(group.label)}</title>
-    </polygon>`;
-  });
-
-  const legend = topGroups
-    .map(
-      (group, index) => `
-        <span class="bar-chart-legend-item">
-          <span class="bar-chart-legend-swatch" style="background:${CHART_COLORS[index % CHART_COLORS.length]}"></span>
-          ${escapeHtml(group.label)}
-        </span>
-      `
-    )
-    .join("");
-
-  container.innerHTML = `
-    <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="bar-chart radar-chart" role="img" aria-label="综合能力雷达图">
-      ${grid}
-      ${polygons}
-      ${vertexDots}
-      ${axisLabels}
-    </svg>
-    <div class="bar-chart-legend">${legend}</div>
-  `;
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      color: CHART_COLORS,
+      tooltip: {},
+      legend: {
+        bottom: 0,
+        textStyle: { fontSize: 11, color: "#42504c" },
+        itemWidth: 10,
+        itemHeight: 10,
+      },
+      radar: {
+        indicator,
+        radius: "58%",
+        center: ["50%", "46%"],
+        axisName: { color: "#42504c", fontSize: 11 },
+        splitArea: {
+          areaStyle: {
+            color: ["#f7f6f1", "#ffffff"],
+          },
+        },
+        splitLine: { lineStyle: { color: "#d7d4ca" } },
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+      },
+      series: [{ type: "radar", data: seriesData }],
+    },
+    true
+  );
 }
 
 function formatCompact(value, kind) {
