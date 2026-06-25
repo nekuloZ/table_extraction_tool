@@ -21,8 +21,8 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="templateTabs"/);
   assert.match(html, /id="paramForm"/);
   assert.match(html, /id="groupsContainer"/);
-  assert.match(html, /id="chartContainer"/);
-  assert.match(html, /id="cumulativeChartContainer"/);
+  assert.match(html, /id="funnelChartContainer"/);
+  assert.match(html, /id="deviationChartContainer"/);
   assert.match(html, /id="scatterChartContainer"/);
   assert.match(html, /id="radarChartContainer"/);
   assert.match(html, /id="generateImageButton"/);
@@ -40,8 +40,8 @@ test("数据对比页内置四种模板配置", () => {
 });
 
 test("数据对比页包含四种图表渲染入口", () => {
-  assert.match(comparisonJs, /function renderChart\(/);
-  assert.match(comparisonJs, /function renderCumulativeChart\(/);
+  assert.match(comparisonJs, /function renderFunnelChart\(/);
+  assert.match(comparisonJs, /function renderDeviationChart\(/);
   assert.match(comparisonJs, /function renderScatterChart\(/);
   assert.match(comparisonJs, /function renderRadarChart\(/);
   assert.match(comparisonJs, /RADAR_DIMENSIONS/);

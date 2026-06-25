@@ -63,7 +63,18 @@ function createApp({
     "..",
     "comparison.html"
   );
+  const echartsPath = path.resolve(
+    __dirname,
+    "..",
+    "node_modules",
+    "echarts",
+    "dist",
+    "echarts.min.js"
+  );
   app.use(express.static(publicDir));
+  app.get("/echarts.min.js", (req, res) => {
+    res.sendFile(echartsPath, { dotfiles: "allow" });
+  });
   app.get("/", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
   });

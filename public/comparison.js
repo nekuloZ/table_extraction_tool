@@ -44,6 +44,17 @@ const CUMULATIVE_METRICS = [
   { key: "qianchuanSpend", label: "消耗", dashed: true },
 ];
 
+const HOURLY_METRICS = [
+  { key: "hourlyGmv", label: "每小时 GMV" },
+  { key: "hourlyNetRevenue", label: "每小时净成交" },
+  { key: "hourlySpend", label: "每小时消耗" },
+];
+
+const DEVIATION_MODES = [
+  { key: "cumulative", label: "累计曲线" },
+  { key: "hourly", label: "每小时均值" },
+];
+
 const RADAR_DIMENSIONS = [
   { key: "hourlyExposure", label: "流量能力" },
   { key: "viewConversionRate", label: "转化能力" },
@@ -135,8 +146,7 @@ const state = {
   loading: false,
   groups: [],
   totals: null,
-  chartMetric: "netRevenue+qianchuanSpend",
-  cumulativeMetric: "both",
+  deviationMode: "cumulative",
   renderMode: false,
 };
 
@@ -242,12 +252,10 @@ function init() {
   if (state.renderMode) {
     applyRenderParams(url.searchParams);
   }
-  state.chartMetric = "netRevenue+qianchuanSpend";
-  state.cumulativeMetric = "both";
+  state.deviationMode = "cumulative";
   renderTemplateTabs();
   renderParamForm();
-  renderChartMetricSelector();
-  renderCumulativeMetricSelector();
+  renderDeviationModeSelector();
   applyLayoutClass();
   bindEvents();
   window.addEventListener("resize", () => {
@@ -279,7 +287,8 @@ function buildDefaultParams(template) {
   const today = shanghaiDate();
   for (const field of template.params) {
     if (field.type === "date") {
-      params[field.id] = today;
+      // 日报模板默认展示前一天数据
+      params[field.id] = template.id === "daily" ? addDays(today, -1) : today;
     } else if (field.id === "endDate") {
       params[field.id] = today;
     } else if (field.id === "startDate") {
@@ -394,33 +403,15 @@ function renderParamField(field, value) {
   `;
 }
 
-function renderChartMetricSelector() {
-  const container = $("chartMetricSelector");
-  container.innerHTML = CHART_METRICS.map(
-    (metric) => `
-      <button
-        type="button"
-        class="chart-metric-button ${metric.key === state.chartMetric ? "is-active" : ""}"
-        data-metric="${metric.key}"
-      >${escapeHtml(metric.label)}</button>
-    `
-  ).join("");
-}
-
-function renderCumulativeMetricSelector() {
-  const container = $("cumulativeMetricSelector");
+function renderDeviationModeSelector() {
+  const container = $("deviationMetricSelector");
   if (!container) return;
-  const options = [
-    { key: "both", label: "GMV + 消耗" },
-    { key: "liveRevenue", label: "GMV" },
-    { key: "qianchuanSpend", label: "消耗" },
-  ];
-  container.innerHTML = options.map(
+  container.innerHTML = DEVIATION_MODES.map(
     (option) => `
       <button
         type="button"
-        class="chart-metric-button ${option.key === state.cumulativeMetric ? "is-active" : ""}"
-        data-cumulative="${option.key}"
+        class="chart-metric-button ${option.key === state.deviationMode ? "is-active" : ""}"
+        data-deviation-mode="${option.key}"
       >${escapeHtml(option.label)}</button>
     `
   ).join("");
@@ -432,32 +423,22 @@ function bindEvents() {
     if (!tab) return;
     state.templateId = tab.dataset.template;
     state.params = buildDefaultParams(getTemplate());
-    state.chartMetric = "netRevenue+qianchuanSpend";
-    state.cumulativeMetric = "both";
+    state.deviationMode = "cumulative";
     renderTemplateTabs();
     renderParamForm();
-    renderChartMetricSelector();
-    renderCumulativeMetricSelector();
+    renderDeviationModeSelector();
     applyLayoutClass();
     runComparison();
   });
 
-  $("chartMetricSelector").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-metric]");
-    if (!button) return;
-    state.chartMetric = button.dataset.metric;
-    renderChartMetricSelector();
-    renderChart();
-  });
-
-  const cumulativeSelector = $("cumulativeMetricSelector");
-  if (cumulativeSelector) {
-    cumulativeSelector.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-cumulative]");
+  const deviationSelector = $("deviationMetricSelector");
+  if (deviationSelector) {
+    deviationSelector.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-deviation-mode]");
       if (!button) return;
-      state.cumulativeMetric = button.dataset.cumulative;
-      renderCumulativeMetricSelector();
-      renderCumulativeChart();
+      state.deviationMode = button.dataset.deviationMode;
+      renderDeviationModeSelector();
+      renderDeviationChart();
     });
   }
 
@@ -641,10 +622,10 @@ function computeAndRender() {
 
   renderTotalCard();
   renderGroups();
-  renderChart();
-  renderCumulativeChart();
-  renderScatterChart();
+  renderFunnelChart();
   renderRadarChart();
+  renderScatterChart();
+  renderDeviationChart();
 }
 
 function filterSheets(sheets, template, params) {
@@ -799,12 +780,12 @@ function renderTotalCard() {
     return;
   }
   section.hidden = false;
-  $("totalCardTitle").textContent = `${state.params.date} ${state.params.roomName || ""} 合计`;
+  $("totalCardTitle").textContent = `${state.params.date} ${state.params.roomName || ""} 昨日合计`;
 
   const primary = [
-    { key: "liveRevenue", label: "今日总 GMV" },
-    { key: "netRevenue", label: "今日净成交" },
-    { key: "qianchuanSpend", label: "今日消耗" },
+    { key: "liveRevenue", label: "昨日总 GMV" },
+    { key: "netRevenue", label: "昨日净成交" },
+    { key: "qianchuanSpend", label: "昨日消耗" },
     { key: "netRevenueRoi", label: "整体 ROI" },
   ];
 
@@ -1019,107 +1000,94 @@ function smoothPath(points) {
   return d;
 }
 
-function renderChart() {
+function renderFunnelChart() {
   if (!state.groups.length) {
-    showEmptyChart("chartContainer", "暂无图表数据");
+    showEmptyChart("funnelChartContainer", "暂无漏斗数据");
     return;
   }
 
-  const chart = initChart("chartContainer");
+  const chart = initChart("funnelChartContainer");
   if (!chart) return;
 
-  const metricKey = state.chartMetric;
-  const dual = metricKey === "netRevenue+qianchuanSpend";
-  const labels = state.groups.map((group) => group.label);
-  const kind = dual ? "currency" : metricKind(metricKey);
+  const totals = state.groups.reduce(
+    (acc, group) => {
+      acc.exposureCount += group.exposureCount || 0;
+      acc.cumulativeViewers += group.cumulativeViewers || 0;
+      acc.dealPeople += group.dealPeople || 0;
+      acc.netRevenue += group.netRevenue || 0;
+      return acc;
+    },
+    { exposureCount: 0, cumulativeViewers: 0, dealPeople: 0, netRevenue: 0 }
+  );
 
-  const series = [];
-  if (dual) {
-    series.push({
-      name: "净成交",
-      type: "bar",
-      data: state.groups.map((group) => group.netRevenue || 0),
-      itemStyle: { color: "#1857d8", borderRadius: [3, 3, 0, 0] },
-      barMaxWidth: 40,
-    });
-    series.push({
-      name: "消耗",
-      type: "bar",
-      data: state.groups.map((group) => group.qianchuanSpend || 0),
-      itemStyle: { color: "#f1683a", borderRadius: [3, 3, 0, 0] },
-      barMaxWidth: 40,
-    });
-  } else {
-    series.push({
-      name: metricMeta[metricKey]?.label || metricKey,
-      type: "bar",
-      data: state.groups.map((group) => group[metricKey] || 0),
-      itemStyle: { color: "#1857d8", borderRadius: [3, 3, 0, 0] },
-      barMaxWidth: 48,
-    });
-  }
+  const data = [
+    { value: totals.exposureCount, name: "曝光次数" },
+    { value: totals.cumulativeViewers, name: "累计观看" },
+    { value: totals.dealPeople, name: "成交人数" },
+    { value: totals.netRevenue, name: "净成交金额" },
+  ];
 
   chart.setOption(
     {
       animation: chartAnimation(),
-      color: ["#1857d8", "#f1683a"],
       tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
+        trigger: "item",
         formatter: (params) =>
-          params
-            .map(
-              (param) =>
-                `${param.marker} ${escapeHtml(param.seriesName)}: ${escapeHtml(
-                  formatMetric(param.value, kind)
-                )}`
-            )
-            .join("<br>"),
+          `${escapeHtml(params.name)}: ${escapeHtml(
+            formatMetric(params.value, params.name === "净成交金额" ? "currency" : "counter")
+          )}`,
       },
-      grid: { left: 50, right: 16, top: 24, bottom: 36, containLabel: true },
-      legend: {
-        bottom: 0,
-        textStyle: { fontSize: 11, color: "#42504c" },
-        itemWidth: 12,
-        itemHeight: 12,
-      },
-      xAxis: {
-        type: "category",
-        data: labels,
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        axisLabel: { color: "#42504c", fontSize: 12, interval: 0 },
-        axisTick: { show: false },
-      },
-      yAxis: {
-        type: "value",
-        axisLine: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-        axisLabel: {
-          color: "#71807b",
-          fontSize: 11,
-          formatter: (value) => formatCompact(value, kind),
+      color: ["#1857d8", "#13795b", "#b57509", "#f1683a"],
+      series: [
+        {
+          name: "转化漏斗",
+          type: "funnel",
+          left: "10%",
+          top: 20,
+          bottom: 20,
+          width: "80%",
+          min: 0,
+          max: totals.exposureCount || 1,
+          minSize: "0%",
+          maxSize: "100%",
+          sort: "descending",
+          gap: 2,
+          label: {
+            show: true,
+            position: "inside",
+            formatter: "{b}: {c}",
+            fontSize: 11,
+            color: "#fff",
+          },
+          labelLine: { length: 10, lineStyle: { width: 1, type: "solid" } },
+          itemStyle: { borderColor: "#fff", borderWidth: 1 },
+          emphasis: { label: { fontSize: 12 } },
+          data,
         },
-      },
-      series,
+      ],
     },
     true
   );
 }
 
-function renderCumulativeChart() {
+function renderDeviationChart() {
   if (!state.groups.length) {
-    showEmptyChart("cumulativeChartContainer", "暂无累计数据");
+    showEmptyChart("deviationChartContainer", "暂无偏差数据");
     return;
   }
 
-  const chart = initChart("cumulativeChartContainer");
+  if (state.deviationMode === "hourly") {
+    renderHourlyDeviationChart();
+  } else {
+    renderCumulativeDeviationChart();
+  }
+}
+
+function renderCumulativeDeviationChart() {
+  const chart = initChart("deviationChartContainer");
   if (!chart) return;
 
-  const metricKey = state.cumulativeMetric;
-  const metrics =
-    metricKey === "both"
-      ? CUMULATIVE_METRICS
-      : CUMULATIVE_METRICS.filter((m) => m.key === metricKey);
+  const metrics = CUMULATIVE_METRICS;
 
   const maxDuration = Math.max(
     ...state.groups.flatMap((group) =>
@@ -1201,6 +1169,68 @@ function renderCumulativeChart() {
         axisLabel: {
           color: "#71807b",
           fontSize: 10,
+          formatter: (value) => formatCompact(value, "currency"),
+        },
+      },
+      series,
+    },
+    true
+  );
+}
+
+function renderHourlyDeviationChart() {
+  const chart = initChart("deviationChartContainer");
+  if (!chart) return;
+
+  const labels = state.groups.map((group) => group.label);
+  const metrics = HOURLY_METRICS;
+
+  const series = metrics.map((metric) => ({
+    name: metric.label,
+    type: "bar",
+    data: state.groups.map((group) => group[metric.key] || 0),
+    itemStyle: { borderRadius: [3, 3, 0, 0] },
+    barMaxWidth: 24,
+  }));
+
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      color: ["#1857d8", "#13795b", "#f1683a"],
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) =>
+          params
+            .map(
+              (param) =>
+                `${param.marker} ${escapeHtml(param.seriesName)}: ${escapeHtml(
+                  formatMetric(param.value, "currency")
+                )}`
+            )
+            .join("<br>"),
+      },
+      grid: { left: 50, right: 16, top: 24, bottom: 40, containLabel: true },
+      legend: {
+        bottom: 0,
+        textStyle: { fontSize: 11, color: "#42504c" },
+        itemWidth: 12,
+        itemHeight: 12,
+      },
+      xAxis: {
+        type: "category",
+        data: labels,
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+        axisLabel: { color: "#42504c", fontSize: 12, interval: 0 },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: "value",
+        axisLine: { show: false },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        axisLabel: {
+          color: "#71807b",
+          fontSize: 11,
           formatter: (value) => formatCompact(value, "currency"),
         },
       },
@@ -1348,19 +1378,9 @@ function renderScatterChart() {
 }
 
 function renderRadarChart() {
-  const isDaily = state.templateId === "daily";
-  $("radarChartTitle").textContent = isDaily
-    ? "主播贡献与风险"
-    : "综合能力画像";
-  $("radarChartNote").textContent = isDaily
-    ? "净成交占比 / 退款率排行"
-    : "显示净成交 Top 5 组";
-
-  if (isDaily) {
-    renderDailyRadar();
-  } else {
-    renderAbilityRadar();
-  }
+  $("radarChartTitle").textContent = "综合能力画像";
+  $("radarChartNote").textContent = "显示净成交 Top 5 组";
+  renderAbilityRadar();
 }
 
 function renderDailyRadar() {

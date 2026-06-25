@@ -103,29 +103,28 @@
             </div>
           </section>
 
-          <section class="chart-section" aria-labelledby="chartTitle">
+          <section class="chart-section" aria-labelledby="funnelChartTitle">
             <div class="chart-heading">
               <div>
-                <p class="eyebrow">可视化</p>
-                <h2 id="chartTitle">指标条形对比图</h2>
+                <p class="eyebrow">转化漏斗</p>
+                <h2 id="funnelChartTitle">漏斗图：曝光到成交</h2>
               </div>
-              <div id="chartMetricSelector" class="chart-metric-selector" role="group" aria-label="切换图表指标"></div>
             </div>
-            <div id="chartContainer" class="chart-container">
-              <div class="empty-state">暂无图表数据</div>
+            <div id="funnelChartContainer" class="chart-container">
+              <div class="empty-state">暂无漏斗数据</div>
             </div>
           </section>
 
-          <section class="chart-section" aria-labelledby="cumulativeChartTitle">
+          <section class="chart-section" aria-labelledby="radarChartTitle">
             <div class="chart-heading">
               <div>
-                <p class="eyebrow">累计趋势</p>
-                <h2 id="cumulativeChartTitle">累计 GMV / 消耗曲线</h2>
+                <p class="eyebrow">综合能力</p>
+                <h2 id="radarChartTitle">雷达图：综合能力画像</h2>
               </div>
-              <div id="cumulativeMetricSelector" class="chart-metric-selector" role="group" aria-label="切换累计曲线指标"></div>
+              <span id="radarChartNote" class="group-card-meta">显示净成交 Top 5 组</span>
             </div>
-            <div id="cumulativeChartContainer" class="chart-container">
-              <div class="empty-state">暂无累计数据</div>
+            <div id="radarChartContainer" class="chart-container">
+              <div class="empty-state">暂无雷达数据</div>
             </div>
           </section>
 
@@ -141,16 +140,16 @@
             </div>
           </section>
 
-          <section class="chart-section" aria-labelledby="radarChartTitle">
+          <section class="chart-section" aria-labelledby="deviationChartTitle">
             <div class="chart-heading">
               <div>
-                <p class="eyebrow">综合能力</p>
-                <h2 id="radarChartTitle">雷达图：综合能力画像</h2>
+                <p class="eyebrow">节奏与效率</p>
+                <h2 id="deviationChartTitle">偏差图：累计曲线 / 每小时均值</h2>
               </div>
-              <span id="radarChartNote" class="group-card-meta">显示净成交 Top 5 组</span>
+              <div id="deviationMetricSelector" class="chart-metric-selector" role="group" aria-label="切换偏差图视图"></div>
             </div>
-            <div id="radarChartContainer" class="chart-container">
-              <div class="empty-state">暂无雷达数据</div>
+            <div id="deviationChartContainer" class="chart-container">
+              <div class="empty-state">暂无偏差数据</div>
             </div>
           </section>
         </main>
