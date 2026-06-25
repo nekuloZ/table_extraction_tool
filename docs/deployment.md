@@ -1,0 +1,281 @@
+---
+title: 直播运营工作台部署与回滚
+date: 2026-06-25
+tags:
+  - deployment
+  - operations
+---
+
+# 直播运营工作台部署与回滚
+
+本文档适用于 VPS `159.75.92.235` 上的直播运营工作台。
+
+## 一、禁止事项
+
+> [!danger] 不得执行
+> - 不得执行 `rm -rf /opt/table-extraction`。
+> - 不得删除 `/opt/table-extraction-shared`。
+> - 不得执行 `docker compose down -v`。
+> - 不得删除 `table-extraction_table_extraction_postgres` 数据卷。
+> - 不得把 `.env`、API Token 或 Secret 提交到 Git、打包上传或粘贴到公开聊天。
+
+代码可以重新部署，以下内容不能随代码一起删除：
+
+- `/opt/table-extraction-shared/.env`：生产环境配置灾备。
+- `/opt/table-extraction-backups/`：数据库备份。
+- Docker volume `table-extraction_table_extraction_postgres`：PostgreSQL 数据。
+- `R2_ENCRYPTION_KEY`：历史截图解密密钥，必须长期保留原值。
+
+## 二、服务器目录
+
+```text
+/opt/
+├─ table-extraction/                 # 当前旧版运行目录，保留
+├─ table-extraction-current -> ...   # 当前 release 软链接
+├─ table-extraction-releases/        # 每次部署一个新目录
+│  └─ <git-commit>/
+├─ table-extraction-shared/
+│  └─ .env                           # root:root，权限 600
+└─ table-extraction-backups/
+   └─ database-YYYYMMDD-HHMMSS.sql.gz
+```
+
+以后发布新版本时，只创建新的 release，不覆盖或删除旧 release。
+
+## 三、部署前检查
+
+在本地项目目录执行：
+
+```powershell
+npm test
+git status --short
+git log -1 --oneline
+```
+
+要求：
+
+- 测试全部通过。
+- 确认待部署 commit 正确。
+- `.env` 不得出现在 Git 状态或归档文件中。
+
+生成只包含 Git 已跟踪文件的发布包：
+
+```powershell
+$commit = git rev-parse --short HEAD
+git archive --format=tar --output ".runtime/table-extraction-$commit.tar" HEAD
+```
+
+上传到 VPS：
+
+```powershell
+scp -i "$HOME\.ssh\openclaw.pem" `
+  ".runtime/table-extraction-$commit.tar" `
+  "ubuntu@159.75.92.235:/tmp/"
+```
+
+## 四、部署前备份
+
+登录 VPS：
+
+```powershell
+ssh -i "$HOME\.ssh\openclaw.pem" ubuntu@159.75.92.235
+```
+
+确认生产配置灾备存在：
+
+```bash
+sudo test -s /opt/table-extraction-shared/.env
+sudo stat -c '%U:%G %a %n' /opt/table-extraction-shared/.env
+```
+
+预期权限：
+
+```text
+root:root 600 /opt/table-extraction-shared/.env
+```
+
+创建数据库备份：
+
+```bash
+sudo bash -c '
+  set -a
+  source /opt/table-extraction-shared/.env
+  set +a
+
+  stamp=$(date +%Y%m%d-%H%M%S)
+  backup="/opt/table-extraction-backups/database-$stamp.sql.gz"
+
+  docker exec table-extraction-db-1 \
+    pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" \
+    | gzip >"$backup"
+
+  chmod 600 "$backup"
+  gzip -t "$backup"
+  test "$(stat -c %s "$backup")" -gt 1024
+  echo "$backup"
+'
+```
+
+所有检查通过后才能继续部署。
+
+## 五、安全发布
+
+```bash
+commit="<本次 Git commit>"
+archive="/tmp/table-extraction-$commit.tar"
+release="/opt/table-extraction-releases/$commit"
+
+sudo test -f "$archive"
+sudo test -s /opt/table-extraction-shared/.env
+sudo test ! -e "$release"
+
+sudo install -d -m 755 "$release"
+sudo tar -xf "$archive" -C "$release"
+sudo install -m 600 -o root -g root \
+  /opt/table-extraction-shared/.env \
+  "$release/.env"
+```
+
+先检查 Compose 配置，不启动服务：
+
+```bash
+sudo docker compose \
+  -p table-extraction \
+  -f "$release/compose.yaml" \
+  config >/dev/null
+```
+
+构建新应用镜像：
+
+```bash
+sudo docker compose \
+  -p table-extraction \
+  -f "$release/compose.yaml" \
+  build app
+```
+
+只替换应用容器，不重建数据库：
+
+```bash
+sudo docker compose \
+  -p table-extraction \
+  -f "$release/compose.yaml" \
+  up -d --no-deps app
+```
+
+> [!important]
+> 必须始终使用 `-p table-extraction`，确保新 release 继续连接原来的网络、数据库容器和数据卷。
+
+## 六、发布验证
+
+检查容器：
+
+```bash
+sudo docker compose \
+  -p table-extraction \
+  -f "$release/compose.yaml" \
+  ps
+```
+
+检查健康状态：
+
+```bash
+for i in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:27890/health; then
+    break
+  fi
+  sleep 2
+done
+```
+
+预期结果：
+
+```json
+{"status":"ok","dependencies":{"database":"ok","r2":"ok"}}
+```
+
+还要人工检查：
+
+1. 打开 `/live-data`，确认历史数据单存在。
+2. 打开一张历史截图，确认 `R2_ENCRYPTION_KEY` 可以正常解密。
+3. 上传测试截图，确认腾讯 OCR 可用。
+4. 检查应用日志没有持续报错：
+
+```bash
+sudo docker logs --tail 100 table-extraction-app-1
+```
+
+验证完成后再切换当前版本软链接：
+
+```bash
+sudo ln -sfn "$release" /opt/table-extraction-current
+```
+
+## 七、回滚
+
+找到上一个 release：
+
+```bash
+sudo ls -lt /opt/table-extraction-releases
+```
+
+指定需要回滚的版本：
+
+```bash
+previous="/opt/table-extraction-releases/<上一个 commit>"
+
+sudo test -f "$previous/compose.yaml"
+sudo test -s "$previous/.env"
+
+sudo docker compose \
+  -p table-extraction \
+  -f "$previous/compose.yaml" \
+  up -d --no-deps app
+
+curl -fsS http://127.0.0.1:27890/health
+sudo ln -sfn "$previous" /opt/table-extraction-current
+```
+
+回滚应用代码不需要恢复数据库。只有确认数据库结构或数据被错误修改时，才使用数据库备份恢复。
+
+## 八、环境配置恢复
+
+如果 release 中的 `.env` 丢失：
+
+```bash
+release="/opt/table-extraction-releases/<commit>"
+
+sudo install -m 600 -o root -g root \
+  /opt/table-extraction-shared/.env \
+  "$release/.env"
+```
+
+如果 `/opt/table-extraction-shared/.env` 也丢失：
+
+1. 从离线密码管理器恢复配置。
+2. 数据库账号可从仍在运行的 PostgreSQL 容器核对。
+3. R2 S3 Access Key 可以轮换，不影响已有对象。
+4. `R2_ENCRYPTION_KEY` 必须恢复原值，否则历史截图无法解密。
+5. 找不到旧 `R2_ENCRYPTION_KEY` 时，可以生成新密钥恢复后续上传，但旧截图需要重新上传。
+
+生成新的加密密钥：
+
+```bash
+openssl rand -base64 32
+```
+
+该命令只适用于确定旧密钥无法恢复、并接受旧截图不可解密的情况。
+
+## 九、部署完成清理
+
+确认新版本稳定后：
+
+```bash
+rm -f "/tmp/table-extraction-$commit.tar"
+```
+
+只保留最近几个 release。删除旧 release 前必须确认：
+
+- 不是 `/opt/table-extraction-current` 指向的版本。
+- 至少保留一个可用的回滚版本。
+- 不删除 `/opt/table-extraction-shared` 和 `/opt/table-extraction-backups`。

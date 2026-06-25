@@ -44,6 +44,8 @@ docker compose ps
 
 默认开放端口 `27890`，健康检查地址为 `/health`。
 
+生产环境必须使用发布目录、共享 `.env`、部署前数据库备份及固定 Compose 项目名。完整步骤见 [部署与回滚文档](docs/deployment.md)。
+
 ## API
 
 - `POST /api/snapshots`：上传 `multipart/form-data` 图片字段 `image`
