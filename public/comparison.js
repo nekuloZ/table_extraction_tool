@@ -1142,11 +1142,12 @@ function renderScatterChart() {
   }
 
   const points = state.groups
-    .map((group) => ({
+    .map((group, index) => ({
       label: group.label,
       spend: group.qianchuanSpend || 0,
       roi: group.netRevenueRoi || 0,
       netRevenue: group.netRevenue || 0,
+      color: CHART_COLORS[index % CHART_COLORS.length],
     }))
     .filter((point) => point.spend > 0 || point.roi > 0);
 
@@ -1163,28 +1164,25 @@ function renderScatterChart() {
   const maxRevenue = Math.max(...points.map((point) => point.netRevenue), 1);
   const maxSpend = Math.max(...points.map((point) => point.spend), avgSpend, 1);
   const maxRoi = Math.max(...points.map((point) => point.roi), avgRoi, 1);
+  const padX = maxSpend * 0.12;
+  const padY = maxRoi * 0.12;
 
   const data = points.map((point) => {
     const quadrant = classifyQuadrant(point, avgSpend, avgRoi);
     return {
       name: point.label,
       value: [point.spend, point.roi, point.netRevenue, quadrant.label],
-      symbolSize: 13 + Math.sqrt(point.netRevenue / maxRevenue) * 16,
+      symbolSize: 16 + Math.sqrt(point.netRevenue / maxRevenue) * 18,
       itemStyle: {
-        color: quadrant.color,
+        color: point.color,
         borderColor: "#fff",
-        borderWidth: 2,
-        shadowBlur: 5,
-        shadowColor: "rgba(16, 24, 40, 0.12)",
+        borderWidth: 2.5,
+        shadowBlur: 6,
+        shadowColor: "rgba(26, 26, 26, 0.14)",
       },
-      label: {
-        show: points.length <= 6,
-        formatter: point.label,
-        position: point.spend >= avgSpend ? "left" : "right",
-        distance: 8,
-        color: "#283630",
-        fontSize: 11,
-        fontWeight: 800,
+      emphasis: {
+        scale: 1.2,
+        itemStyle: { shadowBlur: 12, shadowColor: "rgba(26, 26, 26, 0.22)" },
       },
     };
   });
@@ -1194,24 +1192,40 @@ function renderScatterChart() {
       animation: chartAnimation(),
       tooltip: {
         trigger: "item",
+        backgroundColor: "rgba(255, 253, 249, 0.98)",
+        borderColor: "#e4e1d8",
+        textStyle: { color: "#1a1a1a", fontSize: 12 },
         formatter: (params) =>
-          `${escapeHtml(params.name)}<br>` +
-          `消耗：${escapeHtml(formatMetric(params.value[0], "currency"))}<br>` +
-          `ROI（净成交/消耗）：${escapeHtml(formatMetric(params.value[1], "multiple"))}<br>` +
-          `净成交：${escapeHtml(formatMetric(params.value[2], "currency"))}<br>` +
-          `判断：${escapeHtml(params.value[3])}`,
+          `<strong style="font-size:13px;">${escapeHtml(params.name)}</strong><br>` +
+          `<span style="color:#8a8884">消耗：</span>${escapeHtml(formatMetric(params.value[0], "currency"))}<br>` +
+          `<span style="color:#8a8884">ROI：</span>${escapeHtml(formatMetric(params.value[1], "multiple"))}<br>` +
+          `<span style="color:#8a8884">净成交：</span>${escapeHtml(formatMetric(params.value[2], "currency"))}<br>` +
+          `<span style="color:#8a8884">判断：</span>${escapeHtml(params.value[3])}`,
       },
-      grid: { left: 58, right: 32, top: 42, bottom: 58, containLabel: true },
-      graphic: buildQuadrantGraphics(),
+      legend: {
+        type: "plain",
+        orient: "vertical",
+        right: 8,
+        top: "center",
+        itemGap: 12,
+        itemWidth: 10,
+        itemHeight: 10,
+        textStyle: { color: "#4a4a4a", fontSize: 11, fontWeight: 700 },
+        data: points.map((point) => point.label),
+      },
+      grid: { left: 56, right: 96, top: 28, bottom: 44, containLabel: false },
       xAxis: {
         type: "value",
-        name: "消耗（千川）",
-        max: maxSpend * 1.08,
-        nameTextStyle: { color: "#71807b", fontSize: 11, fontWeight: 700 },
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        splitLine: { lineStyle: { color: "#eef1f4" } },
+        name: "千川消耗",
+        nameLocation: "middle",
+        nameGap: 28,
+        min: 0,
+        max: maxSpend + padX,
+        nameTextStyle: { color: "#8a8884", fontSize: 11, fontWeight: 800 },
+        axisLine: { lineStyle: { color: "#e4e1d8" } },
+        splitLine: { lineStyle: { color: "#f0ede6" } },
         axisLabel: {
-          color: "#71807b",
+          color: "#8a8884",
           fontSize: 10,
           formatter: (value) => formatCompact(value, "currency"),
         },
@@ -1219,12 +1233,14 @@ function renderScatterChart() {
       yAxis: {
         type: "value",
         name: "ROI（净成交/消耗）",
-        max: maxRoi * 1.15,
-        nameTextStyle: { color: "#71807b", fontSize: 11, fontWeight: 700 },
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        splitLine: { lineStyle: { color: "#eef1f4" } },
+        nameLocation: "end",
+        min: 0,
+        max: maxRoi + padY,
+        nameTextStyle: { color: "#8a8884", fontSize: 11, fontWeight: 800, padding: [0, 0, 0, 8] },
+        axisLine: { show: false },
+        splitLine: { lineStyle: { color: "#f0ede6" } },
         axisLabel: {
-          color: "#71807b",
+          color: "#8a8884",
           fontSize: 10,
           formatter: (value) => formatCompact(value, "multiple"),
         },
@@ -1234,15 +1250,17 @@ function renderScatterChart() {
           name: "主播效率",
           type: "scatter",
           data,
+          markArea: {
+            silent: true,
+            itemStyle: { opacity: 0.22 },
+            data: buildScatterQuadrantAreas(avgSpend, maxSpend + padX, avgRoi, maxRoi + padY),
+          },
           markLine: {
             silent: true,
             symbol: "none",
-            lineStyle: { width: 1.5, type: "dashed", color: "#9aa7a2" },
-            label: { color: "#5f6f69", fontSize: 10, fontWeight: 700 },
-            data: [
-              { xAxis: avgSpend, label: { formatter: "平均消耗" } },
-              { yAxis: avgRoi, label: { formatter: "平均 ROI" } },
-            ],
+            lineStyle: { width: 1.5, type: "dashed", color: "#8a8884" },
+            label: { show: false },
+            data: [{ xAxis: avgSpend }, { yAxis: avgRoi }],
           },
         },
       ],
@@ -1264,44 +1282,28 @@ function classifyQuadrant(point, avgSpend, avgRoi) {
   return SCATTER_QUADRANTS.find((item) => item.key === "low");
 }
 
-function buildQuadrantGraphics() {
-  const cornerLabels = [
-    { text: "潜力", left: "12%", top: "15%", color: "#8a5b00" },
-    { text: "可放量", right: "8%", top: "15%", color: "#13795b" },
-    { text: "观察", left: "12%", bottom: "18%", color: "#5f6f69" },
-    { text: "复盘", right: "8%", bottom: "18%", color: "#b73a3a" },
+function buildScatterQuadrantAreas(avgSpend, maxSpend, avgRoi, maxRoi) {
+  const areas = [
+    { key: "potential", name: "潜力", color: "#f5e6c8" },
+    { key: "scale", name: "可放量", color: "#d4e9df" },
+    { key: "low", name: "观察", color: "#e8e6e1" },
+    { key: "review", name: "复盘", color: "#f2d9d9" },
   ];
-  const legendChildren = SCATTER_QUADRANTS.map((item, index) => ({
-    type: "group",
-    left: index * 84,
-    top: 0,
-    silent: true,
-    children: [
-      { type: "circle", shape: { cx: 5, cy: 5, r: 5 }, style: { fill: item.color } },
-      { type: "text", left: 14, top: -2, style: { text: item.label, fill: "#42504c", font: "800 10px sans-serif" } },
-    ],
-  }));
-
-  return [
-    ...cornerLabels.map((label) => ({
-      type: "text",
-      ...label,
-      silent: true,
-      style: {
-        text: label.text,
-        fill: label.color,
-        font: "800 11px sans-serif",
-        opacity: 0.68,
+  return areas.map((area) => {
+    const isLeft = area.key === "potential" || area.key === "low";
+    const isBottom = area.key === "low" || area.key === "review";
+    return [
+      {
+        name: area.name,
+        xAxis: isLeft ? 0 : avgSpend,
+        yAxis: isBottom ? 0 : avgRoi,
       },
-    })),
-    {
-      type: "group",
-      left: "center",
-      bottom: 4,
-      silent: true,
-      children: legendChildren,
-    },
-  ];
+      {
+        xAxis: isLeft ? avgSpend : maxSpend,
+        yAxis: isBottom ? avgRoi : maxRoi,
+      },
+    ];
+  });
 }
 
 function renderDeviationChart() {
@@ -1326,7 +1328,7 @@ function renderRhythmTimelineChart() {
 
   const container = $("deviationChartContainer");
   if (container) {
-    container.style.height = `${Math.max(300, Math.min(520, 96 + slots.length * 34))}px`;
+    container.style.height = `${Math.max(320, Math.min(520, 120 + slots.length * 40))}px`;
   }
   const chart = initChart("deviationChartContainer");
   if (!chart) return;
@@ -1337,7 +1339,8 @@ function renderRhythmTimelineChart() {
     Math.max(1440, Math.max(...slots.map((slot) => slot.endMinute)))
   );
   const bestSlot = [...slots].sort((a, b) => (b.hourlyNetRevenue || 0) - (a.hourlyNetRevenue || 0))[0];
-  const categories = slots.map((slot) => slot.axisLabel);
+  const avgHourlyNetRevenue = averageFinite(slots.map((slot) => slot.hourlyNetRevenue));
+  const categories = slots.map((slot) => slot.label);
 
   chart.setOption(
     {
@@ -1346,38 +1349,39 @@ function renderRhythmTimelineChart() {
         text: "直播节奏时间轴",
         subtext: bestSlot
           ? `最高每小时净成交：${bestSlot.label} ${formatClock(bestSlot.startMinute)}-${formatClock(bestSlot.endMinute)} · ${formatMetric(bestSlot.hourlyNetRevenue, "currency")}/小时`
-          : "按时段、ROI 和每小时净成交判断复盘优先级",
+          : "按 ROI 和每小时净成交判断场次优先级",
         left: 8,
-        top: 0,
-        textStyle: { fontSize: 12, color: "#283630", fontWeight: 900 },
-        subtextStyle: { fontSize: 10, color: "#71807b", fontWeight: 700 },
+        top: 6,
+        textStyle: { fontSize: 13, color: "#1a1a1a", fontWeight: 900 },
+        subtextStyle: { fontSize: 11, color: "#8a8884", fontWeight: 700 },
       },
       tooltip: {
         trigger: "item",
+        backgroundColor: "rgba(255, 253, 249, 0.98)",
+        borderColor: "#e4e1d8",
+        textStyle: { color: "#1a1a1a", fontSize: 12 },
         formatter: (params) => {
           const slot = params.data.slot;
           return [
-            `<strong>${escapeHtml(slot.label)}</strong>`,
-            `时段：${escapeHtml(formatClock(slot.startMinute))}-${escapeHtml(formatClock(slot.endMinute))}`,
-            `时长：${escapeHtml(formatDuration(slot.durationHours))}`,
-            `净成交：${escapeHtml(formatMetric(slot.netRevenue, "currency"))}`,
-            `消耗：${escapeHtml(formatMetric(slot.spend, "currency"))}`,
-            `ROI（净成交/消耗）：${escapeHtml(formatMetric(slot.roi, "multiple"))}`,
-            `每小时净成交：${escapeHtml(formatMetric(slot.hourlyNetRevenue, "currency"))}`,
-            `判断：${escapeHtml(slot.tone.label)}`,
+            `<strong style="font-size:13px;">${escapeHtml(slot.label)} ${escapeHtml(formatClock(slot.startMinute))}-${escapeHtml(formatClock(slot.endMinute))}</strong>`,
+            `<span style="color:#8a8884">净成交：</span>${escapeHtml(formatMetric(slot.netRevenue, "currency"))}`,
+            `<span style="color:#8a8884">消耗：</span>${escapeHtml(formatMetric(slot.spend, "currency"))}`,
+            `<span style="color:#8a8884">ROI：</span>${escapeHtml(formatMetric(slot.roi, "multiple"))}`,
+            `<span style="color:#8a8884">每小时净成交：</span>${escapeHtml(formatMetric(slot.hourlyNetRevenue, "currency"))}`,
+            `<span style="color:#8a8884">判断：</span>${escapeHtml(slot.tone.label)}`,
           ].join("<br>");
         },
       },
-      grid: { left: 92, right: 24, top: 56, bottom: 44, containLabel: true },
+      grid: { left: 80, right: 24, top: 64, bottom: 44, containLabel: true },
       xAxis: {
         type: "value",
         min: startMinute,
         max: endMinute,
         interval: 60,
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        axisTick: { lineStyle: { color: "#d7d4ca" } },
-        splitLine: { lineStyle: { color: "#eef1f4" } },
-        axisLabel: { color: "#71807b", fontSize: 10, formatter: formatClock },
+        axisLine: { lineStyle: { color: "#e4e1d8" } },
+        axisTick: { lineStyle: { color: "#e4e1d8" } },
+        splitLine: { lineStyle: { color: "#f0ede6" } },
+        axisLabel: { color: "#8a8884", fontSize: 10, formatter: formatClock },
       },
       yAxis: {
         type: "category",
@@ -1385,12 +1389,12 @@ function renderRhythmTimelineChart() {
         inverse: true,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: "#283630", fontSize: 11, fontWeight: 800, width: 78, overflow: "truncate" },
+        axisLabel: { color: "#1a1a1a", fontSize: 12, fontWeight: 800, width: 70, overflow: "truncate" },
       },
       graphic: [
-        rhythmLegendItem("可加码：ROI 和每小时净成交均高于均值", "#13795b", 8),
-        rhythmLegendItem("观察：接近均值", "#b57509", 210),
-        rhythmLegendItem("复盘：有消耗但 ROI 偏低", "#b73a3a", 320),
+        rhythmLegendItem("可加码", "#2d6a4f", "right", 8),
+        rhythmLegendItem("观察", "#b38600", "right", 78),
+        rhythmLegendItem("复盘", "#a83636", "right", 136),
       ],
       series: [
         {
@@ -1403,6 +1407,24 @@ function renderRhythmTimelineChart() {
             slot,
             itemStyle: { color: slot.tone.color },
           })),
+        },
+        {
+          name: "平均每小时净成交",
+          type: "line",
+          markLine: {
+            silent: true,
+            symbol: "none",
+            lineStyle: { type: "dashed", color: "#8a8884", width: 1.5 },
+            label: {
+              show: true,
+              position: "end",
+              formatter: "平均",
+              color: "#8a8884",
+              fontSize: 10,
+              fontWeight: 700,
+            },
+            data: [{ yAxis: avgHourlyNetRevenue }],
+          },
         },
       ],
     },
@@ -1459,12 +1481,12 @@ function classifyRhythmSlot(slot, avgRoi, avgHourlyNetRevenue) {
   const roi = Number.isFinite(Number(slot.roi)) ? Number(slot.roi) : 0;
   const hourlyNetRevenue = Number.isFinite(Number(slot.hourlyNetRevenue)) ? Number(slot.hourlyNetRevenue) : 0;
   if (avgRoi > 0 && avgHourlyNetRevenue > 0 && roi >= avgRoi && hourlyNetRevenue >= avgHourlyNetRevenue) {
-    return { label: "可加码", color: "#13795b" };
+    return { label: "可加码", color: "#2d6a4f" };
   }
   if (slot.spend > 0 && avgRoi > 0 && roi < avgRoi * 0.75) {
-    return { label: "重点复盘", color: "#b73a3a" };
+    return { label: "重点复盘", color: "#a83636" };
   }
-  return { label: "观察", color: "#b57509" };
+  return { label: "观察", color: "#b38600" };
 }
 
 function renderRhythmBar(params, api) {
@@ -1472,12 +1494,16 @@ function renderRhythmBar(params, api) {
   const start = api.coord([api.value(0), categoryIndex]);
   const end = api.coord([api.value(1), categoryIndex]);
   const size = api.size([0, 1]);
-  const height = Math.min(24, Math.max(12, size[1] * 0.58));
+  const height = Math.min(22, Math.max(14, size[1] * 0.5));
+  const width = Math.max(2, end[0] - start[0]);
+  const slot = params.data.slot;
+  const labelText = formatMetric(slot.hourlyNetRevenue, "currency");
+  const showLabel = width > 60;
   const shape = echarts.graphic.clipRectByRect(
     {
       x: start[0],
       y: start[1] - height / 2,
-      width: Math.max(2, end[0] - start[0]),
+      width,
       height,
     },
     {
@@ -1487,29 +1513,55 @@ function renderRhythmBar(params, api) {
       height: params.coordSys.height,
     }
   );
-  return shape && {
-    type: "rect",
-    transition: ["shape"],
-    shape,
-    style: api.style({
-      fill: api.visual("color"),
-      stroke: "rgba(255,255,255,0.92)",
-      lineWidth: 1,
-      shadowBlur: 4,
-      shadowColor: "rgba(16,24,40,0.12)",
-    }),
-  };
+  if (!shape) return null;
+
+  const children = [
+    {
+      type: "rect",
+      transition: ["shape"],
+      shape: {
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+        r: 4,
+      },
+      style: {
+        fill: api.visual("color"),
+        stroke: "rgba(255,255,255,0.92)",
+        lineWidth: 1,
+        shadowBlur: 4,
+        shadowColor: "rgba(26, 26, 26, 0.1)",
+      },
+    },
+  ];
+
+  if (showLabel) {
+    children.push({
+      type: "text",
+      style: {
+        text: labelText,
+        fill: "#fff",
+        font: "700 10px 'JetBrains Mono', monospace",
+        textAlign: "left",
+        textVerticalAlign: "middle",
+      },
+      position: [shape.x + 8, shape.y + shape.height / 2],
+    });
+  }
+
+  return { type: "group", children };
 }
 
-function rhythmLegendItem(label, color, left) {
+function rhythmLegendItem(label, color, align, offset) {
+  const position = align === "right" ? { right: offset, top: 8 } : { left: offset, bottom: 2 };
   return {
     type: "group",
-    left,
-    bottom: 2,
+    ...position,
     silent: true,
     children: [
       { type: "rect", shape: { x: 0, y: 0, width: 10, height: 10, r: 3 }, style: { fill: color } },
-      { type: "text", left: 14, top: -1, style: { text: label, fill: "#5f6f69", font: "800 10px sans-serif" } },
+      { type: "text", left: 14, top: -1, style: { text: label, fill: "#4a4a4a", font: "800 11px 'Noto Sans SC', sans-serif" } },
     ],
   };
 }
