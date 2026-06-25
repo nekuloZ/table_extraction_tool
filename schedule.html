@@ -278,6 +278,27 @@
       </div>
     </dialog>
 
+    <dialog id="pasteTargetDialog" class="copy-day-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">粘贴排班</p>
+          <h2>选择粘贴目标列</h2>
+        </div>
+        <button id="closePasteTargetDialog" class="icon-button" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="copy-day-form">
+        <p>已复制 <strong id="pasteTargetCount">0</strong> 个班次，选择要粘贴到的目标列。</p>
+        <label>
+          <span>目标列</span>
+          <select id="pasteTargetSelect"></select>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button id="cancelPasteTargetButton" class="button button-secondary" type="button">取消</button>
+        <button id="confirmPasteTargetButton" class="button button-primary" type="button">确认粘贴</button>
+      </div>
+    </dialog>
+
     <dialog id="importDialog" class="import-dialog">
       <div class="dialog-header">
         <div>

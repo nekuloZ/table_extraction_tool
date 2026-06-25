@@ -993,13 +993,38 @@ function copySelectedEntries() {
 }
 
 async function pasteCopiedEntries() {
-  if (!state.clipboard.length || state.isMutating) return;
+  if (!state.clipboard.length || state.isMutating || $("pasteTargetDialog").open) return;
+  openPasteTargetDialog();
+}
+
+function openPasteTargetDialog() {
+  const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const sourceDate = state.clipboard.map((entry) => entry.scheduleDate).sort()[0];
+  const options = weekdays
+    .map((weekday, index) => {
+      const date = addDays(state.weekStart, index);
+      return `<option value="${escapeHtml(date)}">${escapeHtml(weekday)} (${date.slice(5).replace("-", "/")})</option>`;
+    })
+    .join("");
+  $("pasteTargetSelect").innerHTML = options;
+
+  let defaultIndex = 0;
+  if (sourceDate) {
+    const sourceWeekday = new Date(`${sourceDate}T12:00:00Z`).getUTCDay() || 7;
+    defaultIndex = Math.min(6, sourceWeekday - 1 + state.clipboardPasteOffset);
+  }
+  $("pasteTargetSelect").value = addDays(state.weekStart, defaultIndex);
+  $("pasteTargetCount").textContent = state.clipboard.length;
+  $("pasteTargetDialog").showModal();
+}
+
+async function confirmPasteTarget() {
+  const targetDate = $("pasteTargetSelect").value;
+  const sourceDate = state.clipboard.map((entry) => entry.scheduleDate).sort()[0];
+  const offset = dayDifference(targetDate, sourceDate);
   const drafts = timeline
-    .copyEntriesToDayOffset(state.clipboard, state.clipboardPasteOffset)
-    .map((entry) => ({
-      ...entry,
-      roomName: state.activeRoom,
-    }));
+    .copyEntriesToDayOffset(state.clipboard, offset)
+    .map((entry) => ({ ...entry, roomName: state.activeRoom }));
   const created = [];
   state.isMutating = true;
 
@@ -1017,9 +1042,10 @@ async function pasteCopiedEntries() {
     pushUndo({
       type: "paste",
       created: cloneEntries(created),
-      pasteOffset: state.clipboardPasteOffset,
+      pasteOffset: offset,
     });
-    state.clipboardPasteOffset += 1;
+    state.clipboardPasteOffset = offset + 1;
+    $("pasteTargetDialog").close();
 
     const targetWeek = mondayOf(created[0].scheduleDate);
     if (targetWeek !== state.weekStart) {
@@ -1538,6 +1564,9 @@ $("weekHeaders").addEventListener("click", (event) => {
 $("closeCopyDayDialog").addEventListener("click", () => $("copyDayDialog").close());
 $("cancelCopyDayButton").addEventListener("click", () => $("copyDayDialog").close());
 $("confirmCopyDayButton").addEventListener("click", () => void confirmCopyDay());
+$("closePasteTargetDialog").addEventListener("click", () => $("pasteTargetDialog").close());
+$("cancelPasteTargetButton").addEventListener("click", () => $("pasteTargetDialog").close());
+$("confirmPasteTargetButton").addEventListener("click", () => void confirmPasteTarget());
 document.addEventListener("keydown", (event) => {
   const editable = isEditableTarget(event.target);
   const editorOpen = $("quickEditor").classList.contains("is-open");
