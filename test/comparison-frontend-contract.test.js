@@ -25,13 +25,17 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="deviationChartContainer"/);
   assert.match(html, /id="scatterChartContainer"/);
   assert.match(html, /id="radarChartContainer"/);
+  assert.match(html, /class="comparison-toolbar control-panel"/);
+  assert.match(html, /class="toolbar-block template-selector template-block"/);
+  assert.match(html, /class="toolbar-block filter-block"/);
+  assert.match(html, /class="toolbar-block output-block"/);
   assert.match(html, /id="generateImageButton"/);
   assert.match(html, /id="sendToFeishuButton"/);
   assert.match(html, /id="shareChatId"/);
   assert.match(html, /id="totalCard"/);
   assert.match(html, /转化路径：曝光到成交/);
   assert.match(html, /能力矩阵：主播诊断/);
-  assert.match(html, /效率对比：每小时均值/);
+  assert.match(html, /节奏图：时段效率/);
 });
 
 test("数据对比页内置四种模板配置", () => {
@@ -48,7 +52,9 @@ test("数据对比页包含四个诊断模块渲染入口", () => {
   assert.match(comparisonJs, /function renderScatterChart\(/);
   assert.match(comparisonJs, /function renderRadarChart\(/);
   assert.match(comparisonJs, /ABILITY_DIMENSIONS/);
-  assert.match(comparisonJs, /HOURLY_EFFICIENCY_METRICS/);
+  assert.match(comparisonJs, /function renderRhythmTimelineChart\(/);
+  assert.match(comparisonJs, /function buildRhythmSlots\(/);
+  assert.match(comparisonJs, /function classifyRhythmSlot\(/);
   assert.match(comparisonJs, /ESTIMATED_CUMULATIVE_METRICS/);
   assert.match(comparisonJs, /function renderAbilityMatrix\(/);
   assert.match(comparisonJs, /function classifyQuadrant\(/);

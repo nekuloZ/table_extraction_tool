@@ -26,7 +26,7 @@ const metricMeta = {
 };
 
 const DEVIATION_MODES = [
-  { key: "hourly", label: "每小时均值" },
+  { key: "timeline", label: "节奏时间轴" },
   { key: "estimated", label: "估算曲线" },
 ];
 
@@ -38,11 +38,6 @@ const ABILITY_DIMENSIONS = [
   { key: "returnRate", label: "退款", kind: "ratio", higherBetter: false },
 ];
 
-const HOURLY_EFFICIENCY_METRICS = [
-  { key: "hourlyNetRevenue", label: "每小时净成交", kind: "currency" },
-  { key: "hourlySpend", label: "每小时消耗", kind: "currency" },
-  { key: "netRevenueRoi", label: "净成交 ROI", kind: "multiple" },
-];
 
 const ESTIMATED_CUMULATIVE_METRICS = [
   { key: "liveRevenue", label: "GMV", dashed: false },
@@ -132,7 +127,7 @@ const state = {
   loading: false,
   groups: [],
   totals: null,
-  deviationMode: "hourly",
+  deviationMode: "timeline",
   renderMode: false,
 };
 
@@ -235,7 +230,10 @@ function init() {
   const template = getTemplate();
   state.params = buildDefaultParams(template);
   applyRenderParams(url.searchParams);
-  state.deviationMode = url.searchParams.get("deviationMode") || "hourly";
+  const requestedDeviationMode = url.searchParams.get("deviationMode");
+  state.deviationMode = requestedDeviationMode === "hourly"
+    ? "timeline"
+    : requestedDeviationMode || "timeline";
   renderTemplateTabs();
   renderParamForm();
   renderDeviationModeSelector();
@@ -406,7 +404,7 @@ function bindEvents() {
     if (!tab) return;
     state.templateId = tab.dataset.template;
     state.params = buildDefaultParams(getTemplate());
-    state.deviationMode = "hourly";
+    state.deviationMode = "timeline";
     renderTemplateTabs();
     renderParamForm();
     renderDeviationModeSelector();
@@ -1284,91 +1282,236 @@ function buildQuadrantGraphics(avgSpend, avgRoi, maxSpend, maxRoi) {
 
 function renderDeviationChart() {
   if (!state.groups.length) {
-    showEmptyChart("deviationChartContainer", "暂无效率数据");
+    showEmptyChart("deviationChartContainer", "暂无节奏数据");
     return;
   }
 
   if (state.deviationMode === "estimated") {
     renderEstimatedCumulativeChart();
   } else {
-    renderHourlyEfficiencyChart();
+    renderRhythmTimelineChart();
   }
 }
 
-function renderHourlyEfficiencyChart() {
+function renderRhythmTimelineChart() {
+  const slots = buildRhythmSlots();
+  if (!slots.length) {
+    showEmptyChart("deviationChartContainer", "暂无节奏数据");
+    return;
+  }
+
+  const container = $("deviationChartContainer");
+  if (container) {
+    container.style.height = `${Math.max(300, Math.min(520, 96 + slots.length * 34))}px`;
+  }
   const chart = initChart("deviationChartContainer");
   if (!chart) return;
 
-  const groups = [...state.groups].sort((a, b) => (b.hourlyNetRevenue || 0) - (a.hourlyNetRevenue || 0));
-  const labels = groups.map((group) => group.label);
-  const colors = ["#1857d8", "#f1683a", "#13795b"];
-  const series = HOURLY_EFFICIENCY_METRICS.map((metric, index) => ({
-    name: metric.label,
-    type: "bar",
-    xAxisIndex: metric.kind === "multiple" ? 1 : 0,
-    data: groups.map((group) => group[metric.key] || 0),
-    barMaxWidth: 14,
-    itemStyle: {
-      borderRadius: [0, 4, 4, 0],
-      color: colors[index],
-    },
-  }));
+  const startMinute = Math.max(0, Math.floor(Math.min(...slots.map((slot) => slot.startMinute)) / 60) * 60);
+  const endMinute = Math.min(
+    Math.ceil(Math.max(...slots.map((slot) => slot.endMinute)) / 60) * 60,
+    Math.max(1440, Math.max(...slots.map((slot) => slot.endMinute)))
+  );
+  const bestSlot = [...slots].sort((a, b) => (b.hourlyNetRevenue || 0) - (a.hourlyNetRevenue || 0))[0];
+  const categories = slots.map((slot) => slot.axisLabel);
 
   chart.setOption(
     {
       animation: chartAnimation(),
+      title: {
+        text: "直播节奏时间轴",
+        subtext: bestSlot
+          ? `最高效率：${bestSlot.label} ${formatClock(bestSlot.startMinute)}-${formatClock(bestSlot.endMinute)} · ${formatMetric(bestSlot.hourlyNetRevenue, "currency")}/小时`
+          : "按开播时间、时长和效率判断复盘优先级",
+        left: 8,
+        top: 0,
+        textStyle: { fontSize: 12, color: "#283630", fontWeight: 900 },
+        subtextStyle: { fontSize: 10, color: "#71807b", fontWeight: 700 },
+      },
       tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        formatter: (params) =>
-          params
-            .map((param) => {
-              const metric = HOURLY_EFFICIENCY_METRICS[param.seriesIndex];
-              return `${param.marker} ${escapeHtml(param.seriesName)}：${escapeHtml(formatMetric(param.value, metric.kind))}`;
-            })
-            .join("<br>"),
-      },
-      legend: {
-        bottom: 0,
-        textStyle: { fontSize: 11, color: "#42504c", fontWeight: 700 },
-        itemWidth: 10,
-        itemHeight: 10,
-      },
-      grid: { left: 82, right: 28, top: 34, bottom: 48, containLabel: true },
-      xAxis: [
-        {
-          type: "value",
-          name: "金额/小时",
-          position: "bottom",
-          nameTextStyle: { color: "#71807b", fontSize: 10, fontWeight: 700 },
-          axisLine: { lineStyle: { color: "#d7d4ca" } },
-          splitLine: { lineStyle: { color: "#eef1f4" } },
-          axisLabel: { color: "#71807b", fontSize: 10, formatter: (value) => formatCompact(value, "currency") },
+        trigger: "item",
+        formatter: (params) => {
+          const slot = params.data.slot;
+          return [
+            `<strong>${escapeHtml(slot.label)}</strong>`,
+            `时段：${escapeHtml(formatClock(slot.startMinute))}-${escapeHtml(formatClock(slot.endMinute))}`,
+            `时长：${escapeHtml(formatDuration(slot.durationHours))}`,
+            `净成交：${escapeHtml(formatMetric(slot.netRevenue, "currency"))}`,
+            `消耗：${escapeHtml(formatMetric(slot.spend, "currency"))}`,
+            `ROI：${escapeHtml(formatMetric(slot.roi, "multiple"))}`,
+            `每小时净成交：${escapeHtml(formatMetric(slot.hourlyNetRevenue, "currency"))}`,
+            `判断：${escapeHtml(slot.tone.label)}`,
+          ].join("<br>");
         },
-        {
-          type: "value",
-          name: "ROI",
-          position: "top",
-          nameTextStyle: { color: "#13795b", fontSize: 10, fontWeight: 800 },
-          axisLine: { lineStyle: { color: "#d7d4ca" } },
-          splitLine: { show: false },
-          axisLabel: { color: "#13795b", fontSize: 10, formatter: (value) => formatCompact(value, "multiple") },
-        },
-      ],
+      },
+      grid: { left: 90, right: 18, top: 54, bottom: 34, containLabel: true },
+      xAxis: {
+        type: "value",
+        min: startMinute,
+        max: endMinute,
+        interval: 60,
+        axisLine: { lineStyle: { color: "#d7d4ca" } },
+        axisTick: { lineStyle: { color: "#d7d4ca" } },
+        splitLine: { lineStyle: { color: "#eef1f4" } },
+        axisLabel: { color: "#71807b", fontSize: 10, formatter: formatClock },
+      },
       yAxis: {
         type: "category",
-        data: labels,
+        data: categories,
+        inverse: true,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: "#283630", fontSize: 11, fontWeight: 800 },
+        axisLabel: { color: "#283630", fontSize: 11, fontWeight: 800, width: 78, overflow: "truncate" },
       },
-      series,
+      graphic: [
+        rhythmLegendItem("可加码", "#13795b", 8),
+        rhythmLegendItem("观察", "#b57509", 70),
+        rhythmLegendItem("复盘", "#b73a3a", 122),
+      ],
+      series: [
+        {
+          name: "直播场次",
+          type: "custom",
+          renderItem: renderRhythmBar,
+          encode: { x: [0, 1], y: 2 },
+          data: slots.map((slot, index) => ({
+            value: [slot.startMinute, slot.endMinute, index],
+            slot,
+            itemStyle: { color: slot.tone.color },
+          })),
+        },
+      ],
     },
     true
   );
 }
 
+function buildRhythmSlots() {
+  const rawSlots = [];
+  for (const group of state.groups) {
+    for (const sheet of group.sheets) {
+      const startMinute = Number(sheet.startMinute);
+      const endMinute = Number(sheet.endMinute);
+      if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute) || endMinute <= startMinute) {
+        continue;
+      }
+      const durationHours = (endMinute - startMinute) / 60;
+      const netRevenue = metricValue(sheet, "netRevenue") || 0;
+      const spend = metricValue(sheet, "qianchuanSpend") || 0;
+      const roi = metricValue(sheet, "netRevenueRoi") ?? (spend > 0 ? netRevenue / spend : null);
+      const hourlyNetRevenue = metricValue(sheet, "hourlyNetRevenue") ?? (durationHours > 0 ? netRevenue / durationHours : null);
+      rawSlots.push({
+        label: group.label,
+        axisLabel: `${group.label} ${formatClock(startMinute)}`,
+        businessDate: sheet.businessDate,
+        startMinute,
+        endMinute,
+        durationHours,
+        netRevenue,
+        spend,
+        roi,
+        hourlyNetRevenue,
+      });
+    }
+  }
+
+  const avgRoi = averageFinite(rawSlots.map((slot) => slot.roi));
+  const avgHourlyNetRevenue = averageFinite(rawSlots.map((slot) => slot.hourlyNetRevenue));
+  return rawSlots
+    .map((slot) => ({
+      ...slot,
+      tone: classifyRhythmSlot(slot, avgRoi, avgHourlyNetRevenue),
+    }))
+    .sort((a, b) => a.startMinute - b.startMinute || b.hourlyNetRevenue - a.hourlyNetRevenue);
+}
+
+function averageFinite(values) {
+  const finite = values.filter((value) => Number.isFinite(value));
+  if (!finite.length) return 0;
+  return finite.reduce((sum, value) => sum + value, 0) / finite.length;
+}
+
+function classifyRhythmSlot(slot, avgRoi, avgHourlyNetRevenue) {
+  const roi = Number(slot.roi) || 0;
+  const hourlyNetRevenue = Number(slot.hourlyNetRevenue) || 0;
+  if (roi >= avgRoi && hourlyNetRevenue >= avgHourlyNetRevenue) {
+    return { label: "可加码", color: "#13795b" };
+  }
+  if (slot.spend > 0 && roi < avgRoi * 0.75) {
+    return { label: "重点复盘", color: "#b73a3a" };
+  }
+  return { label: "观察", color: "#b57509" };
+}
+
+function renderRhythmBar(params, api) {
+  const categoryIndex = api.value(2);
+  const start = api.coord([api.value(0), categoryIndex]);
+  const end = api.coord([api.value(1), categoryIndex]);
+  const size = api.size([0, 1]);
+  const height = Math.min(24, Math.max(12, size[1] * 0.58));
+  const shape = echarts.graphic.clipRectByRect(
+    {
+      x: start[0],
+      y: start[1] - height / 2,
+      width: Math.max(2, end[0] - start[0]),
+      height,
+    },
+    {
+      x: params.coordSys.x,
+      y: params.coordSys.y,
+      width: params.coordSys.width,
+      height: params.coordSys.height,
+    }
+  );
+  return shape && {
+    type: "rect",
+    transition: ["shape"],
+    shape,
+    style: api.style({
+      fill: api.visual("color"),
+      stroke: "rgba(255,255,255,0.92)",
+      lineWidth: 1,
+      shadowBlur: 4,
+      shadowColor: "rgba(16,24,40,0.12)",
+    }),
+  };
+}
+
+function rhythmLegendItem(label, color, left) {
+  return {
+    type: "group",
+    left,
+    bottom: 2,
+    silent: true,
+    children: [
+      { type: "rect", shape: { x: 0, y: 0, width: 10, height: 10, r: 3 }, style: { fill: color } },
+      { type: "text", left: 14, top: -1, style: { text: label, fill: "#5f6f69", font: "800 10px sans-serif" } },
+    ],
+  };
+}
+
+function formatClock(minute) {
+  if (!Number.isFinite(Number(minute))) return "—";
+  const numeric = Math.max(0, Math.round(Number(minute)));
+  const dayOffset = Math.floor(numeric / 1440);
+  const minuteOfDay = numeric % 1440;
+  const hour = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
+  const minutePart = String(minuteOfDay % 60).padStart(2, "0");
+  return `${dayOffset > 0 ? "次日 " : ""}${hour}:${minutePart}`;
+}
+
+function formatDuration(hours) {
+  if (!Number.isFinite(Number(hours))) return "—";
+  const minutes = Math.round(Number(hours) * 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m} 分钟`;
+  return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+}
+
 function renderEstimatedCumulativeChart() {
+  const container = $("deviationChartContainer");
+  if (container) container.style.height = "";
   const chart = initChart("deviationChartContainer");
   if (!chart) return;
 

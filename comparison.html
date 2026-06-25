@@ -56,19 +56,25 @@
             </div>
           </header>
 
-          <section class="comparison-toolbar" aria-label="对比模板与参数">
-            <div class="template-selector">
+          <section class="comparison-toolbar control-panel" aria-label="对比模板与参数">
+            <div class="toolbar-block template-selector template-block">
               <span class="toolbar-label">对比模板</span>
               <div id="templateTabs" class="template-tabs" role="tablist" aria-label="选择对比模板"></div>
             </div>
-            <div id="paramForm" class="param-form" aria-live="polite"></div>
-            <div class="share-actions">
-              <div class="share-field">
-                <label for="shareChatId">飞书 chat_id</label>
-                <input id="shareChatId" type="text" placeholder="oc_xxx" />
+            <div class="toolbar-block filter-block">
+              <span class="toolbar-label">筛选条件</span>
+              <div id="paramForm" class="param-form" aria-live="polite"></div>
+            </div>
+            <div class="toolbar-block output-block">
+              <span class="toolbar-label">日报输出</span>
+              <div class="share-actions">
+                <div class="share-field">
+                  <label for="shareChatId">飞书 chat_id</label>
+                  <input id="shareChatId" type="text" placeholder="oc_xxx" />
+                </div>
+                <button id="generateImageButton" class="button button-secondary" type="button">生成日报图</button>
+                <button id="sendToFeishuButton" class="button button-primary" type="button">发送到飞书</button>
               </div>
-              <button id="generateImageButton" class="button button-secondary" type="button">生成日报图</button>
-              <button id="sendToFeishuButton" class="button button-primary" type="button">发送到飞书</button>
             </div>
           </section>
 
@@ -140,16 +146,16 @@
             </div>
           </section>
 
-          <section class="chart-section" aria-labelledby="deviationChartTitle">
+          <section class="chart-section rhythm-section" aria-labelledby="deviationChartTitle">
             <div class="chart-heading">
               <div>
                 <p class="eyebrow">节奏与效率</p>
-                <h2 id="deviationChartTitle">效率对比：每小时均值</h2>
+                <h2 id="deviationChartTitle">节奏图：时段效率</h2>
               </div>
               <div id="deviationMetricSelector" class="chart-metric-selector" role="group" aria-label="切换效率视图"></div>
             </div>
             <div id="deviationChartContainer" class="chart-container">
-              <div class="empty-state">暂无效率数据</div>
+              <div class="empty-state">暂无节奏数据</div>
             </div>
           </section>
         </main>
