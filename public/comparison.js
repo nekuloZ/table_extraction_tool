@@ -10,12 +10,12 @@ const metricMeta = {
   qianchuanSpend: { label: "千川消耗", kind: "currency", group: "basic" },
   netRevenue: { label: "净成交金额", kind: "currency", group: "basic" },
   revenuePerThousandViews: { label: "千次观看成交金额", kind: "currency", group: "performance" },
-  averageOrderValue: { label: "客单价", kind: "currency", group: "performance" },
+  averageOrderValue: { label: "净成交客单价", kind: "currency", group: "performance" },
   returnRate: { label: "退货率", kind: "ratio", group: "performance" },
   exposureEntryRate: { label: "曝光进入率（次数）", kind: "ratio", group: "performance" },
-  viewConversionRate: { label: "观看-成交率（人数）", kind: "ratio", group: "performance" },
-  paymentRoi: { label: "整体支付 ROI", kind: "multiple", group: "performance" },
-  netRevenueRoi: { label: "净成交 ROI", kind: "multiple", group: "performance" },
+  viewConversionRate: { label: "观看成交率（成交人数/累计观看）", kind: "ratio", group: "performance" },
+  paymentRoi: { label: "支付 ROI（GMV/消耗）", kind: "multiple", group: "performance" },
+  netRevenueRoi: { label: "净成交 ROI（净成交/消耗）", kind: "multiple", group: "performance" },
   hourlyExposure: { label: "每小时曝光", kind: "counter", group: "hourly" },
   hourlyViewers: { label: "每小时观看", kind: "counter", group: "hourly" },
   hourlyOrders: { label: "每小时订单", kind: "counter", group: "hourly" },
@@ -31,11 +31,18 @@ const DEVIATION_MODES = [
 ];
 
 const ABILITY_DIMENSIONS = [
-  { key: "hourlyExposure", label: "流量", kind: "counter", higherBetter: true },
-  { key: "viewConversionRate", label: "转化", kind: "ratio", higherBetter: true },
-  { key: "averageOrderValue", label: "客单", kind: "currency", higherBetter: true },
-  { key: "netRevenueRoi", label: "ROI", kind: "multiple", higherBetter: true },
-  { key: "returnRate", label: "退款", kind: "ratio", higherBetter: false },
+  { key: "hourlyExposure", label: "流量", kind: "counter", higherBetter: true, description: "曝光次数 / 直播时长" },
+  { key: "viewConversionRate", label: "成交率", kind: "ratio", higherBetter: true, description: "成交人数 / 累计观看人数" },
+  { key: "averageOrderValue", label: "客单", kind: "currency", higherBetter: true, description: "净成交金额 / 成交人数" },
+  { key: "netRevenueRoi", label: "ROI", kind: "multiple", higherBetter: true, description: "净成交金额 / 千川消耗" },
+  { key: "returnRate", label: "退款", kind: "ratio", higherBetter: false, description: "退款金额 / GMV，越低越好" },
+];
+
+const SCATTER_QUADRANTS = [
+  { key: "scale", label: "可放量", description: "高消耗 / 高 ROI", color: "#13795b" },
+  { key: "potential", label: "潜力", description: "低消耗 / 高 ROI", color: "#b57509" },
+  { key: "review", label: "复盘", description: "高消耗 / 低 ROI", color: "#b73a3a" },
+  { key: "low", label: "观察", description: "低消耗 / 低 ROI", color: "#71807b" },
 ];
 
 
@@ -697,8 +704,6 @@ function aggregateGroup(sheets) {
   let cumulativeViewers = 0;
   let refundAmount = 0;
   let durationHours = 0;
-  let hourlyExposureSum = 0;
-  let hourlyExposureCount = 0;
 
   for (const sheet of sheets) {
     liveRevenue += metricValue(sheet, "liveRevenue") || 0;
@@ -710,12 +715,6 @@ function aggregateGroup(sheets) {
     cumulativeViewers += metricValue(sheet, "cumulativeViewers") || 0;
     refundAmount += metricValue(sheet, "refundAmount") || 0;
     durationHours += (sheet.endMinute - sheet.startMinute) / 60;
-
-    const he = metricValue(sheet, "hourlyExposure");
-    if (he !== null) {
-      hourlyExposureSum += he;
-      hourlyExposureCount += 1;
-    }
   }
 
   const paymentRoi = qianchuanSpend > 0 ? liveRevenue / qianchuanSpend : null;
@@ -724,7 +723,7 @@ function aggregateGroup(sheets) {
   const exposureEntryRate = exposureCount > 0 ? (cumulativeViewers / exposureCount) * 100 : null;
   const viewConversionRate = cumulativeViewers > 0 ? (dealPeople / cumulativeViewers) * 100 : null;
   const returnRate = liveRevenue > 0 ? (refundAmount / liveRevenue) * 100 : null;
-  const hourlyExposure = hourlyExposureCount > 0 ? hourlyExposureSum / hourlyExposureCount : null;
+  const hourlyExposure = durationHours > 0 ? exposureCount / durationHours : null;
   const hourlyGmv = durationHours > 0 ? liveRevenue / durationHours : null;
   const hourlyNetRevenue = durationHours > 0 ? netRevenue / durationHours : null;
   const hourlySpend = durationHours > 0 ? qianchuanSpend / durationHours : null;
@@ -767,19 +766,19 @@ function renderTotalCard() {
     return;
   }
   section.hidden = false;
-  $("totalCardTitle").textContent = `${state.params.date} ${state.params.roomName || ""} 昨日合计`;
+  $("totalCardTitle").textContent = `${state.params.date} ${state.params.roomName || ""} 当日合计`;
 
   const primary = [
-    { key: "liveRevenue", label: "昨日总 GMV" },
-    { key: "netRevenue", label: "昨日净成交" },
-    { key: "qianchuanSpend", label: "昨日消耗" },
-    { key: "netRevenueRoi", label: "整体 ROI" },
+    { key: "liveRevenue", label: "当日总 GMV" },
+    { key: "netRevenue", label: "当日净成交" },
+    { key: "qianchuanSpend", label: "当日消耗" },
+    { key: "netRevenueRoi", label: "ROI（净成交/消耗）" },
   ];
 
   const secondary = [
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "总成交人数" },
-    { key: "averageOrderValue", label: "平均客单价" },
+    { key: "averageOrderValue", label: "净成交客单价" },
   ];
 
   $("totalMetricsPrimary").innerHTML = primary
@@ -843,7 +842,7 @@ function renderInsights() {
   }
   if (topRoi && topRoi.label !== topRevenue?.label) {
     parts.push(
-      `${escapeHtml(topRoi.label)} ROI 最高 ${formatMetric(topRoi.netRevenueRoi, "multiple")}`
+      `${escapeHtml(topRoi.label)} 净成交 ROI 最高 ${formatMetric(topRoi.netRevenueRoi, "multiple")}`
     );
   }
   if (riskRefund) {
@@ -884,10 +883,10 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
   const metrics = [
     { key: "netRevenue", label: "净成交" },
     { key: "qianchuanSpend", label: "消耗" },
-    { key: "netRevenueRoi", label: "净成交 ROI" },
+    { key: "netRevenueRoi", label: "ROI（净成交/消耗）" },
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "成交人数" },
-    { key: "averageOrderValue", label: "客单价" },
+    { key: "averageOrderValue", label: "客单价（净成交/人数）" },
   ];
 
   const rankClass = rank === 0 ? "is-gold" : rank === 1 ? "is-silver" : rank === 2 ? "is-bronze" : "";
@@ -1006,8 +1005,8 @@ function renderFunnelChart() {
     </div>
     <div class="conversion-outcomes">
       ${renderOutcomeMetric("净成交", netRevenue, "currency")}
-      ${renderOutcomeMetric("客单价", aov, "currency")}
-      ${renderOutcomeMetric("净成交 ROI", roi, "multiple")}
+      ${renderOutcomeMetric("客单价（净成交/人数）", aov, "currency")}
+      ${renderOutcomeMetric("ROI（净成交/消耗）", roi, "multiple")}
     </div>
   `;
 }
@@ -1043,7 +1042,7 @@ function renderOutcomeMetric(label, value, kind) {
 
 function renderRadarChart() {
   $("radarChartTitle").textContent = "能力矩阵：主播诊断";
-  $("radarChartNote").textContent = "按组内相对表现评分";
+  $("radarChartNote").textContent = "0-100 分，同组相对评分；退款率低分更高";
   renderAbilityMatrix();
 }
 
@@ -1061,18 +1060,19 @@ function renderAbilityMatrix() {
   const scored = scoreAbilityGroups(groups);
   const best = scored
     .flatMap((group) => group.scores.map((score) => ({ ...score, group: group.label })))
+    .filter((score) => score.score !== null)
     .sort((a, b) => b.score - a.score)[0];
 
   container.classList.add("diagnostic-panel", "ability-matrix-panel");
   container.innerHTML = `
     <div class="diagnostic-summary">
       <strong>${best ? `${escapeHtml(best.group)}的${escapeHtml(best.label)}最突出` : "能力矩阵等待更多数据"}</strong>
-      <span>每格为同场对比的 0-100 分，避免多条雷达线重叠。</span>
+      <span>流量=曝光/小时；成交率=成交人数/累计观看；退款率越低分越高。</span>
     </div>
     <div class="ability-matrix" role="table" aria-label="主播能力矩阵">
       <div class="ability-row ability-head" role="row">
         <span role="columnheader">主播</span>
-        ${ABILITY_DIMENSIONS.map((dimension) => `<span role="columnheader">${escapeHtml(dimension.label)}</span>`).join("")}
+        ${ABILITY_DIMENSIONS.map((dimension) => `<span role="columnheader" title="${escapeHtml(dimension.description)}">${escapeHtml(dimension.label)}</span>`).join("")}
       </div>
       ${scored.map(renderAbilityRow).join("")}
     </div>
@@ -1086,8 +1086,8 @@ function scoreAbilityGroups(groups) {
       .filter((value) => Number.isFinite(value));
     return {
       key: dimension.key,
-      min: Math.min(...values, 0),
-      max: Math.max(...values, 0),
+      min: values.length ? Math.min(...values) : null,
+      max: values.length ? Math.max(...values) : null,
     };
   });
 
@@ -1096,15 +1096,18 @@ function scoreAbilityGroups(groups) {
     scores: ABILITY_DIMENSIONS.map((dimension, index) => {
       const value = Number(group[dimension.key]);
       const range = ranges[index];
-      let score = 50;
-      if (Number.isFinite(value) && range.max > range.min) {
-        score = ((value - range.min) / (range.max - range.min)) * 100;
+      let score = null;
+      if (Number.isFinite(value) && Number.isFinite(range.min) && Number.isFinite(range.max)) {
+        score = range.max > range.min
+          ? ((value - range.min) / (range.max - range.min)) * 100
+          : 50;
+        if (!dimension.higherBetter) score = 100 - score;
+        score = Math.max(0, Math.min(100, Math.round(score)));
       }
-      if (!dimension.higherBetter) score = 100 - score;
-      score = Math.max(0, Math.min(100, Math.round(score)));
       return {
         key: dimension.key,
         label: dimension.label,
+        description: dimension.description,
         kind: dimension.kind,
         value: Number.isFinite(value) ? value : null,
         score,
@@ -1123,10 +1126,10 @@ function renderAbilityRow(group) {
 }
 
 function renderAbilityCell(score) {
-  const tone = score.score >= 75 ? "good" : score.score >= 45 ? "warn" : "bad";
+  const tone = score.score === null ? "warn" : score.score >= 75 ? "good" : score.score >= 45 ? "warn" : "bad";
   return `
-    <span class="ability-cell ${tone}" role="cell" title="${escapeHtml(score.label)} ${escapeHtml(formatMetric(score.value, score.kind))}">
-      <b>${score.score}</b>
+    <span class="ability-cell ${tone}" role="cell" title="${escapeHtml(score.label)}：${escapeHtml(score.description || "")}；当前值 ${escapeHtml(formatMetric(score.value, score.kind))}">
+      <b>${score.score === null ? "—" : score.score}</b>
       <small>${escapeHtml(formatMetric(score.value, score.kind))}</small>
     </span>
   `;
@@ -1166,18 +1169,19 @@ function renderScatterChart() {
     return {
       name: point.label,
       value: [point.spend, point.roi, point.netRevenue, quadrant.label],
-      symbolSize: 14 + Math.sqrt(point.netRevenue / maxRevenue) * 18,
+      symbolSize: 13 + Math.sqrt(point.netRevenue / maxRevenue) * 16,
       itemStyle: {
         color: quadrant.color,
         borderColor: "#fff",
         borderWidth: 2,
-        shadowBlur: 6,
+        shadowBlur: 5,
         shadowColor: "rgba(16, 24, 40, 0.12)",
       },
       label: {
-        show: true,
+        show: points.length <= 6,
         formatter: point.label,
         position: point.spend >= avgSpend ? "left" : "right",
+        distance: 8,
         color: "#283630",
         fontSize: 11,
         fontWeight: 800,
@@ -1193,15 +1197,15 @@ function renderScatterChart() {
         formatter: (params) =>
           `${escapeHtml(params.name)}<br>` +
           `消耗：${escapeHtml(formatMetric(params.value[0], "currency"))}<br>` +
-          `ROI：${escapeHtml(formatMetric(params.value[1], "multiple"))}<br>` +
+          `ROI（净成交/消耗）：${escapeHtml(formatMetric(params.value[1], "multiple"))}<br>` +
           `净成交：${escapeHtml(formatMetric(params.value[2], "currency"))}<br>` +
           `判断：${escapeHtml(params.value[3])}`,
       },
-      grid: { left: 58, right: 28, top: 34, bottom: 42, containLabel: true },
-      graphic: buildQuadrantGraphics(avgSpend, avgRoi, maxSpend * 1.08, maxRoi * 1.15),
+      grid: { left: 58, right: 32, top: 42, bottom: 58, containLabel: true },
+      graphic: buildQuadrantGraphics(),
       xAxis: {
         type: "value",
-        name: "消耗",
+        name: "消耗（千川）",
         max: maxSpend * 1.08,
         nameTextStyle: { color: "#71807b", fontSize: 11, fontWeight: 700 },
         axisLine: { lineStyle: { color: "#d7d4ca" } },
@@ -1214,7 +1218,7 @@ function renderScatterChart() {
       },
       yAxis: {
         type: "value",
-        name: "ROI",
+        name: "ROI（净成交/消耗）",
         max: maxRoi * 1.15,
         nameTextStyle: { color: "#71807b", fontSize: 11, fontWeight: 700 },
         axisLine: { lineStyle: { color: "#d7d4ca" } },
@@ -1249,35 +1253,55 @@ function renderScatterChart() {
 
 function classifyQuadrant(point, avgSpend, avgRoi) {
   if (point.spend >= avgSpend && point.roi >= avgRoi) {
-    return { label: "可放量", color: "#13795b" };
+    return SCATTER_QUADRANTS.find((item) => item.key === "scale");
   }
   if (point.spend >= avgSpend && point.roi < avgRoi) {
-    return { label: "重点复盘", color: "#b73a3a" };
+    return SCATTER_QUADRANTS.find((item) => item.key === "review");
   }
   if (point.spend < avgSpend && point.roi >= avgRoi) {
-    return { label: "潜力主播", color: "#b57509" };
+    return SCATTER_QUADRANTS.find((item) => item.key === "potential");
   }
-  return { label: "低优先级", color: "#71807b" };
+  return SCATTER_QUADRANTS.find((item) => item.key === "low");
 }
 
-function buildQuadrantGraphics(avgSpend, avgRoi, maxSpend, maxRoi) {
-  const labels = [
-    { text: "潜力主播", left: "18%", top: "13%", color: "#8a5b00" },
-    { text: "可放量", right: "8%", top: "13%", color: "#13795b" },
-    { text: "低优先级", left: "18%", bottom: "13%", color: "#5f6f69" },
-    { text: "重点复盘", right: "8%", bottom: "13%", color: "#b73a3a" },
+function buildQuadrantGraphics() {
+  const cornerLabels = [
+    { text: "潜力", left: "12%", top: "15%", color: "#8a5b00" },
+    { text: "可放量", right: "8%", top: "15%", color: "#13795b" },
+    { text: "观察", left: "12%", bottom: "18%", color: "#5f6f69" },
+    { text: "复盘", right: "8%", bottom: "18%", color: "#b73a3a" },
   ];
-  return labels.map((label) => ({
-    type: "text",
-    ...label,
+  const legendChildren = SCATTER_QUADRANTS.map((item, index) => ({
+    type: "group",
+    left: index * 84,
+    top: 0,
     silent: true,
-    style: {
-      text: label.text,
-      fill: label.color,
-      font: "800 12px sans-serif",
-      opacity: 0.74,
-    },
+    children: [
+      { type: "circle", shape: { cx: 5, cy: 5, r: 5 }, style: { fill: item.color } },
+      { type: "text", left: 14, top: -2, style: { text: item.label, fill: "#42504c", font: "800 10px sans-serif" } },
+    ],
   }));
+
+  return [
+    ...cornerLabels.map((label) => ({
+      type: "text",
+      ...label,
+      silent: true,
+      style: {
+        text: label.text,
+        fill: label.color,
+        font: "800 11px sans-serif",
+        opacity: 0.68,
+      },
+    })),
+    {
+      type: "group",
+      left: "center",
+      bottom: 4,
+      silent: true,
+      children: legendChildren,
+    },
+  ];
 }
 
 function renderDeviationChart() {
@@ -1321,8 +1345,8 @@ function renderRhythmTimelineChart() {
       title: {
         text: "直播节奏时间轴",
         subtext: bestSlot
-          ? `最高效率：${bestSlot.label} ${formatClock(bestSlot.startMinute)}-${formatClock(bestSlot.endMinute)} · ${formatMetric(bestSlot.hourlyNetRevenue, "currency")}/小时`
-          : "按开播时间、时长和效率判断复盘优先级",
+          ? `最高每小时净成交：${bestSlot.label} ${formatClock(bestSlot.startMinute)}-${formatClock(bestSlot.endMinute)} · ${formatMetric(bestSlot.hourlyNetRevenue, "currency")}/小时`
+          : "按时段、ROI 和每小时净成交判断复盘优先级",
         left: 8,
         top: 0,
         textStyle: { fontSize: 12, color: "#283630", fontWeight: 900 },
@@ -1338,13 +1362,13 @@ function renderRhythmTimelineChart() {
             `时长：${escapeHtml(formatDuration(slot.durationHours))}`,
             `净成交：${escapeHtml(formatMetric(slot.netRevenue, "currency"))}`,
             `消耗：${escapeHtml(formatMetric(slot.spend, "currency"))}`,
-            `ROI：${escapeHtml(formatMetric(slot.roi, "multiple"))}`,
+            `ROI（净成交/消耗）：${escapeHtml(formatMetric(slot.roi, "multiple"))}`,
             `每小时净成交：${escapeHtml(formatMetric(slot.hourlyNetRevenue, "currency"))}`,
             `判断：${escapeHtml(slot.tone.label)}`,
           ].join("<br>");
         },
       },
-      grid: { left: 90, right: 18, top: 54, bottom: 34, containLabel: true },
+      grid: { left: 92, right: 24, top: 56, bottom: 44, containLabel: true },
       xAxis: {
         type: "value",
         min: startMinute,
@@ -1364,9 +1388,9 @@ function renderRhythmTimelineChart() {
         axisLabel: { color: "#283630", fontSize: 11, fontWeight: 800, width: 78, overflow: "truncate" },
       },
       graphic: [
-        rhythmLegendItem("可加码", "#13795b", 8),
-        rhythmLegendItem("观察", "#b57509", 70),
-        rhythmLegendItem("复盘", "#b73a3a", 122),
+        rhythmLegendItem("可加码：ROI 和每小时净成交均高于均值", "#13795b", 8),
+        rhythmLegendItem("观察：接近均值", "#b57509", 210),
+        rhythmLegendItem("复盘：有消耗但 ROI 偏低", "#b73a3a", 320),
       ],
       series: [
         {
@@ -1432,12 +1456,12 @@ function averageFinite(values) {
 }
 
 function classifyRhythmSlot(slot, avgRoi, avgHourlyNetRevenue) {
-  const roi = Number(slot.roi) || 0;
-  const hourlyNetRevenue = Number(slot.hourlyNetRevenue) || 0;
-  if (roi >= avgRoi && hourlyNetRevenue >= avgHourlyNetRevenue) {
+  const roi = Number.isFinite(Number(slot.roi)) ? Number(slot.roi) : 0;
+  const hourlyNetRevenue = Number.isFinite(Number(slot.hourlyNetRevenue)) ? Number(slot.hourlyNetRevenue) : 0;
+  if (avgRoi > 0 && avgHourlyNetRevenue > 0 && roi >= avgRoi && hourlyNetRevenue >= avgHourlyNetRevenue) {
     return { label: "可加码", color: "#13795b" };
   }
-  if (slot.spend > 0 && roi < avgRoi * 0.75) {
+  if (slot.spend > 0 && avgRoi > 0 && roi < avgRoi * 0.75) {
     return { label: "重点复盘", color: "#b73a3a" };
   }
   return { label: "观察", color: "#b57509" };

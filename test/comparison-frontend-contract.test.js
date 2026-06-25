@@ -112,3 +112,19 @@ test("数据对比页包含分享入口与合计卡片", () => {
   assert.match(comparisonJs, /is-render-mode/);
   assert.match(comparisonJs, /function renderTotalCard\(/);
 });
+
+test("数据对比页明确日报指标口径", () => {
+  assert.doesNotMatch(comparisonJs, /昨日/);
+  assert.match(comparisonJs, /当日合计/);
+  assert.match(comparisonJs, /ROI（净成交\/消耗）/);
+  assert.match(comparisonJs, /客单价（净成交\/人数）/);
+  assert.match(comparisonJs, /成交人数 \/ 累计观看人数/);
+  assert.match(comparisonJs, /曝光次数 \/ 直播时长/);
+});
+
+test("能力矩阵评分不把 0 强行作为区间下限", () => {
+  assert.doesNotMatch(comparisonJs, /Math\.min\(\.\.\.values, 0\)/);
+  assert.doesNotMatch(comparisonJs, /Math\.max\(\.\.\.values, 0\)/);
+  assert.match(comparisonJs, /if \(!dimension\.higherBetter\) score = 100 - score/);
+  assert.match(comparisonJs, /hourlyExposure = durationHours > 0 \? exposureCount \/ durationHours : null/);
+});
