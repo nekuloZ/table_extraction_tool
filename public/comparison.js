@@ -1339,7 +1339,6 @@ function renderRhythmTimelineChart() {
     Math.max(1440, Math.max(...slots.map((slot) => slot.endMinute)))
   );
   const bestSlot = [...slots].sort((a, b) => (b.hourlyNetRevenue || 0) - (a.hourlyNetRevenue || 0))[0];
-  const avgHourlyNetRevenue = averageFinite(slots.map((slot) => slot.hourlyNetRevenue));
   const categories = slots.map((slot) => slot.label);
 
   chart.setOption(
@@ -1407,24 +1406,6 @@ function renderRhythmTimelineChart() {
             slot,
             itemStyle: { color: slot.tone.color },
           })),
-        },
-        {
-          name: "平均每小时净成交",
-          type: "line",
-          markLine: {
-            silent: true,
-            symbol: "none",
-            lineStyle: { type: "dashed", color: "#8a8884", width: 1.5 },
-            label: {
-              show: true,
-              position: "end",
-              formatter: "平均",
-              color: "#8a8884",
-              fontSize: 10,
-              fontWeight: 700,
-            },
-            data: [{ yAxis: avgHourlyNetRevenue }],
-          },
         },
       ],
     },
@@ -1496,9 +1477,9 @@ function renderRhythmBar(params, api) {
   const size = api.size([0, 1]);
   const height = Math.min(22, Math.max(14, size[1] * 0.5));
   const width = Math.max(2, end[0] - start[0]);
-  const slot = params.data.slot;
-  const labelText = formatMetric(slot.hourlyNetRevenue, "currency");
-  const showLabel = width > 60;
+  const slot = params.data?.slot;
+  const labelText = slot ? formatMetric(slot.hourlyNetRevenue, "currency") : "";
+  const showLabel = slot && width > 60;
   const shape = echarts.graphic.clipRectByRect(
     {
       x: start[0],
