@@ -25,42 +25,28 @@ const metricMeta = {
   hourlySpend: { label: "每小时消耗", kind: "currency", group: "hourly" },
 };
 
-const CHART_METRICS = [
-  { key: "netRevenue+qianchuanSpend", label: "净成交 + 消耗", dual: true },
-  { key: "liveRevenue", label: "GMV" },
-  { key: "netRevenue", label: "净成交" },
-  { key: "qianchuanSpend", label: "消耗" },
-  { key: "refundAmount", label: "退款金额" },
-  { key: "returnRate", label: "退款率" },
-  { key: "netRevenueRoi", label: "净成交 ROI" },
-  { key: "paymentRoi", label: "整体 ROI" },
-  { key: "exposureEntryRate", label: "曝光进入率" },
-  { key: "viewConversionRate", label: "观看-成交率" },
-  { key: "averageOrderValue", label: "客单价" },
+const DEVIATION_MODES = [
+  { key: "hourly", label: "每小时均值" },
+  { key: "estimated", label: "估算曲线" },
 ];
 
-const CUMULATIVE_METRICS = [
+const ABILITY_DIMENSIONS = [
+  { key: "hourlyExposure", label: "流量", kind: "counter", higherBetter: true },
+  { key: "viewConversionRate", label: "转化", kind: "ratio", higherBetter: true },
+  { key: "averageOrderValue", label: "客单", kind: "currency", higherBetter: true },
+  { key: "netRevenueRoi", label: "ROI", kind: "multiple", higherBetter: true },
+  { key: "returnRate", label: "退款", kind: "ratio", higherBetter: false },
+];
+
+const HOURLY_EFFICIENCY_METRICS = [
+  { key: "hourlyNetRevenue", label: "每小时净成交", kind: "currency" },
+  { key: "hourlySpend", label: "每小时消耗", kind: "currency" },
+  { key: "netRevenueRoi", label: "净成交 ROI", kind: "multiple" },
+];
+
+const ESTIMATED_CUMULATIVE_METRICS = [
   { key: "liveRevenue", label: "GMV", dashed: false },
   { key: "qianchuanSpend", label: "消耗", dashed: true },
-];
-
-const HOURLY_METRICS = [
-  { key: "hourlyGmv", label: "每小时 GMV" },
-  { key: "hourlyNetRevenue", label: "每小时净成交" },
-  { key: "hourlySpend", label: "每小时消耗" },
-];
-
-const DEVIATION_MODES = [
-  { key: "cumulative", label: "累计曲线" },
-  { key: "hourly", label: "每小时均值" },
-];
-
-const RADAR_DIMENSIONS = [
-  { key: "hourlyExposure", label: "流量能力" },
-  { key: "viewConversionRate", label: "转化能力" },
-  { key: "averageOrderValue", label: "变现能力" },
-  { key: "netRevenueRoi", label: "投放效率" },
-  { key: "durationHours", label: "续航时长" },
 ];
 
 const CHART_COLORS = [
@@ -146,7 +132,7 @@ const state = {
   loading: false,
   groups: [],
   totals: null,
-  deviationMode: "cumulative",
+  deviationMode: "hourly",
   renderMode: false,
 };
 
@@ -244,15 +230,12 @@ function init() {
   state.renderMode = url.searchParams.get("share") === "true";
   if (state.renderMode) {
     document.body.classList.add("is-render-mode");
-    applyRenderParams(url.searchParams);
   }
 
   const template = getTemplate();
   state.params = buildDefaultParams(template);
-  if (state.renderMode) {
-    applyRenderParams(url.searchParams);
-  }
-  state.deviationMode = "cumulative";
+  applyRenderParams(url.searchParams);
+  state.deviationMode = url.searchParams.get("deviationMode") || "hourly";
   renderTemplateTabs();
   renderParamForm();
   renderDeviationModeSelector();
@@ -423,7 +406,7 @@ function bindEvents() {
     if (!tab) return;
     state.templateId = tab.dataset.template;
     state.params = buildDefaultParams(getTemplate());
-    state.deviationMode = "cumulative";
+    state.deviationMode = "hourly";
     renderTemplateTabs();
     renderParamForm();
     renderDeviationModeSelector();
@@ -744,6 +727,9 @@ function aggregateGroup(sheets) {
   const viewConversionRate = cumulativeViewers > 0 ? (dealPeople / cumulativeViewers) * 100 : null;
   const returnRate = liveRevenue > 0 ? (refundAmount / liveRevenue) * 100 : null;
   const hourlyExposure = hourlyExposureCount > 0 ? hourlyExposureSum / hourlyExposureCount : null;
+  const hourlyGmv = durationHours > 0 ? liveRevenue / durationHours : null;
+  const hourlyNetRevenue = durationHours > 0 ? netRevenue / durationHours : null;
+  const hourlySpend = durationHours > 0 ? qianchuanSpend / durationHours : null;
 
   return {
     liveRevenue,
@@ -762,6 +748,9 @@ function aggregateGroup(sheets) {
     viewConversionRate,
     returnRate,
     hourlyExposure,
+    hourlyGmv,
+    hourlyNetRevenue,
+    hourlySpend,
   };
 }
 
@@ -980,297 +969,185 @@ function chartAnimation() {
     : { duration: 800, easing: "cubicOut" };
 }
 
-function smoothPath(points) {
-  if (points.length < 2) return "";
-  if (points.length === 2) {
-    return `M ${points[0].x} ${points[0].y} L ${points[1].x} ${points[1].y}`;
-  }
-  let d = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i - 1] || points[i];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[i + 2] || p2;
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
-  }
-  return d;
-}
-
 function renderFunnelChart() {
+  const container = disposeChart("funnelChartContainer");
+  if (!container) return;
   if (!state.groups.length) {
-    showEmptyChart("funnelChartContainer", "暂无漏斗数据");
+    showEmptyChart("funnelChartContainer", "暂无转化数据");
     return;
   }
 
-  const chart = initChart("funnelChartContainer");
-  if (!chart) return;
+  const totals = state.totals || buildTotals(state.groups.flatMap((group) => group.sheets));
+  const exposure = totals.exposureCount || 0;
+  const viewers = totals.cumulativeViewers || 0;
+  const deals = totals.dealPeople || 0;
+  const entryRate = exposure > 0 ? (viewers / exposure) * 100 : null;
+  const dealRate = viewers > 0 ? (deals / viewers) * 100 : null;
+  const netRevenue = totals.netRevenue || 0;
+  const roi = totals.netRevenueRoi;
+  const aov = totals.averageOrderValue;
+  const weakest = [
+    { label: "曝光进入", value: entryRate },
+    { label: "观看成交", value: dealRate },
+  ]
+    .filter((item) => Number.isFinite(item.value))
+    .sort((a, b) => a.value - b.value)[0];
 
-  const totals = state.groups.reduce(
-    (acc, group) => {
-      acc.exposureCount += group.exposureCount || 0;
-      acc.cumulativeViewers += group.cumulativeViewers || 0;
-      acc.dealPeople += group.dealPeople || 0;
-      acc.netRevenue += group.netRevenue || 0;
-      return acc;
-    },
-    { exposureCount: 0, cumulativeViewers: 0, dealPeople: 0, netRevenue: 0 }
-  );
-
-  const data = [
-    { value: totals.exposureCount, name: "曝光次数" },
-    { value: totals.cumulativeViewers, name: "累计观看" },
-    { value: totals.dealPeople, name: "成交人数" },
-    { value: totals.netRevenue, name: "净成交金额" },
-  ];
-
-  chart.setOption(
-    {
-      animation: chartAnimation(),
-      tooltip: {
-        trigger: "item",
-        formatter: (params) =>
-          `${escapeHtml(params.name)}: ${escapeHtml(
-            formatMetric(params.value, params.name === "净成交金额" ? "currency" : "counter")
-          )}`,
-      },
-      color: ["#1857d8", "#13795b", "#b57509", "#f1683a"],
-      series: [
-        {
-          name: "转化漏斗",
-          type: "funnel",
-          left: "10%",
-          top: 20,
-          bottom: 20,
-          width: "80%",
-          min: 0,
-          max: totals.exposureCount || 1,
-          minSize: "0%",
-          maxSize: "100%",
-          sort: "descending",
-          gap: 2,
-          label: {
-            show: true,
-            position: "inside",
-            formatter: "{b}: {c}",
-            fontSize: 11,
-            color: "#fff",
-          },
-          labelLine: { length: 10, lineStyle: { width: 1, type: "solid" } },
-          itemStyle: { borderColor: "#fff", borderWidth: 1 },
-          emphasis: { label: { fontSize: 12 } },
-          data,
-        },
-      ],
-    },
-    true
-  );
+  container.classList.add("diagnostic-panel", "conversion-path-panel");
+  container.innerHTML = `
+    <div class="diagnostic-summary">
+      <strong>${weakest ? `${escapeHtml(weakest.label)}是当前最窄环节` : "转化路径等待更多数据"}</strong>
+      <span>金额不参与漏斗宽度，单独作为结果指标查看。</span>
+    </div>
+    <div class="conversion-path" aria-label="曝光到成交转化路径">
+      ${renderPathStep("曝光", exposure, "counter")}
+      ${renderPathConnector(entryRate, "进入率")}
+      ${renderPathStep("观看", viewers, "counter")}
+      ${renderPathConnector(dealRate, "观看成交率")}
+      ${renderPathStep("成交", deals, "counter")}
+    </div>
+    <div class="conversion-outcomes">
+      ${renderOutcomeMetric("净成交", netRevenue, "currency")}
+      ${renderOutcomeMetric("客单价", aov, "currency")}
+      ${renderOutcomeMetric("净成交 ROI", roi, "multiple")}
+    </div>
+  `;
 }
 
-function renderDeviationChart() {
+function renderPathStep(label, value, kind) {
+  return `
+    <div class="path-step">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(formatMetric(value, kind))}</strong>
+    </div>
+  `;
+}
+
+function renderPathConnector(rate, label) {
+  const value = Number.isFinite(rate) ? Math.max(0, Math.min(100, rate)) : 0;
+  const level = value >= 10 ? "good" : value >= 5 ? "warn" : "bad";
+  return `
+    <div class="path-connector ${level}">
+      <div class="connector-line"><span style="width: ${value}%"></span></div>
+      <small>${escapeHtml(label)} ${escapeHtml(formatMetric(rate, "ratio"))}</small>
+    </div>
+  `;
+}
+
+function renderOutcomeMetric(label, value, kind) {
+  return `
+    <div class="outcome-metric">
+      <small>${escapeHtml(label)}</small>
+      <strong>${escapeHtml(formatMetric(value, kind))}</strong>
+    </div>
+  `;
+}
+
+function renderRadarChart() {
+  $("radarChartTitle").textContent = "能力矩阵：主播诊断";
+  $("radarChartNote").textContent = "按组内相对表现评分";
+  renderAbilityMatrix();
+}
+
+function renderAbilityMatrix() {
+  const container = disposeChart("radarChartContainer");
+  if (!container) return;
   if (!state.groups.length) {
-    showEmptyChart("deviationChartContainer", "暂无偏差数据");
+    showEmptyChart("radarChartContainer", "暂无能力矩阵数据");
     return;
   }
 
-  if (state.deviationMode === "hourly") {
-    renderHourlyDeviationChart();
-  } else {
-    renderCumulativeDeviationChart();
-  }
+  const groups = [...state.groups]
+    .sort((a, b) => (b.netRevenue || 0) - (a.netRevenue || 0))
+    .slice(0, 6);
+  const scored = scoreAbilityGroups(groups);
+  const best = scored
+    .flatMap((group) => group.scores.map((score) => ({ ...score, group: group.label })))
+    .sort((a, b) => b.score - a.score)[0];
+
+  container.classList.add("diagnostic-panel", "ability-matrix-panel");
+  container.innerHTML = `
+    <div class="diagnostic-summary">
+      <strong>${best ? `${escapeHtml(best.group)}的${escapeHtml(best.label)}最突出` : "能力矩阵等待更多数据"}</strong>
+      <span>每格为同场对比的 0-100 分，避免多条雷达线重叠。</span>
+    </div>
+    <div class="ability-matrix" role="table" aria-label="主播能力矩阵">
+      <div class="ability-row ability-head" role="row">
+        <span role="columnheader">主播</span>
+        ${ABILITY_DIMENSIONS.map((dimension) => `<span role="columnheader">${escapeHtml(dimension.label)}</span>`).join("")}
+      </div>
+      ${scored.map(renderAbilityRow).join("")}
+    </div>
+  `;
 }
 
-function renderCumulativeDeviationChart() {
-  const chart = initChart("deviationChartContainer");
-  if (!chart) return;
-
-  const metrics = CUMULATIVE_METRICS;
-
-  const maxDuration = Math.max(
-    ...state.groups.flatMap((group) =>
-      group.sheets.map((sheet) => sheet.endMinute - sheet.startMinute)
-    ),
-    120
-  );
-  const maxMinutes = Math.min(Math.ceil(maxDuration / 10) * 10, 180);
-  const minuteStep = 10;
-  const minutes = [];
-  for (let minute = 0; minute <= maxMinutes; minute += minuteStep) {
-    minutes.push(`${minute}′`);
-  }
-
-  const series = [];
-  state.groups.forEach((group, index) => {
-    const color = CHART_COLORS[index % CHART_COLORS.length];
-    metrics.forEach((metric) => {
-      series.push({
-        name: `${group.label} · ${metric.label}`,
-        type: "line",
-        smooth: true,
-        data: buildCumulativeSeries(group.sheets, metric.key, maxMinutes, minuteStep),
-        symbol: "circle",
-        symbolSize: 4,
-        lineStyle: {
-          width: 2,
-          type: metric.dashed ? "dashed" : "solid",
-          color,
-        },
-        itemStyle: { color },
-        areaStyle: metric.dashed
-          ? undefined
-          : { color, opacity: 0.08 },
-      });
-    });
+function scoreAbilityGroups(groups) {
+  const ranges = ABILITY_DIMENSIONS.map((dimension) => {
+    const values = groups
+      .map((group) => Number(group[dimension.key]))
+      .filter((value) => Number.isFinite(value));
+    return {
+      key: dimension.key,
+      min: Math.min(...values, 0),
+      max: Math.max(...values, 0),
+    };
   });
 
-  chart.setOption(
-    {
-      animation: chartAnimation(),
-      color: CHART_COLORS,
-      tooltip: {
-        trigger: "axis",
-        formatter: (params) => {
-          const title = params[0]?.axisValue ?? "";
-          const rows = params.map(
-            (param) =>
-              `${param.marker} ${escapeHtml(param.seriesName)}: ${escapeHtml(
-                formatMetric(param.value, "currency")
-              )}`
-          );
-          return `${escapeHtml(title)}<br>${rows.join("<br>")}`;
-        },
-      },
-      grid: { left: 56, right: 16, top: 24, bottom: 40, containLabel: true },
-      legend: {
-        type: "scroll",
-        bottom: 0,
-        textStyle: { fontSize: 10, color: "#42504c" },
-        itemWidth: 12,
-        itemHeight: 8,
-        pageIconColor: "#1857d8",
-        pageTextStyle: { color: "#42504c" },
-      },
-      xAxis: {
-        type: "category",
-        boundaryGap: false,
-        data: minutes,
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        axisLabel: { color: "#71807b", fontSize: 10, interval: 2 },
-        axisTick: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-      },
-      yAxis: {
-        type: "value",
-        axisLine: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-        axisLabel: {
-          color: "#71807b",
-          fontSize: 10,
-          formatter: (value) => formatCompact(value, "currency"),
-        },
-      },
-      series,
-    },
-    true
-  );
-}
-
-function renderHourlyDeviationChart() {
-  const chart = initChart("deviationChartContainer");
-  if (!chart) return;
-
-  const labels = state.groups.map((group) => group.label);
-  const metrics = HOURLY_METRICS;
-
-  const series = metrics.map((metric) => ({
-    name: metric.label,
-    type: "bar",
-    data: state.groups.map((group) => group[metric.key] || 0),
-    itemStyle: { borderRadius: [3, 3, 0, 0] },
-    barMaxWidth: 24,
+  return groups.map((group) => ({
+    label: group.label,
+    scores: ABILITY_DIMENSIONS.map((dimension, index) => {
+      const value = Number(group[dimension.key]);
+      const range = ranges[index];
+      let score = 50;
+      if (Number.isFinite(value) && range.max > range.min) {
+        score = ((value - range.min) / (range.max - range.min)) * 100;
+      }
+      if (!dimension.higherBetter) score = 100 - score;
+      score = Math.max(0, Math.min(100, Math.round(score)));
+      return {
+        key: dimension.key,
+        label: dimension.label,
+        kind: dimension.kind,
+        value: Number.isFinite(value) ? value : null,
+        score,
+      };
+    }),
   }));
-
-  chart.setOption(
-    {
-      animation: chartAnimation(),
-      color: ["#1857d8", "#13795b", "#f1683a"],
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        formatter: (params) =>
-          params
-            .map(
-              (param) =>
-                `${param.marker} ${escapeHtml(param.seriesName)}: ${escapeHtml(
-                  formatMetric(param.value, "currency")
-                )}`
-            )
-            .join("<br>"),
-      },
-      grid: { left: 50, right: 16, top: 24, bottom: 40, containLabel: true },
-      legend: {
-        bottom: 0,
-        textStyle: { fontSize: 11, color: "#42504c" },
-        itemWidth: 12,
-        itemHeight: 12,
-      },
-      xAxis: {
-        type: "category",
-        data: labels,
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        axisLabel: { color: "#42504c", fontSize: 12, interval: 0 },
-        axisTick: { show: false },
-      },
-      yAxis: {
-        type: "value",
-        axisLine: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-        axisLabel: {
-          color: "#71807b",
-          fontSize: 11,
-          formatter: (value) => formatCompact(value, "currency"),
-        },
-      },
-      series,
-    },
-    true
-  );
 }
 
-function buildCumulativeSeries(sheets, key, maxMinutes, step) {
-  const values = [];
-  for (let minute = 0; minute <= maxMinutes; minute += step) {
-    let sum = 0;
-    for (const sheet of sheets) {
-      const total = metricValue(sheet, key) || 0;
-      const duration = sheet.endMinute - sheet.startMinute;
-      if (duration <= 0) continue;
-      const ratio = Math.min(minute / duration, 1);
-      const eased = ratio * (2 - ratio);
-      sum += total * eased;
-    }
-    values.push(sum);
-  }
-  return values;
+function renderAbilityRow(group) {
+  return `
+    <div class="ability-row" role="row">
+      <strong role="rowheader">${escapeHtml(group.label)}</strong>
+      ${group.scores.map(renderAbilityCell).join("")}
+    </div>
+  `;
+}
+
+function renderAbilityCell(score) {
+  const tone = score.score >= 75 ? "good" : score.score >= 45 ? "warn" : "bad";
+  return `
+    <span class="ability-cell ${tone}" role="cell" title="${escapeHtml(score.label)} ${escapeHtml(formatMetric(score.value, score.kind))}">
+      <b>${score.score}</b>
+      <small>${escapeHtml(formatMetric(score.value, score.kind))}</small>
+    </span>
+  `;
 }
 
 function renderScatterChart() {
   if (!state.groups.length) {
-    showEmptyChart("scatterChartContainer", "暂无散点数据");
+    showEmptyChart("scatterChartContainer", "暂无 ROI / 消耗数据");
     return;
   }
 
   const points = state.groups
-    .map((group, index) => ({
+    .map((group) => ({
       label: group.label,
-      x: group.qianchuanSpend || 0,
-      y: group.netRevenueRoi || 0,
-      color: CHART_COLORS[index % CHART_COLORS.length],
+      spend: group.qianchuanSpend || 0,
+      roi: group.netRevenueRoi || 0,
+      netRevenue: group.netRevenue || 0,
     }))
-    .filter((point) => point.x > 0 || point.y > 0);
+    .filter((point) => point.spend > 0 || point.roi > 0);
 
   if (!points.length) {
     showEmptyChart("scatterChartContainer", "暂无有效 ROI / 消耗数据");
@@ -1280,79 +1157,57 @@ function renderScatterChart() {
   const chart = initChart("scatterChartContainer");
   if (!chart) return;
 
-  const avgX = points.reduce((sum, p) => sum + p.x, 0) / points.length;
-  const avgY = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  const avgSpend = points.reduce((sum, point) => sum + point.spend, 0) / points.length;
+  const avgRoi = points.reduce((sum, point) => sum + point.roi, 0) / points.length;
+  const maxRevenue = Math.max(...points.map((point) => point.netRevenue), 1);
+  const maxSpend = Math.max(...points.map((point) => point.spend), avgSpend, 1);
+  const maxRoi = Math.max(...points.map((point) => point.roi), avgRoi, 1);
 
-  const series = points.map((point, index) => ({
-    name: point.label,
-    type: "scatter",
-    data: [[point.x, point.y]],
-    symbolSize: 16,
-    itemStyle: {
-      color: point.color,
-      borderColor: "#fff",
-      borderWidth: 2,
-      shadowBlur: 4,
-      shadowColor: "rgba(0,0,0,0.1)",
-    },
-    label: {
-      show: true,
-      formatter: point.label,
-      position: "top",
-      fontSize: 11,
-      color: "#42504c",
-      fontWeight: 700,
-    },
-    markLine:
-      index === 0
-        ? {
-            silent: true,
-            symbol: "none",
-            lineStyle: { width: 1.5 },
-            data: [
-              {
-                xAxis: avgX,
-                lineStyle: { type: "dashed", color: "#f1683a" },
-                label: {
-                  formatter: "平均消耗",
-                  position: "insideStartTop",
-                  color: "#f1683a",
-                  fontSize: 10,
-                },
-              },
-              {
-                yAxis: avgY,
-                lineStyle: { type: "dashed", color: "#1857d8" },
-                label: {
-                  formatter: "平均 ROI",
-                  position: "insideEndTop",
-                  color: "#1857d8",
-                  fontSize: 10,
-                },
-              },
-            ],
-          }
-        : undefined,
-  }));
+  const data = points.map((point) => {
+    const quadrant = classifyQuadrant(point, avgSpend, avgRoi);
+    return {
+      name: point.label,
+      value: [point.spend, point.roi, point.netRevenue, quadrant.label],
+      symbolSize: 14 + Math.sqrt(point.netRevenue / maxRevenue) * 18,
+      itemStyle: {
+        color: quadrant.color,
+        borderColor: "#fff",
+        borderWidth: 2,
+        shadowBlur: 6,
+        shadowColor: "rgba(16, 24, 40, 0.12)",
+      },
+      label: {
+        show: true,
+        formatter: point.label,
+        position: point.spend >= avgSpend ? "left" : "right",
+        color: "#283630",
+        fontSize: 11,
+        fontWeight: 800,
+      },
+    };
+  });
 
   chart.setOption(
     {
       animation: chartAnimation(),
-      color: CHART_COLORS,
       tooltip: {
         trigger: "item",
         formatter: (params) =>
-          `${escapeHtml(params.seriesName)}<br>` +
+          `${escapeHtml(params.name)}<br>` +
           `消耗：${escapeHtml(formatMetric(params.value[0], "currency"))}<br>` +
-          `ROI：${escapeHtml(formatMetric(params.value[1], "multiple"))}`,
+          `ROI：${escapeHtml(formatMetric(params.value[1], "multiple"))}<br>` +
+          `净成交：${escapeHtml(formatMetric(params.value[2], "currency"))}<br>` +
+          `判断：${escapeHtml(params.value[3])}`,
       },
-      grid: { left: 50, right: 16, top: 32, bottom: 32, containLabel: true },
+      grid: { left: 58, right: 28, top: 34, bottom: 42, containLabel: true },
+      graphic: buildQuadrantGraphics(avgSpend, avgRoi, maxSpend * 1.08, maxRoi * 1.15),
       xAxis: {
         type: "value",
         name: "消耗",
-        nameTextStyle: { color: "#71807b", fontSize: 11 },
+        max: maxSpend * 1.08,
+        nameTextStyle: { color: "#71807b", fontSize: 11, fontWeight: 700 },
         axisLine: { lineStyle: { color: "#d7d4ca" } },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        splitLine: { lineStyle: { color: "#eef1f4" } },
         axisLabel: {
           color: "#71807b",
           fontSize: 10,
@@ -1362,14 +1217,150 @@ function renderScatterChart() {
       yAxis: {
         type: "value",
         name: "ROI",
-        nameTextStyle: { color: "#71807b", fontSize: 11 },
+        max: maxRoi * 1.15,
+        nameTextStyle: { color: "#71807b", fontSize: 11, fontWeight: 700 },
         axisLine: { lineStyle: { color: "#d7d4ca" } },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        splitLine: { lineStyle: { color: "#eef1f4" } },
         axisLabel: {
           color: "#71807b",
           fontSize: 10,
           formatter: (value) => formatCompact(value, "multiple"),
         },
+      },
+      series: [
+        {
+          name: "主播效率",
+          type: "scatter",
+          data,
+          markLine: {
+            silent: true,
+            symbol: "none",
+            lineStyle: { width: 1.5, type: "dashed", color: "#9aa7a2" },
+            label: { color: "#5f6f69", fontSize: 10, fontWeight: 700 },
+            data: [
+              { xAxis: avgSpend, label: { formatter: "平均消耗" } },
+              { yAxis: avgRoi, label: { formatter: "平均 ROI" } },
+            ],
+          },
+        },
+      ],
+    },
+    true
+  );
+}
+
+function classifyQuadrant(point, avgSpend, avgRoi) {
+  if (point.spend >= avgSpend && point.roi >= avgRoi) {
+    return { label: "可放量", color: "#13795b" };
+  }
+  if (point.spend >= avgSpend && point.roi < avgRoi) {
+    return { label: "重点复盘", color: "#b73a3a" };
+  }
+  if (point.spend < avgSpend && point.roi >= avgRoi) {
+    return { label: "潜力主播", color: "#b57509" };
+  }
+  return { label: "低优先级", color: "#71807b" };
+}
+
+function buildQuadrantGraphics(avgSpend, avgRoi, maxSpend, maxRoi) {
+  const labels = [
+    { text: "潜力主播", left: "18%", top: "13%", color: "#8a5b00" },
+    { text: "可放量", right: "8%", top: "13%", color: "#13795b" },
+    { text: "低优先级", left: "18%", bottom: "13%", color: "#5f6f69" },
+    { text: "重点复盘", right: "8%", bottom: "13%", color: "#b73a3a" },
+  ];
+  return labels.map((label) => ({
+    type: "text",
+    ...label,
+    silent: true,
+    style: {
+      text: label.text,
+      fill: label.color,
+      font: "800 12px sans-serif",
+      opacity: 0.74,
+    },
+  }));
+}
+
+function renderDeviationChart() {
+  if (!state.groups.length) {
+    showEmptyChart("deviationChartContainer", "暂无效率数据");
+    return;
+  }
+
+  if (state.deviationMode === "estimated") {
+    renderEstimatedCumulativeChart();
+  } else {
+    renderHourlyEfficiencyChart();
+  }
+}
+
+function renderHourlyEfficiencyChart() {
+  const chart = initChart("deviationChartContainer");
+  if (!chart) return;
+
+  const groups = [...state.groups].sort((a, b) => (b.hourlyNetRevenue || 0) - (a.hourlyNetRevenue || 0));
+  const labels = groups.map((group) => group.label);
+  const colors = ["#1857d8", "#f1683a", "#13795b"];
+  const series = HOURLY_EFFICIENCY_METRICS.map((metric, index) => ({
+    name: metric.label,
+    type: "bar",
+    xAxisIndex: metric.kind === "multiple" ? 1 : 0,
+    data: groups.map((group) => group[metric.key] || 0),
+    barMaxWidth: 14,
+    itemStyle: {
+      borderRadius: [0, 4, 4, 0],
+      color: colors[index],
+    },
+  }));
+
+  chart.setOption(
+    {
+      animation: chartAnimation(),
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) =>
+          params
+            .map((param) => {
+              const metric = HOURLY_EFFICIENCY_METRICS[param.seriesIndex];
+              return `${param.marker} ${escapeHtml(param.seriesName)}：${escapeHtml(formatMetric(param.value, metric.kind))}`;
+            })
+            .join("<br>"),
+      },
+      legend: {
+        bottom: 0,
+        textStyle: { fontSize: 11, color: "#42504c", fontWeight: 700 },
+        itemWidth: 10,
+        itemHeight: 10,
+      },
+      grid: { left: 82, right: 28, top: 34, bottom: 48, containLabel: true },
+      xAxis: [
+        {
+          type: "value",
+          name: "金额/小时",
+          position: "bottom",
+          nameTextStyle: { color: "#71807b", fontSize: 10, fontWeight: 700 },
+          axisLine: { lineStyle: { color: "#d7d4ca" } },
+          splitLine: { lineStyle: { color: "#eef1f4" } },
+          axisLabel: { color: "#71807b", fontSize: 10, formatter: (value) => formatCompact(value, "currency") },
+        },
+        {
+          type: "value",
+          name: "ROI",
+          position: "top",
+          nameTextStyle: { color: "#13795b", fontSize: 10, fontWeight: 800 },
+          axisLine: { lineStyle: { color: "#d7d4ca" } },
+          splitLine: { show: false },
+          axisLabel: { color: "#13795b", fontSize: 10, formatter: (value) => formatCompact(value, "multiple") },
+        },
+      ],
+      yAxis: {
+        type: "category",
+        data: labels,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: "#283630", fontSize: 11, fontWeight: 800 },
       },
       series,
     },
@@ -1377,184 +1368,102 @@ function renderScatterChart() {
   );
 }
 
-function renderRadarChart() {
-  $("radarChartTitle").textContent = "综合能力画像";
-  $("radarChartNote").textContent = "显示净成交 Top 5 组";
-  renderAbilityRadar();
-}
-
-function renderDailyRadar() {
-  if (!state.groups.length) {
-    showEmptyChart("radarChartContainer", "暂无雷达数据");
-    return;
-  }
-
-  const chart = initChart("radarChartContainer");
+function renderEstimatedCumulativeChart() {
+  const chart = initChart("deviationChartContainer");
   if (!chart) return;
 
-  const groups = [...state.groups].sort(
-    (a, b) => (b.netRevenue || 0) - (a.netRevenue || 0)
+  const maxDuration = Math.max(
+    ...state.groups.flatMap((group) =>
+      group.sheets.map((sheet) => sheet.endMinute - sheet.startMinute)
+    ),
+    120
   );
-  const totalNet =
-    groups.reduce((sum, group) => sum + (group.netRevenue || 0), 0) || 1;
-  const topGroups = groups.slice(0, 5);
-  const othersValue = groups
-    .slice(5)
-    .reduce((sum, group) => sum + (group.netRevenue || 0), 0);
-
-  const pieData = topGroups.map((group, index) => ({
-    value: group.netRevenue || 0,
-    name: group.label,
-    itemStyle: { color: CHART_COLORS[index % CHART_COLORS.length] },
-  }));
-  if (othersValue > 0) {
-    pieData.push({ value: othersValue, name: "其他", itemStyle: { color: "#71807b" } });
+  const maxMinutes = Math.min(Math.ceil(maxDuration / 10) * 10, 180);
+  const minuteStep = 15;
+  const minutes = [];
+  for (let minute = 0; minute <= maxMinutes; minute += minuteStep) {
+    minutes.push(`${minute}′`);
   }
 
-  const refundGroups = groups
-    .filter((group) => (group.returnRate || 0) > 0)
-    .sort((a, b) => (b.returnRate || 0) - (a.returnRate || 0))
-    .slice(0, 6);
-  const maxRefund = Math.max(
-    ...refundGroups.map((group) => group.returnRate || 0),
-    1
-  );
+  const series = [];
+  state.groups.slice(0, 4).forEach((group, index) => {
+    const color = CHART_COLORS[index % CHART_COLORS.length];
+    ESTIMATED_CUMULATIVE_METRICS.forEach((metric) => {
+      series.push({
+        name: `${group.label} · ${metric.label}`,
+        type: "line",
+        smooth: true,
+        data: buildEstimatedCumulativeSeries(group.sheets, metric.key, maxMinutes, minuteStep),
+        symbol: "none",
+        lineStyle: { width: metric.dashed ? 1.5 : 2.2, type: metric.dashed ? "dashed" : "solid", color },
+        itemStyle: { color },
+        areaStyle: metric.dashed ? undefined : { color, opacity: 0.06 },
+      });
+    });
+  });
 
   chart.setOption(
     {
       animation: chartAnimation(),
+      title: {
+        text: "估算曲线，非真实小时采集",
+        left: 8,
+        top: 0,
+        textStyle: { fontSize: 11, color: "#9a6700", fontWeight: 800 },
+      },
       tooltip: {
-        trigger: "item",
+        trigger: "axis",
         formatter: (params) => {
-          if (params.seriesType === "pie") {
-            return `${escapeHtml(params.name)}: ${escapeHtml(
-              formatMetric(params.value, "currency")
-            )} (${escapeHtml(formatMetric(params.percent, "ratio"))})`;
-          }
-          return `${escapeHtml(params.name)}: ${escapeHtml(
-            formatMetric(params.value, "ratio")
-          )}`;
+          const rows = params.map(
+            (param) => `${param.marker} ${escapeHtml(param.seriesName)}：${escapeHtml(formatMetric(param.value, "currency"))}`
+          );
+          return `${escapeHtml(params[0]?.axisValue || "")}<br>${rows.join("<br>")}`;
         },
       },
-      legend: { show: false },
-      grid: [{ left: "52%", top: "16%", right: "6%", bottom: "10%" }],
-      xAxis: [
-        {
-          type: "value",
-          gridIndex: 0,
-          show: false,
-          max: maxRefund * 1.15,
-        },
-      ],
-      yAxis: [
-        {
-          type: "category",
-          gridIndex: 0,
-          data: refundGroups.map((group) => group.label),
-          axisLine: { show: false },
-          axisTick: { show: false },
-          axisLabel: { fontSize: 11, color: "#42504c" },
-        },
-      ],
-      series: [
-        {
-          name: "净成交占比",
-          type: "pie",
-          radius: ["40%", "65%"],
-          center: ["26%", "50%"],
-          data: pieData,
-          label: {
-            show: true,
-            formatter: "{b}\n{d}%",
-            fontSize: 10,
-            color: "#42504c",
-          },
-          labelLine: { length: 8, length2: 6 },
-        },
-        {
-          name: "退款率排行",
-          type: "bar",
-          xAxisIndex: 0,
-          yAxisIndex: 0,
-          data: refundGroups.map((group) => ({
-            value: group.returnRate || 0,
-            itemStyle: {
-              color: (group.returnRate || 0) > 15 ? "#b73a3a" : "#9a6700",
-            },
-          })),
-          barWidth: 14,
-          label: {
-            show: true,
-            position: "right",
-            formatter: "{c}%",
-            fontSize: 10,
-            color: "#42504c",
-          },
-        },
-      ],
-    },
-    true
-  );
-}
-
-function renderAbilityRadar() {
-  if (!state.groups.length) {
-    showEmptyChart("radarChartContainer", "暂无雷达数据");
-    return;
-  }
-
-  const chart = initChart("radarChartContainer");
-  if (!chart) return;
-
-  const topGroups = [...state.groups]
-    .sort((a, b) => (b.netRevenue || 0) - (a.netRevenue || 0))
-    .slice(0, 5);
-
-  const indicator = RADAR_DIMENSIONS.map((dimension) => ({
-    name: dimension.label,
-    max: Math.max(...topGroups.map((group) => group[dimension.key] ?? 0), 0.0001),
-  }));
-
-  const seriesData = topGroups.map((group, index) => ({
-    value: RADAR_DIMENSIONS.map((dimension) => group[dimension.key] ?? 0),
-    name: group.label,
-    itemStyle: { color: CHART_COLORS[index % CHART_COLORS.length] },
-    areaStyle: { opacity: 0.12 },
-    lineStyle: { width: 2 },
-    symbol: "circle",
-    symbolSize: 4,
-  }));
-
-  chart.setOption(
-    {
-      animation: chartAnimation(),
-      color: CHART_COLORS,
-      tooltip: {},
       legend: {
+        type: "scroll",
         bottom: 0,
-        textStyle: { fontSize: 11, color: "#42504c" },
-        itemWidth: 10,
-        itemHeight: 10,
+        textStyle: { fontSize: 10, color: "#42504c" },
+        itemWidth: 12,
+        itemHeight: 8,
       },
-      radar: {
-        indicator,
-        radius: "58%",
-        center: ["50%", "46%"],
-        axisName: { color: "#42504c", fontSize: 11 },
-        splitArea: {
-          areaStyle: {
-            color: ["#f7f6f1", "#ffffff"],
-          },
-        },
-        splitLine: { lineStyle: { color: "#d7d4ca" } },
+      grid: { left: 56, right: 16, top: 34, bottom: 44, containLabel: true },
+      xAxis: {
+        type: "category",
+        boundaryGap: false,
+        data: minutes,
         axisLine: { lineStyle: { color: "#d7d4ca" } },
+        axisLabel: { color: "#71807b", fontSize: 10, interval: 1 },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
       },
-      series: [{ type: "radar", data: seriesData }],
+      yAxis: {
+        type: "value",
+        axisLine: { show: false },
+        splitLine: { lineStyle: { color: "#f0f2f5" } },
+        axisLabel: { color: "#71807b", fontSize: 10, formatter: (value) => formatCompact(value, "currency") },
+      },
+      series,
     },
     true
   );
 }
 
+function buildEstimatedCumulativeSeries(sheets, key, maxMinutes, step) {
+  const values = [];
+  for (let minute = 0; minute <= maxMinutes; minute += step) {
+    let sum = 0;
+    for (const sheet of sheets) {
+      const total = metricValue(sheet, key) || 0;
+      const duration = sheet.endMinute - sheet.startMinute;
+      if (duration <= 0) continue;
+      const ratio = Math.min(minute / duration, 1);
+      sum += total * ratio;
+    }
+    values.push(sum);
+  }
+  return values;
+}
 function formatCompact(value, kind) {
   if (!Number.isFinite(value)) return "—";
   if (kind === "currency") {

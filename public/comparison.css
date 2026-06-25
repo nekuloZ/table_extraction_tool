@@ -780,3 +780,235 @@ body.is-render-mode .comparison-page {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.diagnostic-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  height: auto;
+  min-height: 300px;
+  overflow: visible;
+}
+
+.diagnostic-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 0;
+  color: var(--color-ink-soft);
+  font-size: 12px;
+}
+
+.diagnostic-summary strong {
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.diagnostic-summary span {
+  color: var(--color-muted);
+  font-weight: 700;
+  text-align: right;
+}
+
+.conversion-path {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(108px, 0.8fr) minmax(96px, 1fr) minmax(108px, 0.8fr) minmax(96px, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.path-step {
+  display: grid;
+  gap: 7px;
+  min-height: 92px;
+  padding: 14px 12px;
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.path-step span,
+.outcome-metric small {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.path-step strong {
+  color: var(--color-ink);
+  font-size: clamp(20px, 2.4vw, 28px);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.path-connector {
+  display: grid;
+  gap: 7px;
+}
+
+.connector-line {
+  height: 8px;
+  overflow: hidden;
+  background: var(--color-surface-strong);
+  border-radius: 999px;
+}
+
+.connector-line span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: inherit;
+}
+
+.path-connector.good .connector-line span {
+  background: #13795b;
+}
+
+.path-connector.warn .connector-line span {
+  background: #b57509;
+}
+
+.path-connector.bad .connector-line span {
+  background: #b73a3a;
+}
+
+.path-connector small {
+  color: var(--color-ink-soft);
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.conversion-outcomes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.outcome-metric {
+  display: grid;
+  gap: 4px;
+  padding: 11px 12px;
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.outcome-metric strong {
+  color: var(--color-ink);
+  font-size: 17px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.ability-matrix {
+  display: grid;
+  gap: 7px;
+}
+
+.ability-row {
+  display: grid;
+  grid-template-columns: 86px repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  align-items: stretch;
+}
+
+.ability-row > strong,
+.ability-row > span {
+  min-width: 0;
+}
+
+.ability-head {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.ability-head span {
+  padding: 0 4px;
+}
+
+.ability-row > strong {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ability-cell {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 7px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+}
+
+.ability-cell b {
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.ability-cell small {
+  color: var(--color-ink-soft);
+  font-size: 10px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ability-cell.good {
+  background: #e9f7f1;
+  border-color: #c6eadc;
+}
+
+.ability-cell.warn {
+  background: #fff8e6;
+  border-color: #f1dfae;
+}
+
+.ability-cell.bad {
+  background: #fcecec;
+  border-color: #f2caca;
+}
+
+@media (max-width: 900px) {
+  .conversion-path {
+    grid-template-columns: 1fr;
+  }
+
+  .path-connector small {
+    text-align: left;
+  }
+
+  .conversion-outcomes {
+    grid-template-columns: 1fr;
+  }
+
+  .ability-row {
+    grid-template-columns: 72px repeat(5, minmax(56px, 1fr));
+    overflow-x: auto;
+  }
+
+  .diagnostic-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .diagnostic-summary span {
+    text-align: left;
+  }
+}

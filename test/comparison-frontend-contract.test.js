@@ -29,6 +29,9 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="sendToFeishuButton"/);
   assert.match(html, /id="shareChatId"/);
   assert.match(html, /id="totalCard"/);
+  assert.match(html, /转化路径：曝光到成交/);
+  assert.match(html, /能力矩阵：主播诊断/);
+  assert.match(html, /效率对比：每小时均值/);
 });
 
 test("数据对比页内置四种模板配置", () => {
@@ -39,13 +42,16 @@ test("数据对比页内置四种模板配置", () => {
   assert.match(comparisonJs, /showTotalCard:\s*true/);
 });
 
-test("数据对比页包含四种图表渲染入口", () => {
+test("数据对比页包含四个诊断模块渲染入口", () => {
   assert.match(comparisonJs, /function renderFunnelChart\(/);
   assert.match(comparisonJs, /function renderDeviationChart\(/);
   assert.match(comparisonJs, /function renderScatterChart\(/);
   assert.match(comparisonJs, /function renderRadarChart\(/);
-  assert.match(comparisonJs, /RADAR_DIMENSIONS/);
-  assert.match(comparisonJs, /CUMULATIVE_METRICS/);
+  assert.match(comparisonJs, /ABILITY_DIMENSIONS/);
+  assert.match(comparisonJs, /HOURLY_EFFICIENCY_METRICS/);
+  assert.match(comparisonJs, /ESTIMATED_CUMULATIVE_METRICS/);
+  assert.match(comparisonJs, /function renderAbilityMatrix\(/);
+  assert.match(comparisonJs, /function classifyQuadrant\(/);
 });
 
 test("数据对比页使用与直播数据单一致的指标元数据和格式化", () => {

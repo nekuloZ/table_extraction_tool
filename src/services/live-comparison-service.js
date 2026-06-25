@@ -88,11 +88,11 @@ function createLiveComparisonService({
       const url = buildRenderUrl(template, params);
       await page.goto(url, { waitUntil: "networkidle0", timeout: 30000 });
 
-      // 等待图表渲染完成
-      await page.waitForSelector("#chartContainer svg", { timeout: 15000 });
-      await page.waitForSelector("#cumulativeChartContainer svg", {
-        timeout: 15000,
-      });
+      // 等待四个诊断模块渲染完成；部分模块是 HTML，部分模块是 SVG 图表。
+      await page.waitForSelector("#funnelChartContainer .conversion-path", { timeout: 15000 });
+      await page.waitForSelector("#radarChartContainer .ability-matrix", { timeout: 15000 });
+      await page.waitForSelector("#scatterChartContainer svg", { timeout: 15000 });
+      await page.waitForSelector("#deviationChartContainer svg", { timeout: 15000 });
 
       const element = await page.$("main.comparison-page");
       if (!element) {
