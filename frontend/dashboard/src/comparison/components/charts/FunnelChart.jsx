@@ -1,11 +1,28 @@
+import { useEffect, useRef } from "react";
+import * as echarts from "echarts/core";
+import { FunnelChart as ECFunnelChart } from "echarts/charts";
+import {
+  TooltipComponent,
+  LegendComponent,
+  TitleComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 import { formatMetric } from "../../metrics";
 import { CHART_COLORS } from "../../constants";
 
+echarts.use([
+  ECFunnelChart,
+  TooltipComponent,
+  LegendComponent,
+  TitleComponent,
+  CanvasRenderer,
+]);
+
 const STAGES = [
-  { key: "exposureCount", label: "曝光次数", kind: "counter", short: "曝光" },
-  { key: "cumulativeViewers", label: "累计观看", kind: "counter", short: "观看" },
-  { key: "dealPeople", label: "成交人数", kind: "counter", short: "成交" },
-  { key: "netRevenue", label: "净成交金额", kind: "currency", short: "净成交" },
+  { key: "exposureCount", label: "曝光次数", kind: "counter" },
+  { key: "cumulativeViewers", label: "累计观看", kind: "counter" },
+  { key: "dealPeople", label: "成交人数", kind: "counter" },
+  { key: "netRevenue", label: "净成交金额", kind: "currency" },
 ];
 
 function computeRates(values) {
@@ -18,17 +35,10 @@ function computeRates(values) {
   });
 }
 
-function trapezoidPath(x, y, topWidth, bottomWidth, height) {
-  const halfTop = topWidth / 2;
-  const halfBottom = bottomWidth / 2;
-  const topLeft = x - halfTop;
-  const topRight = x + halfTop;
-  const bottomLeft = x - halfBottom;
-  const bottomRight = x + halfBottom;
-  return `M ${topLeft} ${y} L ${topRight} ${y} L ${bottomRight} ${y + height} L ${bottomLeft} ${y + height} Z`;
-}
-
 export default function FunnelChart({ groups, title = "转化漏斗" }) {
+  const chartRef = useRef(null);
+  const chartInstance = useRef(null);
+
   const totals = STAGES.reduce((acc, stage) => {
     acc[stage.key] = 0;
     return acc;
@@ -42,6 +52,139 @@ export default function FunnelChart({ groups, title = "转化漏斗" }) {
 
   const values = STAGES.map((stage) => totals[stage.key]);
   const rates = computeRates(values);
+  const base = values[0] || 1;
+
+  const data = STAGES.map((stage, index) => ({
+    name: stage.label,
+    key: stage.key,
+    kind: stage.kind,
+    rawValue: values[index],
+    value: Math.max((values[index] / base) * 100, 0.5),
+    rateFromFirst: rates[index].fromFirst,
+    rateFromPrev: rates[index].fromPrev,
+    itemStyle: { color: CHART_COLORS[index % CHART_COLORS.length] },
+  }));
+
+  useEffect(() => {
+    if (!chartRef.current || !totals.exposureCount) return;
+
+    const instance = echarts.init(chartRef.current, undefined, {
+      renderer: "canvas",
+    });
+    chartInstance.current = instance;
+
+    const option = {
+      tooltip: {
+        trigger: "item",
+        backgroundColor: "#fffdf9",
+        borderColor: "#e4e1d8",
+        borderWidth: 1,
+        textStyle: { color: "#1a1a1a", fontSize: 12 },
+        padding: [8, 12],
+        formatter: (params) => {
+          const p = data[params.dataIndex];
+          const lines = [
+            `<div class="font-medium">${p.name}</div>`,
+            `<div class="text-ed-ink-soft">数值：<span class="font-medium text-ed-ink">${formatMetric(p.rawValue, p.kind)}</span></div>`,
+            `<div class="text-ed-ink-soft">相对曝光：<span class="font-medium text-ed-ink">${p.rateFromFirst.toFixed(p.rateFromFirst < 1 ? 2 : 1)}%</span></div>`,
+          ];
+          if (p.rateFromPrev !== 100) {
+            lines.push(
+              `<div class="text-ed-ink-soft">相对上一环节：<span class="font-medium text-ed-ink">${p.rateFromPrev.toFixed(p.rateFromPrev < 1 ? 2 : 1)}%</span></div>`
+            );
+          }
+          return lines.join("");
+        },
+      },
+      series: [
+        {
+          name: title,
+          type: "funnel",
+          left: "8%",
+          width: "55%",
+          top: 24,
+          bottom: 24,
+          min: 0,
+          max: 100,
+          minSize: "0%",
+          maxSize: "100%",
+          sort: "none",
+          gap: 4,
+          label: {
+            show: true,
+            position: "right",
+            color: "#1a1a1a",
+            fontSize: 12,
+            lineHeight: 18,
+            formatter: (params) => {
+              const p = data[params.dataIndex];
+              const raw = formatMetric(p.rawValue, p.kind);
+              const rate =
+                p.rateFromFirst < 1
+                  ? p.rateFromFirst.toFixed(2)
+                  : p.rateFromFirst.toFixed(1);
+              return `{name|${p.name}}\n{value|${raw}}  {rate|${rate}%}`;
+            },
+            rich: {
+              name: {
+                color: "#4a4a4a",
+                fontSize: 11,
+                fontWeight: 500,
+                lineHeight: 16,
+              },
+              value: {
+                color: "#1a1a1a",
+                fontSize: 14,
+                fontWeight: 700,
+                lineHeight: 20,
+              },
+              rate: {
+                color: "#6b7280",
+                fontSize: 11,
+                fontWeight: 500,
+              },
+            },
+          },
+          labelLine: {
+            show: true,
+            length: 12,
+            lineStyle: {
+              color: "#d1d5db",
+              width: 1,
+            },
+          },
+          itemStyle: {
+            borderColor: "#fff",
+            borderWidth: 2,
+            shadowBlur: 4,
+            shadowColor: "rgba(0,0,0,0.06)",
+            shadowOffsetY: 2,
+          },
+          emphasis: {
+            itemStyle: {
+              shadowBlur: 12,
+              shadowColor: "rgba(0,0,0,0.12)",
+            },
+            label: {
+              fontWeight: 700,
+            },
+          },
+          data,
+        },
+      ],
+    };
+
+    instance.setOption(option);
+
+    const handleResize = () => instance.resize();
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      instance.dispose();
+      chartInstance.current = null;
+    };
+  }, [data, title, totals.exposureCount]);
 
   if (!totals.exposureCount) {
     return (
@@ -51,143 +194,14 @@ export default function FunnelChart({ groups, title = "转化漏斗" }) {
     );
   }
 
-  const base = values[0] || 1;
-  const data = STAGES.map((stage, index) => ({
-    ...stage,
-    value: values[index],
-    ratio: Math.max((values[index] / base) * 100, 0.5),
-    nextRatio:
-      index < STAGES.length - 1
-        ? Math.max((values[index + 1] / base) * 100, 0.5)
-        : Math.max((values[index] / base) * 100, 0.5) * 0.6,
-    rateFromFirst: rates[index].fromFirst,
-    rateFromPrev: rates[index].fromPrev,
-  }));
-
-  // SVG 布局参数
-  const svgWidth = 320;
-  const svgHeight = 280;
-  const funnelCenterX = 95;
-  const topY = 16;
-  const stageHeight = 56;
-  const gap = 4;
-  const maxFunnelWidth = 160;
-  const labelX = 190;
-
   return (
     <div className="rounded-xl border border-ed-border bg-ed-surface p-5 shadow-sm">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-1 flex items-center justify-between">
         <h4 className="font-serif text-sm font-semibold text-ed-ink">{title}</h4>
         <span className="text-xs text-ed-muted">相对曝光留存</span>
       </div>
-
-      <div className="flex justify-center">
-        <svg
-          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          className="h-auto w-full max-w-[320px]"
-          role="img"
-          aria-label="转化漏斗"
-        >
-          <defs>
-            {data.map((d, i) => (
-              <linearGradient
-                key={d.key}
-                id={`funnelGrad-${d.key}`}
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop offset="0%" stopColor={d.fill} stopOpacity={0.95} />
-                <stop offset="100%" stopColor={d.fill} stopOpacity={0.75} />
-              </linearGradient>
-            ))}
-          </defs>
-
-          {data.map((d, i) => {
-            const y = topY + i * (stageHeight + gap);
-            const topWidth = Math.max((d.ratio / 100) * maxFunnelWidth, 8);
-            const bottomWidth = Math.max((d.nextRatio / 100) * maxFunnelWidth, 6);
-            const path = trapezoidPath(
-              funnelCenterX,
-              y,
-              topWidth,
-              bottomWidth,
-              stageHeight
-            );
-            const raw = formatMetric(d.value, d.kind);
-            const rate =
-              d.rateFromFirst < 1
-                ? d.rateFromFirst.toFixed(2)
-                : d.rateFromFirst.toFixed(1);
-            const prevRate =
-              d.rateFromPrev < 1
-                ? d.rateFromPrev.toFixed(2)
-                : d.rateFromPrev.toFixed(1);
-
-            return (
-              <g key={d.key}>
-                <path
-                  d={path}
-                  fill={`url(#funnelGrad-${d.key})`}
-                  stroke="#fff"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-                {/* 漏斗块内的短名，仅当宽度足够时显示 */}
-                {topWidth > 48 && (
-                  <text
-                    x={funnelCenterX}
-                    y={y + stageHeight / 2 + 4}
-                    textAnchor="middle"
-                    fill="#fff"
-                    fontSize="11"
-                    fontWeight="600"
-                    style={{ pointerEvents: "none" }}
-                  >
-                    {d.short}
-                  </text>
-                )}
-
-                {/* 右侧标签 */}
-                <text
-                  x={labelX}
-                  y={y + 16}
-                  textAnchor="start"
-                  fill="#1a1a1a"
-                  fontSize="12"
-                  fontWeight="600"
-                >
-                  {d.label}
-                </text>
-                <text
-                  x={labelX}
-                  y={y + 34}
-                  textAnchor="start"
-                  fill="#4a4a4a"
-                  fontSize="13"
-                  fontWeight="700"
-                >
-                  {raw}
-                </text>
-                <text
-                  x={labelX}
-                  y={y + 50}
-                  textAnchor="start"
-                  fill={d.fill}
-                  fontSize="11"
-                  fontWeight="600"
-                >
-                  相对曝光 {rate}%
-                  {i > 0 && ` · 环比 ${prevRate}%`}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      <p className="mt-2 text-[10px] leading-relaxed text-ed-muted">
+      <div ref={chartRef} className="h-72 w-full" />
+      <p className="mt-1 text-[10px] leading-relaxed text-ed-muted">
         漏斗宽度以曝光次数为 100%。净成交金额展示相对首环节的变现价值占比。
       </p>
     </div>
