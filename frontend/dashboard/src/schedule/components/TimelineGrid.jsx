@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { splitEntryForWeek, entryLayout, DAY_MINUTES } from "@/lib/timeline";
 import { minuteLabel, snapMinute, addDays } from "@/lib/date";
 
