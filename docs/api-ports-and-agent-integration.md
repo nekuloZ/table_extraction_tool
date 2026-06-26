@@ -1,0 +1,309 @@
+# API 端口与 Agent 接入说明
+
+> 更新时间：2026-06-26
+> 项目路径：`E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor`
+
+本文档说明外部 agent、脚本或其他客户端如何通过 HTTP API 获取本项目后端数据。这里的“接入”指作为 API client 调用后端服务，不是维护代码。
+
+## 1. Base URL
+
+| 场景 | Base URL | 用途 | 备注 |
+|---|---|---|---|
+| 本地开发服务 | `http://127.0.0.1:27890` | 本机运行 Node/Express 应用 | 默认 `PORT=27890`，见 `src/config.js` |
+| VPS 生产服务 | `http://159.75.92.235:27890` | 线上数据 API 和页面 | 正式数据来源 |
+| VPS 预览服务 | `http://127.0.0.1:27891` | VPS 本机预览 | 只在 VPS 内部监听 |
+| 本机 SSH 隧道预览 | `http://127.0.0.1:27910` | 本机访问 VPS 预览 | 本机端口转发到 VPS `127.0.0.1:27891` |
+
+端口原则：
+
+- 生产应用固定使用 `27890`。
+- 预览服务使用 `27891`，本机通过 SSH 隧道映射到 `27910`。
+- 外部 agent 只需要配置一个 `BASE_URL`，不要在代码里写死环境。
+- 避免占用常见端口 `3000`、`5000`、`5173`、`8080`。
+
+## 2. 健康检查
+
+```http
+GET /health
+```
+
+PowerShell：
+
+```powershell
+$baseUrl = "http://127.0.0.1:27890"
+Invoke-RestMethod "$baseUrl/health"
+```
+
+期望返回：
+
+```json
+{
+  "status": "ok",
+  "dependencies": {
+    "database": "ok",
+    "r2": "ok"
+  }
+}
+```
+
+## 3. 返回格式
+
+业务 API 成功响应通常是：
+
+```json
+{ "data": {} }
+```
+
+失败响应通常是：
+
+```json
+{ "error": "错误说明" }
+```
+
+客户端接入建议：
+
+- 先检查 HTTP status code。
+- 再读取 `data` 或 `error`。
+- 日期统一使用 `YYYY-MM-DD`，业务日期按上海时区理解。
+
+## 4. Agent 最常用读取接口
+
+### 4.1 获取某天直播数据单
+
+日报、图表、主播对比主要从这个接口取数：
+
+```http
+GET /api/live-data-sheets?date=YYYY-MM-DD
+```
+
+PowerShell：
+
+```powershell
+$baseUrl = "http://127.0.0.1:27890"
+$date = "2026-06-24"
+$day = Invoke-RestMethod "$baseUrl/api/live-data-sheets?date=$date"
+$day.data.sheets
+```
+
+curl：
+
+```bash
+curl "http://127.0.0.1:27890/api/live-data-sheets?date=2026-06-24"
+```
+
+用途：
+
+- 获取当天排班生成的数据单。
+- 获取每个场次的主播、直播间、时间、状态和指标。
+- `/live-comparison` 页面当前也是复用这个接口拉取日报数据。
+
+注意：
+
+- 当前没有实现 `GET /api/live-comparison/query`。
+- 如果要做日报分析，优先拉 `GET /api/live-data-sheets?date=...`，再在客户端侧聚合。
+
+### 4.2 获取单条直播数据单
+
+```http
+GET /api/live-data-sheets/:id
+```
+
+示例：
+
+```powershell
+$baseUrl = "http://127.0.0.1:27890"
+Invoke-RestMethod "$baseUrl/api/live-data-sheets/8"
+```
+
+用途：
+
+- 查看单个场次的 OCR、人工修正、接播扣减、最终指标。
+
+### 4.3 查询排班
+
+```http
+GET /api/schedules?date=YYYY-MM-DD
+GET /api/schedules/week?start=YYYY-MM-DD&room=直播间名称
+GET /api/schedules/rooms
+GET /api/schedules/streamers
+```
+
+PowerShell：
+
+```powershell
+$baseUrl = "http://127.0.0.1:27890"
+Invoke-RestMethod "$baseUrl/api/schedules?date=2026-06-24"
+Invoke-RestMethod "$baseUrl/api/schedules/streamers"
+```
+
+用途：
+
+- 获取当天排班。
+- 获取主播字典。
+- 获取直播间槽位。
+
+### 4.4 查询历史截图 / OCR 快照
+
+```http
+GET /api/snapshots?date=YYYY-MM-DD
+GET /api/snapshots/:id
+GET /api/snapshots/:id/image-url
+GET /api/snapshots/:id/image
+```
+
+PowerShell：
+
+```powershell
+$baseUrl = "http://127.0.0.1:27890"
+Invoke-RestMethod "$baseUrl/api/snapshots?date=2026-06-24"
+Invoke-RestMethod "$baseUrl/api/snapshots/1"
+```
+
+用途：
+
+- 查看全局截图历史。
+- 查看 OCR 原文和指标解析结果。
+- 获取原始截图。
+
+## 5. 写入接口
+
+外部 agent 默认应先只读接入。确实需要写入时，必须明确调用目的。
+
+### 5.1 上传直播数据截图
+
+```http
+POST /api/live-data-sheets/:id/upload
+Content-Type: multipart/form-data
+field: image
+```
+
+限制：
+
+- 图片类型：`image/png`、`image/jpeg`。
+- 字段名必须是 `image`。
+- 大小由 `MAX_UPLOAD_MB` 控制，默认 8 MB。
+- 上传限流由 `UPLOAD_RATE_LIMIT` 控制，默认每小时 30 次。
+
+### 5.2 保存人工确认数据
+
+```http
+POST /api/live-data-sheets/:id/confirm
+Content-Type: application/json
+```
+
+示例：
+
+```powershell
+$baseUrl = "http://127.0.0.1:27890"
+$body = @{
+  manualOverrides = @{
+    liveRevenue = 1200
+  }
+} | ConvertTo-Json -Depth 10
+
+Invoke-RestMethod "$baseUrl/api/live-data-sheets/8/confirm" `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+### 5.3 生成 / 分享日报图
+
+```http
+POST /api/live-comparison/share
+Content-Type: application/json
+```
+
+请求体结构：
+
+```json
+{
+  "template": "daily",
+  "params": {
+    "date": "2026-06-24",
+    "room": "一号直播间",
+    "account": "all"
+  },
+  "target": {
+    "type": "feishu",
+    "chatId": "oc_xxx"
+  }
+}
+```
+
+注意：
+
+- `template` 必填。
+- `params` 必填，且必须是对象。
+- `target` 可选；是否发送飞书取决于后端服务配置和请求参数。
+
+## 6. 本机访问 VPS 预览
+
+如果本机不能直接访问 VPS 内部端口，用 SSH 隧道：
+
+```powershell
+ssh -N `
+  -o ExitOnForwardFailure=yes `
+  -o ServerAliveInterval=30 `
+  -o ServerAliveCountMax=3 `
+  -i "$HOME\.ssh\openclaw.pem" `
+  -L 27910:127.0.0.1:27891 `
+  ubuntu@159.75.92.235
+```
+
+打开或调用：
+
+```text
+http://127.0.0.1:27910/live-comparison
+http://127.0.0.1:27910/health
+http://127.0.0.1:27910/api/live-data-sheets?date=2026-06-24
+```
+
+检查隧道：
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:27910/health
+```
+
+## 7. Agent 接入最小配置
+
+给外部 agent 这段即可：
+
+```text
+你是本项目的 API client，通过 HTTP API 获取后端数据。
+
+BASE_URL=http://127.0.0.1:27890
+健康检查：GET /health
+日报数据：GET /api/live-data-sheets?date=YYYY-MM-DD
+排班数据：GET /api/schedules?date=YYYY-MM-DD
+主播列表：GET /api/schedules/streamers
+历史快照：GET /api/snapshots?date=YYYY-MM-DD
+日报分享：POST /api/live-comparison/share
+
+所有成功响应优先读取 JSON 的 data 字段。
+日期格式使用 YYYY-MM-DD。
+默认只读；写入接口必须先确认操作目的。
+```
+
+如果 agent 从本机访问 VPS 预览，把 `BASE_URL` 改为：
+
+```text
+BASE_URL=http://127.0.0.1:27910
+```
+
+如果 agent 直接访问生产，把 `BASE_URL` 改为：
+
+```text
+BASE_URL=http://159.75.92.235:27890
+```
+
+## 8. 正式部署与安全边界
+
+正式部署按 `docs/deployment.md`，不要用预览流程替代生产发布。
+
+禁止：
+
+- 删除 `/opt/table-extraction-shared`。
+- 删除数据库 volume。
+- 执行 `docker compose down -v`。
+- 把 `.env`、Token、Secret 打包、提交或粘贴给外部 agent。

@@ -1,0 +1,131 @@
+const { METRIC_DEFINITION_MAP } = require("./metric-definitions");
+
+const ADDITIVE_METRIC_KEYS = new Set([
+  "liveRevenue",
+  "netRevenue",
+  "qianchuanSpend",
+  "dealPeople",
+  "dealItems",
+  "refundAmount",
+  "cumulativeViewers",
+  "exposureCount",
+]);
+
+const HIGHER_IS_BETTER_MAP = {
+  liveRevenue: true,
+  netRevenue: true,
+  qianchuanSpend: null, // spend is neither good nor bad by itself
+  dealPeople: true,
+  dealItems: true,
+  refundAmount: false,
+  cumulativeViewers: true,
+  exposureCount: true,
+  revenuePerThousandViews: true,
+  gmvAverageOrderValue: true,
+  averageOrderValue: true,
+  returnRate: false,
+  viewConversionRate: true,
+  exposureEntryRate: true,
+  paymentRoi: true,
+  netRevenueRoi: true,
+  hourlyExposure: true,
+  hourlyViewers: true,
+  hourlyOrders: true,
+  hourlyOrderPeople: true,
+  hourlyGmv: true,
+  hourlyNetRevenue: true,
+  hourlySpend: null,
+};
+
+const FORMULA_MAP = {
+  revenuePerThousandViews: "直播间成交金额 / 累计观看人数 × 1000",
+  gmvAverageOrderValue: "直播间成交金额 / 成交人数",
+  averageOrderValue: "净成交金额 / 成交人数",
+  returnRate: "退款金额 / 直播间成交金额 × 100%",
+  viewConversionRate: "成交人数 / 累计观看人数 × 100%",
+  exposureEntryRate: "累计观看人数 / 曝光次数 × 100%",
+  paymentRoi: "直播间成交金额 / 千川消耗",
+  netRevenueRoi: "净成交金额 / 千川消耗",
+  hourlyExposure: "曝光次数 / 直播时长（小时）",
+  hourlyViewers: "累计观看人数 / 直播时长（小时）",
+  hourlyOrders: "成交件数 / 直播时长（小时）",
+  hourlyOrderPeople: "成交人数 / 直播时长（小时）",
+  hourlyGmv: "直播间成交金额 / 直播时长（小时）",
+  hourlyNetRevenue: "净成交金额 / 直播时长（小时）",
+  hourlySpend: "千川消耗 / 直播时长（小时）",
+};
+
+const DESCRIPTION_MAP = {
+  liveRevenue: "直播间成交金额，即 GMV",
+  netRevenue: "净成交金额，目前需人工填写",
+  qianchuanSpend: "千川广告投放消耗金额",
+  dealPeople: "成交人数",
+  dealItems: "成交件数",
+  refundAmount: "退款金额",
+  cumulativeViewers: "累计观看人数",
+  exposureCount: "曝光次数",
+  revenuePerThousandViews: "每 1000 次观看带来的成交金额",
+  gmvAverageOrderValue: "GMV 口径客单价",
+  averageOrderValue: "净成交口径客单价",
+  returnRate: "退款金额占 GMV 的比例",
+  viewConversionRate: "观看用户转化为成交用户的比例",
+  exposureEntryRate: "曝光用户进入直播间的比例",
+  paymentRoi: "直播间成交金额与千川消耗的比值",
+  netRevenueRoi: "净成交金额与千川消耗的比值",
+  hourlyExposure: "平均每小时曝光次数",
+  hourlyViewers: "平均每小时观看人数",
+  hourlyOrders: "平均每小时成交件数",
+  hourlyOrderPeople: "平均每小时成交人数",
+  hourlyGmv: "平均每小时 GMV",
+  hourlyNetRevenue: "平均每小时净成交金额",
+  hourlySpend: "平均每小时千川消耗",
+};
+
+function isAdditiveMetric(key) {
+  return ADDITIVE_METRIC_KEYS.has(key);
+}
+
+function metricUnit(key) {
+  const definition = METRIC_DEFINITION_MAP[key];
+  return definition?.kind || "counter";
+}
+
+function metricSchema(key) {
+  const definition = METRIC_DEFINITION_MAP[key];
+  if (!definition) return null;
+
+  return {
+    key,
+    label: definition.label || key,
+    formula: FORMULA_MAP[key] || "直接取值",
+    unit: definition.kind || "counter",
+    higherIsBetter: HIGHER_IS_BETTER_MAP[key] ?? null,
+    additive: isAdditiveMetric(key),
+    module: definition.module || "unknown",
+    description: DESCRIPTION_MAP[key] || definition.label || key,
+  };
+}
+
+function buildMetricsSchema(keys) {
+  const result = {};
+  for (const key of keys) {
+    const schema = metricSchema(key);
+    if (schema) result[key] = schema;
+  }
+  return result;
+}
+
+function getAllComparisonMetricKeys() {
+  return Object.keys(METRIC_DEFINITION_MAP).filter(
+    (key) => !["clickConversionRate", "exposureViewRate", "viewInteractionRate"].includes(key)
+  );
+}
+
+module.exports = {
+  ADDITIVE_METRIC_KEYS,
+  isAdditiveMetric,
+  metricSchema,
+  buildMetricsSchema,
+  getAllComparisonMetricKeys,
+  metricUnit,
+};

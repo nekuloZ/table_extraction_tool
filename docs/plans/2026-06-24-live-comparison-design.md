@@ -353,3 +353,122 @@ POST /api/live-comparison/share
 - `src/domain/metric-definitions.js`
 - `src/domain/live-data-sheet-metrics.js`
 - `docs/plans/2026-06-24-live-comparison-design.md`
+
+---
+
+# 补充设计（2026-06-26）：角色与模板绑定 + 数据可视化完整度
+
+## 设计方向调整
+
+1. **AI 可读性走后端接口**：前端不再做 PNG 截图，也不再内嵌 AI 可读摘要区。外部 AI 直接调用 `POST /api/live-comparison/interpret` 获取结构化数据。
+2. **PNG 导出不再实现**：分享的职责交给 AI，AI 拿到 interpret 数据后可自行生成分享文案/图表。
+3. **角色与模板绑定**：每个模板主要服务一个角色，但其他角色也可切换查看。
+
+## 角色与模板绑定
+
+| 模板 | 主要角色 | 首屏信息架构 | 次要辅助内容 |
+|---|---|---|---|
+| **日报（daily）** | 老板 | 4 大 KPI 卡 → 主播排名表 | 漏斗图 + 节奏图 |
+| **主播赛道（hostRace）** | 运营 | 异常清单/数据表格 → 散点图 + 雷达图 | 时段效率热力图 |
+| **账号赛道（accountRace）** | 老板 + 主播 | 账号对比表 | 大小号效率差异条形图 |
+| **周环比（weekOverWeek）** | 主播 + 运营 | 本周 vs 上周同主播数据表 | 趋势 mini 折线图 |
+
+### 老板视角（日报）
+
+**核心问题**：昨天整体做得怎么样？谁贡献最大？谁拖后腿？
+
+**首屏布局：**
+1. 顶部工具栏：日期选择、直播间选择、刷新
+2. 4 大 KPI 卡：
+   - 昨日总 GMV（liveRevenue）
+   - 昨日净成交（netRevenue）
+   - 昨日消耗（qianchuanSpend）
+   - 整体支付 ROI（paymentRoi）*新增*
+   - 净成交 ROI（netRevenueRoi）作为辅助
+3. 主播排名表：按净成交降序，展示 GMV、净成交、消耗、ROI、退款率
+4. 漏斗图：曝光 → 观看 → 成交 → 净成交（帮助老板快速理解转化链路）
+
+### 运营视角（主播赛道）
+
+**核心问题**：哪个主播效率异常？哪个环节流失最大？
+
+**首屏布局：**
+1. 顶部工具栏：日期范围、直播间、账号、刷新
+2. 异常清单：自动标红/黄/绿的指标项
+3. 数据表格：主播 × 核心指标
+4. 散点图：ROI vs 消耗
+5. 雷达图：Top 5 主播能力矩阵
+6. 时段效率热力图 *新增*：横轴时段，纵轴主播，颜色 = 每小时净成交
+
+**数据表格列：**
+- 主播名
+- 净成交（netRevenue）
+- 消耗（qianchuanSpend）
+- 净成交 ROI（netRevenueRoi）
+- 退款率（returnRate）
+- 千次观看成交金额（revenuePerThousandViews）*新增*
+- 曝光进入率（exposureEntryRate）*新增*
+- 每小时订单人数（hourlyOrderPeople）*新增*
+
+### 主播视角（账号赛道 + 周环比）
+
+**核心问题**：我的表现怎么样？大号小号哪个更适合我？本周比上周进步了吗？
+
+**账号赛道首屏：**
+1. 顶部工具栏：日期范围、主播、产品
+2. 账号对比表：大号 vs 小号的 GMV、净成交、ROI、退款率、客单价
+3. 大小号效率差异条形图
+
+**周环比首屏：**
+1. 顶部工具栏：日期、直播间、主播
+2. 本周 vs 上周同天数据表
+3. 趋势 mini 折线图：GMV / ROI / 退款率
+4. 接播场次标记：显示"接播自前序，本场净增 GMV ¥X" *新增*
+
+## 数据可视化完整度
+
+### 已充分利用的指标（约 70%）
+
+- 交易：liveRevenue、netRevenue、qianchuanSpend、refundAmount
+- 流量：exposureCount、cumulativeViewers
+- 转化：dealPeople、dealItems、viewConversionRate
+- 效率：netRevenueRoi、returnRate、averageOrderValue、gmvAverageOrderValue
+- 节奏：durationHours、hourlyNetRevenue、hourlyExposure
+
+### 待补充利用的指标（约 30%）
+
+| 优先级 | 指标 | 使用位置 |
+|---|---|---|
+| P1 | paymentRoi | 老板日报总览卡 |
+| P1 | revenuePerThousandViews | 运营数据表格 |
+| P1 | exposureEntryRate | 运营数据表格 + 漏斗图第一层 |
+| P2 | hourlyViewers / hourlyOrders / hourlyOrderPeople / hourlyGmv / hourlySpend | 运营时段热力图 |
+| P2 | 接播链信息 | 主播视角接播标记 |
+| P3 | operator_name / product_name / schedule_notes | 运营/产品交叉分析（后续迭代） |
+
+## 交互状态
+
+| 状态 | 处理方式 |
+|---|---|
+| 加载中 | 骨架屏；工具栏可交互，主内容区显示 spinner |
+| 空数据 | 显示"该条件下没有已确认的数据单"；提示检查日期/直播间/账号 |
+| 部分数据缺失 | 在表格中显示"—"并 tooltip 说明"净成交金额未填写" |
+| 错误 | 顶部 banner 显示错误信息，保留上一次成功数据（如有） |
+| 无权限 | 项目无账号系统，暂不需要 |
+
+## 响应式与可访问性
+
+- 桌面端：表格横向滚动，图表 2×2 网格
+- 平板：表格折叠为卡片，图表单列
+- 移动端：只显示 KPI 卡和排名表，图表默认折叠，点击展开
+- 触摸目标最小 44px
+- 图表提供替代数据表格（屏幕阅读器可读）
+- 颜色不仅是红绿，还要配合图标/文字标签
+
+## 不在本次范围
+
+- PNG 截图导出
+- 飞书推送（由 AI 拿到 interpret 数据后自行处理）
+- 前端内嵌 AI 可读摘要区
+- 按运营人员/产品的深度交叉分析
+- 实时数据展示

@@ -494,8 +494,8 @@ async function shareComparison({ send }) {
 
 async function runComparison() {
   const template = getTemplate();
-  const dates = resolveDates(template, state.params);
-  if (!dates.length) {
+  const params = buildInterpretParams(template, state.params);
+  if (!params) {
     showFeedback("请选择有效日期", "error");
     return;
   }
@@ -503,9 +503,9 @@ async function runComparison() {
   state.loading = true;
   showFeedback("正在读取数据…");
   try {
-    const days = await fetchDays(dates);
-    const allSheets = days.flatMap((day) => day.sheets || []);
-    updateOptionLists(template, allSheets);
+    const data = await fetchInterpret(template.id, params);
+    state.interpretData = data;
+    updateOptionListsFromGroups(template, data.groups || []);
     computeAndRender();
     showFeedback("");
   } catch (error) {
@@ -514,6 +514,75 @@ async function runComparison() {
   } finally {
     state.loading = false;
   }
+}
+
+function buildInterpretParams(template, params) {
+  const result = {};
+  for (const field of template.params) {
+    const value = params[field.id];
+    if (field.required && !value) return null;
+    if (value) result[field.id] = value;
+  }
+  return result;
+}
+
+function updateOptionListsFromGroups(template, groups) {
+  const rawSheets = state.interpretData?.rawSheets || [];
+  updateOptionLists(template, rawSheets);
+}
+
+async function fetchInterpret(template, params) {
+  const audience = getAudienceForTemplate(template);
+  return api("/api/live-comparison/interpret", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      template,
+      params,
+      audience,
+      options: { includeRawSheets: true },
+    }),
+  });
+}
+
+function getAudienceForTemplate(templateId) {
+  if (templateId === "daily") return "boss";
+  if (templateId === "hostRace") return "operator";
+  if (templateId === "accountRace") return "boss";
+  if (templateId === "weekOverWeek") return "host";
+  return "operator";
+}
+
+function adaptInterpretGroup(group, metricsSchema) {
+  const adapted = {
+    key: group.id,
+    label: group.label,
+    rank: group.rank,
+    type: group.type,
+    flags: group.flags || [],
+    sheets: (group.sheets || []).map((sheet) => adaptRawSheet(sheet)),
+    durationHours: group.totalDurationMinutes ? group.totalDurationMinutes / 60 : 0,
+    sheetCount: group.sheetCount,
+  };
+
+  for (const [key, metric] of Object.entries(group.metrics || {})) {
+    adapted[key] = metric.value;
+  }
+
+  return adapted;
+}
+
+function adaptRawSheet(sheet) {
+  return {
+    id: sheet.id,
+    businessDate: sheet.businessDate,
+    roomName: sheet.roomName,
+    hostName: sheet.hostName,
+    accountName: sheet.accountName,
+    startMinute: sheet.startMinute,
+    endMinute: sheet.endMinute,
+    finalMetrics: sheet.metrics || {},
+  };
 }
 
 function resolveDates(template, params) {
@@ -601,16 +670,19 @@ function updateOptionLists(template, sheets) {
 
 function computeAndRender() {
   const template = getTemplate();
-  const dates = resolveDates(template, state.params);
-  const days = dates.map((date) => state.cache[date]).filter(Boolean);
-  const allSheets = days.flatMap((day) => day.sheets || []);
-  const filtered = filterSheets(allSheets, template, state.params);
-  const groups = buildGroups(filtered, template);
-  state.groups = groups;
-  state.totals = template.showTotalCard ? buildTotals(filtered) : null;
+  const data = state.interpretData;
+  if (!data) return;
+
+  const metricsSchema = data.metricsSchema || {};
+  state.groups = (data.groups || []).map((group) =>
+    adaptInterpretGroup(group, metricsSchema)
+  );
+  state.totals = data.summary || null;
+  state.insights = data.insights || { facts: [], questions: [] };
 
   renderTotalCard();
   renderGroups();
+  renderAnomalyList();
   renderFunnelChart();
   renderRadarChart();
   renderScatterChart();
@@ -775,10 +847,11 @@ function renderTotalCard() {
     { key: "liveRevenue", label: "当日总 GMV" },
     { key: "netRevenue", label: "当日净成交" },
     { key: "qianchuanSpend", label: "当日消耗" },
-    { key: "netRevenueRoi", label: "ROI（净成交/消耗）" },
+    { key: "paymentRoi", label: "整体支付 ROI（GMV/消耗）" },
   ];
 
   const secondary = [
+    { key: "netRevenueRoi", label: "净成交 ROI" },
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "总成交人数" },
   ];
@@ -878,11 +951,28 @@ function renderInsights() {
   strip.hidden = false;
 }
 
+function shouldRenderTable(templateId) {
+  return templateId === "hostRace" || templateId === "accountRace";
+}
+
 function renderGroups() {
   $("groupCount").textContent = `${state.groups.length} 组`;
-  const container = $("groupsContainer");
+  const cardContainer = $("groupsContainer");
+  const tableContainer = $("dataTableContainer");
+
   if (!state.groups.length) {
-    container.innerHTML = `<div class="empty-state">没有符合条件的数据，请调整参数后重试</div>`;
+    const empty = `<div class="empty-state">没有符合条件的数据，请调整参数后重试</div>`;
+    cardContainer.innerHTML = empty;
+    tableContainer.innerHTML = empty;
+    return;
+  }
+
+  const useTable = shouldRenderTable(state.templateId);
+  cardContainer.hidden = useTable;
+  tableContainer.hidden = !useTable;
+
+  if (useTable) {
+    tableContainer.innerHTML = renderDataTable();
     return;
   }
 
@@ -893,13 +983,95 @@ function renderGroups() {
     state.groups.reduce((sum, group) => sum + (group.returnRate || 0), 0) /
       state.groups.length || 0;
 
-  container.innerHTML = state.groups
+  cardContainer.innerHTML = state.groups
     .map((group, index) => renderGroupCard(group, index, avgRoi, avgReturnRate))
     .join("");
 }
 
-function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
-  const metrics = [
+function getTableColumns(templateId) {
+  const base = [
+    { key: "label", label: "分组", kind: "text" },
+    { key: "netRevenue", label: "净成交", kind: "currency" },
+    { key: "qianchuanSpend", label: "消耗", kind: "currency" },
+    { key: "netRevenueRoi", label: "净成交 ROI", kind: "multiple" },
+    { key: "returnRate", label: "退款率", kind: "ratio" },
+  ];
+
+  if (templateId === "hostRace") {
+    return [
+      ...base,
+      { key: "dealPeople", label: "成交人数", kind: "counter" },
+      { key: "gmvAverageOrderValue", label: "GMV 客单价", kind: "currency" },
+      { key: "revenuePerThousandViews", label: "千次观看成交", kind: "currency" },
+      { key: "exposureEntryRate", label: "曝光进入率", kind: "ratio" },
+      { key: "hourlyOrderPeople", label: "每小时成交人数", kind: "counter" },
+    ];
+  }
+
+  if (templateId === "accountRace") {
+    return [
+      ...base,
+      { key: "dealPeople", label: "成交人数", kind: "counter" },
+      { key: "gmvAverageOrderValue", label: "GMV 客单价", kind: "currency" },
+      { key: "averageOrderValue", label: "净成交客单价", kind: "currency" },
+    ];
+  }
+
+  return base;
+}
+
+function renderDataTable() {
+  const columns = getTableColumns(state.templateId);
+  const avgRoi =
+    state.groups.reduce((sum, group) => sum + (group.netRevenueRoi || 0), 0) /
+      state.groups.length || 0;
+  const avgReturnRate =
+    state.groups.reduce((sum, group) => sum + (group.returnRate || 0), 0) /
+      state.groups.length || 0;
+
+  return `
+    <table class="data-table" role="table" aria-label="对比数据表">
+      <thead>
+        <tr role="row">
+          ${columns
+            .map((column) => `<th role="columnheader">${escapeHtml(column.label)}</th>`)
+            .join("")}
+        </tr>
+      </thead>
+      <tbody>
+        ${state.groups
+          .map((group) => {
+            return `
+              <tr role="row">
+                ${columns
+                  .map((column) => {
+                    if (column.kind === "text") {
+                      return `<td role="cell"><strong>${escapeHtml(group[column.key] || "")}</strong></td>`;
+                    }
+                    const value = group[column.key];
+                    let cellClass = "";
+                    if (column.key === "netRevenueRoi" && value !== null && avgRoi > 0) {
+                      const diff = (value - avgRoi) / avgRoi;
+                      if (diff > 0.1) cellClass = "good";
+                      else if (diff < -0.1) cellClass = "bad";
+                    }
+                    if (column.key === "returnRate" && value !== null && avgReturnRate > 0) {
+                      if (value > 5 && value > avgReturnRate * 1.3) cellClass = "bad";
+                    }
+                    return `<td role="cell" class="${cellClass}">${escapeHtml(formatMetric(value, column.kind))}</td>`;
+                  })
+                  .join("")}
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+function getGroupCardMetrics(templateId) {
+  const base = [
     { key: "netRevenue", label: "净成交" },
     { key: "qianchuanSpend", label: "消耗" },
     { key: "netRevenueRoi", label: "ROI（净成交/消耗）" },
@@ -908,6 +1080,21 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
     { key: "gmvAverageOrderValue", label: "GMV 客单价" },
     { key: "averageOrderValue", label: "客单价（净成交/人数）" },
   ];
+
+  if (templateId === "hostRace") {
+    return [
+      ...base,
+      { key: "revenuePerThousandViews", label: "千次观看成交" },
+      { key: "exposureEntryRate", label: "曝光进入率" },
+      { key: "hourlyOrderPeople", label: "每小时成交人数" },
+    ];
+  }
+
+  return base;
+}
+
+function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
+  const metrics = getGroupCardMetrics(state.templateId);
 
   const rankClass = rank === 0 ? "is-gold" : rank === 1 ? "is-silver" : rank === 2 ? "is-bronze" : "";
 
@@ -946,6 +1133,158 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
           .join("")}
       </div>
     </article>
+  `;
+}
+
+function buildAnomalies(groups) {
+  if (!groups || groups.length < 2) return [];
+
+  const avg = (key) => {
+    const values = groups.map((g) => g[key]).filter(Number.isFinite);
+    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+  };
+
+  const avgRoi = avg("netRevenueRoi");
+  const avgReturnRate = avg("returnRate");
+  const avgSpend = avg("qianchuanSpend");
+  const avgNetRevenue = avg("netRevenue");
+  const avgRptv = avg("revenuePerThousandViews");
+  const avgExposureEntryRate = avg("exposureEntryRate");
+
+  const anomalies = [];
+
+  groups.forEach((group) => {
+    const roi = group.netRevenueRoi;
+    const returnRate = group.returnRate;
+    const spend = group.qianchuanSpend;
+    const revenue = group.netRevenue;
+    const rptv = group.revenuePerThousandViews;
+    const entryRate = group.exposureEntryRate;
+
+    if (Number.isFinite(roi) && roi < 0) {
+      anomalies.push({
+        group: group.label,
+        severity: "bad",
+        metric: "净成交 ROI",
+        value: roi,
+        kind: "multiple",
+        message: "净成交 ROI 为负，当前组整体亏损",
+        reference: null,
+      });
+    } else if (Number.isFinite(roi) && avgRoi > 0 && (roi - avgRoi) / avgRoi < -0.1) {
+      anomalies.push({
+        group: group.label,
+        severity: "bad",
+        metric: "净成交 ROI",
+        value: roi,
+        kind: "multiple",
+        message: "净成交 ROI 低于均值 10% 以上",
+        reference: avgRoi,
+      });
+    }
+
+    if (Number.isFinite(returnRate) && returnRate > 5 && returnRate > avgReturnRate * 1.3) {
+      anomalies.push({
+        group: group.label,
+        severity: "bad",
+        metric: "退款率",
+        value: returnRate,
+        kind: "ratio",
+        message: "退款率显著高于均值",
+        reference: avgReturnRate,
+      });
+    }
+
+    if (Number.isFinite(spend) && avgSpend > 0 && spend > avgSpend * 1.5) {
+      anomalies.push({
+        group: group.label,
+        severity: "warn",
+        metric: "消耗",
+        value: spend,
+        kind: "currency",
+        message: "消耗显著高于均值",
+        reference: avgSpend,
+      });
+    }
+
+    if (Number.isFinite(revenue) && avgNetRevenue > 0 && revenue > 0 && revenue < avgNetRevenue * 0.5) {
+      anomalies.push({
+        group: group.label,
+        severity: "warn",
+        metric: "净成交",
+        value: revenue,
+        kind: "currency",
+        message: "净成交显著低于均值",
+        reference: avgNetRevenue,
+      });
+    }
+
+    if (Number.isFinite(entryRate) && entryRate < 10) {
+      anomalies.push({
+        group: group.label,
+        severity: "warn",
+        metric: "曝光进入率",
+        value: entryRate,
+        kind: "ratio",
+        message: "曝光进入率低于 10%",
+        reference: avgExposureEntryRate || null,
+      });
+    }
+
+    if (Number.isFinite(rptv) && avgRptv > 0 && rptv < avgRptv * 0.5) {
+      anomalies.push({
+        group: group.label,
+        severity: "warn",
+        metric: "千次观看成交",
+        value: rptv,
+        kind: "currency",
+        message: "千次观看成交低于均值 50% 以上",
+        reference: avgRptv,
+      });
+    }
+  });
+
+  return anomalies;
+}
+
+function renderAnomalyList() {
+  const container = $("anomalyListContainer");
+  const countBadge = $("anomalyCount");
+  if (!container) return;
+
+  const anomalies = buildAnomalies(state.groups);
+  if (countBadge) countBadge.textContent = `${anomalies.length} 项`;
+
+  if (!anomalies.length) {
+    container.innerHTML = `<div class="empty-state">暂无异常数据</div>`;
+    return;
+  }
+
+  container.innerHTML = `
+    <ul class="anomaly-list" role="list" aria-label="异常指标清单">
+      ${anomalies
+        .map((item) => {
+          const referenceText = item.reference !== null
+            ? `均值 ${formatMetric(item.reference, item.kind)}`
+            : "";
+          return `
+            <li class="anomaly-item ${item.severity}" role="listitem">
+              <div class="anomaly-meta">
+                <span class="anomaly-group">${escapeHtml(item.group)}</span>
+                <span class="anomaly-metric">${escapeHtml(item.metric)}</span>
+              </div>
+              <div class="anomaly-body">
+                <strong class="anomaly-value ${item.severity}">${escapeHtml(
+                  formatMetric(item.value, item.kind)
+                )}</strong>
+                <span class="anomaly-message">${escapeHtml(item.message)}</span>
+                ${referenceText ? `<span class="anomaly-reference">${escapeHtml(referenceText)}</span>` : ""}
+              </div>
+            </li>
+          `;
+        })
+        .join("")}
+    </ul>
   `;
 }
 

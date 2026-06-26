@@ -622,6 +622,127 @@
   gap: 16px;
 }
 
+.data-table-container {
+  overflow-x: auto;
+  background: var(--ed-surface);
+  border: 1px solid var(--ed-border);
+  border-radius: var(--ed-radius);
+  box-shadow: var(--ed-shadow);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--ed-border);
+  white-space: nowrap;
+}
+
+.data-table th {
+  background: rgba(0, 0, 0, 0.03);
+  font-weight: 600;
+  color: var(--ed-text-secondary);
+  position: sticky;
+  top: 0;
+}
+
+.data-table tbody tr:hover {
+  background: rgba(0, 0, 0, 0.02);
+}
+
+.data-table .empty-state-cell {
+  text-align: center;
+  padding: 32px 16px;
+  color: var(--ed-text-secondary);
+}
+
+.anomaly-list-container {
+  background: var(--ed-surface);
+  border: 1px solid var(--ed-border);
+  border-radius: var(--ed-radius);
+  box-shadow: var(--ed-shadow);
+  overflow: hidden;
+}
+
+.anomaly-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.anomaly-item {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--ed-border);
+}
+
+.anomaly-item:last-child {
+  border-bottom: none;
+}
+
+.anomaly-item.bad {
+  border-left: 4px solid var(--ed-danger, #ef4444);
+}
+
+.anomaly-item.warn {
+  border-left: 4px solid var(--ed-warning, #f59e0b);
+}
+
+.anomaly-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--ed-text-secondary);
+}
+
+.anomaly-group {
+  font-weight: 600;
+  color: var(--ed-text);
+}
+
+.anomaly-metric {
+  background: rgba(0, 0, 0, 0.05);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.anomaly-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+}
+
+.anomaly-value {
+  font-size: 1.1rem;
+}
+
+.anomaly-value.bad {
+  color: var(--ed-danger, #ef4444);
+}
+
+.anomaly-value.warn {
+  color: var(--ed-warning, #f59e0b);
+}
+
+.anomaly-message {
+  color: var(--ed-text);
+}
+
+.anomaly-reference {
+  font-size: 0.85rem;
+  color: var(--ed-text-secondary);
+  margin-left: auto;
+}
+
 .comparison-group-card {
   display: grid;
   gap: 14px;

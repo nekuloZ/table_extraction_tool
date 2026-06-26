@@ -113,6 +113,20 @@ function createLiveDataSheetRepository(pool) {
       return result.rows;
     },
 
+    async listByDateRange(startDate, endDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE business_date >= $1::date
+            AND business_date <= $2::date
+          ORDER BY business_date, start_minute, room_name, id
+        `,
+        [startDate, endDate]
+      );
+      return result.rows;
+    },
+
     async listContinuationCandidates(businessDate) {
       const result = await pool.query(
         `

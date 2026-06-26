@@ -17,6 +17,9 @@ const {
 } = require("./src/services/schedule-service");
 const { createSnapshotService } = require("./src/services/snapshot-service");
 const { createLiveComparisonService } = require("./src/services/live-comparison-service");
+const {
+  createLiveComparisonInterpretService,
+} = require("./src/services/live-comparison-interpret-service");
 const { createR2Storage } = require("./src/storage/r2");
 
 function addDays(value, days) {
@@ -59,8 +62,12 @@ async function start() {
     port: config.port,
     publicDir: path.resolve(__dirname, "public"),
   });
+  const liveComparisonInterpretService = createLiveComparisonInterpretService({
+    repository: database.liveDataSheetRepository,
+  });
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,
+    interpretService: liveComparisonInterpretService,
   });
   const app = createApp({
     config,
