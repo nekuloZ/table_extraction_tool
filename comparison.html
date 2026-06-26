@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="按模板对比直播数据，生成运营日报与多维度分析。"
+      content="按角色分析直播数据，支持老板、运营、主播三种视角。"
     />
     <title>数据对比 · 直播工作台</title>
     <link rel="icon" href="data:," />
@@ -55,17 +55,17 @@
             <div>
               <p class="eyebrow">直播模块 · 数据对比</p>
               <h1>数据对比</h1>
-              <p id="pageSummary">选择模板与参数，按同维度生成对比分析。</p>
+              <p id="pageSummary">选择角色与参数，按需探索直播数据。</p>
             </div>
             <div class="comparison-header-actions">
               <button id="refreshButton" class="button button-secondary" type="button">刷新数据</button>
             </div>
           </header>
 
-          <section class="comparison-toolbar control-panel" aria-label="对比模板与参数">
-            <div class="toolbar-block template-selector template-block">
-              <span class="toolbar-label">对比模板</span>
-              <div id="templateTabs" class="template-tabs" role="tablist" aria-label="选择对比模板"></div>
+          <section class="comparison-toolbar control-panel" aria-label="角色与筛选">
+            <div class="toolbar-block role-selector role-block">
+              <span class="toolbar-label">分析视角</span>
+              <div id="roleTabs" class="role-tabs" role="tablist" aria-label="选择分析视角"></div>
             </div>
             <div class="toolbar-block filter-block">
               <span class="toolbar-label">筛选条件</span>
@@ -74,75 +74,178 @@
           </section>
 
           <div id="pageFeedback" class="schedule-feedback" role="status" aria-live="polite"></div>
-          <div id="shareResult" class="share-result" hidden></div>
 
-          <section id="totalCard" class="total-card" hidden>
-            <div class="total-card-heading">
-              <div>
-                <p class="eyebrow">当日合计</p>
-                <h2 id="totalCardTitle">—</h2>
+          <!-- 老板视角 -->
+          <div id="bossView" class="role-view" hidden>
+            <section id="totalCard" class="total-card">
+              <div class="total-card-heading">
+                <div>
+                  <p class="eyebrow">经营概览</p>
+                  <h2 id="totalCardTitle">—</h2>
+                </div>
               </div>
+              <div id="totalMetricsPrimary" class="total-metrics-primary"></div>
+              <div id="totalMetricsSecondary" class="total-metrics-secondary"></div>
+            </section>
+
+            <div class="chart-grid two-columns">
+              <section class="chart-section" aria-labelledby="roomBarChartTitle">
+                <div class="chart-heading">
+                  <div>
+                    <p class="eyebrow">直播间对比</p>
+                    <h2 id="roomBarChartTitle">各直播间净成交</h2>
+                  </div>
+                </div>
+                <div id="roomBarChartContainer" class="chart-container">
+                  <div class="empty-state">暂无数据</div>
+                </div>
+              </section>
+
+              <section class="chart-section" aria-labelledby="hostBarChartTitle">
+                <div class="chart-heading">
+                  <div>
+                    <p class="eyebrow">主播对比</p>
+                    <h2 id="hostBarChartTitle">主播净成交排名</h2>
+                  </div>
+                </div>
+                <div id="hostBarChartContainer" class="chart-container">
+                  <div class="empty-state">暂无数据</div>
+                </div>
+              </section>
             </div>
-            <div id="totalMetricsPrimary" class="total-metrics-primary"></div>
-            <div id="totalMetricsSecondary" class="total-metrics-secondary"></div>
-          </section>
 
-          <section id="insightStrip" class="insight-strip" hidden>
-            <span id="insightStripText"></span>
-          </section>
-
-          <section class="comparison-results" aria-labelledby="resultsTitle">
-            <div class="results-heading">
-              <div>
-                <p class="eyebrow">对比组</p>
-                <h2 id="resultsTitle">对比结果</h2>
+            <section class="chart-section" aria-labelledby="bossFunnelChartTitle">
+              <div class="chart-heading">
+                <div>
+                  <p class="eyebrow">转化路径</p>
+                  <h2 id="bossFunnelChartTitle">整体转化漏斗</h2>
+                </div>
               </div>
-              <span id="groupCount" class="count-badge">0 组</span>
-            </div>
-            <div id="groupsContainer" class="groups-container">
-              <div class="empty-state">选择模板并填入参数后生成对比</div>
-            </div>
-            <div id="dataTableContainer" class="data-table-container" hidden>
-              <div class="empty-state">选择模板并填入参数后生成对比</div>
-            </div>
-          </section>
-
-          <section class="chart-section" aria-labelledby="funnelChartTitle">
-            <div class="chart-heading">
-              <div>
-                <p class="eyebrow">转化路径</p>
-                <h2 id="funnelChartTitle">转化路径：曝光到成交</h2>
+              <div id="bossFunnelChartContainer" class="chart-container">
+                <div class="empty-state">暂无转化数据</div>
               </div>
-            </div>
-            <div id="funnelChartContainer" class="chart-container">
-              <div class="empty-state">暂无转化数据</div>
-            </div>
-          </section>
+            </section>
 
-          <section class="chart-section" aria-labelledby="radarChartTitle">
-            <div class="chart-heading">
-              <div>
-                <p class="eyebrow">综合能力</p>
-                <h2 id="radarChartTitle">能力矩阵：主播诊断</h2>
+            <section class="data-panel" aria-labelledby="bossTableTitle">
+              <div class="results-heading">
+                <div>
+                  <p class="eyebrow">主播排名</p>
+                  <h2 id="bossTableTitle">主播核心指标</h2>
+                </div>
+                <span id="bossGroupCount" class="count-badge">0 组</span>
               </div>
-              <span id="radarChartNote" class="group-card-meta">按组内相对表现评分</span>
-            </div>
-            <div id="radarChartContainer" class="chart-container">
-              <div class="empty-state">暂无能力矩阵数据</div>
-            </div>
-          </section>
+              <div id="bossTableContainer" class="data-table-container">
+                <div class="empty-state">暂无数据</div>
+              </div>
+            </section>
+          </div>
 
-          <section class="chart-section" aria-labelledby="scatterChartTitle">
-            <div class="chart-heading">
-              <div>
-                <p class="eyebrow">效率矩阵</p>
-                <h2 id="scatterChartTitle">效率矩阵：ROI vs 消耗</h2>
+          <!-- 运营视角 -->
+          <div id="operatorView" class="role-view" hidden>
+            <section class="data-panel" aria-labelledby="operatorTableTitle">
+              <div class="results-heading">
+                <div>
+                  <p class="eyebrow">主播效率表</p>
+                  <h2 id="operatorTableTitle">主播 × 核心指标</h2>
+                </div>
+                <span id="operatorGroupCount" class="count-badge">0 组</span>
               </div>
+              <div id="operatorTableContainer" class="data-table-container">
+                <div class="empty-state">暂无数据</div>
+              </div>
+            </section>
+
+            <div class="chart-grid two-columns">
+              <section class="chart-section" aria-labelledby="scatterChartTitle">
+                <div class="chart-heading">
+                  <div>
+                    <p class="eyebrow">效率矩阵</p>
+                    <h2 id="scatterChartTitle">ROI vs 消耗</h2>
+                  </div>
+                </div>
+                <div id="scatterChartContainer" class="chart-container">
+                  <div class="empty-state">暂无散点数据</div>
+                </div>
+              </section>
+
+              <section class="chart-section" aria-labelledby="radarChartTitle">
+                <div class="chart-heading">
+                  <div>
+                    <p class="eyebrow">综合能力</p>
+                    <h2 id="radarChartTitle">主播能力矩阵</h2>
+                  </div>
+                  <span id="radarChartNote" class="group-card-meta">按组内相对表现评分</span>
+                </div>
+                <div id="radarChartContainer" class="chart-container">
+                  <div class="empty-state">暂无能力矩阵数据</div>
+                </div>
+              </section>
             </div>
-            <div id="scatterChartContainer" class="chart-container">
-              <div class="empty-state">暂无散点数据</div>
+
+            <section class="chart-section" aria-labelledby="operatorFunnelChartTitle">
+              <div class="chart-heading">
+                <div>
+                  <p class="eyebrow">转化路径</p>
+                  <h2 id="operatorFunnelChartTitle">整体转化漏斗</h2>
+                </div>
+              </div>
+              <div id="operatorFunnelChartContainer" class="chart-container">
+                <div class="empty-state">暂无转化数据</div>
+              </div>
+            </section>
+          </div>
+
+          <!-- 主播视角 -->
+          <div id="hostView" class="role-view" hidden>
+            <section id="hostKpiCard" class="total-card">
+              <div class="total-card-heading">
+                <div>
+                  <p class="eyebrow">我的数据</p>
+                  <h2 id="hostKpiTitle">—</h2>
+                </div>
+              </div>
+              <div id="hostKpiMetrics" class="total-metrics-primary"></div>
+            </section>
+
+            <div class="chart-grid two-columns">
+              <section class="chart-section" aria-labelledby="accountBarChartTitle">
+                <div class="chart-heading">
+                  <div>
+                    <p class="eyebrow">账号对比</p>
+                    <h2 id="accountBarChartTitle">大号 vs 小号</h2>
+                  </div>
+                </div>
+                <div id="accountBarChartContainer" class="chart-container">
+                  <div class="empty-state">暂无账号数据</div>
+                </div>
+              </section>
+
+              <section class="chart-section" aria-labelledby="trendChartTitle">
+                <div class="chart-heading">
+                  <div>
+                    <p class="eyebrow">趋势</p>
+                    <h2 id="trendChartTitle">近 7 天走势</h2>
+                  </div>
+                </div>
+                <div id="trendChartContainer" class="chart-container">
+                  <div class="empty-state">暂无趋势数据</div>
+                </div>
+              </section>
             </div>
-          </section>
+
+            <section class="data-panel" aria-labelledby="hostSessionTitle">
+              <div class="results-heading">
+                <div>
+                  <p class="eyebrow">场次明细</p>
+                  <h2 id="hostSessionTitle">我的场次</h2>
+                </div>
+                <span id="hostSessionCount" class="count-badge">0 场</span>
+              </div>
+              <div id="hostSessionContainer" class="data-table-container">
+                <div class="empty-state">暂无场次数据</div>
+              </div>
+            </section>
+          </div>
 
         </main>
       </div>

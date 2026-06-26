@@ -1522,3 +1522,128 @@ body.is-render-mode .comparison-page {
     box-shadow: none;
   }
 }
+
+/* =========================================================
+   角色视图 · 数据分析工作台新增样式
+   ========================================================= */
+
+.role-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 4px;
+  background: var(--ed-surface-soft);
+  border: 1px solid var(--ed-border);
+  border-radius: 999px;
+}
+
+.role-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  min-height: 36px;
+  padding: 7px 14px;
+  cursor: pointer;
+  color: var(--ed-ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  font-family: "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: all 180ms ease;
+}
+
+.role-tab:hover {
+  color: var(--ed-ink);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.role-tab.is-active {
+  color: #fff;
+  background: var(--ed-ink);
+  box-shadow: 0 2px 6px rgba(26, 26, 26, 0.18);
+}
+
+.toolbar-block.role-selector {
+  flex: 0 0 auto;
+}
+
+.role-view {
+  display: grid;
+  gap: 28px;
+}
+
+.role-view[hidden] {
+  display: none;
+}
+
+.chart-grid.two-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+@media (max-width: 960px) {
+  .chart-grid.two-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.data-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.date-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-field .date-stepper {
+  width: 32px;
+  min-height: 40px;
+  padding: 0;
+  color: var(--ed-ink-soft);
+  background: var(--ed-surface-soft);
+  border: 1px solid var(--ed-border-strong);
+  border-radius: var(--ed-radius-sm);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 160ms ease;
+}
+
+.date-field .date-stepper:hover {
+  color: var(--ed-ink);
+  background: var(--ed-border);
+}
+
+.date-field input[type="date"] {
+  flex: 1 1 auto;
+  min-height: 40px;
+}
+
+.total-metric small {
+  color: var(--ed-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.total-metric strong {
+  font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--ed-ink);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.total-metric small:last-child {
+  font-weight: 600;
+  color: var(--ed-ink-soft);
+}
