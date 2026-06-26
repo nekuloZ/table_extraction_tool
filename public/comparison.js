@@ -160,6 +160,7 @@ function activeMetrics(sheet) {
     sheet.final_metrics || sheet.finalMetrics || {},
     sheet.calculated_metrics || sheet.calculatedMetrics || {},
     sheet.normalized_metrics || sheet.normalizedMetrics || {},
+    sheet.metrics || {},
   ];
   const result = {};
   for (const key of Object.keys(metricMeta)) {

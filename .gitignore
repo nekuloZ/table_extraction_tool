@@ -39,3 +39,4 @@ scripts/check-size.js
 
 # Auto-generated comparison images
 public/comparison-generated/
+.gstack/
