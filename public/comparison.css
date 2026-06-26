@@ -86,10 +86,10 @@
 
 /* 工具栏 -------------------------------------------------- */
 .comparison-toolbar {
-  display: grid;
-  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(260px, 340px);
-  align-items: end;
-  gap: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 16px;
   padding: 18px 20px;
   background: var(--ed-surface);
   border: 1px solid var(--ed-border);
@@ -103,16 +103,20 @@
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-  padding: 0 20px;
 }
 
-.toolbar-block:first-child {
-  padding-left: 0;
+.toolbar-block.template-selector {
+  flex: 0 0 auto;
 }
 
-.toolbar-block:last-child {
-  padding-right: 0;
+.toolbar-block.filter-block {
+  flex: 1 1 420px;
+}
+
+.toolbar-block.output-block {
+  flex: 0 1 320px;
   border-left: 1px solid var(--ed-border);
+  padding-left: 16px;
 }
 
 .toolbar-block > .toolbar-label {
@@ -166,7 +170,7 @@
 
 .param-form {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   align-items: end;
   gap: 12px;
   width: 100%;
@@ -300,11 +304,15 @@
 }
 
 .share-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 10px;
   min-width: 0;
+}
+
+.share-field {
+  flex: 1 1 160px;
 }
 
 .share-field {
@@ -702,6 +710,58 @@
 
 .data-table tbody tr:hover {
   background: rgba(0, 0, 0, 0.02);
+}
+
+.data-table td.is-anomaly {
+  position: relative;
+}
+
+.data-table td.is-anomaly::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+}
+
+.data-table td.is-anomaly-bad::before {
+  background: var(--ed-danger, #ef4444);
+}
+
+.data-table td.is-anomaly-warn::before {
+  background: var(--ed-warning, #f59e0b);
+}
+
+.data-table td.is-anomaly-bad {
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.data-table td.is-anomaly-warn {
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.group-metric.is-anomaly {
+  position: relative;
+}
+
+.group-metric.is-anomaly::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.group-metric.is-anomaly-bad::after {
+  background: var(--ed-danger, #ef4444);
+}
+
+.group-metric.is-anomaly-warn::after {
+  background: var(--ed-warning, #f59e0b);
 }
 
 .data-table .empty-state-cell {
@@ -1577,22 +1637,24 @@ body.is-render-mode .comparison-page {
 /* 响应式 -------------------------------------------------- */
 @media (max-width: 1280px) {
   .comparison-toolbar {
-    grid-template-columns: 1fr;
+    flex-direction: column;
     gap: 18px;
   }
 
   .toolbar-block {
+    width: 100%;
     padding: 0;
   }
 
-  .toolbar-block:last-child {
+  .toolbar-block.output-block {
     border-left: 0;
     border-top: 1px solid var(--ed-border);
+    padding-left: 0;
     padding-top: 18px;
   }
 
   .share-actions {
-    justify-content: flex-end;
+    justify-content: flex-start;
   }
 
   .comparison-page.is-daily-layout {

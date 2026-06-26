@@ -756,6 +756,20 @@ function updateOptionLists(template, sheets) {
   summary.textContent = `${getTemplate().name} · ${dateText} · 共读取 ${sheets.length} 条数据单`;
 }
 
+function computeAnomalyMap(groups) {
+  const anomalies = buildAnomalies(groups);
+  const map = new Map();
+  for (const item of anomalies) {
+    if (!map.has(item.group)) map.set(item.group, new Map());
+    map.get(item.group).set(item.metric, item.severity);
+  }
+  return map;
+}
+
+function getAnomalySeverity(groupLabel, metricLabel) {
+  return state.anomalyMap?.get(groupLabel)?.get(metricLabel) || null;
+}
+
 function computeAndRender() {
   const template = getTemplate();
   const data = state.interpretData;
@@ -767,14 +781,17 @@ function computeAndRender() {
   );
   state.totals = data.summary || null;
   state.insights = data.insights || { facts: [], questions: [] };
+  state.anomalyMap = computeAnomalyMap(state.groups);
 
   renderTotalCard();
   renderGroups();
-  renderAnomalyList();
   renderFunnelChart();
   renderRadarChart();
   renderScatterChart();
   renderDeviationChart();
+
+  const anomalySection = $("anomalySection");
+  if (anomalySection) anomalySection.hidden = true;
 }
 
 function filterSheets(sheets, template, params) {
@@ -1190,7 +1207,12 @@ function renderDataTable() {
                     if (column.key === "returnRate" && value !== null && avgReturnRate > 0) {
                       if (value > 5 && value > avgReturnRate * 1.3) cellClass = "bad";
                     }
-                    return `<td role="cell" class="${cellClass}">${escapeHtml(formatMetric(value, column.kind))}</td>`;
+                    const anomalySeverity = getAnomalySeverity(group.label, column.label);
+                    if (anomalySeverity) {
+                      cellClass += ` is-anomaly is-anomaly-${anomalySeverity}`;
+                    }
+                    const title = anomalySeverity ? ` title="该指标异常"` : "";
+                    return `<td role="cell" class="${cellClass}"${title}>${escapeHtml(formatMetric(value, column.kind))}</td>`;
                   })
                   .join("")}
               </tr>
@@ -1274,8 +1296,13 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
             if (metric.key === "returnRate" && value !== null && avgReturnRate > 0) {
               if (value > 5 && value > avgReturnRate * 1.3) extraClass = "bad";
             }
+            const anomalySeverity = getAnomalySeverity(group.label, metric.label);
+            if (anomalySeverity) {
+              extraClass += ` is-anomaly is-anomaly-${anomalySeverity}`;
+            }
+            const title = anomalySeverity ? ` title="该指标异常"` : "";
             return `
-              <div class="group-metric ${extraClass}">
+              <div class="group-metric ${extraClass}"${title}>
                 <small>${escapeHtml(metric.label)}</small>
                 <strong>${escapeHtml(formatMetric(value, metricKind(metric.key)))}</strong>
               </div>

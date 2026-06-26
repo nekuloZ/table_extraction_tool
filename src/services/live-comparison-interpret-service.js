@@ -161,7 +161,7 @@ async function fetchSheets(repository, template, params) {
   return repository.listByDateRange(dates[0], dates[dates.length - 1]);
 }
 
-function groupKeyForTemplate(sheet, template, params = {}) {
+function groupKeyForTemplate(sheet, template, params = {}, multiRoom = false) {
   const config = TEMPLATE_CONFIG[template];
   if (template === "weekOverWeek") {
     const sheetDate = String(getField(sheet, "business_date", "businessDate") || "");
@@ -172,11 +172,15 @@ function groupKeyForTemplate(sheet, template, params = {}) {
     return "其他周";
   }
 
+  const roomName = String(getField(sheet, "room_name", "roomName") || "").trim();
+  const withRoom = (name) =>
+    multiRoom && roomName ? `${name} · ${roomName}` : name;
+
   if (config.groupBy === "hostName") {
-    return String(getField(sheet, "host_name", "hostName") || "未填写").trim();
+    return withRoom(String(getField(sheet, "host_name", "hostName") || "未填写").trim());
   }
   if (config.groupBy === "accountName") {
-    return String(getField(sheet, "account_name", "accountName") || "未填写").trim();
+    return withRoom(String(getField(sheet, "account_name", "accountName") || "未填写").trim());
   }
   return "默认分组";
 }
@@ -515,9 +519,16 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
       const interpretableSheets = allSheets.filter(isInterpretableSheet);
       const filteredSheets = filterSheets(interpretableSheets, template, params);
 
+      const distinctRooms = new Set(
+        filteredSheets.map((sheet) => String(getField(sheet, "room_name", "roomName") || "").trim())
+      );
+      distinctRooms.delete("");
+      const multiRoom =
+        distinctRooms.size > 1 && !String(params.roomName || "").trim();
+
       const groupMap = new Map();
       for (const sheet of filteredSheets) {
-        const key = groupKeyForTemplate(sheet, template, params);
+        const key = groupKeyForTemplate(sheet, template, params, multiRoom);
         if (!groupMap.has(key)) groupMap.set(key, []);
         groupMap.get(key).push(sheet);
       }
