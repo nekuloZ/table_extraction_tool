@@ -600,7 +600,7 @@ function buildInterpretParams(template, params) {
   const result = {};
   for (const field of template.params) {
     const value = params[field.id];
-    if (field.required && !value) return null;
+    if (field.required && !value && field.type !== "select") return null;
     if (value) result[field.id] = value;
   }
   return result;
