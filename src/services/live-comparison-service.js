@@ -1,4 +1,4 @@
-const { spawnSync } = require("node:child_process");
+
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -123,7 +123,7 @@ function createLiveComparisonService({
     }
   }
 
-  function sendFeishu({ chatId, imagePath, caption }) {
+  async function sendFeishu({ chatId, imagePath, caption }) {
     if (!chatId) {
       throw comparisonError("缺少飞书 chat_id", 400);
     }
@@ -131,48 +131,82 @@ function createLiveComparisonService({
       throw comparisonError("截图文件不存在", 500);
     }
 
-    const args = [
-      "im",
-      "+messages-send",
-      "--chat-id",
-      chatId,
-      "--image",
-      imagePath,
-      "--as",
-      larkIdentity,
-    ];
-    if (caption) {
-      args.push("--text", caption);
+    const appId = process.env.LARK_APP_ID;
+    const appSecret = process.env.LARK_APP_SECRET;
+    if (!appId || !appSecret) {
+      throw comparisonError(
+        "未配置 LARK_APP_ID / LARK_APP_SECRET，无法发送飞书消息",
+        502
+      );
     }
 
-    const result = spawnSync("lark-cli", args, {
-      encoding: "utf-8",
-      shell: true,
-      timeout: 60000,
+    const tokenRes = await fetch(
+      "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+      }
+    );
+    const tokenData = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok || tokenData.code !== 0) {
+      throw comparisonError(
+        `获取飞书 tenant_access_token 失败：${tokenData.msg || tokenRes.statusText}`,
+        502
+      );
+    }
+    const tenantAccessToken = tokenData.tenant_access_token;
+
+    const imageForm = new FormData();
+    const imageBlob = new Blob([fs.readFileSync(imagePath)], {
+      type: "image/png",
     });
-
-    if (result.error) {
+    imageForm.append("image", imageBlob, path.basename(imagePath));
+    imageForm.append("image_type", "message");
+    const uploadRes = await fetch("https://open.feishu.cn/open-apis/im/v1/images", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tenantAccessToken}` },
+      body: imageForm,
+    });
+    const uploadData = await uploadRes.json().catch(() => ({}));
+    if (!uploadRes.ok || uploadData.code !== 0) {
       throw comparisonError(
-        `lark-cli 调用失败：${result.error.message}`,
+        `上传飞书图片失败：${uploadData.msg || uploadRes.statusText}`,
         502
       );
     }
-    if (result.status !== 0) {
+    const imageKey = uploadData.data?.image_key;
+    if (!imageKey) {
+      throw comparisonError("飞书图片上传未返回 image_key", 502);
+    }
+
+    const sendRes = await fetch(
+      "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tenantAccessToken}`,
+          "Content-Type": "application/json; charset=utf-8",
+        },
+        body: JSON.stringify({
+          receive_id: chatId,
+          msg_type: "image",
+          content: JSON.stringify({ image_key: imageKey }),
+        }),
+      }
+    );
+    const sendData = await sendRes.json().catch(() => ({}));
+    if (!sendRes.ok || sendData.code !== 0) {
       throw comparisonError(
-        `飞书发送失败：${result.stderr || result.stdout || "未知错误"}`,
+        `飞书消息发送失败：${sendData.msg || sendRes.statusText}`,
         502
       );
     }
 
-    let messageId = null;
-    try {
-      const parsed = JSON.parse(result.stdout);
-      messageId = parsed.message_id || null;
-    } catch {
-      // 非 JSON 输出也视为成功
-    }
-
-    return { ok: true, messageId, stdout: result.stdout };
+    return {
+      ok: true,
+      messageId: sendData.data?.message_id || null,
+    };
   }
 
   return {
@@ -182,7 +216,7 @@ function createLiveComparisonService({
 
       if (target?.type === "feishu") {
         const caption = `${params.date || ""} ${params.roomName || ""} 直播数据日报`;
-        const feishu = sendFeishu({
+        const feishu = await sendFeishu({
           chatId: target.chatId,
           imagePath: image.filePath,
           caption,
