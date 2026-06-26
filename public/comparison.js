@@ -10,6 +10,7 @@ const metricMeta = {
   qianchuanSpend: { label: "千川消耗", kind: "currency", group: "basic" },
   netRevenue: { label: "净成交金额", kind: "currency", group: "basic" },
   revenuePerThousandViews: { label: "千次观看成交金额", kind: "currency", group: "performance" },
+  gmvAverageOrderValue: { label: "GMV 客单价", kind: "currency", group: "performance" },
   averageOrderValue: { label: "净成交客单价", kind: "currency", group: "performance" },
   returnRate: { label: "退货率", kind: "ratio", group: "performance" },
   exposureEntryRate: { label: "曝光进入率（次数）", kind: "ratio", group: "performance" },
@@ -719,6 +720,7 @@ function aggregateGroup(sheets) {
 
   const paymentRoi = qianchuanSpend > 0 ? liveRevenue / qianchuanSpend : null;
   const netRevenueRoi = qianchuanSpend > 0 ? netRevenue / qianchuanSpend : null;
+  const gmvAverageOrderValue = dealPeople > 0 ? liveRevenue / dealPeople : null;
   const averageOrderValue = dealPeople > 0 ? netRevenue / dealPeople : null;
   const exposureEntryRate = exposureCount > 0 ? (cumulativeViewers / exposureCount) * 100 : null;
   const viewConversionRate = cumulativeViewers > 0 ? (dealPeople / cumulativeViewers) * 100 : null;
@@ -778,6 +780,7 @@ function renderTotalCard() {
   const secondary = [
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "总成交人数" },
+    { key: "gmvAverageOrderValue", label: "GMV 客单价" },
     { key: "averageOrderValue", label: "净成交客单价" },
   ];
 
@@ -886,7 +889,8 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
     { key: "netRevenueRoi", label: "ROI（净成交/消耗）" },
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "成交人数" },
-    { key: "averageOrderValue", label: "客单价（净成交/人数）" },
+    { key: "gmvAverageOrderValue", label: "GMV 客单价" },
+    { key: "averageOrderValue", label: "净成交客单价" },
   ];
 
   const rankClass = rank === 0 ? "is-gold" : rank === 1 ? "is-silver" : rank === 2 ? "is-bronze" : "";
