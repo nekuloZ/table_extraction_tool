@@ -742,6 +742,7 @@ function aggregateGroup(sheets) {
     durationHours,
     paymentRoi,
     netRevenueRoi,
+    gmvAverageOrderValue,
     averageOrderValue,
     exposureEntryRate,
     viewConversionRate,
