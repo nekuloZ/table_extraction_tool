@@ -337,11 +337,7 @@ function renderParamForm() {
     if (!element) continue;
     element.addEventListener("change", () => {
       state.params[field.id] = element.value;
-      if (field.type === "date") {
-        runComparison();
-      } else {
-        computeAndRender();
-      }
+      runComparison();
     });
     if (field.type === "date") {
       attachDateStepper(field);
@@ -585,7 +581,11 @@ async function runComparison() {
   try {
     const data = await fetchInterpret(template.id, params);
     state.interpretData = data;
-    updateOptionListsFromGroups(template, data.groups || []);
+    const defaultsChanged = updateOptionListsFromGroups(template, data.groups || []);
+    if (defaultsChanged) {
+      runComparison();
+      return;
+    }
     computeAndRender();
     showFeedback("");
   } catch (error) {
@@ -608,7 +608,7 @@ function buildInterpretParams(template, params) {
 
 function updateOptionListsFromGroups(template, groups) {
   const rawSheets = state.interpretData?.rawSheets || [];
-  updateOptionLists(template, rawSheets);
+  return updateOptionLists(template, rawSheets);
 }
 
 async function fetchInterpret(template, params) {
@@ -701,6 +701,7 @@ async function fetchDays(dates) {
 }
 
 function updateOptionLists(template, sheets) {
+  let defaultsChanged = false;
   const values = {
     roomName: new Set(),
     hostName: new Set(),
@@ -738,6 +739,7 @@ function updateOptionLists(template, sheets) {
 
     if (field.required && options.length > 0 && !options.includes(currentValue)) {
       state.params[field.id] = options[0];
+      defaultsChanged = true;
     }
   }
 
@@ -746,6 +748,7 @@ function updateOptionLists(template, sheets) {
     ? state.params.date
     : `${state.params.startDate} 至 ${state.params.endDate}`;
   summary.textContent = `${getTemplate().name} · ${dateText} · 共读取 ${sheets.length} 条数据单`;
+  return defaultsChanged;
 }
 
 function computeAnomalyMap(groups) {
