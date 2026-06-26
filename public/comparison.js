@@ -1019,6 +1019,14 @@ function renderParamForm() {
   const container = $("paramForm");
   const fields = ROLE_FILTERS[state.role];
   const params = getRoleParams();
+
+  for (const field of fields) {
+    if (field.type !== "select" || !field.required || params[field.id]) continue;
+    if (field.id === "hostName" && state.scheduleOptions.streamers.length) {
+      params[field.id] = state.scheduleOptions.streamers[0];
+    }
+  }
+
   container.innerHTML = fields
     .map((field) => renderParamField(field, params[field.id]))
     .join("");
