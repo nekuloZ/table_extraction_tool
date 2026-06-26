@@ -781,8 +781,6 @@ function renderTotalCard() {
   const secondary = [
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "总成交人数" },
-    { key: "gmvAverageOrderValue", label: "GMV 客单价" },
-    { key: "averageOrderValue", label: "净成交客单价" },
   ];
 
   $("totalMetricsPrimary").innerHTML = primary
@@ -796,16 +794,33 @@ function renderTotalCard() {
     )
     .join("");
 
-  $("totalMetricsSecondary").innerHTML = secondary
-    .map(
-      (metric) => `
-        <div class="total-metric is-secondary">
-          <small>${escapeHtml(metric.label)}</small>
-          <strong>${escapeHtml(formatMetric(state.totals[metric.key], metricKind(metric.key)))}</strong>
-        </div>
-      `
-    )
-    .join("");
+  const gmvAov = state.totals.gmvAverageOrderValue;
+  const netAov = state.totals.averageOrderValue;
+  const aovDiff = Number.isFinite(gmvAov) && Number.isFinite(netAov) ? gmvAov - netAov : null;
+
+  $("totalMetricsSecondary").innerHTML = `
+    <div class="total-metric is-secondary aov-comparison">
+      <small>客单价</small>
+      <div class="aov-main">
+        <strong>${escapeHtml(formatMetric(gmvAov, "currency"))}</strong>
+        <span class="aov-kind">GMV</span>
+      </div>
+      <div class="aov-detail">
+        <span>净成交 ${escapeHtml(formatMetric(netAov, "currency"))}</span>
+        <span class="aov-diff">差 ${escapeHtml(formatMetric(aovDiff, "currency"))}</span>
+      </div>
+    </div>
+    ${secondary
+      .map(
+        (metric) => `
+          <div class="total-metric is-secondary">
+            <small>${escapeHtml(metric.label)}</small>
+            <strong>${escapeHtml(formatMetric(state.totals[metric.key], metricKind(metric.key)))}</strong>
+          </div>
+        `
+      )
+      .join("")}
+  `;
 
   renderInsights();
 }

@@ -475,6 +475,68 @@
   font-size: 20px;
 }
 
+/* 客单价组合卡片 ------------------------------------------ */
+.total-metric.aov-comparison {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(135deg, var(--ed-surface-soft) 0%, rgba(31, 78, 121, 0.04) 100%);
+  border-color: rgba(31, 78, 121, 0.12);
+}
+
+.aov-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.aov-main strong {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+
+.aov-kind {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ed-primary);
+  background: var(--ed-primary-soft);
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.aov-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ed-border);
+  font-size: 13px;
+  color: var(--ed-muted);
+  font-weight: 600;
+}
+
+.aov-detail strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ed-ink);
+}
+
+.aov-diff {
+  color: var(--ed-danger, #b94a48);
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .total-metric.aov-comparison {
+    grid-column: span 1;
+  }
+}
+
 /* Insight 摘要条 ------------------------------------------ */
 .insight-strip {
   display: flex;
