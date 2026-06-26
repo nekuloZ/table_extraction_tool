@@ -78,7 +78,7 @@
 .comparison-header-actions .button {
   min-height: 40px;
   padding: 9px 18px;
-  border-radius: 999px;
+  border-radius: var(--ed-radius-sm);
   font-weight: 700;
   font-size: 13px;
   letter-spacing: 0.02em;
@@ -618,8 +618,20 @@
 
 .groups-container {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
+}
+
+@media (max-width: 1200px) {
+  .groups-container {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .groups-container {
+    grid-template-columns: 1fr;
+  }
 }
 
 .groups-container[hidden],
@@ -748,6 +760,27 @@
   font-size: 0.85rem;
   color: var(--ed-text-secondary);
   margin-left: auto;
+}
+
+@media (max-width: 760px) {
+  .anomaly-item {
+    gap: 6px;
+    padding: 12px;
+  }
+
+  .anomaly-body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .anomaly-value {
+    font-size: 1rem;
+  }
+
+  .anomaly-reference {
+    margin-left: 0;
+  }
 }
 
 .comparison-group-card {
@@ -1368,15 +1401,22 @@
 .empty-state {
   display: grid;
   place-items: center;
-  min-height: 160px;
-  padding: 40px 24px;
+  min-height: 120px;
+  padding: 28px 24px;
   color: var(--ed-muted);
   text-align: center;
   background: var(--ed-surface-soft);
   border: 1px dashed var(--ed-border-strong);
   border-radius: var(--ed-radius-sm);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .empty-state {
+    min-height: 96px;
+    padding: 20px 16px;
+  }
 }
 
 /* 截图/日报渲染模式 ---------------------------------------- */
@@ -1505,6 +1545,28 @@ body.is-render-mode .comparison-page {
   .template-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
     width: 100%;
+    overflow: hidden;
+    border-radius: var(--ed-radius-sm);
+  }
+
+  .template-tab {
+    min-width: 0;
+    border-radius: 0;
+    border-right: 1px solid var(--ed-border);
+    border-bottom: 1px solid var(--ed-border);
+  }
+
+  .template-tab:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .template-tab:nth-last-child(-n+2) {
+    border-bottom: 0;
+  }
+
+  .template-tab.is-active {
+    box-shadow: none;
   }
 }

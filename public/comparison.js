@@ -137,6 +137,7 @@ const state = {
   totals: null,
   deviationMode: "timeline",
   renderMode: false,
+  isMobile: false,
 };
 
 function shanghaiDate() {
@@ -242,6 +243,7 @@ function init() {
   state.deviationMode = requestedDeviationMode === "hourly"
     ? "timeline"
     : requestedDeviationMode || "timeline";
+  state.isMobile = window.innerWidth < 768;
   renderTemplateTabs();
   renderParamForm();
   renderDeviationModeSelector();
@@ -249,6 +251,11 @@ function init() {
   bindEvents();
   window.addEventListener("resize", () => {
     chartInstances.forEach((chart) => chart.resize());
+    const wasMobile = state.isMobile;
+    state.isMobile = window.innerWidth < 768;
+    if (wasMobile !== state.isMobile) {
+      renderGroups();
+    }
   });
   runComparison();
 }
@@ -957,6 +964,17 @@ function shouldRenderTable(templateId) {
 
 function renderGroups() {
   $("groupCount").textContent = `${state.groups.length} 组`;
+  const resultsTitle = $("resultsTitle");
+  if (resultsTitle) {
+    const titleMap = {
+      daily: "主播排名",
+      hostRace: "主播明细",
+      accountRace: "账号明细",
+      weekOverWeek: "周环比",
+    };
+    resultsTitle.textContent = titleMap[state.templateId] || "对比结果";
+  }
+
   const cardContainer = $("groupsContainer");
   const tableContainer = $("dataTableContainer");
 
@@ -967,7 +985,8 @@ function renderGroups() {
     return;
   }
 
-  const useTable = shouldRenderTable(state.templateId);
+  const preferTable = shouldRenderTable(state.templateId);
+  const useTable = preferTable && !state.isMobile;
   cardContainer.hidden = useTable;
   tableContainer.hidden = !useTable;
 
@@ -1105,7 +1124,7 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
           <span class="group-card-rank ${rankClass}">${rank + 1}</span>
           <h3 class="group-card-title">${escapeHtml(group.label)}</h3>
         </div>
-        <span class="group-card-meta">${group.sheets.length} 场 · ${formatMetric(
+        <span class="group-card-meta">${group.sheetCount || 0} 场 · ${formatMetric(
           group.durationHours,
           "multiple"
         )} 小时</span>
