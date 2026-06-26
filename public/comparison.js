@@ -138,6 +138,7 @@ const state = {
   deviationMode: "timeline",
   renderMode: false,
   isMobile: false,
+  tableSort: { key: "netRevenue", direction: "desc" },
 };
 
 function shanghaiDate() {
@@ -244,6 +245,7 @@ function init() {
     ? "timeline"
     : requestedDeviationMode || "timeline";
   state.isMobile = window.innerWidth < 768;
+  state.tableSort = getDefaultTableSort(state.templateId);
   renderTemplateTabs();
   renderParamForm();
   renderDeviationModeSelector();
@@ -276,6 +278,11 @@ function applyRenderParams(params) {
 
 function getTemplate() {
   return TEMPLATES.find((t) => t.id === state.templateId) || TEMPLATES[0];
+}
+
+function getDefaultTableSort(templateId) {
+  const template = TEMPLATES.find((t) => t.id === templateId) || TEMPLATES[0];
+  return { key: template.sortBy || "netRevenue", direction: "desc" };
 }
 
 function buildDefaultParams(template) {
@@ -420,6 +427,7 @@ function bindEvents() {
     state.templateId = tab.dataset.template;
     state.params = buildDefaultParams(getTemplate());
     state.deviationMode = "timeline";
+    state.tableSort = getDefaultTableSort(state.templateId);
     renderTemplateTabs();
     renderParamForm();
     renderDeviationModeSelector();
@@ -499,6 +507,68 @@ async function shareComparison({ send }) {
   }
 }
 
+function renderSkeleton() {
+  const cardContainer = $("groupsContainer");
+  const tableContainer = $("dataTableContainer");
+  if (!cardContainer || !tableContainer) return;
+
+  cardContainer.hidden = false;
+  tableContainer.hidden = true;
+
+  const useTable = shouldRenderTable(state.templateId) && !state.isMobile;
+  if (useTable) {
+    const columns = getTableColumns(state.templateId);
+    tableContainer.hidden = false;
+    cardContainer.hidden = true;
+    tableContainer.innerHTML = `
+      <table class="data-table" role="table" aria-label="正在加载对比数据">
+        <thead>
+          <tr role="row">
+            ${columns
+              .map((column) => `<th role="columnheader">${escapeHtml(column.label)}</th>`)
+              .join("")}
+          </tr>
+        </thead>
+        <tbody>
+          ${Array.from({ length: 6 })
+            .map(
+              () => `
+                <tr role="row">
+                  ${columns
+                    .map(
+                      () =>
+                        `<td role="cell"><span class="skeleton skeleton-table-cell"></span></td>`
+                    )
+                    .join("")}
+                </tr>
+              `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+    return;
+  }
+
+  cardContainer.innerHTML = Array.from({ length: 6 })
+    .map(
+      () => `
+        <article class="skeleton-card">
+          <div class="skeleton-card-header">
+            <span class="skeleton skeleton-card-title"></span>
+            <span class="skeleton skeleton-card-meta"></span>
+          </div>
+          <div class="skeleton-metric-grid">
+            ${Array.from({ length: 6 })
+              .map(() => `<span class="skeleton skeleton-metric"></span>`)
+              .join("")}
+          </div>
+        </article>
+      `
+    )
+    .join("");
+}
+
 async function runComparison() {
   const template = getTemplate();
   const params = buildInterpretParams(template, state.params);
@@ -509,6 +579,7 @@ async function runComparison() {
 
   state.loading = true;
   showFeedback("正在读取数据…");
+  renderSkeleton();
   try {
     const data = await fetchInterpret(template.id, params);
     state.interpretData = data;
@@ -992,6 +1063,7 @@ function renderGroups() {
 
   if (useTable) {
     tableContainer.innerHTML = renderDataTable();
+    attachTableSortListeners();
     return;
   }
 
@@ -1039,8 +1111,33 @@ function getTableColumns(templateId) {
   return base;
 }
 
+function sortGroupsForTable(groups, sort) {
+  const sorted = [...groups];
+  const isText = sort.key === "label";
+  sorted.sort((left, right) => {
+    const leftValue = left[sort.key];
+    const rightValue = right[sort.key];
+    if (isText) {
+      return sort.direction === "asc"
+        ? String(leftValue || "").localeCompare(String(rightValue || ""), "zh-CN")
+        : String(rightValue || "").localeCompare(String(leftValue || ""), "zh-CN");
+    }
+    const leftFinite = Number.isFinite(Number(leftValue));
+    const rightFinite = Number.isFinite(Number(rightValue));
+    if (!leftFinite && !rightFinite) return 0;
+    if (!leftFinite) return sort.direction === "asc" ? 1 : -1;
+    if (!rightFinite) return sort.direction === "asc" ? -1 : 1;
+    return sort.direction === "asc"
+      ? Number(leftValue) - Number(rightValue)
+      : Number(rightValue) - Number(leftValue);
+  });
+  return sorted;
+}
+
 function renderDataTable() {
   const columns = getTableColumns(state.templateId);
+  const sort = state.tableSort || { key: "netRevenue", direction: "desc" };
+  const sortedGroups = sortGroupsForTable(state.groups, sort);
   const avgRoi =
     state.groups.reduce((sum, group) => sum + (group.netRevenueRoi || 0), 0) /
       state.groups.length || 0;
@@ -1053,12 +1150,18 @@ function renderDataTable() {
       <thead>
         <tr role="row">
           ${columns
-            .map((column) => `<th role="columnheader">${escapeHtml(column.label)}</th>`)
+            .map((column) => {
+              const sortClass =
+                sort.key === column.key ? ` is-sort-${sort.direction}` : "";
+              return `<th role="columnheader" class="sortable${sortClass}" data-sort-key="${escapeHtml(
+                column.key
+              )}">${escapeHtml(column.label)}</th>`;
+            })
             .join("")}
         </tr>
       </thead>
       <tbody>
-        ${state.groups
+        ${sortedGroups
           .map((group) => {
             return `
               <tr role="row">
@@ -1087,6 +1190,25 @@ function renderDataTable() {
       </tbody>
     </table>
   `;
+}
+
+function attachTableSortListeners() {
+  const tableContainer = $("dataTableContainer");
+  if (!tableContainer) return;
+  const table = tableContainer.querySelector("table");
+  if (!table) return;
+  table.querySelectorAll("[data-sort-key]").forEach((header) => {
+    header.addEventListener("click", () => {
+      const key = header.dataset.sortKey;
+      if (state.tableSort.key === key) {
+        state.tableSort.direction =
+          state.tableSort.direction === "desc" ? "asc" : "desc";
+      } else {
+        state.tableSort = { key, direction: "desc" };
+      }
+      renderGroups();
+    });
+  });
 }
 
 function getGroupCardMetrics(templateId) {
