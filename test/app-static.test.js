@@ -27,6 +27,7 @@ test("只公开页面和前端静态资源", async () => {
     .get("/schedule-timeline.js")
     .expect(200)
     .expect("Content-Type", /javascript/);
+  await request(app).get("/live-comparison/").expect(200).expect("Content-Type", /html/);
 });
 
 test("不通过静态目录公开服务端源码", async () => {

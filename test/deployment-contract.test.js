@@ -9,10 +9,12 @@ test("Docker 镜像包含运行时根目录依赖", () => {
     "utf8"
   );
 
+  assert.doesNotMatch(dockerfile, /comparison\.html/);
   assert.match(
     dockerfile,
-    /COPY code\.html schedule\.html streamers\.html comparison\.html server\.js data-processing\.js \.\//
+    /COPY code\.html schedule\.html streamers\.html server\.js data-processing\.js \.\//
   );
   assert.match(dockerfile, /COPY scripts \.\/scripts/);
+  assert.match(dockerfile, /COPY --from=builder \/build\/dist \.\/frontend\/comparison\/dist/);
   assert.match(dockerfile, /puppeteer-core/);
 });

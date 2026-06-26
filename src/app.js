@@ -58,23 +58,15 @@ function createApp({
     "..",
     "streamers.html"
   );
-  const comparisonPagePath = path.resolve(
+  const comparisonAppPath = path.resolve(
     __dirname,
     "..",
-    "comparison.html"
-  );
-  const echartsPath = path.resolve(
-    __dirname,
-    "..",
-    "node_modules",
-    "echarts",
-    "dist",
-    "echarts.min.js"
+    "frontend",
+    "comparison",
+    "dist"
   );
   app.use(express.static(publicDir));
-  app.get("/echarts.min.js", (req, res) => {
-    res.sendFile(echartsPath, { dotfiles: "allow" });
-  });
+  app.use("/live-comparison", express.static(comparisonAppPath));
   app.get("/", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });
   });
@@ -86,9 +78,6 @@ function createApp({
   });
   app.get(["/streamers", "/streamers.html"], (req, res) => {
     res.sendFile(streamersPagePath, { dotfiles: "allow" });
-  });
-  app.get("/live-comparison", (req, res) => {
-    res.sendFile(comparisonPagePath, { dotfiles: "allow" });
   });
   app.get("/live-data", (req, res) => {
     res.sendFile(pagePath, { dotfiles: "allow" });

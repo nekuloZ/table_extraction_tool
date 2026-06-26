@@ -6,11 +6,14 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "reprocess": "node scripts/reprocess-snapshots.js"
+    "pretest": "npm run build:comparison",
+    "reprocess": "node scripts/reprocess-snapshots.js",
+    "install:comparison": "npm --prefix frontend/comparison install",
+    "build:comparison": "npm --prefix frontend/comparison run build",
+    "dev:comparison": "npm --prefix frontend/comparison run dev"
   },
   "dependencies": {
     "dotenv": "^17.2.2",
-    "echarts": "^6.1.0",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.2",

@@ -1,3 +1,14 @@
+# ---- stage 1: build comparison frontend ----
+FROM node:22-bookworm AS builder
+
+WORKDIR /build
+COPY frontend/comparison/package.json frontend/comparison/package-lock.json ./
+RUN npm ci && npm cache clean --force
+
+COPY frontend/comparison ./
+RUN npm run build
+
+# ---- stage 2: production ----
 FROM node:22-bookworm-slim
 
 ENV NODE_ENV=production
@@ -13,13 +24,11 @@ RUN sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.li
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY code.html schedule.html streamers.html comparison.html server.js data-processing.js ./
+COPY code.html schedule.html streamers.html server.js data-processing.js ./
 COPY public ./public
 COPY src ./src
 COPY scripts ./scripts
-
-# 将 echarts 打包到 public，避免前端依赖 CDN
-RUN cp node_modules/echarts/dist/echarts.min.js public/echarts.min.js
+COPY --from=builder /build/dist ./frontend/comparison/dist
 
 # 截图输出目录需要 node 用户可写
 RUN mkdir -p /app/public/comparison-generated \

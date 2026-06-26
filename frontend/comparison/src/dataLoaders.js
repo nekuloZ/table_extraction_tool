@@ -1,0 +1,146 @@
+import {
+  fetchInterpret,
+  fetchSheetsByDate,
+  adaptInterpretGroup,
+} from "./api";
+import { dateRange } from "./utils";
+import { activeMetrics, metricValue } from "./metrics";
+
+export function buildBossParams(params) {
+  const result = { date: params.date };
+  if (params.roomName) result.roomName = params.roomName;
+  return result;
+}
+
+export function buildOperatorParams(params) {
+  const result = { startDate: params.startDate, endDate: params.endDate };
+  if (params.roomName) result.roomName = params.roomName;
+  if (params.hostName) result.hostName = params.hostName;
+  return result;
+}
+
+export function buildHostParams(params, forAccount = false) {
+  const result = { startDate: params.startDate, endDate: params.endDate };
+  if (forAccount) {
+    result.hostName = params.hostName;
+    if (params.accountName) result.accountName = params.accountName;
+  }
+  return result;
+}
+
+export async function loadBossData(params) {
+  return fetchInterpret("daily", buildBossParams(params), "boss");
+}
+
+export async function loadOperatorData(params) {
+  return fetchInterpret("hostRace", buildOperatorParams(params), "operator");
+}
+
+export async function loadHostData(params) {
+  const [accountData, hostData] = await Promise.all([
+    fetchInterpret("accountRace", buildHostParams(params, true), "host"),
+    fetchInterpret("hostRace", buildHostParams(params, false), "operator"),
+  ]);
+
+  const accountGroups = accountData.groups || [];
+  const hostGroups = (hostData.groups || []).map(adaptInterpretGroup);
+
+  // hostRace groups are labeled like "主播 · 直播间", aggregate all rooms for this host.
+  const hostRelatedGroups = hostGroups.filter((g) =>
+    g.label.startsWith(`${params.hostName} ·`)
+  );
+
+  const hostGroup = (() => {
+    if (!hostRelatedGroups.length) return null;
+    const sum = (key) =>
+      hostRelatedGroups
+        .map((g) => g[key])
+        .filter(Number.isFinite)
+        .reduce((a, b) => a + b, 0);
+    const netRevenue = sum("netRevenue");
+    const liveRevenue = sum("liveRevenue");
+    const qianchuanSpend = sum("qianchuanSpend");
+    const refundAmount = sum("refundAmount");
+    const dealPeople = sum("dealPeople");
+    return {
+      metrics: {
+        netRevenue: { value: netRevenue },
+        liveRevenue: { value: liveRevenue },
+        qianchuanSpend: { value: qianchuanSpend },
+        refundAmount: { value: refundAmount },
+        dealPeople: { value: dealPeople },
+        netRevenueRoi: {
+          value: qianchuanSpend ? netRevenue / qianchuanSpend : null,
+        },
+        returnRate: {
+          value: liveRevenue ? refundAmount / liveRevenue : null,
+        },
+        averageOrderValue: {
+          value: dealPeople ? netRevenue / dealPeople : null,
+        },
+      },
+    };
+  })();
+
+  // Peer average across all host+room rows.
+  const peerAverage = {};
+  for (const key of ["netRevenue", "netRevenueRoi", "returnRate", "averageOrderValue"]) {
+    const values = hostGroups.map((g) => g[key]).filter(Number.isFinite);
+    peerAverage[key] = values.length
+      ? values.reduce((a, b) => a + b, 0) / values.length
+      : null;
+  }
+
+  // Daily trend for the selected host.
+  const dates = dateRange(params.startDate, params.endDate);
+  const trendResults = await Promise.all(
+    dates.map(async (date) => {
+      try {
+        const daily = await fetchInterpret(
+          "daily",
+          { date, hostName: params.hostName },
+          "boss"
+        );
+        const group = (daily.groups || []).find((g) => g.label === params.hostName);
+        return {
+          date,
+          netRevenue: group?.metrics?.netRevenue?.value ?? null,
+          netRevenueRoi: group?.metrics?.netRevenueRoi?.value ?? null,
+          returnRate: group?.metrics?.returnRate?.value ?? null,
+        };
+      } catch (e) {
+        return { date, netRevenue: null, netRevenueRoi: null, returnRate: null };
+      }
+    })
+  );
+
+  // Session details per date.
+  const sessionResults = await Promise.all(dates.map((date) => fetchSheetsByDate(date)));
+  const sessions = [];
+  sessionResults.forEach((sheets) => {
+    for (const sheet of sheets) {
+      if ((sheet.hostName || "") !== params.hostName) continue;
+      const metrics = activeMetrics(sheet);
+      const durationMinutesValue =
+        Number(sheet.endMinute ?? sheet.end_minute) -
+        Number(sheet.startMinute ?? sheet.start_minute);
+      sessions.push({
+        businessDate: sheet.businessDate,
+        roomName: sheet.roomName || "—",
+        accountName: sheet.accountName || "—",
+        liveRevenue: metricValue(metrics, "liveRevenue"),
+        netRevenue: metricValue(metrics, "netRevenue"),
+        netRevenueRoi: metricValue(metrics, "netRevenueRoi"),
+        durationHours: durationMinutesValue / 60,
+      });
+    }
+  });
+
+  return {
+    accountGroups,
+    hostGroup,
+    peerAverage,
+    trend: trendResults,
+    sessions,
+  };
+}

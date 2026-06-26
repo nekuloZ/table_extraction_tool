@@ -20,9 +20,10 @@ E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor
 
 如果任务涉及前端、图表、布局或日报页，还要读：
 
-- `comparison.html`
-- `public/comparison.css`
-- `public/comparison.js`
+- `frontend/comparison/index.html`
+- `frontend/comparison/src/App.jsx`
+- `frontend/comparison/src/views/*.jsx`
+- `frontend/comparison/src/components/**/*.jsx`
 - `test/comparison-frontend-contract.test.js`
 
 ## 端口
@@ -62,7 +63,7 @@ E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor
 
 ```powershell
 npm test
-node --check public\comparison.js
+npm run build:comparison
 node --test test\comparison-frontend-contract.test.js
 ```
 
@@ -85,7 +86,9 @@ node --test test\comparison-frontend-contract.test.js
 
 该页面主要文件：
 
-- `comparison.html`
-- `public/comparison.css`
-- `public/comparison.js`
+- `frontend/comparison/index.html`
+- `frontend/comparison/src/App.jsx`
+- `frontend/comparison/src/views/BossView.jsx`
+- `frontend/comparison/src/views/OperatorView.jsx`
+- `frontend/comparison/src/views/HostView.jsx`
 - `test/comparison-frontend-contract.test.js`
