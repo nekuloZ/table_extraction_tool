@@ -1,19 +1,41 @@
+import { useRef, useState, useEffect } from "react";
 import { splitEntryForWeek, entryLayout, DAY_MINUTES } from "@/lib/timeline";
-import { minuteLabel } from "@/lib/date";
+import { minuteLabel, snapMinute, addDays } from "@/lib/date";
 
 const HOUR_LABELS = Array.from({ length: 24 }, (_, i) => i);
+const SNAP = 5;
+const LONG_PRESS_MS = 180;
 
 function formatHour(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
-function ShiftCard({ segment, onClick }) {
+function rectFromPointer(a, b) {
+  return {
+    left: Math.min(a.x, b.x),
+    top: Math.min(a.y, b.y),
+    right: Math.max(a.x, b.x),
+    bottom: Math.max(a.y, b.y),
+  };
+}
+
+function elementRect(el) {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+}
+
+function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
   const { topPercent, heightPercent } = entryLayout(segment);
   const durationHours = (segment.endMinute - segment.startMinute) / 60;
 
   return (
     <div
-      className="absolute inset-x-1 rounded-md border border-ed-primary/20 bg-ed-primary/10 px-1 py-0.5 text-xs overflow-hidden cursor-pointer hover:bg-ed-primary/20 transition-colors"
+      {...rest}
+      className={`absolute inset-x-1 rounded-md border px-1 py-0.5 text-xs overflow-hidden cursor-pointer transition-colors select-none ${
+        isSelected
+          ? "bg-ed-accent/20 border-ed-accent ring-1 ring-ed-accent"
+          : "bg-ed-primary/10 border-ed-primary/20 hover:bg-ed-primary/20"
+      }`}
       style={{
         top: `${topPercent}%`,
         height: `${Math.max(heightPercent, 1.5)}%`,
@@ -21,6 +43,7 @@ function ShiftCard({ segment, onClick }) {
       title={`${segment.hostNames?.join(", ")} ${minuteLabel(
         segment.startMinute
       )}-${minuteLabel(segment.endMinute)}`}
+      onPointerDown={(e) => onPointerDown(e, segment)}
       onClick={() => onClick(segment)}
     >
       <div className="font-medium text-ed-ink truncate">
@@ -37,13 +60,270 @@ function ShiftCard({ segment, onClick }) {
   );
 }
 
-export function TimelineGrid({ weekStart, weekDays, entries, onEdit }) {
+export function TimelineGrid({
+  weekStart,
+  weekDays,
+  entries,
+  activeRoom,
+  onEdit,
+  onCreate,
+  onMove,
+  selectedIds,
+  onSelect,
+  onSelectAdd,
+}) {
+  const gridRef = useRef(null);
+  const longPressTimer = useRef(null);
+  const interactionRef = useRef(null);
+  const selectedIdsRef = useRef(selectedIds);
+
+  useEffect(() => {
+    selectedIdsRef.current = selectedIds;
+  }, [selectedIds]);
+
+  const [dragPreview, setDragPreview] = useState(null);
+  const [createPreview, setCreatePreview] = useState(null);
+  const [marquee, setMarquee] = useState(null);
+
   const segments = entries.flatMap((entry) =>
     splitEntryForWeek(entry, weekStart)
   );
 
+  const clearInteraction = useCallback(() => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    interactionRef.current = null;
+    setDragPreview(null);
+    setCreatePreview(null);
+    setMarquee(null);
+  }, []);
+
+  const minuteAtPointer = (clientY, columnEl) => {
+    const rect = columnEl.getBoundingClientRect();
+    const ratio = (clientY - rect.top) / rect.height;
+    return snapMinute(ratio * DAY_MINUTES, SNAP);
+  };
+
+  const handleDayDoubleClick = (e, dayIndex) => {
+    if (e.shiftKey) return;
+    const columnEl = e.currentTarget;
+    const start = minuteAtPointer(e.clientY, columnEl);
+    const date = addDays(weekStart, dayIndex);
+    onCreate({
+      scheduleDate: date,
+      startMinute: start,
+      endMinute: start + 120,
+      roomName: activeRoom,
+    });
+  };
+
+  const handleDayPointerDown = (e, dayIndex) => {
+    if (!e.shiftKey) {
+      // marquee or clear selection; handled by window pointermove/up
+      if (e.button !== 0) return;
+      const columnEl = e.currentTarget;
+      const startPoint = { x: e.clientX, y: e.clientY };
+      const startMinute = minuteAtPointer(e.clientY, columnEl);
+      interactionRef.current = {
+        type: "marquee",
+        dayIndex,
+        startPoint,
+        startMinute,
+        columnEl,
+      };
+      onSelect(new Set());
+      window.addEventListener("pointermove", handleWindowPointerMove);
+      window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
+      return;
+    }
+
+    // Shift + drag = create custom shift
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const columnEl = e.currentTarget;
+    const startMinute = minuteAtPointer(e.clientY, columnEl);
+    interactionRef.current = {
+      type: "create",
+      dayIndex,
+      columnEl,
+      startMinute,
+      currentMinute: startMinute,
+    };
+    setCreatePreview({
+      dayIndex,
+      startMinute,
+      endMinute: startMinute,
+    });
+    window.addEventListener("pointermove", handleWindowPointerMove);
+    window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
+  };
+
+  const handleSegmentPointerDown = (e, segment) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const original = entries.find((entry) => entry.id === segment.id);
+    if (!original) return;
+
+    const isSelected = selectedIdsRef.current.has(segment.id);
+    if (!isSelected) {
+      onSelect(new Set([segment.id]));
+    }
+
+    const startPoint = { x: e.clientX, y: e.clientY };
+    interactionRef.current = {
+      type: "press",
+      segment,
+      original,
+      startPoint,
+      moved: false,
+      dragging: false,
+    };
+
+    longPressTimer.current = setTimeout(() => {
+      interactionRef.current.dragging = true;
+      setDragPreview({
+        ids: isSelected ? Array.from(selectedIds) : [segment.id],
+        deltaMinutes: 0,
+        deltaDays: 0,
+      });
+    }, LONG_PRESS_MS);
+
+    window.addEventListener("pointermove", handleWindowPointerMove);
+    window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
+  };
+
+  const handleWindowPointerMove = (e) => {
+    const interaction = interactionRef.current;
+    if (!interaction) return;
+
+    if (interaction.type === "press") {
+      const dx = e.clientX - interaction.startPoint.x;
+      const dy = e.clientY - interaction.startPoint.y;
+      if (Math.hypot(dx, dy) > 5) {
+        interaction.moved = true;
+        if (!interaction.dragging && longPressTimer.current) {
+          clearTimeout(longPressTimer.current);
+          longPressTimer.current = null;
+        }
+      }
+
+      if (interaction.dragging) {
+        const columnEl = interaction.segment.columnEl || gridRef.current;
+        const dayWidth = columnEl.clientWidth / 7;
+        const deltaDays = Math.round(dx / dayWidth);
+        const deltaMinutes = Math.round((dy / columnEl.clientHeight) * DAY_MINUTES / SNAP) * SNAP;
+        setDragPreview({
+          ids: selectedIdsRef.current.has(interaction.segment.id)
+            ? Array.from(selectedIdsRef.current)
+            : [interaction.segment.id],
+          deltaMinutes,
+          deltaDays,
+        });
+      }
+      return;
+    }
+
+    if (interaction.type === "create") {
+      const currentMinute = minuteAtPointer(e.clientY, interaction.columnEl);
+      interaction.currentMinute = currentMinute;
+      setCreatePreview({
+        dayIndex: interaction.dayIndex,
+        startMinute: Math.min(interaction.startMinute, currentMinute),
+        endMinute: Math.max(interaction.startMinute, currentMinute),
+      });
+      return;
+    }
+
+    if (interaction.type === "marquee") {
+      const currentPoint = { x: e.clientX, y: e.clientY };
+      setMarquee({
+        rect: rectFromPointer(interaction.startPoint, currentPoint),
+      });
+      return;
+    }
+  };
+
+  const handleWindowPointerUp = (e) => {
+    window.removeEventListener("pointermove", handleWindowPointerMove);
+    const interaction = interactionRef.current;
+    if (!interaction) return;
+
+    if (interaction.type === "press") {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+      if (!interaction.moved && !interaction.dragging) {
+        onEdit(interaction.segment);
+      } else if (interaction.dragging && dragPreview) {
+        onMove(dragPreview.ids, dragPreview.deltaMinutes, dragPreview.deltaDays);
+      }
+    }
+
+    if (interaction.type === "create" && createPreview) {
+      const start = Math.min(createPreview.startMinute, createPreview.endMinute);
+      const end = Math.max(createPreview.startMinute, createPreview.endMinute);
+      if (end - start >= 30) {
+        onCreate({
+          scheduleDate: addDays(weekStart, createPreview.dayIndex),
+          startMinute: start,
+          endMinute: end,
+          roomName: activeRoom,
+        });
+      }
+    }
+
+    if (interaction.type === "marquee" && marquee) {
+      const selected = new Set();
+      segments.forEach((segment) => {
+        const cardEl = document.querySelector(`[data-segment-key="${segment.segmentKey}"]`);
+        if (cardEl) {
+          const rect = elementRect(cardEl);
+          if (rectanglesIntersect(marquee.rect, rect)) {
+            selected.add(segment.id);
+          }
+        }
+      });
+      onSelect(selected);
+    }
+
+    clearInteraction();
+  };
+
+  const displayedSegments = segments.map((segment) => {
+    let previewStart = segment.startMinute;
+    let previewEnd = segment.endMinute;
+    let previewDay = segment.dayIndex;
+    let previewDate = segment.scheduleDate;
+
+    if (
+      dragPreview &&
+      dragPreview.ids.includes(segment.id)
+    ) {
+      previewStart += dragPreview.deltaMinutes;
+      previewEnd += dragPreview.deltaMinutes;
+      previewDay += dragPreview.deltaDays;
+      previewDate = addDays(segment.scheduleDate, dragPreview.deltaDays);
+    }
+
+    return {
+      ...segment,
+      displayStartMinute: previewStart,
+      displayEndMinute: previewEnd,
+      displayDayIndex: previewDay,
+      displayDate: previewDate,
+    };
+  });
+
   return (
-    <div className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-hidden">
+    <div
+      ref={gridRef}
+      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-hidden select-none"
+    >
       {/* Header */}
       <div className="flex border-b border-ed-border">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
@@ -81,6 +361,8 @@ export function TimelineGrid({ weekStart, weekDays, entries, onEdit }) {
             <div
               key={date}
               className="flex-1 relative border-r border-ed-border last:border-r-0"
+              onDoubleClick={(e) => handleDayDoubleClick(e, dayIndex)}
+              onPointerDown={(e) => handleDayPointerDown(e, dayIndex)}
             >
               {/* Hour grid lines */}
               {HOUR_LABELS.map((hour) => (
@@ -91,20 +373,61 @@ export function TimelineGrid({ weekStart, weekDays, entries, onEdit }) {
                 />
               ))}
 
+              {/* Create preview */}
+              {createPreview && createPreview.dayIndex === dayIndex && (
+                <div
+                  className="absolute inset-x-2 rounded-md bg-ed-accent/20 border border-ed-accent/40"
+                  style={{
+                    top: `${(Math.min(createPreview.startMinute, createPreview.endMinute) / DAY_MINUTES) * 100}%`,
+                    height: `${(Math.abs(createPreview.endMinute - createPreview.startMinute) / DAY_MINUTES) * 100}%`,
+                  }}
+                />
+              )}
+
               {/* Segments */}
-              {segments
-                .filter((s) => s.dayIndex === dayIndex)
+              {displayedSegments
+                .filter((s) => s.displayDayIndex === dayIndex)
                 .map((segment) => (
                   <ShiftCard
                     key={segment.segmentKey}
-                    segment={segment}
-                    onClick={onEdit}
+                    data-segment-key={segment.segmentKey}
+                    segment={{
+                      ...segment,
+                      startMinute: segment.displayStartMinute,
+                      endMinute: segment.displayEndMinute,
+                      scheduleDate: segment.displayDate,
+                    }}
+                    isSelected={selectedIds.has(segment.id)}
+                    onPointerDown={handleSegmentPointerDown}
+                    onClick={() => {}}
                   />
                 ))}
             </div>
           ))}
         </div>
       </div>
+
+      {/* Marquee overlay */}
+      {marquee && (
+        <div
+          className="fixed border border-ed-accent bg-ed-accent/10 pointer-events-none z-50"
+          style={{
+            left: marquee.rect.left,
+            top: marquee.rect.top,
+            width: marquee.rect.right - marquee.rect.left,
+            height: marquee.rect.bottom - marquee.rect.top,
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function rectanglesIntersect(first, second) {
+  return !(
+    first.right < second.left ||
+    first.left > second.right ||
+    first.bottom < second.top ||
+    first.top > second.bottom
   );
 }

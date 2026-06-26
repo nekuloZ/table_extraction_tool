@@ -4,31 +4,36 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
-const distIndex = path.join(
+const srcDir = path.join(__dirname, "..", "frontend", "dashboard", "src", "comparison");
+const viewFile = path.join(
   __dirname,
   "..",
   "frontend",
-  "comparison",
-  "dist",
-  "index.html"
+  "dashboard",
+  "src",
+  "views",
+  "ComparisonView.jsx"
 );
-const srcDir = path.join(__dirname, "..", "frontend", "comparison", "src");
 
 test("数据对比页 React 构建产物存在", () => {
-  assert.ok(fs.existsSync(distIndex), "dist/index.html 不存在，请先 npm run build:comparison");
-  const html = fs.readFileSync(distIndex, "utf8");
-  assert.match(html, /<div id="root"><\/div>/);
-  assert.match(html, /数据对比 · 直播工作台/);
+  assert.ok(fs.existsSync(viewFile), "ComparisonView.jsx 不存在");
+  const viewSource = fs.readFileSync(viewFile, "utf8");
+  assert.match(viewSource, /ComparisonApp/);
+  const routerFile = path.join(__dirname, "..", "frontend", "dashboard", "src", "router.jsx");
+  const routerSource = fs.readFileSync(routerFile, "utf8");
+  assert.match(routerSource, /\/live-comparison/);
 });
 
 test("数据对比页包含构建后的 JS/CSS 资源", () => {
-  const html = fs.readFileSync(distIndex, "utf8");
-  assert.match(html, /\/live-comparison\/assets\/index-[^"]+\.js/);
-  assert.match(html, /\/live-comparison\/assets\/index-[^"]+\.css/);
+  const viewSource = fs.readFileSync(viewFile, "utf8");
+  assert.match(viewSource, /import\s+ComparisonApp/);
 });
 
 test("数据对比页源码支持三种角色视角", () => {
-  const constantsSource = fs.readFileSync(path.join(srcDir, "constants.js"), "utf8");
+  const constantsSource = fs.readFileSync(
+    path.join(srcDir, "constants.js"),
+    "utf8"
+  );
   assert.match(constantsSource, /id:\s*"boss"/);
   assert.match(constantsSource, /id:\s*"operator"/);
   assert.match(constantsSource, /id:\s*"host"/);
@@ -88,9 +93,9 @@ test("数据对比页明确日报指标口径", () => {
 });
 
 test("数据对比页支持表格视图", () => {
-  const html = fs.readFileSync(distIndex, "utf8");
-  assert.doesNotMatch(html, /id="anomalySection"/);
-  assert.doesNotMatch(html, /id="anomalyListContainer"/);
+  const viewSource = fs.readFileSync(viewFile, "utf8");
+  assert.doesNotMatch(viewSource, /id="anomalySection"/);
+  assert.doesNotMatch(viewSource, /id="anomalyListContainer"/);
 
   const dataTableSource = fs.readFileSync(
     path.join(srcDir, "components", "DataTable.jsx"),

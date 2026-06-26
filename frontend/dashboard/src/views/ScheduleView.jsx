@@ -3,7 +3,18 @@ import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
-import { shanghaiDate, addDays, weekStart } from "@/lib/date";
+import {
+  shanghaiDate,
+  addDays,
+  weekStart,
+  minuteToInput,
+  inputToMinute,
+} from "@/lib/date";
+import {
+  moveEntriesInWeek,
+  copyEntriesToDayOffset,
+} from "@/lib/timeline";
+import { api } from "@/api";
 import { Button } from "@tremor/react";
 import { ChevronLeft, ChevronRight, Calendar, Plus, Copy } from "lucide-react";
 
@@ -25,13 +36,29 @@ export function ScheduleView() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingShift, setEditingShift] = useState(null);
   const [copyingWeek, setCopyingWeek] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [clipboard, setClipboard] = useState([]);
+  const [undoStack, setUndoStack] = useState([]);
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
   const goCurrentWeek = () => setSelectedDate(shanghaiDate());
 
-  const handleOpenNew = () => {
-    setEditingShift(null);
+  const handleOpenNew = (preset = null) => {
+    if (preset) {
+      setEditingShift({
+        scheduleDate: preset.scheduleDate,
+        roomName: preset.roomName || activeRoom,
+        startMinute: preset.startMinute,
+        endMinute: preset.endMinute,
+        hostNames: preset.hostNames || [],
+        accountName: preset.accountName || "",
+        operatorName: preset.operatorName || "",
+        notes: preset.notes || "",
+      });
+    } else {
+      setEditingShift(null);
+    }
     setEditorOpen(true);
   };
 
@@ -66,9 +93,129 @@ export function ScheduleView() {
     }
   };
 
+  const handleMove = async (ids, deltaMinutes, deltaDays) => {
+    const targets = entries.filter((e) => ids.includes(e.id));
+    if (!targets.length) return;
+    const before = JSON.parse(JSON.stringify(targets));
+    const moved = moveEntriesInWeek(targets, deltaMinutes, deltaDays);
+    try {
+      await Promise.all(
+        moved.map((entry) => api.put(`/api/schedules/${entry.id}`, entry))
+      );
+      setUndoStack((prev) => [
+        ...prev,
+        { type: "move", before },
+      ]);
+      refresh();
+      setSelectedIds(new Set());
+    } catch (err) {
+      alert(err.message);
+      refresh();
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    const isCtrl = e.ctrlKey || e.metaKey;
+
+    if (isCtrl && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      handleCopy();
+      return;
+    }
+    if (isCtrl && e.key.toLowerCase() === "v") {
+      e.preventDefault();
+      handlePaste();
+      return;
+    }
+    if (isCtrl && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      handleUndo();
+      return;
+    }
+
+    if (selectedIds.size === 0) return;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      handleDeleteSelected();
+      return;
+    }
+    const step = e.shiftKey ? 60 : 5;
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      handleMove(Array.from(selectedIds), -step, 0);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      handleMove(Array.from(selectedIds), step, 0);
+    }
+  };
+
+  const handleCopy = () => {
+    if (selectedIds.size === 0) return;
+    const copied = entries.filter((e) => selectedIds.has(e.id));
+    setClipboard(copied);
+  };
+
+  const handlePaste = async () => {
+    if (clipboard.length === 0) return;
+    const pasted = copyEntriesToDayOffset(clipboard, 1);
+    try {
+      const created = await Promise.all(
+        pasted.map((entry) => api.post("/api/schedules", entry))
+      );
+      setUndoStack((prev) => [
+        ...prev,
+        { type: "paste", ids: created.map((c) => c.data.id) },
+      ]);
+      refresh();
+      setSelectedIds(new Set());
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    try {
+      if (last.type === "paste") {
+        await Promise.all(
+          last.ids.map((id) => api.delete(`/api/schedules/${id}`))
+        );
+      } else if (last.type === "move" && last.before) {
+        await Promise.all(
+          last.before.map((entry) =>
+            api.put(`/api/schedules/${entry.id}`, entry)
+          )
+        );
+      }
+      refresh();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteSelected = async () => {
+    if (selectedIds.size === 0) return;
+    if (!window.confirm(`确定删除选中的 ${selectedIds.size} 条排班？`)) return;
+    try {
+      await Promise.all(
+        Array.from(selectedIds).map((id) => api.delete(`/api/schedules/${id}`))
+      );
+      refresh();
+      setSelectedIds(new Set());
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   return (
     <Layout>
-      <div className="h-[calc(100vh-3rem)] flex flex-col">
+      <div
+        className="h-[calc(100vh-3rem)] flex flex-col"
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+      >
         <header className="mb-4 flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
@@ -117,7 +264,7 @@ export function ScheduleView() {
             >
               复制上周
             </Button>
-            <Button onClick={handleOpenNew} icon={Plus}>
+            <Button onClick={() => handleOpenNew()} icon={Plus}>
               新增
             </Button>
           </div>
@@ -129,8 +276,26 @@ export function ScheduleView() {
           </div>
         )}
 
+        {selectedIds.size > 0 && (
+          <div className="mb-4 flex items-center gap-3 px-4 py-2 rounded-lg bg-ed-primary/10 text-sm text-ed-primary">
+            <span>已选中 {selectedIds.size} 条排班</span>
+            <button
+              onClick={handleDeleteSelected}
+              className="text-ed-danger hover:underline"
+            >
+              删除
+            </button>
+            <button
+              onClick={() => setSelectedIds(new Set())}
+              className="text-ed-ink-soft hover:text-ed-ink"
+            >
+              清除选择
+            </button>
+          </div>
+        )}
+
         {/* Room tabs */}
-        <div className="mb-4 flex items-center gap-2">
+        <div className="mb-2 flex items-center gap-2">
           {rooms.map((room) => (
             <RoomTab
               key={room.slotIndex}
@@ -145,6 +310,10 @@ export function ScheduleView() {
           ))}
         </div>
 
+        <div className="mb-4 text-xs text-ed-muted">
+          双击空白新建 · Shift+拖动自定义时长 · 长按拖动 · 框选多选 · ↑↓ 微调 · Ctrl+C/V/Z 复制粘贴撤销
+        </div>
+
         {/* Timeline */}
         <div className="flex-1 min-h-0">
           {loading ? (
@@ -156,7 +325,12 @@ export function ScheduleView() {
               weekStart={currentWeekStart}
               weekDays={weekDays}
               entries={entries}
+              activeRoom={activeRoom}
               onEdit={handleEdit}
+              onCreate={handleOpenNew}
+              onMove={handleMove}
+              selectedIds={selectedIds}
+              onSelect={setSelectedIds}
             />
           )}
         </div>

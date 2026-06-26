@@ -4,7 +4,6 @@ import { ROLES, ROLE_FILTERS } from "./constants";
 import { buildRoleParams, getDefaultParams } from "./utils";
 import { loadScheduleOptions } from "./api";
 import { loadBossData, loadOperatorData, loadHostData } from "./dataLoaders";
-import Sidebar from "./components/Sidebar";
 import RoleTabs from "./components/RoleTabs";
 import ParamForm from "./components/ParamForm";
 import BossView from "./views/BossView";
@@ -156,11 +155,8 @@ export default function App() {
   const activeRoleLabel = ROLES.find((r) => r.id === role)?.label || "";
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-
-      <main className="ml-[220px] flex-1 p-6">
-        <header className="mb-6 space-y-4">
+    <div className="flex flex-col min-h-0 h-full">
+      <header className="mb-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-xs font-medium uppercase tracking-wider text-ed-muted">
@@ -233,7 +229,6 @@ export default function App() {
             )}
           </div>
         ) : null}
-      </main>
     </div>
   );
 }

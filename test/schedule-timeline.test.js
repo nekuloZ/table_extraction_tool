@@ -1,48 +1,46 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const modulePath = path.join(
   __dirname,
   "..",
-  "public",
-  "schedule-timeline.js"
+  "frontend",
+  "dashboard",
+  "src",
+  "lib",
+  "timeline.js"
 );
 
-test("时间轴工具以 5 分钟吸附并限制在一天内", () => {
-  assert.equal(fs.existsSync(modulePath), true);
-  if (!fs.existsSync(modulePath)) return;
+async function loadTimeline() {
+  return import(pathToFileURL(modulePath).href);
+}
 
-  const { snapMinute } = require(modulePath);
+test("时间轴工具以 5 分钟吸附并限制在一天内", async () => {
+  const { snapMinute } = await loadTimeline();
   assert.equal(snapMinute(62), 60);
   assert.equal(snapMinute(63), 65);
   assert.equal(snapMinute(-10), 0);
   assert.equal(snapMinute(1500), 1440);
 });
 
-test("时间轴布局按一天 1440 分钟计算位置", () => {
-  assert.equal(fs.existsSync(modulePath), true);
-  if (!fs.existsSync(modulePath)) return;
-
-  const { entryLayout } = require(modulePath);
+test("时间轴布局按一天 1440 分钟计算位置", async () => {
+  const { entryLayout } = await loadTimeline();
   assert.deepEqual(entryLayout({ startMinute: 360, endMinute: 720 }), {
     topPercent: 25,
     heightPercent: 25,
   });
 });
 
-test("竖向时间轴根据指针纵坐标换算分钟", () => {
-  const { pointerMinute } = require(modulePath);
+test("竖向时间轴根据指针纵坐标换算分钟", async () => {
+  const { pointerMinute } = await loadTimeline();
 
-  assert.equal(
-    pointerMinute(460, { top: 100, height: 1440 }),
-    360
-  );
+  assert.equal(pointerMinute(460, { top: 100, height: 1440 }), 360);
 });
 
-test("跨日班次在周视图拆成开始日与次日两个视觉分段", () => {
-  const { splitEntryForWeek } = require(modulePath);
+test("跨日班次在周视图拆成开始日与次日两个视觉分段", async () => {
+  const { splitEntryForWeek } = await loadTimeline();
   const segments = splitEntryForWeek(
     {
       id: 7,
@@ -77,8 +75,8 @@ test("跨日班次在周视图拆成开始日与次日两个视觉分段", () =>
   );
 });
 
-test("从上周日跨入本周一的班次只展示本周延续段", () => {
-  const { splitEntryForWeek } = require(modulePath);
+test("从上周日跨入本周一的班次只展示本周延续段", async () => {
+  const { splitEntryForWeek } = await loadTimeline();
   const segments = splitEntryForWeek(
     {
       id: 8,
@@ -106,8 +104,8 @@ test("从上周日跨入本周一的班次只展示本周延续段", () => {
   );
 });
 
-test("多选班次整体移动时保留间距、时长并按天平移", () => {
-  const { moveEntriesInWeek } = require(modulePath);
+test("多选班次整体移动时保留间距、时长并按天平移", async () => {
+  const { moveEntriesInWeek } = await loadTimeline();
   const moved = moveEntriesInWeek(
     [
       {
@@ -143,8 +141,8 @@ test("多选班次整体移动时保留间距、时长并按天平移", () => {
   ]);
 });
 
-test("多选班次靠近零点时使用统一偏移，避免组内间距变形", () => {
-  const { moveEntriesInWeek } = require(modulePath);
+test("多选班次靠近零点时使用统一偏移，避免组内间距变形", async () => {
+  const { moveEntriesInWeek } = await loadTimeline();
   const moved = moveEntriesInWeek(
     [
       { id: 1, scheduleDate: "2026-06-22", startMinute: 15, endMinute: 75 },
@@ -163,8 +161,8 @@ test("多选班次靠近零点时使用统一偏移，避免组内间距变形",
   );
 });
 
-test("粘贴班次按天偏移并移除原记录标识", () => {
-  const { copyEntriesToDayOffset } = require(modulePath);
+test("粘贴班次按天偏移并移除原记录标识", async () => {
+  const { copyEntriesToDayOffset } = await loadTimeline();
   const copies = copyEntriesToDayOffset(
     [
       {
@@ -201,8 +199,8 @@ test("粘贴班次按天偏移并移除原记录标识", () => {
   ]);
 });
 
-test("鼠标框选只选中与框选区域相交的班次", () => {
-  const { rectanglesIntersect } = require(modulePath);
+test("鼠标框选只选中与框选区域相交的班次", async () => {
+  const { rectanglesIntersect } = await loadTimeline();
 
   assert.equal(
     rectanglesIntersect(
@@ -220,8 +218,8 @@ test("鼠标框选只选中与框选区域相交的班次", () => {
   );
 });
 
-test("跨日视觉分段保留首段和末段归属", () => {
-  const { splitEntryForWeek } = require(modulePath);
+test("跨日视觉分段保留首段和末段归属", async () => {
+  const { splitEntryForWeek } = await loadTimeline();
   const segments = splitEntryForWeek(
     {
       id: 7,
