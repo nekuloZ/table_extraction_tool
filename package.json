@@ -6,11 +6,11 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "pretest": "npm run build:comparison",
+    "pretest": "npm run build:dashboard",
     "reprocess": "node scripts/reprocess-snapshots.js",
-    "install:comparison": "npm --prefix frontend/comparison install",
-    "build:comparison": "npm --prefix frontend/comparison run build",
-    "dev:comparison": "npm --prefix frontend/comparison run dev"
+    "install:dashboard": "npm --prefix frontend/dashboard install",
+    "build:dashboard": "npm --prefix frontend/dashboard run build",
+    "dev:dashboard": "npm --prefix frontend/dashboard run dev"
   },
   "dependencies": {
     "dotenv": "^17.2.2",

@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const request = require("supertest");
+const path = require("node:path");
+const fs = require("node:fs");
 
 const { createApp } = require("../src/app");
 
@@ -13,21 +15,34 @@ function buildApp() {
 
 test("只公开页面和前端静态资源", async () => {
   const app = buildApp();
+  const dashboardIndex = path.resolve(
+    __dirname,
+    "..",
+    "frontend",
+    "dashboard",
+    "dist",
+    "index.html"
+  );
+  const hasDashboard = fs.existsSync(dashboardIndex);
 
   await request(app).get("/").expect(200).expect("Content-Type", /html/);
   await request(app).get("/code.html").expect(200).expect("Content-Type", /html/);
   await request(app).get("/schedule").expect(200).expect("Content-Type", /html/);
-  await request(app).get("/schedule.html").expect(200).expect("Content-Type", /html/);
-  await request(app).get("/app.js").expect(200).expect("Content-Type", /javascript/);
   await request(app)
-    .get("/schedule.js")
+    .get("/schedule.html")
     .expect(200)
-    .expect("Content-Type", /javascript/);
+    .expect("Content-Type", /html/);
+  await request(app).get("/streamers").expect(200).expect("Content-Type", /html/);
+  await request(app).get("/live-data").expect(200).expect("Content-Type", /html/);
   await request(app)
-    .get("/schedule-timeline.js")
+    .get("/live-comparison")
     .expect(200)
-    .expect("Content-Type", /javascript/);
-  await request(app).get("/live-comparison/").expect(200).expect("Content-Type", /html/);
+    .expect("Content-Type", /html/);
+
+  if (hasDashboard) {
+    const res = await request(app).get("/");
+    assert.match(res.text, /<div id="root"><\/div>/);
+  }
 });
 
 test("不通过静态目录公开服务端源码", async () => {

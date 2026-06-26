@@ -47,41 +47,24 @@ function createApp({
   }
 
   const publicDir = path.resolve(__dirname, "..", "public");
-  const pagePath = path.resolve(__dirname, "..", "code.html");
-  const schedulePagePath = path.resolve(
-    __dirname,
-    "..",
-    "schedule.html"
-  );
-  const streamersPagePath = path.resolve(
-    __dirname,
-    "..",
-    "streamers.html"
-  );
-  const comparisonAppPath = path.resolve(
+  const dashboardPath = path.resolve(
     __dirname,
     "..",
     "frontend",
-    "comparison",
+    "dashboard",
     "dist"
   );
+  const dashboardIndex = path.join(dashboardPath, "index.html");
+
   app.use(express.static(publicDir));
-  app.use("/live-comparison", express.static(comparisonAppPath));
-  app.get("/", (req, res) => {
-    res.sendFile(pagePath, { dotfiles: "allow" });
-  });
-  app.get("/code.html", (req, res) => {
-    res.sendFile(pagePath, { dotfiles: "allow" });
-  });
-  app.get(["/schedule", "/schedule.html"], (req, res) => {
-    res.sendFile(schedulePagePath, { dotfiles: "allow" });
-  });
-  app.get(["/streamers", "/streamers.html"], (req, res) => {
-    res.sendFile(streamersPagePath, { dotfiles: "allow" });
-  });
-  app.get("/live-data", (req, res) => {
-    res.sendFile(pagePath, { dotfiles: "allow" });
-  });
+
+  const spaRoutes = ["/", "/code.html", "/schedule", "/schedule.html", "/streamers", "/streamers.html", "/live-data", "/live-comparison"];
+  for (const route of spaRoutes) {
+    app.get(route, (req, res) => {
+      res.sendFile(dashboardIndex, { dotfiles: "allow" });
+    });
+  }
+  app.use(express.static(dashboardPath));
 
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);

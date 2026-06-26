@@ -1,11 +1,11 @@
-# ---- stage 1: build comparison frontend ----
+# ---- stage 1: build dashboard frontend ----
 FROM node:22-bookworm AS builder
 
 WORKDIR /build
-COPY frontend/comparison/package.json frontend/comparison/package-lock.json ./
+COPY frontend/dashboard/package.json frontend/dashboard/package-lock.json ./
 RUN npm ci && npm cache clean --force
 
-COPY frontend/comparison ./
+COPY frontend/dashboard ./
 RUN npm run build
 
 # ---- stage 2: production ----
@@ -28,7 +28,7 @@ COPY code.html schedule.html streamers.html server.js data-processing.js ./
 COPY public ./public
 COPY src ./src
 COPY scripts ./scripts
-COPY --from=builder /build/dist ./frontend/comparison/dist
+COPY --from=builder /build/dist ./frontend/dashboard/dist
 
 # 截图输出目录需要 node 用户可写
 RUN mkdir -p /app/public/comparison-generated \

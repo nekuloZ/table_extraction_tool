@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  color: #1a1a1a;
+  background:
+    radial-gradient(circle at 6% 0%, rgba(196, 92, 38, 0.035), transparent 32%),
+    radial-gradient(circle at 94% 4%, rgba(31, 78, 121, 0.03), transparent 28%),
+    #f7f5ef;
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 16px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+}
+
+.font-serif {
+  font-family: "Noto Serif SC", "Playfair Display", serif;
+}
+
+/* DataTable sortable headers */
+.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sortable:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sortable::after {
+  content: "↕";
+  display: inline-block;
+  margin-left: 4px;
+  opacity: 0.35;
+  font-size: 0.75em;
+}
+
+.sort-asc::after {
+  content: "↑";
+  opacity: 1;
+  color: #c45c26;
+}
+
+.sort-desc::after {
+  content: "↓";
+  opacity: 1;
+  color: #c45c26;
+}
+
+/* Tremor chart font override */
+.tremor-BarChart,
+.tremor-LineChart,
+.tremor-ScatterChart,
+.tremor-RadarChart {
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
