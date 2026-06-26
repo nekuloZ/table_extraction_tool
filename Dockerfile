@@ -24,13 +24,12 @@ RUN sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.li
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY code.html schedule.html streamers.html server.js data-processing.js ./
-COPY public ./public
+COPY server.js data-processing.js ./
 COPY src ./src
 COPY scripts ./scripts
 COPY --from=builder /build/dist ./frontend/dashboard/dist
 
-# 截图输出目录需要 node 用户可写
+# comparison-generated 输出目录需要 node 用户可写
 RUN mkdir -p /app/public/comparison-generated \
   && chown -R node:node /app/public
 
