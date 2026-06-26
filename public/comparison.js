@@ -567,6 +567,16 @@ function renderSkeleton() {
       `
     )
     .join("");
+
+  for (const chartId of [
+    "funnelChartContainer",
+    "radarChartContainer",
+    "scatterChartContainer",
+    "deviationChartContainer",
+  ]) {
+    const container = $(chartId);
+    if (container) container.innerHTML = `<div class="skeleton-chart-panel skeleton"></div>`;
+  }
 }
 
 async function runComparison() {

@@ -250,10 +250,20 @@ function formatMetricValue(value, unit) {
   return Math.round(value);
 }
 
+function normalizeSheetDate(value) {
+  if (!value) return "";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const text = String(value);
+  const iso = text.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString().slice(0, 10);
+}
+
 function buildSheetOutput(sheet) {
   return {
     id: Number(sheet.id),
-    businessDate: String(getField(sheet, "business_date", "businessDate") || ""),
+    businessDate: normalizeSheetDate(getField(sheet, "business_date", "businessDate")),
     roomName: String(getField(sheet, "room_name", "roomName") || ""),
     hostName: String(getField(sheet, "host_name", "hostName") || ""),
     accountName: String(getField(sheet, "account_name", "accountName") || ""),
@@ -587,7 +597,7 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
         rawSheets: options.includeRawSheets
           ? filteredSheets.map((sheet) => ({
               id: Number(sheet.id),
-              businessDate: String(getField(sheet, "business_date", "businessDate") || ""),
+              businessDate: normalizeSheetDate(getField(sheet, "business_date", "businessDate")),
               roomName: String(getField(sheet, "room_name", "roomName") || ""),
               hostName: String(getField(sheet, "host_name", "hostName") || ""),
               accountName: String(getField(sheet, "account_name", "accountName") || ""),
