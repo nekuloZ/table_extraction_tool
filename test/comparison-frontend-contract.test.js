@@ -28,10 +28,7 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /class="comparison-toolbar control-panel"/);
   assert.match(html, /class="toolbar-block template-selector template-block"/);
   assert.match(html, /class="toolbar-block filter-block"/);
-  assert.match(html, /class="toolbar-block output-block"/);
-  assert.match(html, /id="generateImageButton"/);
-  assert.match(html, /id="sendToFeishuButton"/);
-  assert.match(html, /id="shareChatId"/);
+  assert.doesNotMatch(html, /class="toolbar-block output-block"/);
   assert.match(html, /id="totalCard"/);
   assert.match(html, /转化路径：曝光到成交/);
   assert.match(html, /能力矩阵：主播诊断/);
@@ -106,10 +103,7 @@ test("数据对比页使用相同的 activeMetrics 回退链", () => {
   assert.equal(metrics.netRevenueRoi.value, 4);
 });
 
-test("数据对比页包含分享入口与合计卡片", () => {
-  assert.match(comparisonJs, /async function shareComparison\(/);
-  assert.match(comparisonJs, /\/api\/live-comparison\/share/);
-  assert.match(comparisonJs, /is-render-mode/);
+test("数据对比页包含合计卡片", () => {
   assert.match(comparisonJs, /function renderTotalCard\(/);
 });
 

@@ -53,9 +53,9 @@
         <main class="comparison-page">
           <header class="comparison-header">
             <div>
-              <p class="eyebrow">直播模块 · 运营日报生成器</p>
+              <p class="eyebrow">直播模块 · 数据对比</p>
               <h1>数据对比</h1>
-              <p id="pageSummary">选择模板与参数，生成可直接截图的对比分析。</p>
+              <p id="pageSummary">选择模板与参数，按同维度生成对比分析。</p>
             </div>
             <div class="comparison-header-actions">
               <button id="refreshButton" class="button button-secondary" type="button">刷新数据</button>
@@ -70,17 +70,6 @@
             <div class="toolbar-block filter-block">
               <span class="toolbar-label">筛选条件</span>
               <div id="paramForm" class="param-form" aria-live="polite"></div>
-            </div>
-            <div class="toolbar-block output-block">
-              <span class="toolbar-label">日报输出</span>
-              <div class="share-actions">
-                <div class="share-field">
-                  <label for="shareChatId">飞书群 ID</label>
-                  <input id="shareChatId" type="text" placeholder="oc_xxx" />
-                </div>
-                <button id="generateImageButton" class="button button-secondary" type="button">生成日报图</button>
-                <button id="sendToFeishuButton" class="button button-primary" type="button">发送到飞书</button>
-              </div>
             </div>
           </section>
 

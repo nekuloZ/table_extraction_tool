@@ -68,7 +68,7 @@ const TEMPLATES = [
     name: "日报",
     params: [
       { id: "date", type: "date", label: "业务日期", required: true },
-      { id: "roomName", type: "select", label: "直播间", required: false },
+      { id: "roomName", type: "select", label: "直播间", required: true },
       { id: "accountName", type: "select", label: "账号", required: false },
     ],
     groupBy: "hostName",
@@ -81,7 +81,7 @@ const TEMPLATES = [
     params: [
       { id: "startDate", type: "date", label: "开始日期", required: true },
       { id: "endDate", type: "date", label: "结束日期", required: true },
-      { id: "roomName", type: "select", label: "直播间", required: false },
+      { id: "roomName", type: "select", label: "直播间", required: true },
       { id: "accountName", type: "select", label: "账号", required: false },
       { id: "timeSlot", type: "select", label: "时段", required: false, options: [
         { value: "", label: "全部时段" },
@@ -113,7 +113,7 @@ const TEMPLATES = [
     name: "周环比",
     params: [
       { id: "date", type: "date", label: "本周日期", required: true },
-      { id: "roomName", type: "select", label: "直播间", required: false },
+      { id: "roomName", type: "select", label: "直播间", required: true },
       { id: "hostName", type: "select", label: "主播", required: false },
     ],
     groupBy: "weekLabel",
@@ -451,15 +451,6 @@ function bindEvents() {
     state.cache = {};
     runComparison();
   });
-
-  const generateButton = $("generateImageButton");
-  const sendButton = $("sendToFeishuButton");
-  if (generateButton) {
-    generateButton.addEventListener("click", () => shareComparison({ send: false }));
-  }
-  if (sendButton) {
-    sendButton.addEventListener("click", () => shareComparison({ send: true }));
-  }
 }
 
 function showFeedback(message, mode = "info") {

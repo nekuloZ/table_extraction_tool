@@ -88,7 +88,7 @@
 .comparison-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 16px;
   padding: 18px 20px;
   background: var(--ed-surface);
@@ -111,12 +111,6 @@
 
 .toolbar-block.filter-block {
   flex: 1 1 420px;
-}
-
-.toolbar-block.output-block {
-  flex: 0 1 320px;
-  border-left: 1px solid var(--ed-border);
-  padding-left: 16px;
 }
 
 .toolbar-block > .toolbar-label {
@@ -303,71 +297,6 @@
   background: rgba(196, 92, 38, 0.14);
 }
 
-.share-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
-  min-width: 0;
-}
-
-.share-field {
-  flex: 1 1 160px;
-}
-
-.share-field {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.share-field label {
-  color: var(--ed-muted);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-}
-
-.share-field input {
-  min-height: 40px;
-  padding: 8px 11px;
-  color: var(--ed-ink);
-  background: #fff;
-  border: 1px solid var(--ed-border-strong);
-  border-radius: var(--ed-radius-sm);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.share-actions .button {
-  min-height: 40px;
-  padding: 9px 16px;
-  border-radius: var(--ed-radius-sm);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-
-.share-actions .button-primary {
-  color: #fff;
-  background: var(--ed-ink);
-  border: 1px solid var(--ed-ink);
-}
-
-.share-actions .button-primary:hover {
-  background: #333;
-}
-
-.share-actions .button-secondary {
-  color: var(--ed-ink);
-  background: var(--ed-surface-soft);
-  border: 1px solid var(--ed-border-strong);
-}
-
-.share-actions .button-secondary:hover {
-  background: var(--ed-border);
-}
-
 /* 反馈消息 ------------------------------------------------ */
 .schedule-feedback,
 .share-result {
@@ -439,7 +368,7 @@
 
 .total-metrics-secondary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -485,11 +414,10 @@
 
 /* 客单价组合卡片 ------------------------------------------ */
 .total-metric.aov-comparison {
-  grid-column: span 2;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   background: linear-gradient(135deg, var(--ed-surface-soft) 0%, rgba(31, 78, 121, 0.04) 100%);
   border-color: rgba(31, 78, 121, 0.12);
 }
@@ -497,19 +425,19 @@
 .aov-main {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
 }
 
 .aov-main strong {
-  font-size: 26px;
-  letter-spacing: -0.03em;
+  font-size: 20px;
+  letter-spacing: -0.02em;
 }
 
 .aov-kind {
-  padding: 2px 8px;
-  font-size: 11px;
+  padding: 1px 6px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--ed-primary);
   background: var(--ed-primary-soft);
   border-radius: 999px;
@@ -518,18 +446,17 @@
 
 .aov-detail {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 8px;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
   border-top: 1px dashed var(--ed-border);
-  font-size: 13px;
+  font-size: 11px;
   color: var(--ed-muted);
   font-weight: 600;
 }
 
 .aov-detail strong {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ed-ink);
 }
@@ -537,12 +464,6 @@
 .aov-diff {
   color: var(--ed-danger, #b94a48);
   font-weight: 700;
-}
-
-@media (max-width: 760px) {
-  .total-metric.aov-comparison {
-    grid-column: span 1;
-  }
 }
 
 /* Insight 摘要条 ------------------------------------------ */
