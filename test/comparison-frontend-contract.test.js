@@ -22,9 +22,9 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="paramForm"/);
   assert.match(html, /id="groupsContainer"/);
   assert.match(html, /id="funnelChartContainer"/);
-  assert.match(html, /id="deviationChartContainer"/);
   assert.match(html, /id="scatterChartContainer"/);
   assert.match(html, /id="radarChartContainer"/);
+  assert.doesNotMatch(html, /id="deviationChartContainer"/);
   assert.match(html, /class="comparison-toolbar control-panel"/);
   assert.match(html, /class="toolbar-block template-selector template-block"/);
   assert.match(html, /class="toolbar-block filter-block"/);
@@ -32,7 +32,7 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="totalCard"/);
   assert.match(html, /转化路径：曝光到成交/);
   assert.match(html, /能力矩阵：主播诊断/);
-  assert.match(html, /偏差图：累计曲线 \/ 每小时均值/);
+  assert.doesNotMatch(html, /偏差图：累计曲线 \/ 每小时均值/);
 });
 
 test("数据对比页内置四种模板配置", () => {
@@ -43,16 +43,12 @@ test("数据对比页内置四种模板配置", () => {
   assert.match(comparisonJs, /showTotalCard:\s*true/);
 });
 
-test("数据对比页包含四个诊断模块渲染入口", () => {
+test("数据对比页包含三个诊断模块渲染入口", () => {
   assert.match(comparisonJs, /function renderFunnelChart\(/);
-  assert.match(comparisonJs, /function renderDeviationChart\(/);
   assert.match(comparisonJs, /function renderScatterChart\(/);
   assert.match(comparisonJs, /function renderRadarChart\(/);
+  assert.doesNotMatch(comparisonJs, /function renderDeviationChart\(/);
   assert.match(comparisonJs, /ABILITY_DIMENSIONS/);
-  assert.match(comparisonJs, /function renderCumulativeChart\(/);
-  assert.match(comparisonJs, /function renderHourlyMeanChart\(/);
-  assert.match(comparisonJs, /function buildEstimatedCumulativeSeries\(/);
-  assert.match(comparisonJs, /ESTIMATED_CUMULATIVE_METRICS/);
   assert.match(comparisonJs, /function renderAbilityMatrix\(/);
   assert.match(comparisonJs, /function classifyQuadrant\(/);
 });
@@ -141,17 +137,15 @@ test("能力矩阵评分不把 0 强行作为区间下限", () => {
   assert.match(comparisonJs, /hourlyExposure = durationHours > 0 \? exposureCount \/ durationHours : null/);
 });
 
-test("数据对比页支持表格视图与异常清单面板", () => {
+test("数据对比页支持表格视图与异常标注", () => {
   assert.match(html, /id="dataTableContainer"/);
-  assert.match(html, /id="anomalySection"/);
-  assert.match(html, /id="anomalyListContainer"/);
-  assert.match(html, /id="anomalyCount"/);
+  assert.doesNotMatch(html, /id="anomalySection"/);
+  assert.doesNotMatch(html, /id="anomalyListContainer"/);
+  assert.doesNotMatch(html, /id="anomalyCount"/);
   assert.match(comparisonJs, /function renderDataTable\(/);
   assert.match(comparisonJs, /function shouldRenderTable\(/);
   assert.match(comparisonJs, /function getTableColumns\(/);
   assert.match(comparisonJs, /function buildAnomalies\(/);
-  assert.match(comparisonJs, /function renderAnomalyList\(/);
   assert.match(comparisonJs, /class="data-table"/);
-  assert.match(comparisonJs, /class="anomaly-list"/);
-  assert.match(comparisonJs, /class="anomaly-item/);
+  assert.match(comparisonJs, /is-anomaly/);
 });

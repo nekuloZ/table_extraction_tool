@@ -27,11 +27,6 @@ const metricMeta = {
   durationHours: { label: "直播时长", kind: "counter", group: "hourly" },
 };
 
-const DEVIATION_MODES = [
-  { key: "cumulative", label: "累计曲线" },
-  { key: "hourly", label: "每小时均值" },
-];
-
 const ABILITY_DIMENSIONS = [
   { key: "hourlyExposure", label: "流量", kind: "counter", higherBetter: true, description: "曝光次数 / 直播时长" },
   { key: "viewConversionRate", label: "成交率", kind: "ratio", higherBetter: true, description: "成交人数 / 累计观看人数" },
@@ -47,11 +42,6 @@ const SCATTER_QUADRANTS = [
   { key: "low", label: "观察", description: "低消耗 / 低 ROI", color: "#71807b" },
 ];
 
-
-const ESTIMATED_CUMULATIVE_METRICS = [
-  { key: "liveRevenue", label: "GMV", dashed: false },
-  { key: "qianchuanSpend", label: "消耗", dashed: true },
-];
 
 const CHART_COLORS = [
   "#1857d8",
@@ -136,10 +126,10 @@ const state = {
   loading: false,
   groups: [],
   totals: null,
-  deviationMode: "cumulative",
   renderMode: false,
   isMobile: false,
   tableSort: { key: "netRevenue", direction: "desc" },
+  scheduleOptions: { rooms: [], streamers: [] },
 };
 
 function shanghaiDate() {
@@ -183,6 +173,23 @@ async function api(path, options = {}) {
     throw new Error(payload.error || `请求失败（${response.status}）`);
   }
   return payload.data;
+}
+
+async function loadScheduleOptions() {
+  try {
+    const [rooms, streamers] = await Promise.all([
+      api("/api/schedules/rooms"),
+      api("/api/schedules/streamers"),
+    ]);
+    state.scheduleOptions.rooms = (rooms || [])
+      .map((item) => item.name)
+      .filter(Boolean);
+    state.scheduleOptions.streamers = (streamers || [])
+      .map((item) => item.name)
+      .filter(Boolean);
+  } catch (error) {
+    console.error("加载排班选项失败", error);
+  }
 }
 
 function formatMetric(value, kind) {
@@ -231,7 +238,7 @@ function metricKind(key) {
   return (metricMeta[key] || {}).kind || "counter";
 }
 
-function init() {
+async function init() {
   const url = new URL(location.href);
   state.renderMode = url.searchParams.get("share") === "true";
   if (state.renderMode) {
@@ -241,15 +248,10 @@ function init() {
   const template = getTemplate();
   state.params = buildDefaultParams(template);
   applyRenderParams(url.searchParams);
-  const requestedDeviationMode = url.searchParams.get("deviationMode");
-  state.deviationMode = ["cumulative", "hourly"].includes(requestedDeviationMode)
-    ? requestedDeviationMode
-    : "cumulative";
   state.isMobile = window.innerWidth < 768;
   state.tableSort = getDefaultTableSort(state.templateId);
   renderTemplateTabs();
   renderParamForm();
-  renderDeviationModeSelector();
   applyLayoutClass();
   bindEvents();
   window.addEventListener("resize", () => {
@@ -260,6 +262,7 @@ function init() {
       renderGroups();
     }
   });
+  await loadScheduleOptions();
   runComparison();
 }
 
@@ -403,45 +406,18 @@ function renderParamField(field, value) {
   `;
 }
 
-function renderDeviationModeSelector() {
-  const container = $("deviationMetricSelector");
-  if (!container) return;
-  container.innerHTML = DEVIATION_MODES.map(
-    (option) => `
-      <button
-        type="button"
-        class="chart-metric-button ${option.key === state.deviationMode ? "is-active" : ""}"
-        data-deviation-mode="${option.key}"
-      >${escapeHtml(option.label)}</button>
-    `
-  ).join("");
-}
-
 function bindEvents() {
   $("templateTabs").addEventListener("click", (event) => {
     const tab = event.target.closest("[data-template]");
     if (!tab) return;
     state.templateId = tab.dataset.template;
     state.params = buildDefaultParams(getTemplate());
-    state.deviationMode = "cumulative";
     state.tableSort = getDefaultTableSort(state.templateId);
     renderTemplateTabs();
     renderParamForm();
-    renderDeviationModeSelector();
     applyLayoutClass();
     runComparison();
   });
-
-  const deviationSelector = $("deviationMetricSelector");
-  if (deviationSelector) {
-    deviationSelector.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-deviation-mode]");
-      if (!button) return;
-      state.deviationMode = button.dataset.deviationMode;
-      renderDeviationModeSelector();
-      renderDeviationChart();
-    });
-  }
 
   $("refreshButton").addEventListener("click", () => {
     state.cache = {};
@@ -560,7 +536,6 @@ function renderSkeleton() {
     "funnelChartContainer",
     "radarChartContainer",
     "scatterChartContainer",
-    "deviationChartContainer",
   ]) {
     const container = $(chartId);
     if (container) container.innerHTML = `<div class="skeleton-chart-panel skeleton"></div>`;
@@ -703,8 +678,8 @@ async function fetchDays(dates) {
 function updateOptionLists(template, sheets) {
   let defaultsChanged = false;
   const values = {
-    roomName: new Set(),
-    hostName: new Set(),
+    roomName: new Set(state.scheduleOptions.rooms),
+    hostName: new Set(state.scheduleOptions.streamers),
     accountName: new Set(),
     productName: new Set(),
   };
@@ -783,10 +758,6 @@ function computeAndRender() {
   renderFunnelChart();
   renderRadarChart();
   renderScatterChart();
-  renderDeviationChart();
-
-  const anomalySection = $("anomalySection");
-  if (anomalySection) anomalySection.hidden = true;
 }
 
 function filterSheets(sheets, template, params) {
@@ -1420,93 +1391,6 @@ function buildAnomalies(groups) {
   return anomalies;
 }
 
-function groupAnomalies(anomalies) {
-  const severityOrder = { bad: 0, warn: 1 };
-  const map = new Map();
-  for (const item of anomalies) {
-    if (!map.has(item.group)) map.set(item.group, []);
-    map.get(item.group).push(item);
-  }
-  for (const items of map.values()) {
-    items.sort(
-      (a, b) =>
-        (severityOrder[a.severity] ?? 9) - (severityOrder[b.severity] ?? 9)
-    );
-  }
-  return Array.from(map.entries())
-    .map(([label, items]) => {
-      const badCount = items.filter((item) => item.severity === "bad").length;
-      return { label, items, badCount };
-    })
-    .sort((a, b) => {
-      if (b.badCount !== a.badCount) return b.badCount - a.badCount;
-      return b.items.length - a.items.length;
-    });
-}
-
-function renderAnomalyList() {
-  const container = $("anomalyListContainer");
-  const countBadge = $("anomalyCount");
-  if (!container) return;
-
-  const anomalies = buildAnomalies(state.groups);
-  if (countBadge) countBadge.textContent = `${anomalies.length} 项`;
-
-  if (!anomalies.length) {
-    container.innerHTML = `<div class="empty-state">暂无异常数据</div>`;
-    return;
-  }
-
-  const groups = groupAnomalies(anomalies);
-
-  container.innerHTML = `
-    <ul class="anomaly-list" role="list" aria-label="异常指标清单">
-      ${groups
-        .map(
-          ({ label, items }) => `
-            <li class="anomaly-group-header" role="listitem">
-              <div class="anomaly-group-title">
-                <span class="anomaly-group-name">${escapeHtml(label)}</span>
-                <span class="anomaly-group-count">${items.length} 项</span>
-              </div>
-            </li>
-            ${items
-              .map((item) => {
-                const referenceText =
-                  item.reference !== null
-                    ? `均值 ${formatMetric(item.reference, item.kind)}`
-                    : "";
-                return `
-                  <li class="anomaly-item ${item.severity}" role="listitem">
-                    <div class="anomaly-body">
-                      <span class="anomaly-metric">${escapeHtml(
-                        item.metric
-                      )}</span>
-                      <strong class="anomaly-value ${item.severity}">${escapeHtml(
-                        formatMetric(item.value, item.kind)
-                      )}</strong>
-                      <span class="anomaly-message">${escapeHtml(
-                        item.message
-                      )}</span>
-                      ${
-                        referenceText
-                          ? `<span class="anomaly-reference">${escapeHtml(
-                              referenceText
-                            )}</span>`
-                          : ""
-                      }
-                    </div>
-                  </li>
-                `;
-              })
-              .join("")}
-          `
-        )
-        .join("")}
-    </ul>
-  `;
-}
-
 const chartInstances = new Map();
 
 function disposeChart(containerId) {
@@ -1883,30 +1767,6 @@ function buildScatterQuadrantAreas(avgSpend, maxSpend, avgRoi, maxRoi) {
   });
 }
 
-function renderDeviationChart() {
-  if (!state.groups.length) {
-    showEmptyChart("deviationChartContainer", "暂无节奏数据");
-    return;
-  }
-
-  if (state.deviationMode === "cumulative") {
-    renderCumulativeChart();
-  } else {
-    renderHourlyMeanChart();
-  }
-}
-
-
-function formatClock(minute) {
-  if (!Number.isFinite(Number(minute))) return "—";
-  const numeric = Math.max(0, Math.round(Number(minute)));
-  const dayOffset = Math.floor(numeric / 1440);
-  const minuteOfDay = numeric % 1440;
-  const hour = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
-  const minutePart = String(minuteOfDay % 60).padStart(2, "0");
-  return `${dayOffset > 0 ? "次日 " : ""}${hour}:${minutePart}`;
-}
-
 function formatDuration(hours) {
   if (!Number.isFinite(Number(hours))) return "—";
   const minutes = Math.round(Number(hours) * 60);
@@ -1916,177 +1776,6 @@ function formatDuration(hours) {
   return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
 }
 
-function renderCumulativeChart() {
-  const container = $("deviationChartContainer");
-  if (container) container.style.height = "";
-  const chart = initChart("deviationChartContainer");
-  if (!chart) return;
-
-  const maxDuration = Math.max(
-    ...state.groups.flatMap((group) =>
-      group.sheets.map((sheet) => sheet.endMinute - sheet.startMinute)
-    ),
-    120
-  );
-  const maxMinutes = Math.min(Math.ceil(maxDuration / 10) * 10, 180);
-  const minuteStep = 15;
-  const minutes = [];
-  for (let minute = 0; minute <= maxMinutes; minute += minuteStep) {
-    minutes.push(`${minute}′`);
-  }
-
-  const series = [];
-  state.groups.slice(0, 4).forEach((group, index) => {
-    const color = CHART_COLORS[index % CHART_COLORS.length];
-    ESTIMATED_CUMULATIVE_METRICS.forEach((metric) => {
-      series.push({
-        name: `${group.label} · ${metric.label}`,
-        type: "line",
-        smooth: true,
-        data: buildEstimatedCumulativeSeries(group.sheets, metric.key, maxMinutes, minuteStep),
-        symbol: "none",
-        lineStyle: { width: metric.dashed ? 1.5 : 2.2, type: metric.dashed ? "dashed" : "solid", color },
-        itemStyle: { color },
-        areaStyle: metric.dashed ? undefined : { color, opacity: 0.06 },
-      });
-    });
-  });
-
-  chart.setOption(
-    {
-      animation: chartAnimation(),
-      title: {
-        text: "累计曲线（按统一时长估算）",
-        left: 8,
-        top: 0,
-        textStyle: { fontSize: 11, color: "#9a6700", fontWeight: 800 },
-      },
-      tooltip: {
-        trigger: "axis",
-        formatter: (params) => {
-          const rows = params.map(
-            (param) => `${param.marker} ${escapeHtml(param.seriesName)}：${escapeHtml(formatMetric(param.value, "currency"))}`
-          );
-          return `${escapeHtml(params[0]?.axisValue || "")}<br>${rows.join("<br>")}`;
-        },
-      },
-      legend: {
-        type: "scroll",
-        bottom: 0,
-        textStyle: { fontSize: 10, color: "#42504c" },
-        itemWidth: 12,
-        itemHeight: 8,
-      },
-      grid: { left: 56, right: 16, top: 34, bottom: 44, containLabel: true },
-      xAxis: {
-        type: "category",
-        boundaryGap: false,
-        data: minutes,
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        axisLabel: { color: "#71807b", fontSize: 10, interval: 1 },
-        axisTick: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-      },
-      yAxis: {
-        type: "value",
-        axisLine: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-        axisLabel: { color: "#71807b", fontSize: 10, formatter: (value) => formatCompact(value, "currency") },
-      },
-      series,
-    },
-    true
-  );
-}
-
-function renderHourlyMeanChart() {
-  const container = $("deviationChartContainer");
-  if (container) container.style.height = "";
-  const chart = initChart("deviationChartContainer");
-  if (!chart) return;
-
-  const groups = state.groups.slice(0, 6);
-  const categories = groups.map((group) => group.label);
-  const metrics = [
-    { key: "hourlyNetRevenue", label: "每小时净成交", color: "#2d6a4f" },
-    { key: "hourlySpend", label: "每小时消耗", color: "#b38600" },
-    { key: "hourlyGmv", label: "每小时 GMV", color: "#3b6e91" },
-  ];
-
-  const series = metrics.map((metric) => ({
-    name: metric.label,
-    type: "bar",
-    data: groups.map((group) => group[metric.key] || 0),
-    itemStyle: { color: metric.color, borderRadius: [3, 3, 0, 0] },
-    barGap: "20%",
-  }));
-
-  chart.setOption(
-    {
-      animation: chartAnimation(),
-      title: {
-        text: "每小时均值对比",
-        left: 8,
-        top: 0,
-        textStyle: { fontSize: 13, color: "#1a1a1a", fontWeight: 900 },
-      },
-      tooltip: {
-        trigger: "axis",
-        backgroundColor: "rgba(255, 253, 249, 0.98)",
-        borderColor: "#e4e1d8",
-        textStyle: { color: "#1a1a1a", fontSize: 12 },
-        formatter: (params) => {
-          const rows = params.map(
-            (param) =>
-              `${param.marker} ${escapeHtml(param.seriesName)}：${escapeHtml(
-                formatMetric(param.value, "currency")
-              )}`
-          );
-          return `<strong>${escapeHtml(params[0]?.axisValue || "")}</strong><br>${rows.join("<br>")}`;
-        },
-      },
-      legend: {
-        top: 28,
-        right: 8,
-        textStyle: { fontSize: 10, color: "#42504c" },
-        itemWidth: 12,
-        itemHeight: 8,
-      },
-      grid: { left: 56, right: 16, top: 62, bottom: 44, containLabel: true },
-      xAxis: {
-        type: "category",
-        data: categories,
-        axisLine: { lineStyle: { color: "#d7d4ca" } },
-        axisLabel: { color: "#71807b", fontSize: 10, interval: 0 },
-        axisTick: { show: false },
-      },
-      yAxis: {
-        type: "value",
-        axisLine: { show: false },
-        splitLine: { lineStyle: { color: "#f0f2f5" } },
-        axisLabel: { color: "#71807b", fontSize: 10, formatter: (value) => formatCompact(value, "currency") },
-      },
-      series,
-    },
-    true
-  );
-}
-
-function buildEstimatedCumulativeSeries(sheets, key, maxMinutes, step) {
-  const values = [];
-  for (let minute = 0; minute <= maxMinutes; minute += step) {
-    let sum = 0;
-    for (const sheet of sheets) {
-      const total = metricValue(sheet, key) || 0;
-      const duration = sheet.endMinute - sheet.startMinute;
-      if (duration <= 0) continue;
-      const ratio = Math.min(minute / duration, 1);
-      sum += total * ratio;
-    }
-    values.push(sum);
-  }
-  return values;
-}
 function formatCompact(value, kind) {
   if (!Number.isFinite(value)) return "—";
   if (kind === "currency") {
