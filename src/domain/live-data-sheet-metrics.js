@@ -101,10 +101,18 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
     )
   );
   set(
+    "gmvAverageOrderValue",
+    ratioMetric(
+      "gmvAverageOrderValue",
+      value("liveRevenue"),
+      value("dealPeople")
+    )
+  );
+  set(
     "averageOrderValue",
     ratioMetric(
       "averageOrderValue",
-      value("liveRevenue"),
+      value("netRevenue"),
       value("dealPeople")
     )
   );

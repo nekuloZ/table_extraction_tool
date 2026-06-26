@@ -12,8 +12,8 @@ const metricMeta = {
   revenuePerThousandViews: { label: "千次观看成交金额", kind: "currency", group: "performance" },
   gmvAverageOrderValue: { label: "GMV 客单价", kind: "currency", group: "performance" },
   averageOrderValue: { label: "净成交客单价", kind: "currency", group: "performance" },
-  returnRate: { label: "退货率", kind: "ratio", group: "performance" },
-  exposureEntryRate: { label: "曝光进入率（次数）", kind: "ratio", group: "performance" },
+  returnRate: { label: "退款率", kind: "ratio", group: "performance" },
+  exposureEntryRate: { label: "曝光观看率（人数/次数）", kind: "ratio", group: "performance" },
   viewConversionRate: { label: "观看成交率（成交人数/累计观看）", kind: "ratio", group: "performance" },
   paymentRoi: { label: "支付 ROI（GMV/消耗）", kind: "multiple", group: "performance" },
   netRevenueRoi: { label: "净成交 ROI（净成交/消耗）", kind: "multiple", group: "performance" },
@@ -890,7 +890,7 @@ function renderGroupCard(group, rank, avgRoi, avgReturnRate) {
     { key: "returnRate", label: "退款率" },
     { key: "dealPeople", label: "成交人数" },
     { key: "gmvAverageOrderValue", label: "GMV 客单价" },
-    { key: "averageOrderValue", label: "净成交客单价" },
+    { key: "averageOrderValue", label: "客单价（净成交/人数）" },
   ];
 
   const rankClass = rank === 0 ? "is-gold" : rank === 1 ? "is-silver" : rank === 2 ? "is-bronze" : "";

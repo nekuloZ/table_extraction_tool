@@ -67,6 +67,7 @@ test("业绩数据和每小时数据均由当前主播真实基础数据计算",
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 5795, kind: "currency" },
+      netRevenue: { value: 5339.6, kind: "currency" },
       dealPeople: { value: 86, kind: "counter" },
       dealItems: { value: 87, kind: "counter" },
       cumulativeViewers: { value: 1313, kind: "counter" },
@@ -80,19 +81,21 @@ test("业绩数据和每小时数据均由当前主播真实基础数据计算",
   );
 
   assert.equal(result.metrics.revenuePerThousandViews.value, 4413.5567);
-  assert.equal(result.metrics.averageOrderValue.value, 67.3837);
+  assert.equal(result.metrics.gmvAverageOrderValue.value, 67.3837);
+  assert.equal(result.metrics.averageOrderValue.value, 62.0884);
   assert.equal(result.metrics.returnRate.value, 7.8585);
   assert.equal(result.metrics.viewConversionRate.value, 6.5499);
   assert.equal(result.metrics.exposureEntryRate.value, 4.0276);
   assert.equal(result.metrics.paymentRoi.value, 3.4037);
   assert.equal(result.metrics.paymentRoi.kind, "multiple");
+  assert.equal(result.metrics.netRevenueRoi.value, 3.1362);
   assert.equal(result.metrics.hourlyExposure.value, 16300);
   assert.equal(result.metrics.hourlyViewers.value, 656.5);
   assert.equal(result.metrics.hourlyOrders.value, 43.5);
   assert.equal(result.metrics.hourlyOrderPeople.value, 43);
   assert.equal(result.metrics.hourlyGmv.value, 2897.5);
   assert.equal(result.metrics.hourlySpend.value, 851.28);
-  assert.equal(result.metrics.hourlyNetRevenue, undefined);
+  assert.equal(result.metrics.hourlyNetRevenue.value, 2669.8);
 });
 
 test("接播前序尚未完成时进入等待状态", () => {

@@ -129,15 +129,22 @@ const METRIC_DEFINITIONS = [
     module: "performance",
   },
   {
+    key: "gmvAverageOrderValue",
+    label: "GMV 客单价",
+    aliases: [],
+    kind: "currency",
+    module: "performance",
+  },
+  {
     key: "averageOrderValue",
-    label: "客单价",
+    label: "净成交客单价",
     aliases: [],
     kind: "currency",
     module: "performance",
   },
   {
     key: "returnRate",
-    label: "退货率",
+    label: "退款率",
     aliases: [],
     kind: "ratio",
     module: "performance",
@@ -172,7 +179,7 @@ const METRIC_DEFINITIONS = [
   },
   {
     key: "exposureEntryRate",
-    label: "曝光进入率（次数）",
+    label: "曝光观看率（人数/次数）",
     aliases: [],
     kind: "ratio",
     module: "hourly",

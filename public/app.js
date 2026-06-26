@@ -31,14 +31,19 @@ const metricMeta = {
     kind: "currency",
     group: "performance",
   },
-  averageOrderValue: {
-    label: "客单价",
+  gmvAverageOrderValue: {
+    label: "GMV 客单价",
     kind: "currency",
     group: "performance",
   },
-  returnRate: { label: "退货率", kind: "ratio", group: "performance" },
+  averageOrderValue: {
+    label: "净成交客单价",
+    kind: "currency",
+    group: "performance",
+  },
+  returnRate: { label: "退款率", kind: "ratio", group: "performance" },
   exposureEntryRate: {
-    label: "曝光进入率（次数）",
+    label: "曝光观看率（人数/次数）",
     kind: "ratio",
     group: "performance",
   },
