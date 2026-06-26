@@ -1266,6 +1266,30 @@ function buildAnomalies(groups) {
   return anomalies;
 }
 
+function groupAnomalies(anomalies) {
+  const severityOrder = { bad: 0, warn: 1 };
+  const map = new Map();
+  for (const item of anomalies) {
+    if (!map.has(item.group)) map.set(item.group, []);
+    map.get(item.group).push(item);
+  }
+  for (const items of map.values()) {
+    items.sort(
+      (a, b) =>
+        (severityOrder[a.severity] ?? 9) - (severityOrder[b.severity] ?? 9)
+    );
+  }
+  return Array.from(map.entries())
+    .map(([label, items]) => {
+      const badCount = items.filter((item) => item.severity === "bad").length;
+      return { label, items, badCount };
+    })
+    .sort((a, b) => {
+      if (b.badCount !== a.badCount) return b.badCount - a.badCount;
+      return b.items.length - a.items.length;
+    });
+}
+
 function renderAnomalyList() {
   const container = $("anomalyListContainer");
   const countBadge = $("anomalyCount");
@@ -1279,29 +1303,51 @@ function renderAnomalyList() {
     return;
   }
 
+  const groups = groupAnomalies(anomalies);
+
   container.innerHTML = `
     <ul class="anomaly-list" role="list" aria-label="异常指标清单">
-      ${anomalies
-        .map((item) => {
-          const referenceText = item.reference !== null
-            ? `均值 ${formatMetric(item.reference, item.kind)}`
-            : "";
-          return `
-            <li class="anomaly-item ${item.severity}" role="listitem">
-              <div class="anomaly-meta">
-                <span class="anomaly-group">${escapeHtml(item.group)}</span>
-                <span class="anomaly-metric">${escapeHtml(item.metric)}</span>
-              </div>
-              <div class="anomaly-body">
-                <strong class="anomaly-value ${item.severity}">${escapeHtml(
-                  formatMetric(item.value, item.kind)
-                )}</strong>
-                <span class="anomaly-message">${escapeHtml(item.message)}</span>
-                ${referenceText ? `<span class="anomaly-reference">${escapeHtml(referenceText)}</span>` : ""}
+      ${groups
+        .map(
+          ({ label, items }) => `
+            <li class="anomaly-group-header" role="listitem">
+              <div class="anomaly-group-title">
+                <span class="anomaly-group-name">${escapeHtml(label)}</span>
+                <span class="anomaly-group-count">${items.length} 项</span>
               </div>
             </li>
-          `;
-        })
+            ${items
+              .map((item) => {
+                const referenceText =
+                  item.reference !== null
+                    ? `均值 ${formatMetric(item.reference, item.kind)}`
+                    : "";
+                return `
+                  <li class="anomaly-item ${item.severity}" role="listitem">
+                    <div class="anomaly-body">
+                      <span class="anomaly-metric">${escapeHtml(
+                        item.metric
+                      )}</span>
+                      <strong class="anomaly-value ${item.severity}">${escapeHtml(
+                        formatMetric(item.value, item.kind)
+                      )}</strong>
+                      <span class="anomaly-message">${escapeHtml(
+                        item.message
+                      )}</span>
+                      ${
+                        referenceText
+                          ? `<span class="anomaly-reference">${escapeHtml(
+                              referenceText
+                            )}</span>`
+                          : ""
+                      }
+                    </div>
+                  </li>
+                `;
+              })
+              .join("")}
+          `
+        )
         .join("")}
     </ul>
   `;

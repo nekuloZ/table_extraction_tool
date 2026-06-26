@@ -234,6 +234,7 @@ function aggregateGroup(sheets, template) {
 
   return {
     metrics: { ...base, ...derived },
+    sheets,
     sheetIds: sheets.map((s) => Number(s.id)),
     sheetCount: sheets.length,
     totalDurationMinutes,
@@ -247,6 +248,20 @@ function formatMetricValue(value, unit) {
   if (unit === "ratio") return Math.round(value * 10000) / 10000;
   if (unit === "multiple") return Math.round(value * 100) / 100;
   return Math.round(value);
+}
+
+function buildSheetOutput(sheet) {
+  return {
+    id: Number(sheet.id),
+    businessDate: String(getField(sheet, "business_date", "businessDate") || ""),
+    roomName: String(getField(sheet, "room_name", "roomName") || ""),
+    hostName: String(getField(sheet, "host_name", "hostName") || ""),
+    accountName: String(getField(sheet, "account_name", "accountName") || ""),
+    startMinute: Number(getField(sheet, "start_minute", "startMinute")),
+    endMinute: Number(getField(sheet, "end_minute", "endMinute")),
+    metrics: getActiveMetrics(sheet),
+    isContinuation: isContinuation(sheet),
+  };
 }
 
 function buildGroupOutput(key, aggregate, rank, schemaMap) {
@@ -266,6 +281,7 @@ function buildGroupOutput(key, aggregate, rank, schemaMap) {
     rank,
     sheetCount: aggregate.sheetCount,
     sheetIds: aggregate.sheetIds,
+    sheets: (aggregate.sheets || []).map(buildSheetOutput),
     totalDurationMinutes: aggregate.totalDurationMinutes,
     continuationCount: aggregate.continuationCount,
     metrics,

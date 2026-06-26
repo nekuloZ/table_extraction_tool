@@ -695,6 +695,37 @@
   padding: 0;
 }
 
+.anomaly-group-header {
+  background: var(--ed-background);
+  border-bottom: 1px solid var(--ed-border);
+  padding: 10px 16px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.anomaly-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.anomaly-group-name {
+  font-weight: 700;
+  color: var(--ed-text);
+}
+
+.anomaly-group-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ed-text-secondary);
+  background: var(--ed-surface);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ed-border);
+}
+
 .anomaly-item {
   display: grid;
   gap: 8px;
@@ -763,6 +794,10 @@
 }
 
 @media (max-width: 760px) {
+  .anomaly-group-header {
+    padding: 8px 12px;
+  }
+
   .anomaly-item {
     gap: 6px;
     padding: 12px;
