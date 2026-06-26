@@ -1650,7 +1650,7 @@ function renderAbilityMatrix() {
   container.innerHTML = `
     <div class="diagnostic-summary">
       <strong>${best ? `${escapeHtml(best.group)}的${escapeHtml(best.label)}最突出` : "能力矩阵等待更多数据"}</strong>
-      <span>流量=曝光/小时；成交率=成交人数/累计观看；退款率越低分越高。</span>
+      <span>流量=曝光/小时；成交率=成交人数/累计观看；客单=净成交/人数；ROI=净成交/消耗；时长=直播小时。</span>
     </div>
     <div class="ability-matrix" role="table" aria-label="主播能力矩阵">
       <div class="ability-row ability-head" role="row">
