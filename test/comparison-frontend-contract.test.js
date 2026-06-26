@@ -35,7 +35,7 @@ test("数据对比页是独立页面并接入左侧导航", () => {
   assert.match(html, /id="totalCard"/);
   assert.match(html, /转化路径：曝光到成交/);
   assert.match(html, /能力矩阵：主播诊断/);
-  assert.match(html, /节奏图：时段效率/);
+  assert.match(html, /偏差图：累计曲线 \/ 每小时均值/);
 });
 
 test("数据对比页内置四种模板配置", () => {
@@ -52,9 +52,9 @@ test("数据对比页包含四个诊断模块渲染入口", () => {
   assert.match(comparisonJs, /function renderScatterChart\(/);
   assert.match(comparisonJs, /function renderRadarChart\(/);
   assert.match(comparisonJs, /ABILITY_DIMENSIONS/);
-  assert.match(comparisonJs, /function renderRhythmTimelineChart\(/);
-  assert.match(comparisonJs, /function buildRhythmSlots\(/);
-  assert.match(comparisonJs, /function classifyRhythmSlot\(/);
+  assert.match(comparisonJs, /function renderCumulativeChart\(/);
+  assert.match(comparisonJs, /function renderHourlyMeanChart\(/);
+  assert.match(comparisonJs, /function buildEstimatedCumulativeSeries\(/);
   assert.match(comparisonJs, /ESTIMATED_CUMULATIVE_METRICS/);
   assert.match(comparisonJs, /function renderAbilityMatrix\(/);
   assert.match(comparisonJs, /function classifyQuadrant\(/);

@@ -1215,7 +1215,7 @@
 
 .conversion-path {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -1277,6 +1277,10 @@
 
 .path-connector.bad .connector-line span {
   background: var(--ed-danger);
+}
+
+.path-connector.neutral .connector-line span {
+  background: var(--ed-border);
 }
 
 .path-connector small {
