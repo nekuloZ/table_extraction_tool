@@ -1972,7 +1972,7 @@ function renderRhythmTimelineChart() {
         inverse: true,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: "#1a1a1a", fontSize: 12, fontWeight: 800, width: 70, overflow: "truncate" },
+        axisLabel: { color: "#1a1a1a", fontSize: 12, fontWeight: 800, width: 110, overflow: "truncate" },
       },
       graphic: [
         rhythmLegendItem("可加码", "#2d6a4f", "right", 8),
