@@ -10,10 +10,10 @@ test("Docker 镜像包含运行时根目录依赖", () => {
   );
 
   assert.doesNotMatch(dockerfile, /comparison\.html/);
-  assert.match(
-    dockerfile,
-    /COPY code\.html schedule\.html streamers\.html server\.js data-processing\.js \.\//
-  );
+  assert.doesNotMatch(dockerfile, /COPY code\.html/);
+  assert.doesNotMatch(dockerfile, /COPY schedule\.html/);
+  assert.doesNotMatch(dockerfile, /COPY streamers\.html/);
+  assert.match(dockerfile, /COPY server\.js data-processing\.js \.\//);
   assert.match(dockerfile, /COPY scripts \.\/scripts/);
   assert.match(
     dockerfile,
