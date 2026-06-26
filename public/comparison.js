@@ -567,17 +567,24 @@ function renderLineChart(containerId, series, xAxisData, options = {}) {
     renderEmpty(containerId, options.emptyText || "暂无趋势数据");
     return;
   }
+  const hasDualAxis = series.some((s) => s.yAxisIndex === 1);
   chart.setOption({
     tooltip: { trigger: "axis" },
     legend: { data: series.map((s) => s.name), bottom: 0 },
-    grid: { left: "3%", right: "4%", bottom: "15%", containLabel: true },
+    grid: { left: "3%", right: hasDualAxis ? "8%" : "4%", bottom: "15%", containLabel: true },
     xAxis: { type: "category", boundaryGap: false, data: xAxisData },
-    yAxis: { type: "value" },
+    yAxis: hasDualAxis
+      ? [
+          { type: "value", name: options.leftAxisName || "", axisLabel: { formatter: options.leftFormatter || "{value}" } },
+          { type: "value", name: options.rightAxisName || "", axisLabel: { formatter: options.rightFormatter || "{value}" } },
+        ]
+      : { type: "value" },
     series: series.map((s) => ({
       type: "line",
       name: s.name,
       data: s.data,
       smooth: true,
+      yAxisIndex: s.yAxisIndex || 0,
     })),
   }, true);
 }
@@ -762,12 +769,18 @@ function renderHostView(data) {
   renderLineChart(
     "trendChartContainer",
     [
-      { name: "净成交", data: trend.map((t) => t.netRevenue) },
-      { name: "ROI", data: trend.map((t) => t.netRevenueRoi) },
-      { name: "退款率", data: trend.map((t) => t.returnRate) },
+      { name: "净成交", data: trend.map((t) => t.netRevenue), yAxisIndex: 0 },
+      { name: "ROI", data: trend.map((t) => t.netRevenueRoi), yAxisIndex: 1 },
+      { name: "退款率", data: trend.map((t) => t.returnRate), yAxisIndex: 1 },
     ],
     dates,
-    { emptyText: "暂无趋势数据" }
+    {
+      emptyText: "暂无趋势数据",
+      leftAxisName: "净成交",
+      leftFormatter: (v) => `¥${(v / 1000).toFixed(1)}k`,
+      rightAxisName: "倍数 / %",
+      rightFormatter: (v) => v.toFixed(2),
+    }
   );
 
   $("hostSessionCount").textContent = `${sessions.length} 场`;
@@ -809,8 +822,6 @@ function buildHostParams(params, forAccount = false) {
   if (forAccount) {
     result.hostName = params.hostName;
     if (params.accountName) result.accountName = params.accountName;
-  } else {
-    result.hostName = params.hostName;
   }
   return result;
 }
