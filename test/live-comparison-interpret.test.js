@@ -194,6 +194,9 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
   assert.equal(liu.metrics.netRevenueRoi.value, 4);
   // Aggregate-level average order value uses aggregated netRevenue / dealPeople
   assert.equal(liu.metrics.averageOrderValue.value, 100);
+  // 每个分组携带原始 sheet 快照，供前端图表使用
+  assert.equal(liu.sheets.length, 2);
+  assert.ok(liu.sheets.every((s) => Number.isInteger(s.id)));
 });
 
 test("接播场次只读最终值，不做二次扣减", async () => {
