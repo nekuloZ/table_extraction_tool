@@ -22,7 +22,6 @@ const STAGES = [
   { key: "exposureCount", label: "曝光次数", kind: "counter" },
   { key: "cumulativeViewers", label: "累计观看", kind: "counter" },
   { key: "dealPeople", label: "成交人数", kind: "counter" },
-  { key: "netRevenue", label: "净成交金额", kind: "currency" },
 ];
 
 function computeRates(values) {
@@ -202,7 +201,7 @@ export default function FunnelChart({ groups, title = "转化漏斗" }) {
       </div>
       <div ref={chartRef} className="h-72 w-full" />
       <p className="mt-1 text-[10px] leading-relaxed text-ed-muted">
-        漏斗宽度以曝光次数为 100%。净成交金额展示相对首环节的变现价值占比。
+        漏斗宽度以曝光次数为 100%，展示曝光 → 观看 → 成交人数的转化留存。
       </p>
     </div>
   );
