@@ -622,6 +622,13 @@
   gap: 16px;
 }
 
+.groups-container[hidden],
+.data-table-container[hidden],
+.total-card[hidden],
+.insight-strip[hidden] {
+  display: none;
+}
+
 .data-table-container {
   overflow-x: auto;
   background: var(--ed-surface);
