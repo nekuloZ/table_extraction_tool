@@ -857,9 +857,35 @@ async function loadHostData() {
 
   const accountGroups = accountData.groups || [];
   const hostGroups = hostData.groups || [];
-  const hostGroup = hostGroups.find((g) => g.label === params.hostName) || null;
 
-  // Peer average across all hosts in the same range
+  // hostRace groups by host + room (label like "kimi · 水泵直播间"), aggregate all rooms for this host
+  const hostRelatedGroups = hostGroups.filter((g) => g.label.startsWith(`${params.hostName} ·`));
+  const hostGroup = (() => {
+    if (!hostRelatedGroups.length) return null;
+    const sum = (key) => hostRelatedGroups
+      .map((g) => g.metrics?.[key]?.value)
+      .filter(Number.isFinite)
+      .reduce((a, b) => a + b, 0);
+    const netRevenue = sum("netRevenue");
+    const liveRevenue = sum("liveRevenue");
+    const qianchuanSpend = sum("qianchuanSpend");
+    const refundAmount = sum("refundAmount");
+    const dealPeople = sum("dealPeople");
+    return {
+      metrics: {
+        netRevenue: { value: netRevenue },
+        liveRevenue: { value: liveRevenue },
+        qianchuanSpend: { value: qianchuanSpend },
+        refundAmount: { value: refundAmount },
+        dealPeople: { value: dealPeople },
+        netRevenueRoi: { value: qianchuanSpend ? netRevenue / qianchuanSpend : null },
+        returnRate: { value: liveRevenue ? refundAmount / liveRevenue : null },
+        averageOrderValue: { value: dealPeople ? netRevenue / dealPeople : null },
+      },
+    };
+  })();
+
+  // Peer average across all hosts (one row per host+room)
   const peerAverage = {};
   for (const key of ["netRevenue", "netRevenueRoi", "returnRate", "averageOrderValue"]) {
     const values = hostGroups
