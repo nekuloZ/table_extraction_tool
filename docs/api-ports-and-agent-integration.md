@@ -1,6 +1,6 @@
 # API 端口与 Agent 接入说明
 
-> 更新时间：2026-06-26
+> 更新时间：2026-06-27
 > 项目路径：`E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor`
 
 本文档说明外部 agent、脚本或其他客户端如何通过 HTTP API 获取本项目后端数据。这里的“接入”指作为 API client 调用后端服务，不是维护代码。
@@ -21,7 +21,17 @@
 - 外部 agent 只需要配置一个 `BASE_URL`，不要在代码里写死环境。
 - 避免占用常见端口 `3000`、`5000`、`5173`、`8080`。
 
-## 2. 健康检查
+## 2. 接口总览
+
+| 模块 | 路径前缀 | 主要能力 |
+|---|---|---|
+| 健康检查 | `/health` | 服务存活与依赖状态 |
+| 直播数据单 | `/api/live-data-sheets` | 查询、上传截图、确认、标记未开播、调整实际信息、接播设置 |
+| 排班 | `/api/schedules` | 直播间、主播字典、排班 CRUD、导入、复制 |
+| 历史快照 | `/api/snapshots` | 查询、上传、获取原图 |
+| 数据对比 | `/api/live-comparison` | 生成解读、分享日报 |
+
+## 3. 健康检查
 
 ```http
 GET /health
@@ -46,7 +56,7 @@ Invoke-RestMethod "$baseUrl/health"
 }
 ```
 
-## 3. 返回格式
+## 4. 返回格式
 
 业务 API 成功响应通常是：
 
@@ -66,9 +76,9 @@ Invoke-RestMethod "$baseUrl/health"
 - 再读取 `data` 或 `error`。
 - 日期统一使用 `YYYY-MM-DD`，业务日期按上海时区理解。
 
-## 4. Agent 最常用读取接口
+## 5. Agent 最常用读取接口
 
-### 4.1 获取某天直播数据单
+### 5.1 获取某天直播数据单
 
 日报、图表、主播对比主要从这个接口取数：
 
@@ -102,7 +112,7 @@ curl "http://127.0.0.1:27890/api/live-data-sheets?date=2026-06-24"
 - 当前没有实现 `GET /api/live-comparison/query`。
 - 如果要做日报分析，优先拉 `GET /api/live-data-sheets?date=...`，再在客户端侧聚合。
 
-### 4.2 获取单条直播数据单
+### 5.2 获取单条直播数据单
 
 ```http
 GET /api/live-data-sheets/:id
@@ -119,7 +129,33 @@ Invoke-RestMethod "$baseUrl/api/live-data-sheets/8"
 
 - 查看单个场次的 OCR、人工修正、接播扣减、最终指标。
 
-### 4.3 查询排班
+### 5.3 数据对比解读
+
+```http
+POST /api/live-comparison/interpret
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "template": "daily",
+  "params": { "date": "2026-06-24", "roomName": "一号直播间" },
+  "audience": "operator",
+  "options": { "includeRawSheets": false }
+}
+```
+
+`template` 可选值：`daily`、`hostRace`、`accountRace`、`weekOverWeek`。
+`audience` 可选值：`operator`、`manager`、`boss`。
+
+用途：
+
+- 按角色生成日报/主播对比/账号对比/周环比解读。
+- 返回结构化的事实分组、指标口径和原始数据单（可选）。
+
+### 5.4 查询排班
 
 ```http
 GET /api/schedules?date=YYYY-MM-DD
@@ -139,10 +175,11 @@ Invoke-RestMethod "$baseUrl/api/schedules/streamers"
 用途：
 
 - 获取当天排班。
+- 获取周排班。
 - 获取主播字典。
 - 获取直播间槽位。
 
-### 4.4 查询历史截图 / OCR 快照
+### 5.5 查询历史截图 / OCR 快照
 
 ```http
 GET /api/snapshots?date=YYYY-MM-DD
@@ -165,11 +202,11 @@ Invoke-RestMethod "$baseUrl/api/snapshots/1"
 - 查看 OCR 原文和指标解析结果。
 - 获取原始截图。
 
-## 5. 写入接口
+## 6. 写入接口
 
 外部 agent 默认应先只读接入。确实需要写入时，必须明确调用目的。
 
-### 5.1 上传直播数据截图
+### 6.1 上传直播数据截图
 
 ```http
 POST /api/live-data-sheets/:id/upload
@@ -184,7 +221,7 @@ field: image
 - 大小由 `MAX_UPLOAD_MB` 控制，默认 8 MB。
 - 上传限流由 `UPLOAD_RATE_LIMIT` 控制，默认每小时 30 次。
 
-### 5.2 保存人工确认数据
+### 6.2 保存人工确认数据
 
 ```http
 POST /api/live-data-sheets/:id/confirm
@@ -198,6 +235,7 @@ $baseUrl = "http://127.0.0.1:27890"
 $body = @{
   manualOverrides = @{
     liveRevenue = 1200
+    netRevenue = 900
   }
 } | ConvertTo-Json -Depth 10
 
@@ -207,7 +245,172 @@ Invoke-RestMethod "$baseUrl/api/live-data-sheets/8/confirm" `
   -Body $body
 ```
 
-### 5.3 生成 / 分享日报图
+说明：
+
+- `netRevenue`（净成交金额）必填。
+- 确认后会自动重算下游接播数据单。
+
+### 6.3 标记未开播
+
+```http
+POST /api/live-data-sheets/:id/not-started
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "reason": "主播请假",
+  "notes": "已通知运营"
+}
+```
+
+说明：
+
+- `reason` 必填。
+- 标记后会自动重算下游接播数据单。
+
+### 6.4 调整数据单实际信息
+
+```http
+PATCH /api/live-data-sheets/:id/context
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "roomName": "一号直播间",
+  "hostName": "主播A",
+  "accountName": "大号",
+  "operatorName": "运营B",
+  "productName": "产品C",
+  "startMinute": 600,
+  "endMinute": 720,
+  "notes": ""
+}
+```
+
+说明：
+
+- 用于修正直播间、主播、账号、运营、产品、时段等基础信息。
+- 修改后会自动重算下游接播数据单。
+
+### 6.5 修改接播设置
+
+```http
+PATCH /api/live-data-sheets/:id/continuation
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "mode": "manual_yes",
+  "predecessorSheetId": 7
+}
+```
+
+`mode` 可选值：
+
+- `auto`：自动寻找前序接播数据单。
+- `manual_yes`：手动指定前序数据单，必须传 `predecessorSheetId`。
+- `manual_no`：不接播。
+
+### 6.6 上传独立历史截图
+
+```http
+POST /api/snapshots
+Content-Type: multipart/form-data
+field: image
+```
+
+用途：
+
+- 不关联具体数据单，直接上传一张截图生成 OCR 快照。
+- 与 `POST /api/live-data-sheets/:id/upload` 不同，后者会把快照绑定到数据单。
+
+限制与 6.1 相同。
+
+### 6.7 排班管理接口
+
+外部 agent 默认只读；写入排班需明确目的。
+
+#### 直播间槽位
+
+```http
+GET /api/schedules/rooms
+PUT /api/schedules/rooms/:slot
+```
+
+`PUT` 请求体：
+
+```json
+{ "name": "水泵直播间" }
+```
+
+#### 主播字典
+
+```http
+GET /api/schedules/streamers
+POST /api/schedules/streamers
+PUT /api/schedules/streamers/:id
+DELETE /api/schedules/streamers/:id
+```
+
+`POST/PUT` 请求体：
+
+```json
+{
+  "name": "妮妮",
+  "isActive": true
+}
+```
+
+#### 排班条目 CRUD
+
+```http
+GET /api/schedules?date=YYYY-MM-DD
+POST /api/schedules
+PUT /api/schedules/:id
+DELETE /api/schedules/:id
+```
+
+`POST/PUT` 请求体：
+
+```json
+{
+  "scheduleDate": "2026-06-24",
+  "roomName": "水泵直播间",
+  "hostNames": ["妮妮"],
+  "accountName": "小号",
+  "operatorName": "运营A",
+  "startMinute": 600,
+  "endMinute": 720,
+  "notes": ""
+}
+```
+
+#### 排班导入与复制
+
+```http
+POST /api/schedules/preview-text
+POST /api/schedules/preview-file
+POST /api/schedules/import
+POST /api/schedules/copy-day
+POST /api/schedules/copy-week
+```
+
+- `preview-text`：粘贴文本预览可导入排班。
+- `preview-file`：上传 Excel 预览可导入排班，字段名 `file`。
+- `import`：确认导入预览结果。
+- `copy-day`：复制整日前一天排班到目标日期。
+- `copy-week`：复制上一周到目标周。
+
+### 6.8 生成 / 分享日报图
 
 ```http
 POST /api/live-comparison/share
@@ -237,7 +440,7 @@ Content-Type: application/json
 - `params` 必填，且必须是对象。
 - `target` 可选；是否发送飞书取决于后端服务配置和请求参数。
 
-## 6. 本机访问 VPS 预览
+## 7. 本机访问 VPS 预览
 
 如果本机不能直接访问 VPS 内部端口，用 SSH 隧道：
 
@@ -265,7 +468,7 @@ http://127.0.0.1:27910/api/live-data-sheets?date=2026-06-24
 Invoke-RestMethod http://127.0.0.1:27910/health
 ```
 
-## 7. Agent 接入最小配置
+## 8. Agent 接入最小配置
 
 给外部 agent 这段即可：
 
@@ -275,9 +478,13 @@ Invoke-RestMethod http://127.0.0.1:27910/health
 BASE_URL=http://127.0.0.1:27890
 健康检查：GET /health
 日报数据：GET /api/live-data-sheets?date=YYYY-MM-DD
+单条数据单：GET /api/live-data-sheets/:id
 排班数据：GET /api/schedules?date=YYYY-MM-DD
+周排班：GET /api/schedules/week?start=YYYY-MM-DD&room=直播间名称
 主播列表：GET /api/schedules/streamers
+直播间槽位：GET /api/schedules/rooms
 历史快照：GET /api/snapshots?date=YYYY-MM-DD
+数据对比：POST /api/live-comparison/interpret
 日报分享：POST /api/live-comparison/share
 
 所有成功响应优先读取 JSON 的 data 字段。
@@ -297,7 +504,7 @@ BASE_URL=http://127.0.0.1:27910
 BASE_URL=http://159.75.92.235:27890
 ```
 
-## 8. 正式部署与安全边界
+## 9. 正式部署与安全边界
 
 正式部署按 `docs/deployment.md`，不要用预览流程替代生产发布。
 
