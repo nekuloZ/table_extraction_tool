@@ -36,7 +36,8 @@ export function Sidebar({ open, onClose }) {
         className={cn(
           "fixed left-0 top-0 z-50 h-screen w-60 shrink-0 border-r border-ed-border bg-ed-surface flex flex-col",
           "transition-transform duration-200 ease-out",
-          "-translate-x-full md:translate-x-0 md:static md:block"
+          open ? "translate-x-0" : "-translate-x-full",
+          "md:translate-x-0 md:static md:block"
         )}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-ed-border">
