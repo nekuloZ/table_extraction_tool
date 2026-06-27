@@ -47,6 +47,81 @@ function minutesToTime(minutes) {
   return `${pad2(h)}:${pad2(m)}`;
 }
 
+function firstFinite(values, ...keys) {
+  for (const key of keys) {
+    const v = values[key];
+    if (Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
+function ratio(numerator, denominator) {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) {
+    return null;
+  }
+  return (numerator / denominator) * 100;
+}
+
+function deriveCanonicalMetrics(m, durationHours) {
+  // 去重：同一业务概念在直播/千川两个来源中只取一个，优先千川，缺失时回退到直播
+  const gmv = firstFinite(m, "qianchuanGmv", "liveRevenue");
+  const viewers = firstFinite(m, "qianchuanViewers", "cumulativeViewers");
+  const exposureCount = firstFinite(m, "qianchuanExposureCount", "exposureCount");
+  const dealPeople = firstFinite(m, "dealPeople");
+  const dealItems = firstFinite(m, "dealItems", "qianchuanTotalDealOrders");
+  const refundAmount = firstFinite(m, "refundAmount", "qianchuanLiveRefundAmount", "qianchuanRefundAmount1h");
+  const spend = firstFinite(m, "qianchuanSpend");
+  const netRevenue = firstFinite(m, "qianchuanNetRevenue");
+
+  return {
+    gmv,
+    viewers,
+    exposureCount,
+    dealPeople,
+    dealItems,
+    refundAmount,
+    spend,
+    netRevenue,
+    // 基于去重后的基础指标重新计算核心比率，避免直播/千川混用导致口径不一致
+    paymentRoi: firstFinite(m, "qianchuanPaymentRoi", "paymentRoi"),
+    netRevenueRoi: firstFinite(m, "qianchuanNetRevenueRoi"),
+    gpm: gmv && viewers ? (gmv / viewers) * 1000 : null,
+    gmvAverageOrderValue: gmv && dealPeople ? gmv / dealPeople : null,
+    returnRate: ratio(refundAmount, gmv),
+    viewConversionRate: ratio(dealPeople, viewers),
+    exposureEntryRate: ratio(viewers, exposureCount),
+    productExposure: firstFinite(m, "qianchuanProductExposure"),
+    productClicks: firstFinite(m, "qianchuanProductClicks"),
+    productClickRate: firstFinite(m, "qianchuanProductClickRate"),
+    newFans: firstFinite(m, "qianchuanNewFans"),
+    fanConversionRate: firstFinite(m, "qianchuanFanConversionRate"),
+    comments: firstFinite(m, "qianchuanComments"),
+    shares: firstFinite(m, "qianchuanShares"),
+    shareRate: firstFinite(m, "qianchuanShareRate"),
+    tips: firstFinite(m, "qianchuanTips"),
+    likesRate: firstFinite(m, "qianchuanLikesRate"),
+    onlineViewers: firstFinite(m, "qianchuanOnlineViewers"),
+    avgStayDuration: firstFinite(m, "qianchuanAvgStayDuration"),
+    couponAmount: firstFinite(m, "qianchuanCouponAmount"),
+    platformSubsidy: firstFinite(m, "qianchuanPlatformSubsidy"),
+    preSaleEstimate: firstFinite(m, "qianchuanPreSaleEstimate"),
+    totalPaidAmount: firstFinite(m, "qianchuanTotalPaidAmount"),
+    netPaidAmount: firstFinite(m, "qianchuanNetPaidAmount"),
+    netDealOrders: firstFinite(m, "qianchuanNetDealOrders"),
+    totalOrderCost: firstFinite(m, "qianchuanTotalOrderCost"),
+    netOrderCost: firstFinite(m, "qianchuanNetOrderCost"),
+    netRevenueSettlementRate: firstFinite(m, "qianchuanNetRevenueSettlementRate"),
+    netOrderSettlementRate: firstFinite(m, "qianchuanNetOrderSettlementRate"),
+    hourlyExposure: exposureCount && durationHours ? exposureCount / durationHours : null,
+    hourlyViewers: viewers && durationHours ? viewers / durationHours : null,
+    hourlyOrders: dealItems && durationHours ? dealItems / durationHours : null,
+    hourlyOrderPeople: dealPeople && durationHours ? dealPeople / durationHours : null,
+    hourlyGmv: gmv && durationHours ? gmv / durationHours : null,
+    hourlySpend: spend && durationHours ? spend / durationHours : null,
+    revenuePerThousandViews: gmv && viewers ? (gmv / viewers) * 1000 : null,
+  };
+}
+
 export function adaptInterpretGroup(group) {
   const sheets = group.sheets || [];
   const roomName = group.roomName || (sheets[0] && sheets[0].roomName) || "";
@@ -60,7 +135,13 @@ export function adaptInterpretGroup(group) {
     timeRange = `${minutesToTime(startMinute)} - ${minutesToTime(endMinute)}`;
   }
 
-  const adapted = {
+  const durationHours = group.totalDurationMinutes ? group.totalDurationMinutes / 60 : 0;
+  const rawMetrics = {};
+  for (const [key, metric] of Object.entries(group.metrics || {})) {
+    rawMetrics[key] = metric.value;
+  }
+
+  return {
     key: group.id,
     label: group.label,
     roomName,
@@ -71,11 +152,9 @@ export function adaptInterpretGroup(group) {
     type: group.type,
     flags: group.flags || [],
     sheets,
-    durationHours: group.totalDurationMinutes ? group.totalDurationMinutes / 60 : 0,
+    durationHours,
     sheetCount: group.sheetCount,
+    ...rawMetrics,
+    ...deriveCanonicalMetrics(rawMetrics, durationHours),
   };
-  for (const [key, metric] of Object.entries(group.metrics || {})) {
-    adapted[key] = metric.value;
-  }
-  return adapted;
 }

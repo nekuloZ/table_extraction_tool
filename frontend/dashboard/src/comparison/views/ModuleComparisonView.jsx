@@ -62,10 +62,9 @@ export default function ModuleComparisonView({ data }) {
     return groups.filter((g) => g.roomName === activeRoom);
   }, [groups, activeRoom, rooms.length]);
 
-  const [baseSort, handleBaseSort] = useSort("hostName");
-  const [revenueSort, handleRevenueSort] = useSort("liveRevenue");
-  const [trafficSort, handleTrafficSort] = useSort("cumulativeViewers");
-  const [spendSort, handleSpendSort] = useSort("qianchuanSpend");
+  const [revenueSort, handleRevenueSort] = useSort("gmv");
+  const [trafficSort, handleTrafficSort] = useSort("viewers");
+  const [spendSort, handleSpendSort] = useSort("spend");
 
   const commonColumns = [
     { key: "hostName", label: "主播" },
@@ -81,69 +80,54 @@ export default function ModuleComparisonView({ data }) {
 
   const revenueColumns = [
     ...commonColumns,
-    metricColumn("liveRevenue", "GMV", "currency"),
-    metricColumn("qianchuanGmv", "整体成交金额", "currency"),
-    metricColumn("qianchuanNetRevenue", "净成交金额", "currency"),
+    metricColumn("gmv", "成交金额", "currency"),
     metricColumn("dealPeople", "成交人数", "counter"),
     metricColumn("dealItems", "成交件数", "counter"),
-    metricColumn("qianchuanTotalDealOrders", "整体成交订单", "counter"),
-    metricColumn("qianchuanNetDealOrders", "净成交订单", "counter"),
     metricColumn("gmvAverageOrderValue", "客单价", "currency"),
-    metricColumn("qianchuanAverageOrderValue", "整体客单价", "currency"),
-    metricColumn("qianchuanNetAverageOrderValue", "净客单价", "currency"),
-    metricColumn("qianchuanNetOrderAverageValue", "净成交客单价", "currency"),
     metricColumn("refundAmount", "退款金额", "currency"),
-    metricColumn("qianchuanRefundAmount1h", "1h 退款金额", "currency"),
-    metricColumn("qianchuanLiveRefundAmount", "直播间退款金额", "currency"),
-    metricColumn("qianchuanRefundOrders1h", "1h 退款订单", "counter"),
     metricColumn("returnRate", "退款率", "ratio"),
-    metricColumn("qianchuanRefundRate1h", "1h 退款率", "ratio"),
-    metricColumn("qianchuanLiveRefundRate", "直播间退款率", "ratio"),
     metricColumn("paymentRoi", "支付 ROI", "multiple"),
-    metricColumn("qianchuanPaymentRoi", "整体支付 ROI", "multiple"),
-    metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple"),
-    metricColumn("qianchuanGpm", "GPM", "currency"),
+    metricColumn("netRevenueRoi", "净成交 ROI", "multiple"),
+    metricColumn("gpm", "GPM", "currency"),
     metricColumn("revenuePerThousandViews", "千次观看成交", "currency"),
   ];
 
   const trafficColumns = [
     ...commonColumns,
     metricColumn("exposureCount", "曝光次数", "counter"),
-    metricColumn("qianchuanExposureCount", "整体曝光次数", "counter"),
-    metricColumn("cumulativeViewers", "累计观看人数", "counter"),
-    metricColumn("qianchuanViewers", "整体观看人数", "counter"),
-    metricColumn("qianchuanOnlineViewers", "实时在线人数", "counter"),
+    metricColumn("viewers", "观看人数", "counter"),
     metricColumn("exposureEntryRate", "进入率", "ratio"),
-    metricColumn("qianchuanExposureViewRate", "曝光观看率", "ratio"),
     metricColumn("viewConversionRate", "成交转化率", "ratio"),
-    metricColumn("qianchuanViewConversionRate", "整体观看成交转化率", "ratio"),
-    metricColumn("qianchuanProductExposure", "商品曝光次数", "counter"),
-    metricColumn("qianchuanProductClicks", "商品点击次数", "counter"),
-    metricColumn("qianchuanProductClickRate", "商品点击率", "ratio"),
-    metricColumn("qianchuanNewFans", "新增粉丝", "counter"),
-    metricColumn("qianchuanFanConversionRate", "粉丝新增率", "ratio"),
-    metricColumn("qianchuanComments", "评论次数", "counter"),
-    metricColumn("qianchuanShares", "分享次数", "counter"),
-    metricColumn("qianchuanShareRate", "分享率", "ratio"),
-    metricColumn("qianchuanTips", "打赏次数", "counter"),
-    metricColumn("qianchuanLikesRate", "点赞率", "ratio"),
-    metricColumn("qianchuanAvgStayDuration", "平均停留时长", "counter"),
+    metricColumn("productExposure", "商品曝光次数", "counter"),
+    metricColumn("productClicks", "商品点击次数", "counter"),
+    metricColumn("productClickRate", "商品点击率", "ratio"),
+    metricColumn("newFans", "新增粉丝", "counter"),
+    metricColumn("fanConversionRate", "粉丝新增率", "ratio"),
+    metricColumn("comments", "评论次数", "counter"),
+    metricColumn("shares", "分享次数", "counter"),
+    metricColumn("shareRate", "分享率", "ratio"),
+    metricColumn("tips", "打赏次数", "counter"),
+    metricColumn("likesRate", "点赞率", "ratio"),
+    metricColumn("onlineViewers", "实时在线人数", "counter"),
+    metricColumn("avgStayDuration", "平均停留时长", "counter"),
     metricColumn("hourlyExposure", "每小时曝光", "counter"),
     metricColumn("hourlyViewers", "每小时观看", "counter"),
   ];
 
   const spendColumns = [
     ...commonColumns,
-    metricColumn("qianchuanSpend", "千川消耗", "currency"),
-    metricColumn("qianchuanTotalOrderCost", "整体订单成本", "currency"),
-    metricColumn("qianchuanNetOrderCost", "净订单成本", "currency"),
-    metricColumn("qianchuanCouponAmount", "优惠券金额", "currency"),
-    metricColumn("qianchuanPlatformSubsidy", "平台补贴", "currency"),
-    metricColumn("qianchuanPreSaleEstimate", "预售预估金额", "currency"),
-    metricColumn("qianchuanTotalPaidAmount", "用户实付金额", "currency"),
-    metricColumn("qianchuanNetPaidAmount", "用户实付净金额", "currency"),
-    metricColumn("qianchuanNetRevenueSettlementRate", "净金额结算率", "ratio"),
-    metricColumn("qianchuanNetOrderSettlementRate", "净订单结算率", "ratio"),
+    metricColumn("spend", "千川消耗", "currency"),
+    metricColumn("totalOrderCost", "整体订单成本", "currency"),
+    metricColumn("netOrderCost", "净订单成本", "currency"),
+    metricColumn("couponAmount", "优惠券金额", "currency"),
+    metricColumn("platformSubsidy", "平台补贴", "currency"),
+    metricColumn("preSaleEstimate", "预售预估金额", "currency"),
+    metricColumn("totalPaidAmount", "用户实付金额", "currency"),
+    metricColumn("netPaidAmount", "用户实付净金额", "currency"),
+    metricColumn("netRevenue", "净成交金额", "currency"),
+    metricColumn("netDealOrders", "净成交订单", "counter"),
+    metricColumn("netRevenueSettlementRate", "净金额结算率", "ratio"),
+    metricColumn("netOrderSettlementRate", "净订单结算率", "ratio"),
     metricColumn("hourlyGmv", "每小时 GMV", "currency"),
     metricColumn("hourlySpend", "每小时消耗", "currency"),
   ];
@@ -183,16 +167,6 @@ export default function ModuleComparisonView({ data }) {
           </div>
         </div>
       )}
-
-      <Section
-        title="基础信息"
-        subtitle="主播、账号、场次与排班时间段"
-        columns={commonColumns}
-        rows={filteredGroups}
-        sortKey={baseSort.key}
-        sortDirection={baseSort.direction}
-        onSort={handleBaseSort}
-      />
 
       <Section
         title="成交与收入"
