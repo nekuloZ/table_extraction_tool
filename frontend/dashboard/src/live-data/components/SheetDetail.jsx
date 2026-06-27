@@ -74,7 +74,7 @@ export function SheetDetail({
   };
 
   return (
-    <section className="flex-1 flex flex-col min-w-0 h-full overflow-auto">
+    <section className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
       <div className="p-6 border-b border-ed-border bg-white/50">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -150,7 +150,7 @@ export function SheetDetail({
         </div>
       )}
 
-      <div className="flex-1 p-6 space-y-6 min-h-0">
+      <div className="flex-1 overflow-auto p-6 space-y-6 min-h-0">
         <section>
           <div className="flex items-center gap-2 mb-3">
             <span className="flex items-center justify-center w-6 h-6 rounded bg-ed-primary text-white text-xs font-bold">

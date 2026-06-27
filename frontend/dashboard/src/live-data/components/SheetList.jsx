@@ -74,13 +74,13 @@ export function SheetList({
         </div>
       </div>
 
-      <div className="p-4 border-b border-ed-border space-y-3">
-        <label className="block text-sm">
+      <div className="p-4 border-b border-ed-border grid grid-cols-2 gap-3">
+        <label className="block text-sm min-w-0">
           <span className="block text-xs text-ed-muted mb-1">主播</span>
           <select
             value={hostFilter}
             onChange={(e) => setHostFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+            className="w-full rounded-md border border-ed-border bg-white px-2.5 py-2 text-sm outline-none focus:border-ed-primary"
           >
             <option value="">全部主播</option>
             {hosts.map((host) => (
@@ -90,12 +90,12 @@ export function SheetList({
             ))}
           </select>
         </label>
-        <label className="block text-sm">
+        <label className="block text-sm min-w-0">
           <span className="block text-xs text-ed-muted mb-1">状态</span>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+            className="w-full rounded-md border border-ed-border bg-white px-2.5 py-2 text-sm outline-none focus:border-ed-primary"
           >
             <option value="">全部状态</option>
             <option value="pending">待上传</option>
