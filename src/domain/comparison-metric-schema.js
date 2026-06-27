@@ -18,6 +18,18 @@ const ADDITIVE_METRIC_KEYS = new Set([
   "qianchuanExposureCount",
   "qianchuanGmv",
   "qianchuanTotalDealOrders",
+  "qianchuanTotalPaidAmount",
+  "qianchuanNetPaidAmount",
+  "qianchuanLiveRefundAmount",
+  "qianchuanProductExposure",
+  "qianchuanProductClicks",
+  "qianchuanNewFans",
+  "qianchuanComments",
+  "qianchuanShares",
+  "qianchuanTips",
+  "qianchuanCouponAmount",
+  "qianchuanPlatformSubsidy",
+  "qianchuanPreSaleEstimate",
 ]);
 
 const HIGHER_IS_BETTER_MAP = {
@@ -51,6 +63,13 @@ const HIGHER_IS_BETTER_MAP = {
   qianchuanNetRevenueRoi: true,
   qianchuanGpm: true,
   qianchuanRefundRate1h: false,
+  qianchuanLiveRefundRate: false,
+  qianchuanExposureViewRate: true,
+  qianchuanViewConversionRate: true,
+  qianchuanProductClickRate: true,
+  qianchuanFanConversionRate: true,
+  qianchuanShareRate: true,
+  qianchuanNetOrderAverageValue: true,
 };
 
 const FORMULA_MAP = {
@@ -70,6 +89,13 @@ const FORMULA_MAP = {
   qianchuanNetRevenueRoi: "净成交金额 / 千川消耗",
   qianchuanGpm: "整体成交金额 / 直播间整体观看人数 × 1000",
   qianchuanRefundRate1h: "1小时内退款金额 / 整体成交金额 × 100%",
+  qianchuanLiveRefundRate: "直播间退款金额 / 整体成交金额 × 100%",
+  qianchuanExposureViewRate: "直播间整体观看人数 / 直播间整体曝光次数 × 100%",
+  qianchuanViewConversionRate: "成交人数 / 直播间整体观看人数 × 100%",
+  qianchuanProductClickRate: "直播间商品点击次数 / 直播间商品曝光次数 × 100%",
+  qianchuanFanConversionRate: "直播间整体新增粉丝数 / 直播间整体观看人数 × 100%",
+  qianchuanShareRate: "分享次数 / 直播间整体观看人数 × 100%",
+  qianchuanNetOrderAverageValue: "净成交金额 / 净成交订单数",
 };
 
 const DESCRIPTION_MAP = {
@@ -103,6 +129,13 @@ const DESCRIPTION_MAP = {
   qianchuanNetRevenueRoi: "净成交金额与千川消耗的比值",
   qianchuanGpm: "每 1000 次观看带来的整体成交金额",
   qianchuanRefundRate1h: "1小时内退款金额占整体成交金额的比例",
+  qianchuanLiveRefundRate: "直播间退款金额占整体成交金额的比例",
+  qianchuanExposureViewRate: "直播间曝光用户进入直播间的比例",
+  qianchuanViewConversionRate: "直播间观看用户转化为成交用户的比例",
+  qianchuanProductClickRate: "直播间商品曝光用户点击商品的比例",
+  qianchuanFanConversionRate: "直播间观看用户转化为粉丝的比例",
+  qianchuanShareRate: "直播间观看用户分享的比例",
+  qianchuanNetOrderAverageValue: "净成交金额口径客单价",
 };
 
 function isAdditiveMetric(key) {
