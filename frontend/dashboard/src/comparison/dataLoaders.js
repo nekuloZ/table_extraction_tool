@@ -71,7 +71,7 @@ export async function loadBossData(params) {
 }
 
 export async function loadOperatorData(params) {
-  return fetchInterpret("hostRace", buildOperatorParams(params), "operator");
+  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
 }
 
 export async function loadHostData(params) {

@@ -1,4 +1,7 @@
 const { METRIC_DEFINITION_MAP } = require("./metric-definitions");
+const {
+  QIANCHUAN_METRIC_DEFINITION_MAP,
+} = require("./qianchuan-metric-definitions");
 
 const ADDITIVE_METRIC_KEYS = new Set([
   "liveRevenue",
@@ -8,6 +11,13 @@ const ADDITIVE_METRIC_KEYS = new Set([
   "refundAmount",
   "cumulativeViewers",
   "exposureCount",
+  "qianchuanNetRevenue",
+  "qianchuanNetDealOrders",
+  "qianchuanRefundAmount1h",
+  "qianchuanViewers",
+  "qianchuanExposureCount",
+  "qianchuanGmv",
+  "qianchuanTotalDealOrders",
 ]);
 
 const HIGHER_IS_BETTER_MAP = {
@@ -30,6 +40,17 @@ const HIGHER_IS_BETTER_MAP = {
   hourlyOrderPeople: true,
   hourlyGmv: true,
   hourlySpend: null,
+  qianchuanNetRevenue: true,
+  qianchuanNetDealOrders: true,
+  qianchuanRefundAmount1h: false,
+  qianchuanViewers: true,
+  qianchuanExposureCount: true,
+  qianchuanGmv: true,
+  qianchuanTotalDealOrders: true,
+  qianchuanPaymentRoi: true,
+  qianchuanNetRevenueRoi: true,
+  qianchuanGpm: true,
+  qianchuanRefundRate1h: false,
 };
 
 const FORMULA_MAP = {
@@ -45,6 +66,10 @@ const FORMULA_MAP = {
   hourlyOrderPeople: "成交人数 / 直播时长（小时）",
   hourlyGmv: "直播间成交金额 / 直播时长（小时）",
   hourlySpend: "千川消耗 / 直播时长（小时）",
+  qianchuanPaymentRoi: "整体成交金额 / 千川消耗",
+  qianchuanNetRevenueRoi: "净成交金额 / 千川消耗",
+  qianchuanGpm: "整体成交金额 / 直播间整体观看人数 × 1000",
+  qianchuanRefundRate1h: "1小时内退款金额 / 整体成交金额 × 100%",
 };
 
 const DESCRIPTION_MAP = {
@@ -67,6 +92,17 @@ const DESCRIPTION_MAP = {
   hourlyOrderPeople: "平均每小时成交人数",
   hourlyGmv: "平均每小时 GMV",
   hourlySpend: "平均每小时千川消耗",
+  qianchuanNetRevenue: "千川净成交金额",
+  qianchuanNetDealOrders: "千川净成交订单数",
+  qianchuanRefundAmount1h: "1小时内退款金额",
+  qianchuanViewers: "直播间整体观看人数",
+  qianchuanExposureCount: "直播间整体曝光次数",
+  qianchuanGmv: "千川整体成交金额",
+  qianchuanTotalDealOrders: "千川整体成交订单数",
+  qianchuanPaymentRoi: "整体成交金额与千川消耗的比值",
+  qianchuanNetRevenueRoi: "净成交金额与千川消耗的比值",
+  qianchuanGpm: "每 1000 次观看带来的整体成交金额",
+  qianchuanRefundRate1h: "1小时内退款金额占整体成交金额的比例",
 };
 
 function isAdditiveMetric(key) {
@@ -74,12 +110,14 @@ function isAdditiveMetric(key) {
 }
 
 function metricUnit(key) {
-  const definition = METRIC_DEFINITION_MAP[key];
+  const definition =
+    METRIC_DEFINITION_MAP[key] || QIANCHUAN_METRIC_DEFINITION_MAP[key];
   return definition?.kind || "counter";
 }
 
 function metricSchema(key) {
-  const definition = METRIC_DEFINITION_MAP[key];
+  const definition =
+    METRIC_DEFINITION_MAP[key] || QIANCHUAN_METRIC_DEFINITION_MAP[key];
   if (!definition) return null;
 
   return {
@@ -89,7 +127,7 @@ function metricSchema(key) {
     unit: definition.kind || "counter",
     higherIsBetter: HIGHER_IS_BETTER_MAP[key] ?? null,
     additive: isAdditiveMetric(key),
-    module: definition.module || "unknown",
+    module: definition.module || "qianchuan",
     description: DESCRIPTION_MAP[key] || definition.label || key,
   };
 }

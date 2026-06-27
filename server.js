@@ -79,7 +79,8 @@ async function start() {
     publicDir: path.resolve(__dirname, "public"),
   });
   const liveComparisonInterpretService = createLiveComparisonInterpretService({
-    repository: database.liveDataSheetRepository,
+    liveRepository: database.liveDataSheetRepository,
+    qianchuanRepository: database.qianchuanDataSheetRepository,
   });
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,

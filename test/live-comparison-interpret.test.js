@@ -475,11 +475,130 @@ test("comparison-metric-schema 正确定义可加指标和元数据", () => {
   assert.equal(schema.paymentRoi.additive, false);
 });
 
-test("TEMPLATE_CONFIG 包含四种模板", () => {
+test("TEMPLATE_CONFIG 包含五种模板", () => {
   assert.ok(TEMPLATE_CONFIG.daily);
   assert.ok(TEMPLATE_CONFIG.hostRace);
   assert.ok(TEMPLATE_CONFIG.accountRace);
   assert.ok(TEMPLATE_CONFIG.weekOverWeek);
+  assert.ok(TEMPLATE_CONFIG.qianchuanOperator);
   assert.equal(TEMPLATE_CONFIG.daily.showTotalCard, true);
   assert.equal(TEMPLATE_CONFIG.hostRace.showTotalCard, false);
+});
+
+test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 10000 }),
+      }),
+      sheet({
+        id: 2,
+        host_name: "张三",
+        schedule_entry_id: 102,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 5000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 11,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        live_data_sheet_id: 1,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 2000,
+          qianchuanNetRevenue: 8000,
+          qianchuanRefundAmount1h: 500,
+          qianchuanViewers: 2000,
+        }),
+      }),
+      sheet({
+        id: 12,
+        host_name: "张三",
+        schedule_entry_id: 102,
+        live_data_sheet_id: 2,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 1000,
+          qianchuanNetRevenue: 3500,
+          qianchuanRefundAmount1h: 200,
+          qianchuanViewers: 1000,
+        }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+  });
+
+  assert.equal(result.metadata.template, "qianchuanOperator");
+  assert.equal(result.groups.length, 2);
+
+  const liu = result.groups.find((g) => g.label === "刘洋");
+  assert.equal(liu.metrics.liveRevenue.value, 10000);
+  assert.equal(liu.metrics.qianchuanSpend.value, 2000);
+  assert.equal(liu.metrics.qianchuanPaymentRoi.value, 5);
+  assert.equal(liu.metrics.qianchuanNetRevenueRoi.value, 4);
+  assert.equal(liu.metrics.qianchuanGpm.value, 5000);
+  assert.equal(liu.metrics.qianchuanRefundRate1h.value, 5);
+
+  assert.equal(result.summary.liveRevenue, 15000);
+  assert.equal(result.summary.qianchuanSpend, 3000);
+  assert.equal(result.summary.qianchuanPaymentRoi, 5);
+
+  assert.ok(Array.isArray(result.dailyTrends));
+  assert.equal(result.dailyTrends.length, 1);
+  assert.equal(result.dailyTrends[0].gmv, 15000);
+});
+
+test("qianchuanOperator 忽略未完成的千川数据单", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 10000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 11,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        live_data_sheet_id: 1,
+        status: "needs_review",
+        final_metrics: metrics({ qianchuanSpend: 2000 }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+  });
+
+  assert.equal(result.groups.length, 0);
 });

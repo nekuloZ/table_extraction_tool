@@ -43,6 +43,12 @@ const TEMPLATE_CONFIG = {
     showTotalCard: false,
     dateMode: "weekOverWeek",
   },
+  qianchuanOperator: {
+    groupBy: "hostName",
+    sortBy: "qianchuanPaymentRoi",
+    showTotalCard: true,
+    dateMode: "range",
+  },
 };
 
 const AUDIENCES = new Set(["boss", "operator", "host"]);
@@ -97,10 +103,85 @@ function getActiveMetrics(sheet) {
   return result;
 }
 
-function isInterpretableSheet(sheet) {
+const QIANCHUAN_BASE_METRIC_KEYS = [
+  "liveRevenue",
+  "qianchuanSpend",
+  "qianchuanNetRevenue",
+  "qianchuanNetDealOrders",
+  "qianchuanRefundAmount1h",
+  "qianchuanViewers",
+  "qianchuanExposureCount",
+  "qianchuanGmv",
+  "qianchuanTotalDealOrders",
+];
+
+function getQianchuanActiveMetrics(sheet) {
+  const finalMetrics = getField(sheet, "final_metrics", "finalMetrics") || {};
+  const normalizedMetrics =
+    getField(sheet, "normalized_metrics", "normalizedMetrics") || {};
+
+  const result = {};
+  for (const key of QIANCHUAN_BASE_METRIC_KEYS) {
+    for (const source of [finalMetrics, normalizedMetrics]) {
+      const value = numericValue(source[key]?.value);
+      if (Number.isFinite(value)) {
+        result[key] = { value };
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+function joinLiveAndQianchuanSheets(liveSheets, qianchuanSheets) {
+  const qianchuanByScheduleId = new Map();
+  const qianchuanByLiveSheetId = new Map();
+
+  for (const sheet of qianchuanSheets) {
+    const status = String(getField(sheet, "status", "status") || "");
+    if (status !== "completed") continue;
+    const scheduleId = getField(sheet, "schedule_entry_id", "scheduleEntryId");
+    const liveSheetId = getField(sheet, "live_data_sheet_id", "liveDataSheetId");
+    if (Number.isInteger(scheduleId) && scheduleId > 0) {
+      qianchuanByScheduleId.set(Number(scheduleId), sheet);
+    }
+    if (Number.isInteger(liveSheetId) && liveSheetId > 0) {
+      qianchuanByLiveSheetId.set(Number(liveSheetId), sheet);
+    }
+  }
+
+  const joined = [];
+  for (const liveSheet of liveSheets) {
+    const scheduleId = getField(liveSheet, "schedule_entry_id", "scheduleEntryId");
+    const liveSheetId = getField(liveSheet, "id");
+    const qianchuanSheet =
+      (Number.isInteger(liveSheetId) && qianchuanByLiveSheetId.get(Number(liveSheetId))) ||
+      (Number.isInteger(scheduleId) && scheduleId > 0 && qianchuanByScheduleId.get(Number(scheduleId))) ||
+      null;
+
+    const qianchuanMetrics = qianchuanSheet
+      ? getQianchuanActiveMetrics(qianchuanSheet)
+      : {};
+    const liveMetrics = getActiveMetrics(liveSheet);
+
+    joined.push({
+      ...liveSheet,
+      final_metrics: { ...(liveSheet.final_metrics || {}), ...(qianchuanSheet?.final_metrics || {}) },
+      calculated_metrics: { ...(liveSheet.calculated_metrics || {}), ...(qianchuanSheet?.calculated_metrics || {}) },
+      normalized_metrics: { ...(liveSheet.normalized_metrics || {}), ...(qianchuanSheet?.normalized_metrics || {}) },
+      qianchuanSheetId: qianchuanSheet ? getField(qianchuanSheet, "id") : null,
+      hasQianchuanData: Boolean(qianchuanSheet),
+      combinedMetrics: { ...liveMetrics, ...qianchuanMetrics },
+    });
+  }
+
+  return joined;
+}
+
+function isInterpretableSheet(sheet, metricsExtractor = getActiveMetrics) {
   const status = String(getField(sheet, "status", "status") || "");
   if (status !== "completed") return false;
-  const metrics = getActiveMetrics(sheet);
+  const metrics = metricsExtractor(sheet);
   return Object.keys(metrics).length > 0;
 }
 
@@ -234,6 +315,59 @@ function aggregateGroup(sheets, template) {
     Object.entries(sums).map(([key, value]) => [key, { value }])
   );
   const derived = deriveMetrics(base, { durationMinutes: totalDurationMinutes });
+
+  return {
+    metrics: { ...base, ...derived },
+    sheets,
+    sheetIds: sheets.map((s) => Number(s.id)),
+    sheetCount: sheets.length,
+    totalDurationMinutes,
+    continuationCount: sheets.filter(isContinuation).length,
+  };
+}
+
+function deriveQianchuanMetrics(base) {
+  const derived = {};
+  const gmv = numericValue(base.liveRevenue?.value);
+  const spend = numericValue(base.qianchuanSpend?.value);
+  const netRevenue = numericValue(base.qianchuanNetRevenue?.value);
+  const refundAmount1h = numericValue(base.qianchuanRefundAmount1h?.value);
+  const viewers = numericValue(base.qianchuanViewers?.value);
+
+  if (Number.isFinite(gmv) && spend > 0) {
+    derived.qianchuanPaymentRoi = { value: gmv / spend };
+  }
+  if (Number.isFinite(netRevenue) && spend > 0) {
+    derived.qianchuanNetRevenueRoi = { value: netRevenue / spend };
+  }
+  if (Number.isFinite(gmv) && viewers > 0) {
+    derived.qianchuanGpm = { value: (gmv / viewers) * 1000 };
+  }
+  if (Number.isFinite(refundAmount1h) && gmv > 0) {
+    derived.qianchuanRefundRate1h = { value: (refundAmount1h / gmv) * 100 };
+  }
+
+  return derived;
+}
+
+function aggregateQianchuanGroup(sheets) {
+  const sums = {};
+  let totalDurationMinutes = 0;
+
+  for (const sheet of sheets) {
+    totalDurationMinutes += durationMinutes(sheet);
+    const metrics = sheet.combinedMetrics || {};
+    for (const [key, metric] of Object.entries(metrics)) {
+      if (isAdditiveMetric(key)) {
+        sums[key] = (sums[key] || 0) + numericValue(metric.value);
+      }
+    }
+  }
+
+  const base = Object.fromEntries(
+    Object.entries(sums).map(([key, value]) => [key, { value }])
+  );
+  const derived = deriveQianchuanMetrics(base);
 
   return {
     metrics: { ...base, ...derived },
@@ -434,24 +568,107 @@ function generateQuestions(groups, facts, audience) {
   return questions;
 }
 
-function buildSummary(groups) {
+function buildQianchuanDailyTrends(sheets) {
+  const dateMap = new Map();
+  for (const sheet of sheets) {
+    const date = normalizeSheetDate(getField(sheet, "business_date", "businessDate"));
+    if (!date) continue;
+    const metrics = sheet.combinedMetrics || {};
+    if (!dateMap.has(date)) {
+      dateMap.set(date, {
+        gmv: 0,
+        qianchuanSpend: 0,
+        qianchuanNetRevenue: 0,
+        qianchuanRefundAmount1h: 0,
+        qianchuanViewers: 0,
+      });
+    }
+    const day = dateMap.get(date);
+    const liveRevenue = numericValue(metrics.liveRevenue?.value);
+    if (Number.isFinite(liveRevenue)) {
+      day.gmv += liveRevenue;
+    }
+    for (const key of [
+      "qianchuanSpend",
+      "qianchuanNetRevenue",
+      "qianchuanRefundAmount1h",
+      "qianchuanViewers",
+    ]) {
+      const value = numericValue(metrics[key]?.value);
+      if (Number.isFinite(value)) {
+        day[key] += value;
+      }
+    }
+  }
+
+  const sortedDates = Array.from(dateMap.keys()).sort();
+  return sortedDates.map((date) => {
+    const day = dateMap.get(date);
+    const result = { date };
+    result.gmv = Math.round(day.gmv * 100) / 100;
+    result.qianchuanSpend = Math.round(day.qianchuanSpend * 100) / 100;
+    result.qianchuanNetRevenue = Math.round(day.qianchuanNetRevenue * 100) / 100;
+    result.qianchuanRefundAmount1h = Math.round(day.qianchuanRefundAmount1h * 100) / 100;
+    result.qianchuanViewers = Math.round(day.qianchuanViewers * 100) / 100;
+    result.qianchuanPaymentRoi = day.qianchuanSpend > 0
+      ? Math.round((day.gmv / day.qianchuanSpend) * 100) / 100
+      : null;
+    result.qianchuanNetRevenueRoi = day.qianchuanSpend > 0
+      ? Math.round((day.qianchuanNetRevenue / day.qianchuanSpend) * 100) / 100
+      : null;
+    return result;
+  });
+}
+
+function buildSummary(groups, template) {
+  const isQianchuan = template === "qianchuanOperator";
   const summary = {};
-  const additiveKeys = [
-    "liveRevenue",
-    "qianchuanSpend",
-    "dealPeople",
-    "dealItems",
-    "refundAmount",
-    "cumulativeViewers",
-    "exposureCount",
-  ];
+  const additiveKeys = isQianchuan
+    ? [
+        "liveRevenue",
+        "qianchuanSpend",
+        "qianchuanNetRevenue",
+        "qianchuanNetDealOrders",
+        "qianchuanRefundAmount1h",
+        "qianchuanViewers",
+        "qianchuanExposureCount",
+      ]
+    : [
+        "liveRevenue",
+        "qianchuanSpend",
+        "dealPeople",
+        "dealItems",
+        "refundAmount",
+        "cumulativeViewers",
+        "exposureCount",
+      ];
 
   for (const key of additiveKeys) {
     const value = groups.reduce((sum, g) => sum + (g.metrics[key]?.value || 0), 0);
     summary[key] = Number.isFinite(value) ? value : null;
   }
 
-  // Derived summary metrics
+  if (isQianchuan) {
+    const gmv = summary.liveRevenue || 0;
+    const spend = summary.qianchuanSpend || 0;
+    const netRevenue = summary.qianchuanNetRevenue || 0;
+    const refundAmount1h = summary.qianchuanRefundAmount1h || 0;
+    const viewers = summary.qianchuanViewers || 0;
+
+    if (spend > 0) {
+      summary.qianchuanPaymentRoi = Math.round((gmv / spend) * 100) / 100;
+      summary.qianchuanNetRevenueRoi = Math.round((netRevenue / spend) * 100) / 100;
+    }
+    if (viewers > 0) {
+      summary.qianchuanGpm = Math.round((gmv / viewers) * 1000 * 100) / 100;
+    }
+    if (gmv > 0) {
+      summary.qianchuanRefundRate1h = Math.round((refundAmount1h / gmv) * 10000) / 100;
+    }
+    return summary;
+  }
+
+  // Derived summary metrics for legacy templates
   const totalSpend = summary.qianchuanSpend || 0;
   const totalLiveRevenue = summary.liveRevenue || 0;
 
@@ -473,9 +690,15 @@ function buildSummary(groups) {
   return summary;
 }
 
-function createLiveComparisonInterpretService({ repository, now = () => new Date() } = {}) {
-  if (!repository) {
-    throw new Error("live-comparison-interpret-service 需要 repository");
+function createLiveComparisonInterpretService({
+  repository,
+  liveRepository,
+  qianchuanRepository,
+  now = () => new Date(),
+} = {}) {
+  const liveDataRepository = liveRepository || repository;
+  if (!liveDataRepository) {
+    throw new Error("live-comparison-interpret-service 需要 liveRepository 或 repository");
   }
 
   return {
@@ -493,7 +716,21 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
         throw interpretError("audience 必须是 boss/operator/host 之一");
       }
 
-      const allSheets = await fetchSheets(repository, template, params);
+      const isQianchuan = template === "qianchuanOperator";
+      if (isQianchuan && !qianchuanRepository) {
+        throw interpretError("qianchuanOperator 模板需要 qianchuanRepository");
+      }
+
+      const allLiveSheets = await fetchSheets(liveDataRepository, template, params);
+      let allSheets = allLiveSheets;
+      if (isQianchuan) {
+        const allQianchuanSheets = await fetchSheets(
+          qianchuanRepository,
+          template,
+          params
+        );
+        allSheets = joinLiveAndQianchuanSheets(allLiveSheets, allQianchuanSheets);
+      }
       const excludedSheets = {
         pending: 0,
         needsReview: 0,
@@ -510,7 +747,13 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
         else excludedSheets.other += 1;
       }
 
-      const interpretableSheets = allSheets.filter(isInterpretableSheet);
+      const interpretableSheets = isQianchuan
+        ? allSheets.filter(
+            (s) =>
+              s.hasQianchuanData &&
+              isInterpretableSheet(s, (sheet) => sheet.combinedMetrics || {})
+          )
+        : allSheets.filter((s) => isInterpretableSheet(s));
       const filteredSheets = filterSheets(interpretableSheets, template, params);
 
       const distinctRooms = new Set(
@@ -530,7 +773,9 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
       const groupType = groupTypeForTemplate(template);
       const aggregates = [];
       for (const [key, sheets] of groupMap) {
-        const aggregate = aggregateGroup(sheets, template);
+        const aggregate = isQianchuan
+          ? aggregateQianchuanGroup(sheets)
+          : aggregateGroup(sheets, template);
         aggregate.groupType = groupType;
         aggregate.label = key;
         aggregates.push(aggregate);
@@ -567,8 +812,12 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
 
       const summary =
         TEMPLATE_CONFIG[template].showTotalCard && groups.length > 0
-          ? buildSummary(groups)
+          ? buildSummary(groups, template)
           : null;
+
+      const dailyTrends = isQianchuan
+        ? buildQianchuanDailyTrends(filteredSheets)
+        : undefined;
 
       console.log("[interpret] success", {
         template,
@@ -593,6 +842,7 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
           excludedSheets,
         },
         summary,
+        dailyTrends,
         groups,
         metricsSchema: schemaMap,
         insights: {
@@ -608,7 +858,9 @@ function createLiveComparisonInterpretService({ repository, now = () => new Date
               accountName: String(getField(sheet, "account_name", "accountName") || ""),
               startMinute: Number(getField(sheet, "start_minute", "startMinute")),
               endMinute: Number(getField(sheet, "end_minute", "endMinute")),
-              metrics: getActiveMetrics(sheet),
+              metrics: isQianchuan
+                ? sheet.combinedMetrics || {}
+                : getActiveMetrics(sheet),
               isContinuation: isContinuation(sheet),
             }))
           : undefined,
