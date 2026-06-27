@@ -322,10 +322,10 @@ export function TimelineGrid({
   return (
     <div
       ref={gridRef}
-      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-hidden select-none"
+      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-y-auto select-none"
     >
       {/* Header */}
-      <div className="flex border-b border-ed-border">
+      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
         {weekDays.map((date, idx) => (
           <div
@@ -341,7 +341,7 @@ export function TimelineGrid({
       </div>
 
       {/* Timeline body */}
-      <div className="flex-1 overflow-y-auto relative">
+      <div className="flex-1 relative">
         <div className="flex min-h-[720px]">
           {/* Hour labels */}
           <div className="w-14 shrink-0 relative border-r border-ed-border bg-ed-surface-soft">
