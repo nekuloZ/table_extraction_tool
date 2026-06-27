@@ -171,7 +171,11 @@ export function ScheduleView() {
 
   const handlePaste = async () => {
     if (clipboard.length === 0) return;
-    const targetDayIndex = pasteTargetRef.current.dayIndex ?? 1;
+    const targetDayIndex = pasteTargetRef.current.dayIndex;
+    if (targetDayIndex == null) {
+      alert("请把鼠标移到目标列再按 Ctrl+V");
+      return;
+    }
     const targetDate = addDays(currentWeekStart, targetDayIndex);
     const pasted = copyEntriesToDate(clipboard, targetDate);
     try {
