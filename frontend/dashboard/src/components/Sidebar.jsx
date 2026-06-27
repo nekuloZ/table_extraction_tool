@@ -6,6 +6,8 @@ import {
   TrendingUp,
   ArrowLeftRight,
   X,
+  PanelLeft,
+  PanelRight,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -22,7 +24,7 @@ const navItems = [
   { to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight },
 ];
 
-export function Sidebar({ open, onClose }) {
+export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
   return (
     <>
       {/* Mobile overlay */}
@@ -36,29 +38,63 @@ export function Sidebar({ open, onClose }) {
 
       <aside
         className={cn(
-          "fixed left-0 top-0 z-50 h-screen w-60 shrink-0 border-r border-ed-border bg-ed-surface flex flex-col",
-          "transition-transform duration-200 ease-out",
+          "fixed left-0 top-0 z-50 h-screen shrink-0 border-r border-ed-border bg-ed-surface flex flex-col",
+          "transition-all duration-200 ease-out",
+          collapsed ? "w-60 md:w-16" : "w-60",
           open ? "translate-x-0" : "-translate-x-full",
           "md:translate-x-0 md:static md:block"
         )}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-ed-border">
+        <div
+          className={cn(
+            "flex border-b border-ed-border",
+            collapsed
+              ? "flex-col items-center px-2 py-3"
+              : "items-center justify-between px-5 py-4"
+          )}
+        >
           <a
             href="/live-data"
-            className="flex items-center gap-3 no-underline text-ed-ink"
+            className={cn(
+              "flex items-center no-underline text-ed-ink",
+              collapsed ? "justify-center" : "gap-3"
+            )}
           >
             <span
-              className="flex items-center justify-center w-10 h-10 rounded-lg text-white font-bold text-xl"
+              className="flex shrink-0 items-center justify-center w-10 h-10 rounded-lg text-white font-bold text-xl"
               style={{ background: "linear-gradient(135deg, #c45c26, #1f4e79)" }}
               aria-hidden="true"
             >
               播
             </span>
-            <span className="leading-tight">
-              <strong className="block text-sm">直播工作台</strong>
-              <small className="text-xs text-ed-muted">运营与数据</small>
-            </span>
+            {!collapsed && (
+              <span className="leading-tight">
+                <strong className="block text-sm">直播工作台</strong>
+                <small className="text-xs text-ed-muted">运营与数据</small>
+              </span>
+            )}
           </a>
+
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="hidden md:flex mt-2 p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft"
+              aria-label="展开导航"
+            >
+              <PanelRight className="w-5 h-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="hidden md:block p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft"
+              aria-label="收起导航"
+            >
+              <PanelLeft className="w-5 h-5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onClose}
@@ -70,7 +106,12 @@ export function Sidebar({ open, onClose }) {
         </div>
 
         <nav className="flex-1 px-3 py-4" aria-label="直播模块导航">
-          <span className="block px-3 mb-2 text-xs font-semibold tracking-wide text-ed-muted uppercase">
+          <span
+            className={cn(
+              "block px-3 mb-2 text-xs font-semibold tracking-wide text-ed-muted uppercase",
+              collapsed && "sr-only"
+            )}
+          >
             直播模块
           </span>
           <ul className="space-y-1">
@@ -79,9 +120,13 @@ export function Sidebar({ open, onClose }) {
                 <NavLink
                   to={item.to}
                   onClick={onClose}
+                  title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     cn(
-                      "flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors",
+                      "flex items-center rounded-md text-sm font-medium transition-colors",
+                      collapsed
+                        ? "justify-center px-2 py-2.5"
+                        : "gap-3 px-3 py-2.5",
                       isActive
                         ? "bg-ed-primary/10 text-ed-primary"
                         : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
@@ -89,14 +134,19 @@ export function Sidebar({ open, onClose }) {
                   }
                 >
                   <item.icon className="w-4 h-4" aria-hidden="true" />
-                  {item.label}
+                  {!collapsed && <span>{item.label}</span>}
                 </NavLink>
               </li>
             ))}
           </ul>
         </nav>
 
-        <div className="border-t border-ed-border p-4 text-xs text-ed-muted">
+        <div
+          className={cn(
+            "border-t border-ed-border p-4 text-xs text-ed-muted",
+            collapsed && "sr-only"
+          )}
+        >
           直播数据对比 v1.0
         </div>
       </aside>
