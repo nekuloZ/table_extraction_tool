@@ -82,6 +82,13 @@ function durationMinutes(row) {
     Number(row.start_minute ?? row.startMinute);
 }
 
+function predecessorMetricsForCalculation(predecessor) {
+  if (!predecessor || predecessor.status === "not_started") return null;
+  return (
+    predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
+  );
+}
+
 function hasLegacyCalculatedMetrics(row) {
   const calculated =
     row.calculated_metrics || row.calculatedMetrics || {};
@@ -209,9 +216,7 @@ function createLiveDataSheetService({
       const result = predecessorCompleted
         ? calculateMetrics(
             dependent.normalized_metrics || dependent.normalizedMetrics || {},
-            isContinuation
-              ? predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
-              : null,
+            isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
             {
               isContinuation,
               durationMinutes: durationMinutes(dependent),
@@ -260,9 +265,7 @@ function createLiveDataSheetService({
     const calculation = predecessorReady
       ? calculateMetrics(
           normalized,
-          isContinuation
-            ? predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
-            : null,
+          isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
           {
             isContinuation,
             durationMinutes: durationMinutes(sheet),
@@ -443,9 +446,7 @@ function createLiveDataSheetService({
         const calculation = predecessorReady
           ? calculateMetrics(
               normalizedMetrics,
-              isContinuation
-                ? predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
-                : null,
+              isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
               {
                 isContinuation,
                 durationMinutes: durationMinutes(sheet),
@@ -470,6 +471,7 @@ function createLiveDataSheetService({
             ? "waiting_predecessor"
             : "needs_review",
         });
+        await recalculateDependents(updated);
         return serializeSheet(updated);
       } catch (error) {
         await repository.markFailed(sheet.id, error.message);
@@ -549,9 +551,9 @@ function createLiveDataSheetService({
       ) {
         throw sheetError("数据单时段无效");
       }
-      return serializeSheet(
-        await repository.updateContext(sheet.id, context)
-      );
+      const updated = await repository.updateContext(sheet.id, context);
+      await recalculateDependents(updated);
+      return serializeSheet(await getRequiredSheet(sheet.id));
     },
 
     async setContinuation(id, input = {}) {
@@ -580,7 +582,9 @@ function createLiveDataSheetService({
         mode,
         predecessorSheetId
       );
-      return serializeSheet(await recalculateSheet(updated));
+      const recalculated = await recalculateSheet(updated);
+      await recalculateDependents(recalculated);
+      return serializeSheet(await getRequiredSheet(sheet.id));
     },
   };
 }
