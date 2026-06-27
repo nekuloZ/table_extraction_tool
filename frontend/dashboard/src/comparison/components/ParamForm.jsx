@@ -28,12 +28,12 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
   };
 
   return (
-    <div className="flex flex-nowrap items-end gap-3 overflow-x-auto pb-1">
+    <div className="flex flex-wrap items-end gap-4">
       {fields.map((field) => {
         const value = params[field.id] ?? "";
         if (field.type === "date") {
           return (
-            <div key={field.id} className="flex flex-col gap-1 min-w-[10.5rem]">
+            <div key={field.id} className="flex flex-col gap-1.5">
               <label
                 htmlFor={`param-${field.id}`}
                 className="text-xs font-medium text-ed-muted"
@@ -45,7 +45,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                   type="button"
                   aria-label="前一天"
                   onClick={() => onChange(field.id, addDays(value, -1))}
-                  className="px-2 py-1.5 text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft rounded-l-lg transition-colors"
+                  className="px-2.5 py-2 text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft rounded-l-lg transition-colors"
                 >
                   ‹
                 </button>
@@ -55,13 +55,13 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                   required={field.required}
                   value={value}
                   onChange={(e) => onChange(field.id, e.target.value)}
-                  className="border-x border-ed-border bg-transparent px-2 py-1.5 text-sm outline-none w-[7.5rem]"
+                  className="border-x border-ed-border bg-transparent px-2.5 py-2 text-sm outline-none"
                 />
                 <button
                   type="button"
                   aria-label="后一天"
                   onClick={() => onChange(field.id, addDays(value, 1))}
-                  className="px-2 py-1.5 text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft rounded-r-lg transition-colors"
+                  className="px-2.5 py-2 text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft rounded-r-lg transition-colors"
                 >
                   ›
                 </button>
@@ -73,7 +73,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
         if (field.type === "select") {
           const options = buildSelectOptions(field);
           return (
-            <div key={field.id} className="flex flex-col gap-1 min-w-[8.5rem]">
+            <div key={field.id} className="flex flex-col gap-1.5">
               <label
                 htmlFor={`param-${field.id}`}
                 className="text-xs font-medium text-ed-muted"
@@ -84,7 +84,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                 id={`param-${field.id}`}
                 value={value}
                 onChange={(e) => onChange(field.id, e.target.value)}
-                className="rounded-lg border border-ed-border bg-ed-surface px-2.5 py-1.5 text-sm shadow-sm outline-none focus:border-ed-primary focus:ring-1 focus:ring-ed-primary w-full"
+                className="min-w-[160px] rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm shadow-sm outline-none focus:border-ed-primary focus:ring-1 focus:ring-ed-primary"
               >
                 {options.map((opt) => (
                   <option key={opt.value} value={opt.value}>

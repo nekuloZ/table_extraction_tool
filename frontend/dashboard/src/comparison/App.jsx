@@ -155,8 +155,8 @@ export default function App() {
   const activeRoleLabel = ROLES.find((r) => r.id === role)?.label || "";
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-4">
+    <div className="flex flex-col min-h-0 h-full">
+      <header className="mb-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-xs font-medium uppercase tracking-wider text-ed-muted">
@@ -178,7 +178,7 @@ export default function App() {
 
           <RoleTabs currentRole={role} onSelect={handleRoleChange} />
 
-          <div className="rounded-xl border border-ed-border bg-ed-surface p-3 shadow-sm">
+          <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
             <ParamForm
               role={role}
               params={currentParams}
