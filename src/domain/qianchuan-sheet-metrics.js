@@ -5,6 +5,7 @@ const {
 // 千川后台中累计型的基础指标，接播时需要扣减前序数据单的最终值
 const CUMULATIVE_METRIC_KEYS = new Set([
   "qianchuanGmv",
+  "qianchuanSpend",
   "qianchuanTotalDealOrders",
   "qianchuanTotalPaidAmount",
   "qianchuanNetRevenue",
