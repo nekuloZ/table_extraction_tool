@@ -117,7 +117,7 @@ const QIANCHUAN_METRIC_DEFINITIONS = [
   {
     key: "qianchuanOnlineViewers",
     label: "实时在线人数",
-    aliases: ["实时在线人数"],
+    aliases: [],
     kind: "counter",
   },
   {

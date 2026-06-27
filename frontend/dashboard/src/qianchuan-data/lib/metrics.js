@@ -49,6 +49,30 @@ export const QIANCHUAN_METRIC_META = {
   qianchuanNetAverageOrderValue: { label: "净成交客单价", kind: "currency", group: "efficiency" },
 };
 
+export const QIANCHUAN_CUMULATIVE_METRIC_KEYS = new Set([
+  "qianchuanGmv",
+  "qianchuanSpend",
+  "qianchuanTotalDealOrders",
+  "qianchuanTotalPaidAmount",
+  "qianchuanNetRevenue",
+  "qianchuanNetPaidAmount",
+  "qianchuanNetDealOrders",
+  "qianchuanRefundAmount1h",
+  "qianchuanRefundOrders1h",
+  "qianchuanLiveRefundAmount",
+  "qianchuanViewers",
+  "qianchuanExposureCount",
+  "qianchuanProductExposure",
+  "qianchuanProductClicks",
+  "qianchuanNewFans",
+  "qianchuanComments",
+  "qianchuanShares",
+  "qianchuanTips",
+  "qianchuanCouponAmount",
+  "qianchuanPlatformSubsidy",
+  "qianchuanPreSaleEstimate",
+]);
+
 export const QIANCHUAN_STATUS_META = {
   pending: { label: "待上传", tone: "neutral" },
   processing: { label: "识别中", tone: "info" },

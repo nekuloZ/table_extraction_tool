@@ -6,6 +6,7 @@ import {
 import {
   QIANCHUAN_METRIC_META,
   qianchuanMetricEntries,
+  QIANCHUAN_CUMULATIVE_METRIC_KEYS,
 } from "@/qianchuan-data/lib/metrics";
 
 export function MetricEditor({ sheet, editable, onOverridesChange }) {
@@ -52,13 +53,13 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
     });
   };
 
-  const updateDraft = (key, value, normalizedValue) => {
+  const updateDraft = (key, value, calculatedValue) => {
     const num = value === "" ? null : Number(value);
-    const hasNormalized = Number.isFinite(Number(normalizedValue));
+    const hasCalculated = Number.isFinite(Number(calculatedValue));
     const next = { ...draftOverrides };
     if (
       value === "" ||
-      (hasNormalized && num === Number(normalizedValue)) ||
+      (hasCalculated && num === Number(calculatedValue)) ||
       !Number.isFinite(num)
     ) {
       delete next[key];
@@ -80,8 +81,18 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
   return (
     <div className="bg-white rounded-lg border border-ed-border overflow-hidden">
       {entries.map(([key, meta, metric]) => {
-        const normalizedMetric = sheet.normalizedMetrics?.[key];
-        const normalizedValue = normalizedMetric?.value;
+        const rawMetric = sheet.rawMetrics?.[key];
+        const rawValue = rawMetric?.value;
+        const calculatedValue = metric?.value;
+        const isContinuation = Boolean(sheet.predecessorSheetId);
+        const isCumulative = QIANCHUAN_CUMULATIVE_METRIC_KEYS.has(key);
+        const predecessorValue =
+          isContinuation &&
+          isCumulative &&
+          Number.isFinite(Number(rawValue)) &&
+          Number.isFinite(Number(calculatedValue))
+            ? Number((Number(rawValue) - Number(calculatedValue)).toFixed(4))
+            : null;
         const isAdjusted = Object.prototype.hasOwnProperty.call(
           draftOverrides,
           key
@@ -90,9 +101,28 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
           ? "人工录入"
           : isAdjusted
             ? "已修正"
-            : "OCR";
+            : isContinuation && isCumulative
+              ? "接播扣减"
+              : "OCR";
         const expanded = expandedKeys.has(key);
         const inputValue = formatMetricInputValue(metric?.value, meta.kind);
+
+        const auditSteps = [];
+        if (Number.isFinite(Number(rawValue))) {
+          auditSteps.push({
+            label: isContinuation && isCumulative ? "OCR 累计值" : "OCR 识别值",
+            value: rawValue,
+          });
+        }
+        if (predecessorValue !== null && Number.isFinite(predecessorValue)) {
+          auditSteps.push({ label: "前序确认值", value: predecessorValue });
+        }
+        if (
+          Number.isFinite(Number(calculatedValue)) &&
+          ((isContinuation && isCumulative) || isAdjusted)
+        ) {
+          auditSteps.push({ label: "系统计算值", value: calculatedValue });
+        }
 
         return (
           <div
@@ -114,7 +144,9 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                       ? "bg-orange-100 text-orange-700"
                       : meta.manual
                         ? "bg-blue-100 text-blue-700"
-                        : "bg-gray-100 text-gray-600"
+                        : isContinuation && isCumulative
+                          ? "bg-purple-100 text-purple-700"
+                          : "bg-gray-100 text-gray-600"
                   }`}
                 >
                   {sourceLabel}
@@ -131,13 +163,20 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
             {expanded && (
               <div className="px-3 pb-3">
                 <div className="rounded-md bg-ed-surface-soft p-3 space-y-3">
-                  {Number.isFinite(Number(normalizedValue)) ? (
-                    <p className="text-xs text-ed-muted">
-                      OCR 识别值：
-                      <strong className="text-ed-ink ml-1">
-                        {formatMetric(normalizedValue, meta.kind)}
-                      </strong>
-                    </p>
+                  {auditSteps.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-ed-muted">
+                      {auditSteps.map((step, idx) => (
+                        <span key={idx} className="flex items-center gap-1">
+                          <small>{step.label}</small>
+                          <strong className="text-ed-ink">
+                            {formatMetric(step.value, meta.kind)}
+                          </strong>
+                          {idx < auditSteps.length - 1 && (
+                            <span className="mx-1">→</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
                   ) : (
                     <p className="text-xs text-ed-muted">
                       {meta.manual
@@ -162,7 +201,7 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                         placeholder={meta.manual ? "请输入" : "未识别"}
                         value={inputValue}
                         onChange={(e) =>
-                          updateDraft(key, e.target.value, normalizedValue)
+                          updateDraft(key, e.target.value, calculatedValue)
                         }
                         className="w-32 outline-none text-sm"
                       />
@@ -170,6 +209,11 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                         <i className="text-ed-muted">%</i>
                       )}
                     </span>
+                    {isAdjusted && calculatedValue !== undefined && (
+                      <span className="block text-xs text-ed-muted mt-1">
+                        系统计算值：{formatMetric(calculatedValue, meta.kind)}
+                      </span>
+                    )}
                   </label>
                 </div>
               </div>
