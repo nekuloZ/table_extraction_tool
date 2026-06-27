@@ -7,11 +7,17 @@ const { createSchedulesRouter } = require("./src/routes/schedules");
 const {
   createLiveDataSheetsRouter,
 } = require("./src/routes/live-data-sheets");
+const {
+  createQianchuanDataSheetsRouter,
+} = require("./src/routes/qianchuan-data-sheets");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
 const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
 const {
   createLiveDataSheetService,
 } = require("./src/services/live-data-sheet-service");
+const {
+  createQianchuanDataSheetService,
+} = require("./src/services/qianchuan-data-sheet-service");
 const {
   createScheduleService,
 } = require("./src/services/schedule-service");
@@ -58,6 +64,16 @@ async function start() {
     service: liveDataSheetService,
     config,
   });
+  const qianchuanDataSheetService = createQianchuanDataSheetService({
+    repository: database.qianchuanDataSheetRepository,
+    scheduleRepository: database.scheduleRepository,
+    liveDataSheetRepository: database.liveDataSheetRepository,
+    snapshotService: service,
+  });
+  const qianchuanDataSheetRouter = createQianchuanDataSheetsRouter({
+    service: qianchuanDataSheetService,
+    config,
+  });
   const liveComparisonService = createLiveComparisonService({
     port: config.port,
     publicDir: path.resolve(__dirname, "public"),
@@ -74,6 +90,7 @@ async function start() {
     snapshotRouter,
     scheduleRouter,
     liveDataSheetRouter,
+    qianchuanDataSheetRouter,
     liveComparisonRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");
@@ -89,8 +106,10 @@ async function start() {
     try {
       await liveDataSheetService.ensureDay(today);
       await liveDataSheetService.ensureDay(addDays(today, 1));
+      await qianchuanDataSheetService.ensureDay(today);
+      await qianchuanDataSheetService.ensureDay(addDays(today, 1));
     } catch (error) {
-      console.error("Live data sheet pre-generation failed", error);
+      console.error("Data sheet pre-generation failed", error);
     }
   };
   await preGenerate();

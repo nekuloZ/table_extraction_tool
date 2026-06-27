@@ -7,6 +7,7 @@ function createApp({
   snapshotRouter,
   scheduleRouter,
   liveDataSheetRouter,
+  qianchuanDataSheetRouter,
   liveComparisonRouter,
   healthCheck,
 } = {}) {
@@ -42,6 +43,9 @@ function createApp({
   if (liveDataSheetRouter) {
     app.use("/api/live-data-sheets", liveDataSheetRouter);
   }
+  if (qianchuanDataSheetRouter) {
+    app.use("/api/qianchuan-data-sheets", qianchuanDataSheetRouter);
+  }
   if (liveComparisonRouter) {
     app.use("/api/live-comparison", liveComparisonRouter);
   }
@@ -58,7 +62,7 @@ function createApp({
 
   app.use(express.static(publicDir));
 
-  const spaRoutes = ["/", "/code.html", "/schedule", "/schedule.html", "/streamers", "/streamers.html", "/live-data", "/live-comparison"];
+  const spaRoutes = ["/", "/code.html", "/schedule", "/schedule.html", "/streamers", "/streamers.html", "/live-data", "/live-comparison", "/qianchuan-data", "/qianchuan-data.html"];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {
       res.sendFile(dashboardIndex, { dotfiles: "allow" });

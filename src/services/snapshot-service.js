@@ -47,6 +47,11 @@ function serializeSnapshot(row, { includeRaw = false } = {}) {
       row.live_data_sheet_id === undefined
         ? row.liveDataSheetId || null
         : Number(row.live_data_sheet_id),
+    qianchuanDataSheetId:
+      row.qianchuan_data_sheet_id === null ||
+      row.qianchuan_data_sheet_id === undefined
+        ? row.qianchuanDataSheetId || null
+        : Number(row.qianchuan_data_sheet_id),
   };
   if (includeRaw) snapshot.ocrRaw = row.ocr_raw || row.ocrRaw || null;
   return snapshot;
@@ -83,7 +88,9 @@ function createSnapshotService({
       sourceIp,
       businessDate: requestedBusinessDate,
       liveDataSheetId,
+      qianchuanDataSheetId,
       compare = true,
+      definitions,
     }) {
       let dimensions;
       try {
@@ -111,6 +118,7 @@ function createSnapshotService({
           detections: ocrResult.detections,
           width: dimensions.width,
           height: dimensions.height,
+          definitions,
         });
         const row = await repository.insertSnapshot({
           businessDate,
@@ -128,6 +136,7 @@ function createSnapshotService({
           modules: extracted.modules,
           ocrRaw: ocrResult.raw,
           liveDataSheetId,
+          qianchuanDataSheetId,
         });
         const snapshot = serializeSnapshot(row);
         const previous =

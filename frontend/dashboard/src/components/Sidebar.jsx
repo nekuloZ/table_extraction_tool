@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Users,
   BarChart3,
+  TrendingUp,
   ArrowLeftRight,
   X,
 } from "lucide-react";
@@ -17,6 +18,7 @@ const navItems = [
   { to: "/schedule", label: "直播排班", icon: CalendarDays },
   { to: "/streamers", label: "主播管理", icon: Users },
   { to: "/live-data", label: "直播数据", icon: BarChart3 },
+  { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
   { to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight },
 ];
 

@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { ScheduleView } from "./views/ScheduleView";
 import { LiveDataView } from "./views/LiveDataView";
+import { QianchuanDataView } from "./views/QianchuanDataView";
 import { StreamersView } from "./views/StreamersView";
 import { ComparisonView } from "./views/ComparisonView";
 
@@ -20,6 +21,10 @@ export const router = createBrowserRouter([
   {
     path: "/live-data",
     element: <LiveDataView />,
+  },
+  {
+    path: "/qianchuan-data",
+    element: <QianchuanDataView />,
   },
   {
     path: "/live-comparison",

@@ -1,6 +1,9 @@
 const { scaleWanToBase } = require("../../data-processing");
 const { METRIC_DEFINITIONS } = require("./metric-definitions");
 const {
+  QIANCHUAN_METRIC_DEFINITIONS,
+} = require("./qianchuan-metric-definitions");
+const {
   extractModuleStructures,
 } = require("./extract-module-structures");
 
@@ -158,12 +161,17 @@ function classifyModule(box, width, height) {
   return "other";
 }
 
-function extractSnapshot({ detections = [], width, height }) {
+function extractSnapshot({
+  detections = [],
+  width,
+  height,
+  definitions = METRIC_DEFINITIONS,
+}) {
   const metrics = {};
   const usedDetections = new Set();
   const usedLabels = new Map();
 
-  for (const definition of METRIC_DEFINITIONS) {
+  for (const definition of definitions) {
     const labelDetection = findLabel(
       detections,
       definition,

@@ -41,8 +41,11 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /final_metrics JSONB/i);
   assert.match(sql, /manual_overrides JSONB/i);
   assert.match(sql, /context_overridden BOOLEAN/i);
-  assert.match(sql, /live_data_sheet_id BIGINT/i);
   assert.match(sql, /jsonb_array_length\(host_names\) = 1/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_data_sheets/i);
+  assert.match(sql, /live_data_sheet_id BIGINT/i);
+  assert.match(sql, /qianchuan_data_sheet_id BIGINT/i);
+  assert.match(sql, /qianchuan_data_sheets_date_time_idx/i);
 });
 
 test("仓库按同一天和递增 id 查询紧邻上一条", async () => {
