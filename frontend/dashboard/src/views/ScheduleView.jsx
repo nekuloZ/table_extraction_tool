@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
@@ -39,6 +39,7 @@ export function ScheduleView() {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [clipboard, setClipboard] = useState([]);
   const [undoStack, setUndoStack] = useState([]);
+  const keyboardTargetRef = useRef(null);
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
@@ -115,6 +116,17 @@ export function ScheduleView() {
   };
 
   const handleKeyDown = (e) => {
+    const target = e.target;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
     const isCtrl = e.ctrlKey || e.metaKey;
 
     if (isCtrl && e.key.toLowerCase() === "c") {
@@ -208,6 +220,12 @@ export function ScheduleView() {
       alert(err.message);
     }
   };
+
+  useEffect(() => {
+    const listener = (e) => handleKeyDown(e);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [handleKeyDown]);
 
   return (
     <Layout>
@@ -311,7 +329,7 @@ export function ScheduleView() {
         </div>
 
         <div className="mb-4 text-xs text-ed-muted">
-          双击空白新建 · Shift+拖动自定义时长 · 长按拖动 · 框选多选 · ↑↓ 微调 · Ctrl+C/V/Z 复制粘贴撤销
+          双击空白新建 · Shift+拖动自定义时长 · 拖动班次 · 框选多选 · ↑↓ 微调 · Ctrl+C/V/Z 复制粘贴撤销
         </div>
 
         {/* Timeline */}

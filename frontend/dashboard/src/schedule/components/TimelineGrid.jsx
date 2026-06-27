@@ -4,7 +4,7 @@ import { minuteLabel, snapMinute, addDays } from "@/lib/date";
 
 const HOUR_LABELS = Array.from({ length: 24 }, (_, i) => i);
 const SNAP = 5;
-const LONG_PRESS_MS = 180;
+const DRAG_THRESHOLD_PX = 5;
 
 function formatHour(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
@@ -73,7 +73,6 @@ export function TimelineGrid({
   onSelectAdd,
 }) {
   const gridRef = useRef(null);
-  const longPressTimer = useRef(null);
   const interactionRef = useRef(null);
   const selectedIdsRef = useRef(selectedIds);
 
@@ -90,10 +89,6 @@ export function TimelineGrid({
   );
 
   const clearInteraction = useCallback(() => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
     interactionRef.current = null;
     setDragPreview(null);
     setCreatePreview(null);
@@ -123,6 +118,7 @@ export function TimelineGrid({
     if (!e.shiftKey) {
       // marquee or clear selection; handled by window pointermove/up
       if (e.button !== 0) return;
+      e.preventDefault();
       const columnEl = e.currentTarget;
       const startPoint = { x: e.clientX, y: e.clientY };
       const startMinute = minuteAtPointer(e.clientY, columnEl);
@@ -183,15 +179,6 @@ export function TimelineGrid({
       dragging: false,
     };
 
-    longPressTimer.current = setTimeout(() => {
-      interactionRef.current.dragging = true;
-      setDragPreview({
-        ids: isSelected ? Array.from(selectedIds) : [segment.id],
-        deltaMinutes: 0,
-        deltaDays: 0,
-      });
-    }, LONG_PRESS_MS);
-
     window.addEventListener("pointermove", handleWindowPointerMove);
     window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
   };
@@ -203,11 +190,18 @@ export function TimelineGrid({
     if (interaction.type === "press") {
       const dx = e.clientX - interaction.startPoint.x;
       const dy = e.clientY - interaction.startPoint.y;
-      if (Math.hypot(dx, dy) > 5) {
+      const distance = Math.hypot(dx, dy);
+      if (distance > DRAG_THRESHOLD_PX) {
         interaction.moved = true;
-        if (!interaction.dragging && longPressTimer.current) {
-          clearTimeout(longPressTimer.current);
-          longPressTimer.current = null;
+        if (!interaction.dragging) {
+          interaction.dragging = true;
+          setDragPreview({
+            ids: selectedIdsRef.current.has(interaction.segment.id)
+              ? Array.from(selectedIdsRef.current)
+              : [interaction.segment.id],
+            deltaMinutes: 0,
+            deltaDays: 0,
+          });
         }
       }
 
@@ -253,10 +247,6 @@ export function TimelineGrid({
     if (!interaction) return;
 
     if (interaction.type === "press") {
-      if (longPressTimer.current) {
-        clearTimeout(longPressTimer.current);
-        longPressTimer.current = null;
-      }
       if (!interaction.moved && !interaction.dragging) {
         onEdit(interaction.segment);
       } else if (interaction.dragging && dragPreview) {
@@ -322,7 +312,7 @@ export function TimelineGrid({
   return (
     <div
       ref={gridRef}
-      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-y-auto select-none"
+      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-y-auto select-none [touch-action:none]"
     >
       {/* Header */}
       <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">

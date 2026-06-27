@@ -77,11 +77,11 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
   assert.match(timelineGrid, /roomName/);
 });
 
-test("排班时间轴统一为长按拖动、框选多选和选中工具条", () => {
+test("排班时间轴统一为拖动、框选多选和选中工具条", () => {
   assert.match(timelineGrid, /onPointerDown/);
   assert.match(timelineGrid, /window\.addEventListener\("pointermove"/);
   assert.match(timelineGrid, /window\.addEventListener\("pointerup"/);
-  assert.match(timelineGrid, /LONG_PRESS_MS/);
+  assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /marquee/);
   assert.match(timelineLib, /moveEntriesInWeek/);
   assert.match(view, /已选中/);
@@ -103,7 +103,7 @@ test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定�
 test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高度", () => {
   assert.match(view, /双击空白/);
   assert.match(view, /Shift/);
-  assert.match(view, /长按拖动/);
+  assert.match(view, /拖动班次/);
   assert.match(view, /框选多选/);
   assert.doesNotMatch(view, /timeline-help/);
   assert.doesNotMatch(view, /timeline-interaction-hint/);
@@ -121,8 +121,8 @@ test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 
   assert.match(view, /metaKey/);
 });
 
-test("短按班次打开编辑面板，长按仍用于拖动", () => {
-  assert.match(timelineGrid, /LONG_PRESS_MS/);
+test("短按班次打开编辑面板，移动后拖动", () => {
+  assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /interactionRef/);
   assert.match(timelineGrid, /onEdit/);
 });
