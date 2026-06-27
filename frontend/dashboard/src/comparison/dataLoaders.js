@@ -3,7 +3,7 @@ import {
   fetchSheetsByDate,
   adaptInterpretGroup,
 } from "./api";
-import { dateRange } from "./utils";
+import { addDays, dateRange } from "./utils";
 import { activeMetrics, metricValue } from "./metrics";
 
 export function buildBossParams(params) {
