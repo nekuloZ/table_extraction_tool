@@ -341,17 +341,44 @@ export function TimelineGrid({
       {/* Header */}
       <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
-        {weekDays.map((date, idx) => (
-          <div
-            key={date}
-            className="flex-1 px-2 py-2 text-center border-r border-ed-border last:border-r-0 bg-ed-surface-soft"
-          >
-            <div className="text-xs text-ed-muted">
-              {["周一", "周二", "周三", "周四", "周五", "周六", "周日"][idx]}
+        {weekDays.map((date, idx) => {
+          const isPasteTarget =
+            hoverDayIndex === idx && clipboard.length > 0;
+          return (
+            <div
+              key={date}
+              className={`flex-1 px-2 py-2 text-center border-r border-ed-border last:border-r-0 transition-colors ${
+                isPasteTarget
+                  ? "bg-ed-accent/15 text-ed-accent"
+                  : "bg-ed-surface-soft"
+              }`}
+              onPointerEnter={() => {
+                setHoverDayIndex(idx);
+                if (pasteTargetRef) {
+                  pasteTargetRef.current.dayIndex = idx;
+                }
+              }}
+              onPointerLeave={() => {
+                if (hoverDayIndex === idx) {
+                  setHoverDayIndex(null);
+                  if (pasteTargetRef) {
+                    pasteTargetRef.current.dayIndex = null;
+                  }
+                }
+              }}
+            >
+              <div className={`text-xs ${isPasteTarget ? "font-medium" : "text-ed-muted"}`}>
+                {["周一", "周二", "周三", "周四", "周五", "周六", "周日"][idx]}
+              </div>
+              <div className="text-sm font-semibold">{date.slice(5)}</div>
+              {isPasteTarget && (
+                <div className="mt-1 text-[10px] font-medium uppercase tracking-wider">
+                  粘贴目标
+                </div>
+              )}
             </div>
-            <div className="text-sm font-semibold text-ed-ink">{date.slice(5)}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Timeline body */}
@@ -371,12 +398,15 @@ export function TimelineGrid({
           </div>
 
           {/* Days */}
-          {weekDays.map((date, dayIndex) => (
+          {weekDays.map((date, dayIndex) => {
+            const isPasteTarget =
+              hoverDayIndex === dayIndex && clipboard.length > 0;
+            return (
             <div
               key={date}
               className={`flex-1 relative border-r border-ed-border last:border-r-0 transition-colors ${
-                hoverDayIndex === dayIndex && clipboard.length > 0
-                  ? "bg-ed-accent/5"
+                isPasteTarget
+                  ? "bg-ed-accent/10 ring-1 ring-inset ring-ed-accent/30"
                   : ""
               }`}
               onDoubleClick={(e) => handleDayDoubleClick(e, dayIndex)}
@@ -396,6 +426,13 @@ export function TimelineGrid({
                 }
               }}
             >
+              {/* Paste target badge */}
+              {isPasteTarget && (
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 px-2 py-1 rounded-full bg-ed-accent text-white text-[10px] font-medium shadow-sm pointer-events-none whitespace-nowrap">
+                  按 Ctrl+V 粘贴到 {date.slice(5)}
+                </div>
+              )}
+
               {/* Hour grid lines */}
               {HOUR_LABELS.map((hour) => (
                 <div
@@ -435,7 +472,8 @@ export function TimelineGrid({
                   />
                 ))}
             </div>
-          ))}
+          );
+        })}
         </div>
       </div>
 
