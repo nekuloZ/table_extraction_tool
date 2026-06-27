@@ -2,6 +2,30 @@ const {
   QIANCHUAN_METRIC_DEFINITION_MAP,
 } = require("./qianchuan-metric-definitions");
 
+// 千川后台中累计型的基础指标，接播时需要扣减前序数据单的最终值
+const CUMULATIVE_METRIC_KEYS = new Set([
+  "qianchuanGmv",
+  "qianchuanTotalDealOrders",
+  "qianchuanTotalPaidAmount",
+  "qianchuanNetRevenue",
+  "qianchuanNetPaidAmount",
+  "qianchuanNetDealOrders",
+  "qianchuanRefundAmount1h",
+  "qianchuanRefundOrders1h",
+  "qianchuanLiveRefundAmount",
+  "qianchuanViewers",
+  "qianchuanExposureCount",
+  "qianchuanProductExposure",
+  "qianchuanProductClicks",
+  "qianchuanNewFans",
+  "qianchuanComments",
+  "qianchuanShares",
+  "qianchuanTips",
+  "qianchuanCouponAmount",
+  "qianchuanPlatformSubsidy",
+  "qianchuanPreSaleEstimate",
+]);
+
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "number") {
@@ -139,8 +163,43 @@ function deriveMetrics(metrics) {
   return derived;
 }
 
-function calculateMetrics(rawMetrics) {
+function calculateMetrics(
+  rawMetrics,
+  predecessorMetrics,
+  { isContinuation = false } = {}
+) {
+  if (isContinuation && !predecessorMetrics) {
+    return {
+      metrics: {},
+      warnings: [],
+      waitingPredecessor: true,
+    };
+  }
+
+  const warnings = [];
   const normalized = normalizeMetrics(rawMetrics);
+
+  for (const [key, current] of Object.entries(normalized)) {
+    if (!isContinuation || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
+    const predecessor = predecessorMetrics?.[key];
+    if (
+      current?.value === null ||
+      current?.value === undefined ||
+      predecessor?.value === null ||
+      predecessor?.value === undefined
+    ) {
+      continue;
+    }
+    current.value = rounded(current.value - predecessor.value);
+    if (current.value < 0) {
+      warnings.push({
+        code: "negative_continuation_delta",
+        metricKey: key,
+        message: `${current.label || key}接播扣减后为负数，请人工确认`,
+      });
+    }
+  }
+
   const derived = deriveMetrics(normalized);
 
   return {
@@ -148,7 +207,8 @@ function calculateMetrics(rawMetrics) {
       ...normalized,
       ...derived,
     },
-    warnings: [],
+    warnings,
+    waitingPredecessor: false,
   };
 }
 

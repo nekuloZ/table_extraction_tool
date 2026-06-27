@@ -3,7 +3,6 @@ const {
   buildFinalMetrics,
   calculateMetrics,
   normalizeMetrics,
-  numericValue,
 } = require("../domain/qianchuan-sheet-metrics");
 const {
   QIANCHUAN_METRIC_DEFINITIONS,
@@ -14,6 +13,41 @@ function sheetError(message, status = 400) {
   error.status = status;
   error.expose = true;
   return error;
+}
+
+function durationMinutes(row) {
+  return Number(row.end_minute ?? row.endMinute) -
+    Number(row.start_minute ?? row.startMinute);
+}
+
+function predecessorMetricsForCalculation(predecessor) {
+  if (!predecessor || predecessor.status === "not_started") return null;
+  return (
+    predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
+  );
+}
+
+function findAutomaticPredecessor(current, candidates) {
+  const currentStart = absoluteMinute(current, "start_minute");
+  return (
+    candidates
+      .filter(
+        (candidate) =>
+          Number(candidate.id) !== Number(current.id) &&
+          String(candidate.room_name || candidate.roomName) ===
+            String(current.room_name || current.roomName) &&
+          String(candidate.account_name || candidate.accountName) ===
+            String(current.account_name || current.accountName) &&
+          String(candidate.host_name || candidate.hostName) !==
+            String(current.host_name || current.hostName) &&
+          absoluteMinute(candidate, "end_minute") === currentStart
+      )
+      .sort(
+        (left, right) =>
+          absoluteMinute(right, "end_minute") -
+          absoluteMinute(left, "end_minute")
+      )[0] || null
+  );
 }
 
 function normalizeDate(value) {
@@ -98,6 +132,14 @@ function serializeSheet(row) {
     startMinute: Number(row.start_minute ?? row.startMinute),
     endMinute: Number(row.end_minute ?? row.endMinute),
     status: String(row.status || "pending"),
+    predecessorSheetId:
+      row.predecessor_sheet_id === null ||
+      row.predecessor_sheet_id === undefined
+        ? null
+        : Number(row.predecessor_sheet_id),
+    continuationMode: String(
+      row.continuation_mode || row.continuationMode || "auto"
+    ),
     currentSnapshotId:
       row.current_snapshot_id === null ||
       row.current_snapshot_id === undefined
@@ -108,6 +150,14 @@ function serializeSheet(row) {
       row.normalized_metrics || row.normalizedMetrics || {},
     finalMetrics: row.final_metrics || row.finalMetrics || {},
     manualOverrides: row.manual_overrides || row.manualOverrides || {},
+    calculationWarnings: Array.isArray(
+      row.calculation_warnings || row.calculationWarnings
+    )
+      ? row.calculation_warnings || row.calculationWarnings
+      : [],
+    upstreamChanged: Boolean(
+      row.upstream_changed ?? row.upstreamChanged
+    ),
     errorMessage: row.error_message || row.errorMessage || null,
     contextOverridden: Boolean(
       row.context_overridden ?? row.contextOverridden
@@ -128,6 +178,103 @@ function createQianchuanDataSheetService({
     const row = await repository.getSheet(id);
     if (!row) throw sheetError("数据单不存在", 404);
     return row;
+  }
+
+  async function recalculateDependents(predecessor, visited = new Set()) {
+    if (!repository.listDependents || visited.has(Number(predecessor.id))) {
+      return;
+    }
+    visited.add(Number(predecessor.id));
+    const dependents = await repository.listDependents(predecessor.id);
+    for (const dependent of dependents) {
+      const manualOverrides =
+        dependent.manual_overrides || dependent.manualOverrides || {};
+      if (Object.keys(manualOverrides).length) {
+        await repository.markUpstreamChanged(dependent.id);
+        continue;
+      }
+      const predecessorCompleted =
+        predecessor.status === "completed" ||
+        predecessor.status === "not_started";
+      const isContinuation = predecessor.status !== "not_started";
+      const result = predecessorCompleted
+        ? calculateMetrics(
+            dependent.raw_metrics || dependent.rawMetrics || {},
+            isContinuation
+              ? predecessorMetricsForCalculation(predecessor)
+              : null,
+            { isContinuation }
+          )
+        : {
+            metrics: {},
+            warnings: [],
+            waitingPredecessor: true,
+          };
+      const keepCompleted = dependent.status === "completed";
+      const status = result.waitingPredecessor
+        ? "waiting_predecessor"
+        : keepCompleted
+          ? "completed"
+          : "needs_review";
+      const updated = await repository.saveRecalculation(dependent.id, {
+        normalized_metrics: result.metrics,
+        calculation_warnings: result.warnings,
+        final_metrics: keepCompleted
+          ? buildFinalMetrics(result.metrics, manualOverrides)
+          : {},
+        upstream_changed: false,
+        status,
+      });
+      if (updated?.status === "completed") {
+        await recalculateDependents(updated, visited);
+      }
+    }
+  }
+
+  async function recalculateSheet(
+    sheet,
+    { preserveCompletion = false } = {}
+  ) {
+    const rawMetrics = sheet.raw_metrics || sheet.rawMetrics || {};
+    if (!Object.keys(rawMetrics).length) return sheet;
+    const predecessorId =
+      sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
+    const predecessor = predecessorId
+      ? await repository.getSheet(predecessorId)
+      : null;
+    const isContinuation =
+      Boolean(predecessorId) && predecessor?.status !== "not_started";
+    const predecessorReady =
+      !isContinuation || predecessor?.status === "completed";
+    const calculation = predecessorReady
+      ? calculateMetrics(
+          rawMetrics,
+          isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
+          { isContinuation }
+        )
+      : {
+          metrics: {},
+          warnings: [],
+          waitingPredecessor: true,
+        };
+    const keepCompleted =
+      preserveCompletion && sheet.status === "completed";
+    return repository.saveRecalculation(sheet.id, {
+      normalized_metrics: calculation.metrics,
+      calculation_warnings: calculation.warnings,
+      final_metrics: keepCompleted
+        ? buildFinalMetrics(
+            calculation.metrics,
+            sheet.manual_overrides || sheet.manualOverrides || {}
+          )
+        : {},
+      upstream_changed: false,
+      status: calculation.waitingPredecessor
+        ? "waiting_predecessor"
+        : keepCompleted
+          ? "completed"
+          : "needs_review",
+    });
   }
 
   return {
@@ -203,6 +350,17 @@ function createQianchuanDataSheetService({
         }
       }
 
+      const dayRows = await repository.listByBusinessDate(businessDate);
+      const candidates = repository.listContinuationCandidates
+        ? await repository.listContinuationCandidates(businessDate)
+        : dayRows;
+      for (const row of dayRows) {
+        const mode = String(row.continuation_mode || "auto");
+        if (mode !== "auto") continue;
+        const predecessor = findAutomaticPredecessor(row, candidates);
+        await repository.updateContinuation(row.id, predecessor?.id || null);
+      }
+
       const sheets = await repository.listByBusinessDate(businessDate);
       sheets.sort(
         (left, right) =>
@@ -236,15 +394,40 @@ function createQianchuanDataSheetService({
           definitions: QIANCHUAN_METRIC_DEFINITIONS,
         });
         const rawMetrics = result.snapshot.metrics || {};
-        const calculation = calculateMetrics(rawMetrics);
+        const normalizedMetrics = normalizeMetrics(rawMetrics);
+        const predecessorId =
+          sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
+        const predecessor = predecessorId
+          ? await repository.getSheet(predecessorId)
+          : null;
+        const isContinuation =
+          Boolean(predecessorId) && predecessor?.status !== "not_started";
+        const predecessorReady =
+          !isContinuation || predecessor?.status === "completed";
+        const calculation = predecessorReady
+          ? calculateMetrics(
+              rawMetrics,
+              isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
+              { isContinuation }
+            )
+          : {
+              metrics: {},
+              warnings: [],
+              waitingPredecessor: true,
+            };
         const updated = await repository.saveRecognition(sheet.id, {
           current_snapshot_id: result.snapshot.id,
           raw_metrics: rawMetrics,
           normalized_metrics: calculation.metrics,
+          calculation_warnings: calculation.warnings,
           final_metrics: {},
           manual_overrides: {},
-          status: "needs_review",
+          upstream_changed: false,
+          status: calculation.waitingPredecessor
+            ? "waiting_predecessor"
+            : "needs_review",
         });
+        await recalculateDependents(updated);
         return serializeSheet(updated);
       } catch (error) {
         await repository.markFailed(sheet.id, error.message);
@@ -254,6 +437,9 @@ function createQianchuanDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
+      if (sheet.status === "waiting_predecessor") {
+        throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
+      }
       const normalized =
         sheet.normalized_metrics || sheet.normalizedMetrics || {};
       if (!Object.keys(normalized).length) {
@@ -267,7 +453,9 @@ function createQianchuanDataSheetService({
         manual_overrides: manualOverrides,
         final_metrics: buildFinalMetrics(normalized, manualOverrides),
         notes: String(input.notes || sheet.notes || ""),
+        upstream_changed: false,
       });
+      await recalculateDependents(updated);
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
@@ -300,7 +488,39 @@ function createQianchuanDataSheetService({
         throw sheetError("数据单时段无效");
       }
       const updated = await repository.updateContext(sheet.id, context);
+      await recalculateDependents(updated);
       return serializeSheet(await getRequiredSheet(updated.id));
+    },
+
+    async setContinuation(id, input = {}) {
+      const sheet = await getRequiredSheet(id);
+      const mode = String(input.mode || "");
+      if (!["auto", "manual_yes", "manual_no"].includes(mode)) {
+        throw sheetError("接播设置无效");
+      }
+      let predecessorSheetId = null;
+      if (mode === "manual_yes") {
+        predecessorSheetId = Number(input.predecessorSheetId);
+        if (!Number.isInteger(predecessorSheetId) || predecessorSheetId <= 0) {
+          throw sheetError("请选择前序数据单");
+        }
+      } else if (mode === "auto") {
+        const candidates = repository.listContinuationCandidates
+          ? await repository.listContinuationCandidates(
+              dateText(sheet.business_date)
+            )
+          : [];
+        predecessorSheetId =
+          findAutomaticPredecessor(sheet, candidates)?.id || null;
+      }
+      const updated = await repository.setContinuation(
+        sheet.id,
+        mode,
+        predecessorSheetId
+      );
+      const recalculated = await recalculateSheet(updated);
+      await recalculateDependents(recalculated);
+      return serializeSheet(await getRequiredSheet(sheet.id));
     },
   };
 }

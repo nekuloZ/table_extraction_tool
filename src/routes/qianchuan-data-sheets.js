@@ -86,6 +86,16 @@ function createQianchuanDataSheetsRouter({ service, config }) {
     }
   });
 
+  router.patch("/:id/continuation", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.setContinuation(req.params.id, req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.use((error, req, res, next) => {
     if (error instanceof multer.MulterError) {
       res.status(400).json({

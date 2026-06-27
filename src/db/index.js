@@ -128,6 +128,20 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows;
     },
 
+    async listContinuationCandidates(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE business_date >= ($1::date - INTERVAL '1 day')::date
+            AND business_date <= $1::date
+          ORDER BY business_date, start_minute, room_name, id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
     async getSheet(id) {
       const result = await pool.query(
         `
@@ -370,6 +384,88 @@ function createQianchuanDataSheetRepository(pool) {
           input.notes || null,
           id,
         ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async updateContinuation(id, predecessorSheetId) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET predecessor_sheet_id = $1, updated_at = NOW()
+          WHERE id = $2 AND continuation_mode = 'auto'
+          RETURNING *
+        `,
+        [predecessorSheetId, id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listDependents(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE predecessor_sheet_id = $1
+          ORDER BY business_date, start_minute, id
+        `,
+        [id]
+      );
+      return result.rows;
+    },
+
+    async saveRecalculation(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET
+            normalized_metrics = $1,
+            final_metrics = $2,
+            upstream_changed = $3,
+            status = $4,
+            updated_at = NOW()
+          WHERE id = $5
+          RETURNING *
+        `,
+        [
+          input.normalized_metrics || {},
+          input.final_metrics || {},
+          Boolean(input.upstream_changed),
+          input.status,
+          id,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markUpstreamChanged(id) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET
+            upstream_changed = TRUE,
+            status = 'needs_review',
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async setContinuation(id, mode, predecessorSheetId) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET
+            continuation_mode = $1,
+            predecessor_sheet_id = $2,
+            updated_at = NOW()
+          WHERE id = $3
+          RETURNING *
+        `,
+        [mode, predecessorSheetId, id]
       );
       return result.rows[0] || null;
     },

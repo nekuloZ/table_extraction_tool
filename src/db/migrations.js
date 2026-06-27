@@ -308,6 +308,45 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS snapshots_qianchuan_data_sheet_idx
     ON snapshots (qianchuan_data_sheet_id, uploaded_at DESC, id DESC)
   `,
+
+  // Qianchuan data sheets continuation support
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS predecessor_sheet_id BIGINT
+        REFERENCES qianchuan_data_sheets(id) ON DELETE SET NULL
+  `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS continuation_mode TEXT NOT NULL DEFAULT 'auto'
+        CHECK (continuation_mode IN ('auto', 'manual_yes', 'manual_no'))
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'qianchuan_data_sheets'::regclass
+          AND conname = 'qianchuan_data_sheets_status_check'
+      ) THEN
+        ALTER TABLE qianchuan_data_sheets
+          DROP CONSTRAINT qianchuan_data_sheets_status_check;
+      END IF;
+      ALTER TABLE qianchuan_data_sheets
+        ADD CONSTRAINT qianchuan_data_sheets_status_check
+        CHECK (
+          status IN (
+            'pending', 'processing', 'failed', 'needs_review',
+            'completed', 'not_started', 'waiting_predecessor'
+          )
+        );
+    END
+    $migration$
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_data_sheets_predecessor_idx
+    ON qianchuan_data_sheets (predecessor_sheet_id)
+  `,
 ];
 
 module.exports = {

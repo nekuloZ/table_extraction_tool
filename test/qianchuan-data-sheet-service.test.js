@@ -1,0 +1,456 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  createQianchuanDataSheetService,
+} = require("../src/services/qianchuan-data-sheet-service");
+
+function scheduleRow(overrides = {}) {
+  return {
+    id: 1,
+    schedule_date: "2026-06-22",
+    room_name: "直播间 1",
+    start_minute: 600,
+    end_minute: 720,
+    host_names: ["曾广钰"],
+    account_name: "大号",
+    operator_name: "陈豪",
+    notes: "",
+    ...overrides,
+  };
+}
+
+function createMemoryRepository(initial = []) {
+  const rows = initial.map((row) => ({ ...row }));
+  let nextId = rows.length + 1;
+  return {
+    rows,
+    async getSheet(id) {
+      return rows.find((row) => Number(row.id) === Number(id)) || null;
+    },
+    async getByScheduleEntryId(id) {
+      return (
+        rows.find(
+          (row) => Number(row.schedule_entry_id) === Number(id)
+        ) || null
+      );
+    },
+    async listByBusinessDate(date) {
+      return rows.filter((row) => row.business_date === date);
+    },
+    async listContinuationCandidates(date) {
+      return rows.filter(
+        (row) =>
+          row.business_date === date ||
+          row.business_date ===
+            new Date(new Date(date).getTime() - 86400000)
+              .toISOString()
+              .slice(0, 10)
+      );
+    },
+    async createFromSchedule(snapshot) {
+      const row = {
+        id: nextId,
+        status: "pending",
+        continuation_mode: "auto",
+        predecessor_sheet_id: null,
+        current_snapshot_id: null,
+        raw_metrics: {},
+        normalized_metrics: {},
+        final_metrics: {},
+        manual_overrides: {},
+        calculation_warnings: [],
+        upstream_changed: false,
+        ...snapshot,
+      };
+      nextId += 1;
+      rows.push(row);
+      return row;
+    },
+    async updateFromSchedule(id, snapshot) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, snapshot);
+      return row;
+    },
+    async updateContinuation(id, predecessorSheetId) {
+      const row = rows.find((item) => item.id === id);
+      row.predecessor_sheet_id = predecessorSheetId;
+      return row;
+    },
+    async setContinuation(id, mode, predecessorSheetId) {
+      const row = rows.find((item) => item.id === id);
+      row.continuation_mode = mode;
+      row.predecessor_sheet_id = predecessorSheetId;
+      return row;
+    },
+    async listDependents(id) {
+      return rows.filter(
+        (row) => Number(row.predecessor_sheet_id) === Number(id)
+      );
+    },
+    async markProcessing(id) {
+      const row = rows.find((item) => item.id === id);
+      row.status = "processing";
+      return row;
+    },
+    async saveRecognition(id, input) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, input);
+      return row;
+    },
+    async saveRecalculation(id, input) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, input);
+      return row;
+    },
+    async markFailed(id, message) {
+      const row = rows.find((item) => item.id === id);
+      row.status = "failed";
+      row.error_message = message;
+      return row;
+    },
+    async confirmSheet(id, input) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, input, {
+        status: "completed",
+        confirmed_at: new Date(),
+      });
+      return row;
+    },
+    async markUpstreamChanged(id) {
+      const row = rows.find((item) => item.id === id);
+      row.upstream_changed = true;
+      row.status = "needs_review";
+      return row;
+    },
+    async updateContext(id, input) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, input, { context_overridden: true });
+      return row;
+    },
+  };
+}
+
+function createSnapshotService(metrics = {}) {
+  return {
+    async uploadSnapshot() {
+      return {
+        snapshot: {
+          id: 99,
+          metrics,
+        },
+      };
+    },
+  };
+}
+
+test("相邻场次同直播间同账号但主播变化时自动判定接播", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow(),
+          scheduleRow({
+            id: 2,
+            start_minute: 720,
+            end_minute: 840,
+            host_names: ["卢家博"],
+          }),
+          scheduleRow({
+            id: 3,
+            start_minute: 840,
+            end_minute: 900,
+            host_names: ["陈晓"],
+            account_name: "小号",
+          }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets[1].predecessorSheetId, result.sheets[0].id);
+  assert.equal(result.sheets[2].predecessorSheetId, null);
+});
+
+test("接播场次上传时扣减前序累计指标", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 10000 } },
+      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+    snapshotService: createSnapshotService({
+      qianchuanGmv: { value: 15000, kind: "currency" },
+    }),
+  });
+
+  await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
+
+  const sheet = repository.rows.find((row) => row.id === 2);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 5000);
+  assert.equal(sheet.status, "needs_review");
+});
+
+test("前序未确认时接播场次进入 waiting_predecessor", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 10000 } },
+      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+      final_metrics: {},
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+    snapshotService: createSnapshotService({
+      qianchuanGmv: { value: 15000, kind: "currency" },
+    }),
+  });
+
+  await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
+
+  const sheet = repository.rows.find((row) => row.id === 2);
+  assert.equal(sheet.status, "waiting_predecessor");
+  assert.equal(Object.keys(sheet.normalized_metrics).length, 0);
+});
+
+test("确认前序后自动解锁并扣减等待中的接播数据单", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 10000 } },
+      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+      final_metrics: {},
+      manual_overrides: {},
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "waiting_predecessor",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+      raw_metrics: { qianchuanGmv: { value: 15000 } },
+      normalized_metrics: {},
+      final_metrics: {},
+      manual_overrides: {},
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  await service.confirm(1);
+
+  const dependent = repository.rows.find((row) => row.id === 2);
+  assert.equal(dependent.status, "needs_review");
+  assert.equal(dependent.normalized_metrics.qianchuanGmv.value, 5000);
+});
+
+test("waiting_predecessor 状态不能直接确认", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "waiting_predecessor",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+      raw_metrics: { qianchuanGmv: { value: 15000 } },
+      normalized_metrics: { qianchuanGmv: { value: 5000, kind: "currency" } },
+      final_metrics: {},
+      manual_overrides: {},
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  await assert.rejects(
+    () => service.confirm(2),
+    /前序接播数据尚未确认/
+  );
+});
+
+test("手动设置接播关系后重新计算", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 8000 } },
+      normalized_metrics: { qianchuanGmv: { value: 8000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 8000, kind: "currency" } },
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "needs_review",
+      continuation_mode: "manual_no",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 12000 } },
+      normalized_metrics: { qianchuanGmv: { value: 12000, kind: "currency" } },
+      final_metrics: {},
+      manual_overrides: {},
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  const updated = await service.setContinuation(2, {
+    mode: "manual_yes",
+    predecessorSheetId: 1,
+  });
+
+  const sheet = repository.rows.find((row) => row.id === 2);
+  assert.equal(updated.continuationMode, "manual_yes");
+  assert.equal(updated.predecessorSheetId, 1);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 4000);
+});
+
+test("未开播前序不扣减后续场次", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "not_started",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: {},
+      normalized_metrics: {},
+      final_metrics: {},
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+    snapshotService: createSnapshotService({
+      qianchuanGmv: { value: 12000, kind: "currency" },
+    }),
+  });
+
+  await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
+
+  const sheet = repository.rows.find((row) => row.id === 2);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 12000);
+  assert.equal(sheet.status, "needs_review");
+});
