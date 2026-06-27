@@ -394,8 +394,31 @@ function createQianchuanDataSheetService({
       for (const row of dayRows) {
         const mode = String(row.continuation_mode || "auto");
         if (mode !== "auto") continue;
+        const previousPredecessorId =
+          row.predecessor_sheet_id ?? row.predecessorSheetId ?? null;
         const predecessor = findAutomaticPredecessor(row, candidates);
-        await repository.updateContinuation(row.id, predecessor?.id || null);
+        const updated = await repository.updateContinuation(
+          row.id,
+          predecessor?.id || null
+        );
+        const newPredecessorId =
+          updated?.predecessor_sheet_id ??
+          updated?.predecessorSheetId ??
+          predecessor?.id ??
+          null;
+        const hasRawMetrics = Object.keys(
+          row.raw_metrics || row.rawMetrics || {}
+        ).length > 0;
+        if (
+          hasRawMetrics &&
+          Number(previousPredecessorId || 0) !== Number(newPredecessorId || 0)
+        ) {
+          const latest = await repository.getSheet(row.id);
+          const recalculated = await recalculateSheet(latest, {
+            preserveCompletion: latest.status === "completed",
+          });
+          await recalculateDependents(recalculated);
+        }
       }
 
       const sheets = await repository.listByBusinessDate(businessDate);

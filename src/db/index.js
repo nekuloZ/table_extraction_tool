@@ -282,10 +282,11 @@ function createQianchuanDataSheetRepository(pool) {
             normalized_metrics = $3,
             final_metrics = $4,
             manual_overrides = $5,
+            calculation_warnings = $6,
             error_message = NULL,
-            status = $6,
+            status = $7,
             updated_at = NOW()
-          WHERE id = $7
+          WHERE id = $8
           RETURNING *
         `,
         [
@@ -294,6 +295,7 @@ function createQianchuanDataSheetRepository(pool) {
           input.normalized_metrics || {},
           input.final_metrics || {},
           input.manual_overrides || {},
+          input.calculation_warnings || [],
           input.status,
           id,
         ]
@@ -421,15 +423,17 @@ function createQianchuanDataSheetRepository(pool) {
           SET
             normalized_metrics = $1,
             final_metrics = $2,
-            upstream_changed = $3,
-            status = $4,
+            calculation_warnings = $3,
+            upstream_changed = $4,
+            status = $5,
             updated_at = NOW()
-          WHERE id = $5
+          WHERE id = $6
           RETURNING *
         `,
         [
           input.normalized_metrics || {},
           input.final_metrics || {},
+          input.calculation_warnings || [],
           Boolean(input.upstream_changed),
           input.status,
           id,

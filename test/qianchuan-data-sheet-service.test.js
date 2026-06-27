@@ -176,6 +176,66 @@ test("相邻场次同直播间同账号但主播变化时自动判定接播", as
   assert.equal(result.sheets[2].predecessorSheetId, null);
 });
 
+test("同步排班后检测到新的接播关系时重新扣减已上传指标", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 10000 } },
+      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 15000 } },
+      normalized_metrics: { qianchuanGmv: { value: 15000, kind: "currency" } },
+      final_metrics: {},
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow(),
+          scheduleRow({
+            id: 2,
+            start_minute: 720,
+            end_minute: 840,
+            host_names: ["卢家博"],
+          }),
+        ];
+      },
+    },
+  });
+
+  await service.ensureDay("2026-06-22");
+
+  const sheet = repository.rows.find((row) => row.id === 2);
+  assert.equal(sheet.predecessor_sheet_id, 1);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 5000);
+});
+
 test("可以通过 JSON 直接导入指标而不需要截图", async () => {
   const repository = createMemoryRepository([
     {

@@ -347,6 +347,18 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS qianchuan_data_sheets_predecessor_idx
     ON qianchuan_data_sheets (predecessor_sheet_id)
   `,
+
+  // Qianchuan data sheets upstream tracking and warnings
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS upstream_changed BOOLEAN
+      NOT NULL DEFAULT FALSE
+  `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS calculation_warnings JSONB
+      NOT NULL DEFAULT '[]'::jsonb
+  `,
 ];
 
 module.exports = {
