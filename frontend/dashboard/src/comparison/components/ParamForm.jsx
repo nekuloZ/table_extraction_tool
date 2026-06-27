@@ -1,11 +1,23 @@
 import { ROLE_FILTERS } from "../constants";
 import { addDays } from "../utils";
 
+const DATE_RANGE_TYPE_OPTIONS = [
+  { value: "single", label: "单日" },
+  { value: "last7", label: "近7天" },
+  { value: "last30", label: "近30天" },
+  { value: "custom", label: "自定义" },
+];
+
 export default function ParamForm({ role, params, scheduleOptions, onChange }) {
   const fields = ROLE_FILTERS[role] || [];
+  const dateRangeType = params.dateRangeType || "single";
+  const showCustomRange = role === "boss" && dateRangeType === "custom";
 
   const buildSelectOptions = (field) => {
     const options = [];
+    if (field.id === "dateRangeType") {
+      return DATE_RANGE_TYPE_OPTIONS;
+    }
     if (!field.required && field.id !== "accountName") {
       options.push({ value: "", label: `全部${field.label}` });
     }
@@ -27,10 +39,26 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
     return options;
   };
 
+  const isDateFieldVisible = (field) => {
+    if (field.type !== "date") return true;
+    if (role !== "boss") return true;
+    if (field.id === "date") return true;
+    return showCustomRange;
+  };
+
+  const getDateLabel = (field) => {
+    if (role === "boss" && field.id === "date" && dateRangeType !== "single") {
+      return "结束日期";
+    }
+    return field.label;
+  };
+
   return (
     <div className="flex flex-wrap items-end gap-4">
       {fields.map((field) => {
         const value = params[field.id] ?? "";
+        if (!isDateFieldVisible(field)) return null;
+
         if (field.type === "date") {
           return (
             <div key={field.id} className="flex flex-col gap-1.5">
@@ -38,7 +66,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                 htmlFor={`param-${field.id}`}
                 className="text-xs font-medium text-ed-muted"
               >
-                {field.label}
+                {getDateLabel(field)}
               </label>
               <div className="flex items-center rounded-lg border border-ed-border bg-ed-surface shadow-sm">
                 <button
@@ -52,7 +80,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                 <input
                   id={`param-${field.id}`}
                   type="date"
-                  required={field.required}
+                  required={field.required || (field.id !== "date" && showCustomRange)}
                   value={value}
                   onChange={(e) => onChange(field.id, e.target.value)}
                   className="border-x border-ed-border bg-transparent px-2.5 py-2 text-sm outline-none"

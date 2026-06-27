@@ -43,7 +43,13 @@ export function escapeHtml(value) {
 export function getDefaultParams(role) {
   const today = shanghaiDate();
   if (role === "boss") {
-    return { date: addDays(today, -1), roomName: "" };
+    return {
+      dateRangeType: "single",
+      date: addDays(today, -1),
+      startDate: "",
+      endDate: "",
+      roomName: "",
+    };
   }
   return {
     startDate: addDays(today, -7),

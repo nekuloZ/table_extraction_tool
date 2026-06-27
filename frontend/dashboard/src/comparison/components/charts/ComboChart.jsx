@@ -1,0 +1,116 @@
+import {
+  ComposedChart,
+  Bar,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+  Legend,
+} from "recharts";
+import { CHART_COLORS } from "../../constants";
+
+function defaultFormatter(v) {
+  return new Intl.NumberFormat("zh-CN").format(v);
+}
+
+export default function ComboChart({
+  data,
+  title,
+  bars = [],
+  line = null,
+  lineLabel = "千川消耗",
+  colors = CHART_COLORS,
+  valueFormatter = defaultFormatter,
+  barFormatter = (v) => `¥${(v / 1000).toFixed(1)}k`,
+  lineFormatter = (v) => `¥${(v / 1000).toFixed(1)}k`,
+  emptyText = "暂无数据",
+}) {
+  if (!data.length) {
+    return (
+      <div className="flex h-64 items-center justify-center rounded-xl border border-ed-border bg-ed-surface text-sm text-ed-muted">
+        {emptyText}
+      </div>
+    );
+  }
+
+  const rotateLabels = data.length > 7;
+
+  return (
+    <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
+      {title ? (
+        <h4 className="mb-3 font-serif text-sm font-semibold text-ed-ink">{title}</h4>
+      ) : null}
+      <div className="h-64">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart
+            data={data}
+            margin={{ top: 8, right: 16, bottom: rotateLabels ? 40 : 8, left: 8 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e1d8" />
+            <XAxis
+              dataKey="date"
+              tick={{ fontSize: 12, fill: "#4a4a4a" }}
+              axisLine={{ stroke: "#e4e1d8" }}
+              tickLine={false}
+              angle={rotateLabels ? -30 : 0}
+              textAnchor={rotateLabels ? "end" : "middle"}
+              height={rotateLabels ? 50 : 30}
+            />
+            <YAxis
+              yAxisId="left"
+              orientation="left"
+              tick={{ fontSize: 12, fill: "#4a4a4a" }}
+              axisLine={false}
+              tickLine={false}
+              tickFormatter={barFormatter}
+            />
+            {line ? (
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                tick={{ fontSize: 12, fill: "#4a4a4a" }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={lineFormatter}
+              />
+            ) : null}
+            <Tooltip
+              formatter={(value, name) => [valueFormatter(value), name]}
+              labelStyle={{ color: "#1a1a1a" }}
+              contentStyle={{
+                background: "#fffdf9",
+                border: "1px solid #e4e1d8",
+                borderRadius: "0.5rem",
+              }}
+            />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+            {bars.map((bar, index) => (
+              <Bar
+                key={bar}
+                yAxisId="left"
+                dataKey={bar}
+                name={bar}
+                fill={colors[index % colors.length]}
+                radius={[4, 4, 0, 0]}
+              />
+            ))}
+            {line ? (
+              <Line
+                yAxisId="right"
+                type="monotone"
+                dataKey={line}
+                name={lineLabel}
+                stroke="#b73a3a"
+                strokeWidth={2}
+                dot={{ r: 3 }}
+                activeDot={{ r: 5 }}
+              />
+            ) : null}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}

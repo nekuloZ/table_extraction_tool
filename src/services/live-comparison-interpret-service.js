@@ -24,7 +24,7 @@ const TEMPLATE_CONFIG = {
     groupBy: "hostName",
     sortBy: "netRevenue",
     showTotalCard: true,
-    dateMode: "single",
+    dateMode: "range",
   },
   hostRace: {
     groupBy: "hostName",
@@ -128,7 +128,7 @@ function resolveDateRange(template, params) {
   // range
   const endDate = normalizeDate(params.endDate || params.date);
   const startDate = normalizeDate(
-    params.startDate || addDays(endDate, -6)
+    params.startDate || (params.date ? params.date : addDays(endDate, -6))
   );
   if (startDate > endDate) {
     throw interpretError("startDate 不能晚于 endDate");

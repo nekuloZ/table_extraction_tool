@@ -7,7 +7,23 @@ import { dateRange } from "./utils";
 import { activeMetrics, metricValue } from "./metrics";
 
 export function buildBossParams(params) {
-  const result = { date: params.date };
+  const date = params.date;
+  const type = params.dateRangeType || "single";
+  let startDate = date;
+  let endDate = date;
+
+  if (type === "last7") {
+    startDate = addDays(date, -6);
+    endDate = date;
+  } else if (type === "last30") {
+    startDate = addDays(date, -29);
+    endDate = date;
+  } else if (type === "custom") {
+    startDate = params.startDate || date;
+    endDate = params.endDate || date;
+  }
+
+  const result = { startDate, endDate };
   if (params.roomName) result.roomName = params.roomName;
   return result;
 }

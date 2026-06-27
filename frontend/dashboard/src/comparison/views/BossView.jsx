@@ -3,24 +3,65 @@ import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup } from "../api";
 import { formatMetric, activeMetrics, metricValue } from "../metrics";
 import { CHART_COLORS } from "../constants";
+import { addDays, dateRange } from "../utils";
 import KpiCards from "../components/KpiCards";
 import DataTable from "../components/DataTable";
 import BarChart from "../components/charts/BarChart";
+import ComboChart from "../components/charts/ComboChart";
 import FunnelChart from "../components/charts/FunnelChart";
 
-function aggregateByRoom(rawSheets) {
-  const map = new Map();
+function resolveBossDateRange(params) {
+  const type = params.dateRangeType || "single";
+  const endDate = params.date;
+  if (type === "last7") {
+    return { startDate: addDays(endDate, -6), endDate };
+  }
+  if (type === "last30") {
+    return { startDate: addDays(endDate, -29), endDate };
+  }
+  if (type === "custom") {
+    return {
+      startDate: params.startDate || endDate,
+      endDate: params.endDate || endDate,
+    };
+  }
+  return { startDate: endDate, endDate };
+}
+
+function aggregateByDateAndRoom(rawSheets, startDate, endDate) {
+  const dates = dateRange(startDate, endDate);
+  const rooms = new Set();
+  const dateMap = new Map();
+
+  for (const d of dates) {
+    dateMap.set(d, {});
+  }
+
   for (const sheet of rawSheets || []) {
+    const date = sheet.businessDate;
+    if (!dateMap.has(date)) continue;
     const roomName = sheet.roomName || "未填写";
+    rooms.add(roomName);
     const metrics = activeMetrics(sheet);
     const netRevenue = metricValue(metrics, "netRevenue");
-    if (!Number.isFinite(netRevenue)) continue;
-    const current = map.get(roomName) || 0;
-    map.set(roomName, current + netRevenue);
+    const qianchuanSpend = metricValue(metrics, "qianchuanSpend");
+    const row = dateMap.get(date);
+    row[roomName] = (row[roomName] || 0) + (Number.isFinite(netRevenue) ? netRevenue : 0);
+    row.qianchuanSpend = (row.qianchuanSpend || 0) + (Number.isFinite(qianchuanSpend) ? qianchuanSpend : 0);
   }
-  return Array.from(map.entries())
-    .map(([label, value]) => ({ label, value }))
-    .sort((a, b) => b.value - a.value);
+
+  const sortedRooms = Array.from(rooms).sort();
+  const data = dates.map((date) => {
+    const row = { date };
+    const day = dateMap.get(date);
+    for (const room of sortedRooms) {
+      row[room] = day[room] || 0;
+    }
+    row.qianchuanSpend = day.qianchuanSpend || 0;
+    return row;
+  });
+
+  return { data, rooms: sortedRooms };
 }
 
 export default function BossView({ data, params }) {
@@ -28,10 +69,18 @@ export default function BossView({ data, params }) {
 
   const groups = (data.groups || []).map(adaptInterpretGroup);
   const summary = data.summary || {};
-  const dateText = params.date || "";
+  const { startDate, endDate } = resolveBossDateRange(params);
+  const isSingleDay = startDate === endDate;
+  const dateText = isSingleDay
+    ? startDate
+    : `${startDate} 至 ${endDate}`;
   const roomText = params.roomName || "全部直播间";
 
-  const roomData = aggregateByRoom(data.rawSheets || []);
+  const { data: roomTrendData, rooms: roomNames } = aggregateByDateAndRoom(
+    data.rawSheets || [],
+    startDate,
+    endDate
+  );
   const hostData = [...groups]
     .sort((a, b) => b.netRevenue - a.netRevenue)
     .map((g) => ({ label: g.label, value: g.netRevenue }));
@@ -57,14 +106,14 @@ export default function BossView({ data, params }) {
     <div className="space-y-5">
       <Card className="border border-ed-border bg-ed-surface p-5 shadow-sm">
         <Title className="font-serif text-lg text-ed-ink">
-          {dateText} {roomText} 当日合计
+          {`${dateText} ${roomText} ${isSingleDay ? "当日合计" : "区间合计"}`}
         </Title>
         <div className="mt-4 space-y-4">
           <KpiCards
             items={[
-              { label: "当日总 GMV", value: formatMetric(summary.liveRevenue, "currency") },
-              { label: "当日净成交", value: formatMetric(summary.netRevenue, "currency") },
-              { label: "当日消耗", value: formatMetric(summary.qianchuanSpend, "currency") },
+              { label: isSingleDay ? "当日总 GMV" : "区间总 GMV", value: formatMetric(summary.liveRevenue, "currency") },
+              { label: isSingleDay ? "当日净成交" : "区间净成交", value: formatMetric(summary.netRevenue, "currency") },
+              { label: isSingleDay ? "当日消耗" : "区间消耗", value: formatMetric(summary.qianchuanSpend, "currency") },
               { label: "整体支付 ROI（GMV/消耗）", value: formatMetric(summary.paymentRoi, "multiple") },
             ]}
           />
@@ -80,11 +129,16 @@ export default function BossView({ data, params }) {
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <BarChart
-          data={roomData}
+        <ComboChart
+          data={roomTrendData}
           title="直播间净成交"
+          bars={roomNames}
+          line="qianchuanSpend"
+          lineLabel="千川消耗"
+          colors={CHART_COLORS}
           valueFormatter={(v) => formatMetric(v, "currency")}
-          yFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
+          barFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
+          lineFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
           emptyText="暂无直播间数据"
         />
         <BarChart
