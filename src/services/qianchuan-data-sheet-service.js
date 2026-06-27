@@ -277,6 +277,43 @@ function createQianchuanDataSheetService({
     });
   }
 
+  async function applyRawMetrics(sheet, { rawMetrics, snapshotId }) {
+    const predecessorId =
+      sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
+    const predecessor = predecessorId
+      ? await repository.getSheet(predecessorId)
+      : null;
+    const isContinuation =
+      Boolean(predecessorId) && predecessor?.status !== "not_started";
+    const predecessorReady =
+      !isContinuation || predecessor?.status === "completed";
+    const calculation = predecessorReady
+      ? calculateMetrics(
+          rawMetrics,
+          isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
+          { isContinuation }
+        )
+      : {
+          metrics: {},
+          warnings: [],
+          waitingPredecessor: true,
+        };
+    const updated = await repository.saveRecognition(sheet.id, {
+      current_snapshot_id: snapshotId,
+      raw_metrics: rawMetrics,
+      normalized_metrics: calculation.metrics,
+      calculation_warnings: calculation.warnings,
+      final_metrics: {},
+      manual_overrides: {},
+      upstream_changed: false,
+      status: calculation.waitingPredecessor
+        ? "waiting_predecessor"
+        : "needs_review",
+    });
+    await recalculateDependents(updated);
+    return serializeSheet(updated);
+  }
+
   return {
     async listDay(value = toShanghaiDate(now())) {
       return this.ensureDay(value);
@@ -393,42 +430,24 @@ function createQianchuanDataSheetService({
           compare: false,
           definitions: QIANCHUAN_METRIC_DEFINITIONS,
         });
-        const rawMetrics = result.snapshot.metrics || {};
-        const normalizedMetrics = normalizeMetrics(rawMetrics);
-        const predecessorId =
-          sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
-        const predecessor = predecessorId
-          ? await repository.getSheet(predecessorId)
-          : null;
-        const isContinuation =
-          Boolean(predecessorId) && predecessor?.status !== "not_started";
-        const predecessorReady =
-          !isContinuation || predecessor?.status === "completed";
-        const calculation = predecessorReady
-          ? calculateMetrics(
-              rawMetrics,
-              isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
-              { isContinuation }
-            )
-          : {
-              metrics: {},
-              warnings: [],
-              waitingPredecessor: true,
-            };
-        const updated = await repository.saveRecognition(sheet.id, {
-          current_snapshot_id: result.snapshot.id,
-          raw_metrics: rawMetrics,
-          normalized_metrics: calculation.metrics,
-          calculation_warnings: calculation.warnings,
-          final_metrics: {},
-          manual_overrides: {},
-          upstream_changed: false,
-          status: calculation.waitingPredecessor
-            ? "waiting_predecessor"
-            : "needs_review",
+        return applyRawMetrics(sheet, {
+          rawMetrics: result.snapshot.metrics || {},
+          snapshotId: result.snapshot.id,
         });
-        await recalculateDependents(updated);
-        return serializeSheet(updated);
+      } catch (error) {
+        await repository.markFailed(sheet.id, error.message);
+        throw error;
+      }
+    },
+
+    async importMetrics(id, { metrics = {} } = {}) {
+      const sheet = await getRequiredSheet(id);
+      await repository.markProcessing(sheet.id);
+      try {
+        return applyRawMetrics(sheet, {
+          rawMetrics: metrics,
+          snapshotId: null,
+        });
       } catch (error) {
         await repository.markFailed(sheet.id, error.message);
         throw error;

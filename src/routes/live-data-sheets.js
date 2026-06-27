@@ -66,6 +66,18 @@ function createLiveDataSheetsRouter({ service, config }) {
     }
   );
 
+  router.post("/:id/import", async (req, res, next) => {
+    try {
+      const data = await service.importMetrics(req.params.id, {
+        metrics: req.body.metrics,
+        productName: req.body.productName,
+      });
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/:id/confirm", async (req, res, next) => {
     try {
       res.json({

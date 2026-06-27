@@ -467,6 +467,41 @@ test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => 
   );
 });
 
+test("可以通过 JSON 直接导入指标而不需要截图", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      schedule_entry_id: 1,
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const result = await service.importMetrics(1, {
+    metrics: {
+      liveRevenue: { value: 5795, kind: "currency" },
+      dealPeople: { value: 86, kind: "counter" },
+      qianchuanSpend: { value: 1702.56, kind: "currency" },
+    },
+    productName: "测试商品",
+  });
+
+  assert.equal(result.status, "needs_review");
+  assert.equal(result.calculatedMetrics.liveRevenue.value, 5795);
+  assert.equal(result.calculatedMetrics.paymentRoi.value, 3.4037);
+  assert.equal(result.productName, "测试商品");
+  assert.equal(repository.rows[0].current_snapshot_id, null);
+});
+
 test("上传识别后先进入待确认，确认后解锁等待中的接播数据单", async () => {
   const repository = createLifecycleRepository([
     {

@@ -176,6 +176,41 @@ test("相邻场次同直播间同账号但主播变化时自动判定接播", as
   assert.equal(result.sheets[2].predecessorSheetId, null);
 });
 
+test("可以通过 JSON 直接导入指标而不需要截图", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  const result = await service.importMetrics(1, {
+    metrics: {
+      qianchuanGmv: { value: 10000, kind: "currency" },
+      qianchuanSpend: { value: 2000, kind: "currency" },
+    },
+  });
+
+  assert.equal(result.status, "needs_review");
+  assert.equal(result.normalizedMetrics.qianchuanGmv.value, 10000);
+  assert.equal(result.normalizedMetrics.qianchuanPaymentRoi.value, 5);
+  assert.equal(repository.rows[0].current_snapshot_id, null);
+});
+
 test("接播场次上传时扣减前序累计指标", async () => {
   const repository = createMemoryRepository([
     {
