@@ -7,12 +7,19 @@ export const METRIC_META = {
   exposureCount: { label: "曝光次数", kind: "counter", group: "basic" },
   refundAmount: { label: "退款金额", kind: "currency", group: "basic" },
   qianchuanSpend: { label: "千川消耗", kind: "currency", group: "basic" },
+  netRevenue: {
+    label: "净成交金额",
+    kind: "currency",
+    group: "basic",
+    manual: true,
+  },
   revenuePerThousandViews: {
     label: "千次观看成交金额",
     kind: "currency",
     group: "performance",
   },
   gmvAverageOrderValue: { label: "GMV 客单价", kind: "currency", group: "performance" },
+  averageOrderValue: { label: "净成交客单价", kind: "currency", group: "performance" },
   returnRate: { label: "退款率", kind: "ratio", group: "performance" },
   exposureEntryRate: {
     label: "曝光观看率（人数/次数）",
@@ -25,11 +32,13 @@ export const METRIC_META = {
     group: "performance",
   },
   paymentRoi: { label: "整体支付 ROI", kind: "multiple", group: "performance" },
+  netRevenueRoi: { label: "净成交 ROI", kind: "multiple", group: "performance" },
   hourlyExposure: { label: "每小时曝光", kind: "counter", group: "hourly" },
   hourlyViewers: { label: "每小时观看", kind: "counter", group: "hourly" },
   hourlyOrders: { label: "每小时订单", kind: "counter", group: "hourly" },
   hourlyOrderPeople: { label: "每小时订单人数", kind: "counter", group: "hourly" },
   hourlyGmv: { label: "每小时 GMV", kind: "currency", group: "hourly" },
+  hourlyNetRevenue: { label: "每小时净成交", kind: "currency", group: "hourly" },
   hourlySpend: { label: "每小时消耗", kind: "currency", group: "hourly" },
 };
 

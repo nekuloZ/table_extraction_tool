@@ -3,6 +3,7 @@ const {
   buildFinalMetrics,
   calculateMetrics,
   normalizeMetrics,
+  numericValue,
 } = require("../domain/live-data-sheet-metrics");
 
 function sheetError(message, status = 400) {
@@ -492,6 +493,9 @@ function createLiveDataSheetService({
         ...(sheet.manual_overrides || sheet.manualOverrides || {}),
         ...(input.manualOverrides || {}),
       };
+      if (!Number.isFinite(numericValue(manualOverrides.netRevenue))) {
+        throw sheetError("请填写净成交金额");
+      }
       const updated = await repository.confirmSheet(sheet.id, {
         manual_overrides: manualOverrides,
         final_metrics: buildFinalMetrics(calculated, manualOverrides, {

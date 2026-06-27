@@ -47,6 +47,13 @@ const METRIC_DEFINITIONS = [
     module: "core",
   },
   {
+    key: "netRevenue",
+    label: "净成交金额",
+    aliases: [],
+    kind: "currency",
+    module: "core",
+  },
+  {
     key: "cumulativeViewers",
     label: "累计观看人数",
     aliases: ["累计观看人数"],
@@ -129,6 +136,13 @@ const METRIC_DEFINITIONS = [
     module: "performance",
   },
   {
+    key: "averageOrderValue",
+    label: "净成交客单价",
+    aliases: [],
+    kind: "currency",
+    module: "performance",
+  },
+  {
     key: "returnRate",
     label: "退款率",
     aliases: [],
@@ -138,6 +152,13 @@ const METRIC_DEFINITIONS = [
   {
     key: "paymentRoi",
     label: "整体支付 ROI",
+    aliases: [],
+    kind: "multiple",
+    module: "performance",
+  },
+  {
+    key: "netRevenueRoi",
+    label: "净成交 ROI",
     aliases: [],
     kind: "multiple",
     module: "performance",
@@ -180,6 +201,13 @@ const METRIC_DEFINITIONS = [
   {
     key: "hourlyGmv",
     label: "每小时 GMV",
+    aliases: [],
+    kind: "currency",
+    module: "hourly",
+  },
+  {
+    key: "hourlyNetRevenue",
+    label: "每小时净成交",
     aliases: [],
     kind: "currency",
     module: "hourly",

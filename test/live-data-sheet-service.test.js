@@ -522,7 +522,7 @@ test("上传识别后先进入待确认，确认后解锁等待中的接播数�
   assert.deepEqual(recognized.finalMetrics, {});
 
   const confirmed = await service.confirm(1, {
-    manualOverrides: { liveRevenue: 980 },
+    manualOverrides: { liveRevenue: 980, netRevenue: 950 },
   });
   assert.equal(confirmed.status, "completed");
   assert.equal(confirmed.finalMetrics.liveRevenue.value, 980);
@@ -599,7 +599,7 @@ test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => 
   });
 
   await service.confirm(2, {
-    manualOverrides: { liveRevenue: 400 },
+    manualOverrides: { liveRevenue: 400, netRevenue: 380 },
   });
 
   assert.equal(repository.rows[2].calculated_metrics.liveRevenue.value, 900);
@@ -681,7 +681,7 @@ test("下游已有人工修正时，上游变化只标记复核不静默覆盖",
   });
 
   await service.confirm(1, {
-    manualOverrides: { liveRevenue: 990 },
+    manualOverrides: { liveRevenue: 990, netRevenue: 970 },
   });
 
   assert.equal(repository.rows[1].upstream_changed, true);

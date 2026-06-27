@@ -10,9 +10,12 @@ const BASE_METRIC_KEYS = [
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
+  "netRevenue",
 ];
 
-const CUMULATIVE_METRIC_KEYS = new Set(BASE_METRIC_KEYS);
+const CUMULATIVE_METRIC_KEYS = new Set(
+  BASE_METRIC_KEYS.filter((key) => key !== "netRevenue")
+);
 
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;
@@ -106,6 +109,14 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
     )
   );
   set(
+    "averageOrderValue",
+    ratioMetric(
+      "averageOrderValue",
+      value("netRevenue"),
+      value("dealPeople")
+    )
+  );
+  set(
     "returnRate",
     ratioMetric(
       "returnRate",
@@ -140,6 +151,14 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
       value("qianchuanSpend")
     )
   );
+  set(
+    "netRevenueRoi",
+    ratioMetric(
+      "netRevenueRoi",
+      value("netRevenue"),
+      value("qianchuanSpend")
+    )
+  );
 
   const durationHours = Number(durationMinutes) / 60;
   if (Number.isFinite(durationHours) && durationHours > 0) {
@@ -149,6 +168,7 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
       hourlyOrders: "dealItems",
       hourlyOrderPeople: "dealPeople",
       hourlyGmv: "liveRevenue",
+      hourlyNetRevenue: "netRevenue",
       hourlySpend: "qianchuanSpend",
     };
     for (const [targetKey, sourceKey] of Object.entries(hourlySources)) {
