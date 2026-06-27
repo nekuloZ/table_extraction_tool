@@ -83,6 +83,22 @@ export function TimelineGrid({
   const [dragPreview, setDragPreview] = useState(null);
   const [createPreview, setCreatePreview] = useState(null);
   const [marquee, setMarquee] = useState(null);
+  const dragPreviewRef = useRef(null);
+  const createPreviewRef = useRef(null);
+  const marqueeRef = useRef(null);
+
+  const setDragPreviewSynced = useCallback((value) => {
+    dragPreviewRef.current = value;
+    setDragPreview(value);
+  }, []);
+  const setCreatePreviewSynced = useCallback((value) => {
+    createPreviewRef.current = value;
+    setCreatePreview(value);
+  }, []);
+  const setMarqueeSynced = useCallback((value) => {
+    marqueeRef.current = value;
+    setMarquee(value);
+  }, []);
 
   const segments = entries.flatMap((entry) =>
     splitEntryForWeek(entry, weekStart)
@@ -90,10 +106,10 @@ export function TimelineGrid({
 
   const clearInteraction = useCallback(() => {
     interactionRef.current = null;
-    setDragPreview(null);
-    setCreatePreview(null);
-    setMarquee(null);
-  }, []);
+    setDragPreviewSynced(null);
+    setCreatePreviewSynced(null);
+    setMarqueeSynced(null);
+  }, [setDragPreviewSynced, setCreatePreviewSynced, setMarqueeSynced]);
 
   const minuteAtPointer = (clientY, columnEl) => {
     const rect = columnEl.getBoundingClientRect();
@@ -147,7 +163,7 @@ export function TimelineGrid({
       startMinute,
       currentMinute: startMinute,
     };
-    setCreatePreview({
+    setCreatePreviewSynced({
       dayIndex,
       startMinute,
       endMinute: startMinute,
@@ -195,7 +211,7 @@ export function TimelineGrid({
         interaction.moved = true;
         if (!interaction.dragging) {
           interaction.dragging = true;
-          setDragPreview({
+          setDragPreviewSynced({
             ids: selectedIdsRef.current.has(interaction.segment.id)
               ? Array.from(selectedIdsRef.current)
               : [interaction.segment.id],
@@ -210,7 +226,7 @@ export function TimelineGrid({
         const dayWidth = columnEl.clientWidth / 7;
         const deltaDays = Math.round(dx / dayWidth);
         const deltaMinutes = Math.round((dy / columnEl.clientHeight) * DAY_MINUTES / SNAP) * SNAP;
-        setDragPreview({
+        setDragPreviewSynced({
           ids: selectedIdsRef.current.has(interaction.segment.id)
             ? Array.from(selectedIdsRef.current)
             : [interaction.segment.id],
@@ -224,7 +240,7 @@ export function TimelineGrid({
     if (interaction.type === "create") {
       const currentMinute = minuteAtPointer(e.clientY, interaction.columnEl);
       interaction.currentMinute = currentMinute;
-      setCreatePreview({
+      setCreatePreviewSynced({
         dayIndex: interaction.dayIndex,
         startMinute: Math.min(interaction.startMinute, currentMinute),
         endMinute: Math.max(interaction.startMinute, currentMinute),
@@ -234,7 +250,7 @@ export function TimelineGrid({
 
     if (interaction.type === "marquee") {
       const currentPoint = { x: e.clientX, y: e.clientY };
-      setMarquee({
+      setMarqueeSynced({
         rect: rectFromPointer(interaction.startPoint, currentPoint),
       });
       return;
@@ -249,17 +265,22 @@ export function TimelineGrid({
     if (interaction.type === "press") {
       if (!interaction.moved && !interaction.dragging) {
         onEdit(interaction.segment);
-      } else if (interaction.dragging && dragPreview) {
-        onMove(dragPreview.ids, dragPreview.deltaMinutes, dragPreview.deltaDays);
+      } else if (interaction.dragging && dragPreviewRef.current) {
+        onMove(
+          dragPreviewRef.current.ids,
+          dragPreviewRef.current.deltaMinutes,
+          dragPreviewRef.current.deltaDays
+        );
       }
     }
 
-    if (interaction.type === "create" && createPreview) {
-      const start = Math.min(createPreview.startMinute, createPreview.endMinute);
-      const end = Math.max(createPreview.startMinute, createPreview.endMinute);
+    if (interaction.type === "create" && createPreviewRef.current) {
+      const preview = createPreviewRef.current;
+      const start = Math.min(preview.startMinute, preview.endMinute);
+      const end = Math.max(preview.startMinute, preview.endMinute);
       if (end - start >= 30) {
         onCreate({
-          scheduleDate: addDays(weekStart, createPreview.dayIndex),
+          scheduleDate: addDays(weekStart, preview.dayIndex),
           startMinute: start,
           endMinute: end,
           roomName: activeRoom,
@@ -267,13 +288,13 @@ export function TimelineGrid({
       }
     }
 
-    if (interaction.type === "marquee" && marquee) {
+    if (interaction.type === "marquee" && marqueeRef.current) {
       const selected = new Set();
       segments.forEach((segment) => {
         const cardEl = document.querySelector(`[data-segment-key="${segment.segmentKey}"]`);
         if (cardEl) {
           const rect = elementRect(cardEl);
-          if (rectanglesIntersect(marquee.rect, rect)) {
+          if (rectanglesIntersect(marqueeRef.current.rect, rect)) {
             selected.add(segment.id);
           }
         }
