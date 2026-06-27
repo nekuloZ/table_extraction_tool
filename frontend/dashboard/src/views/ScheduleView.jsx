@@ -118,6 +118,7 @@ export function ScheduleView() {
   };
 
   const handleKeyDown = (e) => {
+    if (e.repeat) return;
     const target = e.target;
     if (
       target &&
@@ -239,8 +240,6 @@ export function ScheduleView() {
     <Layout>
       <div
         className="h-[calc(100vh-3rem)] flex flex-col"
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
       >
         <header className="mb-4 flex items-start justify-between gap-4">
           <div>
