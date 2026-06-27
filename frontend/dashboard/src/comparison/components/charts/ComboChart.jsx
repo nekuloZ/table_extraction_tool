@@ -19,8 +19,7 @@ export default function ComboChart({
   data,
   title,
   bars = [],
-  line = null,
-  lineLabel = "千川消耗",
+  lines = [],
   colors = CHART_COLORS,
   valueFormatter = defaultFormatter,
   barFormatter = (v) => `¥${(v / 1000).toFixed(1)}k`,
@@ -36,6 +35,7 @@ export default function ComboChart({
   }
 
   const rotateLabels = data.length > 7;
+  const hasLines = lines.length > 0;
 
   return (
     <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
@@ -66,7 +66,7 @@ export default function ComboChart({
               tickLine={false}
               tickFormatter={barFormatter}
             />
-            {line ? (
+            {hasLines ? (
               <YAxis
                 yAxisId="right"
                 orientation="right"
@@ -88,26 +88,28 @@ export default function ComboChart({
             <Legend wrapperStyle={{ fontSize: 12 }} />
             {bars.map((bar, index) => (
               <Bar
-                key={bar}
+                key={bar.dataKey}
                 yAxisId="left"
-                dataKey={bar}
-                name={bar}
-                fill={colors[index % colors.length]}
+                dataKey={bar.dataKey}
+                name={bar.name}
+                fill={bar.color || colors[index % colors.length]}
                 radius={[4, 4, 0, 0]}
               />
             ))}
-            {line ? (
+            {lines.map((line, index) => (
               <Line
+                key={line.dataKey}
                 yAxisId="right"
                 type="monotone"
-                dataKey={line}
-                name={lineLabel}
-                stroke="#b73a3a"
+                dataKey={line.dataKey}
+                name={line.name}
+                stroke={line.color || colors[index % colors.length]}
                 strokeWidth={2}
+                strokeDasharray="6 4"
                 dot={{ r: 3 }}
                 activeDot={{ r: 5 }}
               />
-            ) : null}
+            ))}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

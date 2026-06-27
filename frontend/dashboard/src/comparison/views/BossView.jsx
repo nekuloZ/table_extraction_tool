@@ -45,9 +45,9 @@ function aggregateByDateAndRoom(rawSheets, startDate, endDate) {
     const metrics = activeMetrics(sheet);
     const netRevenue = metricValue(metrics, "netRevenue");
     const qianchuanSpend = metricValue(metrics, "qianchuanSpend");
-    const row = dateMap.get(date);
-    row[roomName] = (row[roomName] || 0) + (Number.isFinite(netRevenue) ? netRevenue : 0);
-    row.qianchuanSpend = (row.qianchuanSpend || 0) + (Number.isFinite(qianchuanSpend) ? qianchuanSpend : 0);
+    const day = dateMap.get(date);
+    day[`netRevenue_${roomName}`] = (day[`netRevenue_${roomName}`] || 0) + (Number.isFinite(netRevenue) ? netRevenue : 0);
+    day[`qianchuanSpend_${roomName}`] = (day[`qianchuanSpend_${roomName}`] || 0) + (Number.isFinite(qianchuanSpend) ? qianchuanSpend : 0);
   }
 
   const sortedRooms = Array.from(rooms).sort();
@@ -55,9 +55,9 @@ function aggregateByDateAndRoom(rawSheets, startDate, endDate) {
     const row = { date };
     const day = dateMap.get(date);
     for (const room of sortedRooms) {
-      row[room] = day[room] || 0;
+      row[`netRevenue_${room}`] = day[`netRevenue_${room}`] || 0;
+      row[`qianchuanSpend_${room}`] = day[`qianchuanSpend_${room}`] || 0;
     }
-    row.qianchuanSpend = day.qianchuanSpend || 0;
     return row;
   });
 
@@ -81,6 +81,16 @@ export default function BossView({ data, params }) {
     startDate,
     endDate
   );
+  const roomBars = roomNames.map((room, index) => ({
+    dataKey: `netRevenue_${room}`,
+    name: room,
+    color: CHART_COLORS[index % CHART_COLORS.length],
+  }));
+  const roomLines = roomNames.map((room, index) => ({
+    dataKey: `qianchuanSpend_${room}`,
+    name: `${room} 消耗`,
+    color: CHART_COLORS[index % CHART_COLORS.length],
+  }));
   const hostData = [...groups]
     .sort((a, b) => b.netRevenue - a.netRevenue)
     .map((g) => ({ label: g.label, value: g.netRevenue }));
@@ -132,10 +142,8 @@ export default function BossView({ data, params }) {
         <ComboChart
           data={roomTrendData}
           title="直播间净成交"
-          bars={roomNames}
-          line="qianchuanSpend"
-          lineLabel="千川消耗"
-          colors={CHART_COLORS}
+          bars={roomBars}
+          lines={roomLines}
           valueFormatter={(v) => formatMetric(v, "currency")}
           barFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
           lineFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
