@@ -104,6 +104,39 @@ export function QianchuanDataView() {
           </div>
         )}
 
+        {/* Room tabs */}
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          {day.sheets.length > 0 &&
+            [...new Set(day.sheets.map((s) => s.roomName).filter(Boolean))].map(
+              (room) => (
+                <button
+                  key={room}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRoom(room);
+                    setHostFilter("");
+                  }}
+                  className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
+                    selectedRoom === room
+                      ? "bg-ed-primary text-white border-ed-primary"
+                      : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+                  }`}
+                >
+                  <span>{room}</span>
+                  <span
+                    className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
+                      selectedRoom === room
+                        ? "bg-white/20 text-white"
+                        : "bg-ed-border text-ed-muted"
+                    }`}
+                  >
+                    {day.sheets.filter((s) => s.roomName === room).length}
+                  </span>
+                </button>
+              )
+            )}
+        </div>
+
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row border border-ed-border rounded-xl overflow-hidden bg-ed-surface">
           <SheetList
             sheets={day.sheets}
