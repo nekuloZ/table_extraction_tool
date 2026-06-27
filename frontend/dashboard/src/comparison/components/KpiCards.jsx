@@ -6,14 +6,14 @@ export default function KpiCards({ items }) {
       {items.map((item, index) => (
         <Card
           key={`${item.label}-${index}`}
-          className="border border-ed-border bg-ed-surface p-4 shadow-sm"
+          className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm"
           decoration="top"
           decorationColor="orange"
         >
-          <Text className="text-xs font-medium text-ed-muted">{item.label}</Text>
-          <Metric className="mt-1 font-mono text-xl text-ed-ink">{item.value}</Metric>
+          <Text className="text-[11px] md:text-xs font-medium text-ed-muted">{item.label}</Text>
+          <Metric className="mt-1 font-mono text-lg md:text-xl text-ed-ink">{item.value}</Metric>
           {item.sub ? (
-            <Text className="mt-1 text-xs text-ed-muted">{item.sub}</Text>
+            <Text className="mt-1 text-[11px] md:text-xs text-ed-muted">{item.sub}</Text>
           ) : null}
         </Card>
       ))}

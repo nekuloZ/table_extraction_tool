@@ -39,9 +39,9 @@ export default function HostView({ data, params }) {
 
   return (
     <div className="space-y-5">
-      <Card className="border border-ed-border bg-ed-surface p-5 shadow-sm">
-        <Title className="font-serif text-lg text-ed-ink">{params.hostName || "—"}</Title>
-        <div className="mt-4">
+      <Card className="border border-ed-border bg-ed-surface p-4 md:p-5 shadow-sm">
+        <Title className="font-serif text-base md:text-lg text-ed-ink">{params.hostName || "—"}</Title>
+        <div className="mt-3 md:mt-4">
           <KpiCards
             items={[
               { label: "净成交", value: formatMetric(hostGroup?.netRevenue, "currency"), sub: `组均 ${formatMetric(avg.netRevenue, "currency")}` },
@@ -77,9 +77,9 @@ export default function HostView({ data, params }) {
         />
       </div>
 
-      <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+      <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
-          <Title className="font-serif text-base text-ed-ink">直播场次明细</Title>
+          <Title className="font-serif text-sm md:text-base text-ed-ink">直播场次明细</Title>
           <Text className="text-xs text-ed-muted">{sessions.length} 场</Text>
         </div>
         <DataTable

@@ -75,10 +75,10 @@ export function SheetDetail({
 
   return (
     <section className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-      <div className="p-6 border-b border-ed-border bg-white/50">
-        <div className="flex items-start justify-between gap-4">
+      <div className="p-4 md:p-6 border-b border-ed-border bg-white/50">
+        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 md:gap-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="text-sm font-medium text-ed-primary">
                 {timeRange(sheet)}
               </span>
@@ -110,7 +110,7 @@ export function SheetDetail({
             variant="secondary"
             icon={Edit}
             onClick={onContextOpen}
-            className="shrink-0"
+            className="shrink-0 w-full md:w-auto"
           >
             调整实际信息
           </Button>
@@ -140,7 +140,7 @@ export function SheetDetail({
 
       {feedback && (
         <div
-          className={`mx-6 mt-4 rounded-lg px-4 py-3 text-sm ${
+          className={`mx-4 md:mx-6 mt-3 md:mt-4 rounded-lg px-3 md:px-4 py-2.5 md:py-3 text-sm ${
             feedback.mode === "error"
               ? "bg-red-50 text-red-700 border border-red-100"
               : "bg-green-50 text-green-700 border border-green-100"
@@ -150,7 +150,7 @@ export function SheetDetail({
         </div>
       )}
 
-      <div className="flex-1 overflow-auto p-6 space-y-6 min-h-0">
+      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-5 md:space-y-6 min-h-0">
         <section>
           <div className="flex items-center gap-2 mb-3">
             <span className="flex items-center justify-center w-6 h-6 rounded bg-ed-primary text-white text-xs font-bold">
@@ -243,17 +243,18 @@ export function SheetDetail({
         </section>
       </div>
 
-      <footer className="p-4 border-t border-ed-border bg-white flex items-center justify-between gap-4">
+      <footer className="p-3 md:p-4 border-t border-ed-border bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <Button
           variant="secondary"
           icon={XCircle}
           onClick={onNotStartedOpen}
           disabled={uploading || sheet.status === "processing"}
+          className="w-full sm:w-auto"
         >
           标记未开播
         </Button>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-ed-muted">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+          <span className="text-xs md:text-sm text-ed-muted">
             {sheet.status === "waiting_predecessor"
               ? "前序数据确认后会自动计算"
               : sheet.status === "completed"
@@ -264,6 +265,7 @@ export function SheetDetail({
             onClick={handleConfirm}
             disabled={!canConfirm || uploading}
             loading={uploading}
+            className="w-full sm:w-auto"
           >
             {sheet.status === "completed" ? "保存修正" : "确认并完成"}
           </Button>

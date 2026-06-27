@@ -37,8 +37,8 @@ export function SheetList({
   const percent = total ? Math.round((processed / total) * 100) : 0;
 
   return (
-    <aside className="flex flex-col h-full border-r border-ed-border bg-ed-surface min-w-[320px] w-[360px]">
-      <div className="p-4 border-b border-ed-border">
+    <aside className="flex flex-col h-full border-r border-ed-border bg-ed-surface w-full lg:min-w-[320px] lg:w-[360px]">
+      <div className="p-3 md:p-4 border-b border-ed-border">
         <div className="flex items-center justify-between mb-3">
           <div>
             <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
@@ -74,7 +74,7 @@ export function SheetList({
         </div>
       </div>
 
-      <div className="p-4 border-b border-ed-border grid grid-cols-2 gap-3">
+      <div className="p-3 md:p-4 border-b border-ed-border grid grid-cols-2 gap-3">
         <label className="block text-sm min-w-0">
           <span className="block text-xs text-ed-muted mb-1">主播</span>
           <select
@@ -109,7 +109,7 @@ export function SheetList({
       </div>
 
       {issues.length > 0 && (
-        <div className="p-4 border-b border-ed-border bg-orange-50 text-sm">
+        <div className="p-3 md:p-4 border-b border-ed-border bg-orange-50 text-sm">
           <strong className="block text-orange-800 mb-1">
             {issues.length} 条排班未生成数据单
           </strong>
@@ -123,11 +123,11 @@ export function SheetList({
 
       <div className="flex-1 overflow-auto p-2">
         {loading ? (
-          <div className="p-8 text-center text-sm text-ed-muted">
+          <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
             正在生成当天数据单…
           </div>
         ) : sheets.length === 0 ? (
-          <div className="p-6 text-center text-sm">
+          <div className="p-4 md:p-6 text-center text-sm">
             <strong className="block text-ed-ink mb-1">
               当天没有排班数据单
             </strong>
@@ -142,7 +142,7 @@ export function SheetList({
             </a>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-ed-muted">
+          <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
             没有符合当前筛选条件的数据单
           </div>
         ) : (
@@ -155,7 +155,7 @@ export function SheetList({
                   key={sheet.id}
                   type="button"
                   onClick={() => setSelectedId(sheet.id)}
-                  className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                  className={`w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
                     selected
                       ? "bg-ed-primary/5 border-ed-primary"
                       : "bg-white border-ed-border hover:bg-ed-surface-soft"

@@ -35,7 +35,7 @@ export default function DataTable({
 
   return (
     <div className="overflow-x-auto rounded-xl border border-ed-border bg-ed-surface shadow-sm">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-ed-surface-soft">
           <tr>
             {columns.map((col) => {
@@ -50,7 +50,7 @@ export default function DataTable({
                   key={col.key}
                   onClick={() => onSort?.(col.key)}
                   className={[
-                    "whitespace-nowrap px-4 py-3 text-left text-xs font-semibold text-ed-ink-soft",
+                    "whitespace-nowrap px-2 md:px-4 py-2 md:py-3 text-left text-xs font-semibold text-ed-ink-soft",
                     onSort ? "sortable" : "",
                     sortClass,
                   ].join(" ")}
@@ -70,7 +70,7 @@ export default function DataTable({
                 return (
                   <td
                     key={col.key}
-                    className="whitespace-nowrap px-4 py-3 text-ed-ink font-mono"
+                    className="whitespace-nowrap px-2 md:px-4 py-2 md:py-3 text-ed-ink font-mono"
                   >
                     {formatted}
                   </td>

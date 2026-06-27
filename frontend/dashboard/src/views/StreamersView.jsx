@@ -81,7 +81,7 @@ export function StreamersView() {
   return (
     <Layout>
       <div className="max-w-3xl mx-auto">
-        <header className="mb-6">
+        <header className="mb-4 md:mb-6">
           <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
             直播模块 · 人员字典
           </p>
@@ -93,7 +93,7 @@ export function StreamersView() {
 
         <form
           onSubmit={handleCreate}
-          className="mb-6 flex flex-col sm:flex-row items-start sm:items-end gap-3"
+          className="mb-4 md:mb-6 flex flex-col sm:flex-row items-start sm:items-end gap-3"
         >
           <label className="flex-1 w-full text-sm">
             <span className="block text-xs text-ed-muted mb-1">主播姓名</span>
@@ -108,14 +108,14 @@ export function StreamersView() {
               className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
             />
           </label>
-          <Button type="submit" icon={Plus}>
+          <Button type="submit" icon={Plus} className="w-full sm:w-auto">
             新增主播
           </Button>
         </form>
 
         {feedback && (
           <div
-            className={`mb-4 rounded-lg px-4 py-3 text-sm ${
+            className={`mb-3 md:mb-4 rounded-lg px-3 md:px-4 py-2.5 md:py-3 text-sm ${
               feedback.mode === "error"
                 ? "bg-red-50 text-red-700 border border-red-100"
                 : "bg-green-50 text-green-700 border border-green-100"
@@ -126,7 +126,7 @@ export function StreamersView() {
         )}
 
         <section className="rounded-xl border border-ed-border bg-ed-surface overflow-hidden">
-          <div className="px-4 py-3 border-b border-ed-border flex items-center justify-between">
+          <div className="px-3 md:px-4 py-3 border-b border-ed-border flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-ed-ink">主播列表</h2>
               <p className="text-xs text-ed-muted">
@@ -174,7 +174,7 @@ function StreamerRow({ streamer, onUpdate, onDelete }) {
         e.preventDefault();
         onUpdate(streamer.id, { name, isActive: streamer.isActive });
       }}
-      className="flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 bg-white"
+      className="flex flex-col sm:flex-row sm:items-center gap-3 px-3 md:px-4 py-3 bg-white"
     >
       <label className="flex-1 text-sm">
         <span className="sr-only">主播姓名</span>

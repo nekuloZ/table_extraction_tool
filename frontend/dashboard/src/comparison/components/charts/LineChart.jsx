@@ -42,8 +42,8 @@ export default function LineChart({
   }
 
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-      <div className="h-72">
+    <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+      <div className="h-60 md:h-72">
         <ResponsiveContainer width="100%" height="100%">
           <ReLineChart data={chartData} margin={{ top: 8, right: hasRightAxis ? 48 : 16, bottom: 8, left: 8 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e1d8" />

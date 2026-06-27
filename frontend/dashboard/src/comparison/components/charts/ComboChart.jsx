@@ -38,11 +38,11 @@ export default function ComboChart({
   const hasLines = lines.length > 0;
 
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
+    <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
       {title ? (
-        <h4 className="mb-3 font-serif text-sm font-semibold text-ed-ink">{title}</h4>
+        <h4 className="mb-2 md:mb-3 font-serif text-sm font-semibold text-ed-ink">{title}</h4>
       ) : null}
-      <div className="h-64">
+      <div className="h-56 md:h-64">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={data}

@@ -114,11 +114,11 @@ export default function BossView({ data, params }) {
 
   return (
     <div className="space-y-5">
-      <Card className="border border-ed-border bg-ed-surface p-5 shadow-sm">
-        <Title className="font-serif text-lg text-ed-ink">
+      <Card className="border border-ed-border bg-ed-surface p-4 md:p-5 shadow-sm">
+        <Title className="font-serif text-base md:text-lg text-ed-ink">
           {`${dateText} ${roomText} ${isSingleDay ? "当日合计" : "区间合计"}`}
         </Title>
-        <div className="mt-4 space-y-4">
+        <div className="mt-3 md:mt-4 space-y-3 md:space-y-4">
           <KpiCards
             items={[
               { label: isSingleDay ? "当日总 GMV" : "区间总 GMV", value: formatMetric(summary.liveRevenue, "currency") },
@@ -161,9 +161,9 @@ export default function BossView({ data, params }) {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+          <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
-              <Title className="font-serif text-base text-ed-ink">主播明细</Title>
+              <Title className="font-serif text-sm md:text-base text-ed-ink">主播明细</Title>
               <Text className="text-xs text-ed-muted">{groups.length} 组</Text>
             </div>
             <DataTable

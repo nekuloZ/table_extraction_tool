@@ -40,8 +40,8 @@ export default function ScatterChart({
   const avgY = data.reduce((s, d) => s + d.y, 0) / data.length;
 
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-      <div className="h-80">
+    <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+      <div className="h-64 md:h-80">
         <ResponsiveContainer width="100%" height="100%">
           <ReScatterChart margin={{ top: 16, right: 24, bottom: 16, left: 16 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e4e1d8" />

@@ -55,14 +55,14 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-end gap-4">
       {fields.map((field) => {
         const value = params[field.id] ?? "";
         if (!isDateFieldVisible(field)) return null;
 
         if (field.type === "date") {
           return (
-            <div key={field.id} className="flex flex-col gap-1.5">
+            <div key={field.id} className="flex flex-col gap-1.5 min-w-0 lg:min-w-[200px]">
               <label
                 htmlFor={`param-${field.id}`}
                 className="text-xs font-medium text-ed-muted"
@@ -84,7 +84,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                   required={field.required || (field.id !== "date" && showCustomRange)}
                   value={value}
                   onChange={(e) => onChange(field.id, e.target.value)}
-                  className="border-x border-ed-border bg-transparent px-2.5 py-2 text-sm outline-none"
+                  className="flex-1 min-w-0 border-x border-ed-border bg-transparent px-2.5 py-2 text-sm outline-none"
                 />
                 <button
                   type="button"
@@ -102,7 +102,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
         if (field.type === "select") {
           const options = buildSelectOptions(field);
           return (
-            <div key={field.id} className="flex flex-col gap-1.5">
+            <div key={field.id} className="flex flex-col gap-1.5 min-w-0 lg:min-w-[160px]">
               <label
                 htmlFor={`param-${field.id}`}
                 className="text-xs font-medium text-ed-muted"
@@ -113,7 +113,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
                 id={`param-${field.id}`}
                 value={value}
                 onChange={(e) => onChange(field.id, e.target.value)}
-                className="min-w-[160px] rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm shadow-sm outline-none focus:border-ed-primary focus:ring-1 focus:ring-ed-primary"
+                className="w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm shadow-sm outline-none focus:border-ed-primary focus:ring-1 focus:ring-ed-primary"
               >
                 {options.map((opt) => (
                   <option key={opt.value} value={opt.value}>

@@ -156,37 +156,37 @@ export default function App() {
 
   return (
     <div className="flex flex-col min-h-0 h-full">
-      <header className="mb-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-ed-muted">
-                直播数据对比
-              </p>
-              <h1 className="mt-1 font-serif text-2xl font-semibold text-ed-ink">
-                {activeRoleLabel}视角
-              </h1>
-            </div>
-            <Button
-              variant="secondary"
-              loading={loading}
-              onClick={handleRefresh}
-              className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft"
-            >
-              刷新数据
-            </Button>
+      <header className="mb-4 md:mb-6 space-y-3 md:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-ed-muted">
+              直播数据对比
+            </p>
+            <h1 className="mt-1 font-serif text-xl md:text-2xl font-semibold text-ed-ink">
+              {activeRoleLabel}视角
+            </h1>
           </div>
+          <Button
+            variant="secondary"
+            loading={loading}
+            onClick={handleRefresh}
+            className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft w-full sm:w-auto"
+          >
+            刷新数据
+          </Button>
+        </div>
 
-          <RoleTabs currentRole={role} onSelect={handleRoleChange} />
+        <RoleTabs currentRole={role} onSelect={handleRoleChange} />
 
-          <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <ParamForm
-              role={role}
-              params={currentParams}
-              scheduleOptions={scheduleOptions}
-              onChange={handleParamChange}
-            />
-          </div>
-        </header>
+        <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+          <ParamForm
+            role={role}
+            params={currentParams}
+            scheduleOptions={scheduleOptions}
+            onChange={handleParamChange}
+          />
+        </div>
+      </header>
 
         {error ? (
           <div

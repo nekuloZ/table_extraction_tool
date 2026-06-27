@@ -238,15 +238,13 @@ export function ScheduleView() {
 
   return (
     <Layout>
-      <div
-        className="h-[calc(100vh-3rem)] flex flex-col"
-      >
-        <header className="mb-4 flex items-start justify-between gap-4">
+      <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
+        <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
               直播模块 · 周排班
             </p>
-            <h1 className="text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
+            <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {activeRoom
                 ? `${currentWeekStart} 起 · ${activeRoom} · 共 ${entries.length} 条排班`
@@ -254,7 +252,7 @@ export function ScheduleView() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={goPreviousWeek}
               className="p-2 rounded-md hover:bg-ed-surface-soft text-ed-ink-soft"
@@ -302,7 +300,7 @@ export function ScheduleView() {
         )}
 
         {selectedIds.size > 0 && (
-          <div className="mb-4 flex items-center gap-3 px-4 py-2 rounded-lg bg-ed-primary/10 text-sm text-ed-primary">
+          <div className="mb-3 md:mb-4 flex flex-wrap items-center gap-2 md:gap-3 px-3 md:px-4 py-2 rounded-lg bg-ed-primary/10 text-sm text-ed-primary">
             <span>已选中 {selectedIds.size} 条排班</span>
             <button
               onClick={handleDeleteSelected}
@@ -320,7 +318,7 @@ export function ScheduleView() {
         )}
 
         {/* Room tabs */}
-        <div className="mb-2 flex items-center gap-2">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           {rooms.map((room) => (
             <RoomTab
               key={room.slotIndex}
@@ -335,7 +333,7 @@ export function ScheduleView() {
           ))}
         </div>
 
-        <div className="mb-4 text-xs text-ed-muted">
+        <div className="mb-3 md:mb-4 text-xs text-ed-muted leading-relaxed">
           双击空白新建 · Shift+拖动自定义时长 · 拖动班次 · 框选多选 · ↑↓ 微调 · Ctrl+C 复制、移入目标列后 Ctrl+V 粘贴、Ctrl+Z 撤销
         </div>
 

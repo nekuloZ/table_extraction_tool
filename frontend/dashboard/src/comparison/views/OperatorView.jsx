@@ -33,9 +33,9 @@ export default function OperatorView({ data }) {
 
   return (
     <div className="space-y-5">
-      <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+      <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
-          <Title className="font-serif text-base text-ed-ink">主播效率明细</Title>
+          <Title className="font-serif text-sm md:text-base text-ed-ink">主播效率明细</Title>
           <Text className="text-xs text-ed-muted">{groups.length} 组</Text>
         </div>
         <DataTable

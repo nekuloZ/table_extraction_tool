@@ -55,13 +55,13 @@ export function LiveDataView() {
 
   return (
     <Layout>
-      <div className="h-[calc(100vh-3rem)] flex flex-col">
-        <header className="mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+      <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
+        <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
               直播模块 · 每日数据单
             </p>
-            <h1 className="text-2xl font-bold text-ed-ink mt-1">直播数据</h1>
+            <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播数据</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {day.sheets.length > 0
                 ? `${day.sheets.length} 场排班 · ${
@@ -125,7 +125,7 @@ export function LiveDataView() {
         )}
 
         {/* Room tabs */}
-        <div className="mb-2 flex items-center gap-2">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           {day.sheets.length > 0 &&
             [...new Set(day.sheets.map((s) => s.roomName).filter(Boolean))].map(
               (room) => (
@@ -136,7 +136,7 @@ export function LiveDataView() {
                     setSelectedRoom(room);
                     setHostFilter("");
                   }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium border transition-colors ${
+                  className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
                     selectedRoom === room
                       ? "bg-ed-primary text-white border-ed-primary"
                       : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
@@ -157,7 +157,7 @@ export function LiveDataView() {
             )}
         </div>
 
-        <div className="flex-1 min-h-0 flex border border-ed-border rounded-xl overflow-hidden bg-ed-surface">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row border border-ed-border rounded-xl overflow-hidden bg-ed-surface">
           <SheetList
             sheets={day.sheets}
             issues={day.issues}

@@ -336,10 +336,10 @@ export function TimelineGrid({
   return (
     <div
       ref={gridRef}
-      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-y-auto select-none [touch-action:none]"
+      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-auto select-none [touch-action:none]"
     >
       {/* Header */}
-      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
+      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft min-w-[800px]">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
         {weekDays.map((date, idx) => {
           const isPasteTarget =
@@ -382,7 +382,7 @@ export function TimelineGrid({
       </div>
 
       {/* Timeline body */}
-      <div className="flex-1 relative">
+      <div className="flex-1 relative min-w-[800px]">
         <div className="flex min-h-[720px]">
           {/* Hour labels */}
           <div className="w-14 shrink-0 relative border-r border-ed-border bg-ed-surface-soft">

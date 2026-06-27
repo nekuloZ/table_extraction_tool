@@ -46,8 +46,8 @@ export default function RadarChart({ groups }) {
   });
 
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-      <div className="h-80">
+    <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+      <div className="h-64 md:h-80">
         <ResponsiveContainer width="100%" height="100%">
           <ReRadarChart data={data} margin={{ top: 16, right: 24, bottom: 24, left: 24 }}>
             <PolarGrid stroke="#e4e1d8" />

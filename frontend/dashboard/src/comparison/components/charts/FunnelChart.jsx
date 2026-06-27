@@ -194,12 +194,12 @@ export default function FunnelChart({ groups, title = "转化漏斗" }) {
   }
 
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-5 shadow-sm">
+    <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-5 shadow-sm">
       <div className="mb-1 flex items-center justify-between">
         <h4 className="font-serif text-sm font-semibold text-ed-ink">{title}</h4>
         <span className="text-xs text-ed-muted">相对曝光留存</span>
       </div>
-      <div ref={chartRef} className="h-72 w-full" />
+      <div ref={chartRef} className="h-64 md:h-72 w-full" />
       <p className="mt-1 text-[10px] leading-relaxed text-ed-muted">
         漏斗宽度以曝光次数为 100%，展示曝光 → 观看 → 成交人数的转化留存。
       </p>
