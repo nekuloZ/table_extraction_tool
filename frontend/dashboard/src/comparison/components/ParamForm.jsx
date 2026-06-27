@@ -1,4 +1,3 @@
-import { ROLE_FILTERS } from "../constants";
 import { addDays } from "../utils";
 
 const DATE_RANGE_TYPE_OPTIONS = [
@@ -8,8 +7,7 @@ const DATE_RANGE_TYPE_OPTIONS = [
   { value: "custom", label: "自定义" },
 ];
 
-export default function ParamForm({ role, params, scheduleOptions, onChange }) {
-  const fields = ROLE_FILTERS[role] || [];
+export default function ParamForm({ fields = [], params, scheduleOptions, onChange }) {
   const dateRangeType = params.dateRangeType || "single";
   const hasDateRangeType = fields.some((f) => f.id === "dateRangeType");
   const showCustomRange = hasDateRangeType && dateRangeType === "custom";
@@ -19,7 +17,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
     if (field.id === "dateRangeType") {
       return DATE_RANGE_TYPE_OPTIONS;
     }
-    if (!field.required && field.id !== "accountName") {
+    if (!field.required) {
       options.push({ value: "", label: `全部${field.label}` });
     }
     if (field.id === "roomName") {

@@ -1,32 +1,49 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@tremor/react";
-import { ROLES, ROLE_FILTERS } from "./constants";
-import { buildRoleParams, getDefaultParams } from "./utils";
+import { shanghaiDate, addDays } from "./utils";
 import { loadScheduleOptions } from "./api";
-import { loadBossData, loadOperatorData, loadHostData } from "./dataLoaders";
-import RoleTabs from "./components/RoleTabs";
+import { loadModuleComparisonData } from "./dataLoaders";
 import ParamForm from "./components/ParamForm";
-import BossView from "./views/BossView";
-import OperatorView from "./views/OperatorView";
-import HostView from "./views/HostView";
+import ModuleComparisonView from "./views/ModuleComparisonView";
 
-function cacheKey(role, params) {
-  return `${role}:${JSON.stringify(params)}`;
+const FILTER_FIELDS = [
+  { id: "dateRangeType", type: "select", label: "时间范围", required: true },
+  { id: "date", type: "date", label: "业务日期", required: true },
+  { id: "startDate", type: "date", label: "开始日期", required: false },
+  { id: "endDate", type: "date", label: "结束日期", required: false },
+  { id: "roomName", type: "select", label: "直播间", required: false },
+  { id: "hostName", type: "select", label: "主播", required: false },
+];
+
+function getDefaultParams() {
+  const today = shanghaiDate();
+  return {
+    dateRangeType: "last7",
+    date: today,
+    startDate: "",
+    endDate: "",
+    roomName: "",
+    hostName: "",
+  };
+}
+
+function buildParams(raw = new URLSearchParams()) {
+  const defaults = getDefaultParams();
+  const params = {};
+  for (const field of FILTER_FIELDS) {
+    const value = raw.get?.(field.id);
+    if (value !== undefined && value !== null && value !== "") {
+      params[field.id] = String(value);
+    } else {
+      params[field.id] = defaults[field.id] ?? "";
+    }
+  }
+  return params;
 }
 
 export default function App() {
-  const url = useMemo(() => new URL(window.location.href), []);
-  const initialRole = useMemo(() => {
-    const roleParam = url.searchParams.get("role");
-    return ROLES.some((r) => r.id === roleParam) ? roleParam : "boss";
-  }, [url]);
-
-  const [role, setRole] = useState(initialRole);
-  const [params, setParams] = useState({
-    boss: buildRoleParams("boss", url.searchParams),
-    operator: buildRoleParams("operator", url.searchParams),
-    host: buildRoleParams("host", url.searchParams),
-  });
+  const url = new URL(window.location.href);
+  const [params, setParams] = useState(buildParams(url.searchParams));
   const [scheduleOptions, setScheduleOptions] = useState({ rooms: [], streamers: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -34,125 +51,75 @@ export default function App() {
   const cacheRef = useRef(cache);
   const [data, setData] = useState(null);
 
-  const currentParams = params[role];
-
   useEffect(() => {
     cacheRef.current = cache;
   }, [cache]);
 
-  const ensureParamsExist = useCallback(
-    (targetRole) => {
-      setParams((prev) => {
-        if (prev[targetRole] && Object.keys(prev[targetRole]).length > 0) {
-          return prev;
-        }
-        return { ...prev, [targetRole]: getDefaultParams(targetRole) };
-      });
-    },
-    []
-  );
+  const cacheKey = (p) => JSON.stringify(p);
 
-  const runAnalysis = useCallback(
-    async (targetRole = role, targetParams = currentParams) => {
-      const filters = ROLE_FILTERS[targetRole] || [];
-      const missing = filters.filter((f) => f.required && !targetParams[f.id]);
-      if (missing.length) {
-        setError(`请填写 ${missing.map((f) => f.label).join("、")}`);
-        return;
+  const runAnalysis = useCallback(async () => {
+    setLoading(true);
+    setError("正在读取数据…");
+    setData(null);
+
+    try {
+      const key = cacheKey(params);
+      let result;
+      if (cacheRef.current.has(key)) {
+        result = cacheRef.current.get(key);
+      } else {
+        result = await loadModuleComparisonData(params);
+        setCache((prev) => new Map(prev).set(key, result));
       }
-
-      setLoading(true);
-      setError("正在读取数据…");
-      setData(null);
-
-      try {
-        const key = cacheKey(targetRole, targetParams);
-        let result;
-        if (cacheRef.current.has(key)) {
-          result = cacheRef.current.get(key);
-        } else {
-          if (targetRole === "boss") {
-            result = await loadBossData(targetParams);
-          } else if (targetRole === "operator") {
-            result = await loadOperatorData(targetParams);
-          } else {
-            result = await loadHostData(targetParams);
-          }
-          setCache((prev) => new Map(prev).set(key, result));
-        }
-        setData(result);
-        setError("");
-      } catch (err) {
-        console.error(err);
-        setError(err.message || "读取数据失败");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [role, currentParams]
-  );
-
-  const handleRoleChange = useCallback(
-    (newRole) => {
-      setRole(newRole);
-      ensureParamsExist(newRole);
-      setData(null);
+      setData(result);
       setError("");
-    },
-    [ensureParamsExist]
-  );
+    } catch (err) {
+      console.error(err);
+      setError(err.message || "读取数据失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [params]);
 
   const handleParamChange = useCallback(
     (fieldId, value) => {
       setParams((prev) => {
-        const next = { ...prev[role], [fieldId]: value };
-        return { ...prev, [role]: next };
+        const next = { ...prev, [fieldId]: value };
+        return next;
       });
       setCache((prev) => {
         const next = new Map(prev);
-        next.delete(cacheKey(role, { ...currentParams, [fieldId]: value }));
+        next.delete(cacheKey({ ...params, [fieldId]: value }));
         return next;
       });
     },
-    [role, currentParams]
+    [params]
   );
 
   const handleRefresh = useCallback(() => {
     setCache(new Map());
-    runAnalysis(role, currentParams);
-  }, [role, currentParams, runAnalysis]);
+    runAnalysis();
+  }, [runAnalysis]);
 
-  // Initialize schedule options and run first analysis.
+  // Initialize schedule options.
   useEffect(() => {
     let cancelled = false;
-
     async function init() {
       const options = await loadScheduleOptions();
       if (cancelled) return;
       setScheduleOptions(options);
-
-      setParams((prev) => {
-        const hostParams = prev.host || getDefaultParams("host");
-        if (!hostParams.hostName && options.streamers.length) {
-          return { ...prev, host: { ...hostParams, hostName: options.streamers[0] } };
-        }
-        return prev;
-      });
     }
-
     init();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Run analysis when role or params change (after schedule options loaded).
+  // Run analysis when params change (after schedule options loaded).
   useEffect(() => {
     if (!scheduleOptions.rooms && !scheduleOptions.streamers) return;
-    runAnalysis(role, currentParams);
-  }, [role, currentParams, scheduleOptions, runAnalysis]);
-
-  const activeRoleLabel = ROLES.find((r) => r.id === role)?.label || "";
+    runAnalysis();
+  }, [params, scheduleOptions, runAnalysis]);
 
   return (
     <div className="flex flex-col min-h-0 h-full">
@@ -163,7 +130,7 @@ export default function App() {
               直播数据对比
             </p>
             <h1 className="mt-1 font-serif text-xl md:text-2xl font-semibold text-ed-ink">
-              {activeRoleLabel}视角
+              数据对比
             </h1>
           </div>
           <Button
@@ -176,59 +143,42 @@ export default function App() {
           </Button>
         </div>
 
-        <RoleTabs currentRole={role} onSelect={handleRoleChange} />
-
         <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
           <ParamForm
-            role={role}
-            params={currentParams}
+            fields={FILTER_FIELDS}
+            params={params}
             scheduleOptions={scheduleOptions}
             onChange={handleParamChange}
           />
         </div>
       </header>
 
-        {error ? (
-          <div
-            className={[
-              "mb-5 rounded-lg border px-4 py-3 text-sm",
-              error === "正在读取数据…"
-                ? "border-ed-border bg-ed-surface-soft text-ed-ink-soft"
-                : "border-red-200 bg-red-50 text-red-700",
-            ].join(" ")}
-          >
-            {error}
-          </div>
-        ) : null}
+      {error ? (
+        <div
+          className={[
+            "mb-5 rounded-lg border px-4 py-3 text-sm",
+            error === "正在读取数据…"
+              ? "border-ed-border bg-ed-surface-soft text-ed-ink-soft"
+              : "border-red-200 bg-red-50 text-red-700",
+          ].join(" ")}
+        >
+          {error}
+        </div>
+      ) : null}
 
-        {loading && !data ? (
-          <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-28 animate-pulse rounded-xl border border-ed-border bg-ed-surface"
-                />
-              ))}
-            </div>
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <div className="h-64 animate-pulse rounded-xl border border-ed-border bg-ed-surface" />
-              <div className="h-64 animate-pulse rounded-xl border border-ed-border bg-ed-surface" />
-            </div>
-          </div>
-        ) : null}
+      {loading && !data ? (
+        <div className="space-y-5">
+          <div className="h-40 animate-pulse rounded-xl border border-ed-border bg-ed-surface" />
+          <div className="h-64 animate-pulse rounded-xl border border-ed-border bg-ed-surface" />
+          <div className="h-64 animate-pulse rounded-xl border border-ed-border bg-ed-surface" />
+        </div>
+      ) : null}
 
-        {data && !loading ? (
-          <div className={loading ? "pointer-events-none opacity-70" : ""}>
-            {role === "boss" ? (
-              <BossView data={data} params={currentParams} />
-            ) : role === "operator" ? (
-              <OperatorView data={data} />
-            ) : (
-              <HostView data={data} params={currentParams} />
-            )}
-          </div>
-        ) : null}
+      {data && !loading ? (
+        <div className={loading ? "pointer-events-none opacity-70" : ""}>
+          <ModuleComparisonView data={data} />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -74,6 +74,10 @@ export async function loadOperatorData(params) {
   return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
 }
 
+export async function loadModuleComparisonData(params) {
+  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+}
+
 export async function loadHostData(params) {
   const [accountData, hostData] = await Promise.all([
     fetchInterpret("accountRace", buildHostParams(params, true), "host"),

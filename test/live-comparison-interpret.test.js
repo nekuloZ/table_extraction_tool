@@ -648,3 +648,67 @@ test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => 
   assert.equal(result.groups[0].label, "刘洋");
   assert.equal(result.groups[0].metrics.qianchuanSpend.value, 2000);
 });
+
+test("qianchuanOperator 派生直播模块效率指标", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({
+          liveRevenue: 10000,
+          dealPeople: 100,
+          cumulativeViewers: 5000,
+          exposureCount: 50000,
+        }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 11,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        live_data_sheet_id: 1,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 2000,
+          qianchuanNetRevenue: 8000,
+          qianchuanRefundAmount1h: 500,
+          qianchuanViewers: 2000,
+          qianchuanGmv: 11000,
+          qianchuanTotalDealOrders: 150,
+          qianchuanNetDealOrders: 120,
+          qianchuanProductExposure: 3000,
+          qianchuanProductClicks: 300,
+          qianchuanNewFans: 100,
+          qianchuanShares: 50,
+        }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+  });
+
+  const g = result.groups[0];
+  assert.equal(g.metrics.exposureEntryRate.value, 10);
+  assert.equal(g.metrics.viewConversionRate.value, 2);
+  assert.equal(g.metrics.gmvAverageOrderValue.value, 100);
+  assert.equal(g.metrics.qianchuanPaymentRoi.value, 5.5);
+  assert.equal(g.metrics.qianchuanGpm.value, 5500);
+  assert.equal(g.metrics.qianchuanProductClickRate.value, 10);
+  assert.equal(g.metrics.qianchuanFanConversionRate.value, 5);
+  assert.equal(g.metrics.qianchuanShareRate.value, 2.5);
+  assert.equal(g.metrics.qianchuanNetOrderAverageValue.value, 66.67);
+});

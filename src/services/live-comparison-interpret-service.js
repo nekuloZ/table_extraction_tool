@@ -107,6 +107,9 @@ const QIANCHUAN_BASE_METRIC_KEYS = [
   "liveRevenue",
   "dealPeople",
   "dealItems",
+  "refundAmount",
+  "cumulativeViewers",
+  "exposureCount",
   "qianchuanSpend",
   "qianchuanNetRevenue",
   "qianchuanNetDealOrders",
@@ -356,8 +359,10 @@ function deriveQianchuanMetrics(base) {
   const refundAmount1h = numericValue(base.qianchuanRefundAmount1h?.value);
   const liveRefundAmount = numericValue(base.qianchuanLiveRefundAmount?.value);
   const viewers = numericValue(base.qianchuanViewers?.value);
-  const exposureCount = numericValue(base.qianchuanExposureCount?.value);
+  const qianchuanExposureCount = numericValue(base.qianchuanExposureCount?.value);
+  const exposureCount = numericValue(base.exposureCount?.value);
   const dealPeople = numericValue(base.dealPeople?.value);
+  const cumulativeViewers = numericValue(base.cumulativeViewers?.value);
   const productExposure = numericValue(base.qianchuanProductExposure?.value);
   const productClicks = numericValue(base.qianchuanProductClicks?.value);
   const newFans = numericValue(base.qianchuanNewFans?.value);
@@ -381,8 +386,8 @@ function deriveQianchuanMetrics(base) {
   if (Number.isFinite(liveRefundAmount) && effectiveGmv > 0) {
     derived.qianchuanLiveRefundRate = { value: (liveRefundAmount / effectiveGmv) * 100 };
   }
-  if (Number.isFinite(viewers) && exposureCount > 0) {
-    derived.qianchuanExposureViewRate = { value: (viewers / exposureCount) * 100 };
+  if (Number.isFinite(viewers) && qianchuanExposureCount > 0) {
+    derived.qianchuanExposureViewRate = { value: (viewers / qianchuanExposureCount) * 100 };
   }
   if (Number.isFinite(dealPeople) && viewers > 0) {
     derived.qianchuanViewConversionRate = { value: (dealPeople / viewers) * 100 };
@@ -398,6 +403,15 @@ function deriveQianchuanMetrics(base) {
   }
   if (Number.isFinite(netRevenue) && netDealOrders > 0) {
     derived.qianchuanNetOrderAverageValue = { value: netRevenue / netDealOrders };
+  }
+  if (Number.isFinite(cumulativeViewers) && exposureCount > 0) {
+    derived.exposureEntryRate = { value: (cumulativeViewers / exposureCount) * 100 };
+  }
+  if (Number.isFinite(dealPeople) && cumulativeViewers > 0) {
+    derived.viewConversionRate = { value: (dealPeople / cumulativeViewers) * 100 };
+  }
+  if (Number.isFinite(liveGmv) && dealPeople > 0) {
+    derived.gmvAverageOrderValue = { value: liveGmv / dealPeople };
   }
 
   return derived;
@@ -706,6 +720,10 @@ function buildSummary(groups, template) {
     ? [
         "liveRevenue",
         "dealPeople",
+        "dealItems",
+        "refundAmount",
+        "cumulativeViewers",
+        "exposureCount",
         "qianchuanSpend",
         "qianchuanNetRevenue",
         "qianchuanNetDealOrders",

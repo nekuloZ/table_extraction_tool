@@ -142,16 +142,37 @@ function isAdditiveMetric(key) {
   return ADDITIVE_METRIC_KEYS.has(key);
 }
 
+function inferDerivedUnit(key) {
+  // 派生指标 unit 推断：保证 buildMetricsSchema 能覆盖所有 interpret-service 输出的 key
+  if (key === "qianchuanNetOrderAverageValue") return "currency";
+  return "counter";
+}
+
 function metricUnit(key) {
   const definition =
     METRIC_DEFINITION_MAP[key] || QIANCHUAN_METRIC_DEFINITION_MAP[key];
-  return definition?.kind || "counter";
+  return definition?.kind || inferDerivedUnit(key);
 }
 
 function metricSchema(key) {
   const definition =
     METRIC_DEFINITION_MAP[key] || QIANCHUAN_METRIC_DEFINITION_MAP[key];
-  if (!definition) return null;
+  if (!definition) {
+    // 仅对已知派生指标生成兜底 schema；否则视为未定义指标
+    if (!(key in FORMULA_MAP || key in DESCRIPTION_MAP || key in HIGHER_IS_BETTER_MAP)) {
+      return null;
+    }
+    return {
+      key,
+      label: key,
+      formula: FORMULA_MAP[key] || "派生计算",
+      unit: inferDerivedUnit(key),
+      higherIsBetter: HIGHER_IS_BETTER_MAP[key] ?? null,
+      additive: isAdditiveMetric(key),
+      module: "derived",
+      description: DESCRIPTION_MAP[key] || key,
+    };
+  }
 
   return {
     key,
@@ -179,7 +200,8 @@ function getAllComparisonMetricKeys() {
     (key) => !["clickConversionRate", "exposureViewRate", "viewInteractionRate"].includes(key)
   );
   const qianchuanKeys = Object.keys(QIANCHUAN_METRIC_DEFINITION_MAP);
-  return [...new Set([...liveKeys, ...qianchuanKeys])];
+  const derivedKeys = Object.keys(FORMULA_MAP);
+  return [...new Set([...liveKeys, ...qianchuanKeys, ...derivedKeys])];
 }
 
 module.exports = {
