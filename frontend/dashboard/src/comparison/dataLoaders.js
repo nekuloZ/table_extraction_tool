@@ -80,6 +80,8 @@ export async function loadHostData(params) {
     fetchInterpret("hostRace", buildHostParams(params, false), "operator"),
   ]);
 
+  const { startDate, endDate } = resolveDateRange(params);
+
   const accountGroups = accountData.groups || [];
   const hostGroups = (hostData.groups || []).map(adaptInterpretGroup);
 
@@ -130,7 +132,7 @@ export async function loadHostData(params) {
   }
 
   // Daily trend for the selected host.
-  const dates = dateRange(params.startDate, params.endDate);
+  const dates = dateRange(startDate, endDate);
   const trendResults = await Promise.all(
     dates.map(async (date) => {
       try {
