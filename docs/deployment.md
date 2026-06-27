@@ -105,7 +105,7 @@ sudo bash -c '
   stamp=$(date +%Y%m%d-%H%M%S)
   backup="/opt/table-extraction-backups/database-$stamp.sql.gz"
 
-  docker exec table-extraction-db-1 \
+  docker exec e9f712e-db-1 \
     pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" \
     | gzip >"$backup"
 
@@ -140,7 +140,7 @@ sudo install -m 600 -o root -g root \
 
 ```bash
 sudo docker compose \
-  -p table-extraction \
+  -p e9f712e \
   -f "$release/compose.yaml" \
   config >/dev/null
 ```
@@ -149,7 +149,7 @@ sudo docker compose \
 
 ```bash
 sudo docker compose \
-  -p table-extraction \
+  -p e9f712e \
   -f "$release/compose.yaml" \
   build app
 ```
@@ -158,13 +158,13 @@ sudo docker compose \
 
 ```bash
 sudo docker compose \
-  -p table-extraction \
+  -p e9f712e \
   -f "$release/compose.yaml" \
   up -d --no-deps app
 ```
 
 > [!important]
-> 必须始终使用 `-p table-extraction`，确保新 release 继续连接原来的网络、数据库容器和数据卷。
+> 必须始终使用 `-p e9f712e`，确保新 release 继续连接原来的网络、数据库容器和数据卷。
 
 ## 六、发布验证
 
@@ -172,7 +172,7 @@ sudo docker compose \
 
 ```bash
 sudo docker compose \
-  -p table-extraction \
+  -p e9f712e \
   -f "$release/compose.yaml" \
   ps
 ```
