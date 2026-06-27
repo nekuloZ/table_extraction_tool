@@ -36,14 +36,41 @@ export async function loadScheduleOptions() {
   };
 }
 
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function minutesToTime(minutes) {
+  if (!Number.isFinite(minutes)) return "—";
+  const h = Math.floor(minutes / 60) % 24;
+  const m = Math.floor(minutes) % 60;
+  return `${pad2(h)}:${pad2(m)}`;
+}
+
 export function adaptInterpretGroup(group) {
+  const sheets = group.sheets || [];
+  const roomName = group.roomName || (sheets[0] && sheets[0].roomName) || "";
+  const hostName = group.hostName || (sheets[0] && sheets[0].hostName) || "";
+  const accountName = group.accountName || (sheets[0] && sheets[0].accountName) || "";
+  const startMinute = group.startMinute ?? null;
+  const endMinute = group.endMinute ?? null;
+
+  let timeRange = "—";
+  if (Number.isFinite(startMinute) && Number.isFinite(endMinute)) {
+    timeRange = `${minutesToTime(startMinute)} - ${minutesToTime(endMinute)}`;
+  }
+
   const adapted = {
     key: group.id,
     label: group.label,
+    roomName,
+    hostName,
+    accountName,
+    timeRange,
     rank: group.rank,
     type: group.type,
     flags: group.flags || [],
-    sheets: group.sheets || [],
+    sheets,
     durationHours: group.totalDurationMinutes ? group.totalDurationMinutes / 60 : 0,
     sheetCount: group.sheetCount,
   };

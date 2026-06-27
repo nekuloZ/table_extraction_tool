@@ -14,6 +14,7 @@ const ADDITIVE_METRIC_KEYS = new Set([
   "qianchuanNetRevenue",
   "qianchuanNetDealOrders",
   "qianchuanRefundAmount1h",
+  "qianchuanRefundOrders1h",
   "qianchuanViewers",
   "qianchuanExposureCount",
   "qianchuanGmv",
@@ -70,6 +71,20 @@ const HIGHER_IS_BETTER_MAP = {
   qianchuanFanConversionRate: true,
   qianchuanShareRate: true,
   qianchuanNetOrderAverageValue: true,
+  qianchuanAverageOrderValue: true,
+  qianchuanNetAverageOrderValue: true,
+  qianchuanOnlineViewers: true,
+  qianchuanAvgStayDuration: true,
+  qianchuanLikesRate: null,
+  qianchuanNetRevenueSettlementRate: true,
+  qianchuanNetOrderSettlementRate: true,
+  revenuePerThousandViews: true,
+  hourlyExposure: true,
+  hourlyViewers: true,
+  hourlyOrders: true,
+  hourlyOrderPeople: true,
+  hourlyGmv: true,
+  hourlySpend: null,
 };
 
 const FORMULA_MAP = {
@@ -96,6 +111,20 @@ const FORMULA_MAP = {
   qianchuanFanConversionRate: "直播间整体新增粉丝数 / 直播间整体观看人数 × 100%",
   qianchuanShareRate: "分享次数 / 直播间整体观看人数 × 100%",
   qianchuanNetOrderAverageValue: "净成交金额 / 净成交订单数",
+  qianchuanAverageOrderValue: "整体成交金额 / 整体成交订单数",
+  qianchuanNetAverageOrderValue: "净成交金额 / 净成交订单数",
+  qianchuanOnlineViewers: "实时在线人数峰值",
+  qianchuanAvgStayDuration: "直播间平均停留时长（秒）",
+  qianchuanLikesRate: "点赞次数 / 直播间整体观看人数 × 100%",
+  qianchuanNetRevenueSettlementRate: "净成交金额结算率",
+  qianchuanNetOrderSettlementRate: "净成交订单结算率",
+  revenuePerThousandViews: "直播间成交金额 / 累计观看人数 × 1000",
+  hourlyExposure: "曝光次数 / 直播时长（小时）",
+  hourlyViewers: "累计观看人数 / 直播时长（小时）",
+  hourlyOrders: "成交件数 / 直播时长（小时）",
+  hourlyOrderPeople: "成交人数 / 直播时长（小时）",
+  hourlyGmv: "直播间成交金额 / 直播时长（小时）",
+  hourlySpend: "千川消耗 / 直播时长（小时）",
 };
 
 const DESCRIPTION_MAP = {
@@ -136,6 +165,20 @@ const DESCRIPTION_MAP = {
   qianchuanFanConversionRate: "直播间观看用户转化为粉丝的比例",
   qianchuanShareRate: "直播间观看用户分享的比例",
   qianchuanNetOrderAverageValue: "净成交金额口径客单价",
+  qianchuanAverageOrderValue: "整体成交金额口径客单价",
+  qianchuanNetAverageOrderValue: "净成交金额口径客单价",
+  qianchuanOnlineViewers: "直播间实时在线人数峰值",
+  qianchuanAvgStayDuration: "直播间平均停留时长",
+  qianchuanLikesRate: "直播间观看用户点赞的比例",
+  qianchuanNetRevenueSettlementRate: "净成交金额结算比例",
+  qianchuanNetOrderSettlementRate: "净成交订单结算比例",
+  revenuePerThousandViews: "每 1000 次观看带来的成交金额",
+  hourlyExposure: "平均每小时曝光次数",
+  hourlyViewers: "平均每小时观看人数",
+  hourlyOrders: "平均每小时成交件数",
+  hourlyOrderPeople: "平均每小时成交人数",
+  hourlyGmv: "平均每小时 GMV",
+  hourlySpend: "平均每小时千川消耗",
 };
 
 function isAdditiveMetric(key) {
@@ -144,7 +187,9 @@ function isAdditiveMetric(key) {
 
 function inferDerivedUnit(key) {
   // 派生指标 unit 推断：保证 buildMetricsSchema 能覆盖所有 interpret-service 输出的 key
-  if (key === "qianchuanNetOrderAverageValue") return "currency";
+  if (["qianchuanNetOrderAverageValue", "qianchuanAverageOrderValue", "qianchuanNetAverageOrderValue"].includes(key)) return "currency";
+  if (["qianchuanLikesRate", "qianchuanNetRevenueSettlementRate", "qianchuanNetOrderSettlementRate"].includes(key)) return "ratio";
+  if (key === "qianchuanAvgStayDuration") return "duration";
   return "counter";
 }
 

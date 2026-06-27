@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup } from "../api";
 import { formatMetric } from "../metrics";
@@ -37,89 +37,150 @@ function Section({ title, subtitle, columns, rows, sortKey, sortDirection, onSor
   );
 }
 
+function commonColumns() {
+  return [
+    { key: "roomName", label: "直播间" },
+    { key: "hostName", label: "主播" },
+    { key: "accountName", label: "账号" },
+    { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
+    { key: "timeRange", label: "时间段" },
+    {
+      key: "durationHours",
+      label: "时长",
+      format: (v) => `${formatMetric(v, "counter")}h`,
+    },
+  ];
+}
+
+function metricColumn(key, label, kind) {
+  return { key, label, format: (v) => formatMetric(v, kind) };
+}
+
 export default function ModuleComparisonView({ data }) {
-  const groups = (data.groups || []).map(adaptInterpretGroup);
+  const groups = useMemo(
+    () =>
+      (data.groups || [])
+        .map(adaptInterpretGroup)
+        .sort((a, b) => (a.roomName || "").localeCompare(b.roomName || "")),
+    [data]
+  );
 
-  const [liveSort, handleLiveSort] = useSort("liveRevenue");
-  const [qianSort, handleQianSort] = useSort("qianchuanSpend");
-  const [effSort, handleEffSort] = useSort("qianchuanPaymentRoi");
+  const [baseSort, handleBaseSort] = useSort("hostName");
+  const [revenueSort, handleRevenueSort] = useSort("liveRevenue");
+  const [trafficSort, handleTrafficSort] = useSort("cumulativeViewers");
+  const [spendSort, handleSpendSort] = useSort("qianchuanSpend");
 
-  const liveColumns = [
-    { key: "label", label: "主播 / 直播间" },
-    { key: "sheetCount", label: "场次数", format: (v) => formatMetric(v, "counter") },
-    { key: "durationHours", label: "直播时长", format: (v) => `${formatMetric(v, "counter")}h` },
-    { key: "liveRevenue", label: "GMV", format: (v) => formatMetric(v, "currency") },
-    { key: "dealPeople", label: "成交人数", format: (v) => formatMetric(v, "counter") },
-    { key: "dealItems", label: "成交件数", format: (v) => formatMetric(v, "counter") },
-    { key: "refundAmount", label: "退款金额", format: (v) => formatMetric(v, "currency") },
-    { key: "cumulativeViewers", label: "累计观看人数", format: (v) => formatMetric(v, "counter") },
-    { key: "exposureCount", label: "曝光次数", format: (v) => formatMetric(v, "counter") },
-    { key: "exposureEntryRate", label: "进入率", format: (v) => formatMetric(v, "ratio") },
-    { key: "viewConversionRate", label: "成交转化率", format: (v) => formatMetric(v, "ratio") },
-    { key: "gmvAverageOrderValue", label: "客单价", format: (v) => formatMetric(v, "currency") },
+  const baseColumns = [...commonColumns()];
+
+  const revenueColumns = [
+    ...commonColumns(),
+    metricColumn("liveRevenue", "GMV", "currency"),
+    metricColumn("qianchuanGmv", "整体成交金额", "currency"),
+    metricColumn("qianchuanNetRevenue", "净成交金额", "currency"),
+    metricColumn("dealPeople", "成交人数", "counter"),
+    metricColumn("dealItems", "成交件数", "counter"),
+    metricColumn("qianchuanTotalDealOrders", "整体成交订单", "counter"),
+    metricColumn("qianchuanNetDealOrders", "净成交订单", "counter"),
+    metricColumn("gmvAverageOrderValue", "客单价", "currency"),
+    metricColumn("qianchuanAverageOrderValue", "整体客单价", "currency"),
+    metricColumn("qianchuanNetAverageOrderValue", "净客单价", "currency"),
+    metricColumn("qianchuanNetOrderAverageValue", "净成交客单价", "currency"),
+    metricColumn("refundAmount", "退款金额", "currency"),
+    metricColumn("qianchuanRefundAmount1h", "1h 退款金额", "currency"),
+    metricColumn("qianchuanLiveRefundAmount", "直播间退款金额", "currency"),
+    metricColumn("qianchuanRefundOrders1h", "1h 退款订单", "counter"),
+    metricColumn("returnRate", "退款率", "ratio"),
+    metricColumn("qianchuanRefundRate1h", "1h 退款率", "ratio"),
+    metricColumn("qianchuanLiveRefundRate", "直播间退款率", "ratio"),
+    metricColumn("paymentRoi", "支付 ROI", "multiple"),
+    metricColumn("qianchuanPaymentRoi", "整体支付 ROI", "multiple"),
+    metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple"),
+    metricColumn("qianchuanGpm", "GPM", "currency"),
+    metricColumn("revenuePerThousandViews", "千次观看成交", "currency"),
   ];
 
-  const qianchuanColumns = [
-    { key: "label", label: "主播 / 直播间" },
-    { key: "sheetCount", label: "场次数", format: (v) => formatMetric(v, "counter") },
-    { key: "durationHours", label: "直播时长", format: (v) => `${formatMetric(v, "counter")}h` },
-    { key: "qianchuanSpend", label: "千川消耗", format: (v) => formatMetric(v, "currency") },
-    { key: "qianchuanGmv", label: "整体成交金额", format: (v) => formatMetric(v, "currency") },
-    { key: "qianchuanNetRevenue", label: "净成交金额", format: (v) => formatMetric(v, "currency") },
-    { key: "qianchuanTotalDealOrders", label: "整体成交订单", format: (v) => formatMetric(v, "counter") },
-    { key: "qianchuanNetDealOrders", label: "净成交订单", format: (v) => formatMetric(v, "counter") },
-    { key: "qianchuanViewers", label: "观看人数", format: (v) => formatMetric(v, "counter") },
-    { key: "qianchuanExposureCount", label: "曝光次数", format: (v) => formatMetric(v, "counter") },
-    { key: "qianchuanExposureViewRate", label: "曝光观看率", format: (v) => formatMetric(v, "ratio") },
-    { key: "qianchuanRefundAmount1h", label: "1h 退款金额", format: (v) => formatMetric(v, "currency") },
-    { key: "qianchuanLiveRefundAmount", label: "直播间退款金额", format: (v) => formatMetric(v, "currency") },
+  const trafficColumns = [
+    ...commonColumns(),
+    metricColumn("exposureCount", "曝光次数", "counter"),
+    metricColumn("qianchuanExposureCount", "整体曝光次数", "counter"),
+    metricColumn("cumulativeViewers", "累计观看人数", "counter"),
+    metricColumn("qianchuanViewers", "整体观看人数", "counter"),
+    metricColumn("qianchuanOnlineViewers", "实时在线人数", "counter"),
+    metricColumn("exposureEntryRate", "进入率", "ratio"),
+    metricColumn("qianchuanExposureViewRate", "曝光观看率", "ratio"),
+    metricColumn("viewConversionRate", "成交转化率", "ratio"),
+    metricColumn("qianchuanViewConversionRate", "整体观看成交转化率", "ratio"),
+    metricColumn("qianchuanProductExposure", "商品曝光次数", "counter"),
+    metricColumn("qianchuanProductClicks", "商品点击次数", "counter"),
+    metricColumn("qianchuanProductClickRate", "商品点击率", "ratio"),
+    metricColumn("qianchuanNewFans", "新增粉丝", "counter"),
+    metricColumn("qianchuanFanConversionRate", "粉丝新增率", "ratio"),
+    metricColumn("qianchuanComments", "评论次数", "counter"),
+    metricColumn("qianchuanShares", "分享次数", "counter"),
+    metricColumn("qianchuanShareRate", "分享率", "ratio"),
+    metricColumn("qianchuanTips", "打赏次数", "counter"),
+    metricColumn("qianchuanLikesRate", "点赞率", "ratio"),
+    metricColumn("qianchuanAvgStayDuration", "平均停留时长", "counter"),
+    metricColumn("hourlyExposure", "每小时曝光", "counter"),
+    metricColumn("hourlyViewers", "每小时观看", "counter"),
   ];
 
-  const efficiencyColumns = [
-    { key: "label", label: "主播 / 直播间" },
-    { key: "qianchuanPaymentRoi", label: "整体支付 ROI", format: (v) => formatMetric(v, "multiple") },
-    { key: "qianchuanNetRevenueRoi", label: "净成交 ROI", format: (v) => formatMetric(v, "multiple") },
-    { key: "qianchuanGpm", label: "GPM", format: (v) => formatMetric(v, "currency") },
-    { key: "qianchuanViewConversionRate", label: "观看成交转化率", format: (v) => formatMetric(v, "ratio") },
-    { key: "qianchuanProductClickRate", label: "商品点击率", format: (v) => formatMetric(v, "ratio") },
-    { key: "qianchuanFanConversionRate", label: "粉丝新增率", format: (v) => formatMetric(v, "ratio") },
-    { key: "qianchuanShareRate", label: "分享率", format: (v) => formatMetric(v, "ratio") },
-    { key: "qianchuanRefundRate1h", label: "1h 退款率", format: (v) => formatMetric(v, "ratio") },
-    { key: "qianchuanLiveRefundRate", label: "直播间退款率", format: (v) => formatMetric(v, "ratio") },
-    { key: "gmvAverageOrderValue", label: "客单价", format: (v) => formatMetric(v, "currency") },
-    { key: "qianchuanNetOrderAverageValue", label: "净成交客单价", format: (v) => formatMetric(v, "currency") },
+  const spendColumns = [
+    ...commonColumns(),
+    metricColumn("qianchuanSpend", "千川消耗", "currency"),
+    metricColumn("qianchuanTotalOrderCost", "整体订单成本", "currency"),
+    metricColumn("qianchuanNetOrderCost", "净订单成本", "currency"),
+    metricColumn("qianchuanCouponAmount", "优惠券金额", "currency"),
+    metricColumn("qianchuanPlatformSubsidy", "平台补贴", "currency"),
+    metricColumn("qianchuanPreSaleEstimate", "预售预估金额", "currency"),
+    metricColumn("qianchuanTotalPaidAmount", "用户实付金额", "currency"),
+    metricColumn("qianchuanNetPaidAmount", "用户实付净金额", "currency"),
+    metricColumn("qianchuanNetRevenueSettlementRate", "净金额结算率", "ratio"),
+    metricColumn("qianchuanNetOrderSettlementRate", "净订单结算率", "ratio"),
+    metricColumn("hourlyGmv", "每小时 GMV", "currency"),
+    metricColumn("hourlySpend", "每小时消耗", "currency"),
   ];
 
   return (
     <div className="space-y-5">
       <Section
-        title="直播数据模块"
-        subtitle="直播大屏口径的核心成交与流量指标"
-        columns={liveColumns}
+        title="基础信息"
+        subtitle="直播间、主播、账号、场次与排班时间段"
+        columns={baseColumns}
         rows={groups}
-        sortKey={liveSort.key}
-        sortDirection={liveSort.direction}
-        onSort={handleLiveSort}
+        sortKey={baseSort.key}
+        sortDirection={baseSort.direction}
+        onSort={handleBaseSort}
       />
 
       <Section
-        title="千川数据模块"
-        subtitle="千川后台口径的广告消耗、成交与售后指标"
-        columns={qianchuanColumns}
+        title="成交与收入"
+        subtitle="GMV、成交、退款、客单价、ROI、GPM 等核心经营指标"
+        columns={revenueColumns}
         rows={groups}
-        sortKey={qianSort.key}
-        sortDirection={qianSort.direction}
-        onSort={handleQianSort}
+        sortKey={revenueSort.key}
+        sortDirection={revenueSort.direction}
+        onSort={handleRevenueSort}
       />
 
       <Section
-        title="效率对比模块"
-        subtitle="直播与千川合并计算的效率、转化与风险指标"
-        columns={efficiencyColumns}
+        title="流量与互动"
+        subtitle="曝光、观看、转化、商品点击、粉丝、互动等行为指标"
+        columns={trafficColumns}
         rows={groups}
-        sortKey={effSort.key}
-        sortDirection={effSort.direction}
-        onSort={handleEffSort}
+        sortKey={trafficSort.key}
+        sortDirection={trafficSort.direction}
+        onSort={handleTrafficSort}
+      />
+
+      <Section
+        title="投放与成本"
+        subtitle="千川消耗、订单成本、补贴、结算等投放侧指标"
+        columns={spendColumns}
+        rows={groups}
+        sortKey={spendSort.key}
+        sortDirection={spendSort.direction}
+        onSort={handleSpendSort}
       />
     </div>
   );

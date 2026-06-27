@@ -114,6 +114,7 @@ const QIANCHUAN_BASE_METRIC_KEYS = [
   "qianchuanNetRevenue",
   "qianchuanNetDealOrders",
   "qianchuanRefundAmount1h",
+  "qianchuanRefundOrders1h",
   "qianchuanViewers",
   "qianchuanExposureCount",
   "qianchuanGmv",
@@ -130,6 +131,15 @@ const QIANCHUAN_BASE_METRIC_KEYS = [
   "qianchuanCouponAmount",
   "qianchuanPlatformSubsidy",
   "qianchuanPreSaleEstimate",
+  "qianchuanNetOrderCost",
+  "qianchuanTotalOrderCost",
+  "qianchuanOnlineViewers",
+  "qianchuanAvgStayDuration",
+  "qianchuanAverageOrderValue",
+  "qianchuanNetAverageOrderValue",
+  "qianchuanLikesRate",
+  "qianchuanNetRevenueSettlementRate",
+  "qianchuanNetOrderSettlementRate",
 ];
 
 function getQianchuanActiveMetrics(sheet) {
@@ -368,6 +378,7 @@ function deriveQianchuanMetrics(base) {
   const newFans = numericValue(base.qianchuanNewFans?.value);
   const shares = numericValue(base.qianchuanShares?.value);
   const netDealOrders = numericValue(base.qianchuanNetDealOrders?.value);
+  const totalDealOrders = numericValue(base.qianchuanTotalDealOrders?.value);
 
   const effectiveGmv = Number.isFinite(gmv) ? gmv : liveGmv;
 
@@ -403,6 +414,12 @@ function deriveQianchuanMetrics(base) {
   }
   if (Number.isFinite(netRevenue) && netDealOrders > 0) {
     derived.qianchuanNetOrderAverageValue = { value: netRevenue / netDealOrders };
+  }
+  if (Number.isFinite(effectiveGmv) && totalDealOrders > 0) {
+    derived.qianchuanAverageOrderValue = { value: effectiveGmv / totalDealOrders };
+  }
+  if (Number.isFinite(netRevenue) && netDealOrders > 0) {
+    derived.qianchuanNetAverageOrderValue = { value: netRevenue / netDealOrders };
   }
   if (Number.isFinite(cumulativeViewers) && exposureCount > 0) {
     derived.exposureEntryRate = { value: (cumulativeViewers / exposureCount) * 100 };
@@ -488,6 +505,12 @@ function buildGroupOutput(key, aggregate, rank, schemaMap) {
     };
   }
 
+  const sheets = (aggregate.sheets || []).map(buildSheetOutput);
+  const roomNames = [...new Set(sheets.map((s) => s.roomName).filter(Boolean))];
+  const accountNames = [...new Set(sheets.map((s) => s.accountName).filter(Boolean))];
+  const startMinutes = sheets.map((s) => s.startMinute).filter(Number.isFinite);
+  const endMinutes = sheets.map((s) => s.endMinute).filter(Number.isFinite);
+
   return {
     id: `${aggregate.groupType || "group"}-${key}`,
     label: key,
@@ -495,7 +518,13 @@ function buildGroupOutput(key, aggregate, rank, schemaMap) {
     rank,
     sheetCount: aggregate.sheetCount,
     sheetIds: aggregate.sheetIds,
-    sheets: (aggregate.sheets || []).map(buildSheetOutput),
+    sheets,
+    roomName: roomNames[0] || "",
+    roomNames,
+    accountName: accountNames[0] || "",
+    accountNames,
+    startMinute: startMinutes.length ? Math.min(...startMinutes) : null,
+    endMinute: endMinutes.length ? Math.max(...endMinutes) : null,
     totalDurationMinutes: aggregate.totalDurationMinutes,
     continuationCount: aggregate.continuationCount,
     metrics,
