@@ -71,6 +71,8 @@ export function TimelineGrid({
   selectedIds,
   onSelect,
   onSelectAdd,
+  clipboard = [],
+  pasteTargetRef,
 }) {
   const gridRef = useRef(null);
   const interactionRef = useRef(null);
@@ -83,6 +85,7 @@ export function TimelineGrid({
   const [dragPreview, setDragPreview] = useState(null);
   const [createPreview, setCreatePreview] = useState(null);
   const [marquee, setMarquee] = useState(null);
+  const [hoverDayIndex, setHoverDayIndex] = useState(null);
   const dragPreviewRef = useRef(null);
   const createPreviewRef = useRef(null);
   const marqueeRef = useRef(null);
@@ -371,9 +374,27 @@ export function TimelineGrid({
           {weekDays.map((date, dayIndex) => (
             <div
               key={date}
-              className="flex-1 relative border-r border-ed-border last:border-r-0"
+              className={`flex-1 relative border-r border-ed-border last:border-r-0 transition-colors ${
+                hoverDayIndex === dayIndex && clipboard.length > 0
+                  ? "bg-ed-accent/5"
+                  : ""
+              }`}
               onDoubleClick={(e) => handleDayDoubleClick(e, dayIndex)}
               onPointerDown={(e) => handleDayPointerDown(e, dayIndex)}
+              onPointerEnter={() => {
+                setHoverDayIndex(dayIndex);
+                if (pasteTargetRef) {
+                  pasteTargetRef.current.dayIndex = dayIndex;
+                }
+              }}
+              onPointerLeave={() => {
+                if (hoverDayIndex === dayIndex) {
+                  setHoverDayIndex(null);
+                  if (pasteTargetRef) {
+                    pasteTargetRef.current.dayIndex = null;
+                  }
+                }
+              }}
             >
               {/* Hour grid lines */}
               {HOUR_LABELS.map((hour) => (

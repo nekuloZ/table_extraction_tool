@@ -59,6 +59,17 @@ export function copyEntriesToDayOffset(entries, dayOffset) {
   });
 }
 
+export function copyEntriesToDate(entries, targetDate) {
+  return entries.map((entry) => {
+    const { id, createdAt, updatedAt, ...copy } = entry;
+    return {
+      ...copy,
+      scheduleDate: targetDate,
+      hostNames: [...(entry.hostNames || [])],
+    };
+  });
+}
+
 export function rectanglesIntersect(first, second) {
   return !(
     first.right < second.left ||

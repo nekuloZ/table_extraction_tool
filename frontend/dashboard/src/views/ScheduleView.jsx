@@ -13,6 +13,7 @@ import {
 import {
   moveEntriesInWeek,
   copyEntriesToDayOffset,
+  copyEntriesToDate,
 } from "@/lib/timeline";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
@@ -40,6 +41,7 @@ export function ScheduleView() {
   const [clipboard, setClipboard] = useState([]);
   const [undoStack, setUndoStack] = useState([]);
   const keyboardTargetRef = useRef(null);
+  const pasteTargetRef = useRef({ dayIndex: null });
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
@@ -169,7 +171,9 @@ export function ScheduleView() {
 
   const handlePaste = async () => {
     if (clipboard.length === 0) return;
-    const pasted = copyEntriesToDayOffset(clipboard, 1);
+    const targetDayIndex = pasteTargetRef.current.dayIndex ?? 1;
+    const targetDate = addDays(currentWeekStart, targetDayIndex);
+    const pasted = copyEntriesToDate(clipboard, targetDate);
     try {
       const created = await Promise.all(
         pasted.map((entry) => api.post("/api/schedules", entry))
@@ -329,7 +333,7 @@ export function ScheduleView() {
         </div>
 
         <div className="mb-4 text-xs text-ed-muted">
-          双击空白新建 · Shift+拖动自定义时长 · 拖动班次 · 框选多选 · ↑↓ 微调 · Ctrl+C/V/Z 复制粘贴撤销
+          双击空白新建 · Shift+拖动自定义时长 · 拖动班次 · 框选多选 · ↑↓ 微调 · Ctrl+C 复制、移入目标列后 Ctrl+V 粘贴、Ctrl+Z 撤销
         </div>
 
         {/* Timeline */}
@@ -349,6 +353,8 @@ export function ScheduleView() {
               onMove={handleMove}
               selectedIds={selectedIds}
               onSelect={setSelectedIds}
+              clipboard={clipboard}
+              pasteTargetRef={pasteTargetRef}
             />
           )}
         </div>
