@@ -2,10 +2,9 @@ import { useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup } from "../api";
 import { formatMetric } from "../metrics";
-import { CHART_COLORS } from "../constants";
 import KpiCards from "../components/KpiCards";
 import DataTable from "../components/DataTable";
-import BarChart from "../components/charts/BarChart";
+import PieChart from "../components/charts/PieChart";
 import LineChart from "../components/charts/LineChart";
 
 export default function HostView({ data, params }) {
@@ -54,12 +53,10 @@ export default function HostView({ data, params }) {
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <BarChart
+        <PieChart
           data={accountData}
-          title="账号净成交"
-          color={CHART_COLORS[2]}
+          title="账号净成交占比"
           valueFormatter={(v) => formatMetric(v, "currency")}
-          yFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
           emptyText="暂无账号数据"
         />
         <LineChart
