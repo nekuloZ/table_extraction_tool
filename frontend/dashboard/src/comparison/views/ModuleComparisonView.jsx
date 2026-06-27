@@ -37,21 +37,6 @@ function Section({ title, subtitle, columns, rows, sortKey, sortDirection, onSor
   );
 }
 
-function commonColumns() {
-  return [
-    { key: "roomName", label: "直播间" },
-    { key: "hostName", label: "主播" },
-    { key: "accountName", label: "账号" },
-    { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
-    { key: "timeRange", label: "时间段" },
-    {
-      key: "durationHours",
-      label: "时长",
-      format: (v) => `${formatMetric(v, "counter")}h`,
-    },
-  ];
-}
-
 function metricColumn(key, label, kind) {
   return { key, label, format: (v) => formatMetric(v, kind) };
 }
@@ -65,15 +50,37 @@ export default function ModuleComparisonView({ data }) {
     [data]
   );
 
+  const rooms = useMemo(
+    () => [...new Set(groups.map((g) => g.roomName).filter(Boolean))],
+    [groups]
+  );
+
+  const [activeRoom, setActiveRoom] = useState(rooms[0] || "全部");
+
+  const filteredGroups = useMemo(() => {
+    if (!rooms.length || activeRoom === "全部") return groups;
+    return groups.filter((g) => g.roomName === activeRoom);
+  }, [groups, activeRoom, rooms.length]);
+
   const [baseSort, handleBaseSort] = useSort("hostName");
   const [revenueSort, handleRevenueSort] = useSort("liveRevenue");
   const [trafficSort, handleTrafficSort] = useSort("cumulativeViewers");
   const [spendSort, handleSpendSort] = useSort("qianchuanSpend");
 
-  const baseColumns = [...commonColumns()];
+  const commonColumns = [
+    { key: "hostName", label: "主播" },
+    { key: "accountName", label: "账号" },
+    { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
+    { key: "timeRange", label: "时间段" },
+    {
+      key: "durationHours",
+      label: "时长",
+      format: (v) => `${formatMetric(v, "counter")}h`,
+    },
+  ];
 
   const revenueColumns = [
-    ...commonColumns(),
+    ...commonColumns,
     metricColumn("liveRevenue", "GMV", "currency"),
     metricColumn("qianchuanGmv", "整体成交金额", "currency"),
     metricColumn("qianchuanNetRevenue", "净成交金额", "currency"),
@@ -100,7 +107,7 @@ export default function ModuleComparisonView({ data }) {
   ];
 
   const trafficColumns = [
-    ...commonColumns(),
+    ...commonColumns,
     metricColumn("exposureCount", "曝光次数", "counter"),
     metricColumn("qianchuanExposureCount", "整体曝光次数", "counter"),
     metricColumn("cumulativeViewers", "累计观看人数", "counter"),
@@ -126,7 +133,7 @@ export default function ModuleComparisonView({ data }) {
   ];
 
   const spendColumns = [
-    ...commonColumns(),
+    ...commonColumns,
     metricColumn("qianchuanSpend", "千川消耗", "currency"),
     metricColumn("qianchuanTotalOrderCost", "整体订单成本", "currency"),
     metricColumn("qianchuanNetOrderCost", "净订单成本", "currency"),
@@ -143,11 +150,45 @@ export default function ModuleComparisonView({ data }) {
 
   return (
     <div className="space-y-5">
+      {rooms.length > 0 && (
+        <div className="rounded-xl border border-ed-border bg-ed-surface p-1.5 shadow-sm">
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveRoom("全部")}
+              className={[
+                "px-3 py-1.5 text-sm font-medium rounded-lg transition-colors",
+                activeRoom === "全部"
+                  ? "bg-ed-ink text-white"
+                  : "text-ed-ink-soft hover:bg-ed-surface-soft",
+              ].join(" ")}
+            >
+              全部
+            </button>
+            {rooms.map((room) => (
+              <button
+                key={room}
+                type="button"
+                onClick={() => setActiveRoom(room)}
+                className={[
+                  "px-3 py-1.5 text-sm font-medium rounded-lg transition-colors",
+                  activeRoom === room
+                    ? "bg-ed-ink text-white"
+                    : "text-ed-ink-soft hover:bg-ed-surface-soft",
+                ].join(" ")}
+              >
+                {room}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <Section
         title="基础信息"
-        subtitle="直播间、主播、账号、场次与排班时间段"
-        columns={baseColumns}
-        rows={groups}
+        subtitle="主播、账号、场次与排班时间段"
+        columns={commonColumns}
+        rows={filteredGroups}
         sortKey={baseSort.key}
         sortDirection={baseSort.direction}
         onSort={handleBaseSort}
@@ -157,7 +198,7 @@ export default function ModuleComparisonView({ data }) {
         title="成交与收入"
         subtitle="GMV、成交、退款、客单价、ROI、GPM 等核心经营指标"
         columns={revenueColumns}
-        rows={groups}
+        rows={filteredGroups}
         sortKey={revenueSort.key}
         sortDirection={revenueSort.direction}
         onSort={handleRevenueSort}
@@ -167,7 +208,7 @@ export default function ModuleComparisonView({ data }) {
         title="流量与互动"
         subtitle="曝光、观看、转化、商品点击、粉丝、互动等行为指标"
         columns={trafficColumns}
-        rows={groups}
+        rows={filteredGroups}
         sortKey={trafficSort.key}
         sortDirection={trafficSort.direction}
         onSort={handleTrafficSort}
@@ -177,7 +218,7 @@ export default function ModuleComparisonView({ data }) {
         title="投放与成本"
         subtitle="千川消耗、订单成本、补贴、结算等投放侧指标"
         columns={spendColumns}
-        rows={groups}
+        rows={filteredGroups}
         sortKey={spendSort.key}
         sortDirection={spendSort.direction}
         onSort={handleSpendSort}
