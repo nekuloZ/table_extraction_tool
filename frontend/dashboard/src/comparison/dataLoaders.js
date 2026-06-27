@@ -28,15 +28,37 @@ export function buildBossParams(params) {
   return result;
 }
 
+function resolveDateRange(params) {
+  const type = params.dateRangeType || "single";
+  const date = params.date;
+  let startDate = date;
+  let endDate = date;
+
+  if (type === "last7") {
+    startDate = addDays(date, -6);
+    endDate = date;
+  } else if (type === "last30") {
+    startDate = addDays(date, -29);
+    endDate = date;
+  } else if (type === "custom") {
+    startDate = params.startDate || date;
+    endDate = params.endDate || date;
+  }
+
+  return { startDate, endDate };
+}
+
 export function buildOperatorParams(params) {
-  const result = { startDate: params.startDate, endDate: params.endDate };
+  const { startDate, endDate } = resolveDateRange(params);
+  const result = { startDate, endDate };
   if (params.roomName) result.roomName = params.roomName;
   if (params.hostName) result.hostName = params.hostName;
   return result;
 }
 
 export function buildHostParams(params, forAccount = false) {
-  const result = { startDate: params.startDate, endDate: params.endDate };
+  const { startDate, endDate } = resolveDateRange(params);
+  const result = { startDate, endDate };
   if (forAccount) {
     result.hostName = params.hostName;
     if (params.accountName) result.accountName = params.accountName;

@@ -64,15 +64,19 @@ export const ROLE_FILTERS = {
     { id: "roomName", type: "select", label: "直播间", required: false },
   ],
   operator: [
-    { id: "startDate", type: "date", label: "开始日期", required: true },
-    { id: "endDate", type: "date", label: "结束日期", required: true },
+    { id: "dateRangeType", type: "select", label: "时间范围", required: true },
+    { id: "date", type: "date", label: "业务日期", required: true },
+    { id: "startDate", type: "date", label: "开始日期", required: false },
+    { id: "endDate", type: "date", label: "结束日期", required: false },
     { id: "roomName", type: "select", label: "直播间", required: false },
     { id: "hostName", type: "select", label: "主播", required: false },
   ],
   host: [
     { id: "hostName", type: "select", label: "主播", required: true },
-    { id: "startDate", type: "date", label: "开始日期", required: true },
-    { id: "endDate", type: "date", label: "结束日期", required: true },
+    { id: "dateRangeType", type: "select", label: "时间范围", required: true },
+    { id: "date", type: "date", label: "业务日期", required: true },
+    { id: "startDate", type: "date", label: "开始日期", required: false },
+    { id: "endDate", type: "date", label: "结束日期", required: false },
     { id: "accountName", type: "select", label: "账号", required: false },
   ],
 };

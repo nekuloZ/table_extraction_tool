@@ -52,8 +52,10 @@ export function getDefaultParams(role) {
     };
   }
   return {
-    startDate: addDays(today, -7),
-    endDate: today,
+    dateRangeType: "last7",
+    date: today,
+    startDate: "",
+    endDate: "",
     roomName: "",
     hostName: "",
     accountName: "",

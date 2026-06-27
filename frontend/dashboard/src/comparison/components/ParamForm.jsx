@@ -11,7 +11,8 @@ const DATE_RANGE_TYPE_OPTIONS = [
 export default function ParamForm({ role, params, scheduleOptions, onChange }) {
   const fields = ROLE_FILTERS[role] || [];
   const dateRangeType = params.dateRangeType || "single";
-  const showCustomRange = role === "boss" && dateRangeType === "custom";
+  const hasDateRangeType = fields.some((f) => f.id === "dateRangeType");
+  const showCustomRange = hasDateRangeType && dateRangeType === "custom";
 
   const buildSelectOptions = (field) => {
     const options = [];
@@ -41,13 +42,13 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
 
   const isDateFieldVisible = (field) => {
     if (field.type !== "date") return true;
-    if (role !== "boss") return true;
+    if (!hasDateRangeType) return true;
     if (field.id === "date") return true;
     return showCustomRange;
   };
 
   const getDateLabel = (field) => {
-    if (role === "boss" && field.id === "date" && dateRangeType !== "single") {
+    if (hasDateRangeType && field.id === "date" && dateRangeType !== "single") {
       return "结束日期";
     }
     return field.label;
