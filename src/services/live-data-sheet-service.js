@@ -303,12 +303,29 @@ function createLiveDataSheetService({
     async ensureDay(value = toShanghaiDate(now())) {
       const businessDate = normalizeDate(value);
       const scheduleRows = await scheduleRepository.listEntries(businessDate);
+      const scheduleIds = new Set(
+        scheduleRows.map((row) => Number(row.id))
+      );
       const existingRows = await repository.listByBusinessDate(businessDate);
       const existingByScheduleId = new Map(
         existingRows.map((row) => [Number(row.schedule_entry_id), row])
       );
       const issues = [];
       let scheduleChanged = false;
+
+      // 清理排班已删除且没有上传过截图的孤儿数据单
+      for (const row of existingRows) {
+        const scheduleEntryId =
+          row.schedule_entry_id === null || row.scheduleEntryId === null
+            ? null
+            : Number(row.schedule_entry_id ?? row.scheduleEntryId);
+        const hasSnapshot =
+          (row.current_snapshot_id || row.currentSnapshotId) !== null &&
+          (row.current_snapshot_id || row.currentSnapshotId) !== undefined;
+        if (scheduleEntryId !== null && !scheduleIds.has(scheduleEntryId) && !hasSnapshot) {
+          await repository.deleteSheet(row.id);
+        }
+      }
 
       for (const scheduleRow of scheduleRows) {
         let snapshot;

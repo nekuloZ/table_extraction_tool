@@ -167,6 +167,16 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async deleteSheet(id) {
+      await pool.query(
+        `
+          DELETE FROM live_data_sheets
+          WHERE id = $1
+        `,
+        [id]
+      );
+    },
+
     async createFromSchedule(snapshot) {
       const result = await pool.query(
         `
