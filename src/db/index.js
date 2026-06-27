@@ -355,6 +355,7 @@ function createQianchuanDataSheetRepository(pool) {
             start_minute = $5,
             end_minute = $6,
             notes = $7,
+            context_overridden = TRUE,
             updated_at = NOW()
           WHERE id = $8
           RETURNING *

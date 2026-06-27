@@ -275,6 +275,11 @@ const MIGRATIONS = [
       business_date, start_minute, room_name, id
     )
   `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS context_overridden BOOLEAN
+      NOT NULL DEFAULT FALSE
+  `,
 
   // Link snapshots to qianchuan data sheets
   `
