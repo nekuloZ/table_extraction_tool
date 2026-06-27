@@ -43,7 +43,7 @@ export default function ParamForm({ role, params, scheduleOptions, onChange }) {
   const isDateFieldVisible = (field) => {
     if (field.type !== "date") return true;
     if (!hasDateRangeType) return true;
-    if (field.id === "date") return true;
+    if (field.id === "date") return dateRangeType !== "custom";
     return showCustomRange;
   };
 
