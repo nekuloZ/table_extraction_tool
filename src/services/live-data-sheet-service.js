@@ -137,8 +137,11 @@ function serializeSheet(row) {
       row.calculated_metrics || row.calculatedMetrics || {},
     finalMetrics: row.final_metrics || row.finalMetrics || {},
     manualOverrides: row.manual_overrides || row.manualOverrides || {},
-    calculationWarnings:
-      row.calculation_warnings || row.calculationWarnings || [],
+    calculationWarnings: Array.isArray(
+      row.calculation_warnings || row.calculationWarnings
+    )
+      ? row.calculation_warnings || row.calculationWarnings
+      : [],
     upstreamChanged: Boolean(
       row.upstream_changed ?? row.upstreamChanged
     ),

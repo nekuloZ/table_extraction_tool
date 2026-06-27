@@ -126,12 +126,12 @@ export function SheetDetail({
           </div>
         )}
 
-        {(sheet.upstreamChanged || (sheet.calculationWarnings || []).length > 0) && (
+        {(sheet.upstreamChanged || (Array.isArray(sheet.calculationWarnings) ? sheet.calculationWarnings : []).length > 0) && (
           <div className="mt-4 p-3 rounded-lg bg-orange-50 text-sm text-orange-800 space-y-1">
             {sheet.upstreamChanged && (
               <strong>前序数据已变化，请重新核对本场结果。</strong>
             )}
-            {(sheet.calculationWarnings || []).map((warning, idx) => (
+            {(Array.isArray(sheet.calculationWarnings) ? sheet.calculationWarnings : []).map((warning, idx) => (
               <p key={idx}>{warning.message}</p>
             ))}
           </div>
