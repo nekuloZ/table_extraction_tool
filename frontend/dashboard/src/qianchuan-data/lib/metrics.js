@@ -5,7 +5,7 @@ export const QIANCHUAN_METRIC_META = {
   qianchuanPaymentRoi: { label: "整体支付 ROI", kind: "multiple", group: "performance" },
   qianchuanGmv: { label: "整体成交金额", kind: "currency", group: "performance" },
   qianchuanNetRevenueRoi: { label: "净成交 ROI", kind: "multiple", group: "performance" },
-  qianchuanNetRevenue: { label: "净成交金额", kind: "currency", group: "performance", manual: true },
+  qianchuanNetRevenue: { label: "净成交金额", kind: "currency", group: "performance" },
   qianchuanTotalPaidAmount: { label: "用户实际支付金额", kind: "currency", group: "performance" },
   qianchuanNetPaidAmount: { label: "用户实际支付净成交金额", kind: "currency", group: "performance" },
   qianchuanCouponAmount: { label: "整体成交智能优惠券金额", kind: "currency", group: "performance" },

@@ -97,26 +97,24 @@ export async function loadHostData(params) {
         .map((g) => g[key])
         .filter(Number.isFinite)
         .reduce((a, b) => a + b, 0);
-    const netRevenue = sum("netRevenue");
     const liveRevenue = sum("liveRevenue");
     const qianchuanSpend = sum("qianchuanSpend");
     const refundAmount = sum("refundAmount");
     const dealPeople = sum("dealPeople");
     return {
       metrics: {
-        netRevenue: { value: netRevenue },
         liveRevenue: { value: liveRevenue },
         qianchuanSpend: { value: qianchuanSpend },
         refundAmount: { value: refundAmount },
         dealPeople: { value: dealPeople },
-        netRevenueRoi: {
-          value: qianchuanSpend ? netRevenue / qianchuanSpend : null,
+        paymentRoi: {
+          value: qianchuanSpend ? liveRevenue / qianchuanSpend : null,
         },
         returnRate: {
           value: liveRevenue ? refundAmount / liveRevenue : null,
         },
-        averageOrderValue: {
-          value: dealPeople ? netRevenue / dealPeople : null,
+        gmvAverageOrderValue: {
+          value: dealPeople ? liveRevenue / dealPeople : null,
         },
       },
     };
@@ -124,7 +122,7 @@ export async function loadHostData(params) {
 
   // Peer average across all host+room rows.
   const peerAverage = {};
-  for (const key of ["netRevenue", "netRevenueRoi", "returnRate", "averageOrderValue"]) {
+  for (const key of ["liveRevenue", "paymentRoi", "returnRate", "gmvAverageOrderValue"]) {
     const values = hostGroups.map((g) => g[key]).filter(Number.isFinite);
     peerAverage[key] = values.length
       ? values.reduce((a, b) => a + b, 0) / values.length
@@ -144,12 +142,12 @@ export async function loadHostData(params) {
         const group = (daily.groups || []).find((g) => g.label === params.hostName);
         return {
           date,
-          netRevenue: group?.metrics?.netRevenue?.value ?? null,
-          netRevenueRoi: group?.metrics?.netRevenueRoi?.value ?? null,
+          liveRevenue: group?.metrics?.liveRevenue?.value ?? null,
+          paymentRoi: group?.metrics?.paymentRoi?.value ?? null,
           returnRate: group?.metrics?.returnRate?.value ?? null,
         };
       } catch (e) {
-        return { date, netRevenue: null, netRevenueRoi: null, returnRate: null };
+        return { date, liveRevenue: null, paymentRoi: null, returnRate: null };
       }
     })
   );
@@ -169,8 +167,7 @@ export async function loadHostData(params) {
         roomName: sheet.roomName || "—",
         accountName: sheet.accountName || "—",
         liveRevenue: metricValue(metrics, "liveRevenue"),
-        netRevenue: metricValue(metrics, "netRevenue"),
-        netRevenueRoi: metricValue(metrics, "netRevenueRoi"),
+        paymentRoi: metricValue(metrics, "paymentRoi"),
         durationHours: durationMinutesValue / 60,
       });
     }

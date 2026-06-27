@@ -67,7 +67,6 @@ test("业绩数据和每小时数据均由当前主播真实基础数据计算",
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 5795, kind: "currency" },
-      netRevenue: { value: 5339.6, kind: "currency" },
       dealPeople: { value: 86, kind: "counter" },
       dealItems: { value: 87, kind: "counter" },
       cumulativeViewers: { value: 1313, kind: "counter" },
@@ -82,20 +81,17 @@ test("业绩数据和每小时数据均由当前主播真实基础数据计算",
 
   assert.equal(result.metrics.revenuePerThousandViews.value, 4413.5567);
   assert.equal(result.metrics.gmvAverageOrderValue.value, 67.3837);
-  assert.equal(result.metrics.averageOrderValue.value, 62.0884);
   assert.equal(result.metrics.returnRate.value, 7.8585);
   assert.equal(result.metrics.viewConversionRate.value, 6.5499);
   assert.equal(result.metrics.exposureEntryRate.value, 4.0276);
   assert.equal(result.metrics.paymentRoi.value, 3.4037);
   assert.equal(result.metrics.paymentRoi.kind, "multiple");
-  assert.equal(result.metrics.netRevenueRoi.value, 3.1362);
   assert.equal(result.metrics.hourlyExposure.value, 16300);
   assert.equal(result.metrics.hourlyViewers.value, 656.5);
   assert.equal(result.metrics.hourlyOrders.value, 43.5);
   assert.equal(result.metrics.hourlyOrderPeople.value, 43);
   assert.equal(result.metrics.hourlyGmv.value, 2897.5);
   assert.equal(result.metrics.hourlySpend.value, 851.28);
-  assert.equal(result.metrics.hourlyNetRevenue.value, 2669.8);
 });
 
 test("接播前序尚未完成时进入等待状态", () => {
@@ -132,39 +128,6 @@ test("人工修正只覆盖指定指标并保留指标元数据", () => {
   assert.equal(finalMetrics.dealItems.value, 10);
 });
 
-test("净成交金额人工填写后计算净成交 ROI 和每小时净成交", () => {
-  const finalMetrics = buildFinalMetrics(
-    {
-      liveRevenue: {
-        label: "直播间成交金额",
-        kind: "currency",
-        value: 5795,
-      },
-      dealPeople: { label: "成交人数", kind: "counter", value: 86 },
-      dealItems: { label: "成交件数", kind: "counter", value: 87 },
-      cumulativeViewers: {
-        label: "累计观看人数",
-        kind: "counter",
-        value: 1313,
-      },
-      exposureCount: { label: "曝光次数", kind: "counter", value: 32600 },
-      refundAmount: { label: "退款金额", kind: "currency", value: 455.4 },
-      qianchuanSpend: {
-        label: "千川消耗",
-        kind: "currency",
-        value: 1702.56,
-      },
-    },
-    { netRevenue: 5000 },
-    { durationMinutes: 120 }
-  );
-
-  assert.equal(finalMetrics.netRevenue.value, 5000);
-  assert.equal(finalMetrics.netRevenueRoi.value, 2.9368);
-  assert.equal(finalMetrics.netRevenueRoi.kind, "multiple");
-  assert.equal(finalMetrics.hourlyNetRevenue.value, 2500);
-});
-
 test("公式分母为零时不生成无穷大指标", () => {
   const result = calculateMetrics(
     normalizeMetrics({
@@ -178,7 +141,6 @@ test("公式分母为零时不生成无穷大指标", () => {
     { durationMinutes: 0 }
   );
 
-  assert.equal(result.metrics.averageOrderValue, undefined);
   assert.equal(result.metrics.viewConversionRate, undefined);
   assert.equal(result.metrics.exposureEntryRate, undefined);
   assert.equal(result.metrics.paymentRoi, undefined);

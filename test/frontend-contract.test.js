@@ -101,11 +101,11 @@ test("页面加载独立样式和应用脚本", () => {
 });
 
 test("前端按基础、业绩、每小时三组展示已确认指标口径", () => {
-  assert.match(appFile, /netRevenue/);
+  assert.match(appFile, /liveRevenue/);
   assert.match(appFile, /revenuePerThousandViews/);
   assert.match(appFile, /exposureEntryRate/);
   assert.match(appFile, /hourlyExposure/);
-  assert.match(appFile, /hourlyNetRevenue/);
+  assert.match(appFile, /hourlyGmv/);
   assert.doesNotMatch(appFile, /商品点击-成交率/);
 });
 

@@ -11,10 +11,7 @@ import {
 export function MetricEditor({ sheet, editable, onOverridesChange }) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
     const manualKeys = Object.keys(sheet.manualOverrides || {});
-    const manual = QIANCHUAN_METRIC_META.qianchuanNetRevenue.manual
-      ? ["qianchuanNetRevenue"]
-      : [];
-    return new Set([...manual, ...manualKeys]);
+    return new Set([...manualKeys]);
   });
 
   const [draftOverrides, setDraftOverrides] = useState(

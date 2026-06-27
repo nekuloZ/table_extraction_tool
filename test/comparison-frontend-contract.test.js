@@ -67,19 +67,19 @@ test("数据对比页使用相同的 activeMetrics 回退链", async () => {
   const metrics = await import(pathToFileURL(path.join(srcDir, "metrics.js")).href);
   const result = metrics.activeMetrics({
     normalizedMetrics: { qianchuanSpend: { value: 100 } },
-    calculatedMetrics: { qianchuanSpend: { value: 200 }, netRevenueRoi: { value: 3 } },
-    finalMetrics: { netRevenueRoi: { value: 4 } },
+    calculatedMetrics: { qianchuanSpend: { value: 200 }, paymentRoi: { value: 3 } },
+    finalMetrics: { paymentRoi: { value: 4 } },
   });
 
   assert.equal(result.qianchuanSpend.value, 200);
-  assert.equal(result.netRevenueRoi.value, 4);
+  assert.equal(result.paymentRoi.value, 4);
 });
 
 test("数据对比页包含合计卡片", () => {
   const bossSource = fs.readFileSync(path.join(srcDir, "views", "BossView.jsx"), "utf8");
   assert.match(bossSource, /KpiCards/);
   assert.match(bossSource, /当日总 GMV/);
-  assert.match(bossSource, /当日净成交/);
+  assert.match(bossSource, /当日消耗/);
   assert.match(bossSource, /整体支付 ROI/);
 });
 
@@ -88,8 +88,7 @@ test("数据对比页明确日报指标口径", () => {
   assert.doesNotMatch(bossSource, /昨日/);
   assert.match(bossSource, /当日合计/);
   assert.match(bossSource, /整体支付 ROI（GMV\/消耗）/);
-  assert.match(bossSource, /净成交客单价（净成交\/人数）/);
-  assert.match(bossSource, /净成交 ROI（净成交\/消耗）/);
+  assert.match(bossSource, /GMV 客单价（GMV\/人数）/);
 });
 
 test("数据对比页支持表格视图", () => {

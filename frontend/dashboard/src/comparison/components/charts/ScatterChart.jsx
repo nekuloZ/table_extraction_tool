@@ -16,8 +16,8 @@ import { CHART_COLORS } from "../../constants";
 export default function ScatterChart({
   groups,
   xKey = "qianchuanSpend",
-  yKey = "netRevenueRoi",
-  sizeKey = "netRevenue",
+  yKey = "paymentRoi",
+  sizeKey = "liveRevenue",
 }) {
   const data = groups
     .filter((g) => Number.isFinite(g[xKey]) && Number.isFinite(g[yKey]))
@@ -57,7 +57,7 @@ export default function ScatterChart({
             <YAxis
               type="number"
               dataKey="y"
-              name="净成交 ROI"
+              name="支付 ROI"
               tick={{ fontSize: 12, fill: "#4a4a4a" }}
               axisLine={{ stroke: "#e4e1d8" }}
               tickLine={false}
@@ -74,10 +74,10 @@ export default function ScatterChart({
                       消耗: <span className="font-mono text-ed-ink">{formatMetric(p.x, "currency")}</span>
                     </div>
                     <div className="text-ed-muted">
-                      ROI: <span className="font-mono text-ed-ink">{formatMetric(p.y, "multiple")}</span>
+                      支付 ROI: <span className="font-mono text-ed-ink">{formatMetric(p.y, "multiple")}</span>
                     </div>
                     <div className="text-ed-muted">
-                      净成交: <span className="font-mono text-ed-ink">{formatMetric(p.size, "currency")}</span>
+                      GMV: <span className="font-mono text-ed-ink">{formatMetric(p.size, "currency")}</span>
                     </div>
                   </div>
                 );

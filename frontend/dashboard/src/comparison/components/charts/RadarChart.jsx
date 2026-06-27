@@ -12,8 +12,8 @@ import { ABILITY_DIMENSIONS, CHART_COLORS } from "../../constants";
 
 export default function RadarChart({ groups }) {
   const topGroups = [...groups]
-    .filter((g) => Number.isFinite(g.netRevenue))
-    .sort((a, b) => b.netRevenue - a.netRevenue)
+    .filter((g) => Number.isFinite(g.liveRevenue))
+    .sort((a, b) => b.liveRevenue - a.liveRevenue)
     .slice(0, 5);
 
   if (!topGroups.length) {

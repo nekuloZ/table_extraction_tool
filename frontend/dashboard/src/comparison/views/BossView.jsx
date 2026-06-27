@@ -43,10 +43,10 @@ function aggregateByDateAndRoom(rawSheets, startDate, endDate) {
     const roomName = sheet.roomName || "未填写";
     rooms.add(roomName);
     const metrics = activeMetrics(sheet);
-    const netRevenue = metricValue(metrics, "netRevenue");
+    const liveRevenue = metricValue(metrics, "liveRevenue");
     const qianchuanSpend = metricValue(metrics, "qianchuanSpend");
     const day = dateMap.get(date);
-    day[`netRevenue_${roomName}`] = (day[`netRevenue_${roomName}`] || 0) + (Number.isFinite(netRevenue) ? netRevenue : 0);
+    day[`liveRevenue_${roomName}`] = (day[`liveRevenue_${roomName}`] || 0) + (Number.isFinite(liveRevenue) ? liveRevenue : 0);
     day[`qianchuanSpend_${roomName}`] = (day[`qianchuanSpend_${roomName}`] || 0) + (Number.isFinite(qianchuanSpend) ? qianchuanSpend : 0);
   }
 
@@ -55,7 +55,7 @@ function aggregateByDateAndRoom(rawSheets, startDate, endDate) {
     const row = { date };
     const day = dateMap.get(date);
     for (const room of sortedRooms) {
-      row[`netRevenue_${room}`] = day[`netRevenue_${room}`] || 0;
+      row[`liveRevenue_${room}`] = day[`liveRevenue_${room}`] || 0;
       row[`qianchuanSpend_${room}`] = day[`qianchuanSpend_${room}`] || 0;
     }
     return row;
@@ -65,7 +65,7 @@ function aggregateByDateAndRoom(rawSheets, startDate, endDate) {
 }
 
 export default function BossView({ data, params }) {
-  const [sort, setSort] = useState({ key: "netRevenue", direction: "desc" });
+  const [sort, setSort] = useState({ key: "liveRevenue", direction: "desc" });
 
   const groups = (data.groups || []).map(adaptInterpretGroup);
   const summary = data.summary || {};
@@ -82,7 +82,7 @@ export default function BossView({ data, params }) {
     endDate
   );
   const roomBars = roomNames.map((room, index) => ({
-    dataKey: `netRevenue_${room}`,
+    dataKey: `liveRevenue_${room}`,
     name: room,
     color: CHART_COLORS[index % CHART_COLORS.length],
   }));
@@ -92,8 +92,8 @@ export default function BossView({ data, params }) {
     color: CHART_COLORS[index % CHART_COLORS.length],
   }));
   const hostData = [...groups]
-    .sort((a, b) => b.netRevenue - a.netRevenue)
-    .map((g) => ({ label: g.label, value: g.netRevenue }));
+    .sort((a, b) => b.liveRevenue - a.liveRevenue)
+    .map((g) => ({ label: g.label, value: g.liveRevenue }));
 
   const handleSort = (key) => {
     setSort((prev) =>
@@ -105,11 +105,11 @@ export default function BossView({ data, params }) {
 
   const columns = [
     { key: "label", label: "主播" },
-    { key: "netRevenue", label: "净成交", format: (v) => formatMetric(v, "currency") },
-    { key: "netRevenueRoi", label: "净成交 ROI", format: (v) => formatMetric(v, "multiple") },
+    { key: "liveRevenue", label: "GMV", format: (v) => formatMetric(v, "currency") },
+    { key: "paymentRoi", label: "支付 ROI", format: (v) => formatMetric(v, "multiple") },
     { key: "returnRate", label: "退款率", format: (v) => formatMetric(v, "ratio") },
     { key: "dealPeople", label: "成交人数", format: (v) => formatMetric(v, "counter") },
-    { key: "averageOrderValue", label: "客单价", format: (v) => formatMetric(v, "currency") },
+    { key: "gmvAverageOrderValue", label: "客单价", format: (v) => formatMetric(v, "currency") },
   ];
 
   return (
@@ -122,17 +122,17 @@ export default function BossView({ data, params }) {
           <KpiCards
             items={[
               { label: isSingleDay ? "当日总 GMV" : "区间总 GMV", value: formatMetric(summary.liveRevenue, "currency") },
-              { label: isSingleDay ? "当日净成交" : "区间净成交", value: formatMetric(summary.netRevenue, "currency") },
               { label: isSingleDay ? "当日消耗" : "区间消耗", value: formatMetric(summary.qianchuanSpend, "currency") },
               { label: "整体支付 ROI（GMV/消耗）", value: formatMetric(summary.paymentRoi, "multiple") },
+              { label: "GMV 客单价（GMV/人数）", value: formatMetric(summary.gmvAverageOrderValue, "currency") },
             ]}
           />
           <KpiCards
             items={[
-              { label: "净成交客单价（净成交/人数）", value: formatMetric(summary.averageOrderValue, "currency") },
-              { label: "净成交 ROI（净成交/消耗）", value: formatMetric(summary.netRevenueRoi, "multiple") },
               { label: "退款率", value: formatMetric(summary.returnRate, "ratio") },
               { label: "总成交人数", value: formatMetric(summary.dealPeople, "counter") },
+              { label: "千次观看成交", value: formatMetric(summary.revenuePerThousandViews, "currency") },
+              { label: "观看成交率", value: formatMetric(summary.viewConversionRate, "ratio") },
             ]}
           />
         </div>
@@ -141,7 +141,7 @@ export default function BossView({ data, params }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ComboChart
           data={roomTrendData}
-          title="直播间净成交"
+          title="直播间 GMV"
           bars={roomBars}
           lines={roomLines}
           valueFormatter={(v) => formatMetric(v, "currency")}
@@ -151,7 +151,7 @@ export default function BossView({ data, params }) {
         />
         <BarChart
           data={hostData}
-          title="主播净成交"
+          title="主播 GMV"
           color={CHART_COLORS[1]}
           valueFormatter={(v) => formatMetric(v, "currency")}
           yFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}

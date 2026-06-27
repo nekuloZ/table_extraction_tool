@@ -29,9 +29,9 @@ export function formatMetricValue(value, unit) {
       unit === "ratio"
         ? "returnRate"
         : unit === "multiple"
-        ? "netRevenueRoi"
+        ? "paymentRoi"
         : unit === "currency"
-        ? "netRevenue"
+        ? "liveRevenue"
         : "dealPeople"
     ];
   return formatMetric(value, meta?.kind || "counter");

@@ -76,15 +76,14 @@ test("无效 audience 返回 400", async () => {
   );
 });
 
-test("daily 模板按主播分组并聚合净成交", async () => {
+test("daily 模板按主播分组并聚合GMV", async () => {
   const repository = {
     listByBusinessDate: async () => [
       sheet({
         id: 1,
         host_name: "刘洋",
         final_metrics: metrics({
-          liveRevenue: 10000,
-          netRevenue: 8000,
+          liveRevenue: 8000,
           qianchuanSpend: 2000,
           dealPeople: 100,
         }),
@@ -93,8 +92,7 @@ test("daily 模板按主播分组并聚合净成交", async () => {
         id: 2,
         host_name: "张三",
         final_metrics: metrics({
-          liveRevenue: 5000,
-          netRevenue: 4000,
+          liveRevenue: 4000,
           qianchuanSpend: 1000,
           dealPeople: 50,
         }),
@@ -115,12 +113,12 @@ test("daily 模板按主播分组并聚合净成交", async () => {
   const zhang = result.groups.find((g) => g.label === "张三");
 
   assert.equal(liu.rank, 1);
-  assert.equal(liu.metrics.netRevenue.value, 8000);
-  assert.equal(liu.metrics.netRevenueRoi.value, 4);
+  assert.equal(liu.metrics.liveRevenue.value, 8000);
+  assert.equal(liu.metrics.paymentRoi.value, 4);
   assert.equal(zhang.rank, 2);
-  assert.equal(zhang.metrics.netRevenue.value, 4000);
+  assert.equal(zhang.metrics.liveRevenue.value, 4000);
 
-  assert.equal(result.summary.netRevenue, 12000);
+  assert.equal(result.summary.liveRevenue, 12000);
   assert.equal(result.summary.qianchuanSpend, 3000);
 });
 
@@ -131,13 +129,13 @@ test("只使用 completed 状态的数据单", async () => {
         id: 1,
         host_name: "刘洋",
         status: "completed",
-        final_metrics: metrics({ netRevenue: 8000 }),
+        final_metrics: metrics({ liveRevenue: 8000 }),
       }),
       sheet({
         id: 2,
         host_name: "张三",
         status: "needs_review",
-        calculated_metrics: metrics({ netRevenue: 4000 }),
+        calculated_metrics: metrics({ liveRevenue: 4000 }),
       }),
     ],
   };
@@ -161,8 +159,8 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
         start_minute: 600,
         end_minute: 720,
         final_metrics: metrics({
-          liveRevenue: 6000,
-          netRevenue: 5000,
+          
+          liveRevenue: 5000,
           qianchuanSpend: 1000,
           dealPeople: 50,
         }),
@@ -173,8 +171,8 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
         start_minute: 720,
         end_minute: 840,
         final_metrics: metrics({
-          liveRevenue: 4000,
-          netRevenue: 3000,
+          
+          liveRevenue: 3000,
           qianchuanSpend: 1000,
           dealPeople: 30,
         }),
@@ -188,12 +186,12 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
   });
 
   const liu = result.groups[0];
-  assert.equal(liu.metrics.netRevenue.value, 8000);
+  assert.equal(liu.metrics.liveRevenue.value, 8000);
   assert.equal(liu.metrics.qianchuanSpend.value, 2000);
   // Aggregate-level ROI uses aggregated base values
-  assert.equal(liu.metrics.netRevenueRoi.value, 4);
-  // Aggregate-level average order value uses aggregated netRevenue / dealPeople
-  assert.equal(liu.metrics.averageOrderValue.value, 100);
+  assert.equal(liu.metrics.paymentRoi.value, 4);
+  // Aggregate-level average order value uses aggregated liveRevenue / dealPeople
+  assert.equal(liu.metrics.gmvAverageOrderValue.value, 100);
   // 每个分组携带原始 sheet 快照，供前端图表使用
   assert.equal(liu.sheets.length, 2);
   assert.ok(liu.sheets.every((s) => Number.isInteger(s.id)));
@@ -208,7 +206,6 @@ test("接播场次只读最终值，不做二次扣减", async () => {
         predecessor_sheet_id: 999,
         final_metrics: metrics({
           liveRevenue: 3000,
-          netRevenue: 2000,
           qianchuanSpend: 500,
           dealPeople: 20,
         }),
@@ -236,13 +233,13 @@ test("hostRace 跨日期查询", async () => {
           id: 1,
           business_date: "2026-06-24",
           host_name: "刘洋",
-          final_metrics: metrics({ netRevenue: 8000, qianchuanSpend: 2000 }),
+          final_metrics: metrics({ liveRevenue: 8000, qianchuanSpend: 2000 }),
         }),
         sheet({
           id: 2,
           business_date: "2026-06-23",
           host_name: "刘洋",
-          final_metrics: metrics({ netRevenue: 6000, qianchuanSpend: 1500 }),
+          final_metrics: metrics({ liveRevenue: 6000, qianchuanSpend: 1500 }),
         }),
       ];
     },
@@ -255,7 +252,7 @@ test("hostRace 跨日期查询", async () => {
 
   assert.equal(result.metadata.template, "hostRace");
   assert.equal(result.groups.length, 1);
-  assert.equal(result.groups[0].metrics.netRevenue.value, 14000);
+  assert.equal(result.groups[0].metrics.liveRevenue.value, 14000);
 });
 
 test("accountRace 按账号分组", async () => {
@@ -267,14 +264,14 @@ test("accountRace 按账号分组", async () => {
           business_date: "2026-06-24",
           host_name: "刘洋",
           account_name: "大号",
-          final_metrics: metrics({ netRevenue: 8000, qianchuanSpend: 2000 }),
+          final_metrics: metrics({ liveRevenue: 8000, qianchuanSpend: 2000 }),
         }),
         sheet({
           id: 2,
           business_date: "2026-06-23",
           host_name: "刘洋",
           account_name: "小号",
-          final_metrics: metrics({ netRevenue: 3000, qianchuanSpend: 1000 }),
+          final_metrics: metrics({ liveRevenue: 3000, qianchuanSpend: 1000 }),
         }),
       ];
     },
@@ -288,8 +285,8 @@ test("accountRace 按账号分组", async () => {
   assert.equal(result.groups.length, 2);
   const big = result.groups.find((g) => g.label === "大号");
   const small = result.groups.find((g) => g.label === "小号");
-  assert.equal(big.metrics.netRevenue.value, 8000);
-  assert.equal(small.metrics.netRevenue.value, 3000);
+  assert.equal(big.metrics.liveRevenue.value, 8000);
+  assert.equal(small.metrics.liveRevenue.value, 3000);
 });
 
 test("无 completed 数据单返回空分组", async () => {
@@ -299,7 +296,7 @@ test("无 completed 数据单返回空分组", async () => {
         id: 1,
         host_name: "刘洋",
         status: "needs_review",
-        calculated_metrics: metrics({ netRevenue: 8000 }),
+        calculated_metrics: metrics({ liveRevenue: 8000 }),
       }),
     ],
   };
@@ -324,13 +321,13 @@ test("weekOverWeek 自动查询上周同一天", async () => {
           id: 1,
           business_date: "2026-06-24",
           host_name: "刘洋",
-          final_metrics: metrics({ netRevenue: 8000 }),
+          final_metrics: metrics({ liveRevenue: 8000 }),
         }),
         sheet({
           id: 2,
           business_date: "2026-06-17",
           host_name: "刘洋",
-          final_metrics: metrics({ netRevenue: 6000 }),
+          final_metrics: metrics({ liveRevenue: 6000 }),
         }),
       ];
     },
@@ -344,8 +341,8 @@ test("weekOverWeek 自动查询上周同一天", async () => {
   assert.equal(result.groups.length, 2);
   const currentWeek = result.groups.find((g) => g.label === "本周");
   const lastWeek = result.groups.find((g) => g.label === "上周");
-  assert.equal(currentWeek.metrics.netRevenue.value, 8000);
-  assert.equal(lastWeek.metrics.netRevenue.value, 6000);
+  assert.equal(currentWeek.metrics.liveRevenue.value, 8000);
+  assert.equal(lastWeek.metrics.liveRevenue.value, 6000);
 });
 
 test("异常检测标记最高/最低和显著偏离", async () => {
@@ -355,8 +352,8 @@ test("异常检测标记最高/最低和显著偏离", async () => {
         id: 1,
         host_name: "刘洋",
         final_metrics: metrics({
-          liveRevenue: 10000,
-          netRevenue: 8000,
+          
+          liveRevenue: 8000,
           qianchuanSpend: 2000,
           refundAmount: 100,
           dealPeople: 100,
@@ -366,8 +363,8 @@ test("异常检测标记最高/最低和显著偏离", async () => {
         id: 2,
         host_name: "张三",
         final_metrics: metrics({
-          liveRevenue: 5000,
-          netRevenue: 4000,
+          
+          liveRevenue: 4000,
           qianchuanSpend: 1000,
           refundAmount: 2000,
           dealPeople: 50,
@@ -385,8 +382,8 @@ test("异常检测标记最高/最低和显著偏离", async () => {
   const liu = result.groups.find((g) => g.label === "刘洋");
   const zhang = result.groups.find((g) => g.label === "张三");
 
-  assert.ok(liu.flags.includes("highestNetRevenue"));
-  assert.ok(zhang.flags.includes("lowestNetRevenue"));
+  assert.ok(liu.flags.includes("highestLiveRevenue"));
+  assert.ok(zhang.flags.includes("lowestLiveRevenue"));
 
   const refundAnomaly = result.insights.facts.find(
     (f) => f.metric === "returnRate" && f.type === "anomaly"
@@ -404,7 +401,7 @@ test("audience 为 boss 时生成总览型问题", async () => {
         id: 1,
         host_name: "刘洋",
         final_metrics: metrics({
-          netRevenue: 8000,
+          liveRevenue: 8000,
           qianchuanSpend: 2000,
         }),
       }),
@@ -419,7 +416,7 @@ test("audience 为 boss 时生成总览型问题", async () => {
 
   assert.ok(
     result.insights.questions.some((q) =>
-      q.includes("净成交最高")
+      q.includes("GMV 最高")
     )
   );
 });
@@ -430,7 +427,7 @@ test("响应包含指标口径元数据", async () => {
       sheet({
         id: 1,
         host_name: "刘洋",
-        final_metrics: metrics({ netRevenue: 8000, qianchuanSpend: 2000 }),
+        final_metrics: metrics({ liveRevenue: 8000, qianchuanSpend: 2000 }),
       }),
     ],
   };
@@ -440,9 +437,9 @@ test("响应包含指标口径元数据", async () => {
     params: { date: "2026-06-24" },
   });
 
-  assert.ok(result.metricsSchema.netRevenueRoi);
-  assert.equal(result.metricsSchema.netRevenueRoi.formula, "净成交金额 / 千川消耗");
-  assert.equal(result.metricsSchema.netRevenueRoi.unit, "multiple");
+  assert.ok(result.metricsSchema.paymentRoi);
+  assert.equal(result.metricsSchema.paymentRoi.formula, "直播间成交金额 / 千川消耗");
+  assert.equal(result.metricsSchema.paymentRoi.unit, "multiple");
 });
 
 test("includeRawSheets 返回原始数据单", async () => {
@@ -451,7 +448,7 @@ test("includeRawSheets 返回原始数据单", async () => {
       sheet({
         id: 1,
         host_name: "刘洋",
-        final_metrics: metrics({ netRevenue: 8000 }),
+        final_metrics: metrics({ liveRevenue: 8000 }),
       }),
     ],
   };
@@ -469,13 +466,13 @@ test("includeRawSheets 返回原始数据单", async () => {
 
 test("comparison-metric-schema 正确定义可加指标和元数据", () => {
   assert.ok(isAdditiveMetric("liveRevenue"));
-  assert.ok(isAdditiveMetric("netRevenue"));
-  assert.ok(!isAdditiveMetric("netRevenueRoi"));
+  assert.ok(isAdditiveMetric("dealPeople"));
+  assert.ok(!isAdditiveMetric("paymentRoi"));
 
-  const schema = buildMetricsSchema(["netRevenueRoi", "returnRate"]);
-  assert.equal(schema.netRevenueRoi.higherIsBetter, true);
+  const schema = buildMetricsSchema(["paymentRoi", "returnRate"]);
+  assert.equal(schema.paymentRoi.higherIsBetter, true);
   assert.equal(schema.returnRate.higherIsBetter, false);
-  assert.equal(schema.netRevenueRoi.additive, false);
+  assert.equal(schema.paymentRoi.additive, false);
 });
 
 test("TEMPLATE_CONFIG 包含四种模板", () => {

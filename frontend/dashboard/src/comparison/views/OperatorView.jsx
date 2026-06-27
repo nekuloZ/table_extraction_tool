@@ -8,9 +8,9 @@ import RadarChart from "../components/charts/RadarChart";
 import FunnelChart from "../components/charts/FunnelChart";
 
 export default function OperatorView({ data }) {
-  const [sort, setSort] = useState({ key: "netRevenue", direction: "desc" });
+  const [sort, setSort] = useState({ key: "liveRevenue", direction: "desc" });
 
-  const groups = (data.groups || []).map(adaptInterpretGroup).sort((a, b) => b.netRevenue - a.netRevenue);
+  const groups = (data.groups || []).map(adaptInterpretGroup).sort((a, b) => b.liveRevenue - a.liveRevenue);
 
   const handleSort = (key) => {
     setSort((prev) =>
@@ -22,13 +22,13 @@ export default function OperatorView({ data }) {
 
   const columns = [
     { key: "label", label: "主播" },
-    { key: "netRevenue", label: "净成交", format: (v) => formatMetric(v, "currency") },
+    { key: "liveRevenue", label: "GMV", format: (v) => formatMetric(v, "currency") },
     { key: "qianchuanSpend", label: "消耗", format: (v) => formatMetric(v, "currency") },
-    { key: "netRevenueRoi", label: "净成交 ROI", format: (v) => formatMetric(v, "multiple") },
+    { key: "paymentRoi", label: "支付 ROI", format: (v) => formatMetric(v, "multiple") },
     { key: "returnRate", label: "退款率", format: (v) => formatMetric(v, "ratio") },
     { key: "revenuePerThousandViews", label: "千次观看成交", format: (v) => formatMetric(v, "currency") },
     { key: "exposureEntryRate", label: "曝光进入率", format: (v) => formatMetric(v, "ratio") },
-    { key: "averageOrderValue", label: "客单价", format: (v) => formatMetric(v, "currency") },
+    { key: "gmvAverageOrderValue", label: "客单价", format: (v) => formatMetric(v, "currency") },
   ];
 
   return (

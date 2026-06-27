@@ -16,25 +16,24 @@ const BASE_METRIC_KEYS = [
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
-  "netRevenue",
 ];
 
 const TEMPLATE_CONFIG = {
   daily: {
     groupBy: "hostName",
-    sortBy: "netRevenue",
+    sortBy: "liveRevenue",
     showTotalCard: true,
     dateMode: "range",
   },
   hostRace: {
     groupBy: "hostName",
-    sortBy: "netRevenueRoi",
+    sortBy: "paymentRoi",
     showTotalCard: false,
     dateMode: "range",
   },
   accountRace: {
     groupBy: "accountName",
-    sortBy: "netRevenueRoi",
+    sortBy: "paymentRoi",
     showTotalCard: false,
     dateMode: "range",
   },
@@ -403,14 +402,14 @@ function generateQuestions(groups, facts, audience) {
   const questions = [];
 
   if (audience === "boss") {
-    const topNetRevenue = facts.find(
-      (f) => f.type === "rank" && f.metric === "netRevenue" && f.rank === 1
+    const topLiveRevenue = facts.find(
+      (f) => f.type === "rank" && f.metric === "liveRevenue" && f.rank === 1
     );
-    if (topNetRevenue) {
-      const group = groups.find((g) => g.label === topNetRevenue.group);
-      const roi = group?.metrics?.netRevenueRoi?.value;
+    if (topLiveRevenue) {
+      const group = groups.find((g) => g.label === topLiveRevenue.group);
+      const roi = group?.metrics?.paymentRoi?.value;
       questions.push(
-        `${topNetRevenue.group} 净成交最高（¥${topNetRevenue.value}），净成交 ROI 为 ${roi ?? "未知"}，可重点关注其效率。`
+        `${topLiveRevenue.group} GMV 最高（¥${topLiveRevenue.value}），支付 ROI 为 ${roi ?? "未知"}，可重点关注其效率。`
       );
     }
   }
@@ -439,7 +438,6 @@ function buildSummary(groups) {
   const summary = {};
   const additiveKeys = [
     "liveRevenue",
-    "netRevenue",
     "qianchuanSpend",
     "dealPeople",
     "dealItems",
@@ -454,12 +452,10 @@ function buildSummary(groups) {
   }
 
   // Derived summary metrics
-  const totalNetRevenue = summary.netRevenue || 0;
   const totalSpend = summary.qianchuanSpend || 0;
   const totalLiveRevenue = summary.liveRevenue || 0;
 
   if (totalSpend > 0) {
-    summary.netRevenueRoi = Math.round((totalNetRevenue / totalSpend) * 100) / 100;
     summary.paymentRoi = Math.round((totalLiveRevenue / totalSpend) * 100) / 100;
   }
   if (totalLiveRevenue > 0 && summary.refundAmount) {
@@ -472,8 +468,6 @@ function buildSummary(groups) {
   if (summary.dealPeople > 0) {
     summary.gmvAverageOrderValue =
       Math.round((summary.liveRevenue / summary.dealPeople) * 100) / 100;
-    summary.averageOrderValue =
-      Math.round((summary.netRevenue / summary.dealPeople) * 100) / 100;
   }
 
   return summary;

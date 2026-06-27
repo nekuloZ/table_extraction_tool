@@ -58,7 +58,7 @@ export default function PieChart({
               ))}
             </Pie>
             <Tooltip
-              formatter={(value) => [valueFormatter(value), "净成交"]}
+              formatter={(value) => [valueFormatter(value), "GMV"]}
               contentStyle={{
                 background: "#fffdf9",
                 border: "1px solid #e4e1d8",

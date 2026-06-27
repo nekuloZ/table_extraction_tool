@@ -522,11 +522,10 @@ test("上传识别后先进入待确认，确认后解锁等待中的接播数�
   assert.deepEqual(recognized.finalMetrics, {});
 
   const confirmed = await service.confirm(1, {
-    manualOverrides: { liveRevenue: 980, netRevenue: 900 },
+    manualOverrides: { liveRevenue: 980 },
   });
   assert.equal(confirmed.status, "completed");
   assert.equal(confirmed.finalMetrics.liveRevenue.value, 980);
-  assert.equal(confirmed.finalMetrics.netRevenue.value, 900);
   assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
   assert.equal(repository.rows[1].status, "needs_review");
 });
@@ -552,9 +551,8 @@ test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => 
       },
       final_metrics: {
         liveRevenue: { value: 900, kind: "currency" },
-        netRevenue: { value: 800, kind: "currency" },
       },
-      manual_overrides: { liveRevenue: 900, netRevenue: 800 },
+      manual_overrides: { liveRevenue: 900 },
     },
     {
       id: 2,
@@ -601,7 +599,7 @@ test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => 
   });
 
   await service.confirm(2, {
-    manualOverrides: { liveRevenue: 400, netRevenue: 350 },
+    manualOverrides: { liveRevenue: 400 },
   });
 
   assert.equal(repository.rows[2].calculated_metrics.liveRevenue.value, 900);
@@ -683,34 +681,11 @@ test("下游已有人工修正时，上游变化只标记复核不静默覆盖",
   });
 
   await service.confirm(1, {
-    manualOverrides: { liveRevenue: 990, netRevenue: 900 },
+    manualOverrides: { liveRevenue: 990 },
   });
 
   assert.equal(repository.rows[1].upstream_changed, true);
   assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 480);
 });
 
-test("完成数据单前必须填写净成交金额", async () => {
-  const repository = createLifecycleRepository([
-    {
-      id: 1,
-      business_date: "2026-06-22",
-      start_minute: 600,
-      end_minute: 720,
-      status: "needs_review",
-      calculated_metrics: {
-        liveRevenue: { value: 1000, kind: "currency" },
-        qianchuanSpend: { value: 500, kind: "currency" },
-      },
-    },
-  ]);
-  const service = createLiveDataSheetService({
-    repository,
-    scheduleRepository: {},
-  });
 
-  await assert.rejects(
-    service.confirm(1, { manualOverrides: {} }),
-    /请填写净成交金额/
-  );
-});

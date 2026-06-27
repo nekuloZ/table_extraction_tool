@@ -16,7 +16,7 @@ export default function HostView({ data, params }) {
   const sessions = data.sessions || [];
   const avg = data.peerAverage || {};
 
-  const accountData = accountGroups.map((g) => ({ label: g.label, value: g.netRevenue }));
+  const accountData = accountGroups.map((g) => ({ label: g.label, value: g.liveRevenue }));
 
   const handleSort = (key) => {
     setSort((prev) =>
@@ -31,8 +31,7 @@ export default function HostView({ data, params }) {
     { key: "roomName", label: "直播间" },
     { key: "accountName", label: "账号" },
     { key: "liveRevenue", label: "GMV", format: (v) => formatMetric(v, "currency") },
-    { key: "netRevenue", label: "净成交", format: (v) => formatMetric(v, "currency") },
-    { key: "netRevenueRoi", label: "ROI", format: (v) => formatMetric(v, "multiple") },
+    { key: "paymentRoi", label: "支付 ROI", format: (v) => formatMetric(v, "multiple") },
     { key: "durationHours", label: "时长", format: (v) => `${Number(v || 0).toFixed(1)}h` },
   ];
 
@@ -43,10 +42,10 @@ export default function HostView({ data, params }) {
         <div className="mt-3 md:mt-4">
           <KpiCards
             items={[
-              { label: "净成交", value: formatMetric(hostGroup?.netRevenue, "currency"), sub: `组均 ${formatMetric(avg.netRevenue, "currency")}` },
-              { label: "净成交 ROI", value: formatMetric(hostGroup?.netRevenueRoi, "multiple"), sub: `组均 ${formatMetric(avg.netRevenueRoi, "multiple")}` },
+              { label: "GMV", value: formatMetric(hostGroup?.liveRevenue, "currency"), sub: `组均 ${formatMetric(avg.liveRevenue, "currency")}` },
+              { label: "支付 ROI", value: formatMetric(hostGroup?.paymentRoi, "multiple"), sub: `组均 ${formatMetric(avg.paymentRoi, "multiple")}` },
               { label: "退款率", value: formatMetric(hostGroup?.returnRate, "ratio"), sub: `组均 ${formatMetric(avg.returnRate, "ratio")}` },
-              { label: "客单价", value: formatMetric(hostGroup?.averageOrderValue, "currency"), sub: `组均 ${formatMetric(avg.averageOrderValue, "currency")}` },
+              { label: "GMV 客单价", value: formatMetric(hostGroup?.gmvAverageOrderValue, "currency"), sub: `组均 ${formatMetric(avg.gmvAverageOrderValue, "currency")}` },
             ]}
           />
         </div>
@@ -55,18 +54,18 @@ export default function HostView({ data, params }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <PieChart
           data={accountData}
-          title="账号净成交占比"
+          title="账号 GMV 占比"
           valueFormatter={(v) => formatMetric(v, "currency")}
           emptyText="暂无账号数据"
         />
         <LineChart
           series={[
-            { name: "净成交", data: trend.map((t) => t.netRevenue), yAxisIndex: 0 },
-            { name: "ROI", data: trend.map((t) => t.netRevenueRoi), yAxisIndex: 1 },
+            { name: "GMV", data: trend.map((t) => t.liveRevenue), yAxisIndex: 0 },
+            { name: "支付 ROI", data: trend.map((t) => t.paymentRoi), yAxisIndex: 1 },
             { name: "退款率", data: trend.map((t) => t.returnRate), yAxisIndex: 1 },
           ]}
           categories={trend.map((t) => t.date)}
-          leftAxisName="净成交"
+          leftAxisName="GMV"
           leftFormatter={(v) => `¥${(v / 1000).toFixed(1)}k`}
           rightAxisName="倍数 / %"
           rightFormatter={(v) => v.toFixed(2)}
