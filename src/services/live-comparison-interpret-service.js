@@ -141,7 +141,9 @@ function joinLiveAndQianchuanSheets(liveSheets, qianchuanSheets) {
   let completedCount = 0;
   for (const sheet of qianchuanSheets) {
     const status = String(getField(sheet, "status", "status") || "");
-    console.log("[join] qianchuan sheet", getField(sheet, "id"), "status", status, "scheduleEntryId", getField(sheet, "schedule_entry_id", "scheduleEntryId"), "liveDataSheetId", getField(sheet, "live_data_sheet_id", "liveDataSheetId"));
+    const sid = getField(sheet, "schedule_entry_id", "scheduleEntryId");
+    const lid = getField(sheet, "live_data_sheet_id", "liveDataSheetId");
+    console.log("[join] qianchuan sheet", getField(sheet, "id"), "status", status, "scheduleEntryId", sid, typeof sid, "liveDataSheetId", lid, typeof lid);
     if (status !== "completed") continue;
     completedCount++;
     const scheduleId = getField(sheet, "schedule_entry_id", "scheduleEntryId");
