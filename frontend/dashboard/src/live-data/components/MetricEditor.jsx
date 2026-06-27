@@ -9,8 +9,7 @@ import {
 export function MetricEditor({ sheet, editable, onOverridesChange }) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
     const manualKeys = Object.keys(sheet.manualOverrides || {});
-    const manual = METRIC_META.netRevenue.manual ? ["netRevenue"] : [];
-    return new Set([...manual, ...manualKeys]);
+    return new Set([...manualKeys]);
   });
 
   // 本地维护输入框草稿，刷新 sheet 时重置为已保存值
