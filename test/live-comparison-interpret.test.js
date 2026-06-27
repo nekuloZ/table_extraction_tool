@@ -565,7 +565,7 @@ test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", as
   assert.equal(result.dailyTrends[0].gmv, 15000);
 });
 
-test("qianchuanOperator 忽略未完成的千川数据单", async () => {
+test("qianchuanOperator 千川未完成时仍展示直播数据", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [
       sheet({
@@ -600,7 +600,9 @@ test("qianchuanOperator 忽略未完成的千川数据单", async () => {
     audience: "operator",
   });
 
-  assert.equal(result.groups.length, 0);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].metrics.liveRevenue.value, 10000);
+  assert.ok(!result.groups[0].metrics.qianchuanSpend);
 });
 
 test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => {

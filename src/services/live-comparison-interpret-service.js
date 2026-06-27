@@ -903,7 +903,6 @@ function createLiveComparisonInterpretService({
       const interpretableSheets = isQianchuan
         ? allSheets.filter(
             (s) =>
-              s.hasQianchuanData &&
               isInterpretableSheet(s, (sheet) => sheet.combinedMetrics || {})
           )
         : allSheets.filter((s) => isInterpretableSheet(s));
