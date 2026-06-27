@@ -133,42 +133,38 @@ function getQianchuanActiveMetrics(sheet) {
   return result;
 }
 
+function toIntegerId(value) {
+  if (Number.isInteger(value)) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && /^-?\d+$/.test(value)) return Number(value);
+  return null;
+}
+
 function joinLiveAndQianchuanSheets(liveSheets, qianchuanSheets) {
   const qianchuanByScheduleId = new Map();
   const qianchuanByLiveSheetId = new Map();
 
-  console.log("[join] qianchuanSheets count", qianchuanSheets.length);
-  let completedCount = 0;
   for (const sheet of qianchuanSheets) {
     const status = String(getField(sheet, "status", "status") || "");
-    const sid = getField(sheet, "schedule_entry_id", "scheduleEntryId");
-    const lid = getField(sheet, "live_data_sheet_id", "liveDataSheetId");
-    console.log("[join] qianchuan sheet", getField(sheet, "id"), "status", status, "scheduleEntryId", sid, typeof sid, "liveDataSheetId", lid, typeof lid);
     if (status !== "completed") continue;
-    completedCount++;
-    const scheduleId = getField(sheet, "schedule_entry_id", "scheduleEntryId");
-    const liveSheetId = getField(sheet, "live_data_sheet_id", "liveDataSheetId");
-    if (Number.isInteger(scheduleId) && scheduleId > 0) {
-      qianchuanByScheduleId.set(Number(scheduleId), sheet);
+    const scheduleId = toIntegerId(getField(sheet, "schedule_entry_id", "scheduleEntryId"));
+    const liveSheetId = toIntegerId(getField(sheet, "live_data_sheet_id", "liveDataSheetId"));
+    if (scheduleId && scheduleId > 0) {
+      qianchuanByScheduleId.set(scheduleId, sheet);
     }
-    if (Number.isInteger(liveSheetId) && liveSheetId > 0) {
-      qianchuanByLiveSheetId.set(Number(liveSheetId), sheet);
+    if (liveSheetId && liveSheetId > 0) {
+      qianchuanByLiveSheetId.set(liveSheetId, sheet);
     }
   }
-  console.log("[join] completed qianchuan count", completedCount, "bySchedule", qianchuanByScheduleId.size, "byLiveSheet", qianchuanByLiveSheetId.size);
 
   const joined = [];
   for (const liveSheet of liveSheets) {
-    const scheduleId = getField(liveSheet, "schedule_entry_id", "scheduleEntryId");
-    const liveSheetId = getField(liveSheet, "id");
+    const scheduleId = toIntegerId(getField(liveSheet, "schedule_entry_id", "scheduleEntryId"));
+    const liveSheetId = toIntegerId(getField(liveSheet, "id"));
     const qianchuanSheet =
-      (Number.isInteger(liveSheetId) && qianchuanByLiveSheetId.get(Number(liveSheetId))) ||
-      (Number.isInteger(scheduleId) && scheduleId > 0 && qianchuanByScheduleId.get(Number(scheduleId))) ||
+      (liveSheetId && qianchuanByLiveSheetId.get(liveSheetId)) ||
+      (scheduleId && scheduleId > 0 && qianchuanByScheduleId.get(scheduleId)) ||
       null;
-
-    if (qianchuanSheet) {
-      console.log("[join] matched live", liveSheetId, "with qianchuan", getField(qianchuanSheet, "id"), "live status", getField(liveSheet, "status", "status"));
-    }
 
     const qianchuanMetrics = qianchuanSheet
       ? getQianchuanActiveMetrics(qianchuanSheet)
@@ -197,8 +193,8 @@ function isInterpretableSheet(sheet, metricsExtractor = getActiveMetrics) {
 }
 
 function isContinuation(sheet) {
-  const predecessorId = getField(sheet, "predecessor_sheet_id", "predecessorSheetId");
-  return Number.isInteger(predecessorId) && predecessorId > 0;
+  const predecessorId = toIntegerId(getField(sheet, "predecessor_sheet_id", "predecessorSheetId"));
+  return predecessorId !== null && predecessorId > 0;
 }
 
 function resolveDateRange(template, params) {
@@ -733,7 +729,6 @@ function createLiveComparisonInterpretService({
       }
 
       const allLiveSheets = await fetchSheets(liveDataRepository, template, params);
-      console.log("[interpret] liveSheets count", allLiveSheets.length);
       let allSheets = allLiveSheets;
       if (isQianchuan) {
         const allQianchuanSheets = await fetchSheets(
@@ -741,9 +736,7 @@ function createLiveComparisonInterpretService({
           template,
           params
         );
-        console.log("[interpret] qianchuanSheets count", allQianchuanSheets.length);
         allSheets = joinLiveAndQianchuanSheets(allLiveSheets, allQianchuanSheets);
-        console.log("[interpret] joined count", allSheets.length, "with qianchuan", allSheets.filter(s => s.hasQianchuanData).length);
       }
       const excludedSheets = {
         pending: 0,

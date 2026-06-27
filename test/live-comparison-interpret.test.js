@@ -602,3 +602,49 @@ test("qianchuanOperator 忽略未完成的千川数据单", async () => {
 
   assert.equal(result.groups.length, 0);
 });
+
+test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: "1",
+        host_name: "刘洋",
+        schedule_entry_id: "101",
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 10000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: "11",
+        host_name: "刘洋",
+        schedule_entry_id: "101",
+        live_data_sheet_id: "1",
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 2000,
+          qianchuanNetRevenue: 8000,
+          qianchuanRefundAmount1h: 500,
+          qianchuanViewers: 2000,
+        }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+  });
+
+  assert.equal(result.metadata.interpretableSheets, 1);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].label, "刘洋");
+  assert.equal(result.groups[0].metrics.qianchuanSpend.value, 2000);
+});
