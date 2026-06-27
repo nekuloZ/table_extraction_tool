@@ -175,9 +175,11 @@ function buildMetricsSchema(keys) {
 }
 
 function getAllComparisonMetricKeys() {
-  return Object.keys(METRIC_DEFINITION_MAP).filter(
+  const liveKeys = Object.keys(METRIC_DEFINITION_MAP).filter(
     (key) => !["clickConversionRate", "exposureViewRate", "viewInteractionRate"].includes(key)
   );
+  const qianchuanKeys = Object.keys(QIANCHUAN_METRIC_DEFINITION_MAP);
+  return [...new Set([...liveKeys, ...qianchuanKeys])];
 }
 
 module.exports = {
