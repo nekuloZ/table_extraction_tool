@@ -417,6 +417,69 @@ test("确认前序后自动解锁并扣减等待中的接播数据单", async ()
   assert.equal(dependent.normalized_metrics.qianchuanGmv.value, 5000);
 });
 
+test("三场次连续接播时第三场扣减前序原始累计值", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: { qianchuanGmv: { value: 10000 } },
+      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+      raw_metrics: { qianchuanGmv: { value: 15000 } },
+      normalized_metrics: { qianchuanGmv: { value: 5000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 5000, kind: "currency" } },
+    },
+    {
+      id: 3,
+      schedule_entry_id: 3,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "陈晓",
+      account_name: "大号",
+      start_minute: 840,
+      end_minute: 960,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 2,
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+    snapshotService: createSnapshotService({
+      qianchuanGmv: { value: 22000, kind: "currency" },
+    }),
+  });
+
+  await service.upload(3, { file: {}, sourceIp: "127.0.0.1" });
+
+  const sheet = repository.rows.find((row) => row.id === 3);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 7000);
+});
+
 test("waiting_predecessor 状态不能直接确认", async () => {
   const repository = createMemoryRepository([
     {

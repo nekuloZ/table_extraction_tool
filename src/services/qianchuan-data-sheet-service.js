@@ -22,9 +22,7 @@ function durationMinutes(row) {
 
 function predecessorMetricsForCalculation(predecessor) {
   if (!predecessor || predecessor.status === "not_started") return null;
-  return (
-    predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
-  );
+  return predecessor.raw_metrics || predecessor.rawMetrics || {};
 }
 
 function findAutomaticPredecessor(current, candidates) {
