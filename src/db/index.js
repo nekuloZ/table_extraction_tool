@@ -282,7 +282,7 @@ function createQianchuanDataSheetRepository(pool) {
             normalized_metrics = $3,
             final_metrics = $4,
             manual_overrides = $5,
-            calculation_warnings = $6,
+            calculation_warnings = $6::jsonb,
             error_message = NULL,
             status = $7,
             updated_at = NOW()
@@ -295,7 +295,7 @@ function createQianchuanDataSheetRepository(pool) {
           input.normalized_metrics || {},
           input.final_metrics || {},
           input.manual_overrides || {},
-          input.calculation_warnings || [],
+          JSON.stringify(input.calculation_warnings || []),
           input.status,
           id,
         ]
@@ -423,7 +423,7 @@ function createQianchuanDataSheetRepository(pool) {
           SET
             normalized_metrics = $1,
             final_metrics = $2,
-            calculation_warnings = $3,
+            calculation_warnings = $3::jsonb,
             upstream_changed = $4,
             status = $5,
             updated_at = NOW()
@@ -433,7 +433,7 @@ function createQianchuanDataSheetRepository(pool) {
         [
           input.normalized_metrics || {},
           input.final_metrics || {},
-          input.calculation_warnings || [],
+          JSON.stringify(input.calculation_warnings || []),
           Boolean(input.upstream_changed),
           input.status,
           id,
@@ -667,7 +667,7 @@ function createLiveDataSheetRepository(pool) {
             calculated_metrics = $5,
             final_metrics = $6,
             manual_overrides = $7,
-            calculation_warnings = $8,
+            calculation_warnings = $8::jsonb,
             upstream_changed = $9,
             status = $10,
             error_message = NULL,
@@ -683,7 +683,7 @@ function createLiveDataSheetRepository(pool) {
           input.calculated_metrics || {},
           input.final_metrics || {},
           input.manual_overrides || {},
-          input.calculation_warnings || [],
+          JSON.stringify(input.calculation_warnings || []),
           Boolean(input.upstream_changed),
           input.status,
           id,
@@ -771,7 +771,7 @@ function createLiveDataSheetRepository(pool) {
           UPDATE live_data_sheets
           SET
             calculated_metrics = $1,
-            calculation_warnings = $2,
+            calculation_warnings = $2::jsonb,
             final_metrics = $3,
             upstream_changed = $4,
             status = $5,
@@ -781,7 +781,7 @@ function createLiveDataSheetRepository(pool) {
         `,
         [
           input.calculated_metrics || {},
-          input.calculation_warnings || [],
+          JSON.stringify(input.calculation_warnings || []),
           input.final_metrics || {},
           Boolean(input.upstream_changed),
           input.status,
