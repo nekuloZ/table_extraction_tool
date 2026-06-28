@@ -715,3 +715,65 @@ test("qianchuanOperator 派生直播模块效率指标", async () => {
   assert.equal(g.metrics.qianchuanShareRate.value, 2.5);
   assert.equal(g.metrics.qianchuanNetOrderAverageValue.value, 66.67);
 });
+
+test("qianchuanOperator 千川净成交单场缺失时回退到直播净成交", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        host_name: "卢家博",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({
+          liveRevenue: 5674,
+          refundAmount: 348,
+          netRevenue: 5501,
+          qianchuanSpend: 1834.58,
+        }),
+      }),
+      sheet({
+        id: 2,
+        host_name: "卢家博",
+        schedule_entry_id: 102,
+        status: "completed",
+        final_metrics: metrics({
+          liveRevenue: 7307,
+          refundAmount: 734,
+          netRevenue: 6846,
+          qianchuanSpend: 1831.23,
+        }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 11,
+        host_name: "卢家博",
+        schedule_entry_id: 101,
+        live_data_sheet_id: 1,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 1834.58,
+          qianchuanNetRevenue: 5303,
+        }),
+      }),
+      // 第二场千川数据单缺失
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+  });
+
+  const g = result.groups[0];
+  assert.equal(g.metrics.qianchuanSpend.value, 3665.81);
+  assert.equal(g.metrics.qianchuanNetRevenue.value, 12149);
+  assert.equal(g.metrics.qianchuanNetRevenueRoi.value, 3.31);
+});

@@ -488,7 +488,19 @@ function aggregateQianchuanGroup(sheets) {
   for (const sheet of sheets) {
     totalDurationMinutes += durationMinutes(sheet);
     const metrics = sheet.combinedMetrics || {};
+
+    // 千川净成交金额按单场回退：单场缺失 qianchuanNetRevenue 时，用直播数据单 netRevenue 补齐
+    const qianchuanNetRevenue = numericValue(metrics.qianchuanNetRevenue?.value);
+    const netRevenue = numericValue(metrics.netRevenue?.value);
+    const effectiveNetRevenue = Number.isFinite(qianchuanNetRevenue)
+      ? qianchuanNetRevenue
+      : netRevenue;
+    if (Number.isFinite(effectiveNetRevenue)) {
+      sums.qianchuanNetRevenue = (sums.qianchuanNetRevenue || 0) + effectiveNetRevenue;
+    }
+
     for (const [key, metric] of Object.entries(metrics)) {
+      if (key === "qianchuanNetRevenue") continue;
       if (isAdditiveMetric(key)) {
         sums[key] = (sums[key] || 0) + numericValue(metric.value);
       }
