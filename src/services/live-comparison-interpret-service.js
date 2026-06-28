@@ -16,6 +16,7 @@ const BASE_METRIC_KEYS = [
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
+  "netRevenue",
 ];
 
 const TEMPLATE_CONFIG = {
@@ -411,7 +412,7 @@ function deriveQianchuanMetrics(base) {
   const gmv = numericValue(base.qianchuanGmv?.value);
   const liveGmv = numericValue(base.liveRevenue?.value);
   const spend = numericValue(base.qianchuanSpend?.value);
-  const netRevenue = numericValue(base.qianchuanNetRevenue?.value);
+  const netRevenue = numericValue(base.qianchuanNetRevenue?.value) || numericValue(base.netRevenue?.value);
   const refundAmount1h = numericValue(base.qianchuanRefundAmount1h?.value);
   const liveRefundAmount = numericValue(base.qianchuanLiveRefundAmount?.value);
   const viewers = numericValue(base.qianchuanViewers?.value);
@@ -716,6 +717,7 @@ function buildQianchuanDailyTrends(sheets) {
     "liveRevenue",
     "dealPeople",
     "qianchuanSpend",
+    "netRevenue",
     "qianchuanNetRevenue",
     "qianchuanRefundAmount1h",
     "qianchuanLiveRefundAmount",
@@ -757,8 +759,9 @@ function buildQianchuanDailyTrends(sheets) {
     result.qianchuanPaymentRoi = day.qianchuanSpend > 0
       ? Math.round((gmv / day.qianchuanSpend) * 100) / 100
       : null;
+    const effectiveNetRevenue = day.qianchuanNetRevenue || day.netRevenue || 0;
     result.qianchuanNetRevenueRoi = day.qianchuanSpend > 0
-      ? Math.round((day.qianchuanNetRevenue / day.qianchuanSpend) * 100) / 100
+      ? Math.round((effectiveNetRevenue / day.qianchuanSpend) * 100) / 100
       : null;
     result.qianchuanGpm = day.qianchuanViewers > 0
       ? Math.round((gmv / day.qianchuanViewers) * 1000 * 100) / 100
@@ -800,6 +803,7 @@ function buildSummary(groups, template) {
         "cumulativeViewers",
         "exposureCount",
         "qianchuanSpend",
+        "netRevenue",
         "qianchuanNetRevenue",
         "qianchuanNetDealOrders",
         "qianchuanRefundAmount1h",
@@ -831,7 +835,7 @@ function buildSummary(groups, template) {
   if (isQianchuan) {
     const gmv = summary.liveRevenue || 0;
     const spend = summary.qianchuanSpend || 0;
-    const netRevenue = summary.qianchuanNetRevenue || 0;
+    const netRevenue = summary.qianchuanNetRevenue || summary.netRevenue || 0;
     const refundAmount1h = summary.qianchuanRefundAmount1h || 0;
     const liveRefundAmount = summary.qianchuanLiveRefundAmount || 0;
     const viewers = summary.qianchuanViewers || 0;
