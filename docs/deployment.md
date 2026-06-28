@@ -33,6 +33,7 @@ tags:
 ├─ table-extraction/                 # 当前旧版运行目录，保留
 ├─ table-extraction-current -> ...   # 当前 release 软链接
 ├─ table-extraction-releases/        # 每次部署一个新目录
+│  ├─ manifest.json                  # 版本清单：current + history
 │  └─ <git-commit>/
 ├─ table-extraction-shared/
 │  └─ .env                           # root:root，权限 600
@@ -40,9 +41,65 @@ tags:
    └─ database-YYYYMMDD-HHMMSS.sql.gz
 ```
 
+项目根目录包含 `VERSION` 文件，记录当前版本号，每次部署会自动递增。
+
 以后发布新版本时，只创建新的 release，不覆盖或删除旧 release。
 
-## 三、部署前检查
+## 三、使用脚本部署（推荐）
+
+项目提供两个脚本，自动处理版本号、构建、发布和回滚。
+
+### 3.1 部署
+
+```powershell
+# 自动递增 patch 版本（1.0.0 -> 1.0.1）
+./scripts/deploy.sh
+
+# 指定递增级别
+./scripts/deploy.sh minor   # 1.0.0 -> 1.1.0
+./scripts/deploy.sh major   # 1.0.0 -> 2.0.0
+
+# 使用固定版本号
+./scripts/deploy.sh 1.2.3
+```
+
+脚本会：
+
+1. 读取并递增 `VERSION`（或写入指定版本）。
+2. 自动提交 `VERSION` 变更。
+3. 运行 `npm test`。
+4. 打包、上传、备份数据库、构建镜像、启动容器。
+5. 切换 `/opt/table-extraction-current` 软链接。
+6. 在 `/opt/table-extraction-releases/manifest.json` 记录当前版本和历史版本。
+
+环境变量：
+
+- `DEPLOY_KEY`：SSH 私钥路径，默认 `$HOME/.ssh/openclaw.pem`
+- `VPS_USER`：默认 `ubuntu`
+- `VPS_HOST`：默认 `159.75.92.235`
+- `VPS_PORT`：应用端口，默认 `27890`
+- `COMPOSE_PROJECT`：Docker Compose 项目名，默认 `e9f712e`
+
+### 3.2 回滚
+
+```powershell
+# 列出可回滚版本
+./scripts/rollback.sh
+
+# 回滚到指定版本
+./scripts/rollback.sh 1.0.0
+```
+
+回滚脚本会切换软链接、重启对应 release 的容器，并更新 `manifest.json` 的 `current` 指针。
+
+> [!important]
+> 代码回滚不需要恢复数据库。只有确认数据库结构或数据被错误修改时，才使用数据库备份恢复。
+
+## 四、手动部署（备用）
+
+如果不使用脚本，可继续按以下步骤手动操作。
+
+### 4.1 部署前检查
 
 在本地项目目录执行：
 
@@ -73,7 +130,7 @@ scp -i "$HOME\.ssh\openclaw.pem" `
   "ubuntu@159.75.92.235:/tmp/"
 ```
 
-## 四、部署前备份
+## 五、部署前备份
 
 登录 VPS：
 
@@ -118,7 +175,7 @@ sudo bash -c '
 
 所有检查通过后才能继续部署。
 
-## 五、安全发布
+## 六、安全发布
 
 ```bash
 commit="<本次 Git commit>"
@@ -166,7 +223,7 @@ sudo docker compose \
 > [!important]
 > 必须始终使用 `-p e9f712e`，确保新 release 继续连接原来的网络、数据库容器和数据卷。
 
-## 六、发布验证
+## 七、发布验证
 
 检查容器：
 
@@ -202,7 +259,7 @@ done
 4. 检查应用日志没有持续报错：
 
 ```bash
-sudo docker logs --tail 100 table-extraction-app-1
+sudo docker logs --tail 100 e9f712e-app-1
 ```
 
 验证完成后再切换当前版本软链接：
@@ -211,7 +268,7 @@ sudo docker logs --tail 100 table-extraction-app-1
 sudo ln -sfn "$release" /opt/table-extraction-current
 ```
 
-## 七、回滚
+## 八、手动回滚（备用）
 
 找到上一个 release：
 
@@ -228,7 +285,7 @@ sudo test -f "$previous/compose.yaml"
 sudo test -s "$previous/.env"
 
 sudo docker compose \
-  -p table-extraction \
+  -p e9f712e \
   -f "$previous/compose.yaml" \
   up -d --no-deps app
 
@@ -238,7 +295,7 @@ sudo ln -sfn "$previous" /opt/table-extraction-current
 
 回滚应用代码不需要恢复数据库。只有确认数据库结构或数据被错误修改时，才使用数据库备份恢复。
 
-## 八、环境配置恢复
+## 九、环境配置恢复
 
 如果 release 中的 `.env` 丢失：
 
@@ -266,7 +323,7 @@ openssl rand -base64 32
 
 该命令只适用于确定旧密钥无法恢复、并接受旧截图不可解密的情况。
 
-## 九、部署完成清理
+## 十、部署完成清理
 
 确认新版本稳定后：
 

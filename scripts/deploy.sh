@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# 直播运营工作台生产部署脚本
+# 用法：
+#   ./scripts/deploy.sh              # 自动递增 patch 版本
+#   ./scripts/deploy.sh patch        # 同上
+#   ./scripts/deploy.sh minor        # 递增 minor
+#   ./scripts/deploy.sh major        # 递增 major
+#   ./scripts/deploy.sh 1.2.3        # 使用指定版本号
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+DEPLOY_KEY="${DEPLOY_KEY:-$HOME/.ssh/openclaw.pem}"
+VPS_USER="${VPS_USER:-ubuntu}"
+VPS_HOST="${VPS_HOST:-159.75.92.235}"
+VPS_PORT="${VPS_PORT:-27890}"
+PROJECT="${COMPOSE_PROJECT:-e9f712e}"
+
+version_input="${1:-patch}"
+
+bump_version() {
+  local current="$1"
+  local part="$2"
+  local major minor patch
+
+  IFS='.' read -r major minor patch <<< "$current"
+
+  case "$part" in
+    major)
+      major=$((major + 1))
+      minor=0
+      patch=0
+      ;;
+    minor)
+      minor=$((minor + 1))
+      patch=0
+      ;;
+    patch)
+      patch=$((patch + 1))
+      ;;
+    *)
+      echo "Unknown bump part: $part" >&2
+      exit 1
+      ;;
+  esac
+
+  echo "$major.$minor.$patch"
+}
+
+current_version="$(cat VERSION | tr -d '[:space:]')"
+
+if [[ "$version_input" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  new_version="$version_input"
+elif [[ "$version_input" == "patch" || "$version_input" == "minor" || "$version_input" == "major" ]]; then
+  new_version="$(bump_version "$current_version" "$version_input")"
+else
+  echo "用法：$0 [patch|minor|major|X.Y.Z]" >&2
+  exit 1
+fi
+
+echo "当前版本: $current_version -> 新版本: $new_version"
+
+# 更新版本文件并提交
+echo "$new_version" > VERSION
+git add VERSION
+git commit -m "chore(release): bump version to $new_version" || true
+
+commit="$(git rev-parse --short HEAD)"
+full_commit="$(git rev-parse HEAD)"
+
+echo "部署 commit: $commit ($full_commit)"
+
+# 预检查
+git status --short
+npm test
+
+mkdir -p .runtime
+git archive --format=tar --output ".runtime/table-extraction-$commit.tar" HEAD
+
+# 上传
+echo "上传发布包到 VPS..."
+scp -i "$DEPLOY_KEY" ".runtime/table-extraction-$commit.tar" "$VPS_USER@$VPS_HOST:/tmp/"
+
+# 远程部署
+ssh -i "$DEPLOY_KEY" "$VPS_USER@$VPS_HOST" "
+set -euo pipefail
+
+version='$new_version'
+commit='$commit'
+full_commit='$full_commit'
+archive=/tmp/table-extraction-\$commit.tar
+release=/opt/table-extraction-releases/\$commit
+manifest=/opt/table-extraction-releases/manifest.json
+project='$PROJECT'
+port='$VPS_PORT'
+
+sudo test -f \"\$archive\"
+sudo test -s /opt/table-extraction-shared/.env
+sudo test ! -e \"\$release\"
+
+# 备份数据库
+sudo bash -c '
+  set -a
+  source /opt/table-extraction-shared/.env
+  set +a
+  stamp=\$(date +%Y%m%d-%H%M%S)
+  backup=/opt/table-extraction-backups/database-\$stamp.sql.gz
+  docker exec \$project-db-1 pg_dump -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" | gzip >\"\$backup\"
+  chmod 600 \"\$backup\"
+  gzip -t \"\$backup\"
+  test \"\$(stat -c %s \"\$backup\")\" -gt 1024
+  echo \"数据库备份: \$backup\"
+'
+
+# 解压 release
+sudo install -d -m 755 \"\$release\"
+sudo tar -xf \"\$archive\" -C \"\$release\"
+sudo install -m 600 -o root -g root /opt/table-extraction-shared/.env \"\$release/.env\"
+
+# 写入版本信息
+sudo tee \"\$release/VERSION.deploy\" >/dev/null <<<\"\$version\"
+
+# 构建并启动
+sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" config >/dev/null
+sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" build app
+sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" up -d --no-deps app
+
+# 健康检查
+for i in \$(seq 1 30); do
+  if curl -fsS http://127.0.0.1:\$port/health; then
+    break
+  fi
+  sleep 2
+done
+
+# 切换当前版本软链接
+sudo ln -sfn \"\$release\" /opt/table-extraction-current
+
+# 更新 manifest
+previous_version=\$(test -f \"\$manifest\" && sudo python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"current\",{}).get(\"version\",\"null\"))' <\"\$manifest\" || echo 'null')
+sudo python3 - "\$manifest" "\$version" "\$commit" "\$full_commit" "\$release" "\$previous_version" <<'PY'
+import json, sys, datetime
+manifest, version, commit, full_commit, release, previous_version = sys.argv[1:7]
+
+entry = {
+    "version": version,
+    "commit": commit,
+    "full_commit": full_commit,
+    "release_dir": release,
+    "deployed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    "previous_version": previous_version if previous_version != "null" else None,
+}
+
+try:
+    with open(manifest, "r") as f:
+        data = json.load(f)
+except FileNotFoundError:
+    data = {"current": None, "history": []}
+
+# 如果当前版本已经存在历史中，先移除
+history = [h for h in data.get("history", []) if h.get("version") != version]
+
+# 把 current 移入 history（如果存在且不是同一版本）
+current = data.get("current")
+if current and current.get("version") != version:
+    history.insert(0, current)
+
+data["current"] = entry
+data["history"] = history
+
+with open(manifest, "w") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+
+import os
+os.chmod(manifest, 0o644)
+PY
+
+# 清理上传的临时包
+rm -f \"\$archive\"
+
+echo \"部署成功: version=\$version commit=\$commit\"
+sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" ps
+"
+
+rm -f ".runtime/table-extraction-$commit.tar"
+
+echo "本地发布包已清理"
+echo "生产地址: http://$VPS_HOST:$VPS_PORT"
