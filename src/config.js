@@ -43,6 +43,7 @@ function loadConfig(env = process.env) {
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     maxUploadBytes: maxUploadMb * 1024 * 1024,
     uploadRateLimit: parsePositiveInteger(env.UPLOAD_RATE_LIMIT, 30),
+    disableQianchuanData: env.DISABLE_QIANCHUAN_DATA === "true",
     tencent: {
       secretId: env.TENCENT_SECRET_ID || "",
       secretKey: env.TENCENT_SECRET_KEY || "",

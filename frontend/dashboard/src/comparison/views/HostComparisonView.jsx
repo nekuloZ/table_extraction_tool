@@ -28,16 +28,15 @@ function formatMinutes(minutes) {
 }
 
 function timeRangeFromSheets(sheets) {
-  const starts = sheets
-    .map((s) => Number(s.startMinute ?? s.start_minute))
-    .filter(Number.isFinite);
-  const ends = sheets
-    .map((s) => Number(s.endMinute ?? s.end_minute))
-    .filter(Number.isFinite);
-  if (!starts.length || !ends.length) return "—";
-  const min = Math.min(...starts);
-  const max = Math.max(...ends);
-  return `${formatMinutes(min)}-${formatMinutes(max)}`;
+  const ranges = sheets
+    .map((s) => ({
+      start: Number(s.startMinute ?? s.start_minute),
+      end: Number(s.endMinute ?? s.end_minute),
+    }))
+    .filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end))
+    .sort((a, b) => a.start - b.start);
+  if (!ranges.length) return "—";
+  return ranges.map((r) => `${formatMinutes(r.start)}-${formatMinutes(r.end)}`).join(", ");
 }
 
 export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
@@ -90,6 +89,7 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
     metricColumn("qianchuanPaymentRoi", "支付 ROI", "multiple"),
     metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple"),
     metricColumn("gpm", "GPM", "currency"),
+    metricColumn("cpm", "千次曝光成本", "currency"),
     metricColumn("returnRate", "退款率", "ratio"),
     metricColumn("dealPeople", "成交人数", "counter"),
     metricColumn("dealItems", "成交件数", "counter"),

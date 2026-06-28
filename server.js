@@ -81,6 +81,7 @@ async function start() {
   const liveComparisonInterpretService = createLiveComparisonInterpretService({
     liveRepository: database.liveDataSheetRepository,
     qianchuanRepository: database.qianchuanDataSheetRepository,
+    config,
   });
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,

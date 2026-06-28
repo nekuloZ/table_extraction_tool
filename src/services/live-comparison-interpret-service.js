@@ -909,12 +909,14 @@ function createLiveComparisonInterpretService({
   repository,
   liveRepository,
   qianchuanRepository,
+  config,
   now = () => new Date(),
 } = {}) {
   const liveDataRepository = liveRepository || repository;
   if (!liveDataRepository) {
     throw new Error("live-comparison-interpret-service 需要 liveRepository 或 repository");
   }
+  const disableQianchuanData = config?.disableQianchuanData === true;
 
   return {
     async interpret({ template, params = {}, audience = "operator", options = {} } = {}) {
@@ -938,7 +940,17 @@ function createLiveComparisonInterpretService({
 
       const allLiveSheets = await fetchSheets(liveDataRepository, template, params);
       let allSheets = allLiveSheets;
-      if (isQianchuan) {
+      if (isQianchuan && disableQianchuanData) {
+        allSheets = allLiveSheets.map((sheet) => ({
+          ...sheet,
+          final_metrics: sheet.final_metrics || {},
+          calculated_metrics: sheet.calculated_metrics || {},
+          normalized_metrics: sheet.normalized_metrics || {},
+          qianchuanSheetId: null,
+          hasQianchuanData: false,
+          combinedMetrics: getActiveMetrics(sheet),
+        }));
+      } else if (isQianchuan) {
         const allQianchuanSheets = await fetchSheets(
           qianchuanRepository,
           template,

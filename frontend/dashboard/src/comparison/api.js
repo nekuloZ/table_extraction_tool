@@ -86,6 +86,7 @@ function deriveCanonicalMetrics(m, durationHours) {
     paymentRoi: firstFinite(m, "qianchuanPaymentRoi", "paymentRoi"),
     netRevenueRoi: firstFinite(m, "qianchuanNetRevenueRoi", "netRevenueRoi"),
     gpm: gmv && viewers ? (gmv / viewers) * 1000 : null,
+    cpm: spend && exposureCount ? (spend / exposureCount) * 1000 : null,
     gmvAverageOrderValue: gmv && dealPeople ? gmv / dealPeople : null,
     returnRate: ratio(refundAmount, gmv),
     viewConversionRate: ratio(dealPeople, viewers),
