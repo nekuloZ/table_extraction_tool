@@ -118,6 +118,7 @@ function deriveCanonicalMetrics(m, durationHours) {
     hourlyOrderPeople: dealPeople && durationHours ? dealPeople / durationHours : null,
     hourlyGmv: gmv && durationHours ? gmv / durationHours : null,
     hourlySpend: spend && durationHours ? spend / durationHours : null,
+    hourlyNetRevenue: netRevenue && durationHours ? netRevenue / durationHours : null,
     revenuePerThousandViews: gmv && viewers ? (gmv / viewers) * 1000 : null,
   };
 }
