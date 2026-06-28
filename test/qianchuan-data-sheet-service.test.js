@@ -123,6 +123,10 @@ function createMemoryRepository(initial = []) {
       row.status = "needs_review";
       return row;
     },
+    async deleteSheet(id) {
+      const index = rows.findIndex((item) => item.id === id);
+      if (index !== -1) rows.splice(index, 1);
+    },
     async updateContext(id, input) {
       const row = rows.find((item) => item.id === id);
       Object.assign(row, input, { context_overridden: true });
@@ -611,4 +615,42 @@ test("未开播前序不扣减后续场次", async () => {
   const sheet = repository.rows.find((row) => row.id === 2);
   assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 12000);
   assert.equal(sheet.status, "needs_review");
+});
+
+test("排班删除后其孤儿千川数据单（含 schedule_entry_id 为空）应被清理", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: null,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      current_snapshot_id: null,
+    },
+    {
+      id: 2,
+      schedule_entry_id: 99,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 840,
+      end_minute: 960,
+      status: "pending",
+      current_snapshot_id: null,
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(repository.rows.length, 0);
+  assert.equal(result.sheets.length, 0);
 });

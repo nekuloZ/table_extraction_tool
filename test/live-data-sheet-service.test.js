@@ -62,6 +62,10 @@ function createMemoryRepository(initial = []) {
       row.predecessor_sheet_id = predecessorSheetId;
       return row;
     },
+    async deleteSheet(id) {
+      const index = rows.findIndex((item) => item.id === id);
+      if (index !== -1) rows.splice(index, 1);
+    },
     async saveRecalculation(id, input) {
       const row = rows.find((item) => item.id === id);
       Object.assign(row, input);
@@ -465,6 +469,73 @@ test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => 
     result.sheets[0].calculatedMetrics.clickConversionRate,
     undefined
   );
+});
+
+test("排班删除后其孤儿数据单（含 schedule_entry_id 为空）应被清理", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: null,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      current_snapshot_id: null,
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+    },
+    {
+      id: 2,
+      schedule_entry_id: 99,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 840,
+      end_minute: 960,
+      status: "pending",
+      current_snapshot_id: null,
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+    },
+    {
+      id: 3,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "小颖",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 960,
+      end_minute: 1080,
+      status: "pending",
+      current_snapshot_id: 1,
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({ id: 2, start_minute: 960, end_minute: 1080, host_names: ["小颖"] }),
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(repository.rows.length, 1);
+  assert.equal(repository.rows[0].id, 3);
+  assert.equal(result.sheets.length, 1);
+  assert.equal(result.sheets[0].hostName, "小颖");
 });
 
 test("可以通过 JSON 直接导入指标而不需要截图", async () => {

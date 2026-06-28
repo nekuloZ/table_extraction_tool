@@ -377,10 +377,12 @@ function createLiveDataSheetService({
           row.schedule_entry_id === null || row.scheduleEntryId === null
             ? null
             : Number(row.schedule_entry_id ?? row.scheduleEntryId);
-        const hasSnapshot =
-          (row.current_snapshot_id || row.currentSnapshotId) !== null &&
-          (row.current_snapshot_id || row.currentSnapshotId) !== undefined;
-        if (scheduleEntryId !== null && !scheduleIds.has(scheduleEntryId) && !hasSnapshot) {
+        const snapshotId = row.current_snapshot_id ?? row.currentSnapshotId;
+        const hasSnapshot = snapshotId !== null && snapshotId !== undefined;
+        if (
+          !hasSnapshot &&
+          (scheduleEntryId === null || !scheduleIds.has(scheduleEntryId))
+        ) {
           await repository.deleteSheet(row.id);
         }
       }
