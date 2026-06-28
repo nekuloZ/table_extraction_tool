@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@tremor/react";
+import { ChevronDown } from "lucide-react";
 import { shanghaiDate } from "./utils";
 import {
   loadHostComparisonData,
@@ -7,17 +8,23 @@ import {
   loadHostDetailData,
   resolveDateRange,
 } from "./dataLoaders";
-import DateRangeCalendar from "./components/DateRangeCalendar";
+import SingleMonthCalendar from "./components/SingleMonthCalendar";
 import CombinedComparisonView from "./views/CombinedComparisonView";
 import HostDetailView from "./views/HostDetailView";
 
-const DATE_RANGE_TYPES = [
+const ALL_RANGE_TYPES = [
   { id: "realtime", label: "实时" },
   { id: "last1Day", label: "近1天" },
   { id: "last7", label: "近7天" },
   { id: "last30", label: "近30天" },
+  { id: "last90", label: "近90天" },
+  { id: "naturalDay", label: "自然日" },
+  { id: "naturalWeek", label: "自然周" },
+  { id: "naturalMonth", label: "自然月" },
   { id: "custom", label: "自定义" },
 ];
+
+const VISIBLE_TYPE_IDS = ["realtime", "last7", "custom"];
 
 function getDefaultParams() {
   const today = shanghaiDate();
@@ -42,12 +49,29 @@ function buildParams(raw = new URLSearchParams()) {
   return params;
 }
 
+function formatSlashDate(dateStr) {
+  if (!dateStr) return "";
+  return dateStr.replace(/-/g, "/");
+}
+
 function formatRange(params) {
   const { startDate, endDate } = resolveDateRange(params);
-  if (["realtime", "last1Day"].includes(params.dateRangeType)) {
-    return startDate;
+  if (startDate === endDate) {
+    return formatSlashDate(startDate);
   }
-  return startDate === endDate ? startDate : `${startDate} ~ ${endDate}`;
+  return `${formatSlashDate(startDate)} - ${formatSlashDate(endDate)}`;
+}
+
+function useOutsideClick(ref, onOutside) {
+  useEffect(() => {
+    function handler(event) {
+      if (ref.current && !ref.current.contains(event.target)) {
+        onOutside();
+      }
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [ref, onOutside]);
 }
 
 export default function App() {
@@ -59,6 +83,10 @@ export default function App() {
   const [cache, setCache] = useState(new Map());
   const cacheRef = useRef(cache);
   const [data, setData] = useState({ host: null, slot: null, detail: null });
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
+
+  useOutsideClick(moreRef, () => setMoreOpen(false));
 
   useEffect(() => {
     cacheRef.current = cache;
@@ -135,6 +163,7 @@ export default function App() {
     (type) => {
       setParams((prev) => ({ ...prev, dateRangeType: type }));
       setCache(new Map());
+      setMoreOpen(false);
     },
     []
   );
@@ -153,6 +182,15 @@ export default function App() {
   }, []);
 
   const isCustom = params.dateRangeType === "custom";
+  const currentType =
+    ALL_RANGE_TYPES.find((t) => t.id === params.dateRangeType) ||
+    ALL_RANGE_TYPES[0];
+  const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
+    VISIBLE_TYPE_IDS.includes(t.id)
+  );
+  const moreTypes = ALL_RANGE_TYPES.filter(
+    (t) => !VISIBLE_TYPE_IDS.includes(t.id)
+  );
 
   return (
     <div className="flex flex-col min-h-0 h-full">
@@ -189,10 +227,9 @@ export default function App() {
 
         {!detailHost && (
           <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm space-y-4">
-            <div>
-              <label className="text-xs font-medium text-ed-muted">时间范围</label>
-              <div className="mt-1.5 flex flex-wrap gap-2">
-                {DATE_RANGE_TYPES.map((type) => (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+              <div className="flex items-center gap-2">
+                {visibleTypes.map((type) => (
                   <button
                     key={type.id}
                     type="button"
@@ -207,26 +244,71 @@ export default function App() {
                     {type.label}
                   </button>
                 ))}
+                <div className="relative" ref={moreRef}>
+                  <button
+                    type="button"
+                    onClick={() => setMoreOpen((prev) => !prev)}
+                    className={[
+                      "px-3 py-1.5 text-sm font-medium rounded-lg transition-colors inline-flex items-center gap-1",
+                      moreOpen || !VISIBLE_TYPE_IDS.includes(params.dateRangeType)
+                        ? "bg-ed-ink text-white"
+                        : "text-ed-ink-soft hover:bg-ed-surface-soft border border-ed-border",
+                    ].join(" ")}
+                  >
+                    更多
+                    <ChevronDown
+                      className={[
+                        "w-3.5 h-3.5 transition-transform",
+                        moreOpen ? "rotate-180" : "",
+                      ].join(" ")}
+                    />
+                  </button>
+                  {moreOpen && (
+                    <div className="absolute top-full left-0 mt-1.5 z-20 min-w-[120px] rounded-lg border border-ed-border bg-ed-surface shadow-lg py-1">
+                      {moreTypes.map((type) => (
+                        <button
+                          key={type.id}
+                          type="button"
+                          onClick={() => handleTypeChange(type.id)}
+                          className={[
+                            "w-full text-left px-3 py-1.5 text-sm transition-colors",
+                            params.dateRangeType === type.id
+                              ? "bg-ed-ink/10 text-ed-ink font-medium"
+                              : "text-ed-ink-soft hover:bg-ed-surface-soft",
+                          ].join(" ")}
+                        >
+                          {type.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="text-sm text-ed-ink-soft">
+                {isCustom ? (
+                  <span className="text-ed-muted">自定义范围</span>
+                ) : (
+                  <>
+                    统计时间：
+                    <span className="ml-1 font-medium text-ed-ink">
+                      {formatRange(params)}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-4">
-              {isCustom ? (
-                <DateRangeCalendar
-                  startDate={params.startDate}
-                  endDate={params.endDate}
-                  onChange={({ startDate, endDate }) => {
-                    handleParamChange("startDate", startDate);
-                    handleParamChange("endDate", endDate);
-                  }}
-                />
-              ) : (
-                <div className="text-sm text-ed-ink-soft">
-                  当前范围：
-                  <span className="ml-1 font-medium text-ed-ink">{formatRange(params)}</span>
-                </div>
-              )}
-            </div>
+            {isCustom && (
+              <SingleMonthCalendar
+                startDate={params.startDate}
+                endDate={params.endDate}
+                onChange={({ startDate, endDate }) => {
+                  handleParamChange("startDate", startDate);
+                  handleParamChange("endDate", endDate);
+                }}
+              />
+            )}
           </div>
         )}
       </header>
