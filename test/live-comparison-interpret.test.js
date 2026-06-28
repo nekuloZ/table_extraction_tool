@@ -707,8 +707,9 @@ test("qianchuanOperator 派生直播模块效率指标", async () => {
   assert.equal(g.metrics.exposureEntryRate.value, 10);
   assert.equal(g.metrics.viewConversionRate.value, 2);
   assert.equal(g.metrics.gmvAverageOrderValue.value, 100);
-  assert.equal(g.metrics.qianchuanPaymentRoi.value, 5.5);
-  assert.equal(g.metrics.qianchuanGpm.value, 5500);
+  // GMV 口径统一为直播数据（liveRevenue），不再 fallback 到 qianchuanGmv
+  assert.equal(g.metrics.qianchuanPaymentRoi.value, 5);
+  assert.equal(g.metrics.qianchuanGpm.value, 5000);
   assert.equal(g.metrics.qianchuanProductClickRate.value, 10);
   assert.equal(g.metrics.qianchuanFanConversionRate.value, 5);
   assert.equal(g.metrics.qianchuanShareRate.value, 2.5);

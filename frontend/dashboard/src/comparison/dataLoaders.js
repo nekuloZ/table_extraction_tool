@@ -6,6 +6,125 @@ import {
 import { addDays, dateRange } from "./utils";
 import { activeMetrics, metricValue } from "./metrics";
 
+function getYesterday(date) {
+  return addDays(date, -1);
+}
+
+function getLastWeekRange(date) {
+  const d = new Date(`${date}T12:00:00Z`);
+  const day = d.getUTCDay(); // 0 = Sunday
+  const daysSinceMonday = (day + 6) % 7; // Monday = 0, Sunday = 6
+  const monday = addDays(date, -daysSinceMonday - 7);
+  const sunday = addDays(date, -daysSinceMonday - 1);
+  return { startDate: monday, endDate: sunday };
+}
+
+function getLastMonthRange(date) {
+  const d = new Date(`${date}T12:00:00Z`);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth();
+  const start = new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10);
+  const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  return { startDate: start, endDate: end };
+}
+
+export function resolveDateRange(params) {
+  const type = params.dateRangeType || "yesterday";
+  const date = params.date || "";
+
+  if (type === "yesterday") {
+    const yesterday = getYesterday(date);
+    return { startDate: yesterday, endDate: yesterday };
+  }
+  if (type === "last7") {
+    return { startDate: addDays(date, -6), endDate: date };
+  }
+  if (type === "last30") {
+    return { startDate: addDays(date, -29), endDate: date };
+  }
+  if (type === "lastWeek") {
+    return getLastWeekRange(date);
+  }
+  if (type === "lastMonth") {
+    return getLastMonthRange(date);
+  }
+  return {
+    startDate: params.startDate || date,
+    endDate: params.endDate || date,
+  };
+}
+
+function buildOperatorParams(params) {
+  const { startDate, endDate } = resolveDateRange(params);
+  return { startDate, endDate };
+}
+
+function buildFilteredOperatorParams(params, filters = {}) {
+  const { startDate, endDate } = resolveDateRange(params);
+  return { startDate, endDate, ...filters };
+}
+
+export function loadHostComparisonData(params) {
+  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+}
+
+export function loadSlotComparisonData(params) {
+  return fetchInterpret(
+    "qianchuanOperatorSlot",
+    buildOperatorParams(params),
+    "operator"
+  );
+}
+
+export async function loadHostDetailData(hostName, params) {
+  const { startDate, endDate } = resolveDateRange(params);
+  const result = await fetchInterpret(
+    "qianchuanOperator",
+    { startDate, endDate, hostName },
+    "operator"
+  );
+
+  const groups = (result.groups || []).map(adaptInterpretGroup);
+  const hostGroup = groups.find((g) => g.hostName === hostName) || groups[0] || null;
+
+  const sessions = [];
+  const dates = dateRange(startDate, endDate);
+  const sessionResults = await Promise.all(dates.map((date) => fetchSheetsByDate(date)));
+  sessionResults.forEach((sheets) => {
+    for (const sheet of sheets) {
+      if ((sheet.hostName || "") !== hostName) continue;
+      const metrics = activeMetrics(sheet);
+      const durationMinutesValue =
+        Number(sheet.endMinute ?? sheet.end_minute) -
+        Number(sheet.startMinute ?? sheet.start_minute);
+      const startMinute = Number(sheet.startMinute ?? sheet.start_minute ?? 0);
+      const endMinute = Number(sheet.endMinute ?? sheet.end_minute ?? 0);
+      const pad = (n) => String(n).padStart(2, "0");
+      const timeRange = `${pad(Math.floor(startMinute / 60) % 24)}:${pad(startMinute % 60)}-${pad(Math.floor(endMinute / 60) % 24)}:${pad(endMinute % 60)}`;
+      sessions.push({
+        businessDate: sheet.businessDate,
+        roomName: sheet.roomName || "—",
+        accountName: sheet.accountName || "—",
+        startMinute,
+        endMinute,
+        timeRange,
+        liveRevenue: metricValue(metrics, "liveRevenue"),
+        qianchuanSpend: metricValue(metrics, "qianchuanSpend"),
+        paymentRoi: metricValue(metrics, "paymentRoi"),
+        qianchuanPaymentRoi: metricValue(metrics, "qianchuanPaymentRoi"),
+        returnRate: metricValue(metrics, "returnRate"),
+        cumulativeViewers: metricValue(metrics, "cumulativeViewers"),
+        dealPeople: metricValue(metrics, "dealPeople"),
+        gmvAverageOrderValue: metricValue(metrics, "gmvAverageOrderValue"),
+        durationHours: durationMinutesValue / 60,
+      });
+    }
+  });
+
+  return { hostGroup, sessions };
+}
+
+// Legacy loaders kept for other views.
 export function buildBossParams(params) {
   const date = params.date;
   const type = params.dateRangeType || "single";
@@ -25,34 +144,6 @@ export function buildBossParams(params) {
 
   const result = { startDate, endDate };
   if (params.roomName) result.roomName = params.roomName;
-  return result;
-}
-
-function resolveDateRange(params) {
-  const type = params.dateRangeType || "single";
-  const date = params.date;
-  let startDate = date;
-  let endDate = date;
-
-  if (type === "last7") {
-    startDate = addDays(date, -6);
-    endDate = date;
-  } else if (type === "last30") {
-    startDate = addDays(date, -29);
-    endDate = date;
-  } else if (type === "custom") {
-    startDate = params.startDate || date;
-    endDate = params.endDate || date;
-  }
-
-  return { startDate, endDate };
-}
-
-export function buildOperatorParams(params) {
-  const { startDate, endDate } = resolveDateRange(params);
-  const result = { startDate, endDate };
-  if (params.roomName) result.roomName = params.roomName;
-  if (params.hostName) result.hostName = params.hostName;
   return result;
 }
 
@@ -89,7 +180,6 @@ export async function loadHostData(params) {
   const accountGroups = accountData.groups || [];
   const hostGroups = (hostData.groups || []).map(adaptInterpretGroup);
 
-  // hostRace groups are labeled like "主播 · 直播间", aggregate all rooms for this host.
   const hostRelatedGroups = hostGroups.filter((g) =>
     g.label.startsWith(`${params.hostName} ·`)
   );
@@ -124,7 +214,6 @@ export async function loadHostData(params) {
     };
   })();
 
-  // Peer average across all host+room rows.
   const peerAverage = {};
   for (const key of ["liveRevenue", "paymentRoi", "returnRate", "gmvAverageOrderValue"]) {
     const values = hostGroups.map((g) => g[key]).filter(Number.isFinite);
@@ -133,7 +222,6 @@ export async function loadHostData(params) {
       : null;
   }
 
-  // Daily trend for the selected host.
   const dates = dateRange(startDate, endDate);
   const trendResults = await Promise.all(
     dates.map(async (date) => {
@@ -156,7 +244,6 @@ export async function loadHostData(params) {
     })
   );
 
-  // Session details per date.
   const sessionResults = await Promise.all(dates.map((date) => fetchSheetsByDate(date)));
   const sessions = [];
   sessionResults.forEach((sheets) => {

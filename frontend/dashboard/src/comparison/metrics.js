@@ -66,3 +66,40 @@ export function activeMetrics(sheet) {
 export function metricValue(metrics, key) {
   return numericValue(metrics?.[key]?.value);
 }
+
+function quantile(sorted, q) {
+  if (!sorted.length) return null;
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  if (sorted[base + 1] !== undefined) {
+    return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
+  }
+  return sorted[base];
+}
+
+export function distribution(values) {
+  const nums = values
+    .map((v) => numericValue(v))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  if (!nums.length) return null;
+  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const variance = nums.reduce((a, b) => a + (b - mean) ** 2, 0) / nums.length;
+  return {
+    count: nums.length,
+    min: nums[0],
+    max: nums[nums.length - 1],
+    mean,
+    std: Math.sqrt(variance),
+    p50: quantile(nums, 0.5),
+    p90: quantile(nums, 0.9),
+  };
+}
+
+export function distributionForGroup(group, metricKey) {
+  const values = (group.sheets || [])
+    .map((s) => metricValue(s.metrics, metricKey))
+    .filter(Number.isFinite);
+  return distribution(values);
+}

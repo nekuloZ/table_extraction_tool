@@ -212,6 +212,9 @@ function createLiveDataSheetService({
         predecessor.status === "completed" ||
         predecessor.status === "not_started";
       const isContinuation = predecessor.status !== "not_started";
+      const forceContinuation =
+        (dependent.continuation_mode || dependent.continuationMode) ===
+        "manual_yes";
       const result = predecessorCompleted
         ? calculateMetrics(
             dependent.normalized_metrics || dependent.normalizedMetrics || {},
@@ -219,6 +222,7 @@ function createLiveDataSheetService({
             {
               isContinuation,
               durationMinutes: durationMinutes(dependent),
+              forceContinuation,
             }
           )
         : {
@@ -259,6 +263,8 @@ function createLiveDataSheetService({
       : null;
     const isContinuation =
       Boolean(predecessorId) && predecessor?.status !== "not_started";
+    const forceContinuation =
+      (sheet.continuation_mode || sheet.continuationMode) === "manual_yes";
     const predecessorReady =
       !isContinuation || predecessor?.status === "completed";
     const calculation = predecessorReady
@@ -268,6 +274,7 @@ function createLiveDataSheetService({
           {
             isContinuation,
             durationMinutes: durationMinutes(sheet),
+            forceContinuation,
           }
         )
       : {
@@ -305,6 +312,8 @@ function createLiveDataSheetService({
       : null;
     const isContinuation =
       Boolean(predecessorId) && predecessor?.status !== "not_started";
+    const forceContinuation =
+      (sheet.continuation_mode || sheet.continuationMode) === "manual_yes";
     const predecessorReady =
       !isContinuation || predecessor?.status === "completed";
     const calculation = predecessorReady
@@ -314,6 +323,7 @@ function createLiveDataSheetService({
           {
             isContinuation,
             durationMinutes: durationMinutes(sheet),
+            forceContinuation,
           }
         )
       : {

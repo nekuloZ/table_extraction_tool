@@ -188,7 +188,7 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
 function calculateMetrics(
   currentMetrics,
   predecessorMetrics,
-  { isContinuation = false, durationMinutes = 0 } = {}
+  { isContinuation = false, durationMinutes = 0, forceContinuation = false } = {}
 ) {
   if (isContinuation && !predecessorMetrics) {
     return {
@@ -200,8 +200,33 @@ function calculateMetrics(
 
   const warnings = [];
   const base = baseMetrics(currentMetrics);
+
+  // 自动接播保护：如果任一累计指标前序值大于当前值，说明数据不连续，
+  // 不按接播扣减（手动强制接播除外）。
+  let valueRegression = false;
+  if (isContinuation && !forceContinuation) {
+    for (const key of CUMULATIVE_METRIC_KEYS) {
+      const current = base[key];
+      const predecessor = predecessorMetrics?.[key];
+      if (
+        current?.value === null ||
+        current?.value === undefined ||
+        predecessor?.value === null ||
+        predecessor?.value === undefined
+      ) {
+        continue;
+      }
+      if (predecessor.value > current.value) {
+        valueRegression = true;
+        break;
+      }
+    }
+  }
+
+  const shouldSubtract = isContinuation && !valueRegression;
+
   for (const [key, current] of Object.entries(base)) {
-    if (!isContinuation || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
+    if (!shouldSubtract || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
     const predecessor = predecessorMetrics?.[key];
     if (
       current?.value === null ||

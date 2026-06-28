@@ -167,7 +167,7 @@ function deriveMetrics(metrics) {
 function calculateMetrics(
   rawMetrics,
   predecessorMetrics,
-  { isContinuation = false } = {}
+  { isContinuation = false, forceContinuation = false } = {}
 ) {
   if (isContinuation && !predecessorMetrics) {
     return {
@@ -180,8 +180,31 @@ function calculateMetrics(
   const warnings = [];
   const normalized = normalizeMetrics(rawMetrics);
 
+  // 自动接播保护：任一累计指标前序值大于当前值时，不按接播扣减（手动强制除外）。
+  let valueRegression = false;
+  if (isContinuation && !forceContinuation) {
+    for (const key of CUMULATIVE_METRIC_KEYS) {
+      const current = normalized[key];
+      const predecessor = predecessorMetrics?.[key];
+      if (
+        current?.value === null ||
+        current?.value === undefined ||
+        predecessor?.value === null ||
+        predecessor?.value === undefined
+      ) {
+        continue;
+      }
+      if (predecessor.value > current.value) {
+        valueRegression = true;
+        break;
+      }
+    }
+  }
+
+  const shouldSubtract = isContinuation && !valueRegression;
+
   for (const [key, current] of Object.entries(normalized)) {
-    if (!isContinuation || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
+    if (!shouldSubtract || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
     const predecessor = predecessorMetrics?.[key];
     if (
       current?.value === null ||

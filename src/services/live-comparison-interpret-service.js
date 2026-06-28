@@ -49,9 +49,20 @@ const TEMPLATE_CONFIG = {
     showTotalCard: true,
     dateMode: "range",
   },
+  qianchuanOperatorSlot: {
+    groupBy: "hostTimeSlot",
+    sortBy: "qianchuanPaymentRoi",
+    showTotalCard: true,
+    dateMode: "range",
+  },
 };
 
 const AUDIENCES = new Set(["boss", "operator", "host"]);
+const QIANCHUAN_TEMPLATES = new Set(["qianchuanOperator", "qianchuanOperatorSlot"]);
+
+function isQianchuanTemplate(template) {
+  return QIANCHUAN_TEMPLATES.has(template);
+}
 
 function interpretError(message, status = 400) {
   const error = new Error(message);
@@ -97,6 +108,27 @@ function getActiveMetrics(sheet) {
       if (Number.isFinite(value)) {
         result[key] = { value };
         break;
+      }
+    }
+  }
+  return result;
+}
+
+function getAllMetrics(sheet) {
+  const finalMetrics = getField(sheet, "final_metrics", "finalMetrics") || {};
+  const calculatedMetrics =
+    getField(sheet, "calculated_metrics", "calculatedMetrics") || {};
+  const normalizedMetrics =
+    getField(sheet, "normalized_metrics", "normalizedMetrics") || {};
+
+  const result = {};
+  for (const source of [finalMetrics, calculatedMetrics, normalizedMetrics]) {
+    for (const [key, metric] of Object.entries(source)) {
+      if (result[key] == null) {
+        const value = numericValue(metric?.value);
+        if (Number.isFinite(value)) {
+          result[key] = { value };
+        }
       }
     }
   }
@@ -275,6 +307,12 @@ async function fetchSheets(repository, template, params) {
   return repository.listByDateRange(dates[0], dates[dates.length - 1]);
 }
 
+function formatMinutes(minutes) {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = Math.floor(minutes) % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
 function groupKeyForTemplate(sheet, template, params = {}, multiRoom = false) {
   const config = TEMPLATE_CONFIG[template];
   if (template === "weekOverWeek") {
@@ -296,6 +334,13 @@ function groupKeyForTemplate(sheet, template, params = {}, multiRoom = false) {
   if (config.groupBy === "accountName") {
     return withRoom(String(getField(sheet, "account_name", "accountName") || "未填写").trim());
   }
+  if (config.groupBy === "hostTimeSlot") {
+    const hostName = String(getField(sheet, "host_name", "hostName") || "未填写").trim();
+    const startMinute = Number(getField(sheet, "start_minute", "startMinute") ?? 0);
+    const endMinute = Number(getField(sheet, "end_minute", "endMinute") ?? 0);
+    const timeSlot = `${formatMinutes(startMinute)}-${formatMinutes(endMinute)}`;
+    return `${hostName} · ${timeSlot}`;
+  }
   return "默认分组";
 }
 
@@ -304,6 +349,7 @@ function groupTypeForTemplate(template) {
   if (config.groupBy === "hostName") return "host";
   if (config.groupBy === "accountName") return "account";
   if (config.groupBy === "weekLabel") return "week";
+  if (config.groupBy === "hostTimeSlot") return "hostTimeSlot";
   return "unknown";
 }
 
@@ -380,7 +426,7 @@ function deriveQianchuanMetrics(base) {
   const netDealOrders = numericValue(base.qianchuanNetDealOrders?.value);
   const totalDealOrders = numericValue(base.qianchuanTotalDealOrders?.value);
 
-  const effectiveGmv = Number.isFinite(gmv) ? gmv : liveGmv;
+  const effectiveGmv = liveGmv;
 
   if (Number.isFinite(effectiveGmv) && spend > 0) {
     derived.qianchuanPaymentRoi = { value: effectiveGmv / spend };
@@ -490,7 +536,7 @@ function buildSheetOutput(sheet) {
     accountName: String(getField(sheet, "account_name", "accountName") || ""),
     startMinute: Number(getField(sheet, "start_minute", "startMinute")),
     endMinute: Number(getField(sheet, "end_minute", "endMinute")),
-    metrics: getActiveMetrics(sheet),
+    metrics: getAllMetrics(sheet),
     isContinuation: isContinuation(sheet),
   };
 }
@@ -703,7 +749,7 @@ function buildQianchuanDailyTrends(sheets) {
   const sortedDates = Array.from(dateMap.keys()).sort();
   return sortedDates.map((date) => {
     const day = dateMap.get(date);
-    const gmv = day.qianchuanGmv || day.liveRevenue || 0;
+    const gmv = day.liveRevenue || 0;
     const result = { date, gmv: Math.round(gmv * 100) / 100 };
     for (const key of additiveKeys) {
       result[key] = Math.round(day[key] * 100) / 100;
@@ -743,7 +789,7 @@ function buildQianchuanDailyTrends(sheets) {
 }
 
 function buildSummary(groups, template) {
-  const isQianchuan = template === "qianchuanOperator";
+  const isQianchuan = isQianchuanTemplate(template);
   const summary = {};
   const additiveKeys = isQianchuan
     ? [
@@ -783,7 +829,7 @@ function buildSummary(groups, template) {
   }
 
   if (isQianchuan) {
-    const gmv = summary.qianchuanGmv || summary.liveRevenue || 0;
+    const gmv = summary.liveRevenue || 0;
     const spend = summary.qianchuanSpend || 0;
     const netRevenue = summary.qianchuanNetRevenue || 0;
     const refundAmount1h = summary.qianchuanRefundAmount1h || 0;
@@ -869,7 +915,7 @@ function createLiveComparisonInterpretService({
         throw interpretError("audience 必须是 boss/operator/host 之一");
       }
 
-      const isQianchuan = template === "qianchuanOperator";
+      const isQianchuan = isQianchuanTemplate(template);
       if (isQianchuan && !qianchuanRepository) {
         throw interpretError("qianchuanOperator 模板需要 qianchuanRepository");
       }

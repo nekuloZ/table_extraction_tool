@@ -64,14 +64,14 @@ function ratio(numerator, denominator) {
 
 function deriveCanonicalMetrics(m, durationHours) {
   // 去重：同一业务概念在直播/千川两个来源中只取一个，优先千川，缺失时回退到直播
-  const gmv = firstFinite(m, "qianchuanGmv", "liveRevenue");
+  const gmv = firstFinite(m, "liveRevenue");
   const viewers = firstFinite(m, "qianchuanViewers", "cumulativeViewers");
   const exposureCount = firstFinite(m, "qianchuanExposureCount", "exposureCount");
   const dealPeople = firstFinite(m, "dealPeople");
   const dealItems = firstFinite(m, "dealItems", "qianchuanTotalDealOrders");
   const refundAmount = firstFinite(m, "refundAmount", "qianchuanLiveRefundAmount", "qianchuanRefundAmount1h");
   const spend = firstFinite(m, "qianchuanSpend");
-  const netRevenue = firstFinite(m, "qianchuanNetRevenue");
+  const netRevenue = firstFinite(m, "qianchuanNetRevenue", "netRevenue");
 
   return {
     gmv,
@@ -84,7 +84,7 @@ function deriveCanonicalMetrics(m, durationHours) {
     netRevenue,
     // 基于去重后的基础指标重新计算核心比率，避免直播/千川混用导致口径不一致
     paymentRoi: firstFinite(m, "qianchuanPaymentRoi", "paymentRoi"),
-    netRevenueRoi: firstFinite(m, "qianchuanNetRevenueRoi"),
+    netRevenueRoi: firstFinite(m, "qianchuanNetRevenueRoi", "netRevenueRoi"),
     gpm: gmv && viewers ? (gmv / viewers) * 1000 : null,
     gmvAverageOrderValue: gmv && dealPeople ? gmv / dealPeople : null,
     returnRate: ratio(refundAmount, gmv),
