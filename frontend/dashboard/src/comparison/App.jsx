@@ -7,22 +7,22 @@ import {
   loadHostDetailData,
   resolveDateRange,
 } from "./dataLoaders";
+import DateRangeCalendar from "./components/DateRangeCalendar";
 import CombinedComparisonView from "./views/CombinedComparisonView";
 import HostDetailView from "./views/HostDetailView";
 
 const DATE_RANGE_TYPES = [
-  { id: "yesterday", label: "昨日" },
+  { id: "realtime", label: "实时" },
+  { id: "last1Day", label: "近1天" },
   { id: "last7", label: "近7天" },
   { id: "last30", label: "近30天" },
-  { id: "lastWeek", label: "上周" },
-  { id: "lastMonth", label: "上月" },
   { id: "custom", label: "自定义" },
 ];
 
 function getDefaultParams() {
   const today = shanghaiDate();
   return {
-    dateRangeType: "yesterday",
+    dateRangeType: "realtime",
     date: today,
     startDate: today,
     endDate: today,
@@ -44,7 +44,7 @@ function buildParams(raw = new URLSearchParams()) {
 
 function formatRange(params) {
   const { startDate, endDate } = resolveDateRange(params);
-  if (params.dateRangeType === "yesterday") {
+  if (["realtime", "last1Day"].includes(params.dateRangeType)) {
     return startDate;
   }
   return startDate === endDate ? startDate : `${startDate} ~ ${endDate}`;
@@ -212,38 +212,14 @@ export default function App() {
 
             <div className="flex flex-wrap items-end gap-4">
               {isCustom ? (
-                <>
-                  <div className="flex flex-col gap-1.5 min-w-0 lg:min-w-[200px]">
-                    <label
-                      htmlFor="param-startDate"
-                      className="text-xs font-medium text-ed-muted"
-                    >
-                      开始日期
-                    </label>
-                    <input
-                      id="param-startDate"
-                      type="date"
-                      value={params.startDate}
-                      onChange={(e) => handleParamChange("startDate", e.target.value)}
-                      className="w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm shadow-sm outline-none focus:border-ed-primary focus:ring-1 focus:ring-ed-primary"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5 min-w-0 lg:min-w-[200px]">
-                    <label
-                      htmlFor="param-endDate"
-                      className="text-xs font-medium text-ed-muted"
-                    >
-                      结束日期
-                    </label>
-                    <input
-                      id="param-endDate"
-                      type="date"
-                      value={params.endDate}
-                      onChange={(e) => handleParamChange("endDate", e.target.value)}
-                      className="w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm shadow-sm outline-none focus:border-ed-primary focus:ring-1 focus:ring-ed-primary"
-                    />
-                  </div>
-                </>
+                <DateRangeCalendar
+                  startDate={params.startDate}
+                  endDate={params.endDate}
+                  onChange={({ startDate, endDate }) => {
+                    handleParamChange("startDate", startDate);
+                    handleParamChange("endDate", endDate);
+                  }}
+                />
               ) : (
                 <div className="text-sm text-ed-ink-soft">
                   当前范围：

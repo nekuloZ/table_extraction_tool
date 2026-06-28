@@ -29,10 +29,13 @@ function getLastMonthRange(date) {
 }
 
 export function resolveDateRange(params) {
-  const type = params.dateRangeType || "yesterday";
+  const type = params.dateRangeType || "realtime";
   const date = params.date || "";
 
-  if (type === "yesterday") {
+  if (type === "realtime") {
+    return { startDate: date, endDate: date };
+  }
+  if (type === "last1Day") {
     const yesterday = getYesterday(date);
     return { startDate: yesterday, endDate: yesterday };
   }
