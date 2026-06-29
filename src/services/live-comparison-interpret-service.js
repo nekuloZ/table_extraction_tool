@@ -7,63 +7,25 @@ const {
   buildMetricsSchema,
   getAllComparisonMetricKeys,
 } = require("../domain/comparison-metric-schema");
-
-const BASE_METRIC_KEYS = [
-  "liveRevenue",
-  "dealItems",
-  "dealPeople",
-  "refundAmount",
-  "qianchuanSpend",
-  "cumulativeViewers",
-  "exposureCount",
-  "netRevenue",
-];
-
-const TEMPLATE_CONFIG = {
-  daily: {
-    groupBy: "hostName",
-    sortBy: "liveRevenue",
-    showTotalCard: true,
-    dateMode: "range",
-  },
-  hostRace: {
-    groupBy: "hostName",
-    sortBy: "paymentRoi",
-    showTotalCard: false,
-    dateMode: "range",
-  },
-  accountRace: {
-    groupBy: "accountName",
-    sortBy: "paymentRoi",
-    showTotalCard: false,
-    dateMode: "range",
-  },
-  weekOverWeek: {
-    groupBy: "weekLabel",
-    sortBy: "startMinute",
-    showTotalCard: false,
-    dateMode: "weekOverWeek",
-  },
-  qianchuanOperator: {
-    groupBy: "hostName",
-    sortBy: "qianchuanPaymentRoi",
-    showTotalCard: true,
-    dateMode: "range",
-  },
-  qianchuanOperatorSlot: {
-    groupBy: "hostTimeSlot",
-    sortBy: "qianchuanPaymentRoi",
-    showTotalCard: true,
-    dateMode: "range",
-  },
-};
-
-const AUDIENCES = new Set(["boss", "operator", "host"]);
-const QIANCHUAN_TEMPLATES = new Set(["qianchuanOperator", "qianchuanOperatorSlot"]);
-
-function isQianchuanTemplate(template) {
-  return QIANCHUAN_TEMPLATES.has(template);
-}
+const {
+  AUDIENCES,
+  TEMPLATE_CONFIG,
+  isQianchuanTemplate,
+} = require("./comparison/template-registry");
+const {
+  detectAnomalies,
+  generateQuestions,
+} = require("./comparison/insights");
+const {
+  buildSheetOutput,
+  durationMinutes,
+  getActiveMetrics,
+  getField,
+  isContinuation,
+  isInterpretableSheet,
+  joinLiveAndQianchuanSheets,
+  normalizeSheetDate,
+} = require("./comparison/sheet-metric-reader");
 
 function interpretError(message, status = 400) {
   const error = new Error(message);
@@ -84,177 +46,6 @@ function addDays(dateStr, days) {
   const date = new Date(`${dateStr}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
-}
-
-function durationMinutes(sheet) {
-  return Number(sheet.end_minute ?? sheet.endMinute) -
-    Number(sheet.start_minute ?? sheet.startMinute);
-}
-
-function getField(sheet, snake, camel) {
-  return sheet[snake] ?? sheet[camel];
-}
-
-function getActiveMetrics(sheet) {
-  const finalMetrics = getField(sheet, "final_metrics", "finalMetrics") || {};
-  const calculatedMetrics =
-    getField(sheet, "calculated_metrics", "calculatedMetrics") || {};
-  const normalizedMetrics =
-    getField(sheet, "normalized_metrics", "normalizedMetrics") || {};
-
-  const result = {};
-  for (const key of BASE_METRIC_KEYS) {
-    for (const source of [finalMetrics, calculatedMetrics, normalizedMetrics]) {
-      const value = numericValue(source[key]?.value);
-      if (Number.isFinite(value)) {
-        result[key] = { value };
-        break;
-      }
-    }
-  }
-  return result;
-}
-
-function getAllMetrics(sheet) {
-  const finalMetrics = getField(sheet, "final_metrics", "finalMetrics") || {};
-  const calculatedMetrics =
-    getField(sheet, "calculated_metrics", "calculatedMetrics") || {};
-  const normalizedMetrics =
-    getField(sheet, "normalized_metrics", "normalizedMetrics") || {};
-
-  const result = {};
-  for (const source of [finalMetrics, calculatedMetrics, normalizedMetrics]) {
-    for (const [key, metric] of Object.entries(source)) {
-      if (result[key] == null) {
-        const value = numericValue(metric?.value);
-        if (Number.isFinite(value)) {
-          result[key] = { value };
-        }
-      }
-    }
-  }
-  return result;
-}
-
-const QIANCHUAN_BASE_METRIC_KEYS = [
-  "liveRevenue",
-  "dealPeople",
-  "dealItems",
-  "refundAmount",
-  "cumulativeViewers",
-  "exposureCount",
-  "qianchuanSpend",
-  "qianchuanNetRevenue",
-  "qianchuanNetDealOrders",
-  "qianchuanRefundAmount1h",
-  "qianchuanRefundOrders1h",
-  "qianchuanViewers",
-  "qianchuanExposureCount",
-  "qianchuanGmv",
-  "qianchuanTotalDealOrders",
-  "qianchuanTotalPaidAmount",
-  "qianchuanNetPaidAmount",
-  "qianchuanLiveRefundAmount",
-  "qianchuanProductExposure",
-  "qianchuanProductClicks",
-  "qianchuanNewFans",
-  "qianchuanComments",
-  "qianchuanShares",
-  "qianchuanTips",
-  "qianchuanCouponAmount",
-  "qianchuanPlatformSubsidy",
-  "qianchuanPreSaleEstimate",
-  "qianchuanNetOrderCost",
-  "qianchuanTotalOrderCost",
-  "qianchuanOnlineViewers",
-  "qianchuanAvgStayDuration",
-  "qianchuanAverageOrderValue",
-  "qianchuanNetAverageOrderValue",
-  "qianchuanLikesRate",
-  "qianchuanNetRevenueSettlementRate",
-  "qianchuanNetOrderSettlementRate",
-];
-
-function getQianchuanActiveMetrics(sheet) {
-  const finalMetrics = getField(sheet, "final_metrics", "finalMetrics") || {};
-  const normalizedMetrics =
-    getField(sheet, "normalized_metrics", "normalizedMetrics") || {};
-
-  const result = {};
-  for (const key of QIANCHUAN_BASE_METRIC_KEYS) {
-    for (const source of [finalMetrics, normalizedMetrics]) {
-      const value = numericValue(source[key]?.value);
-      if (Number.isFinite(value)) {
-        result[key] = { value };
-        break;
-      }
-    }
-  }
-  return result;
-}
-
-function toIntegerId(value) {
-  if (Number.isInteger(value)) return value;
-  if (typeof value === "bigint") return Number(value);
-  if (typeof value === "string" && /^-?\d+$/.test(value)) return Number(value);
-  return null;
-}
-
-function joinLiveAndQianchuanSheets(liveSheets, qianchuanSheets) {
-  const qianchuanByScheduleId = new Map();
-  const qianchuanByLiveSheetId = new Map();
-
-  for (const sheet of qianchuanSheets) {
-    const status = String(getField(sheet, "status", "status") || "");
-    if (status !== "completed") continue;
-    const scheduleId = toIntegerId(getField(sheet, "schedule_entry_id", "scheduleEntryId"));
-    const liveSheetId = toIntegerId(getField(sheet, "live_data_sheet_id", "liveDataSheetId"));
-    if (scheduleId && scheduleId > 0) {
-      qianchuanByScheduleId.set(scheduleId, sheet);
-    }
-    if (liveSheetId && liveSheetId > 0) {
-      qianchuanByLiveSheetId.set(liveSheetId, sheet);
-    }
-  }
-
-  const joined = [];
-  for (const liveSheet of liveSheets) {
-    const scheduleId = toIntegerId(getField(liveSheet, "schedule_entry_id", "scheduleEntryId"));
-    const liveSheetId = toIntegerId(getField(liveSheet, "id"));
-    const qianchuanSheet =
-      (liveSheetId && qianchuanByLiveSheetId.get(liveSheetId)) ||
-      (scheduleId && scheduleId > 0 && qianchuanByScheduleId.get(scheduleId)) ||
-      null;
-
-    const qianchuanMetrics = qianchuanSheet
-      ? getQianchuanActiveMetrics(qianchuanSheet)
-      : {};
-    const liveMetrics = getActiveMetrics(liveSheet);
-
-    joined.push({
-      ...liveSheet,
-      final_metrics: { ...(liveSheet.final_metrics || {}), ...(qianchuanSheet?.final_metrics || {}) },
-      calculated_metrics: { ...(liveSheet.calculated_metrics || {}), ...(qianchuanSheet?.calculated_metrics || {}) },
-      normalized_metrics: { ...(liveSheet.normalized_metrics || {}), ...(qianchuanSheet?.normalized_metrics || {}) },
-      qianchuanSheetId: qianchuanSheet ? getField(qianchuanSheet, "id") : null,
-      hasQianchuanData: Boolean(qianchuanSheet),
-      combinedMetrics: { ...liveMetrics, ...qianchuanMetrics },
-    });
-  }
-
-  return joined;
-}
-
-function isInterpretableSheet(sheet, metricsExtractor = getActiveMetrics) {
-  const status = String(getField(sheet, "status", "status") || "");
-  if (status !== "completed") return false;
-  const metrics = metricsExtractor(sheet);
-  return Object.keys(metrics).length > 0;
-}
-
-function isContinuation(sheet) {
-  const predecessorId = toIntegerId(getField(sheet, "predecessor_sheet_id", "predecessorSheetId"));
-  return predecessorId !== null && predecessorId > 0;
 }
 
 function resolveDateRange(template, params) {
@@ -530,30 +321,6 @@ function formatMetricValue(value, unit) {
   return Math.round(value);
 }
 
-function normalizeSheetDate(value) {
-  if (!value) return "";
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  const text = String(value);
-  const iso = text.slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
-  const parsed = new Date(text);
-  return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString().slice(0, 10);
-}
-
-function buildSheetOutput(sheet) {
-  return {
-    id: Number(sheet.id),
-    businessDate: normalizeSheetDate(getField(sheet, "business_date", "businessDate")),
-    roomName: String(getField(sheet, "room_name", "roomName") || ""),
-    hostName: String(getField(sheet, "host_name", "hostName") || ""),
-    accountName: String(getField(sheet, "account_name", "accountName") || ""),
-    startMinute: Number(getField(sheet, "start_minute", "startMinute")),
-    endMinute: Number(getField(sheet, "end_minute", "endMinute")),
-    metrics: getAllMetrics(sheet),
-    isContinuation: isContinuation(sheet),
-  };
-}
-
 function buildGroupOutput(key, aggregate, rank, schemaMap) {
   const metrics = {};
   for (const [metricKey, metric] of Object.entries(aggregate.metrics)) {
@@ -604,123 +371,6 @@ function sortGroups(groups, template) {
     if (rightValue === null) return -1;
     return rightValue - leftValue;
   });
-}
-
-function calculateAverage(groups, metricKey) {
-  const values = groups
-    .map((g) => g.metrics[metricKey]?.value)
-    .filter((v) => Number.isFinite(v));
-  if (!values.length) return null;
-  return values.reduce((sum, v) => sum + v, 0) / values.length;
-}
-
-function detectAnomalies(groups, schemaMap) {
-  const facts = [];
-
-  for (const metricKey of Object.keys(schemaMap)) {
-    const schema = schemaMap[metricKey];
-    const sorted = [...groups]
-      .map((g, index) => ({ group: g, value: g.metrics[metricKey]?.value, index }))
-      .filter((item) => Number.isFinite(item.value))
-      .sort((left, right) => right.value - left.value);
-
-    if (sorted.length > 0) {
-      facts.push({
-        type: "rank",
-        metric: metricKey,
-        metricLabel: schema.label,
-        group: sorted[0].group.label,
-        groupType: sorted[0].group.type,
-        rank: 1,
-        value: sorted[0].value,
-      });
-    }
-
-    if (sorted.length > 1) {
-      facts.push({
-        type: "rank",
-        metric: metricKey,
-        metricLabel: schema.label,
-        group: sorted[sorted.length - 1].group.label,
-        groupType: sorted[sorted.length - 1].group.type,
-        rank: sorted.length,
-        value: sorted[sorted.length - 1].value,
-      });
-    }
-
-    const average = calculateAverage(groups, metricKey);
-    if (average === null || sorted.length < 2) continue;
-
-    for (const item of sorted) {
-      const deviation = average === 0
-        ? (item.value > 0 ? Infinity : 0)
-        : (item.value - average) / average;
-
-      if (Math.abs(deviation) >= 0.3) {
-        facts.push({
-          type: "anomaly",
-          metric: metricKey,
-          metricLabel: schema.label,
-          group: item.group.label,
-          groupType: item.group.type,
-          value: item.value,
-          benchmark: average,
-          deviation: `${deviation >= 0 ? "+" : ""}${Math.round(deviation * 100)}%`,
-          direction: deviation >= 0 ? "significantlyAboveAverage" : "significantlyBelowAverage",
-        });
-      } else if (Math.abs(deviation) >= 0.1) {
-        facts.push({
-          type: "deviation",
-          metric: metricKey,
-          metricLabel: schema.label,
-          group: item.group.label,
-          groupType: item.group.type,
-          value: item.value,
-          benchmark: average,
-          deviation: `${deviation >= 0 ? "+" : ""}${Math.round(deviation * 100)}%`,
-          direction: deviation >= 0 ? "aboveAverage" : "belowAverage",
-        });
-      }
-    }
-  }
-
-  return facts;
-}
-
-function generateQuestions(groups, facts, audience) {
-  const questions = [];
-
-  if (audience === "boss") {
-    const topLiveRevenue = facts.find(
-      (f) => f.type === "rank" && f.metric === "liveRevenue" && f.rank === 1
-    );
-    if (topLiveRevenue) {
-      const group = groups.find((g) => g.label === topLiveRevenue.group);
-      const roi = group?.metrics?.paymentRoi?.value;
-      questions.push(
-        `${topLiveRevenue.group} GMV 最高（¥${topLiveRevenue.value}），支付 ROI 为 ${roi ?? "未知"}，可重点关注其效率。`
-      );
-    }
-  }
-
-  if (audience === "operator") {
-    const anomalies = facts.filter((f) => f.type === "anomaly");
-    for (const a of anomalies) {
-      questions.push(
-        `${a.group} 的 ${a.metricLabel} 为 ${a.value}，比组内均值 ${Math.round(a.benchmark * 100) / 100} 偏离 ${a.deviation}，建议核实。`
-      );
-    }
-    if (anomalies.length === 0) {
-      questions.push("当前分组内没有显著异常指标，可关注排名变化趋势。");
-    }
-  }
-
-  if (audience === "host") {
-    // Host perspective requires hostName param to be meaningful
-    questions.push("请结合具体主播名查看个人在组内的排名和关键指标差异。");
-  }
-
-  return questions;
 }
 
 function buildQianchuanDailyTrends(sheets) {

@@ -4,89 +4,19 @@ const {
   calculateMetrics,
   normalizeMetrics,
 } = require("../domain/live-data-sheet-metrics");
-
-function sheetError(message, status = 400) {
-  const error = new Error(message);
-  error.status = status;
-  error.expose = true;
-  return error;
-}
-
-function normalizeDate(value) {
-  const date = String(value || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw sheetError("数据单日期格式应为 YYYY-MM-DD");
-  }
-  return date;
-}
-
-function dateText(value) {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return String(value || "").slice(0, 10);
-}
-
-function scheduleSnapshot(row) {
-  const hostNames = Array.isArray(row.host_names || row.hostNames)
-    ? row.host_names || row.hostNames
-    : [];
-  if (hostNames.length !== 1) {
-    throw sheetError("一条排班只能对应一位主播");
-  }
-  const accountName = String(row.account_name || row.accountName || "").trim();
-  if (!accountName) throw sheetError("排班缺少直播账号");
-  return {
-    schedule_entry_id: Number(row.id),
-    business_date: dateText(row.schedule_date || row.scheduleDate),
-    room_name: String(row.room_name || row.roomName || ""),
-    host_name: String(hostNames[0] || "").trim(),
-    account_name: accountName,
-    operator_name: String(row.operator_name || row.operatorName || ""),
-    start_minute: Number(row.start_minute ?? row.startMinute),
-    end_minute: Number(row.end_minute ?? row.endMinute),
-    schedule_notes: String(row.notes || ""),
-  };
-}
-
-function isScheduleContextOverridden(row) {
-  return Boolean(
-    row.context_overridden ?? row.contextOverridden
-  );
-}
-
-function scheduleContextChanged(row, snapshot) {
-  return (
-    dateText(row.business_date || row.businessDate) !==
-      snapshot.business_date ||
-    String(row.room_name || row.roomName || "") !== snapshot.room_name ||
-    String(row.host_name || row.hostName || "") !== snapshot.host_name ||
-    String(row.account_name || row.accountName || "") !==
-      snapshot.account_name ||
-    String(row.operator_name || row.operatorName || "") !==
-      snapshot.operator_name ||
-    Number(row.start_minute ?? row.startMinute) !== snapshot.start_minute ||
-    Number(row.end_minute ?? row.endMinute) !== snapshot.end_minute ||
-    String(row.schedule_notes || row.scheduleNotes || "") !==
-      snapshot.schedule_notes
-  );
-}
-
-function absoluteMinute(row, field) {
-  const date = dateText(row.business_date || row.businessDate);
-  const value = Number(row[field] ?? row[field.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())]);
-  return Math.floor(Date.parse(`${date}T00:00:00Z`) / 60_000) + value;
-}
-
-function durationMinutes(row) {
-  return Number(row.end_minute ?? row.endMinute) -
-    Number(row.start_minute ?? row.startMinute);
-}
-
-function predecessorMetricsForCalculation(predecessor) {
-  if (!predecessor || predecessor.status === "not_started") return null;
-  return (
-    predecessor.normalized_metrics || predecessor.normalizedMetrics || {}
-  );
-}
+const {
+  absoluteMinute,
+  calculateSheetResult,
+  dateText,
+  durationMinutes,
+  findAutomaticPredecessor,
+  isScheduleContextOverridden,
+  normalizeDate,
+  recalculateDependents: recalculateDependentSheets,
+  scheduleContextChanged,
+  scheduleSnapshot: createScheduleSnapshot,
+  sheetError,
+} = require("./sheet-workflow");
 
 function hasLegacyCalculatedMetrics(row) {
   const calculated =
@@ -160,29 +90,6 @@ function serializeSheet(row) {
   };
 }
 
-function findAutomaticPredecessor(current, candidates) {
-  const currentStart = absoluteMinute(current, "start_minute");
-  return (
-    candidates
-      .filter(
-        (candidate) =>
-          Number(candidate.id) !== Number(current.id) &&
-          String(candidate.room_name || candidate.roomName) ===
-            String(current.room_name || current.roomName) &&
-          String(candidate.account_name || candidate.accountName) ===
-            String(current.account_name || current.accountName) &&
-          String(candidate.host_name || candidate.hostName) !==
-            String(current.host_name || current.hostName) &&
-          absoluteMinute(candidate, "end_minute") === currentStart
-      )
-      .sort(
-        (left, right) =>
-          absoluteMinute(right, "end_minute") -
-          absoluteMinute(left, "end_minute")
-      )[0] || null
-  );
-}
-
 function createLiveDataSheetService({
   repository,
   scheduleRepository,
@@ -196,57 +103,20 @@ function createLiveDataSheetService({
   }
 
   async function recalculateDependents(predecessor, visited = new Set()) {
-    if (!repository.listDependents || visited.has(Number(predecessor.id))) {
-      return;
-    }
-    visited.add(Number(predecessor.id));
-    const dependents = await repository.listDependents(predecessor.id);
-    for (const dependent of dependents) {
-      const manualOverrides =
-        dependent.manual_overrides || dependent.manualOverrides || {};
-      if (Object.keys(manualOverrides).length) {
-        await repository.markUpstreamChanged(dependent.id);
-        continue;
-      }
-      const predecessorCompleted =
-        predecessor.status === "completed" ||
-        predecessor.status === "not_started";
-      const isContinuation = predecessor.status !== "not_started";
-      const forceContinuation =
-        (dependent.continuation_mode || dependent.continuationMode) ===
-        "manual_yes";
-      const result = predecessorCompleted
-        ? calculateMetrics(
-            dependent.normalized_metrics || dependent.normalizedMetrics || {},
-            isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
-            {
-              isContinuation,
-              durationMinutes: durationMinutes(dependent),
-              forceContinuation,
-            }
-          )
-        : {
-            metrics: {},
-            warnings: [],
-            waitingPredecessor: true,
-          };
-      const keepCompleted = dependent.status === "completed";
-      const status = result.waitingPredecessor
-        ? "waiting_predecessor"
-        : keepCompleted
-          ? "completed"
-          : "needs_review";
-      const updated = await repository.saveRecalculation(dependent.id, {
-        calculated_metrics: result.metrics,
-        calculation_warnings: result.warnings,
-        final_metrics: keepCompleted ? result.metrics : {},
-        upstream_changed: false,
-        status,
-      });
-      if (updated?.status === "completed") {
-        await recalculateDependents(updated, visited);
-      }
-    }
+    await recalculateDependentSheets({
+      repository,
+      predecessor,
+      calculateMetrics,
+      sourceMetricsField: "normalized_metrics",
+      predecessorMetricsField: "normalized_metrics",
+      saveMetricsField: "calculated_metrics",
+      buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
+        isContinuation,
+        durationMinutes: durationMinutes(sheet),
+        forceContinuation,
+      }),
+      visited,
+    });
   }
 
   async function recalculateSheet(
@@ -256,32 +126,18 @@ function createLiveDataSheetService({
     const normalized =
       sheet.normalized_metrics || sheet.normalizedMetrics || {};
     if (!Object.keys(normalized).length) return sheet;
-    const predecessorId =
-      sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
-    const predecessor = predecessorId
-      ? await repository.getSheet(predecessorId)
-      : null;
-    const isContinuation =
-      Boolean(predecessorId) && predecessor?.status !== "not_started";
-    const forceContinuation =
-      (sheet.continuation_mode || sheet.continuationMode) === "manual_yes";
-    const predecessorReady =
-      !isContinuation || predecessor?.status === "completed";
-    const calculation = predecessorReady
-      ? calculateMetrics(
-          normalized,
-          isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
-          {
-            isContinuation,
-            durationMinutes: durationMinutes(sheet),
-            forceContinuation,
-          }
-        )
-      : {
-          metrics: {},
-          warnings: [],
-          waitingPredecessor: true,
-        };
+    const calculation = await calculateSheetResult({
+      repository,
+      sheet,
+      sourceMetrics: normalized,
+      predecessorMetricsField: "normalized_metrics",
+      calculateMetrics,
+      buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
+        isContinuation,
+        durationMinutes: durationMinutes(sheet),
+        forceContinuation,
+      }),
+    });
     const keepCompleted =
       preserveCompletion && sheet.status === "completed";
     return repository.saveRecalculation(sheet.id, {
@@ -305,32 +161,18 @@ function createLiveDataSheetService({
 
   async function applyRawMetrics(sheet, { rawMetrics, productName, snapshotId }) {
     const normalizedMetrics = normalizeMetrics(rawMetrics);
-    const predecessorId =
-      sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
-    const predecessor = predecessorId
-      ? await repository.getSheet(predecessorId)
-      : null;
-    const isContinuation =
-      Boolean(predecessorId) && predecessor?.status !== "not_started";
-    const forceContinuation =
-      (sheet.continuation_mode || sheet.continuationMode) === "manual_yes";
-    const predecessorReady =
-      !isContinuation || predecessor?.status === "completed";
-    const calculation = predecessorReady
-      ? calculateMetrics(
-          normalizedMetrics,
-          isContinuation ? predecessorMetricsForCalculation(predecessor) : null,
-          {
-            isContinuation,
-            durationMinutes: durationMinutes(sheet),
-            forceContinuation,
-          }
-        )
-      : {
-          metrics: {},
-          warnings: [],
-          waitingPredecessor: true,
-        };
+    const calculation = await calculateSheetResult({
+      repository,
+      sheet,
+      sourceMetrics: normalizedMetrics,
+      predecessorMetricsField: "normalized_metrics",
+      calculateMetrics,
+      buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
+        isContinuation,
+        durationMinutes: durationMinutes(sheet),
+        forceContinuation,
+      }),
+    });
     const updated = await repository.saveRecognition(sheet.id, {
       current_snapshot_id: snapshotId,
       product_name: productName || null,
@@ -390,7 +232,9 @@ function createLiveDataSheetService({
       for (const scheduleRow of scheduleRows) {
         let snapshot;
         try {
-          snapshot = scheduleSnapshot(scheduleRow);
+          snapshot = createScheduleSnapshot(scheduleRow, {
+            includeScheduleNotes: true,
+          });
         } catch (error) {
           issues.push({
             scheduleEntryId: Number(scheduleRow.id),
@@ -409,7 +253,9 @@ function createLiveDataSheetService({
           await repository.createFromSchedule(snapshot);
         } else if (
           !isScheduleContextOverridden(existing) &&
-          scheduleContextChanged(existing, snapshot)
+          scheduleContextChanged(existing, snapshot, {
+            compareScheduleNotes: true,
+          })
         ) {
           const updated = await repository.updateFromSchedule(
             existing.id,
@@ -626,7 +472,7 @@ module.exports = {
   hasLegacyCalculatedMetrics,
   isScheduleContextOverridden,
   scheduleContextChanged,
-  scheduleSnapshot,
+  scheduleSnapshot: createScheduleSnapshot,
   serializeSheet,
   sheetError,
 };
