@@ -1,15 +1,137 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { GripVertical, Pin, RotateCcw, Settings2 } from "lucide-react";
+
+const DEFAULT_COLUMN_WIDTH = 132;
+const STORAGE_PREFIX = "live-comparison.table";
+
+function toSortableValue(value) {
+  if (value === null || value === undefined || value === "") {
+    return { type: "empty", value: null };
+  }
+
+  const number = Number(value);
+  if (Number.isFinite(number)) {
+    return { type: "number", value: number };
+  }
+
+  if (typeof value === "string") {
+    const timestamp = Date.parse(value);
+    if (Number.isFinite(timestamp) && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+      return { type: "number", value: timestamp };
+    }
+    return { type: "text", value: value.toLowerCase() };
+  }
+
+  return { type: "text", value: String(value).toLowerCase() };
+}
 
 function sortRows(rows, sortKey, sortDirection) {
   if (!sortKey) return rows;
   return [...rows].sort((a, b) => {
-    const av = a[sortKey];
-    const bv = b[sortKey];
-    if (!Number.isFinite(av) && !Number.isFinite(bv)) return 0;
-    if (!Number.isFinite(av)) return 1;
-    if (!Number.isFinite(bv)) return -1;
-    return sortDirection === "asc" ? av - bv : bv - av;
+    const av = toSortableValue(a[sortKey]);
+    const bv = toSortableValue(b[sortKey]);
+    if (av.type === "empty" && bv.type === "empty") return 0;
+    if (av.type === "empty") return 1;
+    if (bv.type === "empty") return -1;
+    if (av.type === "number" && bv.type === "number") {
+      return sortDirection === "asc" ? av.value - bv.value : bv.value - av.value;
+    }
+    const result = String(av.value).localeCompare(String(bv.value), "zh-CN");
+    return sortDirection === "asc" ? result : -result;
   });
+}
+
+function isColumnFixedByDefault(col) {
+  return col.fixed === true || col.fixed === "left";
+}
+
+function getColumnWidth(col) {
+  if (Number.isFinite(col.width)) return Number(col.width);
+  if (typeof col.width === "string") {
+    const parsed = Number.parseInt(col.width, 10);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return DEFAULT_COLUMN_WIDTH;
+}
+
+function createDefaultState(columns) {
+  return {
+    order: columns.map((col) => col.key),
+    hidden: columns.filter((col) => col.defaultHidden).map((col) => col.key),
+    fixed: columns.filter(isColumnFixedByDefault).map((col) => col.key),
+  };
+}
+
+function mergeColumnState(rawState, columns) {
+  const defaults = createDefaultState(columns);
+  const keys = new Set(columns.map((col) => col.key));
+  const rawOrder = Array.isArray(rawState?.order) ? rawState.order : defaults.order;
+  const rawHidden = Array.isArray(rawState?.hidden) ? rawState.hidden : defaults.hidden;
+  const rawFixed = Array.isArray(rawState?.fixed) ? rawState.fixed : defaults.fixed;
+  const ordered = rawOrder.filter((key) => keys.has(key));
+  for (const key of defaults.order) {
+    if (!ordered.includes(key)) ordered.push(key);
+  }
+  return {
+    order: ordered,
+    hidden: rawHidden.filter((key) => keys.has(key)),
+    fixed: rawFixed.filter((key) => keys.has(key)),
+  };
+}
+
+function readColumnState(storageKey, columns) {
+  if (!storageKey || typeof window === "undefined") {
+    return createDefaultState(columns);
+  }
+  try {
+    const saved = window.localStorage.getItem(storageKey);
+    return mergeColumnState(saved ? JSON.parse(saved) : null, columns);
+  } catch {
+    return createDefaultState(columns);
+  }
+}
+
+function moveKey(order, sourceKey, targetKey) {
+  if (!sourceKey || !targetKey || sourceKey === targetKey) return order;
+  const next = order.filter((key) => key !== sourceKey);
+  const targetIndex = next.indexOf(targetKey);
+  if (targetIndex === -1) return order;
+  next.splice(targetIndex, 0, sourceKey);
+  return next;
+}
+
+function buildDisplayColumns(columns, columnState) {
+  const map = new Map(columns.map((col) => [col.key, col]));
+  const hidden = new Set(columnState.hidden);
+  const fixed = new Set(columnState.fixed);
+  const ordered = columnState.order
+    .map((key) => map.get(key))
+    .filter((col) => col && !hidden.has(col.key));
+  return [
+    ...ordered.filter((col) => fixed.has(col.key)),
+    ...ordered.filter((col) => !fixed.has(col.key)),
+  ];
+}
+
+function buildStickyOffsets(displayColumns, fixedKeys) {
+  const offsets = new Map();
+  let left = 0;
+  for (const col of displayColumns) {
+    if (!fixedKeys.has(col.key)) continue;
+    offsets.set(col.key, left);
+    left += getColumnWidth(col);
+  }
+  return offsets;
+}
+
+function alignmentClass(col) {
+  if (col.align === "right") return "text-right";
+  if (col.align === "center") return "text-center";
+  return "text-left";
+}
+
+function storageKeyFor(tableId) {
+  return tableId ? `${STORAGE_PREFIX}.${tableId}` : "";
 }
 
 export default function DataTable({
@@ -19,11 +141,137 @@ export default function DataTable({
   sortDirection,
   onSort,
   emptyText = "暂无数据",
+  tableId = "",
+  enableColumnSettings,
 }) {
+  const storageKey = storageKeyFor(tableId);
+  const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
+  const columnsSignature = columns.map((col) => col.key).join("|");
+  const dragKeyRef = useRef("");
+  const ignoreSortClickRef = useRef(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dragOverKey, setDragOverKey] = useState("");
+  const [columnState, setColumnState] = useState(() =>
+    readColumnState(storageKey, columns)
+  );
+
+  useEffect(() => {
+    setColumnState((prev) => mergeColumnState(prev, columns));
+  }, [columnsSignature]);
+
+  useEffect(() => {
+    if (!storageKey || typeof window === "undefined") return;
+    window.localStorage.setItem(storageKey, JSON.stringify(columnState));
+  }, [storageKey, columnState]);
+
   const sortedRows = useMemo(
     () => sortRows(rows, sortKey, sortDirection),
     [rows, sortKey, sortDirection]
   );
+
+  const orderedColumns = useMemo(() => {
+    const map = new Map(columns.map((col) => [col.key, col]));
+    return columnState.order.map((key) => map.get(key)).filter(Boolean);
+  }, [columns, columnState.order]);
+
+  const displayColumns = useMemo(
+    () => buildDisplayColumns(columns, columnState),
+    [columns, columnState]
+  );
+  const fixedKeys = useMemo(() => new Set(columnState.fixed), [columnState.fixed]);
+  const stickyOffsets = useMemo(
+    () => buildStickyOffsets(displayColumns, fixedKeys),
+    [displayColumns, fixedKeys]
+  );
+  const fixedDisplayColumns = displayColumns.filter((col) => fixedKeys.has(col.key));
+  const lastFixedKey = fixedDisplayColumns[fixedDisplayColumns.length - 1]?.key;
+  const tableMinWidth = Math.max(
+    640,
+    displayColumns.reduce((sum, col) => sum + getColumnWidth(col), 0)
+  );
+
+  function resetColumns() {
+    setColumnState(createDefaultState(columns));
+  }
+
+  function reorderColumn(sourceKey, targetKey) {
+    setColumnState((prev) => ({
+      ...prev,
+      order: moveKey(prev.order, sourceKey, targetKey),
+    }));
+  }
+
+  function toggleHidden(key) {
+    setColumnState((prev) => {
+      const hidden = new Set(prev.hidden);
+      if (hidden.has(key)) hidden.delete(key);
+      else hidden.add(key);
+      return { ...prev, hidden: [...hidden] };
+    });
+  }
+
+  function toggleFixed(key) {
+    setColumnState((prev) => {
+      const fixed = new Set(prev.fixed);
+      if (fixed.has(key)) fixed.delete(key);
+      else fixed.add(key);
+      return { ...prev, fixed: [...fixed] };
+    });
+  }
+
+  function handleDragStart(event, key) {
+    dragKeyRef.current = key;
+    ignoreSortClickRef.current = true;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", key);
+  }
+
+  function handleDragOver(event, key) {
+    event.preventDefault();
+    setDragOverKey(key);
+  }
+
+  function handleDrop(event, targetKey) {
+    event.preventDefault();
+    const sourceKey =
+      event.dataTransfer.getData("text/plain") || dragKeyRef.current;
+    reorderColumn(sourceKey, targetKey);
+    setDragOverKey("");
+    dragKeyRef.current = "";
+    window.setTimeout(() => {
+      ignoreSortClickRef.current = false;
+    }, 0);
+  }
+
+  function handleDragEnd() {
+    setDragOverKey("");
+    dragKeyRef.current = "";
+    window.setTimeout(() => {
+      ignoreSortClickRef.current = false;
+    }, 0);
+  }
+
+  function cellStyle(col, isFixed) {
+    const width = getColumnWidth(col);
+    const style = {
+      minWidth: `${width}px`,
+      width: `${width}px`,
+      maxWidth: `${width}px`,
+    };
+    if (isFixed) {
+      style.position = "sticky";
+      style.left = `${stickyOffsets.get(col.key) || 0}px`;
+    }
+    return style;
+  }
+
+  function fixedCellClass(col, isHeader) {
+    if (!fixedKeys.has(col.key)) return "";
+    return [
+      isHeader ? "z-20 bg-ed-surface-soft" : "z-10 bg-ed-surface",
+      col.key === lastFixedKey ? "shadow-[8px_0_12px_-12px_rgba(15,23,42,0.55)]" : "",
+    ].join(" ");
+  }
 
   if (!rows.length) {
     return (
@@ -34,55 +282,177 @@ export default function DataTable({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-ed-border bg-ed-surface shadow-sm">
-      <table className="w-full min-w-[640px] text-sm">
-        <thead className="bg-ed-surface-soft">
-          <tr>
-            {columns.map((col) => {
-              const isSorted = sortKey === col.key;
-              const sortClass = isSorted
-                ? sortDirection === "asc"
-                  ? "sort-asc"
-                  : "sort-desc"
-                : "";
-              const canSort = Boolean(onSort) && col.sortable !== false;
-              return (
-                <th
-                  key={col.key}
-                  onClick={() => {
-                    if (canSort) onSort(col.key);
-                  }}
-                  className={[
-                    "whitespace-nowrap px-2 md:px-4 py-2 md:py-3 text-left text-xs font-semibold text-ed-ink-soft",
-                    canSort ? "sortable" : "",
-                    sortClass,
-                  ].join(" ")}
+    <div className="relative rounded-xl border border-ed-border bg-ed-surface shadow-sm">
+      {settingsEnabled ? (
+        <div className="relative flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2">
+          <div className="text-xs text-ed-muted">
+            已显示 {displayColumns.length} / {columns.length} 列
+          </div>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-medium text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            列设置
+          </button>
+          {settingsOpen ? (
+            <div className="absolute right-3 top-10 z-30 w-80 overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+              <div className="flex items-center justify-between border-b border-ed-border px-3 py-2">
+                <div>
+                  <div className="text-sm font-semibold text-ed-ink">列设置</div>
+                  <div className="text-xs text-ed-muted">拖拽字段调整顺序，图钉可固定左侧</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetColumns}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
                 >
-                  {col.label}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-ed-border">
-          {sortedRows.map((row, rowIndex) => (
-            <tr key={row.key ?? row.id ?? rowIndex} className="hover:bg-ed-surface-soft/50">
-              {columns.map((col) => {
-                const value = row[col.key];
-                const formatted = col.format ? col.format(value, row) : value ?? "—";
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  默认
+                </button>
+              </div>
+              <div className="max-h-80 overflow-y-auto p-2">
+                {orderedColumns.map((col) => {
+                  const hidden = columnState.hidden.includes(col.key);
+                  const fixed = columnState.fixed.includes(col.key);
+                  const hideable = col.hideable !== false;
+                  return (
+                    <div
+                      key={col.key}
+                      draggable
+                      onDragStart={(event) => handleDragStart(event, col.key)}
+                      onDragOver={(event) => handleDragOver(event, col.key)}
+                      onDragLeave={() => setDragOverKey("")}
+                      onDrop={(event) => handleDrop(event, col.key)}
+                      onDragEnd={handleDragEnd}
+                      className={[
+                        "flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
+                        dragOverKey === col.key
+                          ? "bg-blue-50 text-blue-700"
+                          : "hover:bg-ed-surface-soft",
+                      ].join(" ")}
+                    >
+                      <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-ed-muted" />
+                      <input
+                        type="checkbox"
+                        checked={!hidden}
+                        disabled={!hideable}
+                        onChange={() => {
+                          if (hideable) toggleHidden(col.key);
+                        }}
+                        className="h-3.5 w-3.5 rounded border-ed-border"
+                      />
+                      <span
+                        className={[
+                          "min-w-0 flex-1 truncate",
+                          hidden ? "text-ed-muted line-through" : "text-ed-ink-soft",
+                        ].join(" ")}
+                      >
+                        {col.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleFixed(col.key)}
+                        className={[
+                          "rounded-md p-1 transition-colors",
+                          fixed
+                            ? "bg-ed-ink text-white"
+                            : "text-ed-muted hover:bg-ed-surface hover:text-ed-ink",
+                        ].join(" ")}
+                        title={fixed ? "取消固定" : "固定在左侧"}
+                      >
+                        <Pin className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
+          <thead className="bg-ed-surface-soft">
+            <tr>
+              {displayColumns.map((col) => {
+                const isSorted = sortKey === col.key;
+                const sortClass = isSorted
+                  ? sortDirection === "asc"
+                    ? "sort-asc"
+                    : "sort-desc"
+                  : "";
+                const canSort = Boolean(onSort) && col.sortable !== false;
+                const canDrag = settingsEnabled && col.draggable !== false;
+                const isFixed = fixedKeys.has(col.key);
                 return (
-                  <td
+                  <th
                     key={col.key}
-                    className="whitespace-nowrap px-2 md:px-4 py-2 md:py-3 text-ed-ink font-mono"
+                    draggable={canDrag}
+                    onDragStart={(event) => handleDragStart(event, col.key)}
+                    onDragOver={(event) => handleDragOver(event, col.key)}
+                    onDragLeave={() => setDragOverKey("")}
+                    onDrop={(event) => handleDrop(event, col.key)}
+                    onDragEnd={handleDragEnd}
+                    onClick={() => {
+                      if (ignoreSortClickRef.current) return;
+                      if (canSort) onSort(col.key);
+                    }}
+                    className={[
+                      "whitespace-nowrap border-b border-ed-border px-3 py-2.5 text-xs font-semibold text-ed-ink-soft",
+                      alignmentClass(col),
+                      canSort ? "sortable cursor-pointer select-none" : "",
+                      canDrag ? "cursor-grab" : "",
+                      sortClass,
+                      dragOverKey === col.key ? "bg-blue-50 text-blue-700" : "",
+                      fixedCellClass(col, true),
+                    ].join(" ")}
+                    style={cellStyle(col, isFixed)}
                   >
-                    {formatted}
-                  </td>
+                    <span className="inline-flex items-center gap-1">
+                      {canDrag ? (
+                        <GripVertical className="h-3.5 w-3.5 text-ed-muted" />
+                      ) : null}
+                      {col.label}
+                    </span>
+                  </th>
                 );
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {sortedRows.map((row, rowIndex) => (
+              <tr
+                key={row.key ?? row.id ?? rowIndex}
+                className="group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50"
+              >
+                {displayColumns.map((col) => {
+                  const value = row[col.key];
+                  const formatted = col.format ? col.format(value, row) : value ?? "—";
+                  const isFixed = fixedKeys.has(col.key);
+                  return (
+                    <td
+                      key={col.key}
+                      className={[
+                        "whitespace-nowrap px-3 py-2.5 text-ed-ink",
+                        col.mono === false ? "" : "font-mono",
+                        alignmentClass(col),
+                        isFixed ? "group-hover:bg-ed-surface-soft" : "",
+                        fixedCellClass(col, false),
+                      ].join(" ")}
+                      style={cellStyle(col, isFixed)}
+                    >
+                      {formatted}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

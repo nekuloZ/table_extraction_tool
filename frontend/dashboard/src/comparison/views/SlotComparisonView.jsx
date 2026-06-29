@@ -17,7 +17,13 @@ function useSort(initialKey) {
 }
 
 function metricColumn(key, label, kind) {
-  return { key, label, format: (v) => formatMetric(v, kind) };
+  return {
+    key,
+    label,
+    align: "right",
+    width: 136,
+    format: (v) => formatMetric(v, kind),
+  };
 }
 
 export default function SlotComparisonView({ data, roomFilter }) {
@@ -34,12 +40,48 @@ export default function SlotComparisonView({ data, roomFilter }) {
   const [sort, handleSort] = useSort("qianchuanPaymentRoi");
 
   const columns = [
-    { key: "label", label: "主播 · 时段" },
-    { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
-    { key: "timeRange", label: "时间段" },
+    {
+      key: "hostName",
+      label: "主播",
+      fixed: true,
+      hideable: false,
+      mono: false,
+      width: 120,
+    },
+    {
+      key: "accountName",
+      label: "账号",
+      fixed: true,
+      mono: false,
+      width: 92,
+      format: (v) => v || "—",
+    },
+    {
+      key: "timeRange",
+      label: "时段",
+      fixed: true,
+      mono: false,
+      width: 150,
+    },
+    {
+      key: "label",
+      label: "原分组",
+      mono: false,
+      defaultHidden: true,
+      width: 180,
+    },
+    {
+      key: "sheetCount",
+      label: "场次",
+      align: "right",
+      width: 80,
+      format: (v) => formatMetric(v, "counter"),
+    },
     {
       key: "durationHours",
       label: "总时长",
+      align: "right",
+      width: 96,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
     metricColumn("gmv", "成交金额", "currency"),
@@ -71,6 +113,7 @@ export default function SlotComparisonView({ data, roomFilter }) {
           <Text className="text-xs text-ed-muted">{groups.length} 组</Text>
         </div>
         <DataTable
+          tableId="slot-comparison"
           columns={columns}
           rows={groups}
           sortKey={sort.key}

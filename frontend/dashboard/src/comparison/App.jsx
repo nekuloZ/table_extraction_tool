@@ -9,6 +9,7 @@ import {
   resolveDateRange,
 } from "./dataLoaders";
 import SingleMonthCalendar from "./components/SingleMonthCalendar";
+import MoreRangePanel from "./components/MoreRangePanel";
 import CombinedComparisonView from "./views/CombinedComparisonView";
 import HostDetailView from "./views/HostDetailView";
 
@@ -24,7 +25,15 @@ const ALL_RANGE_TYPES = [
   { id: "custom", label: "自定义" },
 ];
 
-const VISIBLE_TYPE_IDS = ["realtime", "last7", "custom"];
+const VISIBLE_TYPE_IDS = ["realtime", "last1Day", "last7", "custom"];
+const MORE_TYPE_IDS = [
+  "last30",
+  "last90",
+  "naturalDay",
+  "naturalWeek",
+  "naturalMonth",
+];
+const NATURAL_TYPE_IDS = ["naturalDay", "naturalWeek", "naturalMonth"];
 
 function getDefaultParams() {
   const today = shanghaiDate();
@@ -84,6 +93,9 @@ export default function App() {
   const cacheRef = useRef(cache);
   const [data, setData] = useState({ host: null, slot: null, detail: null });
   const [moreOpen, setMoreOpen] = useState(false);
+  const [morePanelType, setMorePanelType] = useState(
+    MORE_TYPE_IDS.includes(params.dateRangeType) ? params.dateRangeType : "naturalDay"
+  );
   const moreRef = useRef(null);
 
   useOutsideClick(moreRef, () => setMoreOpen(false));
@@ -91,6 +103,15 @@ export default function App() {
   useEffect(() => {
     cacheRef.current = cache;
   }, [cache]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    setMorePanelType(
+      MORE_TYPE_IDS.includes(params.dateRangeType)
+        ? params.dateRangeType
+        : "naturalDay"
+    );
+  }, [moreOpen, params.dateRangeType]);
 
   const cacheKey = useCallback((p, host = null) => JSON.stringify({ params: p, host }), []);
 
@@ -168,6 +189,29 @@ export default function App() {
     []
   );
 
+  const handleMoreTypeClick = useCallback(
+    (type) => {
+      if (NATURAL_TYPE_IDS.includes(type)) {
+        setMorePanelType(type);
+        return;
+      }
+      handleTypeChange(type);
+    },
+    [handleTypeChange]
+  );
+
+  const handleNaturalRangeSelect = useCallback((range) => {
+    setParams((prev) => ({
+      ...prev,
+      dateRangeType: range.type,
+      date: range.date,
+      startDate: range.startDate,
+      endDate: range.endDate,
+    }));
+    setCache(new Map());
+    setMoreOpen(false);
+  }, []);
+
   const handleRefresh = useCallback(() => {
     setCache(new Map());
     runAnalysis(params, detailHost);
@@ -189,8 +233,10 @@ export default function App() {
     VISIBLE_TYPE_IDS.includes(t.id)
   );
   const moreTypes = ALL_RANGE_TYPES.filter(
-    (t) => !VISIBLE_TYPE_IDS.includes(t.id)
+    (t) => MORE_TYPE_IDS.includes(t.id)
   );
+  const morePanelLabel =
+    ALL_RANGE_TYPES.find((type) => type.id === morePanelType)?.label || "自然日";
 
   return (
     <div className="flex flex-col min-h-0 h-full">
@@ -264,22 +310,45 @@ export default function App() {
                     />
                   </button>
                   {moreOpen && (
-                    <div className="absolute top-full left-0 mt-1.5 z-20 min-w-[120px] rounded-lg border border-ed-border bg-ed-surface shadow-lg py-1">
-                      {moreTypes.map((type) => (
-                        <button
-                          key={type.id}
-                          type="button"
-                          onClick={() => handleTypeChange(type.id)}
-                          className={[
-                            "w-full text-left px-3 py-1.5 text-sm transition-colors",
-                            params.dateRangeType === type.id
-                              ? "bg-ed-ink/10 text-ed-ink font-medium"
-                              : "text-ed-ink-soft hover:bg-ed-surface-soft",
-                          ].join(" ")}
-                        >
-                          {type.label}
-                        </button>
-                      ))}
+                    <div className="absolute top-full left-0 mt-1.5 z-20 overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+                      <div className="grid grid-cols-[104px_minmax(0,1fr)]">
+                        <div className="border-r border-ed-border bg-ed-surface-soft py-2">
+                          {moreTypes.map((type) => {
+                            const active = morePanelType === type.id;
+                            return (
+                              <button
+                                key={type.id}
+                                type="button"
+                                onClick={() => handleMoreTypeClick(type.id)}
+                                className={[
+                                  "relative w-full px-3 py-2 text-left text-sm transition-colors",
+                                  active
+                                    ? "bg-blue-50 text-blue-700 font-medium"
+                                    : "text-ed-ink-soft hover:bg-ed-surface hover:text-ed-ink",
+                                ].join(" ")}
+                              >
+                                {active ? (
+                                  <span className="absolute left-0 top-1/2 h-5 -translate-y-1/2 rounded-r-full border-l-4 border-emerald-300" />
+                                ) : null}
+                                {type.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="p-3">
+                          {NATURAL_TYPE_IDS.includes(morePanelType) ? (
+                            <MoreRangePanel
+                              type={morePanelType}
+                              selectedDate={params.date}
+                              onSelect={handleNaturalRangeSelect}
+                            />
+                          ) : (
+                            <div className="flex h-full min-h-[220px] w-[292px] items-center justify-center rounded-lg bg-ed-surface-soft px-6 text-center text-sm text-ed-muted">
+                              {morePanelLabel} 已选中；如果要选自然日、自然周或自然月，请点击左侧对应项。
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

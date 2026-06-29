@@ -17,7 +17,24 @@ function useSort(initialKey) {
 }
 
 function metricColumn(key, label, kind) {
-  return { key, label, format: (v) => formatMetric(v, kind) };
+  return {
+    key,
+    label,
+    align: "right",
+    width: 146,
+    format: (v) => formatMetric(v, kind),
+  };
+}
+
+function buildAccountCoverage(sheets) {
+  const accounts = [
+    ...new Set(
+      sheets
+        .map((sheet) => sheet.accountName || sheet.account_name)
+        .filter(Boolean)
+    ),
+  ];
+  return accounts.length ? accounts.join("、") : "—";
 }
 
 export default function HourlyComparisonView({ data, roomFilter }) {
@@ -28,17 +45,43 @@ export default function HourlyComparisonView({ data, roomFilter }) {
     if (roomFilter && roomFilter !== "全部") {
       all = all.filter((g) => g.roomName === roomFilter);
     }
-    return all;
+    return all.map((group) => ({
+      ...group,
+      accountCoverage: buildAccountCoverage(group.sheets || []),
+    }));
   }, [data, roomFilter]);
 
   const [sort, handleSort] = useSort("hourlyGmv");
 
   const columns = [
-    { key: "hostName", label: "主播" },
-    { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
+    {
+      key: "hostName",
+      label: "主播",
+      fixed: true,
+      hideable: false,
+      mono: false,
+      width: 120,
+    },
+    {
+      key: "accountCoverage",
+      label: "账号",
+      fixed: true,
+      mono: false,
+      sortable: false,
+      width: 108,
+    },
+    {
+      key: "sheetCount",
+      label: "场次",
+      align: "right",
+      width: 80,
+      format: (v) => formatMetric(v, "counter"),
+    },
     {
       key: "durationHours",
       label: "总时长",
+      align: "right",
+      width: 96,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
     metricColumn("hourlyGmv", "每小时 GMV", "currency"),
@@ -65,6 +108,7 @@ export default function HourlyComparisonView({ data, roomFilter }) {
           <Text className="text-xs text-ed-muted">{groups.length} 位主播</Text>
         </div>
         <DataTable
+          tableId="hourly-comparison"
           columns={columns}
           rows={groups}
           sortKey={sort.key}

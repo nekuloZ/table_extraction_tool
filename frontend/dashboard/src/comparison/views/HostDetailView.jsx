@@ -35,12 +35,12 @@ export default function HostDetailView({ hostName, data }) {
   }, [sessions]);
 
   const distColumns = [
-    { key: "label", label: "指标" },
-    { key: "max", label: "最高" },
-    { key: "min", label: "最低" },
-    { key: "std", label: "标准差" },
-    { key: "p50", label: "P50" },
-    { key: "p90", label: "P90" },
+    { key: "label", label: "指标", mono: false },
+    { key: "max", label: "最高", align: "right" },
+    { key: "min", label: "最低", align: "right" },
+    { key: "std", label: "标准差", align: "right" },
+    { key: "p50", label: "P50", align: "right" },
+    { key: "p90", label: "P90", align: "right" },
   ];
 
   const handleSort = (key) => {
@@ -52,48 +52,88 @@ export default function HostDetailView({ hostName, data }) {
   };
 
   const sessionColumns = [
-    { key: "businessDate", label: "日期" },
-    { key: "roomName", label: "直播间" },
-    { key: "accountName", label: "账号" },
-    { key: "timeRange", label: "时段" },
+    {
+      key: "businessDate",
+      label: "日期",
+      fixed: true,
+      hideable: false,
+      width: 116,
+    },
+    {
+      key: "roomName",
+      label: "直播间",
+      fixed: true,
+      mono: false,
+      width: 140,
+    },
+    {
+      key: "accountName",
+      label: "账号",
+      fixed: true,
+      mono: false,
+      width: 92,
+    },
+    {
+      key: "timeRange",
+      label: "时段",
+      fixed: true,
+      mono: false,
+      width: 150,
+    },
     {
       key: "durationHours",
       label: "时长",
+      align: "right",
+      width: 88,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
     {
       key: "liveRevenue",
       label: "GMV",
+      align: "right",
+      width: 132,
       format: (v) => formatMetric(v, "currency"),
     },
     {
       key: "qianchuanSpend",
       label: "千川消耗",
+      align: "right",
+      width: 132,
       format: (v) => formatMetric(v, "currency"),
     },
     {
       key: "paymentRoi",
       label: "支付 ROI",
+      align: "right",
+      width: 116,
       format: (v) => formatMetric(v, "multiple"),
     },
     {
       key: "returnRate",
       label: "退款率",
+      align: "right",
+      width: 108,
       format: (v) => formatMetric(v, "ratio"),
     },
     {
       key: "cumulativeViewers",
       label: "累计观看",
+      align: "right",
+      width: 120,
       format: (v) => formatMetric(v, "counter"),
     },
     {
       key: "dealPeople",
       label: "成交人数",
+      align: "right",
+      width: 112,
       format: (v) => formatMetric(v, "counter"),
     },
     {
       key: "gmvAverageOrderValue",
       label: "客单价",
+      align: "right",
+      width: 112,
       format: (v) => formatMetric(v, "currency"),
     },
   ];
@@ -168,6 +208,7 @@ export default function HostDetailView({ hostName, data }) {
           <Text className="text-xs text-ed-muted">{sessions.length} 场</Text>
         </div>
         <DataTable
+          tableId={`host-detail-sessions-${hostName || "unknown"}`}
           columns={sessionColumns}
           rows={sessions}
           sortKey={sort.key}

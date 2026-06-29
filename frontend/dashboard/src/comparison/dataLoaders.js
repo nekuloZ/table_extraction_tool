@@ -10,16 +10,32 @@ function getYesterday(date) {
   return addDays(date, -1);
 }
 
-function getNaturalWeekRange(date) {
+function getWeekRange(date) {
   const d = new Date(`${date}T12:00:00Z`);
   const day = d.getUTCDay(); // 0 = Sunday
   const daysSinceMonday = (day + 6) % 7; // Monday = 0, Sunday = 6
-  const monday = addDays(date, -daysSinceMonday - 7);
-  const sunday = addDays(date, -daysSinceMonday - 1);
+  const monday = addDays(date, -daysSinceMonday);
+  const sunday = addDays(date, 6 - daysSinceMonday);
   return { startDate: monday, endDate: sunday };
 }
 
-function getNaturalMonthRange(date) {
+function getPreviousNaturalWeekRange(date) {
+  const { startDate } = getWeekRange(date);
+  return { startDate: addDays(startDate, -7), endDate: addDays(startDate, -1) };
+}
+
+function getMonthRange(date) {
+  const d = new Date(`${date}T12:00:00Z`);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const start = new Date(Date.UTC(year, month - 1, 1))
+    .toISOString()
+    .slice(0, 10);
+  const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  return { startDate: start, endDate: end };
+}
+
+function getPreviousNaturalMonthRange(date) {
   const d = new Date(`${date}T12:00:00Z`);
   const year = d.getUTCFullYear();
   const month = d.getUTCMonth();
@@ -38,8 +54,11 @@ export function resolveDateRange(params) {
   if (type === "realtime") {
     return { startDate: date, endDate: date };
   }
-  if (type === "last1Day" || type === "naturalDay") {
+  if (type === "last1Day") {
     return { startDate: yesterday, endDate: yesterday };
+  }
+  if (type === "naturalDay") {
+    return { startDate: date, endDate: date };
   }
   if (type === "last7") {
     return { startDate: addDays(yesterday, -6), endDate: yesterday };
@@ -51,16 +70,16 @@ export function resolveDateRange(params) {
     return { startDate: addDays(yesterday, -89), endDate: yesterday };
   }
   if (type === "naturalWeek") {
-    return getNaturalWeekRange(date);
+    return getWeekRange(date);
   }
   if (type === "naturalMonth") {
-    return getNaturalMonthRange(date);
+    return getMonthRange(date);
   }
   if (type === "lastWeek") {
-    return getNaturalWeekRange(date);
+    return getPreviousNaturalWeekRange(date);
   }
   if (type === "lastMonth") {
-    return getNaturalMonthRange(date);
+    return getPreviousNaturalMonthRange(date);
   }
   return {
     startDate: params.startDate || date,

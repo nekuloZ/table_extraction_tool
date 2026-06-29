@@ -106,6 +106,23 @@ test("数据对比页支持表格视图", () => {
   assert.match(dataTableSource, /col\.format\(value, row\)/);
 });
 
+test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /STORAGE_PREFIX = "live-comparison\.table"/);
+  assert.match(dataTableSource, /localStorage\.setItem/);
+  assert.match(dataTableSource, /buildStickyOffsets/);
+  assert.match(dataTableSource, /position = "sticky"/);
+  assert.match(dataTableSource, /列设置/);
+  assert.match(dataTableSource, /GripVertical/);
+  assert.match(dataTableSource, /onDragStart/);
+  assert.match(dataTableSource, /onDrop/);
+  assert.match(dataTableSource, /toggleFixed/);
+});
+
 test("数据对比页接入后端 interpret 接口", () => {
   const apiSource = fs.readFileSync(path.join(srcDir, "api.js"), "utf8");
   assert.match(apiSource, /\/api\/live-comparison\/interpret/);
@@ -143,4 +160,90 @@ test("主播综合能力表压缩展示覆盖时段", () => {
   assert.match(hostSource, /· \$\{ranges\.length\}段/);
   assert.match(hostSource, /title=\{coverage\.detail\}/);
   assert.match(hostSource, /sortable: false/);
+});
+
+test("主播和时段表默认固定身份列并区分账号", () => {
+  const hostSource = fs.readFileSync(
+    path.join(srcDir, "views", "HostComparisonView.jsx"),
+    "utf8"
+  );
+  const slotSource = fs.readFileSync(
+    path.join(srcDir, "views", "SlotComparisonView.jsx"),
+    "utf8"
+  );
+  const hourlySource = fs.readFileSync(
+    path.join(srcDir, "views", "HourlyComparisonView.jsx"),
+    "utf8"
+  );
+  const detailSource = fs.readFileSync(
+    path.join(srcDir, "views", "HostDetailView.jsx"),
+    "utf8"
+  );
+
+  assert.match(hostSource, /accountCoverage/);
+  assert.match(hostSource, /tableId="host-comparison"/);
+  assert.match(slotSource, /key: "hostName"/);
+  assert.match(slotSource, /key: "accountName"/);
+  assert.match(slotSource, /key: "timeRange"/);
+  assert.match(slotSource, /tableId="slot-comparison"/);
+  assert.match(hourlySource, /accountCoverage/);
+  assert.match(hourlySource, /tableId="hourly-comparison"/);
+  assert.match(detailSource, /tableId=\{`host-detail-sessions-/);
+  assert.match(detailSource, /fixed: true/);
+});
+
+test("数据对比页以场次明细作为主工作台并用页签切换分析表", () => {
+  const combinedSource = fs.readFileSync(
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    "utf8"
+  );
+  const sessionSource = fs.readFileSync(
+    path.join(srcDir, "views", "SessionDetailComparisonView.jsx"),
+    "utf8"
+  );
+
+  assert.match(combinedSource, /const VIEW_TABS = \[/);
+  assert.match(combinedSource, /id: "sessions"/);
+  assert.match(combinedSource, /id: "hosts"/);
+  assert.match(combinedSource, /id: "slots"/);
+  assert.match(combinedSource, /id: "hourly"/);
+  assert.match(combinedSource, /<SessionDetailComparisonView groups=\{filteredHostGroups\}/);
+  assert.match(combinedSource, /setActiveView\("sessions"\)/);
+
+  assert.match(sessionSource, /一行对应一个数据单/);
+  assert.match(sessionSource, /tableId="session-detail-comparison"/);
+  assert.match(sessionSource, /key: "businessDate"/);
+  assert.match(sessionSource, /key: "hostName"/);
+  assert.match(sessionSource, /key: "accountName"/);
+  assert.match(sessionSource, /key: "timeRange"/);
+  assert.match(sessionSource, /exposureEntryRate/);
+  assert.match(sessionSource, /hourlyNetRevenue/);
+});
+
+test("数据对比页时间筛选把近1天放到主入口并保留自然周期面板", () => {
+  const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const panelSource = fs.readFileSync(
+    path.join(srcDir, "components", "MoreRangePanel.jsx"),
+    "utf8"
+  );
+  const dataLoaderSource = fs.readFileSync(
+    path.join(srcDir, "dataLoaders.js"),
+    "utf8"
+  );
+
+  assert.match(
+    appSource,
+    /const VISIBLE_TYPE_IDS = \["realtime", "last1Day", "last7", "custom"\]/
+  );
+  assert.match(
+    appSource,
+    /"last30",\s*"last90",\s*"naturalDay",\s*"naturalWeek",\s*"naturalMonth"/
+  );
+  assert.match(appSource, /MoreRangePanel/);
+  assert.match(panelSource, /DayPicker/);
+  assert.match(panelSource, /WeekPicker/);
+  assert.match(panelSource, /MonthPicker/);
+  assert.match(dataLoaderSource, /if \(type === "naturalDay"\) {\s*return \{ startDate: date, endDate: date \};\s*}/);
+  assert.match(dataLoaderSource, /return getWeekRange\(date\);/);
+  assert.match(dataLoaderSource, /return getMonthRange\(date\);/);
 });

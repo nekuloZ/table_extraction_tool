@@ -17,7 +17,13 @@ function useSort(initialKey) {
 }
 
 function metricColumn(key, label, kind) {
-  return { key, label, format: (v) => formatMetric(v, kind) };
+  return {
+    key,
+    label,
+    align: "right",
+    width: 136,
+    format: (v) => formatMetric(v, kind),
+  };
 }
 
 function formatMinutes(minutes) {
@@ -87,6 +93,17 @@ function TimeCoverage({ coverage }) {
   );
 }
 
+function buildAccountCoverage(sheets) {
+  const accounts = [
+    ...new Set(
+      sheets
+        .map((sheet) => sheet.accountName || sheet.account_name)
+        .filter(Boolean)
+    ),
+  ];
+  return accounts.length ? accounts.join("、") : "—";
+}
+
 export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
@@ -102,6 +119,7 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
     return groups.map((g) => ({
       ...g,
       key: g.key,
+      accountCoverage: buildAccountCoverage(g.sheets || []),
       timeCoverage: buildTimeCoverage(g.sheets || []),
     }));
   }, [groups]);
@@ -112,6 +130,10 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
     {
       key: "hostName",
       label: "主播",
+      fixed: true,
+      hideable: false,
+      mono: false,
+      width: 120,
       format: (v, row) => (
         <button
           type="button"
@@ -125,16 +147,35 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
         </button>
       ),
     },
-    { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
+    {
+      key: "accountCoverage",
+      label: "账号",
+      fixed: true,
+      mono: false,
+      sortable: false,
+      width: 108,
+    },
     {
       key: "timeCoverage",
       label: "覆盖时段",
+      fixed: true,
+      mono: false,
+      width: 188,
       sortable: false,
       format: (v) => <TimeCoverage coverage={v} />,
     },
     {
+      key: "sheetCount",
+      label: "场次",
+      align: "right",
+      width: 80,
+      format: (v) => formatMetric(v, "counter"),
+    },
+    {
       key: "durationHours",
       label: "总时长",
+      align: "right",
+      width: 96,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
     metricColumn("gmv", "成交金额", "currency"),
@@ -167,6 +208,7 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
           <Text className="text-xs text-ed-muted">{rows.length} 位主播</Text>
         </div>
         <DataTable
+          tableId="host-comparison"
           columns={columns}
           rows={rows}
           sortKey={sort.key}
