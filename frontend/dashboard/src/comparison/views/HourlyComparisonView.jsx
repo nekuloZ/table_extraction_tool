@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
-import { adaptInterpretGroup } from "../api";
+import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
 import DataTable from "../components/DataTable";
 
@@ -38,6 +38,60 @@ function buildAccountCoverage(sheets) {
   return accounts.length ? accounts.join("、") : "—";
 }
 
+function buildAccountStructure(sheets) {
+  const counts = new Map();
+  for (const sheet of sheets || []) {
+    const account = sheet.accountName || sheet.account_name || "未填写";
+    counts.set(account, (counts.get(account) || 0) + 1);
+  }
+  const preferred = ["大号", "小号"];
+  return [...counts.entries()]
+    .sort((a, b) => {
+      const ai = preferred.indexOf(a[0]);
+      const bi = preferred.indexOf(b[0]);
+      if (ai !== -1 || bi !== -1) {
+        return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+      }
+      return a[0].localeCompare(b[0], "zh-CN");
+    })
+    .map(([account, count]) => `${account} ${count}场`)
+    .join(" · ") || "—";
+}
+
+function buildSimpleCoverage(values) {
+  const items = [...new Set(values.filter(Boolean))];
+  if (!items.length) return "—";
+  if (items.length <= 2) return items.join("、");
+  return `${items[0]}等 ${items.length}项`;
+}
+
+function buildDateCoverage(sheets) {
+  const dates = [
+    ...new Set(
+      (sheets || [])
+        .map((sheet) => sheet.businessDate || sheet.business_date)
+        .filter(Boolean)
+    ),
+  ].sort();
+  if (!dates.length) return "—";
+  if (dates.length === 1) return dates[0];
+  return `${dates[0]} 至 ${dates[dates.length - 1]} · ${dates.length}天`;
+}
+
+function compareDetailRows(a, b) {
+  const dateCompare = String(b.businessDate || "").localeCompare(
+    String(a.businessDate || "")
+  );
+  if (dateCompare !== 0) return dateCompare;
+  return Number(a.startMinute || 0) - Number(b.startMinute || 0);
+}
+
+function buildDetailRows(group) {
+  return (group.sheets || [])
+    .map((sheet) => adaptSheetToComparisonRow(sheet, group.key))
+    .sort(compareDetailRows);
+}
+
 export default function HourlyComparisonView({ data, roomFilter }) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
@@ -46,10 +100,20 @@ export default function HourlyComparisonView({ data, roomFilter }) {
     if (roomFilter && roomFilter !== "全部") {
       all = all.filter((g) => g.roomName === roomFilter);
     }
-    return all.map((group) => ({
-      ...group,
-      accountCoverage: buildAccountCoverage(group.sheets || []),
-    }));
+    return all.map((group) => {
+      const detailRows = buildDetailRows(group);
+      return {
+        ...group,
+        accountCoverage: buildAccountCoverage(group.sheets || []),
+        accountStructure: buildAccountStructure(group.sheets || []),
+        businessDate: buildDateCoverage(group.sheets || []),
+        roomName: buildSimpleCoverage(
+          (group.sheets || []).map((sheet) => sheet.roomName || sheet.room_name)
+        ),
+        timeRange: buildSimpleCoverage(detailRows.map((row) => row.timeRange)),
+        detailRows,
+      };
+    });
   }, [data, roomFilter]);
 
   const [sort, handleSort] = useSort("hourlyGmv");
@@ -57,19 +121,40 @@ export default function HourlyComparisonView({ data, roomFilter }) {
   const columns = [
     {
       key: "hostName",
-      label: "主播",
+      label: "主播 / 单场",
       fixed: true,
       hideable: false,
       mono: false,
       width: 120,
     },
     {
-      key: "accountCoverage",
-      label: "账号",
+      key: "accountStructure",
+      label: "账号结构 / 账号",
       fixed: true,
       mono: false,
       sortable: false,
-      width: 108,
+      width: 148,
+    },
+    {
+      key: "businessDate",
+      label: "日期",
+      mono: false,
+      sortable: false,
+      width: 176,
+    },
+    {
+      key: "roomName",
+      label: "直播间",
+      mono: false,
+      sortable: false,
+      width: 132,
+    },
+    {
+      key: "timeRange",
+      label: "覆盖时段 / 时段",
+      mono: false,
+      sortable: false,
+      width: 176,
     },
     {
       key: "sheetCount",
@@ -104,7 +189,7 @@ export default function HourlyComparisonView({ data, roomFilter }) {
               每小时效率 · 单位时间产出判断
             </Title>
             <Text className="text-xs text-ed-muted mt-0.5">
-              按总时长平均后的每小时指标，排除直播时长差异后比较单位时间产出
+              父行看主播单位时间产出，展开查看每场直播的每小时效率
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">{groups.length} 位主播</Text>
@@ -116,6 +201,8 @@ export default function HourlyComparisonView({ data, roomFilter }) {
           sortKey={sort.key}
           sortDirection={sort.direction}
           onSort={handleSort}
+          getSubRows={(row) => row.detailRows || []}
+          getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
         />
       </Card>
     </div>

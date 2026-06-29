@@ -121,6 +121,9 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /onDragStart/);
   assert.match(dataTableSource, /onDrop/);
   assert.match(dataTableSource, /toggleFixed/);
+  assert.match(dataTableSource, /getSubRows/);
+  assert.match(dataTableSource, /expandedKeys/);
+  assert.match(dataTableSource, /展开单场明细/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -162,13 +165,9 @@ test("主播综合能力表压缩展示覆盖时段", () => {
   assert.match(hostSource, /sortable: false/);
 });
 
-test("主播和时段表默认固定身份列并区分账号", () => {
+test("主播和每小时效率表支持展开单场明细并默认展示字段", () => {
   const hostSource = fs.readFileSync(
     path.join(srcDir, "views", "HostComparisonView.jsx"),
-    "utf8"
-  );
-  const slotSource = fs.readFileSync(
-    path.join(srcDir, "views", "SlotComparisonView.jsx"),
     "utf8"
   );
   const hourlySource = fs.readFileSync(
@@ -180,22 +179,26 @@ test("主播和时段表默认固定身份列并区分账号", () => {
     "utf8"
   );
 
-  assert.match(hostSource, /accountCoverage/);
+  assert.match(hostSource, /accountStructure/);
+  assert.match(hostSource, /adaptSheetToComparisonRow/);
+  assert.match(hostSource, /getSubRows=\{\(row\) => row\.detailRows \|\| \[\]\}/);
   assert.match(hostSource, /tableId="host-comparison"/);
   assert.match(hostSource, /exposureEntryRate/);
-  assert.match(slotSource, /key: "hostName"/);
-  assert.match(slotSource, /key: "accountName"/);
-  assert.match(slotSource, /key: "timeRange"/);
-  assert.match(slotSource, /tableId="slot-comparison"/);
-  assert.match(slotSource, /exposureEntryRate/);
-  assert.match(hourlySource, /accountCoverage/);
+  assert.match(hostSource, /refundAmount/);
+  assert.doesNotMatch(hostSource, /defaultHidden/);
+
+  assert.match(hourlySource, /accountStructure/);
+  assert.match(hourlySource, /adaptSheetToComparisonRow/);
+  assert.match(hourlySource, /getSubRows=\{\(row\) => row\.detailRows \|\| \[\]\}/);
   assert.match(hourlySource, /tableId="hourly-comparison"/);
   assert.match(hourlySource, /exposureEntryRate/);
+  assert.doesNotMatch(hourlySource, /defaultHidden/);
+
   assert.match(detailSource, /tableId=\{`host-detail-sessions-/);
   assert.match(detailSource, /fixed: true/);
 });
 
-test("数据对比页聚焦三个分析表且不承载核对明细", () => {
+test("数据对比页聚焦两个可展开分析表且不承载核对明细", () => {
   const combinedSource = fs.readFileSync(
     path.join(srcDir, "views", "CombinedComparisonView.jsx"),
     "utf8"
@@ -210,11 +213,15 @@ test("数据对比页聚焦三个分析表且不承载核对明细", () => {
   assert.doesNotMatch(combinedSource, /activeView/);
   assert.doesNotMatch(combinedSource, /SessionDetailComparisonView/);
   assert.doesNotMatch(combinedSource, /场次明细/);
+  assert.doesNotMatch(combinedSource, /SlotComparisonView/);
   assert.match(combinedSource, /<HostComparisonView/);
-  assert.match(combinedSource, /<SlotComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
-  assert.match(combinedSource, /主播对比判断人效/);
+  assert.match(combinedSource, /主播表看综合人效并展开单场证据/);
   assert.ok(!fs.existsSync(sessionFile), "核对明细组件不应留在数据对比页");
+  assert.ok(
+    !fs.existsSync(path.join(srcDir, "views", "SlotComparisonView.jsx")),
+    "独立时段对比组件不应留在数据对比页"
+  );
 });
 
 test("数据对比页时间筛选把近1天放到主入口并保留自然周期面板", () => {

@@ -4,7 +4,6 @@ import { ChevronDown } from "lucide-react";
 import { shanghaiDate } from "./utils";
 import {
   loadHostComparisonData,
-  loadSlotComparisonData,
   loadHostDetailData,
   resolveDateRange,
 } from "./dataLoaders";
@@ -91,7 +90,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [cache, setCache] = useState(new Map());
   const cacheRef = useRef(cache);
-  const [data, setData] = useState({ host: null, slot: null, detail: null });
+  const [data, setData] = useState({ host: null, detail: null });
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePanelType, setMorePanelType] = useState(
     MORE_TYPE_IDS.includes(params.dateRangeType) ? params.dateRangeType : "naturalDay"
@@ -137,14 +136,11 @@ export default function App() {
           if (cacheRef.current.has(key)) {
             comparison = cacheRef.current.get(key);
           } else {
-            const [host, slot] = await Promise.all([
-              loadHostComparisonData(p),
-              loadSlotComparisonData(p),
-            ]);
-            comparison = { host, slot };
+            const host = await loadHostComparisonData(p);
+            comparison = { host };
             setCache((prev) => new Map(prev).set(key, comparison));
           }
-          setData((prev) => ({ ...prev, host: comparison.host, slot: comparison.slot }));
+          setData((prev) => ({ ...prev, host: comparison.host }));
         }
         setError("");
       } catch (err) {
@@ -406,10 +402,9 @@ export default function App() {
           {detailHost && data.detail ? (
             <HostDetailView hostName={detailHost} data={data.detail} params={params} />
           ) : null}
-          {!detailHost && data.host && data.slot ? (
+          {!detailHost && data.host ? (
             <CombinedComparisonView
               hostData={data.host}
-              slotData={data.slot}
               onSelectHost={handleSelectHost}
             />
           ) : null}

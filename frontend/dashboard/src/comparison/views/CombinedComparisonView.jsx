@@ -4,7 +4,6 @@ import { adaptInterpretGroup } from "../api";
 import { metricValue } from "../metrics";
 import AccountSummary from "../components/AccountSummary";
 import HostComparisonView from "./HostComparisonView";
-import SlotComparisonView from "./SlotComparisonView";
 import HourlyComparisonView from "./HourlyComparisonView";
 
 function safeSum(values) {
@@ -19,7 +18,7 @@ function firstMetricValue(metrics, ...keys) {
   return null;
 }
 
-export default function CombinedComparisonView({ hostData, slotData, onSelectHost }) {
+export default function CombinedComparisonView({ hostData, onSelectHost }) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
 
   const hostGroups = useMemo(
@@ -179,7 +178,7 @@ export default function CombinedComparisonView({ hostData, slotData, onSelectHos
             分析表
           </Title>
           <Text className="text-xs text-ed-muted mt-0.5">
-            主播对比判断人效，时段对比判断排班，每小时效率判断单位时间产出。数据核对请在直播数据单完成。
+            主播表看综合人效并展开单场证据；每小时表看单位时间产出。账号、时段和直播间影响在单场明细中保留。
           </Text>
         </div>
 
@@ -188,7 +187,6 @@ export default function CombinedComparisonView({ hostData, slotData, onSelectHos
           roomFilter={safeActiveRoom}
           onSelectHost={onSelectHost}
         />
-        <SlotComparisonView data={slotData} roomFilter={safeActiveRoom} />
         <HourlyComparisonView data={hostData} roomFilter={safeActiveRoom} />
       </section>
     </div>

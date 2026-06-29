@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GripVertical, Pin, RotateCcw, Settings2 } from "lucide-react";
+import { ChevronRight, GripVertical, Pin, RotateCcw, Settings2 } from "lucide-react";
 
 const DEFAULT_COLUMN_WIDTH = 132;
 const STORAGE_PREFIX = "live-comparison.table";
@@ -143,6 +143,8 @@ export default function DataTable({
   emptyText = "暂无数据",
   tableId = "",
   enableColumnSettings,
+  getSubRows,
+  getRowClassName,
 }) {
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
@@ -151,6 +153,7 @@ export default function DataTable({
   const ignoreSortClickRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragOverKey, setDragOverKey] = useState("");
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
   const [columnState, setColumnState] = useState(() =>
     readColumnState(storageKey, columns)
   );
@@ -168,6 +171,44 @@ export default function DataTable({
     () => sortRows(rows, sortKey, sortDirection),
     [rows, sortKey, sortDirection]
   );
+  const renderRows = useMemo(() => {
+    if (!getSubRows) {
+      return sortedRows.map((row, rowIndex) => ({
+        row,
+        rowIndex,
+        depth: 0,
+        hasSubRows: false,
+        expanded: false,
+        rowKey: row.key ?? row.id ?? rowIndex,
+      }));
+    }
+
+    return sortedRows.flatMap((row, rowIndex) => {
+      const rowKey = row.key ?? row.id ?? rowIndex;
+      const subRows = getSubRows(row) || [];
+      const expanded = expandedKeys.has(String(rowKey));
+      const parent = {
+        row,
+        rowIndex,
+        depth: 0,
+        hasSubRows: subRows.length > 0,
+        expanded,
+        rowKey,
+      };
+      if (!expanded) return [parent];
+      return [
+        parent,
+        ...subRows.map((subRow, subIndex) => ({
+          row: subRow,
+          rowIndex: `${rowIndex}-${subIndex}`,
+          depth: 1,
+          hasSubRows: false,
+          expanded: false,
+          rowKey: subRow.key ?? subRow.id ?? `${rowKey}-${subIndex}`,
+        })),
+      ];
+    });
+  }, [expandedKeys, getSubRows, sortedRows]);
 
   const orderedColumns = useMemo(() => {
     const map = new Map(columns.map((col) => [col.key, col]));
@@ -216,6 +257,16 @@ export default function DataTable({
       if (fixed.has(key)) fixed.delete(key);
       else fixed.add(key);
       return { ...prev, fixed: [...fixed] };
+    });
+  }
+
+  function toggleExpanded(rowKey) {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      const key = String(rowKey);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
     });
   }
 
@@ -423,15 +474,27 @@ export default function DataTable({
             </tr>
           </thead>
           <tbody>
-            {sortedRows.map((row, rowIndex) => (
+            {renderRows.map((entry) => {
+              const row = entry.row;
+              const rowIndex = entry.rowIndex;
+              const rowClassName =
+                typeof getRowClassName === "function"
+                  ? getRowClassName(row, entry)
+                  : "";
+              return (
               <tr
-                key={row.key ?? row.id ?? rowIndex}
-                className="group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50"
+                key={entry.rowKey}
+                className={[
+                  "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
+                  entry.depth > 0 ? "bg-ed-surface-soft/35 text-sm" : "",
+                  rowClassName,
+                ].join(" ")}
               >
-                {displayColumns.map((col) => {
+                {displayColumns.map((col, colIndex) => {
                   const value = row[col.key];
                   const formatted = col.format ? col.format(value, row) : value ?? "—";
                   const isFixed = fixedKeys.has(col.key);
+                  const isFirstColumn = colIndex === 0;
                   return (
                     <td
                       key={col.key}
@@ -444,12 +507,46 @@ export default function DataTable({
                       ].join(" ")}
                       style={cellStyle(col, isFixed)}
                     >
-                      {formatted}
+                      <span
+                        className={[
+                          "inline-flex min-w-0 items-center gap-1.5",
+                          alignmentClass(col) === "text-right"
+                            ? "justify-end"
+                            : alignmentClass(col) === "text-center"
+                            ? "justify-center"
+                            : "justify-start",
+                          isFirstColumn ? "w-full" : "",
+                        ].join(" ")}
+                      >
+                        {isFirstColumn && entry.hasSubRows ? (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleExpanded(entry.rowKey);
+                            }}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-ed-muted hover:bg-ed-surface hover:text-ed-ink"
+                            title={entry.expanded ? "收起单场明细" : "展开单场明细"}
+                          >
+                            <ChevronRight
+                              className={[
+                                "h-3.5 w-3.5 transition-transform",
+                                entry.expanded ? "rotate-90" : "",
+                              ].join(" ")}
+                            />
+                          </button>
+                        ) : null}
+                        {isFirstColumn && entry.depth > 0 ? (
+                          <span className="inline-block h-px w-5 shrink-0 bg-ed-border" />
+                        ) : null}
+                        <span className="min-w-0 truncate">{formatted}</span>
+                      </span>
                     </td>
                   );
                 })}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

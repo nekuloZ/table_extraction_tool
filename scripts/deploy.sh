@@ -77,69 +77,68 @@ npm test
 
 mkdir -p .runtime
 git archive --format=tar --output ".runtime/table-extraction-$commit.tar" HEAD
-
-# 上传
-echo "上传发布包到 VPS..."
-scp -i "$DEPLOY_KEY" ".runtime/table-extraction-$commit.tar" "$VPS_USER@$VPS_HOST:/tmp/"
-
-# 远程部署
-ssh -i "$DEPLOY_KEY" "$VPS_USER@$VPS_HOST" "
+remote_script=".runtime/table-extraction-deploy-$commit.sh"
+cat > "$remote_script" <<'REMOTE'
+#!/usr/bin/env bash
 set -euo pipefail
 
-version='$new_version'
-commit='$commit'
-full_commit='$full_commit'
-archive=/tmp/table-extraction-\$commit.tar
-release=/opt/table-extraction-releases/\$commit
-manifest=/opt/table-extraction-releases/manifest.json
-project='$PROJECT'
-port='$VPS_PORT'
+version="$1"
+commit="$2"
+full_commit="$3"
+project="$4"
+port="$5"
 
-sudo test -f \"\$archive\"
+archive="/tmp/table-extraction-$commit.tar"
+release="/opt/table-extraction-releases/$commit"
+manifest="/opt/table-extraction-releases/manifest.json"
+
+sudo test -f "$archive"
 sudo test -s /opt/table-extraction-shared/.env
-sudo test ! -e \"\$release\"
+sudo test ! -e "$release"
 
 # 备份数据库
-sudo bash -c '
-  set -a
-  source /opt/table-extraction-shared/.env
-  set +a
-  stamp=\$(date +%Y%m%d-%H%M%S)
-  backup=/opt/table-extraction-backups/database-\$stamp.sql.gz
-  docker exec \$project-db-1 pg_dump -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" | gzip >\"\$backup\"
-  chmod 600 \"\$backup\"
-  gzip -t \"\$backup\"
-  test \"\$(stat -c %s \"\$backup\")\" -gt 1024
-  echo \"数据库备份: \$backup\"
-'
+sudo bash -s "$project" <<'DB'
+set -euo pipefail
+project="$1"
+set -a
+source /opt/table-extraction-shared/.env
+set +a
+stamp=$(date +%Y%m%d-%H%M%S)
+backup="/opt/table-extraction-backups/database-$stamp.sql.gz"
+docker exec "${project}-db-1" pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip >"$backup"
+chmod 600 "$backup"
+gzip -t "$backup"
+test "$(stat -c %s "$backup")" -gt 1024
+echo "数据库备份: $backup"
+DB
 
 # 解压 release
-sudo install -d -m 755 \"\$release\"
-sudo tar -xf \"\$archive\" -C \"\$release\"
-sudo install -m 600 -o root -g root /opt/table-extraction-shared/.env \"\$release/.env\"
+sudo install -d -m 755 "$release"
+sudo tar -xf "$archive" -C "$release"
+sudo install -m 600 -o root -g root /opt/table-extraction-shared/.env "$release/.env"
 
 # 写入版本信息
-sudo tee \"\$release/VERSION.deploy\" >/dev/null <<<\"\$version\"
+printf '%s\n' "$version" | sudo tee "$release/VERSION.deploy" >/dev/null
 
 # 构建并启动
-sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" config >/dev/null
-sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" build app
-sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" up -d --no-deps app
+sudo docker compose -p "$project" -f "$release/compose.yaml" config >/dev/null
+sudo docker compose -p "$project" -f "$release/compose.yaml" build app
+sudo docker compose -p "$project" -f "$release/compose.yaml" up -d --no-deps app
 
 # 健康检查
-for i in \$(seq 1 30); do
-  if curl -fsS http://127.0.0.1:\$port/health; then
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$port/health"; then
     break
   fi
   sleep 2
 done
 
 # 切换当前版本软链接
-sudo ln -sfn \"\$release\" /opt/table-extraction-current
+sudo ln -sfn "$release" /opt/table-extraction-current
 
 # 更新 manifest
-previous_version=\$(test -f \"\$manifest\" && sudo python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"current\",{}).get(\"version\",\"null\"))' <\"\$manifest\" || echo 'null')
-sudo python3 - "\$manifest" "\$version" "\$commit" "\$full_commit" "\$release" "\$previous_version" <<'PY'
+previous_version="$(test -f "$manifest" && sudo python3 -c 'import json,sys; print(json.load(sys.stdin).get("current",{}).get("version","null"))' <"$manifest" || echo 'null')"
+sudo python3 - "$manifest" "$version" "$commit" "$full_commit" "$release" "$previous_version" <<'PY'
 import json, sys, datetime
 manifest, version, commit, full_commit, release, previous_version = sys.argv[1:7]
 
@@ -153,15 +152,12 @@ entry = {
 }
 
 try:
-    with open(manifest, "r") as f:
+    with open(manifest, "r", encoding="utf-8") as f:
         data = json.load(f)
 except FileNotFoundError:
     data = {"current": None, "history": []}
 
-# 如果当前版本已经存在历史中，先移除
 history = [h for h in data.get("history", []) if h.get("version") != version]
-
-# 把 current 移入 history（如果存在且不是同一版本）
 current = data.get("current")
 if current and current.get("version") != version:
     history.insert(0, current)
@@ -169,21 +165,31 @@ if current and current.get("version") != version:
 data["current"] = entry
 data["history"] = history
 
-with open(manifest, "w") as f:
+with open(manifest, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2, ensure_ascii=False)
 
 import os
 os.chmod(manifest, 0o644)
 PY
 
-# 清理上传的临时包
-rm -f \"\$archive\"
+# 清理上传的临时包和远程脚本
+rm -f "$archive" "/tmp/table-extraction-deploy-$commit.sh"
 
-echo \"部署成功: version=\$version commit=\$commit\"
-sudo docker compose -p \"\$project\" -f \"\$release/compose.yaml\" ps
-"
+echo "部署成功: version=$version commit=$commit"
+sudo docker compose -p "$project" -f "$release/compose.yaml" ps
+REMOTE
+
+# 上传
+echo "上传发布包到 VPS..."
+scp -i "$DEPLOY_KEY" ".runtime/table-extraction-$commit.tar" "$VPS_USER@$VPS_HOST:/tmp/"
+scp -i "$DEPLOY_KEY" "$remote_script" "$VPS_USER@$VPS_HOST:/tmp/table-extraction-deploy-$commit.sh"
+
+# 远程部署
+ssh -i "$DEPLOY_KEY" "$VPS_USER@$VPS_HOST" \
+  "bash /tmp/table-extraction-deploy-$commit.sh '$new_version' '$commit' '$full_commit' '$PROJECT' '$VPS_PORT'"
 
 rm -f ".runtime/table-extraction-$commit.tar"
+rm -f "$remote_script"
 
 echo "本地发布包已清理"
 echo "生产地址: http://$VPS_HOST:$VPS_PORT"

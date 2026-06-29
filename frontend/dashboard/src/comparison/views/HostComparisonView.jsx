@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
-import { adaptInterpretGroup } from "../api";
+import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
 import DataTable from "../components/DataTable";
 
@@ -84,6 +84,7 @@ function buildTimeCoverage(sheets) {
 
 function TimeCoverage({ coverage }) {
   if (!coverage || coverage === "—") return "—";
+  if (typeof coverage === "string") return coverage;
   return (
     <span
       className="inline-block max-w-[14rem] truncate align-bottom"
@@ -105,6 +106,60 @@ function buildAccountCoverage(sheets) {
   return accounts.length ? accounts.join("、") : "—";
 }
 
+function buildAccountStructure(sheets) {
+  const counts = new Map();
+  for (const sheet of sheets || []) {
+    const account = sheet.accountName || sheet.account_name || "未填写";
+    counts.set(account, (counts.get(account) || 0) + 1);
+  }
+  const preferred = ["大号", "小号"];
+  return [...counts.entries()]
+    .sort((a, b) => {
+      const ai = preferred.indexOf(a[0]);
+      const bi = preferred.indexOf(b[0]);
+      if (ai !== -1 || bi !== -1) {
+        return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+      }
+      return a[0].localeCompare(b[0], "zh-CN");
+    })
+    .map(([account, count]) => `${account} ${count}场`)
+    .join(" · ") || "—";
+}
+
+function buildSimpleCoverage(values) {
+  const items = [...new Set(values.filter(Boolean))];
+  if (!items.length) return "—";
+  if (items.length <= 2) return items.join("、");
+  return `${items[0]}等 ${items.length}项`;
+}
+
+function buildDateCoverage(sheets) {
+  const dates = [
+    ...new Set(
+      (sheets || [])
+        .map((sheet) => sheet.businessDate || sheet.business_date)
+        .filter(Boolean)
+    ),
+  ].sort();
+  if (!dates.length) return "—";
+  if (dates.length === 1) return dates[0];
+  return `${dates[0]} 至 ${dates[dates.length - 1]} · ${dates.length}天`;
+}
+
+function compareDetailRows(a, b) {
+  const dateCompare = String(b.businessDate || "").localeCompare(
+    String(a.businessDate || "")
+  );
+  if (dateCompare !== 0) return dateCompare;
+  return Number(a.startMinute || 0) - Number(b.startMinute || 0);
+}
+
+function buildDetailRows(group) {
+  return (group.sheets || [])
+    .map((sheet) => adaptSheetToComparisonRow(sheet, group.key))
+    .sort(compareDetailRows);
+}
+
 export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
@@ -121,7 +176,13 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
       ...g,
       key: g.key,
       accountCoverage: buildAccountCoverage(g.sheets || []),
-      timeCoverage: buildTimeCoverage(g.sheets || []),
+      accountStructure: buildAccountStructure(g.sheets || []),
+      businessDate: buildDateCoverage(g.sheets || []),
+      roomName: buildSimpleCoverage(
+        (g.sheets || []).map((sheet) => sheet.roomName || sheet.room_name)
+      ),
+      timeRange: buildTimeCoverage(g.sheets || []),
+      detailRows: buildDetailRows(g),
     }));
   }, [groups]);
 
@@ -130,36 +191,52 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
   const columns = [
     {
       key: "hostName",
-      label: "主播",
+      label: "主播 / 单场",
       fixed: true,
       hideable: false,
       mono: false,
       width: 120,
-      format: (v, row) => (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectHost?.(v);
-          }}
-          className="font-medium text-ed-primary hover:underline"
-        >
-          {v || "—"}
-        </button>
-      ),
+      format: (v, row) =>
+        row.isDetailRow ? (
+          <span className="text-ed-ink-soft">{v || "—"}</span>
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectHost?.(v);
+            }}
+            className="font-medium text-ed-primary hover:underline"
+          >
+            {v || "—"}
+          </button>
+        ),
     },
     {
-      key: "accountCoverage",
-      label: "账号",
+      key: "accountStructure",
+      label: "账号结构 / 账号",
       fixed: true,
       mono: false,
       sortable: false,
-      width: 108,
+      width: 148,
     },
     {
-      key: "timeCoverage",
-      label: "覆盖时段",
-      fixed: true,
+      key: "businessDate",
+      label: "日期",
+      mono: false,
+      width: 176,
+      sortable: false,
+    },
+    {
+      key: "roomName",
+      label: "直播间",
+      mono: false,
+      width: 132,
+      sortable: false,
+    },
+    {
+      key: "timeRange",
+      label: "覆盖时段 / 时段",
       mono: false,
       width: 188,
       sortable: false,
@@ -190,10 +267,11 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
     metricColumn("dealPeople", "成交人数", "counter"),
     metricColumn("cumulativeViewers", "累计观看", "counter"),
     metricColumn("exposureCount", "曝光次数", "counter"),
+    metricColumn("refundAmount", "退款金额", "currency"),
     metricColumn("returnRate", "退款率", "ratio"),
-    metricColumn("gpm", "千次观看成交", "currency", { defaultHidden: true }),
-    metricColumn("cpm", "千次曝光成本", "currency", { defaultHidden: true }),
-    metricColumn("dealItems", "成交件数", "counter", { defaultHidden: true }),
+    metricColumn("gpm", "千次观看成交", "currency"),
+    metricColumn("cpm", "千次曝光成本", "currency"),
+    metricColumn("dealItems", "成交件数", "counter"),
   ];
 
   return (
@@ -205,7 +283,7 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
               主播对比 · 人效判断
             </Title>
             <Text className="text-xs text-ed-muted mt-0.5">
-              按主播聚合多天多场数据，看同等资源下谁更会转化和产出
+              父行看主播综合人效，展开查看单场账号、时段和直播间明细
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">{rows.length} 位主播</Text>
@@ -217,6 +295,8 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
           sortKey={sort.key}
           sortDirection={sort.direction}
           onSort={handleSort}
+          getSubRows={(row) => row.detailRows || []}
+          getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
         />
       </Card>
     </div>

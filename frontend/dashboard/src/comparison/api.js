@@ -42,9 +42,12 @@ function pad2(n) {
 
 function minutesToTime(minutes) {
   if (!Number.isFinite(minutes)) return "—";
-  const h = Math.floor(minutes / 60) % 24;
-  const m = Math.floor(minutes) % 60;
-  return `${pad2(h)}:${pad2(m)}`;
+  const dayOffset = Math.floor(minutes / 1440);
+  const minuteOfDay = minutes % 1440;
+  const h = Math.floor(minuteOfDay / 60);
+  const m = Math.floor(minuteOfDay) % 60;
+  const label = `${pad2(h)}:${pad2(m)}`;
+  return dayOffset > 0 ? `次日${label}` : label;
 }
 
 function firstFinite(values, ...keys) {
@@ -158,5 +161,55 @@ export function adaptInterpretGroup(group) {
     sheetCount: group.sheetCount,
     ...rawMetrics,
     ...deriveCanonicalMetrics(rawMetrics, durationHours),
+  };
+}
+
+export function adaptSheetToComparisonRow(sheet, parentKey = "") {
+  const startMinute = Number(sheet.startMinute ?? sheet.start_minute);
+  const endMinute = Number(sheet.endMinute ?? sheet.end_minute);
+  const durationMinutes =
+    Number.isFinite(startMinute) && Number.isFinite(endMinute)
+      ? Math.max(0, endMinute - startMinute)
+      : 0;
+  const durationHours = durationMinutes / 60;
+  const rawMetrics = {};
+  for (const [key, metric] of Object.entries(sheet.metrics || {})) {
+    rawMetrics[key] = metric.value;
+  }
+  const canonicalMetrics = deriveCanonicalMetrics(rawMetrics, durationHours);
+  const metrics = {
+    ...rawMetrics,
+    ...canonicalMetrics,
+  };
+  metrics.qianchuanPaymentRoi = firstFinite(
+    metrics,
+    "qianchuanPaymentRoi",
+    "paymentRoi"
+  );
+  metrics.qianchuanNetRevenueRoi = firstFinite(
+    metrics,
+    "qianchuanNetRevenueRoi",
+    "netRevenueRoi"
+  );
+  metrics.qianchuanSpend = firstFinite(metrics, "qianchuanSpend", "spend");
+
+  return {
+    key: `${parentKey || "sheet"}-${sheet.id || `${sheet.businessDate}-${startMinute}`}`,
+    sheetId: sheet.id,
+    isDetailRow: true,
+    businessDate: sheet.businessDate || sheet.business_date || "—",
+    roomName: sheet.roomName || sheet.room_name || "—",
+    hostName: sheet.hostName || sheet.host_name || "—",
+    accountName: sheet.accountName || sheet.account_name || "—",
+    accountStructure: sheet.accountName || sheet.account_name || "—",
+    timeRange:
+      Number.isFinite(startMinute) && Number.isFinite(endMinute)
+        ? `${minutesToTime(startMinute)} - ${minutesToTime(endMinute)}`
+        : "—",
+    startMinute,
+    endMinute,
+    sheetCount: 1,
+    durationHours,
+    ...metrics,
   };
 }
