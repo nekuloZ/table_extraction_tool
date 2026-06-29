@@ -102,6 +102,8 @@ test("数据对比页支持表格视图", () => {
   );
   assert.match(dataTableSource, /sortable/);
   assert.match(dataTableSource, /onSort/);
+  assert.match(dataTableSource, /col\.sortable !== false/);
+  assert.match(dataTableSource, /col\.format\(value, row\)/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -111,4 +113,34 @@ test("数据对比页接入后端 interpret 接口", () => {
 
   const dataLoaderSource = fs.readFileSync(path.join(srcDir, "dataLoaders.js"), "utf8");
   assert.match(dataLoaderSource, /fetchInterpret/);
+});
+
+test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
+  const summarySource = fs.readFileSync(
+    path.join(srcDir, "components", "AccountSummary.jsx"),
+    "utf8"
+  );
+  const combinedSource = fs.readFileSync(
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    "utf8"
+  );
+
+  assert.match(summarySource, /退款率 \/ 净成交ROI/);
+  assert.match(summarySource, /summary\.netRevenueRoi/);
+  assert.match(combinedSource, /qianchuanNetRevenue/);
+  assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
+});
+
+test("主播综合能力表压缩展示覆盖时段", () => {
+  const hostSource = fs.readFileSync(
+    path.join(srcDir, "views", "HostComparisonView.jsx"),
+    "utf8"
+  );
+
+  assert.match(hostSource, /buildTimeCoverage/);
+  assert.match(hostSource, /uniqueTimeRanges/);
+  assert.match(hostSource, /summary: `\$\{formatMinutes\(ranges\[0\]\.start\)\}-/);
+  assert.match(hostSource, /· \$\{ranges\.length\}段/);
+  assert.match(hostSource, /title=\{coverage\.detail\}/);
+  assert.match(hostSource, /sortable: false/);
 });

@@ -45,13 +45,16 @@ export default function DataTable({
                   ? "sort-asc"
                   : "sort-desc"
                 : "";
+              const canSort = Boolean(onSort) && col.sortable !== false;
               return (
                 <th
                   key={col.key}
-                  onClick={() => onSort?.(col.key)}
+                  onClick={() => {
+                    if (canSort) onSort(col.key);
+                  }}
                   className={[
                     "whitespace-nowrap px-2 md:px-4 py-2 md:py-3 text-left text-xs font-semibold text-ed-ink-soft",
-                    onSort ? "sortable" : "",
+                    canSort ? "sortable" : "",
                     sortClass,
                   ].join(" ")}
                 >
@@ -66,7 +69,7 @@ export default function DataTable({
             <tr key={row.key ?? row.id ?? rowIndex} className="hover:bg-ed-surface-soft/50">
               {columns.map((col) => {
                 const value = row[col.key];
-                const formatted = col.format ? col.format(value) : value ?? "—";
+                const formatted = col.format ? col.format(value, row) : value ?? "—";
                 return (
                   <td
                     key={col.key}

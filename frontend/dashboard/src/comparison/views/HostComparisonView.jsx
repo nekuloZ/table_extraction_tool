@@ -22,21 +22,69 @@ function metricColumn(key, label, kind) {
 
 function formatMinutes(minutes) {
   if (!Number.isFinite(minutes)) return "—";
-  const h = Math.floor(minutes / 60) % 24;
-  const m = Math.floor(minutes) % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  if (minutes === 1440) return "24:00";
+  const dayOffset = Math.floor(minutes / 1440);
+  const minuteOfDay = minutes % 1440;
+  const h = Math.floor(minuteOfDay / 60);
+  const m = Math.floor(minuteOfDay) % 60;
+  const label = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  return dayOffset > 0 ? `次日${label}` : label;
 }
 
-function timeRangeFromSheets(sheets) {
-  const ranges = sheets
+function uniqueTimeRanges(sheets) {
+  const rangeMap = new Map();
+  sheets
     .map((s) => ({
       start: Number(s.startMinute ?? s.start_minute),
       end: Number(s.endMinute ?? s.end_minute),
     }))
-    .filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end))
+    .filter(
+      (r) =>
+        Number.isFinite(r.start) &&
+        Number.isFinite(r.end) &&
+        r.end > r.start
+    )
+    .forEach((range) => {
+      rangeMap.set(`${range.start}-${range.end}`, range);
+    });
+  return [...rangeMap.values()]
     .sort((a, b) => a.start - b.start);
+}
+
+function formatTimeRange(range) {
+  return `${formatMinutes(range.start)}-${formatMinutes(range.end)}`;
+}
+
+function buildTimeCoverage(sheets) {
+  const ranges = uniqueTimeRanges(sheets);
   if (!ranges.length) return "—";
-  return ranges.map((r) => `${formatMinutes(r.start)}-${formatMinutes(r.end)}`).join(", ");
+  const labels = ranges.map(formatTimeRange);
+  if (ranges.length <= 2) {
+    return {
+      summary: labels.join("、"),
+      detail: labels.join("、"),
+      count: ranges.length,
+    };
+  }
+  return {
+    summary: `${formatMinutes(ranges[0].start)}-${formatMinutes(
+      ranges[ranges.length - 1].end
+    )} · ${ranges.length}段`,
+    detail: labels.join("、"),
+    count: ranges.length,
+  };
+}
+
+function TimeCoverage({ coverage }) {
+  if (!coverage || coverage === "—") return "—";
+  return (
+    <span
+      className="inline-block max-w-[14rem] truncate align-bottom"
+      title={coverage.detail}
+    >
+      {coverage.summary}
+    </span>
+  );
 }
 
 export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
@@ -54,7 +102,7 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
     return groups.map((g) => ({
       ...g,
       key: g.key,
-      timeRange: timeRangeFromSheets(g.sheets || []),
+      timeCoverage: buildTimeCoverage(g.sheets || []),
     }));
   }, [groups]);
 
@@ -78,7 +126,12 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
       ),
     },
     { key: "sheetCount", label: "场次", format: (v) => formatMetric(v, "counter") },
-    { key: "timeRange", label: "覆盖时段" },
+    {
+      key: "timeCoverage",
+      label: "覆盖时段",
+      sortable: false,
+      format: (v) => <TimeCoverage coverage={v} />,
+    },
     {
       key: "durationHours",
       label: "总时长",

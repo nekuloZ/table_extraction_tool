@@ -25,12 +25,14 @@ export default function AccountSummary({ account, summary }) {
           </div>
         </div>
 
-        {/* Refund rate */}
+        {/* Refund rate + net ROI */}
         <div className="flex flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-[10px] text-ed-muted">退款率</span>
-          <span className="mt-1 font-mono text-sm font-medium text-ed-ink">
-            {formatMetric(summary.returnRate, "ratio")}
-          </span>
+          <span className="text-[10px] text-ed-muted">退款率 / 净成交ROI</span>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
+            <span>{formatMetric(summary.returnRate, "ratio")}</span>
+            <span className="text-ed-muted">/</span>
+            <span>{formatMetric(summary.netRevenueRoi, "multiple")}</span>
+          </div>
         </div>
 
         {/* Deal people + items */}
