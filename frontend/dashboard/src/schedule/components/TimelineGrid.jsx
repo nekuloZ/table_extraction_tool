@@ -2,12 +2,37 @@ import { useRef, useState, useEffect, useCallback } from "react";
 import { splitEntryForWeek, entryLayout, DAY_MINUTES } from "@/lib/timeline";
 import { minuteLabel, snapMinute, addDays } from "@/lib/date";
 
-const HOUR_LABELS = Array.from({ length: 24 }, (_, i) => i);
+const HOUR_MARKS = Array.from({ length: 25 }, (_, i) => i);
 const SNAP = 5;
 const DRAG_THRESHOLD_PX = 5;
 
 function formatHour(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function markStyle(hour) {
+  if (hour === 0) return { top: "0.25rem" };
+  if (hour === 24) return { bottom: "0.25rem" };
+  return { top: `${(hour / 24) * 100}%` };
+}
+
+function markClass(hour) {
+  return [
+    "absolute right-1 text-xs text-ed-muted",
+    hour === 0 || hour === 24 ? "" : "-translate-y-1/2",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function formatDuration(minutes) {
+  const value = Number(minutes);
+  if (!Number.isFinite(value) || value <= 0) return "0 分钟";
+  const hours = Math.floor(value / 60);
+  const rest = value % 60;
+  if (!hours) return `${rest} 分钟`;
+  if (!rest) return `${hours} 小时`;
+  return `${hours} 小时 ${rest} 分钟`;
 }
 
 function rectFromPointer(a, b) {
@@ -26,7 +51,14 @@ function elementRect(el) {
 
 function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
   const { topPercent, heightPercent } = entryLayout(segment);
-  const durationHours = (segment.endMinute - segment.startMinute) / 60;
+  const durationMinutes = segment.endMinute - segment.startMinute;
+  const showMeta = durationMinutes >= 45;
+  const timeText = `${minuteLabel(segment.startMinute, {
+    compact: true,
+  })}-${minuteLabel(segment.endMinute, { compact: true })}`;
+  const metaText = [segment.accountName, segment.operatorName]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div
@@ -42,7 +74,9 @@ function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
       }}
       title={`${segment.hostNames?.join(", ")} ${minuteLabel(
         segment.startMinute
-      )}-${minuteLabel(segment.endMinute)}`}
+      )}-${minuteLabel(segment.endMinute)} · ${formatDuration(durationMinutes)}${
+        metaText ? ` · ${metaText}` : ""
+      }`}
       onPointerDown={(e) => onPointerDown(e, segment)}
       onClick={() => onClick(segment)}
     >
@@ -50,10 +84,14 @@ function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
         {segment.continuation && <span className="text-ed-muted">接上日 · </span>}
         {segment.hostNames?.join(", ")}
       </div>
-      {durationHours >= 1 && (
+      <div className="text-[10px] leading-tight text-ed-ink-soft truncate">
+        {timeText} · {formatDuration(durationMinutes)}
+      </div>
+      {showMeta && metaText && (
         <>
-          <div className="text-ed-ink-soft truncate">{segment.accountName}</div>
-          <div className="text-ed-muted truncate">{segment.operatorName}</div>
+          <div className="text-[10px] leading-tight text-ed-muted truncate">
+            {metaText}
+          </div>
         </>
       )}
     </div>
@@ -70,7 +108,6 @@ export function TimelineGrid({
   onMove,
   selectedIds,
   onSelect,
-  onSelectAdd,
   clipboard = [],
   pasteTargetRef,
 }) {
@@ -86,9 +123,18 @@ export function TimelineGrid({
   const [createPreview, setCreatePreview] = useState(null);
   const [marquee, setMarquee] = useState(null);
   const [hoverDayIndex, setHoverDayIndex] = useState(null);
+  const [fixedPasteDayIndex, setFixedPasteDayIndex] = useState(null);
   const dragPreviewRef = useRef(null);
   const createPreviewRef = useRef(null);
   const marqueeRef = useRef(null);
+
+  useEffect(() => {
+    setHoverDayIndex(null);
+    setFixedPasteDayIndex(null);
+    if (pasteTargetRef) {
+      pasteTargetRef.current.dayIndex = null;
+    }
+  }, [activeRoom, weekStart, pasteTargetRef]);
 
   const setDragPreviewSynced = useCallback((value) => {
     dragPreviewRef.current = value;
@@ -102,6 +148,26 @@ export function TimelineGrid({
     marqueeRef.current = value;
     setMarquee(value);
   }, []);
+
+  const setPasteTarget = useCallback(
+    (dayIndex, { fixed = false } = {}) => {
+      if (fixed) setFixedPasteDayIndex(dayIndex);
+      if (pasteTargetRef) {
+        pasteTargetRef.current.dayIndex = dayIndex;
+      }
+    },
+    [pasteTargetRef]
+  );
+
+  const clearHoverPasteTarget = useCallback(
+    (dayIndex) => {
+      setHoverDayIndex((current) => (current === dayIndex ? null : current));
+      if (pasteTargetRef) {
+        pasteTargetRef.current.dayIndex = fixedPasteDayIndex;
+      }
+    },
+    [fixedPasteDayIndex, pasteTargetRef]
+  );
 
   const segments = entries.flatMap((entry) =>
     splitEntryForWeek(entry, weekStart)
@@ -343,7 +409,8 @@ export function TimelineGrid({
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
         {weekDays.map((date, idx) => {
           const isPasteTarget =
-            hoverDayIndex === idx && clipboard.length > 0;
+            (hoverDayIndex === idx || fixedPasteDayIndex === idx) &&
+            clipboard.length > 0;
           return (
             <div
               key={date}
@@ -352,20 +419,13 @@ export function TimelineGrid({
                   ? "bg-ed-accent/15 text-ed-accent"
                   : "bg-ed-surface-soft"
               }`}
+              onClick={() => setPasteTarget(idx, { fixed: true })}
               onPointerEnter={() => {
                 setHoverDayIndex(idx);
-                if (pasteTargetRef) {
-                  pasteTargetRef.current.dayIndex = idx;
-                }
+                setPasteTarget(idx);
               }}
-              onPointerLeave={() => {
-                if (hoverDayIndex === idx) {
-                  setHoverDayIndex(null);
-                  if (pasteTargetRef) {
-                    pasteTargetRef.current.dayIndex = null;
-                  }
-                }
-              }}
+              onPointerLeave={() => clearHoverPasteTarget(idx)}
+              title="点击固定为粘贴目标日期"
             >
               <div className={`text-xs ${isPasteTarget ? "font-medium" : "text-ed-muted"}`}>
                 {["周一", "周二", "周三", "周四", "周五", "周六", "周日"][idx]}
@@ -373,7 +433,7 @@ export function TimelineGrid({
               <div className="text-sm font-semibold">{date.slice(5)}</div>
               {isPasteTarget && (
                 <div className="mt-1 text-[10px] font-medium uppercase tracking-wider">
-                  粘贴目标
+                  {fixedPasteDayIndex === idx ? "已固定粘贴目标" : "粘贴目标"}
                 </div>
               )}
             </div>
@@ -383,14 +443,14 @@ export function TimelineGrid({
 
       {/* Timeline body */}
       <div className="flex-1 relative min-w-[800px]">
-        <div className="flex min-h-[720px]">
+        <div className="flex h-full min-h-[720px]">
           {/* Hour labels */}
           <div className="w-14 shrink-0 relative border-r border-ed-border bg-ed-surface-soft">
-            {HOUR_LABELS.map((hour) => (
+            {HOUR_MARKS.map((hour) => (
               <div
                 key={hour}
-                className="absolute right-1 text-xs text-ed-muted -translate-y-1/2"
-                style={{ top: `${(hour / 24) * 100}%` }}
+                className={markClass(hour)}
+                style={markStyle(hour)}
               >
                 {formatHour(hour)}
               </div>
@@ -400,7 +460,8 @@ export function TimelineGrid({
           {/* Days */}
           {weekDays.map((date, dayIndex) => {
             const isPasteTarget =
-              hoverDayIndex === dayIndex && clipboard.length > 0;
+              (hoverDayIndex === dayIndex || fixedPasteDayIndex === dayIndex) &&
+              clipboard.length > 0;
             return (
             <div
               key={date}
@@ -413,18 +474,9 @@ export function TimelineGrid({
               onPointerDown={(e) => handleDayPointerDown(e, dayIndex)}
               onPointerEnter={() => {
                 setHoverDayIndex(dayIndex);
-                if (pasteTargetRef) {
-                  pasteTargetRef.current.dayIndex = dayIndex;
-                }
+                setPasteTarget(dayIndex);
               }}
-              onPointerLeave={() => {
-                if (hoverDayIndex === dayIndex) {
-                  setHoverDayIndex(null);
-                  if (pasteTargetRef) {
-                    pasteTargetRef.current.dayIndex = null;
-                  }
-                }
-              }}
+              onPointerLeave={() => clearHoverPasteTarget(dayIndex)}
             >
               {/* Paste target badge */}
               {isPasteTarget && (
@@ -434,10 +486,10 @@ export function TimelineGrid({
               )}
 
               {/* Hour grid lines */}
-              {HOUR_LABELS.map((hour) => (
+              {HOUR_MARKS.map((hour) => (
                 <div
                   key={hour}
-                  className="absolute left-0 right-0 border-b border-ed-border/50"
+                  className="absolute left-0 right-0 border-t border-ed-border/50"
                   style={{ top: `${(hour / 24) * 100}%` }}
                 />
               ))}

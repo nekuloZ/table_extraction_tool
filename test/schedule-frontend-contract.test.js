@@ -59,7 +59,8 @@ const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const timelineLib = fs.readFileSync(timelineLibFile, "utf8");
 
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
-  assert.match(view, /复制上周/);
+  assert.doesNotMatch(view, /复制上周/);
+  assert.match(view, /快捷操作/);
   assert.match(timelineGrid, /周一/);
   assert.match(timelineGrid, /周二/);
   assert.match(timelineGrid, /周三/);
@@ -101,6 +102,9 @@ test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定�
 });
 
 test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高度", () => {
+  assert.match(view, /HelpCircle/);
+  assert.match(view, /helpOpen/);
+  assert.match(view, /排班快捷操作/);
   assert.match(view, /双击空白/);
   assert.match(view, /Shift/);
   assert.match(view, /拖动班次/);
@@ -128,18 +132,30 @@ test("短按班次打开编辑面板，移动后拖动", () => {
 });
 
 test("班次卡片显示直播时长、账号和运营", () => {
-  assert.match(timelineGrid, /durationHours/);
+  assert.match(timelineGrid, /formatDuration/);
   assert.match(timelineGrid, /accountName/);
   assert.match(timelineGrid, /operatorName/);
 });
 
-test("排班使用统一直播间和主播字典，并可复制上一周", () => {
-  assert.match(view, /复制上周/);
+test("排班使用统一直播间和主播字典，并移除整周复制入口", () => {
+  assert.doesNotMatch(view, /复制上周/);
+  assert.doesNotMatch(view, /copy-week/);
   assert.match(shiftEditor, /hostNames/);
   assert.match(useSchedules, /\/api\/schedules\/streamers/);
   assert.match(useSchedules, /\/api\/schedules\/week/);
   assert.match(shiftEditor, /roomName/);
   assert.match(shiftEditor, /streamers/);
+});
+
+test("排班编辑器按单主播、账号选项和跨日结束归属约束输入", () => {
+  assert.match(shiftEditor, /主播（单选）/);
+  assert.match(shiftEditor, /selectHost/);
+  assert.match(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
+  assert.match(shiftEditor, /结束归属/);
+  assert.match(shiftEditor, /跨日班次/);
+  assert.match(view, /setEditingShift\(original\)/);
+  assert.doesNotMatch(view, /segment\.isFirstSegment/);
+  assert.doesNotMatch(view, /segment\.isLastSegment/);
 });
 
 test("直播工作台使用左侧导航并提供三个子路由", () => {

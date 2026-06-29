@@ -23,6 +23,18 @@ const emptyShift = {
   notes: "",
 };
 
+const DEFAULT_ACCOUNT_OPTIONS = ["大号", "小号"];
+
+function formatDuration(minutes) {
+  const value = Number(minutes);
+  if (!Number.isFinite(value) || value <= 0) return "0 分钟";
+  const hours = Math.floor(value / 60);
+  const rest = value % 60;
+  if (!hours) return `${rest} 分钟`;
+  if (!rest) return `${hours} 小时`;
+  return `${hours} 小时 ${rest} 分钟`;
+}
+
 export function ShiftEditor({
   isOpen,
   onClose,
@@ -35,6 +47,7 @@ export function ShiftEditor({
   onDeleted,
 }) {
   const [form, setForm] = useState(emptyShift);
+  const [accountMode, setAccountMode] = useState("preset");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const isNew = !form.id;
@@ -42,19 +55,24 @@ export function ShiftEditor({
   useEffect(() => {
     if (isOpen) {
       setError(null);
-      if (shift) {
-        setForm({
+      const nextForm = shift
+        ? {
           ...emptyShift,
           ...shift,
           roomName: shift.roomName || activeRoom,
-        });
-      } else {
-        setForm({
+        }
+        : {
           ...emptyShift,
           scheduleDate: selectedDate,
           roomName: activeRoom,
-        });
-      }
+        };
+      setForm(nextForm);
+      setAccountMode(
+        nextForm.accountName &&
+          !DEFAULT_ACCOUNT_OPTIONS.includes(nextForm.accountName)
+          ? "custom"
+          : "preset"
+      );
     }
   }, [isOpen, shift, activeRoom, selectedDate]);
 
@@ -67,25 +85,64 @@ export function ShiftEditor({
     setForm((prev) => ({
       ...prev,
       startMinute: start,
-      endMinute: Math.max(prev.endMinute, start + 30),
+      endMinute:
+        prev.endMinute - start >= 30
+          ? prev.endMinute
+          : start + 30,
     }));
   };
 
   const handleEndChange = (value) => {
-    setForm((prev) => ({ ...prev, endMinute: inputToMinute(value) }));
+    const rawEnd = inputToMinute(value);
+    setForm((prev) => ({
+      ...prev,
+      endMinute:
+        rawEnd <= prev.startMinute
+          ? rawEnd + 1440
+          : rawEnd,
+    }));
   };
 
-  const toggleHost = (name) => {
+  const handleEndDayChange = (value) => {
     setForm((prev) => {
-      const has = prev.hostNames.includes(name);
-      if (has) {
-        return { ...prev, hostNames: prev.hostNames.filter((n) => n !== name) };
+      const rawEnd = prev.endMinute % 1440;
+      let endMinute = value === "next" ? rawEnd + 1440 : rawEnd;
+      if (endMinute <= prev.startMinute) {
+        endMinute = prev.startMinute + 30;
       }
-      return { ...prev, hostNames: [...prev.hostNames, name] };
+      return { ...prev, endMinute };
     });
   };
 
+  const selectHost = (name) => {
+    setForm((prev) => ({ ...prev, hostNames: [name] }));
+  };
+
+  const handleAccountModeChange = (value) => {
+    if (value === "__custom__") {
+      setAccountMode("custom");
+      if (DEFAULT_ACCOUNT_OPTIONS.includes(form.accountName)) {
+        updateField("accountName", "");
+      }
+      return;
+    }
+    setAccountMode("preset");
+    updateField("accountName", value);
+  };
+
   const handleSave = async () => {
+    if (form.hostNames.length !== 1) {
+      setError("请选择一位主播");
+      return;
+    }
+    if (!String(form.accountName || "").trim()) {
+      setError("请选择直播账号");
+      return;
+    }
+    if (form.endMinute - form.startMinute < 30) {
+      setError("单场直播至少 30 分钟");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -120,6 +177,10 @@ export function ShiftEditor({
   };
 
   const activeStreamers = streamers.filter((s) => s.isActive);
+  const endDayValue = form.endMinute >= 1440 ? "next" : "same";
+  const accountSelectValue =
+    accountMode === "custom" ? "__custom__" : form.accountName || "";
+  const durationMinutes = form.endMinute - form.startMinute;
 
   return (
     <Dialog open={isOpen} onClose={onClose} static={true}>
@@ -165,7 +226,7 @@ export function ShiftEditor({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-medium text-ed-muted mb-1">
                 开始时间
@@ -188,11 +249,31 @@ export function ShiftEditor({
                 className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
               />
             </div>
+            <div>
+              <label className="block text-xs font-medium text-ed-muted mb-1">
+                结束归属
+              </label>
+              <select
+                value={endDayValue}
+                onChange={(e) => handleEndDayChange(e.target.value)}
+                className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
+              >
+                <option value="same">当天</option>
+                <option value="next">次日</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink-soft">
+            直播时长：{formatDuration(durationMinutes)}
+            {form.endMinute >= 1440 && (
+              <span className="ml-2 text-ed-accent">跨日班次</span>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-medium text-ed-muted mb-1">
-              主播
+              主播（单选）
             </label>
             <div className="flex flex-wrap gap-2">
               {activeStreamers.length === 0 && (
@@ -202,7 +283,7 @@ export function ShiftEditor({
                 <button
                   key={streamer.id}
                   type="button"
-                  onClick={() => toggleHost(streamer.name)}
+                  onClick={() => selectHost(streamer.name)}
                   className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
                     form.hostNames.includes(streamer.name)
                       ? "bg-ed-primary text-white border-ed-primary"
@@ -220,11 +301,30 @@ export function ShiftEditor({
               <label className="block text-xs font-medium text-ed-muted mb-1">
                 账号
               </label>
-              <TextInput
-                value={form.accountName}
-                onChange={(e) => updateField("accountName", e.target.value)}
-                placeholder="直播账号"
-              />
+              <select
+                value={accountSelectValue}
+                onChange={(e) => handleAccountModeChange(e.target.value)}
+                className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
+              >
+                <option value="">选择账号</option>
+                {DEFAULT_ACCOUNT_OPTIONS.map((account) => (
+                  <option key={account} value={account}>
+                    {account}
+                  </option>
+                ))}
+                <option value="__custom__">自定义</option>
+              </select>
+              {accountMode === "custom" && (
+                <div className="mt-2">
+                  <TextInput
+                    value={form.accountName}
+                    onChange={(e) =>
+                      updateField("accountName", e.target.value)
+                    }
+                    placeholder="输入自定义账号"
+                  />
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-ed-muted mb-1">

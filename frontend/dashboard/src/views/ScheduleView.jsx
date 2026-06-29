@@ -6,18 +6,14 @@ import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import {
   shanghaiDate,
   addDays,
-  weekStart,
-  minuteToInput,
-  inputToMinute,
 } from "@/lib/date";
 import {
   moveEntriesInWeek,
-  copyEntriesToDayOffset,
   copyEntriesToDate,
 } from "@/lib/timeline";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
-import { ChevronLeft, ChevronRight, Calendar, Plus, Copy } from "lucide-react";
+import { ChevronLeft, ChevronRight, Calendar, HelpCircle } from "lucide-react";
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
@@ -36,11 +32,10 @@ export function ScheduleView() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingShift, setEditingShift] = useState(null);
-  const [copyingWeek, setCopyingWeek] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [clipboard, setClipboard] = useState([]);
   const [undoStack, setUndoStack] = useState([]);
-  const keyboardTargetRef = useRef(null);
   const pasteTargetRef = useRef({ dayIndex: null });
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
@@ -68,32 +63,8 @@ export function ScheduleView() {
   const handleEdit = (segment) => {
     const original = entries.find((e) => e.id === segment.id);
     if (!original) return;
-    setEditingShift({
-      ...original,
-      startMinute: segment.isFirstSegment
-        ? original.startMinute
-        : segment.startMinute,
-      endMinute: segment.isLastSegment
-        ? original.endMinute
-        : segment.endMinute,
-    });
+    setEditingShift(original);
     setEditorOpen(true);
-  };
-
-  const handleCopyPreviousWeek = async () => {
-    const previousStart = addDays(currentWeekStart, -7);
-    setCopyingWeek(true);
-    try {
-      await api.post("/api/schedules/copy-week", {
-        sourceStart: previousStart,
-        targetStart: currentWeekStart,
-      });
-      refresh();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setCopyingWeek(false);
-    }
   };
 
   const handleMove = async (ids, deltaMinutes, deltaDays) => {
@@ -178,7 +149,9 @@ export function ScheduleView() {
       return;
     }
     const targetDate = addDays(currentWeekStart, targetDayIndex);
-    const pasted = copyEntriesToDate(clipboard, targetDate);
+    const pasted = copyEntriesToDate(clipboard, targetDate, {
+      roomName: activeRoom,
+    });
     try {
       const created = await Promise.all(
         pasted.map((entry) => api.post("/api/schedules", entry))
@@ -218,11 +191,15 @@ export function ScheduleView() {
 
   const handleDeleteSelected = async () => {
     if (selectedIds.size === 0) return;
-    if (!window.confirm(`确定删除选中的 ${selectedIds.size} 条排班？`)) return;
+    const visibleIds = new Set(entries.map((entry) => entry.id));
+    const ids = Array.from(selectedIds).filter((id) => visibleIds.has(id));
+    if (!ids.length) {
+      setSelectedIds(new Set());
+      return;
+    }
+    if (!window.confirm(`确定删除选中的 ${ids.length} 条排班？`)) return;
     try {
-      await Promise.all(
-        Array.from(selectedIds).map((id) => api.delete(`/api/schedules/${id}`))
-      );
+      await Promise.all(ids.map((id) => api.delete(`/api/schedules/${id}`)));
       refresh();
       setSelectedIds(new Set());
     } catch (err) {
@@ -235,6 +212,20 @@ export function ScheduleView() {
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
   }, [handleKeyDown]);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+    pasteTargetRef.current.dayIndex = null;
+  }, [activeRoom, currentWeekStart]);
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visibleIds = new Set(entries.map((entry) => entry.id));
+      const next = new Set(Array.from(prev).filter((id) => visibleIds.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [entries]);
 
   return (
     <Layout>
@@ -281,14 +272,10 @@ export function ScheduleView() {
             </Button>
             <Button
               variant="secondary"
-              onClick={handleCopyPreviousWeek}
-              icon={Copy}
-              loading={copyingWeek}
+              onClick={() => setHelpOpen(true)}
+              icon={HelpCircle}
             >
-              复制上周
-            </Button>
-            <Button onClick={() => handleOpenNew()} icon={Plus}>
-              新增
+              快捷操作
             </Button>
           </div>
         </header>
@@ -333,10 +320,6 @@ export function ScheduleView() {
           ))}
         </div>
 
-        <div className="mb-3 md:mb-4 text-xs text-ed-muted leading-relaxed">
-          双击空白新建 · Shift+拖动自定义时长 · 拖动班次 · 框选多选 · ↑↓ 微调 · Ctrl+C 复制、移入目标列后 Ctrl+V 粘贴、Ctrl+Z 撤销
-        </div>
-
         {/* Timeline */}
         <div className="flex-1 min-h-0">
           {loading ? (
@@ -372,6 +355,42 @@ export function ScheduleView() {
         onSaved={refresh}
         onDeleted={refresh}
       />
+
+      {helpOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
+          <div className="w-full max-w-md rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-ed-ink">
+                  排班快捷操作
+                </h2>
+                <p className="mt-1 text-sm text-ed-muted">
+                  鼠标优先，键盘只做微调和批量操作。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                className="rounded-md px-2 py-1 text-sm text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
+              >
+                关闭
+              </button>
+            </div>
+            <div className="mt-4 space-y-2 text-sm text-ed-ink-soft">
+              <p>双击空白：新增默认 2 小时班次</p>
+              <p>Shift + 拖动空白：新增自定义时长班次</p>
+              <p>单击班次：打开编辑面板</p>
+              <p>拖动班次：移动排班</p>
+              <p>空白拖动：框选多选</p>
+              <p>↑ / ↓：上下微调 5 分钟，Shift + ↑ / ↓：微调 60 分钟</p>
+              <p>Ctrl/Cmd + C：复制选中班次</p>
+              <p>点击目标日期列头或移入目标列后 Ctrl/Cmd + V：粘贴</p>
+              <p>Delete / Backspace：删除选中班次</p>
+              <p>Ctrl/Cmd + Z：撤销上一次移动或粘贴</p>
+            </div>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 }

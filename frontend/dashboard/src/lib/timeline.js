@@ -59,12 +59,25 @@ export function copyEntriesToDayOffset(entries, dayOffset) {
   });
 }
 
-export function copyEntriesToDate(entries, targetDate) {
+export function copyEntriesToDate(
+  entries,
+  targetDate,
+  { roomName, preserveDayOffset = true } = {}
+) {
+  if (!entries.length) return [];
+  const anchorDate = entries
+    .map((entry) => entry.scheduleDate)
+    .sort((left, right) => left.localeCompare(right))[0];
+
   return entries.map((entry) => {
     const { id, createdAt, updatedAt, ...copy } = entry;
+    const offset = preserveDayOffset
+      ? dateOffset(entry.scheduleDate, anchorDate)
+      : 0;
     return {
       ...copy,
-      scheduleDate: targetDate,
+      scheduleDate: addDays(targetDate, offset),
+      roomName: roomName || copy.roomName,
       hostNames: [...(entry.hostNames || [])],
     };
   });

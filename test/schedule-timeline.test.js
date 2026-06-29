@@ -199,6 +199,49 @@ test("粘贴班次按天偏移并移除原记录标识", async () => {
   ]);
 });
 
+test("粘贴跨天多选班次时保留相对日期并切换到当前直播间", async () => {
+  const { copyEntriesToDate } = await loadTimeline();
+  const copies = copyEntriesToDate(
+    [
+      {
+        id: 12,
+        scheduleDate: "2026-06-22",
+        roomName: "吹风机直播间",
+        startMinute: 1320,
+        endMinute: 1560,
+        hostNames: ["曾广钰"],
+      },
+      {
+        id: 13,
+        scheduleDate: "2026-06-23",
+        roomName: "吹风机直播间",
+        startMinute: 600,
+        endMinute: 720,
+        hostNames: ["卢家博"],
+      },
+    ],
+    "2026-06-29",
+    { roomName: "水泵直播间" }
+  );
+
+  assert.deepEqual(copies, [
+    {
+      scheduleDate: "2026-06-29",
+      roomName: "水泵直播间",
+      startMinute: 1320,
+      endMinute: 1560,
+      hostNames: ["曾广钰"],
+    },
+    {
+      scheduleDate: "2026-06-30",
+      roomName: "水泵直播间",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["卢家博"],
+    },
+  ]);
+});
+
 test("鼠标框选只选中与框选区域相交的班次", async () => {
   const { rectanglesIntersect } = await loadTimeline();
 
