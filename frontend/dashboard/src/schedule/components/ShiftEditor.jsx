@@ -10,6 +10,7 @@ import {
 } from "@tremor/react";
 import { api } from "@/api";
 import { minuteToInput, inputToMinute, shanghaiDate } from "@/lib/date";
+import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
 const emptyShift = {
   id: null,
@@ -114,6 +115,21 @@ export function ShiftEditor({
     });
   };
 
+  const handleRoomChange = (value) => {
+    setForm((prev) => ({
+      ...prev,
+      roomName: value,
+      hostNames: prev.hostNames.filter((name) =>
+        streamers.some(
+          (streamer) =>
+            streamer.name === name &&
+            streamer.isActive &&
+            isStreamerInRoom(streamer, value)
+        )
+      ),
+    }));
+  };
+
   const selectHost = (name) => {
     setForm((prev) => ({ ...prev, hostNames: [name] }));
   };
@@ -176,7 +192,7 @@ export function ShiftEditor({
     }
   };
 
-  const activeStreamers = streamers.filter((s) => s.isActive);
+  const activeStreamers = filterStreamersForRoom(streamers, form.roomName);
   const endDayValue = form.endMinute >= 1440 ? "next" : "same";
   const accountSelectValue =
     accountMode === "custom" ? "__custom__" : form.accountName || "";
@@ -214,7 +230,7 @@ export function ShiftEditor({
               </label>
               <Select
                 value={form.roomName}
-                onValueChange={(value) => updateField("roomName", value)}
+                onValueChange={handleRoomChange}
                 placeholder="选择直播间"
               >
                 {rooms.map((room) => (
@@ -273,11 +289,13 @@ export function ShiftEditor({
 
           <div>
             <label className="block text-xs font-medium text-ed-muted mb-1">
-              主播（单选）
+              主播（当前直播间）
             </label>
             <div className="flex flex-wrap gap-2">
               {activeStreamers.length === 0 && (
-                <span className="text-sm text-ed-muted">暂无可用主播</span>
+                <span className="text-sm text-ed-muted">
+                  当前直播间暂无可用主播，请先到主播管理分配。
+                </span>
               )}
               {activeStreamers.map((streamer) => (
                 <button

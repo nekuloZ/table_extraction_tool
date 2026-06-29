@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { minuteToInput, inputToMinute } from "@/lib/date";
+import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
 export function ContextDialog({
   isOpen,
@@ -21,14 +22,40 @@ export function ContextDialog({
 
   useEffect(() => {
     if (!sheet) return;
-    setRoomName(sheet.roomName || rooms[0]?.name || "");
-    setHostName(sheet.hostName || streamers[0]?.name || "");
+    const nextRoomName = sheet.roomName || rooms[0]?.name || "";
+    const roomStreamers = filterStreamersForRoom(streamers, nextRoomName);
+    setRoomName(nextRoomName);
+    setHostName(sheet.hostName || roomStreamers[0]?.name || "");
     setAccountName(sheet.accountName || "大号");
     setOperatorName(sheet.operatorName || "");
     setStart(minuteToInput(sheet.startMinute));
     setEnd(minuteToInput(sheet.endMinute));
     setNotes(sheet.notes || "");
   }, [sheet, rooms, streamers]);
+
+  const hostOptions = (() => {
+    const roomStreamers = filterStreamersForRoom(streamers, roomName);
+    if (
+      hostName &&
+      !roomStreamers.some((streamer) => streamer.name === hostName)
+    ) {
+      return [{ id: `current-${hostName}`, name: hostName }, ...roomStreamers];
+    }
+    return roomStreamers;
+  })();
+
+  const handleRoomChange = (value) => {
+    setRoomName(value);
+    setHostName((current) => {
+      const currentStreamer = streamers.find(
+        (streamer) => streamer.name === current
+      );
+      if (currentStreamer && isStreamerInRoom(currentStreamer, value)) {
+        return current;
+      }
+      return filterStreamersForRoom(streamers, value)[0]?.name || "";
+    });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -94,7 +121,7 @@ export function ContextDialog({
                     </span>
                     <select
                       value={roomName}
-                      onChange={(e) => setRoomName(e.target.value)}
+                      onChange={(e) => handleRoomChange(e.target.value)}
                       required
                       className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
@@ -115,7 +142,7 @@ export function ContextDialog({
                       required
                       className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
-                      {streamers.map((streamer) => (
+                      {hostOptions.map((streamer) => (
                         <option key={streamer.id} value={streamer.name}>
                           {streamer.name}
                         </option>

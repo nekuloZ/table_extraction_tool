@@ -32,7 +32,13 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(sidebar, /\/live-data/);
   assert.match(view, /新增主播/);
   assert.match(view, /主播列表/);
+  assert.match(view, /所属直播间/);
+  assert.match(view, /可排班直播间/);
+  assert.match(view, /按直播间查看/);
+  assert.match(view, /\/api\/schedules\/rooms/);
   assert.match(view, /\/api\/schedules\/streamers/);
+  assert.match(view, /roomNames/);
+  assert.match(view, /setRoomFilter/);
   assert.match(view, /handleCreate/);
   assert.match(view, /handleUpdate/);
   assert.match(view, /handleDelete/);

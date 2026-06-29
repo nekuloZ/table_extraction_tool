@@ -148,8 +148,10 @@ test("排班使用统一直播间和主播字典，并移除整周复制入口",
 });
 
 test("排班编辑器按单主播、账号选项和跨日结束归属约束输入", () => {
-  assert.match(shiftEditor, /主播（单选）/);
+  assert.match(shiftEditor, /主播（当前直播间）/);
   assert.match(shiftEditor, /selectHost/);
+  assert.match(shiftEditor, /filterStreamersForRoom/);
+  assert.match(shiftEditor, /handleRoomChange/);
   assert.match(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
   assert.match(shiftEditor, /结束归属/);
   assert.match(shiftEditor, /跨日班次/);

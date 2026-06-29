@@ -910,6 +910,35 @@ function createScheduleRepository(pool) {
           `,
           [name, current.rows[0].name]
         );
+        await client.query(
+          `
+            UPDATE schedule_streamers
+            SET
+              room_names = (
+                SELECT COALESCE(
+                  jsonb_agg(
+                    to_jsonb(
+                      CASE
+                        WHEN room.value = $2 THEN $1
+                        ELSE room.value
+                      END
+                    )
+                    ORDER BY room.position
+                  ),
+                  '[]'::jsonb
+                )
+                FROM jsonb_array_elements_text(room_names)
+                  WITH ORDINALITY AS room(value, position)
+              ),
+              updated_at = NOW()
+            WHERE EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(room_names) AS used(value)
+              WHERE used.value = $2
+            )
+          `,
+          [name, current.rows[0].name]
+        );
         const updated = await client.query(
           `
             UPDATE schedule_rooms
@@ -932,7 +961,7 @@ function createScheduleRepository(pool) {
     async listStreamers() {
       const result = await pool.query(
         `
-          SELECT id, name, is_active
+          SELECT id, name, room_names, is_active
           FROM schedule_streamers
           ORDER BY is_active DESC, name, id
         `
@@ -943,7 +972,7 @@ function createScheduleRepository(pool) {
     async getStreamer(id) {
       const result = await pool.query(
         `
-          SELECT id, name, is_active
+          SELECT id, name, room_names, is_active
           FROM schedule_streamers
           WHERE id = $1
           LIMIT 1
@@ -956,7 +985,7 @@ function createScheduleRepository(pool) {
     async findStreamerByName(name) {
       const result = await pool.query(
         `
-          SELECT id, name, is_active
+          SELECT id, name, room_names, is_active
           FROM schedule_streamers
           WHERE LOWER(name) = LOWER($1)
           LIMIT 1
@@ -970,7 +999,7 @@ function createScheduleRepository(pool) {
       if (!names.length) return [];
       const result = await pool.query(
         `
-          SELECT id, name, is_active
+          SELECT id, name, room_names, is_active
           FROM schedule_streamers
           WHERE LOWER(name) = ANY($1::text[])
         `,
@@ -982,11 +1011,11 @@ function createScheduleRepository(pool) {
     async createStreamer(streamer) {
       const result = await pool.query(
         `
-          INSERT INTO schedule_streamers (name, is_active)
-          VALUES ($1, $2)
-          RETURNING id, name, is_active
+          INSERT INTO schedule_streamers (name, room_names, is_active)
+          VALUES ($1, $2, $3)
+          RETURNING id, name, room_names, is_active
         `,
-        [streamer.name, streamer.isActive]
+        [streamer.name, JSON.stringify(streamer.roomNames || []), streamer.isActive]
       );
       return result.rows[0];
     },
@@ -1029,11 +1058,20 @@ function createScheduleRepository(pool) {
         const result = await client.query(
           `
             UPDATE schedule_streamers
-            SET name = $1, is_active = $2, updated_at = NOW()
-            WHERE id = $3
-            RETURNING id, name, is_active
+            SET
+              name = $1,
+              room_names = $2,
+              is_active = $3,
+              updated_at = NOW()
+            WHERE id = $4
+            RETURNING id, name, room_names, is_active
           `,
-          [streamer.name, streamer.isActive, id]
+          [
+            streamer.name,
+            JSON.stringify(streamer.roomNames || []),
+            streamer.isActive,
+            id,
+          ]
         );
         await client.query("COMMIT");
         return result.rows[0] || null;

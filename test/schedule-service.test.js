@@ -263,12 +263,19 @@ test("直播间固定返回五列并支持改名", async () => {
 test("新增和导入排班只能使用已配置的直播间与启用主播", async () => {
   const repository = {
     async findRoomByName(name) {
-      return name === "直播间 1" ? { slot_index: 1, name } : null;
+      return ["直播间 1", "直播间 2"].includes(name)
+        ? { slot_index: name === "直播间 1" ? 1 : 2, name }
+        : null;
     },
     async findStreamersByNames(names) {
       return names
         .filter((name) => name === "曾广钰")
-        .map((name) => ({ id: 1, name, is_active: true }));
+        .map((name) => ({
+          id: 1,
+          name,
+          room_names: ["直播间 1"],
+          is_active: true,
+        }));
     },
     async findOverlap() {
       return null;
@@ -309,13 +316,24 @@ test("新增和导入排班只能使用已配置的直播间与启用主播", as
     }),
     /主播未录入或已停用/
   );
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-06-23",
+      roomName: "直播间 2",
+      startMinute: 600,
+      endMinute: 660,
+      hostNames: ["曾广钰"],
+      accountName: "大号",
+    }),
+    /主播不属于当前直播间/
+  );
 });
 
 test("主播支持增删改查，已用于排班时禁止删除", async () => {
   const calls = [];
   const repository = {
     async listStreamers() {
-      return [{ id: 1, name: "曾广钰", is_active: true }];
+      return [{ id: 1, name: "曾广钰", room_names: ["直播间 1"], is_active: true }];
     },
     async findStreamerByName(name) {
       return name === "重复主播"
@@ -324,16 +342,27 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
     },
     async createStreamer(streamer) {
       calls.push(["create", streamer]);
-      return { id: 2, name: streamer.name, is_active: streamer.isActive };
+      return {
+        id: 2,
+        name: streamer.name,
+        room_names: streamer.roomNames,
+        is_active: streamer.isActive,
+      };
     },
     async getStreamer(id) {
-      return { id: Number(id), name: "曾广钰", is_active: true };
+      return {
+        id: Number(id),
+        name: "曾广钰",
+        room_names: ["直播间 1"],
+        is_active: true,
+      };
     },
     async updateStreamer(id, streamer, previousName) {
       calls.push(["update", Number(id), streamer, previousName]);
       return {
         id: Number(id),
         name: streamer.name,
+        room_names: streamer.roomNames,
         is_active: streamer.isActive,
       };
     },
@@ -348,15 +377,19 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
   const service = createScheduleService({ repository });
 
   assert.deepEqual(await service.listStreamers(), [
-    { id: 1, name: "曾广钰", isActive: true },
+    { id: 1, name: "曾广钰", roomNames: ["直播间 1"], isActive: true },
   ]);
   assert.deepEqual(
-    await service.createStreamer({ name: "卢家博" }),
-    { id: 2, name: "卢家博", isActive: true }
+    await service.createStreamer({ name: "卢家博", roomNames: ["直播间 2"] }),
+    { id: 2, name: "卢家博", roomNames: ["直播间 2"], isActive: true }
   );
   assert.deepEqual(
-    await service.updateStreamer(1, { name: "曾广钰（主号）", isActive: false }),
-    { id: 1, name: "曾广钰（主号）", isActive: false }
+    await service.updateStreamer(1, {
+      name: "曾广钰（主号）",
+      roomNames: ["直播间 1"],
+      isActive: false,
+    }),
+    { id: 1, name: "曾广钰（主号）", roomNames: ["直播间 1"], isActive: false }
   );
   await assert.rejects(service.removeStreamer(1), /请停用而不是删除/);
   assert.deepEqual(await service.removeStreamer(2), { id: 2 });

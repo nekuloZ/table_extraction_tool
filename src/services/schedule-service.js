@@ -106,10 +106,20 @@ function serializeRoom(row) {
   };
 }
 
+function normalizeRoomNames(value) {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.map((name) => String(name || "").trim()).filter(Boolean)
+    ),
+  ];
+}
+
 function serializeStreamer(row) {
   return {
     id: Number(row.id),
     name: String(row.name || ""),
+    roomNames: normalizeRoomNames(row.room_names || row.roomNames),
     isActive: Boolean(row.is_active ?? row.isActive),
   };
 }
@@ -122,11 +132,18 @@ function normalizeStreamer(input, { defaultActive = true } = {}) {
   }
   return {
     name,
+    roomNames: normalizeRoomNames(input?.roomNames),
     isActive:
       input?.isActive === undefined
         ? defaultActive
         : Boolean(input.isActive),
   };
+}
+
+function roomNameSet(rows) {
+  return new Set(
+    (rows || []).map((row) => String(row.name || "").trim()).filter(Boolean)
+  );
 }
 
 function validateGroup(group) {
@@ -157,6 +174,24 @@ function validateGroup(group) {
 }
 
 function createScheduleService({ repository, now = () => new Date() }) {
+  async function prepareStreamer(input, options = {}) {
+    const streamer = normalizeStreamer(input, options);
+    if (!repository.listRooms) return streamer;
+
+    const rooms = await repository.listRooms();
+    const allowedRooms = roomNameSet(rooms);
+    if (!streamer.roomNames.length) {
+      streamer.roomNames = [...allowedRooms];
+    }
+    const invalidRooms = streamer.roomNames.filter(
+      (roomName) => !allowedRooms.has(roomName)
+    );
+    if (invalidRooms.length) {
+      throw scheduleError(`直播间不存在：${invalidRooms.join("、")}`);
+    }
+    return streamer;
+  }
+
   async function validateReferences(entry, { allowedInactiveNames = [] } = {}) {
     if (repository.findRoomByName) {
       const room = await repository.findRoomByName(entry.roomName);
@@ -166,10 +201,11 @@ function createScheduleService({ repository, now = () => new Date() }) {
     }
     if (entry.hostNames.length && repository.findStreamersByNames) {
       const streamers = await repository.findStreamersByNames(entry.hostNames);
+      const activeStreamers = streamers.filter(
+        (streamer) => streamer.is_active ?? streamer.isActive
+      );
       const activeNames = new Set(
-        streamers
-          .filter((streamer) => streamer.is_active ?? streamer.isActive)
-          .map((streamer) => String(streamer.name).toLowerCase())
+        activeStreamers.map((streamer) => String(streamer.name).toLowerCase())
       );
       const allowedNames = new Set(
         allowedInactiveNames.map((name) => String(name).toLowerCase())
@@ -182,6 +218,30 @@ function createScheduleService({ repository, now = () => new Date() }) {
       if (invalidNames.length) {
         throw scheduleError(
           `主播未录入或已停用：${invalidNames.join("、")}`
+        );
+      }
+      const roomMatchedNames = new Set(
+        activeStreamers
+          .filter((streamer) => {
+            const roomNames = normalizeRoomNames(
+              streamer.room_names || streamer.roomNames
+            );
+            return (
+              roomNames.length === 0 ||
+              roomNames.includes(entry.roomName) ||
+              allowedNames.has(String(streamer.name).toLowerCase())
+            );
+          })
+          .map((streamer) => String(streamer.name).toLowerCase())
+      );
+      const roomMismatchNames = entry.hostNames.filter(
+        (name) =>
+          !roomMatchedNames.has(name.toLowerCase()) &&
+          !allowedNames.has(name.toLowerCase())
+      );
+      if (roomMismatchNames.length) {
+        throw scheduleError(
+          `主播不属于当前直播间：${roomMismatchNames.join("、")}`
         );
       }
     }
@@ -216,7 +276,7 @@ function createScheduleService({ repository, now = () => new Date() }) {
     },
 
     async createStreamer(input) {
-      const streamer = normalizeStreamer(input);
+      const streamer = await prepareStreamer(input);
       const existing = await repository.findStreamerByName(streamer.name);
       if (existing) throw scheduleError("主播名称已存在");
       return serializeStreamer(await repository.createStreamer(streamer));
@@ -225,7 +285,7 @@ function createScheduleService({ repository, now = () => new Date() }) {
     async updateStreamer(id, input) {
       const existing = await repository.getStreamer(id);
       if (!existing) throw scheduleError("主播不存在", 404);
-      const streamer = normalizeStreamer(input, {
+      const streamer = await prepareStreamer(input, {
         defaultActive: Boolean(existing.is_active ?? existing.isActive),
       });
       const duplicate = await repository.findStreamerByName(streamer.name);

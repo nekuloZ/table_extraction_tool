@@ -87,10 +87,16 @@ const MIGRATIONS = [
     CREATE TABLE IF NOT EXISTS schedule_streamers (
       id BIGSERIAL PRIMARY KEY,
       name TEXT NOT NULL,
+      room_names JSONB NOT NULL DEFAULT '[]'::jsonb,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `,
+  `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS room_names JSONB
+      NOT NULL DEFAULT '[]'::jsonb
   `,
   `
     CREATE UNIQUE INDEX IF NOT EXISTS schedule_streamers_name_lower_uidx
@@ -103,6 +109,47 @@ const MIGRATIONS = [
     CROSS JOIN LATERAL jsonb_array_elements_text(host_names) AS host(value)
     WHERE BTRIM(host.value) <> ''
     ON CONFLICT DO NOTHING
+  `,
+  `
+    WITH used_rooms AS (
+      SELECT
+        streamer.id,
+        jsonb_agg(to_jsonb(room_name) ORDER BY room_name) AS room_names
+      FROM schedule_streamers streamer
+      JOIN LATERAL (
+        SELECT DISTINCT entry.room_name
+        FROM schedule_entries entry
+        WHERE EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements_text(entry.host_names) AS host(value)
+          WHERE LOWER(host.value) = LOWER(streamer.name)
+        )
+      ) rooms ON TRUE
+      GROUP BY streamer.id
+    ),
+    all_rooms AS (
+      SELECT COALESCE(
+        jsonb_agg(to_jsonb(name) ORDER BY slot_index),
+        '[]'::jsonb
+      ) AS room_names
+      FROM schedule_rooms
+    ),
+    streamer_rooms AS (
+      SELECT
+        streamer.id,
+        COALESCE(used_rooms.room_names, all_rooms.room_names, '[]'::jsonb)
+          AS room_names
+      FROM schedule_streamers streamer
+      CROSS JOIN all_rooms
+      LEFT JOIN used_rooms ON used_rooms.id = streamer.id
+    )
+    UPDATE schedule_streamers streamer
+    SET room_names = streamer_rooms.room_names,
+        updated_at = NOW()
+    FROM streamer_rooms
+    WHERE streamer.id = streamer_rooms.id
+      AND jsonb_array_length(streamer.room_names) = 0
+      AND jsonb_array_length(streamer_rooms.room_names) > 0
   `,
   `
     DO $migration$
