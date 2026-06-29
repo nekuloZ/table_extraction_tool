@@ -1,5 +1,7 @@
 import {
   fetchInterpret,
+  fetchLiveDataSheet,
+  fetchQianchuanSheetsByDate,
   fetchSheetsByDate,
   adaptInterpretGroup,
 } from "./api";
@@ -101,60 +103,31 @@ export function loadHostComparisonData(params) {
   return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
 }
 
+export async function loadSessionDetailData(sheetId) {
+  const liveSheet = await fetchLiveDataSheet(sheetId);
+  let qianchuanSheet = null;
+
+  if (liveSheet?.businessDate) {
+    const qianchuanSheets = await fetchQianchuanSheetsByDate(liveSheet.businessDate);
+    qianchuanSheet =
+      qianchuanSheets.find(
+        (sheet) => Number(sheet.liveDataSheetId) === Number(liveSheet.id)
+      ) || null;
+  }
+
+  return {
+    liveSheet,
+    qianchuanSheet,
+    materialSheets: [],
+  };
+}
+
 export function loadSlotComparisonData(params) {
   return fetchInterpret(
     "qianchuanOperatorSlot",
     buildOperatorParams(params),
     "operator"
   );
-}
-
-export async function loadHostDetailData(hostName, params) {
-  const { startDate, endDate } = resolveDateRange(params);
-  const result = await fetchInterpret(
-    "qianchuanOperator",
-    { startDate, endDate, hostName },
-    "operator"
-  );
-
-  const groups = (result.groups || []).map(adaptInterpretGroup);
-  const hostGroup = groups.find((g) => g.hostName === hostName) || groups[0] || null;
-
-  const sessions = [];
-  const dates = dateRange(startDate, endDate);
-  const sessionResults = await Promise.all(dates.map((date) => fetchSheetsByDate(date)));
-  sessionResults.forEach((sheets) => {
-    for (const sheet of sheets) {
-      if ((sheet.hostName || "") !== hostName) continue;
-      const metrics = activeMetrics(sheet);
-      const durationMinutesValue =
-        Number(sheet.endMinute ?? sheet.end_minute) -
-        Number(sheet.startMinute ?? sheet.start_minute);
-      const startMinute = Number(sheet.startMinute ?? sheet.start_minute ?? 0);
-      const endMinute = Number(sheet.endMinute ?? sheet.end_minute ?? 0);
-      const pad = (n) => String(n).padStart(2, "0");
-      const timeRange = `${pad(Math.floor(startMinute / 60) % 24)}:${pad(startMinute % 60)}-${pad(Math.floor(endMinute / 60) % 24)}:${pad(endMinute % 60)}`;
-      sessions.push({
-        businessDate: sheet.businessDate,
-        roomName: sheet.roomName || "—",
-        accountName: sheet.accountName || "—",
-        startMinute,
-        endMinute,
-        timeRange,
-        liveRevenue: metricValue(metrics, "liveRevenue"),
-        qianchuanSpend: metricValue(metrics, "qianchuanSpend"),
-        paymentRoi: metricValue(metrics, "paymentRoi"),
-        qianchuanPaymentRoi: metricValue(metrics, "qianchuanPaymentRoi"),
-        returnRate: metricValue(metrics, "returnRate"),
-        cumulativeViewers: metricValue(metrics, "cumulativeViewers"),
-        dealPeople: metricValue(metrics, "dealPeople"),
-        gmvAverageOrderValue: metricValue(metrics, "gmvAverageOrderValue"),
-        durationHours: durationMinutesValue / 60,
-      });
-    }
-  });
-
-  return { hostGroup, sessions };
 }
 
 // Legacy loaders kept for other views.

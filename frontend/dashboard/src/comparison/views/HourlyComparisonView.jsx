@@ -3,6 +3,7 @@ import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
 import DataTable from "../components/DataTable";
+import SessionDetailLink from "../components/SessionDetailLink";
 
 function useSort(initialKey) {
   const [sort, setSort] = useState({ key: initialKey, direction: "desc" });
@@ -21,7 +22,7 @@ function metricColumn(key, label, kind, options = {}) {
     key,
     label,
     align: "right",
-    width: 146,
+    width: 144,
     format: (v) => formatMetric(v, kind),
     ...options,
   };
@@ -92,7 +93,7 @@ function buildDetailRows(group) {
     .sort(compareDetailRows);
 }
 
-export default function HourlyComparisonView({ data, roomFilter }) {
+export default function HourlyComparisonView({ data, roomFilter, onOpenSession }) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
       .map(adaptInterpretGroup)
@@ -121,63 +122,74 @@ export default function HourlyComparisonView({ data, roomFilter }) {
   const columns = [
     {
       key: "hostName",
-      label: "主播 / 单场",
+      label: "主播汇总 / 单场详情",
       fixed: true,
       hideable: false,
       mono: false,
-      width: 120,
+      width: 144,
+      format: (v, row) => (
+        <SessionDetailLink
+          row={row}
+          value={v}
+          onOpenSession={onOpenSession}
+        />
+      ),
     },
     {
       key: "accountStructure",
-      label: "账号结构 / 账号",
+      label: "账号结构 / 直播账号",
       fixed: true,
+      mono: false,
+      sortable: false,
+      width: 152,
+    },
+    {
+      key: "businessDate",
+      label: "日期范围 / 开播日期",
       mono: false,
       sortable: false,
       width: 148,
     },
     {
-      key: "businessDate",
-      label: "日期",
-      mono: false,
-      sortable: false,
-      width: 176,
-    },
-    {
       key: "roomName",
-      label: "直播间",
+      label: "直播间范围 / 直播间",
       mono: false,
       sortable: false,
-      width: 132,
+      width: 144,
     },
     {
       key: "timeRange",
-      label: "覆盖时段 / 时段",
+      label: "覆盖时段 / 开播时段",
       mono: false,
       sortable: false,
-      width: 176,
+      width: 168,
     },
     {
       key: "sheetCount",
-      label: "场次",
+      label: "直播场次",
       align: "right",
-      width: 80,
+      width: 84,
       format: (v) => formatMetric(v, "counter"),
     },
     {
       key: "durationHours",
-      label: "总时长",
+      label: "直播时长",
       align: "right",
       width: 96,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
-    metricColumn("hourlyExposure", "每小时曝光", "counter"),
-    metricColumn("hourlyViewers", "每小时观看", "counter"),
-    metricColumn("exposureEntryRate", "曝光进入率", "ratio"),
+    metricColumn("hourlyExposure", "每小时曝光次数", "counter", { width: 144 }),
+    metricColumn("hourlyViewers", "每小时观看人数", "counter", { width: 144 }),
+    metricColumn("exposureEntryRate", "曝光进入率（观看/曝光）", "ratio", {
+      width: 168,
+    }),
     metricColumn("hourlyOrderPeople", "每小时成交人数", "counter"),
     metricColumn("hourlyOrders", "每小时成交件数", "counter"),
     metricColumn("hourlyGmv", "每小时 GMV", "currency"),
-    metricColumn("hourlyNetRevenue", "每小时净成交", "currency"),
-    metricColumn("hourlySpend", "每小时消耗", "currency"),
+    metricColumn("hourlyNetRevenue", "每小时净成交金额", "currency", {
+      width: 156,
+    }),
+    metricColumn("hourlySpend", "每小时千川消耗", "currency", { width: 148 }),
   ];
 
   return (
@@ -203,6 +215,7 @@ export default function HourlyComparisonView({ data, roomFilter }) {
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
           getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
+          maxHeight="min(52vh, 420px)"
         />
       </Card>
     </div>

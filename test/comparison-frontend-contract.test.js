@@ -22,6 +22,7 @@ test("数据对比页 React 构建产物存在", () => {
   const routerFile = path.join(__dirname, "..", "frontend", "dashboard", "src", "router.jsx");
   const routerSource = fs.readFileSync(routerFile, "utf8");
   assert.match(routerSource, /\/live-comparison/);
+  assert.match(routerSource, /\/live-comparison\/session\/:sheetId/);
 });
 
 test("数据对比页包含构建后的 JS/CSS 资源", () => {
@@ -124,6 +125,7 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /getSubRows/);
   assert.match(dataTableSource, /expandedKeys/);
   assert.match(dataTableSource, /展开单场明细/);
+  assert.match(dataTableSource, /maxHeight/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -174,8 +176,13 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "views", "HourlyComparisonView.jsx"),
     "utf8"
   );
-  const detailSource = fs.readFileSync(
-    path.join(srcDir, "views", "HostDetailView.jsx"),
+  const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const sessionDetailSource = fs.readFileSync(
+    path.join(srcDir, "views", "SessionDetailView.jsx"),
+    "utf8"
+  );
+  const sessionLinkSource = fs.readFileSync(
+    path.join(srcDir, "components", "SessionDetailLink.jsx"),
     "utf8"
   );
 
@@ -183,19 +190,38 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /adaptSheetToComparisonRow/);
   assert.match(hostSource, /getSubRows=\{\(row\) => row\.detailRows \|\| \[\]\}/);
   assert.match(hostSource, /tableId="host-comparison"/);
+  assert.match(hostSource, /主播汇总 \/ 单场详情/);
+  assert.match(hostSource, /GMV（成交金额）/);
+  assert.match(hostSource, /净成交ROI（净成交\/消耗）/);
   assert.match(hostSource, /exposureEntryRate/);
   assert.match(hostSource, /refundAmount/);
+  assert.match(hostSource, /SessionDetailLink/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
+  assert.doesNotMatch(hostSource, /onSelectHost/);
 
   assert.match(hourlySource, /accountStructure/);
   assert.match(hourlySource, /adaptSheetToComparisonRow/);
   assert.match(hourlySource, /getSubRows=\{\(row\) => row\.detailRows \|\| \[\]\}/);
   assert.match(hourlySource, /tableId="hourly-comparison"/);
+  assert.match(hourlySource, /每小时曝光次数/);
+  assert.match(hourlySource, /每小时净成交金额/);
   assert.match(hourlySource, /exposureEntryRate/);
+  assert.match(hourlySource, /SessionDetailLink/);
   assert.doesNotMatch(hourlySource, /defaultHidden/);
 
-  assert.match(detailSource, /tableId=\{`host-detail-sessions-/);
-  assert.match(detailSource, /fixed: true/);
+  assert.match(appSource, /loadSessionDetailData/);
+  assert.match(appSource, /\/live-comparison\/session\/\$\{nextSheetId\}/);
+  assert.doesNotMatch(appSource, /detailHost/);
+  assert.doesNotMatch(appSource, /HostDetailView/);
+  assert.match(sessionLinkSource, /查看单场详情/);
+  assert.match(sessionDetailSource, /直播数据/);
+  assert.match(sessionDetailSource, /千川数据/);
+  assert.match(sessionDetailSource, /千川素材数据（待接入）/);
+  assert.match(sessionDetailSource, /关联千川数据单/);
+  assert.ok(
+    !fs.existsSync(path.join(srcDir, "views", "HostDetailView.jsx")),
+    "主播详情页组件不应继续存在"
+  );
 });
 
 test("数据对比页聚焦两个可展开分析表且不承载核对明细", () => {

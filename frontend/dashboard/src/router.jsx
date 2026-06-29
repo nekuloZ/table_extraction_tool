@@ -27,6 +27,10 @@ export const router = createBrowserRouter([
     element: <QianchuanDataView />,
   },
   {
+    path: "/live-comparison/session/:sheetId",
+    element: <ComparisonView />,
+  },
+  {
     path: "/live-comparison",
     element: <ComparisonView />,
   },

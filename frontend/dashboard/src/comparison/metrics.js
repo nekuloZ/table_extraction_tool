@@ -1,7 +1,9 @@
 import { metricMeta } from "./constants.js";
 
 export function formatMetric(value, kind) {
-  if (!Number.isFinite(Number(value))) return "—";
+  if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) {
+    return "—";
+  }
   const number = Number(value);
   if (kind === "currency") {
     return new Intl.NumberFormat("zh-CN", {

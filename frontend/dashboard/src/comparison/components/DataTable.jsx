@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, GripVertical, Pin, RotateCcw, Settings2 } from "lucide-react";
 
-const DEFAULT_COLUMN_WIDTH = 132;
+const DEFAULT_COLUMN_WIDTH = 124;
 const STORAGE_PREFIX = "live-comparison.table";
 
 function toSortableValue(value) {
@@ -145,6 +145,7 @@ export default function DataTable({
   enableColumnSettings,
   getSubRows,
   getRowClassName,
+  maxHeight = "",
 }) {
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
@@ -424,9 +425,17 @@ export default function DataTable({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto">
+      <div
+        className="overflow-auto"
+        style={maxHeight ? { maxHeight } : undefined}
+      >
         <table className="w-full text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
-          <thead className="bg-ed-surface-soft">
+          <thead
+            className={[
+              "bg-ed-surface-soft",
+              maxHeight ? "sticky top-0 z-20" : "",
+            ].join(" ")}
+          >
             <tr>
               {displayColumns.map((col) => {
                 const isSorted = sortKey === col.key;
@@ -452,7 +461,7 @@ export default function DataTable({
                       if (canSort) onSort(col.key);
                     }}
                     className={[
-                      "whitespace-nowrap border-b border-ed-border px-3 py-2.5 text-xs font-semibold text-ed-ink-soft",
+                      "whitespace-nowrap border-b border-ed-border px-2 py-2 text-[11px] font-semibold leading-tight text-ed-ink-soft",
                       alignmentClass(col),
                       canSort ? "sortable cursor-pointer select-none" : "",
                       canDrag ? "cursor-grab" : "",
@@ -499,7 +508,7 @@ export default function DataTable({
                     <td
                       key={col.key}
                       className={[
-                        "whitespace-nowrap px-3 py-2.5 text-ed-ink",
+                        "whitespace-nowrap px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
                         col.mono === false ? "" : "font-mono",
                         alignmentClass(col),
                         isFixed ? "group-hover:bg-ed-surface-soft" : "",

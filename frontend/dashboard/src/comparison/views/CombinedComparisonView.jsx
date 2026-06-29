@@ -18,7 +18,7 @@ function firstMetricValue(metrics, ...keys) {
   return null;
 }
 
-export default function CombinedComparisonView({ hostData, onSelectHost }) {
+export default function CombinedComparisonView({ hostData, onOpenSession }) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
 
   const hostGroups = useMemo(
@@ -185,9 +185,13 @@ export default function CombinedComparisonView({ hostData, onSelectHost }) {
         <HostComparisonView
           data={hostData}
           roomFilter={safeActiveRoom}
-          onSelectHost={onSelectHost}
+          onOpenSession={onOpenSession}
         />
-        <HourlyComparisonView data={hostData} roomFilter={safeActiveRoom} />
+        <HourlyComparisonView
+          data={hostData}
+          roomFilter={safeActiveRoom}
+          onOpenSession={onOpenSession}
+        />
       </section>
     </div>
   );

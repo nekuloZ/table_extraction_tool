@@ -3,6 +3,7 @@ import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
 import DataTable from "../components/DataTable";
+import SessionDetailLink from "../components/SessionDetailLink";
 
 function useSort(initialKey) {
   const [sort, setSort] = useState({ key: initialKey, direction: "desc" });
@@ -21,7 +22,7 @@ function metricColumn(key, label, kind, options = {}) {
     key,
     label,
     align: "right",
-    width: 136,
+    width: 132,
     format: (v) => formatMetric(v, kind),
     ...options,
   };
@@ -160,7 +161,7 @@ function buildDetailRows(group) {
     .sort(compareDetailRows);
 }
 
-export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
+export default function HostComparisonView({ data, onOpenSession, roomFilter }) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
       .map(adaptInterpretGroup)
@@ -191,86 +192,90 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
   const columns = [
     {
       key: "hostName",
-      label: "主播 / 单场",
+      label: "主播汇总 / 单场详情",
       fixed: true,
       hideable: false,
       mono: false,
-      width: 120,
+      width: 144,
       format: (v, row) =>
-        row.isDetailRow ? (
-          <span className="text-ed-ink-soft">{v || "—"}</span>
-        ) : (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectHost?.(v);
-            }}
-            className="font-medium text-ed-primary hover:underline"
-          >
-            {v || "—"}
-          </button>
-        ),
+        <SessionDetailLink
+          row={row}
+          value={v}
+          onOpenSession={onOpenSession}
+        />,
     },
     {
       key: "accountStructure",
-      label: "账号结构 / 账号",
+      label: "账号结构 / 直播账号",
       fixed: true,
       mono: false,
       sortable: false,
-      width: 148,
+      width: 152,
     },
     {
       key: "businessDate",
-      label: "日期",
+      label: "日期范围 / 开播日期",
       mono: false,
-      width: 176,
+      width: 148,
       sortable: false,
     },
     {
       key: "roomName",
-      label: "直播间",
+      label: "直播间范围 / 直播间",
       mono: false,
-      width: 132,
+      width: 144,
       sortable: false,
     },
     {
       key: "timeRange",
-      label: "覆盖时段 / 时段",
+      label: "覆盖时段 / 开播时段",
       mono: false,
-      width: 188,
+      width: 168,
       sortable: false,
       format: (v) => <TimeCoverage coverage={v} />,
     },
     {
       key: "sheetCount",
-      label: "场次",
+      label: "直播场次",
       align: "right",
-      width: 80,
+      width: 84,
       format: (v) => formatMetric(v, "counter"),
     },
     {
       key: "durationHours",
-      label: "总时长",
+      label: "直播时长",
       align: "right",
       width: 96,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
-    metricColumn("gmv", "成交金额", "currency"),
-    metricColumn("netRevenue", "净成交", "currency"),
-    metricColumn("qianchuanSpend", "千川消耗", "currency"),
-    metricColumn("qianchuanPaymentRoi", "支付 ROI", "multiple"),
-    metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple"),
-    metricColumn("exposureEntryRate", "曝光进入率", "ratio"),
-    metricColumn("viewConversionRate", "观看成交率", "ratio"),
-    metricColumn("gmvAverageOrderValue", "客单价", "currency"),
+    metricColumn("gmv", "GMV（成交金额）", "currency", { width: 136 }),
+    metricColumn("netRevenue", "净成交金额", "currency", { width: 132 }),
+    metricColumn("qianchuanSpend", "千川消耗金额", "currency", { width: 140 }),
+    metricColumn("qianchuanPaymentRoi", "支付ROI（GMV/消耗）", "multiple", {
+      width: 152,
+    }),
+    metricColumn(
+      "qianchuanNetRevenueRoi",
+      "净成交ROI（净成交/消耗）",
+      "multiple",
+      { width: 172 }
+    ),
+    metricColumn("exposureEntryRate", "曝光进入率（观看/曝光）", "ratio", {
+      width: 168,
+    }),
+    metricColumn("viewConversionRate", "观看成交率（人数）", "ratio", {
+      width: 148,
+    }),
+    metricColumn("gmvAverageOrderValue", "客单价（GMV/人数）", "currency", {
+      width: 156,
+    }),
     metricColumn("dealPeople", "成交人数", "counter"),
-    metricColumn("cumulativeViewers", "累计观看", "counter"),
+    metricColumn("cumulativeViewers", "累计观看人数", "counter", { width: 136 }),
     metricColumn("exposureCount", "曝光次数", "counter"),
     metricColumn("refundAmount", "退款金额", "currency"),
-    metricColumn("returnRate", "退款率", "ratio"),
-    metricColumn("gpm", "千次观看成交", "currency"),
-    metricColumn("cpm", "千次曝光成本", "currency"),
+    metricColumn("returnRate", "退款率（退款/GMV）", "ratio", { width: 148 }),
+    metricColumn("gpm", "千次观看成交金额", "currency", { width: 156 }),
+    metricColumn("cpm", "千次曝光成本", "currency", { width: 144 }),
     metricColumn("dealItems", "成交件数", "counter"),
   ];
 
@@ -297,6 +302,7 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
           getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
+          maxHeight="min(52vh, 460px)"
         />
       </Card>
     </div>

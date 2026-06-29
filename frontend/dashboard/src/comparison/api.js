@@ -21,7 +21,18 @@ export async function fetchInterpret(template, params, audience) {
 }
 
 export async function fetchSheetsByDate(date) {
-  const payload = await api(`/api/live-data-sheets?date=${date}`);
+  const payload = await api(`/api/live-data-sheets?date=${encodeURIComponent(date)}`);
+  return payload?.sheets || [];
+}
+
+export async function fetchLiveDataSheet(id) {
+  return api(`/api/live-data-sheets/${encodeURIComponent(id)}`);
+}
+
+export async function fetchQianchuanSheetsByDate(date) {
+  const payload = await api(
+    `/api/qianchuan-data-sheets?date=${encodeURIComponent(date)}`
+  );
   return payload?.sheets || [];
 }
 

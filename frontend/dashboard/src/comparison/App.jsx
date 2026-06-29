@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@tremor/react";
 import { ChevronDown } from "lucide-react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { shanghaiDate } from "./utils";
 import {
   loadHostComparisonData,
-  loadHostDetailData,
+  loadSessionDetailData,
   resolveDateRange,
 } from "./dataLoaders";
 import SingleMonthCalendar from "./components/SingleMonthCalendar";
 import MoreRangePanel from "./components/MoreRangePanel";
 import CombinedComparisonView from "./views/CombinedComparisonView";
-import HostDetailView from "./views/HostDetailView";
+import SessionDetailView from "./views/SessionDetailView";
 
 const ALL_RANGE_TYPES = [
   { id: "realtime", label: "实时" },
@@ -83,14 +84,16 @@ function useOutsideClick(ref, onOutside) {
 }
 
 export default function App() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { sheetId = "" } = useParams();
   const url = new URL(window.location.href);
   const [params, setParams] = useState(buildParams(url.searchParams));
-  const [detailHost, setDetailHost] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [cache, setCache] = useState(new Map());
   const cacheRef = useRef(cache);
-  const [data, setData] = useState({ host: null, detail: null });
+  const [data, setData] = useState({ host: null, session: null });
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePanelType, setMorePanelType] = useState(
     MORE_TYPE_IDS.includes(params.dateRangeType) ? params.dateRangeType : "naturalDay"
@@ -112,26 +115,29 @@ export default function App() {
     );
   }, [moreOpen, params.dateRangeType]);
 
-  const cacheKey = useCallback((p, host = null) => JSON.stringify({ params: p, host }), []);
+  const cacheKey = useCallback(
+    (scope, payload = {}) => JSON.stringify({ scope, ...payload }),
+    []
+  );
 
   const runAnalysis = useCallback(
-    async (p = params, host = detailHost) => {
+    async (p = params, currentSheetId = sheetId) => {
       setLoading(true);
       setError("正在读取数据…");
 
       try {
-        if (host) {
-          const key = cacheKey(p, host);
-          let detail;
+        if (currentSheetId) {
+          const key = cacheKey("session", { sheetId: String(currentSheetId) });
+          let session;
           if (cacheRef.current.has(key)) {
-            detail = cacheRef.current.get(key);
+            session = cacheRef.current.get(key);
           } else {
-            detail = await loadHostDetailData(host, p);
-            setCache((prev) => new Map(prev).set(key, detail));
+            session = await loadSessionDetailData(currentSheetId);
+            setCache((prev) => new Map(prev).set(key, session));
           }
-          setData((prev) => ({ ...prev, detail }));
+          setData((prev) => ({ ...prev, session }));
         } else {
-          const key = cacheKey(p);
+          const key = cacheKey("host", { params: p });
           let comparison;
           if (cacheRef.current.has(key)) {
             comparison = cacheRef.current.get(key);
@@ -150,30 +156,22 @@ export default function App() {
         setLoading(false);
       }
     },
-    [params, detailHost, cacheKey]
+    [params, sheetId, cacheKey]
   );
 
   useEffect(() => {
-    let cancelled = false;
     async function refresh() {
-      await runAnalysis(params, detailHost);
+      await runAnalysis(params, sheetId);
     }
     refresh();
-    return () => {
-      cancelled = true;
-    };
-  }, [params, detailHost, runAnalysis]);
+  }, [params, sheetId, runAnalysis]);
 
   const handleParamChange = useCallback(
     (key, value) => {
       setParams((prev) => ({ ...prev, [key]: value }));
-      setCache((prev) => {
-        const next = new Map(prev);
-        next.delete(cacheKey({ ...params, [key]: value }, detailHost));
-        return next;
-      });
+      setCache(new Map());
     },
-    [params, detailHost, cacheKey]
+    []
   );
 
   const handleTypeChange = useCallback(
@@ -209,22 +207,29 @@ export default function App() {
   }, []);
 
   const handleRefresh = useCallback(() => {
-    setCache(new Map());
-    runAnalysis(params, detailHost);
-  }, [params, detailHost, runAnalysis]);
+    const emptyCache = new Map();
+    cacheRef.current = emptyCache;
+    setCache(emptyCache);
+    runAnalysis(params, sheetId);
+  }, [params, sheetId, runAnalysis]);
 
-  const handleSelectHost = useCallback((hostName) => {
-    setDetailHost(hostName);
-  }, []);
+  const handleOpenSession = useCallback(
+    (nextSheetId) => {
+      if (!nextSheetId) return;
+      navigate({
+        pathname: `/live-comparison/session/${nextSheetId}`,
+        search: location.search,
+      });
+    },
+    [location.search, navigate]
+  );
 
   const handleBack = useCallback(() => {
-    setDetailHost(null);
-  }, []);
+    navigate({ pathname: "/live-comparison", search: location.search });
+  }, [location.search, navigate]);
 
+  const isSessionDetail = Boolean(sheetId);
   const isCustom = params.dateRangeType === "custom";
-  const currentType =
-    ALL_RANGE_TYPES.find((t) => t.id === params.dateRangeType) ||
-    ALL_RANGE_TYPES[0];
   const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
     VISIBLE_TYPE_IDS.includes(t.id)
   );
@@ -243,11 +248,11 @@ export default function App() {
               直播数据对比
             </p>
             <h1 className="mt-1 font-serif text-xl md:text-2xl font-semibold text-ed-ink">
-              {detailHost ? `${detailHost} 详情` : "数据对比"}
+              {isSessionDetail ? "单场直播详情" : "数据对比"}
             </h1>
           </div>
           <div className="flex items-center gap-2">
-            {detailHost ? (
+            {isSessionDetail ? (
               <Button
                 variant="secondary"
                 onClick={handleBack}
@@ -267,7 +272,7 @@ export default function App() {
           </div>
         </div>
 
-        {!detailHost && (
+        {!isSessionDetail && (
           <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
               <div className="flex items-center gap-2">
@@ -399,13 +404,13 @@ export default function App() {
         </div>
       ) : (
         <>
-          {detailHost && data.detail ? (
-            <HostDetailView hostName={detailHost} data={data.detail} params={params} />
+          {isSessionDetail && data.session ? (
+            <SessionDetailView data={data.session} />
           ) : null}
-          {!detailHost && data.host ? (
+          {!isSessionDetail && data.host ? (
             <CombinedComparisonView
               hostData={data.host}
-              onSelectHost={handleSelectHost}
+              onOpenSession={handleOpenSession}
             />
           ) : null}
         </>
