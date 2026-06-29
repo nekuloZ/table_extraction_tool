@@ -8,9 +8,9 @@
     "test": "node --test",
     "pretest": "npm run build:dashboard",
     "reprocess": "node scripts/reprocess-snapshots.js",
-    "install:dashboard": "npm --prefix frontend/dashboard install",
-    "build:dashboard": "npm --prefix frontend/dashboard run build",
-    "dev:dashboard": "npm --prefix frontend/dashboard run dev"
+    "install:dashboard": "node scripts/dashboard-npm.js install",
+    "build:dashboard": "node scripts/dashboard-npm.js run build",
+    "dev:dashboard": "node scripts/dashboard-npm.js run dev"
   },
   "dependencies": {
     "dotenv": "^17.2.2",

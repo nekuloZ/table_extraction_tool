@@ -310,8 +310,8 @@ export default function App() {
                     />
                   </button>
                   {moreOpen && (
-                    <div className="absolute top-full left-0 mt-1.5 z-20 overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
-                      <div className="grid grid-cols-[104px_minmax(0,1fr)]">
+                    <div className="absolute top-full left-0 mt-1.5 z-20 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+                      <div className="grid grid-cols-[112px_1fr]">
                         <div className="border-r border-ed-border bg-ed-surface-soft py-2">
                           {moreTypes.map((type) => {
                             const active = morePanelType === type.id;
@@ -335,7 +335,7 @@ export default function App() {
                             );
                           })}
                         </div>
-                        <div className="p-3">
+                        <div className="min-w-0 p-3">
                           {NATURAL_TYPE_IDS.includes(morePanelType) ? (
                             <MoreRangePanel
                               type={morePanelType}

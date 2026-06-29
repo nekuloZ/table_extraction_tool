@@ -6,30 +6,6 @@ import AccountSummary from "../components/AccountSummary";
 import HostComparisonView from "./HostComparisonView";
 import SlotComparisonView from "./SlotComparisonView";
 import HourlyComparisonView from "./HourlyComparisonView";
-import SessionDetailComparisonView from "./SessionDetailComparisonView";
-
-const VIEW_TABS = [
-  {
-    id: "sessions",
-    label: "场次明细",
-    description: "按数据单核对主播、账号、时段和指标",
-  },
-  {
-    id: "hosts",
-    label: "主播对比",
-    description: "按主播聚合，观察综合能力",
-  },
-  {
-    id: "slots",
-    label: "时段对比",
-    description: "按主播和时段聚合，判断排班效率",
-  },
-  {
-    id: "hourly",
-    label: "每小时效率",
-    description: "按直播时长归一化，比较单位时间产出",
-  },
-];
 
 function safeSum(values) {
   return values.filter(Number.isFinite).reduce((a, b) => a + b, 0);
@@ -45,7 +21,6 @@ function firstMetricValue(metrics, ...keys) {
 
 export default function CombinedComparisonView({ hostData, slotData, onSelectHost }) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
-  const [activeView, setActiveView] = useState("sessions");
 
   const hostGroups = useMemo(
     () => (hostData?.groups || []).map(adaptInterpretGroup),
@@ -120,8 +95,6 @@ export default function CombinedComparisonView({ hostData, slotData, onSelectHos
     return result;
   }, [filteredHostGroups]);
 
-  const activeViewConfig =
-    VIEW_TABS.find((tab) => tab.id === activeView) || VIEW_TABS[0];
   const totalSessions = filteredHostGroups.reduce(
     (sum, group) => sum + (group.sheets || []).length,
     0
@@ -146,10 +119,7 @@ export default function CombinedComparisonView({ hostData, slotData, onSelectHos
                 <button
                   key={room}
                   type="button"
-                  onClick={() => {
-                    setActiveRoom(room);
-                    setActiveView("sessions");
-                  }}
+                  onClick={() => setActiveRoom(room)}
                   className={[
                     "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                     safeActiveRoom === room
@@ -204,47 +174,22 @@ export default function CombinedComparisonView({ hostData, slotData, onSelectHos
       </section>
 
       <section className="space-y-3">
-        <div className="rounded-xl border border-ed-border bg-ed-surface p-2 shadow-sm">
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap gap-1.5">
-              {VIEW_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveView(tab.id)}
-                  className={[
-                    "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                    activeView === tab.id
-                      ? "bg-ed-ink text-white shadow-sm"
-                      : "text-ed-ink-soft hover:bg-ed-surface-soft",
-                  ].join(" ")}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <div className="px-1 text-xs text-ed-muted">
-              {activeViewConfig.description}
-            </div>
-          </div>
+        <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+          <Title className="font-serif text-sm md:text-base text-ed-ink">
+            分析表
+          </Title>
+          <Text className="text-xs text-ed-muted mt-0.5">
+            主播对比判断人效，时段对比判断排班，每小时效率判断单位时间产出。数据核对请在直播数据单完成。
+          </Text>
         </div>
 
-        {activeView === "sessions" ? (
-          <SessionDetailComparisonView groups={filteredHostGroups} />
-        ) : null}
-        {activeView === "hosts" ? (
-          <HostComparisonView
-            data={hostData}
-            roomFilter={safeActiveRoom}
-            onSelectHost={onSelectHost}
-          />
-        ) : null}
-        {activeView === "slots" ? (
-          <SlotComparisonView data={slotData} roomFilter={safeActiveRoom} />
-        ) : null}
-        {activeView === "hourly" ? (
-          <HourlyComparisonView data={hostData} roomFilter={safeActiveRoom} />
-        ) : null}
+        <HostComparisonView
+          data={hostData}
+          roomFilter={safeActiveRoom}
+          onSelectHost={onSelectHost}
+        />
+        <SlotComparisonView data={slotData} roomFilter={safeActiveRoom} />
+        <HourlyComparisonView data={hostData} roomFilter={safeActiveRoom} />
       </section>
     </div>
   );

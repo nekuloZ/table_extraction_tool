@@ -16,13 +16,14 @@ function useSort(initialKey) {
   return [sort, handleSort];
 }
 
-function metricColumn(key, label, kind) {
+function metricColumn(key, label, kind, options = {}) {
   return {
     key,
     label,
     align: "right",
     width: 136,
     format: (v) => formatMetric(v, kind),
+    ...options,
   };
 }
 
@@ -179,18 +180,20 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
     metricColumn("gmv", "成交金额", "currency"),
+    metricColumn("netRevenue", "净成交", "currency"),
     metricColumn("qianchuanSpend", "千川消耗", "currency"),
     metricColumn("qianchuanPaymentRoi", "支付 ROI", "multiple"),
     metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple"),
-    metricColumn("gpm", "GPM", "currency"),
-    metricColumn("cpm", "千次曝光成本", "currency"),
-    metricColumn("returnRate", "退款率", "ratio"),
-    metricColumn("dealPeople", "成交人数", "counter"),
-    metricColumn("dealItems", "成交件数", "counter"),
-    metricColumn("cumulativeViewers", "累计观看", "counter"),
-    metricColumn("exposureCount", "曝光次数", "counter"),
+    metricColumn("exposureEntryRate", "曝光进入率", "ratio"),
     metricColumn("viewConversionRate", "观看成交率", "ratio"),
     metricColumn("gmvAverageOrderValue", "客单价", "currency"),
+    metricColumn("dealPeople", "成交人数", "counter"),
+    metricColumn("cumulativeViewers", "累计观看", "counter"),
+    metricColumn("exposureCount", "曝光次数", "counter"),
+    metricColumn("returnRate", "退款率", "ratio"),
+    metricColumn("gpm", "千次观看成交", "currency", { defaultHidden: true }),
+    metricColumn("cpm", "千次曝光成本", "currency", { defaultHidden: true }),
+    metricColumn("dealItems", "成交件数", "counter", { defaultHidden: true }),
   ];
 
   return (
@@ -199,10 +202,10 @@ export default function HostComparisonView({ data, onSelectHost, roomFilter }) {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <Title className="font-serif text-sm md:text-base text-ed-ink">
-              主播综合能力
+              主播对比 · 人效判断
             </Title>
             <Text className="text-xs text-ed-muted mt-0.5">
-              按主播聚合多天多场数据，分布指标反映场次间波动
+              按主播聚合多天多场数据，看同等资源下谁更会转化和产出
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">{rows.length} 位主播</Text>

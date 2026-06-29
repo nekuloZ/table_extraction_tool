@@ -16,13 +16,14 @@ function useSort(initialKey) {
   return [sort, handleSort];
 }
 
-function metricColumn(key, label, kind) {
+function metricColumn(key, label, kind, options = {}) {
   return {
     key,
     label,
     align: "right",
     width: 136,
     format: (v) => formatMetric(v, kind),
+    ...options,
   };
 }
 
@@ -85,17 +86,21 @@ export default function SlotComparisonView({ data, roomFilter }) {
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
     metricColumn("gmv", "成交金额", "currency"),
+    metricColumn("netRevenue", "净成交", "currency"),
     metricColumn("qianchuanSpend", "千川消耗", "currency"),
     metricColumn("qianchuanPaymentRoi", "支付 ROI", "multiple"),
-    metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple"),
-    metricColumn("gpm", "GPM", "currency"),
-    metricColumn("returnRate", "退款率", "ratio"),
-    metricColumn("dealPeople", "成交人数", "counter"),
-    metricColumn("dealItems", "成交件数", "counter"),
-    metricColumn("cumulativeViewers", "累计观看", "counter"),
+    metricColumn("qianchuanNetRevenueRoi", "净成交 ROI", "multiple", {
+      defaultHidden: true,
+    }),
     metricColumn("exposureCount", "曝光次数", "counter"),
+    metricColumn("cumulativeViewers", "累计观看", "counter"),
+    metricColumn("exposureEntryRate", "曝光进入率", "ratio"),
     metricColumn("viewConversionRate", "观看成交率", "ratio"),
+    metricColumn("dealPeople", "成交人数", "counter"),
     metricColumn("gmvAverageOrderValue", "客单价", "currency"),
+    metricColumn("returnRate", "退款率", "ratio", { defaultHidden: true }),
+    metricColumn("gpm", "千次观看成交", "currency", { defaultHidden: true }),
+    metricColumn("dealItems", "成交件数", "counter", { defaultHidden: true }),
   ];
 
   return (
@@ -104,10 +109,10 @@ export default function SlotComparisonView({ data, roomFilter }) {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <Title className="font-serif text-sm md:text-base text-ed-ink">
-              时段对比分析
+              时段对比 · 排班判断
             </Title>
             <Text className="text-xs text-ed-muted mt-0.5">
-              按主播 · 时间段聚合，对比不同时段表现
+              按主播 · 账号 · 时段聚合，看哪些时段更值得安排强主播或加直播间
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">{groups.length} 组</Text>

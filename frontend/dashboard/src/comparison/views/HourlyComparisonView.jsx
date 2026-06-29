@@ -16,13 +16,14 @@ function useSort(initialKey) {
   return [sort, handleSort];
 }
 
-function metricColumn(key, label, kind) {
+function metricColumn(key, label, kind, options = {}) {
   return {
     key,
     label,
     align: "right",
     width: 146,
     format: (v) => formatMetric(v, kind),
+    ...options,
   };
 }
 
@@ -84,13 +85,14 @@ export default function HourlyComparisonView({ data, roomFilter }) {
       width: 96,
       format: (v) => `${Number(v || 0).toFixed(1)}h`,
     },
-    metricColumn("hourlyGmv", "每小时 GMV", "currency"),
-    metricColumn("hourlySpend", "每小时消耗", "currency"),
-    metricColumn("hourlyNetRevenue", "每小时净成交", "currency"),
-    metricColumn("hourlyViewers", "每小时观看", "counter"),
     metricColumn("hourlyExposure", "每小时曝光", "counter"),
+    metricColumn("hourlyViewers", "每小时观看", "counter"),
+    metricColumn("exposureEntryRate", "曝光进入率", "ratio"),
     metricColumn("hourlyOrderPeople", "每小时成交人数", "counter"),
     metricColumn("hourlyOrders", "每小时成交件数", "counter"),
+    metricColumn("hourlyGmv", "每小时 GMV", "currency"),
+    metricColumn("hourlyNetRevenue", "每小时净成交", "currency"),
+    metricColumn("hourlySpend", "每小时消耗", "currency"),
   ];
 
   return (
@@ -99,10 +101,10 @@ export default function HourlyComparisonView({ data, roomFilter }) {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <Title className="font-serif text-sm md:text-base text-ed-ink">
-              主播每小时效率
+              每小时效率 · 单位时间产出判断
             </Title>
             <Text className="text-xs text-ed-muted mt-0.5">
-              按总时长平均后的每小时指标，便于对比不同时长主播的效率
+              按总时长平均后的每小时指标，排除直播时长差异后比较单位时间产出
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">{groups.length} 位主播</Text>
