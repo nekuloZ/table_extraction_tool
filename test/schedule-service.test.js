@@ -189,6 +189,65 @@ test("按周读取指定直播间并包含从前一天延续的班次", async ()
   ]);
 });
 
+test("发送当天排班到飞书时按真实时间轴格式化跨日班次", async () => {
+  const sent = [];
+  const service = createScheduleService({
+    repository: {
+      async listEntriesForTimelineDay(date) {
+        assert.equal(date, "2026-06-29");
+        return [
+          {
+            id: 1,
+            schedule_date: "2026-06-28",
+            room_name: "直播间 1",
+            start_minute: 1320,
+            end_minute: 1560,
+            host_names: ["曾广钰"],
+            account_name: "大号",
+            operator_name: "陈豪",
+          },
+          {
+            id: 2,
+            schedule_date: "2026-06-29",
+            room_name: "直播间 1",
+            start_minute: 600,
+            end_minute: 720,
+            host_names: ["卢家博"],
+            account_name: "小号",
+            operator_name: "陈欣怡",
+            notes: "重点场",
+          },
+        ];
+      },
+    },
+    larkMessenger: {
+      async sendTextMessage(payload) {
+        sent.push(payload);
+        return {
+          chatId: "oc_test",
+          receiveIdType: "chat_id",
+          messageId: "om_test",
+        };
+      },
+    },
+  });
+
+  const result = await service.shareDay({
+    date: "2026-06-29",
+    target: { chatId: "oc_test" },
+  });
+
+  assert.equal(result.count, 2);
+  assert.equal(result.messageId, "om_test");
+  assert.match(sent[0].text, /2026-06-29 直播排班/);
+  assert.match(sent[0].text, /【直播间 1】/);
+  assert.match(sent[0].text, /接上日 00:00-02:00 主播：曾广钰/);
+  assert.match(sent[0].text, /10:00-12:00 主播：卢家博/);
+  assert.match(sent[0].text, /账号：小号/);
+  assert.match(sent[0].text, /运营：陈欣怡/);
+  assert.match(sent[0].text, /备注：重点场/);
+});
+
 test("导入按日期和直播间整体替换", async () => {
   const groups = [];
   const service = createScheduleService({

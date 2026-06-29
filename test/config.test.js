@@ -23,10 +23,16 @@ test("配置解析端口、上传限制和可信代理", () => {
     R2_BUCKET: "table-extraction-private",
     TRUST_PROXY: "1",
     MAX_UPLOAD_MB: "8",
+    LARK_APP_ID: "cli_app_id",
+    LARK_APP_SECRET: "cli_secret",
+    LARK_SCHEDULE_CHAT_ID: "oc_test",
   });
 
   assert.equal(config.port, 27890);
   assert.equal(config.maxUploadBytes, 8 * 1024 * 1024);
   assert.equal(config.trustProxy, 1);
   assert.equal(config.r2.bucket, "table-extraction-private");
+  assert.equal(config.lark.appId, "cli_app_id");
+  assert.equal(config.lark.scheduleChatId, "oc_test");
+  assert.equal(config.lark.scheduleReceiveIdType, "chat_id");
 });

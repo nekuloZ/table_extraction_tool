@@ -242,6 +242,128 @@ test("粘贴跨天多选班次时保留相对日期并切换到当前直播间",
   ]);
 });
 
+test("时间块复制模板保留组内相对时间并按蓝色锚点落位", async () => {
+  const { createClipboardTemplate, placeTemplateAtAnchor } =
+    await loadTimeline();
+  const template = createClipboardTemplate([
+    {
+      id: 12,
+      scheduleDate: "2026-06-22",
+      roomName: "吹风机直播间",
+      startMinute: 1320,
+      endMinute: 1560,
+      hostNames: ["曾广钰"],
+      accountName: "大号",
+      operatorName: "陈豪",
+    },
+    {
+      id: 13,
+      scheduleDate: "2026-06-23",
+      roomName: "吹风机直播间",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["卢家博"],
+      accountName: "小号",
+      operatorName: "陈欣怡",
+    },
+  ]);
+
+  assert.equal(template.count, 2);
+
+  const entries = placeTemplateAtAnchor(template, {
+    date: "2026-06-29",
+    minute: 480,
+    roomName: "水泵直播间",
+  });
+
+  assert.deepEqual(
+    entries.map(
+      ({
+        scheduleDate,
+        roomName,
+        startMinute,
+        endMinute,
+        hostNames,
+        accountName,
+        operatorName,
+      }) => ({
+        scheduleDate,
+        roomName,
+        startMinute,
+        endMinute,
+        hostNames,
+        accountName,
+        operatorName,
+      })
+    ),
+    [
+      {
+        scheduleDate: "2026-06-29",
+        roomName: "水泵直播间",
+        startMinute: 480,
+        endMinute: 720,
+        hostNames: ["曾广钰"],
+        accountName: "大号",
+        operatorName: "陈豪",
+      },
+      {
+        scheduleDate: "2026-06-29",
+        roomName: "水泵直播间",
+        startMinute: 1200,
+        endMinute: 1320,
+        hostNames: ["卢家博"],
+        accountName: "小号",
+        operatorName: "陈欣怡",
+      },
+    ]
+  );
+});
+
+test("粘贴预览只按同直播间检测时间冲突", async () => {
+  const { createClipboardTemplate, createPastePreview } = await loadTimeline();
+  const template = createClipboardTemplate([
+    {
+      id: 21,
+      scheduleDate: "2026-06-22",
+      roomName: "吹风机直播间",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["曾广钰"],
+    },
+  ]);
+
+  const preview = createPastePreview(
+    template,
+    {
+      date: "2026-06-29",
+      minute: 600,
+      roomName: "吹风机直播间",
+    },
+    {
+      roomName: "吹风机直播间",
+      existingEntries: [
+        {
+          id: 31,
+          scheduleDate: "2026-06-29",
+          roomName: "吹风机直播间",
+          startMinute: 660,
+          endMinute: 780,
+        },
+        {
+          id: 32,
+          scheduleDate: "2026-06-29",
+          roomName: "水泵直播间",
+          startMinute: 600,
+          endMinute: 720,
+        },
+      ],
+    }
+  );
+
+  assert.equal(preview.hasConflict, true);
+  assert.deepEqual(preview.entries[0].conflicts, [31]);
+});
+
 test("鼠标框选只选中与框选区域相交的班次", async () => {
   const { rectanglesIntersect } = await loadTimeline();
 

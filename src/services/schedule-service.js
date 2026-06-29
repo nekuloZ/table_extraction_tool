@@ -80,6 +80,86 @@ function addDays(value, days) {
   return date.toISOString().slice(0, 10);
 }
 
+function daysBetween(startDate, endDate) {
+  const start = new Date(`${startDate}T12:00:00Z`);
+  const end = new Date(`${endDate}T12:00:00Z`);
+  return Math.round((end - start) / 86_400_000);
+}
+
+function minuteText(value) {
+  const minute = Number(value);
+  const day = Math.floor(minute / 1440);
+  const withinDay = ((minute % 1440) + 1440) % 1440;
+  const hour = Math.floor(withinDay / 60);
+  const rest = withinDay % 60;
+  const time = `${String(hour).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+  return day > 0 ? `次日${time}` : time;
+}
+
+function visibleRangeForDate(entry, targetDate) {
+  const dayOffset = daysBetween(entry.scheduleDate, targetDate);
+  const startMinute =
+    dayOffset === 0 ? Number(entry.startMinute) : 0;
+  const endMinute = Math.min(
+    1440,
+    Number(entry.endMinute) - dayOffset * 1440
+  );
+  return {
+    startMinute,
+    endMinute,
+    continuation: dayOffset > 0,
+  };
+}
+
+function formatScheduleEntry(entry, targetDate) {
+  const range = visibleRangeForDate(entry, targetDate);
+  const host = (entry.hostNames || []).join("、") || "未选主播";
+  const parts = [
+    `主播：${host}`,
+    entry.accountName ? `账号：${entry.accountName}` : null,
+    entry.operatorName ? `运营：${entry.operatorName}` : null,
+    entry.notes ? `备注：${entry.notes}` : null,
+  ].filter(Boolean);
+  const prefix = range.continuation ? "接上日 " : "";
+  return `${prefix}${minuteText(range.startMinute)}-${minuteText(
+    range.endMinute
+  )} ${parts.join(" | ")}`;
+}
+
+function formatDayScheduleMessage(scheduleDate, entries) {
+  const sorted = [...entries].sort((left, right) => {
+    const byRoom = String(left.roomName || "").localeCompare(
+      String(right.roomName || ""),
+      "zh-Hans-CN"
+    );
+    if (byRoom !== 0) return byRoom;
+    const leftRange = visibleRangeForDate(left, scheduleDate);
+    const rightRange = visibleRangeForDate(right, scheduleDate);
+    return (
+      leftRange.startMinute - rightRange.startMinute ||
+      String(left.scheduleDate || "").localeCompare(
+        String(right.scheduleDate || "")
+      ) ||
+      Number(left.id || 0) - Number(right.id || 0)
+    );
+  });
+  const lines = [`${scheduleDate} 直播排班`];
+  if (!sorted.length) {
+    lines.push("", "暂无排班。");
+    return lines.join("\n");
+  }
+
+  let currentRoom = "";
+  for (const entry of sorted) {
+    if (entry.roomName !== currentRoom) {
+      currentRoom = entry.roomName;
+      lines.push("", `【${currentRoom || "未命名直播间"}】`);
+    }
+    lines.push(formatScheduleEntry(entry, scheduleDate));
+  }
+  return lines.join("\n");
+}
+
 function serializeEntry(row) {
   return {
     id: Number(row.id),
@@ -173,7 +253,11 @@ function validateGroup(group) {
   return { scheduleDate, roomName, entries };
 }
 
-function createScheduleService({ repository, now = () => new Date() }) {
+function createScheduleService({
+  repository,
+  now = () => new Date(),
+  larkMessenger = null,
+}) {
   async function prepareStreamer(input, options = {}) {
     const streamer = normalizeStreamer(input, options);
     if (!repository.listRooms) return streamer;
@@ -313,6 +397,35 @@ function createScheduleService({ repository, now = () => new Date() }) {
     async listDay(scheduleDate = toShanghaiDate(now())) {
       const date = normalizeDate(scheduleDate);
       return (await repository.listEntries(date)).map(serializeEntry);
+    },
+
+    async shareDay(input = {}) {
+      const date = normalizeDate(input?.date || toShanghaiDate(now()));
+      if (!larkMessenger?.sendTextMessage) {
+        throw scheduleError("未配置飞书发送服务", 503);
+      }
+      const rows = repository.listEntriesForTimelineDay
+        ? await repository.listEntriesForTimelineDay(date)
+        : await repository.listEntries(date);
+      const entries = rows.map(serializeEntry);
+      const text = formatDayScheduleMessage(date, entries);
+      const target = input?.target || {};
+      const sent = await larkMessenger.sendTextMessage({
+        chatId: target.chatId,
+        receiveIdType: target.receiveIdType,
+        text,
+      });
+      return {
+        date,
+        count: entries.length,
+        text,
+        target: {
+          type: "feishu",
+          chatId: sent.chatId || target.chatId || null,
+          receiveIdType: sent.receiveIdType || target.receiveIdType || "chat_id",
+        },
+        messageId: sent.messageId || null,
+      };
     },
 
     async listWeek(startValue, roomValue) {

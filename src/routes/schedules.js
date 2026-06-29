@@ -132,6 +132,16 @@ function createSchedulesRouter({ service }) {
     }
   });
 
+  router.post("/share-day", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.shareDay(req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/", async (req, res, next) => {
     try {
       res.status(201).json({ data: await service.create(req.body) });

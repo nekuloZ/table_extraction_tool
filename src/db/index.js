@@ -1127,6 +1127,24 @@ function createScheduleRepository(pool) {
       return result.rows;
     },
 
+    async listEntriesForTimelineDay(scheduleDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM schedule_entries
+          WHERE (
+              schedule_date + start_minute * INTERVAL '1 minute'
+            ) < ($1::date + INTERVAL '1 day')
+            AND (
+              schedule_date + end_minute * INTERVAL '1 minute'
+            ) > $1::date
+          ORDER BY room_name, schedule_date, start_minute, end_minute, id
+        `,
+        [scheduleDate]
+      );
+      return result.rows;
+    },
+
     async listWeekEntries(startDate, endDate, roomName) {
       const result = await pool.query(
         `

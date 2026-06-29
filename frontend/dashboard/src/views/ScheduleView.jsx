@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
@@ -6,14 +6,49 @@ import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import {
   shanghaiDate,
   addDays,
+  minuteLabel,
 } from "@/lib/date";
 import {
   moveEntriesInWeek,
-  copyEntriesToDate,
+  createClipboardTemplate,
+  createPastePreview,
 } from "@/lib/timeline";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
-import { ChevronLeft, ChevronRight, Calendar, HelpCircle } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  HelpCircle,
+  Send,
+  Settings,
+} from "lucide-react";
+
+const LARK_SCHEDULE_CHAT_ID_STORAGE_KEY =
+  "table-extraction:lark-schedule-chat-id";
+
+function readStoredLarkScheduleChatId() {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(LARK_SCHEDULE_CHAT_ID_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveStoredLarkScheduleChatId(value) {
+  if (typeof window === "undefined") return;
+  try {
+    const nextValue = String(value || "").trim();
+    if (nextValue) {
+      window.localStorage.setItem(LARK_SCHEDULE_CHAT_ID_STORAGE_KEY, nextValue);
+    } else {
+      window.localStorage.removeItem(LARK_SCHEDULE_CHAT_ID_STORAGE_KEY);
+    }
+  } catch {
+    // localStorage 可能被浏览器策略禁用；不阻断发送动作。
+  }
+}
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
@@ -34,9 +69,21 @@ export function ScheduleView() {
   const [editingShift, setEditingShift] = useState(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
-  const [clipboard, setClipboard] = useState([]);
+  const [clipboardTemplate, setClipboardTemplate] = useState(null);
+  const [lockedAnchor, setLockedAnchor] = useState(null);
+  const [pastePreview, setPastePreview] = useState(null);
+  const [pasteError, setPasteError] = useState(null);
+  const [savingPaste, setSavingPaste] = useState(false);
+  const [sharingSchedule, setSharingSchedule] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState(null);
+  const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
+  const [larkScheduleChatId, setLarkScheduleChatId] = useState(
+    readStoredLarkScheduleChatId
+  );
+  const [larkScheduleChatIdDraft, setLarkScheduleChatIdDraft] = useState(
+    larkScheduleChatId
+  );
   const [undoStack, setUndoStack] = useState([]);
-  const pasteTargetRef = useRef({ dayIndex: null });
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
@@ -118,6 +165,23 @@ export function ScheduleView() {
       handleUndo();
       return;
     }
+    if (e.key === "Escape") {
+      if (pastePreview) {
+        e.preventDefault();
+        handleCancelPastePreview();
+        return;
+      }
+      if (lockedAnchor) {
+        e.preventDefault();
+        setLockedAnchor(null);
+        return;
+      }
+    }
+    if (e.key === "Enter" && pastePreview) {
+      e.preventDefault();
+      handleConfirmPaste();
+      return;
+    }
 
     if (selectedIds.size === 0) return;
     if (e.key === "Delete" || e.key === "Backspace") {
@@ -138,32 +202,58 @@ export function ScheduleView() {
   const handleCopy = () => {
     if (selectedIds.size === 0) return;
     const copied = entries.filter((e) => selectedIds.has(e.id));
-    setClipboard(copied);
+    setClipboardTemplate(createClipboardTemplate(copied));
+    setPastePreview(null);
+    setPasteError(null);
   };
 
-  const handlePaste = async () => {
-    if (clipboard.length === 0) return;
-    const targetDayIndex = pasteTargetRef.current.dayIndex;
-    if (targetDayIndex == null) {
-      alert("请把鼠标移到目标列再按 Ctrl+V");
+  const handlePaste = () => {
+    if (!clipboardTemplate) return;
+    if (!lockedAnchor) {
+      alert("请先单击空白时间点锁定蓝色粘贴起点");
       return;
     }
-    const targetDate = addDays(currentWeekStart, targetDayIndex);
-    const pasted = copyEntriesToDate(clipboard, targetDate, {
+    const preview = createPastePreview(clipboardTemplate, lockedAnchor, {
       roomName: activeRoom,
+      existingEntries: entries,
     });
+    setPastePreview(preview);
+    setPasteError(
+      preview.hasConflict ? "预览与已有排班重叠，请重新选择锚点。" : null
+    );
+  };
+
+  const handleCancelPastePreview = () => {
+    setPastePreview(null);
+    setPasteError(null);
+  };
+
+  const handleConfirmPaste = async () => {
+    if (!pastePreview || pastePreview.hasConflict || savingPaste) return;
+    const created = [];
+    setSavingPaste(true);
+    setPasteError(null);
     try {
-      const created = await Promise.all(
-        pasted.map((entry) => api.post("/api/schedules", entry))
-      );
+      for (const entry of pastePreview.entries) {
+        const { previewKey, conflicts, hasConflict, ...payload } = entry;
+        const result = await api.post("/api/schedules", payload);
+        created.push(result);
+      }
       setUndoStack((prev) => [
         ...prev,
         { type: "paste", ids: created.map((c) => c.data.id) },
       ]);
-      refresh();
-      setSelectedIds(new Set());
+      await refresh();
+      setSelectedIds(new Set(created.map((c) => c.data.id)));
+      setPastePreview(null);
     } catch (err) {
+      await Promise.allSettled(
+        created.map((item) => api.delete(`/api/schedules/${item.data.id}`))
+      );
+      setPasteError(err.message || "粘贴失败，已回滚已创建排班。");
       alert(err.message);
+    } finally {
+      setSavingPaste(false);
     }
   };
 
@@ -207,6 +297,52 @@ export function ScheduleView() {
     }
   };
 
+  const handleShareDaySchedule = async () => {
+    if (sharingSchedule) return;
+    setSharingSchedule(true);
+    setShareFeedback(null);
+    const chatId = larkScheduleChatId.trim();
+    const payload = { date: selectedDate };
+    if (chatId) {
+      payload.target = { chatId };
+    }
+    try {
+      const result = await api.post("/api/schedules/share-day", payload);
+      setShareFeedback({
+        mode: "success",
+        message: `已发送 ${result.data.date} 排班到飞书，共 ${result.data.count} 条。`,
+      });
+    } catch (err) {
+      setShareFeedback({
+        mode: "error",
+        message:
+          err.message ||
+          "发送飞书失败，请检查页面群 chat_id，以及服务端 LARK_APP_ID / LARK_APP_SECRET。",
+      });
+    } finally {
+      setSharingSchedule(false);
+    }
+  };
+
+  const openLarkSettings = () => {
+    setLarkScheduleChatIdDraft(larkScheduleChatId);
+    setLarkSettingsOpen(true);
+  };
+
+  const handleSaveLarkSettings = (e) => {
+    e.preventDefault();
+    const nextChatId = larkScheduleChatIdDraft.trim();
+    setLarkScheduleChatId(nextChatId);
+    saveStoredLarkScheduleChatId(nextChatId);
+    setLarkSettingsOpen(false);
+    setShareFeedback({
+      mode: "success",
+      message: nextChatId
+        ? "飞书群 chat_id 已保存到当前浏览器。"
+        : "已清空页面群 chat_id，将使用服务端默认配置。",
+    });
+  };
+
   useEffect(() => {
     const listener = (e) => handleKeyDown(e);
     document.addEventListener("keydown", listener);
@@ -215,7 +351,9 @@ export function ScheduleView() {
 
   useEffect(() => {
     setSelectedIds(new Set());
-    pasteTargetRef.current.dayIndex = null;
+    setLockedAnchor(null);
+    setPastePreview(null);
+    setPasteError(null);
   }, [activeRoom, currentWeekStart]);
 
   useEffect(() => {
@@ -277,8 +415,35 @@ export function ScheduleView() {
             >
               快捷操作
             </Button>
+            <Button
+              variant="secondary"
+              onClick={openLarkSettings}
+              icon={Settings}
+            >
+              飞书群
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={handleShareDaySchedule}
+              disabled={sharingSchedule}
+              icon={Send}
+            >
+              {sharingSchedule ? "发送中…" : "发送当天排班"}
+            </Button>
           </div>
         </header>
+
+        {shareFeedback && (
+          <div
+            className={`mb-3 md:mb-4 rounded-lg border px-4 py-3 text-sm ${
+              shareFeedback.mode === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-red-200 bg-red-50 text-red-700"
+            }`}
+          >
+            {shareFeedback.message}
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -289,6 +454,12 @@ export function ScheduleView() {
         {selectedIds.size > 0 && (
           <div className="mb-3 md:mb-4 flex flex-wrap items-center gap-2 md:gap-3 px-3 md:px-4 py-2 rounded-lg bg-ed-primary/10 text-sm text-ed-primary">
             <span>已选中 {selectedIds.size} 条排班</span>
+            <button
+              onClick={handleCopy}
+              className="text-ed-primary hover:underline"
+            >
+              复制
+            </button>
             <button
               onClick={handleDeleteSelected}
               className="text-ed-danger hover:underline"
@@ -337,12 +508,75 @@ export function ScheduleView() {
               onMove={handleMove}
               selectedIds={selectedIds}
               onSelect={setSelectedIds}
-              clipboard={clipboard}
-              pasteTargetRef={pasteTargetRef}
+              clipboardTemplate={clipboardTemplate}
+              lockedAnchor={lockedAnchor}
+              pastePreview={pastePreview}
+              onAnchorChange={(anchor) => {
+                setLockedAnchor(anchor);
+                setPastePreview(null);
+                setPasteError(null);
+              }}
             />
           )}
         </div>
       </div>
+
+      {clipboardTemplate && !pastePreview && (
+        <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-ed-border bg-ed-surface px-4 py-2 text-sm text-ed-ink shadow-lg">
+          <span>
+            已复制 {clipboardTemplate.count} 个时间块
+            {lockedAnchor
+              ? ` · 粘贴起点 ${lockedAnchor.date.slice(5)} ${minuteLabel(
+                  lockedAnchor.minute
+                )}`
+              : " · 单击空白时间点锁定粘贴起点"}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setClipboardTemplate(null);
+              setLockedAnchor(null);
+              setPastePreview(null);
+              setPasteError(null);
+            }}
+            className="text-ed-muted hover:text-ed-ink"
+          >
+            取消复制
+          </button>
+        </div>
+      )}
+
+      {pastePreview && (
+        <div
+          className={`fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm shadow-lg ${
+            pastePreview.hasConflict
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-ed-accent/30 bg-ed-surface text-ed-ink"
+          }`}
+        >
+          <span>
+            将粘贴 {pastePreview.count} 个时间块到{" "}
+            {pastePreview.anchor.date.slice(5)}{" "}
+            {minuteLabel(pastePreview.anchor.minute)}
+          </span>
+          {pasteError && <span className="text-xs">{pasteError}</span>}
+          <button
+            type="button"
+            onClick={handleConfirmPaste}
+            disabled={pastePreview.hasConflict || savingPaste}
+            className="rounded-md bg-ed-primary px-3 py-1.5 font-medium text-white disabled:cursor-not-allowed disabled:bg-ed-muted"
+          >
+            {savingPaste ? "保存中…" : "确认粘贴"}
+          </button>
+          <button
+            type="button"
+            onClick={handleCancelPastePreview}
+            className="text-ed-muted hover:text-ed-ink"
+          >
+            取消
+          </button>
+        </div>
+      )}
 
       <ShiftEditor
         isOpen={editorOpen}
@@ -355,6 +589,63 @@ export function ScheduleView() {
         onSaved={refresh}
         onDeleted={refresh}
       />
+
+      {larkSettingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
+          <form
+            onSubmit={handleSaveLarkSettings}
+            className="w-full max-w-lg rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-ed-ink">
+                  飞书发送设置
+                </h2>
+                <p className="mt-1 text-sm text-ed-muted">
+                  这里只保存排班消息的接收群，App ID/Secret 仍由服务端环境变量管理。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLarkSettingsOpen(false)}
+                className="rounded-md px-2 py-1 text-sm text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
+              >
+                关闭
+              </button>
+            </div>
+
+            <label className="mt-4 block text-sm font-medium text-ed-ink">
+              飞书群 chat_id
+            </label>
+            <input
+              type="text"
+              value={larkScheduleChatIdDraft}
+              onChange={(e) => setLarkScheduleChatIdDraft(e.target.value)}
+              placeholder="例如：oc_xxx"
+              className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+            />
+            <p className="mt-2 text-xs text-ed-muted">
+              留空时使用服务端默认的 LARK_SCHEDULE_CHAT_ID；填写后当前浏览器会优先使用这个群。
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLarkSettingsOpen(false)}
+                className="rounded-lg border border-ed-border px-4 py-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90"
+              >
+                保存设置
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {helpOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
@@ -383,8 +674,9 @@ export function ScheduleView() {
               <p>拖动班次：移动排班</p>
               <p>空白拖动：框选多选</p>
               <p>↑ / ↓：上下微调 5 分钟，Shift + ↑ / ↓：微调 60 分钟</p>
-              <p>Ctrl/Cmd + C：复制选中班次</p>
-              <p>点击目标日期列头或移入目标列后 Ctrl/Cmd + V：粘贴</p>
+              <p>Ctrl/Cmd + C：复制选中时间块</p>
+              <p>单击空白时间点：锁定蓝色粘贴起点</p>
+              <p>Ctrl/Cmd + V：生成粘贴预览，Enter 确认，Esc 取消</p>
               <p>Delete / Backspace：删除选中班次</p>
               <p>Ctrl/Cmd + Z：撤销上一次移动或粘贴</p>
             </div>

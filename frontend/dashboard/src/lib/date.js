@@ -15,6 +15,21 @@ export function shanghaiDate(date = new Date()) {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+export function shanghaiMinuteOfDay(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const values = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value])
+  );
+  return (Number(values.hour) % 24) * 60 + Number(values.minute);
+}
+
 export function addDays(value, days) {
   const date = new Date(`${value}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);

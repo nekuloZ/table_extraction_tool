@@ -161,3 +161,31 @@ test("排班 API 支持复制上一周", async () => {
     .expect(201)
     .expect(({ body }) => assert.equal(body.data.count, 8));
 });
+
+test("排班 API 支持发送当天排班到飞书", async () => {
+  const calls = [];
+  const service = {
+    async shareDay(input) {
+      calls.push(input);
+      return { date: input.date, count: 2, messageId: "om_test" };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .post("/api/schedules/share-day")
+    .send({ date: "2026-06-29", target: { chatId: "oc_test" } })
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data.date, "2026-06-29");
+      assert.equal(body.data.messageId, "om_test");
+    });
+
+  assert.deepEqual(calls[0], {
+    date: "2026-06-29",
+    target: { chatId: "oc_test" },
+  });
+});

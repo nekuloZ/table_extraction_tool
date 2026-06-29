@@ -29,6 +29,23 @@ export function addDays(dateText, days) {
   return date.toISOString().slice(0, 10);
 }
 
+function absoluteMinute(entry) {
+  const date = new Date(`${entry.scheduleDate}T12:00:00Z`);
+  return Math.floor(date.getTime() / 86_400_000) * DAY_MINUTES + Number(entry.startMinute);
+}
+
+function rangeFor(entry) {
+  const start = absoluteMinute(entry);
+  return {
+    start,
+    end: start + Number(entry.endMinute) - Number(entry.startMinute),
+  };
+}
+
+function rangesOverlap(first, second) {
+  return first.start < second.end && second.start < first.end;
+}
+
 export function moveEntriesInWeek(entries, deltaMinutes, deltaDays = 0) {
   if (!entries.length) return [];
   const starts = entries.map((entry) => Number(entry.startMinute));
@@ -81,6 +98,91 @@ export function copyEntriesToDate(
       hostNames: [...(entry.hostNames || [])],
     };
   });
+}
+
+export function createClipboardTemplate(entries) {
+  if (!entries.length) return null;
+  const sorted = [...entries].sort((left, right) => {
+    const byTime = absoluteMinute(left) - absoluteMinute(right);
+    if (byTime !== 0) return byTime;
+    return Number(left.id || 0) - Number(right.id || 0);
+  });
+  const anchor = sorted[0];
+  const anchorStart = absoluteMinute(anchor);
+
+  return {
+    anchor: {
+      scheduleDate: anchor.scheduleDate,
+      startMinute: Number(anchor.startMinute),
+      roomName: anchor.roomName,
+    },
+    count: sorted.length,
+    blocks: sorted.map((entry, index) => ({
+      key: `${entry.id || "copy"}-${index}`,
+      startOffset: absoluteMinute(entry) - anchorStart,
+      duration: Number(entry.endMinute) - Number(entry.startMinute),
+      roomName: entry.roomName,
+      hostNames: [...(entry.hostNames || [])],
+      accountName: entry.accountName || "",
+      operatorName: entry.operatorName || "",
+      notes: entry.notes || "",
+      source: entry.source || "manual",
+    })),
+  };
+}
+
+export function placeTemplateAtAnchor(template, anchor, { roomName } = {}) {
+  if (!template || !anchor) return [];
+  return template.blocks.map((block, index) => {
+    const absoluteStart = Number(anchor.minute) + Number(block.startOffset);
+    const dayOffset = Math.floor(absoluteStart / DAY_MINUTES);
+    const startMinute =
+      ((absoluteStart % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
+    return {
+      previewKey: `preview-${index}`,
+      scheduleDate: addDays(anchor.date, dayOffset),
+      roomName: roomName || anchor.roomName || block.roomName,
+      startMinute,
+      endMinute: startMinute + Number(block.duration),
+      hostNames: [...(block.hostNames || [])],
+      accountName: block.accountName || "",
+      operatorName: block.operatorName || "",
+      notes: block.notes || "",
+      source: "manual",
+    };
+  });
+}
+
+export function detectEntryConflicts(candidates, existingEntries) {
+  return candidates.map((candidate) => {
+    const candidateRange = rangeFor(candidate);
+    const conflicts = existingEntries
+      .filter((entry) => entry.roomName === candidate.roomName)
+      .filter((entry) => rangesOverlap(candidateRange, rangeFor(entry)))
+      .map((entry) => entry.id);
+    return {
+      ...candidate,
+      conflicts,
+      hasConflict: conflicts.length > 0,
+    };
+  });
+}
+
+export function createPastePreview(
+  template,
+  anchor,
+  { roomName, existingEntries = [] } = {}
+) {
+  const entries = detectEntryConflicts(
+    placeTemplateAtAnchor(template, anchor, { roomName }),
+    existingEntries
+  );
+  return {
+    anchor,
+    entries,
+    count: entries.length,
+    hasConflict: entries.some((entry) => entry.hasConflict),
+  };
 }
 
 export function rectanglesIntersect(first, second) {

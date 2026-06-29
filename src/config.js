@@ -57,6 +57,12 @@ function loadConfig(env = process.env) {
       prefix: env.R2_PREFIX || "table-extraction",
       encryptionKey: env.R2_ENCRYPTION_KEY || "",
     },
+    lark: {
+      appId: env.LARK_APP_ID || "",
+      appSecret: env.LARK_APP_SECRET || "",
+      scheduleChatId: env.LARK_SCHEDULE_CHAT_ID || "",
+      scheduleReceiveIdType: env.LARK_SCHEDULE_RECEIVE_ID_TYPE || "chat_id",
+    },
   };
 }
 

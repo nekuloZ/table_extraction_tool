@@ -99,6 +99,7 @@ docker compose ps
 - `DELETE /api/schedules/streamers/:id`
 - `POST /api/schedules/copy-day`
 - `POST /api/schedules/copy-week`
+- `POST /api/schedules/share-day`：发送指定日期当天排班到飞书，优先使用请求里的 `target.chatId`，否则使用服务端默认 `LARK_SCHEDULE_CHAT_ID`
 - `POST /api/schedules/preview-text`
 - `POST /api/schedules/preview-file`
 - `POST /api/schedules/import`

@@ -24,6 +24,9 @@ const {
 const { createSnapshotService } = require("./src/services/snapshot-service");
 const { createLiveComparisonService } = require("./src/services/live-comparison-service");
 const {
+  createLarkOpenApiService,
+} = require("./src/services/lark-openapi-service");
+const {
   createLiveComparisonInterpretService,
 } = require("./src/services/live-comparison-interpret-service");
 const { createR2Storage } = require("./src/storage/r2");
@@ -51,6 +54,12 @@ async function start() {
   const snapshotRouter = createSnapshotsRouter({ service, config });
   const scheduleService = createScheduleService({
     repository: database.scheduleRepository,
+    larkMessenger: createLarkOpenApiService({
+      appId: config.lark.appId,
+      appSecret: config.lark.appSecret,
+      defaultChatId: config.lark.scheduleChatId,
+      defaultReceiveIdType: config.lark.scheduleReceiveIdType,
+    }),
   });
   const scheduleRouter = createSchedulesRouter({
     service: scheduleService,

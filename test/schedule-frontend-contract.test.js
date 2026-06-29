@@ -125,6 +125,38 @@ test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 
   assert.match(view, /metaKey/);
 });
 
+test("排班复制粘贴以时间块、蓝色锚点和预览确认完成", () => {
+  assert.match(timelineLib, /createClipboardTemplate/);
+  assert.match(timelineLib, /createPastePreview/);
+  assert.match(timelineLib, /detectEntryConflicts/);
+  assert.match(view, /clipboardTemplate/);
+  assert.match(view, /lockedAnchor/);
+  assert.match(view, /pastePreview/);
+  assert.match(view, /确认粘贴/);
+  assert.match(view, /粘贴起点/);
+  assert.match(view, /Enter 确认/);
+  assert.match(timelineGrid, /TimeGuideLine/);
+  assert.match(timelineGrid, /PreviewCard/);
+  assert.match(timelineGrid, /tone="now"/);
+  assert.match(timelineGrid, /tone="anchor"/);
+  assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
+});
+
+test("排班页支持发送所选日期当天排班到飞书", () => {
+  assert.match(view, /发送当天排班/);
+  assert.match(view, /飞书群/);
+  assert.match(view, /飞书发送设置/);
+  assert.match(view, /LARK_SCHEDULE_CHAT_ID_STORAGE_KEY/);
+  assert.match(view, /localStorage/);
+  assert.match(view, /handleShareDaySchedule/);
+  assert.match(view, /sharingSchedule/);
+  assert.match(view, /shareFeedback/);
+  assert.match(view, /target = \{ chatId \}/);
+  assert.match(view, /\/api\/schedules\/share-day/);
+  assert.match(view, /发送中…/);
+  assert.match(view, /已发送/);
+});
+
 test("短按班次打开编辑面板，移动后拖动", () => {
   assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /interactionRef/);
