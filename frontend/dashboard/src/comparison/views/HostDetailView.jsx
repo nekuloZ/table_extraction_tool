@@ -49,6 +49,34 @@ function isMissing(value) {
   return value === null || value === undefined || value === "";
 }
 
+function normalizeBusinessDate(value) {
+  const parts = String(value || "").trim().replaceAll("-", "/").split("/");
+  if (parts.length !== 3) return String(value || "").trim();
+  const [year, month, day] = parts.map((part) => Number(part));
+  if (!year || !month || !day) return String(value || "").trim();
+  return `${year}/${month}/${day}`;
+}
+
+const NORMAL_MISSING_NET_REVENUE_SESSIONS = new Set([
+  "186",
+  "188",
+  "2026/6/1|小号|余友子|12:17 - 13:30",
+  "2026/6/1|大号|杨永泰|17:00 - 19:00",
+]);
+
+function isNormalMissingNetRevenue(row) {
+  const id = String(row.sheetId || "");
+  if (NORMAL_MISSING_NET_REVENUE_SESSIONS.has(id)) return true;
+
+  const sessionKey = [
+    normalizeBusinessDate(row.businessDate),
+    row.accountName || "",
+    row.hostName || "",
+    row.timeRange || "",
+  ].join("|");
+  return NORMAL_MISSING_NET_REVENUE_SESSIONS.has(sessionKey);
+}
+
 function buildAnomalyReasons(row) {
   const reasons = [];
   const gmv = finiteNumber(row.gmv);
@@ -58,19 +86,14 @@ function buildAnomalyReasons(row) {
   const paymentRoi = finiteNumber(row.paymentRoi);
   const returnRate = finiteNumber(row.returnRate);
 
-  if (row.status !== "completed") reasons.push("状态未确认");
   if (isMissing(row.gmv)) reasons.push("缺整体支付金额");
-  if (isMissing(row.netRevenue)) reasons.push("缺净成交金额");
+  if (isMissing(row.netRevenue) && !isNormalMissingNetRevenue(row)) {
+    reasons.push("缺净成交金额");
+  }
   if (gmv !== null && gmv < 0) reasons.push("整体支付金额为负");
   if (netRevenue !== null && netRevenue < 0) reasons.push("净成交金额为负");
   if (refundAmount !== null && refundAmount < 0) reasons.push("退款金额为负");
   if (spend !== null && spend < 0) reasons.push("千川消耗为负");
-  if (gmv !== null && netRevenue !== null && netRevenue > gmv) {
-    reasons.push("净成交高于支付");
-  }
-  if (gmv !== null && refundAmount !== null && refundAmount > gmv) {
-    reasons.push("退款高于支付");
-  }
   if (returnRate !== null && returnRate >= 30) reasons.push("退款率偏高");
   if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
     reasons.push("支付 ROI < 1");
@@ -114,8 +137,77 @@ function buildRows(sheets) {
     .sort(compareRows);
 }
 
+function sumRows(rows, key) {
+  let total = 0;
+  let hasValue = false;
+  for (const row of rows) {
+    const value = finiteNumber(row[key]);
+    if (value === null) continue;
+    total += value;
+    hasValue = true;
+  }
+  return hasValue ? total : null;
+}
+
+function divide(numerator, denominator, multiplier = 1) {
+  if (
+    !Number.isFinite(numerator) ||
+    !Number.isFinite(denominator) ||
+    denominator === 0
+  ) {
+    return null;
+  }
+  return (numerator / denominator) * multiplier;
+}
+
+function buildSummary(rows) {
+  const includedRows = rows.filter((row) => !row.isAnomaly);
+  const gmv = sumRows(includedRows, "gmv");
+  const netRevenue = sumRows(includedRows, "netRevenue");
+  const spend = sumRows(includedRows, "qianchuanSpend");
+  const refundAmount = sumRows(includedRows, "refundAmount");
+  const dealPeople = sumRows(includedRows, "dealPeople");
+  const dealItems = sumRows(includedRows, "dealItems");
+  const cumulativeViewers = sumRows(includedRows, "cumulativeViewers");
+
+  return {
+    includedCount: includedRows.length,
+    excludedCount: rows.length - includedRows.length,
+    gmv,
+    netRevenue,
+    spend,
+    paymentRoi: divide(gmv, spend),
+    returnRate: divide(refundAmount, gmv, 100),
+    netRevenueRoi: divide(netRevenue, spend),
+    dealPeople,
+    dealItems,
+    cumulativeViewers,
+    averageOrderValue: divide(gmv, dealPeople),
+  };
+}
+
+function SummaryItem({ label, value, emphasis = false }) {
+  return (
+    <div className="min-w-0 rounded-lg bg-ed-surface-soft px-3 py-2">
+      <Text className="truncate text-[11px] text-ed-muted" title={label}>
+        {label}
+      </Text>
+      <div
+        className={[
+          "mt-1 truncate font-mono text-ed-ink",
+          emphasis ? "text-xl md:text-2xl" : "text-sm",
+        ].join(" ")}
+        title={value}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
 export default function HostDetailView({ data, onOpenSession }) {
   const rows = useMemo(() => buildRows(data?.sheets || []), [data]);
+  const summary = useMemo(() => buildSummary(rows), [rows]);
   const [filter, setFilter] = useState("all");
   const [sort, handleSort] = useSort("businessDate");
   const abnormalRows = useMemo(() => rows.filter((row) => row.isAnomaly), [rows]);
@@ -250,6 +342,66 @@ export default function HostDetailView({ data, onOpenSession }) {
               异常 {abnormalRows.length}
             </span>
           </div>
+        </div>
+      </Card>
+
+      <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <Title className="font-serif text-sm md:text-base text-ed-ink">
+              有效汇总
+            </Title>
+            <Text className="mt-0.5 text-xs text-ed-muted">
+              按当前异常规则排除后汇总
+            </Text>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">
+              纳入 {summary.includedCount} 场
+            </span>
+            <span className="rounded-md bg-red-50 px-2 py-1 text-red-700">
+              排除 {summary.excludedCount} 场
+            </span>
+          </div>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <SummaryItem
+            label="整体支付金额 / 净成交金额"
+            value={`${formatMetric(summary.gmv, "currency")} / ${formatMetric(
+              summary.netRevenue,
+              "currency"
+            )}`}
+            emphasis
+          />
+          <SummaryItem
+            label="消耗 / 支付 ROI"
+            value={`${formatMetric(summary.spend, "currency")} / ${formatMetric(
+              summary.paymentRoi,
+              "multiple"
+            )}`}
+          />
+          <SummaryItem
+            label="退款率 / 净成交 ROI"
+            value={`${formatMetric(summary.returnRate, "ratio")} / ${formatMetric(
+              summary.netRevenueRoi,
+              "multiple"
+            )}`}
+          />
+          <SummaryItem
+            label="成交"
+            value={`${formatMetric(summary.dealPeople, "counter")} 人 / ${formatMetric(
+              summary.dealItems,
+              "counter"
+            )} 件`}
+          />
+          <SummaryItem
+            label="累计观看"
+            value={formatMetric(summary.cumulativeViewers, "counter")}
+          />
+          <SummaryItem
+            label="客单价"
+            value={formatMetric(summary.averageOrderValue, "currency")}
+          />
         </div>
       </Card>
 
