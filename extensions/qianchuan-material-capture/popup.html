@@ -77,6 +77,12 @@
         color: #b42318;
       }
 
+      button.ghost {
+        border: 1px solid #d8d3c7;
+        background: #fff;
+        color: #475467;
+      }
+
       button:disabled {
         cursor: not-allowed;
         opacity: 0.55;
@@ -148,6 +154,16 @@
     <button id="registerButton">绑定当前浏览器为执行器</button>
     <button id="runButton" class="secondary">立即执行当前任务</button>
     <button id="clearButton" class="danger">解除本机绑定</button>
+
+    <div class="card">
+      <h1>采集实验模式</h1>
+      <p>只测试当前千川页面抓取稳定性，不领取正式任务，也不写入正式素材数据。</p>
+      <label for="labIntervalMinutes">定时间隔（分钟）</label>
+      <input id="labIntervalMinutes" type="number" min="1" step="1" value="60" />
+      <button id="labRunButton" class="secondary">实验抓一次</button>
+      <button id="labStartButton">开始定时实验</button>
+      <button id="labStopButton" class="ghost">停止实验</button>
+    </div>
 
     <div id="status" class="status"></div>
 

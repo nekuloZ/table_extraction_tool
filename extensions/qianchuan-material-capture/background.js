@@ -157,6 +157,13 @@ async function failTask(input = {}) {
   return result;
 }
 
+async function uploadLabRun(input = {}) {
+  return requestJson("/api/capture-lab/runs", {
+    method: "POST",
+    body: input,
+  });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
 
@@ -199,6 +206,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.type === "EXECUTOR_FAIL_TASK") {
       sendResponse({ ok: true, data: await failTask(message.payload || {}) });
+      return;
+    }
+
+    if (message.type === "CAPTURE_LAB_UPLOAD") {
+      sendResponse({ ok: true, data: await uploadLabRun(message.payload || {}) });
       return;
     }
 

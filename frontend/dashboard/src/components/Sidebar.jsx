@@ -6,6 +6,7 @@ import {
   TrendingUp,
   ArrowLeftRight,
   Film,
+  FlaskConical,
   PlugZap,
   X,
   PanelLeft,
@@ -24,6 +25,7 @@ const navItems = [
   { to: "/live-data", label: "直播数据", icon: BarChart3 },
   { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
   { to: "/qianchuan-materials", label: "素材数据", icon: Film },
+  { to: "/capture-lab", label: "采集实验台", icon: FlaskConical },
   { to: "/capture-executors", label: "采集执行器", icon: PlugZap },
   { to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight },
 ];

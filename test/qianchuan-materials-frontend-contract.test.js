@@ -30,6 +30,15 @@ const captureExecutorsViewFile = path.join(
   "views",
   "CaptureExecutorsView.jsx"
 );
+const captureLabViewFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "views",
+  "CaptureLabView.jsx"
+);
 const routerFile = path.join(
   __dirname,
   "..",
@@ -61,6 +70,27 @@ const extensionManifestFile = path.join(
   "qianchuan-material-capture",
   "manifest.json"
 );
+const extensionBackgroundFile = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture",
+  "background.js"
+);
+const extensionPopupFile = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture",
+  "popup.html"
+);
+const extensionPopupScriptFile = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture",
+  "popup.js"
+);
 
 test("千川素材数据模块提供独立路由和侧边栏入口", () => {
   const router = fs.readFileSync(routerFile, "utf8");
@@ -74,6 +104,10 @@ test("千川素材数据模块提供独立路由和侧边栏入口", () => {
   assert.match(router, /\/capture-executors/);
   assert.match(sidebar, /采集执行器/);
   assert.match(sidebar, /\/capture-executors", label: "采集执行器", icon: PlugZap/);
+  assert.match(router, /CaptureLabView/);
+  assert.match(router, /\/capture-lab/);
+  assert.match(sidebar, /采集实验台/);
+  assert.match(sidebar, /\/capture-lab", label: "采集实验台", icon: FlaskConical/);
   assert.doesNotMatch(sidebar, /\/qianchuan-materials".*level:\s*1/);
 });
 
@@ -125,6 +159,22 @@ test("采集执行器页面展示执行器和任务状态", () => {
   assert.match(view, /失败任务/);
 });
 
+test("采集实验台只展示旁路稳定性日志，不写正式素材数据", () => {
+  const view = fs.readFileSync(captureLabViewFile, "utf8");
+
+  assert.match(view, /采集实验台/);
+  assert.match(view, /\/api\/capture-lab\/runs\?limit=80/);
+  assert.match(view, /成功率/);
+  assert.match(view, /平均耗时/);
+  assert.match(view, /平均字段完整率/);
+  assert.match(view, /不绑定排班/);
+  assert.match(view, /不写入正式素材数据/);
+  assert.match(view, /直播间画面/);
+  assert.match(view, /视频/);
+  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/import/);
+  assert.doesNotMatch(view, /\/api\/capture\/tasks\/material/);
+});
+
 test("千川数据模块负责配置直播间账号对应的千川推广详情页", () => {
   const view = fs.readFileSync(qianchuanDataViewFile, "utf8");
 
@@ -162,6 +212,10 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.doesNotMatch(contentScript, /REQUIRED_COLUMN_COUNT/);
   assert.match(contentScript, /recordFromMaterialCells/);
   assert.match(contentScript, /素材\\s\*ID/);
+  assert.match(contentScript, /findTableHeaderByText/);
+  assert.match(contentScript, /clickTableHeader/);
+  assert.match(contentScript, /整体消耗\(元\)/);
+  assert.doesNotMatch(contentScript, /clickByText\(\["整体消耗", "消耗", "千川消耗"\]\)/);
   assert.doesNotMatch(contentScript, /hasSavableMaterialRecord/);
   assert.doesNotMatch(contentScript, /scoreHeaders/);
 });
@@ -182,33 +236,38 @@ test("千川素材插件只在千川推广详情页自动触发", () => {
     /AUTO_CAPTURE_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000/
   );
   assert.match(contentScript, /setInterval\([\s\S]*HEARTBEAT_INTERVAL_MS/);
-  assert.match(contentScript, /setInterval\([\s\S]*AUTO_CAPTURE_INTERVAL_MS/);
+  assert.doesNotMatch(contentScript, /wait\([^)]*\)\.then\(runPendingCapture\)/);
+  assert.doesNotMatch(contentScript, /runPendingCapture\(\)\.catch/);
   assert.doesNotMatch(contentScript, /},\s*15000\)/);
   assert.doesNotMatch(contentScript, /hostname\.includes\("jinritemai\.com"\)/);
   assert.doesNotMatch(manifest, /\*\.jinritemai\.com/);
 });
 
+test("千川素材插件提供采集实验模式并按 1 小时间隔上报实验日志", () => {
+  const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
+  const background = fs.readFileSync(extensionBackgroundFile, "utf8");
+  const popup = fs.readFileSync(extensionPopupFile, "utf8");
+  const popupScript = fs.readFileSync(extensionPopupScriptFile, "utf8");
+
+  assert.match(contentScript, /runCaptureLab/);
+  assert.match(contentScript, /CAPTURE_LAB_UPLOAD/);
+  assert.match(contentScript, /CAPTURE_LAB_RUN_ONCE/);
+  assert.match(contentScript, /CAPTURE_LAB_START/);
+  assert.match(contentScript, /CAPTURE_LAB_STOP/);
+  assert.match(contentScript, /AUTO_CAPTURE_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000/);
+  assert.match(popupScript, /intervalMs:\s*labIntervalMs\(\)/);
+  assert.match(background, /\/api\/capture-lab\/runs/);
+  assert.match(popup, /采集实验模式/);
+  assert.match(popup, /实验抓一次/);
+  assert.match(popup, /开始定时实验/);
+  assert.match(popup, /value="60"/);
+  assert.match(popupScript, /Receiving end does not exist/);
+  assert.match(popupScript, /当前标签页没有采集脚本/);
+});
+
 test("千川素材插件使用执行器注册和领取任务，不再依赖 token", () => {
-  const background = fs.readFileSync(
-    path.join(
-      __dirname,
-      "..",
-      "extensions",
-      "qianchuan-material-capture",
-      "background.js"
-    ),
-    "utf8"
-  );
-  const popup = fs.readFileSync(
-    path.join(
-      __dirname,
-      "..",
-      "extensions",
-      "qianchuan-material-capture",
-      "popup.html"
-    ),
-    "utf8"
-  );
+  const background = fs.readFileSync(extensionBackgroundFile, "utf8");
+  const popup = fs.readFileSync(extensionPopupFile, "utf8");
 
   assert.match(background, /EXECUTOR_REGISTER/);
   assert.match(background, /EXECUTOR_CLAIM_TASK/);

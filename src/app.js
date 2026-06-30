@@ -10,6 +10,7 @@ function createApp({
   qianchuanDataSheetRouter,
   qianchuanMaterialsRouter,
   captureRouter,
+  captureLabRouter,
   liveComparisonRouter,
   healthCheck,
 } = {}) {
@@ -54,6 +55,9 @@ function createApp({
   if (captureRouter) {
     app.use("/api/capture", captureRouter);
   }
+  if (captureLabRouter) {
+    app.use("/api/capture-lab", captureLabRouter);
+  }
   if (liveComparisonRouter) {
     app.use("/api/live-comparison", liveComparisonRouter);
   }
@@ -83,6 +87,7 @@ function createApp({
     "/qianchuan-data.html",
     "/qianchuan-materials",
     "/capture-executors",
+    "/capture-lab",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {

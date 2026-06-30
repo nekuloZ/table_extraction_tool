@@ -637,6 +637,31 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS qianchuan_material_batches_executor_task_idx
     ON qianchuan_material_batches (executor_capture_task_id)
   `,
+  `
+    CREATE TABLE IF NOT EXISTS capture_lab_runs (
+      id BIGSERIAL PRIMARY KEY,
+      page_url TEXT NOT NULL,
+      page_title TEXT,
+      trigger_type TEXT NOT NULL
+        CHECK (trigger_type IN ('manual', 'scheduled', 'initial')),
+      status TEXT NOT NULL
+        CHECK (status IN ('succeeded', 'failed')),
+      interval_ms INTEGER,
+      duration_ms INTEGER,
+      started_at TIMESTAMPTZ,
+      finished_at TIMESTAMPTZ,
+      tabs JSONB NOT NULL DEFAULT '[]'::jsonb,
+      summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+      error_code TEXT,
+      error_message TEXT,
+      raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS capture_lab_runs_created_idx
+    ON capture_lab_runs (created_at DESC, id DESC)
+  `,
 ];
 
 module.exports = {

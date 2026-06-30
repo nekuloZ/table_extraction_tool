@@ -8,6 +8,10 @@ const executorTypeSelect = document.getElementById("executorType");
 const registerButton = document.getElementById("registerButton");
 const runButton = document.getElementById("runButton");
 const clearButton = document.getElementById("clearButton");
+const labIntervalMinutesInput = document.getElementById("labIntervalMinutes");
+const labRunButton = document.getElementById("labRunButton");
+const labStartButton = document.getElementById("labStartButton");
+const labStopButton = document.getElementById("labStopButton");
 const statusBox = document.getElementById("status");
 const currentExecutorBox = document.getElementById("currentExecutor");
 
@@ -40,6 +44,27 @@ async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("没有找到当前页面");
   return tab;
+}
+
+async function sendActiveTabMessage(message) {
+  const tab = await getActiveTab();
+  try {
+    const response = await chrome.tabs.sendMessage(tab.id, message);
+    if (!response?.ok) {
+      throw new Error(response?.error || "当前页面未响应");
+    }
+    return response;
+  } catch (error) {
+    if (String(error.message || "").includes("Receiving end does not exist")) {
+      throw new Error("当前标签页没有采集脚本。请打开千川推广详情页后再操作，或刷新页面后重试。");
+    }
+    throw error;
+  }
+}
+
+function labIntervalMs() {
+  const minutes = Number(labIntervalMinutesInput.value || 60);
+  return Math.max(1, minutes) * 60 * 1000;
 }
 
 async function loadStatus() {
@@ -115,18 +140,65 @@ runButton.addEventListener("click", async () => {
   runButton.disabled = true;
   setStatus("正在唤起当前页面执行任务...");
   try {
-    const tab = await getActiveTab();
-    const response = await chrome.tabs.sendMessage(tab.id, {
+    await sendActiveTabMessage({
       type: "EXECUTOR_RUN_NOW",
     });
-    if (!response?.ok) {
-      throw new Error(response?.error || "当前页面未响应，请确认已打开千川推广详情页。");
-    }
     setStatus("已唤起执行器，请看页面右下角状态。", "success");
   } catch (error) {
     setStatus(error.message || "执行失败", "error");
   } finally {
     runButton.disabled = false;
+  }
+});
+
+labRunButton.addEventListener("click", async () => {
+  labRunButton.disabled = true;
+  setStatus("正在执行一次采集实验...");
+  try {
+    await sendActiveTabMessage({
+      type: "CAPTURE_LAB_RUN_ONCE",
+      payload: {
+        intervalMs: labIntervalMs(),
+        tabs: ["live_room", "video"],
+      },
+    });
+    setStatus("实验抓取已完成，结果已上传到采集实验台。", "success");
+  } catch (error) {
+    setStatus(error.message || "实验抓取失败", "error");
+  } finally {
+    labRunButton.disabled = false;
+  }
+});
+
+labStartButton.addEventListener("click", async () => {
+  labStartButton.disabled = true;
+  setStatus("正在启动定时采集实验...");
+  try {
+    await sendActiveTabMessage({
+      type: "CAPTURE_LAB_START",
+      payload: {
+        intervalMs: labIntervalMs(),
+        tabs: ["live_room", "video"],
+      },
+    });
+    setStatus("定时实验已启动。保持当前千川页面打开即可。", "success");
+  } catch (error) {
+    setStatus(error.message || "启动定时实验失败", "error");
+  } finally {
+    labStartButton.disabled = false;
+  }
+});
+
+labStopButton.addEventListener("click", async () => {
+  labStopButton.disabled = true;
+  setStatus("正在停止定时采集实验...");
+  try {
+    await sendActiveTabMessage({ type: "CAPTURE_LAB_STOP" });
+    setStatus("定时实验已停止。", "success");
+  } catch (error) {
+    setStatus(error.message || "停止实验失败", "error");
+  } finally {
+    labStopButton.disabled = false;
   }
 });
 

@@ -3,7 +3,6 @@ const TAB_LABELS = {
   video: ["视频"],
 };
 
-const INITIAL_CAPTURE_DELAY_MS = 1600;
 const HEARTBEAT_INTERVAL_MS = 60 * 1000;
 const AUTO_CAPTURE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -60,6 +59,8 @@ const DEFAULT_MATERIAL_COLUMNS = MATERIAL_COLUMNS.video;
 
 let captureRunning = false;
 let lastCompletedTaskId = null;
+let labTimer = null;
+let labRunning = false;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -134,6 +135,13 @@ function isVisible(element) {
 function cellText(cell) {
   return String(cell?.innerText || cell?.textContent || "")
     .replace(/\s+/g, " ")
+    .trim();
+}
+
+function comparableText(value) {
+  return String(value || "")
+    .replace(/[↑↓↕▲▼△▽]/g, "")
+    .replace(/\s+/g, "")
     .trim();
 }
 
@@ -298,6 +306,21 @@ function findClickableByText(labels) {
   );
 }
 
+function findTableHeaderByText(labels) {
+  const expected = labels.map(comparableText).filter(Boolean);
+  const headers = Array.from(
+    document.querySelectorAll("th,[role='columnheader']")
+  ).filter(isVisible);
+  return (
+    headers.find((element) =>
+      expected.some((label) => comparableText(cellText(element)) === label)
+    ) ||
+    headers.find((element) =>
+      expected.some((label) => comparableText(cellText(element)).includes(label))
+    )
+  );
+}
+
 async function clickByText(labels) {
   const target = findClickableByText(labels);
   if (!target) return false;
@@ -306,9 +329,18 @@ async function clickByText(labels) {
   return true;
 }
 
-async function waitForRecords(tabType) {
+async function clickTableHeader(labels) {
+  const target = findTableHeaderByText(labels);
+  if (!target) return false;
+  target.scrollIntoView({ block: "center", inline: "center" });
+  target.click();
+  await wait(1200);
+  return true;
+}
+
+async function waitForRecords(tabType, attempts = 12) {
   let latest = collectMaterialRecords(tabType);
-  for (let attempt = 0; attempt < 20; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const result = collectMaterialRecords(tabType);
     latest = result;
     if (result.records.length) return result;
@@ -319,15 +351,18 @@ async function waitForRecords(tabType) {
 
 async function sortCurrentTableBySpendDesc(tabType) {
   let result = await waitForRecords(tabType);
-  if (isSpendDescending(result.records)) return result;
-
-  const clicked = await clickByText(["整体消耗", "消耗", "千川消耗"]);
+  const clicked = await clickTableHeader([
+    "整体消耗(元)",
+    "整体消耗",
+    "整体消耗元",
+  ]);
   if (!clicked) return result;
-  result = await waitForRecords(tabType);
+
+  result = await waitForRecords(tabType, 8);
   if (isSpendDescending(result.records)) return result;
 
-  await clickByText(["整体消耗", "消耗", "千川消耗"]);
-  return waitForRecords(tabType);
+  await clickTableHeader(["整体消耗(元)", "整体消耗", "整体消耗元"]);
+  return waitForRecords(tabType, 8);
 }
 
 function ensureStatusPanel() {
@@ -365,7 +400,7 @@ async function captureTab(tabType) {
   setStatus(`正在切换到${labels[0]}...`);
   await clickByText(["素材"]);
   await clickByText(labels);
-  setStatus(`正在按消耗排序并读取${labels[0]}第一页...`);
+  setStatus(`正在点击「整体消耗(元)」排序，并读取${labels[0]}第一页...`);
   const table = await sortCurrentTableBySpendDesc(tabType);
   const records = sortBySpend(table.records);
   return {
@@ -496,6 +531,146 @@ function collectFromTables(tabType = "video") {
   };
 }
 
+function fieldCompleteness(records = []) {
+  const fields = [
+    "materialId",
+    "title",
+    "impressions",
+    "clicks",
+    "orders",
+    "revenue",
+    "spend",
+    "payRoi",
+    "averageOrderValue",
+    "costPerOrder",
+    "thousandImpressionRevenue",
+    "thousandImpressionOrders",
+  ];
+  if (!records.length) return 0;
+  const filled = records.reduce(
+    (sum, record) =>
+      sum +
+      fields.filter((field) => {
+        const value = record[field];
+        return value !== null && value !== undefined && String(value).trim() !== "";
+      }).length,
+    0
+  );
+  return Number((filled / (records.length * fields.length)).toFixed(4));
+}
+
+async function runCaptureLab({
+  triggerType = "manual",
+  intervalMs = null,
+  tabs = ["live_room", "video"],
+} = {}) {
+  if (!isQianchuanCapturePage()) {
+    throw new Error("请先打开千川推广详情页，再执行采集实验。");
+  }
+  if (labRunning) return null;
+  labRunning = true;
+  const startedAt = new Date();
+  const startedMs = performance.now();
+  const tabResults = [];
+
+  try {
+    for (const tabType of tabs) {
+      try {
+        const captured = await captureTab(tabType);
+        const records = sortBySpend(captured.records || []);
+        tabResults.push({
+          tabType,
+          status: records.length ? "succeeded" : "failed",
+          recordCount: records.length,
+          fieldCompleteness: fieldCompleteness(records),
+          records,
+          meta: captured.rawPayload || {},
+          errorMessage: records.length ? "" : "没有识别到素材表格",
+        });
+      } catch (error) {
+        tabResults.push({
+          tabType,
+          status: "failed",
+          recordCount: 0,
+          fieldCompleteness: 0,
+          records: [],
+          meta: {
+            pageUrl: location.href,
+            pageTitle: document.title,
+            capturedAt: new Date().toISOString(),
+          },
+          errorMessage: error.message || "采集失败",
+        });
+      }
+    }
+
+    const failedTabs = tabResults.filter((tab) => tab.status === "failed");
+    const finishedAt = new Date();
+    const payload = {
+      pageUrl: location.href,
+      pageTitle: document.title,
+      triggerType,
+      intervalMs,
+      status: failedTabs.length ? "failed" : "succeeded",
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: Math.max(1, Math.round(performance.now() - startedMs)),
+      tabs: tabResults,
+      errorCode: failedTabs.length ? "tab_capture_failed" : "",
+      errorMessage: failedTabs.map((tab) => tab.errorMessage).filter(Boolean).join("；"),
+      rawPayload: {
+        uploadedBy: "qianchuan-material-capture-extension",
+        mode: "capture_lab",
+        requestedTabs: tabs,
+        pageTextPreview: visibleText(document.body).slice(0, 500),
+      },
+    };
+
+    await sendRuntimeMessage({
+      type: "CAPTURE_LAB_UPLOAD",
+      payload,
+    });
+    setStatus(
+      failedTabs.length
+        ? `实验抓取完成但有失败：${payload.errorMessage}`
+        : `实验抓取成功：${tabResults.reduce((sum, tab) => sum + tab.recordCount, 0)} 条记录。`,
+      failedTabs.length ? "error" : "success"
+    );
+    return payload;
+  } finally {
+    labRunning = false;
+  }
+}
+
+async function startCaptureLab(input = {}) {
+  const intervalMs = Math.max(
+    60 * 1000,
+    Number(input.intervalMs || AUTO_CAPTURE_INTERVAL_MS)
+  );
+  if (labTimer) window.clearInterval(labTimer);
+  setStatus(`采集实验已启动，间隔 ${Math.round(intervalMs / 60000)} 分钟。`);
+  await runCaptureLab({
+    triggerType: "initial",
+    intervalMs,
+    tabs: input.tabs || ["live_room", "video"],
+  });
+  labTimer = window.setInterval(() => {
+    runCaptureLab({
+      triggerType: "scheduled",
+      intervalMs,
+      tabs: input.tabs || ["live_room", "video"],
+    }).catch((error) => {
+      setStatus(error.message || "定时实验抓取失败", "error");
+    });
+  }, intervalMs);
+}
+
+function stopCaptureLab() {
+  if (labTimer) window.clearInterval(labTimer);
+  labTimer = null;
+  setStatus("采集实验已停止。", "success");
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "EXECUTOR_RUN_NOW") {
     runPendingCapture()
@@ -503,6 +678,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((error) =>
         sendResponse({ ok: false, error: error.message || "执行失败" })
       );
+    return true;
+  }
+
+  if (message?.type === "CAPTURE_LAB_RUN_ONCE") {
+    runCaptureLab({
+      triggerType: "manual",
+      intervalMs: message.payload?.intervalMs || null,
+      tabs: message.payload?.tabs || ["live_room", "video"],
+    })
+      .then((result) => sendResponse({ ok: true, data: result }))
+      .catch((error) =>
+        sendResponse({ ok: false, error: error.message || "实验抓取失败" })
+      );
+    return true;
+  }
+
+  if (message?.type === "CAPTURE_LAB_START") {
+    startCaptureLab(message.payload || {})
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({ ok: false, error: error.message || "启动实验失败" })
+      );
+    return true;
+  }
+
+  if (message?.type === "CAPTURE_LAB_STOP") {
+    stopCaptureLab();
+    sendResponse({ ok: true });
     return true;
   }
 
@@ -527,7 +730,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 if (isQianchuanCapturePage()) {
-  wait(INITIAL_CAPTURE_DELAY_MS).then(runPendingCapture);
   window.setInterval(() => {
     sendRuntimeMessage({
       type: "EXECUTOR_HEARTBEAT",
@@ -538,8 +740,4 @@ if (isQianchuanCapturePage()) {
       },
     }).catch(() => {});
   }, HEARTBEAT_INTERVAL_MS);
-
-  window.setInterval(() => {
-    runPendingCapture().catch(() => {});
-  }, AUTO_CAPTURE_INTERVAL_MS);
 }
