@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { shanghaiDate } from "./utils";
 import {
+  loadHostDetailData,
   loadHostComparisonData,
   loadSessionDetailData,
   resolveDateRange,
@@ -11,6 +12,7 @@ import {
 import SingleMonthCalendar from "./components/SingleMonthCalendar";
 import MoreRangePanel from "./components/MoreRangePanel";
 import CombinedComparisonView from "./views/CombinedComparisonView";
+import HostDetailView from "./views/HostDetailView";
 import SessionDetailView from "./views/SessionDetailView";
 
 const ALL_RANGE_TYPES = [
@@ -86,14 +88,18 @@ function useOutsideClick(ref, onOutside) {
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { sheetId = "" } = useParams();
+  const { hostName = "", sheetId = "" } = useParams();
   const url = new URL(window.location.href);
   const [params, setParams] = useState(buildParams(url.searchParams));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [cache, setCache] = useState(new Map());
   const cacheRef = useRef(cache);
-  const [data, setData] = useState({ host: null, session: null });
+  const [data, setData] = useState({
+    host: null,
+    hostDetail: null,
+    session: null,
+  });
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePanelType, setMorePanelType] = useState(
     MORE_TYPE_IDS.includes(params.dateRangeType) ? params.dateRangeType : "naturalDay"
@@ -121,7 +127,7 @@ export default function App() {
   );
 
   const runAnalysis = useCallback(
-    async (p = params, currentSheetId = sheetId) => {
+    async (p = params, currentSheetId = sheetId, currentHostName = hostName) => {
       setLoading(true);
       setError("正在读取数据…");
 
@@ -136,6 +142,18 @@ export default function App() {
             setCache((prev) => new Map(prev).set(key, session));
           }
           setData((prev) => ({ ...prev, session }));
+        } else if (currentHostName) {
+          const key = cacheKey("host-detail", {
+            hostName: String(currentHostName),
+          });
+          let hostDetail;
+          if (cacheRef.current.has(key)) {
+            hostDetail = cacheRef.current.get(key);
+          } else {
+            hostDetail = await loadHostDetailData(currentHostName);
+            setCache((prev) => new Map(prev).set(key, hostDetail));
+          }
+          setData((prev) => ({ ...prev, hostDetail }));
         } else {
           const key = cacheKey("host", { params: p });
           let comparison;
@@ -156,15 +174,15 @@ export default function App() {
         setLoading(false);
       }
     },
-    [params, sheetId, cacheKey]
+    [params, sheetId, hostName, cacheKey]
   );
 
   useEffect(() => {
     async function refresh() {
-      await runAnalysis(params, sheetId);
+      await runAnalysis(params, sheetId, hostName);
     }
     refresh();
-  }, [params, sheetId, runAnalysis]);
+  }, [params, sheetId, hostName, runAnalysis]);
 
   const handleParamChange = useCallback(
     (key, value) => {
@@ -210,8 +228,18 @@ export default function App() {
     const emptyCache = new Map();
     cacheRef.current = emptyCache;
     setCache(emptyCache);
-    runAnalysis(params, sheetId);
-  }, [params, sheetId, runAnalysis]);
+    runAnalysis(params, sheetId, hostName);
+  }, [params, sheetId, hostName, runAnalysis]);
+
+  const handleOpenHost = useCallback(
+    (nextHostName) => {
+      if (!nextHostName) return;
+      navigate({
+        pathname: `/live-comparison/host/${encodeURIComponent(nextHostName)}`,
+      });
+    },
+    [navigate]
+  );
 
   const handleOpenSession = useCallback(
     (nextSheetId) => {
@@ -229,6 +257,7 @@ export default function App() {
   }, [location.search, navigate]);
 
   const isSessionDetail = Boolean(sheetId);
+  const isHostDetail = Boolean(hostName);
   const isCustom = params.dateRangeType === "custom";
   const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
     VISIBLE_TYPE_IDS.includes(t.id)
@@ -248,11 +277,15 @@ export default function App() {
               直播数据对比
             </p>
             <h1 className="mt-1 font-serif text-xl md:text-2xl font-semibold text-ed-ink">
-              {isSessionDetail ? "单场直播详情" : "数据对比"}
+              {isSessionDetail
+                ? "单场直播详情"
+                : isHostDetail
+                ? "主播详情"
+                : "数据对比"}
             </h1>
           </div>
           <div className="flex items-center gap-2">
-            {isSessionDetail ? (
+            {isSessionDetail || isHostDetail ? (
               <Button
                 variant="secondary"
                 onClick={handleBack}
@@ -272,7 +305,7 @@ export default function App() {
           </div>
         </div>
 
-        {!isSessionDetail && (
+        {!isSessionDetail && !isHostDetail && (
           <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
               <div className="flex items-center gap-2">
@@ -407,9 +440,16 @@ export default function App() {
           {isSessionDetail && data.session ? (
             <SessionDetailView data={data.session} />
           ) : null}
-          {!isSessionDetail && data.host ? (
+          {isHostDetail && data.hostDetail ? (
+            <HostDetailView
+              data={data.hostDetail}
+              onOpenSession={handleOpenSession}
+            />
+          ) : null}
+          {!isSessionDetail && !isHostDetail && data.host ? (
             <CombinedComparisonView
               hostData={data.host}
+              onOpenHost={handleOpenHost}
               onOpenSession={handleOpenSession}
             />
           ) : null}

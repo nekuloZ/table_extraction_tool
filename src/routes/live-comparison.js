@@ -1,6 +1,6 @@
 const express = require("express");
 
-function createLiveComparisonRouter({ service, interpretService }) {
+function createLiveComparisonRouter({ service, interpretService, liveDataSheetService }) {
   const router = express.Router();
 
   router.post("/share", async (req, res, next) => {
@@ -31,6 +31,18 @@ function createLiveComparisonRouter({ service, interpretService }) {
         audience,
         options,
       });
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/hosts/:hostName/sessions", async (req, res, next) => {
+    try {
+      if (!liveDataSheetService) {
+        return res.status(503).json({ error: "直播数据单服务未配置" });
+      }
+      const data = await liveDataSheetService.listByHostName(req.params.hostName);
       res.json({ data });
     } catch (error) {
       next(error);

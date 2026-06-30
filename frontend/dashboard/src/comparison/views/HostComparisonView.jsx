@@ -141,7 +141,43 @@ function buildDetailRows(group) {
     .sort(compareDetailRows);
 }
 
-export default function HostComparisonView({ data, onOpenSession, roomFilter }) {
+function HostNameCell({ row, value, onOpenHost, onOpenSession }) {
+  if (row?.isDetailRow) {
+    return (
+      <SessionDetailLink
+        row={row}
+        value={value}
+        onOpenSession={onOpenSession}
+      />
+    );
+  }
+
+  const hostName = row?.hostName || value || "—";
+  if (!onOpenHost || hostName === "—") {
+    return <span className="font-semibold text-ed-ink">{hostName}</span>;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpenHost(hostName);
+      }}
+      className="font-semibold text-ed-primary hover:underline"
+      title={`查看 ${hostName} 的全部场次`}
+    >
+      {hostName}
+    </button>
+  );
+}
+
+export default function HostComparisonView({
+  data,
+  onOpenHost,
+  onOpenSession,
+  roomFilter,
+}) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
       .map(adaptInterpretGroup)
@@ -178,9 +214,10 @@ export default function HostComparisonView({ data, onOpenSession, roomFilter }) 
       mono: false,
       width: 144,
       format: (v, row) =>
-        <SessionDetailLink
+        <HostNameCell
           row={row}
           value={v}
+          onOpenHost={onOpenHost}
           onOpenSession={onOpenSession}
         />,
     },

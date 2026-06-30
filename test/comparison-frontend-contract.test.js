@@ -194,6 +194,15 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     "utf8"
   );
   const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const apiSource = fs.readFileSync(path.join(srcDir, "api.js"), "utf8");
+  const dataLoaderSource = fs.readFileSync(
+    path.join(srcDir, "dataLoaders.js"),
+    "utf8"
+  );
+  const hostDetailSource = fs.readFileSync(
+    path.join(srcDir, "views", "HostDetailView.jsx"),
+    "utf8"
+  );
   const sessionDetailSource = fs.readFileSync(
     path.join(srcDir, "views", "SessionDetailView.jsx"),
     "utf8"
@@ -213,6 +222,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /exposureEntryRate/);
   assert.match(hostSource, /refundAmount/);
   assert.match(hostSource, /SessionDetailLink/);
+  assert.match(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
   assert.doesNotMatch(hostSource, /onSelectHost/);
 
@@ -227,17 +237,27 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.doesNotMatch(hourlySource, /defaultHidden/);
 
   assert.match(appSource, /loadSessionDetailData/);
+  assert.match(appSource, /loadHostDetailData/);
   assert.match(appSource, /\/live-comparison\/session\/\$\{nextSheetId\}/);
+  assert.match(appSource, /\/live-comparison\/host\/\$\{encodeURIComponent\(nextHostName\)\}/);
+  assert.match(apiSource, /fetchHostSessions/);
+  assert.match(apiSource, /\/api\/live-comparison\/hosts\/\$\{encodeURIComponent\(hostName\)\}\/sessions/);
+  assert.match(dataLoaderSource, /loadHostDetailData/);
+  assert.match(hostDetailSource, /DataTable/);
+  assert.match(hostDetailSource, /tableId="host-detail-sessions"/);
+  assert.match(hostDetailSource, /详细场次/);
+  assert.match(hostDetailSource, /整体支付金额/);
+  assert.match(hostDetailSource, /SessionDetailLink/);
+  assert.doesNotMatch(hostDetailSource, /LineChart|BarChart|PieChart|RadarChart|ScatterChart|FunnelChart/);
   assert.doesNotMatch(appSource, /detailHost/);
-  assert.doesNotMatch(appSource, /HostDetailView/);
   assert.match(sessionLinkSource, /查看单场详情/);
   assert.match(sessionDetailSource, /直播数据/);
   assert.match(sessionDetailSource, /千川数据/);
   assert.match(sessionDetailSource, /千川素材数据（待接入）/);
   assert.match(sessionDetailSource, /关联千川数据单/);
   assert.ok(
-    !fs.existsSync(path.join(srcDir, "views", "HostDetailView.jsx")),
-    "主播详情页组件不应继续存在"
+    fs.existsSync(path.join(srcDir, "views", "HostDetailView.jsx")),
+    "主播详情页组件应存在"
   );
 });
 

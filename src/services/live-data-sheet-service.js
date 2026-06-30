@@ -200,6 +200,19 @@ function createLiveDataSheetService({
       return serializeSheet(await getRequiredSheet(id));
     },
 
+    async listByHostName(hostName) {
+      const normalizedHostName = String(hostName || "").trim();
+      if (!normalizedHostName) throw sheetError("缺少主播名称", 400);
+      if (!repository.listByHostName) {
+        throw sheetError("主播场次查询不可用", 503);
+      }
+      const rows = await repository.listByHostName(normalizedHostName);
+      return {
+        hostName: normalizedHostName,
+        sheets: rows.map(serializeSheet),
+      };
+    },
+
     async ensureDay(value = toShanghaiDate(now())) {
       const businessDate = normalizeDate(value);
       const scheduleRows = await scheduleRepository.listEntries(businessDate);

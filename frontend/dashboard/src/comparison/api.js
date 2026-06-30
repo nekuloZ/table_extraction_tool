@@ -29,6 +29,12 @@ export async function fetchLiveDataSheet(id) {
   return api(`/api/live-data-sheets/${encodeURIComponent(id)}`);
 }
 
+export async function fetchHostSessions(hostName) {
+  return api(
+    `/api/live-comparison/hosts/${encodeURIComponent(hostName)}/sessions`
+  );
+}
+
 export async function fetchQianchuanSheetsByDate(date) {
   const payload = await api(
     `/api/qianchuan-data-sheets?date=${encodeURIComponent(date)}`

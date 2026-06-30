@@ -27,6 +27,19 @@ function createLiveDataSheetRepository(pool) {
       return result.rows;
     },
 
+    async listByHostName(hostName) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE host_name = $1
+          ORDER BY business_date DESC, start_minute DESC, room_name, id DESC
+        `,
+        [hostName]
+      );
+      return result.rows;
+    },
+
     async listContinuationCandidates(businessDate) {
       const result = await pool.query(
         `

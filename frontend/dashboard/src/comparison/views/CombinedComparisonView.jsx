@@ -10,7 +10,11 @@ function safeSum(values) {
   return values.filter(Number.isFinite).reduce((a, b) => a + b, 0);
 }
 
-export default function CombinedComparisonView({ hostData, onOpenSession }) {
+export default function CombinedComparisonView({
+  hostData,
+  onOpenHost,
+  onOpenSession,
+}) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
 
   const hostGroups = useMemo(
@@ -176,6 +180,7 @@ export default function CombinedComparisonView({ hostData, onOpenSession }) {
         <HostComparisonView
           data={hostData}
           roomFilter={safeActiveRoom}
+          onOpenHost={onOpenHost}
           onOpenSession={onOpenSession}
         />
         <HourlyComparisonView

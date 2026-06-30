@@ -1,5 +1,6 @@
 import {
   fetchInterpret,
+  fetchHostSessions,
   fetchLiveDataSheet,
   fetchQianchuanSheetsByDate,
   fetchSheetsByDate,
@@ -119,6 +120,17 @@ export async function loadSessionDetailData(sheetId) {
     liveSheet,
     qianchuanSheet,
     materialSheets: [],
+  };
+}
+
+export async function loadHostDetailData(hostName) {
+  const payload = await fetchHostSessions(hostName);
+  return {
+    hostName: payload?.hostName || hostName,
+    sheets: (payload?.sheets || []).map((sheet) => ({
+      ...sheet,
+      metrics: activeMetrics(sheet),
+    })),
   };
 }
 
