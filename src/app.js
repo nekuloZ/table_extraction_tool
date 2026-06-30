@@ -89,7 +89,10 @@ function createApp({
       res.sendFile(dashboardIndex, { dotfiles: "allow" });
     });
   }
-  app.get(/^\/live-comparison\/(session|host)\/.+$/, (req, res) => {
+  app.get(/^\/streamers\/.+$/, (req, res) => {
+    res.sendFile(dashboardIndex, { dotfiles: "allow" });
+  });
+  app.get(/^\/live-comparison\/session\/.+$/, (req, res) => {
     res.sendFile(dashboardIndex, { dotfiles: "allow" });
   });
   app.use(express.static(dashboardPath));
