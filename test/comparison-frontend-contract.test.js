@@ -258,6 +258,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(streamerDetailSource, /loadHostDetailData/);
   assert.match(streamerDetailSource, /HostDetailView/);
   assert.match(streamerDetailSource, /主播管理 · 主播详情/);
+  assert.match(streamerDetailSource, /api\.get\("\/api\/schedules\/streamers"\)/);
+  assert.match(streamerDetailSource, /切换主播/);
+  assert.match(streamerDetailSource, /streamerOptionLabel/);
+  assert.match(streamerDetailSource, /\/streamers\/\$\{encodeURIComponent\(nextHostName\)\}/);
   assert.match(streamerDetailSource, /\/live-comparison\/session\/\$\{sheetId\}/);
   assert.match(hostDetailSource, /DataTable/);
   assert.match(hostDetailSource, /tableId="host-detail-sessions"/);
