@@ -40,6 +40,48 @@ function statusLabel(status) {
   }[status] || status || "—";
 }
 
+function finiteNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function isMissing(value) {
+  return value === null || value === undefined || value === "";
+}
+
+function buildAnomalyReasons(row) {
+  const reasons = [];
+  const gmv = finiteNumber(row.gmv);
+  const netRevenue = finiteNumber(row.netRevenue);
+  const refundAmount = finiteNumber(row.refundAmount);
+  const spend = finiteNumber(row.qianchuanSpend);
+  const paymentRoi = finiteNumber(row.paymentRoi);
+  const returnRate = finiteNumber(row.returnRate);
+
+  if (row.status !== "completed") reasons.push("状态未确认");
+  if (isMissing(row.gmv)) reasons.push("缺整体支付金额");
+  if (isMissing(row.netRevenue)) reasons.push("缺净成交金额");
+  if (gmv !== null && gmv < 0) reasons.push("整体支付金额为负");
+  if (netRevenue !== null && netRevenue < 0) reasons.push("净成交金额为负");
+  if (refundAmount !== null && refundAmount < 0) reasons.push("退款金额为负");
+  if (spend !== null && spend < 0) reasons.push("千川消耗为负");
+  if (gmv !== null && netRevenue !== null && netRevenue > gmv) {
+    reasons.push("净成交高于支付");
+  }
+  if (gmv !== null && refundAmount !== null && refundAmount > gmv) {
+    reasons.push("退款高于支付");
+  }
+  if (returnRate !== null && returnRate >= 30) reasons.push("退款率偏高");
+  if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
+    reasons.push("支付 ROI < 1");
+  }
+  if (spend !== null && spend > 0 && gmv !== null && gmv === 0) {
+    reasons.push("有消耗无成交");
+  }
+
+  return reasons;
+}
+
 function compareRows(left, right) {
   const dateCompare = String(right.businessDate || "").localeCompare(
     String(left.businessDate || "")
@@ -61,13 +103,30 @@ function buildRows(sheets) {
         statusLabel: statusLabel(sheet.status),
         notStartedReason: sheet.notStartedReason || sheet.not_started_reason || "",
       };
+      const anomalyReasons = buildAnomalyReasons(row);
+      return {
+        ...row,
+        anomalyReasons,
+        anomalyReasonsText: anomalyReasons.length ? anomalyReasons.join("、") : "—",
+        isAnomaly: anomalyReasons.length > 0,
+      };
     })
     .sort(compareRows);
 }
 
 export default function HostDetailView({ data, onOpenSession }) {
   const rows = useMemo(() => buildRows(data?.sheets || []), [data]);
+  const [filter, setFilter] = useState("all");
   const [sort, handleSort] = useSort("businessDate");
+  const abnormalRows = useMemo(() => rows.filter((row) => row.isAnomaly), [rows]);
+  const completedRows = useMemo(
+    () => rows.filter((row) => row.status === "completed"),
+    [rows]
+  );
+  const displayRows = useMemo(
+    () => (filter === "abnormal" ? abnormalRows : rows),
+    [abnormalRows, filter, rows]
+  );
 
   const columns = [
     {
@@ -101,6 +160,26 @@ export default function HostDetailView({ data, onOpenSession }) {
       label: "状态",
       mono: false,
       width: 100,
+    },
+    {
+      key: "anomalyReasonsText",
+      label: "异常原因",
+      mono: false,
+      width: 220,
+      sortable: false,
+      format: (value, row) => (
+        <span
+          className={[
+            "inline-flex max-w-full items-center truncate rounded-md px-2 py-0.5 text-xs",
+            row.isAnomaly
+              ? "bg-red-50 text-red-700"
+              : "bg-emerald-50 text-emerald-700",
+          ].join(" ")}
+          title={value}
+        >
+          {value}
+        </span>
+      ),
     },
     metricColumn("gmv", "整体支付金额", "currency", { width: 140 }),
     metricColumn("netRevenue", "净成交金额", "currency", { width: 132 }),
@@ -153,7 +232,24 @@ export default function HostDetailView({ data, onOpenSession }) {
               全部历史直播场次，按最近开播时间排序
             </Text>
           </div>
-          <Text className="text-xs text-ed-muted">{rows.length} 场</Text>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-md bg-ed-surface-soft px-2 py-1 text-ed-ink-soft">
+              {rows.length} 场
+            </span>
+            <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">
+              已确认 {completedRows.length}
+            </span>
+            <span
+              className={[
+                "rounded-md px-2 py-1",
+                abnormalRows.length
+                  ? "bg-red-50 text-red-700"
+                  : "bg-emerald-50 text-emerald-700",
+              ].join(" ")}
+            >
+              异常 {abnormalRows.length}
+            </span>
+          </div>
         </div>
       </Card>
 
@@ -167,15 +263,42 @@ export default function HostDetailView({ data, onOpenSession }) {
               先以直播数据单为主；千川字段只展示已关联并已计算出的值
             </Text>
           </div>
+          <div className="inline-flex rounded-lg border border-ed-border bg-ed-surface p-1 text-xs">
+            {[
+              { id: "all", label: "全部" },
+              { id: "abnormal", label: `仅异常 ${abnormalRows.length}` },
+            ].map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setFilter(option.id)}
+                className={[
+                  "rounded-md px-2.5 py-1 font-medium transition-colors",
+                  filter === option.id
+                    ? "bg-ed-ink text-white"
+                    : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink",
+                ].join(" ")}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
         <DataTable
           tableId="host-detail-sessions"
           columns={columns}
-          rows={rows}
+          rows={displayRows}
           sortKey={sort.key}
           sortDirection={sort.direction}
           onSort={handleSort}
-          emptyText="这个主播暂时没有直播场次"
+          emptyText={
+            filter === "abnormal"
+              ? "这个主播暂时没有异常场次"
+              : "这个主播暂时没有直播场次"
+          }
+          getRowClassName={(row) =>
+            row.isAnomaly ? "bg-red-50/35 hover:bg-red-50/60" : ""
+          }
           maxHeight="min(68vh, 640px)"
         />
       </section>

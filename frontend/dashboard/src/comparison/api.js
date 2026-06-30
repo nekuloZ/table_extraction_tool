@@ -91,7 +91,7 @@ function deriveCanonicalMetrics(m, durationHours) {
   const dealItems = firstFinite(m, "dealItems", "qianchuanTotalDealOrders");
   const refundAmount = firstFinite(m, "refundAmount", "qianchuanLiveRefundAmount", "qianchuanRefundAmount1h");
   const spend = firstFinite(m, "qianchuanSpend");
-  const netRevenue = firstFinite(m, "qianchuanNetRevenue", "netRevenue");
+  const netRevenue = firstFinite(m, "netRevenue", "qianchuanNetRevenue");
 
   return {
     gmv,
@@ -103,8 +103,8 @@ function deriveCanonicalMetrics(m, durationHours) {
     spend,
     netRevenue,
     // 基于去重后的基础指标重新计算核心比率，避免直播/千川混用导致口径不一致
-    paymentRoi: firstFinite(m, "qianchuanPaymentRoi", "paymentRoi"),
-    netRevenueRoi: firstFinite(m, "qianchuanNetRevenueRoi", "netRevenueRoi"),
+    paymentRoi: firstFinite(m, "paymentRoi", "qianchuanPaymentRoi"),
+    netRevenueRoi: firstFinite(m, "netRevenueRoi", "qianchuanNetRevenueRoi"),
     gpm: gmv && viewers ? (gmv / viewers) * 1000 : null,
     cpm: spend && exposureCount ? (spend / exposureCount) * 1000 : null,
     gmvAverageOrderValue: gmv && dealPeople ? gmv / dealPeople : null,
