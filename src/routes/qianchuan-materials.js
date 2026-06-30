@@ -1,6 +1,6 @@
 const express = require("express");
 
-function createQianchuanMaterialsRouter({ service }) {
+function createQianchuanMaterialsRouter({ service, captureService = null }) {
   const router = express.Router();
 
   router.get("/", async (req, res, next) => {
@@ -15,6 +15,9 @@ function createQianchuanMaterialsRouter({ service }) {
 
   router.get("/tasks", async (req, res, next) => {
     try {
+      if (captureService) {
+        await captureService.ensureMaterialTasksForDate(req.query.date);
+      }
       res.json({
         data: await service.listCaptureTasks(req.query.date),
       });

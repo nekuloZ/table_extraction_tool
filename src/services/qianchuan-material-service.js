@@ -41,6 +41,9 @@ function serializeMaterialTask(row) {
   const hasLink = Boolean(row.qianchuan_url);
   const hasBatch =
     row.latest_batch_id !== null && row.latest_batch_id !== undefined;
+  const hasCaptureTask =
+    row.latest_capture_task_id !== null &&
+    row.latest_capture_task_id !== undefined;
   return {
     id: Number(row.id),
     qianchuanDataSheetId: Number(row.id),
@@ -60,7 +63,22 @@ function serializeMaterialTask(row) {
     startMinute: Number(row.start_minute || 0),
     endMinute: Number(row.end_minute || 0),
     qianchuanUrl: row.qianchuan_url || "",
-    captureStatus: hasLink ? (hasBatch ? "completed" : "pending") : "missing_url",
+    captureStatus: hasLink
+      ? hasBatch
+        ? "completed"
+        : row.latest_capture_task_status || "pending"
+      : "missing_url",
+    latestCaptureTaskId: hasCaptureTask
+      ? Number(row.latest_capture_task_id)
+      : null,
+    latestCaptureTaskStatus: row.latest_capture_task_status || "",
+    latestCaptureErrorCode: row.latest_capture_error_code || "",
+    latestCaptureErrorMessage: row.latest_capture_error_message || "",
+    latestCaptureExecutorId:
+      row.latest_capture_executor_id === null ||
+      row.latest_capture_executor_id === undefined
+        ? null
+        : Number(row.latest_capture_executor_id),
     latestBatchId: hasBatch ? Number(row.latest_batch_id) : null,
     latestCapturedAt: row.latest_captured_at || null,
     latestSummary: row.latest_summary || {},
@@ -80,6 +98,11 @@ function serializeBatch(row) {
       row.capture_task_id === null || row.capture_task_id === undefined
         ? null
         : Number(row.capture_task_id),
+    executorCaptureTaskId:
+      row.executor_capture_task_id === null ||
+      row.executor_capture_task_id === undefined
+        ? null
+        : Number(row.executor_capture_task_id),
     businessDate: dateText(row.business_date),
     roomName: String(row.room_name || ""),
     hostName: String(row.host_name || ""),
@@ -234,6 +257,7 @@ function createQianchuanMaterialService({
       qianchuanDataSheetId: Number(sheet.id),
       liveDataSheetId: sheet.live_data_sheet_id,
       captureTaskId: input.captureTaskId || null,
+      executorCaptureTaskId: input.executorCaptureTaskId || null,
       businessDate: dateText(sheet.business_date),
       roomName: sheet.room_name,
       hostName: sheet.host_name,

@@ -13,6 +13,7 @@ const {
 const {
   createQianchuanMaterialsRouter,
 } = require("./src/routes/qianchuan-materials");
+const { createCaptureRouter } = require("./src/routes/capture");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
 const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
 const {
@@ -24,6 +25,7 @@ const {
 const {
   createQianchuanMaterialService,
 } = require("./src/services/qianchuan-material-service");
+const { createCaptureService } = require("./src/services/capture-service");
 const {
   createScheduleService,
 } = require("./src/services/schedule-service");
@@ -93,9 +95,17 @@ async function start() {
     repository: database.qianchuanMaterialRepository,
     ensureDataSheets: (date) => qianchuanDataSheetService.ensureDay(date),
   });
+  const captureService = createCaptureService({
+    repository: database.captureRepository,
+    qianchuanMaterialRepository: database.qianchuanMaterialRepository,
+    qianchuanMaterialService,
+    ensureQianchuanDataSheets: (date) => qianchuanDataSheetService.ensureDay(date),
+  });
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,
+    captureService,
   });
+  const captureRouter = createCaptureRouter({ service: captureService });
   const liveComparisonService = createLiveComparisonService({
     port: config.port,
     publicDir: path.resolve(__dirname, "public"),
@@ -108,6 +118,7 @@ async function start() {
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,
     interpretService: liveComparisonInterpretService,
+    liveDataSheetService,
   });
   const app = createApp({
     config,
@@ -116,6 +127,7 @@ async function start() {
     liveDataSheetRouter,
     qianchuanDataSheetRouter,
     qianchuanMaterialsRouter,
+    captureRouter,
     liveComparisonRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");

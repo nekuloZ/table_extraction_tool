@@ -33,7 +33,8 @@ const MATERIAL_COLUMNS = {
 
 const REQUIRED_COLUMN_COUNT = MATERIAL_COLUMNS.spend + 1;
 
-let autoCaptureStarted = false;
+let captureRunning = false;
+let lastCompletedTaskId = null;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -59,12 +60,6 @@ function isQianchuanCapturePage() {
   return (
     location.hostname === "qianchuan.jinritemai.com" &&
     location.pathname.startsWith("/uni-prom/detail")
-  );
-}
-
-function isWorkbenchPage() {
-  return ["127.0.0.1", "localhost", "159.75.92.235"].includes(
-    location.hostname
   );
 }
 
@@ -341,17 +336,43 @@ async function captureTab(tabType) {
 }
 
 async function runPendingCapture() {
-  if (autoCaptureStarted) return;
-  autoCaptureStarted = true;
-
-  const response = await sendRuntimeMessage({
-    type: "QIANCHUAN_GET_PENDING_TASK",
-  });
-  const task = response.task;
-  if (!task?.token) return;
-  if (!pageMatchesTask(task)) return;
+  if (captureRunning) return;
+  captureRunning = true;
+  let task = null;
 
   try {
+    const response = await sendRuntimeMessage({
+      type: "EXECUTOR_CLAIM_TASK",
+      payload: {
+        pageUrl: location.href,
+        pageTitle: document.title,
+      },
+    });
+    task = response.task;
+    if (!task?.id || task.id === lastCompletedTaskId) {
+      captureRunning = false;
+      return;
+    }
+    if (!pageMatchesTask(task)) {
+      if (task.qianchuanUrl) {
+        setStatus("已领取任务，正在切换到对应千川推广页...");
+        location.href = task.qianchuanUrl;
+        return;
+      }
+      await sendRuntimeMessage({
+        type: "EXECUTOR_FAIL_TASK",
+        payload: {
+          taskId: task.id,
+          errorCode: "page_mismatch",
+          errorMessage: "当前页面与采集任务不匹配",
+          pageUrl: location.href,
+          pageTitle: document.title,
+        },
+      });
+      captureRunning = false;
+      return;
+    }
+
     const sheet = task.sheet || {};
     setStatus(
       `开始抓取：${sheet.roomName || ""} · ${sheet.accountName || ""} · ${sheet.hostName || ""}`
@@ -371,58 +392,44 @@ async function runPendingCapture() {
 
     setStatus("素材数据已读取，正在上传...");
     const uploadResponse = await sendRuntimeMessage({
-      type: "QIANCHUAN_UPLOAD_MATERIALS",
-      task,
+      type: "EXECUTOR_UPLOAD_TASK",
       payload: {
-        tabs: capturedTabs,
-        rawPayload: {
-          pageUrl: location.href,
-          pageTitle: document.title,
-          uploadedAt: new Date().toISOString(),
+        taskId: task.id,
+        pageUrl: location.href,
+        pageTitle: document.title,
+        payload: {
+          tabs: capturedTabs,
+          rawPayload: {
+            pageUrl: location.href,
+            pageTitle: document.title,
+            uploadedAt: new Date().toISOString(),
+          },
         },
       },
     });
     const batchCount = uploadResponse.data?.batches?.length || capturedTabs.length;
     setStatus(`上传成功：${batchCount} 个素材区域已保存。`, "success");
+    lastCompletedTaskId = task.id;
   } catch (error) {
-    await sendRuntimeMessage({ type: "QIANCHUAN_CLEAR_PENDING_TASK" }).catch(
-      () => {}
-    );
+    if (task?.id) {
+      await sendRuntimeMessage({
+        type: "EXECUTOR_FAIL_TASK",
+        payload: {
+          taskId: task.id,
+          errorCode: "capture_failed",
+          errorMessage: error.message || "素材抓取失败",
+          pageUrl: location.href,
+          pageTitle: document.title,
+        },
+      }).catch(() => {});
+    }
     setStatus(
-      `${error.message || "素材抓取失败"}。已停止本次任务，请回系统重新发起。`,
+      `${error.message || "素材抓取失败"}。已记录到系统，请在素材页查看失败原因。`,
       "error"
     );
+  } finally {
+    captureRunning = false;
   }
-}
-
-function installWorkbenchBridge() {
-  window.addEventListener("message", (event) => {
-    if (event.source !== window) return;
-    if (event.origin !== window.location.origin) return;
-    const data = event.data || {};
-    if (data.type !== "QIANCHUAN_MATERIAL_START_CAPTURE") return;
-
-    sendRuntimeMessage({
-      type: "QIANCHUAN_SET_PENDING_TASK",
-      task: data.task,
-    })
-      .then(() => {
-        window.postMessage(
-          { type: "QIANCHUAN_MATERIAL_EXTENSION_ACK", ok: true },
-          window.location.origin
-        );
-      })
-      .catch((error) => {
-        window.postMessage(
-          {
-            type: "QIANCHUAN_MATERIAL_EXTENSION_ACK",
-            ok: false,
-            error: error.message,
-          },
-          window.location.origin
-        );
-      });
-  });
 }
 
 function collectFromTables(tabType = "video") {
@@ -437,6 +444,15 @@ function collectFromTables(tabType = "video") {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "EXECUTOR_RUN_NOW") {
+    runPendingCapture()
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({ ok: false, error: error.message || "执行失败" })
+      );
+    return true;
+  }
+
   if (message?.type !== "QIANCHUAN_COLLECT_MATERIALS") return false;
 
   try {
@@ -457,10 +473,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-if (isWorkbenchPage()) {
-  installWorkbenchBridge();
-}
-
 if (isQianchuanCapturePage()) {
   wait(1600).then(runPendingCapture);
+  window.setInterval(() => {
+    sendRuntimeMessage({
+      type: "EXECUTOR_HEARTBEAT",
+      payload: {
+        status: captureRunning ? "running" : "idle",
+        pageUrl: location.href,
+        pageTitle: document.title,
+      },
+    }).catch(() => {});
+    runPendingCapture().catch(() => {});
+  }, 15000);
 }

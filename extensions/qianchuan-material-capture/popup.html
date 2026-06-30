@@ -2,10 +2,10 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <title>千川素材抓取</title>
+    <title>采集执行器</title>
     <style>
       body {
-        width: 340px;
+        width: 360px;
         margin: 0;
         padding: 14px;
         color: #14213d;
@@ -54,7 +54,7 @@
 
       button {
         width: 100%;
-        margin-top: 12px;
+        margin-top: 10px;
         border: 0;
         border-radius: 10px;
         padding: 10px 12px;
@@ -65,9 +65,40 @@
         cursor: pointer;
       }
 
+      button.secondary {
+        border: 1px solid #b8c7ef;
+        background: #fff;
+        color: #1d4ed8;
+      }
+
+      button.danger {
+        border: 1px solid #fda29b;
+        background: #fff;
+        color: #b42318;
+      }
+
       button:disabled {
         cursor: not-allowed;
         opacity: 0.55;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .card {
+        margin: 12px 0;
+        border: 1px solid #e3ded2;
+        border-radius: 12px;
+        padding: 10px;
+        background: #fff;
+      }
+
+      .muted {
+        color: #667085;
+        font-size: 12px;
       }
 
       .status {
@@ -87,22 +118,37 @@
     </style>
   </head>
   <body>
-    <h1>千川素材抓取</h1>
-    <p>正常从工作台点击「一键抓取当前场次」即可。这里保留为异常时的手动兜底，不上传 Cookie。</p>
+    <h1>采集执行器</h1>
+    <p>登录千川并打开推广详情页后，把当前浏览器绑定为某个直播间和账号的素材采集执行器。</p>
+
+    <div class="card" id="currentExecutor">正在读取执行器状态...</div>
 
     <label for="baseUrl">工作台地址</label>
     <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
 
-    <label for="taskToken">任务 token</label>
-    <input id="taskToken" placeholder="异常兜底时填写" />
+    <label for="executorName">执行器名称</label>
+    <input id="executorName" placeholder="例如：水泵小号素材页" />
 
-    <label for="tabType">当前 tab</label>
-    <select id="tabType">
-      <option value="video">视频</option>
-      <option value="live_room">直播间画面</option>
+    <div class="grid">
+      <div>
+        <label for="roomName">直播间</label>
+        <input id="roomName" placeholder="水泵直播间" />
+      </div>
+      <div>
+        <label for="accountName">账号</label>
+        <input id="accountName" placeholder="小号" />
+      </div>
+    </div>
+
+    <label for="executorType">页面类型</label>
+    <select id="executorType">
+      <option value="qianchuan_material">千川素材页</option>
     </select>
 
-    <button id="captureButton">抓取当前页并上传</button>
+    <button id="registerButton">绑定当前浏览器为执行器</button>
+    <button id="runButton" class="secondary">立即执行当前任务</button>
+    <button id="clearButton" class="danger">解除本机绑定</button>
+
     <div id="status" class="status"></div>
 
     <script src="popup.js"></script>

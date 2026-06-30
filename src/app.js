@@ -9,6 +9,7 @@ function createApp({
   liveDataSheetRouter,
   qianchuanDataSheetRouter,
   qianchuanMaterialsRouter,
+  captureRouter,
   liveComparisonRouter,
   healthCheck,
 } = {}) {
@@ -50,6 +51,9 @@ function createApp({
   if (qianchuanMaterialsRouter) {
     app.use("/api/qianchuan-materials", qianchuanMaterialsRouter);
   }
+  if (captureRouter) {
+    app.use("/api/capture", captureRouter);
+  }
   if (liveComparisonRouter) {
     app.use("/api/live-comparison", liveComparisonRouter);
   }
@@ -78,12 +82,16 @@ function createApp({
     "/qianchuan-data",
     "/qianchuan-data.html",
     "/qianchuan-materials",
+    "/capture-executors",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {
       res.sendFile(dashboardIndex, { dotfiles: "allow" });
     });
   }
+  app.get(/^\/live-comparison\/(session|host)\/.+$/, (req, res) => {
+    res.sendFile(dashboardIndex, { dotfiles: "allow" });
+  });
   app.use(express.static(dashboardPath));
 
   app.use((error, req, res, next) => {

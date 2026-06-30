@@ -20,10 +20,10 @@ import {
 const EMPTY_MATERIALS = { batches: [], items: [] };
 
 const workflowSteps = [
-  "排班会自动生成当天素材抓取任务，不需要手动创建",
-  "选择某一场后点击「一键抓取当前场次」",
-  "浏览器扩展打开千川推广页，抓取「直播间画面」和「视频」第一页",
-  "插件上传后，本页刷新即可看到该场素材明细和汇总",
+  "排班和千川数据单会自动生成素材采集任务",
+  "中控在千川推广详情页用插件绑定采集执行器",
+  "执行器轮询领取同直播间、同账号的任务",
+  "采集完成后，本页刷新即可看到素材明细和失败原因",
 ];
 
 export function QianchuanMaterialsView() {
@@ -127,7 +127,7 @@ export function QianchuanMaterialsView() {
     });
   }, [selectedSheetId, loadMaterials]);
 
-  async function startCaptureTask() {
+  async function requestCaptureTask() {
     if (!selectedSheetId) return;
     if (!selectedSheet?.qianchuanUrl) {
       setError(
@@ -138,33 +138,17 @@ export function QianchuanMaterialsView() {
     setActionLoading("task");
     setError("");
     setNotice("");
-    const targetWindow = window.open("about:blank", "_blank");
     try {
-      const result = await api.post("/api/qianchuan-materials/tasks", {
+      const result = await api.post("/api/capture/tasks/material", {
         qianchuanDataSheetId: Number(selectedSheetId),
-        tabs: ["live_room", "video"],
       });
-      const launchTask = {
-        baseUrl: window.location.origin,
-        token: result.data.token,
-        uploadPath: result.data.uploadPath,
-        qianchuanUrl: result.data.qianchuanUrl,
-        tabs: ["live_room", "video"],
-        sheet: result.data.sheet,
-      };
-      const extensionAccepted = await sendTaskToExtension(launchTask);
-      if (targetWindow) {
-        targetWindow.location.href = result.data.qianchuanUrl;
-      } else {
-        window.open(result.data.qianchuanUrl, "_blank", "noopener,noreferrer");
-      }
       setNotice(
-        extensionAccepted
-          ? "已打开千川页面。请确认已登录千川，插件会自动抓取直播间画面和视频第一页。"
-          : "已打开千川页面。如果没有自动抓取，请确认浏览器插件已安装并刷新工作台后重试。"
+        result.data?.executorId
+          ? "已生成补采任务，并分配给在线执行器。请保持对应千川页面打开。"
+          : "已生成补采任务。当前没有匹配的在线执行器，请在插件里绑定该直播间和账号。"
       );
+      await loadSheets();
     } catch (err) {
-      if (targetWindow) targetWindow.close();
       setError(err.message || "启动素材抓取失败");
     } finally {
       setActionLoading("");
@@ -327,7 +311,7 @@ export function QianchuanMaterialsView() {
             </div>
 
             {selectedSheet ? (
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
                 <InfoCell label="直播间" value={sheetRoomName(selectedSheet)} />
                 <InfoCell label="账号" value={selectedSheet.accountName} />
                 <InfoCell label="主播" value={selectedSheet.hostName} />
@@ -338,8 +322,16 @@ export function QianchuanMaterialsView() {
                   )}`}
                 />
                 <InfoCell
-                  label="抓取状态"
+                  label="采集状态"
                   value={captureStatusLabel(selectedSheet.captureStatus)}
+                />
+                <InfoCell
+                  label="执行器"
+                  value={
+                    selectedSheet.latestCaptureExecutorId
+                      ? `#${selectedSheet.latestCaptureExecutorId}`
+                      : "待领取"
+                  }
                 />
               </div>
             ) : (
@@ -373,22 +365,28 @@ export function QianchuanMaterialsView() {
           </Card>
         </section>
 
+        {selectedSheet?.latestCaptureErrorMessage && (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            {selectedSheet.latestCaptureErrorMessage}
+          </StatusBanner>
+        )}
+
         <section className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <ActionCard
-            title={selectedSheet?.qianchuanUrl ? "一键抓取当前场次" : "缺千川账号链接"}
+            title={selectedSheet?.qianchuanUrl ? "补采当前场次" : "缺千川账号链接"}
             description={
               selectedSheet?.qianchuanUrl
-                ? "打开对应千川推广页，插件自动抓取直播间画面和视频第一页。"
+                ? "生成当前场次的素材采集任务，由匹配的采集执行器自动领取并上传。"
                 : "账号链接统一在千川数据模块配置，素材页只负责执行当前场次抓取。"
             }
             icon={Puzzle}
-            button={selectedSheet?.qianchuanUrl ? "一键抓取当前场次" : "去千川数据配置"}
+            button={selectedSheet?.qianchuanUrl ? "生成补采任务" : "去千川数据配置"}
             primary
             loading={actionLoading === "task"}
             disabled={!selectedSheet}
             onClick={
               selectedSheet?.qianchuanUrl
-                ? startCaptureTask
+                ? requestCaptureTask
                 : () => {
                     window.location.href = `/qianchuan-data?date=${encodeURIComponent(
                       selectedDate
@@ -479,7 +477,7 @@ export function QianchuanMaterialsView() {
                 插件只允许访问工作台域名和 qianchuan.jinritemai.com
               </Tip>
               <Tip icon={UploadCloud}>
-                token 由系统自动交给插件，不上传 Cookie、不保存千川账号密码
+                执行器密钥只保存在本机插件，不上传 Cookie、不保存千川账号密码
               </Tip>
             </div>
           </Card>
@@ -523,38 +521,6 @@ export function QianchuanMaterialsView() {
 
 function sheetRoomName(sheet) {
   return sheet?.roomName || "未命名直播间";
-}
-
-function sendTaskToExtension(task) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = window.setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener("message", handleAck);
-      resolve(false);
-    }, 900);
-
-    function handleAck(event) {
-      if (event.source !== window) return;
-      if (event.origin !== window.location.origin) return;
-      if (event.data?.type !== "QIANCHUAN_MATERIAL_EXTENSION_ACK") return;
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      window.removeEventListener("message", handleAck);
-      resolve(Boolean(event.data.ok));
-    }
-
-    window.addEventListener("message", handleAck);
-    window.postMessage(
-      {
-        type: "QIANCHUAN_MATERIAL_START_CAPTURE",
-        task,
-      },
-      window.location.origin
-    );
-  });
 }
 
 function ActionCard({
@@ -640,7 +606,7 @@ function MaterialTable({ items }) {
   if (!items.length) {
     return (
       <div className="px-4 py-12 text-center text-sm text-ed-muted">
-        暂无素材明细。请先点击一键抓取当前场次，或导入 JSON/CSV。
+        暂无素材明细。请先确认执行器在线，或导入 JSON/CSV。
       </div>
     );
   }
@@ -751,8 +717,11 @@ function formatPercent(value) {
 function captureStatusLabel(status) {
   const labels = {
     pending: "待抓取",
+    assigned: "已分配",
+    running: "采集中",
     processing: "处理中",
     failed: "失败",
+    succeeded: "已完成",
     completed: "已抓取",
     missing_url: "缺千川链接",
   };

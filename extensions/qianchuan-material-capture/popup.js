@@ -1,10 +1,15 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 
 const baseUrlInput = document.getElementById("baseUrl");
-const taskTokenInput = document.getElementById("taskToken");
-const tabTypeSelect = document.getElementById("tabType");
-const captureButton = document.getElementById("captureButton");
+const executorNameInput = document.getElementById("executorName");
+const roomNameInput = document.getElementById("roomName");
+const accountNameInput = document.getElementById("accountName");
+const executorTypeSelect = document.getElementById("executorType");
+const registerButton = document.getElementById("registerButton");
+const runButton = document.getElementById("runButton");
+const clearButton = document.getElementById("clearButton");
 const statusBox = document.getElementById("status");
+const currentExecutorBox = document.getElementById("currentExecutor");
 
 function setStatus(message, tone = "") {
   statusBox.textContent = message;
@@ -15,22 +20,19 @@ function normalizeBaseUrl(value) {
   return String(value || DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
 
-async function loadSettings() {
-  const settings = await chrome.storage.sync.get([
-    "baseUrl",
-    "taskToken",
-    "tabType",
-  ]);
-  baseUrlInput.value = settings.baseUrl || DEFAULT_BASE_URL;
-  taskTokenInput.value = settings.taskToken || "";
-  tabTypeSelect.value = settings.tabType || "video";
-}
-
-async function saveSettings() {
-  await chrome.storage.sync.set({
-    baseUrl: normalizeBaseUrl(baseUrlInput.value),
-    taskToken: taskTokenInput.value.trim(),
-    tabType: tabTypeSelect.value,
+function sendRuntimeMessage(message) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(message, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      if (!response?.ok) {
+        reject(new Error(response?.error || "插件消息处理失败"));
+        return;
+      }
+      resolve(response);
+    });
   });
 }
 
@@ -40,86 +42,108 @@ async function getActiveTab() {
   return tab;
 }
 
-async function collectMaterials(tab, tabType) {
-  const response = await chrome.tabs.sendMessage(tab.id, {
-    type: "QIANCHUAN_COLLECT_MATERIALS",
-    tabType,
-  });
-  if (!response?.ok) {
-    throw new Error(response?.error || "页面采集失败");
+async function loadStatus() {
+  const response = await sendRuntimeMessage({ type: "EXECUTOR_STATUS" });
+  baseUrlInput.value = response.baseUrl || DEFAULT_BASE_URL;
+  const executor = response.executor;
+  if (!executor?.id) {
+    currentExecutorBox.innerHTML =
+      '<strong>未绑定执行器</strong><div class="muted">请填写直播间和账号后绑定。</div>';
+    return;
   }
-  return response;
+  executorNameInput.value = executor.name || "";
+  roomNameInput.value = executor.roomName || "";
+  accountNameInput.value = executor.accountName || "";
+  executorTypeSelect.value = executor.executorType || "qianchuan_material";
+  currentExecutorBox.innerHTML = [
+    `<strong>${executor.name || "已绑定执行器"}</strong>`,
+    `<div class="muted">${executor.roomName || "-"} · ${
+      executor.accountName || "-"
+    } · ${statusLabel(executor.status)}</div>`,
+    `<div class="muted">最近心跳：${executor.heartbeatAt || "暂无"}</div>`,
+  ].join("");
 }
 
-async function uploadMaterials({ baseUrl, taskToken, tabType, records, meta }) {
-  const response = await fetch(
-    `${baseUrl}/api/qianchuan-materials/tasks/${encodeURIComponent(
-      taskToken
-    )}/upload`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        tabType,
-        records,
-        rawPayload: {
-          ...meta,
-          uploadedBy: "qianchuan-material-capture-extension",
-          uploadedAt: new Date().toISOString(),
-        },
-      }),
-    }
-  );
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || `HTTP ${response.status}`);
-  }
-  return data.data;
+function statusLabel(status) {
+  const labels = {
+    online: "在线",
+    idle: "空闲",
+    running: "执行中",
+    blocked: "受阻",
+    offline: "离线",
+    error: "异常",
+  };
+  return labels[status] || status || "未知";
 }
 
-captureButton.addEventListener("click", async () => {
+registerButton.addEventListener("click", async () => {
   const baseUrl = normalizeBaseUrl(baseUrlInput.value);
-  const taskToken = taskTokenInput.value.trim();
-  const tabType = tabTypeSelect.value;
-
-  if (!taskToken) {
-    setStatus("请先填写工作台生成的任务 token。", "error");
+  const roomName = roomNameInput.value.trim();
+  const accountName = accountNameInput.value.trim();
+  if (!roomName || !accountName) {
+    setStatus("请填写直播间和账号。", "error");
     return;
   }
 
-  captureButton.disabled = true;
-  setStatus("正在读取当前千川页面...");
+  registerButton.disabled = true;
+  setStatus("正在绑定执行器...");
   try {
-    await saveSettings();
     const tab = await getActiveTab();
-    const collected = await collectMaterials(tab, tabType);
-    if (!collected.records.length) {
-      throw new Error("当前页面没有识别到素材表格，请确认已打开素材 tab。");
-    }
-    const result = await uploadMaterials({
-      baseUrl,
-      taskToken,
-      tabType,
-      records: collected.records,
-      meta: {
+    const response = await sendRuntimeMessage({
+      type: "EXECUTOR_REGISTER",
+      payload: {
+        baseUrl,
+        name: executorNameInput.value.trim(),
+        executorType: executorTypeSelect.value,
+        roomName,
+        accountName,
+        pageKind: executorTypeSelect.value,
         pageUrl: tab.url,
         pageTitle: tab.title,
-        tableCount: collected.meta?.tableCount || 0,
-        recordCount: collected.records.length,
       },
     });
-    setStatus(
-      `上传成功：${result.batches?.[0]?.totalItems || collected.records.length} 条素材。`,
-      "success"
-    );
+    setStatus(`绑定成功：${response.executor.name}`, "success");
+    await loadStatus();
   } catch (error) {
-    setStatus(error.message || "抓取失败", "error");
+    setStatus(error.message || "绑定失败", "error");
   } finally {
-    captureButton.disabled = false;
+    registerButton.disabled = false;
   }
 });
 
-loadSettings();
+runButton.addEventListener("click", async () => {
+  runButton.disabled = true;
+  setStatus("正在唤起当前页面执行任务...");
+  try {
+    const tab = await getActiveTab();
+    const response = await chrome.tabs.sendMessage(tab.id, {
+      type: "EXECUTOR_RUN_NOW",
+    });
+    if (!response?.ok) {
+      throw new Error(response?.error || "当前页面未响应，请确认已打开千川推广详情页。");
+    }
+    setStatus("已唤起执行器，请看页面右下角状态。", "success");
+  } catch (error) {
+    setStatus(error.message || "执行失败", "error");
+  } finally {
+    runButton.disabled = false;
+  }
+});
+
+clearButton.addEventListener("click", async () => {
+  clearButton.disabled = true;
+  setStatus("正在解除绑定...");
+  try {
+    await sendRuntimeMessage({ type: "EXECUTOR_CLEAR" });
+    setStatus("已解除本机执行器绑定。", "success");
+    await loadStatus();
+  } catch (error) {
+    setStatus(error.message || "解除绑定失败", "error");
+  } finally {
+    clearButton.disabled = false;
+  }
+});
+
+loadStatus().catch((error) => {
+  setStatus(error.message || "读取状态失败", "error");
+});

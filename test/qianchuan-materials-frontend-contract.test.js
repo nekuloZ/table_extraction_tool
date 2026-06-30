@@ -21,6 +21,15 @@ const qianchuanDataViewFile = path.join(
   "views",
   "QianchuanDataView.jsx"
 );
+const captureExecutorsViewFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "views",
+  "CaptureExecutorsView.jsx"
+);
 const routerFile = path.join(
   __dirname,
   "..",
@@ -61,13 +70,18 @@ test("千川素材数据模块提供独立路由和侧边栏入口", () => {
   assert.match(router, /\/qianchuan-materials/);
   assert.match(sidebar, /素材数据/);
   assert.match(sidebar, /\/qianchuan-materials", label: "素材数据", icon: Film/);
+  assert.match(router, /CaptureExecutorsView/);
+  assert.match(router, /\/capture-executors/);
+  assert.match(sidebar, /采集执行器/);
+  assert.match(sidebar, /\/capture-executors", label: "采集执行器", icon: PlugZap/);
   assert.doesNotMatch(sidebar, /\/qianchuan-materials".*level:\s*1/);
 });
 
-test("千川素材数据页提供单场一键抓取、导入和记录查看入口", () => {
+test("千川素材数据页提供执行器补采、导入和记录查看入口", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /一键抓取当前场次/);
+  assert.match(view, /补采当前场次/);
+  assert.match(view, /生成补采任务/);
   assert.match(view, /去千川数据配置/);
   assert.match(view, /缺千川账号链接/);
   assert.match(view, /导入抓取 JSON \/ CSV/);
@@ -84,16 +98,31 @@ test("千川素材数据页提供单场一键抓取、导入和记录查看入�
   assert.match(view, /roomsInSheets/);
   assert.match(view, /roomSheets/);
   assert.match(view, /当前直播间暂无千川数据单/);
-  assert.match(view, /startCaptureTask/);
-  assert.match(view, /QIANCHUAN_MATERIAL_START_CAPTURE/);
+  assert.match(view, /requestCaptureTask/);
+  assert.match(view, /\/api\/capture\/tasks\/material/);
   assert.match(view, /importMaterials/);
   assert.match(view, /\/api\/qianchuan-materials\/tasks/);
   assert.match(view, /\/api\/qianchuan-materials\/import/);
   assert.match(view, /不上传 Cookie/);
+  assert.match(view, /执行器密钥/);
   assert.doesNotMatch(view, /window\.prompt/);
   assert.doesNotMatch(view, /configureCurrentLink/);
   assert.doesNotMatch(view, /\/api\/qianchuan-materials\/links/);
   assert.doesNotMatch(view, /复制 token/);
+  assert.doesNotMatch(view, /sendTaskToExtension/);
+  assert.doesNotMatch(view, /window\.open/);
+});
+
+test("采集执行器页面展示执行器和任务状态", () => {
+  const view = fs.readFileSync(captureExecutorsViewFile, "utf8");
+
+  assert.match(view, /采集执行器/);
+  assert.match(view, /\/api\/capture\/executors/);
+  assert.match(view, /\/api\/capture\/tasks\?targetType=qianchuan_material_sheet/);
+  assert.match(view, /执行器列表/);
+  assert.match(view, /最近采集任务/);
+  assert.match(view, /待领取/);
+  assert.match(view, /失败任务/);
 });
 
 test("千川数据模块负责配置直播间账号对应的千川推广详情页", () => {
@@ -137,7 +166,39 @@ test("千川素材插件只在千川推广详情页自动触发", () => {
   assert.match(contentScript, /hostname === "qianchuan\.jinritemai\.com"/);
   assert.match(contentScript, /pathname\.startsWith\("\/uni-prom\/detail"\)/);
   assert.match(contentScript, /pageMatchesTask/);
-  assert.match(contentScript, /QIANCHUAN_CLEAR_PENDING_TASK/);
+  assert.match(contentScript, /EXECUTOR_CLAIM_TASK/);
+  assert.match(contentScript, /EXECUTOR_UPLOAD_TASK/);
+  assert.match(contentScript, /EXECUTOR_FAIL_TASK/);
   assert.doesNotMatch(contentScript, /hostname\.includes\("jinritemai\.com"\)/);
   assert.doesNotMatch(manifest, /\*\.jinritemai\.com/);
+});
+
+test("千川素材插件使用执行器注册和领取任务，不再依赖 token", () => {
+  const background = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "extensions",
+      "qianchuan-material-capture",
+      "background.js"
+    ),
+    "utf8"
+  );
+  const popup = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "extensions",
+      "qianchuan-material-capture",
+      "popup.html"
+    ),
+    "utf8"
+  );
+
+  assert.match(background, /EXECUTOR_REGISTER/);
+  assert.match(background, /EXECUTOR_CLAIM_TASK/);
+  assert.match(background, /activeCaptureTask/);
+  assert.match(popup, /绑定当前浏览器为执行器/);
+  assert.doesNotMatch(background, /pendingMaterialCaptureTask/);
+  assert.doesNotMatch(popup, /任务 token/);
 });

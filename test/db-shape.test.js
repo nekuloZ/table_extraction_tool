@@ -58,6 +58,14 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_items/i);
   assert.match(sql, /material_id TEXT/i);
   assert.match(sql, /pay_roi NUMERIC/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_executors/i);
+  assert.match(sql, /executor_type TEXT NOT NULL/i);
+  assert.match(sql, /secret_hash TEXT NOT NULL/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_tasks/i);
+  assert.match(sql, /target_type TEXT NOT NULL/i);
+  assert.match(sql, /idempotency_key TEXT UNIQUE/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_artifacts/i);
+  assert.match(sql, /executor_capture_task_id BIGINT/i);
 });
 
 test("仓库按同一天和递增 id 查询紧邻上一条", async () => {

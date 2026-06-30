@@ -37,7 +37,12 @@ function createQianchuanMaterialRepository(pool) {
             latest_batch.id AS latest_batch_id,
             latest_batch.created_at AS latest_captured_at,
             latest_batch.summary AS latest_summary,
-            latest_batch.total_items AS latest_total_items
+            latest_batch.total_items AS latest_total_items,
+            latest_task.id AS latest_capture_task_id,
+            latest_task.status AS latest_capture_task_status,
+            latest_task.error_code AS latest_capture_error_code,
+            latest_task.error_message AS latest_capture_error_message,
+            latest_task.executor_id AS latest_capture_executor_id
           FROM qianchuan_data_sheets sheet
           LEFT JOIN qianchuan_material_links link
             ON LOWER(link.room_name) = LOWER(sheet.room_name)
@@ -49,6 +54,14 @@ function createQianchuanMaterialRepository(pool) {
             ORDER BY batch.created_at DESC, batch.id DESC
             LIMIT 1
           ) latest_batch ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT task.*
+            FROM capture_tasks task
+            WHERE task.target_type = 'qianchuan_material_sheet'
+              AND task.target_id = sheet.id
+            ORDER BY task.created_at DESC, task.id DESC
+            LIMIT 1
+          ) latest_task ON TRUE
           WHERE sheet.business_date = $1
           ORDER BY sheet.start_minute, sheet.room_name, sheet.id
         `,
@@ -184,12 +197,14 @@ function createQianchuanMaterialRepository(pool) {
           `
             INSERT INTO qianchuan_material_batches (
               qianchuan_data_sheet_id, live_data_sheet_id, capture_task_id,
+              executor_capture_task_id,
               business_date, room_name, host_name, account_name, operator_name,
               tab_type, source, status, total_items, summary, raw_payload
             )
             VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8,
-              $9, $10, 'completed', $11, $12::jsonb, $13::jsonb
+              $1, $2, $3, $4,
+              $5, $6, $7, $8, $9,
+              $10, $11, 'completed', $12, $13::jsonb, $14::jsonb
             )
             RETURNING *
           `,
@@ -197,6 +212,7 @@ function createQianchuanMaterialRepository(pool) {
             input.qianchuanDataSheetId,
             input.liveDataSheetId || null,
             input.captureTaskId || null,
+            input.executorCaptureTaskId || null,
             input.businessDate,
             input.roomName,
             input.hostName,

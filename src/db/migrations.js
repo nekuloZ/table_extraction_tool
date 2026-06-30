@@ -538,6 +538,105 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS qianchuan_material_links_room_account_idx
     ON qianchuan_material_links (room_name, account_name)
   `,
+  `
+    CREATE TABLE IF NOT EXISTS capture_executors (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      executor_type TEXT NOT NULL
+        CHECK (executor_type IN (
+          'live_console', 'qianchuan_detail', 'qianchuan_material'
+        )),
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      page_kind TEXT NOT NULL,
+      capabilities JSONB NOT NULL DEFAULT '[]'::jsonb,
+      secret_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'offline'
+        CHECK (status IN (
+          'online', 'idle', 'running', 'blocked', 'offline', 'error'
+        )),
+      last_seen_url TEXT,
+      last_seen_title TEXT,
+      last_error_code TEXT,
+      heartbeat_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS capture_executors_scope_idx
+    ON capture_executors (
+      executor_type, room_name, account_name, heartbeat_at DESC
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS capture_tasks (
+      id BIGSERIAL PRIMARY KEY,
+      target_type TEXT NOT NULL
+        CHECK (target_type IN (
+          'live_data_sheet', 'qianchuan_data_sheet', 'qianchuan_material_sheet'
+        )),
+      target_id BIGINT NOT NULL,
+      executor_id BIGINT REFERENCES capture_executors(id) ON DELETE SET NULL,
+      business_date DATE NOT NULL,
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      host_name TEXT,
+      capture_method TEXT NOT NULL
+        CHECK (capture_method IN ('screenshot', 'js')),
+      trigger_type TEXT NOT NULL
+        CHECK (trigger_type IN ('manual', 'scheduled')),
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN (
+          'pending', 'assigned', 'running', 'succeeded',
+          'failed', 'expired', 'cancelled'
+        )),
+      run_after TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      idempotency_key TEXT UNIQUE,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      error_code TEXT,
+      error_message TEXT,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      started_at TIMESTAMPTZ,
+      finished_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS capture_tasks_claim_idx
+    ON capture_tasks (
+      status, business_date, room_name, account_name, run_after, id
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS capture_tasks_target_idx
+    ON capture_tasks (target_type, target_id, created_at DESC, id DESC)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS capture_artifacts (
+      id BIGSERIAL PRIMARY KEY,
+      capture_task_id BIGINT NOT NULL
+        REFERENCES capture_tasks(id) ON DELETE CASCADE,
+      executor_id BIGINT
+        REFERENCES capture_executors(id) ON DELETE SET NULL,
+      artifact_type TEXT NOT NULL
+        CHECK (artifact_type IN ('screenshot', 'json', 'html', 'log')),
+      object_key TEXT,
+      raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    ALTER TABLE qianchuan_material_batches
+      ADD COLUMN IF NOT EXISTS executor_capture_task_id BIGINT
+        REFERENCES capture_tasks(id) ON DELETE SET NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_batches_executor_task_idx
+    ON qianchuan_material_batches (executor_capture_task_id)
+  `,
 ];
 
 module.exports = {
