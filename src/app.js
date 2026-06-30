@@ -8,6 +8,7 @@ function createApp({
   scheduleRouter,
   liveDataSheetRouter,
   qianchuanDataSheetRouter,
+  qianchuanMaterialsRouter,
   liveComparisonRouter,
   healthCheck,
 } = {}) {
@@ -46,6 +47,9 @@ function createApp({
   if (qianchuanDataSheetRouter) {
     app.use("/api/qianchuan-data-sheets", qianchuanDataSheetRouter);
   }
+  if (qianchuanMaterialsRouter) {
+    app.use("/api/qianchuan-materials", qianchuanMaterialsRouter);
+  }
   if (liveComparisonRouter) {
     app.use("/api/live-comparison", liveComparisonRouter);
   }
@@ -62,7 +66,19 @@ function createApp({
 
   app.use(express.static(publicDir));
 
-  const spaRoutes = ["/", "/code.html", "/schedule", "/schedule.html", "/streamers", "/streamers.html", "/live-data", "/live-comparison", "/qianchuan-data", "/qianchuan-data.html"];
+  const spaRoutes = [
+    "/",
+    "/code.html",
+    "/schedule",
+    "/schedule.html",
+    "/streamers",
+    "/streamers.html",
+    "/live-data",
+    "/live-comparison",
+    "/qianchuan-data",
+    "/qianchuan-data.html",
+    "/qianchuan-materials",
+  ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {
       res.sendFile(dashboardIndex, { dotfiles: "allow" });

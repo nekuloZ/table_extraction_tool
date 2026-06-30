@@ -317,12 +317,34 @@ export default function DataTable({
     return style;
   }
 
-  function fixedCellClass(col, isHeader) {
+  function fixedCellClass(col, isHeader, depth = 0) {
     if (!fixedKeys.has(col.key)) return "";
     return [
-      isHeader ? "z-20 bg-ed-surface-soft" : "z-10 bg-ed-surface",
+      isHeader
+        ? "z-20 bg-ed-surface-soft"
+        : depth > 0
+        ? "z-10 bg-ed-surface-soft"
+        : "z-10 bg-ed-surface",
       col.key === lastFixedKey ? "shadow-[8px_0_12px_-12px_rgba(15,23,42,0.55)]" : "",
     ].join(" ");
+  }
+
+  function cellTitle(value, formatted) {
+    if (
+      typeof formatted === "string" ||
+      typeof formatted === "number" ||
+      typeof formatted === "boolean"
+    ) {
+      return String(formatted);
+    }
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      return String(value);
+    }
+    return undefined;
   }
 
   if (!rows.length) {
@@ -429,7 +451,7 @@ export default function DataTable({
         className="overflow-auto"
         style={maxHeight ? { maxHeight } : undefined}
       >
-        <table className="w-full text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
+        <table className="w-full table-fixed text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
           <thead
             className={[
               "bg-ed-surface-soft",
@@ -504,6 +526,7 @@ export default function DataTable({
                   const formatted = col.format ? col.format(value, row) : value ?? "—";
                   const isFixed = fixedKeys.has(col.key);
                   const isFirstColumn = colIndex === 0;
+                  const title = cellTitle(value, formatted);
                   return (
                     <td
                       key={col.key}
@@ -512,7 +535,7 @@ export default function DataTable({
                         col.mono === false ? "" : "font-mono",
                         alignmentClass(col),
                         isFixed ? "group-hover:bg-ed-surface-soft" : "",
-                        fixedCellClass(col, false),
+                        fixedCellClass(col, false, entry.depth),
                       ].join(" ")}
                       style={cellStyle(col, isFixed)}
                     >
@@ -548,7 +571,9 @@ export default function DataTable({
                         {isFirstColumn && entry.depth > 0 ? (
                           <span className="inline-block h-px w-5 shrink-0 bg-ed-border" />
                         ) : null}
-                        <span className="min-w-0 truncate">{formatted}</span>
+                        <span className="min-w-0 truncate" title={title}>
+                          {formatted}
+                        </span>
                       </span>
                     </td>
                   );

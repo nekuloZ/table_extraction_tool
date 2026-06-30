@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>千川素材抓取</title>
+    <style>
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        color: #14213d;
+        background: #faf8f1;
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+
+      h1 {
+        margin: 0 0 4px;
+        font-size: 16px;
+      }
+
+      p {
+        margin: 0 0 12px;
+        color: #667085;
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      label {
+        display: block;
+        margin: 10px 0 6px;
+        color: #475467;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      input,
+      select {
+        box-sizing: border-box;
+        width: 100%;
+        border: 1px solid #d8d3c7;
+        border-radius: 10px;
+        padding: 9px 10px;
+        background: #fff;
+        color: #14213d;
+        font-size: 13px;
+        outline: none;
+      }
+
+      button {
+        width: 100%;
+        margin-top: 12px;
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 12px;
+        background: #1d4ed8;
+        color: white;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+
+      .status {
+        min-height: 18px;
+        margin-top: 10px;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .success {
+        color: #047857;
+      }
+
+      .error {
+        color: #b42318;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>千川素材抓取</h1>
+    <p>正常从工作台点击「一键抓取当前场次」即可。这里保留为异常时的手动兜底，不上传 Cookie。</p>
+
+    <label for="baseUrl">工作台地址</label>
+    <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
+
+    <label for="taskToken">任务 token</label>
+    <input id="taskToken" placeholder="异常兜底时填写" />
+
+    <label for="tabType">当前 tab</label>
+    <select id="tabType">
+      <option value="video">视频</option>
+      <option value="live_room">直播间画面</option>
+    </select>
+
+    <button id="captureButton">抓取当前页并上传</button>
+    <div id="status" class="status"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

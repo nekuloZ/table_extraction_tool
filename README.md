@@ -66,6 +66,19 @@ docker compose ps
 
 服务启动后每小时预生成当天和次日数据单；列表接口同时提供幂等补生成。
 
+### 千川素材数据
+
+素材数据绑定到某个千川数据单，用于保存「直播间画面」和「视频」tab 的素材明细。
+
+- `GET /api/qianchuan-materials?qianchuanDataSheetId=ID`：查询某个千川数据单下的素材批次和明细
+- `GET /api/qianchuan-materials/tasks?date=YYYY-MM-DD`：按排班/数据单列出当天自动派生的素材抓取任务
+- `PUT /api/qianchuan-materials/links`：配置某个直播间 + 账号对应的千川推广详情页链接
+- `POST /api/qianchuan-materials/tasks`：为单场抓取生成短期执行 token，交给浏览器插件使用
+- `POST /api/qianchuan-materials/import`：手动导入标准 JSON 或 CSV 文本
+- `POST /api/qianchuan-materials/tasks/:token/upload`：浏览器插件用 token 上传抓取结果
+
+浏览器插件 MVP 位于 `extensions/qianchuan-material-capture/`。插件由工作台一键唤起，只抓当前单场的「直播间画面」和「视频」第一页，上传结构化数据，不上传 Cookie 或千川账号密码。
+
 ### 排班表
 
 直播模块使用统一左侧导航：

@@ -5,6 +5,7 @@ import {
   BarChart3,
   TrendingUp,
   ArrowLeftRight,
+  Film,
   X,
   PanelLeft,
   PanelRight,
@@ -21,6 +22,7 @@ const navItems = [
   { to: "/streamers", label: "主播管理", icon: Users },
   { to: "/live-data", label: "直播数据", icon: BarChart3 },
   { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
+  { to: "/qianchuan-materials", label: "素材数据", icon: Film },
   { to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight },
 ];
 
@@ -126,7 +128,10 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
                       "flex items-center rounded-md text-sm font-medium transition-colors",
                       collapsed
                         ? "justify-center px-2 py-2.5"
-                        : "gap-3 px-3 py-2.5",
+                        : cn(
+                            "gap-3 py-2.5",
+                            item.level === 1 ? "ml-6 px-3 text-[13px]" : "px-3"
+                          ),
                       isActive
                         ? "bg-ed-primary/10 text-ed-primary"
                         : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"

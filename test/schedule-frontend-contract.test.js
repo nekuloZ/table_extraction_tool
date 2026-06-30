@@ -207,4 +207,7 @@ test("直播工作台使用左侧导航并提供三个子路由", () => {
   assert.match(sidebar, /\/schedule/);
   assert.match(sidebar, /\/streamers/);
   assert.match(sidebar, /\/live-data/);
+  assert.match(sidebar, /\/qianchuan-data/);
+  assert.match(sidebar, /\/qianchuan-materials/);
+  assert.match(sidebar, /素材数据/);
 });

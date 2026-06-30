@@ -1,0 +1,180 @@
+const FIELD_ALIASES = {
+  title: ["title", "标题", "素材标题", "视频标题"],
+  materialId: ["materialId", "material_id", "素材ID", "素材 ID", "视频ID"],
+  impressions: ["impressions", "展现", "展现次数", "曝光", "曝光次数"],
+  clicks: ["clicks", "点击", "点击次数"],
+  clickRate: ["clickRate", "click_rate", "点击率"],
+  conversionRate: ["conversionRate", "conversion_rate", "转化率"],
+  orders: ["orders", "成交订单", "成交订单数", "成交"],
+  revenue: ["revenue", "成交金额", "支付金额", "GMV"],
+  spend: ["spend", "消耗", "千川消耗"],
+  payRoi: ["payRoi", "pay_roi", "支付ROI", "支付 ROI", "ROI"],
+  netRoi: ["netRoi", "net_roi", "净成交ROI", "净成交 ROI"],
+  oneHourRefundRate: [
+    "oneHourRefundRate",
+    "one_hour_refund_rate",
+    "1小时退款率",
+    "1h退款率",
+    "1H退款率",
+  ],
+};
+
+function pickValue(record, aliases) {
+  for (const alias of aliases) {
+    if (Object.prototype.hasOwnProperty.call(record, alias)) {
+      return record[alias];
+    }
+  }
+  return null;
+}
+
+function cleanText(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).trim().replace(/^"|"$/g, "").trim();
+}
+
+function parseNumberLike(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+
+  const raw = String(value).trim();
+  if (!raw || raw === "-" || raw === "—") return null;
+
+  const multiplier = raw.includes("万") ? 10_000 : 1;
+  const cleaned = raw
+    .replace(/[,\s￥¥%]/g, "")
+    .replace(/万/g, "")
+    .replace(/[^\d.-]/g, "");
+  if (!cleaned || cleaned === "-" || cleaned === ".") return null;
+
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed)) return null;
+  return parsed * multiplier;
+}
+
+function round(value, precision = 2) {
+  if (value === null || value === undefined) return null;
+  const factor = 10 ** precision;
+  return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
+}
+
+function normalizeMaterialRecord(record, options = {}) {
+  const tabType = String(options.tabType || record.tabType || "video");
+  const normalized = {
+    tabType,
+    materialId: cleanText(pickValue(record, FIELD_ALIASES.materialId)) || null,
+    title: cleanText(pickValue(record, FIELD_ALIASES.title)),
+    impressions: parseNumberLike(pickValue(record, FIELD_ALIASES.impressions)),
+    clicks: parseNumberLike(pickValue(record, FIELD_ALIASES.clicks)),
+    clickRate: parseNumberLike(pickValue(record, FIELD_ALIASES.clickRate)),
+    conversionRate: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.conversionRate)
+    ),
+    orders: parseNumberLike(pickValue(record, FIELD_ALIASES.orders)),
+    revenue: parseNumberLike(pickValue(record, FIELD_ALIASES.revenue)),
+    spend: parseNumberLike(pickValue(record, FIELD_ALIASES.spend)),
+    payRoi: parseNumberLike(pickValue(record, FIELD_ALIASES.payRoi)),
+    netRoi: parseNumberLike(pickValue(record, FIELD_ALIASES.netRoi)),
+    oneHourRefundRate: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.oneHourRefundRate)
+    ),
+    rawRow: record,
+  };
+
+  if (normalized.payRoi === null && normalized.spend > 0) {
+    normalized.payRoi = round((normalized.revenue || 0) / normalized.spend, 4);
+  }
+  return normalized;
+}
+
+function splitDelimitedLine(line, delimiter) {
+  const cells = [];
+  let current = "";
+  let quoted = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    const next = line[index + 1];
+
+    if (char === '"' && quoted && next === '"') {
+      current += '"';
+      index += 1;
+      continue;
+    }
+    if (char === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (char === delimiter && !quoted) {
+      cells.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+
+  cells.push(current.trim());
+  return cells;
+}
+
+function parseMaterialCsv(text) {
+  const lines = String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const headerDelimiter = lines[0].includes("|") ? "|" : ",";
+  const headers = splitDelimitedLine(lines[0], headerDelimiter).map(cleanText);
+
+  return lines.slice(1).map((line) => {
+    const rowDelimiter = line.includes("|") ? "|" : headerDelimiter;
+    const cells = splitDelimitedLine(line, rowDelimiter);
+    return headers.reduce((record, header, index) => {
+      record[header] = cleanText(cells[index] || "");
+      return record;
+    }, {});
+  });
+}
+
+function normalizeMaterialRecords(records, options = {}) {
+  if (!Array.isArray(records)) return [];
+  return records
+    .map((record) => normalizeMaterialRecord(record, options))
+    .filter((record) => record.materialId || record.title);
+}
+
+function sum(records, key) {
+  return records.reduce((total, record) => total + (Number(record[key]) || 0), 0);
+}
+
+function buildMaterialSummary(records) {
+  const totalSpend = round(sum(records, "spend"));
+  const totalRevenue = round(sum(records, "revenue"));
+  const totalImpressions = Math.round(sum(records, "impressions"));
+  const totalClicks = Math.round(sum(records, "clicks"));
+  const totalOrders = Math.round(sum(records, "orders"));
+
+  return {
+    totalItems: records.length,
+    totalSpend,
+    totalRevenue,
+    totalImpressions,
+    totalClicks,
+    totalOrders,
+    payRoi: totalSpend > 0 ? round(totalRevenue / totalSpend, 4) : 0,
+    activeItems: records.filter(
+      (record) => (record.revenue || 0) > 0 || (record.orders || 0) > 0
+    ).length,
+    wasteItems: records.filter(
+      (record) => (record.spend || 0) > 0 && (record.revenue || 0) === 0
+    ).length,
+  };
+}
+
+module.exports = {
+  buildMaterialSummary,
+  normalizeMaterialRecord,
+  normalizeMaterialRecords,
+  parseMaterialCsv,
+};

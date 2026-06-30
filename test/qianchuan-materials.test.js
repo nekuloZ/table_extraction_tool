@@ -1,0 +1,362 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const request = require("supertest");
+
+const {
+  normalizeMaterialRecords,
+  parseMaterialCsv,
+} = require("../src/domain/qianchuan-materials");
+const {
+  createQianchuanMaterialService,
+} = require("../src/services/qianchuan-material-service");
+const {
+  createQianchuanMaterialsRouter,
+} = require("../src/routes/qianchuan-materials");
+const { createApp } = require("../src/app");
+
+function createMemoryRepository() {
+  const sheet = {
+    id: 7,
+    live_data_sheet_id: 17,
+    business_date: "2026-06-29",
+    room_name: "吹风机直播间",
+    host_name: "小颖",
+    account_name: "小号",
+    operator_name: "陈豪",
+  };
+  let nextTaskId = 1;
+  let nextBatchId = 1;
+  let nextItemId = 1;
+  const tasks = [];
+  const batches = [];
+  const items = [];
+  const links = [
+    {
+      id: 1,
+      room_name: "吹风机直播间",
+      account_name: "小号",
+      qianchuan_url: "https://qianchuan.jinritemai.com/uni-prom/detail/demo",
+      updated_at: "2026-06-29T08:00:00.000Z",
+    },
+  ];
+
+  return {
+    tasks,
+    batches,
+    items,
+
+    async getQianchuanSheet(id) {
+      return Number(id) === sheet.id ? sheet : null;
+    },
+
+    async listCaptureTasksByBusinessDate(businessDate) {
+      if (String(businessDate) !== sheet.business_date) return [];
+      const latestBatch = batches[batches.length - 1] || null;
+      return [
+        {
+          ...sheet,
+          qianchuan_url: links[0].qianchuan_url,
+          latest_batch_id: latestBatch?.id || null,
+          latest_captured_at: latestBatch?.created_at || null,
+          latest_summary: latestBatch?.summary || {},
+          latest_total_items: latestBatch?.total_items || 0,
+        },
+      ];
+    },
+
+    async getMaterialLink({ roomName, accountName }) {
+      return (
+        links.find(
+          (link) =>
+            link.room_name === roomName && link.account_name === accountName
+        ) || null
+      );
+    },
+
+    async upsertMaterialLink({ roomName, accountName, qianchuanUrl }) {
+      const existing = links.find(
+        (link) => link.room_name === roomName && link.account_name === accountName
+      );
+      if (existing) {
+        existing.qianchuan_url = qianchuanUrl;
+        return existing;
+      }
+      const link = {
+        id: links.length + 1,
+        room_name: roomName,
+        account_name: accountName,
+        qianchuan_url: qianchuanUrl,
+        updated_at: "2026-06-29T08:00:00.000Z",
+      };
+      links.push(link);
+      return link;
+    },
+
+    async listBySheetId(qianchuanDataSheetId) {
+      const relatedBatches = batches.filter(
+        (batch) =>
+          Number(batch.qianchuan_data_sheet_id) === Number(qianchuanDataSheetId)
+      );
+      const batchIds = new Set(relatedBatches.map((batch) => batch.id));
+      return {
+        batches: relatedBatches,
+        items: items.filter((item) => batchIds.has(item.batch_id)),
+      };
+    },
+
+    async createCaptureTask(input) {
+      const task = {
+        id: nextTaskId,
+        qianchuan_data_sheet_id: input.qianchuanDataSheetId,
+        token_hash: input.tokenHash,
+        requested_tabs: input.requestedTabs,
+        status: "pending",
+        expires_at: input.expiresAt,
+        completed_at: null,
+        error_message: null,
+      };
+      nextTaskId += 1;
+      tasks.push(task);
+      return task;
+    },
+
+    async getCaptureTaskByTokenHash(tokenHash) {
+      const task = tasks.find((item) => item.token_hash === tokenHash);
+      return task
+        ? {
+            ...task,
+            business_date: sheet.business_date,
+            room_name: sheet.room_name,
+            host_name: sheet.host_name,
+            account_name: sheet.account_name,
+            operator_name: sheet.operator_name,
+          }
+        : null;
+    },
+
+    async markCaptureTaskCompleted(id) {
+      const task = tasks.find((item) => Number(item.id) === Number(id));
+      task.status = "completed";
+      task.completed_at = new Date("2026-06-29T10:00:00.000Z");
+      return task;
+    },
+
+    async markCaptureTaskFailed(id, message) {
+      const task = tasks.find((item) => Number(item.id) === Number(id));
+      task.status = "failed";
+      task.error_message = message;
+      return task;
+    },
+
+    async createBatchWithItems(input) {
+      const batch = {
+        id: nextBatchId,
+        qianchuan_data_sheet_id: input.qianchuanDataSheetId,
+        live_data_sheet_id: input.liveDataSheetId,
+        capture_task_id: input.captureTaskId,
+        business_date: input.businessDate,
+        room_name: input.roomName,
+        host_name: input.hostName,
+        account_name: input.accountName,
+        operator_name: input.operatorName,
+        tab_type: input.tabType,
+        source: input.source,
+        status: "completed",
+        total_items: input.items.length,
+        summary: input.summary,
+        created_at: new Date("2026-06-29T09:00:00.000Z"),
+      };
+      nextBatchId += 1;
+      batches.push(batch);
+
+      const itemRows = input.items.map((item) => {
+        const row = {
+          id: nextItemId,
+          batch_id: batch.id,
+          tab_type: item.tabType,
+          material_id: item.materialId,
+          title: item.title,
+          impressions: item.impressions,
+          clicks: item.clicks,
+          click_rate: item.clickRate,
+          conversion_rate: item.conversionRate,
+          orders: item.orders,
+          revenue: item.revenue,
+          spend: item.spend,
+          pay_roi: item.payRoi,
+          net_roi: item.netRoi,
+          one_hour_refund_rate: item.oneHourRefundRate,
+          raw_row: item.rawRow,
+        };
+        nextItemId += 1;
+        items.push(row);
+        return row;
+      });
+
+      return { batch, items: itemRows };
+    },
+  };
+}
+
+test("千川素材 CSV 可以标准化成系统字段", () => {
+  const csv = [
+    "标题,素材ID,展现,点击,点击率,转化率,成交订单,成交金额,消耗,支付ROI,净成交ROI,1小时退款率",
+    '"看哈这水压！"|7644889236895678498|3,641|145|3.98%|1.38%|2|1,076.00|138.16|7.79|0.00|100.00%',
+  ].join("\n");
+
+  const records = normalizeMaterialRecords(parseMaterialCsv(csv), {
+    tabType: "video",
+  });
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].materialId, "7644889236895678498");
+  assert.equal(records[0].impressions, 3641);
+  assert.equal(records[0].revenue, 1076);
+  assert.equal(records[0].spend, 138.16);
+  assert.equal(records[0].oneHourRefundRate, 100);
+});
+
+test("千川素材任务列表会先同步当天千川数据单", async () => {
+  const repository = createMemoryRepository();
+  const ensuredDates = [];
+  const service = createQianchuanMaterialService({
+    repository,
+    ensureDataSheets: async (businessDate) => {
+      ensuredDates.push(businessDate);
+    },
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  const result = await service.listCaptureTasks("2026-06-29");
+
+  assert.deepEqual(ensuredDates, ["2026-06-29"]);
+  assert.equal(result.businessDate, "2026-06-29");
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].roomName, "吹风机直播间");
+});
+
+test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  const task = await service.createCaptureTask({
+    qianchuanDataSheetId: 7,
+    tabs: ["video"],
+  });
+  assert.equal(
+    task.qianchuanUrl,
+    "https://qianchuan.jinritemai.com/uni-prom/detail/demo"
+  );
+  const result = await service.uploadByToken(task.token, {
+    tabType: "video",
+    records: [
+      {
+        标题: "看哈这水压！",
+        素材ID: "7644889236895678498",
+        展现: "3,641",
+        点击: "145",
+        成交订单: "2",
+        成交金额: "1,076.00",
+        消耗: "138.16",
+      },
+    ],
+  });
+
+  assert.equal(result.task.status, "completed");
+  assert.equal(result.batches[0].summary.totalItems, 1);
+  assert.equal(result.batches[0].summary.totalRevenue, 1076);
+  assert.equal(repository.items[0].material_id, "7644889236895678498");
+
+  await service.uploadByToken(task.token, {
+    tabType: "live_room",
+    records: [
+      {
+        标题: "直播间画面素材",
+        素材ID: "live-room-1",
+        展现: "100",
+        点击: "20",
+        消耗: "10.00",
+      },
+    ],
+  });
+
+  const listed = await service.listBySheetId(7);
+  assert.equal(listed.batches.length, 2);
+  assert.equal(listed.items.length, 2);
+  assert.equal(listed.items[0].spend, 138.16);
+});
+
+test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
+  const calls = [];
+  const router = createQianchuanMaterialsRouter({
+    service: {
+      async listBySheetId(id) {
+        calls.push(["list", id]);
+        return { batches: [], items: [] };
+      },
+      async listCaptureTasks(date) {
+        calls.push(["tasks", date]);
+        return { businessDate: date, tasks: [] };
+      },
+      async saveMaterialLink(input) {
+        calls.push(["link", input]);
+        return { id: 1 };
+      },
+      async createCaptureTask(input) {
+        calls.push(["task", input]);
+        return { id: 1, token: "token-1" };
+      },
+      async importMaterials(input) {
+        calls.push(["import", input]);
+        return { batch: { id: 2 }, items: [] };
+      },
+      async uploadByToken(token, input) {
+        calls.push(["upload", token, input]);
+        return { task: { id: 1, status: "completed" }, batches: [] };
+      },
+    },
+  });
+  const app = createApp({
+    config: { trustProxy: false },
+    qianchuanMaterialsRouter: router,
+  });
+
+  await request(app)
+    .get("/api/qianchuan-materials?qianchuanDataSheetId=7")
+    .expect(200);
+  await request(app)
+    .get("/api/qianchuan-materials/tasks?date=2026-06-29")
+    .expect(200);
+  await request(app)
+    .put("/api/qianchuan-materials/links")
+    .send({
+      roomName: "吹风机直播间",
+      accountName: "小号",
+      qianchuanUrl: "https://qianchuan.jinritemai.com/uni-prom/detail/demo",
+    })
+    .expect(200);
+  await request(app)
+    .post("/api/qianchuan-materials/tasks")
+    .send({ qianchuanDataSheetId: 7 })
+    .expect(201);
+  await request(app)
+    .post("/api/qianchuan-materials/import")
+    .send({ qianchuanDataSheetId: 7, records: [] })
+    .expect(201);
+  await request(app)
+    .post("/api/qianchuan-materials/tasks/token-1/upload")
+    .send({ records: [] })
+    .expect(201);
+
+  assert.deepEqual(calls.map((call) => call[0]), [
+    "list",
+    "tasks",
+    "link",
+    "task",
+    "import",
+    "upload",
+  ]);
+});

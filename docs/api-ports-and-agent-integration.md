@@ -30,6 +30,7 @@
 | 排班 | `/api/schedules` | 直播间、主播字典、排班 CRUD、导入、复制 |
 | 历史快照 | `/api/snapshots` | 查询、上传、获取原图 |
 | 数据对比 | `/api/live-comparison` | 生成解读、分享日报 |
+| 千川素材 | `/api/qianchuan-materials` | 生成插件抓取任务、导入素材数据、查询素材明细 |
 
 ## 3. 健康检查
 
@@ -201,6 +202,19 @@ Invoke-RestMethod "$baseUrl/api/snapshots/1"
 - 查看全局截图历史。
 - 查看 OCR 原文和指标解析结果。
 - 获取原始截图。
+
+### 5.6 查询千川素材数据
+
+```http
+GET /api/qianchuan-materials?qianchuanDataSheetId=ID
+```
+
+用途：
+
+- 查询某个千川数据单下已经导入或插件上传的素材批次。
+- 查看素材明细，包括素材 ID、标题、展现、点击、成交金额、消耗、支付 ROI 等字段。
+
+素材数据与千川数据单绑定；外部 agent 不应脱离数据单单独上传素材。
 
 ## 6. 写入接口
 
@@ -410,7 +424,74 @@ POST /api/schedules/copy-week
 - `copy-day`：复制整日前一天排班到目标日期。
 - `copy-week`：复制上一周到目标周。
 
-### 6.8 生成 / 分享日报图
+### 6.8 千川素材抓取与导入
+
+#### 生成浏览器插件抓取任务
+
+```http
+POST /api/qianchuan-materials/tasks
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "qianchuanDataSheetId": 8,
+  "tabs": ["live_room", "video"]
+}
+```
+
+返回里包含短期 `token` 和 `uploadPath`。token 只用于插件上传，不代表千川登录态。
+
+#### 手动导入 JSON / CSV
+
+```http
+POST /api/qianchuan-materials/import
+Content-Type: application/json
+```
+
+JSON 导入：
+
+```json
+{
+  "qianchuanDataSheetId": 8,
+  "tabType": "video",
+  "records": [
+    {
+      "标题": "素材标题",
+      "素材ID": "7644889236895678498",
+      "展现": "3,641",
+      "点击": "145",
+      "成交金额": "1,076.00",
+      "消耗": "138.16",
+      "支付ROI": "7.79"
+    }
+  ]
+}
+```
+
+CSV 导入：
+
+```json
+{
+  "qianchuanDataSheetId": 8,
+  "tabType": "video",
+  "source": "manual_csv",
+  "csvText": "标题,素材ID,展现,点击,成交金额,消耗\n素材标题|7644889236895678498|3,641|145|1,076.00|138.16"
+}
+```
+
+#### 插件上传抓取结果
+
+```http
+POST /api/qianchuan-materials/tasks/:token/upload
+Content-Type: application/json
+```
+
+请求体与手动导入类似。插件不需要也不应上传 Cookie。
+
+### 6.9 生成 / 分享日报图
 
 ```http
 POST /api/live-comparison/share
@@ -486,6 +567,7 @@ BASE_URL=http://127.0.0.1:27890
 历史快照：GET /api/snapshots?date=YYYY-MM-DD
 数据对比：POST /api/live-comparison/interpret
 日报分享：POST /api/live-comparison/share
+千川素材：GET /api/qianchuan-materials?qianchuanDataSheetId=ID
 
 所有成功响应优先读取 JSON 的 data 字段。
 日期格式使用 YYYY-MM-DD。

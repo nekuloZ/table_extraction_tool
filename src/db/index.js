@@ -12,6 +12,9 @@ const {
   createQianchuanDataSheetRepository,
 } = require("./repositories/qianchuan-data-sheet-repository");
 const {
+  createQianchuanMaterialRepository,
+} = require("./repositories/qianchuan-material-repository");
+const {
   createScheduleRepository,
 } = require("./repositories/schedule-repository");
 
@@ -30,6 +33,8 @@ function createDatabase({ connectionString, pool } = {}) {
     scheduleRepository: createScheduleRepository(databasePool),
     liveDataSheetRepository: createLiveDataSheetRepository(databasePool),
     qianchuanDataSheetRepository: createQianchuanDataSheetRepository(databasePool),
+    qianchuanMaterialRepository:
+      createQianchuanMaterialRepository(databasePool),
     migrate: () => migrate(databasePool),
     close: () => databasePool.end(),
   };
@@ -40,6 +45,7 @@ module.exports = {
   createDatabase,
   createLiveDataSheetRepository,
   createQianchuanDataSheetRepository,
+  createQianchuanMaterialRepository,
   createScheduleRepository,
   createSnapshotRepository,
   migrate,

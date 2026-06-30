@@ -4,6 +4,8 @@ import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
+import CoverageText from "../components/CoverageText";
+import { buildDateCoverage } from "../utils";
 
 function useSort(initialKey) {
   const [sort, setSort] = useState({ key: initialKey, direction: "desc" });
@@ -84,16 +86,7 @@ function buildTimeCoverage(sheets) {
 }
 
 function TimeCoverage({ coverage }) {
-  if (!coverage || coverage === "—") return "—";
-  if (typeof coverage === "string") return coverage;
-  return (
-    <span
-      className="inline-block max-w-[14rem] truncate align-bottom"
-      title={coverage.detail}
-    >
-      {coverage.summary}
-    </span>
-  );
+  return <CoverageText coverage={coverage} maxWidth="15rem" />;
 }
 
 function buildAccountCoverage(sheets) {
@@ -132,19 +125,6 @@ function buildSimpleCoverage(values) {
   if (!items.length) return "—";
   if (items.length <= 2) return items.join("、");
   return `${items[0]}等 ${items.length}项`;
-}
-
-function buildDateCoverage(sheets) {
-  const dates = [
-    ...new Set(
-      (sheets || [])
-        .map((sheet) => sheet.businessDate || sheet.business_date)
-        .filter(Boolean)
-    ),
-  ].sort();
-  if (!dates.length) return "—";
-  if (dates.length === 1) return dates[0];
-  return `${dates[0]} 至 ${dates[dates.length - 1]} · ${dates.length}天`;
 }
 
 function compareDetailRows(a, b) {
@@ -216,8 +196,9 @@ export default function HostComparisonView({ data, onOpenSession, roomFilter }) 
       key: "businessDate",
       label: "日期范围 / 开播日期",
       mono: false,
-      width: 148,
+      width: 164,
       sortable: false,
+      format: (v) => <CoverageText coverage={v} maxWidth="13rem" />,
     },
     {
       key: "roomName",

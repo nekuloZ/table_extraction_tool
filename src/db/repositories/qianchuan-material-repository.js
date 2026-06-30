@@ -1,0 +1,259 @@
+function createQianchuanMaterialRepository(pool) {
+  async function withTransaction(callback) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await callback(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  return {
+    async getQianchuanSheet(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE id = $1
+          LIMIT 1
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listCaptureTasksByBusinessDate(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT
+            sheet.*,
+            link.qianchuan_url,
+            latest_batch.id AS latest_batch_id,
+            latest_batch.created_at AS latest_captured_at,
+            latest_batch.summary AS latest_summary,
+            latest_batch.total_items AS latest_total_items
+          FROM qianchuan_data_sheets sheet
+          LEFT JOIN qianchuan_material_links link
+            ON LOWER(link.room_name) = LOWER(sheet.room_name)
+           AND LOWER(link.account_name) = LOWER(sheet.account_name)
+          LEFT JOIN LATERAL (
+            SELECT batch.*
+            FROM qianchuan_material_batches batch
+            WHERE batch.qianchuan_data_sheet_id = sheet.id
+            ORDER BY batch.created_at DESC, batch.id DESC
+            LIMIT 1
+          ) latest_batch ON TRUE
+          WHERE sheet.business_date = $1
+          ORDER BY sheet.start_minute, sheet.room_name, sheet.id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
+    async getMaterialLink({ roomName, accountName }) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_material_links
+          WHERE LOWER(room_name) = LOWER($1)
+            AND LOWER(account_name) = LOWER($2)
+          LIMIT 1
+        `,
+        [roomName, accountName]
+      );
+      return result.rows[0] || null;
+    },
+
+    async upsertMaterialLink({ roomName, accountName, qianchuanUrl }) {
+      const result = await pool.query(
+        `
+          INSERT INTO qianchuan_material_links (
+            room_name, account_name, qianchuan_url
+          )
+          VALUES ($1, $2, $3)
+          ON CONFLICT (room_name, account_name)
+          DO UPDATE SET
+            qianchuan_url = EXCLUDED.qianchuan_url,
+            updated_at = NOW()
+          RETURNING *
+        `,
+        [roomName, accountName, qianchuanUrl]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listBySheetId(qianchuanDataSheetId) {
+      const batches = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_material_batches
+          WHERE qianchuan_data_sheet_id = $1
+          ORDER BY created_at DESC, id DESC
+        `,
+        [qianchuanDataSheetId]
+      );
+      const items = await pool.query(
+        `
+          SELECT item.*
+          FROM qianchuan_material_items item
+          JOIN qianchuan_material_batches batch ON batch.id = item.batch_id
+          WHERE batch.qianchuan_data_sheet_id = $1
+          ORDER BY batch.created_at DESC, item.spend DESC NULLS LAST, item.id
+        `,
+        [qianchuanDataSheetId]
+      );
+      return { batches: batches.rows, items: items.rows };
+    },
+
+    async createCaptureTask(input) {
+      const result = await pool.query(
+        `
+          INSERT INTO qianchuan_material_capture_tasks (
+            qianchuan_data_sheet_id, token_hash, requested_tabs, expires_at
+          )
+          VALUES ($1, $2, $3::jsonb, $4)
+          RETURNING *
+        `,
+        [
+          input.qianchuanDataSheetId,
+          input.tokenHash,
+          JSON.stringify(input.requestedTabs || []),
+          input.expiresAt,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async getCaptureTaskByTokenHash(tokenHash) {
+      const result = await pool.query(
+        `
+          SELECT task.*, sheet.business_date, sheet.room_name, sheet.host_name,
+                 sheet.account_name, sheet.operator_name
+          FROM qianchuan_material_capture_tasks task
+          JOIN qianchuan_data_sheets sheet
+            ON sheet.id = task.qianchuan_data_sheet_id
+          WHERE task.token_hash = $1
+          LIMIT 1
+        `,
+        [tokenHash]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markCaptureTaskCompleted(id) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_material_capture_tasks
+          SET status = 'completed',
+              completed_at = NOW(),
+              error_message = NULL,
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markCaptureTaskFailed(id, message) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_material_capture_tasks
+          SET status = 'failed',
+              error_message = $1,
+              updated_at = NOW()
+          WHERE id = $2
+          RETURNING *
+        `,
+        [message, id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async createBatchWithItems(input) {
+      return withTransaction(async (client) => {
+        const batchResult = await client.query(
+          `
+            INSERT INTO qianchuan_material_batches (
+              qianchuan_data_sheet_id, live_data_sheet_id, capture_task_id,
+              business_date, room_name, host_name, account_name, operator_name,
+              tab_type, source, status, total_items, summary, raw_payload
+            )
+            VALUES (
+              $1, $2, $3, $4, $5, $6, $7, $8,
+              $9, $10, 'completed', $11, $12::jsonb, $13::jsonb
+            )
+            RETURNING *
+          `,
+          [
+            input.qianchuanDataSheetId,
+            input.liveDataSheetId || null,
+            input.captureTaskId || null,
+            input.businessDate,
+            input.roomName,
+            input.hostName,
+            input.accountName,
+            input.operatorName || null,
+            input.tabType,
+            input.source,
+            input.items.length,
+            JSON.stringify(input.summary || {}),
+            JSON.stringify(input.rawPayload || {}),
+          ]
+        );
+        const batch = batchResult.rows[0];
+        const items = [];
+
+        for (const item of input.items) {
+          const itemResult = await client.query(
+            `
+              INSERT INTO qianchuan_material_items (
+                batch_id, tab_type, material_id, title,
+                impressions, clicks, click_rate, conversion_rate, orders,
+                revenue, spend, pay_roi, net_roi, one_hour_refund_rate, raw_row
+              )
+              VALUES (
+                $1, $2, $3, $4,
+                $5, $6, $7, $8, $9,
+                $10, $11, $12, $13, $14, $15::jsonb
+              )
+              RETURNING *
+            `,
+            [
+              batch.id,
+              item.tabType,
+              item.materialId,
+              item.title,
+              item.impressions,
+              item.clicks,
+              item.clickRate,
+              item.conversionRate,
+              item.orders,
+              item.revenue,
+              item.spend,
+              item.payRoi,
+              item.netRoi,
+              item.oneHourRefundRate,
+              JSON.stringify(item.rawRow || {}),
+            ]
+          );
+          items.push(itemResult.rows[0]);
+        }
+
+        return { batch, items };
+      });
+    },
+  };
+}
+
+module.exports = {
+  createQianchuanMaterialRepository,
+};

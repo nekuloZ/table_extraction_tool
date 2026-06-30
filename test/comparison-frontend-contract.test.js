@@ -126,6 +126,9 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /expandedKeys/);
   assert.match(dataTableSource, /展开单场明细/);
   assert.match(dataTableSource, /maxHeight/);
+  assert.match(dataTableSource, /table-fixed/);
+  assert.match(dataTableSource, /cellTitle/);
+  assert.match(dataTableSource, /depth > 0/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -158,12 +161,25 @@ test("主播综合能力表压缩展示覆盖时段", () => {
     path.join(srcDir, "views", "HostComparisonView.jsx"),
     "utf8"
   );
+  const hourlySource = fs.readFileSync(
+    path.join(srcDir, "views", "HourlyComparisonView.jsx"),
+    "utf8"
+  );
+  const utilsSource = fs.readFileSync(path.join(srcDir, "utils.js"), "utf8");
+  const coverageSource = fs.readFileSync(
+    path.join(srcDir, "components", "CoverageText.jsx"),
+    "utf8"
+  );
 
   assert.match(hostSource, /buildTimeCoverage/);
   assert.match(hostSource, /uniqueTimeRanges/);
   assert.match(hostSource, /summary: `\$\{formatMinutes\(ranges\[0\]\.start\)\}-/);
   assert.match(hostSource, /· \$\{ranges\.length\}段/);
-  assert.match(hostSource, /title=\{coverage\.detail\}/);
+  assert.match(hostSource, /CoverageText/);
+  assert.match(hourlySource, /CoverageText/);
+  assert.match(utilsSource, /compactDate/);
+  assert.match(utilsSource, /summary: `\$\{compactDate\(first\)\}-\$\{compactDate\(last\)\} · \$\{dates\.length\}天`/);
+  assert.match(coverageSource, /title=\{detail\}/);
   assert.match(hostSource, /sortable: false/);
 });
 

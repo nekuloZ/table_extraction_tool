@@ -406,6 +406,108 @@ const MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS calculation_warnings JSONB
       NOT NULL DEFAULT '[]'::jsonb
   `,
+
+  // Qianchuan material capture tasks and imported material rows
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_material_capture_tasks (
+      id BIGSERIAL PRIMARY KEY,
+      qianchuan_data_sheet_id BIGINT NOT NULL
+        REFERENCES qianchuan_data_sheets(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      requested_tabs JSONB NOT NULL DEFAULT '[]'::jsonb,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'completed', 'failed', 'expired')),
+      error_message TEXT,
+      expires_at TIMESTAMPTZ NOT NULL,
+      completed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_tasks_sheet_idx
+    ON qianchuan_material_capture_tasks (
+      qianchuan_data_sheet_id, created_at DESC, id DESC
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_material_batches (
+      id BIGSERIAL PRIMARY KEY,
+      qianchuan_data_sheet_id BIGINT NOT NULL
+        REFERENCES qianchuan_data_sheets(id) ON DELETE CASCADE,
+      live_data_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE SET NULL,
+      capture_task_id BIGINT
+        REFERENCES qianchuan_material_capture_tasks(id) ON DELETE SET NULL,
+      business_date DATE NOT NULL,
+      room_name TEXT NOT NULL,
+      host_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      operator_name TEXT,
+      tab_type TEXT NOT NULL DEFAULT 'video'
+        CHECK (tab_type IN ('video', 'live_room', 'unknown')),
+      source TEXT NOT NULL DEFAULT 'manual_json'
+        CHECK (source IN ('manual_json', 'manual_csv', 'extension')),
+      status TEXT NOT NULL DEFAULT 'completed'
+        CHECK (status IN ('completed', 'failed')),
+      total_items INTEGER NOT NULL DEFAULT 0,
+      summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+      raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      error_message TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_batches_sheet_idx
+    ON qianchuan_material_batches (
+      qianchuan_data_sheet_id, created_at DESC, id DESC
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_material_items (
+      id BIGSERIAL PRIMARY KEY,
+      batch_id BIGINT NOT NULL
+        REFERENCES qianchuan_material_batches(id) ON DELETE CASCADE,
+      tab_type TEXT NOT NULL DEFAULT 'video'
+        CHECK (tab_type IN ('video', 'live_room', 'unknown')),
+      material_id TEXT,
+      title TEXT NOT NULL DEFAULT '',
+      impressions BIGINT,
+      clicks BIGINT,
+      click_rate NUMERIC(10, 4),
+      conversion_rate NUMERIC(10, 4),
+      orders INTEGER,
+      revenue NUMERIC(14, 2),
+      spend NUMERIC(14, 2),
+      pay_roi NUMERIC(12, 4),
+      net_roi NUMERIC(12, 4),
+      one_hour_refund_rate NUMERIC(10, 4),
+      raw_row JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_items_batch_idx
+    ON qianchuan_material_items (
+      batch_id, spend DESC NULLS LAST, id
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_material_links (
+      id BIGSERIAL PRIMARY KEY,
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      qianchuan_url TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (room_name, account_name)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_links_room_account_idx
+    ON qianchuan_material_links (room_name, account_name)
+  `,
 ];
 
 module.exports = {

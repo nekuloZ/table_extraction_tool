@@ -31,6 +31,33 @@ export function dateRange(start, end) {
   return dates;
 }
 
+export function compactDate(value) {
+  const text = String(value || "");
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return text || "—";
+  return `${match[2]}/${match[3]}`;
+}
+
+export function buildDateCoverage(sheets) {
+  const dates = [
+    ...new Set(
+      (sheets || [])
+        .map((sheet) => sheet.businessDate || sheet.business_date)
+        .filter(Boolean)
+    ),
+  ].sort();
+  if (!dates.length) return "—";
+  if (dates.length === 1) return dates[0];
+
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  return {
+    summary: `${compactDate(first)}-${compactDate(last)} · ${dates.length}天`,
+    detail: `${first} 至 ${last} · ${dates.length}天`,
+    count: dates.length,
+  };
+}
+
 export function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
