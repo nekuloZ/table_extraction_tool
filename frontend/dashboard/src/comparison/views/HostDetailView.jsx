@@ -219,20 +219,106 @@ function buildAccountSummaries(rows) {
     }));
 }
 
-function SummaryItem({ label, value, emphasis = false }) {
+function AccountMetricTile({ label, children }) {
   return (
-    <div className="min-w-0 rounded-lg bg-ed-surface-soft px-3 py-2">
-      <Text className="truncate text-[11px] text-ed-muted" title={label}>
+    <div className="flex min-w-0 flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
+      <span className="text-[10px] leading-tight text-ed-muted" title={label}>
         {label}
-      </Text>
-      <div
-        className={[
-          "mt-1 truncate font-mono text-ed-ink",
-          emphasis ? "text-xl md:text-2xl" : "text-sm",
-        ].join(" ")}
-        title={value}
-      >
-        {value}
+      </span>
+      <div className="mt-1 min-w-0 font-mono text-sm font-medium text-ed-ink">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function AccountPairValue({ left, separator = "/", right, leftUnit = "", rightUnit = "" }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+      <span>{left}</span>
+      {leftUnit ? <span className="text-ed-muted">{leftUnit}</span> : null}
+      <span className="text-ed-muted">{separator}</span>
+      <span>{right}</span>
+      {rightUnit ? <span className="text-ed-muted">{rightUnit}</span> : null}
+    </span>
+  );
+}
+
+function AccountSummaryCard({ item }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-ed-border bg-ed-surface p-1 shadow-sm">
+      <div className="flex items-center justify-between gap-3 px-3 py-2">
+        <div className="truncate text-xs font-semibold uppercase tracking-wider text-ed-ink-soft">
+          {item.accountName}
+        </div>
+        <div className="shrink-0 text-[11px] text-ed-muted">
+          纳入 {formatMetric(item.includedCount, "counter")} 场
+          {item.excludedCount ? ` · 排除 ${formatMetric(item.excludedCount, "counter")}` : ""}
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-1 p-1 pt-0">
+        <div className="col-span-2 row-span-2 flex min-h-[7.25rem] flex-col justify-between rounded-lg bg-ed-surface-soft p-3 transition-transform duration-200 hover:-translate-y-0.5">
+          <span className="text-xs text-ed-muted">
+            整体支付金额 / 净成交金额
+          </span>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif text-2xl font-semibold leading-none text-ed-ink md:text-3xl">
+            <span>{formatMetric(item.gmv, "currency")}</span>
+            <span className="text-ed-muted">/</span>
+            <span>{formatMetric(item.netRevenue, "currency")}</span>
+          </div>
+        </div>
+
+        <AccountMetricTile label="消耗 / ROI">
+          <AccountPairValue
+            left={formatMetric(item.spend, "currency")}
+            right={formatMetric(item.paymentRoi, "multiple")}
+          />
+        </AccountMetricTile>
+
+        <AccountMetricTile label="退款率 / 净成交ROI">
+          <AccountPairValue
+            left={formatMetric(item.returnRate, "ratio")}
+            right={formatMetric(item.netRevenueRoi, "multiple")}
+          />
+        </AccountMetricTile>
+
+        <AccountMetricTile label="成交">
+          <AccountPairValue
+            left={formatMetric(item.dealPeople, "counter")}
+            leftUnit="人"
+            right={formatMetric(item.dealItems, "counter")}
+            rightUnit="件"
+          />
+        </AccountMetricTile>
+
+        <AccountMetricTile label="曝光次数 / 观看人数">
+          <AccountPairValue
+            left={formatMetric(item.exposureCount, "counter")}
+            right={formatMetric(item.cumulativeViewers, "counter")}
+          />
+        </AccountMetricTile>
+
+        <AccountMetricTile label="客单价">
+          {formatMetric(item.averageOrderValue, "currency")}
+        </AccountMetricTile>
+
+        <AccountMetricTile label="曝光进入率">
+          {formatMetric(item.exposureEntryRate, "ratio")}
+        </AccountMetricTile>
+
+        <AccountMetricTile label="观看成交率">
+          {formatMetric(item.viewConversionRate, "ratio")}
+        </AccountMetricTile>
+
+        <AccountMetricTile label="场次">
+          <span className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="text-ed-muted">纳入</span>
+            <span>{formatMetric(item.includedCount, "counter")}</span>
+            <span className="text-ed-muted">/</span>
+            <span className="text-ed-muted">排除</span>
+            <span>{formatMetric(item.excludedCount, "counter")}</span>
+          </span>
+        </AccountMetricTile>
       </div>
     </div>
   );
@@ -398,135 +484,11 @@ export default function HostDetailView({ data, onOpenSession }) {
             </span>
           </div>
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          <SummaryItem
-            label="整体支付金额 / 净成交金额"
-            value={`${formatMetric(summary.gmv, "currency")} / ${formatMetric(
-              summary.netRevenue,
-              "currency"
-            )}`}
-            emphasis
-          />
-          <SummaryItem
-            label="消耗 / 支付 ROI"
-            value={`${formatMetric(summary.spend, "currency")} / ${formatMetric(
-              summary.paymentRoi,
-              "multiple"
-            )}`}
-          />
-          <SummaryItem
-            label="退款率 / 净成交 ROI"
-            value={`${formatMetric(summary.returnRate, "ratio")} / ${formatMetric(
-              summary.netRevenueRoi,
-              "multiple"
-            )}`}
-          />
-          <SummaryItem
-            label="成交"
-            value={`${formatMetric(summary.dealPeople, "counter")} 人 / ${formatMetric(
-              summary.dealItems,
-              "counter"
-            )} 件`}
-          />
-          <SummaryItem
-            label="曝光次数 / 观看人数"
-            value={`${formatMetric(summary.exposureCount, "counter")} / ${formatMetric(
-              summary.cumulativeViewers,
-              "counter"
-            )}`}
-          />
-          <SummaryItem
-            label="曝光进入率（观看/曝光）"
-            value={formatMetric(summary.exposureEntryRate, "ratio")}
-          />
-          <SummaryItem
-            label="观看成交率（成交人数/观看）"
-            value={formatMetric(summary.viewConversionRate, "ratio")}
-          />
-          <SummaryItem
-            label="客单价"
-            value={formatMetric(summary.averageOrderValue, "currency")}
-          />
-        </div>
-
         {accountSummaries.length ? (
-          <div className="mt-4">
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <Title className="font-serif text-sm text-ed-ink">
-                  按账号汇总
-                </Title>
-                <Text className="mt-0.5 text-xs text-ed-muted">
-                  大号、小号分别按同一异常规则排除后汇总
-                </Text>
-              </div>
-              <Text className="text-xs text-ed-muted">
-                {accountSummaries.length} 个账号
-              </Text>
-            </div>
-            <div className="mt-2 overflow-x-auto rounded-lg border border-ed-border">
-              <table className="w-full min-w-[980px] border-collapse text-xs">
-                <thead className="bg-ed-surface-soft text-ed-muted">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">账号</th>
-                    <th className="px-3 py-2 text-right font-medium">场次</th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      整体支付 / 净成交
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      消耗 / 支付 ROI
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      成交人数 / 件数
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      曝光次数 / 观看人数
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      曝光进入率
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      观看成交率
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ed-border bg-ed-surface">
-                  {accountSummaries.map((item) => (
-                    <tr key={item.accountName}>
-                      <td className="px-3 py-2 font-semibold text-ed-ink">
-                        {item.accountName}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.includedCount, "counter")} / 排除{" "}
-                        {formatMetric(item.excludedCount, "counter")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.gmv, "currency")} /{" "}
-                        {formatMetric(item.netRevenue, "currency")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.spend, "currency")} /{" "}
-                        {formatMetric(item.paymentRoi, "multiple")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.dealPeople, "counter")} /{" "}
-                        {formatMetric(item.dealItems, "counter")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.exposureCount, "counter")} /{" "}
-                        {formatMetric(item.cumulativeViewers, "counter")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.exposureEntryRate, "ratio")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
-                        {formatMetric(item.viewConversionRate, "ratio")}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {accountSummaries.map((item) => (
+              <AccountSummaryCard key={item.accountName} item={item} />
+            ))}
           </div>
         ) : null}
       </Card>
