@@ -280,6 +280,11 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /曝光次数 \/ 观看人数/);
   assert.match(hostDetailSource, /曝光进入率（观看\/曝光）/);
   assert.match(hostDetailSource, /观看成交率（成交人数\/观看）/);
+  assert.match(hostDetailSource, /buildAccountSummaries/);
+  assert.match(hostDetailSource, /ACCOUNT_ORDER = \["大号", "小号"\]/);
+  assert.match(hostDetailSource, /按账号汇总/);
+  assert.match(hostDetailSource, /大号、小号分别按同一异常规则排除后汇总/);
+  assert.match(hostDetailSource, /item\.accountName/);
   assert.match(hostDetailSource, /NORMAL_MISSING_NET_REVENUE_SESSIONS/);
   assert.match(hostDetailSource, /"186"/);
   assert.match(hostDetailSource, /"188"/);

@@ -190,6 +190,35 @@ function buildSummary(rows) {
   };
 }
 
+const ACCOUNT_ORDER = ["大号", "小号"];
+
+function accountSortValue(accountName) {
+  const index = ACCOUNT_ORDER.indexOf(accountName);
+  return index === -1 ? ACCOUNT_ORDER.length : index;
+}
+
+function buildAccountSummaries(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const accountName = row.accountName || "未填写";
+    if (!groups.has(accountName)) {
+      groups.set(accountName, []);
+    }
+    groups.get(accountName).push(row);
+  }
+
+  return [...groups.entries()]
+    .sort(
+      ([leftName], [rightName]) =>
+        accountSortValue(leftName) - accountSortValue(rightName) ||
+        leftName.localeCompare(rightName, "zh-CN")
+    )
+    .map(([accountName, accountRows]) => ({
+      accountName,
+      ...buildSummary(accountRows),
+    }));
+}
+
 function SummaryItem({ label, value, emphasis = false }) {
   return (
     <div className="min-w-0 rounded-lg bg-ed-surface-soft px-3 py-2">
@@ -212,6 +241,7 @@ function SummaryItem({ label, value, emphasis = false }) {
 export default function HostDetailView({ data, onOpenSession }) {
   const rows = useMemo(() => buildRows(data?.sheets || []), [data]);
   const summary = useMemo(() => buildSummary(rows), [rows]);
+  const accountSummaries = useMemo(() => buildAccountSummaries(rows), [rows]);
   const [filter, setFilter] = useState("all");
   const [sort, handleSort] = useSort("businessDate");
   const abnormalRows = useMemo(() => rows.filter((row) => row.isAnomaly), [rows]);
@@ -418,6 +448,87 @@ export default function HostDetailView({ data, onOpenSession }) {
             value={formatMetric(summary.averageOrderValue, "currency")}
           />
         </div>
+
+        {accountSummaries.length ? (
+          <div className="mt-4">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <Title className="font-serif text-sm text-ed-ink">
+                  按账号汇总
+                </Title>
+                <Text className="mt-0.5 text-xs text-ed-muted">
+                  大号、小号分别按同一异常规则排除后汇总
+                </Text>
+              </div>
+              <Text className="text-xs text-ed-muted">
+                {accountSummaries.length} 个账号
+              </Text>
+            </div>
+            <div className="mt-2 overflow-x-auto rounded-lg border border-ed-border">
+              <table className="w-full min-w-[980px] border-collapse text-xs">
+                <thead className="bg-ed-surface-soft text-ed-muted">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">账号</th>
+                    <th className="px-3 py-2 text-right font-medium">场次</th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      整体支付 / 净成交
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      消耗 / 支付 ROI
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      成交人数 / 件数
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      曝光次数 / 观看人数
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      曝光进入率
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      观看成交率
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ed-border bg-ed-surface">
+                  {accountSummaries.map((item) => (
+                    <tr key={item.accountName}>
+                      <td className="px-3 py-2 font-semibold text-ed-ink">
+                        {item.accountName}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.includedCount, "counter")} / 排除{" "}
+                        {formatMetric(item.excludedCount, "counter")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.gmv, "currency")} /{" "}
+                        {formatMetric(item.netRevenue, "currency")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.spend, "currency")} /{" "}
+                        {formatMetric(item.paymentRoi, "multiple")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.dealPeople, "counter")} /{" "}
+                        {formatMetric(item.dealItems, "counter")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.exposureCount, "counter")} /{" "}
+                        {formatMetric(item.cumulativeViewers, "counter")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.exposureEntryRate, "ratio")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-ed-ink">
+                        {formatMetric(item.viewConversionRate, "ratio")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
       </Card>
 
       <section className="space-y-3">
