@@ -69,11 +69,12 @@ test("数据对比页使用相同的 activeMetrics 回退链", async () => {
   const result = metrics.activeMetrics({
     normalizedMetrics: { qianchuanSpend: { value: 100 } },
     calculatedMetrics: { qianchuanSpend: { value: 200 }, paymentRoi: { value: 3 } },
-    finalMetrics: { paymentRoi: { value: 4 } },
+    finalMetrics: { paymentRoi: { value: 4 }, netRevenue: { value: 1664 } },
   });
 
   assert.equal(result.qianchuanSpend.value, 200);
   assert.equal(result.paymentRoi.value, 4);
+  assert.equal(result.netRevenue.value, 1664);
 });
 
 test("数据对比页包含合计卡片", () => {

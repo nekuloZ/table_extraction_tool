@@ -52,8 +52,12 @@ export function activeMetrics(sheet) {
     sheet.normalized_metrics || sheet.normalizedMetrics || {},
     sheet.metrics || {},
   ];
+  const keys = new Set(Object.keys(metricMeta));
+  for (const source of sources) {
+    for (const key of Object.keys(source)) keys.add(key);
+  }
   const result = {};
-  for (const key of Object.keys(metricMeta)) {
+  for (const key of keys) {
     for (const source of sources) {
       const value = numericValue(source[key]?.value);
       if (value !== null) {
