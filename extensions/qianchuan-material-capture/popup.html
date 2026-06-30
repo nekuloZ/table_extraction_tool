@@ -102,6 +102,53 @@
         background: #fff;
       }
 
+      .state-card {
+        background: #f8fafc;
+      }
+
+      .state-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 6px;
+        font-size: 12px;
+      }
+
+      .state-label {
+        color: #667085;
+      }
+
+      .state-value {
+        color: #14213d;
+        font-weight: 700;
+        text-align: right;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .badge.good {
+        background: #ecfdf3;
+        color: #047857;
+      }
+
+      .badge.warn {
+        background: #fffaeb;
+        color: #b54708;
+      }
+
+      .badge.bad {
+        background: #fef3f2;
+        color: #b42318;
+      }
+
       .muted {
         color: #667085;
         font-size: 12px;
@@ -128,6 +175,7 @@
     <p>登录千川并打开推广详情页后，把当前浏览器绑定为某个直播间和账号的素材采集执行器。</p>
 
     <div class="card" id="currentExecutor">正在读取执行器状态...</div>
+    <div class="card state-card" id="heartbeatHint">正在读取心跳状态...</div>
 
     <label for="baseUrl">工作台地址</label>
     <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
@@ -158,6 +206,7 @@
     <div class="card">
       <h1>采集实验模式</h1>
       <p>只测试当前千川页面抓取稳定性，不领取正式任务，也不写入正式素材数据。定时实验按自然整点触发。</p>
+      <div class="card state-card" id="captureLabSchedule">正在读取定时状态...</div>
       <label for="labIntervalMinutes">定时间隔（分钟）</label>
       <input id="labIntervalMinutes" type="number" min="1" step="1" value="60" />
       <button id="labRunButton" class="secondary">实验抓一次</button>

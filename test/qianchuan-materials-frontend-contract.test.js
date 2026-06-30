@@ -290,9 +290,15 @@ test("千川素材插件提供采集实验模式并按自然整点上报实验�
   assert.match(background, /\/api\/capture-lab\/runs/);
   assert.match(popup, /采集实验模式/);
   assert.match(popup, /按自然整点触发/);
+  assert.match(popup, /id="captureLabSchedule"/);
+  assert.match(popup, /id="heartbeatHint"/);
   assert.match(popup, /实验抓一次/);
   assert.match(popup, /开始定时实验/);
   assert.match(popup, /value="60"/);
+  assert.match(popupScript, /renderCaptureLabSchedule/);
+  assert.match(popupScript, /renderHeartbeatHint/);
+  assert.match(popupScript, /formatNextNaturalRun/);
+  assert.match(popupScript, /60 分钟 = 每个整点 00 分/);
   assert.match(popupScript, /按自然整点抓取/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);

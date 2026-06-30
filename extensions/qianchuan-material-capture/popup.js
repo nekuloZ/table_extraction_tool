@@ -14,6 +14,8 @@ const labStartButton = document.getElementById("labStartButton");
 const labStopButton = document.getElementById("labStopButton");
 const statusBox = document.getElementById("status");
 const currentExecutorBox = document.getElementById("currentExecutor");
+const heartbeatHintBox = document.getElementById("heartbeatHint");
+const captureLabScheduleBox = document.getElementById("captureLabSchedule");
 
 function setStatus(message, tone = "") {
   statusBox.textContent = message;
@@ -67,10 +69,143 @@ function labIntervalMs() {
   return Math.max(1, minutes) * 60 * 1000;
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatDateTime(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "暂无";
+  return `${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ${pad2(
+    date.getHours()
+  )}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+}
+
+function relativeTime(value) {
+  const date = new Date(value);
+  const time = date.getTime();
+  if (!Number.isFinite(time)) return "暂无";
+  const diffMs = Date.now() - time;
+  if (diffMs < 90 * 1000) return "刚刚";
+  const minutes = Math.round(diffMs / 60000);
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return formatDateTime(value);
+}
+
+function heartbeatState(heartbeatAt) {
+  const date = new Date(heartbeatAt);
+  const time = date.getTime();
+  if (!Number.isFinite(time)) {
+    return {
+      tone: "warn",
+      label: "等待心跳",
+      hint: "打开千川推广详情页后会立即上报心跳，之后每 1 分钟一次。",
+    };
+  }
+  const ageMs = Date.now() - time;
+  if (ageMs <= 2 * 60 * 1000) {
+    return {
+      tone: "good",
+      label: "在线",
+      hint: "页面脚本正在运行，定时抓取具备触发条件。",
+    };
+  }
+  if (ageMs <= 5 * 60 * 1000) {
+    return {
+      tone: "warn",
+      label: "可能休眠",
+      hint: "心跳有延迟，建议保持千川标签页打开并可见。",
+    };
+  }
+  return {
+    tone: "bad",
+    label: "心跳断开",
+    hint: "超过 5 分钟未上报，定时抓取大概率不会触发。",
+  };
+}
+
+function renderHeartbeatHint(executor) {
+  if (!executor?.id) {
+    heartbeatHintBox.innerHTML = [
+      '<div class="state-row"><span class="state-label">心跳状态</span><span class="badge warn">未绑定</span></div>',
+      '<div class="muted">绑定执行器并打开千川推广详情页后，页面会立即上报心跳，之后每 1 分钟一次。</div>',
+    ].join("");
+    return;
+  }
+
+  const state = heartbeatState(executor.heartbeatAt);
+  heartbeatHintBox.innerHTML = [
+    `<div class="state-row"><span class="state-label">心跳状态</span><span class="badge ${state.tone}">${state.label}</span></div>`,
+    `<div class="state-row"><span class="state-label">最近心跳</span><span class="state-value">${relativeTime(
+      executor.heartbeatAt
+    )}</span></div>`,
+    `<div class="muted">${state.hint}</div>`,
+  ].join("");
+}
+
+function nextAlignedDelay(intervalMs, nowMs = Date.now()) {
+  const safeIntervalMs = Math.max(60 * 1000, Number(intervalMs || 0));
+  const remainder = nowMs % safeIntervalMs;
+  return remainder === 0 ? 0 : safeIntervalMs - remainder;
+}
+
+function formatNextNaturalRun(intervalMs) {
+  const next = new Date(Date.now() + nextAlignedDelay(intervalMs));
+  return `${pad2(next.getHours())}:${pad2(next.getMinutes())}`;
+}
+
+function naturalScheduleRule(intervalMs) {
+  const minutes = Math.max(1, Math.round(Number(intervalMs || 0) / 60000));
+  if (minutes === 60) return "60 分钟 = 每个整点 00 分触发";
+  if (60 % minutes === 0) {
+    const points = [];
+    for (let minute = 0; minute < 60; minute += minutes) {
+      points.push(`${pad2(minute)} 分`);
+    }
+    return `${minutes} 分钟 = 每小时 ${points.join(" / ")}触发`;
+  }
+  return `${minutes} 分钟 = 按自然时钟对齐，不从点击时刻倒计时`;
+}
+
+function renderCaptureLabSchedule(schedule) {
+  if (!schedule?.enabled) {
+    captureLabScheduleBox.innerHTML = [
+      '<div class="state-row"><span class="state-label">定时状态</span><span class="badge warn">未开启</span></div>',
+      '<div class="state-row"><span class="state-label">触发规则</span><span class="state-value">自然整点</span></div>',
+      '<div class="muted">60 分钟 = 每个整点 00 分；不是从点击“开始”后倒计时。</div>',
+    ].join("");
+    return;
+  }
+
+  const intervalMs = schedule.intervalMs || labIntervalMs();
+  captureLabScheduleBox.innerHTML = [
+    '<div class="state-row"><span class="state-label">定时状态</span><span class="badge good">已开启</span></div>',
+    `<div class="state-row"><span class="state-label">触发规则</span><span class="state-value">${naturalScheduleRule(
+      intervalMs
+    )}</span></div>`,
+    `<div class="state-row"><span class="state-label">下次抓取</span><span class="state-value">${formatNextNaturalRun(
+      intervalMs
+    )}</span></div>`,
+    '<div class="muted">后台会在自然刻度唤醒；成功、失败、找不到页面都会写入采集实验台。</div>',
+  ].join("");
+}
+
 async function loadStatus() {
   const response = await sendRuntimeMessage({ type: "EXECUTOR_STATUS" });
   baseUrlInput.value = response.baseUrl || DEFAULT_BASE_URL;
   const executor = response.executor;
+  renderHeartbeatHint(executor);
+  renderCaptureLabSchedule(response.captureLabSchedule);
   if (!executor?.id) {
     currentExecutorBox.innerHTML =
       '<strong>未绑定执行器</strong><div class="muted">请填写直播间和账号后绑定。</div>';
@@ -81,11 +216,11 @@ async function loadStatus() {
   accountNameInput.value = executor.accountName || "";
   executorTypeSelect.value = executor.executorType || "qianchuan_material";
   currentExecutorBox.innerHTML = [
-    `<strong>${executor.name || "已绑定执行器"}</strong>`,
-    `<div class="muted">${executor.roomName || "-"} · ${
-      executor.accountName || "-"
+    `<strong>${escapeHtml(executor.name || "已绑定执行器")}</strong>`,
+    `<div class="muted">${escapeHtml(executor.roomName || "-")} · ${
+      escapeHtml(executor.accountName || "-")
     } · ${statusLabel(executor.status)}</div>`,
-    `<div class="muted">最近心跳：${executor.heartbeatAt || "暂无"}</div>`,
+    `<div class="muted">最近心跳：${formatDateTime(executor.heartbeatAt)}</div>`,
   ].join("");
 }
 
@@ -185,6 +320,7 @@ labStartButton.addEventListener("click", async () => {
       },
     });
     setStatus("定时实验已启动，插件后台会按自然整点抓取。保持千川页面打开即可。", "success");
+    await loadStatus();
   } catch (error) {
     setStatus(error.message || "启动定时实验失败", "error");
   } finally {
@@ -198,6 +334,7 @@ labStopButton.addEventListener("click", async () => {
   try {
     await sendRuntimeMessage({ type: "CAPTURE_LAB_STOP" });
     setStatus("定时实验已停止。", "success");
+    await loadStatus();
   } catch (error) {
     setStatus(error.message || "停止实验失败", "error");
   } finally {
