@@ -10,14 +10,6 @@ function safeSum(values) {
   return values.filter(Number.isFinite).reduce((a, b) => a + b, 0);
 }
 
-function firstMetricValue(metrics, ...keys) {
-  for (const key of keys) {
-    const value = metricValue(metrics, key);
-    if (Number.isFinite(value)) return value;
-  }
-  return null;
-}
-
 export default function CombinedComparisonView({ hostData, onOpenSession }) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
 
@@ -57,9 +49,7 @@ export default function CombinedComparisonView({ hostData, onOpenSession }) {
         sheets.map((s) => metricValue(s.metrics, "qianchuanSpend"))
       );
       const netRevenue = safeSum(
-        sheets.map((s) =>
-          firstMetricValue(s.metrics, "qianchuanNetRevenue", "netRevenue")
-        )
+        sheets.map((s) => metricValue(s.metrics, "netRevenue"))
       );
       const refundAmount = safeSum(
         sheets.map((s) => metricValue(s.metrics, "refundAmount"))
@@ -77,6 +67,7 @@ export default function CombinedComparisonView({ hostData, onOpenSession }) {
       result.push({
         account,
         gmv,
+        totalPaidAmount: gmv,
         spend,
         netRevenue,
         paymentRoi: spend > 0 ? gmv / spend : null,

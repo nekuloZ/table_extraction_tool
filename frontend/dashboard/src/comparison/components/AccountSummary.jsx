@@ -7,12 +7,13 @@ export default function AccountSummary({ account, summary }) {
         {account}
       </div>
       <div className="grid grid-cols-3 grid-rows-3 gap-1 p-1 pt-0">
-        {/* GMV: the hero metric */}
         <div className="col-span-2 row-span-2 flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-xs text-ed-muted">GMV</span>
-          <span className="mt-2 font-serif text-2xl md:text-3xl font-semibold text-ed-ink leading-none">
-            {formatMetric(summary.gmv, "currency")}
-          </span>
+          <span className="text-xs text-ed-muted">整体支付金额 / 净成交金额</span>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif text-2xl md:text-3xl font-semibold text-ed-ink leading-none">
+            <span>{formatMetric(summary.totalPaidAmount, "currency")}</span>
+            <span className="text-ed-muted">/</span>
+            <span>{formatMetric(summary.netRevenue, "currency")}</span>
+          </div>
         </div>
 
         {/* Spend + ROI combined */}
