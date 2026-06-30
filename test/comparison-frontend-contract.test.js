@@ -222,6 +222,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "components", "SessionDetailLink.jsx"),
     "utf8"
   );
+  const dateRangeFilterSource = fs.readFileSync(
+    path.join(srcDir, "components", "DateRangeFilter.jsx"),
+    "utf8"
+  );
 
   assert.match(hostSource, /accountStructure/);
   assert.match(hostSource, /adaptSheetToComparisonRow/);
@@ -253,9 +257,15 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.doesNotMatch(appSource, /\/live-comparison\/host/);
   assert.match(apiSource, /fetchHostSessions/);
   assert.match(apiSource, /\/api\/live-comparison\/hosts\/\$\{encodeURIComponent\(hostName\)\}\/sessions/);
+  assert.match(apiSource, /URLSearchParams/);
+  assert.match(apiSource, /startDate/);
+  assert.match(apiSource, /endDate/);
   assert.match(dataLoaderSource, /loadHostDetailData/);
+  assert.match(dataLoaderSource, /resolveDateRange\(params\)/);
   assert.match(streamersSource, /\/streamers\/\$\{encodeURIComponent\(streamer\.name\)\}/);
   assert.match(streamerDetailSource, /loadHostDetailData/);
+  assert.match(streamerDetailSource, /DateRangeFilter/);
+  assert.match(streamerDetailSource, /buildDateRangeParams/);
   assert.match(streamerDetailSource, /HostDetailView/);
   assert.match(streamerDetailSource, /主播管理 · 主播详情/);
   assert.match(streamerDetailSource, /api\.get\("\/api\/schedules\/streamers"\)/);
@@ -305,6 +315,9 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(sessionDetailSource, /千川数据/);
   assert.match(sessionDetailSource, /千川素材数据（待接入）/);
   assert.match(sessionDetailSource, /关联千川数据单/);
+  assert.match(dateRangeFilterSource, /实时/);
+  assert.match(dateRangeFilterSource, /近1天/);
+  assert.match(dateRangeFilterSource, /SingleMonthCalendar/);
   assert.ok(
     fs.existsSync(path.join(srcDir, "views", "HostDetailView.jsx")),
     "主播详情页组件应存在"
@@ -339,6 +352,10 @@ test("数据对比页聚焦两个可展开分析表且不承载核对明细", ()
 
 test("数据对比页时间筛选把近1天放到主入口并保留自然周期面板", () => {
   const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const filterSource = fs.readFileSync(
+    path.join(srcDir, "components", "DateRangeFilter.jsx"),
+    "utf8"
+  );
   const panelSource = fs.readFileSync(
     path.join(srcDir, "components", "MoreRangePanel.jsx"),
     "utf8"
@@ -349,20 +366,32 @@ test("数据对比页时间筛选把近1天放到主入口并保留自然周期�
   );
 
   assert.match(
-    appSource,
+    filterSource,
     /const VISIBLE_TYPE_IDS = \["realtime", "last1Day", "last7", "custom"\]/
   );
   assert.match(
-    appSource,
+    filterSource,
     /"last30",\s*"last90",\s*"naturalDay",\s*"naturalWeek",\s*"naturalMonth"/
   );
-  assert.match(appSource, /MoreRangePanel/);
-  assert.match(appSource, /w-\[420px\]/);
-  assert.match(appSource, /grid-cols-\[112px_1fr\]/);
+  assert.match(appSource, /DateRangeFilter/);
+  assert.match(filterSource, /MoreRangePanel/);
+  assert.match(filterSource, /w-\[420px\]/);
+  assert.match(filterSource, /grid-cols-\[112px_1fr\]/);
   assert.match(panelSource, /DayPicker/);
   assert.match(panelSource, /WeekPicker/);
   assert.match(panelSource, /MonthPicker/);
   assert.match(dataLoaderSource, /if \(type === "naturalDay"\) {\s*return \{ startDate: date, endDate: date \};\s*}/);
   assert.match(dataLoaderSource, /return getWeekRange\(date\);/);
   assert.match(dataLoaderSource, /return getMonthRange\(date\);/);
+});
+
+test("直播工作台侧栏桌面端固定在视口避免长表格滚动错位", () => {
+  const sidebarSource = fs.readFileSync(
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "components", "Sidebar.jsx"),
+    "utf8"
+  );
+
+  assert.match(sidebarSource, /md:sticky/);
+  assert.match(sidebarSource, /md:top-0/);
+  assert.doesNotMatch(sidebarSource, /md:static/);
 });

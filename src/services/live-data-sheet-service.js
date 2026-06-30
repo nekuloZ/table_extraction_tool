@@ -200,15 +200,28 @@ function createLiveDataSheetService({
       return serializeSheet(await getRequiredSheet(id));
     },
 
-    async listByHostName(hostName) {
+    async listByHostName(hostName, options = {}) {
       const normalizedHostName = String(hostName || "").trim();
       if (!normalizedHostName) throw sheetError("缺少主播名称", 400);
       if (!repository.listByHostName) {
         throw sheetError("主播场次查询不可用", 503);
       }
-      const rows = await repository.listByHostName(normalizedHostName);
+      const hasStart = Boolean(options.startDate);
+      const hasEnd = Boolean(options.endDate);
+      if (hasStart !== hasEnd) {
+        throw sheetError("日期范围不完整", 400);
+      }
+      const range =
+        hasStart && hasEnd
+          ? {
+              startDate: normalizeDate(options.startDate),
+              endDate: normalizeDate(options.endDate),
+            }
+          : {};
+      const rows = await repository.listByHostName(normalizedHostName, range);
       return {
         hostName: normalizedHostName,
+        ...range,
         sheets: rows.map(serializeSheet),
       };
     },

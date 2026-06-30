@@ -42,7 +42,13 @@ function createLiveComparisonRouter({ service, interpretService, liveDataSheetSe
       if (!liveDataSheetService) {
         return res.status(503).json({ error: "直播数据单服务未配置" });
       }
-      const data = await liveDataSheetService.listByHostName(req.params.hostName);
+      const data = await liveDataSheetService.listByHostName(
+        req.params.hostName,
+        {
+          startDate: req.query.startDate,
+          endDate: req.query.endDate,
+        }
+      );
       res.json({ data });
     } catch (error) {
       next(error);

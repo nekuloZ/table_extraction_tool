@@ -27,15 +27,23 @@ function createLiveDataSheetRepository(pool) {
       return result.rows;
     },
 
-    async listByHostName(hostName) {
+    async listByHostName(hostName, options = {}) {
+      const params = [hostName];
+      let dateFilter = "";
+      if (options.startDate && options.endDate) {
+        params.push(options.startDate, options.endDate);
+        dateFilter = `
+            AND business_date >= $2::date
+            AND business_date <= $3::date`;
+      }
       const result = await pool.query(
         `
           SELECT *
           FROM live_data_sheets
-          WHERE host_name = $1
+          WHERE host_name = $1${dateFilter}
           ORDER BY business_date DESC, start_minute DESC, room_name, id DESC
         `,
-        [hostName]
+        params
       );
       return result.rows;
     },

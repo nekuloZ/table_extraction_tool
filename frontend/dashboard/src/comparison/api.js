@@ -29,9 +29,13 @@ export async function fetchLiveDataSheet(id) {
   return api(`/api/live-data-sheets/${encodeURIComponent(id)}`);
 }
 
-export async function fetchHostSessions(hostName) {
+export async function fetchHostSessions(hostName, range = {}) {
+  const query = new URLSearchParams();
+  if (range.startDate) query.set("startDate", range.startDate);
+  if (range.endDate) query.set("endDate", range.endDate);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
   return api(
-    `/api/live-comparison/hosts/${encodeURIComponent(hostName)}/sessions`
+    `/api/live-comparison/hosts/${encodeURIComponent(hostName)}/sessions${suffix}`
   );
 }
 

@@ -123,10 +123,12 @@ export async function loadSessionDetailData(sheetId) {
   };
 }
 
-export async function loadHostDetailData(hostName) {
-  const payload = await fetchHostSessions(hostName);
+export async function loadHostDetailData(hostName, params) {
+  const range = params ? resolveDateRange(params) : {};
+  const payload = await fetchHostSessions(hostName, range);
   return {
     hostName: payload?.hostName || hostName,
+    dateRange: range,
     sheets: (payload?.sheets || []).map((sheet) => ({
       ...sheet,
       metrics: activeMetrics(sheet),

@@ -46,7 +46,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
           "transition-all duration-200 ease-out",
           collapsed ? "w-60 md:w-16" : "w-60",
           open ? "translate-x-0" : "-translate-x-full",
-          "md:translate-x-0 md:static md:block"
+          "md:sticky md:top-0 md:translate-x-0 md:block"
         )}
       >
         <div
