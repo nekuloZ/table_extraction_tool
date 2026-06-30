@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
+import { enrichAnomalyFields } from "../anomalyRules";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 import CoverageText from "../components/CoverageText";
@@ -78,7 +79,9 @@ function compareDetailRows(a, b) {
 
 function buildDetailRows(group) {
   return (group.sheets || [])
-    .map((sheet) => adaptSheetToComparisonRow(sheet, group.key))
+    .map((sheet) =>
+      enrichAnomalyFields(adaptSheetToComparisonRow(sheet, group.key))
+    )
     .sort(compareDetailRows);
 }
 
@@ -204,7 +207,13 @@ export default function HourlyComparisonView({ data, roomFilter, onOpenSession }
           sortDirection={sort.direction}
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
-          getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
+          getRowClassName={(row) =>
+            row.isDetailRow
+              ? row.isAnomaly
+                ? "bg-red-50/35 text-ed-ink-soft hover:bg-red-50/60"
+                : "text-ed-ink-soft"
+              : ""
+          }
           maxHeight="min(52vh, 420px)"
         />
       </Card>

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Card, Text, Title } from "@tremor/react";
 import { adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
+import { enrichAnomalyFields, finiteNumber } from "../anomalyRules";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 
@@ -40,71 +41,6 @@ function statusLabel(status) {
   }[status] || status || "—";
 }
 
-function finiteNumber(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-function isMissing(value) {
-  return value === null || value === undefined || value === "";
-}
-
-function normalizeBusinessDate(value) {
-  const parts = String(value || "").trim().replaceAll("-", "/").split("/");
-  if (parts.length !== 3) return String(value || "").trim();
-  const [year, month, day] = parts.map((part) => Number(part));
-  if (!year || !month || !day) return String(value || "").trim();
-  return `${year}/${month}/${day}`;
-}
-
-const NORMAL_MISSING_NET_REVENUE_SESSIONS = new Set([
-  "186",
-  "188",
-  "2026/6/1|小号|余友子|12:17 - 13:30",
-  "2026/6/1|大号|杨永泰|17:00 - 19:00",
-]);
-
-function isNormalMissingNetRevenue(row) {
-  const id = String(row.sheetId || "");
-  if (NORMAL_MISSING_NET_REVENUE_SESSIONS.has(id)) return true;
-
-  const sessionKey = [
-    normalizeBusinessDate(row.businessDate),
-    row.accountName || "",
-    row.hostName || "",
-    row.timeRange || "",
-  ].join("|");
-  return NORMAL_MISSING_NET_REVENUE_SESSIONS.has(sessionKey);
-}
-
-function buildAnomalyReasons(row) {
-  const reasons = [];
-  const gmv = finiteNumber(row.gmv);
-  const netRevenue = finiteNumber(row.netRevenue);
-  const refundAmount = finiteNumber(row.refundAmount);
-  const spend = finiteNumber(row.qianchuanSpend);
-  const paymentRoi = finiteNumber(row.paymentRoi);
-  const returnRate = finiteNumber(row.returnRate);
-
-  if (isMissing(row.gmv)) reasons.push("缺整体支付金额");
-  if (isMissing(row.netRevenue) && !isNormalMissingNetRevenue(row)) {
-    reasons.push("缺净成交金额");
-  }
-  if (gmv !== null && gmv < 0) reasons.push("整体支付金额为负");
-  if (netRevenue !== null && netRevenue < 0) reasons.push("净成交金额为负");
-  if (refundAmount !== null && refundAmount < 0) reasons.push("退款金额为负");
-  if (spend !== null && spend < 0) reasons.push("千川消耗为负");
-  if (returnRate !== null && returnRate >= 30) reasons.push("退款率偏高");
-  if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
-    reasons.push("支付 ROI < 1");
-  }
-  if (spend !== null && spend > 0 && gmv !== null && gmv === 0) {
-    reasons.push("有消耗无成交");
-  }
-
-  return reasons;
-}
-
 function compareRows(left, right) {
   const dateCompare = String(right.businessDate || "").localeCompare(
     String(left.businessDate || "")
@@ -126,13 +62,7 @@ function buildRows(sheets) {
         statusLabel: statusLabel(sheet.status),
         notStartedReason: sheet.notStartedReason || sheet.not_started_reason || "",
       };
-      const anomalyReasons = buildAnomalyReasons(enrichedRow);
-      return {
-        ...enrichedRow,
-        anomalyReasons,
-        anomalyReasonsText: anomalyReasons.length ? anomalyReasons.join("、") : "—",
-        isAnomaly: anomalyReasons.length > 0,
-      };
+      return enrichAnomalyFields(enrichedRow);
     })
     .sort(compareRows);
 }

@@ -79,6 +79,27 @@ test("数据对比页使用相同的 activeMetrics 回退链", async () => {
   assert.equal(result.netRevenue.value, 1664);
 });
 
+test("主播异常规则识别低消耗导致的 ROI 失真", async () => {
+  const anomalyRules = await import(
+    pathToFileURL(path.join(srcDir, "anomalyRules.js")).href
+  );
+  const row = anomalyRules.enrichAnomalyFields({
+    sheetId: "nini-2026-06-07-1300",
+    businessDate: "2026-06-07",
+    accountName: "大号",
+    hostName: "妮妮",
+    timeRange: "13:00 - 15:00",
+    gmv: 3924,
+    netRevenue: 3878,
+    qianchuanSpend: 0.29,
+    paymentRoi: 13531.03,
+    netRevenueRoi: 13372.41,
+  });
+
+  assert.equal(row.isAnomaly, true);
+  assert.match(row.anomalyReasonsText, /低消耗 ROI 失真/);
+});
+
 test("数据对比页包含合计卡片", () => {
   const bossSource = fs.readFileSync(path.join(srcDir, "views", "BossView.jsx"), "utf8");
   assert.match(bossSource, /KpiCards/);
@@ -214,6 +235,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "views", "HostDetailView.jsx"),
     "utf8"
   );
+  const anomalyRulesSource = fs.readFileSync(
+    path.join(srcDir, "anomalyRules.js"),
+    "utf8"
+  );
   const sessionDetailSource = fs.readFileSync(
     path.join(srcDir, "views", "SessionDetailView.jsx"),
     "utf8"
@@ -229,6 +254,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
 
   assert.match(hostSource, /accountStructure/);
   assert.match(hostSource, /adaptSheetToComparisonRow/);
+  assert.match(hostSource, /enrichAnomalyFields/);
   assert.match(hostSource, /getSubRows=\{\(row\) => row\.detailRows \|\| \[\]\}/);
   assert.match(hostSource, /tableId="host-comparison"/);
   assert.match(hostSource, /主播汇总 \/ 单场详情/);
@@ -237,12 +263,15 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /exposureEntryRate/);
   assert.match(hostSource, /refundAmount/);
   assert.match(hostSource, /SessionDetailLink/);
+  assert.match(hostSource, /row\.isAnomaly/);
+  assert.match(hostSource, /异常/);
   assert.doesNotMatch(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
   assert.doesNotMatch(hostSource, /onSelectHost/);
 
   assert.match(hourlySource, /accountStructure/);
   assert.match(hourlySource, /adaptSheetToComparisonRow/);
+  assert.match(hourlySource, /enrichAnomalyFields/);
   assert.match(hourlySource, /getSubRows=\{\(row\) => row\.detailRows \|\| \[\]\}/);
   assert.match(hourlySource, /tableId="hourly-comparison"/);
   assert.match(hourlySource, /每小时曝光次数/);
@@ -296,14 +325,18 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /纳入 \{formatMetric\(item\.includedCount, "counter"\)\} 场/);
   assert.match(hostDetailSource, /整体支付金额 \/ 净成交金额/);
   assert.match(hostDetailSource, /item\.accountName/);
-  assert.match(hostDetailSource, /NORMAL_MISSING_NET_REVENUE_SESSIONS/);
-  assert.match(hostDetailSource, /"186"/);
-  assert.match(hostDetailSource, /"188"/);
-  assert.match(hostDetailSource, /缺整体支付金额/);
-  assert.match(hostDetailSource, /缺净成交金额/);
-  assert.match(hostDetailSource, /退款率偏高/);
-  assert.match(hostDetailSource, /支付 ROI < 1/);
-  assert.match(hostDetailSource, /有消耗无成交/);
+  assert.match(hostDetailSource, /enrichAnomalyFields/);
+  assert.match(anomalyRulesSource, /NORMAL_MISSING_NET_REVENUE_SESSIONS/);
+  assert.match(anomalyRulesSource, /"186"/);
+  assert.match(anomalyRulesSource, /"188"/);
+  assert.match(anomalyRulesSource, /缺整体支付金额/);
+  assert.match(anomalyRulesSource, /缺净成交金额/);
+  assert.match(anomalyRulesSource, /退款率偏高/);
+  assert.match(anomalyRulesSource, /支付 ROI < 1/);
+  assert.match(anomalyRulesSource, /有消耗无成交/);
+  assert.match(anomalyRulesSource, /LOW_SPEND_ROI_MAX_SPEND = 10/);
+  assert.match(anomalyRulesSource, /EXTREME_ROI_THRESHOLD = 100/);
+  assert.match(anomalyRulesSource, /低消耗 ROI 失真/);
   assert.doesNotMatch(hostDetailSource, /状态未确认/);
   assert.doesNotMatch(hostDetailSource, /净成交高于支付/);
   assert.doesNotMatch(hostDetailSource, /退款高于支付/);

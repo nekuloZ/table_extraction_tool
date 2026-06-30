@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
+import { enrichAnomalyFields } from "../anomalyRules";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 import CoverageText from "../components/CoverageText";
@@ -137,18 +138,30 @@ function compareDetailRows(a, b) {
 
 function buildDetailRows(group) {
   return (group.sheets || [])
-    .map((sheet) => adaptSheetToComparisonRow(sheet, group.key))
+    .map((sheet) =>
+      enrichAnomalyFields(adaptSheetToComparisonRow(sheet, group.key))
+    )
     .sort(compareDetailRows);
 }
 
 function HostNameCell({ row, value, onOpenSession }) {
   if (row?.isDetailRow) {
     return (
-      <SessionDetailLink
-        row={row}
-        value={value}
-        onOpenSession={onOpenSession}
-      />
+      <span className="inline-flex min-w-0 items-center gap-2">
+        <SessionDetailLink
+          row={row}
+          value={value}
+          onOpenSession={onOpenSession}
+        />
+        {row.isAnomaly ? (
+          <span
+            className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
+            title={row.anomalyReasonsText}
+          >
+            异常
+          </span>
+        ) : null}
+      </span>
     );
   }
 
@@ -301,7 +314,13 @@ export default function HostComparisonView({
           sortDirection={sort.direction}
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
-          getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
+          getRowClassName={(row) =>
+            row.isDetailRow
+              ? row.isAnomaly
+                ? "bg-red-50/35 text-ed-ink-soft hover:bg-red-50/60"
+                : "text-ed-ink-soft"
+              : ""
+          }
           maxHeight="min(52vh, 460px)"
         />
       </Card>
