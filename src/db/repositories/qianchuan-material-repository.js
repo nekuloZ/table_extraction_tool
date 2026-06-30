@@ -218,12 +218,18 @@ function createQianchuanMaterialRepository(pool) {
               INSERT INTO qianchuan_material_items (
                 batch_id, tab_type, material_id, title,
                 impressions, clicks, click_rate, conversion_rate, orders,
-                revenue, spend, pay_roi, net_roi, one_hour_refund_rate, raw_row
+                revenue, revenue_share, spend, spend_share, pay_roi,
+                average_order_value, cost_per_order,
+                thousand_impression_revenue, thousand_impression_orders,
+                net_roi, one_hour_refund_rate, raw_row
               )
               VALUES (
                 $1, $2, $3, $4,
                 $5, $6, $7, $8, $9,
-                $10, $11, $12, $13, $14, $15::jsonb
+                $10, $11, $12, $13, $14,
+                $15, $16,
+                $17, $18,
+                $19, $20, $21::jsonb
               )
               RETURNING *
             `,
@@ -238,8 +244,14 @@ function createQianchuanMaterialRepository(pool) {
               item.conversionRate,
               item.orders,
               item.revenue,
+              item.revenueShare,
               item.spend,
+              item.spendShare,
               item.payRoi,
+              item.averageOrderValue,
+              item.costPerOrder,
+              item.thousandImpressionRevenue,
+              item.thousandImpressionOrders,
               item.netRoi,
               item.oneHourRefundRate,
               JSON.stringify(item.rawRow || {}),

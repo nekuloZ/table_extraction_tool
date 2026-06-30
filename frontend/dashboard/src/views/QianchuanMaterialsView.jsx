@@ -127,35 +127,12 @@ export function QianchuanMaterialsView() {
     });
   }, [selectedSheetId, loadMaterials]);
 
-  async function configureCurrentLink() {
-    if (!selectedSheet) return;
-    const qianchuanUrl = window.prompt(
-      `${sheetRoomName(selectedSheet)} · ${selectedSheet.accountName}\n粘贴该账号对应的千川推广详情页链接：`,
-      selectedSheet.qianchuanUrl || "https://qianchuan.jinritemai.com/"
-    );
-    if (qianchuanUrl === null) return;
-    setActionLoading("link");
-    setError("");
-    setNotice("");
-    try {
-      await api.put("/api/qianchuan-materials/links", {
-        roomName: sheetRoomName(selectedSheet),
-        accountName: selectedSheet.accountName,
-        qianchuanUrl,
-      });
-      await loadSheets();
-      setNotice("千川链接已保存，之后该直播间和账号会自动复用。");
-    } catch (err) {
-      setError(err.message || "保存千川链接失败");
-    } finally {
-      setActionLoading("");
-    }
-  }
-
   async function startCaptureTask() {
     if (!selectedSheetId) return;
     if (!selectedSheet?.qianchuanUrl) {
-      await configureCurrentLink();
+      setError(
+        "当前直播间和账号还没有配置千川推广详情页链接。请先到「千川数据」页的「千川账号链接配置」保存链接。"
+      );
       return;
     }
     setActionLoading("task");
@@ -398,18 +375,26 @@ export function QianchuanMaterialsView() {
 
         <section className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <ActionCard
-            title={selectedSheet?.qianchuanUrl ? "一键抓取当前场次" : "配置千川链接"}
+            title={selectedSheet?.qianchuanUrl ? "一键抓取当前场次" : "缺千川账号链接"}
             description={
               selectedSheet?.qianchuanUrl
                 ? "打开对应千川推广页，插件自动抓取直播间画面和视频第一页。"
-                : "首次使用需要为该直播间和账号配置一次千川推广详情页链接。"
+                : "账号链接统一在千川数据模块配置，素材页只负责执行当前场次抓取。"
             }
             icon={Puzzle}
-            button={selectedSheet?.qianchuanUrl ? "一键抓取当前场次" : "配置千川链接"}
+            button={selectedSheet?.qianchuanUrl ? "一键抓取当前场次" : "去千川数据配置"}
             primary
-            loading={actionLoading === "task" || actionLoading === "link"}
+            loading={actionLoading === "task"}
             disabled={!selectedSheet}
-            onClick={selectedSheet?.qianchuanUrl ? startCaptureTask : configureCurrentLink}
+            onClick={
+              selectedSheet?.qianchuanUrl
+                ? startCaptureTask
+                : () => {
+                    window.location.href = `/qianchuan-data?date=${encodeURIComponent(
+                      selectedDate
+                    )}`;
+                  }
+            }
           />
           <ActionCard
             title="导入抓取 JSON / CSV"
@@ -662,7 +647,7 @@ function MaterialTable({ items }) {
 
   return (
     <div className="overflow-auto">
-      <table className="min-w-[980px] w-full text-left text-sm">
+      <table className="min-w-[1480px] w-full text-left text-sm">
         <thead className="bg-ed-surface-soft text-xs text-ed-muted">
           <tr>
             <th className="px-4 py-3 font-medium">素材</th>
@@ -672,8 +657,14 @@ function MaterialTable({ items }) {
             <th className="px-3 py-3 text-right font-medium">点击率</th>
             <th className="px-3 py-3 text-right font-medium">成交订单</th>
             <th className="px-3 py-3 text-right font-medium">成交金额</th>
+            <th className="px-3 py-3 text-right font-medium">成交金额占比</th>
             <th className="px-3 py-3 text-right font-medium">消耗</th>
+            <th className="px-3 py-3 text-right font-medium">消耗占比</th>
             <th className="px-3 py-3 text-right font-medium">支付 ROI</th>
+            <th className="px-3 py-3 text-right font-medium">客单价</th>
+            <th className="px-3 py-3 text-right font-medium">成交订单成本</th>
+            <th className="px-3 py-3 text-right font-medium">千次展现成交金额</th>
+            <th className="px-3 py-3 text-right font-medium">千次展现成交订单</th>
             <th className="px-4 py-3 text-right font-medium">1小时退款率</th>
           </tr>
         </thead>
@@ -696,8 +687,26 @@ function MaterialTable({ items }) {
               <td className="px-3 py-3 text-right">{formatPercent(item.clickRate)}</td>
               <td className="px-3 py-3 text-right">{formatNumber(item.orders)}</td>
               <td className="px-3 py-3 text-right">{formatCurrency(item.revenue)}</td>
+              <td className="px-3 py-3 text-right">
+                {formatPercent(item.revenueShare)}
+              </td>
               <td className="px-3 py-3 text-right">{formatCurrency(item.spend)}</td>
+              <td className="px-3 py-3 text-right">
+                {formatPercent(item.spendShare)}
+              </td>
               <td className="px-3 py-3 text-right">{item.payRoi ?? "-"}</td>
+              <td className="px-3 py-3 text-right">
+                {formatCurrency(item.averageOrderValue)}
+              </td>
+              <td className="px-3 py-3 text-right">
+                {formatCurrency(item.costPerOrder)}
+              </td>
+              <td className="px-3 py-3 text-right">
+                {formatCurrency(item.thousandImpressionRevenue)}
+              </td>
+              <td className="px-3 py-3 text-right">
+                {formatNumber(item.thousandImpressionOrders)}
+              </td>
               <td className="px-4 py-3 text-right">
                 {formatPercent(item.oneHourRefundRate)}
               </td>

@@ -108,8 +108,14 @@ function serializeItem(row) {
     conversionRate: numberOrNull(row.conversion_rate),
     orders: numberOrNull(row.orders),
     revenue: numberOrNull(row.revenue),
+    revenueShare: numberOrNull(row.revenue_share),
     spend: numberOrNull(row.spend),
+    spendShare: numberOrNull(row.spend_share),
     payRoi: numberOrNull(row.pay_roi),
+    averageOrderValue: numberOrNull(row.average_order_value),
+    costPerOrder: numberOrNull(row.cost_per_order),
+    thousandImpressionRevenue: numberOrNull(row.thousand_impression_revenue),
+    thousandImpressionOrders: numberOrNull(row.thousand_impression_orders),
     netRoi: numberOrNull(row.net_roi),
     oneHourRefundRate: numberOrNull(row.one_hour_refund_rate),
     rawRow: row.raw_row || {},
@@ -155,8 +161,19 @@ function normalizeQianchuanUrl(value) {
   } catch {
     throw materialError("千川推广页链接格式不正确");
   }
-  if (!["http:", "https:"].includes(url.protocol)) {
-    throw materialError("千川推广页链接必须是 http 或 https");
+  if (url.protocol !== "https:") {
+    throw materialError("千川推广页链接必须是 https");
+  }
+  if (
+    url.hostname !== "qianchuan.jinritemai.com" ||
+    !url.pathname.startsWith("/uni-prom/detail")
+  ) {
+    throw materialError(
+      "千川推广页链接必须来自 qianchuan.jinritemai.com/uni-prom/detail"
+    );
+  }
+  if (!url.searchParams.get("adId")) {
+    throw materialError("千川推广页链接必须包含 adId");
   }
   return url.toString();
 }

@@ -12,6 +12,15 @@ const viewFile = path.join(
   "views",
   "QianchuanMaterialsView.jsx"
 );
+const qianchuanDataViewFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "views",
+  "QianchuanDataView.jsx"
+);
 const routerFile = path.join(
   __dirname,
   "..",
@@ -29,6 +38,20 @@ const sidebarFile = path.join(
   "components",
   "Sidebar.jsx"
 );
+const extensionContentScriptFile = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture",
+  "content-script.js"
+);
+const extensionManifestFile = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture",
+  "manifest.json"
+);
 
 test("千川素材数据模块提供独立路由和侧边栏入口", () => {
   const router = fs.readFileSync(routerFile, "utf8");
@@ -45,11 +68,18 @@ test("千川素材数据页提供单场一键抓取、导入和记录查看入�
   const view = fs.readFileSync(viewFile, "utf8");
 
   assert.match(view, /一键抓取当前场次/);
-  assert.match(view, /配置千川链接/);
+  assert.match(view, /去千川数据配置/);
+  assert.match(view, /缺千川账号链接/);
   assert.match(view, /导入抓取 JSON \/ CSV/);
   assert.match(view, /查看抓取记录/);
   assert.match(view, /直播间画面/);
   assert.match(view, /视频/);
+  assert.match(view, /成交金额占比/);
+  assert.match(view, /消耗占比/);
+  assert.match(view, /客单价/);
+  assert.match(view, /成交订单成本/);
+  assert.match(view, /千次展现成交金额/);
+  assert.match(view, /千次展现成交订单/);
   assert.match(view, /selectedRoom/);
   assert.match(view, /roomsInSheets/);
   assert.match(view, /roomSheets/);
@@ -58,8 +88,56 @@ test("千川素材数据页提供单场一键抓取、导入和记录查看入�
   assert.match(view, /QIANCHUAN_MATERIAL_START_CAPTURE/);
   assert.match(view, /importMaterials/);
   assert.match(view, /\/api\/qianchuan-materials\/tasks/);
-  assert.match(view, /\/api\/qianchuan-materials\/links/);
   assert.match(view, /\/api\/qianchuan-materials\/import/);
   assert.match(view, /不上传 Cookie/);
+  assert.doesNotMatch(view, /window\.prompt/);
+  assert.doesNotMatch(view, /configureCurrentLink/);
+  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/links/);
   assert.doesNotMatch(view, /复制 token/);
+});
+
+test("千川数据模块负责配置直播间账号对应的千川推广详情页", () => {
+  const view = fs.readFileSync(qianchuanDataViewFile, "utf8");
+
+  assert.match(view, /千川账号链接配置/);
+  assert.match(view, /直播间 \+ 账号/);
+  assert.match(view, /指定 adId/);
+  assert.match(view, /buildLinkRows/);
+  assert.match(view, /\/api\/qianchuan-materials\/tasks/);
+  assert.match(view, /\/api\/qianchuan-materials\/links/);
+  assert.match(view, /qianchuan\.jinritemai\.com\/uni-prom\/detail/);
+});
+
+test("千川素材插件按真实表格固定列位精确抽取", () => {
+  const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
+
+  assert.match(contentScript, /MATERIAL_COLUMNS/);
+  assert.match(contentScript, /materialInfo:\s*1/);
+  assert.match(contentScript, /impressions:\s*10/);
+  assert.match(contentScript, /revenueShare:\s*16/);
+  assert.match(contentScript, /spend:\s*17/);
+  assert.match(contentScript, /spendShare:\s*18/);
+  assert.match(contentScript, /payRoi:\s*20/);
+  assert.match(contentScript, /averageOrderValue:\s*21/);
+  assert.match(contentScript, /costPerOrder:\s*22/);
+  assert.match(contentScript, /thousandImpressionRevenue:\s*23/);
+  assert.match(contentScript, /thousandImpressionOrders:\s*24/);
+  assert.match(contentScript, /netRoi:\s*30/);
+  assert.match(contentScript, /oneHourRefundRate:\s*35/);
+  assert.match(contentScript, /recordFromMaterialCells/);
+  assert.match(contentScript, /素材\\s\*ID/);
+  assert.doesNotMatch(contentScript, /hasSavableMaterialRecord/);
+  assert.doesNotMatch(contentScript, /scoreHeaders/);
+});
+
+test("千川素材插件只在千川推广详情页自动触发", () => {
+  const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
+  const manifest = fs.readFileSync(extensionManifestFile, "utf8");
+
+  assert.match(contentScript, /hostname === "qianchuan\.jinritemai\.com"/);
+  assert.match(contentScript, /pathname\.startsWith\("\/uni-prom\/detail"\)/);
+  assert.match(contentScript, /pageMatchesTask/);
+  assert.match(contentScript, /QIANCHUAN_CLEAR_PENDING_TASK/);
+  assert.doesNotMatch(contentScript, /hostname\.includes\("jinritemai\.com"\)/);
+  assert.doesNotMatch(manifest, /\*\.jinritemai\.com/);
 });

@@ -1,18 +1,37 @@
-const MATERIAL_HEADER_KEYWORDS = [
-  "素材ID",
-  "标题",
-  "展现",
-  "点击",
-  "成交金额",
-  "消耗",
-  "支付ROI",
-  "退款率",
-];
-
 const TAB_LABELS = {
   live_room: ["直播间画面", "直播间"],
   video: ["视频"],
 };
+
+const MATERIAL_COLUMNS = {
+  materialInfo: 1,
+  reviewStatus: 3,
+  materialSuggestion: 4,
+  tags: 5,
+  legacyVideoData: 6,
+  chaseStatus: 7,
+  videoType: 8,
+  createdAt: 9,
+  impressions: 10,
+  clicks: 11,
+  clickRate: 12,
+  conversionRate: 13,
+  orders: 14,
+  revenue: 15,
+  revenueShare: 16,
+  spend: 17,
+  spendShare: 18,
+  cpm: 19,
+  payRoi: 20,
+  averageOrderValue: 21,
+  costPerOrder: 22,
+  thousandImpressionRevenue: 23,
+  thousandImpressionOrders: 24,
+  netRoi: 30,
+  oneHourRefundRate: 35,
+};
+
+const REQUIRED_COLUMN_COUNT = MATERIAL_COLUMNS.spend + 1;
 
 let autoCaptureStarted = false;
 
@@ -36,12 +55,36 @@ function sendRuntimeMessage(message) {
   });
 }
 
-function isQianchuanPage() {
-  return location.hostname.includes("jinritemai.com");
+function isQianchuanCapturePage() {
+  return (
+    location.hostname === "qianchuan.jinritemai.com" &&
+    location.pathname.startsWith("/uni-prom/detail")
+  );
 }
 
 function isWorkbenchPage() {
-  return !isQianchuanPage();
+  return ["127.0.0.1", "localhost", "159.75.92.235"].includes(
+    location.hostname
+  );
+}
+
+function pageMatchesTask(task = {}) {
+  if (!task.qianchuanUrl) return false;
+  try {
+    const current = new URL(location.href);
+    const target = new URL(task.qianchuanUrl);
+    const currentAdId = current.searchParams.get("adId");
+    const targetAdId = target.searchParams.get("adId");
+    return (
+      current.hostname === "qianchuan.jinritemai.com" &&
+      current.hostname === target.hostname &&
+      current.pathname === target.pathname &&
+      Boolean(currentAdId) &&
+      currentAdId === targetAdId
+    );
+  } catch {
+    return false;
+  }
 }
 
 function visibleText(element) {
@@ -74,67 +117,91 @@ function cellText(cell) {
     .trim();
 }
 
-function scoreHeaders(headers) {
-  return headers.reduce((score, header) => {
-    return (
-      score +
-      MATERIAL_HEADER_KEYWORDS.filter((keyword) => header.includes(keyword))
-        .length
-    );
-  }, 0);
+function materialRowsFromTable(table) {
+  return Array.from(table.querySelectorAll("tbody tr, tr"))
+    .map((row) => Array.from(row.querySelectorAll("td,th")).map(cellText))
+    .filter((cells) => cells.length >= REQUIRED_COLUMN_COUNT);
 }
 
-function rowsFromTable(table) {
-  const tableRows = Array.from(table.querySelectorAll("tr"));
-  if (tableRows.length < 2) return { headers: [], rows: [] };
-
-  const headerRow = table.querySelector("thead tr") || tableRows[0];
-  const headerCells = Array.from(headerRow.querySelectorAll("th,td")).map(
-    cellText
-  );
-  if (scoreHeaders(headerCells) < 2) return { headers: headerCells, rows: [] };
-
-  const bodyRows = table.querySelectorAll("tbody tr").length
-    ? Array.from(table.querySelectorAll("tbody tr"))
-    : tableRows.slice(1);
-  const rows = bodyRows
-    .map((row) => {
-      const cells = Array.from(row.querySelectorAll("td,th")).map(cellText);
-      return headerCells.reduce((record, header, index) => {
-        record[header] = cells[index] || "";
-        return record;
-      }, {});
-    })
-    .filter((record) =>
-      Object.values(record).some((value) => String(value).trim() !== "")
-    );
-
-  return { headers: headerCells, rows };
+function splitMaterialInfo(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  const match = text.match(/素材\s*ID[:：]\s*([0-9A-Za-z_-]+)/i);
+  if (!match) return null;
+  return {
+    materialId: match[1],
+    title: text.slice(0, match.index).trim(),
+  };
 }
 
-function collectMaterialTables() {
-  return Array.from(document.querySelectorAll("table"))
-    .map((table) => {
-      const result = rowsFromTable(table);
+function valueAt(cells, key) {
+  return cells[MATERIAL_COLUMNS[key]] || "";
+}
+
+function recordFromMaterialCells(cells, tabType) {
+  const material = splitMaterialInfo(valueAt(cells, "materialInfo"));
+  if (!material) return null;
+
+  return {
+    tabType,
+    materialId: material.materialId,
+    title: material.title,
+    reviewStatus: valueAt(cells, "reviewStatus"),
+    materialSuggestion: valueAt(cells, "materialSuggestion"),
+    tags: valueAt(cells, "tags"),
+    legacyVideoData: valueAt(cells, "legacyVideoData"),
+    chaseStatus: valueAt(cells, "chaseStatus"),
+    videoType: valueAt(cells, "videoType"),
+    createdAt: valueAt(cells, "createdAt"),
+    impressions: valueAt(cells, "impressions"),
+    clicks: valueAt(cells, "clicks"),
+    clickRate: valueAt(cells, "clickRate"),
+    conversionRate: valueAt(cells, "conversionRate"),
+    orders: valueAt(cells, "orders"),
+    revenue: valueAt(cells, "revenue"),
+    revenueShare: valueAt(cells, "revenueShare"),
+    spend: valueAt(cells, "spend"),
+    spendShare: valueAt(cells, "spendShare"),
+    cpm: valueAt(cells, "cpm"),
+    payRoi: valueAt(cells, "payRoi"),
+    averageOrderValue: valueAt(cells, "averageOrderValue"),
+    costPerOrder: valueAt(cells, "costPerOrder"),
+    thousandImpressionRevenue: valueAt(cells, "thousandImpressionRevenue"),
+    thousandImpressionOrders: valueAt(cells, "thousandImpressionOrders"),
+    netRoi: valueAt(cells, "netRoi"),
+    oneHourRefundRate: valueAt(cells, "oneHourRefundRate"),
+    rawCells: cells,
+  };
+}
+
+function collectMaterialRecords(tabType) {
+  const tables = Array.from(document.querySelectorAll("table"));
+  const candidates = tables
+    .map((table, tableIndex) => {
+      const cellsRows = materialRowsFromTable(table);
+      const records = cellsRows
+        .map((cells) => recordFromMaterialCells(cells, tabType))
+        .filter(Boolean);
       return {
-        ...result,
-        score: scoreHeaders(result.headers),
+        tableIndex,
+        records,
+        rowCount: cellsRows.length,
+        maxColumnCount: cellsRows.reduce(
+          (max, cells) => Math.max(max, cells.length),
+          0
+        ),
       };
     })
-    .filter((table) => table.rows.length);
-}
-
-function collectBestMaterialTable() {
-  const tables = collectMaterialTables();
-  const best = tables.sort(
-    (left, right) =>
-      right.score - left.score || right.rows.length - left.rows.length
+    .filter((candidate) => candidate.records.length);
+  const best = candidates.sort(
+    (left, right) => right.records.length - left.records.length
   )[0];
   return {
-    records: best?.rows || [],
+    records: best?.records || [],
     meta: {
-      tableCount: document.querySelectorAll("table").length,
-      headers: best?.headers || [],
+      tableCount: tables.length,
+      tableIndex: best?.tableIndex ?? null,
+      rowCount: best?.rowCount || 0,
+      maxColumnCount: best?.maxColumnCount || 0,
       pageTextPreview: visibleText(document.body).slice(0, 500),
     },
   };
@@ -191,26 +258,28 @@ async function clickByText(labels) {
   return true;
 }
 
-async function waitForRecords() {
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const result = collectBestMaterialTable();
+async function waitForRecords(tabType) {
+  let latest = collectMaterialRecords(tabType);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const result = collectMaterialRecords(tabType);
+    latest = result;
     if (result.records.length) return result;
     await wait(500);
   }
-  return collectBestMaterialTable();
+  return latest;
 }
 
-async function sortCurrentTableBySpendDesc() {
-  let result = await waitForRecords();
+async function sortCurrentTableBySpendDesc(tabType) {
+  let result = await waitForRecords(tabType);
   if (isSpendDescending(result.records)) return result;
 
-  const clicked = await clickByText(["消耗", "千川消耗"]);
+  const clicked = await clickByText(["整体消耗", "消耗", "千川消耗"]);
   if (!clicked) return result;
-  result = await waitForRecords();
+  result = await waitForRecords(tabType);
   if (isSpendDescending(result.records)) return result;
 
-  await clickByText(["消耗", "千川消耗"]);
-  return waitForRecords();
+  await clickByText(["整体消耗", "消耗", "千川消耗"]);
+  return waitForRecords(tabType);
 }
 
 function ensureStatusPanel() {
@@ -249,17 +318,20 @@ async function captureTab(tabType) {
   await clickByText(["素材"]);
   await clickByText(labels);
   setStatus(`正在按消耗排序并读取${labels[0]}第一页...`);
-  const table = await sortCurrentTableBySpendDesc();
+  const table = await sortCurrentTableBySpendDesc(tabType);
+  const records = sortBySpend(table.records);
   return {
     tabType,
-    records: sortBySpend(table.records),
+    records,
     rawPayload: {
       pageUrl: location.href,
       pageTitle: document.title,
       tabType,
-      headers: table.meta.headers,
       tableCount: table.meta.tableCount,
-      recordCount: table.records.length,
+      tableIndex: table.meta.tableIndex,
+      rowCount: table.meta.rowCount,
+      maxColumnCount: table.meta.maxColumnCount,
+      recordCount: records.length,
       capturedAt: new Date().toISOString(),
       pageScope: "first_page",
       sortBy: "spend_desc",
@@ -277,6 +349,7 @@ async function runPendingCapture() {
   });
   const task = response.task;
   if (!task?.token) return;
+  if (!pageMatchesTask(task)) return;
 
   try {
     const sheet = task.sheet || {};
@@ -312,8 +385,13 @@ async function runPendingCapture() {
     const batchCount = uploadResponse.data?.batches?.length || capturedTabs.length;
     setStatus(`上传成功：${batchCount} 个素材区域已保存。`, "success");
   } catch (error) {
-    setStatus(error.message || "素材抓取失败", "error");
-    autoCaptureStarted = false;
+    await sendRuntimeMessage({ type: "QIANCHUAN_CLEAR_PENDING_TASK" }).catch(
+      () => {}
+    );
+    setStatus(
+      `${error.message || "素材抓取失败"}。已停止本次任务，请回系统重新发起。`,
+      "error"
+    );
   }
 }
 
@@ -347,12 +425,12 @@ function installWorkbenchBridge() {
   });
 }
 
-function collectFromTables() {
-  const records = collectMaterialTables().flatMap((table) => table.rows);
+function collectFromTables(tabType = "video") {
+  const result = collectMaterialRecords(tabType);
   return {
-    records,
+    records: sortBySpend(result.records),
     meta: {
-      tableCount: document.querySelectorAll("table").length,
+      ...result.meta,
       pageTextPreview: visibleText(document.body).slice(0, 500),
     },
   };
@@ -362,10 +440,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== "QIANCHUAN_COLLECT_MATERIALS") return false;
 
   try {
-    const result = collectFromTables();
+    const tabType = message.tabType || "video";
+    const result = collectFromTables(tabType);
     sendResponse({
       ok: true,
-      tabType: message.tabType || "video",
+      tabType,
       records: sortBySpend(result.records),
       meta: result.meta,
     });
@@ -382,6 +461,6 @@ if (isWorkbenchPage()) {
   installWorkbenchBridge();
 }
 
-if (isQianchuanPage()) {
+if (isQianchuanCapturePage()) {
   wait(1600).then(runPendingCapture);
 }

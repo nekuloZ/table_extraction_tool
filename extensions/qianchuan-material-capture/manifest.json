@@ -6,7 +6,6 @@
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://qianchuan.jinritemai.com/*",
-    "https://*.jinritemai.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*",
     "http://159.75.92.235/*"
@@ -22,7 +21,6 @@
     {
       "matches": [
         "https://qianchuan.jinritemai.com/*",
-        "https://*.jinritemai.com/*",
         "http://127.0.0.1/*",
         "http://localhost/*",
         "http://159.75.92.235/*"

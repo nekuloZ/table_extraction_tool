@@ -35,7 +35,8 @@ function createMemoryRepository() {
       id: 1,
       room_name: "吹风机直播间",
       account_name: "小号",
-      qianchuan_url: "https://qianchuan.jinritemai.com/uni-prom/detail/demo",
+      qianchuan_url:
+        "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
       updated_at: "2026-06-29T08:00:00.000Z",
     },
   ];
@@ -182,8 +183,14 @@ function createMemoryRepository() {
           conversion_rate: item.conversionRate,
           orders: item.orders,
           revenue: item.revenue,
+          revenue_share: item.revenueShare,
           spend: item.spend,
+          spend_share: item.spendShare,
           pay_roi: item.payRoi,
+          average_order_value: item.averageOrderValue,
+          cost_per_order: item.costPerOrder,
+          thousand_impression_revenue: item.thousandImpressionRevenue,
+          thousand_impression_orders: item.thousandImpressionOrders,
           net_roi: item.netRoi,
           one_hour_refund_rate: item.oneHourRefundRate,
           raw_row: item.rawRow,
@@ -214,6 +221,41 @@ test("千川素材 CSV 可以标准化成系统字段", () => {
   assert.equal(records[0].revenue, 1076);
   assert.equal(records[0].spend, 138.16);
   assert.equal(records[0].oneHourRefundRate, 100);
+});
+
+test("千川素材接收插件按固定列位抽取后的标准字段", () => {
+  const records = normalizeMaterialRecords(
+    [
+      {
+        materialId: "7645249397158756404",
+        title:
+          "黄再挑水了！这无线水泵油不要电不要油，去水里就抽 双倍续航超大电...",
+        impressions: "18,064",
+        clicks: "5,553",
+        revenueShare: "12.50%",
+        spend: "142.87",
+        spendShare: "8.21%",
+        averageOrderValue: "538.00",
+        costPerOrder: "71.44",
+        thousandImpressionRevenue: "59.57",
+        thousandImpressionOrders: "0.11",
+      },
+    ],
+    { tabType: "video" }
+  );
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].materialId, "7645249397158756404");
+  assert.match(records[0].title, /黄再挑水了/);
+  assert.equal(records[0].impressions, 18064);
+  assert.equal(records[0].clicks, 5553);
+  assert.equal(records[0].revenueShare, 12.5);
+  assert.equal(records[0].spend, 142.87);
+  assert.equal(records[0].spendShare, 8.21);
+  assert.equal(records[0].averageOrderValue, 538);
+  assert.equal(records[0].costPerOrder, 71.44);
+  assert.equal(records[0].thousandImpressionRevenue, 59.57);
+  assert.equal(records[0].thousandImpressionOrders, 0.11);
 });
 
 test("千川素材任务列表会先同步当天千川数据单", async () => {
@@ -248,7 +290,7 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   });
   assert.equal(
     task.qianchuanUrl,
-    "https://qianchuan.jinritemai.com/uni-prom/detail/demo"
+    "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860"
   );
   const result = await service.uploadByToken(task.token, {
     tabType: "video",
@@ -260,7 +302,13 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
         点击: "145",
         成交订单: "2",
         成交金额: "1,076.00",
+        成交金额占比: "18.50%",
         消耗: "138.16",
+        消耗占比: "12.35%",
+        客单价: "538.00",
+        成交订单成本: "69.08",
+        千次展现成交金额: "295.52",
+        千次展现成交订单: "0.55",
       },
     ],
   });
@@ -269,6 +317,12 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(result.batches[0].summary.totalItems, 1);
   assert.equal(result.batches[0].summary.totalRevenue, 1076);
   assert.equal(repository.items[0].material_id, "7644889236895678498");
+  assert.equal(repository.items[0].revenue_share, 18.5);
+  assert.equal(repository.items[0].spend_share, 12.35);
+  assert.equal(repository.items[0].average_order_value, 538);
+  assert.equal(repository.items[0].cost_per_order, 69.08);
+  assert.equal(repository.items[0].thousand_impression_revenue, 295.52);
+  assert.equal(repository.items[0].thousand_impression_orders, 0.55);
 
   await service.uploadByToken(task.token, {
     tabType: "live_room",
@@ -335,7 +389,8 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
     .send({
       roomName: "吹风机直播间",
       accountName: "小号",
-      qianchuanUrl: "https://qianchuan.jinritemai.com/uni-prom/detail/demo",
+      qianchuanUrl:
+        "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
     })
     .expect(200);
   await request(app)
@@ -359,4 +414,40 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
     "import",
     "upload",
   ]);
+});
+
+test("千川账号链接只接受带 adId 的千川推广详情页", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await assert.rejects(
+    () =>
+      service.saveMaterialLink({
+        roomName: "水泵直播间",
+        accountName: "大号",
+        qianchuanUrl: "https://fxg.jinritemai.com/",
+      }),
+    /qianchuan\.jinritemai\.com\/uni-prom\/detail/
+  );
+  await assert.rejects(
+    () =>
+      service.saveMaterialLink({
+        roomName: "水泵直播间",
+        accountName: "大号",
+        qianchuanUrl: "https://qianchuan.jinritemai.com/uni-prom/detail",
+      }),
+    /adId/
+  );
+
+  const saved = await service.saveMaterialLink({
+    roomName: "水泵直播间",
+    accountName: "大号",
+    qianchuanUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
+  });
+  assert.equal(saved.roomName, "水泵直播间");
+  assert.match(saved.qianchuanUrl, /adId=1862258135453860/);
 });

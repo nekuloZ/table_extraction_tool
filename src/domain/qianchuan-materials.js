@@ -7,8 +7,26 @@ const FIELD_ALIASES = {
   conversionRate: ["conversionRate", "conversion_rate", "转化率"],
   orders: ["orders", "成交订单", "成交订单数", "成交"],
   revenue: ["revenue", "成交金额", "支付金额", "GMV"],
+  revenueShare: ["revenueShare", "revenue_share", "成交金额占比"],
   spend: ["spend", "消耗", "千川消耗"],
+  spendShare: ["spendShare", "spend_share", "消耗占比"],
   payRoi: ["payRoi", "pay_roi", "支付ROI", "支付 ROI", "ROI"],
+  averageOrderValue: [
+    "averageOrderValue",
+    "average_order_value",
+    "客单价",
+  ],
+  costPerOrder: ["costPerOrder", "cost_per_order", "成交订单成本"],
+  thousandImpressionRevenue: [
+    "thousandImpressionRevenue",
+    "thousand_impression_revenue",
+    "千次展现成交金额",
+  ],
+  thousandImpressionOrders: [
+    "thousandImpressionOrders",
+    "thousand_impression_orders",
+    "千次展现成交订单",
+  ],
   netRoi: ["netRoi", "net_roi", "净成交ROI", "净成交 ROI"],
   oneHourRefundRate: [
     "oneHourRefundRate",
@@ -72,8 +90,24 @@ function normalizeMaterialRecord(record, options = {}) {
     ),
     orders: parseNumberLike(pickValue(record, FIELD_ALIASES.orders)),
     revenue: parseNumberLike(pickValue(record, FIELD_ALIASES.revenue)),
+    revenueShare: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.revenueShare)
+    ),
     spend: parseNumberLike(pickValue(record, FIELD_ALIASES.spend)),
+    spendShare: parseNumberLike(pickValue(record, FIELD_ALIASES.spendShare)),
     payRoi: parseNumberLike(pickValue(record, FIELD_ALIASES.payRoi)),
+    averageOrderValue: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.averageOrderValue)
+    ),
+    costPerOrder: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.costPerOrder)
+    ),
+    thousandImpressionRevenue: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.thousandImpressionRevenue)
+    ),
+    thousandImpressionOrders: parseNumberLike(
+      pickValue(record, FIELD_ALIASES.thousandImpressionOrders)
+    ),
     netRoi: parseNumberLike(pickValue(record, FIELD_ALIASES.netRoi)),
     oneHourRefundRate: parseNumberLike(
       pickValue(record, FIELD_ALIASES.oneHourRefundRate)

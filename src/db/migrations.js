@@ -479,13 +479,43 @@ const MIGRATIONS = [
       conversion_rate NUMERIC(10, 4),
       orders INTEGER,
       revenue NUMERIC(14, 2),
+      revenue_share NUMERIC(10, 4),
       spend NUMERIC(14, 2),
+      spend_share NUMERIC(10, 4),
       pay_roi NUMERIC(12, 4),
+      average_order_value NUMERIC(14, 2),
+      cost_per_order NUMERIC(14, 2),
+      thousand_impression_revenue NUMERIC(14, 2),
+      thousand_impression_orders NUMERIC(14, 4),
       net_roi NUMERIC(12, 4),
       one_hour_refund_rate NUMERIC(10, 4),
       raw_row JSONB NOT NULL DEFAULT '{}'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD COLUMN IF NOT EXISTS revenue_share NUMERIC(10, 4)
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD COLUMN IF NOT EXISTS spend_share NUMERIC(10, 4)
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD COLUMN IF NOT EXISTS average_order_value NUMERIC(14, 2)
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD COLUMN IF NOT EXISTS cost_per_order NUMERIC(14, 2)
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD COLUMN IF NOT EXISTS thousand_impression_revenue NUMERIC(14, 2)
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD COLUMN IF NOT EXISTS thousand_impression_orders NUMERIC(14, 4)
   `,
   `
     CREATE INDEX IF NOT EXISTS qianchuan_material_items_batch_idx
