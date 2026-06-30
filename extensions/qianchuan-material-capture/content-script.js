@@ -4,34 +4,55 @@ const TAB_LABELS = {
 };
 
 const MATERIAL_COLUMNS = {
-  materialInfo: 1,
-  reviewStatus: 3,
-  materialSuggestion: 4,
-  tags: 5,
-  legacyVideoData: 6,
-  chaseStatus: 7,
-  videoType: 8,
-  createdAt: 9,
-  impressions: 10,
-  clicks: 11,
-  clickRate: 12,
-  conversionRate: 13,
-  orders: 14,
-  revenue: 15,
-  revenueShare: 16,
-  spend: 17,
-  spendShare: 18,
-  cpm: 19,
-  payRoi: 20,
-  averageOrderValue: 21,
-  costPerOrder: 22,
-  thousandImpressionRevenue: 23,
-  thousandImpressionOrders: 24,
-  netRoi: 30,
-  oneHourRefundRate: 35,
+  video: {
+    materialInfo: 1,
+    reviewStatus: 3,
+    materialSuggestion: 4,
+    tags: 5,
+    legacyVideoData: 6,
+    chaseStatus: 7,
+    videoType: 8,
+    createdAt: 9,
+    impressions: 10,
+    clicks: 11,
+    clickRate: 12,
+    conversionRate: 13,
+    orders: 14,
+    revenue: 15,
+    revenueShare: 16,
+    spend: 17,
+    spendShare: 18,
+    cpm: 19,
+    payRoi: 20,
+    averageOrderValue: 21,
+    costPerOrder: 22,
+    thousandImpressionRevenue: 23,
+    thousandImpressionOrders: 24,
+    netRoi: 30,
+    oneHourRefundRate: 35,
+  },
+  live_room: {
+    materialInfo: 1,
+    impressions: 3,
+    clicks: 4,
+    clickRate: 5,
+    conversionRate: 6,
+    orders: 7,
+    revenue: 8,
+    revenueShare: 9,
+    spend: 10,
+    spendShare: 11,
+    payRoi: 13,
+    averageOrderValue: 14,
+    costPerOrder: 15,
+    thousandImpressionRevenue: 16,
+    thousandImpressionOrders: 17,
+    netRoi: 23,
+    oneHourRefundRate: 28,
+  },
 };
 
-const REQUIRED_COLUMN_COUNT = MATERIAL_COLUMNS.spend + 1;
+const DEFAULT_MATERIAL_COLUMNS = MATERIAL_COLUMNS.video;
 
 let captureRunning = false;
 let lastCompletedTaskId = null;
@@ -112,10 +133,21 @@ function cellText(cell) {
     .trim();
 }
 
-function materialRowsFromTable(table) {
+function columnsForTab(tabType) {
+  return MATERIAL_COLUMNS[tabType] || DEFAULT_MATERIAL_COLUMNS;
+}
+
+function materialInfoIndex(cells, columns) {
+  const fixed = Number(columns.materialInfo);
+  if (splitMaterialInfo(cells[fixed])) return fixed;
+  return cells.findIndex((cell) => Boolean(splitMaterialInfo(cell)));
+}
+
+function materialRowsFromTable(table, tabType) {
+  const columns = columnsForTab(tabType);
   return Array.from(table.querySelectorAll("tbody tr, tr"))
     .map((row) => Array.from(row.querySelectorAll("td,th")).map(cellText))
-    .filter((cells) => cells.length >= REQUIRED_COLUMN_COUNT);
+    .filter((cells) => materialInfoIndex(cells, columns) >= 0);
 }
 
 function splitMaterialInfo(value) {
@@ -128,42 +160,59 @@ function splitMaterialInfo(value) {
   };
 }
 
-function valueAt(cells, key) {
-  return cells[MATERIAL_COLUMNS[key]] || "";
+function valueAt(cells, key, columns, offset = 0) {
+  const index = columns[key];
+  if (!Number.isFinite(index)) return "";
+  return cells[index + offset] || "";
 }
 
 function recordFromMaterialCells(cells, tabType) {
-  const material = splitMaterialInfo(valueAt(cells, "materialInfo"));
+  const columns = columnsForTab(tabType);
+  const infoIndex = materialInfoIndex(cells, columns);
+  if (infoIndex < 0) return null;
+
+  const material = splitMaterialInfo(cells[infoIndex]);
   if (!material) return null;
+  const offset = infoIndex - Number(columns.materialInfo || 0);
 
   return {
     tabType,
     materialId: material.materialId,
     title: material.title,
-    reviewStatus: valueAt(cells, "reviewStatus"),
-    materialSuggestion: valueAt(cells, "materialSuggestion"),
-    tags: valueAt(cells, "tags"),
-    legacyVideoData: valueAt(cells, "legacyVideoData"),
-    chaseStatus: valueAt(cells, "chaseStatus"),
-    videoType: valueAt(cells, "videoType"),
-    createdAt: valueAt(cells, "createdAt"),
-    impressions: valueAt(cells, "impressions"),
-    clicks: valueAt(cells, "clicks"),
-    clickRate: valueAt(cells, "clickRate"),
-    conversionRate: valueAt(cells, "conversionRate"),
-    orders: valueAt(cells, "orders"),
-    revenue: valueAt(cells, "revenue"),
-    revenueShare: valueAt(cells, "revenueShare"),
-    spend: valueAt(cells, "spend"),
-    spendShare: valueAt(cells, "spendShare"),
-    cpm: valueAt(cells, "cpm"),
-    payRoi: valueAt(cells, "payRoi"),
-    averageOrderValue: valueAt(cells, "averageOrderValue"),
-    costPerOrder: valueAt(cells, "costPerOrder"),
-    thousandImpressionRevenue: valueAt(cells, "thousandImpressionRevenue"),
-    thousandImpressionOrders: valueAt(cells, "thousandImpressionOrders"),
-    netRoi: valueAt(cells, "netRoi"),
-    oneHourRefundRate: valueAt(cells, "oneHourRefundRate"),
+    reviewStatus: valueAt(cells, "reviewStatus", columns, offset),
+    materialSuggestion: valueAt(cells, "materialSuggestion", columns, offset),
+    tags: valueAt(cells, "tags", columns, offset),
+    legacyVideoData: valueAt(cells, "legacyVideoData", columns, offset),
+    chaseStatus: valueAt(cells, "chaseStatus", columns, offset),
+    videoType: valueAt(cells, "videoType", columns, offset),
+    createdAt: valueAt(cells, "createdAt", columns, offset),
+    impressions: valueAt(cells, "impressions", columns, offset),
+    clicks: valueAt(cells, "clicks", columns, offset),
+    clickRate: valueAt(cells, "clickRate", columns, offset),
+    conversionRate: valueAt(cells, "conversionRate", columns, offset),
+    orders: valueAt(cells, "orders", columns, offset),
+    revenue: valueAt(cells, "revenue", columns, offset),
+    revenueShare: valueAt(cells, "revenueShare", columns, offset),
+    spend: valueAt(cells, "spend", columns, offset),
+    spendShare: valueAt(cells, "spendShare", columns, offset),
+    cpm: valueAt(cells, "cpm", columns, offset),
+    payRoi: valueAt(cells, "payRoi", columns, offset),
+    averageOrderValue: valueAt(cells, "averageOrderValue", columns, offset),
+    costPerOrder: valueAt(cells, "costPerOrder", columns, offset),
+    thousandImpressionRevenue: valueAt(
+      cells,
+      "thousandImpressionRevenue",
+      columns,
+      offset
+    ),
+    thousandImpressionOrders: valueAt(
+      cells,
+      "thousandImpressionOrders",
+      columns,
+      offset
+    ),
+    netRoi: valueAt(cells, "netRoi", columns, offset),
+    oneHourRefundRate: valueAt(cells, "oneHourRefundRate", columns, offset),
     rawCells: cells,
   };
 }
@@ -172,7 +221,7 @@ function collectMaterialRecords(tabType) {
   const tables = Array.from(document.querySelectorAll("table"));
   const candidates = tables
     .map((table, tableIndex) => {
-      const cellsRows = materialRowsFromTable(table);
+      const cellsRows = materialRowsFromTable(table, tabType);
       const records = cellsRows
         .map((cells) => recordFromMaterialCells(cells, tabType))
         .filter(Boolean);
