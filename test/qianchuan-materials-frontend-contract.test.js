@@ -252,7 +252,7 @@ test("千川素材插件只在千川推广详情页自动触发", () => {
   assert.doesNotMatch(manifest, /\*\.jinritemai\.com/);
 });
 
-test("千川素材插件提供采集实验模式并按 1 小时间隔上报实验日志", () => {
+test("千川素材插件提供采集实验模式并按自然整点上报实验日志", () => {
   const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
   const background = fs.readFileSync(extensionBackgroundFile, "utf8");
   const popup = fs.readFileSync(extensionPopupFile, "utf8");
@@ -264,15 +264,23 @@ test("千川素材插件提供采集实验模式并按 1 小时间隔上报实�
   assert.match(contentScript, /CAPTURE_LAB_START/);
   assert.match(contentScript, /CAPTURE_LAB_STOP/);
   assert.match(contentScript, /AUTO_CAPTURE_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000/);
+  assert.match(contentScript, /nextAlignedCaptureDelay/);
+  assert.match(contentScript, /labStartTimer\s*=\s*window\.setTimeout/);
+  assert.match(contentScript, /labIntervalTimer\s*=\s*window\.setInterval\(runScheduledCapture,\s*intervalMs\)/);
+  assert.match(contentScript, /clearCaptureLabTimers/);
+  assert.match(contentScript, /triggerType:\s*"scheduled"/);
+  assert.doesNotMatch(contentScript, /triggerType:\s*"initial"/);
   assert.match(contentScript, /tab_capture_partial/);
   assert.match(contentScript, /runStatus\s*=\s*totalRecords\s*>\s*0\s*\?\s*"succeeded"\s*:\s*"failed"/);
   assert.match(contentScript, /\$\{tabLabel\}没有识别到素材表格/);
   assert.match(popupScript, /intervalMs:\s*labIntervalMs\(\)/);
   assert.match(background, /\/api\/capture-lab\/runs/);
   assert.match(popup, /采集实验模式/);
+  assert.match(popup, /按自然整点触发/);
   assert.match(popup, /实验抓一次/);
   assert.match(popup, /开始定时实验/);
   assert.match(popup, /value="60"/);
+  assert.match(popupScript, /按自然整点抓取/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);
 });

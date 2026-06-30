@@ -59,11 +59,33 @@ const DEFAULT_MATERIAL_COLUMNS = MATERIAL_COLUMNS.video;
 
 let captureRunning = false;
 let lastCompletedTaskId = null;
-let labTimer = null;
+let labStartTimer = null;
+let labIntervalTimer = null;
 let labRunning = false;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function nextAlignedCaptureDelay(intervalMs, nowMs = Date.now()) {
+  const safeIntervalMs = Math.max(60 * 1000, Number(intervalMs || 0));
+  const remainder = nowMs % safeIntervalMs;
+  return remainder === 0 ? 0 : safeIntervalMs - remainder;
+}
+
+function formatClockTime(date) {
+  return date.toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function clearCaptureLabTimers() {
+  if (labStartTimer) window.clearTimeout(labStartTimer);
+  if (labIntervalTimer) window.clearInterval(labIntervalTimer);
+  labStartTimer = null;
+  labIntervalTimer = null;
 }
 
 function sendRuntimeMessage(message) {
@@ -865,27 +887,35 @@ async function startCaptureLab(input = {}) {
     60 * 1000,
     Number(input.intervalMs || AUTO_CAPTURE_INTERVAL_MS)
   );
-  if (labTimer) window.clearInterval(labTimer);
-  setStatus(`采集实验已启动，间隔 ${Math.round(intervalMs / 60000)} 分钟。`);
-  await runCaptureLab({
-    triggerType: "initial",
-    intervalMs,
-    tabs: input.tabs || ["live_room", "video"],
-  });
-  labTimer = window.setInterval(() => {
+  const tabs = input.tabs || ["live_room", "video"];
+  clearCaptureLabTimers();
+  const delayMs = nextAlignedCaptureDelay(intervalMs);
+  const firstRunAt = new Date(Date.now() + delayMs);
+
+  setStatus(
+    `采集实验已启动，将在 ${formatClockTime(firstRunAt)} 整点抓取，之后每 ${Math.round(
+      intervalMs / 60000
+    )} 分钟一次。`
+  );
+
+  const runScheduledCapture = () =>
     runCaptureLab({
       triggerType: "scheduled",
       intervalMs,
-      tabs: input.tabs || ["live_room", "video"],
+      tabs,
     }).catch((error) => {
       setStatus(error.message || "定时实验抓取失败", "error");
     });
-  }, intervalMs);
+
+  labStartTimer = window.setTimeout(() => {
+    labStartTimer = null;
+    runScheduledCapture();
+    labIntervalTimer = window.setInterval(runScheduledCapture, intervalMs);
+  }, delayMs);
 }
 
 function stopCaptureLab() {
-  if (labTimer) window.clearInterval(labTimer);
-  labTimer = null;
+  clearCaptureLabTimers();
   setStatus("采集实验已停止。", "success");
 }
 

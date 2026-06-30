@@ -181,7 +181,7 @@ labStartButton.addEventListener("click", async () => {
         tabs: ["live_room", "video"],
       },
     });
-    setStatus("定时实验已启动。保持当前千川页面打开即可。", "success");
+    setStatus("定时实验已启动，将按自然整点抓取。保持当前千川页面打开即可。", "success");
   } catch (error) {
     setStatus(error.message || "启动定时实验失败", "error");
   } finally {
