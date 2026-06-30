@@ -174,14 +174,17 @@ labStartButton.addEventListener("click", async () => {
   labStartButton.disabled = true;
   setStatus("正在启动定时采集实验...");
   try {
-    await sendActiveTabMessage({
+    const tab = await getActiveTab();
+    await sendRuntimeMessage({
       type: "CAPTURE_LAB_START",
       payload: {
         intervalMs: labIntervalMs(),
         tabs: ["live_room", "video"],
+        pageUrl: tab.url,
+        pageTitle: tab.title,
       },
     });
-    setStatus("定时实验已启动，将按自然整点抓取。保持当前千川页面打开即可。", "success");
+    setStatus("定时实验已启动，插件后台会按自然整点抓取。保持千川页面打开即可。", "success");
   } catch (error) {
     setStatus(error.message || "启动定时实验失败", "error");
   } finally {
@@ -193,7 +196,7 @@ labStopButton.addEventListener("click", async () => {
   labStopButton.disabled = true;
   setStatus("正在停止定时采集实验...");
   try {
-    await sendActiveTabMessage({ type: "CAPTURE_LAB_STOP" });
+    await sendRuntimeMessage({ type: "CAPTURE_LAB_STOP" });
     setStatus("定时实验已停止。", "success");
   } catch (error) {
     setStatus(error.message || "停止实验失败", "error");

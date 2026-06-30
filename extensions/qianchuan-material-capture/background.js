@@ -1,11 +1,19 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 const EXECUTOR_KEY = "captureExecutor";
 const ACTIVE_TASK_KEY = "activeCaptureTask";
+const CAPTURE_LAB_CONFIG_KEY = "captureLabSchedule";
+const CAPTURE_LAB_ALARM_NAME = "capture-lab-scheduled-run";
+const DEFAULT_CAPTURE_LAB_INTERVAL_MS = 60 * 60 * 1000;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.sync.set({
     baseUrl: DEFAULT_BASE_URL,
   });
+  restoreCaptureLabAlarm();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  restoreCaptureLabAlarm();
 });
 
 function normalizeBaseUrl(value) {
@@ -41,6 +49,78 @@ async function saveActiveTask(task) {
 
 async function clearActiveTask() {
   await chrome.storage.local.remove([ACTIVE_TASK_KEY]);
+}
+
+async function getCaptureLabConfig() {
+  const result = await chrome.storage.local.get([CAPTURE_LAB_CONFIG_KEY]);
+  return result[CAPTURE_LAB_CONFIG_KEY] || null;
+}
+
+async function saveCaptureLabConfig(config) {
+  await chrome.storage.local.set({ [CAPTURE_LAB_CONFIG_KEY]: config });
+}
+
+async function clearCaptureLabConfig() {
+  await chrome.storage.local.remove([CAPTURE_LAB_CONFIG_KEY]);
+}
+
+function nextAlignedCaptureDelay(intervalMs, nowMs = Date.now()) {
+  const safeIntervalMs = Math.max(60 * 1000, Number(intervalMs || 0));
+  const remainder = nowMs % safeIntervalMs;
+  return remainder === 0 ? 0 : safeIntervalMs - remainder;
+}
+
+function isQianchuanCaptureUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.hostname === "qianchuan.jinritemai.com" &&
+      url.pathname.startsWith("/uni-prom/detail")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sameQianchuanTaskUrl(left, right) {
+  try {
+    const current = new URL(left);
+    const target = new URL(right);
+    const currentAdId = current.searchParams.get("adId");
+    const targetAdId = target.searchParams.get("adId");
+    return (
+      current.hostname === target.hostname &&
+      current.pathname === target.pathname &&
+      Boolean(currentAdId) &&
+      currentAdId === targetAdId
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function queryTabs(query) {
+  return chrome.tabs.query(query);
+}
+
+async function activeTab() {
+  const [tab] = await queryTabs({ active: true, currentWindow: true });
+  return tab || null;
+}
+
+async function findCaptureLabTab(config = {}) {
+  const tabs = await queryTabs({
+    url: "https://qianchuan.jinritemai.com/uni-prom/detail*",
+  });
+  if (!tabs.length) return null;
+  if (config.pageUrl) {
+    return (
+      tabs.find((tab) => sameQianchuanTaskUrl(tab.url, config.pageUrl)) ||
+      tabs.find((tab) => tab.url === config.pageUrl) ||
+      tabs[0]
+    );
+  }
+  return tabs[0];
 }
 
 async function requestJson(path, { method = "GET", body } = {}) {
@@ -164,6 +244,147 @@ async function uploadLabRun(input = {}) {
   });
 }
 
+async function uploadCaptureLabFailure(config, errorCode, errorMessage) {
+  const now = new Date().toISOString();
+  const tabs =
+    Array.isArray(config?.tabs) && config.tabs.length
+      ? config.tabs
+      : ["live_room", "video"];
+  await uploadLabRun({
+    pageUrl:
+      config?.pageUrl || "https://qianchuan.jinritemai.com/uni-prom/detail",
+    pageTitle: config?.pageTitle || "",
+    triggerType: "scheduled",
+    intervalMs: config?.intervalMs || DEFAULT_CAPTURE_LAB_INTERVAL_MS,
+    status: "failed",
+    startedAt: now,
+    finishedAt: now,
+    durationMs: 1,
+    tabs: tabs.map((tabType) => ({
+      tabType,
+      status: "failed",
+      recordCount: 0,
+      fieldCompleteness: 0,
+      errorMessage,
+    })),
+    errorCode,
+    errorMessage,
+    rawPayload: {
+      uploadedBy: "qianchuan-material-capture-extension-background",
+      mode: "capture_lab",
+      reason: errorCode,
+      configuredPageUrl: config?.pageUrl || "",
+    },
+  });
+}
+
+async function sendTabMessage(tabId, message) {
+  return chrome.tabs.sendMessage(tabId, message);
+}
+
+async function runScheduledCaptureLab() {
+  const config = await getCaptureLabConfig();
+  if (!config?.enabled) return null;
+  const tab = await findCaptureLabTab(config);
+  if (!tab?.id) {
+    await uploadCaptureLabFailure(
+      config,
+      "capture_lab_no_tab",
+      "没有找到已打开的千川推广详情页"
+    );
+    return null;
+  }
+
+  try {
+    const response = await sendTabMessage(tab.id, {
+      type: "CAPTURE_LAB_RUN_SCHEDULED",
+      payload: {
+        intervalMs: config.intervalMs,
+        tabs: config.tabs || ["live_room", "video"],
+      },
+    });
+    if (!response?.ok) {
+      await uploadCaptureLabFailure(
+        {
+          ...config,
+          pageUrl: tab.url || config.pageUrl,
+          pageTitle: tab.title || config.pageTitle,
+        },
+        "capture_lab_tab_failed",
+        response?.error || "千川页面采集脚本执行失败"
+      );
+    }
+    return response;
+  } catch (error) {
+    await uploadCaptureLabFailure(
+      {
+        ...config,
+        pageUrl: tab.url || config.pageUrl,
+        pageTitle: tab.title || config.pageTitle,
+      },
+      "capture_lab_tab_unreachable",
+      error.message || "千川页面采集脚本未响应"
+    );
+    return null;
+  }
+}
+
+async function startCaptureLabSchedule(input = {}) {
+  const tab = await activeTab();
+  const pageUrl = input.pageUrl || tab?.url || "";
+  if (!isQianchuanCaptureUrl(pageUrl)) {
+    throw new Error("请先打开千川推广详情页，再启动定时实验。");
+  }
+  const intervalMs = Math.max(
+    60 * 1000,
+    Number(input.intervalMs || DEFAULT_CAPTURE_LAB_INTERVAL_MS)
+  );
+  const delayMs = nextAlignedCaptureDelay(intervalMs);
+  const nextRunAt = new Date(Date.now() + delayMs).toISOString();
+  const config = {
+    enabled: true,
+    intervalMs,
+    tabs: input.tabs || ["live_room", "video"],
+    pageUrl,
+    pageTitle: input.pageTitle || tab?.title || "",
+    nextRunAt,
+    updatedAt: new Date().toISOString(),
+  };
+  await saveCaptureLabConfig(config);
+  await chrome.alarms.clear(CAPTURE_LAB_ALARM_NAME);
+  chrome.alarms.create(CAPTURE_LAB_ALARM_NAME, {
+    when: Date.now() + delayMs,
+    periodInMinutes: intervalMs / 60000,
+  });
+  return config;
+}
+
+async function stopCaptureLabSchedule() {
+  await chrome.alarms.clear(CAPTURE_LAB_ALARM_NAME);
+  await clearCaptureLabConfig();
+  return { enabled: false };
+}
+
+async function restoreCaptureLabAlarm() {
+  const config = await getCaptureLabConfig();
+  if (!config?.enabled) return null;
+  const intervalMs = Math.max(
+    60 * 1000,
+    Number(config.intervalMs || DEFAULT_CAPTURE_LAB_INTERVAL_MS)
+  );
+  const delayMs = nextAlignedCaptureDelay(intervalMs);
+  chrome.alarms.create(CAPTURE_LAB_ALARM_NAME, {
+    when: Date.now() + delayMs,
+    periodInMinutes: intervalMs / 60000,
+  });
+  return config;
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
+  runScheduledCaptureLab().catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
 
@@ -179,6 +400,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         ok: true,
         executor: await getExecutor(),
         baseUrl: await getBaseUrl(),
+        captureLabSchedule: await getCaptureLabConfig(),
       });
       return;
     }
@@ -211,6 +433,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.type === "CAPTURE_LAB_UPLOAD") {
       sendResponse({ ok: true, data: await uploadLabRun(message.payload || {}) });
+      return;
+    }
+
+    if (message.type === "CAPTURE_LAB_START") {
+      sendResponse({
+        ok: true,
+        data: await startCaptureLabSchedule(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "CAPTURE_LAB_STOP") {
+      sendResponse({ ok: true, data: await stopCaptureLabSchedule() });
       return;
     }
 

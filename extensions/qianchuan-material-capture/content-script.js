@@ -59,33 +59,10 @@ const DEFAULT_MATERIAL_COLUMNS = MATERIAL_COLUMNS.video;
 
 let captureRunning = false;
 let lastCompletedTaskId = null;
-let labStartTimer = null;
-let labIntervalTimer = null;
 let labRunning = false;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function nextAlignedCaptureDelay(intervalMs, nowMs = Date.now()) {
-  const safeIntervalMs = Math.max(60 * 1000, Number(intervalMs || 0));
-  const remainder = nowMs % safeIntervalMs;
-  return remainder === 0 ? 0 : safeIntervalMs - remainder;
-}
-
-function formatClockTime(date) {
-  return date.toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-function clearCaptureLabTimers() {
-  if (labStartTimer) window.clearTimeout(labStartTimer);
-  if (labIntervalTimer) window.clearInterval(labIntervalTimer);
-  labStartTimer = null;
-  labIntervalTimer = null;
 }
 
 function sendRuntimeMessage(message) {
@@ -882,43 +859,6 @@ async function runCaptureLab({
   }
 }
 
-async function startCaptureLab(input = {}) {
-  const intervalMs = Math.max(
-    60 * 1000,
-    Number(input.intervalMs || AUTO_CAPTURE_INTERVAL_MS)
-  );
-  const tabs = input.tabs || ["live_room", "video"];
-  clearCaptureLabTimers();
-  const delayMs = nextAlignedCaptureDelay(intervalMs);
-  const firstRunAt = new Date(Date.now() + delayMs);
-
-  setStatus(
-    `采集实验已启动，将在 ${formatClockTime(firstRunAt)} 整点抓取，之后每 ${Math.round(
-      intervalMs / 60000
-    )} 分钟一次。`
-  );
-
-  const runScheduledCapture = () =>
-    runCaptureLab({
-      triggerType: "scheduled",
-      intervalMs,
-      tabs,
-    }).catch((error) => {
-      setStatus(error.message || "定时实验抓取失败", "error");
-    });
-
-  labStartTimer = window.setTimeout(() => {
-    labStartTimer = null;
-    runScheduledCapture();
-    labIntervalTimer = window.setInterval(runScheduledCapture, intervalMs);
-  }, delayMs);
-}
-
-function stopCaptureLab() {
-  clearCaptureLabTimers();
-  setStatus("采集实验已停止。", "success");
-}
-
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "EXECUTOR_RUN_NOW") {
     runPendingCapture()
@@ -942,18 +882,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === "CAPTURE_LAB_START") {
-    startCaptureLab(message.payload || {})
-      .then(() => sendResponse({ ok: true }))
+  if (message?.type === "CAPTURE_LAB_RUN_SCHEDULED") {
+    runCaptureLab({
+      triggerType: "scheduled",
+      intervalMs: message.payload?.intervalMs || AUTO_CAPTURE_INTERVAL_MS,
+      tabs: message.payload?.tabs || ["live_room", "video"],
+    })
+      .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>
-        sendResponse({ ok: false, error: error.message || "启动实验失败" })
+        sendResponse({ ok: false, error: error.message || "定时实验抓取失败" })
       );
-    return true;
-  }
-
-  if (message?.type === "CAPTURE_LAB_STOP") {
-    stopCaptureLab();
-    sendResponse({ ok: true });
     return true;
   }
 
@@ -978,7 +916,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 if (isQianchuanCapturePage()) {
-  window.setInterval(() => {
+  const sendExecutorHeartbeat = () =>
     sendRuntimeMessage({
       type: "EXECUTOR_HEARTBEAT",
       payload: {
@@ -987,5 +925,6 @@ if (isQianchuanCapturePage()) {
         pageTitle: document.title,
       },
     }).catch(() => {});
-  }, HEARTBEAT_INTERVAL_MS);
+  sendExecutorHeartbeat();
+  window.setInterval(sendExecutorHeartbeat, HEARTBEAT_INTERVAL_MS);
 }

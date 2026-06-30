@@ -3,7 +3,7 @@
   "name": "千川素材数据抓取助手",
   "version": "0.1.0",
   "description": "从巨量千川素材页抓取当前可见表格，并上传到直播运营工作台。",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "tabs"],
   "host_permissions": [
     "https://qianchuan.jinritemai.com/*",
     "http://127.0.0.1/*",
