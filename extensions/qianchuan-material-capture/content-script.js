@@ -229,6 +229,45 @@ function recordFromMaterialCells(cells, tabType) {
   };
 }
 
+function materialRecordScore(record) {
+  const rawText = String(record.rawCells?.[0] || "");
+  const hasUsefulTitle = String(record.title || "").trim().length > 0;
+  const hasMetricText = /整体|展现|点击|成交|消耗|ROI|审核/.test(rawText);
+  const compactness = Math.max(0, 300 - rawText.length) / 300;
+  return (hasUsefulTitle ? 100 : 0) + (hasMetricText ? 20 : 0) + compactness;
+}
+
+function collectVisibleMaterialRecords(tabType) {
+  const elements = Array.from(
+    document.querySelectorAll("tr,[role='row'],li,td,div,span")
+  ).filter(isVisible);
+  const bestByMaterialId = new Map();
+
+  elements.forEach((element) => {
+    const text = cellText(element);
+    if (text.length < 12 || text.length > 1500) return;
+    const idMatches = text.match(/素材\s*ID[:：]/gi) || [];
+    if (idMatches.length !== 1) return;
+
+    const material = splitMaterialInfo(text);
+    if (!material?.materialId) return;
+
+    const record = {
+      tabType,
+      materialId: material.materialId,
+      title: material.title,
+      rawCells: [text],
+      source: "visible_text",
+    };
+    const previous = bestByMaterialId.get(material.materialId);
+    if (!previous || materialRecordScore(record) > materialRecordScore(previous)) {
+      bestByMaterialId.set(material.materialId, record);
+    }
+  });
+
+  return Array.from(bestByMaterialId.values());
+}
+
 function collectMaterialRecords(tabType) {
   const tables = Array.from(document.querySelectorAll("table"));
   const candidates = tables
@@ -251,12 +290,14 @@ function collectMaterialRecords(tabType) {
   const best = candidates.sort(
     (left, right) => right.records.length - left.records.length
   )[0];
+  const fallbackRecords = best ? [] : collectVisibleMaterialRecords(tabType);
   return {
-    records: best?.records || [],
+    records: best?.records || fallbackRecords,
     meta: {
+      source: best ? "table" : fallbackRecords.length ? "visible_text" : "none",
       tableCount: tables.length,
       tableIndex: best?.tableIndex ?? null,
-      rowCount: best?.rowCount || 0,
+      rowCount: best?.rowCount || fallbackRecords.length || 0,
       maxColumnCount: best?.maxColumnCount || 0,
       pageTextPreview: visibleText(document.body).slice(0, 500),
     },
@@ -414,6 +455,7 @@ async function captureTab(tabType) {
       tableIndex: table.meta.tableIndex,
       rowCount: table.meta.rowCount,
       maxColumnCount: table.meta.maxColumnCount,
+      source: table.meta.source,
       recordCount: records.length,
       capturedAt: new Date().toISOString(),
       pageScope: "first_page",
@@ -575,6 +617,7 @@ async function runCaptureLab({
 
   try {
     for (const tabType of tabs) {
+      const tabLabel = TAB_LABELS[tabType]?.[0] || tabType;
       try {
         const captured = await captureTab(tabType);
         const records = sortBySpend(captured.records || []);
@@ -585,7 +628,7 @@ async function runCaptureLab({
           fieldCompleteness: fieldCompleteness(records),
           records,
           meta: captured.rawPayload || {},
-          errorMessage: records.length ? "" : "没有识别到素材表格",
+          errorMessage: records.length ? "" : `${tabLabel}没有识别到素材表格`,
         });
       } catch (error) {
         tabResults.push({
@@ -605,18 +648,24 @@ async function runCaptureLab({
     }
 
     const failedTabs = tabResults.filter((tab) => tab.status === "failed");
+    const totalRecords = tabResults.reduce((sum, tab) => sum + tab.recordCount, 0);
+    const runStatus = totalRecords > 0 ? "succeeded" : "failed";
     const finishedAt = new Date();
     const payload = {
       pageUrl: location.href,
       pageTitle: document.title,
       triggerType,
       intervalMs,
-      status: failedTabs.length ? "failed" : "succeeded",
+      status: runStatus,
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
       durationMs: Math.max(1, Math.round(performance.now() - startedMs)),
       tabs: tabResults,
-      errorCode: failedTabs.length ? "tab_capture_failed" : "",
+      errorCode: failedTabs.length
+        ? runStatus === "succeeded"
+          ? "tab_capture_partial"
+          : "tab_capture_failed"
+        : "",
       errorMessage: failedTabs.map((tab) => tab.errorMessage).filter(Boolean).join("；"),
       rawPayload: {
         uploadedBy: "qianchuan-material-capture-extension",
@@ -632,9 +681,9 @@ async function runCaptureLab({
     });
     setStatus(
       failedTabs.length
-        ? `实验抓取完成但有失败：${payload.errorMessage}`
-        : `实验抓取成功：${tabResults.reduce((sum, tab) => sum + tab.recordCount, 0)} 条记录。`,
-      failedTabs.length ? "error" : "success"
+        ? `实验抓取完成：已抓到 ${totalRecords} 条；未识别 ${failedTabs.length} 个区域。`
+        : `实验抓取成功：${totalRecords} 条记录。`,
+      runStatus === "succeeded" ? "success" : "error"
     );
     return payload;
   } finally {

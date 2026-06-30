@@ -211,6 +211,8 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.match(contentScript, /materialInfoIndex/);
   assert.doesNotMatch(contentScript, /REQUIRED_COLUMN_COUNT/);
   assert.match(contentScript, /recordFromMaterialCells/);
+  assert.match(contentScript, /collectVisibleMaterialRecords/);
+  assert.match(contentScript, /source:\s*"visible_text"/);
   assert.match(contentScript, /素材\\s\*ID/);
   assert.match(contentScript, /findTableHeaderByText/);
   assert.match(contentScript, /clickTableHeader/);
@@ -255,6 +257,9 @@ test("千川素材插件提供采集实验模式并按 1 小时间隔上报实�
   assert.match(contentScript, /CAPTURE_LAB_START/);
   assert.match(contentScript, /CAPTURE_LAB_STOP/);
   assert.match(contentScript, /AUTO_CAPTURE_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000/);
+  assert.match(contentScript, /tab_capture_partial/);
+  assert.match(contentScript, /runStatus\s*=\s*totalRecords\s*>\s*0\s*\?\s*"succeeded"\s*:\s*"failed"/);
+  assert.match(contentScript, /\$\{tabLabel\}没有识别到素材表格/);
   assert.match(popupScript, /intervalMs:\s*labIntervalMs\(\)/);
   assert.match(background, /\/api\/capture-lab\/runs/);
   assert.match(popup, /采集实验模式/);
