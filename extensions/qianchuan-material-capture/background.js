@@ -51,6 +51,18 @@ async function clearActiveTask() {
   await chrome.storage.local.remove([ACTIVE_TASK_KEY]);
 }
 
+function alarmApi() {
+  return globalThis.chrome?.alarms || null;
+}
+
+function requireAlarmApi() {
+  const alarms = alarmApi();
+  if (!alarms?.create || !alarms?.clear || !alarms?.onAlarm) {
+    throw new Error("当前插件没有 alarms 权限，请在 chrome://extensions 重新加载扩展后再启动定时实验。");
+  }
+  return alarms;
+}
+
 async function getCaptureLabConfig() {
   const result = await chrome.storage.local.get([CAPTURE_LAB_CONFIG_KEY]);
   return result[CAPTURE_LAB_CONFIG_KEY] || null;
@@ -330,6 +342,7 @@ async function runScheduledCaptureLab() {
 }
 
 async function startCaptureLabSchedule(input = {}) {
+  const alarms = requireAlarmApi();
   const tab = await activeTab();
   const pageUrl = input.pageUrl || tab?.url || "";
   if (!isQianchuanCaptureUrl(pageUrl)) {
@@ -351,8 +364,8 @@ async function startCaptureLabSchedule(input = {}) {
     updatedAt: new Date().toISOString(),
   };
   await saveCaptureLabConfig(config);
-  await chrome.alarms.clear(CAPTURE_LAB_ALARM_NAME);
-  chrome.alarms.create(CAPTURE_LAB_ALARM_NAME, {
+  await alarms.clear(CAPTURE_LAB_ALARM_NAME);
+  alarms.create(CAPTURE_LAB_ALARM_NAME, {
     when: Date.now() + delayMs,
     periodInMinutes: intervalMs / 60000,
   });
@@ -360,12 +373,14 @@ async function startCaptureLabSchedule(input = {}) {
 }
 
 async function stopCaptureLabSchedule() {
-  await chrome.alarms.clear(CAPTURE_LAB_ALARM_NAME);
+  await alarmApi()?.clear?.(CAPTURE_LAB_ALARM_NAME);
   await clearCaptureLabConfig();
   return { enabled: false };
 }
 
 async function restoreCaptureLabAlarm() {
+  const alarms = alarmApi();
+  if (!alarms?.create) return null;
   const config = await getCaptureLabConfig();
   if (!config?.enabled) return null;
   const intervalMs = Math.max(
@@ -373,14 +388,14 @@ async function restoreCaptureLabAlarm() {
     Number(config.intervalMs || DEFAULT_CAPTURE_LAB_INTERVAL_MS)
   );
   const delayMs = nextAlignedCaptureDelay(intervalMs);
-  chrome.alarms.create(CAPTURE_LAB_ALARM_NAME, {
+  alarms.create(CAPTURE_LAB_ALARM_NAME, {
     when: Date.now() + delayMs,
     periodInMinutes: intervalMs / 60000,
   });
   return config;
 }
 
-chrome.alarms.onAlarm.addListener((alarm) => {
+alarmApi()?.onAlarm?.addListener((alarm) => {
   if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
   runScheduledCaptureLab().catch(() => {});
 });

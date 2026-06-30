@@ -274,8 +274,11 @@ test("千川素材插件提供采集实验模式并按自然整点上报实验�
   assert.match(contentScript, /runStatus\s*=\s*totalRecords\s*>\s*0\s*\?\s*"succeeded"\s*:\s*"failed"/);
   assert.match(contentScript, /\$\{tabLabel\}没有识别到素材表格/);
   assert.match(manifest, /"alarms"/);
-  assert.match(background, /chrome\.alarms\.create/);
-  assert.match(background, /chrome\.alarms\.onAlarm\.addListener/);
+  assert.match(background, /function alarmApi/);
+  assert.match(background, /function requireAlarmApi/);
+  assert.match(background, /当前插件没有 alarms 权限/);
+  assert.match(background, /alarms\.create/);
+  assert.match(background, /alarmApi\(\)\?\.onAlarm\?\.addListener/);
   assert.match(background, /nextAlignedCaptureDelay/);
   assert.match(background, /CAPTURE_LAB_START/);
   assert.match(background, /CAPTURE_LAB_STOP/);
