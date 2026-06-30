@@ -152,7 +152,8 @@ test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
 
   assert.match(summarySource, /退款率 \/ 净成交ROI/);
   assert.match(summarySource, /summary\.netRevenueRoi/);
-  assert.match(combinedSource, /qianchuanNetRevenue/);
+  assert.match(combinedSource, /metricValue\(s\.metrics, "netRevenue"\)/);
+  assert.doesNotMatch(combinedSource, /qianchuanNetRevenue/);
   assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
 });
 
