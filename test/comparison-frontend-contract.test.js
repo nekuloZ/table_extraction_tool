@@ -274,6 +274,12 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /excludedCount/);
   assert.match(hostDetailSource, /详细场次/);
   assert.match(hostDetailSource, /整体支付金额/);
+  assert.match(hostDetailSource, /exposureCount = sumRows\(includedRows, "exposureCount"\)/);
+  assert.match(hostDetailSource, /exposureEntryRate: divide\(cumulativeViewers, exposureCount, 100\)/);
+  assert.match(hostDetailSource, /viewConversionRate: divide\(dealPeople, cumulativeViewers, 100\)/);
+  assert.match(hostDetailSource, /曝光次数 \/ 观看人数/);
+  assert.match(hostDetailSource, /曝光进入率（观看\/曝光）/);
+  assert.match(hostDetailSource, /观看成交率（成交人数\/观看）/);
   assert.match(hostDetailSource, /NORMAL_MISSING_NET_REVENUE_SESSIONS/);
   assert.match(hostDetailSource, /"186"/);
   assert.match(hostDetailSource, /"188"/);

@@ -169,6 +169,7 @@ function buildSummary(rows) {
   const dealPeople = sumRows(includedRows, "dealPeople");
   const dealItems = sumRows(includedRows, "dealItems");
   const cumulativeViewers = sumRows(includedRows, "cumulativeViewers");
+  const exposureCount = sumRows(includedRows, "exposureCount");
 
   return {
     includedCount: includedRows.length,
@@ -182,6 +183,9 @@ function buildSummary(rows) {
     dealPeople,
     dealItems,
     cumulativeViewers,
+    exposureCount,
+    exposureEntryRate: divide(cumulativeViewers, exposureCount, 100),
+    viewConversionRate: divide(dealPeople, cumulativeViewers, 100),
     averageOrderValue: divide(gmv, dealPeople),
   };
 }
@@ -395,8 +399,19 @@ export default function HostDetailView({ data, onOpenSession }) {
             )} 件`}
           />
           <SummaryItem
-            label="累计观看"
-            value={formatMetric(summary.cumulativeViewers, "counter")}
+            label="曝光次数 / 观看人数"
+            value={`${formatMetric(summary.exposureCount, "counter")} / ${formatMetric(
+              summary.cumulativeViewers,
+              "counter"
+            )}`}
+          />
+          <SummaryItem
+            label="曝光进入率（观看/曝光）"
+            value={formatMetric(summary.exposureEntryRate, "ratio")}
+          />
+          <SummaryItem
+            label="观看成交率（成交人数/观看）"
+            value={formatMetric(summary.viewConversionRate, "ratio")}
           />
           <SummaryItem
             label="客单价"
