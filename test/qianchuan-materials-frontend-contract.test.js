@@ -176,6 +176,14 @@ test("千川素材插件只在千川推广详情页自动触发", () => {
   assert.match(contentScript, /EXECUTOR_CLAIM_TASK/);
   assert.match(contentScript, /EXECUTOR_UPLOAD_TASK/);
   assert.match(contentScript, /EXECUTOR_FAIL_TASK/);
+  assert.match(contentScript, /HEARTBEAT_INTERVAL_MS\s*=\s*60\s*\*\s*1000/);
+  assert.match(
+    contentScript,
+    /AUTO_CAPTURE_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000/
+  );
+  assert.match(contentScript, /setInterval\([\s\S]*HEARTBEAT_INTERVAL_MS/);
+  assert.match(contentScript, /setInterval\([\s\S]*AUTO_CAPTURE_INTERVAL_MS/);
+  assert.doesNotMatch(contentScript, /},\s*15000\)/);
   assert.doesNotMatch(contentScript, /hostname\.includes\("jinritemai\.com"\)/);
   assert.doesNotMatch(manifest, /\*\.jinritemai\.com/);
 });

@@ -3,6 +3,10 @@ const TAB_LABELS = {
   video: ["视频"],
 };
 
+const INITIAL_CAPTURE_DELAY_MS = 1600;
+const HEARTBEAT_INTERVAL_MS = 60 * 1000;
+const AUTO_CAPTURE_INTERVAL_MS = 60 * 60 * 1000;
+
 const MATERIAL_COLUMNS = {
   video: {
     materialInfo: 1,
@@ -523,7 +527,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 if (isQianchuanCapturePage()) {
-  wait(1600).then(runPendingCapture);
+  wait(INITIAL_CAPTURE_DELAY_MS).then(runPendingCapture);
   window.setInterval(() => {
     sendRuntimeMessage({
       type: "EXECUTOR_HEARTBEAT",
@@ -533,6 +537,9 @@ if (isQianchuanCapturePage()) {
         pageTitle: document.title,
       },
     }).catch(() => {});
+  }, HEARTBEAT_INTERVAL_MS);
+
+  window.setInterval(() => {
     runPendingCapture().catch(() => {});
-  }, 15000);
+  }, AUTO_CAPTURE_INTERVAL_MS);
 }
