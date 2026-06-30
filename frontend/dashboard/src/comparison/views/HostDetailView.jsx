@@ -94,7 +94,7 @@ function buildRows(sheets) {
   return (sheets || [])
     .map((sheet) => {
       const row = adaptSheetToComparisonRow(sheet, `host-${sheet.hostName}`);
-      return {
+      const enrichedRow = {
         ...row,
         key: `host-session-${sheet.id}`,
         operatorName: sheet.operatorName || sheet.operator_name || "—",
@@ -103,9 +103,9 @@ function buildRows(sheets) {
         statusLabel: statusLabel(sheet.status),
         notStartedReason: sheet.notStartedReason || sheet.not_started_reason || "",
       };
-      const anomalyReasons = buildAnomalyReasons(row);
+      const anomalyReasons = buildAnomalyReasons(enrichedRow);
       return {
-        ...row,
+        ...enrichedRow,
         anomalyReasons,
         anomalyReasonsText: anomalyReasons.length ? anomalyReasons.join("、") : "—",
         isAnomaly: anomalyReasons.length > 0,
