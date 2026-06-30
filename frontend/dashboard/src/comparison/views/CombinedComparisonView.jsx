@@ -12,7 +12,6 @@ function safeSum(values) {
 
 export default function CombinedComparisonView({
   hostData,
-  onOpenHost,
   onOpenSession,
 }) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
@@ -180,7 +179,6 @@ export default function CombinedComparisonView({
         <HostComparisonView
           data={hostData}
           roomFilter={safeActiveRoom}
-          onOpenHost={onOpenHost}
           onOpenSession={onOpenSession}
         />
         <HourlyComparisonView

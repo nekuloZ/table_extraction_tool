@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
-import { Plus, Trash2, Save } from "lucide-react";
+import { FileText, Plus, Trash2, Save } from "lucide-react";
 import { isStreamerInRoom, streamerRoomNames } from "@/lib/streamers";
 
 function roomNamesFromRooms(rooms) {
@@ -336,6 +337,13 @@ function StreamerRow({ streamer, rooms, onUpdate, onDelete }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+        <Link
+          to={`/streamers/${encodeURIComponent(streamer.name)}`}
+          className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+        >
+          <FileText className="w-4 h-4" />
+          详情
+        </Link>
         <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
           <input
             type="checkbox"

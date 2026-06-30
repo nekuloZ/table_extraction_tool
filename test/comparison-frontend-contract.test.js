@@ -23,6 +23,8 @@ test("数据对比页 React 构建产物存在", () => {
   const routerSource = fs.readFileSync(routerFile, "utf8");
   assert.match(routerSource, /\/live-comparison/);
   assert.match(routerSource, /\/live-comparison\/session\/:sheetId/);
+  assert.match(routerSource, /\/streamers\/:hostName/);
+  assert.doesNotMatch(routerSource, /\/live-comparison\/host\/:hostName/);
 });
 
 test("数据对比页包含构建后的 JS/CSS 资源", () => {
@@ -200,6 +202,14 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "dataLoaders.js"),
     "utf8"
   );
+  const streamersSource = fs.readFileSync(
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "views", "StreamersView.jsx"),
+    "utf8"
+  );
+  const streamerDetailSource = fs.readFileSync(
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "views", "StreamerDetailView.jsx"),
+    "utf8"
+  );
   const hostDetailSource = fs.readFileSync(
     path.join(srcDir, "views", "HostDetailView.jsx"),
     "utf8"
@@ -223,7 +233,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /exposureEntryRate/);
   assert.match(hostSource, /refundAmount/);
   assert.match(hostSource, /SessionDetailLink/);
-  assert.match(hostSource, /onOpenHost/);
+  assert.doesNotMatch(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
   assert.doesNotMatch(hostSource, /onSelectHost/);
 
@@ -238,12 +248,17 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.doesNotMatch(hourlySource, /defaultHidden/);
 
   assert.match(appSource, /loadSessionDetailData/);
-  assert.match(appSource, /loadHostDetailData/);
+  assert.doesNotMatch(appSource, /loadHostDetailData/);
   assert.match(appSource, /\/live-comparison\/session\/\$\{nextSheetId\}/);
-  assert.match(appSource, /\/live-comparison\/host\/\$\{encodeURIComponent\(nextHostName\)\}/);
+  assert.doesNotMatch(appSource, /\/live-comparison\/host/);
   assert.match(apiSource, /fetchHostSessions/);
   assert.match(apiSource, /\/api\/live-comparison\/hosts\/\$\{encodeURIComponent\(hostName\)\}\/sessions/);
   assert.match(dataLoaderSource, /loadHostDetailData/);
+  assert.match(streamersSource, /\/streamers\/\$\{encodeURIComponent\(streamer\.name\)\}/);
+  assert.match(streamerDetailSource, /loadHostDetailData/);
+  assert.match(streamerDetailSource, /HostDetailView/);
+  assert.match(streamerDetailSource, /主播管理 · 主播详情/);
+  assert.match(streamerDetailSource, /\/live-comparison\/session\/\$\{sheetId\}/);
   assert.match(hostDetailSource, /DataTable/);
   assert.match(hostDetailSource, /tableId="host-detail-sessions"/);
   assert.match(hostDetailSource, /有效汇总/);

@@ -5,6 +5,7 @@ import { QianchuanDataView } from "./views/QianchuanDataView";
 import { QianchuanMaterialsView } from "./views/QianchuanMaterialsView";
 import { CaptureExecutorsView } from "./views/CaptureExecutorsView";
 import { StreamersView } from "./views/StreamersView";
+import { StreamerDetailView } from "./views/StreamerDetailView";
 import { ComparisonView } from "./views/ComparisonView";
 
 export const router = createBrowserRouter([
@@ -19,6 +20,10 @@ export const router = createBrowserRouter([
   {
     path: "/streamers",
     element: <StreamersView />,
+  },
+  {
+    path: "/streamers/:hostName",
+    element: <StreamerDetailView />,
   },
   {
     path: "/live-data",
@@ -38,10 +43,6 @@ export const router = createBrowserRouter([
   },
   {
     path: "/live-comparison/session/:sheetId",
-    element: <ComparisonView />,
-  },
-  {
-    path: "/live-comparison/host/:hostName",
     element: <ComparisonView />,
   },
   {
