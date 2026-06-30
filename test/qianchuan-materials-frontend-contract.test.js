@@ -211,8 +211,15 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.match(contentScript, /materialInfoIndex/);
   assert.doesNotMatch(contentScript, /REQUIRED_COLUMN_COUNT/);
   assert.match(contentScript, /recordFromMaterialCells/);
+  assert.match(contentScript, /recordFromVideoCells/);
+  assert.match(contentScript, /recordFromLiveRoomCells/);
+  assert.match(contentScript, /liveRoomMaterialInfo/);
+  assert.match(contentScript, /collectTableFragmentRows/);
+  assert.match(contentScript, /source:\s*"table_fragments"/);
   assert.match(contentScript, /collectVisibleMaterialRecords/);
   assert.match(contentScript, /source:\s*"visible_text"/);
+  assert.match(contentScript, /generated_from_live_room/);
+  assert.match(contentScript, /live_room:\$\{hashText/);
   assert.match(contentScript, /素材\\s\*ID/);
   assert.match(contentScript, /findTableHeaderByText/);
   assert.match(contentScript, /clickTableHeader/);

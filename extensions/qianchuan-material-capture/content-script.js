@@ -155,13 +155,6 @@ function materialInfoIndex(cells, columns) {
   return cells.findIndex((cell) => Boolean(splitMaterialInfo(cell)));
 }
 
-function materialRowsFromTable(table, tabType) {
-  const columns = columnsForTab(tabType);
-  return Array.from(table.querySelectorAll("tbody tr, tr"))
-    .map((row) => Array.from(row.querySelectorAll("td,th")).map(cellText))
-    .filter((cells) => materialInfoIndex(cells, columns) >= 0);
-}
-
 function splitMaterialInfo(value) {
   const text = String(value || "").replace(/\s+/g, " ").trim();
   const match = text.match(/素材\s*ID[:：]\s*([0-9A-Za-z_-]+)/i);
@@ -172,20 +165,24 @@ function splitMaterialInfo(value) {
   };
 }
 
+function hashText(value) {
+  const text = String(value || "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 function valueAt(cells, key, columns, offset = 0) {
   const index = columns[key];
   if (!Number.isFinite(index)) return "";
   return cells[index + offset] || "";
 }
 
-function recordFromMaterialCells(cells, tabType) {
+function recordWithMetricCells(cells, tabType, material, offset) {
   const columns = columnsForTab(tabType);
-  const infoIndex = materialInfoIndex(cells, columns);
-  if (infoIndex < 0) return null;
-
-  const material = splitMaterialInfo(cells[infoIndex]);
-  if (!material) return null;
-  const offset = infoIndex - Number(columns.materialInfo || 0);
 
   return {
     tabType,
@@ -229,6 +226,155 @@ function recordFromMaterialCells(cells, tabType) {
   };
 }
 
+function recordFromVideoCells(cells, tabType) {
+  const columns = columnsForTab(tabType);
+  const infoIndex = materialInfoIndex(cells, columns);
+  if (infoIndex < 0) return null;
+
+  const material = splitMaterialInfo(cells[infoIndex]);
+  if (!material) return null;
+  const offset = infoIndex - Number(columns.materialInfo || 0);
+  return recordWithMetricCells(cells, tabType, material, offset);
+}
+
+function isSummaryOrHeaderRow(cells) {
+  const text = comparableText(cells.join(" "));
+  if (!text) return true;
+  if (/^共\d+/.test(text) || /条记录$/.test(text)) return true;
+  return /^(视频|直播间画面|操作|审核状态|素材建议|标签|创建时间|整体展现)/.test(
+    text
+  );
+}
+
+function cleanLiveRoomTitle(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  const compact = comparableText(text);
+  if (!compact || compact === "-" || compact === "—") return "";
+  if (/^\d+(\.\d+)?%?$/.test(compact)) return "";
+  if (/^(分析|追投|编辑|操作|审核通过|未追投|已暂停|自选投放视频)$/.test(compact)) {
+    return "";
+  }
+  if (
+    /^(直播间画面|视频|审核状态|素材建议|标签|创建时间|整体|基础|用户|成交|消耗|ROI|千次)/.test(
+      compact
+    )
+  ) {
+    return "";
+  }
+  if (/^共\d+/.test(compact) || /条记录$/.test(compact)) return "";
+  return text;
+}
+
+function liveRoomMaterialInfo(cells, columns) {
+  const idIndex = materialInfoIndex(cells, columns);
+  if (idIndex >= 0) {
+    const material = splitMaterialInfo(cells[idIndex]);
+    if (material) return { ...material, index: idIndex, generated: false };
+  }
+
+  const fixed = Number(columns.materialInfo);
+  const fixedTitle = cleanLiveRoomTitle(cells[fixed]);
+  if (fixedTitle) {
+    return {
+      index: fixed,
+      materialId: `live_room:${hashText(fixedTitle)}`,
+      title: fixedTitle,
+      generated: true,
+    };
+  }
+
+  const index = cells.findIndex((cell) => cleanLiveRoomTitle(cell));
+  if (index < 0) return null;
+  const title = cleanLiveRoomTitle(cells[index]);
+  return {
+    index,
+    materialId: `live_room:${hashText(title || cells.join("|"))}`,
+    title,
+    generated: true,
+  };
+}
+
+function recordFromLiveRoomCells(cells, tabType) {
+  if (isSummaryOrHeaderRow(cells)) return null;
+  const columns = columnsForTab(tabType);
+  const material = liveRoomMaterialInfo(cells, columns);
+  if (!material) return null;
+  const offset = material.index - Number(columns.materialInfo || 0);
+  const record = recordWithMetricCells(cells, tabType, material, offset);
+  record.materialIdSource = material.generated ? "generated_from_live_room" : "native";
+  return record;
+}
+
+function recordFromMaterialCells(cells, tabType) {
+  if (tabType === "live_room") return recordFromLiveRoomCells(cells, tabType);
+  return recordFromVideoCells(cells, tabType);
+}
+
+function rowCellsFromTable(table) {
+  return Array.from(table.querySelectorAll("tbody tr, tr"))
+    .filter(isVisible)
+    .map((row) => Array.from(row.querySelectorAll("td,th")).map(cellText))
+    .filter((cells) => cells.some(Boolean));
+}
+
+function materialRowsFromTable(table, tabType) {
+  return rowCellsFromTable(table).filter((cells) =>
+    Boolean(recordFromMaterialCells(cells, tabType))
+  );
+}
+
+function collectTableFragmentRows() {
+  const rows = Array.from(document.querySelectorAll("table tr, [role='row']"))
+    .filter(isVisible)
+    .map((row) => {
+      const rect = row.getBoundingClientRect();
+      const cells = Array.from(row.querySelectorAll("td,th,[role='cell']"))
+        .map(cellText)
+        .filter((text) => text !== "");
+      return {
+        cells,
+        left: rect.left,
+        top: rect.top,
+        centerY: rect.top + rect.height / 2,
+      };
+    })
+    .filter((row) => row.cells.length);
+
+  const groups = [];
+  rows
+    .sort((left, right) => left.centerY - right.centerY || left.left - right.left)
+    .forEach((row) => {
+      const group = groups.find(
+        (item) => Math.abs(item.centerY - row.centerY) <= 4
+      );
+      if (group) {
+        group.parts.push(row);
+        group.centerY =
+          (group.centerY * (group.parts.length - 1) + row.centerY) /
+          group.parts.length;
+        return;
+      }
+      groups.push({ centerY: row.centerY, parts: [row] });
+    });
+
+  return groups.map((group) => {
+    const cells = group.parts
+      .sort((left, right) => left.left - right.left)
+      .flatMap((part) => part.cells);
+    return {
+      cells,
+      partCount: group.parts.length,
+      maxColumnCount: cells.length,
+    };
+  });
+}
+
+function recordsFromCellsRows(rows, tabType) {
+  return rows
+    .map((row) => recordFromMaterialCells(row.cells || row, tabType))
+    .filter(Boolean);
+}
+
 function materialRecordScore(record) {
   const rawText = String(record.rawCells?.[0] || "");
   const hasUsefulTitle = String(record.title || "").trim().length > 0;
@@ -247,14 +393,20 @@ function collectVisibleMaterialRecords(tabType) {
     const text = cellText(element);
     if (text.length < 12 || text.length > 1500) return;
     const idMatches = text.match(/素材\s*ID[:：]/gi) || [];
-    if (idMatches.length !== 1) return;
+    if (tabType !== "live_room" && idMatches.length !== 1) return;
+    if (tabType === "live_room" && idMatches.length > 1) return;
 
-    const material = splitMaterialInfo(text);
+    const material =
+      tabType === "live_room"
+        ? liveRoomMaterialInfo([text], { materialInfo: 0 })
+        : splitMaterialInfo(text);
     if (!material?.materialId) return;
 
     const record = {
       tabType,
-      materialId: material.materialId,
+      materialId:
+        material.materialId ||
+        (tabType === "live_room" ? `live_room:${hashText(material.title)}` : ""),
       title: material.title,
       rawCells: [text],
       source: "visible_text",
@@ -270,12 +422,29 @@ function collectVisibleMaterialRecords(tabType) {
 
 function collectMaterialRecords(tabType) {
   const tables = Array.from(document.querySelectorAll("table"));
+  const fragmentRows = collectTableFragmentRows();
+  const fragmentRecords = recordsFromCellsRows(fragmentRows, tabType);
+  if (fragmentRecords.length) {
+    return {
+      records: fragmentRecords,
+      meta: {
+        source: "table_fragments",
+        tableCount: tables.length,
+        tableIndex: null,
+        rowCount: fragmentRows.length,
+        maxColumnCount: fragmentRows.reduce(
+          (max, row) => Math.max(max, row.maxColumnCount || 0),
+          0
+        ),
+        pageTextPreview: visibleText(document.body).slice(0, 500),
+      },
+    };
+  }
+
   const candidates = tables
     .map((table, tableIndex) => {
       const cellsRows = materialRowsFromTable(table, tabType);
-      const records = cellsRows
-        .map((cells) => recordFromMaterialCells(cells, tabType))
-        .filter(Boolean);
+      const records = recordsFromCellsRows(cellsRows, tabType);
       return {
         tableIndex,
         records,
