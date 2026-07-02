@@ -25,6 +25,13 @@ test("时间轴工具以 5 分钟吸附并限制在一天内", async () => {
   assert.equal(snapMinute(1500), 1440);
 });
 
+test("时间轴磁吸优先贴近 15 分钟刻度，其他位置仍按 5 分钟对齐", async () => {
+  const { magnetMinute } = await loadTimeline();
+  assert.equal(magnetMinute(611), 615);
+  assert.equal(magnetMinute(608), 610);
+  assert.equal(magnetMinute(-10), 0);
+});
+
 test("时间轴布局按一天 1440 分钟计算位置", async () => {
   const { entryLayout } = await loadTimeline();
   assert.deepEqual(entryLayout({ startMinute: 360, endMinute: 720 }), {
@@ -158,6 +165,59 @@ test("多选班次靠近零点时使用统一偏移，避免组内间距变形",
       { startMinute: 0, endMinute: 60 },
       { startMinute: 30, endMinute: 90 },
     ]
+  );
+});
+
+test("拖动班次压到后续班次时自动顺延同直播间冲突链", async () => {
+  const { reflowMovedEntries } = await loadTimeline();
+  const plan = reflowMovedEntries(
+    [
+      {
+        id: 1,
+        scheduleDate: "2026-06-22",
+        roomName: "吹风机直播间",
+        startMinute: 600,
+        endMinute: 720,
+      },
+      {
+        id: 2,
+        scheduleDate: "2026-06-22",
+        roomName: "吹风机直播间",
+        startMinute: 720,
+        endMinute: 840,
+      },
+      {
+        id: 3,
+        scheduleDate: "2026-06-22",
+        roomName: "吹风机直播间",
+        startMinute: 840,
+        endMinute: 900,
+      },
+    ],
+    [1],
+    60,
+    0
+  );
+
+  assert.deepEqual(
+    plan.changedEntries.map(({ id, startMinute, endMinute }) => ({
+      id,
+      startMinute,
+      endMinute,
+    })),
+    [
+      { id: 1, startMinute: 660, endMinute: 780 },
+      { id: 2, startMinute: 780, endMinute: 900 },
+      { id: 3, startMinute: 900, endMinute: 960 },
+    ]
+  );
+  assert.deepEqual(
+    plan.shiftedEntries.map((entry) => entry.id),
+    [2, 3]
+  );
+  assert.deepEqual(
+    plan.entries.map((entry) => entry.id),
+    [3, 2, 1]
   );
 });
 

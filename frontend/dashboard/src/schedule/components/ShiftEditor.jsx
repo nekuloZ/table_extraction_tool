@@ -9,7 +9,12 @@ import {
   SelectItem,
 } from "@tremor/react";
 import { api } from "@/api";
-import { minuteToInput, inputToMinute, shanghaiDate } from "@/lib/date";
+import {
+  minuteToInput,
+  inputToMinute,
+  shanghaiDate,
+  snapMinute,
+} from "@/lib/date";
 import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
 const emptyShift = {
@@ -82,7 +87,7 @@ export function ShiftEditor({
   };
 
   const handleStartChange = (value) => {
-    const start = inputToMinute(value);
+    const start = snapMinute(inputToMinute(value), 5);
     setForm((prev) => ({
       ...prev,
       startMinute: start,
@@ -94,7 +99,7 @@ export function ShiftEditor({
   };
 
   const handleEndChange = (value) => {
-    const rawEnd = inputToMinute(value);
+    const rawEnd = snapMinute(inputToMinute(value), 5);
     setForm((prev) => ({
       ...prev,
       endMinute:
@@ -249,6 +254,7 @@ export function ShiftEditor({
               </label>
               <input
                 type="time"
+                step="300"
                 value={minuteToInput(form.startMinute)}
                 onChange={(e) => handleStartChange(e.target.value)}
                 className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
@@ -260,6 +266,7 @@ export function ShiftEditor({
               </label>
               <input
                 type="time"
+                step="300"
                 value={minuteToInput(form.endMinute)}
                 onChange={(e) => handleEndChange(e.target.value)}
                 className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
@@ -279,6 +286,10 @@ export function ShiftEditor({
               </select>
             </div>
           </div>
+
+          <p className="text-xs text-ed-muted">
+            时间按 5 分钟对齐；结束时间早于开始时间时，会按次日处理。
+          </p>
 
           <div className="rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink-soft">
             直播时长：{formatDuration(durationMinutes)}

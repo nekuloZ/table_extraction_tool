@@ -1,16 +1,27 @@
 import { useRef, useState, useEffect, useCallback } from "react";
-import { splitEntryForWeek, entryLayout, DAY_MINUTES } from "@/lib/timeline";
+import {
+  splitEntryForWeek,
+  entryLayout,
+  DAY_MINUTES,
+  SNAP_MINUTES,
+  MAGNET_MINUTES,
+  MAGNET_THRESHOLD_MINUTES,
+  magnetMinute,
+  reflowMovedEntries,
+  dateOffset,
+} from "@/lib/timeline";
 import {
   minuteLabel,
-  snapMinute,
   addDays,
   shanghaiDate,
   shanghaiMinuteOfDay,
 } from "@/lib/date";
 
 const HOUR_MARKS = Array.from({ length: 25 }, (_, i) => i);
-const SNAP = 5;
+const HALF_HOUR_MARKS = Array.from({ length: 24 }, (_, i) => i * 60 + 30);
 const DRAG_THRESHOLD_PX = 5;
+const CREATE_DRAG_THRESHOLD_PX = 10;
+const MIN_SHIFT_MINUTES = 30;
 
 function formatHour(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
@@ -55,13 +66,24 @@ function elementRect(el) {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
 }
 
+function magnetDeltaMinute(value) {
+  const minute = Number(value);
+  const snapped = Math.round(minute / SNAP_MINUTES) * SNAP_MINUTES;
+  const magnet = Math.round(minute / MAGNET_MINUTES) * MAGNET_MINUTES;
+  return Math.abs(minute - magnet) <= MAGNET_THRESHOLD_MINUTES
+    ? magnet
+    : snapped;
+}
+
 function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
   const { topPercent, heightPercent } = entryLayout(segment);
   const durationMinutes = segment.endMinute - segment.startMinute;
-  const showMeta = durationMinutes >= 45;
+  const isCompact = durationMinutes < 60;
+  const showMeta = durationMinutes >= 90;
   const timeText = `${minuteLabel(segment.startMinute, {
     compact: true,
   })}-${minuteLabel(segment.endMinute, { compact: true })}`;
+  const hostText = segment.hostNames?.join(", ") || "未选主播";
   const metaText = [segment.accountName, segment.operatorName]
     .filter(Boolean)
     .join(" · ");
@@ -69,16 +91,16 @@ function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
   return (
     <div
       {...rest}
-      className={`absolute inset-x-1 rounded-md border px-1 py-0.5 text-xs overflow-hidden cursor-pointer transition-colors select-none ${
+      className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden cursor-pointer transition-colors select-none shadow-sm ${
         isSelected
-          ? "bg-ed-accent/20 border-ed-accent ring-1 ring-ed-accent"
-          : "bg-ed-primary/10 border-ed-primary/20 hover:bg-ed-primary/20"
+          ? "bg-ed-accent/25 border-ed-accent ring-1 ring-ed-accent"
+          : "bg-ed-primary/15 border-ed-primary/35 hover:bg-ed-primary/25"
       }`}
       style={{
         top: `${topPercent}%`,
-        height: `${Math.max(heightPercent, 1.5)}%`,
+        height: `${Math.max(heightPercent, 1.8)}%`,
       }}
-      title={`${segment.hostNames?.join(", ")} ${minuteLabel(
+      title={`${hostText} ${minuteLabel(
         segment.startMinute
       )}-${minuteLabel(segment.endMinute)} · ${formatDuration(durationMinutes)}${
         metaText ? ` · ${metaText}` : ""
@@ -86,19 +108,26 @@ function ShiftCard({ segment, isSelected, onPointerDown, onClick, ...rest }) {
       onPointerDown={(e) => onPointerDown(e, segment)}
       onClick={() => onClick(segment)}
     >
-      <div className="font-medium text-ed-ink truncate">
-        {segment.continuation && <span className="text-ed-muted">接上日 · </span>}
-        {segment.hostNames?.join(", ")}
+      <div className="text-[11px] font-semibold text-ed-ink truncate">
+        {timeText}
       </div>
-      <div className="text-[10px] leading-tight text-ed-ink-soft truncate">
-        {timeText} · {formatDuration(durationMinutes)}
-      </div>
+      {!isCompact && (
+        <div className="text-[10px] font-medium text-ed-ink-soft truncate">
+          {segment.continuation && (
+            <span className="text-ed-muted">接上日 · </span>
+          )}
+          {hostText}
+        </div>
+      )}
+      {isCompact && segment.continuation && (
+        <div className="text-[10px] leading-tight text-ed-muted truncate">
+          接上日
+        </div>
+      )}
       {showMeta && metaText && (
-        <>
-          <div className="text-[10px] leading-tight text-ed-muted truncate">
-            {metaText}
-          </div>
-        </>
+        <div className="text-[10px] leading-tight text-ed-muted truncate">
+          {metaText}
+        </div>
       )}
     </div>
   );
@@ -158,6 +187,42 @@ function PreviewCard({ segment }) {
       <div className="text-[10px] leading-tight truncate">{timeText}</div>
       {segment.hasConflict && (
         <div className="text-[10px] leading-tight truncate">时间冲突</div>
+      )}
+    </div>
+  );
+}
+
+function CreatePreviewCard({ preview }) {
+  const start = Math.min(preview.startMinute, preview.endMinute);
+  const end = Math.max(preview.startMinute, preview.endMinute);
+  const duration = end - start;
+  const topPercent = (start / DAY_MINUTES) * 100;
+  const heightPercent =
+    (Math.max(duration, MIN_SHIFT_MINUTES) / DAY_MINUTES) * 100;
+  const ready = preview.isActive && duration >= MIN_SHIFT_MINUTES;
+  const label = ready
+    ? `${minuteLabel(start, { compact: true })}-${minuteLabel(end, {
+        compact: true,
+      })} · ${formatDuration(duration)}`
+    : `对齐到 ${minuteLabel(preview.startMinute, { compact: true })} · 至少拖满 30 分钟`;
+
+  return (
+    <div
+      className={`absolute inset-x-2 z-20 rounded-md border border-dashed px-2 py-1 text-xs pointer-events-none ${
+        ready
+          ? "border-ed-accent bg-ed-accent/20 text-ed-ink"
+          : "border-ed-border bg-ed-surface/90 text-ed-ink-soft"
+      }`}
+      style={{
+        top: `${topPercent}%`,
+        height: `${Math.max(heightPercent, 2.2)}%`,
+      }}
+    >
+      <div className="font-semibold truncate">{label}</div>
+      {ready && (
+        <div className="text-[10px] leading-tight text-ed-muted truncate">
+          松开创建，时间已吸附到刻度
+        </div>
       )}
     </div>
   );
@@ -231,7 +296,7 @@ export function TimelineGrid({
   const minuteAtPointer = (clientY, columnEl) => {
     const rect = columnEl.getBoundingClientRect();
     const ratio = (clientY - rect.top) / rect.height;
-    return snapMinute(ratio * DAY_MINUTES, SNAP);
+    return magnetMinute(ratio * DAY_MINUTES);
   };
 
   const anchorFromPointer = (clientY, columnEl, dayIndex) => ({
@@ -242,7 +307,7 @@ export function TimelineGrid({
   });
 
   const handleDayPointerMove = (e, dayIndex) => {
-    if (!clipboardTemplate || interactionRef.current) return;
+    if (interactionRef.current) return;
     setHoverAnchor(anchorFromPointer(e.clientY, e.currentTarget, dayIndex));
   };
 
@@ -255,7 +320,10 @@ export function TimelineGrid({
   const handleDayDoubleClick = (e, dayIndex) => {
     if (e.shiftKey) return;
     const columnEl = e.currentTarget;
-    const start = minuteAtPointer(e.clientY, columnEl);
+    const start = Math.min(
+      minuteAtPointer(e.clientY, columnEl),
+      DAY_MINUTES - MIN_SHIFT_MINUTES
+    );
     const date = addDays(weekStart, dayIndex);
     onCreate({
       scheduleDate: date,
@@ -297,11 +365,14 @@ export function TimelineGrid({
       columnEl,
       startMinute,
       currentMinute: startMinute,
+      startPoint: { x: e.clientX, y: e.clientY },
+      isActive: false,
     };
     setCreatePreviewSynced({
       dayIndex,
       startMinute,
       endMinute: startMinute,
+      isActive: false,
     });
     window.addEventListener("pointermove", handleWindowPointerMove);
     window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
@@ -360,7 +431,9 @@ export function TimelineGrid({
         const columnEl = interaction.segment.columnEl || gridRef.current;
         const dayWidth = columnEl.clientWidth / 7;
         const deltaDays = Math.round(dx / dayWidth);
-        const deltaMinutes = Math.round((dy / columnEl.clientHeight) * DAY_MINUTES / SNAP) * SNAP;
+        const deltaMinutes = magnetDeltaMinute(
+          (dy / columnEl.clientHeight) * DAY_MINUTES
+        );
         setDragPreviewSynced({
           ids: selectedIdsRef.current.has(interaction.segment.id)
             ? Array.from(selectedIdsRef.current)
@@ -374,11 +447,18 @@ export function TimelineGrid({
 
     if (interaction.type === "create") {
       const currentMinute = minuteAtPointer(e.clientY, interaction.columnEl);
+      const distance = Math.hypot(
+        e.clientX - interaction.startPoint.x,
+        e.clientY - interaction.startPoint.y
+      );
+      const isActive = distance >= CREATE_DRAG_THRESHOLD_PX;
       interaction.currentMinute = currentMinute;
+      interaction.isActive = isActive;
       setCreatePreviewSynced({
         dayIndex: interaction.dayIndex,
         startMinute: Math.min(interaction.startMinute, currentMinute),
         endMinute: Math.max(interaction.startMinute, currentMinute),
+        isActive,
       });
       return;
     }
@@ -414,11 +494,15 @@ export function TimelineGrid({
       }
     }
 
-    if (interaction.type === "create" && createPreviewRef.current) {
+    if (
+      interaction.type === "create" &&
+      interaction.isActive &&
+      createPreviewRef.current
+    ) {
       const preview = createPreviewRef.current;
       const start = Math.min(preview.startMinute, preview.endMinute);
       const end = Math.max(preview.startMinute, preview.endMinute);
-      if (end - start >= 30) {
+      if (end - start >= MIN_SHIFT_MINUTES) {
         onCreate({
           scheduleDate: addDays(weekStart, preview.dayIndex),
           startMinute: start,
@@ -454,20 +538,29 @@ export function TimelineGrid({
     clearInteraction();
   };
 
+  const dragPlacementById = dragPreview
+    ? new Map(
+        reflowMovedEntries(
+          entries,
+          dragPreview.ids,
+          dragPreview.deltaMinutes,
+          dragPreview.deltaDays
+        ).changedEntries.map((entry) => [String(entry.id), entry])
+      )
+    : null;
+
   const displayedSegments = segments.map((segment) => {
     let previewStart = segment.startMinute;
     let previewEnd = segment.endMinute;
     let previewDay = segment.dayIndex;
     let previewDate = segment.scheduleDate;
+    const dragPlacement = dragPlacementById?.get(String(segment.id));
 
-    if (
-      dragPreview &&
-      dragPreview.ids.includes(segment.id)
-    ) {
-      previewStart += dragPreview.deltaMinutes;
-      previewEnd += dragPreview.deltaMinutes;
-      previewDay += dragPreview.deltaDays;
-      previewDate = addDays(segment.scheduleDate, dragPreview.deltaDays);
+    if (dragPlacement) {
+      previewStart = Number(dragPlacement.startMinute);
+      previewEnd = Number(dragPlacement.endMinute);
+      previewDate = dragPlacement.scheduleDate;
+      previewDay = dateOffset(dragPlacement.scheduleDate, weekStart);
     }
 
     return {
@@ -504,6 +597,15 @@ export function TimelineGrid({
       hasConflict: entry.hasConflict,
     }))
   );
+  const dragGuideSegment = dragPreview
+    ? displayedSegments
+        .filter((segment) => dragPreview.ids.includes(segment.id))
+        .sort(
+          (left, right) =>
+            left.displayDayIndex - right.displayDayIndex ||
+            left.displayStartMinute - right.displayStartMinute
+        )[0]
+    : null;
 
   return (
     <div
@@ -569,6 +671,13 @@ export function TimelineGrid({
                   style={{ top: `${(hour / 24) * 100}%` }}
                 />
               ))}
+              {HALF_HOUR_MARKS.map((minute) => (
+                <div
+                  key={minute}
+                  className="absolute left-0 right-0 border-t border-dashed border-ed-border/30"
+                  style={{ top: `${(minute / DAY_MINUTES) * 100}%` }}
+                />
+              ))}
 
               {/* Current time / paste anchor guides */}
               {currentDayIndex === dayIndex && (
@@ -587,6 +696,25 @@ export function TimelineGrid({
                     label={`锚点预览 · ${minuteLabel(hoverAnchor.minute)}`}
                   />
                 )}
+              {hoverAnchor?.dayIndex === dayIndex &&
+                !clipboardTemplate &&
+                !dragPreview &&
+                !createPreview && (
+                  <TimeGuideLine
+                    minute={hoverAnchor.minute}
+                    tone="hover"
+                    label={minuteLabel(hoverAnchor.minute)}
+                  />
+                )}
+              {dragGuideSegment?.displayDayIndex === dayIndex && (
+                <TimeGuideLine
+                  minute={dragGuideSegment.displayStartMinute}
+                  tone="hover"
+                  label={`移动到 ${minuteLabel(
+                    dragGuideSegment.displayStartMinute
+                  )} · 冲突会顺延`}
+                />
+              )}
               {isLockedAnchor && (
                 <TimeGuideLine
                   minute={lockedAnchor.minute}
@@ -599,13 +727,7 @@ export function TimelineGrid({
 
               {/* Create preview */}
               {createPreview && createPreview.dayIndex === dayIndex && (
-                <div
-                  className="absolute inset-x-2 rounded-md bg-ed-accent/20 border border-ed-accent/40"
-                  style={{
-                    top: `${(Math.min(createPreview.startMinute, createPreview.endMinute) / DAY_MINUTES) * 100}%`,
-                    height: `${(Math.abs(createPreview.endMinute - createPreview.startMinute) / DAY_MINUTES) * 100}%`,
-                  }}
-                />
+                <CreatePreviewCard preview={createPreview} />
               )}
 
               {/* Paste preview */}

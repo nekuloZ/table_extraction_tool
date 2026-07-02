@@ -9,9 +9,9 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import {
-  moveEntriesInWeek,
   createClipboardTemplate,
   createPastePreview,
+  reflowMovedEntries,
 } from "@/lib/timeline";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
@@ -115,14 +115,16 @@ export function ScheduleView() {
   };
 
   const handleMove = async (ids, deltaMinutes, deltaDays) => {
-    const targets = entries.filter((e) => ids.includes(e.id));
-    if (!targets.length) return;
-    const before = JSON.parse(JSON.stringify(targets));
-    const moved = moveEntriesInWeek(targets, deltaMinutes, deltaDays);
+    const plan = reflowMovedEntries(entries, ids, deltaMinutes, deltaDays);
+    if (!plan.entries.length) return;
+    const affectedIds = new Set(plan.entries.map((entry) => entry.id));
+    const before = JSON.parse(
+      JSON.stringify(entries.filter((entry) => affectedIds.has(entry.id)))
+    );
     try {
-      await Promise.all(
-        moved.map((entry) => api.put(`/api/schedules/${entry.id}`, entry))
-      );
+      for (const entry of plan.entries) {
+        await api.put(`/api/schedules/${entry.id}`, entry);
+      }
       setUndoStack((prev) => [
         ...prev,
         { type: "move", before },
@@ -130,7 +132,11 @@ export function ScheduleView() {
       refresh();
       setSelectedIds(new Set());
     } catch (err) {
-      alert(err.message);
+      alert(
+        plan.shiftedEntries.length
+          ? `${err.message}；已尝试自动顺延，请检查周边排班。`
+          : err.message
+      );
       refresh();
     }
   };
