@@ -60,6 +60,44 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+let captureExecutorQueue = Promise.resolve();
+let captureExecutorQueueDepth = 0;
+let activeCaptureExecutorJob = null;
+
+function captureExecutorQueueState() {
+  return {
+    running: Boolean(activeCaptureExecutorJob),
+    pending: captureExecutorQueueDepth,
+    active: activeCaptureExecutorJob,
+  };
+}
+
+function enqueueCaptureExecutorJob(label, job) {
+  const queueId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const enqueuedAt = new Date().toISOString();
+  captureExecutorQueueDepth += 1;
+
+  const run = captureExecutorQueue
+    .catch(() => {})
+    .then(async () => {
+      activeCaptureExecutorJob = {
+        id: queueId,
+        label,
+        enqueuedAt,
+        startedAt: new Date().toISOString(),
+      };
+      try {
+        return await job();
+      } finally {
+        captureExecutorQueueDepth = Math.max(0, captureExecutorQueueDepth - 1);
+        activeCaptureExecutorJob = null;
+      }
+    });
+
+  captureExecutorQueue = run.catch(() => {});
+  return run;
+}
+
 function withTimeout(promise, timeoutMs, message) {
   let timer = null;
   return new Promise((resolve, reject) => {
@@ -851,8 +889,10 @@ async function captureScreenshotToLocal(sender, input = {}) {
     throw new Error("没有找到当前采集页面，无法截图");
   }
   const profile = captureProfile(input.profileId);
-  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
-  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  const [previousActiveTab] = await queryTabs({
+    active: true,
+    currentWindow: true,
+  }).catch(() => []);
   let windowFullscreen = {
     requested: false,
     applied: false,
@@ -861,59 +901,83 @@ async function captureScreenshotToLocal(sender, input = {}) {
     errorMessage: "",
   };
 
-  if (input.fullscreenWindow === true) {
-    const beforeWindow = await chrome.windows.get(tab.windowId).catch(() => null);
-    windowFullscreen = {
-      requested: true,
-      applied: false,
-      beforeState: beforeWindow?.state || "",
-      afterState: "",
-      errorMessage: "",
-    };
-    try {
-      const updatedWindow = await chrome.windows.update(tab.windowId, {
-        focused: true,
-        state: "fullscreen",
-      });
-      await wait(1400);
-      const afterWindow = await chrome.windows.get(tab.windowId).catch(() => updatedWindow);
-      windowFullscreen.afterState = afterWindow?.state || updatedWindow?.state || "";
-      windowFullscreen.applied = windowFullscreen.afterState === "fullscreen";
-    } catch (error) {
-      windowFullscreen.errorMessage = error.message || "浏览器窗口全屏失败";
+  try {
+    await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+
+    if (input.fullscreenWindow === true) {
+      const beforeWindow = await chrome.windows.get(tab.windowId).catch(() => null);
+      windowFullscreen = {
+        requested: true,
+        applied: false,
+        beforeState: beforeWindow?.state || "",
+        afterState: "",
+        errorMessage: "",
+      };
+      try {
+        const updatedWindow = await chrome.windows.update(tab.windowId, {
+          focused: true,
+          state: "fullscreen",
+        });
+        await wait(1400);
+        const afterWindow = await chrome.windows.get(tab.windowId).catch(() => updatedWindow);
+        windowFullscreen.afterState = afterWindow?.state || updatedWindow?.state || "";
+        windowFullscreen.applied = windowFullscreen.afterState === "fullscreen";
+      } catch (error) {
+        windowFullscreen.errorMessage = error.message || "浏览器窗口全屏失败";
+      }
+
+      if (input.requireFullscreenWindow === true && !windowFullscreen.applied) {
+        throw new Error(
+          windowFullscreen.errorMessage ||
+            `浏览器窗口没有进入全屏状态，当前状态：${windowFullscreen.afterState || "未知"}`
+        );
+      }
     }
 
-    if (input.requireFullscreenWindow === true && !windowFullscreen.applied) {
-      throw new Error(
-        windowFullscreen.errorMessage ||
-          `浏览器窗口没有进入全屏状态，当前状态：${windowFullscreen.afterState || "未知"}`
-      );
+    await wait(windowFullscreen.requested ? 600 : 800);
+    const capturedAt = new Date();
+    const dataUrl = await captureVisibleTab(tab.windowId, { format: "png" });
+    const filename = [
+      "qianchuan-captures",
+      sanitizeFilenamePart(profile.id),
+      `${timestampForFilename(capturedAt)}_${sanitizeFilenamePart(
+        tab.title || input.pageTitle || profile.label,
+        "page"
+      )}.png`,
+    ].join("/");
+    const downloadId = await downloadDataUrl({ url: dataUrl, filename });
+    return {
+      downloadId,
+      filename,
+      imageDataUrl: dataUrl,
+      profileId: profile.id,
+      profileLabel: profile.label,
+      pageUrl: tab.url || input.pageUrl || "",
+      pageTitle: tab.title || input.pageTitle || "",
+      capturedAt: capturedAt.toISOString(),
+      windowFullscreen,
+      restoredActiveTabId: previousActiveTab?.id || null,
+    };
+  } finally {
+    if (
+      windowFullscreen.requested &&
+      windowFullscreen.beforeState &&
+      windowFullscreen.beforeState !== "fullscreen"
+    ) {
+      await chrome.windows
+        .update(tab.windowId, { state: windowFullscreen.beforeState })
+        .catch(() => {});
+    }
+    if (previousActiveTab?.id && previousActiveTab.id !== tab.id) {
+      await chrome.tabs.update(previousActiveTab.id, { active: true }).catch(() => {});
+    }
+    if (previousActiveTab?.windowId) {
+      await chrome.windows
+        .update(previousActiveTab.windowId, { focused: true })
+        .catch(() => {});
     }
   }
-
-  await wait(windowFullscreen.requested ? 600 : 800);
-  const capturedAt = new Date();
-  const dataUrl = await captureVisibleTab(tab.windowId, { format: "png" });
-  const filename = [
-    "qianchuan-captures",
-    sanitizeFilenamePart(profile.id),
-    `${timestampForFilename(capturedAt)}_${sanitizeFilenamePart(
-      tab.title || input.pageTitle || profile.label,
-      "page"
-    )}.png`,
-  ].join("/");
-  const downloadId = await downloadDataUrl({ url: dataUrl, filename });
-  return {
-    downloadId,
-    filename,
-    imageDataUrl: dataUrl,
-    profileId: profile.id,
-    profileLabel: profile.label,
-    pageUrl: tab.url || input.pageUrl || "",
-    pageTitle: tab.title || input.pageTitle || "",
-    capturedAt: capturedAt.toISOString(),
-    windowFullscreen,
-  };
 }
 
 async function uploadCaptureLabFailure(config, errorCode, errorMessage) {
@@ -1497,7 +1561,7 @@ async function captureLabExecutorsWithPageState(executors = []) {
 
 alarmApi()?.onAlarm?.addListener((alarm) => {
   if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
-  runScheduledCaptureLab().catch(() => {});
+  enqueueCaptureExecutorJob("scheduled-capture", () => runScheduledCaptureLab()).catch(() => {});
 });
 
 ensureCaptureLabAlarm().catch(() => {});
@@ -1529,6 +1593,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         captureLabExecutors: captureLabExecutorStates,
         captureLabSchedule,
         captureLabPageState: captureLabSchedule?.pageState || null,
+        captureExecutorQueue: captureExecutorQueueState(),
       });
       return;
     }
@@ -1583,7 +1648,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "CAPTURE_SCREENSHOT_DOWNLOAD") {
       sendResponse({
         ok: true,
-        data: await captureScreenshotToLocal(sender, message.payload || {}),
+        data: await enqueueCaptureExecutorJob("screenshot-capture", () =>
+          captureScreenshotToLocal(sender, message.payload || {})
+        ),
       });
       return;
     }
@@ -1615,7 +1682,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "CAPTURE_LAB_RUN_EXECUTOR_ONCE") {
       sendResponse({
         ok: true,
-        data: await runCaptureLabExecutorOnce(message.payload || {}),
+        data: await enqueueCaptureExecutorJob("manual-capture", () =>
+          runCaptureLabExecutorOnce(message.payload || {})
+        ),
       });
       return;
     }

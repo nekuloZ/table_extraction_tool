@@ -13,6 +13,7 @@ const labRegisterButton = document.getElementById("labRegisterButton");
 const statusBox = document.getElementById("status");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
 let currentCaptureLabExecutors = [];
+let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
 let captureProfiles = [
   { id: "qianchuan_material", label: "千川素材页" },
@@ -410,6 +411,20 @@ function naturalScheduleRule(scheduleMode = labScheduleMode()) {
     : "每小时整点 00 分触发";
 }
 
+function queueStatusLabel(queue = currentCaptureExecutorQueue) {
+  const pending = Math.max(0, Number(queue?.pending) || 0);
+  const waiting = Math.max(0, pending - (queue?.running ? 1 : 0));
+  if (queue?.running) {
+    return waiting > 0 ? `执行中 · 等待 ${waiting} 个` : "执行中";
+  }
+  return waiting > 0 ? `等待 ${waiting} 个` : "空闲 · 顺序执行";
+}
+
+function queueStatusTone(queue = currentCaptureExecutorQueue) {
+  if (queue?.running) return "warn";
+  return (Number(queue?.pending) || 0) > 0 ? "warn" : "good";
+}
+
 function renderCaptureLabSchedule(executors = []) {
   const safeExecutors = (Array.isArray(executors) ? executors : []).sort((left, right) => {
     if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
@@ -419,6 +434,9 @@ function renderCaptureLabSchedule(executors = []) {
   if (!safeExecutors.length) {
     captureLabScheduleBox.innerHTML = [
       '<div class="state-row"><span class="state-label">注册状态</span><span class="badge warn">未注册</span></div>',
+      `<div class="state-row"><span class="state-label">队列</span><span class="badge ${queueStatusTone()}">${escapeHtml(
+        queueStatusLabel()
+      )}</span></div>`,
       '<div class="state-row"><span class="state-label">执行器</span><span class="state-value">0 个</span></div>',
       '<div class="state-row"><span class="state-label">规则</span><span class="state-value">自然刻度</span></div>',
       '<div class="muted">打开目标页面后，先注册当前页执行器；注册会保存该页面网址。</div>',
@@ -491,6 +509,9 @@ function renderCaptureLabSchedule(executors = []) {
     .join("");
   captureLabScheduleBox.innerHTML = [
     `<div class="state-row"><span class="state-label">执行器</span><span class="state-value">${enabledCount} 个运行中 / 共 ${safeExecutors.length} 个</span></div>`,
+    `<div class="state-row"><span class="state-label">队列</span><span class="badge ${queueStatusTone()}">${escapeHtml(
+      queueStatusLabel()
+    )}</span></div>`,
     `<div class="state-row"><span class="state-label">规则</span><span class="state-value">${naturalScheduleRule(
       labScheduleMode()
     )}</span></div>`,
@@ -547,6 +568,11 @@ async function loadStatus() {
     : response.captureLabSchedule
       ? [response.captureLabSchedule]
       : [];
+  currentCaptureExecutorQueue = response.captureExecutorQueue || {
+    running: false,
+    pending: 0,
+    active: null,
+  };
   const matching = currentMatchingLabExecutor();
   if (matching?.profileId) {
     labProfileSelect.value = matching.profileId;

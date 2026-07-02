@@ -244,6 +244,22 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /CAPTURE_LAB_START/);
   assert.match(background, /CAPTURE_LAB_STOP/);
   assert.match(background, /CAPTURE_LAB_RUN_SCHEDULED/);
+  assert.match(background, /function enqueueCaptureExecutorJob/);
+  assert.match(background, /captureExecutorQueueState/);
+  assert.match(
+    background,
+    /enqueueCaptureExecutorJob\("scheduled-capture",\s*\(\)\s*=>\s*runScheduledCaptureLab\(\)\)/
+  );
+  assert.match(
+    background,
+    /enqueueCaptureExecutorJob\("manual-capture",\s*\(\)\s*=>[\s\S]*runCaptureLabExecutorOnce/
+  );
+  assert.match(
+    background,
+    /enqueueCaptureExecutorJob\("screenshot-capture",\s*\(\)\s*=>[\s\S]*captureScreenshotToLocal/
+  );
+  assert.match(background, /previousActiveTab/);
+  assert.match(background, /restoredActiveTabId/);
   assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
   assert.match(background, /captureLabExecutors/);
   assert.match(background, /executorInstanceId/);
@@ -295,6 +311,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /每小时整点 00 分触发/);
   assert.match(popupScript, /每半小时触发：00 分和 30 分/);
   assert.match(popupScript, /scheduleMode:\s*labScheduleMode\(\)/);
+  assert.match(popupScript, /currentCaptureExecutorQueue/);
+  assert.match(popupScript, /queueStatusLabel/);
+  assert.match(popupScript, /空闲 · 顺序执行/);
   assert.match(background, /按自然刻度抓取/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);
