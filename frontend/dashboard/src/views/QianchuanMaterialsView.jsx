@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import DataTable from "@/comparison/components/DataTable";
+import DateRangeFilter, {
+  getDefaultDateRangeParams,
+} from "@/comparison/components/DateRangeFilter";
+import { resolveDateRange } from "@/comparison/dataLoaders";
 import { Layout } from "@/components/Layout";
-import { shanghaiDate } from "@/lib/date";
 import { Button, Card, LineChart } from "@tremor/react";
 import {
   AlertTriangle,
-  Calendar,
   CheckCircle2,
   Film,
   Loader2,
@@ -40,27 +42,6 @@ const TAB_OPTIONS = [
   { value: "all", label: "整体" },
   { value: "live_room", label: "直播间画面" },
   { value: "video", label: "视频素材" },
-];
-
-const SPEND_SCOPE_OPTIONS = [
-  {
-    value: "all",
-    label: "总消耗",
-    metricLabel: "整体消耗(元)",
-    shortLabel: "总消耗",
-  },
-  {
-    value: "live_room",
-    label: "直播间消耗",
-    metricLabel: "直播间画面消耗(元)",
-    shortLabel: "直播间消耗",
-  },
-  {
-    value: "video",
-    label: "视频消耗",
-    metricLabel: "视频素材消耗(元)",
-    shortLabel: "视频消耗",
-  },
 ];
 
 const METRIC_OPTIONS = [
@@ -103,15 +84,16 @@ const STATUS_META = {
 };
 
 export function QianchuanMaterialsView() {
-  const today = shanghaiDate();
-  const [toDate, setToDate] = useState(today);
-  const [fromDate, setFromDate] = useState(shiftDate(today, -6));
+  const [dateParams, setDateParams] = useState(() => getDefaultDateRangeParams());
+  const { startDate: fromDate, endDate: toDate } = useMemo(
+    () => resolveDateRange(dateParams),
+    [dateParams]
+  );
   const [selectedRoom, setSelectedRoom] = useState("");
   const [selectedAccount, setSelectedAccount] = useState("");
   const [tabType, setTabType] = useState("all");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
-  const [chartSpendScope, setChartSpendScope] = useState("all");
   const [optionAssets, setOptionAssets] = useState([]);
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [selectedAsset, setSelectedAsset] = useState(null);
@@ -194,29 +176,35 @@ export function QianchuanMaterialsView() {
   const rightMetricOption =
     METRIC_OPTIONS.find((option) => option.value === rightMetric) ||
     METRIC_OPTIONS[1];
-  const scopedLeftMetric = useMemo(
-    () => scopedTrendMetric(leftMetricOption, chartSpendScope),
-    [leftMetricOption, chartSpendScope]
-  );
-  const scopedRightMetric = useMemo(
-    () => scopedTrendMetric(rightMetricOption, chartSpendScope),
-    [rightMetricOption, chartSpendScope]
-  );
   const scopeLabel = useMemo(
     () =>
       [
-        selectedRoom || "全部直播间",
-        selectedAccount || "全部账号",
+        selectedRoom || "未选择直播间",
+        selectedAccount || "未选择账号",
         TAB_OPTIONS.find((option) => option.value === tabType)?.label || "整体",
       ].join(" · "),
     [selectedRoom, selectedAccount, tabType]
   );
 
-  function applyPreset(days) {
-    const nextToDate = shanghaiDate();
-    setToDate(nextToDate);
-    setFromDate(shiftDate(nextToDate, -(days - 1)));
-  }
+  useEffect(() => {
+    if (!roomOptions.length) {
+      if (selectedRoom) setSelectedRoom("");
+      return;
+    }
+    if (!roomOptions.includes(selectedRoom)) {
+      setSelectedRoom(roomOptions[0]);
+    }
+  }, [roomOptions, selectedRoom]);
+
+  useEffect(() => {
+    if (!accountOptions.length) {
+      if (selectedAccount) setSelectedAccount("");
+      return;
+    }
+    if (!accountOptions.includes(selectedAccount)) {
+      setSelectedAccount(accountOptions[0]);
+    }
+  }, [accountOptions, selectedAccount]);
 
   return (
     <Layout>
@@ -246,36 +234,10 @@ export function QianchuanMaterialsView() {
           </div>
         </header>
 
+        <DateRangeFilter params={dateParams} onChange={setDateParams} />
+
         <Card className="border border-ed-border bg-ed-surface p-3 shadow-sm">
           <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" onClick={() => applyPreset(1)}>
-                今日
-              </Button>
-              <Button variant="secondary" onClick={() => applyPreset(7)}>
-                近7天
-              </Button>
-              <Button variant="secondary" onClick={() => applyPreset(30)}>
-                近30天
-              </Button>
-              <label className="flex items-center gap-2 rounded-lg border border-ed-border bg-white px-3 py-2 text-sm text-ed-ink-soft">
-                <Calendar className="h-4 w-4 text-ed-muted" />
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(event) => setFromDate(event.target.value)}
-                  className="bg-transparent text-sm text-ed-ink outline-none"
-                />
-                <span>至</span>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(event) => setToDate(event.target.value)}
-                  className="bg-transparent text-sm text-ed-ink outline-none"
-                />
-              </label>
-            </div>
-
             <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1fr_1fr_1.2fr]">
               <FilterSelect
                 label="直播间"
@@ -285,14 +247,12 @@ export function QianchuanMaterialsView() {
                   setSelectedAccount("");
                 }}
                 options={roomOptions}
-                allLabel="全部直播间"
               />
               <FilterSelect
                 label="抖音号 / 账号"
                 value={selectedAccount}
                 onChange={setSelectedAccount}
                 options={accountOptions}
-                allLabel="全部账号"
               />
               <SegmentedControl
                 label="数据层"
@@ -373,11 +333,7 @@ export function QianchuanMaterialsView() {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <TrendSpendScopeToggle
-                  value={chartSpendScope}
-                  onChange={setChartSpendScope}
-                />
+              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto">
                 <MetricSelect
                   value={leftMetric}
                   onChange={setLeftMetric}
@@ -399,8 +355,8 @@ export function QianchuanMaterialsView() {
             ) : chartData.length ? (
               <TrendComparisonChart
                 data={chartData}
-                leftMetric={scopedLeftMetric}
-                rightMetric={scopedRightMetric}
+                leftMetric={leftMetricOption}
+                rightMetric={rightMetricOption}
               />
             ) : (
               <EmptyBlock
@@ -473,28 +429,33 @@ export function QianchuanMaterialsView() {
   );
 }
 
-function FilterSelect({ label, value, onChange, options, allLabel }) {
+function FilterSelect({ label, value, onChange, options }) {
   const normalizedOptions = Array.isArray(options) ? options : [];
+  const hasOptions = normalizedOptions.length > 0;
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs font-medium text-ed-muted">{label}</span>
       <select
-        value={value}
+        value={hasOptions ? value : ""}
+        disabled={!hasOptions}
         onChange={(event) => onChange(event.target.value)}
         className="h-10 rounded-lg border border-ed-border bg-white px-3 text-sm text-ed-ink outline-none focus:border-ed-primary"
       >
-        {allLabel !== "" && <option value="">{allLabel}</option>}
-        {normalizedOptions.map((option) => {
-          const optionValue =
-            typeof option === "string" ? option : option.value || "";
-          const optionLabel =
-            typeof option === "string" ? option : option.label || option.value;
-          return (
-            <option key={optionValue} value={optionValue}>
-              {optionLabel}
-            </option>
-          );
-        })}
+        {hasOptions ? (
+          normalizedOptions.map((option) => {
+            const optionValue =
+              typeof option === "string" ? option : option.value || "";
+            const optionLabel =
+              typeof option === "string" ? option : option.label || option.value;
+            return (
+              <option key={optionValue} value={optionValue}>
+                {optionLabel}
+              </option>
+            );
+          })
+        ) : (
+          <option value="">暂无可选项</option>
+        )}
       </select>
     </label>
   );
@@ -546,31 +507,6 @@ function MetricSelect({ value, onChange, options, colorClass, ariaLabel }) {
       </select>
       <span className="sr-only">{selected.label}</span>
     </label>
-  );
-}
-
-function TrendSpendScopeToggle({ value, onChange }) {
-  return (
-    <div className="inline-flex items-center gap-1 rounded-lg border border-ed-border bg-white p-1 shadow-sm">
-      <span className="px-2 text-xs font-medium text-ed-muted">消耗口径</span>
-      {SPEND_SCOPE_OPTIONS.map((option) => {
-        const active = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onChange(option.value)}
-            className={`h-7 rounded-md px-2.5 text-xs font-medium transition ${
-              active
-                ? "bg-ed-ink text-white"
-                : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
-            }`}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -766,8 +702,8 @@ function TrendComparisonChart({ data, leftMetric, rightMetric }) {
   const sameMetric = leftMetric.value === rightMetric.value;
   const chartData = data.map((row) => ({
     ...row,
-    leftValue: numberOrZero(trendMetricValue(row, leftMetric)),
-    rightValue: numberOrZero(trendMetricValue(row, rightMetric)),
+    leftValue: numberOrZero(row[leftMetric.value]),
+    rightValue: numberOrZero(row[rightMetric.value]),
   }));
   return (
     <div className="h-72">
@@ -843,13 +779,13 @@ function TrendTooltip({ active, payload, label, leftMetric, rightMetric }) {
         <TooltipLine
           color="bg-blue-500"
           label={leftMetric.label}
-          value={leftMetric.formatter(trendMetricValue(row, leftMetric))}
+          value={leftMetric.formatter(row[leftMetric.value])}
         />
         {leftMetric.value !== rightMetric.value && (
           <TooltipLine
             color="bg-teal-500"
             label={rightMetric.label}
-            value={rightMetric.formatter(trendMetricValue(row, rightMetric))}
+            value={rightMetric.formatter(row[rightMetric.value])}
           />
         )}
       </div>
@@ -877,26 +813,6 @@ function TooltipLine({ color, label, value }) {
       <span className="font-semibold text-ed-ink">{value}</span>
     </div>
   );
-}
-
-function scopedTrendMetric(option, spendScope) {
-  if (option.value !== "spend") return option;
-  const scope =
-    SPEND_SCOPE_OPTIONS.find((item) => item.value === spendScope) ||
-    SPEND_SCOPE_OPTIONS[0];
-  return {
-    ...option,
-    label: scope.metricLabel,
-    shortLabel: scope.shortLabel,
-    spendScope: scope.value,
-  };
-}
-
-function trendMetricValue(row, metric) {
-  if (metric.value !== "spend") return row[metric.value];
-  if (metric.spendScope === "live_room") return row.liveRoomSpend;
-  if (metric.spendScope === "video") return row.videoSpend;
-  return row.spend;
 }
 
 function InsightLine({ label, value, description }) {
@@ -1457,13 +1373,6 @@ function uniqueText(values) {
         .filter(Boolean)
     )
   );
-}
-
-function shiftDate(value, days) {
-  const [year, month, day] = String(value).split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
 }
 
 function formatNumber(value) {

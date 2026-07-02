@@ -99,6 +99,9 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /按直播间、账号、直播间画面和视频素材拆分复盘/);
   assert.match(view, /同一抓取时间的直播间画面与视频素材合并成一个经营时间点/);
   assert.match(view, /账号与直播间/);
+  assert.match(view, /DateRangeFilter/);
+  assert.match(view, /getDefaultDateRangeParams/);
+  assert.match(view, /resolveDateRange/);
   assert.match(view, /数据层/);
   assert.match(view, /整体/);
   assert.match(view, /\/api\/qianchuan-materials\/assets/);
@@ -109,12 +112,6 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /tabType/);
   assert.match(view, /RechartsLineChart/);
   assert.match(view, /趋势对比/);
-  assert.match(view, /消耗口径/);
-  assert.match(view, /SPEND_SCOPE_OPTIONS/);
-  assert.match(view, /总消耗/);
-  assert.match(view, /直播间消耗/);
-  assert.match(view, /视频消耗/);
-  assert.match(view, /trendMetricValue/);
   assert.match(view, /buildTrendRows/);
   assert.match(view, /liveRoomSpend/);
   assert.match(view, /videoSpend/);
@@ -134,6 +131,12 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /千次展现成交金额/);
   assert.match(view, /千次展现成交订单/);
   assert.doesNotMatch(view, /min-w-\[1760px\]/);
+  assert.doesNotMatch(view, /消耗口径/);
+  assert.doesNotMatch(view, /SPEND_SCOPE_OPTIONS/);
+  assert.doesNotMatch(view, /TrendSpendScopeToggle/);
+  assert.doesNotMatch(view, /trendMetricValue/);
+  assert.doesNotMatch(view, /allLabel="全部直播间"/);
+  assert.doesNotMatch(view, /allLabel="全部账号"/);
   assert.doesNotMatch(view, /\/api\/qianchuan-materials\/tasks/);
   assert.doesNotMatch(view, /补采当前场次/);
   assert.doesNotMatch(view, /生成补采任务/);
