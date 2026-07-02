@@ -48,8 +48,9 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(view, /合作开始/);
   assert.match(view, /试播日期/);
   assert.match(view, /人员备注/);
-  assert.doesNotMatch(view, /按状态查看|全部状态/);
-  assert.match(view, /按直播间查看/);
+  assert.match(view, /录用范围/);
+  assert.match(view, /合作阶段/);
+  assert.match(view, /直播间/);
   assert.match(view, /\/api\/schedules\/rooms/);
   assert.match(view, /\/api\/schedules\/streamers/);
   assert.match(view, /roomNames/);
@@ -57,7 +58,8 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(view, /startedOn/);
   assert.match(view, /trialStartedOn/);
   assert.match(view, /setRoomFilter/);
-  assert.doesNotMatch(view, /setStatusFilter/);
+  assert.match(view, /setRosterFilter/);
+  assert.match(view, /setStageFilter/);
   assert.match(view, /handleCreate/);
   assert.match(view, /handleUpdate/);
   assert.match(view, /handleDelete/);
@@ -93,7 +95,7 @@ test("主播合作状态按业务流转分组切换", () => {
   assert.match(view, /批量流转目标/);
   assert.match(view, /应用流转/);
   assert.match(view, /下一步/);
-  assert.match(view, /会停用并移出排班候选/);
+  assert.match(view, /会归档并移出排班候选/);
   assert.match(view, /流转/);
   assert.doesNotMatch(view, /CooperationStatusSwitch/);
   assert.doesNotMatch(view, /function StatusSelect/);
@@ -113,4 +115,11 @@ test("主播管理支持花名册和表格批量处理", () => {
   assert.match(view, /handleBulkRoom/);
   assert.match(view, /StreamerRosterCard/);
   assert.match(view, /StreamersTable/);
+  assert.match(view, /RosterStateControl/);
+  assert.match(view, /录用池/);
+  assert.match(view, /已录用/);
+  assert.match(view, /已归档/);
+  assert.match(view, /批量录用/);
+  assert.match(view, /批量归档/);
+  assert.doesNotMatch(view, /启用主播|已停用|批量启用|批量停用/);
 });

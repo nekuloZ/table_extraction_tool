@@ -319,7 +319,7 @@ test("直播间固定返回五列并支持改名", async () => {
   );
 });
 
-test("新增和导入排班只能使用已配置的直播间与启用主播", async () => {
+test("新增和导入排班只能使用已配置的直播间与录用主播", async () => {
   const repository = {
     async findRoomByName(name) {
       return ["直播间 1", "直播间 2"].includes(name)
@@ -373,7 +373,7 @@ test("新增和导入排班只能使用已配置的直播间与启用主播", as
       hostNames: ["未录入主播"],
       accountName: "大号",
     }),
-    /主播未录入或已停用/
+    /主播未录入或未录用\/已归档/
   );
   await assert.rejects(
     service.create({
@@ -522,7 +522,7 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
       isActive: false,
     }
   );
-  await assert.rejects(service.removeStreamer(1), /请停用而不是删除/);
+  await assert.rejects(service.removeStreamer(1), /请归档而不是删除/);
   assert.deepEqual(await service.removeStreamer(2), { id: 2 });
   await assert.rejects(
     service.createStreamer({ name: "重复主播" }),

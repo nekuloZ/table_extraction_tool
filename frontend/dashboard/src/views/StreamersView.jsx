@@ -76,8 +76,42 @@ const STATUS_FLOW_ACTIONS = {
   ],
 };
 
+const ROSTER_FILTER_OPTIONS = [
+  { value: "hired", label: "录用池" },
+  { value: "archived", label: "归档" },
+  { value: "all", label: "全部" },
+];
+
+const STAGE_FILTER_OPTIONS = [
+  { value: "", label: "全部阶段" },
+  { value: "formal", label: "正式合作" },
+  { value: "trial", label: "试播待定" },
+  { value: "converted", label: "试播后录用" },
+  { value: "abandoned", label: "试播后放弃" },
+];
+
 function statusTransitionHint(value) {
-  return value === "trial_abandoned" ? "会停用并移出排班候选" : "";
+  return value === "trial_abandoned" ? "会归档并移出排班候选" : "";
+}
+
+function isHiredStreamer(streamer) {
+  return Boolean(streamer?.isActive && !isAbandonedStreamer(streamer));
+}
+
+function isArchivedStreamer(streamer) {
+  return !isHiredStreamer(streamer);
+}
+
+function rosterStateLabel(streamer) {
+  return isHiredStreamer(streamer) ? "已录用" : "已归档";
+}
+
+function streamerStage(streamer) {
+  const status = streamer?.cooperationStatus || "full_time";
+  if (status === "trialing") return "trial";
+  if (status === "trial_abandoned") return "abandoned";
+  if (status.startsWith("trial_converted_")) return "converted";
+  return "formal";
 }
 
 function selectedStatusSummary(streamers) {
@@ -115,6 +149,7 @@ function streamerSearchText(streamer) {
   return [
     streamer.name,
     streamerStatusLabel(streamer.cooperationStatus),
+    rosterStateLabel(streamer),
     streamer.notes,
     ...streamerRoomNames(streamer),
   ]
@@ -161,6 +196,8 @@ export function StreamersView() {
   const [newStartedOn, setNewStartedOn] = useState("");
   const [newTrialStartedOn, setNewTrialStartedOn] = useState("");
   const [roomFilter, setRoomFilter] = useState("");
+  const [rosterFilter, setRosterFilter] = useState("hired");
+  const [stageFilter, setStageFilter] = useState("");
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -210,39 +247,41 @@ export function StreamersView() {
     setSelectedIds((prev) => prev.filter((id) => validIds.has(id)));
   }, [streamers]);
 
-  const statusCounts = useMemo(() => {
-    const counts = new Map(
-      STREAMER_STATUS_OPTIONS.map((option) => [option.value, 0])
-    );
-    streamers.forEach((streamer) => {
-      const key = streamer.cooperationStatus || "full_time";
-      counts.set(key, (counts.get(key) || 0) + 1);
-    });
-    return counts;
-  }, [streamers]);
-
-  const activeCount = streamers.filter(
-    (streamer) => streamer.isActive && !isAbandonedStreamer(streamer)
+  const hiredCount = streamers.filter(isHiredStreamer).length;
+  const trialCount = streamers.filter(
+    (streamer) => isHiredStreamer(streamer) && streamerStage(streamer) === "trial"
   ).length;
-  const trialCount = statusCounts.get("trialing") || 0;
-  const abandonedCount = statusCounts.get("trial_abandoned") || 0;
-  const hasFilters = Boolean(roomFilter || query.trim());
+  const formalCount = streamers.filter(
+    (streamer) =>
+      isHiredStreamer(streamer) &&
+      ["formal", "converted"].includes(streamerStage(streamer))
+  ).length;
+  const archivedCount = streamers.filter(isArchivedStreamer).length;
+  const hasFilters = Boolean(
+    roomFilter || query.trim() || rosterFilter !== "hired" || stageFilter
+  );
 
   const sortedStreamers = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     return [...streamers]
       .filter((streamer) => !roomFilter || isStreamerInRoom(streamer, roomFilter))
+      .filter((streamer) => {
+        if (rosterFilter === "all") return true;
+        return rosterFilter === "hired"
+          ? isHiredStreamer(streamer)
+          : isArchivedStreamer(streamer);
+      })
+      .filter((streamer) => !stageFilter || streamerStage(streamer) === stageFilter)
       .filter((streamer) => !keyword || streamerSearchText(streamer).includes(keyword))
       .sort(
         (left, right) =>
-          Number(right.isActive && !isAbandonedStreamer(right)) -
-            Number(left.isActive && !isAbandonedStreamer(left)) ||
+          Number(isHiredStreamer(right)) - Number(isHiredStreamer(left)) ||
           String(left.cooperationStatus || "").localeCompare(
             String(right.cooperationStatus || "")
           ) ||
           left.name.localeCompare(right.name, "zh-CN")
       );
-  }, [streamers, roomFilter, query]);
+  }, [streamers, roomFilter, rosterFilter, stageFilter, query]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const visibleIds = useMemo(
@@ -258,6 +297,8 @@ export function StreamersView() {
 
   const clearFilters = () => {
     setRoomFilter("");
+    setRosterFilter("hired");
+    setStageFilter("");
     setQuery("");
   };
 
@@ -304,6 +345,8 @@ export function StreamersView() {
       setNewStartedOn("");
       setNewTrialStartedOn("");
       setRoomFilter(newRoomName);
+      setRosterFilter(newStatus === "trial_abandoned" ? "archived" : "hired");
+      setStageFilter("");
       setQuery("");
       setCreateOpen(false);
       setViewMode("gallery");
@@ -395,7 +438,7 @@ export function StreamersView() {
           : {
               isActive,
             },
-      isActive ? "批量启用" : "批量停用"
+      isActive ? "批量录用" : "批量归档"
     );
   };
 
@@ -439,7 +482,7 @@ export function StreamersView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">主播管理</h1>
             <p className="mt-1 text-sm text-ed-ink-soft">
-              维护主播合作状态、可排班直播间和试播记录；排班只显示当前直播间可用主播。
+              维护主播录用状态、合作阶段、可排班直播间和试播记录；归档主播不会进入排班候选。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -466,28 +509,28 @@ export function StreamersView() {
 
         <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <SummaryTile
-            icon={Users}
-            label="主播总数"
-            value={streamers.length}
-            detail={`${activeCount} 位可排班`}
-          />
-          <SummaryTile
             icon={UserCheck}
-            label="启用主播"
-            value={activeCount}
-            detail="不含试播后放弃"
+            label="录用池"
+            value={hiredCount}
+            detail={`${streamers.length} 位总档案`}
           />
           <SummaryTile
             icon={Pencil}
-            label="试播中"
+            label="试播待定"
             value={trialCount}
-            detail="需要后续转正或放弃"
+            detail="需要转全职、兼职或归档"
+          />
+          <SummaryTile
+            icon={Users}
+            label="正式合作"
+            value={formalCount}
+            detail="全职、兼职和试播后录用"
           />
           <SummaryTile
             icon={CircleSlash}
-            label="试播后放弃"
-            value={abandonedCount}
-            detail="不会进入排班候选"
+            label="归档"
+            value={archivedCount}
+            detail="不进入排班候选"
           />
         </section>
 
@@ -577,20 +620,38 @@ export function StreamersView() {
         ) : null}
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
-          <div className="grid gap-3 2xl:grid-cols-[minmax(260px,360px)_1fr_auto] 2xl:items-start">
+          <div className="grid gap-3 2xl:grid-cols-[minmax(260px,340px)_1fr_auto] 2xl:items-start">
             <label className="relative block">
-              <span className="sr-only">搜索主播、直播间或备注</span>
+              <span className="sr-only">搜索主播、直播间、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索主播、直播间或备注"
+                placeholder="搜索主播、直播间、状态或备注"
                 className="h-10 w-full rounded-lg border border-ed-border bg-white pl-9 pr-3 text-sm outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
               />
             </label>
             <div className="space-y-3">
-              <FilterGroup label="按直播间查看">
+              <FilterGroup label="录用范围">
+                {ROSTER_FILTER_OPTIONS.map((option) => (
+                  <FilterButton
+                    key={option.value}
+                    active={rosterFilter === option.value}
+                    onClick={() => setRosterFilter(option.value)}
+                    label={option.label}
+                  />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="合作阶段">
+                <FilterSelect
+                  value={stageFilter}
+                  onChange={setStageFilter}
+                  options={STAGE_FILTER_OPTIONS}
+                  ariaLabel="按合作阶段筛选"
+                />
+              </FilterGroup>
+              <FilterGroup label="直播间">
                 <FilterButton
                   active={!roomFilter}
                   onClick={() => setRoomFilter("")}
@@ -755,6 +816,23 @@ function FilterButton({ active, label, onClick }) {
   );
 }
 
+function FilterSelect({ value, onChange, options, ariaLabel }) {
+  return (
+    <select
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={ariaLabel}
+      className="h-8 min-w-36 rounded-full border border-ed-border bg-white px-3 text-sm text-ed-ink-soft outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function ViewModeToggle({ viewMode, onChange }) {
   return (
     <div className="flex w-full items-center gap-1 rounded-lg border border-ed-border bg-white p-1 2xl:w-auto">
@@ -844,23 +922,26 @@ function BatchActionBar({
             ) : null}
           </div>
 
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => onSetActive(true)}
-              disabled={bulkSaving}
-              className="h-10 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink-soft transition hover:text-ed-ink disabled:cursor-not-allowed disabled:text-ed-muted"
-            >
-              启用
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetActive(false)}
-              disabled={bulkSaving}
-              className="h-10 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink-soft transition hover:text-ed-ink disabled:cursor-not-allowed disabled:text-ed-muted"
-            >
-              停用
-            </button>
+          <div className="rounded-lg border border-ed-border bg-ed-surface p-2">
+            <span className="mb-1 block text-xs text-ed-muted">录用状态</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onSetActive(true)}
+                disabled={bulkSaving}
+                className="h-8 rounded-full border border-ed-border bg-white px-3 text-sm font-medium text-ed-ink-soft transition hover:border-ed-primary/50 hover:text-ed-ink disabled:cursor-not-allowed disabled:text-ed-muted"
+              >
+                录用
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetActive(false)}
+                disabled={bulkSaving}
+                className="h-8 rounded-full border border-red-100 bg-red-50 px-3 text-sm font-medium text-red-700 transition hover:border-red-200 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                归档
+              </button>
+            </div>
           </div>
 
           <div className="rounded-lg border border-ed-border bg-ed-surface p-2">
@@ -1002,8 +1083,6 @@ function StreamerRosterCard({
   const draft = useStreamerDraft(streamer, rooms);
   const quickRoomNames = streamerRoomsForSave(streamer, rooms);
   const savedStatus = streamer.cooperationStatus || "full_time";
-  const effectiveIsActive =
-    savedStatus === "trial_abandoned" ? false : streamer.isActive;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1096,7 +1175,7 @@ function StreamerRosterCard({
         <dl className="grid grid-cols-3 gap-1.5 text-sm">
           <MetaItem label="合作开始" value={compactDate(streamer.startedOn)} />
           <MetaItem label="试播日期" value={compactDate(streamer.trialStartedOn)} />
-          <MetaItem label="可排班" value={effectiveIsActive ? "是" : "否"} />
+          <MetaItem label="录用状态" value={rosterStateLabel(streamer)} />
         </dl>
       </div>
 
@@ -1121,16 +1200,11 @@ function StreamerRosterCard({
             {editing ? "收起" : "更多字段"}
           </button>
         </div>
-        <label className="inline-flex h-8 items-center gap-2 rounded-lg px-2 text-sm text-ed-ink-soft">
-          <input
-            type="checkbox"
-            checked={effectiveIsActive}
-            onChange={(e) => handleQuickUpdate({ isActive: e.target.checked })}
-            disabled={saving || isAbandonedStreamer(streamer)}
-            className="h-4 w-4 rounded border-ed-border text-ed-primary focus:ring-ed-primary"
-          />
-          启用
-        </label>
+        <RosterStateControl
+          streamer={streamer}
+          saving={saving}
+          onChange={(nextActive) => handleQuickUpdate({ isActive: nextActive })}
+        />
       </div>
 
       {editing ? (
@@ -1168,10 +1242,12 @@ function StreamersTable({
               <th className="px-3 py-2 font-medium">主播</th>
               <th className="w-44 px-3 py-2 font-medium">合作状态</th>
               <th className="px-3 py-2 font-medium">可排班直播间</th>
-            <th className="w-28 px-3 py-2 font-medium">合作开始</th>
-            <th className="w-28 px-3 py-2 font-medium">试播日期</th>
-            <th className="w-24 px-3 py-2 font-medium">启用</th>
-            <th className="w-56 px-3 py-2 font-medium">操作</th>
+              <th className="w-28 px-3 py-2 font-medium">合作开始</th>
+              <th className="w-28 px-3 py-2 font-medium">试播日期</th>
+              <th className="w-36 whitespace-nowrap px-3 py-2 font-medium">
+                录用状态
+              </th>
+              <th className="w-56 px-3 py-2 font-medium">操作</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ed-border">
@@ -1206,8 +1282,6 @@ function StreamerTableRow({
   const draft = useStreamerDraft(streamer, rooms);
   const quickRoomNames = streamerRoomsForSave(streamer, rooms);
   const savedStatus = streamer.cooperationStatus || "full_time";
-  const effectiveIsActive =
-    savedStatus === "trial_abandoned" ? false : streamer.isActive;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1296,26 +1370,24 @@ function StreamerTableRow({
         <td className="whitespace-nowrap px-3 py-2 align-top font-medium text-ed-ink">
           {compactDate(streamer.trialStartedOn)}
         </td>
-        <td className="px-3 py-2 align-top">
-          <label className="inline-flex items-center gap-2 text-sm text-ed-ink-soft">
-            <input
-              type="checkbox"
-              checked={effectiveIsActive}
-              onChange={(e) => handleQuickUpdate({ isActive: e.target.checked })}
-              disabled={saving || isAbandonedStreamer(streamer)}
-              className="h-4 w-4 rounded border-ed-border text-ed-primary focus:ring-ed-primary"
-            />
-            {effectiveIsActive ? "是" : "否"}
-          </label>
+        <td className="whitespace-nowrap px-3 py-2 align-top">
+          <RosterStateControl
+            streamer={streamer}
+            saving={saving}
+            onChange={(nextActive) => handleQuickUpdate({ isActive: nextActive })}
+            compact
+          />
         </td>
         <td className="px-3 py-2 align-top">
           <div className="flex flex-nowrap gap-1.5 whitespace-nowrap">
             <Link
               to={`/streamers/${encodeURIComponent(streamer.name)}`}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
+              title="查看详情"
+              aria-label={`查看${streamer.name}详情`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
             >
               <FileText className="h-4 w-4" />
-              详情
+              <span className="sr-only">详情</span>
             </Link>
             <button
               type="button"
@@ -1323,18 +1395,22 @@ function StreamerTableRow({
                 draft.resetDraft();
                 setEditing((value) => !value);
               }}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium text-ed-primary transition hover:bg-ed-primary/10"
+              title={editing ? "收起字段" : "编辑更多字段"}
+              aria-label={editing ? `收起${streamer.name}更多字段` : `编辑${streamer.name}更多字段`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ed-primary transition hover:bg-ed-primary/10"
             >
               {editing ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
-              {editing ? "收起" : "更多字段"}
+              <span className="sr-only">{editing ? "收起" : "更多字段"}</span>
             </button>
             <button
               type="button"
               onClick={() => onDelete(streamer)}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium text-ed-danger transition hover:bg-red-50"
+              title="删除"
+              aria-label={`删除${streamer.name}`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ed-danger transition hover:bg-red-50"
             >
               <Trash2 className="h-4 w-4" />
-              删除
+              <span className="sr-only">删除</span>
             </button>
           </div>
         </td>
@@ -1361,6 +1437,48 @@ function StreamerTableRow({
   );
 }
 
+function RosterStateControl({ streamer, saving, onChange, compact = false }) {
+  const hired = isHiredStreamer(streamer);
+  const abandoned = isAbandonedStreamer(streamer);
+  const nextActive = !hired;
+  const actionLabel = hired ? "归档" : "录用";
+  const disabled = saving || abandoned;
+  const title = abandoned
+    ? "试播后放弃需要先流转合作状态，再恢复录用"
+    : actionLabel;
+
+  return (
+    <div
+      className={`inline-flex items-center gap-1.5 ${
+        compact ? "flex-nowrap" : "flex-wrap justify-end"
+      }`}
+    >
+      <span
+        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+          hired
+            ? "bg-emerald-50 text-emerald-700"
+            : "bg-ed-surface-soft text-ed-muted"
+        }`}
+      >
+        {rosterStateLabel(streamer)}
+      </span>
+      <button
+        type="button"
+        onClick={() => onChange(nextActive)}
+        disabled={disabled}
+        title={title}
+        className={`${compact ? "h-7 px-2" : "h-8 px-2.5"} rounded-lg border text-xs font-medium transition ${
+          hired
+            ? "border-red-100 bg-red-50 text-red-700 hover:border-red-200"
+            : "border-ed-border bg-white text-ed-primary hover:border-ed-primary/50"
+        } disabled:cursor-not-allowed disabled:opacity-60`}
+      >
+        {actionLabel}
+      </button>
+    </div>
+  );
+}
+
 function StatusBadge({ streamer }) {
   const statusTone = streamerStatusTone(streamer.cooperationStatus);
   return (
@@ -1370,9 +1488,9 @@ function StatusBadge({ streamer }) {
       >
         {streamerStatusLabel(streamer.cooperationStatus)}
       </span>
-      {!streamer.isActive || isAbandonedStreamer(streamer) ? (
+      {isArchivedStreamer(streamer) ? (
         <span className="inline-flex rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs font-medium text-ed-muted">
-          已停用
+          已归档
         </span>
       ) : null}
     </>
@@ -1469,7 +1587,7 @@ function StatusTransitionActions({
       </div>
       {actions.some((action) => statusTransitionHint(action.value)) ? (
         <p className="mt-1 text-[11px] text-red-600">
-          放弃后会停用并移出排班候选。
+          放弃后会归档并移出排班候选。
         </p>
       ) : null}
     </div>

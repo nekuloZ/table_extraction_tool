@@ -261,7 +261,7 @@ export function StreamerDetailView() {
                                     </span>
                                   ) : !streamer.isActive ? (
                                     <span className="shrink-0 rounded-full bg-ed-border px-1.5 py-0.5 text-[11px] font-medium text-ed-muted">
-                                      已停用
+                                      已归档
                                     </span>
                                   ) : null}
                                 </span>

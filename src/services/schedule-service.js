@@ -348,7 +348,7 @@ function createScheduleService({
       );
       if (invalidNames.length) {
         throw scheduleError(
-          `主播未录入或已停用：${invalidNames.join("、")}`
+          `主播未录入或未录用/已归档：${invalidNames.join("、")}`
         );
       }
       const roomMatchedNames = new Set(
@@ -434,7 +434,7 @@ function createScheduleService({
 
     async removeStreamer(id) {
       if (await repository.isStreamerUsed(id)) {
-        throw scheduleError("主播已用于排班，请停用而不是删除");
+        throw scheduleError("主播已用于排班，请归档而不是删除");
       }
       const removed = await repository.deleteStreamer(id);
       if (!removed) throw scheduleError("主播不存在", 404);
