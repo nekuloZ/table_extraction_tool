@@ -72,7 +72,7 @@ function captureExecutorQueueState() {
   };
 }
 
-function enqueueCaptureExecutorJob(label, job) {
+function enqueueCaptureExecutorJob(label, job, meta = {}) {
   const queueId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const enqueuedAt = new Date().toISOString();
   captureExecutorQueueDepth += 1;
@@ -82,7 +82,8 @@ function enqueueCaptureExecutorJob(label, job) {
     .then(async () => {
       activeCaptureExecutorJob = {
         id: queueId,
-        label,
+        label: meta.label || label,
+        ...meta,
         enqueuedAt,
         startedAt: new Date().toISOString(),
       };
@@ -96,6 +97,68 @@ function enqueueCaptureExecutorJob(label, job) {
 
   captureExecutorQueue = run.catch(() => {});
   return run;
+}
+
+function captureExecutorLabel(input = {}) {
+  const profile = input.profileId ? captureProfile(input.profileId) : null;
+  const base =
+    input.name ||
+    input.executorName ||
+    input.profileLabel ||
+    profile?.label ||
+    "采集任务";
+  const scope = [input.roomName, input.accountName].filter(Boolean).join(" · ");
+  return scope ? `${base} · ${scope}` : base;
+}
+
+function updateActiveCaptureExecutorJob(updates = {}) {
+  if (!activeCaptureExecutorJob) return;
+  activeCaptureExecutorJob = {
+    ...activeCaptureExecutorJob,
+    ...updates,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function setActiveCaptureExecutorStep(executor = {}, index = 0, total = 1, triggerType = "manual") {
+  updateActiveCaptureExecutorJob({
+    label: captureExecutorLabel(executor),
+    triggerType,
+    executorInstanceId: executor.id || "",
+    executorName: executor.name || "",
+    profileId: executor.profileId || "",
+    profileLabel: executor.profileLabel || captureProfile(executor.profileId).label,
+    stepIndex: index + 1,
+    stepTotal: total,
+    stepStartedAt: new Date().toISOString(),
+  });
+}
+
+function isInternalCaptureScreenshotRequest(input = {}) {
+  const executorInstanceId = String(input.executorInstanceId || "");
+  return Boolean(
+    executorInstanceId &&
+      activeCaptureExecutorJob?.executorInstanceId === executorInstanceId
+  );
+}
+
+async function captureScreenshotWithQueue(sender, input = {}) {
+  if (isInternalCaptureScreenshotRequest(input)) {
+    return captureScreenshotToLocal(sender, input);
+  }
+  return enqueueCaptureExecutorJob(
+    "screenshot-capture",
+    () => captureScreenshotToLocal(sender, input),
+    {
+      triggerType: "screenshot",
+      executorInstanceId: input.executorInstanceId || "",
+      profileId: input.profileId || "",
+      label: captureExecutorLabel({
+        ...input,
+        name: "截图采集",
+      }),
+    }
+  );
 }
 
 function withTimeout(promise, timeoutMs, message) {
@@ -1284,6 +1347,7 @@ async function runCaptureLabExecutorOnce(input = {}) {
   if (!config) {
     throw new Error("没有找到这个执行器实例。");
   }
+  setActiveCaptureExecutorStep(config, 0, 1, "manual");
   const profile = captureProfile(config.profileId);
   const tab = await findCaptureLabTab(config);
   if (!tab?.id) {
@@ -1361,7 +1425,8 @@ async function runScheduledCaptureLab() {
   }
 
   const results = [];
-  for (const executor of dueExecutors) {
+  for (const [index, executor] of dueExecutors.entries()) {
+    setActiveCaptureExecutorStep(executor, index, dueExecutors.length, "scheduled");
     const result = await runScheduledCaptureLabExecutor(executor);
     results.push({ executorId: executor.id, ...result });
   }
@@ -1561,7 +1626,9 @@ async function captureLabExecutorsWithPageState(executors = []) {
 
 alarmApi()?.onAlarm?.addListener((alarm) => {
   if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
-  enqueueCaptureExecutorJob("scheduled-capture", () => runScheduledCaptureLab()).catch(() => {});
+  enqueueCaptureExecutorJob("scheduled-capture", () => runScheduledCaptureLab(), {
+    triggerType: "scheduled",
+  }).catch(() => {});
 });
 
 ensureCaptureLabAlarm().catch(() => {});
@@ -1648,9 +1715,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "CAPTURE_SCREENSHOT_DOWNLOAD") {
       sendResponse({
         ok: true,
-        data: await enqueueCaptureExecutorJob("screenshot-capture", () =>
-          captureScreenshotToLocal(sender, message.payload || {})
-        ),
+        data: await captureScreenshotWithQueue(sender, message.payload || {}),
       });
       return;
     }
@@ -1680,10 +1745,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === "CAPTURE_LAB_RUN_EXECUTOR_ONCE") {
+      const payload = message.payload || {};
       sendResponse({
         ok: true,
-        data: await enqueueCaptureExecutorJob("manual-capture", () =>
-          runCaptureLabExecutorOnce(message.payload || {})
+        data: await enqueueCaptureExecutorJob(
+          "manual-capture",
+          () => runCaptureLabExecutorOnce(payload),
+          {
+            triggerType: "manual",
+            executorInstanceId: payload.instanceId || "",
+          }
         ),
       });
       return;

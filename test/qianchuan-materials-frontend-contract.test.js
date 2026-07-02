@@ -248,15 +248,20 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /captureExecutorQueueState/);
   assert.match(
     background,
-    /enqueueCaptureExecutorJob\("scheduled-capture",\s*\(\)\s*=>\s*runScheduledCaptureLab\(\)\)/
+    /enqueueCaptureExecutorJob\([\s\S]*"scheduled-capture"[\s\S]*runScheduledCaptureLab\(\)/
   );
   assert.match(
     background,
-    /enqueueCaptureExecutorJob\("manual-capture",\s*\(\)\s*=>[\s\S]*runCaptureLabExecutorOnce/
+    /enqueueCaptureExecutorJob\([\s\S]*"manual-capture"[\s\S]*runCaptureLabExecutorOnce/
   );
+  assert.match(background, /function captureScreenshotWithQueue/);
+  assert.match(background, /function isInternalCaptureScreenshotRequest/);
+  assert.match(background, /activeCaptureExecutorJob\?\.executorInstanceId === executorInstanceId/);
+  assert.match(background, /return captureScreenshotToLocal\(sender, input\)/);
+  assert.match(background, /function setActiveCaptureExecutorStep/);
   assert.match(
     background,
-    /enqueueCaptureExecutorJob\("screenshot-capture",\s*\(\)\s*=>[\s\S]*captureScreenshotToLocal/
+    /enqueueCaptureExecutorJob\([\s\S]*"screenshot-capture"[\s\S]*captureScreenshotToLocal/
   );
   assert.match(background, /previousActiveTab/);
   assert.match(background, /restoredActiveTabId/);
@@ -301,6 +306,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /initializeActiveTabProfile/);
   assert.match(popupScript, /renderProfileOptions\(response\.captureProfiles \|\| \[\], detectedProfileId\)/);
   assert.match(popupScript, /RUNTIME_MESSAGE_TIMEOUT_MS/);
+  assert.match(popupScript, /CAPTURE_RUN_MESSAGE_TIMEOUT_MS/);
+  assert.match(popupScript, /timeoutMs:\s*CAPTURE_RUN_MESSAGE_TIMEOUT_MS/);
   assert.match(popupScript, /插件后台响应超时/);
   assert.match(popupScript, /renderCaptureLabScheduleError/);
   assert.match(popupScript, /移除注册/);
@@ -314,6 +321,7 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /currentCaptureExecutorQueue/);
   assert.match(popupScript, /queueStatusLabel/);
   assert.match(popupScript, /空闲 · 顺序执行/);
+  assert.match(popupScript, /执行中：/);
   assert.match(background, /按自然刻度抓取/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);

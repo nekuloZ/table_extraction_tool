@@ -1,6 +1,7 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 const CONTENT_SCRIPT_FILE = "content-script.js";
 const RUNTIME_MESSAGE_TIMEOUT_MS = 4000;
+const CAPTURE_RUN_MESSAGE_TIMEOUT_MS = 120000;
 const RECEIVER_MISSING_RE =
   /Receiving end does not exist|Could not establish connection|No tab with id/i;
 
@@ -195,7 +196,8 @@ function selectedProfileTabs() {
   return ["live_room", "video"];
 }
 
-function sendRuntimeMessage(message) {
+function sendRuntimeMessage(message, options = {}) {
+  const timeoutMs = Number(options.timeoutMs) || RUNTIME_MESSAGE_TIMEOUT_MS;
   return withTimeout(
     new Promise((resolve, reject) => {
       chrome.runtime.sendMessage(message, (response) => {
@@ -210,7 +212,7 @@ function sendRuntimeMessage(message) {
         resolve(response);
       });
     }),
-    RUNTIME_MESSAGE_TIMEOUT_MS,
+    timeoutMs,
     "插件后台响应超时，请在 chrome://extensions 重新加载扩展后重试。"
   );
 }
@@ -415,7 +417,14 @@ function queueStatusLabel(queue = currentCaptureExecutorQueue) {
   const pending = Math.max(0, Number(queue?.pending) || 0);
   const waiting = Math.max(0, pending - (queue?.running ? 1 : 0));
   if (queue?.running) {
-    return waiting > 0 ? `执行中 · 等待 ${waiting} 个` : "执行中";
+    const active = queue?.active || {};
+    const activeLabel = active.executorName || active.label || "";
+    const step =
+      Number(active.stepTotal) > 1
+        ? ` ${Number(active.stepIndex) || 1}/${Number(active.stepTotal)}`
+        : "";
+    const prefix = activeLabel ? `执行中：${activeLabel}${step}` : "执行中";
+    return waiting > 0 ? `${prefix} · 等待 ${waiting} 个` : prefix;
   }
   return waiting > 0 ? `等待 ${waiting} 个` : "空闲 · 顺序执行";
 }
@@ -725,6 +734,8 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
       const response = await sendRuntimeMessage({
         type: "CAPTURE_LAB_RUN_EXECUTOR_ONCE",
         payload: { instanceId: runButton.dataset.runInstance },
+      }, {
+        timeoutMs: CAPTURE_RUN_MESSAGE_TIMEOUT_MS,
       });
       if (!response.data?.ok) {
         throw new Error(response.data?.error || "采集执行失败");
