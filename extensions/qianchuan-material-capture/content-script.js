@@ -1290,12 +1290,8 @@ const SCREENSHOT_CAPTURE_PROFILES = {
       try {
         return await enterDashboardFullscreen();
       } catch (error) {
-        return {
-          clicked: false,
-          strategy: "page-fullscreen-failed",
-          browserFullscreenLike: isDashboardFullscreenLike(),
-          errorMessage: error.message || "千川页面全屏按钮未生效",
-        };
+        const message = error.message || "千川页面全屏按钮未生效";
+        throw new Error(`${message}，已停止截图。`);
       }
     },
   },

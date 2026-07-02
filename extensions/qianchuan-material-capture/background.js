@@ -12,6 +12,10 @@ const CONTENT_SCRIPT_FILE = "content-script.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
 const PAGE_STATE_TIMEOUT_MS = 1500;
 const PAGE_INJECT_TIMEOUT_MS = 3000;
+const CAPTURE_TAB_SETTLE_MS = 900;
+const HEAVY_CAPTURE_TAB_SETTLE_MS = 1800;
+const CAPTURE_EXECUTOR_GAP_MS = 1200;
+const HEAVY_CAPTURE_EXECUTOR_GAP_MS = 3200;
 const RECEIVER_MISSING_RE =
   /Receiving end does not exist|Could not establish connection|No tab with id/i;
 const CAPTURE_PAGE_PROFILES = {
@@ -1121,6 +1125,36 @@ async function waitForTabComplete(tabId, timeoutMs = 15 * 1000) {
   return chrome.tabs.get(tabId).catch(() => null);
 }
 
+function captureTabSettleMs(profileId) {
+  return profileId === "qianchuan_dashboard"
+    ? HEAVY_CAPTURE_TAB_SETTLE_MS
+    : CAPTURE_TAB_SETTLE_MS;
+}
+
+function captureExecutorGapMs(profileId) {
+  return profileId === "qianchuan_dashboard"
+    ? HEAVY_CAPTURE_EXECUTOR_GAP_MS
+    : CAPTURE_EXECUTOR_GAP_MS;
+}
+
+async function activateCaptureTab(tab, config = {}) {
+  if (!tab?.id) {
+    throw new Error("没有找到可执行采集的页面");
+  }
+  const profile = captureProfile(config.profileId);
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  if (tab.windowId && chrome.windows?.update) {
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  }
+  const current = await waitForTabComplete(tab.id);
+  const pageUrl = current?.url || tab.url || "";
+  if (!isSupportedCaptureUrl(pageUrl, profile.id)) {
+    throw new Error(`当前页面不是${profile.label}，无法执行采集`);
+  }
+  await wait(captureTabSettleMs(profile.id));
+  return current?.id ? current : tab;
+}
+
 async function injectContentScript(tab, config = {}) {
   if (!tab?.id) {
     throw new Error("没有找到可注入的采集页面");
@@ -1163,13 +1197,14 @@ async function ensureContentScript(tab, config = {}) {
 }
 
 async function sendCaptureLabMessage(tab, message, config = {}) {
+  const readyTab = await activateCaptureTab(tab, config);
   try {
-    await ensureContentScript(tab, config);
-    return await sendTabMessage(tab.id, message);
+    await ensureContentScript(readyTab, config);
+    return await sendTabMessage(readyTab.id, message);
   } catch (error) {
     if (!isReceiverMissingError(error)) throw error;
-    await injectContentScript(tab, config);
-    return sendTabMessage(tab.id, message);
+    await injectContentScript(readyTab, config);
+    return sendTabMessage(readyTab.id, message);
   }
 }
 
@@ -1429,6 +1464,7 @@ async function runScheduledCaptureLab() {
     setActiveCaptureExecutorStep(executor, index, dueExecutors.length, "scheduled");
     const result = await runScheduledCaptureLabExecutor(executor);
     results.push({ executorId: executor.id, ...result });
+    await wait(captureExecutorGapMs(executor.profileId));
   }
 
   const finishedAt = new Date().toISOString();

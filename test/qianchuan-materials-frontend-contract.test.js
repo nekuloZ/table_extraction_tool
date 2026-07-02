@@ -236,6 +236,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(contentScript, /window\.location\.reload\(\)/);
   assert.match(contentScript, /afterSuccess:\s*\(\)\s*=>/);
   assert.match(contentScript, /千川大屏截图已上传，页面即将刷新以恢复下次采集入口/);
+  assert.match(contentScript, /千川页面全屏按钮未生效/);
+  assert.match(contentScript, /已停止截图/);
+  assert.doesNotMatch(contentScript, /strategy:\s*"page-fullscreen-failed"/);
   assert.match(manifest, /"alarms"/);
   assert.match(background, /function alarmApi/);
   assert.match(background, /function requireAlarmApi/);
@@ -250,6 +253,11 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /CAPTURE_LAB_RUN_SCHEDULED/);
   assert.match(background, /function enqueueCaptureExecutorJob/);
   assert.match(background, /captureExecutorQueueState/);
+  assert.match(background, /function activateCaptureTab/);
+  assert.match(background, /chrome\.tabs\.update\(tab\.id,\s*\{\s*active:\s*true\s*\}\)/);
+  assert.match(background, /chrome\.windows\.update\(tab\.windowId,\s*\{\s*focused:\s*true\s*\}\)/);
+  assert.match(background, /function captureExecutorGapMs/);
+  assert.match(background, /HEAVY_CAPTURE_EXECUTOR_GAP_MS/);
   assert.match(
     background,
     /enqueueCaptureExecutorJob\([\s\S]*"scheduled-capture"[\s\S]*runScheduledCaptureLab\(\)/
@@ -267,6 +275,7 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
     background,
     /enqueueCaptureExecutorJob\([\s\S]*"screenshot-capture"[\s\S]*captureScreenshotToLocal/
   );
+  assert.match(background, /await wait\(captureExecutorGapMs\(executor\.profileId\)\)/);
   assert.match(background, /previousActiveTab/);
   assert.match(background, /restoredActiveTabId/);
   assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
