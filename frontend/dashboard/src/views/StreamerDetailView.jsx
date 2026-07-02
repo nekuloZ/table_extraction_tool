@@ -239,6 +239,8 @@ export function StreamerDetailView() {
                         filteredStreamers.map((streamer) => {
                           const selected = streamer.name === hostName;
                           const meta = streamerOptionMeta(streamer);
+                          const archived =
+                            !streamer.isActive || isAbandonedStreamer(streamer);
                           return (
                             <button
                               key={streamer.id || streamer.name}
@@ -255,11 +257,7 @@ export function StreamerDetailView() {
                                   <span className="truncate font-semibold">
                                     {streamer.name}
                                   </span>
-                                  {isAbandonedStreamer(streamer) ? (
-                                    <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700">
-                                      试播后放弃
-                                    </span>
-                                  ) : !streamer.isActive ? (
+                                  {archived ? (
                                     <span className="shrink-0 rounded-full bg-ed-border px-1.5 py-0.5 text-[11px] font-medium text-ed-muted">
                                       已归档
                                     </span>

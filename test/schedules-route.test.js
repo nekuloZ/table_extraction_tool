@@ -118,7 +118,7 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     .send({
       name: "卢家博",
       roomNames: ["直播间 1"],
-      cooperationStatus: "trial_converted_part_time",
+      cooperationStatus: "part_time",
       startedOn: "2026-06-25",
       trialStartedOn: "2026-06-20",
       notes: "周末兼职",
@@ -129,7 +129,7 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     .send({
       name: "曾广钰",
       roomNames: ["直播间 1"],
-      cooperationStatus: "trial_abandoned",
+      cooperationStatus: "trialing",
       isActive: false,
     })
     .expect(200);
@@ -146,7 +146,7 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     {
       name: "卢家博",
       roomNames: ["直播间 1"],
-      cooperationStatus: "trial_converted_part_time",
+      cooperationStatus: "part_time",
       startedOn: "2026-06-25",
       trialStartedOn: "2026-06-20",
       notes: "周末兼职",
@@ -158,7 +158,7 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     {
       name: "曾广钰",
       roomNames: ["直播间 1"],
-      cooperationStatus: "trial_abandoned",
+      cooperationStatus: "trialing",
       isActive: false,
     },
   ]);

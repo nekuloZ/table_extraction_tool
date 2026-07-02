@@ -16,10 +16,23 @@ const STREAMER_COOPERATION_STATUSES = new Set([
   "trialing",
   "full_time",
   "part_time",
-  "trial_converted_full_time",
-  "trial_converted_part_time",
-  "trial_abandoned",
 ]);
+
+const LEGACY_STREAMER_COOPERATION_STATUS_MAP = new Map([
+  ["trial_converted_full_time", "full_time"],
+  ["trial_converted_part_time", "part_time"],
+  ["trial_abandoned", "trialing"],
+]);
+
+function normalizeCooperationStatus(value) {
+  const status = String(value || "full_time").trim();
+  if (STREAMER_COOPERATION_STATUSES.has(status)) return status;
+  return LEGACY_STREAMER_COOPERATION_STATUS_MAP.get(status) || "";
+}
+
+function isLegacyAbandonedStatus(value) {
+  return String(value || "").trim() === "trial_abandoned";
+}
 
 function normalizeDate(value) {
   const text = String(value || "");
@@ -214,21 +227,22 @@ function normalizeRoomNames(value) {
 }
 
 function serializeStreamer(row) {
-  const cooperationStatus =
+  const rawCooperationStatus =
     row.cooperation_status || row.cooperationStatus || "full_time";
+  const cooperationStatus = normalizeCooperationStatus(rawCooperationStatus);
   return {
     id: Number(row.id),
     name: String(row.name || ""),
     roomNames: normalizeRoomNames(row.room_names || row.roomNames),
-    cooperationStatus: STREAMER_COOPERATION_STATUSES.has(cooperationStatus)
-      ? cooperationStatus
-      : "full_time",
+    cooperationStatus: cooperationStatus || "full_time",
     startedOn: normalizeBusinessDate(row.started_on || row.startedOn || ""),
     trialStartedOn: normalizeBusinessDate(
       row.trial_started_on || row.trialStartedOn || ""
     ),
     notes: String(row.notes || ""),
-    isActive: Boolean(row.is_active ?? row.isActive),
+    isActive: isLegacyAbandonedStatus(rawCooperationStatus)
+      ? false
+      : Boolean(row.is_active ?? row.isActive),
   };
 }
 
@@ -238,17 +252,18 @@ function normalizeStreamer(input, { defaultActive = true } = {}) {
   if (name.length > 40) {
     throw scheduleError("主播名称不能超过 40 个字符");
   }
-  const cooperationStatus = String(
+  const rawCooperationStatus = String(
     input?.cooperationStatus || "full_time"
   ).trim();
-  if (!STREAMER_COOPERATION_STATUSES.has(cooperationStatus)) {
-    throw scheduleError("主播合作状态无效");
+  const cooperationStatus = normalizeCooperationStatus(rawCooperationStatus);
+  if (!cooperationStatus) {
+    throw scheduleError("主播合作阶段无效");
   }
   const notes = String(input?.notes || "").trim();
   if (notes.length > 200) {
     throw scheduleError("主播备注不能超过 200 个字符");
   }
-  const isAbandoned = cooperationStatus === "trial_abandoned";
+  const isLegacyAbandoned = isLegacyAbandonedStatus(rawCooperationStatus);
   return {
     name,
     roomNames: normalizeRoomNames(input?.roomNames),
@@ -256,7 +271,7 @@ function normalizeStreamer(input, { defaultActive = true } = {}) {
     startedOn: normalizeOptionalDate(input?.startedOn, "合作开始日期"),
     trialStartedOn: normalizeOptionalDate(input?.trialStartedOn, "试播日期"),
     notes,
-    isActive: isAbandoned
+    isActive: isLegacyAbandoned
       ? false
       : input?.isActive === undefined
         ? defaultActive
@@ -332,8 +347,9 @@ function createScheduleService({
       const activeStreamers = streamers.filter(
         (streamer) =>
           (streamer.is_active ?? streamer.isActive) &&
-          (streamer.cooperation_status ?? streamer.cooperationStatus) !==
-            "trial_abandoned"
+          !isLegacyAbandonedStatus(
+            streamer.cooperation_status ?? streamer.cooperationStatus
+          )
       );
       const activeNames = new Set(
         activeStreamers.map((streamer) => String(streamer.name).toLowerCase())
