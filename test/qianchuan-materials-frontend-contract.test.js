@@ -93,21 +93,25 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
   assert.doesNotMatch(sidebar, /\/qianchuan-materials".*level:\s*1/);
 });
 
-test("千川素材数据页按直播间和账号展示素材时间序列", () => {
+test("千川素材数据页按直播间、账号和数据层展示素材时间序列", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /素材时间序列/);
-  assert.match(view, /直播间画面按账号绑定/);
-  assert.match(view, /视频素材按素材 ID 绑定/);
-  assert.match(view, /横坐标为每次抓取时间/);
+  assert.match(view, /按直播间、账号、直播间画面和视频素材拆分复盘/);
+  assert.match(view, /同一抓取时间的直播间画面与视频素材合并成一个经营时间点/);
+  assert.match(view, /账号与直播间/);
+  assert.match(view, /数据层/);
+  assert.match(view, /整体/);
   assert.match(view, /\/api\/qianchuan-materials\/assets/);
   assert.match(view, /fromDate/);
   assert.match(view, /toDate/);
   assert.match(view, /selectedRoom/);
   assert.match(view, /selectedAccount/);
   assert.match(view, /tabType/);
-  assert.match(view, /LineChart/);
-  assert.match(view, /账号素材趋势/);
+  assert.match(view, /RechartsLineChart/);
+  assert.match(view, /趋势对比/);
+  assert.match(view, /buildTrendRows/);
+  assert.match(view, /liveRoomSpend/);
+  assert.match(view, /videoSpend/);
   assert.match(view, /直播间画面表现/);
   assert.match(view, /视频素材表现/);
   assert.match(view, /账号级页面资产/);
@@ -120,7 +124,7 @@ test("千川素材数据页按直播间和账号展示素材时间序列", () =>
   assert.match(view, /成交订单成本/);
   assert.match(view, /千次展现成交金额/);
   assert.match(view, /千次展现成交订单/);
-  assert.match(view, /\/api\/qianchuan-materials\/tasks/);
+  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/tasks/);
   assert.doesNotMatch(view, /补采当前场次/);
   assert.doesNotMatch(view, /生成补采任务/);
   assert.doesNotMatch(view, /当前直播间暂无千川数据单/);

@@ -9,11 +9,22 @@ import {
   CheckCircle2,
   Film,
   Loader2,
+  MonitorPlay,
   RefreshCcw,
   SlidersHorizontal,
   TrendingUp,
   X,
 } from "lucide-react";
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart as RechartsLineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 const EMPTY_ANALYSIS = {
   scope: {},
@@ -25,18 +36,33 @@ const EMPTY_ANALYSIS = {
 };
 
 const TAB_OPTIONS = [
-  { value: "all", label: "全部素材" },
+  { value: "all", label: "整体" },
   { value: "live_room", label: "直播间画面" },
   { value: "video", label: "视频素材" },
 ];
 
 const METRIC_OPTIONS = [
-  { value: "spend", label: "消耗", formatter: formatCurrency },
-  { value: "revenue", label: "成交金额", formatter: formatCurrency },
-  { value: "payRoi", label: "支付 ROI", formatter: formatRatio },
-  { value: "impressions", label: "展现", formatter: formatNumber },
-  { value: "clicks", label: "点击", formatter: formatNumber },
-  { value: "orders", label: "成交订单", formatter: formatNumber },
+  { value: "spend", label: "整体消耗(元)", shortLabel: "消耗", formatter: formatCurrency },
+  {
+    value: "payRoi",
+    label: "整体支付ROI",
+    shortLabel: "支付 ROI",
+    formatter: formatRatio,
+  },
+  {
+    value: "revenue",
+    label: "整体成交金额(元)",
+    shortLabel: "成交金额",
+    formatter: formatCurrency,
+  },
+  {
+    value: "orders",
+    label: "整体成交订单数",
+    shortLabel: "成交订单",
+    formatter: formatNumber,
+  },
+  { value: "impressions", label: "展现次数", shortLabel: "展现", formatter: formatNumber },
+  { value: "clicks", label: "点击次数", shortLabel: "点击", formatter: formatNumber },
 ];
 
 const STATUS_META = {
@@ -61,23 +87,14 @@ export function QianchuanMaterialsView() {
   const [selectedRoom, setSelectedRoom] = useState("");
   const [selectedAccount, setSelectedAccount] = useState("");
   const [tabType, setTabType] = useState("all");
-  const [metric, setMetric] = useState("spend");
-  const [tasks, setTasks] = useState([]);
+  const [leftMetric, setLeftMetric] = useState("spend");
+  const [rightMetric, setRightMetric] = useState("payRoi");
+  const [optionAssets, setOptionAssets] = useState([]);
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-
-  const metricOption =
-    METRIC_OPTIONS.find((option) => option.value === metric) || METRIC_OPTIONS[0];
-
-  const loadTasks = useCallback(async () => {
-    const result = await api.get(
-      `/api/qianchuan-materials/tasks?date=${encodeURIComponent(toDate)}`
-    );
-    setTasks(result.data?.tasks || []);
-  }, [toDate]);
 
   const loadAnalysis = useCallback(async () => {
     const params = new URLSearchParams({
@@ -88,57 +105,80 @@ export function QianchuanMaterialsView() {
     if (selectedRoom) params.set("roomName", selectedRoom);
     if (selectedAccount) params.set("accountName", selectedAccount);
 
-    const result = await api.get(`/api/qianchuan-materials/assets?${params}`);
+    const optionParams = new URLSearchParams({
+      fromDate,
+      toDate,
+      tabType: "all",
+    });
+    const [result, optionResult] = await Promise.all([
+      api.get(`/api/qianchuan-materials/assets?${params}`),
+      api.get(`/api/qianchuan-materials/assets?${optionParams}`),
+    ]);
     setAnalysis(result.data || EMPTY_ANALYSIS);
+    setOptionAssets(optionResult.data?.assets || []);
   }, [fromDate, toDate, selectedRoom, selectedAccount, tabType]);
 
   const refresh = useCallback(async ({ silent = false } = {}) => {
     setLoading(true);
     setError("");
     try {
-      await loadTasks();
       await loadAnalysis();
       if (!silent) setNotice("素材数据已刷新。");
     } catch (err) {
       setError(err.message || "加载素材数据失败");
       setAnalysis(EMPTY_ANALYSIS);
+      setOptionAssets([]);
     } finally {
       setLoading(false);
     }
-  }, [loadTasks, loadAnalysis]);
+  }, [loadAnalysis]);
 
   useEffect(() => {
     refresh({ silent: true });
   }, [refresh]);
 
   const roomOptions = useMemo(
-    () =>
-      uniqueText([
-        ...tasks.map((task) => task.roomName),
-        ...analysis.assets.map((asset) => asset.roomName),
-      ]),
-    [tasks, analysis.assets]
+    () => uniqueText(optionAssets.map((asset) => asset.roomName)),
+    [optionAssets]
   );
 
   const accountOptions = useMemo(() => {
-    const source = [
-      ...tasks.filter(
-        (task) => !selectedRoom || task.roomName === selectedRoom
-      ),
-      ...analysis.assets.filter(
-        (asset) => !selectedRoom || asset.roomName === selectedRoom
-      ),
-    ];
+    const source = optionAssets.filter(
+      (asset) => !selectedRoom || asset.roomName === selectedRoom
+    );
     return uniqueText(source.map((item) => item.accountName));
-  }, [tasks, analysis.assets, selectedRoom]);
+  }, [optionAssets, selectedRoom]);
 
+  const accountGroups = useMemo(
+    () => buildAccountGroups(analysis.assets),
+    [analysis.assets]
+  );
+  const liveRoomSummary = useMemo(
+    () => summarizeAssets(analysis.liveRoomAssets),
+    [analysis.liveRoomAssets]
+  );
+  const videoSummary = useMemo(
+    () => summarizeAssets(analysis.videoAssets),
+    [analysis.videoAssets]
+  );
   const chartData = useMemo(
+    () => buildTrendRows(analysis.trendPoints),
+    [analysis.trendPoints]
+  );
+  const leftMetricOption =
+    METRIC_OPTIONS.find((option) => option.value === leftMetric) ||
+    METRIC_OPTIONS[0];
+  const rightMetricOption =
+    METRIC_OPTIONS.find((option) => option.value === rightMetric) ||
+    METRIC_OPTIONS[1];
+  const scopeLabel = useMemo(
     () =>
-      analysis.trendPoints.map((point) => ({
-        time: formatDateTime(point.capturedAt),
-        [metricOption.label]: Number(point[metric]) || 0,
-      })),
-    [analysis.trendPoints, metric, metricOption.label]
+      [
+        selectedRoom || "全部直播间",
+        selectedAccount || "全部账号",
+        TAB_OPTIONS.find((option) => option.value === tabType)?.label || "整体",
+      ].join(" · "),
+    [selectedRoom, selectedAccount, tabType]
   );
 
   function applyPreset(days) {
@@ -159,8 +199,7 @@ export function QianchuanMaterialsView() {
               素材数据
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              按直播间和抖音号分析素材时间序列。直播间画面按账号绑定，
-              视频素材按素材 ID 绑定，横坐标为每次抓取时间。
+              按直播间、账号、直播间画面和视频素材拆分复盘。整体模式下会把同一抓取时间的直播间画面与视频素材合并成一个经营时间点。
             </p>
           </div>
 
@@ -206,7 +245,7 @@ export function QianchuanMaterialsView() {
               </label>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1fr_1fr_1.2fr]">
               <FilterSelect
                 label="直播间"
                 value={selectedRoom}
@@ -224,19 +263,11 @@ export function QianchuanMaterialsView() {
                 options={accountOptions}
                 allLabel="全部账号"
               />
-              <FilterSelect
-                label="素材类型"
+              <SegmentedControl
+                label="数据层"
                 value={tabType}
                 onChange={setTabType}
                 options={TAB_OPTIONS}
-                allLabel=""
-              />
-              <FilterSelect
-                label="趋势指标"
-                value={metric}
-                onChange={setMetric}
-                options={METRIC_OPTIONS}
-                allLabel=""
               />
             </div>
           </div>
@@ -253,54 +284,88 @@ export function QianchuanMaterialsView() {
           </StatusBanner>
         )}
 
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-7">
-          <MetricCell label="素材资产" value={analysis.summary.totalAssets} />
+        <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+          <MetricCell
+            label="整体消耗"
+            value={formatCurrency(analysis.summary.totalSpend)}
+            accent="blue"
+          />
+          <MetricCell
+            label="整体成交金额"
+            value={formatCurrency(analysis.summary.totalRevenue)}
+          />
+          <MetricCell
+            label="整体支付 ROI"
+            value={formatRatio(analysis.summary.payRoi)}
+          />
           <MetricCell
             label="直播间画面"
-            value={analysis.summary.liveRoomAssets}
-          />
-          <MetricCell label="视频素材" value={analysis.summary.videoAssets} />
-          <MetricCell label="有效素材" value={analysis.summary.effectiveAssets} />
-          <MetricCell label="空耗素材" value={analysis.summary.wasteAssets} />
-          <MetricCell
-            label="累计消耗"
-            value={formatCurrency(analysis.summary.totalSpend)}
+            value={`${analysis.summary.liveRoomAssets || 0} 个账号资产`}
+            subValue={`${formatCurrency(liveRoomSummary.totalSpend)} / ${formatCurrency(
+              liveRoomSummary.totalRevenue
+            )}`}
           />
           <MetricCell
-            label="支付 ROI"
-            value={formatRatio(analysis.summary.payRoi)}
+            label="视频素材"
+            value={`${analysis.summary.videoAssets || 0} 个素材`}
+            subValue={`有效 ${videoSummary.effectiveAssets} · 空耗 ${videoSummary.wasteAssets}`}
+          />
+          <MetricCell
+            label="最近抓取"
+            value={formatDateTime(analysis.summary.lastCapturedAt)}
+            subValue={scopeLabel}
           />
         </section>
 
-        <section className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_0.8fr]">
+        <AccountGroupSection
+          groups={accountGroups}
+          selectedRoom={selectedRoom}
+          selectedAccount={selectedAccount}
+          loading={loading}
+          onSelect={(group) => {
+            setSelectedRoom(group.roomName);
+            setSelectedAccount(group.accountName);
+          }}
+        />
+
+        <section className="grid grid-cols-1 gap-4 xl:grid-cols-[1.45fr_0.75fr]">
           <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div className="flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-ed-primary" />
                 <div>
                   <h2 className="text-sm font-semibold text-ed-ink">
-                    账号素材趋势
+                    趋势对比
                   </h2>
                   <p className="mt-0.5 text-xs text-ed-ink-soft">
-                    横坐标为抓取时间；切换指标查看不同走势。
+                    横坐标为抓取时间；整体模式会合并同一时刻的直播间画面和视频素材。
                   </p>
                 </div>
               </div>
-              <span className="text-xs text-ed-muted">
-                最近抓取：{formatDateTime(analysis.summary.lastCapturedAt)}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <MetricSelect
+                  value={leftMetric}
+                  onChange={setLeftMetric}
+                  options={METRIC_OPTIONS}
+                  colorClass="bg-blue-500"
+                  ariaLabel="左轴趋势指标"
+                />
+                <MetricSelect
+                  value={rightMetric}
+                  onChange={setRightMetric}
+                  options={METRIC_OPTIONS}
+                  colorClass="bg-teal-500"
+                  ariaLabel="右轴趋势指标"
+                />
+              </div>
             </div>
             {loading ? (
               <LoadingBlock label="正在读取素材趋势..." />
             ) : chartData.length ? (
-              <LineChart
-                className="h-72"
+              <TrendComparisonChart
                 data={chartData}
-                index="time"
-                categories={[metricOption.label]}
-                colors={["blue"]}
-                valueFormatter={metricOption.formatter}
-                yAxisWidth={72}
+                leftMetric={leftMetricOption}
+                rightMetric={rightMetricOption}
               />
             ) : (
               <EmptyBlock
@@ -313,23 +378,29 @@ export function QianchuanMaterialsView() {
           <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
             <div className="mb-3 flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-ed-primary" />
-              <h2 className="text-sm font-semibold text-ed-ink">当前判断</h2>
+              <h2 className="text-sm font-semibold text-ed-ink">数据分层</h2>
             </div>
             <div className="space-y-2">
               <InsightLine
-                label="有效素材"
-                value={analysis.summary.effectiveAssets}
-                description="有成交金额或成交订单。"
+                label="直播间画面"
+                value={formatCurrency(liveRoomSummary.totalSpend)}
+                description={`账号级页面资产 · 成交 ${formatCurrency(
+                  liveRoomSummary.totalRevenue
+                )}`}
               />
               <InsightLine
-                label="空耗素材"
-                value={analysis.summary.wasteAssets}
-                description="有消耗但暂无成交。"
+                label="视频素材"
+                value={formatCurrency(videoSummary.totalSpend)}
+                description={`${videoSummary.totalAssets} 个素材 · 成交 ${formatCurrency(
+                  videoSummary.totalRevenue
+                )}`}
               />
               <InsightLine
-                label="总成交金额"
-                value={formatCurrency(analysis.summary.totalRevenue)}
-                description="当前范围内最新抓取值汇总。"
+                label="素材状态"
+                value={`有效 ${analysis.summary.effectiveAssets || 0} / 空耗 ${
+                  analysis.summary.wasteAssets || 0
+                }`}
+                description="按最近两次抓取之间的增量判断。"
               />
             </div>
           </Card>
@@ -394,13 +465,70 @@ function FilterSelect({ label, value, onChange, options, allLabel }) {
   );
 }
 
-function MetricCell({ label, value }) {
+function SegmentedControl({ label, value, onChange, options }) {
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="text-xs font-medium text-ed-muted">{label}</legend>
+      <div className="inline-flex h-10 rounded-lg border border-ed-border bg-white p-1">
+        {options.map((option) => {
+          const active = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              className={`min-w-0 flex-1 rounded-md px-3 text-sm font-medium transition ${
+                active
+                  ? "bg-ed-ink text-white shadow-sm"
+                  : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+              }`}
+              onClick={() => onChange(option.value)}
+            >
+              <span className="truncate">{option.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function MetricSelect({ value, onChange, options, colorClass, ariaLabel }) {
+  const selected = options.find((option) => option.value === value) || options[0];
+  return (
+    <label className="inline-flex items-center gap-2 rounded-lg border border-ed-border bg-white px-2 py-1.5 text-xs text-ed-ink-soft shadow-sm">
+      <span className={`h-2.5 w-2.5 rounded-sm ${colorClass}`} />
+      <select
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="max-w-[170px] bg-transparent text-xs font-medium text-ed-ink outline-none"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <span className="sr-only">{selected.label}</span>
+    </label>
+  );
+}
+
+function MetricCell({ label, value, subValue, accent }) {
   return (
     <div className="rounded-xl border border-ed-border bg-ed-surface px-3 py-2 shadow-sm">
-      <div className="text-xs text-ed-muted">{label}</div>
+      <div className="flex items-center gap-1.5 text-xs text-ed-muted">
+        {accent && <span className="h-5 w-1 rounded-full bg-ed-primary" />}
+        {label}
+      </div>
       <div className="mt-1 truncate text-lg font-semibold text-ed-ink">
         {value ?? "-"}
       </div>
+      {subValue && (
+        <div className="mt-1 truncate text-xs text-ed-ink-soft" title={subValue}>
+          {subValue}
+        </div>
+      )}
     </div>
   );
 }
@@ -420,23 +548,273 @@ function StatusBanner({ tone, icon: Icon, children }) {
   );
 }
 
-function LoadingBlock({ label }) {
+function AccountGroupSection({
+  groups,
+  selectedRoom,
+  selectedAccount,
+  loading,
+  onSelect,
+}) {
   return (
-    <div className="flex h-72 items-center justify-center gap-2 rounded-xl border border-dashed border-ed-border bg-ed-surface-soft text-sm text-ed-muted">
+    <Card className="border border-ed-border bg-ed-surface p-0 shadow-sm">
+      <div className="flex flex-col gap-2 border-b border-ed-border px-4 py-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-ed-ink">账号与直播间</h2>
+          <p className="mt-1 text-xs text-ed-ink-soft">
+            每个账号下分开看直播间画面和视频素材，点击卡片可快速聚焦。
+          </p>
+        </div>
+        <span className="text-xs text-ed-muted">{groups.length} 个账号范围</span>
+      </div>
+      {loading ? (
+        <div className="p-4">
+          <LoadingBlock label="正在读取账号素材范围..." compact />
+        </div>
+      ) : groups.length ? (
+        <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2">
+          {groups.map((group) => {
+            const active =
+              selectedRoom === group.roomName &&
+              selectedAccount === group.accountName;
+            return (
+              <button
+                key={group.key}
+                type="button"
+                className={`rounded-xl border p-3 text-left transition ${
+                  active
+                    ? "border-ed-primary bg-blue-50/60 shadow-sm"
+                    : "border-ed-border bg-white hover:border-ed-primary/60 hover:bg-ed-surface-soft"
+                }`}
+                onClick={() => onSelect(group)}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-ed-ink">
+                      {group.roomName || "未命名直播间"}
+                    </div>
+                    <div className="mt-1 truncate text-xs text-ed-ink-soft">
+                      {group.accountName || "未命名账号"}
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      active
+                        ? "bg-ed-primary text-white"
+                        : "bg-ed-surface-soft text-ed-ink-soft"
+                    }`}
+                  >
+                    {active ? "当前" : "聚焦"}
+                  </span>
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+                  <LayerMiniPanel
+                    icon={MonitorPlay}
+                    title="直播间画面"
+                    summary={group.liveRoom}
+                    emptyText="未抓到账号级页面资产"
+                  />
+                  <LayerMiniPanel
+                    icon={Film}
+                    title="视频素材"
+                    summary={group.video}
+                    emptyText="未抓到视频素材"
+                    showCount
+                  />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="px-4 py-8">
+          <EmptyBlock
+            title="当前范围没有素材资产"
+            description="确认插件页面采集执行器在线，并选择有数据的日期、直播间或账号。"
+            compact
+          />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function LayerMiniPanel({ icon: Icon, title, summary, emptyText, showCount = false }) {
+  const hasAssets = Number(summary.totalAssets || 0) > 0;
+  return (
+    <div className="rounded-lg bg-ed-surface-soft px-3 py-2">
+      <div className="flex items-center gap-2 text-xs font-medium text-ed-ink-soft">
+        <Icon className="h-3.5 w-3.5 text-ed-primary" />
+        {title}
+        {showCount && hasAssets && (
+          <span className="ml-auto text-ed-muted">{summary.totalAssets} 个</span>
+        )}
+      </div>
+      {hasAssets ? (
+        <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+          <MetricMini label="消耗" value={formatCurrency(summary.totalSpend)} />
+          <MetricMini label="成交" value={formatCurrency(summary.totalRevenue)} />
+          <MetricMini label="ROI" value={formatRatio(summary.payRoi)} />
+        </div>
+      ) : (
+        <div className="mt-2 text-xs text-ed-muted">{emptyText}</div>
+      )}
+    </div>
+  );
+}
+
+function MetricMini({ label, value }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[11px] text-ed-muted">{label}</div>
+      <div className="mt-0.5 truncate font-semibold text-ed-ink" title={value}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function LoadingBlock({ label, compact = false }) {
+  return (
+    <div
+      className={`flex items-center justify-center gap-2 rounded-xl border border-dashed border-ed-border bg-ed-surface-soft text-sm text-ed-muted ${
+        compact ? "h-28" : "h-72"
+      }`}
+    >
       <Loader2 className="h-4 w-4 animate-spin" />
       {label}
     </div>
   );
 }
 
-function EmptyBlock({ title, description }) {
+function EmptyBlock({ title, description, compact = false }) {
   return (
-    <div className="flex h-72 flex-col items-center justify-center rounded-xl border border-dashed border-ed-border bg-ed-surface-soft px-6 text-center">
+    <div
+      className={`flex flex-col items-center justify-center rounded-xl border border-dashed border-ed-border bg-ed-surface-soft px-6 text-center ${
+        compact ? "min-h-28 py-6" : "h-72"
+      }`}
+    >
       <Film className="mb-3 h-6 w-6 text-ed-muted" />
       <div className="text-sm font-semibold text-ed-ink">{title}</div>
       <div className="mt-1 max-w-md text-sm leading-6 text-ed-ink-soft">
         {description}
       </div>
+    </div>
+  );
+}
+
+function TrendComparisonChart({ data, leftMetric, rightMetric }) {
+  const sameMetric = leftMetric.value === rightMetric.value;
+  const chartData = data.map((row) => ({
+    ...row,
+    leftValue: numberOrZero(row[leftMetric.value]),
+    rightValue: numberOrZero(row[rightMetric.value]),
+  }));
+  return (
+    <div className="h-72">
+      <ResponsiveContainer width="100%" height="100%">
+        <RechartsLineChart
+          data={chartData}
+          margin={{ top: 12, right: 8, left: 0, bottom: 0 }}
+        >
+          <CartesianGrid stroke="#e5e1d8" vertical={false} />
+          <XAxis
+            dataKey="time"
+            tick={{ fontSize: 12, fill: "#667085" }}
+            tickLine={false}
+            axisLine={{ stroke: "#d8d2c7" }}
+            minTickGap={24}
+          />
+          <YAxis
+            yAxisId="left"
+            tick={{ fontSize: 12, fill: "#667085" }}
+            tickFormatter={(value) => compactAxisValue(value)}
+            axisLine={false}
+            tickLine={false}
+            width={64}
+          />
+          {!sameMetric && (
+            <YAxis
+              yAxisId="right"
+              orientation="right"
+              tick={{ fontSize: 12, fill: "#667085" }}
+              tickFormatter={(value) => compactAxisValue(value)}
+              axisLine={false}
+              tickLine={false}
+              width={64}
+            />
+          )}
+          <Tooltip content={<TrendTooltip leftMetric={leftMetric} rightMetric={rightMetric} />} />
+          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Line
+            yAxisId="left"
+            type="monotone"
+            dataKey="leftValue"
+            name={leftMetric.label}
+            stroke="#2563eb"
+            strokeWidth={2}
+            dot={false}
+            activeDot={{ r: 4 }}
+          />
+          {!sameMetric && (
+            <Line
+              yAxisId="right"
+              type="monotone"
+              dataKey="rightValue"
+              name={rightMetric.label}
+              stroke="#14b8a6"
+              strokeWidth={2}
+              dot={false}
+              activeDot={{ r: 4 }}
+            />
+          )}
+        </RechartsLineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function TrendTooltip({ active, payload, label, leftMetric, rightMetric }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0]?.payload || {};
+  return (
+    <div className="min-w-56 rounded-lg border border-ed-border bg-white px-3 py-2 text-xs shadow-lg">
+      <div className="font-semibold text-ed-ink">{label}</div>
+      <div className="mt-2 space-y-1">
+        <TooltipLine
+          color="bg-blue-500"
+          label={leftMetric.label}
+          value={leftMetric.formatter(row[leftMetric.value])}
+        />
+        {leftMetric.value !== rightMetric.value && (
+          <TooltipLine
+            color="bg-teal-500"
+            label={rightMetric.label}
+            value={rightMetric.formatter(row[rightMetric.value])}
+          />
+        )}
+      </div>
+      <div className="mt-2 border-t border-ed-border pt-2 text-ed-ink-soft">
+        <div className="flex justify-between gap-3">
+          <span>直播间画面消耗</span>
+          <span>{formatCurrency(row.liveRoomSpend)}</span>
+        </div>
+        <div className="mt-1 flex justify-between gap-3">
+          <span>视频素材消耗</span>
+          <span>{formatCurrency(row.videoSpend)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TooltipLine({ color, label, value }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className="inline-flex items-center gap-2 text-ed-ink-soft">
+        <span className={`h-2 w-2 rounded-sm ${color}`} />
+        {label}
+      </span>
+      <span className="font-semibold text-ed-ink">{value}</span>
     </div>
   );
 }
@@ -718,6 +1096,135 @@ function AssetDrawer({ asset, onClose }) {
   );
 }
 
+function buildAccountGroups(assets) {
+  const groups = new Map();
+  for (const asset of assets || []) {
+    const roomName = asset.roomName || "";
+    const accountName = asset.accountName || "";
+    const key = `${roomName}::${accountName}`;
+    const group = groups.get(key) || {
+      key,
+      roomName,
+      accountName,
+      assets: [],
+      liveRoomAssets: [],
+      videoAssets: [],
+    };
+    group.assets.push(asset);
+    if (asset.assetType === "live_room") group.liveRoomAssets.push(asset);
+    if (asset.assetType === "video") group.videoAssets.push(asset);
+    groups.set(key, group);
+  }
+
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      summary: summarizeAssets(group.assets),
+      liveRoom: summarizeAssets(group.liveRoomAssets),
+      video: summarizeAssets(group.videoAssets),
+    }))
+    .sort((left, right) => right.summary.totalSpend - left.summary.totalSpend);
+}
+
+function summarizeAssets(assets = []) {
+  const latestItems = assets.map((asset) => asset.latest).filter(Boolean);
+  const totalSpend = round(sumBy(latestItems, "spend"));
+  const totalRevenue = round(sumBy(latestItems, "revenue"));
+  const totalOrders = round(sumBy(latestItems, "orders"));
+  const totalImpressions = round(sumBy(latestItems, "impressions"));
+  const totalClicks = round(sumBy(latestItems, "clicks"));
+  const lastCapturedAt = latestItems
+    .map((item) => item.capturedAt)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  return {
+    totalAssets: assets.length,
+    effectiveAssets: assets.filter((asset) => asset.status === "effective").length,
+    wasteAssets: assets.filter((asset) => asset.status === "waste").length,
+    watchAssets: assets.filter((asset) => asset.status === "watch").length,
+    totalSpend,
+    totalRevenue,
+    totalOrders,
+    totalImpressions,
+    totalClicks,
+    payRoi: totalSpend > 0 ? round(totalRevenue / totalSpend, 4) : null,
+    lastCapturedAt: lastCapturedAt || null,
+  };
+}
+
+function buildTrendRows(points = []) {
+  const groups = new Map();
+  for (const point of points) {
+    const key = captureMinuteKey(point.capturedAt);
+    const row = groups.get(key) || {
+      key,
+      capturedAt: point.capturedAt,
+      time: formatDateTime(point.capturedAt),
+      spend: 0,
+      revenue: 0,
+      orders: 0,
+      impressions: 0,
+      clicks: 0,
+      totalItems: 0,
+      liveRoomSpend: 0,
+      videoSpend: 0,
+      liveRoomRevenue: 0,
+      videoRevenue: 0,
+    };
+    row.capturedAt = earlierDateText(row.capturedAt, point.capturedAt);
+    row.time = formatDateTime(row.capturedAt);
+    row.spend += numberOrZero(point.spend);
+    row.revenue += numberOrZero(point.revenue);
+    row.orders += numberOrZero(point.orders);
+    row.impressions += numberOrZero(point.impressions);
+    row.clicks += numberOrZero(point.clicks);
+    row.totalItems += numberOrZero(point.totalItems);
+    if (point.tabType === "live_room") {
+      row.liveRoomSpend += numberOrZero(point.spend);
+      row.liveRoomRevenue += numberOrZero(point.revenue);
+    }
+    if (point.tabType === "video") {
+      row.videoSpend += numberOrZero(point.spend);
+      row.videoRevenue += numberOrZero(point.revenue);
+    }
+    row.payRoi = row.spend > 0 ? round(row.revenue / row.spend, 4) : null;
+    groups.set(key, row);
+  }
+  return Array.from(groups.values()).sort(
+    (left, right) => new Date(left.capturedAt) - new Date(right.capturedAt)
+  );
+}
+
+function captureMinuteKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value || "");
+  date.setSeconds(0, 0);
+  return date.toISOString();
+}
+
+function earlierDateText(left, right) {
+  const leftDate = new Date(left);
+  const rightDate = new Date(right);
+  if (Number.isNaN(leftDate.getTime())) return right;
+  if (Number.isNaN(rightDate.getTime())) return left;
+  return leftDate <= rightDate ? left : right;
+}
+
+function sumBy(items, key) {
+  return items.reduce((sum, item) => sum + numberOrZero(item[key]), 0);
+}
+
+function numberOrZero(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function round(value, decimals = 2) {
+  const factor = 10 ** decimals;
+  return Math.round((Number(value) || 0) * factor) / factor;
+}
+
 function uniqueText(values) {
   return Array.from(
     new Set(
@@ -740,6 +1247,15 @@ function formatNumber(value) {
     return "-";
   }
   return Number(value).toLocaleString("zh-CN");
+}
+
+function compactAxisValue(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "";
+  if (Math.abs(number) >= 10000) return `${Math.round(number / 10000)}万`;
+  if (Math.abs(number) >= 1000) return `${Math.round(number / 1000)}k`;
+  if (Math.abs(number) > 0 && Math.abs(number) < 1) return number.toFixed(2);
+  return String(Math.round(number));
 }
 
 function formatCurrency(value) {
