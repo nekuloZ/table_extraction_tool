@@ -878,6 +878,16 @@ function isDashboardFullscreenLike() {
   );
 }
 
+function reloadPageAfterCapture(delayMs = 1200) {
+  window.setTimeout(() => {
+    window.location.reload();
+  }, delayMs);
+  return {
+    reloadScheduled: true,
+    delayMs,
+  };
+}
+
 async function enterDashboardFullscreen() {
   if (!isQianchuanDashboardPage()) {
     throw new Error("请先打开千川大屏页面。");
@@ -1272,6 +1282,10 @@ const SCREENSHOT_CAPTURE_PROFILES = {
     isCurrentPage: isQianchuanDashboardPage,
     prepareStatus: "正在尝试进入千川大屏模式...",
     captureStatus: "正在保存千川大屏截图到本地...",
+    afterSuccess: () => {
+      setStatus("千川大屏截图已上传，页面即将刷新以恢复下次采集入口。", "success");
+      return reloadPageAfterCapture();
+    },
     prepare: async () => {
       try {
         return await enterDashboardFullscreen();
@@ -1428,6 +1442,13 @@ async function runScreenshotCaptureLab({
       screenshot.filename
     );
     setStatus(uploadStatus.message, uploadStatus.tone);
+    const afterSuccessResult =
+      typeof profile.afterSuccess === "function"
+        ? profile.afterSuccess({ uploadResult, screenshot, payload })
+        : null;
+    if (afterSuccessResult) {
+      payload.rawPayload.afterSuccess = afterSuccessResult;
+    }
     return payload;
   } finally {
     labRunning = false;

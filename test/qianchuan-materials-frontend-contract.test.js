@@ -232,6 +232,10 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(contentScript, /tab_capture_partial/);
   assert.match(contentScript, /runStatus\s*=\s*totalRecords\s*>\s*0\s*\?\s*"succeeded"\s*:\s*"failed"/);
   assert.match(contentScript, /\$\{tabLabel\}没有识别到素材表格/);
+  assert.match(contentScript, /function reloadPageAfterCapture/);
+  assert.match(contentScript, /window\.location\.reload\(\)/);
+  assert.match(contentScript, /afterSuccess:\s*\(\)\s*=>/);
+  assert.match(contentScript, /千川大屏截图已上传，页面即将刷新以恢复下次采集入口/);
   assert.match(manifest, /"alarms"/);
   assert.match(background, /function alarmApi/);
   assert.match(background, /function requireAlarmApi/);
