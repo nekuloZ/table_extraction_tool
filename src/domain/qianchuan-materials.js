@@ -70,6 +70,13 @@ function parseNumberLike(value) {
   return parsed * multiplier;
 }
 
+function parseIntegerLike(value) {
+  const parsed = parseNumberLike(value);
+  if (parsed === null) return null;
+  const rounded = Math.round(parsed);
+  return Math.abs(parsed - rounded) < 0.000001 ? rounded : null;
+}
+
 function round(value, precision = 2) {
   if (value === null || value === undefined) return null;
   const factor = 10 ** precision;
@@ -82,13 +89,13 @@ function normalizeMaterialRecord(record, options = {}) {
     tabType,
     materialId: cleanText(pickValue(record, FIELD_ALIASES.materialId)) || null,
     title: cleanText(pickValue(record, FIELD_ALIASES.title)),
-    impressions: parseNumberLike(pickValue(record, FIELD_ALIASES.impressions)),
-    clicks: parseNumberLike(pickValue(record, FIELD_ALIASES.clicks)),
+    impressions: parseIntegerLike(pickValue(record, FIELD_ALIASES.impressions)),
+    clicks: parseIntegerLike(pickValue(record, FIELD_ALIASES.clicks)),
     clickRate: parseNumberLike(pickValue(record, FIELD_ALIASES.clickRate)),
     conversionRate: parseNumberLike(
       pickValue(record, FIELD_ALIASES.conversionRate)
     ),
-    orders: parseNumberLike(pickValue(record, FIELD_ALIASES.orders)),
+    orders: parseIntegerLike(pickValue(record, FIELD_ALIASES.orders)),
     revenue: parseNumberLike(pickValue(record, FIELD_ALIASES.revenue)),
     revenueShare: parseNumberLike(
       pickValue(record, FIELD_ALIASES.revenueShare)

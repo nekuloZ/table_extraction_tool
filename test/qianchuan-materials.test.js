@@ -310,6 +310,29 @@ test("直播间画面按账号级资产处理，不保留伪素材 ID", () => {
   assert.equal(records[0].impressions, 18989);
 });
 
+test("千川素材整数指标遇到误采集的小数比例时置空", () => {
+  const records = normalizeMaterialRecords(
+    [
+      {
+        materialId: "live_room:fake-hash",
+        title: "直播间画面",
+        impressions: "1.31万",
+        clicks: "23.42",
+        orders: "0.02",
+        revenue: "3,570.00",
+        spend: "352.79",
+      },
+    ],
+    { tabType: "live_room" }
+  );
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].impressions, 13100);
+  assert.equal(records[0].clicks, null);
+  assert.equal(records[0].orders, null);
+  assert.equal(records[0].revenue, 3570);
+});
+
 test("千川素材任务列表会先同步当天千川数据单", async () => {
   const repository = createMemoryRepository();
   const ensuredDates = [];

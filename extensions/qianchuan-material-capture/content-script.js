@@ -170,6 +170,71 @@ function columnsForTab(tabType) {
   return MATERIAL_COLUMNS[tabType] || DEFAULT_MATERIAL_COLUMNS;
 }
 
+function headerColumnsFromCells(cells, tabType) {
+  const normalized = cells.map(comparableText);
+  const findExact = (labels) => {
+    const labelSet = new Set(labels.map(comparableText));
+    return normalized.findIndex((text) => labelSet.has(text));
+  };
+  const findMatched = (labels, reject = []) => {
+    const normalizedLabels = labels.map(comparableText);
+    const normalizedReject = reject.map(comparableText);
+    return normalized.findIndex((text) => {
+      if (!text) return false;
+      if (normalizedReject.some((label) => text.includes(label))) return false;
+      return normalizedLabels.some((label) => text === label || text.includes(label));
+    });
+  };
+
+  const detected = {};
+  const assign = (key, index) => {
+    if (index >= 0) detected[key] = index;
+  };
+
+  assign(
+    "materialInfo",
+    tabType === "live_room"
+      ? findMatched(["直播间画面", "直播间"])
+      : findMatched(["视频", "素材"])
+  );
+  assign("reviewStatus", findExact(["审核状态"]));
+  assign("materialSuggestion", findExact(["素材建议"]));
+  assign("tags", findExact(["标签"]));
+  assign("legacyVideoData", findMatched(["视频追投"], ["旧版数据"]));
+  assign("chaseStatus", findExact(["素材追投"]));
+  assign("videoType", findExact(["视频类型"]));
+  assign("createdAt", findExact(["创建时间"]));
+  assign("impressions", findMatched(["整体展现次数", "展现次数", "曝光次数"]));
+  assign("clicks", findMatched(["整体点击次数", "点击次数"], ["点击率"]));
+  assign("clickRate", findMatched(["整体点击率", "点击率"], ["点击次数"]));
+  assign("conversionRate", findMatched(["整体转化率", "转化率"]));
+  assign("orders", findMatched(["整体成交订单数", "成交订单数"]));
+  assign("revenueShare", findMatched(["整体成交金额占比", "成交金额占比"]));
+  assign("revenue", findMatched(["整体成交金额", "成交金额"], ["占比"]));
+  assign("spendShare", findMatched(["整体消耗占比", "消耗占比"]));
+  assign("spend", findMatched(["整体消耗(元)", "整体消耗", "消耗(元)", "消耗"], ["占比"]));
+  assign("payRoi", findMatched(["整体支付ROI", "支付ROI"]));
+  assign("averageOrderValue", findExact(["客单价"]));
+  assign("costPerOrder", findExact(["成交订单成本"]));
+  assign("thousandImpressionRevenue", findExact(["千次展现成交金额"]));
+  assign("thousandImpressionOrders", findExact(["千次展现成交订单"]));
+  assign("netRoi", findMatched(["净成交ROI"]));
+  assign("oneHourRefundRate", findMatched(["1小时退款率", "1H退款率"]));
+
+  const metricCount = Object.keys(detected).filter((key) => key !== "materialInfo").length;
+  if (metricCount < 3) return null;
+  return { ...columnsForTab(tabType), ...detected };
+}
+
+function headerColumnsFromRows(rows, tabType) {
+  for (const row of rows) {
+    const cells = row.cells || row;
+    const columns = headerColumnsFromCells(cells, tabType);
+    if (columns) return columns;
+  }
+  return null;
+}
+
 function materialInfoIndex(cells, columns) {
   const fixed = Number(columns.materialInfo);
   if (splitMaterialInfo(cells[fixed])) return fixed;
@@ -202,8 +267,8 @@ function valueAt(cells, key, columns, offset = 0) {
   return cells[index + offset] || "";
 }
 
-function recordWithMetricCells(cells, tabType, material, offset) {
-  const columns = columnsForTab(tabType);
+function recordWithMetricCells(cells, tabType, material, offset, columnsOverride) {
+  const columns = columnsOverride || columnsForTab(tabType);
 
   return {
     tabType,
@@ -247,15 +312,15 @@ function recordWithMetricCells(cells, tabType, material, offset) {
   };
 }
 
-function recordFromVideoCells(cells, tabType) {
-  const columns = columnsForTab(tabType);
+function recordFromVideoCells(cells, tabType, columnsOverride) {
+  const columns = columnsOverride || columnsForTab(tabType);
   const infoIndex = materialInfoIndex(cells, columns);
   if (infoIndex < 0) return null;
 
   const material = splitMaterialInfo(cells[infoIndex]);
   if (!material) return null;
   const offset = infoIndex - Number(columns.materialInfo || 0);
-  return recordWithMetricCells(cells, tabType, material, offset);
+  return recordWithMetricCells(cells, tabType, material, offset, columns);
 }
 
 function isSummaryOrHeaderRow(cells) {
@@ -315,20 +380,22 @@ function liveRoomMaterialInfo(cells, columns) {
   };
 }
 
-function recordFromLiveRoomCells(cells, tabType) {
+function recordFromLiveRoomCells(cells, tabType, columnsOverride) {
   if (isSummaryOrHeaderRow(cells)) return null;
-  const columns = columnsForTab(tabType);
+  const columns = columnsOverride || columnsForTab(tabType);
   const material = liveRoomMaterialInfo(cells, columns);
   if (!material) return null;
   const offset = material.index - Number(columns.materialInfo || 0);
-  const record = recordWithMetricCells(cells, tabType, material, offset);
+  const record = recordWithMetricCells(cells, tabType, material, offset, columns);
   record.materialIdSource = material.generated ? "generated_from_live_room" : "native";
   return record;
 }
 
-function recordFromMaterialCells(cells, tabType) {
-  if (tabType === "live_room") return recordFromLiveRoomCells(cells, tabType);
-  return recordFromVideoCells(cells, tabType);
+function recordFromMaterialCells(cells, tabType, columnsOverride) {
+  if (tabType === "live_room") {
+    return recordFromLiveRoomCells(cells, tabType, columnsOverride);
+  }
+  return recordFromVideoCells(cells, tabType, columnsOverride);
 }
 
 function rowCellsFromTable(table) {
@@ -339,9 +406,9 @@ function rowCellsFromTable(table) {
 }
 
 function materialRowsFromTable(table, tabType) {
-  return rowCellsFromTable(table).filter((cells) =>
-    Boolean(recordFromMaterialCells(cells, tabType))
-  );
+  const rows = rowCellsFromTable(table);
+  const columns = headerColumnsFromRows(rows, tabType);
+  return rows.filter((cells) => Boolean(recordFromMaterialCells(cells, tabType, columns)));
 }
 
 function collectTableFragmentRows() {
@@ -391,8 +458,9 @@ function collectTableFragmentRows() {
 }
 
 function recordsFromCellsRows(rows, tabType) {
+  const columns = headerColumnsFromRows(rows, tabType);
   return rows
-    .map((row) => recordFromMaterialCells(row.cells || row, tabType))
+    .map((row) => recordFromMaterialCells(row.cells || row, tabType, columns))
     .filter(Boolean);
 }
 
