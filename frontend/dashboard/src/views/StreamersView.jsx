@@ -54,6 +54,30 @@ function statusButtonText(option, count) {
   return `${option.label} ${count || 0}`;
 }
 
+function streamerRoomsForSave(streamer, rooms) {
+  const savedRooms = streamerRoomNames(streamer);
+  return savedRooms.length ? savedRooms : normalizeRoomSelection(streamer, rooms);
+}
+
+function savedStreamerPayload(streamer, rooms, overrides = {}) {
+  const cooperationStatus =
+    overrides.cooperationStatus ?? streamer.cooperationStatus ?? "full_time";
+  const requestedActive = overrides.isActive;
+
+  return {
+    name: overrides.name ?? streamer.name,
+    roomNames: overrides.roomNames ?? streamerRoomsForSave(streamer, rooms),
+    cooperationStatus,
+    startedOn: overrides.startedOn ?? streamer.startedOn ?? "",
+    trialStartedOn: overrides.trialStartedOn ?? streamer.trialStartedOn ?? "",
+    notes: overrides.notes ?? streamer.notes ?? "",
+    isActive:
+      cooperationStatus === "trial_abandoned"
+        ? false
+        : requestedActive ?? streamer.isActive ?? true,
+  };
+}
+
 export function StreamersView() {
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
@@ -542,12 +566,20 @@ function StreamerRow({ streamer, rooms, onUpdate, onDelete }) {
     setNotes(streamer.notes || "");
   }, [streamer, rooms]);
 
-  const effectiveIsActive =
-    cooperationStatus === "trial_abandoned" ? false : streamer.isActive;
   const savedRooms = streamerRoomNames(streamer);
+  const quickRoomNames = streamerRoomsForSave(streamer, rooms);
+  const savedStatus = streamer.cooperationStatus || "full_time";
+  const effectiveIsActive =
+    savedStatus === "trial_abandoned" ? false : streamer.isActive;
   const statusTone = streamerStatusTone(streamer.cooperationStatus);
+  const defaultFormIsActive =
+    cooperationStatus === "trial_abandoned"
+      ? false
+      : savedStatus === "trial_abandoned"
+        ? true
+        : streamer.isActive;
 
-  const payload = (isActive = effectiveIsActive) => ({
+  const payload = (isActive = defaultFormIsActive) => ({
     name,
     roomNames,
     cooperationStatus,
@@ -586,13 +618,36 @@ function StreamerRow({ streamer, rooms, onUpdate, onDelete }) {
     }
   };
 
-  const handleActiveToggle = async (checked) => {
+  const handleQuickUpdate = async (overrides) => {
     setSaving(true);
     try {
-      await onUpdate(streamer.id, payload(checked));
+      await onUpdate(streamer.id, savedStreamerPayload(streamer, rooms, overrides));
+    } catch {
+      // 父级 handleUpdate 已经展示错误反馈，这里只负责恢复行内状态。
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleQuickStatusChange = async (value) => {
+    if (value === savedStatus) return;
+    await handleQuickUpdate({
+      cooperationStatus: value,
+      isActive: value !== "trial_abandoned",
+    });
+  };
+
+  const handleQuickRoomToggle = async (roomName) => {
+    const nextRoomNames = quickRoomNames.includes(roomName)
+      ? quickRoomNames.filter((item) => item !== roomName)
+      : [...quickRoomNames, roomName];
+
+    if (!nextRoomNames.length) return;
+    await handleQuickUpdate({ roomNames: nextRoomNames });
+  };
+
+  const handleActiveToggle = async (checked) => {
+    await handleQuickUpdate({ isActive: checked });
   };
 
   return (
@@ -631,11 +686,66 @@ function StreamerRow({ streamer, rooms, onUpdate, onDelete }) {
           ) : null}
         </div>
 
-        <dl className="grid gap-2 text-sm sm:grid-cols-3">
-          <MetaItem label="合作开始" value={compactDate(streamer.startedOn)} />
-          <MetaItem label="试播日期" value={compactDate(streamer.trialStartedOn)} />
-          <MetaItem label="可排班" value={effectiveIsActive ? "是" : "否"} />
-        </dl>
+        <div className="space-y-2">
+          <div className="grid gap-2 lg:grid-cols-[minmax(170px,0.75fr)_minmax(220px,1fr)]">
+            <label className="rounded-lg bg-ed-surface px-3 py-2 text-sm">
+              <span className="mb-1 block text-xs text-ed-muted">合作状态</span>
+              <select
+                value={savedStatus}
+                onChange={(e) => handleQuickStatusChange(e.target.value)}
+                disabled={saving}
+                aria-label={`${streamer.name} 合作状态`}
+                className="h-8 w-full rounded-md border border-ed-border bg-white px-2 text-sm font-medium text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10 disabled:cursor-not-allowed disabled:text-ed-muted"
+              >
+                {STREAMER_STATUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="rounded-lg bg-ed-surface px-3 py-2">
+              <span className="mb-1 block text-xs text-ed-muted">可排班直播间</span>
+              <div className="flex flex-wrap gap-1.5">
+                {rooms.length ? (
+                  rooms.map((room) => {
+                    const selected = quickRoomNames.includes(room.name);
+                    const lastSelectedRoom =
+                      selected && quickRoomNames.length === 1;
+                    return (
+                      <button
+                        key={room.slotIndex}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={saving || lastSelectedRoom}
+                        title={
+                          lastSelectedRoom ? "至少保留一个直播间" : room.name
+                        }
+                        onClick={() => handleQuickRoomToggle(room.name)}
+                        className={`h-8 rounded-full border px-2.5 text-xs font-medium transition ${
+                          selected
+                            ? "border-ed-primary bg-white text-ed-primary shadow-sm"
+                            : "border-ed-border bg-ed-surface-soft text-ed-ink-soft hover:text-ed-ink"
+                        } disabled:cursor-not-allowed disabled:opacity-60`}
+                      >
+                        {room.name}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <span className="text-sm text-ed-muted">暂无直播间</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <dl className="grid gap-2 text-sm sm:grid-cols-3">
+            <MetaItem label="合作开始" value={compactDate(streamer.startedOn)} />
+            <MetaItem label="试播日期" value={compactDate(streamer.trialStartedOn)} />
+            <MetaItem label="可排班" value={effectiveIsActive ? "是" : "否"} />
+          </dl>
+        </div>
 
         <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           <Link
@@ -654,7 +764,7 @@ function StreamerRow({ streamer, rooms, onUpdate, onDelete }) {
             className="inline-flex h-9 items-center gap-1 rounded-lg px-3 text-sm font-medium text-ed-primary transition hover:bg-ed-primary/10"
           >
             {editing ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
-            {editing ? "收起" : "编辑"}
+            {editing ? "收起" : "更多字段"}
           </button>
           <label className="inline-flex h-9 items-center gap-2 rounded-lg px-2 text-sm text-ed-ink-soft">
             <input

@@ -133,16 +133,16 @@ test("千川素材数据页按直播间和账号展示素材时间序列", () =>
   assert.doesNotMatch(view, /window\.open/);
 });
 
-test("千川数据模块负责配置直播间账号对应的千川推广详情页", () => {
+test("千川数据页不再承载过时的千川账号链接配置", () => {
   const view = fs.readFileSync(qianchuanDataViewFile, "utf8");
 
-  assert.match(view, /千川账号链接配置/);
-  assert.match(view, /直播间 \+ 账号/);
-  assert.match(view, /指定 adId/);
-  assert.match(view, /buildLinkRows/);
-  assert.match(view, /\/api\/qianchuan-materials\/tasks/);
-  assert.match(view, /\/api\/qianchuan-materials\/links/);
-  assert.match(view, /qianchuan\.jinritemai\.com\/uni-prom\/detail/);
+  assert.doesNotMatch(view, /千川账号链接配置/);
+  assert.doesNotMatch(view, /直播间 \+ 账号/);
+  assert.doesNotMatch(view, /指定 adId/);
+  assert.doesNotMatch(view, /buildLinkRows/);
+  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/tasks/);
+  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/links/);
+  assert.doesNotMatch(view, /qianchuan\.jinritemai\.com\/uni-prom\/detail/);
 });
 
 test("千川素材插件按真实表格固定列位精确抽取", () => {

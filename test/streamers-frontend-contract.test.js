@@ -69,3 +69,13 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(statusLib, /trial_abandoned/);
   assert.match(statusLib, /试播后放弃/);
 });
+
+test("主播管理列表支持行内快速调整", () => {
+  assert.match(view, /handleQuickUpdate/);
+  assert.match(view, /handleQuickStatusChange/);
+  assert.match(view, /handleQuickRoomToggle/);
+  assert.match(view, /savedStreamerPayload/);
+  assert.match(view, /aria-pressed/);
+  assert.match(view, /至少保留一个直播间/);
+  assert.match(view, /更多字段/);
+});
