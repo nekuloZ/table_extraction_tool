@@ -302,7 +302,7 @@ test("粘贴跨天多选班次时保留相对日期并切换到当前直播间",
   ]);
 });
 
-test("时间块复制模板保留组内相对时间并按蓝色锚点落位", async () => {
+test("时间块复制模板保留组内相对时间并按鼠标位置落位", async () => {
   const { createClipboardTemplate, placeTemplateAtAnchor } =
     await loadTimeline();
   const template = createClipboardTemplate([
@@ -379,8 +379,8 @@ test("时间块复制模板保留组内相对时间并按蓝色锚点落位", as
   );
 });
 
-test("粘贴预览只按同直播间检测时间冲突", async () => {
-  const { createClipboardTemplate, createPastePreview } = await loadTimeline();
+test("鼠标粘贴落点在已有同直播间时间块内部时禁止复制", async () => {
+  const { createClipboardTemplate, reflowCopiedEntries } = await loadTimeline();
   const template = createClipboardTemplate([
     {
       id: 21,
@@ -392,36 +392,166 @@ test("粘贴预览只按同直播间检测时间冲突", async () => {
     },
   ]);
 
-  const preview = createPastePreview(
+  const plan = reflowCopiedEntries(
     template,
     {
       date: "2026-06-29",
-      minute: 600,
+      minute: 660,
       roomName: "吹风机直播间",
     },
+    [
+      {
+        id: 31,
+        scheduleDate: "2026-06-29",
+        roomName: "吹风机直播间",
+        startMinute: 600,
+        endMinute: 720,
+      },
+      {
+        id: 32,
+        scheduleDate: "2026-06-29",
+        roomName: "水泵直播间",
+        startMinute: 600,
+        endMinute: 720,
+      },
+    ],
     {
       roomName: "吹风机直播间",
-      existingEntries: [
-        {
-          id: 31,
-          scheduleDate: "2026-06-29",
-          roomName: "吹风机直播间",
-          startMinute: 660,
-          endMinute: 780,
-        },
-        {
-          id: 32,
-          scheduleDate: "2026-06-29",
-          roomName: "水泵直播间",
-          startMinute: 600,
-          endMinute: 720,
-        },
-      ],
     }
   );
 
-  assert.equal(preview.hasConflict, true);
-  assert.deepEqual(preview.entries[0].conflicts, [31]);
+  assert.equal(plan.blockedReason, "target_occupied");
+  assert.deepEqual(plan.createdEntries, []);
+  assert.deepEqual(plan.updateEntries, []);
+});
+
+test("鼠标粘贴到空白位置时创建时间块并顺延后续时间块", async () => {
+  const { createClipboardTemplate, reflowCopiedEntries } = await loadTimeline();
+  const template = createClipboardTemplate([
+    {
+      id: 21,
+      scheduleDate: "2026-06-22",
+      roomName: "吹风机直播间",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["曾广钰"],
+    },
+  ]);
+
+  const plan = reflowCopiedEntries(
+    template,
+    {
+      date: "2026-06-29",
+      minute: 660,
+      roomName: "吹风机直播间",
+    },
+    [
+      {
+        id: 31,
+        scheduleDate: "2026-06-29",
+        roomName: "吹风机直播间",
+        startMinute: 720,
+        endMinute: 840,
+      },
+      {
+        id: 32,
+        scheduleDate: "2026-06-29",
+        roomName: "吹风机直播间",
+        startMinute: 840,
+        endMinute: 900,
+      },
+      {
+        id: 33,
+        scheduleDate: "2026-06-29",
+        roomName: "水泵直播间",
+        startMinute: 720,
+        endMinute: 840,
+      },
+    ],
+    { roomName: "吹风机直播间" }
+  );
+
+  assert.equal(plan.blockedReason, null);
+  assert.deepEqual(
+    plan.createdEntries.map(({ scheduleDate, roomName, startMinute, endMinute }) => ({
+      scheduleDate,
+      roomName,
+      startMinute,
+      endMinute,
+    })),
+    [
+      {
+        scheduleDate: "2026-06-29",
+        roomName: "吹风机直播间",
+        startMinute: 660,
+        endMinute: 780,
+      },
+    ]
+  );
+  assert.deepEqual(
+    plan.shiftedEntries.map(({ id, startMinute, endMinute }) => ({
+      id,
+      startMinute,
+      endMinute,
+    })),
+    [
+      { id: 31, startMinute: 780, endMinute: 900 },
+      { id: 32, startMinute: 900, endMinute: 960 },
+    ]
+  );
+  assert.deepEqual(
+    plan.updateEntries.map((entry) => entry.id),
+    [32, 31]
+  );
+  assert.deepEqual(
+    plan.previewEntries.map((entry) => entry.previewKind),
+    ["copy", "shifted", "shifted"]
+  );
+});
+
+test("拉长时间块撞到后续时间块时后续块保持时长顺延", async () => {
+  const { reflowResizedEntry } = await loadTimeline();
+  const plan = reflowResizedEntry(
+    [
+      {
+        id: 1,
+        scheduleDate: "2026-06-22",
+        roomName: "吹风机直播间",
+        startMinute: 600,
+        endMinute: 720,
+      },
+      {
+        id: 2,
+        scheduleDate: "2026-06-22",
+        roomName: "吹风机直播间",
+        startMinute: 720,
+        endMinute: 840,
+      },
+    ],
+    1,
+    {
+      scheduleDate: "2026-06-22",
+      roomName: "吹风机直播间",
+      startMinute: 600,
+      endMinute: 780,
+    }
+  );
+
+  assert.deepEqual(
+    plan.changedEntries.map(({ id, startMinute, endMinute }) => ({
+      id,
+      startMinute,
+      endMinute,
+    })),
+    [
+      { id: 1, startMinute: 600, endMinute: 780 },
+      { id: 2, startMinute: 780, endMinute: 900 },
+    ]
+  );
+  assert.deepEqual(
+    plan.entries.map((entry) => entry.id),
+    [2, 1]
+  );
 });
 
 test("鼠标框选只选中与框选区域相交的班次", async () => {

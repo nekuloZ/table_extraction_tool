@@ -88,8 +88,9 @@ test("排班时间轴统一为拖动、框选多选和选中工具条", () => {
   assert.match(view, /已选中/);
   assert.match(view, /删除/);
   assert.match(view, /清除选择/);
-  assert.doesNotMatch(timelineGrid, /data-resize="start"/);
-  assert.doesNotMatch(timelineGrid, /data-resize="end"/);
+  assert.match(timelineGrid, /data-resize-handle="start"/);
+  assert.match(timelineGrid, /data-resize-handle="end"/);
+  assert.match(timelineGrid, /onResizePointerDown/);
 });
 
 test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定义时长", () => {
@@ -125,20 +126,26 @@ test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 
   assert.match(view, /metaKey/);
 });
 
-test("排班复制粘贴以时间块、蓝色锚点和预览确认完成", () => {
+test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成", () => {
   assert.match(timelineLib, /createClipboardTemplate/);
-  assert.match(timelineLib, /createPastePreview/);
-  assert.match(timelineLib, /detectEntryConflicts/);
+  assert.match(timelineLib, /reflowCopiedEntries/);
+  assert.match(timelineLib, /anchorOverlapsEntry/);
+  assert.match(timelineLib, /reflowResizedEntry/);
   assert.match(view, /clipboardTemplate/);
-  assert.match(view, /lockedAnchor/);
-  assert.match(view, /pastePreview/);
-  assert.match(view, /确认粘贴/);
-  assert.match(view, /粘贴起点/);
-  assert.match(view, /Enter 确认/);
+  assert.match(view, /pasteAnchor/);
+  assert.match(view, /鼠标位置/);
+  assert.match(view, /后续时间块自动顺延/);
+  assert.doesNotMatch(view, /lockedAnchor/);
+  assert.doesNotMatch(view, /pastePreview/);
+  assert.doesNotMatch(view, /确认粘贴/);
+  assert.doesNotMatch(view, /粘贴起点/);
+  assert.doesNotMatch(view, /Enter 确认/);
   assert.match(timelineGrid, /TimeGuideLine/);
   assert.match(timelineGrid, /PreviewCard/);
+  assert.match(timelineGrid, /onPasteAnchorChange/);
+  assert.match(timelineGrid, /顺延/);
+  assert.match(timelineGrid, /不能粘贴/);
   assert.match(timelineGrid, /tone="now"/);
-  assert.match(timelineGrid, /tone="anchor"/);
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 

@@ -10,8 +10,9 @@ import {
 } from "@/lib/date";
 import {
   createClipboardTemplate,
-  createPastePreview,
   reflowMovedEntries,
+  reflowCopiedEntries,
+  reflowResizedEntry,
 } from "@/lib/timeline";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
@@ -70,9 +71,7 @@ export function ScheduleView() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [clipboardTemplate, setClipboardTemplate] = useState(null);
-  const [lockedAnchor, setLockedAnchor] = useState(null);
-  const [pastePreview, setPastePreview] = useState(null);
-  const [pasteError, setPasteError] = useState(null);
+  const [pasteAnchor, setPasteAnchor] = useState(null);
   const [savingPaste, setSavingPaste] = useState(false);
   const [sharingSchedule, setSharingSchedule] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(null);
@@ -141,6 +140,33 @@ export function ScheduleView() {
     }
   };
 
+  const saveChangedEntries = async (plan) => {
+    for (const entry of plan.entries) {
+      await api.put(`/api/schedules/${entry.id}`, entry);
+    }
+  };
+
+  const handleResize = async (id, resizedEntry) => {
+    const plan = reflowResizedEntry(entries, id, resizedEntry);
+    if (!plan.entries.length) return;
+    const affectedIds = new Set(plan.entries.map((entry) => entry.id));
+    const before = JSON.parse(
+      JSON.stringify(entries.filter((entry) => affectedIds.has(entry.id)))
+    );
+    try {
+      await saveChangedEntries(plan);
+      setUndoStack((prev) => [
+        ...prev,
+        { type: "move", before },
+      ]);
+      refresh();
+      setSelectedIds(new Set([id]));
+    } catch (err) {
+      alert(err.message);
+      refresh();
+    }
+  };
+
   const handleKeyDown = (e) => {
     if (e.repeat) return;
     const target = e.target;
@@ -172,21 +198,12 @@ export function ScheduleView() {
       return;
     }
     if (e.key === "Escape") {
-      if (pastePreview) {
+      if (clipboardTemplate) {
         e.preventDefault();
-        handleCancelPastePreview();
+        setClipboardTemplate(null);
+        setPasteAnchor(null);
         return;
       }
-      if (lockedAnchor) {
-        e.preventDefault();
-        setLockedAnchor(null);
-        return;
-      }
-    }
-    if (e.key === "Enter" && pastePreview) {
-      e.preventDefault();
-      handleConfirmPaste();
-      return;
     }
 
     if (selectedIds.size === 0) return;
@@ -209,54 +226,59 @@ export function ScheduleView() {
     if (selectedIds.size === 0) return;
     const copied = entries.filter((e) => selectedIds.has(e.id));
     setClipboardTemplate(createClipboardTemplate(copied));
-    setPastePreview(null);
-    setPasteError(null);
+    setPasteAnchor(null);
   };
 
-  const handlePaste = () => {
+  const handlePaste = async () => {
     if (!clipboardTemplate) return;
-    if (!lockedAnchor) {
-      alert("请先单击空白时间点锁定蓝色粘贴起点");
+    if (!pasteAnchor) {
+      alert("请先把鼠标移到要粘贴的空白时间点");
       return;
     }
-    const preview = createPastePreview(clipboardTemplate, lockedAnchor, {
+    const plan = reflowCopiedEntries(clipboardTemplate, pasteAnchor, entries, {
       roomName: activeRoom,
-      existingEntries: entries,
     });
-    setPastePreview(preview);
-    setPasteError(
-      preview.hasConflict ? "预览与已有排班重叠，请重新选择锚点。" : null
-    );
-  };
-
-  const handleCancelPastePreview = () => {
-    setPastePreview(null);
-    setPasteError(null);
-  };
-
-  const handleConfirmPaste = async () => {
-    if (!pastePreview || pastePreview.hasConflict || savingPaste) return;
+    if (plan.blockedReason === "target_occupied") {
+      alert("鼠标位置已有排班，不能粘贴到时间块内部");
+      return;
+    }
+    if (plan.blockedReason || savingPaste) return;
     const created = [];
     setSavingPaste(true);
-    setPasteError(null);
+    const before = JSON.parse(
+      JSON.stringify(
+        entries.filter((entry) =>
+          plan.updateEntries.some(
+            (updated) => String(updated.id) === String(entry.id)
+          )
+        )
+      )
+    );
     try {
-      for (const entry of pastePreview.entries) {
-        const { previewKey, conflicts, hasConflict, ...payload } = entry;
+      await saveChangedEntries({ entries: plan.updateEntries });
+      for (const entry of plan.createdEntries) {
+        const { previewKey, previewKind, conflicts, hasConflict, ...payload } =
+          entry;
         const result = await api.post("/api/schedules", payload);
         created.push(result);
       }
       setUndoStack((prev) => [
         ...prev,
-        { type: "paste", ids: created.map((c) => c.data.id) },
+        {
+          type: "paste",
+          ids: created.map((c) => c.data.id),
+          before,
+        },
       ]);
       await refresh();
       setSelectedIds(new Set(created.map((c) => c.data.id)));
-      setPastePreview(null);
     } catch (err) {
       await Promise.allSettled(
         created.map((item) => api.delete(`/api/schedules/${item.data.id}`))
       );
-      setPasteError(err.message || "粘贴失败，已回滚已创建排班。");
+      await Promise.allSettled(
+        before.map((entry) => api.put(`/api/schedules/${entry.id}`, entry))
+      );
       alert(err.message);
     } finally {
       setSavingPaste(false);
@@ -272,6 +294,13 @@ export function ScheduleView() {
         await Promise.all(
           last.ids.map((id) => api.delete(`/api/schedules/${id}`))
         );
+        if (last.before) {
+          await Promise.all(
+            last.before.map((entry) =>
+              api.put(`/api/schedules/${entry.id}`, entry)
+            )
+          );
+        }
       } else if (last.type === "move" && last.before) {
         await Promise.all(
           last.before.map((entry) =>
@@ -357,9 +386,7 @@ export function ScheduleView() {
 
   useEffect(() => {
     setSelectedIds(new Set());
-    setLockedAnchor(null);
-    setPastePreview(null);
-    setPasteError(null);
+    setPasteAnchor(null);
   }, [activeRoom, currentWeekStart]);
 
   useEffect(() => {
@@ -512,74 +539,35 @@ export function ScheduleView() {
               onEdit={handleEdit}
               onCreate={handleOpenNew}
               onMove={handleMove}
+              onResize={handleResize}
               selectedIds={selectedIds}
               onSelect={setSelectedIds}
               clipboardTemplate={clipboardTemplate}
-              lockedAnchor={lockedAnchor}
-              pastePreview={pastePreview}
-              onAnchorChange={(anchor) => {
-                setLockedAnchor(anchor);
-                setPastePreview(null);
-                setPasteError(null);
-              }}
+              onPasteAnchorChange={setPasteAnchor}
             />
           )}
         </div>
       </div>
 
-      {clipboardTemplate && !pastePreview && (
+      {clipboardTemplate && (
         <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-ed-border bg-ed-surface px-4 py-2 text-sm text-ed-ink shadow-lg">
           <span>
             已复制 {clipboardTemplate.count} 个时间块
-            {lockedAnchor
-              ? ` · 粘贴起点 ${lockedAnchor.date.slice(5)} ${minuteLabel(
-                  lockedAnchor.minute
+            {pasteAnchor
+              ? ` · 鼠标位置 ${pasteAnchor.date.slice(5)} ${minuteLabel(
+                  pasteAnchor.minute
                 )}`
-              : " · 单击空白时间点锁定粘贴起点"}
+              : " · 移到空白时间点后按 Ctrl/Cmd + V"}
           </span>
           <button
             type="button"
             onClick={() => {
               setClipboardTemplate(null);
-              setLockedAnchor(null);
-              setPastePreview(null);
-              setPasteError(null);
+              setPasteAnchor(null);
             }}
             className="text-ed-muted hover:text-ed-ink"
           >
             取消复制
-          </button>
-        </div>
-      )}
-
-      {pastePreview && (
-        <div
-          className={`fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm shadow-lg ${
-            pastePreview.hasConflict
-              ? "border-red-200 bg-red-50 text-red-700"
-              : "border-ed-accent/30 bg-ed-surface text-ed-ink"
-          }`}
-        >
-          <span>
-            将粘贴 {pastePreview.count} 个时间块到{" "}
-            {pastePreview.anchor.date.slice(5)}{" "}
-            {minuteLabel(pastePreview.anchor.minute)}
-          </span>
-          {pasteError && <span className="text-xs">{pasteError}</span>}
-          <button
-            type="button"
-            onClick={handleConfirmPaste}
-            disabled={pastePreview.hasConflict || savingPaste}
-            className="rounded-md bg-ed-primary px-3 py-1.5 font-medium text-white disabled:cursor-not-allowed disabled:bg-ed-muted"
-          >
-            {savingPaste ? "保存中…" : "确认粘贴"}
-          </button>
-          <button
-            type="button"
-            onClick={handleCancelPastePreview}
-            className="text-ed-muted hover:text-ed-ink"
-          >
-            取消
           </button>
         </div>
       )}
@@ -677,12 +665,11 @@ export function ScheduleView() {
               <p>双击空白：新增默认 2 小时班次</p>
               <p>Shift + 拖动空白：新增自定义时长班次</p>
               <p>单击班次：打开编辑面板</p>
-              <p>拖动班次：移动排班</p>
+              <p>拖动班次：移动排班，上下边拖动可调整时长</p>
               <p>空白拖动：框选多选</p>
               <p>↑ / ↓：上下微调 5 分钟，Shift + ↑ / ↓：微调 60 分钟</p>
               <p>Ctrl/Cmd + C：复制选中时间块</p>
-              <p>单击空白时间点：锁定蓝色粘贴起点</p>
-              <p>Ctrl/Cmd + V：生成粘贴预览，Enter 确认，Esc 取消</p>
+              <p>Ctrl/Cmd + V：粘贴到当前鼠标位置，后续时间块自动顺延</p>
               <p>Delete / Backspace：删除选中班次</p>
               <p>Ctrl/Cmd + Z：撤销上一次移动或粘贴</p>
             </div>

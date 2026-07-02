@@ -85,6 +85,37 @@ function rangesOverlap(first, second) {
   return first.start < second.end && second.start < first.end;
 }
 
+function durationFor(entry) {
+  return Number(entry.endMinute) - Number(entry.startMinute);
+}
+
+function rangeFromAbsoluteStart(entry, start) {
+  return {
+    start,
+    end: start + durationFor(entry),
+  };
+}
+
+function placementKey(entry) {
+  return String(entry.id ?? entry.previewKey ?? entry.key);
+}
+
+function candidateRange(candidate) {
+  return {
+    entry: candidate,
+    key: placementKey(candidate),
+    roomName: candidate.roomName,
+    range: rangeFor(candidate),
+  };
+}
+
+function sortByAbsoluteStart(left, right) {
+  return (
+    absoluteMinute(left) - absoluteMinute(right) ||
+    Number(left.id || 0) - Number(right.id || 0)
+  );
+}
+
 export function moveEntriesInWeek(entries, deltaMinutes, deltaDays = 0) {
   if (!entries.length) return [];
   const starts = entries.map((entry) => Number(entry.startMinute));
@@ -102,6 +133,60 @@ export function moveEntriesInWeek(entries, deltaMinutes, deltaDays = 0) {
     startMinute: Number(entry.startMinute) + sharedDelta,
     endMinute: Number(entry.endMinute) + sharedDelta,
   }));
+}
+
+function reflowAgainstPinnedEntries(existingEntries, pinnedEntries) {
+  const pinnedKeys = new Set(pinnedEntries.map(placementKey));
+  const pinnedRanges = pinnedEntries.map(candidateRange);
+  const placedRanges = [];
+  const shiftedEntries = [];
+
+  const existingCandidates = existingEntries
+    .filter((entry) => !pinnedKeys.has(placementKey(entry)))
+    .filter((entry) =>
+      pinnedEntries.some((pinned) => pinned.roomName === entry.roomName)
+    )
+    .sort(sortByAbsoluteStart);
+
+  for (const entry of existingCandidates) {
+    let start = absoluteMinute(entry);
+    const blockers = [
+      ...pinnedRanges.filter((item) => item.roomName === entry.roomName),
+      ...placedRanges.filter((item) => item.roomName === entry.roomName),
+    ];
+
+    while (true) {
+      const range = rangeFromAbsoluteStart(entry, start);
+      const overlapping = blockers.filter((blocker) =>
+        rangesOverlap(range, blocker.range)
+      );
+      if (!overlapping.length) break;
+      start = Math.max(...overlapping.map((blocker) => blocker.range.end));
+    }
+
+    const placed = entryFromAbsoluteStart(entry, start);
+    const placedRange = {
+      entry: placed,
+      key: placementKey(placed),
+      roomName: placed.roomName,
+      range: rangeFor(placed),
+    };
+    placedRanges.push(placedRange);
+    blockers.push(placedRange);
+
+    if (!samePlacement(entry, placed)) {
+      shiftedEntries.push(placed);
+    }
+  }
+
+  return {
+    pinnedEntries,
+    shiftedEntries,
+    changedEntries: [...pinnedEntries, ...shiftedEntries],
+    entries: [...shiftedEntries].sort(
+      (left, right) => absoluteMinute(right) - absoluteMinute(left)
+    ),
+  };
 }
 
 function samePlacement(first, second) {
@@ -310,6 +395,21 @@ export function createClipboardTemplate(entries) {
   };
 }
 
+export function anchorOverlapsEntry(anchor, existingEntries, { roomName } = {}) {
+  if (!anchor) return false;
+  const targetRoom = roomName || anchor.roomName;
+  const anchorAbsolute = absoluteMinute({
+    scheduleDate: anchor.date,
+    startMinute: anchor.minute,
+  });
+  return existingEntries
+    .filter((entry) => entry.roomName === targetRoom)
+    .some((entry) => {
+      const range = rangeFor(entry);
+      return range.start <= anchorAbsolute && anchorAbsolute < range.end;
+    });
+}
+
 export function placeTemplateAtAnchor(template, anchor, { roomName } = {}) {
   if (!template || !anchor) return [];
   return template.blocks.map((block, index) => {
@@ -332,35 +432,79 @@ export function placeTemplateAtAnchor(template, anchor, { roomName } = {}) {
   });
 }
 
-export function detectEntryConflicts(candidates, existingEntries) {
-  return candidates.map((candidate) => {
-    const candidateRange = rangeFor(candidate);
-    const conflicts = existingEntries
-      .filter((entry) => entry.roomName === candidate.roomName)
-      .filter((entry) => rangesOverlap(candidateRange, rangeFor(entry)))
-      .map((entry) => entry.id);
-    return {
-      ...candidate,
-      conflicts,
-      hasConflict: conflicts.length > 0,
-    };
-  });
-}
-
-export function createPastePreview(
+export function reflowCopiedEntries(
   template,
   anchor,
-  { roomName, existingEntries = [] } = {}
+  existingEntries,
+  { roomName } = {}
 ) {
-  const entries = detectEntryConflicts(
-    placeTemplateAtAnchor(template, anchor, { roomName }),
-    existingEntries
-  );
+  if (!template || !anchor) {
+    return {
+      blockedReason: "missing_anchor",
+      createdEntries: [],
+      shiftedEntries: [],
+      previewEntries: [],
+      updateEntries: [],
+    };
+  }
+
+  if (anchorOverlapsEntry(anchor, existingEntries, { roomName })) {
+    return {
+      blockedReason: "target_occupied",
+      createdEntries: [],
+      shiftedEntries: [],
+      previewEntries: [],
+      updateEntries: [],
+    };
+  }
+
+  const createdEntries = placeTemplateAtAnchor(template, anchor, { roomName });
+  const reflow = reflowAgainstPinnedEntries(existingEntries, createdEntries);
   return {
-    anchor,
-    entries,
-    count: entries.length,
-    hasConflict: entries.some((entry) => entry.hasConflict),
+    blockedReason: null,
+    createdEntries,
+    shiftedEntries: reflow.shiftedEntries,
+    previewEntries: [
+      ...createdEntries.map((entry) => ({
+        ...entry,
+        previewKind: "copy",
+      })),
+      ...reflow.shiftedEntries.map((entry) => ({
+        ...entry,
+        previewKind: "shifted",
+      })),
+    ],
+    updateEntries: reflow.entries,
+  };
+}
+
+export function reflowResizedEntry(entries, targetId, resizedEntry) {
+  const target = entries.find((entry) => String(entry.id) === String(targetId));
+  if (!target || !resizedEntry) {
+    return {
+      entries: [],
+      changedEntries: [],
+      resizedEntry: null,
+      shiftedEntries: [],
+    };
+  }
+
+  const nextEntry = {
+    ...target,
+    ...resizedEntry,
+    id: target.id,
+    roomName: target.roomName,
+  };
+  const reflow = reflowAgainstPinnedEntries(entries, [nextEntry]);
+  const changedTarget = !samePlacement(target, nextEntry);
+  return {
+    entries: [...reflow.entries, ...(changedTarget ? [nextEntry] : [])],
+    changedEntries: [
+      ...(changedTarget ? [nextEntry] : []),
+      ...reflow.shiftedEntries,
+    ],
+    resizedEntry: nextEntry,
+    shiftedEntries: reflow.shiftedEntries,
   };
 }
 
