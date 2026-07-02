@@ -80,8 +80,13 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
 
   assert.match(router, /QianchuanMaterialsView/);
   assert.match(router, /\/qianchuan-materials/);
+  assert.match(sidebar, /数据中心/);
+  assert.match(sidebar, /navSections/);
+  assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data", label: "直播数据"[\s\S]*\/qianchuan-data", label: "千川数据"[\s\S]*\/qianchuan-materials", label: "素材数据"/);
   assert.match(sidebar, /素材数据/);
   assert.match(sidebar, /\/qianchuan-materials", label: "素材数据", icon: Film/);
+  assert.doesNotMatch(router, /\/data-center/);
+  assert.doesNotMatch(sidebar, /to: "\/data-center"/);
   assert.doesNotMatch(router, /CaptureExecutorsView/);
   assert.doesNotMatch(router, /\/capture-executors/);
   assert.doesNotMatch(sidebar, /采集执行器/);
@@ -112,6 +117,11 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /tabType/);
   assert.match(view, /RechartsLineChart/);
   assert.match(view, /趋势对比/);
+  assert.match(view, /半小时消耗\(元\)/);
+  assert.match(view, /半小时支付 ROI/);
+  assert.match(view, /相邻抓取批次扣减后的半小时增量/);
+  assert.match(view, /半小时直播间画面消耗/);
+  assert.match(view, /半小时视频素材消耗/);
   assert.match(view, /buildTrendRows/);
   assert.match(view, /liveRoomSpend/);
   assert.match(view, /videoSpend/);
@@ -135,6 +145,8 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.doesNotMatch(view, /SPEND_SCOPE_OPTIONS/);
   assert.doesNotMatch(view, /TrendSpendScopeToggle/);
   assert.doesNotMatch(view, /trendMetricValue/);
+  assert.doesNotMatch(view, /label: "整体消耗\(元\)"/);
+  assert.doesNotMatch(view, /label: "整体支付ROI"/);
   assert.doesNotMatch(view, /allLabel="全部直播间"/);
   assert.doesNotMatch(view, /allLabel="全部账号"/);
   assert.doesNotMatch(view, /\/api\/qianchuan-materials\/tasks/);

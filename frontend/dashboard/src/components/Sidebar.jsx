@@ -17,13 +17,24 @@ function cn(...inputs) {
   return twMerge(clsx(inputs));
 }
 
-const navItems = [
-  { to: "/schedule", label: "直播排班", icon: CalendarDays },
-  { to: "/streamers", label: "主播管理", icon: Users },
-  { to: "/live-data", label: "直播数据", icon: BarChart3 },
-  { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
-  { to: "/qianchuan-materials", label: "素材数据", icon: Film },
-  { to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight },
+const navSections = [
+  {
+    items: [
+      { to: "/schedule", label: "直播排班", icon: CalendarDays },
+      { to: "/streamers", label: "主播管理", icon: Users },
+    ],
+  },
+  {
+    label: "数据中心",
+    items: [
+      { to: "/live-data", label: "直播数据", icon: BarChart3 },
+      { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
+      { to: "/qianchuan-materials", label: "素材数据", icon: Film },
+    ],
+  },
+  {
+    items: [{ to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight }],
+  },
 ];
 
 export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
@@ -116,31 +127,49 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
           >
             直播模块
           </span>
-          <ul className="space-y-1">
-            {navItems.map((item) => (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  onClick={onClose}
-                  title={collapsed ? item.label : undefined}
-                  className={({ isActive }) =>
-                    cn(
-                      "flex items-center rounded-md text-sm font-medium transition-colors",
-                      collapsed
-                        ? "justify-center px-2 py-2.5"
-                        : cn(
-                            "gap-3 py-2.5",
-                            item.level === 1 ? "ml-6 px-3 text-[13px]" : "px-3"
-                          ),
-                      isActive
-                        ? "bg-ed-primary/10 text-ed-primary"
-                        : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
-                    )
-                  }
+          <ul className="space-y-2">
+            {navSections.map((section, sectionIndex) => (
+              <li key={section.label || `section-${sectionIndex}`}>
+                {section.label && (
+                  <span
+                    className={cn(
+                      "block px-3 pb-1 pt-2 text-[11px] font-semibold text-ed-muted",
+                      collapsed && "sr-only"
+                    )}
+                  >
+                    {section.label}
+                  </span>
+                )}
+                <ul
+                  className={cn(
+                    "space-y-1",
+                    section.label && !collapsed && "border-l border-ed-border/80 pl-2"
+                  )}
                 >
-                  <item.icon className="w-4 h-4" aria-hidden="true" />
-                  {!collapsed && <span>{item.label}</span>}
-                </NavLink>
+                  {section.items.map((item) => (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        onClick={onClose}
+                        title={collapsed ? item.label : undefined}
+                        className={({ isActive }) =>
+                          cn(
+                            "flex items-center rounded-md text-sm font-medium transition-colors",
+                            collapsed
+                              ? "justify-center px-2 py-2.5"
+                              : cn("gap-3 px-3 py-2.5", section.label && "text-[13px]"),
+                            isActive
+                              ? "bg-ed-primary/10 text-ed-primary"
+                              : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+                          )
+                        }
+                      >
+                        <item.icon className="w-4 h-4" aria-hidden="true" />
+                        {!collapsed && <span>{item.label}</span>}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>

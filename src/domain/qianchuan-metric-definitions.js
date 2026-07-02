@@ -171,6 +171,12 @@ const QIANCHUAN_METRIC_DEFINITIONS = [
     kind: "counter",
   },
   {
+    key: "qianchuanProductClickRate",
+    label: "商品点击率",
+    aliases: ["商品点击率", "直播间商品点击率"],
+    kind: "ratio",
+  },
+  {
     key: "qianchuanShares",
     label: "分享次数",
     aliases: ["分享次数"],
@@ -194,6 +200,12 @@ const QIANCHUAN_METRIC_DEFINITIONS = [
     key: "qianchuanLikesRate",
     label: "点赞率",
     aliases: ["点赞率"],
+    kind: "ratio",
+  },
+  {
+    key: "qianchuanFanConversionRate",
+    label: "粉丝转化率",
+    aliases: ["粉丝转化率", "新增粉丝率"],
     kind: "ratio",
   },
   {
@@ -224,6 +236,18 @@ const QIANCHUAN_METRIC_DEFINITIONS = [
     key: "qianchuanNetRevenue",
     label: "净成交金额",
     aliases: ["净成交金额(元)", "净成交金额"],
+    kind: "currency",
+  },
+  {
+    key: "qianchuanAverageOrderValue",
+    label: "整体成交客单价",
+    aliases: [],
+    kind: "currency",
+  },
+  {
+    key: "qianchuanNetAverageOrderValue",
+    label: "净成交客单价",
+    aliases: [],
     kind: "currency",
   },
 ];

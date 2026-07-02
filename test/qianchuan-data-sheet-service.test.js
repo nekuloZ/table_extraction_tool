@@ -484,6 +484,73 @@ test("三场次连续接播时第三场扣减前序原始累计值", async () =>
   assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 7000);
 });
 
+test("接播后用扣减后的千川基础指标重算 ROI 和转化率", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: {
+        qianchuanGmv: { value: 10000 },
+        qianchuanSpend: { value: 1000 },
+        qianchuanTotalDealOrders: { value: 10 },
+        qianchuanViewers: { value: 1000 },
+        qianchuanExposureCount: { value: 2000 },
+      },
+      normalized_metrics: {},
+      final_metrics: {},
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+    snapshotService: createSnapshotService({
+      qianchuanGmv: { value: 16000, kind: "currency" },
+      qianchuanSpend: { value: 1200, kind: "currency" },
+      qianchuanTotalDealOrders: { value: 12, kind: "counter" },
+      qianchuanViewers: { value: 1500, kind: "counter" },
+      qianchuanExposureCount: { value: 4000, kind: "counter" },
+      qianchuanPaymentRoi: { value: 13.3333, kind: "multiple" },
+      qianchuanViewConversionRate: { value: 0.8, kind: "ratio" },
+      qianchuanExposureViewRate: { value: 37.5, kind: "ratio" },
+    }),
+  });
+
+  await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
+
+  const sheet = repository.rows.find((row) => row.id === 2);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 6000);
+  assert.equal(sheet.normalized_metrics.qianchuanSpend.value, 200);
+  assert.equal(sheet.normalized_metrics.qianchuanTotalDealOrders.value, 2);
+  assert.equal(sheet.normalized_metrics.qianchuanViewers.value, 500);
+  assert.equal(sheet.normalized_metrics.qianchuanPaymentRoi.value, 30);
+  assert.equal(sheet.normalized_metrics.qianchuanTotalOrderCost.value, 100);
+  assert.equal(sheet.normalized_metrics.qianchuanViewConversionRate.value, 0.4);
+  assert.equal(sheet.normalized_metrics.qianchuanExposureViewRate.value, 25);
+});
+
 test("waiting_predecessor 状态不能直接确认", async () => {
   const repository = createMemoryRepository([
     {

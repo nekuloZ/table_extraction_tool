@@ -37,10 +37,12 @@ export const QIANCHUAN_METRIC_META = {
   qianchuanComments: { label: "直播间评论次数", kind: "counter", group: "engagement" },
   qianchuanProductExposure: { label: "直播间商品曝光次数", kind: "counter", group: "engagement" },
   qianchuanProductClicks: { label: "直播间商品点击次数", kind: "counter", group: "engagement" },
+  qianchuanProductClickRate: { label: "商品点击率", kind: "ratio", group: "engagement" },
   qianchuanShares: { label: "分享次数", kind: "counter", group: "engagement" },
   qianchuanShareRate: { label: "分享率", kind: "ratio", group: "engagement" },
   qianchuanTips: { label: "打赏次数", kind: "counter", group: "engagement" },
   qianchuanLikesRate: { label: "点赞率", kind: "ratio", group: "engagement" },
+  qianchuanFanConversionRate: { label: "粉丝转化率", kind: "ratio", group: "engagement" },
 
   // 效率
   qianchuanGpm: { label: "GPM", kind: "currency", group: "efficiency" },

@@ -45,27 +45,27 @@ const TAB_OPTIONS = [
 ];
 
 const METRIC_OPTIONS = [
-  { value: "spend", label: "整体消耗(元)", shortLabel: "消耗", formatter: formatCurrency },
+  { value: "spend", label: "半小时消耗(元)", shortLabel: "半小时消耗", formatter: formatCurrency },
   {
     value: "payRoi",
-    label: "整体支付ROI",
-    shortLabel: "支付 ROI",
+    label: "半小时支付 ROI",
+    shortLabel: "半小时 ROI",
     formatter: formatRatio,
   },
   {
     value: "revenue",
-    label: "整体成交金额(元)",
-    shortLabel: "成交金额",
+    label: "半小时成交金额(元)",
+    shortLabel: "半小时成交",
     formatter: formatCurrency,
   },
   {
     value: "orders",
-    label: "整体成交订单数",
-    shortLabel: "成交订单",
+    label: "半小时成交订单数",
+    shortLabel: "半小时订单",
     formatter: formatNumber,
   },
-  { value: "impressions", label: "展现次数", shortLabel: "展现", formatter: formatNumber },
-  { value: "clicks", label: "点击次数", shortLabel: "点击", formatter: formatNumber },
+  { value: "impressions", label: "半小时展现次数", shortLabel: "半小时展现", formatter: formatNumber },
+  { value: "clicks", label: "半小时点击次数", shortLabel: "半小时点击", formatter: formatNumber },
 ];
 
 const STATUS_META = {
@@ -277,16 +277,16 @@ export function QianchuanMaterialsView() {
 
         <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
           <MetricCell
-            label="整体消耗"
+            label="当前累计消耗"
             value={formatCurrency(analysis.summary.totalSpend)}
             accent="blue"
           />
           <MetricCell
-            label="整体成交金额"
+            label="当前累计成交"
             value={formatCurrency(analysis.summary.totalRevenue)}
           />
           <MetricCell
-            label="整体支付 ROI"
+            label="当前累计 ROI"
             value={formatRatio(analysis.summary.payRoi)}
           />
           <MetricCell
@@ -329,7 +329,7 @@ export function QianchuanMaterialsView() {
                     趋势对比
                   </h2>
                   <p className="mt-0.5 text-xs text-ed-ink-soft">
-                    横坐标为抓取时间；整体模式会合并同一时刻的直播间画面和视频素材。
+                    横坐标为抓取时间；每个点为相邻抓取批次扣减后的半小时增量，整体模式会合并同一时刻的直播间画面和视频素材。
                   </p>
                 </div>
               </div>
@@ -373,16 +373,16 @@ export function QianchuanMaterialsView() {
             </div>
             <div className="space-y-2">
               <InsightLine
-                label="直播间画面"
+                label="直播间画面累计"
                 value={formatCurrency(liveRoomSummary.totalSpend)}
-                description={`账号级页面资产 · 成交 ${formatCurrency(
+                description={`账号级页面资产 · 当前累计成交 ${formatCurrency(
                   liveRoomSummary.totalRevenue
                 )}`}
               />
               <InsightLine
-                label="视频素材"
+                label="视频素材累计"
                 value={formatCurrency(videoSummary.totalSpend)}
-                description={`${videoSummary.totalAssets} 个素材 · 成交 ${formatCurrency(
+                description={`${videoSummary.totalAssets} 个素材 · 当前累计成交 ${formatCurrency(
                   videoSummary.totalRevenue
                 )}`}
               />
@@ -791,11 +791,11 @@ function TrendTooltip({ active, payload, label, leftMetric, rightMetric }) {
       </div>
       <div className="mt-2 border-t border-ed-border pt-2 text-ed-ink-soft">
         <div className="flex justify-between gap-3">
-          <span>直播间画面消耗</span>
+          <span>半小时直播间画面消耗</span>
           <span>{formatCurrency(row.liveRoomSpend)}</span>
         </div>
         <div className="mt-1 flex justify-between gap-3">
-          <span>视频素材消耗</span>
+          <span>半小时视频素材消耗</span>
           <span>{formatCurrency(row.videoSpend)}</span>
         </div>
       </div>
@@ -949,7 +949,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "revenue",
-      label: "成交金额",
+      label: "增量成交",
       width: 112,
       align: "right",
       format: formatCurrency,
@@ -963,21 +963,21 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "payRoi",
-      label: "支付 ROI",
+      label: "增量 ROI",
       width: 98,
       align: "right",
       format: formatRatio,
     },
     {
       key: "impressions",
-      label: "展现",
+      label: "增量展现",
       width: 112,
       align: "right",
       format: formatNumber,
     },
     {
       key: "clicks",
-      label: "点击",
+      label: "增量点击",
       width: 100,
       align: "right",
       format: formatNumber,
@@ -998,7 +998,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "orders",
-      label: "成交订单",
+      label: "增量订单",
       width: 100,
       align: "right",
       format: formatNumber,
@@ -1073,6 +1073,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
 function assetToTableRow(asset) {
   const latest = asset.latest || {};
   const delta = asset.delta || {};
+  const interval = Object.keys(delta).length ? delta : latest;
   return {
     key: asset.assetKey,
     asset,
@@ -1085,18 +1086,18 @@ function assetToTableRow(asset) {
     totalSpend: latest.spend,
     deltaSpend: delta.spend,
     spendShare: latest.spendShare,
-    revenue: latest.revenue,
+    revenue: interval.revenue,
     revenueShare: latest.revenueShare,
-    payRoi: latest.payRoi,
-    impressions: latest.impressions,
-    clicks: latest.clicks,
-    clickRate: latest.clickRate,
-    conversionRate: latest.conversionRate,
-    orders: latest.orders,
-    averageOrderValue: latest.averageOrderValue,
-    costPerOrder: latest.costPerOrder,
-    thousandImpressionRevenue: latest.thousandImpressionRevenue,
-    thousandImpressionOrders: latest.thousandImpressionOrders,
+    payRoi: interval.payRoi,
+    impressions: interval.impressions,
+    clicks: interval.clicks,
+    clickRate: interval.clickRate,
+    conversionRate: interval.conversionRate,
+    orders: interval.orders,
+    averageOrderValue: interval.averageOrderValue,
+    costPerOrder: interval.costPerOrder,
+    thousandImpressionRevenue: interval.thousandImpressionRevenue,
+    thousandImpressionOrders: interval.thousandImpressionOrders,
     oneHourRefundRate: latest.oneHourRefundRate,
     capturedAt: latest.capturedAt,
     detail: "查看",
@@ -1118,8 +1119,8 @@ function AssetDrawer({ asset, onClose }) {
   const latest = asset.latest || {};
   const chartData = asset.history.map((item) => ({
     time: formatDateTime(item.capturedAt),
-    消耗: Number(item.spend) || 0,
-    成交金额: Number(item.revenue) || 0,
+    消耗: Number(item.interval?.spend ?? item.spend) || 0,
+    成交金额: Number(item.interval?.revenue ?? item.revenue) || 0,
   }));
 
   return (
@@ -1159,7 +1160,7 @@ function AssetDrawer({ asset, onClose }) {
             <MetricCell label="状态" value={STATUS_META[asset.status]?.label} />
             <MetricCell label="抓取次数" value={asset.captureCount} />
             <MetricCell label="累计消耗" value={formatCurrency(latest.spend)} />
-            <MetricCell label="支付 ROI" value={formatRatio(latest.payRoi)} />
+            <MetricCell label="累计 ROI" value={formatRatio(latest.payRoi)} />
           </section>
 
           <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
@@ -1192,12 +1193,12 @@ function AssetDrawer({ asset, onClose }) {
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr>
                     <th className="px-4 py-3 text-left font-medium">抓取时间</th>
-                    <th className="px-3 py-3 text-right font-medium">消耗</th>
-                    <th className="px-3 py-3 text-right font-medium">成交金额</th>
-                    <th className="px-3 py-3 text-right font-medium">ROI</th>
-                    <th className="px-3 py-3 text-right font-medium">展现</th>
-                    <th className="px-3 py-3 text-right font-medium">点击</th>
-                    <th className="px-4 py-3 text-right font-medium">成交订单</th>
+                    <th className="px-3 py-3 text-right font-medium">增量消耗</th>
+                    <th className="px-3 py-3 text-right font-medium">增量成交</th>
+                    <th className="px-3 py-3 text-right font-medium">增量 ROI</th>
+                    <th className="px-3 py-3 text-right font-medium">增量展现</th>
+                    <th className="px-3 py-3 text-right font-medium">增量点击</th>
+                    <th className="px-4 py-3 text-right font-medium">增量订单</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ed-border">
@@ -1207,22 +1208,22 @@ function AssetDrawer({ asset, onClose }) {
                         {formatDateTime(item.capturedAt)}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        {formatCurrency(item.spend)}
+                        {formatCurrency(item.interval?.spend ?? item.spend)}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        {formatCurrency(item.revenue)}
+                        {formatCurrency(item.interval?.revenue ?? item.revenue)}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        {formatRatio(item.payRoi)}
+                        {formatRatio(item.interval?.payRoi ?? item.payRoi)}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        {formatNumber(item.impressions)}
+                        {formatNumber(item.interval?.impressions ?? item.impressions)}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        {formatNumber(item.clicks)}
+                        {formatNumber(item.interval?.clicks ?? item.clicks)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {formatNumber(item.orders)}
+                        {formatNumber(item.interval?.orders ?? item.orders)}
                       </td>
                     </tr>
                   ))}

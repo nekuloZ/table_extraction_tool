@@ -123,25 +123,25 @@ function deriveMetrics(metrics) {
     if (result) derived[key] = result;
   };
 
-  // 用整体成交金额/订单数 校验 GPM，若识别失败可派生
+  // 接播场次先扣减累计基础指标，再统一重算这些派生值；不要沿用 OCR 的累计口径。
   const gmv = valueOf(metrics, "qianchuanGmv");
   const viewers = valueOf(metrics, "qianchuanViewers");
-  if (!metrics.qianchuanGpm && gmv && viewers) {
-    set(
-      "qianchuanGpm",
-      ratioMetric("qianchuanGpm", gmv, viewers, 1000)
-    );
-  }
-
-  // 客单价 = 整体成交金额 / 整体成交订单数
+  const exposureCount = valueOf(metrics, "qianchuanExposureCount");
+  const spend = valueOf(metrics, "qianchuanSpend");
   const orders = valueOf(metrics, "qianchuanTotalDealOrders");
+  const netRevenue = valueOf(metrics, "qianchuanNetRevenue");
+  const netOrders = valueOf(metrics, "qianchuanNetDealOrders");
+  const refundAmount1h = valueOf(metrics, "qianchuanRefundAmount1h");
+  const liveRefundAmount = valueOf(metrics, "qianchuanLiveRefundAmount");
+  const productExposure = valueOf(metrics, "qianchuanProductExposure");
+  const productClicks = valueOf(metrics, "qianchuanProductClicks");
+  const newFans = valueOf(metrics, "qianchuanNewFans");
+  const shares = valueOf(metrics, "qianchuanShares");
+
+  set("qianchuanGpm", ratioMetric("qianchuanGpm", gmv, viewers, 1000));
   if (gmv && orders) {
     set("qianchuanAverageOrderValue", ratioMetric("qianchuanAverageOrderValue", gmv, orders));
   }
-
-  // 净成交客单价 = 净成交金额 / 净成交订单数
-  const netRevenue = valueOf(metrics, "qianchuanNetRevenue");
-  const netOrders = valueOf(metrics, "qianchuanNetDealOrders");
   if (netRevenue && netOrders) {
     set(
       "qianchuanNetAverageOrderValue",
@@ -149,17 +149,43 @@ function deriveMetrics(metrics) {
     );
   }
 
-  // 若 ROI 未识别，用成交金额/消耗 和 净成交/消耗 派生
-  const spend = valueOf(metrics, "qianchuanSpend");
-  if (!metrics.qianchuanPaymentRoi && gmv && spend) {
-    set("qianchuanPaymentRoi", ratioMetric("qianchuanPaymentRoi", gmv, spend));
-  }
-  if (!metrics.qianchuanNetRevenueRoi && netRevenue && spend) {
-    set(
-      "qianchuanNetRevenueRoi",
-      ratioMetric("qianchuanNetRevenueRoi", netRevenue, spend)
-    );
-  }
+  set("qianchuanPaymentRoi", ratioMetric("qianchuanPaymentRoi", gmv, spend));
+  set("qianchuanNetRevenueRoi", ratioMetric("qianchuanNetRevenueRoi", netRevenue, spend));
+  set("qianchuanTotalOrderCost", ratioMetric("qianchuanTotalOrderCost", spend, orders));
+  set("qianchuanNetOrderCost", ratioMetric("qianchuanNetOrderCost", spend, netOrders));
+  set(
+    "qianchuanRefundRate1h",
+    ratioMetric("qianchuanRefundRate1h", refundAmount1h, gmv, 100)
+  );
+  set(
+    "qianchuanLiveRefundRate",
+    ratioMetric("qianchuanLiveRefundRate", liveRefundAmount, gmv, 100)
+  );
+  set(
+    "qianchuanExposureViewRate",
+    ratioMetric("qianchuanExposureViewRate", viewers, exposureCount, 100)
+  );
+  set(
+    "qianchuanViewConversionRate",
+    ratioMetric("qianchuanViewConversionRate", orders, viewers, 100)
+  );
+  set(
+    "qianchuanProductClickRate",
+    ratioMetric("qianchuanProductClickRate", productClicks, productExposure, 100)
+  );
+  set(
+    "qianchuanFanConversionRate",
+    ratioMetric("qianchuanFanConversionRate", newFans, viewers, 100)
+  );
+  set("qianchuanShareRate", ratioMetric("qianchuanShareRate", shares, viewers, 100));
+  set(
+    "qianchuanNetRevenueSettlementRate",
+    ratioMetric("qianchuanNetRevenueSettlementRate", netRevenue, gmv, 100)
+  );
+  set(
+    "qianchuanNetOrderSettlementRate",
+    ratioMetric("qianchuanNetOrderSettlementRate", netOrders, orders, 100)
+  );
 
   return derived;
 }
@@ -259,10 +285,11 @@ function applyManualOverrides(calculatedMetrics, overrides = {}) {
 
 function buildFinalMetrics(calculatedMetrics, overrides = {}) {
   const corrected = applyManualOverrides(calculatedMetrics, overrides);
-  return {
+  const recalculated = {
     ...corrected,
     ...deriveMetrics(corrected),
   };
+  return applyManualOverrides(recalculated, overrides);
 }
 
 module.exports = {

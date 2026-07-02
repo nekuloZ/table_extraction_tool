@@ -401,24 +401,55 @@ const DELTA_METRICS = [
   "spend",
 ];
 
+function finiteMetric(record, key) {
+  const value = Number(record?.[key]);
+  return Number.isFinite(value) ? value : null;
+}
+
 function itemTime(item) {
   const time = new Date(item.capturedAt || item.businessDate || 0).getTime();
   return Number.isFinite(time) ? time : 0;
 }
 
 function buildDelta(latest, previous) {
-  if (!latest || !previous) return null;
+  if (!latest) return null;
   const delta = {};
   for (const key of DELTA_METRICS) {
-    const latestValue = Number(latest[key]);
-    const previousValue = Number(previous[key]);
-    delta[key] =
-      Number.isFinite(latestValue) && Number.isFinite(previousValue)
-        ? round(latestValue - previousValue, 2)
-        : null;
+    const latestValue = finiteMetric(latest, key);
+    const previousValue = finiteMetric(previous, key);
+    if (latestValue === null) {
+      delta[key] = null;
+      continue;
+    }
+    if (previousValue === null) {
+      delta[key] = round(latestValue, 2);
+      continue;
+    }
+    const difference = latestValue - previousValue;
+    delta[key] = round(difference >= 0 ? difference : latestValue, 2);
   }
+  delta.clickRate =
+    Number(delta.impressions) > 0
+      ? round((Number(delta.clicks) || 0) / delta.impressions * 100, 4)
+      : null;
+  delta.conversionRate =
+    Number(delta.clicks) > 0
+      ? round((Number(delta.orders) || 0) / delta.clicks * 100, 4)
+      : null;
   delta.payRoi =
     Number(delta.spend) > 0 ? round((Number(delta.revenue) || 0) / delta.spend, 4) : null;
+  delta.averageOrderValue =
+    Number(delta.orders) > 0 ? round((Number(delta.revenue) || 0) / delta.orders, 2) : null;
+  delta.costPerOrder =
+    Number(delta.orders) > 0 ? round((Number(delta.spend) || 0) / delta.orders, 2) : null;
+  delta.thousandImpressionRevenue =
+    Number(delta.impressions) > 0
+      ? round((Number(delta.revenue) || 0) / delta.impressions * 1000, 2)
+      : null;
+  delta.thousandImpressionOrders =
+    Number(delta.impressions) > 0
+      ? round((Number(delta.orders) || 0) / delta.impressions * 1000, 4)
+      : null;
   return delta;
 }
 
@@ -442,9 +473,13 @@ function buildAssetRows(items) {
   return Array.from(groups.entries())
     .map(([assetKey, history]) => {
       const orderedHistory = [...history].sort((left, right) => itemTime(left) - itemTime(right));
-      const latest = orderedHistory[orderedHistory.length - 1] || null;
-      const previous = orderedHistory[orderedHistory.length - 2] || null;
-      const delta = buildDelta(latest, previous);
+      const enrichedHistory = orderedHistory.map((item, index) => ({
+        ...item,
+        interval: buildDelta(item, orderedHistory[index - 1] || null),
+      }));
+      const latest = enrichedHistory[enrichedHistory.length - 1] || null;
+      const previous = enrichedHistory[enrichedHistory.length - 2] || null;
+      const delta = latest?.interval || null;
       return {
         assetKey,
         assetType: latest?.assetType || "video",
@@ -459,7 +494,7 @@ function buildAssetRows(items) {
         latest,
         previous,
         delta,
-        history: orderedHistory,
+        history: enrichedHistory,
       };
     })
     .sort((left, right) => {
@@ -470,10 +505,16 @@ function buildAssetRows(items) {
 }
 
 function buildTrendPoints(batches) {
-  return batches
+  const orderedBatches = [...batches].sort((left, right) => {
+    const leftTime = new Date(left.capturedAt || left.createdAt || 0).getTime();
+    const rightTime = new Date(right.capturedAt || right.createdAt || 0).getTime();
+    return leftTime - rightTime || Number(left.id || 0) - Number(right.id || 0);
+  });
+  const previousByScope = new Map();
+  return orderedBatches
     .map((batch) => {
       const summary = batch.summary || {};
-      return {
+      const current = {
         capturedAt: batch.capturedAt || batch.createdAt,
         businessDate: batch.businessDate,
         roomName: batch.roomName,
@@ -486,6 +527,18 @@ function buildTrendPoints(batches) {
         spend: numberOrNull(summary.totalSpend),
         revenue: numberOrNull(summary.totalRevenue),
         payRoi: numberOrNull(summary.payRoi),
+      };
+      const key = [
+        normalizeKey(batch.roomName),
+        normalizeKey(batch.accountName),
+        batch.tabType,
+      ].join("::");
+      const previous = previousByScope.get(key) || null;
+      previousByScope.set(key, current);
+      return {
+        ...current,
+        ...buildDelta(current, previous),
+        totalItems: current.totalItems,
       };
     })
     .sort((left, right) => {

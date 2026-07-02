@@ -195,7 +195,9 @@ function createMemoryRepository() {
         status: "completed",
         total_items: input.items.length,
         summary: input.summary,
-        created_at: new Date("2026-06-29T09:00:00.000Z"),
+        created_at: new Date(
+          input.rawPayload?.capturedAt || "2026-06-29T09:00:00.000Z"
+        ),
       };
       nextBatchId += 1;
       batches.push(batch);
@@ -429,6 +431,76 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(assets.liveRoomAssets[0].assetKey, "live_room:吹风机直播间:小号");
   assert.equal(assets.liveRoomAssets[0].latest.materialId, null);
   assert.equal(assets.videoAssets[0].latest.materialId, "7644889236895678498");
+});
+
+test("素材数据按半小时累计抓取计算增量表现", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        标题: "看哈这水压！",
+        素材ID: "7644889236895678498",
+        展现: "100",
+        点击: "10",
+        成交订单: "1",
+        成交金额: "100",
+        消耗: "20",
+        支付ROI: "5",
+      },
+    ],
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+    records: [
+      {
+        标题: "看哈这水压！",
+        素材ID: "7644889236895678498",
+        展现: "180",
+        点击: "18",
+        成交订单: "3",
+        成交金额: "280",
+        消耗: "60",
+        支付ROI: "4.6667",
+      },
+    ],
+  });
+
+  const assets = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+  });
+
+  const [asset] = assets.videoAssets;
+  assert.equal(asset.latest.spend, 60);
+  assert.equal(asset.delta.spend, 40);
+  assert.equal(asset.delta.revenue, 180);
+  assert.equal(asset.delta.orders, 2);
+  assert.equal(asset.delta.impressions, 80);
+  assert.equal(asset.delta.clicks, 8);
+  assert.equal(asset.delta.payRoi, 4.5);
+  assert.equal(asset.delta.averageOrderValue, 90);
+  assert.equal(asset.delta.costPerOrder, 20);
+  assert.equal(asset.delta.thousandImpressionRevenue, 2250);
+  assert.equal(asset.delta.thousandImpressionOrders, 25);
+  assert.equal(asset.history[1].interval.spend, 40);
+  assert.equal(asset.history[1].interval.revenue, 180);
+  assert.equal(assets.trendPoints[0].spend, 20);
+  assert.equal(assets.trendPoints[1].spend, 40);
+  assert.equal(assets.trendPoints[1].revenue, 180);
+  assert.equal(assets.summary.totalSpend, 60);
 });
 
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
