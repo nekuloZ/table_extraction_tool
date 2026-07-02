@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
+import DataTable from "@/comparison/components/DataTable";
 import { Layout } from "@/components/Layout";
 import { shanghaiDate } from "@/lib/date";
 import { Button, Card, LineChart } from "@tremor/react";
@@ -39,6 +40,27 @@ const TAB_OPTIONS = [
   { value: "all", label: "整体" },
   { value: "live_room", label: "直播间画面" },
   { value: "video", label: "视频素材" },
+];
+
+const SPEND_SCOPE_OPTIONS = [
+  {
+    value: "all",
+    label: "总消耗",
+    metricLabel: "整体消耗(元)",
+    shortLabel: "总消耗",
+  },
+  {
+    value: "live_room",
+    label: "直播间消耗",
+    metricLabel: "直播间画面消耗(元)",
+    shortLabel: "直播间消耗",
+  },
+  {
+    value: "video",
+    label: "视频消耗",
+    metricLabel: "视频素材消耗(元)",
+    shortLabel: "视频消耗",
+  },
 ];
 
 const METRIC_OPTIONS = [
@@ -89,6 +111,7 @@ export function QianchuanMaterialsView() {
   const [tabType, setTabType] = useState("all");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
+  const [chartSpendScope, setChartSpendScope] = useState("all");
   const [optionAssets, setOptionAssets] = useState([]);
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
   const [selectedAsset, setSelectedAsset] = useState(null);
@@ -171,6 +194,14 @@ export function QianchuanMaterialsView() {
   const rightMetricOption =
     METRIC_OPTIONS.find((option) => option.value === rightMetric) ||
     METRIC_OPTIONS[1];
+  const scopedLeftMetric = useMemo(
+    () => scopedTrendMetric(leftMetricOption, chartSpendScope),
+    [leftMetricOption, chartSpendScope]
+  );
+  const scopedRightMetric = useMemo(
+    () => scopedTrendMetric(rightMetricOption, chartSpendScope),
+    [rightMetricOption, chartSpendScope]
+  );
   const scopeLabel = useMemo(
     () =>
       [
@@ -343,6 +374,10 @@ export function QianchuanMaterialsView() {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <TrendSpendScopeToggle
+                  value={chartSpendScope}
+                  onChange={setChartSpendScope}
+                />
                 <MetricSelect
                   value={leftMetric}
                   onChange={setLeftMetric}
@@ -364,8 +399,8 @@ export function QianchuanMaterialsView() {
             ) : chartData.length ? (
               <TrendComparisonChart
                 data={chartData}
-                leftMetric={leftMetricOption}
-                rightMetric={rightMetricOption}
+                leftMetric={scopedLeftMetric}
+                rightMetric={scopedRightMetric}
               />
             ) : (
               <EmptyBlock
@@ -511,6 +546,31 @@ function MetricSelect({ value, onChange, options, colorClass, ariaLabel }) {
       </select>
       <span className="sr-only">{selected.label}</span>
     </label>
+  );
+}
+
+function TrendSpendScopeToggle({ value, onChange }) {
+  return (
+    <div className="inline-flex items-center gap-1 rounded-lg border border-ed-border bg-white p-1 shadow-sm">
+      <span className="px-2 text-xs font-medium text-ed-muted">消耗口径</span>
+      {SPEND_SCOPE_OPTIONS.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            onClick={() => onChange(option.value)}
+            className={`h-7 rounded-md px-2.5 text-xs font-medium transition ${
+              active
+                ? "bg-ed-ink text-white"
+                : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -706,8 +766,8 @@ function TrendComparisonChart({ data, leftMetric, rightMetric }) {
   const sameMetric = leftMetric.value === rightMetric.value;
   const chartData = data.map((row) => ({
     ...row,
-    leftValue: numberOrZero(row[leftMetric.value]),
-    rightValue: numberOrZero(row[rightMetric.value]),
+    leftValue: numberOrZero(trendMetricValue(row, leftMetric)),
+    rightValue: numberOrZero(trendMetricValue(row, rightMetric)),
   }));
   return (
     <div className="h-72">
@@ -783,13 +843,13 @@ function TrendTooltip({ active, payload, label, leftMetric, rightMetric }) {
         <TooltipLine
           color="bg-blue-500"
           label={leftMetric.label}
-          value={leftMetric.formatter(row[leftMetric.value])}
+          value={leftMetric.formatter(trendMetricValue(row, leftMetric))}
         />
         {leftMetric.value !== rightMetric.value && (
           <TooltipLine
             color="bg-teal-500"
             label={rightMetric.label}
-            value={rightMetric.formatter(row[rightMetric.value])}
+            value={rightMetric.formatter(trendMetricValue(row, rightMetric))}
           />
         )}
       </div>
@@ -819,6 +879,26 @@ function TooltipLine({ color, label, value }) {
   );
 }
 
+function scopedTrendMetric(option, spendScope) {
+  if (option.value !== "spend") return option;
+  const scope =
+    SPEND_SCOPE_OPTIONS.find((item) => item.value === spendScope) ||
+    SPEND_SCOPE_OPTIONS[0];
+  return {
+    ...option,
+    label: scope.metricLabel,
+    shortLabel: scope.shortLabel,
+    spendScope: scope.value,
+  };
+}
+
+function trendMetricValue(row, metric) {
+  if (metric.value !== "spend") return row[metric.value];
+  if (metric.spendScope === "live_room") return row.liveRoomSpend;
+  if (metric.spendScope === "video") return row.videoSpend;
+  return row.spend;
+}
+
 function InsightLine({ label, value, description }) {
   return (
     <div className="rounded-lg bg-ed-surface-soft px-3 py-2">
@@ -839,128 +919,272 @@ function AssetTable({
   onOpen,
   showMaterialId = false,
 }) {
+  const [sortKey, setSortKey] = useState("deltaSpend");
+  const [sortDirection, setSortDirection] = useState("desc");
+  const rows = useMemo(
+    () => assets.map((asset) => assetToTableRow(asset)),
+    [assets]
+  );
+  const columns = useMemo(
+    () => buildAssetTableColumns({ showMaterialId, onOpen }),
+    [showMaterialId, onOpen]
+  );
+
+  function handleSort(nextKey) {
+    if (sortKey === nextKey) {
+      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDirection("desc");
+  }
+
   return (
-    <Card className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-ed-border px-4 py-3">
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-3 px-1">
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">{title}</h2>
           <p className="mt-1 text-xs text-ed-ink-soft">{description}</p>
         </div>
         <span className="text-xs text-ed-muted">{assets.length} 条</span>
       </div>
-      {assets.length === 0 ? (
-        <div className="px-4 py-10 text-center text-sm text-ed-muted">
-          {emptyText}
-        </div>
-      ) : (
-        <div className="overflow-auto">
-          <table className="min-w-[1760px] w-full text-left text-sm">
-            <thead className="bg-ed-surface-soft text-xs text-ed-muted">
-              <tr>
-                <th className="sticky left-0 z-10 bg-ed-surface-soft px-4 py-3 font-medium">
-                  {showMaterialId ? "素材 / 素材ID" : "资产"}
-                </th>
-                <th className="px-3 py-3 font-medium">直播间</th>
-                <th className="px-3 py-3 font-medium">抖音号 / 账号</th>
-                <th className="px-3 py-3 font-medium">状态</th>
-                <th className="px-3 py-3 text-right font-medium">累计消耗</th>
-                <th className="px-3 py-3 text-right font-medium">增量消耗</th>
-                <th className="px-3 py-3 text-right font-medium">消耗占比</th>
-                <th className="px-3 py-3 text-right font-medium">成交金额</th>
-                <th className="px-3 py-3 text-right font-medium">成交金额占比</th>
-                <th className="px-3 py-3 text-right font-medium">支付 ROI</th>
-                <th className="px-3 py-3 text-right font-medium">展现</th>
-                <th className="px-3 py-3 text-right font-medium">点击</th>
-                <th className="px-3 py-3 text-right font-medium">点击率</th>
-                <th className="px-3 py-3 text-right font-medium">转化率</th>
-                <th className="px-3 py-3 text-right font-medium">成交订单</th>
-                <th className="px-3 py-3 text-right font-medium">客单价</th>
-                <th className="px-3 py-3 text-right font-medium">成交订单成本</th>
-                <th className="px-3 py-3 text-right font-medium">
-                  千次展现成交金额
-                </th>
-                <th className="px-3 py-3 text-right font-medium">
-                  千次展现成交订单
-                </th>
-                <th className="px-3 py-3 text-right font-medium">1小时退款率</th>
-                <th className="px-4 py-3 text-right font-medium">最近抓取</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ed-border">
-              {assets.map((asset) => (
-                <AssetRow
-                  key={asset.assetKey}
-                  asset={asset}
-                  showMaterialId={showMaterialId}
-                  onOpen={onOpen}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
+      <DataTable
+        tableId={
+          showMaterialId
+            ? "qianchuan-materials.video-assets"
+            : "qianchuan-materials.live-room-assets"
+        }
+        columns={columns}
+        rows={rows}
+        sortKey={sortKey}
+        sortDirection={sortDirection}
+        onSort={handleSort}
+        emptyText={emptyText}
+        maxHeight="520px"
+      />
+    </section>
   );
 }
 
-function AssetRow({ asset, showMaterialId, onOpen }) {
+function buildAssetTableColumns({ showMaterialId, onOpen }) {
+  return [
+    {
+      key: "assetName",
+      label: showMaterialId ? "素材 / 素材ID" : "资产",
+      width: 360,
+      fixed: true,
+      mono: false,
+      hideable: false,
+      format: (_value, row) => (
+        <button
+          type="button"
+          className="block min-w-0 text-left"
+          onClick={() => onOpen(row.asset)}
+        >
+          <span className="block truncate font-semibold text-ed-ink">
+            {row.assetName}
+          </span>
+          <span className="mt-1 block truncate text-xs text-ed-muted">
+            {showMaterialId ? row.materialIdText : "账号级页面资产"}
+          </span>
+        </button>
+      ),
+    },
+    {
+      key: "roomName",
+      label: "直播间",
+      width: 130,
+      mono: false,
+    },
+    {
+      key: "accountName",
+      label: "抖音号 / 账号",
+      width: 130,
+      mono: false,
+    },
+    {
+      key: "status",
+      label: "状态",
+      width: 86,
+      align: "center",
+      mono: false,
+      format: (value) => <StatusPill status={value} />,
+    },
+    {
+      key: "totalSpend",
+      label: "累计消耗",
+      width: 112,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "deltaSpend",
+      label: "增量消耗",
+      width: 112,
+      align: "right",
+      format: formatSignedCurrency,
+    },
+    {
+      key: "spendShare",
+      label: "消耗占比",
+      width: 100,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "revenue",
+      label: "成交金额",
+      width: 112,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "revenueShare",
+      label: "成交金额占比",
+      width: 124,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "payRoi",
+      label: "支付 ROI",
+      width: 98,
+      align: "right",
+      format: formatRatio,
+    },
+    {
+      key: "impressions",
+      label: "展现",
+      width: 112,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "clicks",
+      label: "点击",
+      width: 100,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "clickRate",
+      label: "点击率",
+      width: 92,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "conversionRate",
+      label: "转化率",
+      width: 92,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "orders",
+      label: "成交订单",
+      width: 100,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "averageOrderValue",
+      label: "客单价",
+      width: 98,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "costPerOrder",
+      label: "成交订单成本",
+      width: 124,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "thousandImpressionRevenue",
+      label: "千次展现成交金额",
+      width: 150,
+      align: "right",
+      format: formatCurrency,
+      defaultHidden: true,
+    },
+    {
+      key: "thousandImpressionOrders",
+      label: "千次展现成交订单",
+      width: 150,
+      align: "right",
+      format: formatNumber,
+      defaultHidden: true,
+    },
+    {
+      key: "oneHourRefundRate",
+      label: "1小时退款率",
+      width: 112,
+      align: "right",
+      format: formatPercent,
+      defaultHidden: true,
+    },
+    {
+      key: "capturedAt",
+      label: "最近抓取",
+      width: 122,
+      align: "right",
+      mono: false,
+      format: formatDateTime,
+    },
+    {
+      key: "detail",
+      label: "详情",
+      width: 78,
+      align: "center",
+      sortable: false,
+      draggable: false,
+      mono: false,
+      format: (_value, row) => (
+        <button
+          type="button"
+          className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-blue-50"
+          onClick={() => onOpen(row.asset)}
+        >
+          查看
+        </button>
+      ),
+    },
+  ];
+}
+
+function assetToTableRow(asset) {
   const latest = asset.latest || {};
   const delta = asset.delta || {};
-  return (
-    <tr
-      className="cursor-pointer hover:bg-ed-surface-soft/70"
-      onClick={() => onOpen(asset)}
-    >
-      <td className="sticky left-0 z-10 max-w-[360px] bg-ed-surface px-4 py-3">
-        <div className="truncate font-semibold text-ed-ink">
-          {asset.assetType === "live_room" ? "直播间画面" : asset.title || "-"}
-        </div>
-        {showMaterialId ? (
-          <div className="mt-1 truncate text-xs text-ed-muted">
-            {asset.materialId || "无素材 ID"}
-          </div>
-        ) : (
-          <div className="mt-1 text-xs text-ed-muted">账号级页面资产</div>
-        )}
-      </td>
-      <td className="px-3 py-3 text-ed-ink-soft">{asset.roomName || "-"}</td>
-      <td className="px-3 py-3 text-ed-ink-soft">{asset.accountName || "-"}</td>
-      <td className="px-3 py-3">
-        <StatusPill status={asset.status} />
-      </td>
-      <td className="px-3 py-3 text-right">{formatCurrency(latest.spend)}</td>
-      <td className="px-3 py-3 text-right">{formatSignedCurrency(delta.spend)}</td>
-      <td className="px-3 py-3 text-right">{formatPercent(latest.spendShare)}</td>
-      <td className="px-3 py-3 text-right">{formatCurrency(latest.revenue)}</td>
-      <td className="px-3 py-3 text-right">
-        {formatPercent(latest.revenueShare)}
-      </td>
-      <td className="px-3 py-3 text-right">{formatRatio(latest.payRoi)}</td>
-      <td className="px-3 py-3 text-right">{formatNumber(latest.impressions)}</td>
-      <td className="px-3 py-3 text-right">{formatNumber(latest.clicks)}</td>
-      <td className="px-3 py-3 text-right">{formatPercent(latest.clickRate)}</td>
-      <td className="px-3 py-3 text-right">
-        {formatPercent(latest.conversionRate)}
-      </td>
-      <td className="px-3 py-3 text-right">{formatNumber(latest.orders)}</td>
-      <td className="px-3 py-3 text-right">
-        {formatCurrency(latest.averageOrderValue)}
-      </td>
-      <td className="px-3 py-3 text-right">{formatCurrency(latest.costPerOrder)}</td>
-      <td className="px-3 py-3 text-right">
-        {formatCurrency(latest.thousandImpressionRevenue)}
-      </td>
-      <td className="px-3 py-3 text-right">
-        {formatNumber(latest.thousandImpressionOrders)}
-      </td>
-      <td className="px-3 py-3 text-right">
-        {formatPercent(latest.oneHourRefundRate)}
-      </td>
-      <td className="px-4 py-3 text-right text-ed-ink-soft">
-        {formatDateTime(latest.capturedAt)}
-      </td>
-    </tr>
-  );
+  return {
+    key: asset.assetKey,
+    asset,
+    assetName:
+      asset.assetType === "live_room" ? "直播间画面" : asset.title || "-",
+    materialIdText: asset.materialId || "无素材 ID",
+    roomName: asset.roomName || "-",
+    accountName: asset.accountName || "-",
+    status: asset.status,
+    totalSpend: latest.spend,
+    deltaSpend: delta.spend,
+    spendShare: latest.spendShare,
+    revenue: latest.revenue,
+    revenueShare: latest.revenueShare,
+    payRoi: latest.payRoi,
+    impressions: latest.impressions,
+    clicks: latest.clicks,
+    clickRate: latest.clickRate,
+    conversionRate: latest.conversionRate,
+    orders: latest.orders,
+    averageOrderValue: latest.averageOrderValue,
+    costPerOrder: latest.costPerOrder,
+    thousandImpressionRevenue: latest.thousandImpressionRevenue,
+    thousandImpressionOrders: latest.thousandImpressionOrders,
+    oneHourRefundRate: latest.oneHourRefundRate,
+    capturedAt: latest.capturedAt,
+    detail: "查看",
+  };
 }
 
 function StatusPill({ status }) {
