@@ -9,7 +9,16 @@ function uploadError(message) {
   return error;
 }
 
-function createLiveDataSheetsRouter({ service, config }) {
+function parseAutoUploadPayload(body = {}) {
+  if (!body.payload) return body;
+  try {
+    return JSON.parse(body.payload);
+  } catch {
+    throw uploadError("截图上传 payload 不是有效 JSON");
+  }
+}
+
+function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -48,6 +57,29 @@ function createLiveDataSheetsRouter({ service, config }) {
       next(error);
     }
   });
+
+  router.post(
+    "/auto-upload",
+    uploadLimiter,
+    upload.single("image"),
+    async (req, res, next) => {
+      try {
+        if (!autoUploadService?.upload) {
+          const error = new Error("直播数据单自动上传服务未启用");
+          error.status = 503;
+          error.expose = true;
+          throw error;
+        }
+        const data = await autoUploadService.upload(parseAutoUploadPayload(req.body), {
+          file: req.file,
+          sourceIp: req.ip,
+        });
+        res.status(data.status === "attached" ? 201 : 202).json({ data });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   router.post(
     "/:id/upload",

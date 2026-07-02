@@ -115,13 +115,171 @@
         font-size: 12px;
       }
 
+      .instance-list {
+        display: grid;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .instance-item {
+        border: 1px solid #e3ded2;
+        border-radius: 10px;
+        padding: 8px;
+        background: #fff;
+      }
+
+      .instance-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+
+      .instance-actions {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .instance-title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .mini-button {
+        width: auto;
+        margin-top: 6px;
+        border: 1px solid #b8c7ef;
+        padding: 5px 8px;
+        background: #fff;
+        color: #1d4ed8;
+        font-size: 12px;
+      }
+
+      .mini-button.danger {
+        border-color: #fda29b;
+        color: #b42318;
+      }
+
+      .item-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .link-button {
+        width: auto;
+        max-width: 190px;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        background: transparent;
+        color: #1d4ed8;
+        font-size: 12px;
+        font-weight: 800;
+        overflow: hidden;
+        text-align: right;
+        text-decoration: underline;
+        text-overflow: ellipsis;
+        text-underline-offset: 2px;
+        white-space: nowrap;
+      }
+
+      .link-button:focus-visible {
+        outline: 2px solid #1d4ed8;
+        outline-offset: 2px;
+      }
+
+      .link-button:disabled {
+        color: #98a2b3;
+        cursor: not-allowed;
+        text-decoration: none;
+      }
+
+      .switch-state {
+        color: #667085;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .switch-control {
+        position: relative;
+        width: 36px;
+        height: 20px;
+        min-width: 36px;
+        margin: 0;
+        border: 0;
+        border-radius: 999px;
+        padding: 0;
+        background: #8f8f8f;
+        cursor: pointer;
+        transition: background 160ms ease;
+      }
+
+      .switch-control.is-on {
+        background: #047857;
+      }
+
+      .switch-control:focus-visible {
+        outline: 2px solid #1d4ed8;
+        outline-offset: 2px;
+      }
+
+      .switch-control:disabled {
+        cursor: wait;
+        opacity: 0.7;
+      }
+
+      .switch-thumb {
+        position: absolute;
+        top: 4px;
+        left: 4px;
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        background: #fff;
+        transition: transform 160ms ease;
+      }
+
+      .switch-control.is-on .switch-thumb {
+        transform: translateX(16px);
+      }
+
+      details {
+        margin-top: 12px;
+      }
+
+      summary {
+        cursor: pointer;
+        color: #475467;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .executor-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+
       .state-label {
         color: #667085;
       }
 
       .state-value {
+        min-width: 0;
         color: #14213d;
         font-weight: 700;
+        overflow-wrap: anywhere;
         text-align: right;
       }
 
@@ -154,6 +312,12 @@
         font-size: 12px;
       }
 
+      .lab-controls {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+
       .status {
         min-height: 18px;
         margin-top: 10px;
@@ -171,48 +335,37 @@
     </style>
   </head>
   <body>
-    <h1>采集执行器</h1>
-    <p>登录千川并打开推广详情页后，把当前浏览器绑定为某个直播间和账号的素材采集执行器。</p>
-
-    <div class="card" id="currentExecutor">正在读取执行器状态...</div>
-    <div class="card state-card" id="heartbeatHint">正在读取心跳状态...</div>
-
-    <label for="baseUrl">工作台地址</label>
-    <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
-
-    <label for="executorName">执行器名称</label>
-    <input id="executorName" placeholder="例如：水泵小号素材页" />
-
-    <div class="grid">
-      <div>
-        <label for="roomName">直播间</label>
-        <input id="roomName" placeholder="水泵直播间" />
-      </div>
-      <div>
-        <label for="accountName">账号</label>
-        <input id="accountName" placeholder="小号" />
-      </div>
-    </div>
-
-    <label for="executorType">页面类型</label>
-    <select id="executorType">
-      <option value="qianchuan_material">千川素材页</option>
-    </select>
-
-    <button id="registerButton">绑定当前浏览器为执行器</button>
-    <button id="runButton" class="secondary">立即执行当前任务</button>
-    <button id="clearButton" class="danger">解除本机绑定</button>
-
+    <h1>页面采集执行器</h1>
+    <p>管理已注册网页执行器，支持手动采集和自然刻度定时采集。</p>
     <div class="card">
-      <h1>采集实验模式</h1>
-      <p>只测试当前千川页面抓取稳定性，不领取正式任务，也不写入正式素材数据。定时实验按自然整点触发。</p>
-      <div class="card state-card" id="captureLabSchedule">正在读取定时状态...</div>
-      <label for="labIntervalMinutes">定时间隔（分钟）</label>
-      <input id="labIntervalMinutes" type="number" min="1" step="1" value="60" />
-      <button id="labRunButton" class="secondary">实验抓一次</button>
-      <button id="labStartButton">开始定时实验</button>
-      <button id="labStopButton" class="ghost">停止实验</button>
+      <h1>采集执行器</h1>
+      <p>注册当前页面并绑定网页，再用开关控制该执行器是否参与定时采集。</p>
+      <div class="card state-card" id="captureLabSchedule">正在读取执行器状态...</div>
+      <label for="labExecutorName">执行器实例名称</label>
+      <input id="labExecutorName" placeholder="水泵大号直播大屏" />
+      <label for="labProfile">页面类型</label>
+      <select id="labProfile">
+        <option value="qianchuan_material">千川素材页</option>
+        <option value="qianchuan_dashboard">千川大屏</option>
+        <option value="compass_live_dashboard">直播大屏</option>
+      </select>
+      <label for="labScheduleMode">触发频率</label>
+      <select id="labScheduleMode">
+        <option value="hourly">每小时 · 整点 00 分</option>
+        <option value="half_hourly">每半小时 · 00/30 分</option>
+      </select>
+      <div class="lab-controls">
+        <button id="labRegisterButton">注册当前页执行器</button>
+      </div>
     </div>
+
+    <details>
+      <summary>工作台设置</summary>
+      <p>工作台地址用于上传采集结果和读取执行器状态。</p>
+      <label for="baseUrl">工作台地址</label>
+      <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
+      <button id="saveSettingsButton" class="secondary">保存工作台地址</button>
+    </details>
 
     <div id="status" class="status"></div>
 

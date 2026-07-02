@@ -26,6 +26,9 @@ const {
 const {
   createQianchuanMaterialService,
 } = require("./src/services/qianchuan-material-service");
+const {
+  createSheetAutoUploadService,
+} = require("./src/services/sheet-auto-upload-service");
 const { createCaptureService } = require("./src/services/capture-service");
 const {
   createCaptureLabService,
@@ -81,8 +84,14 @@ async function start() {
     scheduleRepository: database.scheduleRepository,
     snapshotService: service,
   });
+  const liveDataSheetAutoUploadService = createSheetAutoUploadService({
+    sheetService: liveDataSheetService,
+    targetType: "live_data_sheet",
+    targetLabel: "直播数据单",
+  });
   const liveDataSheetRouter = createLiveDataSheetsRouter({
     service: liveDataSheetService,
+    autoUploadService: liveDataSheetAutoUploadService,
     config,
   });
   const qianchuanDataSheetService = createQianchuanDataSheetService({
@@ -91,8 +100,14 @@ async function start() {
     liveDataSheetRepository: database.liveDataSheetRepository,
     snapshotService: service,
   });
+  const qianchuanDataSheetAutoUploadService = createSheetAutoUploadService({
+    sheetService: qianchuanDataSheetService,
+    targetType: "qianchuan_data_sheet",
+    targetLabel: "千川数据单",
+  });
   const qianchuanDataSheetRouter = createQianchuanDataSheetsRouter({
     service: qianchuanDataSheetService,
+    autoUploadService: qianchuanDataSheetAutoUploadService,
     config,
   });
   const qianchuanMaterialService = createQianchuanMaterialService({
@@ -113,7 +128,10 @@ async function start() {
     captureService,
   });
   const captureRouter = createCaptureRouter({ service: captureService });
-  const captureLabRouter = createCaptureLabRouter({ service: captureLabService });
+  const captureLabRouter = createCaptureLabRouter({
+    service: captureLabService,
+    config,
+  });
   const liveComparisonService = createLiveComparisonService({
     port: config.port,
     publicDir: path.resolve(__dirname, "public"),

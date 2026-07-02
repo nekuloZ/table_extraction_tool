@@ -2,202 +2,149 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import { Layout } from "@/components/Layout";
 import { shanghaiDate } from "@/lib/date";
-import { Button, Card } from "@tremor/react";
+import { Button, Card, LineChart } from "@tremor/react";
 import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
-  ExternalLink,
-  FileJson,
   Film,
-  History,
   Loader2,
-  Puzzle,
-  ShieldCheck,
-  UploadCloud,
+  RefreshCcw,
+  SlidersHorizontal,
+  TrendingUp,
+  X,
 } from "lucide-react";
 
-const EMPTY_MATERIALS = { batches: [], items: [] };
+const EMPTY_ANALYSIS = {
+  scope: {},
+  summary: {},
+  trendPoints: [],
+  assets: [],
+  liveRoomAssets: [],
+  videoAssets: [],
+};
 
-const workflowSteps = [
-  "排班和千川数据单会自动生成素材采集任务",
-  "中控在千川推广详情页用插件绑定采集执行器",
-  "执行器轮询领取同直播间、同账号的任务",
-  "采集完成后，本页刷新即可看到素材明细和失败原因",
+const TAB_OPTIONS = [
+  { value: "all", label: "全部素材" },
+  { value: "live_room", label: "直播间画面" },
+  { value: "video", label: "视频素材" },
 ];
 
+const METRIC_OPTIONS = [
+  { value: "spend", label: "消耗", formatter: formatCurrency },
+  { value: "revenue", label: "成交金额", formatter: formatCurrency },
+  { value: "payRoi", label: "支付 ROI", formatter: formatRatio },
+  { value: "impressions", label: "展现", formatter: formatNumber },
+  { value: "clicks", label: "点击", formatter: formatNumber },
+  { value: "orders", label: "成交订单", formatter: formatNumber },
+];
+
+const STATUS_META = {
+  effective: {
+    label: "有效",
+    className: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  },
+  waste: {
+    label: "空耗",
+    className: "bg-red-50 text-red-700 ring-red-200",
+  },
+  watch: {
+    label: "观察",
+    className: "bg-slate-50 text-slate-600 ring-slate-200",
+  },
+};
+
 export function QianchuanMaterialsView() {
-  const [selectedDate, setSelectedDate] = useState(shanghaiDate());
-  const [sheets, setSheets] = useState([]);
+  const today = shanghaiDate();
+  const [toDate, setToDate] = useState(today);
+  const [fromDate, setFromDate] = useState(shiftDate(today, -6));
   const [selectedRoom, setSelectedRoom] = useState("");
-  const [selectedSheetId, setSelectedSheetId] = useState("");
-  const [materials, setMaterials] = useState(EMPTY_MATERIALS);
+  const [selectedAccount, setSelectedAccount] = useState("");
+  const [tabType, setTabType] = useState("all");
+  const [metric, setMetric] = useState("spend");
+  const [tasks, setTasks] = useState([]);
+  const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
+  const [selectedAsset, setSelectedAsset] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [actionLoading, setActionLoading] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [importOpen, setImportOpen] = useState(false);
-  const [importText, setImportText] = useState("");
-  const [importTabType, setImportTabType] = useState("video");
 
-  const roomsInSheets = useMemo(() => {
-    const roomCounts = new Map();
-    sheets.forEach((sheet) => {
-      const roomName = sheetRoomName(sheet);
-      roomCounts.set(roomName, (roomCounts.get(roomName) || 0) + 1);
-    });
-    return Array.from(roomCounts, ([name, count]) => ({ name, count }));
-  }, [sheets]);
-  const roomSheets = useMemo(() => {
-    if (!selectedRoom) return sheets;
-    return sheets.filter((sheet) => sheetRoomName(sheet) === selectedRoom);
-  }, [sheets, selectedRoom]);
-  const selectedSheet = useMemo(
-    () =>
-      roomSheets.find((sheet) => String(sheet.id) === String(selectedSheetId)) ||
-      null,
-    [roomSheets, selectedSheetId]
-  );
-  const latestBatch = materials.batches[0] || null;
-  const summary = latestBatch?.summary || {};
+  const metricOption =
+    METRIC_OPTIONS.find((option) => option.value === metric) || METRIC_OPTIONS[0];
 
-  const loadMaterials = useCallback(async (sheetId) => {
-    if (!sheetId) {
-      setMaterials(EMPTY_MATERIALS);
-      return;
-    }
+  const loadTasks = useCallback(async () => {
     const result = await api.get(
-      `/api/qianchuan-materials?qianchuanDataSheetId=${encodeURIComponent(
-        sheetId
-      )}`
+      `/api/qianchuan-materials/tasks?date=${encodeURIComponent(toDate)}`
     );
-    setMaterials(result.data || EMPTY_MATERIALS);
-  }, []);
+    setTasks(result.data?.tasks || []);
+  }, [toDate]);
 
-  const loadSheets = useCallback(async () => {
+  const loadAnalysis = useCallback(async () => {
+    const params = new URLSearchParams({
+      fromDate,
+      toDate,
+      tabType,
+    });
+    if (selectedRoom) params.set("roomName", selectedRoom);
+    if (selectedAccount) params.set("accountName", selectedAccount);
+
+    const result = await api.get(`/api/qianchuan-materials/assets?${params}`);
+    setAnalysis(result.data || EMPTY_ANALYSIS);
+  }, [fromDate, toDate, selectedRoom, selectedAccount, tabType]);
+
+  const refresh = useCallback(async ({ silent = false } = {}) => {
     setLoading(true);
     setError("");
     try {
-      const result = await api.get(
-        `/api/qianchuan-materials/tasks?date=${encodeURIComponent(selectedDate)}`
-      );
-      const nextSheets = result.data?.tasks || [];
-      setSheets(nextSheets);
+      await loadTasks();
+      await loadAnalysis();
+      if (!silent) setNotice("素材数据已刷新。");
     } catch (err) {
-      setError(err.message || "加载千川数据单失败");
-      setSheets([]);
-      setSelectedRoom("");
-      setSelectedSheetId("");
-      setMaterials(EMPTY_MATERIALS);
+      setError(err.message || "加载素材数据失败");
+      setAnalysis(EMPTY_ANALYSIS);
     } finally {
       setLoading(false);
     }
-  }, [selectedDate]);
+  }, [loadTasks, loadAnalysis]);
 
   useEffect(() => {
-    loadSheets();
-  }, [loadSheets]);
+    refresh({ silent: true });
+  }, [refresh]);
 
-  useEffect(() => {
-    if (roomsInSheets.length === 0) {
-      if (selectedRoom) setSelectedRoom("");
-      return;
-    }
-    const currentRoomExists = roomsInSheets.some(
-      (room) => room.name === selectedRoom
-    );
-    if (!currentRoomExists) setSelectedRoom(roomsInSheets[0].name);
-  }, [roomsInSheets, selectedRoom]);
+  const roomOptions = useMemo(
+    () =>
+      uniqueText([
+        ...tasks.map((task) => task.roomName),
+        ...analysis.assets.map((asset) => asset.roomName),
+      ]),
+    [tasks, analysis.assets]
+  );
 
-  useEffect(() => {
-    setSelectedSheetId((previous) => {
-      const stillExists = roomSheets.some(
-        (sheet) => String(sheet.id) === String(previous)
-      );
-      if (stillExists) return previous;
-      return roomSheets[0]?.id !== undefined ? String(roomSheets[0].id) : "";
-    });
-  }, [roomSheets]);
+  const accountOptions = useMemo(() => {
+    const source = [
+      ...tasks.filter(
+        (task) => !selectedRoom || task.roomName === selectedRoom
+      ),
+      ...analysis.assets.filter(
+        (asset) => !selectedRoom || asset.roomName === selectedRoom
+      ),
+    ];
+    return uniqueText(source.map((item) => item.accountName));
+  }, [tasks, analysis.assets, selectedRoom]);
 
-  useEffect(() => {
-    setNotice("");
-    loadMaterials(selectedSheetId).catch((err) => {
-      setError(err.message || "加载素材数据失败");
-      setMaterials(EMPTY_MATERIALS);
-    });
-  }, [selectedSheetId, loadMaterials]);
+  const chartData = useMemo(
+    () =>
+      analysis.trendPoints.map((point) => ({
+        time: formatDateTime(point.capturedAt),
+        [metricOption.label]: Number(point[metric]) || 0,
+      })),
+    [analysis.trendPoints, metric, metricOption.label]
+  );
 
-  async function requestCaptureTask() {
-    if (!selectedSheetId) return;
-    if (!selectedSheet?.qianchuanUrl) {
-      setError(
-        "当前直播间和账号还没有配置千川推广详情页链接。请先到「千川数据」页的「千川账号链接配置」保存链接。"
-      );
-      return;
-    }
-    setActionLoading("task");
-    setError("");
-    setNotice("");
-    try {
-      const result = await api.post("/api/capture/tasks/material", {
-        qianchuanDataSheetId: Number(selectedSheetId),
-      });
-      setNotice(
-        result.data?.executorId
-          ? "已生成补采任务，并分配给在线执行器。请保持对应千川页面打开。"
-          : "已生成补采任务。当前没有匹配的在线执行器，请在插件里绑定该直播间和账号。"
-      );
-      await loadSheets();
-    } catch (err) {
-      setError(err.message || "启动素材抓取失败");
-    } finally {
-      setActionLoading("");
-    }
-  }
-
-  async function importMaterials() {
-    if (!selectedSheetId || !importText.trim()) return;
-    setActionLoading("import");
-    setError("");
-    setNotice("");
-    try {
-      let payload;
-      try {
-        const parsed = JSON.parse(importText);
-        payload = Array.isArray(parsed) ? { records: parsed } : parsed;
-      } catch {
-        payload = { csvText: importText, source: "manual_csv" };
-      }
-
-      await api.post("/api/qianchuan-materials/import", {
-        ...payload,
-        qianchuanDataSheetId: Number(selectedSheetId),
-        tabType: payload.tabType || importTabType,
-        source: payload.source || (payload.csvText ? "manual_csv" : "manual_json"),
-      });
-      setImportOpen(false);
-      setImportText("");
-      setNotice("素材数据已导入。");
-      await loadMaterials(selectedSheetId);
-    } catch (err) {
-      setError(err.message || "导入素材数据失败");
-    } finally {
-      setActionLoading("");
-    }
-  }
-
-  async function refresh() {
-    setActionLoading("refresh");
-    setError("");
-    try {
-      await loadSheets();
-      await loadMaterials(selectedSheetId);
-      setNotice("素材数据已刷新。");
-    } catch (err) {
-      setError(err.message || "刷新失败");
-    } finally {
-      setActionLoading("");
-    }
+  function applyPreset(days) {
+    const nextToDate = shanghaiDate();
+    setToDate(nextToDate);
+    setFromDate(shiftDate(nextToDate, -(days - 1)));
   }
 
   return (
@@ -212,76 +159,88 @@ export function QianchuanMaterialsView() {
               素材数据
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              按排班自动生成素材抓取任务。选择直播间和场次后，一键打开千川并抓取
-              直播间画面、视频两个区域的第一页数据。
+              按直播间和抖音号分析素材时间序列。直播间画面按账号绑定，
+              视频素材按素材 ID 绑定，横坐标为每次抓取时间。
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ed-border bg-ed-surface p-2">
-            <label className="flex items-center gap-2 rounded-lg bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink-soft">
-              <Calendar className="h-4 w-4 text-ed-muted" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(event) => setSelectedDate(event.target.value)}
-                className="bg-transparent text-sm text-ed-ink outline-none"
-              />
-            </label>
-            <select
-              value={selectedSheetId}
-              onChange={(event) => setSelectedSheetId(event.target.value)}
-              className="min-w-[18rem] rounded-lg border border-ed-border bg-white px-3 py-2 text-sm text-ed-ink outline-none"
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              icon={RefreshCcw}
+              loading={loading}
+              onClick={() => refresh()}
             >
-              {roomSheets.length === 0 && (
-                <option value="">
-                  {sheets.length === 0
-                    ? "暂无千川数据单"
-                    : "当前直播间暂无千川数据单"}
-                </option>
-              )}
-              {roomSheets.map((sheet) => (
-                <option key={sheet.id} value={sheet.id}>
-                  {sheetRoomName(sheet)} · {sheet.accountName} · {sheet.hostName} ·{" "}
-                  {formatMinute(sheet.startMinute)}-{formatMinute(sheet.endMinute)}
-                  {sheet.captureStatus === "missing_url" ? " · 缺千川链接" : ""}
-                </option>
-              ))}
-            </select>
+              刷新
+            </Button>
           </div>
         </header>
 
-        {roomsInSheets.length > 0 && (
-          <section className="flex flex-wrap items-center gap-2 rounded-xl border border-ed-border bg-ed-surface p-2">
-            <span className="px-2 text-xs font-semibold text-ed-muted">
-              直播间
-            </span>
-            {roomsInSheets.map((room) => (
-              <button
-                key={room.name}
-                type="button"
-                onClick={() => setSelectedRoom(room.name)}
-                className={[
-                  "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition",
-                  selectedRoom === room.name
-                    ? "bg-ed-primary text-white shadow-sm"
-                    : "bg-ed-surface-soft text-ed-ink-soft hover:bg-ed-primary/10 hover:text-ed-primary",
-                ].join(" ")}
-              >
-                <span>{room.name}</span>
-                <span
-                  className={[
-                    "rounded-full px-1.5 py-0.5 text-[11px]",
-                    selectedRoom === room.name
-                      ? "bg-white/20 text-white"
-                      : "bg-white text-ed-muted",
-                  ].join(" ")}
-                >
-                  {room.count}
-                </span>
-              </button>
-            ))}
-          </section>
-        )}
+        <Card className="border border-ed-border bg-ed-surface p-3 shadow-sm">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" onClick={() => applyPreset(1)}>
+                今日
+              </Button>
+              <Button variant="secondary" onClick={() => applyPreset(7)}>
+                近7天
+              </Button>
+              <Button variant="secondary" onClick={() => applyPreset(30)}>
+                近30天
+              </Button>
+              <label className="flex items-center gap-2 rounded-lg border border-ed-border bg-white px-3 py-2 text-sm text-ed-ink-soft">
+                <Calendar className="h-4 w-4 text-ed-muted" />
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(event) => setFromDate(event.target.value)}
+                  className="bg-transparent text-sm text-ed-ink outline-none"
+                />
+                <span>至</span>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(event) => setToDate(event.target.value)}
+                  className="bg-transparent text-sm text-ed-ink outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
+              <FilterSelect
+                label="直播间"
+                value={selectedRoom}
+                onChange={(value) => {
+                  setSelectedRoom(value);
+                  setSelectedAccount("");
+                }}
+                options={roomOptions}
+                allLabel="全部直播间"
+              />
+              <FilterSelect
+                label="抖音号 / 账号"
+                value={selectedAccount}
+                onChange={setSelectedAccount}
+                options={accountOptions}
+                allLabel="全部账号"
+              />
+              <FilterSelect
+                label="素材类型"
+                value={tabType}
+                onChange={setTabType}
+                options={TAB_OPTIONS}
+                allLabel=""
+              />
+              <FilterSelect
+                label="趋势指标"
+                value={metric}
+                onChange={setMetric}
+                options={METRIC_OPTIONS}
+                allLabel=""
+              />
+            </div>
+          </div>
+        </Card>
 
         {error && (
           <StatusBanner tone="error" icon={AlertTriangle}>
@@ -294,285 +253,153 @@ export function QianchuanMaterialsView() {
           </StatusBanner>
         )}
 
-        <section className="grid grid-cols-1 gap-3 xl:grid-cols-[1.15fr_0.85fr]">
-          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold text-ed-ink">
-                  当前素材抓取任务
-                </h2>
-                <p className="mt-1 text-xs text-ed-ink-soft">
-                  由排班自动生成。确认场次后，只需点击当前场次的一键抓取。
-                </p>
-              </div>
-              {loading && (
-                <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />
-              )}
-            </div>
+        <section className="grid grid-cols-2 gap-2 lg:grid-cols-7">
+          <MetricCell label="素材资产" value={analysis.summary.totalAssets} />
+          <MetricCell
+            label="直播间画面"
+            value={analysis.summary.liveRoomAssets}
+          />
+          <MetricCell label="视频素材" value={analysis.summary.videoAssets} />
+          <MetricCell label="有效素材" value={analysis.summary.effectiveAssets} />
+          <MetricCell label="空耗素材" value={analysis.summary.wasteAssets} />
+          <MetricCell
+            label="累计消耗"
+            value={formatCurrency(analysis.summary.totalSpend)}
+          />
+          <MetricCell
+            label="支付 ROI"
+            value={formatRatio(analysis.summary.payRoi)}
+          />
+        </section>
 
-            {selectedSheet ? (
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
-                <InfoCell label="直播间" value={sheetRoomName(selectedSheet)} />
-                <InfoCell label="账号" value={selectedSheet.accountName} />
-                <InfoCell label="主播" value={selectedSheet.hostName} />
-                <InfoCell
-                  label="时段"
-                  value={`${formatMinute(selectedSheet.startMinute)}-${formatMinute(
-                    selectedSheet.endMinute
-                  )}`}
-                />
-                <InfoCell
-                  label="采集状态"
-                  value={captureStatusLabel(selectedSheet.captureStatus)}
-                />
-                <InfoCell
-                  label="执行器"
-                  value={
-                    selectedSheet.latestCaptureExecutorId
-                      ? `#${selectedSheet.latestCaptureExecutorId}`
-                      : "待领取"
-                  }
-                />
+        <section className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_0.8fr]">
+          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-ed-primary" />
+                <div>
+                  <h2 className="text-sm font-semibold text-ed-ink">
+                    账号素材趋势
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ed-ink-soft">
+                    横坐标为抓取时间；切换指标查看不同走势。
+                  </p>
+                </div>
               </div>
+              <span className="text-xs text-ed-muted">
+                最近抓取：{formatDateTime(analysis.summary.lastCapturedAt)}
+              </span>
+            </div>
+            {loading ? (
+              <LoadingBlock label="正在读取素材趋势..." />
+            ) : chartData.length ? (
+              <LineChart
+                className="h-72"
+                data={chartData}
+                index="time"
+                categories={[metricOption.label]}
+                colors={["blue"]}
+                valueFormatter={metricOption.formatter}
+                yAxisWidth={72}
+              />
             ) : (
-              <div className="rounded-xl border border-dashed border-ed-border bg-ed-surface-soft px-4 py-8 text-center text-sm text-ed-muted">
-                {sheets.length === 0
-                  ? "当天没有千川数据单。请先确认排班和千川数据单生成情况。"
-                  : "当前直播间暂无千川数据单。请切换直播间，或确认该直播间当天是否生成千川数据单。"}
-              </div>
+              <EmptyBlock
+                title="暂无素材趋势"
+                description="请保持对应千川素材页执行器在线，等下一次整点/半点抓取后再查看。"
+              />
             )}
           </Card>
 
           <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
             <div className="mb-3 flex items-center gap-2">
-              <Film className="h-4 w-4 text-ed-primary" />
-              <h2 className="text-sm font-semibold text-ed-ink">最新素材汇总</h2>
+              <SlidersHorizontal className="h-4 w-4 text-ed-primary" />
+              <h2 className="text-sm font-semibold text-ed-ink">当前判断</h2>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <InfoCell label="素材数" value={summary.totalItems ?? 0} />
-              <InfoCell label="有成交素材" value={summary.activeItems ?? 0} />
-              <InfoCell
-                label="整体消耗"
-                value={formatCurrency(summary.totalSpend)}
+            <div className="space-y-2">
+              <InsightLine
+                label="有效素材"
+                value={analysis.summary.effectiveAssets}
+                description="有成交金额或成交订单。"
               />
-              <InfoCell
-                label="整体成交金额"
-                value={formatCurrency(summary.totalRevenue)}
+              <InsightLine
+                label="空耗素材"
+                value={analysis.summary.wasteAssets}
+                description="有消耗但暂无成交。"
               />
-              <InfoCell label="整体支付 ROI" value={summary.payRoi ?? "-"} />
-              <InfoCell label="空耗素材" value={summary.wasteItems ?? 0} />
+              <InsightLine
+                label="总成交金额"
+                value={formatCurrency(analysis.summary.totalRevenue)}
+                description="当前范围内最新抓取值汇总。"
+              />
             </div>
           </Card>
         </section>
 
-        {selectedSheet?.latestCaptureErrorMessage && (
-          <StatusBanner tone="error" icon={AlertTriangle}>
-            {selectedSheet.latestCaptureErrorMessage}
-          </StatusBanner>
+        {(tabType === "all" || tabType === "live_room") && (
+          <AssetTable
+            title="直播间画面表现"
+            description="一个直播间账号只有一条直播间画面时间序列，不展示素材 ID。"
+            assets={analysis.liveRoomAssets}
+            emptyText="当前范围还没有直播间画面数据。"
+            onOpen={setSelectedAsset}
+          />
         )}
 
-        <section className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-          <ActionCard
-            title={selectedSheet?.qianchuanUrl ? "补采当前场次" : "缺千川账号链接"}
-            description={
-              selectedSheet?.qianchuanUrl
-                ? "生成当前场次的素材采集任务，由匹配的采集执行器自动领取并上传。"
-                : "账号链接统一在千川数据模块配置，素材页只负责执行当前场次抓取。"
-            }
-            icon={Puzzle}
-            button={selectedSheet?.qianchuanUrl ? "生成补采任务" : "去千川数据配置"}
-            primary
-            loading={actionLoading === "task"}
-            disabled={!selectedSheet}
-            onClick={
-              selectedSheet?.qianchuanUrl
-                ? requestCaptureTask
-                : () => {
-                    window.location.href = `/qianchuan-data?date=${encodeURIComponent(
-                      selectedDate
-                    )}`;
-                  }
-            }
+        {(tabType === "all" || tabType === "video") && (
+          <AssetTable
+            title="视频素材表现"
+            description="视频素材按素材 ID 绑定，默认按增量消耗或最新消耗排序。"
+            assets={analysis.videoAssets}
+            emptyText="当前范围还没有视频素材数据。"
+            onOpen={setSelectedAsset}
+            showMaterialId
           />
-          <ActionCard
-            title="导入抓取 JSON / CSV"
-            description="本地脚本、扩展或你现有的 CSV 结果，都可以先粘贴导入到当前数据单。"
-            icon={FileJson}
-            button="导入数据"
-            disabled={!selectedSheet}
-            onClick={() => setImportOpen((value) => !value)}
-          />
-          <ActionCard
-            title="查看抓取记录"
-            description="刷新当前数据单下的批次和素材明细，核对插件上传是否成功。"
-            icon={History}
-            button="刷新记录"
-            loading={actionLoading === "refresh"}
-            disabled={!selectedSheet}
-            onClick={refresh}
-          />
-        </section>
-
-        {importOpen && (
-          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-ed-ink">
-                  导入素材数据
-                </h2>
-                <p className="mt-1 text-xs text-ed-ink-soft">
-                  支持标准 JSON 数组、包含 records 的 JSON 对象，也兼容当前
-                  qianchuan_materials.csv 这类文本。
-                </p>
-              </div>
-              <select
-                value={importTabType}
-                onChange={(event) => setImportTabType(event.target.value)}
-                className="rounded-lg border border-ed-border bg-white px-3 py-2 text-sm text-ed-ink outline-none"
-              >
-                <option value="video">视频</option>
-                <option value="live_room">直播间画面</option>
-              </select>
-            </div>
-            <textarea
-              value={importText}
-              onChange={(event) => setImportText(event.target.value)}
-              placeholder='粘贴 JSON，例如 [{"标题":"...", "素材ID":"...", "展现":"1,000"}]；或直接粘贴 CSV 文本。'
-              className="h-48 w-full resize-y rounded-xl border border-ed-border bg-white p-3 font-mono text-xs leading-5 text-ed-ink outline-none focus:border-ed-primary"
-            />
-            <div className="mt-3 flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setImportOpen(false)}>
-                取消
-              </Button>
-              <Button
-                icon={UploadCloud}
-                onClick={importMaterials}
-                loading={actionLoading === "import"}
-                disabled={!importText.trim()}
-              >
-                保存导入
-              </Button>
-            </div>
-          </Card>
         )}
 
-        <section className="grid grid-cols-1 gap-4 xl:grid-cols-[0.9fr_1.1fr]">
-          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <div className="mb-3 flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <h2 className="text-sm font-semibold text-ed-ink">
-                插件方案边界
-              </h2>
-            </div>
-            <div className="space-y-3 text-sm leading-6 text-ed-ink-soft">
-              <p>
-                需要开发浏览器插件。云端后端不能读取用户千川登录态，也不能直接访问用户浏览器里的页面 DOM。
-              </p>
-              <p>
-                第一版插件只负责抓取当前登录用户可见页面，并把直播间画面、视频第一页数据上传到本系统。
-              </p>
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-2 text-xs text-ed-muted">
-              <Tip icon={ExternalLink}>
-                插件只允许访问工作台域名和 qianchuan.jinritemai.com
-              </Tip>
-              <Tip icon={UploadCloud}>
-                执行器密钥只保存在本机插件，不上传 Cookie、不保存千川账号密码
-              </Tip>
-            </div>
-          </Card>
-
-          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <div className="mb-3 flex items-center gap-2">
-              <Film className="h-4 w-4 text-ed-primary" />
-              <h2 className="text-sm font-semibold text-ed-ink">推荐抓取流程</h2>
-            </div>
-            <ol className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {workflowSteps.map((step, index) => (
-                <li key={step} className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ed-primary/10 text-xs font-semibold text-ed-primary">
-                    {index + 1}
-                  </span>
-                  <span className="pt-0.5 text-sm text-ed-ink-soft">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </Card>
-        </section>
-
-        <Card className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm">
-          <div className="flex items-center justify-between border-b border-ed-border px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold text-ed-ink">素材明细</h2>
-              <p className="mt-1 text-xs text-ed-ink-soft">
-                默认按最近批次和消耗排序，用于先判断素材是否有成交、是否空耗。
-              </p>
-            </div>
-            <span className="text-xs text-ed-muted">
-              {materials.items.length} 条
-            </span>
-          </div>
-          <MaterialTable items={materials.items} />
-        </Card>
+        {selectedAsset && (
+          <AssetDrawer
+            asset={selectedAsset}
+            onClose={() => setSelectedAsset(null)}
+          />
+        )}
       </div>
     </Layout>
   );
 }
 
-function sheetRoomName(sheet) {
-  return sheet?.roomName || "未命名直播间";
-}
-
-function ActionCard({
-  title,
-  description,
-  icon: Icon,
-  button,
-  primary = false,
-  loading = false,
-  disabled = false,
-  onClick,
-}) {
+function FilterSelect({ label, value, onChange, options, allLabel }) {
+  const normalizedOptions = Array.isArray(options) ? options : [];
   return (
-    <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-      <div className="flex items-start gap-3">
-        <span
-          className={[
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
-            primary
-              ? "bg-ed-primary/10 text-ed-primary"
-              : "bg-ed-surface-soft text-ed-ink-soft",
-          ].join(" ")}
-        >
-          <Icon className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-ed-ink">{title}</h2>
-          <p className="mt-1 min-h-[3.5rem] text-sm leading-6 text-ed-ink-soft">
-            {description}
-          </p>
-        </div>
-      </div>
-      <Button
-        disabled={disabled}
-        icon={Icon}
-        loading={loading}
-        onClick={onClick}
-        className="mt-4 w-full"
-        variant={primary ? "primary" : "secondary"}
+    <label className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-ed-muted">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-10 rounded-lg border border-ed-border bg-white px-3 text-sm text-ed-ink outline-none focus:border-ed-primary"
       >
-        {button}
-      </Button>
-    </Card>
+        {allLabel !== "" && <option value="">{allLabel}</option>}
+        {normalizedOptions.map((option) => {
+          const optionValue =
+            typeof option === "string" ? option : option.value || "";
+          const optionLabel =
+            typeof option === "string" ? option : option.label || option.value;
+          return (
+            <option key={optionValue} value={optionValue}>
+              {optionLabel}
+            </option>
+          );
+        })}
+      </select>
+    </label>
   );
 }
 
-function InfoCell({ label, value }) {
+function MetricCell({ label, value }) {
   return (
-    <div className="rounded-lg bg-ed-surface-soft px-3 py-2">
+    <div className="rounded-xl border border-ed-border bg-ed-surface px-3 py-2 shadow-sm">
       <div className="text-xs text-ed-muted">{label}</div>
-      <div className="mt-1 truncate text-sm font-semibold text-ed-ink">
-        {value || "-"}
+      <div className="mt-1 truncate text-lg font-semibold text-ed-ink">
+        {value ?? "-"}
       </div>
     </div>
   );
@@ -593,102 +420,319 @@ function StatusBanner({ tone, icon: Icon, children }) {
   );
 }
 
-function Tip({ icon: Icon, children }) {
+function LoadingBlock({ label }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-ed-surface-soft px-3 py-2">
-      <Icon className="h-3.5 w-3.5" />
-      {children}
+    <div className="flex h-72 items-center justify-center gap-2 rounded-xl border border-dashed border-ed-border bg-ed-surface-soft text-sm text-ed-muted">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      {label}
     </div>
   );
 }
 
-function MaterialTable({ items }) {
-  if (!items.length) {
-    return (
-      <div className="px-4 py-12 text-center text-sm text-ed-muted">
-        暂无素材明细。请先确认执行器在线，或导入 JSON/CSV。
+function EmptyBlock({ title, description }) {
+  return (
+    <div className="flex h-72 flex-col items-center justify-center rounded-xl border border-dashed border-ed-border bg-ed-surface-soft px-6 text-center">
+      <Film className="mb-3 h-6 w-6 text-ed-muted" />
+      <div className="text-sm font-semibold text-ed-ink">{title}</div>
+      <div className="mt-1 max-w-md text-sm leading-6 text-ed-ink-soft">
+        {description}
       </div>
-    );
-  }
-
-  return (
-    <div className="overflow-auto">
-      <table className="min-w-[1480px] w-full text-left text-sm">
-        <thead className="bg-ed-surface-soft text-xs text-ed-muted">
-          <tr>
-            <th className="px-4 py-3 font-medium">素材</th>
-            <th className="px-3 py-3 font-medium">tab</th>
-            <th className="px-3 py-3 text-right font-medium">展现</th>
-            <th className="px-3 py-3 text-right font-medium">点击</th>
-            <th className="px-3 py-3 text-right font-medium">点击率</th>
-            <th className="px-3 py-3 text-right font-medium">成交订单</th>
-            <th className="px-3 py-3 text-right font-medium">成交金额</th>
-            <th className="px-3 py-3 text-right font-medium">成交金额占比</th>
-            <th className="px-3 py-3 text-right font-medium">消耗</th>
-            <th className="px-3 py-3 text-right font-medium">消耗占比</th>
-            <th className="px-3 py-3 text-right font-medium">支付 ROI</th>
-            <th className="px-3 py-3 text-right font-medium">客单价</th>
-            <th className="px-3 py-3 text-right font-medium">成交订单成本</th>
-            <th className="px-3 py-3 text-right font-medium">千次展现成交金额</th>
-            <th className="px-3 py-3 text-right font-medium">千次展现成交订单</th>
-            <th className="px-4 py-3 text-right font-medium">1小时退款率</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-ed-border">
-          {items.map((item) => (
-            <tr key={item.id} className="hover:bg-ed-surface-soft/60">
-              <td className="max-w-[360px] px-4 py-3">
-                <div className="truncate font-medium text-ed-ink">
-                  {item.title || "-"}
-                </div>
-                <div className="mt-1 text-xs text-ed-muted">
-                  {item.materialId || "无素材 ID"}
-                </div>
-              </td>
-              <td className="px-3 py-3 text-ed-ink-soft">
-                {item.tabType === "live_room" ? "直播间画面" : "视频"}
-              </td>
-              <td className="px-3 py-3 text-right">{formatNumber(item.impressions)}</td>
-              <td className="px-3 py-3 text-right">{formatNumber(item.clicks)}</td>
-              <td className="px-3 py-3 text-right">{formatPercent(item.clickRate)}</td>
-              <td className="px-3 py-3 text-right">{formatNumber(item.orders)}</td>
-              <td className="px-3 py-3 text-right">{formatCurrency(item.revenue)}</td>
-              <td className="px-3 py-3 text-right">
-                {formatPercent(item.revenueShare)}
-              </td>
-              <td className="px-3 py-3 text-right">{formatCurrency(item.spend)}</td>
-              <td className="px-3 py-3 text-right">
-                {formatPercent(item.spendShare)}
-              </td>
-              <td className="px-3 py-3 text-right">{item.payRoi ?? "-"}</td>
-              <td className="px-3 py-3 text-right">
-                {formatCurrency(item.averageOrderValue)}
-              </td>
-              <td className="px-3 py-3 text-right">
-                {formatCurrency(item.costPerOrder)}
-              </td>
-              <td className="px-3 py-3 text-right">
-                {formatCurrency(item.thousandImpressionRevenue)}
-              </td>
-              <td className="px-3 py-3 text-right">
-                {formatNumber(item.thousandImpressionOrders)}
-              </td>
-              <td className="px-4 py-3 text-right">
-                {formatPercent(item.oneHourRefundRate)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
 
-function formatMinute(value) {
-  const minute = Number(value || 0);
-  const hourText = String(Math.floor(minute / 60)).padStart(2, "0");
-  const minuteText = String(minute % 60).padStart(2, "0");
-  return `${hourText}:${minuteText}`;
+function InsightLine({ label, value, description }) {
+  return (
+    <div className="rounded-lg bg-ed-surface-soft px-3 py-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-xs text-ed-muted">{label}</span>
+        <span className="text-base font-semibold text-ed-ink">{value ?? "-"}</span>
+      </div>
+      <p className="mt-1 text-xs text-ed-ink-soft">{description}</p>
+    </div>
+  );
+}
+
+function AssetTable({
+  title,
+  description,
+  assets,
+  emptyText,
+  onOpen,
+  showMaterialId = false,
+}) {
+  return (
+    <Card className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-ed-border px-4 py-3">
+        <div>
+          <h2 className="text-sm font-semibold text-ed-ink">{title}</h2>
+          <p className="mt-1 text-xs text-ed-ink-soft">{description}</p>
+        </div>
+        <span className="text-xs text-ed-muted">{assets.length} 条</span>
+      </div>
+      {assets.length === 0 ? (
+        <div className="px-4 py-10 text-center text-sm text-ed-muted">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="overflow-auto">
+          <table className="min-w-[1760px] w-full text-left text-sm">
+            <thead className="bg-ed-surface-soft text-xs text-ed-muted">
+              <tr>
+                <th className="sticky left-0 z-10 bg-ed-surface-soft px-4 py-3 font-medium">
+                  {showMaterialId ? "素材 / 素材ID" : "资产"}
+                </th>
+                <th className="px-3 py-3 font-medium">直播间</th>
+                <th className="px-3 py-3 font-medium">抖音号 / 账号</th>
+                <th className="px-3 py-3 font-medium">状态</th>
+                <th className="px-3 py-3 text-right font-medium">累计消耗</th>
+                <th className="px-3 py-3 text-right font-medium">增量消耗</th>
+                <th className="px-3 py-3 text-right font-medium">消耗占比</th>
+                <th className="px-3 py-3 text-right font-medium">成交金额</th>
+                <th className="px-3 py-3 text-right font-medium">成交金额占比</th>
+                <th className="px-3 py-3 text-right font-medium">支付 ROI</th>
+                <th className="px-3 py-3 text-right font-medium">展现</th>
+                <th className="px-3 py-3 text-right font-medium">点击</th>
+                <th className="px-3 py-3 text-right font-medium">点击率</th>
+                <th className="px-3 py-3 text-right font-medium">转化率</th>
+                <th className="px-3 py-3 text-right font-medium">成交订单</th>
+                <th className="px-3 py-3 text-right font-medium">客单价</th>
+                <th className="px-3 py-3 text-right font-medium">成交订单成本</th>
+                <th className="px-3 py-3 text-right font-medium">
+                  千次展现成交金额
+                </th>
+                <th className="px-3 py-3 text-right font-medium">
+                  千次展现成交订单
+                </th>
+                <th className="px-3 py-3 text-right font-medium">1小时退款率</th>
+                <th className="px-4 py-3 text-right font-medium">最近抓取</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ed-border">
+              {assets.map((asset) => (
+                <AssetRow
+                  key={asset.assetKey}
+                  asset={asset}
+                  showMaterialId={showMaterialId}
+                  onOpen={onOpen}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function AssetRow({ asset, showMaterialId, onOpen }) {
+  const latest = asset.latest || {};
+  const delta = asset.delta || {};
+  return (
+    <tr
+      className="cursor-pointer hover:bg-ed-surface-soft/70"
+      onClick={() => onOpen(asset)}
+    >
+      <td className="sticky left-0 z-10 max-w-[360px] bg-ed-surface px-4 py-3">
+        <div className="truncate font-semibold text-ed-ink">
+          {asset.assetType === "live_room" ? "直播间画面" : asset.title || "-"}
+        </div>
+        {showMaterialId ? (
+          <div className="mt-1 truncate text-xs text-ed-muted">
+            {asset.materialId || "无素材 ID"}
+          </div>
+        ) : (
+          <div className="mt-1 text-xs text-ed-muted">账号级页面资产</div>
+        )}
+      </td>
+      <td className="px-3 py-3 text-ed-ink-soft">{asset.roomName || "-"}</td>
+      <td className="px-3 py-3 text-ed-ink-soft">{asset.accountName || "-"}</td>
+      <td className="px-3 py-3">
+        <StatusPill status={asset.status} />
+      </td>
+      <td className="px-3 py-3 text-right">{formatCurrency(latest.spend)}</td>
+      <td className="px-3 py-3 text-right">{formatSignedCurrency(delta.spend)}</td>
+      <td className="px-3 py-3 text-right">{formatPercent(latest.spendShare)}</td>
+      <td className="px-3 py-3 text-right">{formatCurrency(latest.revenue)}</td>
+      <td className="px-3 py-3 text-right">
+        {formatPercent(latest.revenueShare)}
+      </td>
+      <td className="px-3 py-3 text-right">{formatRatio(latest.payRoi)}</td>
+      <td className="px-3 py-3 text-right">{formatNumber(latest.impressions)}</td>
+      <td className="px-3 py-3 text-right">{formatNumber(latest.clicks)}</td>
+      <td className="px-3 py-3 text-right">{formatPercent(latest.clickRate)}</td>
+      <td className="px-3 py-3 text-right">
+        {formatPercent(latest.conversionRate)}
+      </td>
+      <td className="px-3 py-3 text-right">{formatNumber(latest.orders)}</td>
+      <td className="px-3 py-3 text-right">
+        {formatCurrency(latest.averageOrderValue)}
+      </td>
+      <td className="px-3 py-3 text-right">{formatCurrency(latest.costPerOrder)}</td>
+      <td className="px-3 py-3 text-right">
+        {formatCurrency(latest.thousandImpressionRevenue)}
+      </td>
+      <td className="px-3 py-3 text-right">
+        {formatNumber(latest.thousandImpressionOrders)}
+      </td>
+      <td className="px-3 py-3 text-right">
+        {formatPercent(latest.oneHourRefundRate)}
+      </td>
+      <td className="px-4 py-3 text-right text-ed-ink-soft">
+        {formatDateTime(latest.capturedAt)}
+      </td>
+    </tr>
+  );
+}
+
+function StatusPill({ status }) {
+  const meta = STATUS_META[status] || STATUS_META.watch;
+  return (
+    <span
+      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${meta.className}`}
+    >
+      {meta.label}
+    </span>
+  );
+}
+
+function AssetDrawer({ asset, onClose }) {
+  const latest = asset.latest || {};
+  const chartData = asset.history.map((item) => ({
+    time: formatDateTime(item.capturedAt),
+    消耗: Number(item.spend) || 0,
+    成交金额: Number(item.revenue) || 0,
+  }));
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/20">
+      <button
+        type="button"
+        aria-label="关闭素材详情"
+        className="absolute inset-0"
+        onClick={onClose}
+      />
+      <aside className="relative h-full w-full max-w-3xl overflow-auto bg-ed-bg shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-ed-border bg-ed-bg px-5 py-4">
+          <div>
+            <p className="text-xs font-semibold text-ed-muted">
+              {asset.assetType === "live_room" ? "直播间画面详情" : "视频素材详情"}
+            </p>
+            <h2 className="mt-1 text-lg font-bold text-ed-ink">
+              {asset.assetType === "live_room" ? "直播间画面" : asset.title || "-"}
+            </h2>
+            <p className="mt-1 text-xs text-ed-ink-soft">
+              {asset.roomName} · {asset.accountName}
+              {asset.materialId ? ` · 素材ID ${asset.materialId}` : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭"
+            className="rounded-lg p-2 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
+            onClick={onClose}
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5">
+          <section className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <MetricCell label="状态" value={STATUS_META[asset.status]?.label} />
+            <MetricCell label="抓取次数" value={asset.captureCount} />
+            <MetricCell label="累计消耗" value={formatCurrency(latest.spend)} />
+            <MetricCell label="支付 ROI" value={formatRatio(latest.payRoi)} />
+          </section>
+
+          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+            <h3 className="mb-3 text-sm font-semibold text-ed-ink">
+              单资产趋势
+            </h3>
+            {chartData.length > 1 ? (
+              <LineChart
+                className="h-64"
+                data={chartData}
+                index="time"
+                categories={["消耗", "成交金额"]}
+                colors={["blue", "emerald"]}
+                valueFormatter={formatCurrency}
+                yAxisWidth={72}
+              />
+            ) : (
+              <div className="rounded-xl border border-dashed border-ed-border bg-ed-surface-soft px-4 py-8 text-center text-sm text-ed-muted">
+                当前只有一次抓取，下一次抓取后会显示趋势。
+              </div>
+            )}
+          </Card>
+
+          <Card className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm">
+            <div className="border-b border-ed-border px-4 py-3">
+              <h3 className="text-sm font-semibold text-ed-ink">抓取历史</h3>
+            </div>
+            <div className="overflow-auto">
+              <table className="min-w-[760px] w-full text-sm">
+                <thead className="bg-ed-surface-soft text-xs text-ed-muted">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-medium">抓取时间</th>
+                    <th className="px-3 py-3 text-right font-medium">消耗</th>
+                    <th className="px-3 py-3 text-right font-medium">成交金额</th>
+                    <th className="px-3 py-3 text-right font-medium">ROI</th>
+                    <th className="px-3 py-3 text-right font-medium">展现</th>
+                    <th className="px-3 py-3 text-right font-medium">点击</th>
+                    <th className="px-4 py-3 text-right font-medium">成交订单</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ed-border">
+                  {[...asset.history].reverse().map((item) => (
+                    <tr key={`${item.batchId}-${item.id}`}>
+                      <td className="px-4 py-3 text-ed-ink-soft">
+                        {formatDateTime(item.capturedAt)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {formatCurrency(item.spend)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {formatCurrency(item.revenue)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {formatRatio(item.payRoi)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {formatNumber(item.impressions)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {formatNumber(item.clicks)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {formatNumber(item.orders)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function uniqueText(values) {
+  return Array.from(
+    new Set(
+      values
+        .map((value) => String(value || "").trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function shiftDate(value, days) {
+  const [year, month, day] = String(value).split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function formatNumber(value) {
@@ -707,6 +751,22 @@ function formatCurrency(value) {
   })}`;
 }
 
+function formatSignedCurrency(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "-";
+  }
+  const number = Number(value);
+  const prefix = number > 0 ? "+" : "";
+  return `${prefix}${formatCurrency(number)}`;
+}
+
+function formatRatio(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "-";
+  }
+  return Number(value).toFixed(2);
+}
+
 function formatPercent(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return "-";
@@ -714,16 +774,14 @@ function formatPercent(value) {
   return `${Number(value).toFixed(2)}%`;
 }
 
-function captureStatusLabel(status) {
-  const labels = {
-    pending: "待抓取",
-    assigned: "已分配",
-    running: "采集中",
-    processing: "处理中",
-    failed: "失败",
-    succeeded: "已完成",
-    completed: "已抓取",
-    missing_url: "缺千川链接",
-  };
-  return labels[status] || status || "-";
+function formatDateTime(value) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }

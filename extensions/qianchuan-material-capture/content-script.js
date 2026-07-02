@@ -83,8 +83,30 @@ function sendRuntimeMessage(message) {
 
 function isQianchuanCapturePage() {
   return (
+    isQianchuanMaterialPage() ||
+    isQianchuanDashboardPage() ||
+    isCompassLiveDashboardPage()
+  );
+}
+
+function isQianchuanMaterialPage() {
+  return (
     location.hostname === "qianchuan.jinritemai.com" &&
     location.pathname.startsWith("/uni-prom/detail")
+  );
+}
+
+function isQianchuanDashboardPage() {
+  return (
+    location.hostname === "qianchuan.jinritemai.com" &&
+    location.pathname.startsWith("/board-next")
+  );
+}
+
+function isCompassLiveDashboardPage() {
+  return (
+    location.hostname === "compass.jinritemai.com" &&
+    location.pathname.startsWith("/screen/live/talent")
   );
 }
 
@@ -538,6 +560,275 @@ async function clickByText(labels) {
   return true;
 }
 
+const DASHBOARD_CLICKABLE_SELECTOR = [
+  "button",
+  "a",
+  '[role="button"]',
+  "[aria-label]",
+  "[title]",
+  ".semi-button",
+  ".semi-button-content",
+  '[class*="button"]',
+  '[class*="Button"]',
+  '[class*="icon"]',
+  '[class*="Icon"]',
+].join(",");
+
+const DASHBOARD_FULLSCREEN_XPATHS = [
+  '//*[@id="full-screen-main-content"]/div[1]/div[2]/div[1]/div[2]/div[4]/div[3]',
+];
+
+const DASHBOARD_PAGE_FULLSCREEN_SELECTORS = [
+  '[data-e2e="oc_emptyKey_board-next"] .custom-icon-op-reference-span',
+  '[data-e2e="oc_emptyKey_board-next"] .board-common-icon-container',
+  '[data-e2e="oc_emptyKey_board-next"] iconpark-icon[name="oc-icon-full-screen"]',
+  '[data-e2e="oc_emptyKey_board-next"]',
+];
+
+function dashboardElementText(element) {
+  if (!element) return "";
+  return [
+    element.getAttribute?.("aria-label"),
+    element.getAttribute?.("title"),
+    cellText(element),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function isDashboardTopRightControl(element) {
+  if (!isVisible(element)) return false;
+  const rect = element.getBoundingClientRect();
+  return (
+    rect.top >= 0 &&
+    rect.top <= 130 &&
+    rect.left >= window.innerWidth * 0.55 &&
+    rect.right <= window.innerWidth + 8 &&
+    rect.width <= 260 &&
+    rect.height <= 90
+  );
+}
+
+function closestDashboardControl(element) {
+  let current = element;
+  while (current && current !== document.body) {
+    if (
+      current.matches?.(DASHBOARD_CLICKABLE_SELECTOR) &&
+      isDashboardTopRightControl(current)
+    ) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return isDashboardTopRightControl(element) ? element : null;
+}
+
+function elementByXPath(xpath) {
+  try {
+    return document.evaluate(
+      xpath,
+      document,
+      null,
+      XPathResult.FIRST_ORDERED_NODE_TYPE,
+      null
+    ).singleNodeValue;
+  } catch {
+    return null;
+  }
+}
+
+function dashboardFullscreenButtonByXPath() {
+  for (const xpath of DASHBOARD_FULLSCREEN_XPATHS) {
+    const element = elementByXPath(xpath);
+    if (!isVisible(element)) continue;
+    const control = closestDashboardControl(element) || element;
+    return {
+      element: control,
+      score: 10,
+      strategy: "xpath",
+    };
+  }
+  return null;
+}
+
+function dashboardFullscreenButtonByKnownDom() {
+  for (const selector of DASHBOARD_PAGE_FULLSCREEN_SELECTORS) {
+    const element = document.querySelector(selector);
+    if (!isVisible(element)) continue;
+    const control =
+      element.closest?.(".custom-icon-op-wrapper") ||
+      element.closest?.("[data-e2e='oc_emptyKey_board-next']") ||
+      element;
+    if (!isVisible(control)) continue;
+    return {
+      element: control,
+      score: 20,
+      strategy: `known-dom:${selector}`,
+    };
+  }
+  return null;
+}
+
+function dashboardFullscreenCandidateScore(element, control) {
+  const text = comparableText(
+    `${dashboardElementText(element)} ${dashboardElementText(control)}`
+  );
+  if (!text.includes("全屏") || text.includes("退出全屏")) return 0;
+
+  const rect = control.getBoundingClientRect();
+  let score = 1;
+  if (rect.top <= 80) score += 4;
+  if (rect.left >= window.innerWidth * 0.75) score += 4;
+  if (text === "全屏") score += 3;
+  if (text.includes("刷新数据")) score -= 2;
+  if (rect.width <= 120) score += 1;
+  return score;
+}
+
+function dashboardFullscreenButtonByText() {
+  const candidates = Array.from(
+    document.querySelectorAll(
+      [
+        DASHBOARD_CLICKABLE_SELECTOR,
+        "span",
+        "div",
+        "i",
+        "svg",
+        "use",
+      ].join(",")
+    )
+  )
+    .filter(isVisible)
+    .map((element) => {
+      const control = closestDashboardControl(element);
+      if (!control) return null;
+      const score = dashboardFullscreenCandidateScore(element, control);
+      if (!score) return null;
+      return { element: control, score, strategy: "text" };
+    })
+    .filter(Boolean);
+
+  const unique = Array.from(
+    candidates
+      .reduce((map, candidate) => {
+        const previous = map.get(candidate.element);
+        if (!previous || candidate.score > previous.score) {
+          map.set(candidate.element, candidate);
+        }
+        return map;
+      }, new Map())
+      .values()
+  );
+
+  unique.sort((left, right) => right.score - left.score);
+  return unique[0] || null;
+}
+
+function dashboardFullscreenButtonByPoint() {
+  const points = [
+    [window.innerWidth - 44, 42],
+    [window.innerWidth - 56, 42],
+    [window.innerWidth - 38, 52],
+    [window.innerWidth - 72, 42],
+  ];
+
+  for (const [x, y] of points) {
+    const elements = document.elementsFromPoint(x, y);
+    for (const element of elements) {
+      const control = closestDashboardControl(element);
+      if (!control) continue;
+      const text = comparableText(dashboardElementText(control));
+      if (text.includes("刷新") && !text.includes("全屏")) continue;
+      return {
+        element: control,
+        score: 1,
+        strategy: `top-right-point:${Math.round(x)},${Math.round(y)}`,
+      };
+    }
+  }
+
+  return null;
+}
+
+function dashboardFullscreenButton() {
+  return (
+    dashboardFullscreenButtonByKnownDom() ||
+    dashboardFullscreenButtonByXPath() ||
+    dashboardFullscreenButtonByText() ||
+    dashboardFullscreenButtonByPoint()
+  );
+}
+
+function clickElementAtCenter(element) {
+  const rect = element.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const target = document.elementFromPoint(x, y) || element;
+  const pointerEvents = ["pointerover", "pointermove", "pointerdown", "pointerup"];
+  pointerEvents.forEach((eventName) => {
+    const EventConstructor = window.PointerEvent || window.MouseEvent;
+    target.dispatchEvent(
+      new EventConstructor(eventName, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        clientX: x,
+        clientY: y,
+        pointerId: 1,
+        pointerType: "mouse",
+        isPrimary: true,
+        button: 0,
+        buttons: eventName === "pointerdown" ? 1 : 0,
+      })
+    );
+  });
+  ["mouseover", "mousemove", "mousedown", "mouseup", "click"].forEach(
+    (eventName) => {
+      target.dispatchEvent(
+        new MouseEvent(eventName, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: window,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: eventName === "mousedown" ? 1 : 0,
+        })
+      );
+    }
+  );
+}
+
+function isDashboardFullscreenLike() {
+  if (document.fullscreenElement) return true;
+  return (
+    window.screen?.height &&
+    window.innerHeight >= window.screen.height - 80 &&
+    window.innerWidth >= window.screen.width - 80
+  );
+}
+
+async function enterDashboardFullscreen() {
+  if (!isQianchuanDashboardPage()) {
+    throw new Error("请先打开千川大屏页面。");
+  }
+  const target = dashboardFullscreenButton();
+  if (!target?.element) {
+    throw new Error(
+      "没有找到千川大屏页面内的「全屏」按钮：已尝试 data-e2e、XPath、文本、顶部右侧控件和右上角坐标兜底。"
+    );
+  }
+  clickElementAtCenter(target.element);
+  await wait(1800);
+  return {
+    clicked: true,
+    strategy: target.strategy,
+    browserFullscreenLike: isDashboardFullscreenLike(),
+  };
+}
+
 async function clickTableHeader(labels) {
   const target = findTableHeaderByText(labels);
   if (!target) return false;
@@ -574,6 +865,9 @@ async function sortCurrentTableBySpendDesc(tabType) {
   return waitForRecords(tabType, 8);
 }
 
+let statusPanelHideTimer = null;
+let statusPanelVersion = 0;
+
 function ensureStatusPanel() {
   let panel = document.getElementById("qianchuan-material-capture-status");
   if (panel) return panel;
@@ -592,16 +886,46 @@ function ensureStatusPanel() {
     "color: white",
     "font-size: 13px",
     "line-height: 1.6",
+    "cursor: pointer",
+    "opacity: 1",
+    "transform: translateY(0)",
+    "transition: opacity .2s ease, transform .2s ease",
     "font-family: system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
   ].join(";");
+  panel.title = "点击关闭";
+  panel.addEventListener("click", () => hideStatusPanel(statusPanelVersion));
   document.documentElement.appendChild(panel);
   return panel;
 }
 
+function hideStatusPanel(version = statusPanelVersion) {
+  const panel = document.getElementById("qianchuan-material-capture-status");
+  if (!panel || version !== statusPanelVersion) return;
+  panel.style.opacity = "0";
+  panel.style.transform = "translateY(8px)";
+  window.setTimeout(() => {
+    if (version === statusPanelVersion) panel.remove();
+  }, 220);
+}
+
 function setStatus(message, tone = "info") {
+  statusPanelVersion += 1;
+  if (statusPanelHideTimer) {
+    window.clearTimeout(statusPanelHideTimer);
+    statusPanelHideTimer = null;
+  }
   const panel = ensureStatusPanel();
   panel.textContent = message;
   panel.style.background = tone === "error" ? "#991b1b" : tone === "success" ? "#047857" : "#14213d";
+  panel.style.opacity = "1";
+  panel.style.transform = "translateY(0)";
+
+  const currentVersion = statusPanelVersion;
+  const hideDelayMs = tone === "error" ? 12000 : tone === "success" ? 6000 : 10000;
+  statusPanelHideTimer = window.setTimeout(
+    () => hideStatusPanel(currentVersion),
+    hideDelayMs
+  );
 }
 
 async function captureTab(tabType) {
@@ -769,13 +1093,18 @@ function fieldCompleteness(records = []) {
   return Number((filled / (records.length * fields.length)).toFixed(4));
 }
 
-async function runCaptureLab({
+async function runMaterialCaptureLab({
+  executorInstanceId = "",
+  roomName = "",
+  accountName = "",
   triggerType = "manual",
   intervalMs = null,
+  scheduleMode = null,
+  scheduleMinute = null,
   tabs = ["live_room", "video"],
 } = {}) {
-  if (!isQianchuanCapturePage()) {
-    throw new Error("请先打开千川推广详情页，再执行采集实验。");
+  if (!isQianchuanMaterialPage()) {
+    throw new Error("请先打开千川推广详情页，再执行页面采集。");
   }
   if (labRunning) return null;
   labRunning = true;
@@ -835,22 +1164,31 @@ async function runCaptureLab({
           : "tab_capture_failed"
         : "",
       errorMessage: failedTabs.map((tab) => tab.errorMessage).filter(Boolean).join("；"),
+      roomName,
+      accountName,
+      uploadedAt: finishedAt.toISOString(),
       rawPayload: {
         uploadedBy: "qianchuan-material-capture-extension",
-        mode: "capture_lab",
+        mode: "formal_capture",
+        executorInstanceId,
+        profileId: "qianchuan_material",
+        roomName,
+        accountName,
+        scheduleMode,
+        scheduleMinute,
         requestedTabs: tabs,
         pageTextPreview: visibleText(document.body).slice(0, 500),
       },
     };
 
     await sendRuntimeMessage({
-      type: "CAPTURE_LAB_UPLOAD",
+      type: "FORMAL_CAPTURE_UPLOAD",
       payload,
     });
     setStatus(
       failedTabs.length
-        ? `实验抓取完成：已抓到 ${totalRecords} 条；未识别 ${failedTabs.length} 个区域。`
-        : `实验抓取成功：${totalRecords} 条记录。`,
+        ? `采集完成：已抓到 ${totalRecords} 条；未识别 ${failedTabs.length} 个区域。`
+        : `采集成功：${totalRecords} 条记录。`,
       runStatus === "succeeded" ? "success" : "error"
     );
     return payload;
@@ -859,7 +1197,245 @@ async function runCaptureLab({
   }
 }
 
+const SCREENSHOT_CAPTURE_PROFILES = {
+  qianchuan_dashboard: {
+    label: "千川大屏",
+    tabType: "dashboard_screenshot",
+    isCurrentPage: isQianchuanDashboardPage,
+    prepareStatus: "正在尝试进入千川大屏模式...",
+    captureStatus: "正在保存千川大屏截图到本地...",
+    prepare: async () => {
+      try {
+        return await enterDashboardFullscreen();
+      } catch (error) {
+        return {
+          clicked: false,
+          strategy: "page-fullscreen-failed",
+          browserFullscreenLike: isDashboardFullscreenLike(),
+          errorMessage: error.message || "千川页面全屏按钮未生效",
+        };
+      }
+    },
+  },
+  compass_live_dashboard: {
+    label: "直播大屏",
+    tabType: "live_dashboard_screenshot",
+    isCurrentPage: isCompassLiveDashboardPage,
+    prepareStatus: "正在准备直播大屏截图...",
+    captureStatus: "正在保存直播大屏截图到本地...",
+    prepare: async () => ({
+      clicked: false,
+      strategy: "direct-screenshot",
+    }),
+  },
+};
+
+function screenshotUploadStatusMessage(uploadResult, filename) {
+  const attachment = uploadResult?.data?.screenshotAttachment || uploadResult?.data;
+  if (attachment?.status === "attached") {
+    return {
+      tone: "success",
+      message: `截图已保存本地，并已归档到${attachment.targetLabel || "数据单"} #${attachment.sheetId}。`,
+    };
+  }
+  if (attachment?.status === "skipped") {
+    const reason =
+      attachment.reason === "no_match"
+        ? "上传时间未匹配到排班结束时间 ±5 分钟内的数据单，未调用 OCR"
+        : attachment.reason === "ambiguous"
+          ? "匹配到多个候选排班，未调用 OCR"
+          : "当前页面未进入 OCR 归档范围";
+    return {
+      tone: "success",
+      message: `截图已保存本地并上传系统：${reason}。`,
+    };
+  }
+  if (attachment?.status === "failed") {
+    return {
+      tone: "error",
+      message: `截图已保存本地，但自动归档失败：${attachment.errorMessage || attachment.reason || "未知错误"}。`,
+    };
+  }
+  return {
+    tone: "success",
+    message: `截图已保存到本地：${filename || "Downloads"}。`,
+  };
+}
+
+async function runScreenshotCaptureLab({
+  profileId,
+  executorInstanceId = "",
+  roomName = "",
+  accountName = "",
+  triggerType = "manual",
+  intervalMs = null,
+  scheduleMode = null,
+  scheduleMinute = null,
+} = {}) {
+  const profile = SCREENSHOT_CAPTURE_PROFILES[profileId];
+  if (!profile) {
+    throw new Error("未知截图页面类型。");
+  }
+  if (!profile.isCurrentPage()) {
+    throw new Error(`请先打开${profile.label}页面，再执行截图采集。`);
+  }
+  if (labRunning) return null;
+  labRunning = true;
+  const startedAt = new Date();
+  const startedMs = performance.now();
+
+  try {
+    setStatus(profile.prepareStatus);
+    const prepareResult = await profile.prepare();
+    setStatus(profile.captureStatus);
+    const screenshotResponse = await sendRuntimeMessage({
+      type: "CAPTURE_SCREENSHOT_DOWNLOAD",
+      payload: {
+        executorInstanceId,
+        profileId,
+        pageUrl: location.href,
+        pageTitle: document.title,
+        triggerType,
+        startedAt: startedAt.toISOString(),
+      },
+    });
+    const finishedAt = new Date();
+    const screenshot = screenshotResponse.data || {};
+    const payload = {
+      pageUrl: location.href,
+      pageTitle: document.title,
+      triggerType,
+      intervalMs,
+      status: "succeeded",
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: Math.max(1, Math.round(performance.now() - startedMs)),
+      tabs: [
+        {
+          tabType: profile.tabType,
+          status: "succeeded",
+          recordCount: 1,
+          fieldCompleteness: 1,
+          records: [],
+          meta: {
+            ...screenshot,
+            prepare: prepareResult,
+          },
+          errorMessage: "",
+        },
+      ],
+      summary: {
+        status: "succeeded",
+        tabCount: 1,
+        durationMs: Math.max(1, Math.round(performance.now() - startedMs)),
+        failedTabs: 0,
+        totalRecords: 1,
+        succeededTabs: 1,
+        averageFieldCompleteness: 1,
+      },
+      errorCode: "",
+      errorMessage: "",
+      roomName,
+      accountName,
+      uploadedAt: finishedAt.toISOString(),
+      rawPayload: {
+        uploadedBy: "qianchuan-material-capture-extension",
+        mode: "formal_capture",
+        executorInstanceId,
+        profileId,
+        roomName,
+        accountName,
+        scheduleMode,
+        scheduleMinute,
+        screenshot,
+      },
+    };
+
+    const uploadResult = await sendRuntimeMessage({
+      type: "FORMAL_CAPTURE_UPLOAD",
+      payload,
+    });
+    const uploadStatus = screenshotUploadStatusMessage(
+      uploadResult,
+      screenshot.filename
+    );
+    setStatus(uploadStatus.message, uploadStatus.tone);
+    return payload;
+  } finally {
+    labRunning = false;
+  }
+}
+
+async function runDashboardScreenshotLab(options = {}) {
+  return runScreenshotCaptureLab({
+    ...options,
+    profileId: "qianchuan_dashboard",
+  });
+}
+
+async function runCompassLiveDashboardScreenshotLab(options = {}) {
+  return runScreenshotCaptureLab({
+    ...options,
+    profileId: "compass_live_dashboard",
+  });
+}
+
+async function runCaptureLab({
+  executorInstanceId = "",
+  profileId = "qianchuan_material",
+  roomName = "",
+  accountName = "",
+  triggerType = "manual",
+  intervalMs = null,
+  scheduleMode = null,
+  scheduleMinute = null,
+  tabs = ["live_room", "video"],
+} = {}) {
+  if (profileId === "qianchuan_dashboard") {
+    return runDashboardScreenshotLab({
+      executorInstanceId,
+      roomName,
+      accountName,
+      triggerType,
+      intervalMs,
+      scheduleMode,
+      scheduleMinute,
+    });
+  }
+  if (profileId === "compass_live_dashboard") {
+    return runCompassLiveDashboardScreenshotLab({
+      executorInstanceId,
+      roomName,
+      accountName,
+      triggerType,
+      intervalMs,
+      scheduleMode,
+      scheduleMinute,
+    });
+  }
+  return runMaterialCaptureLab({
+    executorInstanceId,
+    roomName,
+    accountName,
+    triggerType,
+    intervalMs,
+    scheduleMode,
+    scheduleMinute,
+    tabs,
+  });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "QIANCHUAN_CAPTURE_SCRIPT_PING") {
+    sendResponse({
+      ok: true,
+      pageUrl: location.href,
+      pageTitle: document.title,
+      isCapturePage: isQianchuanCapturePage(),
+    });
+    return true;
+  }
+
   if (message?.type === "EXECUTOR_RUN_NOW") {
     runPendingCapture()
       .then(() => sendResponse({ ok: true }))
@@ -872,12 +1448,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "CAPTURE_LAB_RUN_ONCE") {
     runCaptureLab({
       triggerType: "manual",
+      executorInstanceId: message.payload?.executorInstanceId || "",
+      profileId: message.payload?.profileId || "qianchuan_material",
+      roomName: message.payload?.roomName || "",
+      accountName: message.payload?.accountName || "",
       intervalMs: message.payload?.intervalMs || null,
+      scheduleMode: message.payload?.scheduleMode || null,
+      scheduleMinute: message.payload?.scheduleMinute ?? null,
       tabs: message.payload?.tabs || ["live_room", "video"],
     })
       .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>
-        sendResponse({ ok: false, error: error.message || "实验抓取失败" })
+        sendResponse({ ok: false, error: error.message || "采集失败" })
       );
     return true;
   }
@@ -885,12 +1467,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "CAPTURE_LAB_RUN_SCHEDULED") {
     runCaptureLab({
       triggerType: "scheduled",
+      executorInstanceId: message.payload?.executorInstanceId || "",
+      profileId: message.payload?.profileId || "qianchuan_material",
+      roomName: message.payload?.roomName || "",
+      accountName: message.payload?.accountName || "",
       intervalMs: message.payload?.intervalMs || AUTO_CAPTURE_INTERVAL_MS,
+      scheduleMode: message.payload?.scheduleMode || null,
+      scheduleMinute: message.payload?.scheduleMinute ?? null,
       tabs: message.payload?.tabs || ["live_room", "video"],
     })
       .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>
-        sendResponse({ ok: false, error: error.message || "定时实验抓取失败" })
+        sendResponse({ ok: false, error: error.message || "定时采集失败" })
       );
     return true;
   }

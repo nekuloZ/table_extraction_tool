@@ -125,6 +125,66 @@ function createQianchuanMaterialRepository(pool) {
       return { batches: batches.rows, items: items.rows };
     },
 
+    async listByScope({
+      fromDate,
+      toDate,
+      roomName = "",
+      accountName = "",
+      tabType = "all",
+    }) {
+      const conditions = [
+        "batch.business_date >= $1",
+        "batch.business_date <= $2",
+      ];
+      const params = [fromDate, toDate];
+
+      if (roomName) {
+        params.push(roomName);
+        conditions.push(`LOWER(batch.room_name) = LOWER($${params.length})`);
+      }
+      if (accountName) {
+        params.push(accountName);
+        conditions.push(`LOWER(batch.account_name) = LOWER($${params.length})`);
+      }
+      if (tabType && tabType !== "all") {
+        params.push(tabType);
+        conditions.push(`batch.tab_type = $${params.length}`);
+      }
+
+      const whereClause = conditions.join(" AND ");
+      const batches = await pool.query(
+        `
+          SELECT batch.*
+          FROM qianchuan_material_batches batch
+          WHERE ${whereClause}
+          ORDER BY batch.created_at DESC, batch.id DESC
+        `,
+        params
+      );
+      const items = await pool.query(
+        `
+          SELECT
+            item.*,
+            batch.business_date,
+            batch.room_name,
+            batch.host_name,
+            batch.account_name,
+            batch.operator_name,
+            batch.created_at AS captured_at,
+            batch.summary AS batch_summary
+          FROM qianchuan_material_items item
+          JOIN qianchuan_material_batches batch ON batch.id = item.batch_id
+          WHERE ${whereClause}
+          ORDER BY
+            batch.created_at DESC,
+            item.spend DESC NULLS LAST,
+            item.id
+        `,
+        params
+      );
+      return { batches: batches.rows, items: items.rows };
+    },
+
     async createCaptureTask(input) {
       const result = await pool.query(
         `

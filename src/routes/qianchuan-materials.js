@@ -3,6 +3,16 @@ const express = require("express");
 function createQianchuanMaterialsRouter({ service, captureService = null }) {
   const router = express.Router();
 
+  router.get("/assets", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listAssets(req.query || {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/", async (req, res, next) => {
     try {
       res.json({

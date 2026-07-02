@@ -115,6 +115,11 @@ function normalizeMaterialRecord(record, options = {}) {
     rawRow: record,
   };
 
+  if (normalized.tabType === "live_room") {
+    normalized.materialId = null;
+    if (!normalized.title) normalized.title = "直播间画面";
+  }
+
   if (normalized.payRoi === null && normalized.spend > 0) {
     normalized.payRoi = round((normalized.revenue || 0) / normalized.spend, 4);
   }
@@ -175,7 +180,31 @@ function normalizeMaterialRecords(records, options = {}) {
   if (!Array.isArray(records)) return [];
   return records
     .map((record) => normalizeMaterialRecord(record, options))
-    .filter((record) => record.materialId || record.title);
+    .filter((record) => record.materialId || record.title || hasMetricValue(record));
+}
+
+function hasMetricValue(record) {
+  const metricKeys = [
+    "impressions",
+    "clicks",
+    "clickRate",
+    "conversionRate",
+    "orders",
+    "revenue",
+    "revenueShare",
+    "spend",
+    "spendShare",
+    "payRoi",
+    "averageOrderValue",
+    "costPerOrder",
+    "thousandImpressionRevenue",
+    "thousandImpressionOrders",
+    "netRoi",
+    "oneHourRefundRate",
+  ];
+  return metricKeys.some(
+    (key) => record[key] !== null && record[key] !== undefined
+  );
 }
 
 function sum(records, key) {

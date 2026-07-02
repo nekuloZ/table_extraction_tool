@@ -105,6 +105,36 @@ function createMemoryRepository() {
       };
     },
 
+    async listByScope({ fromDate, toDate, roomName = "", accountName = "", tabType = "all" }) {
+      const relatedBatches = batches.filter((batch) => {
+        if (String(batch.business_date) < String(fromDate)) return false;
+        if (String(batch.business_date) > String(toDate)) return false;
+        if (roomName && batch.room_name !== roomName) return false;
+        if (accountName && batch.account_name !== accountName) return false;
+        if (tabType !== "all" && batch.tab_type !== tabType) return false;
+        return true;
+      });
+      const batchIds = new Set(relatedBatches.map((batch) => batch.id));
+      return {
+        batches: relatedBatches,
+        items: items
+          .filter((item) => batchIds.has(item.batch_id))
+          .map((item) => {
+            const batch = batches.find((entry) => entry.id === item.batch_id);
+            return {
+              ...item,
+              business_date: batch.business_date,
+              room_name: batch.room_name,
+              host_name: batch.host_name,
+              account_name: batch.account_name,
+              operator_name: batch.operator_name,
+              captured_at: batch.created_at,
+              batch_summary: batch.summary,
+            };
+          }),
+      };
+    },
+
     async createCaptureTask(input) {
       const task = {
         id: nextTaskId,
@@ -258,6 +288,28 @@ test("千川素材接收插件按固定列位抽取后的标准字段", () => {
   assert.equal(records[0].thousandImpressionOrders, 0.11);
 });
 
+test("直播间画面按账号级资产处理，不保留伪素材 ID", () => {
+  const records = normalizeMaterialRecords(
+    [
+      {
+        materialId: "live_room:fake-hash",
+        title: "",
+        impressions: "18,989",
+        clicks: "1,316",
+        spend: "352.79",
+        revenue: "3,570.00",
+      },
+    ],
+    { tabType: "live_room" }
+  );
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].tabType, "live_room");
+  assert.equal(records[0].materialId, null);
+  assert.equal(records[0].title, "直播间画面");
+  assert.equal(records[0].impressions, 18989);
+});
+
 test("千川素材任务列表会先同步当天千川数据单", async () => {
   const repository = createMemoryRepository();
   const ensuredDates = [];
@@ -341,6 +393,19 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(listed.batches.length, 2);
   assert.equal(listed.items.length, 2);
   assert.equal(listed.items[0].spend, 138.16);
+
+  const assets = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+  });
+  assert.equal(assets.summary.totalAssets, 2);
+  assert.equal(assets.liveRoomAssets.length, 1);
+  assert.equal(assets.videoAssets.length, 1);
+  assert.equal(assets.liveRoomAssets[0].assetKey, "live_room:吹风机直播间:小号");
+  assert.equal(assets.liveRoomAssets[0].latest.materialId, null);
+  assert.equal(assets.videoAssets[0].latest.materialId, "7644889236895678498");
 });
 
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
@@ -350,6 +415,10 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
       async listBySheetId(id) {
         calls.push(["list", id]);
         return { batches: [], items: [] };
+      },
+      async listAssets(input) {
+        calls.push(["assets", input]);
+        return { summary: {}, trendPoints: [], assets: [] };
       },
       async listCaptureTasks(date) {
         calls.push(["tasks", date]);
@@ -382,6 +451,9 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
     .get("/api/qianchuan-materials?qianchuanDataSheetId=7")
     .expect(200);
   await request(app)
+    .get("/api/qianchuan-materials/assets?fromDate=2026-06-23&toDate=2026-06-29")
+    .expect(200);
+  await request(app)
     .get("/api/qianchuan-materials/tasks?date=2026-06-29")
     .expect(200);
   await request(app)
@@ -408,6 +480,7 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
 
   assert.deepEqual(calls.map((call) => call[0]), [
     "list",
+    "assets",
     "tasks",
     "link",
     "task",

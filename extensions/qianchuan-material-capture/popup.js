@@ -1,21 +1,24 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
+const CONTENT_SCRIPT_FILE = "content-script.js";
+const RUNTIME_MESSAGE_TIMEOUT_MS = 4000;
+const RECEIVER_MISSING_RE =
+  /Receiving end does not exist|Could not establish connection|No tab with id/i;
 
 const baseUrlInput = document.getElementById("baseUrl");
-const executorNameInput = document.getElementById("executorName");
-const roomNameInput = document.getElementById("roomName");
-const accountNameInput = document.getElementById("accountName");
-const executorTypeSelect = document.getElementById("executorType");
-const registerButton = document.getElementById("registerButton");
-const runButton = document.getElementById("runButton");
-const clearButton = document.getElementById("clearButton");
-const labIntervalMinutesInput = document.getElementById("labIntervalMinutes");
-const labRunButton = document.getElementById("labRunButton");
-const labStartButton = document.getElementById("labStartButton");
-const labStopButton = document.getElementById("labStopButton");
+const saveSettingsButton = document.getElementById("saveSettingsButton");
+const labExecutorNameInput = document.getElementById("labExecutorName");
+const labProfileSelect = document.getElementById("labProfile");
+const labScheduleModeSelect = document.getElementById("labScheduleMode");
+const labRegisterButton = document.getElementById("labRegisterButton");
 const statusBox = document.getElementById("status");
-const currentExecutorBox = document.getElementById("currentExecutor");
-const heartbeatHintBox = document.getElementById("heartbeatHint");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
+let currentCaptureLabExecutors = [];
+let currentActiveTab = null;
+let captureProfiles = [
+  { id: "qianchuan_material", label: "千川素材页" },
+  { id: "qianchuan_dashboard", label: "千川大屏" },
+  { id: "compass_live_dashboard", label: "直播大屏" },
+];
 
 function setStatus(message, tone = "") {
   statusBox.textContent = message;
@@ -26,20 +29,189 @@ function normalizeBaseUrl(value) {
   return String(value || DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
 
-function sendRuntimeMessage(message) {
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTimeout(promise, timeoutMs, message) {
+  let timer = null;
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(message, (response) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      if (!response?.ok) {
-        reject(new Error(response?.error || "插件消息处理失败"));
-        return;
-      }
-      resolve(response);
-    });
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise
+      .then(resolve, reject)
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+      });
   });
+}
+
+function isReceiverMissingError(error) {
+  return RECEIVER_MISSING_RE.test(String(error?.message || error || ""));
+}
+
+function isQianchuanCaptureUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.hostname === "qianchuan.jinritemai.com" &&
+      url.pathname.startsWith("/uni-prom/detail")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isQianchuanDashboardUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.hostname === "qianchuan.jinritemai.com" &&
+      url.pathname.startsWith("/board-next")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isCompassLiveDashboardUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.hostname === "compass.jinritemai.com" &&
+      url.pathname.startsWith("/screen/live/talent")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sameQianchuanTaskUrl(left, right) {
+  try {
+    const current = new URL(left);
+    const target = new URL(right);
+    const currentAdId = current.searchParams.get("adId");
+    const targetAdId = target.searchParams.get("adId");
+    return (
+      current.hostname === target.hostname &&
+      current.pathname === target.pathname &&
+      Boolean(currentAdId) &&
+      currentAdId === targetAdId
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sameNonEmptySearchParam(current, target, key) {
+  const currentValue = current.searchParams.get(key);
+  const targetValue = target.searchParams.get(key);
+  return Boolean(currentValue) && currentValue === targetValue;
+}
+
+function sameQianchuanDashboardUrl(left, right) {
+  try {
+    const current = new URL(left);
+    const target = new URL(right);
+    if (current.hostname !== target.hostname || current.pathname !== target.pathname) {
+      return false;
+    }
+    const roomMatched = sameNonEmptySearchParam(current, target, "live_room_id");
+    const anchorMatched = sameNonEmptySearchParam(current, target, "anchorId");
+    const accountMatched = sameNonEmptySearchParam(current, target, "aavid");
+    return roomMatched || (anchorMatched && accountMatched);
+  } catch {
+    return false;
+  }
+}
+
+function sameCompassLiveDashboardUrl(left, right) {
+  try {
+    const current = new URL(left);
+    const target = new URL(right);
+    return (
+      current.hostname === target.hostname &&
+      current.pathname === target.pathname &&
+      sameNonEmptySearchParam(current, target, "live_room_id")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sameCaptureTargetUrl(profileId, left, right) {
+  if (!left || !right) return false;
+  if (profileId === "qianchuan_material") return sameQianchuanTaskUrl(left, right);
+  if (profileId === "qianchuan_dashboard") return sameQianchuanDashboardUrl(left, right);
+  if (profileId === "compass_live_dashboard") return sameCompassLiveDashboardUrl(left, right);
+  return left === right;
+}
+
+function profileLabel(profileId) {
+  return captureProfiles.find((profile) => profile.id === profileId)?.label || "采集页面";
+}
+
+function isScreenshotProfile(profileId = selectedProfileId()) {
+  return profileId === "qianchuan_dashboard" || profileId === "compass_live_dashboard";
+}
+
+function selectedProfileId() {
+  return labProfileSelect.value || "qianchuan_material";
+}
+
+function isSupportedCaptureUrl(value, profileId = selectedProfileId()) {
+  if (profileId === "qianchuan_material") return isQianchuanCaptureUrl(value);
+  if (profileId === "qianchuan_dashboard") return isQianchuanDashboardUrl(value);
+  if (profileId === "compass_live_dashboard") return isCompassLiveDashboardUrl(value);
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function detectProfileIdForUrl(value) {
+  if (isQianchuanCaptureUrl(value)) return "qianchuan_material";
+  if (isQianchuanDashboardUrl(value)) return "qianchuan_dashboard";
+  if (isCompassLiveDashboardUrl(value)) return "compass_live_dashboard";
+  return "";
+}
+
+function hasCaptureProfile(profileId) {
+  return captureProfiles.some((profile) => profile.id === profileId);
+}
+
+function syncProfileFromCurrentTab(tab = currentActiveTab) {
+  const detectedProfileId = detectProfileIdForUrl(tab?.url || "");
+  if (!detectedProfileId || !hasCaptureProfile(detectedProfileId)) return "";
+  labProfileSelect.value = detectedProfileId;
+  return detectedProfileId;
+}
+
+function selectedProfileTabs() {
+  if (selectedProfileId() === "qianchuan_dashboard") return ["dashboard_screenshot"];
+  if (selectedProfileId() === "compass_live_dashboard") return ["live_dashboard_screenshot"];
+  return ["live_room", "video"];
+}
+
+function sendRuntimeMessage(message) {
+  return withTimeout(
+    new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(message, (response) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!response?.ok) {
+          reject(new Error(response?.error || "插件消息处理失败"));
+          return;
+        }
+        resolve(response);
+      });
+    }),
+    RUNTIME_MESSAGE_TIMEOUT_MS,
+    "插件后台响应超时，请在 chrome://extensions 重新加载扩展后重试。"
+  );
 }
 
 async function getActiveTab() {
@@ -48,8 +220,33 @@ async function getActiveTab() {
   return tab;
 }
 
+async function waitForTabComplete(tabId, timeoutMs = 15 * 1000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab?.id) break;
+    if (tab.status === "complete") return tab;
+    await wait(500);
+  }
+  return chrome.tabs.get(tabId).catch(() => null);
+}
+
+async function injectActiveTabScript(tab, profileId = selectedProfileId()) {
+  const current = await waitForTabComplete(tab.id);
+  const pageUrl = current?.url || tab.url || "";
+  if (!isSupportedCaptureUrl(pageUrl, profileId)) {
+    throw new Error(`请打开${profileLabel(profileId)}后再操作。`);
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+  await wait(500);
+}
+
 async function sendActiveTabMessage(message) {
   const tab = await getActiveTab();
+  const profileId = message.payload?.profileId || selectedProfileId();
   try {
     const response = await chrome.tabs.sendMessage(tab.id, message);
     if (!response?.ok) {
@@ -57,16 +254,35 @@ async function sendActiveTabMessage(message) {
     }
     return response;
   } catch (error) {
-    if (String(error.message || "").includes("Receiving end does not exist")) {
-      throw new Error("当前标签页没有采集脚本。请打开千川推广详情页后再操作，或刷新页面后重试。");
+    if (!isReceiverMissingError(error)) {
+      throw error;
     }
-    throw error;
+    try {
+      await injectActiveTabScript(tab, profileId);
+      const response = await chrome.tabs.sendMessage(tab.id, message);
+      if (!response?.ok) {
+        throw new Error(response?.error || "当前页面未响应");
+      }
+      return response;
+    } catch (retryError) {
+      if (isReceiverMissingError(retryError)) {
+        throw new Error("当前标签页没有采集脚本。请刷新采集页面，或在 chrome://extensions 重新加载扩展后重试。");
+      }
+      throw retryError;
+    }
   }
 }
 
 function labIntervalMs() {
-  const minutes = Number(labIntervalMinutesInput.value || 60);
-  return Math.max(1, minutes) * 60 * 1000;
+  return 60 * 60 * 1000;
+}
+
+function labScheduleMode() {
+  return labScheduleModeSelect.value === "half_hourly" ? "half_hourly" : "hourly";
+}
+
+function scheduleMinuteForMode(mode = labScheduleMode()) {
+  return mode === "half_hourly" ? 30 : 0;
 }
 
 function escapeHtml(value) {
@@ -89,273 +305,468 @@ function formatDateTime(value) {
   )}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
-function relativeTime(value) {
-  const date = new Date(value);
-  const time = date.getTime();
-  if (!Number.isFinite(time)) return "暂无";
-  const diffMs = Date.now() - time;
-  if (diffMs < 90 * 1000) return "刚刚";
-  const minutes = Math.round(diffMs / 60000);
-  if (minutes < 60) return `${minutes} 分钟前`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  return formatDateTime(value);
+function normalizedLabPageState(pageState) {
+  return pageState && typeof pageState === "object" ? pageState : {};
 }
 
-function heartbeatState(heartbeatAt) {
-  const date = new Date(heartbeatAt);
-  const time = date.getTime();
-  if (!Number.isFinite(time)) {
-    return {
-      tone: "warn",
-      label: "等待心跳",
-      hint: "打开千川推广详情页后会立即上报心跳，之后每 1 分钟一次。",
-    };
-  }
-  const ageMs = Date.now() - time;
-  if (ageMs <= 2 * 60 * 1000) {
-    return {
-      tone: "good",
-      label: "在线",
-      hint: "页面脚本正在运行，定时抓取具备触发条件。",
-    };
-  }
-  if (ageMs <= 5 * 60 * 1000) {
-    return {
-      tone: "warn",
-      label: "可能休眠",
-      hint: "心跳有延迟，建议保持千川标签页打开并可见。",
-    };
-  }
-  return {
-    tone: "bad",
-    label: "心跳断开",
-    hint: "超过 5 分钟未上报，定时抓取大概率不会触发。",
-  };
-}
-
-function renderHeartbeatHint(executor) {
-  if (!executor?.id) {
-    heartbeatHintBox.innerHTML = [
-      '<div class="state-row"><span class="state-label">心跳状态</span><span class="badge warn">未绑定</span></div>',
-      '<div class="muted">绑定执行器并打开千川推广详情页后，页面会立即上报心跳，之后每 1 分钟一次。</div>',
-    ].join("");
-    return;
-  }
-
-  const state = heartbeatState(executor.heartbeatAt);
-  heartbeatHintBox.innerHTML = [
-    `<div class="state-row"><span class="state-label">心跳状态</span><span class="badge ${state.tone}">${state.label}</span></div>`,
-    `<div class="state-row"><span class="state-label">最近心跳</span><span class="state-value">${relativeTime(
-      executor.heartbeatAt
-    )}</span></div>`,
-    `<div class="muted">${state.hint}</div>`,
+function labPageRows(pageState = {}) {
+  const safePageState = normalizedLabPageState(pageState);
+  const tone = safePageState.tone || "warn";
+  const label = safePageState.label || "未检测";
+  const detail =
+    safePageState.detail || "打开对应采集页面后再开启定时采集。";
+  const profile =
+    safePageState.profile?.label || profileLabel(selectedProfileId());
+  return [
+    `<div class="state-row"><span class="state-label">类型</span><span class="state-value">${escapeHtml(profile)}</span></div>`,
+    `<div class="state-row"><span class="state-label">页面</span><span class="badge ${tone}">${label}</span></div>`,
+    `<div class="muted">${escapeHtml(detail)}</div>`,
   ].join("");
 }
 
-function nextAlignedDelay(intervalMs, nowMs = Date.now()) {
-  const safeIntervalMs = Math.max(60 * 1000, Number(intervalMs || 0));
-  const remainder = nowMs % safeIntervalMs;
-  return remainder === 0 ? 0 : safeIntervalMs - remainder;
+function nextScheduledDate(scheduleMode = labScheduleMode(), nowMs = Date.now()) {
+  const mode = scheduleMode === "half_hourly" ? "half_hourly" : "hourly";
+  const hourStart = new Date(nowMs);
+  hourStart.setMinutes(0, 0, 0);
+  const candidateMinutes = mode === "half_hourly" ? [0, 30, 60] : [0, 60];
+  for (const minute of candidateMinutes) {
+    const next = new Date(hourStart);
+    next.setMinutes(minute);
+    if (next.getTime() > nowMs) return next;
+  }
+  const next = new Date(hourStart);
+  next.setHours(next.getHours() + 1);
+  return next;
 }
 
-function formatNextNaturalRun(intervalMs) {
-  const next = new Date(Date.now() + nextAlignedDelay(intervalMs));
+function formatNextNaturalRun(scheduleMode = labScheduleMode()) {
+  const next = nextScheduledDate(scheduleMode);
   return `${pad2(next.getHours())}:${pad2(next.getMinutes())}`;
 }
 
-function naturalScheduleRule(intervalMs) {
-  const minutes = Math.max(1, Math.round(Number(intervalMs || 0) / 60000));
-  if (minutes === 60) return "60 分钟 = 每个整点 00 分触发";
-  if (60 % minutes === 0) {
-    const points = [];
-    for (let minute = 0; minute < 60; minute += minutes) {
-      points.push(`${pad2(minute)} 分`);
-    }
-    return `${minutes} 分钟 = 每小时 ${points.join(" / ")}触发`;
+function formatScheduleNextRun(schedule) {
+  const date = new Date(schedule?.nextRunAt);
+  if (Number.isFinite(date.getTime())) {
+    return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
   }
-  return `${minutes} 分钟 = 按自然时钟对齐，不从点击时刻倒计时`;
+  return formatNextNaturalRun(schedule?.scheduleMode);
 }
 
-function renderCaptureLabSchedule(schedule) {
-  if (!schedule?.enabled) {
+function currentMatchingLabExecutor() {
+  const profileId = selectedProfileId();
+  const pageUrl = currentActiveTab?.url || "";
+  if (!pageUrl) return null;
+  return (
+    currentCaptureLabExecutors.find(
+      (executor) =>
+        executor.profileId === profileId &&
+        (sameCaptureTargetUrl(profileId, executor.pageUrl, pageUrl) ||
+          executor.pageUrl === pageUrl)
+    ) || null
+  );
+}
+
+function captureLabExecutorById(instanceId) {
+  return (
+    currentCaptureLabExecutors.find((executor) => executor.id === instanceId) ||
+    null
+  );
+}
+
+function canOpenPageUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+async function openExecutorPage(executor) {
+  if (!canOpenPageUrl(executor?.pageUrl)) {
+    throw new Error("这个执行器没有可打开的网页绑定。");
+  }
+  const tabs = await chrome.tabs.query({});
+  const existingTab = tabs.find((tab) => {
+    if (!tab?.url) return false;
+    return (
+      tab.url === executor.pageUrl ||
+      sameCaptureTargetUrl(executor.profileId, tab.url, executor.pageUrl)
+    );
+  });
+  if (existingTab?.id) {
+    await chrome.tabs.update(existingTab.id, { active: true });
+    if (existingTab.windowId && chrome.windows?.update) {
+      await chrome.windows.update(existingTab.windowId, { focused: true }).catch(() => {});
+    }
+    return;
+  }
+  await chrome.tabs.create({ url: executor.pageUrl });
+}
+
+function naturalScheduleRule(scheduleMode = labScheduleMode()) {
+  return scheduleMode === "half_hourly"
+    ? "每半小时触发：00 分和 30 分"
+    : "每小时整点 00 分触发";
+}
+
+function renderCaptureLabSchedule(executors = []) {
+  const safeExecutors = (Array.isArray(executors) ? executors : []).sort((left, right) => {
+    if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
+    return new Date(right.updatedAt || 0).getTime() - new Date(left.updatedAt || 0).getTime();
+  });
+  renderLabControls();
+  if (!safeExecutors.length) {
     captureLabScheduleBox.innerHTML = [
-      '<div class="state-row"><span class="state-label">定时状态</span><span class="badge warn">未开启</span></div>',
-      '<div class="state-row"><span class="state-label">触发规则</span><span class="state-value">自然整点</span></div>',
-      '<div class="muted">60 分钟 = 每个整点 00 分；不是从点击“开始”后倒计时。</div>',
+      '<div class="state-row"><span class="state-label">注册状态</span><span class="badge warn">未注册</span></div>',
+      '<div class="state-row"><span class="state-label">执行器</span><span class="state-value">0 个</span></div>',
+      '<div class="state-row"><span class="state-label">规则</span><span class="state-value">自然刻度</span></div>',
+      '<div class="muted">打开目标页面后，先注册当前页执行器；注册会保存该页面网址。</div>',
     ].join("");
     return;
   }
 
-  const intervalMs = schedule.intervalMs || labIntervalMs();
+  const enabledCount = safeExecutors.filter((executor) => executor.enabled).length;
+  const items = safeExecutors
+    .map((executor) => {
+      const pageState = normalizedLabPageState(executor.pageState);
+      const pageTone = pageState.tone || (executor.enabled ? "warn" : "bad");
+      const pageLabel = pageState.label || (executor.enabled ? "未检测" : "已停止");
+      const pageTitle = executor.pageTitle || executor.pageUrl || "未记录";
+      const canOpenPage = canOpenPageUrl(executor.pageUrl);
+      const lastStatus =
+        executor.lastStatus === "succeeded"
+          ? "上次成功"
+          : executor.lastStatus === "failed"
+            ? "上次失败"
+            : "暂无结果";
+      return [
+        '<div class="instance-item">',
+        '<div class="instance-head">',
+        `<span class="instance-title" title="${escapeHtml(executor.name || "")}">${escapeHtml(
+          executor.name || executor.profileLabel || "采集执行器"
+        )}</span>`,
+        '<div class="instance-actions">',
+        `<span class="switch-state">${executor.enabled ? "已开启" : "已停止"}</span>`,
+        `<button class="switch-control ${executor.enabled ? "is-on" : ""}" type="button" role="switch" aria-checked="${
+          executor.enabled ? "true" : "false"
+        }" aria-label="${escapeHtml(
+          `${executor.enabled ? "关闭" : "开启"}${executor.name || executor.profileLabel || "采集执行器"}定时`
+        )}" data-toggle-instance="${escapeHtml(executor.id)}" data-enabled="${
+          executor.enabled ? "true" : "false"
+        }"><span class="switch-thumb"></span></button>`,
+        "</div>",
+        "</div>",
+        `<div class="state-row"><span class="state-label">类型</span><span class="state-value">${escapeHtml(
+          executor.profileLabel || profileLabel(executor.profileId)
+        )}</span></div>`,
+        `<div class="state-row"><span class="state-label">网页</span><span class="state-value"><button class="link-button" type="button" title="${escapeHtml(
+          executor.pageUrl || ""
+        )}" aria-label="${escapeHtml(`打开绑定网页：${pageTitle}`)}" data-open-instance="${escapeHtml(
+          executor.id
+        )}" ${canOpenPage ? "" : "disabled"}>${escapeHtml(pageTitle)}</button></span></div>`,
+        `<div class="state-row"><span class="state-label">脚本</span><span class="badge ${pageTone}">${escapeHtml(
+          pageLabel
+        )}</span></div>`,
+        `<div class="state-row"><span class="state-label">下次</span><span class="state-value">${
+          executor.enabled ? formatScheduleNextRun(executor) : "已停止"
+        }</span></div>`,
+        `<div class="state-row"><span class="state-label">规则</span><span class="state-value">${escapeHtml(
+          naturalScheduleRule(executor.scheduleMode)
+        )}</span></div>`,
+        `<div class="state-row"><span class="state-label">结果</span><span class="state-value">${escapeHtml(
+          lastStatus
+        )}</span></div>`,
+        executor.lastError
+          ? `<div class="muted">${escapeHtml(executor.lastError)}</div>`
+          : "",
+        '<div class="item-actions">',
+        `<button class="mini-button" data-update-instance="${escapeHtml(executor.id)}">更新</button>`,
+        `<button class="mini-button" data-run-instance="${escapeHtml(executor.id)}">采集一次</button>`,
+        `<button class="mini-button danger" data-remove-instance="${escapeHtml(executor.id)}">移除注册</button>`,
+        "</div>",
+        "</div>",
+      ].join("");
+    })
+    .join("");
   captureLabScheduleBox.innerHTML = [
-    '<div class="state-row"><span class="state-label">定时状态</span><span class="badge good">已开启</span></div>',
-    `<div class="state-row"><span class="state-label">触发规则</span><span class="state-value">${naturalScheduleRule(
-      intervalMs
+    `<div class="state-row"><span class="state-label">执行器</span><span class="state-value">${enabledCount} 个运行中 / 共 ${safeExecutors.length} 个</span></div>`,
+    `<div class="state-row"><span class="state-label">规则</span><span class="state-value">${naturalScheduleRule(
+      labScheduleMode()
     )}</span></div>`,
-    `<div class="state-row"><span class="state-label">下次抓取</span><span class="state-value">${formatNextNaturalRun(
-      intervalMs
-    )}</span></div>`,
-    '<div class="muted">后台会在自然刻度唤醒；成功、失败、找不到页面都会写入采集实验台。</div>',
+    '<div class="muted">同一目标页重复注册会更新旧实例；关闭开关只暂停，不会删除网页绑定。</div>',
+    `<div class="instance-list">${items}</div>`,
   ].join("");
+}
+
+function renderCaptureLabScheduleError(error) {
+  renderLabControls();
+  captureLabScheduleBox.innerHTML = [
+    '<div class="state-row"><span class="state-label">定时状态</span><span class="badge bad">读取失败</span></div>',
+    `<div class="state-row"><span class="state-label">当前页面</span><span class="state-value">${escapeHtml(
+      profileLabel(selectedProfileId())
+    )}</span></div>`,
+    `<div class="muted">${escapeHtml(
+      error?.message || "无法读取后台定时状态，请重新加载插件后再试。"
+    )}</div>`,
+    '<div class="muted">页面类型已按当前网址识别；可以先手动采集一次确认页面状态。</div>',
+  ].join("");
+}
+
+function renderProfileOptions(profiles = [], preferredProfileId = "") {
+  const selected = preferredProfileId || labProfileSelect.value || "qianchuan_material";
+  captureProfiles = profiles.length ? profiles : captureProfiles;
+  labProfileSelect.innerHTML = captureProfiles
+    .map(
+      (profile) =>
+        `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.label)}</option>`
+    )
+    .join("");
+  labProfileSelect.value = captureProfiles.some((profile) => profile.id === selected)
+    ? selected
+    : captureProfiles[0]?.id || "qianchuan_material";
+}
+
+function renderLabControls() {
+  const matching = currentMatchingLabExecutor();
+  labProfileSelect.disabled = false;
+  if (matching?.name && !labExecutorNameInput.value.trim()) {
+    labExecutorNameInput.value = matching.name;
+  }
 }
 
 async function loadStatus() {
+  currentActiveTab = await getActiveTab().catch(() => currentActiveTab);
+  const detectedProfileId = detectProfileIdForUrl(currentActiveTab?.url || "");
   const response = await sendRuntimeMessage({ type: "EXECUTOR_STATUS" });
   baseUrlInput.value = response.baseUrl || DEFAULT_BASE_URL;
-  const executor = response.executor;
-  renderHeartbeatHint(executor);
-  renderCaptureLabSchedule(response.captureLabSchedule);
-  if (!executor?.id) {
-    currentExecutorBox.innerHTML =
-      '<strong>未绑定执行器</strong><div class="muted">请填写直播间和账号后绑定。</div>';
-    return;
+  renderProfileOptions(response.captureProfiles || [], detectedProfileId);
+  syncProfileFromCurrentTab();
+  currentCaptureLabExecutors = Array.isArray(response.captureLabExecutors)
+    ? response.captureLabExecutors
+    : response.captureLabSchedule
+      ? [response.captureLabSchedule]
+      : [];
+  const matching = currentMatchingLabExecutor();
+  if (matching?.profileId) {
+    labProfileSelect.value = matching.profileId;
+    labExecutorNameInput.value = matching.name || "";
+    labScheduleModeSelect.value =
+      matching.scheduleMode === "half_hourly" || Number(matching.scheduleMinute) === 30
+        ? "half_hourly"
+        : "hourly";
   }
-  executorNameInput.value = executor.name || "";
-  roomNameInput.value = executor.roomName || "";
-  accountNameInput.value = executor.accountName || "";
-  executorTypeSelect.value = executor.executorType || "qianchuan_material";
-  currentExecutorBox.innerHTML = [
-    `<strong>${escapeHtml(executor.name || "已绑定执行器")}</strong>`,
-    `<div class="muted">${escapeHtml(executor.roomName || "-")} · ${
-      escapeHtml(executor.accountName || "-")
-    } · ${statusLabel(executor.status)}</div>`,
-    `<div class="muted">最近心跳：${formatDateTime(executor.heartbeatAt)}</div>`,
-  ].join("");
+  renderCaptureLabSchedule(currentCaptureLabExecutors);
 }
 
-function statusLabel(status) {
-  const labels = {
-    online: "在线",
-    idle: "空闲",
-    running: "执行中",
-    blocked: "受阻",
-    offline: "离线",
-    error: "异常",
-  };
-  return labels[status] || status || "未知";
+async function initializeActiveTabProfile() {
+  currentActiveTab = await getActiveTab().catch(() => null);
+  syncProfileFromCurrentTab();
+  renderLabControls();
 }
 
-registerButton.addEventListener("click", async () => {
-  const baseUrl = normalizeBaseUrl(baseUrlInput.value);
-  const roomName = roomNameInput.value.trim();
-  const accountName = accountNameInput.value.trim();
-  if (!roomName || !accountName) {
-    setStatus("请填写直播间和账号。", "error");
-    return;
-  }
-
-  registerButton.disabled = true;
-  setStatus("正在绑定执行器...");
+saveSettingsButton.addEventListener("click", async () => {
+  saveSettingsButton.disabled = true;
+  setStatus("正在保存工作台地址...");
   try {
-    const tab = await getActiveTab();
     const response = await sendRuntimeMessage({
-      type: "EXECUTOR_REGISTER",
-      payload: {
-        baseUrl,
-        name: executorNameInput.value.trim(),
-        executorType: executorTypeSelect.value,
-        roomName,
-        accountName,
-        pageKind: executorTypeSelect.value,
-        pageUrl: tab.url,
-        pageTitle: tab.title,
-      },
+      type: "WORKBENCH_SETTINGS_SAVE",
+      payload: { baseUrl: normalizeBaseUrl(baseUrlInput.value) },
     });
-    setStatus(`绑定成功：${response.executor.name}`, "success");
-    await loadStatus();
+    baseUrlInput.value = response.data?.baseUrl || normalizeBaseUrl(baseUrlInput.value);
+    setStatus("工作台地址已保存。", "success");
   } catch (error) {
-    setStatus(error.message || "绑定失败", "error");
+    setStatus(error.message || "保存工作台地址失败", "error");
   } finally {
-    registerButton.disabled = false;
+    saveSettingsButton.disabled = false;
   }
 });
 
-runButton.addEventListener("click", async () => {
-  runButton.disabled = true;
-  setStatus("正在唤起当前页面执行任务...");
-  try {
-    await sendActiveTabMessage({
-      type: "EXECUTOR_RUN_NOW",
-    });
-    setStatus("已唤起执行器，请看页面右下角状态。", "success");
-  } catch (error) {
-    setStatus(error.message || "执行失败", "error");
-  } finally {
-    runButton.disabled = false;
-  }
-});
-
-labRunButton.addEventListener("click", async () => {
-  labRunButton.disabled = true;
-  setStatus("正在执行一次采集实验...");
-  try {
-    await sendActiveTabMessage({
-      type: "CAPTURE_LAB_RUN_ONCE",
-      payload: {
-        intervalMs: labIntervalMs(),
-        tabs: ["live_room", "video"],
-      },
-    });
-    setStatus("实验抓取已完成，结果已上传到采集实验台。", "success");
-  } catch (error) {
-    setStatus(error.message || "实验抓取失败", "error");
-  } finally {
-    labRunButton.disabled = false;
-  }
-});
-
-labStartButton.addEventListener("click", async () => {
-  labStartButton.disabled = true;
-  setStatus("正在启动定时采集实验...");
+labRegisterButton.addEventListener("click", async () => {
+  labRegisterButton.disabled = true;
+  setStatus("正在注册当前页执行器...");
   try {
     const tab = await getActiveTab();
-    await sendRuntimeMessage({
-      type: "CAPTURE_LAB_START",
+    const profileId = selectedProfileId();
+    if (!isSupportedCaptureUrl(tab.url, profileId)) {
+      throw new Error(`请先打开${profileLabel(profileId)}，再注册执行器。`);
+    }
+    const response = await sendRuntimeMessage({
+      type: "CAPTURE_LAB_REGISTER",
       payload: {
+        name:
+          labExecutorNameInput.value.trim() ||
+          `${profileLabel(profileId)} · ${formatDateTime(new Date())}`,
+        profileId,
         intervalMs: labIntervalMs(),
-        tabs: ["live_room", "video"],
+        scheduleMode: labScheduleMode(),
+        scheduleMinute: scheduleMinuteForMode(),
+        tabs: selectedProfileTabs(),
+        roomName: "",
+        accountName: "",
         pageUrl: tab.url,
         pageTitle: tab.title,
       },
     });
-    setStatus("定时实验已启动，插件后台会按自然整点抓取。保持千川页面打开即可。", "success");
+    setStatus(
+      `注册成功：${response.data?.active?.name || "当前页执行器"}，已绑定当前网址。`,
+      "success"
+    );
     await loadStatus();
   } catch (error) {
-    setStatus(error.message || "启动定时实验失败", "error");
+    setStatus(error.message || "注册执行器失败", "error");
   } finally {
-    labStartButton.disabled = false;
+    labRegisterButton.disabled = false;
+    renderLabControls();
   }
 });
 
-labStopButton.addEventListener("click", async () => {
-  labStopButton.disabled = true;
-  setStatus("正在停止定时采集实验...");
+labProfileSelect.addEventListener("change", () => {
+  renderLabControls();
+  renderCaptureLabSchedule(currentCaptureLabExecutors);
+});
+
+captureLabScheduleBox.addEventListener("click", async (event) => {
+  const openButton = event.target.closest("[data-open-instance]");
+  if (openButton) {
+    openButton.disabled = true;
+    setStatus("正在打开绑定网页...");
+    try {
+      const executor = captureLabExecutorById(openButton.dataset.openInstance);
+      if (!executor) {
+        throw new Error("没有找到这个执行器实例，请刷新状态后重试。");
+      }
+      await openExecutorPage(executor);
+      setStatus("已打开绑定网页。", "success");
+    } catch (error) {
+      setStatus(error.message || "打开绑定网页失败", "error");
+    } finally {
+      openButton.disabled = false;
+    }
+    return;
+  }
+
+  const updateButton = event.target.closest("[data-update-instance]");
+  if (updateButton) {
+    updateButton.disabled = true;
+    setStatus("正在更新执行器网页和触发频率...");
+    try {
+      const executor = captureLabExecutorById(updateButton.dataset.updateInstance);
+      if (!executor) {
+        throw new Error("没有找到这个执行器实例，请刷新状态后重试。");
+      }
+      const tab = await getActiveTab();
+      const profileId = detectProfileIdForUrl(tab.url) || executor.profileId;
+      if (!isSupportedCaptureUrl(tab.url, profileId)) {
+        throw new Error(`请先打开${profileLabel(profileId)}，再更新执行器。`);
+      }
+      await sendRuntimeMessage({
+        type: "CAPTURE_LAB_REGISTER",
+        payload: {
+          instanceId: executor.id,
+          name: executor.name,
+          profileId,
+          intervalMs: labIntervalMs(),
+          scheduleMode: labScheduleMode(),
+          scheduleMinute: scheduleMinuteForMode(),
+          tabs:
+            profileId === "qianchuan_dashboard"
+              ? ["dashboard_screenshot"]
+              : profileId === "compass_live_dashboard"
+                ? ["live_dashboard_screenshot"]
+                : ["live_room", "video"],
+          roomName: executor.roomName || "",
+          accountName: executor.accountName || "",
+          pageUrl: tab.url,
+          pageTitle: tab.title,
+        },
+      });
+      setStatus("执行器已更新：网页绑定和触发频率已同步。", "success");
+      await loadStatus();
+    } catch (error) {
+      setStatus(error.message || "更新执行器失败", "error");
+    } finally {
+      updateButton.disabled = false;
+    }
+    return;
+  }
+
+  const runButton = event.target.closest("[data-run-instance]");
+  if (runButton) {
+    runButton.disabled = true;
+    setStatus("正在执行一次采集...");
+    try {
+      const response = await sendRuntimeMessage({
+        type: "CAPTURE_LAB_RUN_EXECUTOR_ONCE",
+        payload: { instanceId: runButton.dataset.runInstance },
+      });
+      if (!response.data?.ok) {
+        throw new Error(response.data?.error || "采集执行失败");
+      }
+      setStatus("采集完成，结果已上传。", "success");
+      await loadStatus();
+    } catch (error) {
+      setStatus(error.message || "采集失败", "error");
+    } finally {
+      runButton.disabled = false;
+    }
+    return;
+  }
+
+  const switchButton = event.target.closest("[data-toggle-instance]");
+  if (switchButton) {
+    switchButton.disabled = true;
+    const nextEnabled = switchButton.dataset.enabled !== "true";
+    setStatus(nextEnabled ? "正在开启执行器定时..." : "正在关闭执行器定时...");
+    try {
+      await sendRuntimeMessage({
+        type: "CAPTURE_LAB_TOGGLE",
+        payload: {
+          instanceId: switchButton.dataset.toggleInstance,
+          enabled: nextEnabled,
+        },
+      });
+      setStatus(
+        nextEnabled
+          ? "执行器定时已开启。"
+          : "执行器定时已关闭，网页绑定仍保留。",
+        "success"
+      );
+      await loadStatus();
+    } catch (error) {
+      setStatus(error.message || "切换定时失败", "error");
+    } finally {
+      switchButton.disabled = false;
+    }
+    return;
+  }
+
+  const button = event.target.closest("[data-remove-instance]");
+  if (!button) return;
+  const executor = captureLabExecutorById(button.dataset.removeInstance);
+  const confirmed = window.confirm(
+    `确认移除「${executor?.name || "这个执行器"}」的注册吗？\n\n移除后不会再定时采集该网页，已上传结果不受影响。`
+  );
+  if (!confirmed) return;
+  button.disabled = true;
+  setStatus("正在移除执行器注册...");
   try {
-    await sendRuntimeMessage({ type: "CAPTURE_LAB_STOP" });
-    setStatus("定时实验已停止。", "success");
+    await sendRuntimeMessage({
+      type: "CAPTURE_LAB_STOP",
+      payload: { instanceId: button.dataset.removeInstance },
+    });
+    setStatus("执行器注册已移除。", "success");
     await loadStatus();
   } catch (error) {
-    setStatus(error.message || "停止实验失败", "error");
+    setStatus(error.message || "移除注册失败", "error");
   } finally {
-    labStopButton.disabled = false;
+    button.disabled = false;
   }
 });
 
-clearButton.addEventListener("click", async () => {
-  clearButton.disabled = true;
-  setStatus("正在解除绑定...");
-  try {
-    await sendRuntimeMessage({ type: "EXECUTOR_CLEAR" });
-    setStatus("已解除本机执行器绑定。", "success");
-    await loadStatus();
-  } catch (error) {
-    setStatus(error.message || "解除绑定失败", "error");
-  } finally {
-    clearButton.disabled = false;
-  }
-});
+initializeActiveTabProfile().catch(() => {});
 
 loadStatus().catch((error) => {
+  renderCaptureLabScheduleError(error);
   setStatus(error.message || "读取状态失败", "error");
 });

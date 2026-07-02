@@ -86,8 +86,6 @@ function createApp({
     "/qianchuan-data",
     "/qianchuan-data.html",
     "/qianchuan-materials",
-    "/capture-executors",
-    "/capture-lab",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {

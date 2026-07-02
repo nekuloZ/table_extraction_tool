@@ -18,10 +18,92 @@ function dateText(value) {
   return value.toISOString().slice(0, 10);
 }
 
+function formatShanghaiDate(value) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const fields = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value])
+  );
+  return `${fields.year}-${fields.month}-${fields.day}`;
+}
+
+function normalizeDateOnly(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (!match) return "";
+  return [
+    match[1],
+    match[2].padStart(2, "0"),
+    match[3].padStart(2, "0"),
+  ].join("-");
+}
+
+function shanghaiDateFrom(value, fallback) {
+  const dateOnly = normalizeDateOnly(value);
+  if (dateOnly) return dateOnly;
+  const parsed = new Date(value);
+  if (Number.isFinite(parsed.getTime())) return formatShanghaiDate(parsed);
+  return formatShanghaiDate(fallback);
+}
+
 function numberOrNull(value) {
   if (value === null || value === undefined) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function sumMetric(records, key) {
+  return records.reduce((total, record) => total + (Number(record[key]) || 0), 0);
+}
+
+function round(value, precision = 2) {
+  if (value === null || value === undefined) return null;
+  const factor = 10 ** precision;
+  return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
+}
+
+function normalizeKey(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function hashText(value) {
+  const text = String(value || "");
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash << 5) - hash + text.charCodeAt(index);
+    hash |= 0;
+  }
+  return Math.abs(hash).toString(36);
+}
+
+function materialAssetIdentity({ tabType, materialId, title, roomName, accountName }) {
+  const roomKey = normalizeKey(roomName) || "unknown_room";
+  const accountKey = normalizeKey(accountName) || "unknown_account";
+  if (tabType === "live_room") {
+    return {
+      assetType: "live_room",
+      assetKey: `live_room:${roomKey}:${accountKey}`,
+      assetLabel: "直播间画面",
+    };
+  }
+
+  const stableId = materialId
+    ? `id:${String(materialId)}`
+    : `title:${hashText(title)}`;
+  return {
+    assetType: "video",
+    assetKey: `video:${roomKey}:${accountKey}:${stableId}`,
+    assetLabel: title || materialId || "未命名视频素材",
+  };
 }
 
 function serializeTask(row, token = null) {
@@ -115,16 +197,36 @@ function serializeBatch(row) {
     summary: row.summary || {},
     errorMessage: row.error_message || null,
     createdAt: row.created_at || null,
+    capturedAt: row.created_at || null,
   };
 }
 
 function serializeItem(row) {
+  const tabType = String(row.tab_type || "video");
+  const roomName = String(row.room_name || "");
+  const accountName = String(row.account_name || "");
+  const title = String(row.title || "");
+  const materialId = tabType === "live_room" ? null : row.material_id || null;
+  const identity = materialAssetIdentity({
+    tabType,
+    materialId,
+    title,
+    roomName,
+    accountName,
+  });
   return {
     id: Number(row.id),
     batchId: Number(row.batch_id),
-    tabType: String(row.tab_type || "video"),
-    materialId: row.material_id || null,
-    title: String(row.title || ""),
+    tabType,
+    ...identity,
+    roomName,
+    hostName: String(row.host_name || ""),
+    accountName,
+    operatorName: String(row.operator_name || ""),
+    businessDate: dateText(row.business_date),
+    capturedAt: row.captured_at || row.created_at || null,
+    materialId,
+    title: title || identity.assetLabel,
     impressions: numberOrNull(row.impressions),
     clicks: numberOrNull(row.clicks),
     clickRate: numberOrNull(row.click_rate),
@@ -175,6 +277,31 @@ function normalizeBusinessDate(value, now) {
   return dateText(now());
 }
 
+function shiftDate(value, days) {
+  const date = new Date(`${dateText(value)}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function normalizeScope(input = {}, now) {
+  const toDate = dateText(input.toDate || input.endDate || input.date || now());
+  const fromDate = dateText(
+    input.fromDate || input.startDate || shiftDate(toDate, -6)
+  );
+  const tabTypeText = String(input.tabType || "all");
+  const tabType =
+    tabTypeText === "all" || tabTypeText === ""
+      ? "all"
+      : normalizeTabType(tabTypeText);
+  return {
+    fromDate,
+    toDate,
+    roomName: String(input.roomName || "").trim(),
+    accountName: String(input.accountName || "").trim(),
+    tabType,
+  };
+}
+
 function normalizeQianchuanUrl(value) {
   const text = String(value || "").trim();
   if (!text) throw materialError("请填写千川推广页链接");
@@ -201,6 +328,14 @@ function normalizeQianchuanUrl(value) {
   return url.toString();
 }
 
+function extractAdId(value) {
+  try {
+    return new URL(String(value || "")).searchParams.get("adId") || "";
+  } catch {
+    return "";
+  }
+}
+
 function extractRecords(input = {}) {
   if (Array.isArray(input.records)) return input.records;
   if (Array.isArray(input.rows)) return input.rows;
@@ -223,6 +358,166 @@ function payloadTabs(input = {}) {
   ];
 }
 
+function uploadMinuteInShanghai(value, fallback) {
+  const parsed = new Date(value);
+  const date = Number.isFinite(parsed.getTime()) ? parsed : fallback;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Shanghai",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(date);
+  const fields = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value])
+  );
+  return Number(fields.hour || 0) * 60 + Number(fields.minute || 0);
+}
+
+function sheetTimeScore(row, minute) {
+  const startMinute = Number(row.start_minute || 0);
+  const endMinute = Number(row.end_minute || 0);
+  const normalizedMinute = endMinute >= 24 * 60 ? minute + 24 * 60 : minute;
+  if (
+    Number.isFinite(startMinute) &&
+    Number.isFinite(endMinute) &&
+    normalizedMinute >= startMinute &&
+    normalizedMinute <= endMinute
+  ) {
+    return 0;
+  }
+  return Math.min(
+    Math.abs(normalizedMinute - startMinute),
+    Math.abs(normalizedMinute - endMinute)
+  );
+}
+
+const DELTA_METRICS = [
+  "impressions",
+  "clicks",
+  "orders",
+  "revenue",
+  "spend",
+];
+
+function itemTime(item) {
+  const time = new Date(item.capturedAt || item.businessDate || 0).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+function buildDelta(latest, previous) {
+  if (!latest || !previous) return null;
+  const delta = {};
+  for (const key of DELTA_METRICS) {
+    const latestValue = Number(latest[key]);
+    const previousValue = Number(previous[key]);
+    delta[key] =
+      Number.isFinite(latestValue) && Number.isFinite(previousValue)
+        ? round(latestValue - previousValue, 2)
+        : null;
+  }
+  delta.payRoi =
+    Number(delta.spend) > 0 ? round((Number(delta.revenue) || 0) / delta.spend, 4) : null;
+  return delta;
+}
+
+function materialStatus(latest, delta) {
+  const spend = Number(delta?.spend ?? latest?.spend ?? 0);
+  const revenue = Number(delta?.revenue ?? latest?.revenue ?? 0);
+  const orders = Number(delta?.orders ?? latest?.orders ?? 0);
+  if (revenue > 0 || orders > 0) return "effective";
+  if (spend > 0) return "waste";
+  return "watch";
+}
+
+function buildAssetRows(items) {
+  const groups = new Map();
+  for (const item of items) {
+    const group = groups.get(item.assetKey) || [];
+    group.push(item);
+    groups.set(item.assetKey, group);
+  }
+
+  return Array.from(groups.entries())
+    .map(([assetKey, history]) => {
+      const orderedHistory = [...history].sort((left, right) => itemTime(left) - itemTime(right));
+      const latest = orderedHistory[orderedHistory.length - 1] || null;
+      const previous = orderedHistory[orderedHistory.length - 2] || null;
+      const delta = buildDelta(latest, previous);
+      return {
+        assetKey,
+        assetType: latest?.assetType || "video",
+        assetLabel: latest?.assetLabel || latest?.title || "-",
+        tabType: latest?.tabType || "video",
+        roomName: latest?.roomName || "",
+        accountName: latest?.accountName || "",
+        materialId: latest?.materialId || null,
+        title: latest?.title || "",
+        status: materialStatus(latest, delta),
+        captureCount: orderedHistory.length,
+        latest,
+        previous,
+        delta,
+        history: orderedHistory,
+      };
+    })
+    .sort((left, right) => {
+      const rightSpend = Number(right.delta?.spend ?? right.latest?.spend ?? 0);
+      const leftSpend = Number(left.delta?.spend ?? left.latest?.spend ?? 0);
+      return rightSpend - leftSpend;
+    });
+}
+
+function buildTrendPoints(batches) {
+  return batches
+    .map((batch) => {
+      const summary = batch.summary || {};
+      return {
+        capturedAt: batch.capturedAt || batch.createdAt,
+        businessDate: batch.businessDate,
+        roomName: batch.roomName,
+        accountName: batch.accountName,
+        tabType: batch.tabType,
+        totalItems: Number(batch.totalItems || summary.totalItems || 0),
+        impressions: numberOrNull(summary.totalImpressions),
+        clicks: numberOrNull(summary.totalClicks),
+        orders: numberOrNull(summary.totalOrders),
+        spend: numberOrNull(summary.totalSpend),
+        revenue: numberOrNull(summary.totalRevenue),
+        payRoi: numberOrNull(summary.payRoi),
+      };
+    })
+    .sort((left, right) => {
+      const leftTime = new Date(left.capturedAt || 0).getTime();
+      const rightTime = new Date(right.capturedAt || 0).getTime();
+      return leftTime - rightTime;
+    });
+}
+
+function buildScopeSummary(assets) {
+  const latestItems = assets.map((asset) => asset.latest).filter(Boolean);
+  const totalSpend = round(sumMetric(latestItems, "spend"));
+  const totalRevenue = round(sumMetric(latestItems, "revenue"));
+  const lastCapturedAt = latestItems
+    .map((item) => item.capturedAt)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+
+  return {
+    totalAssets: assets.length,
+    liveRoomAssets: assets.filter((asset) => asset.assetType === "live_room").length,
+    videoAssets: assets.filter((asset) => asset.assetType === "video").length,
+    effectiveAssets: assets.filter((asset) => asset.status === "effective").length,
+    wasteAssets: assets.filter((asset) => asset.status === "waste").length,
+    totalSpend,
+    totalRevenue,
+    payRoi: totalSpend > 0 ? round(totalRevenue / totalSpend, 4) : null,
+    lastCapturedAt: lastCapturedAt || null,
+  };
+}
+
 function createQianchuanMaterialService({
   repository,
   ensureDataSheets = async () => {},
@@ -238,8 +533,70 @@ function createQianchuanMaterialService({
     return sheet;
   }
 
+  async function resolveImportSheetId(input = {}) {
+    const explicitId = Number(
+      input.qianchuanDataSheetId || input.qianchuan_data_sheet_id
+    );
+    if (Number.isInteger(explicitId) && explicitId > 0) return explicitId;
+
+    const rawPayload = input.rawPayload || {};
+    const capturedAt =
+      input.capturedAt ||
+      input.uploadedAt ||
+      input.finishedAt ||
+      rawPayload.capturedAt ||
+      rawPayload.uploadedAt ||
+      rawPayload.finishedAt;
+    const current = now();
+    const businessDate = shanghaiDateFrom(
+      input.businessDate || input.date || capturedAt,
+      current
+    );
+    await ensureDataSheets(businessDate);
+
+    const roomName = normalizeKey(
+      input.roomName || rawPayload.roomName || rawPayload.executorRoomName
+    );
+    const accountName = normalizeKey(
+      input.accountName ||
+        rawPayload.accountName ||
+        rawPayload.executorAccountName
+    );
+    const pageAdId = extractAdId(
+      input.pageUrl || rawPayload.pageUrl || rawPayload.configuredPageUrl
+    );
+    if (!roomName && !accountName && !pageAdId) {
+      throw materialError("缺少直播间、账号或千川链接，无法匹配素材数据单");
+    }
+    const rows = await repository.listCaptureTasksByBusinessDate(businessDate);
+    const candidates = rows.filter((row) => {
+      if (roomName && normalizeKey(row.room_name) !== roomName) return false;
+      if (accountName && normalizeKey(row.account_name) !== accountName) {
+        return false;
+      }
+      if (pageAdId && extractAdId(row.qianchuan_url) !== pageAdId) return false;
+      return true;
+    });
+    if (!candidates.length) {
+      throw materialError("未匹配到可保存素材数据的千川数据单", 404);
+    }
+
+    const uploadMinute = uploadMinuteInShanghai(capturedAt, current);
+    const [matched] = [...candidates].sort((left, right) => {
+      const leftScore = sheetTimeScore(left, uploadMinute);
+      const rightScore = sheetTimeScore(right, uploadMinute);
+      return (
+        leftScore - rightScore ||
+        Number(left.start_minute || 0) - Number(right.start_minute || 0) ||
+        Number(left.id || 0) - Number(right.id || 0)
+      );
+    });
+    return Number(matched.id);
+  }
+
   async function saveImportedMaterials(input = {}) {
-    const sheet = await getRequiredSheet(input.qianchuanDataSheetId);
+    const sheetId = await resolveImportSheetId(input);
+    const sheet = await getRequiredSheet(sheetId);
     const tabType = normalizeTabType(input.tabType);
     const rawRecords = extractRecords(input);
     const items = normalizeMaterialRecords(rawRecords, { tabType });
@@ -299,6 +656,22 @@ function createQianchuanMaterialService({
       };
     },
 
+    async listAssets(input = {}) {
+      const scope = normalizeScope(input, now);
+      const result = await repository.listByScope(scope);
+      const batches = result.batches.map(serializeBatch);
+      const items = result.items.map(serializeItem);
+      const assets = buildAssetRows(items);
+      return {
+        scope,
+        summary: buildScopeSummary(assets),
+        trendPoints: buildTrendPoints(batches),
+        assets,
+        liveRoomAssets: assets.filter((asset) => asset.assetType === "live_room"),
+        videoAssets: assets.filter((asset) => asset.assetType === "video"),
+      };
+    },
+
     async saveMaterialLink(input = {}) {
       const roomName = String(input.roomName || "").trim();
       const accountName = String(input.accountName || "").trim();
@@ -355,7 +728,33 @@ function createQianchuanMaterialService({
     },
 
     async importMaterials(input = {}) {
-      return saveImportedMaterials(input);
+      const tabs = payloadTabs(input).filter((tab) => extractRecords(tab).length);
+      if (!tabs.length) throw materialError("没有可保存的素材数据");
+      if (!Array.isArray(input.tabs)) return saveImportedMaterials(input);
+
+      const qianchuanDataSheetId = await resolveImportSheetId(input);
+      const batches = [];
+      const items = [];
+      for (const tab of tabs) {
+        const saved = await saveImportedMaterials({
+          ...input,
+          ...tab,
+          qianchuanDataSheetId,
+          source: input.source || "extension",
+          rawPayload: {
+            ...(input.rawPayload || {}),
+            tabType: tab.tabType,
+            tabMeta: tab.meta || {},
+          },
+        });
+        batches.push(saved.batch);
+        items.push(...saved.items);
+      }
+      return {
+        qianchuanDataSheetId,
+        batches,
+        items,
+      };
     },
 
     async uploadByToken(token, input = {}) {

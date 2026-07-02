@@ -1,17 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "千川素材数据抓取助手",
+  "name": "页面采集执行器",
   "version": "0.1.0",
-  "description": "从巨量千川素材页抓取当前可见表格，并上传到直播运营工作台。",
-  "permissions": ["activeTab", "scripting", "storage", "alarms", "tabs"],
+  "description": "管理网页采集执行器，支持手动采集、定时执行、素材读取和大屏截图。",
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "tabs", "downloads"],
   "host_permissions": [
     "https://qianchuan.jinritemai.com/*",
+    "https://compass.jinritemai.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*",
     "http://159.75.92.235/*"
   ],
   "action": {
-    "default_title": "千川素材抓取",
+    "default_title": "页面采集",
     "default_popup": "popup.html"
   },
   "background": {
@@ -21,6 +22,7 @@
     {
       "matches": [
         "https://qianchuan.jinritemai.com/*",
+        "https://compass.jinritemai.com/*",
         "http://127.0.0.1/*",
         "http://localhost/*",
         "http://159.75.92.235/*"

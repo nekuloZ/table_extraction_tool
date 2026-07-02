@@ -21,24 +21,6 @@ const qianchuanDataViewFile = path.join(
   "views",
   "QianchuanDataView.jsx"
 );
-const captureExecutorsViewFile = path.join(
-  __dirname,
-  "..",
-  "frontend",
-  "dashboard",
-  "src",
-  "views",
-  "CaptureExecutorsView.jsx"
-);
-const captureLabViewFile = path.join(
-  __dirname,
-  "..",
-  "frontend",
-  "dashboard",
-  "src",
-  "views",
-  "CaptureLabView.jsx"
-);
 const routerFile = path.join(
   __dirname,
   "..",
@@ -92,7 +74,7 @@ const extensionPopupScriptFile = path.join(
   "popup.js"
 );
 
-test("千川素材数据模块提供独立路由和侧边栏入口", () => {
+test("千川素材数据模块提供独立入口，采集调试工具不暴露在主工作台", () => {
   const router = fs.readFileSync(routerFile, "utf8");
   const sidebar = fs.readFileSync(sidebarFile, "utf8");
 
@@ -100,79 +82,55 @@ test("千川素材数据模块提供独立路由和侧边栏入口", () => {
   assert.match(router, /\/qianchuan-materials/);
   assert.match(sidebar, /素材数据/);
   assert.match(sidebar, /\/qianchuan-materials", label: "素材数据", icon: Film/);
-  assert.match(router, /CaptureExecutorsView/);
-  assert.match(router, /\/capture-executors/);
-  assert.match(sidebar, /采集执行器/);
-  assert.match(sidebar, /\/capture-executors", label: "采集执行器", icon: PlugZap/);
-  assert.match(router, /CaptureLabView/);
-  assert.match(router, /\/capture-lab/);
-  assert.match(sidebar, /采集实验台/);
-  assert.match(sidebar, /\/capture-lab", label: "采集实验台", icon: FlaskConical/);
+  assert.doesNotMatch(router, /CaptureExecutorsView/);
+  assert.doesNotMatch(router, /\/capture-executors/);
+  assert.doesNotMatch(sidebar, /采集执行器/);
+  assert.doesNotMatch(sidebar, /PlugZap/);
+  assert.doesNotMatch(router, /CaptureLabView/);
+  assert.doesNotMatch(router, /\/capture-lab/);
+  assert.doesNotMatch(sidebar, /采集实验台/);
+  assert.doesNotMatch(sidebar, /FlaskConical/);
   assert.doesNotMatch(sidebar, /\/qianchuan-materials".*level:\s*1/);
 });
 
-test("千川素材数据页提供执行器补采、导入和记录查看入口", () => {
+test("千川素材数据页按直播间和账号展示素材时间序列", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /补采当前场次/);
-  assert.match(view, /生成补采任务/);
-  assert.match(view, /去千川数据配置/);
-  assert.match(view, /缺千川账号链接/);
-  assert.match(view, /导入抓取 JSON \/ CSV/);
-  assert.match(view, /查看抓取记录/);
+  assert.match(view, /素材时间序列/);
+  assert.match(view, /直播间画面按账号绑定/);
+  assert.match(view, /视频素材按素材 ID 绑定/);
+  assert.match(view, /横坐标为每次抓取时间/);
+  assert.match(view, /\/api\/qianchuan-materials\/assets/);
+  assert.match(view, /fromDate/);
+  assert.match(view, /toDate/);
+  assert.match(view, /selectedRoom/);
+  assert.match(view, /selectedAccount/);
+  assert.match(view, /tabType/);
+  assert.match(view, /LineChart/);
+  assert.match(view, /账号素材趋势/);
+  assert.match(view, /直播间画面表现/);
+  assert.match(view, /视频素材表现/);
+  assert.match(view, /账号级页面资产/);
+  assert.match(view, /AssetDrawer/);
   assert.match(view, /直播间画面/);
-  assert.match(view, /视频/);
+  assert.match(view, /视频素材/);
   assert.match(view, /成交金额占比/);
   assert.match(view, /消耗占比/);
   assert.match(view, /客单价/);
   assert.match(view, /成交订单成本/);
   assert.match(view, /千次展现成交金额/);
   assert.match(view, /千次展现成交订单/);
-  assert.match(view, /selectedRoom/);
-  assert.match(view, /roomsInSheets/);
-  assert.match(view, /roomSheets/);
-  assert.match(view, /当前直播间暂无千川数据单/);
-  assert.match(view, /requestCaptureTask/);
-  assert.match(view, /\/api\/capture\/tasks\/material/);
-  assert.match(view, /importMaterials/);
   assert.match(view, /\/api\/qianchuan-materials\/tasks/);
-  assert.match(view, /\/api\/qianchuan-materials\/import/);
-  assert.match(view, /不上传 Cookie/);
-  assert.match(view, /执行器密钥/);
+  assert.doesNotMatch(view, /补采当前场次/);
+  assert.doesNotMatch(view, /生成补采任务/);
+  assert.doesNotMatch(view, /当前直播间暂无千川数据单/);
+  assert.doesNotMatch(view, /\/api\/capture\/tasks\/material/);
   assert.doesNotMatch(view, /window\.prompt/);
   assert.doesNotMatch(view, /configureCurrentLink/);
   assert.doesNotMatch(view, /\/api\/qianchuan-materials\/links/);
   assert.doesNotMatch(view, /复制 token/);
   assert.doesNotMatch(view, /sendTaskToExtension/);
   assert.doesNotMatch(view, /window\.open/);
-});
-
-test("采集执行器页面展示执行器和任务状态", () => {
-  const view = fs.readFileSync(captureExecutorsViewFile, "utf8");
-
-  assert.match(view, /采集执行器/);
-  assert.match(view, /\/api\/capture\/executors/);
-  assert.match(view, /\/api\/capture\/tasks\?targetType=qianchuan_material_sheet/);
-  assert.match(view, /执行器列表/);
-  assert.match(view, /最近采集任务/);
-  assert.match(view, /待领取/);
-  assert.match(view, /失败任务/);
-});
-
-test("采集实验台只展示旁路稳定性日志，不写正式素材数据", () => {
-  const view = fs.readFileSync(captureLabViewFile, "utf8");
-
-  assert.match(view, /采集实验台/);
-  assert.match(view, /\/api\/capture-lab\/runs\?limit=80/);
-  assert.match(view, /成功率/);
-  assert.match(view, /平均耗时/);
-  assert.match(view, /平均字段完整率/);
-  assert.match(view, /不绑定排班/);
-  assert.match(view, /不写入正式素材数据/);
-  assert.match(view, /直播间画面/);
-  assert.match(view, /视频/);
-  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/import/);
-  assert.doesNotMatch(view, /\/api\/capture\/tasks\/material/);
 });
 
 test("千川数据模块负责配置直播间账号对应的千川推广详情页", () => {
@@ -252,7 +210,7 @@ test("千川素材插件只在千川推广详情页自动触发", () => {
   assert.doesNotMatch(manifest, /\*\.jinritemai\.com/);
 });
 
-test("千川素材插件提供采集实验模式并按自然整点上报实验日志", () => {
+test("千川素材插件提供页面采集执行器并按 profile 直传业务模块", () => {
   const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
   const background = fs.readFileSync(extensionBackgroundFile, "utf8");
   const manifest = fs.readFileSync(extensionManifestFile, "utf8");
@@ -260,7 +218,8 @@ test("千川素材插件提供采集实验模式并按自然整点上报实验�
   const popupScript = fs.readFileSync(extensionPopupScriptFile, "utf8");
 
   assert.match(contentScript, /runCaptureLab/);
-  assert.match(contentScript, /CAPTURE_LAB_UPLOAD/);
+  assert.match(contentScript, /FORMAL_CAPTURE_UPLOAD/);
+  assert.doesNotMatch(contentScript, /CAPTURE_LAB_UPLOAD/);
   assert.match(contentScript, /CAPTURE_LAB_RUN_ONCE/);
   assert.match(contentScript, /CAPTURE_LAB_RUN_SCHEDULED/);
   assert.match(contentScript, /AUTO_CAPTURE_INTERVAL_MS\s*=\s*60\s*\*\s*60\s*\*\s*1000/);
@@ -279,27 +238,64 @@ test("千川素材插件提供采集实验模式并按自然整点上报实验�
   assert.match(background, /当前插件没有 alarms 权限/);
   assert.match(background, /alarms\.create/);
   assert.match(background, /alarmApi\(\)\?\.onAlarm\?\.addListener/);
-  assert.match(background, /nextAlignedCaptureDelay/);
+  assert.match(background, /nextScheduledCaptureTime/);
+  assert.match(background, /scheduleMode/);
+  assert.match(background, /half_hourly/);
   assert.match(background, /CAPTURE_LAB_START/);
   assert.match(background, /CAPTURE_LAB_STOP/);
   assert.match(background, /CAPTURE_LAB_RUN_SCHEDULED/);
+  assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
+  assert.match(background, /captureLabExecutors/);
+  assert.match(background, /executorInstanceId/);
+  assert.match(background, /PAGE_STATE_TIMEOUT_MS/);
+  assert.match(background, /页面脚本状态检测超时/);
+  assert.match(background, /dedupeCaptureLabExecutors/);
+  assert.match(background, /sameCaptureLabExecutorTarget/);
+  assert.match(background, /function sameNonEmptySearchParam/);
+  assert.match(background, /roomMatched \|\| \(anchorMatched && accountMatched\)/);
+  assert.match(background, /sameNonEmptySearchParam\(current, target, "live_room_id"\)/);
+  assert.doesNotMatch(background, /const keys = \["live_room_id", "live_app_id"\]/);
+  assert.match(popupScript, /function sameNonEmptySearchParam/);
+  assert.match(popupScript, /roomMatched \|\| \(anchorMatched && accountMatched\)/);
+  assert.doesNotMatch(popupScript, /const keys = \["live_room_id", "live_app_id"\]/);
+  assert.match(background, /meaningfulCaptureLabExecutorName/);
   assert.match(background, /capture_lab_no_tab/);
   assert.match(background, /capture_lab_tab_failed/);
   assert.match(background, /capture_lab_tab_unreachable/);
   assert.match(popupScript, /intervalMs:\s*labIntervalMs\(\)/);
-  assert.match(background, /\/api\/capture-lab\/runs/);
-  assert.match(popup, /采集实验模式/);
-  assert.match(popup, /按自然整点触发/);
+  assert.match(background, /FORMAL_CAPTURE_UPLOAD/);
+  assert.match(background, /\/api\/live-data-sheets\/auto-upload/);
+  assert.match(background, /\/api\/qianchuan-data-sheets\/auto-upload/);
+  assert.match(background, /\/api\/qianchuan-materials\/import/);
+  assert.match(popup, /页面采集执行器/);
+  assert.match(popup, /自然刻度定时采集/);
+  assert.match(popup, /注册当前页面并绑定网页/);
   assert.match(popup, /id="captureLabSchedule"/);
-  assert.match(popup, /id="heartbeatHint"/);
-  assert.match(popup, /实验抓一次/);
-  assert.match(popup, /开始定时实验/);
-  assert.match(popup, /value="60"/);
+  assert.match(popup, /id="labExecutorName"/);
+  assert.match(popup, /id="labScheduleMode"/);
+  assert.match(popup, /每小时 · 整点 00 分/);
+  assert.match(popup, /每半小时 · 00\/30 分/);
+  assert.match(popup, /id="labRegisterButton"/);
+  assert.match(popup, /注册当前页执行器/);
   assert.match(popupScript, /renderCaptureLabSchedule/);
-  assert.match(popupScript, /renderHeartbeatHint/);
+  assert.match(popupScript, /currentCaptureLabExecutors/);
+  assert.match(popupScript, /data-remove-instance/);
+  assert.match(popupScript, /detectProfileIdForUrl/);
+  assert.match(popupScript, /syncProfileFromCurrentTab/);
+  assert.match(popupScript, /initializeActiveTabProfile/);
+  assert.match(popupScript, /renderProfileOptions\(response\.captureProfiles \|\| \[\], detectedProfileId\)/);
+  assert.match(popupScript, /RUNTIME_MESSAGE_TIMEOUT_MS/);
+  assert.match(popupScript, /插件后台响应超时/);
+  assert.match(popupScript, /renderCaptureLabScheduleError/);
+  assert.match(popupScript, /移除注册/);
+  assert.match(popupScript, /不会再定时采集该网页/);
+  assert.match(background, /脚本在线/);
+  assert.match(background, /注入失败/);
   assert.match(popupScript, /formatNextNaturalRun/);
-  assert.match(popupScript, /60 分钟 = 每个整点 00 分/);
-  assert.match(popupScript, /按自然整点抓取/);
+  assert.match(popupScript, /每小时整点 00 分触发/);
+  assert.match(popupScript, /每半小时触发：00 分和 30 分/);
+  assert.match(popupScript, /scheduleMode:\s*labScheduleMode\(\)/);
+  assert.match(background, /按自然刻度抓取/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);
 });
@@ -311,7 +307,7 @@ test("千川素材插件使用执行器注册和领取任务，不再依赖 toke
   assert.match(background, /EXECUTOR_REGISTER/);
   assert.match(background, /EXECUTOR_CLAIM_TASK/);
   assert.match(background, /activeCaptureTask/);
-  assert.match(popup, /绑定当前浏览器为执行器/);
+  assert.match(popup, /注册当前页执行器/);
   assert.doesNotMatch(background, /pendingMaterialCaptureTask/);
   assert.doesNotMatch(popup, /任务 token/);
 });

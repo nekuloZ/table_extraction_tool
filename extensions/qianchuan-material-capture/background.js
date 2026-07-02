@@ -2,8 +2,44 @@ const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 const EXECUTOR_KEY = "captureExecutor";
 const ACTIVE_TASK_KEY = "activeCaptureTask";
 const CAPTURE_LAB_CONFIG_KEY = "captureLabSchedule";
+const CAPTURE_LAB_EXECUTORS_KEY = "captureLabExecutors";
 const CAPTURE_LAB_ALARM_NAME = "capture-lab-scheduled-run";
 const DEFAULT_CAPTURE_LAB_INTERVAL_MS = 60 * 60 * 1000;
+const DEFAULT_CAPTURE_SCHEDULE_MINUTE = 0;
+const DEFAULT_CAPTURE_SCHEDULE_MODE = "hourly";
+const DEFAULT_CAPTURE_PROFILE_ID = "qianchuan_material";
+const CONTENT_SCRIPT_FILE = "content-script.js";
+const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
+const PAGE_STATE_TIMEOUT_MS = 1500;
+const PAGE_INJECT_TIMEOUT_MS = 3000;
+const RECEIVER_MISSING_RE =
+  /Receiving end does not exist|Could not establish connection|No tab with id/i;
+const CAPTURE_PAGE_PROFILES = {
+  qianchuan_material: {
+    id: "qianchuan_material",
+    label: "千川素材页",
+    tabUrlPatterns: ["https://qianchuan.jinritemai.com/uni-prom/detail*"],
+    isValidUrl: isQianchuanCaptureUrl,
+    sameTargetUrl: sameQianchuanTaskUrl,
+    defaultTabs: ["live_room", "video"],
+  },
+  qianchuan_dashboard: {
+    id: "qianchuan_dashboard",
+    label: "千川大屏",
+    tabUrlPatterns: ["https://qianchuan.jinritemai.com/board-next*"],
+    isValidUrl: isQianchuanDashboardUrl,
+    sameTargetUrl: sameQianchuanDashboardUrl,
+    defaultTabs: ["dashboard_screenshot"],
+  },
+  compass_live_dashboard: {
+    id: "compass_live_dashboard",
+    label: "直播大屏",
+    tabUrlPatterns: ["https://compass.jinritemai.com/screen/live/talent*"],
+    isValidUrl: isCompassLiveDashboardUrl,
+    sameTargetUrl: sameCompassLiveDashboardUrl,
+    defaultTabs: ["live_dashboard_screenshot"],
+  },
+};
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.sync.set({
@@ -20,9 +56,39 @@ function normalizeBaseUrl(value) {
   return String(value || DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
 
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTimeout(promise, timeoutMs, message) {
+  let timer = null;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise
+      .then(resolve, reject)
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+  });
+}
+
+function errorMessage(error) {
+  return String(error?.message || error || "");
+}
+
+function isReceiverMissingError(error) {
+  return RECEIVER_MISSING_RE.test(errorMessage(error));
+}
+
 async function getBaseUrl() {
   const settings = await chrome.storage.sync.get(["baseUrl"]);
   return normalizeBaseUrl(settings.baseUrl);
+}
+
+async function saveWorkbenchSettings(input = {}) {
+  const baseUrl = normalizeBaseUrl(input.baseUrl);
+  await chrome.storage.sync.set({ baseUrl });
+  return { baseUrl };
 }
 
 async function getExecutor() {
@@ -58,28 +124,244 @@ function alarmApi() {
 function requireAlarmApi() {
   const alarms = alarmApi();
   if (!alarms?.create || !alarms?.clear || !alarms?.onAlarm) {
-    throw new Error("当前插件没有 alarms 权限，请在 chrome://extensions 重新加载扩展后再启动定时实验。");
+    throw new Error("当前插件没有 alarms 权限，请在 chrome://extensions 重新加载扩展后再启动定时采集。");
   }
   return alarms;
 }
 
-async function getCaptureLabConfig() {
-  const result = await chrome.storage.local.get([CAPTURE_LAB_CONFIG_KEY]);
-  return result[CAPTURE_LAB_CONFIG_KEY] || null;
+function normalizeCaptureScheduleMinute(value, fallback = DEFAULT_CAPTURE_SCHEDULE_MINUTE) {
+  const minute = Number(value);
+  if (minute === 30) return 30;
+  if (minute === 0) return 0;
+  return fallback === 30 ? 30 : 0;
 }
 
-async function saveCaptureLabConfig(config) {
-  await chrome.storage.local.set({ [CAPTURE_LAB_CONFIG_KEY]: config });
+function normalizeCaptureScheduleMode(value, fallback = DEFAULT_CAPTURE_SCHEDULE_MODE) {
+  const mode = String(value || "").trim();
+  if (mode === "half_hourly") return "half_hourly";
+  if (mode === "hourly") return "hourly";
+  return fallback === "half_hourly" ? "half_hourly" : "hourly";
 }
 
-async function clearCaptureLabConfig() {
-  await chrome.storage.local.remove([CAPTURE_LAB_CONFIG_KEY]);
+function inferCaptureScheduleMode(input = {}) {
+  if (input.scheduleMode) {
+    return normalizeCaptureScheduleMode(input.scheduleMode);
+  }
+  if (normalizeCaptureScheduleMinute(input.scheduleMinute) === 30) {
+    return "half_hourly";
+  }
+  const nextRun = new Date(input.nextRunAt);
+  if (Number.isFinite(nextRun.getTime())) {
+    return normalizeCaptureScheduleMinute(nextRun.getMinutes() >= 30 ? 30 : 0) === 30
+      ? "half_hourly"
+      : "hourly";
+  }
+  return DEFAULT_CAPTURE_SCHEDULE_MODE;
 }
 
-function nextAlignedCaptureDelay(intervalMs, nowMs = Date.now()) {
-  const safeIntervalMs = Math.max(60 * 1000, Number(intervalMs || 0));
-  const remainder = nowMs % safeIntervalMs;
-  return remainder === 0 ? 0 : safeIntervalMs - remainder;
+function nextScheduledCaptureTime(scheduleMode = DEFAULT_CAPTURE_SCHEDULE_MODE, nowMs = Date.now(), { allowNow = false } = {}) {
+  const mode = normalizeCaptureScheduleMode(scheduleMode);
+  const hourStart = new Date(nowMs);
+  hourStart.setMinutes(0, 0, 0);
+  const candidateMinutes = mode === "half_hourly" ? [0, 30, 60] : [0, 60];
+  for (const minute of candidateMinutes) {
+    const next = new Date(hourStart);
+    next.setMinutes(minute);
+    if (allowNow ? next.getTime() >= nowMs : next.getTime() > nowMs) {
+      return next.getTime();
+    }
+  }
+  return hourStart.getTime() + 60 * 60 * 1000;
+}
+
+function createCaptureLabExecutorId() {
+  const random = Math.random().toString(36).slice(2, 8);
+  return `exec_${Date.now().toString(36)}_${random}`;
+}
+
+function meaningfulCaptureLabExecutorName(name, fallback) {
+  const normalizedName = String(name || "").trim();
+  if (!normalizedName || /^\d+$/.test(normalizedName) || normalizedName.length < 2) {
+    return String(fallback || "采集执行器").trim();
+  }
+  return normalizedName;
+}
+
+function normalizeCaptureLabExecutor(input = {}) {
+  const profile = captureProfile(input.profileId);
+  const scheduleMode = inferCaptureScheduleMode(input);
+  const scheduleMinute = scheduleMode === "half_hourly" ? 30 : 0;
+  const fallbackName = String(input.pageTitle || profile.label || "采集执行器").trim();
+  return {
+    id: input.id || createCaptureLabExecutorId(),
+    name: meaningfulCaptureLabExecutorName(input.name, fallbackName),
+    enabled: input.enabled !== false,
+    profileId: profile.id,
+    profileLabel: profile.label,
+    intervalMs: DEFAULT_CAPTURE_LAB_INTERVAL_MS,
+    scheduleMode,
+    scheduleMinute,
+    tabs: Array.isArray(input.tabs) && input.tabs.length ? input.tabs : profile.defaultTabs,
+    pageUrl: String(input.pageUrl || ""),
+    pageTitle: String(input.pageTitle || ""),
+    tabId: Number.isInteger(input.tabId) ? input.tabId : null,
+    windowId: Number.isInteger(input.windowId) ? input.windowId : null,
+    roomName: String(input.roomName || ""),
+    accountName: String(input.accountName || ""),
+    createdAt: input.createdAt || new Date().toISOString(),
+    updatedAt: input.updatedAt || new Date().toISOString(),
+    nextRunAt: input.nextRunAt || null,
+    lastRunAt: input.lastRunAt || null,
+    lastStatus: input.lastStatus || "",
+    lastError: input.lastError || "",
+  };
+}
+
+function sameCaptureLabExecutorTarget(left = {}, right = {}) {
+  if (!left?.pageUrl || !right?.pageUrl) return false;
+  if (left.id && right.id && left.id === right.id) return true;
+  const profile = captureProfile(left.profileId);
+  if (profile.id !== captureProfile(right.profileId).id) return false;
+  return (
+    profile.sameTargetUrl(left.pageUrl, right.pageUrl) ||
+    left.pageUrl === right.pageUrl
+  );
+}
+
+function executorTimestamp(executor = {}) {
+  return new Date(executor.updatedAt || executor.createdAt || 0).getTime() || 0;
+}
+
+function dedupeCaptureLabExecutors(executors = []) {
+  const sorted = executors
+    .map(normalizeCaptureLabExecutor)
+    .filter((executor) => executor.pageUrl)
+    .sort((left, right) => {
+      if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
+      return executorTimestamp(right) - executorTimestamp(left);
+    });
+  const result = [];
+  for (const executor of sorted) {
+    if (result.some((existing) => sameCaptureLabExecutorTarget(existing, executor))) {
+      continue;
+    }
+    result.push(executor);
+  }
+  return result.sort((left, right) => executorTimestamp(right) - executorTimestamp(left));
+}
+
+async function saveCaptureLabExecutors(executors = []) {
+  const normalized = dedupeCaptureLabExecutors(executors);
+  await chrome.storage.local.set({
+    [CAPTURE_LAB_EXECUTORS_KEY]: normalized,
+  });
+  return normalized;
+}
+
+function migrateLegacyCaptureLabConfig(config) {
+  if (!config?.pageUrl) return null;
+  return normalizeCaptureLabExecutor({
+    ...config,
+    id: config.id || "legacy_default",
+    name: config.name || config.pageTitle || config.profileLabel || "旧版定时采集",
+  });
+}
+
+async function getCaptureLabExecutors() {
+  const result = await chrome.storage.local.get([
+    CAPTURE_LAB_EXECUTORS_KEY,
+    CAPTURE_LAB_CONFIG_KEY,
+  ]);
+  const existing = Array.isArray(result[CAPTURE_LAB_EXECUTORS_KEY])
+    ? result[CAPTURE_LAB_EXECUTORS_KEY].map(normalizeCaptureLabExecutor)
+    : [];
+  if (existing.length) {
+    const cleaned = dedupeCaptureLabExecutors(existing);
+    if (cleaned.length !== existing.length) {
+      await saveCaptureLabExecutors(cleaned);
+    }
+    return cleaned;
+  }
+
+  const migrated = migrateLegacyCaptureLabConfig(result[CAPTURE_LAB_CONFIG_KEY]);
+  if (!migrated) return [];
+  await saveCaptureLabExecutors([migrated]);
+  return [migrated];
+}
+
+function getCaptureLabAlarm() {
+  const alarms = alarmApi();
+  if (!alarms?.get) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    alarms.get(CAPTURE_LAB_ALARM_NAME, (alarm) => resolve(alarm || null));
+  });
+}
+
+function nextEnabledCaptureLabExecutor(executors = [], nowMs = Date.now()) {
+  return executors
+    .filter((executor) => executor.enabled)
+    .map((executor) => {
+      const time = new Date(executor.nextRunAt).getTime();
+      return {
+        executor,
+        time: Number.isFinite(time)
+          ? time
+          : nextScheduledCaptureTime(executor.scheduleMode, nowMs),
+      };
+    })
+    .sort((left, right) => left.time - right.time)[0] || null;
+}
+
+async function createCaptureLabAlarm(executors = [], { clearExisting = false } = {}) {
+  const alarms = requireAlarmApi();
+  if (clearExisting) {
+    await alarms.clear(CAPTURE_LAB_ALARM_NAME);
+  }
+  const nowMs = Date.now();
+  const normalized = executors.map((executor) => {
+    const currentNextRun = new Date(executor.nextRunAt).getTime();
+    return normalizeCaptureLabExecutor({
+      ...executor,
+      nextRunAt:
+        executor.enabled &&
+        (!Number.isFinite(currentNextRun) || currentNextRun < nowMs - 5000)
+          ? new Date(
+              nextScheduledCaptureTime(executor.scheduleMode, nowMs, {
+                allowNow: true,
+              })
+            ).toISOString()
+          : executor.nextRunAt,
+    });
+  });
+  const next = nextEnabledCaptureLabExecutor(normalized, nowMs);
+  if (!next) {
+    await alarms.clear(CAPTURE_LAB_ALARM_NAME);
+    await saveCaptureLabExecutors(normalized);
+    return normalized;
+  }
+  alarms.create(CAPTURE_LAB_ALARM_NAME, {
+    when: next.time,
+  });
+  await saveCaptureLabExecutors(
+    normalized.map((executor) => ({
+      ...executor,
+      alarmEnsuredAt: new Date().toISOString(),
+    }))
+  );
+  return normalized;
+}
+
+async function ensureCaptureLabAlarm() {
+  const executors = await getCaptureLabExecutors();
+  if (!executors.some((executor) => executor.enabled)) {
+    await alarmApi()?.clear?.(CAPTURE_LAB_ALARM_NAME);
+    return executors;
+  }
+  const alarms = alarmApi();
+  if (!alarms?.create) return executors;
+  const existingAlarm = await getCaptureLabAlarm();
+  if (existingAlarm) return executors;
+  return createCaptureLabAlarm(executors);
 }
 
 function isQianchuanCaptureUrl(value) {
@@ -92,6 +374,48 @@ function isQianchuanCaptureUrl(value) {
   } catch {
     return false;
   }
+}
+
+function isQianchuanDashboardUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.hostname === "qianchuan.jinritemai.com" &&
+      url.pathname.startsWith("/board-next")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isCompassLiveDashboardUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.hostname === "compass.jinritemai.com" &&
+      url.pathname.startsWith("/screen/live/talent")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function captureProfile(profileId) {
+  return (
+    CAPTURE_PAGE_PROFILES[profileId] ||
+    CAPTURE_PAGE_PROFILES[DEFAULT_CAPTURE_PROFILE_ID]
+  );
+}
+
+function captureProfileSummary(profile) {
+  return {
+    id: profile.id,
+    label: profile.label,
+  };
+}
+
+function isSupportedCaptureUrl(value, profileId) {
+  return captureProfile(profileId).isValidUrl(value);
 }
 
 function sameQianchuanTaskUrl(left, right) {
@@ -111,6 +435,42 @@ function sameQianchuanTaskUrl(left, right) {
   }
 }
 
+function sameNonEmptySearchParam(current, target, key) {
+  const currentValue = current.searchParams.get(key);
+  const targetValue = target.searchParams.get(key);
+  return Boolean(currentValue) && currentValue === targetValue;
+}
+
+function sameQianchuanDashboardUrl(left, right) {
+  try {
+    const current = new URL(left);
+    const target = new URL(right);
+    if (current.hostname !== target.hostname || current.pathname !== target.pathname) {
+      return false;
+    }
+    const roomMatched = sameNonEmptySearchParam(current, target, "live_room_id");
+    const anchorMatched = sameNonEmptySearchParam(current, target, "anchorId");
+    const accountMatched = sameNonEmptySearchParam(current, target, "aavid");
+    return roomMatched || (anchorMatched && accountMatched);
+  } catch {
+    return false;
+  }
+}
+
+function sameCompassLiveDashboardUrl(left, right) {
+  try {
+    const current = new URL(left);
+    const target = new URL(right);
+    return (
+      current.hostname === target.hostname &&
+      current.pathname === target.pathname &&
+      sameNonEmptySearchParam(current, target, "live_room_id")
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function queryTabs(query) {
   return chrome.tabs.query(query);
 }
@@ -121,13 +481,24 @@ async function activeTab() {
 }
 
 async function findCaptureLabTab(config = {}) {
-  const tabs = await queryTabs({
-    url: "https://qianchuan.jinritemai.com/uni-prom/detail*",
-  });
+  const profile = captureProfile(config.profileId);
+  if (config.tabId) {
+    const tab = await chrome.tabs.get(config.tabId).catch(() => null);
+    if (
+      tab?.id &&
+      profile.isValidUrl(tab.url) &&
+      (!config.pageUrl ||
+        profile.sameTargetUrl(tab.url, config.pageUrl) ||
+        tab.url === config.pageUrl)
+    ) {
+      return tab;
+    }
+  }
+  const tabs = await queryTabs({ url: profile.tabUrlPatterns });
   if (!tabs.length) return null;
   if (config.pageUrl) {
     return (
-      tabs.find((tab) => sameQianchuanTaskUrl(tab.url, config.pageUrl)) ||
+      tabs.find((tab) => profile.sameTargetUrl(tab.url, config.pageUrl)) ||
       tabs.find((tab) => tab.url === config.pageUrl) ||
       tabs[0]
     );
@@ -150,6 +521,74 @@ async function requestJson(path, { method = "GET", body } = {}) {
     throw new Error(data.error || `HTTP ${response.status}`);
   }
   return data.data;
+}
+
+async function requestFormData(path, formData, { method = "POST" } = {}) {
+  const baseUrl = await getBaseUrl();
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      Accept: "application/json",
+    },
+    body: formData,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `HTTP ${response.status}`);
+  }
+  return data.data;
+}
+
+function dataUrlToBlob(dataUrl) {
+  const match = String(dataUrl || "").match(/^data:([^;,]+);base64,(.+)$/);
+  if (!match) return null;
+  const [, mimeType, base64] = match;
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type: mimeType || "image/png" });
+}
+
+function firstImageDataUrl(value) {
+  if (!value || typeof value !== "object") return "";
+  if (
+    typeof value.imageDataUrl === "string" &&
+    value.imageDataUrl.startsWith("data:image/")
+  ) {
+    return value.imageDataUrl;
+  }
+  if (typeof value.dataUrl === "string" && value.dataUrl.startsWith("data:image/")) {
+    return value.dataUrl;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = firstImageDataUrl(item);
+      if (found) return found;
+    }
+    return "";
+  }
+  for (const item of Object.values(value)) {
+    const found = firstImageDataUrl(item);
+    if (found) return found;
+  }
+  return "";
+}
+
+function stripImageDataUrls(value) {
+  if (Array.isArray(value)) {
+    return value.map(stripImageDataUrls);
+  }
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      key === "imageDataUrl" || key === "dataUrl"
+        ? "[uploaded-with-multipart-image]"
+        : stripImageDataUrls(item),
+    ])
+  );
 }
 
 async function registerExecutor(input = {}) {
@@ -250,10 +689,231 @@ async function failTask(input = {}) {
 }
 
 async function uploadLabRun(input = {}) {
+  const imageDataUrl = firstImageDataUrl(input);
+  if (imageDataUrl) {
+    const blob = dataUrlToBlob(imageDataUrl);
+    if (blob) {
+      const payload = stripImageDataUrls({
+        ...input,
+        uploadedAt: new Date().toISOString(),
+      });
+      const formData = new FormData();
+      formData.append("payload", JSON.stringify(payload));
+      formData.append("image", blob, `${sanitizeFilenamePart(input.rawPayload?.profileId || "capture")}.png`);
+      return requestFormData("/api/capture-lab/runs", formData);
+    }
+  }
   return requestJson("/api/capture-lab/runs", {
     method: "POST",
-    body: input,
+    body: {
+      ...input,
+      uploadedAt: input.uploadedAt || new Date().toISOString(),
+    },
   });
+}
+
+const FORMAL_CAPTURE_ENDPOINTS = {
+  compass_live_dashboard: {
+    type: "screenshot",
+    path: "/api/live-data-sheets/auto-upload",
+  },
+  qianchuan_dashboard: {
+    type: "screenshot",
+    path: "/api/qianchuan-data-sheets/auto-upload",
+  },
+  qianchuan_material: {
+    type: "json",
+    path: "/api/qianchuan-materials/import",
+  },
+};
+
+function captureProfileId(input = {}) {
+  return String(input.rawPayload?.profileId || input.profileId || "").trim();
+}
+
+function captureUploadedAt(input = {}) {
+  return (
+    input.uploadedAt ||
+    input.capturedAt ||
+    input.finishedAt ||
+    input.rawPayload?.uploadedAt ||
+    input.rawPayload?.capturedAt ||
+    input.rawPayload?.finishedAt ||
+    new Date().toISOString()
+  );
+}
+
+function captureScope(input = {}) {
+  return {
+    roomName: input.roomName || input.rawPayload?.roomName || "",
+    accountName: input.accountName || input.rawPayload?.accountName || "",
+  };
+}
+
+async function uploadFormalCapture(input = {}) {
+  const profileId = captureProfileId(input);
+  const endpoint = FORMAL_CAPTURE_ENDPOINTS[profileId];
+  if (!endpoint) {
+    throw new Error(`未知采集 profile：${profileId || "empty"}`);
+  }
+
+  const payload = stripImageDataUrls({
+    ...input,
+    ...captureScope(input),
+    profileId,
+    source: "extension",
+    uploadedAt: captureUploadedAt(input),
+  });
+
+  if (endpoint.type === "json") {
+    return requestJson(endpoint.path, {
+      method: "POST",
+      body: payload,
+    });
+  }
+
+  const imageDataUrl = firstImageDataUrl(input);
+  const blob = dataUrlToBlob(imageDataUrl);
+  if (!blob) throw new Error("截图数据为空，无法上传到业务模块");
+
+  const formData = new FormData();
+  formData.append("payload", JSON.stringify(payload));
+  formData.append("image", blob, `${sanitizeFilenamePart(profileId)}.png`);
+  return requestFormData(endpoint.path, formData);
+}
+
+function sanitizeFilenamePart(value, fallback = "capture") {
+  const text = String(value || fallback)
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80);
+  return text || fallback;
+}
+
+function timestampForFilename(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate()),
+  ].join("-") +
+    "_" +
+    [pad(date.getHours()), pad(date.getMinutes()), pad(date.getSeconds())].join("-");
+}
+
+function captureVisibleTab(windowId, options = { format: "png" }) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.captureVisibleTab(windowId, options, (dataUrl) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message));
+        return;
+      }
+      if (!dataUrl) {
+        reject(new Error("截图失败：浏览器没有返回图片数据"));
+        return;
+      }
+      resolve(dataUrl);
+    });
+  });
+}
+
+function downloadDataUrl({ url, filename }) {
+  return new Promise((resolve, reject) => {
+    if (!chrome.downloads?.download) {
+      reject(new Error("当前插件没有 downloads 权限，请重新加载扩展。"));
+      return;
+    }
+    chrome.downloads.download(
+      {
+        url,
+        filename,
+        saveAs: false,
+        conflictAction: "uniquify",
+      },
+      (downloadId) => {
+        const lastError = chrome.runtime.lastError;
+        if (lastError) {
+          reject(new Error(lastError.message));
+          return;
+        }
+        resolve(downloadId);
+      }
+    );
+  });
+}
+
+async function captureScreenshotToLocal(sender, input = {}) {
+  const tab = sender?.tab;
+  if (!tab?.id || !tab?.windowId) {
+    throw new Error("没有找到当前采集页面，无法截图");
+  }
+  const profile = captureProfile(input.profileId);
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  let windowFullscreen = {
+    requested: false,
+    applied: false,
+    beforeState: "",
+    afterState: "",
+    errorMessage: "",
+  };
+
+  if (input.fullscreenWindow === true) {
+    const beforeWindow = await chrome.windows.get(tab.windowId).catch(() => null);
+    windowFullscreen = {
+      requested: true,
+      applied: false,
+      beforeState: beforeWindow?.state || "",
+      afterState: "",
+      errorMessage: "",
+    };
+    try {
+      const updatedWindow = await chrome.windows.update(tab.windowId, {
+        focused: true,
+        state: "fullscreen",
+      });
+      await wait(1400);
+      const afterWindow = await chrome.windows.get(tab.windowId).catch(() => updatedWindow);
+      windowFullscreen.afterState = afterWindow?.state || updatedWindow?.state || "";
+      windowFullscreen.applied = windowFullscreen.afterState === "fullscreen";
+    } catch (error) {
+      windowFullscreen.errorMessage = error.message || "浏览器窗口全屏失败";
+    }
+
+    if (input.requireFullscreenWindow === true && !windowFullscreen.applied) {
+      throw new Error(
+        windowFullscreen.errorMessage ||
+          `浏览器窗口没有进入全屏状态，当前状态：${windowFullscreen.afterState || "未知"}`
+      );
+    }
+  }
+
+  await wait(windowFullscreen.requested ? 600 : 800);
+  const capturedAt = new Date();
+  const dataUrl = await captureVisibleTab(tab.windowId, { format: "png" });
+  const filename = [
+    "qianchuan-captures",
+    sanitizeFilenamePart(profile.id),
+    `${timestampForFilename(capturedAt)}_${sanitizeFilenamePart(
+      tab.title || input.pageTitle || profile.label,
+      "page"
+    )}.png`,
+  ].join("/");
+  const downloadId = await downloadDataUrl({ url: dataUrl, filename });
+  return {
+    downloadId,
+    filename,
+    imageDataUrl: dataUrl,
+    profileId: profile.id,
+    profileLabel: profile.label,
+    pageUrl: tab.url || input.pageUrl || "",
+    pageTitle: tab.title || input.pageTitle || "",
+    capturedAt: capturedAt.toISOString(),
+    windowFullscreen,
+  };
 }
 
 async function uploadCaptureLabFailure(config, errorCode, errorMessage) {
@@ -285,37 +945,240 @@ async function uploadCaptureLabFailure(config, errorCode, errorMessage) {
       uploadedBy: "qianchuan-material-capture-extension-background",
       mode: "capture_lab",
       reason: errorCode,
+      executorInstanceId: config?.id || "",
+      profileId: config?.profileId || DEFAULT_CAPTURE_PROFILE_ID,
       configuredPageUrl: config?.pageUrl || "",
     },
   });
 }
 
-async function sendTabMessage(tabId, message) {
-  return chrome.tabs.sendMessage(tabId, message);
+function captureLabResponseSucceeded(response) {
+  return Boolean(response?.ok && response.data && response.data.status !== "failed");
 }
 
-async function runScheduledCaptureLab() {
-  const config = await getCaptureLabConfig();
-  if (!config?.enabled) return null;
+function captureLabResponseError(response, fallback) {
+  const payload = response?.data || {};
+  if (response?.ok && !response.data) {
+    return "页面正在采集中，或采集脚本没有返回结果。";
+  }
+  return (
+    payload.errorMessage ||
+    payload.errorCode ||
+    response?.error ||
+    fallback ||
+    "采集失败"
+  );
+}
+
+async function sendTabMessage(tabId, message) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, message, (response) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message));
+        return;
+      }
+      resolve(response);
+    });
+  });
+}
+
+async function waitForTabComplete(tabId, timeoutMs = 15 * 1000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab?.id) break;
+    if (tab.status === "complete") return tab;
+    await wait(500);
+  }
+  return chrome.tabs.get(tabId).catch(() => null);
+}
+
+async function injectContentScript(tab, config = {}) {
+  if (!tab?.id) {
+    throw new Error("没有找到可注入的采集页面");
+  }
+  const current = await waitForTabComplete(tab.id);
+  const pageUrl = current?.url || tab.url || "";
+  const profile = captureProfile(config.profileId);
+  if (!isSupportedCaptureUrl(pageUrl, profile.id)) {
+    throw new Error(`当前页面不是${profile.label}，无法注入采集脚本`);
+  }
+  if (!chrome.scripting?.executeScript) {
+    throw new Error("当前插件没有 scripting 权限，请在 chrome://extensions 重新加载扩展。");
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+  await wait(500);
+}
+
+async function ensureContentScript(tab, config = {}) {
+  try {
+    const response = await sendTabMessage(tab.id, {
+      type: CONTENT_SCRIPT_READY_MESSAGE,
+    });
+    if (response?.ok) return response;
+    // 旧版页面脚本能收到消息但不认识 ping 时，Chrome 会返回 undefined。
+    // 这说明接收端存在，不能重复注入同一个 content script，直接继续发送正式采集消息。
+    if (response === undefined) {
+      return { ok: true, legacy: true };
+    }
+  } catch (error) {
+    if (!isReceiverMissingError(error)) throw error;
+  }
+
+  await injectContentScript(tab, config);
+  return sendTabMessage(tab.id, {
+    type: CONTENT_SCRIPT_READY_MESSAGE,
+  });
+}
+
+async function sendCaptureLabMessage(tab, message, config = {}) {
+  try {
+    await ensureContentScript(tab, config);
+    return await sendTabMessage(tab.id, message);
+  } catch (error) {
+    if (!isReceiverMissingError(error)) throw error;
+    await injectContentScript(tab, config);
+    return sendTabMessage(tab.id, message);
+  }
+}
+
+async function getCaptureLabPageState(config = null) {
+  const profile = captureProfile(config?.profileId);
+  if (!config?.enabled) {
+    return {
+      tone: "warn",
+      label: "未开启",
+      detail: `执行器已注册；开启开关后会按自然刻度抓取该${profile.label}。`,
+      profile: captureProfileSummary(profile),
+      pageUrl: config?.pageUrl || "",
+      pageTitle: config?.pageTitle || "",
+    };
+  }
+
+  const tab = await findCaptureLabTab(config);
+  if (!tab?.id) {
+    return {
+      tone: "bad",
+      label: "页面未打开",
+      detail: `没有找到定时采集绑定的${profile.label}，整点会失败。`,
+      profile: captureProfileSummary(profile),
+      pageUrl: config.pageUrl || "",
+      pageTitle: config.pageTitle || "",
+    };
+  }
+
+  try {
+    const response = await withTimeout(
+      sendTabMessage(tab.id, {
+        type: CONTENT_SCRIPT_READY_MESSAGE,
+      }),
+      PAGE_STATE_TIMEOUT_MS,
+      "页面脚本状态检测超时"
+    );
+    if (response?.ok) {
+      return {
+        tone: "good",
+        label: "脚本在线",
+        detail: "已找到绑定页，页面脚本可通信。",
+        profile: captureProfileSummary(profile),
+        pageUrl: tab.url || config.pageUrl || "",
+        pageTitle: tab.title || config.pageTitle || "",
+      };
+    }
+    return {
+      tone: "warn",
+      label: "旧版脚本",
+      detail: "页面能收到插件消息，但建议刷新千川页以使用新版状态检测。",
+      profile: captureProfileSummary(profile),
+      pageUrl: tab.url || config.pageUrl || "",
+      pageTitle: tab.title || config.pageTitle || "",
+    };
+  } catch (error) {
+    if (isReceiverMissingError(error)) {
+      try {
+        const response = await withTimeout(
+          ensureContentScript(tab, config),
+          PAGE_INJECT_TIMEOUT_MS,
+          "页面脚本自动注入超时"
+        );
+        if (response?.ok) {
+          return {
+            tone: "good",
+            label: "脚本在线",
+            detail: "已找到绑定页，并自动补注入页面脚本。",
+            profile: captureProfileSummary(profile),
+            pageUrl: tab.url || config.pageUrl || "",
+            pageTitle: tab.title || config.pageTitle || "",
+          };
+        }
+        return {
+          tone: "warn",
+          label: "旧版脚本",
+          detail: "页面脚本已存在，但建议刷新页面以使用新版状态检测。",
+          profile: captureProfileSummary(profile),
+          pageUrl: tab.url || config.pageUrl || "",
+          pageTitle: tab.title || config.pageTitle || "",
+        };
+      } catch (injectError) {
+        return {
+          tone: "bad",
+          label: "注入失败",
+          detail: injectError.message || "已找到绑定页，但自动注入页面脚本失败。",
+          profile: captureProfileSummary(profile),
+          pageUrl: tab.url || config.pageUrl || "",
+          pageTitle: tab.title || config.pageTitle || "",
+        };
+      }
+    }
+    return {
+      tone: "bad",
+      label: "检测异常",
+      detail: error.message || "页面状态检测失败。",
+      profile: captureProfileSummary(profile),
+      pageUrl: tab.url || config.pageUrl || "",
+      pageTitle: tab.title || config.pageTitle || "",
+    };
+  }
+}
+
+async function runScheduledCaptureLabExecutor(config) {
+  if (!config?.enabled) {
+    return { ok: true, skipped: true, reason: "disabled" };
+  }
+  const profile = captureProfile(config.profileId);
   const tab = await findCaptureLabTab(config);
   if (!tab?.id) {
     await uploadCaptureLabFailure(
       config,
       "capture_lab_no_tab",
-      "没有找到已打开的千川推广详情页"
+      `没有找到已打开的${profile.label}`
     );
-    return null;
+    return { ok: false, error: `没有找到已打开的${profile.label}` };
   }
 
   try {
-    const response = await sendTabMessage(tab.id, {
+    const response = await sendCaptureLabMessage(tab, {
       type: "CAPTURE_LAB_RUN_SCHEDULED",
       payload: {
+        executorInstanceId: config.id,
+        profileId: config.profileId || DEFAULT_CAPTURE_PROFILE_ID,
+        roomName: config.roomName || "",
+        accountName: config.accountName || "",
         intervalMs: config.intervalMs,
+        scheduleMode: config.scheduleMode,
+        scheduleMinute: config.scheduleMinute,
         tabs: config.tabs || ["live_room", "video"],
       },
-    });
+    }, config);
     if (!response?.ok) {
+      const errorMessage = captureLabResponseError(
+        response,
+        `${profile.label}采集脚本执行失败`
+      );
       await uploadCaptureLabFailure(
         {
           ...config,
@@ -323,10 +1186,17 @@ async function runScheduledCaptureLab() {
           pageTitle: tab.title || config.pageTitle,
         },
         "capture_lab_tab_failed",
-        response?.error || "千川页面采集脚本执行失败"
+        errorMessage
       );
+      return { ok: false, error: errorMessage };
     }
-    return response;
+    if (!captureLabResponseSucceeded(response)) {
+      return {
+        ok: false,
+        error: captureLabResponseError(response, `${profile.label}采集结果为空`),
+      };
+    }
+    return { ok: true, response };
   } catch (error) {
     await uploadCaptureLabFailure(
       {
@@ -335,70 +1205,302 @@ async function runScheduledCaptureLab() {
         pageTitle: tab.title || config.pageTitle,
       },
       "capture_lab_tab_unreachable",
-      error.message || "千川页面采集脚本未响应"
+      error.message || `${profile.label}采集脚本未响应`
     );
-    return null;
+    return { ok: false, error: error.message || `${profile.label}采集脚本未响应` };
   }
+}
+
+async function runCaptureLabExecutorOnce(input = {}) {
+  if (!input.instanceId) {
+    throw new Error("缺少执行器实例 ID，无法执行采集。");
+  }
+  const executors = await getCaptureLabExecutors();
+  const config = executors.find((executor) => executor.id === input.instanceId);
+  if (!config) {
+    throw new Error("没有找到这个执行器实例。");
+  }
+  const profile = captureProfile(config.profileId);
+  const tab = await findCaptureLabTab(config);
+  if (!tab?.id) {
+    return { ok: false, error: `没有找到已打开的${profile.label}` };
+  }
+
+  try {
+    const response = await sendCaptureLabMessage(tab, {
+      type: "CAPTURE_LAB_RUN_ONCE",
+      payload: {
+        executorInstanceId: config.id,
+        profileId: config.profileId || DEFAULT_CAPTURE_PROFILE_ID,
+        roomName: config.roomName || "",
+        accountName: config.accountName || "",
+        intervalMs: config.intervalMs,
+        scheduleMode: config.scheduleMode,
+        scheduleMinute: config.scheduleMinute,
+        tabs: config.tabs || ["live_room", "video"],
+      },
+    }, config);
+    const ok = captureLabResponseSucceeded(response);
+    const errorMessage = captureLabResponseError(
+      response,
+      `${profile.label}采集脚本执行失败`
+    );
+    const finishedAt = new Date().toISOString();
+    await saveCaptureLabExecutors(
+      executors.map((executor) =>
+        executor.id === config.id
+          ? normalizeCaptureLabExecutor({
+              ...executor,
+              lastRunAt: finishedAt,
+              lastStatus: ok ? "succeeded" : "failed",
+              lastError: ok ? "" : errorMessage,
+              updatedAt: finishedAt,
+            })
+          : executor
+      )
+    );
+    if (!ok) {
+      return { ok: false, error: errorMessage };
+    }
+    return { ok: true, response };
+  } catch (error) {
+    const finishedAt = new Date().toISOString();
+    await saveCaptureLabExecutors(
+      executors.map((executor) =>
+        executor.id === config.id
+          ? normalizeCaptureLabExecutor({
+              ...executor,
+              lastRunAt: finishedAt,
+              lastStatus: "failed",
+              lastError: error.message || `${profile.label}采集脚本未响应`,
+              updatedAt: finishedAt,
+            })
+          : executor
+      )
+    );
+    return { ok: false, error: error.message || `${profile.label}采集脚本未响应` };
+  }
+}
+
+async function runScheduledCaptureLab() {
+  const nowMs = Date.now();
+  const executors = await getCaptureLabExecutors();
+  const dueExecutors = executors.filter((executor) => {
+    if (!executor.enabled) return false;
+    const nextRunMs = new Date(executor.nextRunAt).getTime();
+    return !Number.isFinite(nextRunMs) || nextRunMs <= nowMs + 5000;
+  });
+
+  if (!dueExecutors.length) {
+    await createCaptureLabAlarm(executors, { clearExisting: true });
+    return [];
+  }
+
+  const results = [];
+  for (const executor of dueExecutors) {
+    const result = await runScheduledCaptureLabExecutor(executor);
+    results.push({ executorId: executor.id, ...result });
+  }
+
+  const finishedAt = new Date().toISOString();
+  const resultById = new Map(results.map((result) => [result.executorId, result]));
+  const updatedExecutors = executors.map((executor) => {
+    const result = resultById.get(executor.id);
+    if (!result) return executor;
+    return normalizeCaptureLabExecutor({
+      ...executor,
+      nextRunAt: new Date(
+        nextScheduledCaptureTime(executor.scheduleMode, Date.now())
+      ).toISOString(),
+      lastRunAt: finishedAt,
+      lastStatus: result.ok ? "succeeded" : "failed",
+      lastError: result.ok ? "" : result.error || "定时采集失败",
+      updatedAt: finishedAt,
+    });
+  });
+  await createCaptureLabAlarm(updatedExecutors, { clearExisting: true });
+  return results;
+}
+
+function captureLabExecutorMatchesPage(executor, profile, pageUrl) {
+  return (
+    executor.profileId === profile.id &&
+    (profile.sameTargetUrl(executor.pageUrl, pageUrl) ||
+      executor.pageUrl === pageUrl)
+  );
+}
+
+function nextCaptureLabRunAt(enabled, scheduleMode, existing = null) {
+  if (!enabled) return null;
+  const currentNextRun = new Date(existing?.nextRunAt).getTime();
+  if (
+    existing?.enabled &&
+    existing.scheduleMode === scheduleMode &&
+    Number.isFinite(currentNextRun) &&
+    currentNextRun >= Date.now() - 5000
+  ) {
+    return existing.nextRunAt;
+  }
+  return new Date(
+    nextScheduledCaptureTime(scheduleMode, Date.now(), { allowNow: true })
+  ).toISOString();
+}
+
+async function upsertCaptureLabExecutor(
+  input = {},
+  { defaultEnabled = false, forceEnabled = null } = {}
+) {
+  requireAlarmApi();
+  const tab = await activeTab();
+  const profileId = input.profileId || DEFAULT_CAPTURE_PROFILE_ID;
+  const profile = captureProfile(profileId);
+  const pageUrl = input.pageUrl || tab?.url || "";
+  if (!isSupportedCaptureUrl(pageUrl, profile.id)) {
+    throw new Error(`请先打开${profile.label}，再注册执行器。`);
+  }
+  const tabMatchesPage =
+    tab?.url &&
+    (profile.sameTargetUrl(tab.url, pageUrl) || tab.url === pageUrl);
+  const intervalMs = DEFAULT_CAPTURE_LAB_INTERVAL_MS;
+  const scheduleMode = normalizeCaptureScheduleMode(
+    input.scheduleMode,
+    normalizeCaptureScheduleMinute(input.scheduleMinute) === 30
+      ? "half_hourly"
+      : "hourly"
+  );
+  const scheduleMinute = scheduleMode === "half_hourly" ? 30 : 0;
+  const executors = await getCaptureLabExecutors();
+  const matchesCurrentTarget = (executor) =>
+    captureLabExecutorMatchesPage(executor, profile, pageUrl);
+  const existingIndex = input.instanceId
+    ? executors.findIndex((executor) => executor.id === input.instanceId)
+    : executors.findIndex(matchesCurrentTarget);
+  const now = new Date().toISOString();
+  const existing = existingIndex >= 0 ? executors[existingIndex] : null;
+  const enabled =
+    forceEnabled === null ? (existing ? existing.enabled : defaultEnabled) : forceEnabled;
+  const config = normalizeCaptureLabExecutor({
+    ...existing,
+    id: existing?.id || input.instanceId || createCaptureLabExecutorId(),
+    name:
+      input.name ||
+      existing?.name ||
+      input.pageTitle ||
+      tab?.title ||
+      profile.label,
+    enabled,
+    profileId: profile.id,
+    profileLabel: profile.label,
+    intervalMs,
+    scheduleMode,
+    scheduleMinute,
+    tabs: input.tabs || profile.defaultTabs,
+    pageUrl,
+    pageTitle: input.pageTitle || (tabMatchesPage ? tab?.title : existing?.pageTitle) || "",
+    tabId: tabMatchesPage ? tab?.id || null : existing?.tabId || null,
+    windowId: tabMatchesPage ? tab?.windowId || null : existing?.windowId || null,
+    roomName: input.roomName || existing?.roomName || "",
+    accountName: input.accountName || existing?.accountName || "",
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+    nextRunAt: nextCaptureLabRunAt(enabled, scheduleMode, existing),
+    lastError: enabled ? "" : existing?.lastError || "",
+  });
+  const nextExecutors = [
+    ...executors.filter(
+      (executor, index) =>
+        index !== existingIndex &&
+        executor.id !== input.instanceId &&
+        !matchesCurrentTarget(executor)
+    ),
+    config,
+  ];
+  await createCaptureLabAlarm(nextExecutors, { clearExisting: true });
+  return {
+    active: config,
+    executors: await getCaptureLabExecutors(),
+  };
+}
+
+async function registerCaptureLabExecutor(input = {}) {
+  return upsertCaptureLabExecutor(input, { defaultEnabled: false });
 }
 
 async function startCaptureLabSchedule(input = {}) {
-  const alarms = requireAlarmApi();
-  const tab = await activeTab();
-  const pageUrl = input.pageUrl || tab?.url || "";
-  if (!isQianchuanCaptureUrl(pageUrl)) {
-    throw new Error("请先打开千川推广详情页，再启动定时实验。");
-  }
-  const intervalMs = Math.max(
-    60 * 1000,
-    Number(input.intervalMs || DEFAULT_CAPTURE_LAB_INTERVAL_MS)
-  );
-  const delayMs = nextAlignedCaptureDelay(intervalMs);
-  const nextRunAt = new Date(Date.now() + delayMs).toISOString();
-  const config = {
-    enabled: true,
-    intervalMs,
-    tabs: input.tabs || ["live_room", "video"],
-    pageUrl,
-    pageTitle: input.pageTitle || tab?.title || "",
-    nextRunAt,
-    updatedAt: new Date().toISOString(),
-  };
-  await saveCaptureLabConfig(config);
-  await alarms.clear(CAPTURE_LAB_ALARM_NAME);
-  alarms.create(CAPTURE_LAB_ALARM_NAME, {
-    when: Date.now() + delayMs,
-    periodInMinutes: intervalMs / 60000,
-  });
-  return config;
+  return upsertCaptureLabExecutor(input, { forceEnabled: true });
 }
 
-async function stopCaptureLabSchedule() {
-  await alarmApi()?.clear?.(CAPTURE_LAB_ALARM_NAME);
-  await clearCaptureLabConfig();
-  return { enabled: false };
+async function toggleCaptureLabSchedule(input = {}) {
+  requireAlarmApi();
+  if (!input.instanceId) {
+    throw new Error("缺少执行器实例 ID，无法切换定时状态。");
+  }
+  const executors = await getCaptureLabExecutors();
+  const enabled = input.enabled !== false;
+  let active = null;
+  const nextExecutors = executors.map((executor) => {
+    if (executor.id !== input.instanceId) return executor;
+    const scheduleMode = normalizeCaptureScheduleMode(
+      input.scheduleMode || executor.scheduleMode,
+      normalizeCaptureScheduleMinute(input.scheduleMinute, executor.scheduleMinute) === 30
+        ? "half_hourly"
+        : executor.scheduleMode
+    );
+    active = normalizeCaptureLabExecutor({
+      ...executor,
+      enabled,
+      scheduleMode,
+      scheduleMinute: scheduleMode === "half_hourly" ? 30 : 0,
+      tabs: input.tabs || executor.tabs,
+      updatedAt: new Date().toISOString(),
+      nextRunAt: nextCaptureLabRunAt(enabled, scheduleMode),
+      lastError: enabled ? "" : executor.lastError || "",
+    });
+    return active;
+  });
+  if (!active) {
+    throw new Error("没有找到当前页已注册的执行器。");
+  }
+  await createCaptureLabAlarm(nextExecutors, { clearExisting: true });
+  return {
+    active,
+    executors: await getCaptureLabExecutors(),
+  };
+}
+
+async function stopCaptureLabSchedule(input = {}) {
+  const executors = await getCaptureLabExecutors();
+  const nextExecutors = input.instanceId
+    ? executors.filter((executor) => executor.id !== input.instanceId)
+    : [];
+  const savedExecutors = await createCaptureLabAlarm(nextExecutors, { clearExisting: true });
+  return {
+    enabled: savedExecutors.some((executor) => executor.enabled),
+    executors: savedExecutors,
+  };
 }
 
 async function restoreCaptureLabAlarm() {
-  const alarms = alarmApi();
-  if (!alarms?.create) return null;
-  const config = await getCaptureLabConfig();
-  if (!config?.enabled) return null;
-  const intervalMs = Math.max(
-    60 * 1000,
-    Number(config.intervalMs || DEFAULT_CAPTURE_LAB_INTERVAL_MS)
-  );
-  const delayMs = nextAlignedCaptureDelay(intervalMs);
-  alarms.create(CAPTURE_LAB_ALARM_NAME, {
-    when: Date.now() + delayMs,
-    periodInMinutes: intervalMs / 60000,
-  });
-  return config;
+  return ensureCaptureLabAlarm();
+}
+
+async function captureLabExecutorsWithPageState(executors = []) {
+  const states = [];
+  for (const executor of executors) {
+    states.push({
+      ...executor,
+      pageState: await getCaptureLabPageState(executor),
+    });
+  }
+  return states;
 }
 
 alarmApi()?.onAlarm?.addListener((alarm) => {
   if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
   runScheduledCaptureLab().catch(() => {});
 });
+
+ensureCaptureLabAlarm().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
@@ -411,11 +1513,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === "EXECUTOR_STATUS") {
+      const captureLabExecutors = await ensureCaptureLabAlarm();
+      const captureLabExecutorStates = await captureLabExecutorsWithPageState(
+        captureLabExecutors
+      );
+      const captureLabSchedule =
+        captureLabExecutorStates.find((executor) => executor.enabled) ||
+        captureLabExecutorStates[0] ||
+        null;
       sendResponse({
         ok: true,
         executor: await getExecutor(),
         baseUrl: await getBaseUrl(),
-        captureLabSchedule: await getCaptureLabConfig(),
+        captureProfiles: Object.values(CAPTURE_PAGE_PROFILES).map(captureProfileSummary),
+        captureLabExecutors: captureLabExecutorStates,
+        captureLabSchedule,
+        captureLabPageState: captureLabSchedule?.pageState || null,
+      });
+      return;
+    }
+
+    if (message.type === "WORKBENCH_SETTINGS_SAVE") {
+      sendResponse({
+        ok: true,
+        data: await saveWorkbenchSettings(message.payload || {}),
       });
       return;
     }
@@ -451,6 +1572,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === "FORMAL_CAPTURE_UPLOAD") {
+      sendResponse({
+        ok: true,
+        data: await uploadFormalCapture(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "CAPTURE_SCREENSHOT_DOWNLOAD") {
+      sendResponse({
+        ok: true,
+        data: await captureScreenshotToLocal(sender, message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "CAPTURE_LAB_REGISTER") {
+      sendResponse({
+        ok: true,
+        data: await registerCaptureLabExecutor(message.payload || {}),
+      });
+      return;
+    }
+
     if (message.type === "CAPTURE_LAB_START") {
       sendResponse({
         ok: true,
@@ -459,8 +1604,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === "CAPTURE_LAB_TOGGLE") {
+      sendResponse({
+        ok: true,
+        data: await toggleCaptureLabSchedule(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "CAPTURE_LAB_RUN_EXECUTOR_ONCE") {
+      sendResponse({
+        ok: true,
+        data: await runCaptureLabExecutorOnce(message.payload || {}),
+      });
+      return;
+    }
+
     if (message.type === "CAPTURE_LAB_STOP") {
-      sendResponse({ ok: true, data: await stopCaptureLabSchedule() });
+      sendResponse({
+        ok: true,
+        data: await stopCaptureLabSchedule(message.payload || {}),
+      });
       return;
     }
 

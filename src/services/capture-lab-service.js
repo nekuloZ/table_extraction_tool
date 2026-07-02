@@ -119,7 +119,7 @@ function createCaptureLabService({ repository }) {
         input.status ||
           (tabs.length && tabs.every((tab) => tabRecordCount(tab) > 0)
             ? "succeeded"
-            : "failed")
+          : "failed")
       );
       const summary = buildSummary({ tabs, status, durationMs });
       const row = await repository.createRun({
