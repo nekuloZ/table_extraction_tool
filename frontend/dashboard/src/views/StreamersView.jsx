@@ -1235,19 +1235,19 @@ function StreamersTable({
   return (
     <div className="overflow-hidden rounded-xl border border-ed-border bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="min-w-[1120px] w-full text-left text-sm">
+        <table className="min-w-[980px] w-full text-left text-sm">
           <thead className="bg-ed-surface-soft text-xs text-ed-muted">
             <tr>
               <th className="w-10 px-3 py-2 font-medium">选</th>
               <th className="px-3 py-2 font-medium">主播</th>
               <th className="w-44 px-3 py-2 font-medium">合作状态</th>
-              <th className="px-3 py-2 font-medium">可排班直播间</th>
+              <th className="w-52 px-3 py-2 font-medium">可排班直播间</th>
               <th className="w-28 px-3 py-2 font-medium">合作开始</th>
               <th className="w-28 px-3 py-2 font-medium">试播日期</th>
               <th className="w-36 whitespace-nowrap px-3 py-2 font-medium">
                 录用状态
               </th>
-              <th className="w-56 px-3 py-2 font-medium">操作</th>
+              <th className="w-32 px-3 py-2 font-medium">操作</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ed-border">
@@ -1356,12 +1356,12 @@ function StreamerTableRow({
           />
         </td>
         <td className="px-3 py-2 align-top">
-          <QuickRoomButtons
+          <CompactRoomSelect
             rooms={rooms}
             selectedRooms={quickRoomNames}
             saving={saving}
             onToggle={handleQuickRoomToggle}
-            compact
+            label={`${streamer.name} 可排班直播间`}
           />
         </td>
         <td className="whitespace-nowrap px-3 py-2 align-top font-medium text-ed-ink">
@@ -1667,6 +1667,55 @@ function QuickRoomButtons({ rooms, selectedRooms, saving, onToggle, compact = fa
         <span className="text-sm text-ed-muted">暂无直播间</span>
       )}
     </div>
+  );
+}
+
+function roomSelectionSummary(rooms, selectedRooms) {
+  if (!selectedRooms.length) return "未选择";
+  if (rooms.length && selectedRooms.length === rooms.length) {
+    return `全部 ${selectedRooms.length} 个`;
+  }
+  if (selectedRooms.length === 1) return selectedRooms[0];
+  return `${selectedRooms[0]} +${selectedRooms.length - 1}`;
+}
+
+function CompactRoomSelect({ rooms, selectedRooms, saving, onToggle, label }) {
+  const summary = roomSelectionSummary(rooms, selectedRooms);
+
+  return (
+    <label className="block max-w-52">
+      <span className="sr-only">{label}</span>
+      <select
+        value=""
+        onChange={(event) => {
+          if (event.target.value) onToggle(event.target.value);
+        }}
+        disabled={saving || !rooms.length}
+        title={selectedRooms.join("、") || "暂无直播间"}
+        aria-label={label}
+        className="h-8 w-full rounded-lg border border-ed-border bg-white px-2 text-xs font-medium text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10 disabled:cursor-not-allowed disabled:bg-ed-surface-soft disabled:text-ed-muted"
+      >
+        <option value="">{summary}</option>
+        {rooms.map((room) => {
+          const selected = selectedRooms.includes(room.name);
+          const lastSelectedRoom = selected && selectedRooms.length === 1;
+          const action = lastSelectedRoom
+            ? "保留"
+            : selected
+              ? "移出"
+              : "加入";
+          return (
+            <option
+              key={room.slotIndex}
+              value={room.name}
+              disabled={lastSelectedRoom}
+            >
+              {action}：{room.name}
+            </option>
+          );
+        })}
+      </select>
+    </label>
   );
 }
 

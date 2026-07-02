@@ -79,6 +79,11 @@ test("主播管理列表支持行内快速调整", () => {
   assert.match(view, /savedStreamerPayload/);
   assert.match(view, /aria-pressed/);
   assert.match(view, /至少保留一个直播间/);
+  assert.match(view, /CompactRoomSelect/);
+  assert.match(view, /roomSelectionSummary/);
+  assert.match(view, /保留/);
+  assert.match(view, /移出/);
+  assert.match(view, /加入/);
   assert.match(view, /更多字段/);
 });
 
