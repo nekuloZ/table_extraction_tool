@@ -88,6 +88,17 @@ const MIGRATIONS = [
       id BIGSERIAL PRIMARY KEY,
       name TEXT NOT NULL,
       room_names JSONB NOT NULL DEFAULT '[]'::jsonb,
+      cooperation_status TEXT NOT NULL DEFAULT 'full_time'
+        CHECK (
+          cooperation_status IN (
+            'trialing', 'full_time', 'part_time',
+            'trial_converted_full_time', 'trial_converted_part_time',
+            'trial_abandoned'
+          )
+        ),
+      started_on DATE,
+      trial_started_on DATE,
+      notes TEXT NOT NULL DEFAULT '',
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -97,6 +108,46 @@ const MIGRATIONS = [
     ALTER TABLE schedule_streamers
       ADD COLUMN IF NOT EXISTS room_names JSONB
       NOT NULL DEFAULT '[]'::jsonb
+  `,
+  `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS cooperation_status TEXT
+      NOT NULL DEFAULT 'full_time'
+  `,
+  `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS started_on DATE
+  `,
+  `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS trial_started_on DATE
+  `,
+  `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS notes TEXT
+      NOT NULL DEFAULT ''
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'schedule_streamers'::regclass
+          AND conname = 'schedule_streamers_cooperation_status_check'
+      ) THEN
+        ALTER TABLE schedule_streamers
+          ADD CONSTRAINT schedule_streamers_cooperation_status_check
+          CHECK (
+            cooperation_status IN (
+              'trialing', 'full_time', 'part_time',
+              'trial_converted_full_time', 'trial_converted_part_time',
+              'trial_abandoned'
+            )
+          );
+      END IF;
+    END
+    $migration$
   `,
   `
     CREATE UNIQUE INDEX IF NOT EXISTS schedule_streamers_name_lower_uidx

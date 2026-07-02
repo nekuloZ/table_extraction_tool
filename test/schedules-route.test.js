@@ -77,7 +77,18 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
   const calls = [];
   const service = {
     async listStreamers() {
-      return [{ id: 1, name: "曾广钰", roomNames: ["直播间 1"], isActive: true }];
+      return [
+        {
+          id: 1,
+          name: "曾广钰",
+          roomNames: ["直播间 1"],
+          cooperationStatus: "trialing",
+          startedOn: "",
+          trialStartedOn: "2026-06-20",
+          notes: "",
+          isActive: true,
+        },
+      ];
     },
     async createStreamer(input) {
       calls.push(["create-streamer", input]);
@@ -104,11 +115,23 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
   await request(app).get("/api/schedules/streamers").expect(200);
   await request(app)
     .post("/api/schedules/streamers")
-    .send({ name: "卢家博", roomNames: ["直播间 1"] })
+    .send({
+      name: "卢家博",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "trial_converted_part_time",
+      startedOn: "2026-06-25",
+      trialStartedOn: "2026-06-20",
+      notes: "周末兼职",
+    })
     .expect(201);
   await request(app)
     .put("/api/schedules/streamers/1")
-    .send({ name: "曾广钰", roomNames: ["直播间 1"], isActive: false })
+    .send({
+      name: "曾广钰",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "trial_abandoned",
+      isActive: false,
+    })
     .expect(200);
   await request(app).delete("/api/schedules/streamers/2").expect(200);
   await request(app)
@@ -118,6 +141,27 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     .expect(({ body }) => assert.equal(body.data.count, 3));
 
   assert.equal(calls.at(-1)[0], "copy-day");
+  assert.deepEqual(calls[0], [
+    "create-streamer",
+    {
+      name: "卢家博",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "trial_converted_part_time",
+      startedOn: "2026-06-25",
+      trialStartedOn: "2026-06-20",
+      notes: "周末兼职",
+    },
+  ]);
+  assert.deepEqual(calls[1], [
+    "update-streamer",
+    "1",
+    {
+      name: "曾广钰",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "trial_abandoned",
+      isActive: false,
+    },
+  ]);
 });
 
 test("排班 API 支持按周和直播间读取", async () => {

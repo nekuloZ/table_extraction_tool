@@ -100,9 +100,11 @@ function createScheduleRepository(pool) {
     async listStreamers() {
       const result = await pool.query(
         `
-          SELECT id, name, room_names, is_active
+          SELECT
+            id, name, room_names, cooperation_status,
+            started_on, trial_started_on, notes, is_active
           FROM schedule_streamers
-          ORDER BY is_active DESC, name, id
+          ORDER BY is_active DESC, cooperation_status, name, id
         `
       );
       return result.rows;
@@ -111,7 +113,9 @@ function createScheduleRepository(pool) {
     async getStreamer(id) {
       const result = await pool.query(
         `
-          SELECT id, name, room_names, is_active
+          SELECT
+            id, name, room_names, cooperation_status,
+            started_on, trial_started_on, notes, is_active
           FROM schedule_streamers
           WHERE id = $1
           LIMIT 1
@@ -124,7 +128,9 @@ function createScheduleRepository(pool) {
     async findStreamerByName(name) {
       const result = await pool.query(
         `
-          SELECT id, name, room_names, is_active
+          SELECT
+            id, name, room_names, cooperation_status,
+            started_on, trial_started_on, notes, is_active
           FROM schedule_streamers
           WHERE LOWER(name) = LOWER($1)
           LIMIT 1
@@ -138,7 +144,9 @@ function createScheduleRepository(pool) {
       if (!names.length) return [];
       const result = await pool.query(
         `
-          SELECT id, name, room_names, is_active
+          SELECT
+            id, name, room_names, cooperation_status,
+            started_on, trial_started_on, notes, is_active
           FROM schedule_streamers
           WHERE LOWER(name) = ANY($1::text[])
         `,
@@ -150,11 +158,24 @@ function createScheduleRepository(pool) {
     async createStreamer(streamer) {
       const result = await pool.query(
         `
-          INSERT INTO schedule_streamers (name, room_names, is_active)
-          VALUES ($1, $2, $3)
-          RETURNING id, name, room_names, is_active
+          INSERT INTO schedule_streamers (
+            name, room_names, cooperation_status,
+            started_on, trial_started_on, notes, is_active
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7)
+          RETURNING
+            id, name, room_names, cooperation_status,
+            started_on, trial_started_on, notes, is_active
         `,
-        [streamer.name, JSON.stringify(streamer.roomNames || []), streamer.isActive]
+        [
+          streamer.name,
+          JSON.stringify(streamer.roomNames || []),
+          streamer.cooperationStatus,
+          streamer.startedOn || null,
+          streamer.trialStartedOn || null,
+          streamer.notes || "",
+          streamer.isActive,
+        ]
       );
       return result.rows[0];
     },
@@ -200,14 +221,24 @@ function createScheduleRepository(pool) {
             SET
               name = $1,
               room_names = $2,
-              is_active = $3,
+              cooperation_status = $3,
+              started_on = $4,
+              trial_started_on = $5,
+              notes = $6,
+              is_active = $7,
               updated_at = NOW()
-            WHERE id = $4
-            RETURNING id, name, room_names, is_active
+            WHERE id = $8
+            RETURNING
+              id, name, room_names, cooperation_status,
+              started_on, trial_started_on, notes, is_active
           `,
           [
             streamer.name,
             JSON.stringify(streamer.roomNames || []),
+            streamer.cooperationStatus,
+            streamer.startedOn || null,
+            streamer.trialStartedOn || null,
+            streamer.notes || "",
             streamer.isActive,
             id,
           ]

@@ -10,15 +10,22 @@ import DateRangeFilter, {
 } from "@/comparison/components/DateRangeFilter";
 import HostDetailView from "@/comparison/views/HostDetailView";
 import { streamerRoomNames } from "@/lib/streamers";
+import { isAbandonedStreamer, streamerStatusLabel } from "@/lib/streamer-status";
 
 function streamerOptionRooms(streamer) {
   return streamerRoomNames(streamer).join("、") || "未绑定直播间";
 }
 
+function streamerOptionMeta(streamer) {
+  return `${streamerOptionRooms(streamer)} · ${streamerStatusLabel(
+    streamer.cooperationStatus
+  )}`;
+}
+
 function matchesStreamerQuery(streamer, query) {
   const keyword = query.trim().toLowerCase();
   if (!keyword) return true;
-  return `${streamer.name} ${streamerOptionRooms(streamer)}`
+  return `${streamer.name} ${streamerOptionMeta(streamer)}`
     .toLowerCase()
     .includes(keyword);
 }
@@ -187,14 +194,14 @@ export function StreamerDetailView() {
                       className="block truncate text-[11px] text-ed-muted"
                       title={
                         currentStreamer
-                          ? streamerOptionRooms(currentStreamer)
+                          ? streamerOptionMeta(currentStreamer)
                           : switcherLoading
                             ? "主播列表加载中"
                             : "当前页面主播"
                       }
                     >
                       {currentStreamer
-                        ? streamerOptionRooms(currentStreamer)
+                        ? streamerOptionMeta(currentStreamer)
                         : switcherLoading
                           ? "主播列表加载中"
                           : "当前页面主播"}
@@ -231,7 +238,7 @@ export function StreamerDetailView() {
                       ) : filteredStreamers.length > 0 ? (
                         filteredStreamers.map((streamer) => {
                           const selected = streamer.name === hostName;
-                          const rooms = streamerOptionRooms(streamer);
+                          const meta = streamerOptionMeta(streamer);
                           return (
                             <button
                               key={streamer.id || streamer.name}
@@ -248,14 +255,18 @@ export function StreamerDetailView() {
                                   <span className="truncate font-semibold">
                                     {streamer.name}
                                   </span>
-                                  {!streamer.isActive ? (
+                                  {isAbandonedStreamer(streamer) ? (
+                                    <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700">
+                                      试播后放弃
+                                    </span>
+                                  ) : !streamer.isActive ? (
                                     <span className="shrink-0 rounded-full bg-ed-border px-1.5 py-0.5 text-[11px] font-medium text-ed-muted">
                                       已停用
                                     </span>
                                   ) : null}
                                 </span>
-                                <span className="block truncate text-xs text-ed-muted" title={rooms}>
-                                  {rooms}
+                                <span className="block truncate text-xs text-ed-muted" title={meta}>
+                                  {meta}
                                 </span>
                               </span>
                               {selected ? (

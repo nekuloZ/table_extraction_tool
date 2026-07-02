@@ -392,7 +392,18 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
   const calls = [];
   const repository = {
     async listStreamers() {
-      return [{ id: 1, name: "曾广钰", room_names: ["直播间 1"], is_active: true }];
+      return [
+        {
+          id: 1,
+          name: "曾广钰",
+          room_names: ["直播间 1"],
+          cooperation_status: "full_time",
+          started_on: "2026-06-01",
+          trial_started_on: null,
+          notes: "主力",
+          is_active: true,
+        },
+      ];
     },
     async findStreamerByName(name) {
       return name === "重复主播"
@@ -405,6 +416,10 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
         id: 2,
         name: streamer.name,
         room_names: streamer.roomNames,
+        cooperation_status: streamer.cooperationStatus,
+        started_on: streamer.startedOn || null,
+        trial_started_on: streamer.trialStartedOn || null,
+        notes: streamer.notes,
         is_active: streamer.isActive,
       };
     },
@@ -413,6 +428,10 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
         id: Number(id),
         name: "曾广钰",
         room_names: ["直播间 1"],
+        cooperation_status: "full_time",
+        started_on: "2026-06-01",
+        trial_started_on: null,
+        notes: "主力",
         is_active: true,
       };
     },
@@ -422,6 +441,10 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
         id: Number(id),
         name: streamer.name,
         room_names: streamer.roomNames,
+        cooperation_status: streamer.cooperationStatus,
+        started_on: streamer.startedOn || null,
+        trial_started_on: streamer.trialStartedOn || null,
+        notes: streamer.notes,
         is_active: streamer.isActive,
       };
     },
@@ -436,19 +459,68 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
   const service = createScheduleService({ repository });
 
   assert.deepEqual(await service.listStreamers(), [
-    { id: 1, name: "曾广钰", roomNames: ["直播间 1"], isActive: true },
+    {
+      id: 1,
+      name: "曾广钰",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "full_time",
+      startedOn: "2026-06-01",
+      trialStartedOn: "",
+      notes: "主力",
+      isActive: true,
+    },
   ]);
   assert.deepEqual(
     await service.createStreamer({ name: "卢家博", roomNames: ["直播间 2"] }),
-    { id: 2, name: "卢家博", roomNames: ["直播间 2"], isActive: true }
+    {
+      id: 2,
+      name: "卢家博",
+      roomNames: ["直播间 2"],
+      cooperationStatus: "full_time",
+      startedOn: "",
+      trialStartedOn: "",
+      notes: "",
+      isActive: true,
+    }
+  );
+  assert.deepEqual(
+    await service.createStreamer({
+      name: "试播放弃",
+      roomNames: ["直播间 2"],
+      cooperationStatus: "trial_abandoned",
+      isActive: true,
+    }),
+    {
+      id: 2,
+      name: "试播放弃",
+      roomNames: ["直播间 2"],
+      cooperationStatus: "trial_abandoned",
+      startedOn: "",
+      trialStartedOn: "",
+      notes: "",
+      isActive: false,
+    }
   );
   assert.deepEqual(
     await service.updateStreamer(1, {
       name: "曾广钰（主号）",
       roomNames: ["直播间 1"],
+      cooperationStatus: "trial_converted_full_time",
+      startedOn: "2026-06-10",
+      trialStartedOn: "2026-06-01",
+      notes: "试播通过",
       isActive: false,
     }),
-    { id: 1, name: "曾广钰（主号）", roomNames: ["直播间 1"], isActive: false }
+    {
+      id: 1,
+      name: "曾广钰（主号）",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "trial_converted_full_time",
+      startedOn: "2026-06-10",
+      trialStartedOn: "2026-06-01",
+      notes: "试播通过",
+      isActive: false,
+    }
   );
   await assert.rejects(service.removeStreamer(1), /请停用而不是删除/);
   assert.deepEqual(await service.removeStreamer(2), { id: 2 });

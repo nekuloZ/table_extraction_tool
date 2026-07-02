@@ -12,6 +12,15 @@ function scheduleError(message, status = 400) {
   return error;
 }
 
+const STREAMER_COOPERATION_STATUSES = new Set([
+  "trialing",
+  "full_time",
+  "part_time",
+  "trial_converted_full_time",
+  "trial_converted_part_time",
+  "trial_abandoned",
+]);
+
 function normalizeDate(value) {
   const text = String(value || "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
@@ -22,6 +31,15 @@ function normalizeDate(value) {
     throw scheduleError("排班日期无效");
   }
   return text;
+}
+
+function normalizeOptionalDate(value, fieldName) {
+  if (value === undefined || value === null || value === "") return "";
+  try {
+    return normalizeDate(value);
+  } catch {
+    throw scheduleError(`${fieldName}格式应为 YYYY-MM-DD`);
+  }
 }
 
 function normalizeMinute(value, name, maximum = 1440) {
@@ -196,10 +214,20 @@ function normalizeRoomNames(value) {
 }
 
 function serializeStreamer(row) {
+  const cooperationStatus =
+    row.cooperation_status || row.cooperationStatus || "full_time";
   return {
     id: Number(row.id),
     name: String(row.name || ""),
     roomNames: normalizeRoomNames(row.room_names || row.roomNames),
+    cooperationStatus: STREAMER_COOPERATION_STATUSES.has(cooperationStatus)
+      ? cooperationStatus
+      : "full_time",
+    startedOn: normalizeBusinessDate(row.started_on || row.startedOn || ""),
+    trialStartedOn: normalizeBusinessDate(
+      row.trial_started_on || row.trialStartedOn || ""
+    ),
+    notes: String(row.notes || ""),
     isActive: Boolean(row.is_active ?? row.isActive),
   };
 }
@@ -210,11 +238,27 @@ function normalizeStreamer(input, { defaultActive = true } = {}) {
   if (name.length > 40) {
     throw scheduleError("主播名称不能超过 40 个字符");
   }
+  const cooperationStatus = String(
+    input?.cooperationStatus || "full_time"
+  ).trim();
+  if (!STREAMER_COOPERATION_STATUSES.has(cooperationStatus)) {
+    throw scheduleError("主播合作状态无效");
+  }
+  const notes = String(input?.notes || "").trim();
+  if (notes.length > 200) {
+    throw scheduleError("主播备注不能超过 200 个字符");
+  }
+  const isAbandoned = cooperationStatus === "trial_abandoned";
   return {
     name,
     roomNames: normalizeRoomNames(input?.roomNames),
-    isActive:
-      input?.isActive === undefined
+    cooperationStatus,
+    startedOn: normalizeOptionalDate(input?.startedOn, "合作开始日期"),
+    trialStartedOn: normalizeOptionalDate(input?.trialStartedOn, "试播日期"),
+    notes,
+    isActive: isAbandoned
+      ? false
+      : input?.isActive === undefined
         ? defaultActive
         : Boolean(input.isActive),
   };
@@ -286,7 +330,10 @@ function createScheduleService({
     if (entry.hostNames.length && repository.findStreamersByNames) {
       const streamers = await repository.findStreamersByNames(entry.hostNames);
       const activeStreamers = streamers.filter(
-        (streamer) => streamer.is_active ?? streamer.isActive
+        (streamer) =>
+          (streamer.is_active ?? streamer.isActive) &&
+          (streamer.cooperation_status ?? streamer.cooperationStatus) !==
+            "trial_abandoned"
       );
       const activeNames = new Set(
         activeStreamers.map((streamer) => String(streamer.name).toLowerCase())
@@ -551,5 +598,6 @@ module.exports = {
   serializeEntry,
   serializeRoom,
   serializeStreamer,
+  STREAMER_COOPERATION_STATUSES,
   validateGroup,
 };
