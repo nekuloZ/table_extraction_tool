@@ -82,7 +82,8 @@ function ShiftCard({
   isSelected,
   onPointerDown,
   onResizePointerDown,
-  onClick,
+  onDoubleClick,
+  onContextMenu,
   ...rest
 }) {
   const { topPercent, heightPercent } = entryLayout(segment);
@@ -102,9 +103,9 @@ function ShiftCard({
       {...rest}
       className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden cursor-pointer transition-colors select-none shadow-sm ${
         isSelected
-          ? "bg-ed-accent/25 border-ed-accent ring-1 ring-ed-accent"
+          ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
           : "bg-ed-primary/15 border-ed-primary/35 hover:bg-ed-primary/25"
-      }`}
+      } relative`}
       style={{
         top: `${topPercent}%`,
         height: `${Math.max(heightPercent, 1.8)}%`,
@@ -115,8 +116,20 @@ function ShiftCard({
         metaText ? ` · ${metaText}` : ""
       }`}
       onPointerDown={(e) => onPointerDown(e, segment)}
-      onClick={() => onClick(segment)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu?.(e, segment);
+      }}
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onDoubleClick(segment);
+      }}
     >
+      {isSelected && (
+        <span className="absolute left-0 top-1 bottom-1 w-1 rounded-r bg-ed-accent" />
+      )}
       {segment.isFirstSegment && (
         <div
           data-resize-handle="start"
@@ -134,13 +147,18 @@ function ShiftCard({
         />
       )}
       <div className="text-[11px] font-semibold text-ed-ink truncate">
-        {timeText}
+        {isCompact ? timeText : hostText}
       </div>
       {!isCompact && (
         <div className="text-[10px] font-medium text-ed-ink-soft truncate">
           {segment.continuation && (
             <span className="text-ed-muted">接上日 · </span>
           )}
+          {timeText}
+        </div>
+      )}
+      {isCompact && !segment.continuation && (
+        <div className="text-[10px] leading-tight text-ed-ink-soft truncate">
           {hostText}
         </div>
       )}
@@ -272,6 +290,7 @@ export function TimelineGrid({
   onSelect,
   clipboardTemplate = null,
   onPasteAnchorChange,
+  onSegmentContextMenu,
 }) {
   const gridRef = useRef(null);
   const interactionRef = useRef(null);
@@ -547,6 +566,7 @@ export function TimelineGrid({
       setResizePreviewSynced({
         id: interaction.original.id,
         entry: nextEntry,
+        edge: interaction.edge,
       });
       return;
     }
@@ -599,10 +619,7 @@ export function TimelineGrid({
           }
           onSelect(nextSelected);
         } else {
-          if (selectedIdsRef.current.size > 0) {
-            onSelect(new Set());
-          }
-          onEdit(interaction.segment);
+          onSelect(new Set([interaction.segment.id]));
         }
       } else if (interaction.dragging && dragPreviewRef.current) {
         onMove(
@@ -658,24 +675,22 @@ export function TimelineGrid({
     clearInteraction();
   };
 
-  const dragPlacementById = dragPreview
-    ? new Map(
-        reflowMovedEntries(
-          entries,
-          dragPreview.ids,
-          dragPreview.deltaMinutes,
-          dragPreview.deltaDays
-        ).changedEntries.map((entry) => [String(entry.id), entry])
+  const dragPlan = dragPreview
+    ? reflowMovedEntries(
+        entries,
+        dragPreview.ids,
+        dragPreview.deltaMinutes,
+        dragPreview.deltaDays
       )
     : null;
-  const resizePlacementById = resizePreview
-    ? new Map(
-        reflowResizedEntry(
-          entries,
-          resizePreview.id,
-          resizePreview.entry
-        ).changedEntries.map((entry) => [String(entry.id), entry])
-      )
+  const dragPlacementById = dragPlan
+    ? new Map(dragPlan.changedEntries.map((entry) => [String(entry.id), entry]))
+    : null;
+  const resizePlan = resizePreview
+    ? reflowResizedEntry(entries, resizePreview.id, resizePreview.entry)
+    : null;
+  const resizePlacementById = resizePlan
+    ? new Map(resizePlan.changedEntries.map((entry) => [String(entry.id), entry]))
     : null;
   const pastePlan =
     clipboardTemplate && hoverAnchor
@@ -765,14 +780,44 @@ export function TimelineGrid({
             left.displayStartMinute - right.displayStartMinute
         )[0]
     : null;
+  const resizeGuideSegment = resizePreview
+    ? displayedSegments.find(
+        (segment) => String(segment.id) === String(resizePreview.id)
+      )
+    : null;
+  const dragGuideLabel = dragGuideSegment
+    ? `移动到 ${minuteLabel(dragGuideSegment.displayStartMinute)}-${minuteLabel(
+        dragGuideSegment.displayEndMinute
+      )} · ${formatDuration(
+        dragGuideSegment.displayEndMinute - dragGuideSegment.displayStartMinute
+      )}${
+        dragPlan?.shiftedEntries?.length
+          ? ` · 顺延 ${dragPlan.shiftedEntries.length} 条`
+          : ""
+      }`
+    : "";
+  const resizeGuideLabel = resizeGuideSegment
+    ? `调整到 ${minuteLabel(resizeGuideSegment.displayStartMinute)}-${minuteLabel(
+        resizeGuideSegment.displayEndMinute
+      )} · ${formatDuration(
+        resizeGuideSegment.displayEndMinute -
+          resizeGuideSegment.displayStartMinute
+      )}${
+        resizePlan?.shiftedEntries?.length
+          ? ` · 顺延 ${resizePlan.shiftedEntries.length} 条`
+          : ""
+      }`
+    : "";
 
   return (
     <div
       ref={gridRef}
-      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-auto select-none [touch-action:none]"
+      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-auto overscroll-contain select-none [touch-action:none]"
+      role="region"
+      aria-label="周排班时间轴"
     >
       {/* Header */}
-      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft min-w-[800px]">
+      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft min-w-[960px]">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
         {weekDays.map((date, idx) => (
             <div
@@ -788,7 +833,12 @@ export function TimelineGrid({
       </div>
 
       {/* Timeline body */}
-      <div className="flex-1 relative min-w-[800px]">
+      <div className="flex-1 relative min-w-[960px]">
+        {entries.length === 0 && (
+          <div className="pointer-events-none absolute left-20 right-6 top-10 z-20 rounded-lg border border-dashed border-ed-border bg-ed-surface/85 px-4 py-3 text-sm text-ed-muted shadow-sm">
+            本周暂无排班，双击空白时间点可新增默认 2 小时班次。
+          </div>
+        )}
         <div className="flex h-full min-h-[720px]">
           {/* Hour labels */}
           <div className="w-14 shrink-0 relative border-r border-ed-border bg-ed-surface-soft">
@@ -880,9 +930,18 @@ export function TimelineGrid({
                 <TimeGuideLine
                   minute={dragGuideSegment.displayStartMinute}
                   tone="hover"
-                  label={`移动到 ${minuteLabel(
-                    dragGuideSegment.displayStartMinute
-                  )} · 30 分钟对齐 · 冲突会顺延`}
+                  label={dragGuideLabel}
+                />
+              )}
+              {resizeGuideSegment?.displayDayIndex === dayIndex && (
+                <TimeGuideLine
+                  minute={
+                    resizePreview?.edge === "start"
+                      ? resizeGuideSegment.displayStartMinute
+                      : resizeGuideSegment.displayEndMinute
+                  }
+                  tone="hover"
+                  label={resizeGuideLabel}
                 />
               )}
               {/* Create preview */}
@@ -911,7 +970,10 @@ export function TimelineGrid({
                     isSelected={selectedIds.has(segment.id)}
                     onPointerDown={handleSegmentPointerDown}
                     onResizePointerDown={handleResizePointerDown}
-                    onClick={() => {}}
+                    onDoubleClick={onEdit}
+                    onContextMenu={(event, nextSegment) =>
+                      onSegmentContextMenu?.(event, nextSegment)
+                    }
                   />
                 ))}
             </div>

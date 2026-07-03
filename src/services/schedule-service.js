@@ -62,6 +62,8 @@ const LEGACY_STREAMER_COOPERATION_STATUS_MAP = new Map([
   ["trial_abandoned", "trialing"],
 ]);
 
+const CONTROL_OPERATOR_OPTIONS = ["陈豪", "陈欣怡"];
+
 function normalizeCooperationStatus(value) {
   const status = String(value || "full_time").trim();
   if (STREAMER_COOPERATION_STATUSES.has(status)) return status;
@@ -622,6 +624,10 @@ function createScheduleService({
 
     async listStreamers() {
       return (await repository.listStreamers()).map(serializeStreamer);
+    },
+
+    async listOperators() {
+      return CONTROL_OPERATOR_OPTIONS;
     },
 
     async createStreamer(input) {

@@ -24,6 +24,9 @@ import {
   HelpCircle,
   Send,
   Settings,
+  Copy,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 
 export function ScheduleView() {
@@ -31,6 +34,7 @@ export function ScheduleView() {
   const {
     rooms,
     streamers,
+    operators,
     activeRoom,
     setActiveRoom,
     entries,
@@ -59,10 +63,16 @@ export function ScheduleView() {
   const [larkScheduleChatIdDraft, setLarkScheduleChatIdDraft] =
     useState("");
   const [undoStack, setUndoStack] = useState([]);
+  const [operationFeedback, setOperationFeedback] = useState(null);
+  const [contextMenu, setContextMenu] = useState(null);
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
   const goCurrentWeek = () => setSelectedDate(shanghaiDate());
+
+  const showOperationFeedback = (message, mode = "success") => {
+    setOperationFeedback({ message, mode });
+  };
 
   const handleOpenNew = (preset = null) => {
     if (preset) {
@@ -104,6 +114,11 @@ export function ScheduleView() {
         ...prev,
         { type: "move", before },
       ]);
+      showOperationFeedback(
+        plan.shiftedEntries.length
+          ? `已移动 ${ids.length} 条排班，顺延 ${plan.shiftedEntries.length} 条后续排班。`
+          : `已移动 ${ids.length} 条排班。`
+      );
       refresh();
       setSelectedIds(new Set());
     } catch (err) {
@@ -135,6 +150,11 @@ export function ScheduleView() {
         ...prev,
         { type: "move", before },
       ]);
+      showOperationFeedback(
+        plan.shiftedEntries.length
+          ? `已调整时间，顺延 ${plan.shiftedEntries.length} 条后续排班。`
+          : "已调整时间。"
+      );
       refresh();
       setSelectedIds(new Set());
     } catch (err) {
@@ -174,10 +194,20 @@ export function ScheduleView() {
       return;
     }
     if (e.key === "Escape") {
+      if (contextMenu) {
+        e.preventDefault();
+        setContextMenu(null);
+        return;
+      }
       if (clipboardTemplate) {
         e.preventDefault();
         setClipboardTemplate(null);
         setPasteAnchor(null);
+        return;
+      }
+      if (selectedIds.size > 0) {
+        e.preventDefault();
+        setSelectedIds(new Set());
         return;
       }
     }
@@ -198,14 +228,20 @@ export function ScheduleView() {
     }
   };
 
-  const handleCopy = () => {
-    if (selectedIds.size === 0) return;
-    const copied = entries.filter((e) => selectedIds.has(e.id));
+  const copyEntriesByIds = (idsInput) => {
+    const ids = new Set(Array.from(idsInput || []));
+    if (ids.size === 0) return;
+    const copied = entries.filter((e) => ids.has(e.id));
     const template = createClipboardTemplate(copied);
     if (!template) return;
     setClipboardTemplate(template);
     setPasteAnchor(null);
     setSelectedIds(new Set());
+    showOperationFeedback(`已复制 ${template.count} 个时间块。`);
+  };
+
+  const handleCopy = () => {
+    copyEntriesByIds(selectedIds);
   };
 
   const handlePaste = async () => {
@@ -253,6 +289,11 @@ export function ScheduleView() {
       setClipboardTemplate(null);
       setPasteAnchor(null);
       setSelectedIds(new Set());
+      showOperationFeedback(
+        plan.updateEntries.length
+          ? `已粘贴 ${plan.createdEntries.length} 个时间块，顺延 ${plan.updateEntries.length} 条后续排班。`
+          : `已粘贴 ${plan.createdEntries.length} 个时间块。`
+      );
     } catch (err) {
       await Promise.allSettled(
         created.map((item) => api.delete(`/api/schedules/${item.data.id}`))
@@ -289,16 +330,18 @@ export function ScheduleView() {
           )
         );
       }
+      showOperationFeedback("已撤销上一次操作。");
       refresh();
     } catch (err) {
       alert(err.message);
     }
   };
 
-  const handleDeleteSelected = async () => {
-    if (selectedIds.size === 0) return;
+  const deleteEntriesByIds = async (idsInput) => {
+    const selected = new Set(Array.from(idsInput || []));
+    if (selected.size === 0) return;
     const visibleIds = new Set(entries.map((entry) => entry.id));
-    const ids = Array.from(selectedIds).filter((id) => visibleIds.has(id));
+    const ids = Array.from(selected).filter((id) => visibleIds.has(id));
     if (!ids.length) {
       setSelectedIds(new Set());
       return;
@@ -308,9 +351,58 @@ export function ScheduleView() {
       await Promise.all(ids.map((id) => api.delete(`/api/schedules/${id}`)));
       refresh();
       setSelectedIds(new Set());
+      showOperationFeedback(`已删除 ${ids.length} 条排班。`);
     } catch (err) {
       alert(err.message);
     }
+  };
+
+  const handleDeleteSelected = async () => {
+    await deleteEntriesByIds(selectedIds);
+  };
+
+  const contextMenuEntry = contextMenu
+    ? entries.find((entry) => String(entry.id) === String(contextMenu.entryId))
+    : null;
+  const contextMenuIds = contextMenuEntry
+    ? selectedIds.has(contextMenuEntry.id)
+      ? Array.from(selectedIds)
+      : [contextMenuEntry.id]
+    : [];
+
+  const handleSegmentContextMenu = (event, segment) => {
+    const original = entries.find(
+      (entry) => String(entry.id) === String(segment.id)
+    );
+    if (!original) return;
+    const width = 176;
+    const height = 132;
+    const x = Math.min(event.clientX, window.innerWidth - width - 8);
+    const y = Math.min(event.clientY, window.innerHeight - height - 8);
+    if (!selectedIds.has(original.id)) {
+      setSelectedIds(new Set([original.id]));
+    }
+    setContextMenu({
+      x: Math.max(8, x),
+      y: Math.max(8, y),
+      entryId: original.id,
+    });
+  };
+
+  const handleContextEdit = () => {
+    if (!contextMenuEntry) return;
+    handleEdit(contextMenuEntry);
+    setContextMenu(null);
+  };
+
+  const handleContextCopy = () => {
+    copyEntriesByIds(contextMenuIds);
+    setContextMenu(null);
+  };
+
+  const handleContextDelete = async () => {
+    await deleteEntriesByIds(contextMenuIds);
+    setContextMenu(null);
   };
 
   const handleShareDaySchedule = async () => {
@@ -409,6 +501,23 @@ export function ScheduleView() {
     });
   }, [entries]);
 
+  useEffect(() => {
+    if (!operationFeedback) return undefined;
+    const timer = window.setTimeout(() => setOperationFeedback(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [operationFeedback]);
+
+  useEffect(() => {
+    if (!contextMenu) return undefined;
+    const close = () => setContextMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [contextMenu]);
+
   return (
     <Layout>
       <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
@@ -497,30 +606,6 @@ export function ScheduleView() {
           </div>
         )}
 
-        {selectedIds.size > 0 && (
-          <div className="mb-3 md:mb-4 flex flex-wrap items-center gap-2 md:gap-3 px-3 md:px-4 py-2 rounded-lg bg-ed-primary/10 text-sm text-ed-primary">
-            <span>已选中 {selectedIds.size} 条排班</span>
-            <button
-              onClick={handleCopy}
-              className="text-ed-primary hover:underline"
-            >
-              复制
-            </button>
-            <button
-              onClick={handleDeleteSelected}
-              className="text-ed-danger hover:underline"
-            >
-              删除
-            </button>
-            <button
-              onClick={() => setSelectedIds(new Set())}
-              className="text-ed-ink-soft hover:text-ed-ink"
-            >
-              清除选择
-            </button>
-          </div>
-        )}
-
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
           {rooms.map((room) => (
@@ -557,10 +642,57 @@ export function ScheduleView() {
               onSelect={setSelectedIds}
               clipboardTemplate={clipboardTemplate}
               onPasteAnchorChange={setPasteAnchor}
+              onSegmentContextMenu={handleSegmentContextMenu}
             />
           )}
         </div>
       </div>
+
+      {operationFeedback && (
+        <div
+          className={`fixed right-5 bottom-5 z-40 rounded-lg border px-4 py-2 text-sm shadow-lg ${
+            operationFeedback.mode === "error"
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-700"
+          }`}
+        >
+          {operationFeedback.message}
+        </div>
+      )}
+
+      {contextMenu && contextMenuEntry && (
+        <div
+          className="fixed z-50 w-44 overflow-hidden rounded-lg border border-ed-border bg-ed-surface py-1 text-sm text-ed-ink shadow-xl"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={handleContextEdit}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
+          >
+            <Pencil className="h-4 w-4 text-ed-muted" />
+            编辑
+          </button>
+          <button
+            type="button"
+            onClick={handleContextCopy}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
+          >
+            <Copy className="h-4 w-4 text-ed-muted" />
+            复制{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
+          </button>
+          <button
+            type="button"
+            onClick={handleContextDelete}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-danger hover:bg-red-50"
+          >
+            <Trash2 className="h-4 w-4" />
+            删除{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
+          </button>
+        </div>
+      )}
 
       {clipboardTemplate && (
         <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-ed-border bg-ed-surface px-4 py-2 text-sm text-ed-ink shadow-lg">
@@ -591,6 +723,7 @@ export function ScheduleView() {
         shift={editingShift}
         rooms={rooms}
         streamers={streamers}
+        operators={operators}
         activeRoom={activeRoom}
         selectedDate={selectedDate}
         onSaved={refresh}
@@ -678,10 +811,12 @@ export function ScheduleView() {
             <div className="mt-4 space-y-2 text-sm text-ed-ink-soft">
               <p>双击空白：新增默认 2 小时班次</p>
               <p>Shift + 拖动空白：新增自定义时长班次</p>
-              <p>单击班次：打开编辑面板</p>
+              <p>单击班次：选中时间块</p>
+              <p>双击班次：打开编辑面板</p>
+              <p>右键班次：编辑、复制或删除</p>
               <p>拖动班次：移动排班，上下边拖动可调整时长</p>
               <p>空白拖动：框选多选</p>
-              <p>Ctrl/Cmd + 单击班次：选择或取消选择单个时间块</p>
+              <p>Ctrl/Cmd + 单击班次：追加或取消选择单个时间块</p>
               <p>↑ / ↓：上下移动 30 分钟，Shift + ↑ / ↓：移动 60 分钟</p>
               <p>Ctrl/Cmd + C：复制选中时间块</p>
               <p>Ctrl/Cmd + V：粘贴到当前鼠标位置，后续时间块自动顺延</p>

@@ -2,9 +2,12 @@ import { useEffect, useState, useCallback } from "react";
 import { api } from "@/api";
 import { weekStart as calcWeekStart, addDays } from "@/lib/date";
 
+const FALLBACK_OPERATORS = ["陈豪", "陈欣怡"];
+
 export function useSchedules(selectedDate) {
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
+  const [operators, setOperators] = useState(FALLBACK_OPERATORS);
   const [activeRoom, setActiveRoom] = useState("");
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -13,12 +16,24 @@ export function useSchedules(selectedDate) {
   const currentWeekStart = calcWeekStart(selectedDate);
 
   const loadDictionaries = useCallback(async () => {
-    const [{ data: roomsData }, { data: streamersData }] = await Promise.all([
+    const [
+      { data: roomsData },
+      { data: streamersData },
+      operatorsResult,
+    ] = await Promise.all([
       api.get("/api/schedules/rooms"),
       api.get("/api/schedules/streamers"),
+      api.get("/api/schedules/operators").catch(() => ({
+        data: FALLBACK_OPERATORS,
+      })),
     ]);
     setRooms(roomsData);
     setStreamers(streamersData);
+    setOperators(
+      Array.isArray(operatorsResult.data) && operatorsResult.data.length
+        ? operatorsResult.data
+        : FALLBACK_OPERATORS
+    );
     setActiveRoom((prev) => {
       if (prev && roomsData.some((r) => r.name === prev)) return prev;
       return roomsData[0]?.name ?? "";
@@ -62,6 +77,7 @@ export function useSchedules(selectedDate) {
   return {
     rooms,
     streamers,
+    operators,
     activeRoom,
     setActiveRoom,
     entries,

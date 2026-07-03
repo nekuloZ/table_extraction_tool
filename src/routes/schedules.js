@@ -34,6 +34,14 @@ function createSchedulesRouter({ service }) {
     }
   });
 
+  router.get("/operators", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listOperators() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/streamers", async (req, res, next) => {
     try {
       res.status(201).json({

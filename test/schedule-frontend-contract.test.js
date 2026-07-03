@@ -78,19 +78,20 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
   assert.match(timelineGrid, /roomName/);
 });
 
-test("排班时间轴统一为拖动、框选多选和选中工具条", () => {
+test("排班时间轴统一为拖动、框选多选和选中态", () => {
   assert.match(timelineGrid, /onPointerDown/);
   assert.match(timelineGrid, /window\.addEventListener\("pointermove"/);
   assert.match(timelineGrid, /window\.addEventListener\("pointerup"/);
   assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /marquee/);
   assert.match(timelineLib, /moveEntriesInWeek/);
-  assert.match(view, /已选中/);
-  assert.match(view, /删除/);
-  assert.match(view, /清除选择/);
+  assert.doesNotMatch(view, /已选中 \{selectedIds\.size\} 条排班/);
+  assert.doesNotMatch(view, /清除选择/);
   assert.match(timelineGrid, /data-resize-handle="start"/);
   assert.match(timelineGrid, /data-resize-handle="end"/);
   assert.match(timelineGrid, /onResizePointerDown/);
+  assert.match(timelineGrid, /ring-2 ring-ed-accent/);
+  assert.match(timelineGrid, /w-1 rounded-r bg-ed-accent/);
 });
 
 test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定义时长", () => {
@@ -127,9 +128,13 @@ test("排班快捷键支持三十分钟移动、复制、粘贴、撤回和 Dele
   assert.match(view, /metaKey/);
 });
 
-test("复制和普通编辑不会长期保留选中或复制状态", () => {
+test("单击班次只选中，双击班次打开编辑", () => {
   assert.match(timelineGrid, /toggleSelection: e\.ctrlKey \|\| e\.metaKey/);
-  assert.match(timelineGrid, /onEdit\(interaction\.segment\)/);
+  assert.match(timelineGrid, /onSelect\(new Set\(\[interaction\.segment\.id\]\)\)/);
+  assert.match(timelineGrid, /onDoubleClick=\{onEdit\}/);
+  assert.doesNotMatch(timelineGrid, /onEdit\(interaction\.segment\)/);
+  assert.match(view, /单击班次：选中时间块/);
+  assert.match(view, /双击班次：打开编辑面板/);
   assert.match(
     view,
     /setClipboardTemplate\(template\);[\s\S]*setSelectedIds\(new Set\(\)\);/
@@ -158,8 +163,13 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(timelineGrid, /PreviewCard/);
   assert.match(timelineGrid, /onPasteAnchorChange/);
   assert.match(timelineGrid, /顺延/);
+  assert.match(timelineGrid, /dragGuideLabel/);
+  assert.match(timelineGrid, /resizeGuideLabel/);
   assert.match(timelineGrid, /不能粘贴/);
   assert.match(timelineGrid, /tone="now"/);
+  assert.match(view, /operationFeedback/);
+  assert.match(view, /已移动/);
+  assert.match(view, /已粘贴/);
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 
@@ -181,16 +191,30 @@ test("排班页支持发送所选日期当天排班到飞书", () => {
   assert.doesNotMatch(view, /localStorage/);
 });
 
-test("短按班次打开编辑面板，移动后拖动", () => {
+test("短按班次选中，移动后拖动", () => {
   assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /interactionRef/);
-  assert.match(timelineGrid, /onEdit/);
+  assert.match(timelineGrid, /onDoubleClick=\{onEdit\}/);
 });
 
-test("班次卡片显示直播时长、账号和运营", () => {
+test("排班时间轴提供右键菜单、空状态和移动端横向滚动", () => {
+  assert.match(timelineGrid, /onContextMenu/);
+  assert.match(timelineGrid, /onSegmentContextMenu/);
+  assert.match(timelineGrid, /本周暂无排班/);
+  assert.match(timelineGrid, /min-w-\[960px\]/);
+  assert.match(timelineGrid, /aria-label="周排班时间轴"/);
+  assert.match(view, /contextMenu/);
+  assert.match(view, /handleContextEdit/);
+  assert.match(view, /handleContextCopy/);
+  assert.match(view, /handleContextDelete/);
+  assert.match(view, /右键班次：编辑、复制或删除/);
+});
+
+test("班次卡片显示直播时长、账号和中控字段", () => {
   assert.match(timelineGrid, /formatDuration/);
   assert.match(timelineGrid, /accountName/);
   assert.match(timelineGrid, /operatorName/);
+  assert.match(timelineGrid, /isCompact \? timeText : hostText/);
 });
 
 test("排班使用统一直播间和主播字典，并移除整周复制入口", () => {
@@ -198,9 +222,11 @@ test("排班使用统一直播间和主播字典，并移除整周复制入口",
   assert.doesNotMatch(view, /copy-week/);
   assert.match(shiftEditor, /hostNames/);
   assert.match(useSchedules, /\/api\/schedules\/streamers/);
+  assert.match(useSchedules, /\/api\/schedules\/operators/);
   assert.match(useSchedules, /\/api\/schedules\/week/);
   assert.match(shiftEditor, /roomName/);
   assert.match(shiftEditor, /streamers/);
+  assert.match(shiftEditor, /operators = CONTROL_OPERATOR_OPTIONS/);
 });
 
 test("排班编辑器按单主播、账号选项和跨日结束归属约束输入", () => {
@@ -214,6 +240,22 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
   assert.match(view, /setEditingShift\(original\)/);
   assert.doesNotMatch(view, /segment\.isFirstSegment/);
   assert.doesNotMatch(view, /segment\.isLastSegment/);
+});
+
+test("排班编辑器提供中控下拉和常用时长模板", () => {
+  assert.match(shiftEditor, /CONTROL_OPERATOR_OPTIONS/);
+  assert.match(shiftEditor, /陈豪/);
+  assert.match(shiftEditor, /陈欣怡/);
+  assert.match(shiftEditor, /中控/);
+  assert.match(shiftEditor, /选择中控/);
+  assert.match(shiftEditor, /DURATION_TEMPLATES/);
+  assert.match(shiftEditor, /2小时/);
+  assert.match(shiftEditor, /2\.5小时/);
+  assert.match(shiftEditor, /4小时/);
+  assert.match(shiftEditor, /applyDurationTemplate/);
+  assert.match(shiftEditor, /快速时长/);
+  assert.match(shiftEditor, /validateShiftForm/);
+  assert.match(shiftEditor, /hasValidationError/);
 });
 
 test("直播工作台使用左侧导航并提供三个子路由", () => {

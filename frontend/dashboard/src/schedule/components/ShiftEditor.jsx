@@ -31,7 +31,26 @@ const emptyShift = {
 };
 
 const DEFAULT_ACCOUNT_OPTIONS = ["大号", "小号"];
+const CONTROL_OPERATOR_OPTIONS = ["陈豪", "陈欣怡"];
+const DURATION_TEMPLATES = [
+  { label: "2小时", minutes: 120 },
+  { label: "2.5小时", minutes: 150 },
+  { label: "4小时", minutes: 240 },
+];
 const TIME_INPUT_STEP_SECONDS = SCHEDULE_TIME_STEP_MINUTES * 60;
+
+function validateShiftForm(form) {
+  return {
+    hostNames: form.hostNames.length !== 1 ? "请选择一位主播" : "",
+    accountName: !String(form.accountName || "").trim()
+      ? "请选择直播账号"
+      : "",
+    duration:
+      Number(form.endMinute) - Number(form.startMinute) < 30
+        ? "单场直播至少 30 分钟"
+        : "",
+  };
+}
 
 function formatDuration(minutes) {
   const value = Number(minutes);
@@ -49,6 +68,7 @@ export function ShiftEditor({
   shift,
   rooms,
   streamers,
+  operators = CONTROL_OPERATOR_OPTIONS,
   activeRoom,
   selectedDate,
   onSaved,
@@ -122,6 +142,13 @@ export function ShiftEditor({
     });
   };
 
+  const applyDurationTemplate = (minutes) => {
+    setForm((prev) => ({
+      ...prev,
+      endMinute: Number(prev.startMinute) + minutes,
+    }));
+  };
+
   const handleRoomChange = (value) => {
     setForm((prev) => ({
       ...prev,
@@ -154,16 +181,10 @@ export function ShiftEditor({
   };
 
   const handleSave = async () => {
-    if (form.hostNames.length !== 1) {
-      setError("请选择一位主播");
-      return;
-    }
-    if (!String(form.accountName || "").trim()) {
-      setError("请选择直播账号");
-      return;
-    }
-    if (form.endMinute - form.startMinute < 30) {
-      setError("单场直播至少 30 分钟");
+    const nextErrors = validateShiftForm(form);
+    const firstError = Object.values(nextErrors).find(Boolean);
+    if (firstError) {
+      setError(firstError);
       return;
     }
     setLoading(true);
@@ -204,13 +225,35 @@ export function ShiftEditor({
   const accountSelectValue =
     accountMode === "custom" ? "__custom__" : form.accountName || "";
   const durationMinutes = form.endMinute - form.startMinute;
+  const selectedDurationTemplate = DURATION_TEMPLATES.find(
+    (template) => template.minutes === durationMinutes
+  );
+  const validationErrors = validateShiftForm(form);
+  const hasValidationError = Object.values(validationErrors).some(Boolean);
+  const operatorOptions = [
+    ...new Set(
+      [...(operators || CONTROL_OPERATOR_OPTIONS), form.operatorName].filter(
+        Boolean
+      )
+    ),
+  ];
 
   return (
     <Dialog open={isOpen} onClose={onClose} static={true}>
-      <DialogPanel className="sm:max-w-lg">
-        <h2 className="text-lg font-semibold text-ed-ink">
-          {isNew ? "新增排班" : "编辑排班"}
-        </h2>
+      <DialogPanel className="sm:max-w-2xl">
+        <div className="flex flex-col gap-3 border-b border-ed-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-ed-ink">
+              {isNew ? "新增排班" : "编辑排班"}
+            </h2>
+          </div>
+          <div className="rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm sm:text-right">
+            <div className="text-xs text-ed-muted">直播时长</div>
+            <div className="font-semibold text-ed-ink">
+              {formatDuration(durationMinutes)}
+            </div>
+          </div>
+        </div>
 
         <div className="space-y-4 mt-4">
           {error && (
@@ -219,7 +262,7 @@ export function ShiftEditor({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-ed-muted mb-1">
                 日期
@@ -249,54 +292,83 @@ export function ShiftEditor({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-ed-muted mb-1">
-                开始时间
-              </label>
-              <input
-                type="time"
-                step={TIME_INPUT_STEP_SECONDS}
-                value={minuteToInput(form.startMinute)}
-                onChange={(e) => handleStartChange(e.target.value)}
-                className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-              />
+          <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-medium text-ed-muted mb-1">
+                  开始时间
+                </label>
+                <input
+                  type="time"
+                  step={TIME_INPUT_STEP_SECONDS}
+                  value={minuteToInput(form.startMinute)}
+                  onChange={(e) => handleStartChange(e.target.value)}
+                  className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
+                    validationErrors.duration
+                      ? "border-red-300"
+                      : "border-ed-border"
+                  }`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-ed-muted mb-1">
+                  结束时间
+                </label>
+                <input
+                  type="time"
+                  step={TIME_INPUT_STEP_SECONDS}
+                  value={minuteToInput(form.endMinute)}
+                  onChange={(e) => handleEndChange(e.target.value)}
+                  className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
+                    validationErrors.duration
+                      ? "border-red-300"
+                      : "border-ed-border"
+                  }`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-ed-muted mb-1">
+                  结束归属
+                </label>
+                <select
+                  value={endDayValue}
+                  onChange={(e) => handleEndDayChange(e.target.value)}
+                  className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                >
+                  <option value="same">当天</option>
+                  <option value="next">次日</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-ed-muted mb-1">
-                结束时间
-              </label>
-              <input
-                type="time"
-                step={TIME_INPUT_STEP_SECONDS}
-                value={minuteToInput(form.endMinute)}
-                onChange={(e) => handleEndChange(e.target.value)}
-                className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ed-muted mb-1">
-                结束归属
-              </label>
-              <select
-                value={endDayValue}
-                onChange={(e) => handleEndDayChange(e.target.value)}
-                className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-              >
-                <option value="same">当天</option>
-                <option value="next">次日</option>
-              </select>
-            </div>
-          </div>
 
-          <p className="text-xs text-ed-muted">
-            时间按 30 分钟对齐；结束时间早于开始时间时，会按次日处理。
-          </p>
-
-          <div className="rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink-soft">
-            直播时长：{formatDuration(durationMinutes)}
-            {form.endMinute >= 1440 && (
-              <span className="ml-2 text-ed-accent">跨日班次</span>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-ed-muted">
+                快速时长
+              </span>
+              {DURATION_TEMPLATES.map((template) => (
+                <button
+                  key={template.minutes}
+                  type="button"
+                  onClick={() => applyDurationTemplate(template.minutes)}
+                  className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    selectedDurationTemplate?.minutes === template.minutes
+                      ? "border-ed-primary bg-ed-primary text-white"
+                      : "border-ed-border bg-ed-surface text-ed-ink-soft hover:border-ed-primary hover:text-ed-primary"
+                  }`}
+                >
+                  {template.label}
+                </button>
+              ))}
+              {form.endMinute >= 1440 && (
+                <span className="ml-auto text-xs font-medium text-ed-accent">
+                  跨日班次
+                </span>
+              )}
+            </div>
+            {validationErrors.duration && (
+              <p className="mt-2 text-xs text-red-600">
+                {validationErrors.duration}
+              </p>
             )}
           </div>
 
@@ -325,9 +397,14 @@ export function ShiftEditor({
                 </button>
               ))}
             </div>
+            {validationErrors.hostNames && (
+              <p className="mt-2 text-xs text-red-600">
+                {validationErrors.hostNames}
+              </p>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-ed-muted mb-1">
                 账号
@@ -356,16 +433,28 @@ export function ShiftEditor({
                   />
                 </div>
               )}
+              {validationErrors.accountName && (
+                <p className="mt-2 text-xs text-red-600">
+                  {validationErrors.accountName}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-ed-muted mb-1">
-                运营
+                中控
               </label>
-              <TextInput
+              <select
                 value={form.operatorName}
                 onChange={(e) => updateField("operatorName", e.target.value)}
-                placeholder="运营负责人"
-              />
+                className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
+              >
+                <option value="">选择中控</option>
+                {operatorOptions.map((operator) => (
+                  <option key={operator} value={operator}>
+                    {operator}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -382,7 +471,7 @@ export function ShiftEditor({
           </div>
         </div>
 
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-col-reverse gap-2 border-t border-ed-border pt-4 sm:flex-row sm:justify-end">
           {!isNew && (
             <Button variant="secondary" color="rose" onClick={handleDelete}>
               删除
@@ -391,7 +480,7 @@ export function ShiftEditor({
           <Button variant="secondary" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={handleSave} loading={loading}>
+          <Button onClick={handleSave} loading={loading} disabled={hasValidationError}>
             保存
           </Button>
         </div>

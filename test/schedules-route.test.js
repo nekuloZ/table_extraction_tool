@@ -102,6 +102,9 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
         },
       ];
     },
+    async listOperators() {
+      return ["陈豪", "陈欣怡"];
+    },
     async createStreamer(input) {
       calls.push(["create-streamer", input]);
       return { id: 2, ...input, isActive: true };
@@ -125,6 +128,12 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
   });
 
   await request(app).get("/api/schedules/streamers").expect(200);
+  await request(app)
+    .get("/api/schedules/operators")
+    .expect(200)
+    .expect(({ body }) => {
+      assert.deepEqual(body.data, ["陈豪", "陈欣怡"]);
+    });
   await request(app)
     .post("/api/schedules/streamers")
     .send({
