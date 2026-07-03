@@ -547,6 +547,103 @@ test("素材数据按半小时累计抓取计算增量表现", async () => {
   assert.equal(assets.summary.totalSpend, 60);
 });
 
+test("素材占比按直播间画面和视频素材的当前资产池重算", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "live_room",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        标题: "直播间画面",
+        展现: "1,000",
+        点击: "100",
+        成交订单: "3",
+        成交金额: "300",
+        消耗: "30",
+      },
+    ],
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        标题: "素材 A",
+        素材ID: "video-a",
+        展现: "800",
+        点击: "80",
+        成交订单: "1",
+        成交金额: "100",
+        消耗: "10",
+      },
+    ],
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "live_room",
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+    records: [
+      {
+        标题: "直播间画面",
+        展现: "1,200",
+        点击: "120",
+        成交订单: "4",
+        成交金额: "400",
+        消耗: "50",
+      },
+    ],
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+    records: [
+      {
+        标题: "素材 A",
+        素材ID: "video-a",
+        展现: "1,100",
+        点击: "110",
+        成交订单: "3",
+        成交金额: "300",
+        消耗: "30",
+      },
+    ],
+  });
+
+  const assets = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+  });
+
+  const liveRoomAsset = assets.liveRoomAssets[0];
+  const videoAsset = assets.videoAssets.find(
+    (asset) => asset.materialId === "video-a"
+  );
+
+  assert.equal(assets.summary.totalRevenue, 700);
+  assert.equal(assets.summary.totalSpend, 80);
+  assert.equal(liveRoomAsset.latest.revenueShare, 57.1429);
+  assert.equal(liveRoomAsset.latest.spendShare, 62.5);
+  assert.equal(videoAsset.latest.revenueShare, 42.8571);
+  assert.equal(videoAsset.latest.spendShare, 37.5);
+  assert.equal(liveRoomAsset.history[1].interval.revenueShare, 33.3333);
+  assert.equal(liveRoomAsset.history[1].interval.spendShare, 50);
+  assert.equal(videoAsset.history[1].interval.revenueShare, 66.6667);
+  assert.equal(videoAsset.history[1].interval.spendShare, 50);
+});
+
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
   const calls = [];
   const router = createQianchuanMaterialsRouter({

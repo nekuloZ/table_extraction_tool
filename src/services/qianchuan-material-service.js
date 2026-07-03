@@ -470,6 +470,79 @@ function buildDelta(latest, previous) {
   return delta;
 }
 
+function metricShare(value, total) {
+  const number = Number(value);
+  const denominator = Number(total);
+  if (!Number.isFinite(number) || !Number.isFinite(denominator)) return null;
+  return denominator > 0 ? round((number / denominator) * 100, 4) : null;
+}
+
+function withAssetPoolShares(record, totals) {
+  if (!record) return null;
+  return {
+    ...record,
+    revenueShare: metricShare(record.revenue, totals.revenue),
+    spendShare: metricShare(record.spend, totals.spend),
+  };
+}
+
+function captureShareBucketKey(item) {
+  const time = new Date(item?.capturedAt || item?.businessDate || 0).getTime();
+  if (!Number.isFinite(time)) return String(item?.capturedAt || "");
+  const bucketMs = 5 * 60 * 1000;
+  return String(Math.round(time / bucketMs) * bucketMs);
+}
+
+function applyAssetPoolShares(assets) {
+  const latestTotals = assets.reduce(
+    (totals, asset) => ({
+      revenue: totals.revenue + (Number(asset.latest?.revenue) || 0),
+      spend: totals.spend + (Number(asset.latest?.spend) || 0),
+    }),
+    { revenue: 0, spend: 0 }
+  );
+  const intervalTotalsByBucket = new Map();
+
+  for (const asset of assets) {
+    for (const item of asset.history || []) {
+      const key = captureShareBucketKey(item);
+      const current = intervalTotalsByBucket.get(key) || {
+        revenue: 0,
+        spend: 0,
+      };
+      current.revenue += Number(item.interval?.revenue) || 0;
+      current.spend += Number(item.interval?.spend) || 0;
+      intervalTotalsByBucket.set(key, current);
+    }
+  }
+
+  return assets.map((asset) => {
+    const history = (asset.history || []).map((item) => {
+      const intervalTotals = intervalTotalsByBucket.get(
+        captureShareBucketKey(item)
+      ) || {
+        revenue: 0,
+        spend: 0,
+      };
+      return {
+        ...item,
+        interval: withAssetPoolShares(item.interval, intervalTotals),
+      };
+    });
+    const latest = withAssetPoolShares(asset.latest, latestTotals);
+    const previous = history.length > 1 ? history[history.length - 2] : null;
+    const current = history[history.length - 1] || null;
+
+    return {
+      ...asset,
+      latest,
+      previous,
+      delta: current?.interval || null,
+      history,
+    };
+  });
+}
+
 function materialStatus(latest, delta) {
   const spend = Number(delta?.spend ?? latest?.spend ?? 0);
   const revenue = Number(delta?.revenue ?? latest?.revenue ?? 0);
@@ -731,7 +804,7 @@ function createQianchuanMaterialService({
       const result = await repository.listByScope(scope);
       const batches = result.batches.map(serializeBatch);
       const items = result.items.map(serializeItem);
-      const assets = buildAssetRows(items);
+      const assets = applyAssetPoolShares(buildAssetRows(items));
       return {
         scope,
         summary: buildScopeSummary(assets),
