@@ -605,51 +605,6 @@ function collectTabSummary(tabType) {
   return null;
 }
 
-function materialRecordScore(record) {
-  const rawText = String(record.rawCells?.[0] || "");
-  const hasUsefulTitle = String(record.title || "").trim().length > 0;
-  const hasMetricText = /整体|展现|点击|成交|消耗|ROI|审核/.test(rawText);
-  const compactness = Math.max(0, 300 - rawText.length) / 300;
-  return (hasUsefulTitle ? 100 : 0) + (hasMetricText ? 20 : 0) + compactness;
-}
-
-function collectVisibleMaterialRecords(tabType) {
-  const elements = Array.from(
-    document.querySelectorAll("tr,[role='row'],.ovui-tr,li,td,.ovui-td,div,span")
-  ).filter(isVisible);
-  const bestByMaterialId = new Map();
-
-  elements.forEach((element) => {
-    const text = cellText(element);
-    if (text.length < 12 || text.length > 1500) return;
-    const idMatches = text.match(/素材\s*ID[:：]/gi) || [];
-    if (tabType !== "live_room" && idMatches.length !== 1) return;
-    if (tabType === "live_room" && idMatches.length > 1) return;
-
-    const material =
-      tabType === "live_room"
-        ? liveRoomMaterialInfo([text], { materialInfo: 0 })
-        : splitMaterialInfo(text);
-    if (!material?.materialId) return;
-
-    const record = {
-      tabType,
-      materialId:
-        material.materialId ||
-        (tabType === "live_room" ? `live_room:${hashText(material.title)}` : ""),
-      title: material.title,
-      rawCells: [text],
-      source: "visible_text",
-    };
-    const previous = bestByMaterialId.get(material.materialId);
-    if (!previous || materialRecordScore(record) > materialRecordScore(previous)) {
-      bestByMaterialId.set(material.materialId, record);
-    }
-  });
-
-  return Array.from(bestByMaterialId.values());
-}
-
 function collectMaterialRecords(tabType) {
   const tables = Array.from(document.querySelectorAll("table,.ovui-table"));
   const fragmentRows = collectTableFragmentRows();
