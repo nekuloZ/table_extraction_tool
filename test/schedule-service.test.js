@@ -5,6 +5,19 @@ const {
   createScheduleService,
 } = require("../src/services/schedule-service");
 
+function collectCardText(node) {
+  if (!node || typeof node !== "object") return "";
+  const parts = [];
+  if (node.text?.content) parts.push(node.text.content);
+  if (Array.isArray(node.elements)) {
+    parts.push(...node.elements.map(collectCardText));
+  }
+  if (Array.isArray(node.columns)) {
+    parts.push(...node.columns.map(collectCardText));
+  }
+  return parts.filter(Boolean).join("\n");
+}
+
 test("手工新增排班并拒绝同直播间重叠时段", async () => {
   const created = [];
   const repository = {
@@ -240,9 +253,14 @@ test("发送当天排班到飞书时按真实时间轴格式化跨日班次", as
   assert.equal(result.count, 2);
   assert.equal(result.messageId, "om_test");
   assert.equal(sent[0].card.header.title.content, "2026-06-29 直播排班");
-  const cardText = sent[0].card.elements.map((item) => item.text?.content || "").join("\n");
+  assert.ok(
+    sent[0].card.elements.some((element) => element.tag === "column_set")
+  );
+  const cardText = collectCardText(sent[0].card);
   assert.match(cardText, /共 2 场 · 1 个直播间/);
-  assert.match(cardText, /\*\*中控：\*\*陈欣怡/);
+  assert.match(cardText, /\*\*时段\*\*/);
+  assert.match(cardText, /\*\*中控\*\*/);
+  assert.match(cardText, /陈欣怡/);
   assert.doesNotMatch(cardText, /运营：/);
   assert.match(result.text, /2026-06-29 直播排班/);
   assert.match(result.text, /【直播间 1】/);

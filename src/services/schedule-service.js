@@ -143,7 +143,6 @@ function visibleRangeForDate(entry, targetDate) {
 }
 
 function formatScheduleEntry(entry, targetDate) {
-  const range = visibleRangeForDate(entry, targetDate);
   const host = (entry.hostNames || []).join("、") || "未选主播";
   const parts = [
     `主播：${host}`,
@@ -151,10 +150,15 @@ function formatScheduleEntry(entry, targetDate) {
     entry.operatorName ? `中控：${entry.operatorName}` : null,
     entry.notes ? `备注：${entry.notes}` : null,
   ].filter(Boolean);
+  return `${formatScheduleEntryTime(entry, targetDate)} ${parts.join(" | ")}`;
+}
+
+function formatScheduleEntryTime(entry, targetDate) {
+  const range = visibleRangeForDate(entry, targetDate);
   const prefix = range.continuation ? "接上日 " : "";
   return `${prefix}${minuteText(range.startMinute)}-${minuteText(
     range.endMinute
-  )} ${parts.join(" | ")}`;
+  )}`;
 }
 
 function sortedDayScheduleEntries(scheduleDate, entries) {
@@ -210,19 +214,44 @@ function formatDayScheduleMessage(scheduleDate, entries) {
   return lines.join("\n");
 }
 
-function scheduleEntryCardLine(entry, targetDate) {
-  const range = visibleRangeForDate(entry, targetDate);
-  const host = (entry.hostNames || []).join("、") || "未选主播";
-  const prefix = range.continuation ? "接上日 " : "";
-  const details = [
-    `**主播：**${host}`,
-    entry.accountName ? `**账号：**${entry.accountName}` : null,
-    entry.operatorName ? `**中控：**${entry.operatorName}` : null,
-    entry.notes ? `**备注：**${entry.notes}` : null,
-  ].filter(Boolean);
-  return `\`${prefix}${minuteText(range.startMinute)}-${minuteText(
-    range.endMinute
-  )}\` ${details.join("　")}`;
+function scheduleEntryCardCells(entry, targetDate) {
+  return [
+    formatScheduleEntryTime(entry, targetDate),
+    (entry.hostNames || []).join("、") || "未选主播",
+    entry.accountName || "-",
+    entry.operatorName || "-",
+    entry.notes || "-",
+  ];
+}
+
+function scheduleTableCell(content, weight) {
+  return {
+    tag: "column",
+    width: "weighted",
+    weight,
+    vertical_align: "top",
+    elements: [
+      {
+        tag: "div",
+        text: {
+          tag: "lark_md",
+          content: String(content || "-"),
+        },
+      },
+    ],
+  };
+}
+
+function scheduleTableRow(cells, { header = false } = {}) {
+  const weights = [2, 1.4, 1, 1, 1.4];
+  return {
+    tag: "column_set",
+    flex_mode: "none",
+    background_style: header ? "grey" : "default",
+    columns: cells.map((cell, index) =>
+      scheduleTableCell(header ? `**${cell}**` : cell, weights[index] || 1)
+    ),
+  };
 }
 
 function formatDayScheduleCard(scheduleDate, entries) {
@@ -254,11 +283,17 @@ function formatDayScheduleCard(scheduleDate, entries) {
       tag: "div",
       text: {
         tag: "lark_md",
-        content: `**${group.roomName}**\n${group.entries
-          .map((entry) => scheduleEntryCardLine(entry, scheduleDate))
-          .join("\n")}`,
+        content: `**${group.roomName}**`,
       },
     });
+    elements.push(
+      scheduleTableRow(["时段", "主播", "账号", "中控", "备注"], {
+        header: true,
+      })
+    );
+    for (const entry of group.entries) {
+      elements.push(scheduleTableRow(scheduleEntryCardCells(entry, scheduleDate)));
+    }
   }
 
   return {
