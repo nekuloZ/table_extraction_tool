@@ -12,6 +12,10 @@ function scheduleError(message, status = 400) {
   return error;
 }
 
+function hasOwn(value, key) {
+  return Object.prototype.hasOwnProperty.call(value || {}, key);
+}
+
 function normalizeShareTarget(target) {
   if (!target) return {};
   if (typeof target === "string") {
@@ -368,7 +372,45 @@ function serializeRoom(row) {
   return {
     slotIndex: Number(row.slot_index ?? row.slotIndex),
     name: String(row.name || ""),
+    larkChatId: String(row.lark_chat_id || row.larkChatId || ""),
   };
+}
+
+function normalizeLarkChatId(value) {
+  const chatId = String(value || "").trim();
+  if (chatId.length > 160) {
+    throw scheduleError("飞书群 chat_id 不能超过 160 个字符");
+  }
+  return chatId;
+}
+
+function normalizeRoomPatch(input) {
+  const patch =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? input
+      : { name: input };
+  const hasName = hasOwn(patch, "name");
+  const hasLarkChatId = hasOwn(patch, "larkChatId") || hasOwn(patch, "lark_chat_id");
+  const next = {
+    hasName,
+    hasLarkChatId,
+  };
+  if (hasName) {
+    next.name = String(patch.name || "").trim();
+    if (!next.name) throw scheduleError("直播间名称不能为空");
+    if (next.name.length > 40) {
+      throw scheduleError("直播间名称不能超过 40 个字符");
+    }
+  }
+  if (hasLarkChatId) {
+    next.larkChatId = normalizeLarkChatId(
+      hasOwn(patch, "larkChatId") ? patch.larkChatId : patch.lark_chat_id
+    );
+  }
+  if (!hasName && !hasLarkChatId) {
+    throw scheduleError("请填写直播间名称或飞书群 chat_id");
+  }
+  return next;
 }
 
 function normalizeRoomNames(value) {
@@ -556,21 +598,24 @@ function createScheduleService({
       return (await repository.listRooms()).map(serializeRoom);
     },
 
-    async renameRoom(slotValue, nameValue) {
+    async renameRoom(slotValue, roomPatch) {
       const slotIndex = Number(slotValue);
-      const name = String(nameValue || "").trim();
       if (!Number.isInteger(slotIndex) || slotIndex < 1 || slotIndex > 5) {
         throw scheduleError("直播间序号无效");
       }
-      if (!name) throw scheduleError("直播间名称不能为空");
-      if (name.length > 40) {
-        throw scheduleError("直播间名称不能超过 40 个字符");
+      const patch = normalizeRoomPatch(roomPatch);
+      if (patch.hasName) {
+        const existing = await repository.findRoomByName(patch.name);
+        if (existing && Number(existing.slot_index) !== slotIndex) {
+          throw scheduleError("该直播间名称已被使用");
+        }
       }
-      const existing = await repository.findRoomByName(name);
-      if (existing && Number(existing.slot_index) !== slotIndex) {
-        throw scheduleError("该直播间名称已被使用");
-      }
-      const room = await repository.renameRoom(slotIndex, name);
+      const update = {};
+      if (patch.hasName) update.name = patch.name;
+      if (patch.hasLarkChatId) update.larkChatId = patch.larkChatId;
+      const room = repository.updateRoom
+        ? await repository.updateRoom(slotIndex, update)
+        : await repository.renameRoom(slotIndex, patch.name);
       if (!room) throw scheduleError("直播间不存在", 404);
       return serializeRoom(room);
     },
@@ -621,6 +666,7 @@ function createScheduleService({
 
     async shareDay(input = {}) {
       const date = normalizeDate(input?.date || toShanghaiDate(now()));
+      const roomName = String(input?.roomName || input?.room_name || "").trim();
       if (
         !larkMessenger?.sendInteractiveMessage &&
         !larkMessenger?.sendTextMessage
@@ -630,7 +676,9 @@ function createScheduleService({
       const rows = repository.listEntriesForTimelineDay
         ? await repository.listEntriesForTimelineDay(date)
         : await repository.listEntries(date);
-      const entries = rows.map(serializeEntry);
+      const entries = rows
+        .map(serializeEntry)
+        .filter((entry) => !roomName || entry.roomName === roomName);
       const manualTarget = normalizeShareTarget(input?.target);
       const buckets = [];
 
@@ -693,6 +741,7 @@ function createScheduleService({
       const primaryDelivery = deliveries[0] || {};
       return {
         date,
+        roomName: roomName || null,
         count: entries.length,
         sentCount: deliveries.length,
         text: primaryDelivery.text || formatDayScheduleMessage(date, entries),

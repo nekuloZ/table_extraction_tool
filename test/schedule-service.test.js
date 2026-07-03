@@ -358,6 +358,63 @@ test("发送当天排班到飞书时按直播间群配置分开发送", async ()
   assert.doesNotMatch(pumpCardText, /吹风机直播间/);
 });
 
+test("发送当天排班到飞书时可只发送当前直播间", async () => {
+  const sent = [];
+  const service = createScheduleService({
+    repository: {
+      async listEntriesForTimelineDay(date) {
+        assert.equal(date, "2026-07-03");
+        return [
+          {
+            id: 1,
+            schedule_date: "2026-07-03",
+            room_name: "吹风机直播间",
+            start_minute: 480,
+            end_minute: 720,
+            host_names: ["施雨楠"],
+            account_name: "小号",
+            operator_name: "陈豪",
+          },
+          {
+            id: 2,
+            schedule_date: "2026-07-03",
+            room_name: "水泵直播间",
+            start_minute: 600,
+            end_minute: 840,
+            host_names: ["刘洋"],
+            account_name: "大号",
+            operator_name: "陈欣怡",
+          },
+        ];
+      },
+    },
+    larkMessenger: {
+      async sendInteractiveMessage(payload) {
+        sent.push(payload);
+        return {
+          chatId: payload.chatId,
+          receiveIdType: payload.receiveIdType || "chat_id",
+          messageId: "om_room",
+        };
+      },
+    },
+  });
+
+  const result = await service.shareDay({
+    date: "2026-07-03",
+    roomName: "水泵直播间",
+    target: { chatId: "oc_pump" },
+  });
+
+  assert.equal(result.count, 1);
+  assert.equal(result.roomName, "水泵直播间");
+  assert.equal(result.sentCount, 1);
+  assert.equal(sent[0].chatId, "oc_pump");
+  const cardText = collectCardText(sent[0].card);
+  assert.match(cardText, /水泵直播间/);
+  assert.doesNotMatch(cardText, /吹风机直播间/);
+});
+
 test("导入按日期和直播间整体替换", async () => {
   const groups = [];
   const service = createScheduleService({
@@ -400,28 +457,46 @@ test("直播间固定返回五列并支持改名", async () => {
         return Array.from({ length: 5 }, (_, index) => ({
           slot_index: index + 1,
           name: `直播间 ${index + 1}`,
+          lark_chat_id: index === 0 ? "oc_room_1" : "",
         }));
       },
       async findRoomByName(name) {
         return name === "已存在直播间" ? { slot_index: 2 } : null;
       },
-      async renameRoom(slotIndex, name) {
-        renamed.push([slotIndex, name]);
-        return { slot_index: slotIndex, name };
+      async updateRoom(slotIndex, patch) {
+        renamed.push([slotIndex, patch]);
+        return {
+          slot_index: slotIndex,
+          name: patch.name || `直播间 ${slotIndex}`,
+          lark_chat_id: patch.larkChatId || "",
+        };
       },
     },
   });
 
   const rooms = await service.listRooms();
   assert.equal(rooms.length, 5);
-  assert.deepEqual(rooms[0], { slotIndex: 1, name: "直播间 1" });
+  assert.deepEqual(rooms[0], {
+    slotIndex: 1,
+    name: "直播间 1",
+    larkChatId: "oc_room_1",
+  });
 
   const room = await service.renameRoom(3, "华强北3号直播间");
   assert.deepEqual(room, {
     slotIndex: 3,
     name: "华强北3号直播间",
+    larkChatId: "",
   });
-  assert.deepEqual(renamed[0], [3, "华强北3号直播间"]);
+  assert.deepEqual(renamed[0], [3, { name: "华强北3号直播间" }]);
+
+  const roomWithChat = await service.renameRoom(3, { larkChatId: "oc_room_3" });
+  assert.deepEqual(roomWithChat, {
+    slotIndex: 3,
+    name: "直播间 3",
+    larkChatId: "oc_room_3",
+  });
+  assert.deepEqual(renamed[1], [3, { larkChatId: "oc_room_3" }]);
 
   await assert.rejects(
     service.renameRoom(3, "已存在直播间"),

@@ -25,32 +25,6 @@ import {
   Settings,
 } from "lucide-react";
 
-const LARK_SCHEDULE_CHAT_ID_STORAGE_KEY =
-  "table-extraction:lark-schedule-chat-id";
-
-function readStoredLarkScheduleChatId() {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(LARK_SCHEDULE_CHAT_ID_STORAGE_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-function saveStoredLarkScheduleChatId(value) {
-  if (typeof window === "undefined") return;
-  try {
-    const nextValue = String(value || "").trim();
-    if (nextValue) {
-      window.localStorage.setItem(LARK_SCHEDULE_CHAT_ID_STORAGE_KEY, nextValue);
-    } else {
-      window.localStorage.removeItem(LARK_SCHEDULE_CHAT_ID_STORAGE_KEY);
-    }
-  } catch {
-    // localStorage 可能被浏览器策略禁用；不阻断发送动作。
-  }
-}
-
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
   const {
@@ -64,7 +38,11 @@ export function ScheduleView() {
     currentWeekStart,
     weekDays,
     refresh,
+    refreshDictionaries,
   } = useSchedules(selectedDate);
+  const activeRoomRecord =
+    rooms.find((room) => room.name === activeRoom) || null;
+  const activeRoomChatId = activeRoomRecord?.larkChatId || "";
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingShift, setEditingShift] = useState(null);
@@ -76,12 +54,9 @@ export function ScheduleView() {
   const [sharingSchedule, setSharingSchedule] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(null);
   const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
-  const [larkScheduleChatId, setLarkScheduleChatId] = useState(
-    readStoredLarkScheduleChatId
-  );
-  const [larkScheduleChatIdDraft, setLarkScheduleChatIdDraft] = useState(
-    larkScheduleChatId
-  );
+  const [savingLarkSettings, setSavingLarkSettings] = useState(false);
+  const [larkScheduleChatIdDraft, setLarkScheduleChatIdDraft] =
+    useState("");
   const [undoStack, setUndoStack] = useState([]);
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
@@ -334,29 +309,42 @@ export function ScheduleView() {
 
   const handleShareDaySchedule = async () => {
     if (sharingSchedule) return;
+    if (!activeRoom || !activeRoomRecord) {
+      setShareFeedback({
+        mode: "error",
+        message: "请先选择一个直播间。",
+      });
+      return;
+    }
+    const chatId = activeRoomChatId.trim();
+    if (!chatId) {
+      setShareFeedback({
+        mode: "error",
+        message: `请先配置 ${activeRoom} 的飞书群 chat_id。`,
+      });
+      setLarkScheduleChatIdDraft("");
+      setLarkSettingsOpen(true);
+      return;
+    }
     setSharingSchedule(true);
     setShareFeedback(null);
-    const chatId = larkScheduleChatId.trim();
-    const payload = { date: selectedDate };
-    if (chatId) {
-      payload.target = { chatId };
-    }
+    const payload = {
+      date: selectedDate,
+      roomName: activeRoom,
+      target: { chatId },
+    };
     try {
       const result = await api.post("/api/schedules/share-day", payload);
-      const sentCount =
-        result.data.sentCount || result.data.deliveries?.length || 1;
       setShareFeedback({
         mode: "success",
-        message: chatId
-          ? `已发送 ${result.data.date} 排班到调试群，共 ${result.data.count} 条。`
-          : `已按直播间分发 ${result.data.date} 排班，共 ${result.data.count} 条，${sentCount} 个飞书群。`,
+        message: `已发送 ${result.data.date} ${activeRoom} 排班到飞书群，共 ${result.data.count} 条。`,
       });
     } catch (err) {
       setShareFeedback({
         mode: "error",
         message:
           err.message ||
-          "发送飞书失败，请检查页面群 chat_id，以及服务端 LARK_APP_ID / LARK_APP_SECRET。",
+          "发送飞书失败，请检查当前直播间群 chat_id，以及服务端飞书机器人配置。",
       });
     } finally {
       setSharingSchedule(false);
@@ -364,22 +352,35 @@ export function ScheduleView() {
   };
 
   const openLarkSettings = () => {
-    setLarkScheduleChatIdDraft(larkScheduleChatId);
+    setLarkScheduleChatIdDraft(activeRoomChatId);
     setLarkSettingsOpen(true);
   };
 
-  const handleSaveLarkSettings = (e) => {
+  const handleSaveLarkSettings = async (e) => {
     e.preventDefault();
+    if (!activeRoomRecord || savingLarkSettings) return;
     const nextChatId = larkScheduleChatIdDraft.trim();
-    setLarkScheduleChatId(nextChatId);
-    saveStoredLarkScheduleChatId(nextChatId);
-    setLarkSettingsOpen(false);
-    setShareFeedback({
-      mode: "success",
-      message: nextChatId
-        ? "调试覆盖群 chat_id 已保存到当前浏览器。"
-        : "已清空调试覆盖，将按服务端直播间群映射发送。",
-    });
+    setSavingLarkSettings(true);
+    try {
+      await api.put(`/api/schedules/rooms/${activeRoomRecord.slotIndex}`, {
+        larkChatId: nextChatId,
+      });
+      await refreshDictionaries();
+      setLarkSettingsOpen(false);
+      setShareFeedback({
+        mode: "success",
+        message: nextChatId
+          ? `${activeRoom} 的飞书群 chat_id 已保存。`
+          : `${activeRoom} 的飞书群 chat_id 已清空。`,
+      });
+    } catch (err) {
+      setShareFeedback({
+        mode: "error",
+        message: err.message || "保存飞书群 chat_id 失败。",
+      });
+    } finally {
+      setSavingLarkSettings(false);
+    }
   };
 
   useEffect(() => {
@@ -413,7 +414,9 @@ export function ScheduleView() {
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {activeRoom
-                ? `${currentWeekStart} 起 · ${activeRoom} · 共 ${entries.length} 条排班`
+                ? `${currentWeekStart} 起 · ${activeRoom} · 共 ${entries.length} 条排班 · 飞书群${
+                    activeRoomChatId ? "已配置" : "未配置"
+                  }`
                 : "正在读取排班信息…"}
             </p>
           </div>
@@ -457,7 +460,7 @@ export function ScheduleView() {
               onClick={openLarkSettings}
               icon={Settings}
             >
-              飞书调试
+              飞书群
             </Button>
             <Button
               variant="secondary"
@@ -465,7 +468,7 @@ export function ScheduleView() {
               disabled={sharingSchedule}
               icon={Send}
             >
-              {sharingSchedule ? "发送中…" : "发送当天排班"}
+              {sharingSchedule ? "发送中…" : "发送当前直播间"}
             </Button>
           </div>
         </header>
@@ -597,10 +600,10 @@ export function ScheduleView() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-ed-ink">
-                  飞书调试覆盖
+                  {activeRoom || "当前直播间"}飞书群
                 </h2>
                 <p className="mt-1 text-sm text-ed-muted">
-                  默认按服务端配置把不同直播间发送到对应排班群；这里仅用于临时覆盖到一个群。机器人 App ID/Secret 由服务端环境变量管理。
+                  每个直播间单独配置一个群 ID；手动发送时只会发送当前直播间当天排班。
                 </p>
               </div>
               <button
@@ -613,7 +616,7 @@ export function ScheduleView() {
             </div>
 
             <label className="mt-4 block text-sm font-medium text-ed-ink">
-              覆盖群 chat_id
+              群 chat_id
             </label>
             <input
               type="text"
@@ -623,7 +626,7 @@ export function ScheduleView() {
               className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
             />
             <p className="mt-2 text-xs text-ed-muted">
-              留空时按服务端直播间群映射发送；填写后会把当天所有排班发到这个群，适合测试。
+              例如 oc_xxx。留空后不能直接发送当前直播间排班，避免误发到默认群。
             </p>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -636,9 +639,10 @@ export function ScheduleView() {
               </button>
               <button
                 type="submit"
+                disabled={savingLarkSettings}
                 className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90"
               >
-                保存设置
+                {savingLarkSettings ? "保存中…" : "保存设置"}
               </button>
             </div>
           </form>

@@ -71,5 +71,6 @@ export function useSchedules(selectedDate) {
     currentWeekStart,
     weekDays,
     refresh: loadWeek,
+    refreshDictionaries: loadDictionaries,
   };
 }

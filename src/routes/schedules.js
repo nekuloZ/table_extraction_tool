@@ -19,7 +19,7 @@ function createSchedulesRouter({ service }) {
   router.put("/rooms/:slot", async (req, res, next) => {
     try {
       res.json({
-        data: await service.renameRoom(req.params.slot, req.body.name),
+        data: await service.renameRoom(req.params.slot, req.body),
       });
     } catch (error) {
       next(error);

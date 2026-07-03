@@ -3,7 +3,7 @@ function createScheduleRepository(pool) {
     async listRooms() {
       const result = await pool.query(
         `
-          SELECT slot_index, name
+          SELECT slot_index, name, lark_chat_id
           FROM schedule_rooms
           ORDER BY slot_index
         `
@@ -14,7 +14,7 @@ function createScheduleRepository(pool) {
     async findRoomByName(name) {
       const result = await pool.query(
         `
-          SELECT slot_index, name
+          SELECT slot_index, name, lark_chat_id
           FROM schedule_rooms
           WHERE LOWER(name) = LOWER($1)
           LIMIT 1
@@ -24,68 +24,80 @@ function createScheduleRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async renameRoom(slotIndex, name) {
+    async updateRoom(slotIndex, patch = {}) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
         const current = await client.query(
           `
-            SELECT slot_index, name
+            SELECT slot_index, name, lark_chat_id
             FROM schedule_rooms
             WHERE slot_index = $1
             FOR UPDATE
           `,
           [slotIndex]
         );
-        if (!current.rows[0]) {
+        const currentRoom = current.rows[0];
+        if (!currentRoom) {
           await client.query("ROLLBACK");
           return null;
         }
-        await client.query(
-          `
-            UPDATE schedule_entries
-            SET room_name = $1, updated_at = NOW()
-            WHERE room_name = $2
-          `,
-          [name, current.rows[0].name]
-        );
-        await client.query(
-          `
-            UPDATE schedule_streamers
-            SET
-              room_names = (
-                SELECT COALESCE(
-                  jsonb_agg(
-                    to_jsonb(
-                      CASE
-                        WHEN room.value = $2 THEN $1
-                        ELSE room.value
-                      END
-                    )
-                    ORDER BY room.position
-                  ),
-                  '[]'::jsonb
-                )
-                FROM jsonb_array_elements_text(room_names)
-                  WITH ORDINALITY AS room(value, position)
-              ),
-              updated_at = NOW()
-            WHERE EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements_text(room_names) AS used(value)
-              WHERE used.value = $2
-            )
-          `,
-          [name, current.rows[0].name]
-        );
+        const nextName =
+          patch.name === undefined ? currentRoom.name : patch.name;
+        const nextLarkChatId =
+          patch.larkChatId === undefined
+            ? currentRoom.lark_chat_id || ""
+            : patch.larkChatId;
+        if (nextName !== currentRoom.name) {
+          await client.query(
+            `
+              UPDATE schedule_entries
+              SET room_name = $1, updated_at = NOW()
+              WHERE room_name = $2
+            `,
+            [nextName, currentRoom.name]
+          );
+          await client.query(
+            `
+              UPDATE schedule_streamers
+              SET
+                room_names = (
+                  SELECT COALESCE(
+                    jsonb_agg(
+                      to_jsonb(
+                        CASE
+                          WHEN room.value = $2 THEN $1
+                          ELSE room.value
+                        END
+                      )
+                      ORDER BY room.position
+                    ),
+                    '[]'::jsonb
+                  )
+                  FROM jsonb_array_elements_text(room_names)
+                    WITH ORDINALITY AS room(value, position)
+                ),
+                updated_at = NOW()
+              WHERE EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements_text(room_names) AS used(value)
+                WHERE used.value = $2
+              )
+            `,
+            [nextName, currentRoom.name]
+          );
+        }
         const updated = await client.query(
           `
             UPDATE schedule_rooms
-            SET name = $1, updated_at = NOW()
-            WHERE slot_index = $2
-            RETURNING slot_index, name
+            SET
+              name = $1,
+              lark_chat_id = $2,
+              updated_at = NOW()
+            WHERE slot_index = $3
+            RETURNING slot_index, name, lark_chat_id
           `,
-          [name, slotIndex]
+          [nextName, nextLarkChatId, slotIndex]
         );
         await client.query("COMMIT");
         return updated.rows[0];
@@ -95,6 +107,10 @@ function createScheduleRepository(pool) {
       } finally {
         client.release();
       }
+    },
+
+    async renameRoom(slotIndex, name) {
+      return this.updateRoom(slotIndex, { name });
     },
 
     async listStreamers() {

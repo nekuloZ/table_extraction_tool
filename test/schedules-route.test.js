@@ -46,10 +46,14 @@ test("排班 API 支持粘贴预览和手工新增", async () => {
 test("排班 API 支持读取五个直播间和行内改名", async () => {
   const service = {
     async listRooms() {
-      return [{ slotIndex: 1, name: "直播间 1" }];
+      return [{ slotIndex: 1, name: "直播间 1", larkChatId: "" }];
     },
-    async renameRoom(slot, name) {
-      return { slotIndex: Number(slot), name };
+    async renameRoom(slot, patch) {
+      return {
+        slotIndex: Number(slot),
+        name: patch.name || "直播间 2",
+        larkChatId: patch.larkChatId || "",
+      };
     },
   };
   const app = createApp({
@@ -70,6 +74,14 @@ test("排班 API 支持读取五个直播间和行内改名", async () => {
     .expect(({ body }) => {
       assert.equal(body.data.slotIndex, 2);
       assert.equal(body.data.name, "华强北2号直播间");
+    });
+  await request(app)
+    .put("/api/schedules/rooms/2")
+    .send({ larkChatId: "oc_room_2" })
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data.slotIndex, 2);
+      assert.equal(body.data.larkChatId, "oc_room_2");
     });
 });
 
@@ -221,7 +233,11 @@ test("排班 API 支持发送当天排班到飞书", async () => {
 
   await request(app)
     .post("/api/schedules/share-day")
-    .send({ date: "2026-06-29", target: { chatId: "oc_test" } })
+    .send({
+      date: "2026-06-29",
+      roomName: "水泵直播间",
+      target: { chatId: "oc_test" },
+    })
     .expect(200)
     .expect(({ body }) => {
       assert.equal(body.data.date, "2026-06-29");
@@ -230,6 +246,7 @@ test("排班 API 支持发送当天排班到飞书", async () => {
 
   assert.deepEqual(calls[0], {
     date: "2026-06-29",
+    roomName: "水泵直播间",
     target: { chatId: "oc_test" },
   });
 });

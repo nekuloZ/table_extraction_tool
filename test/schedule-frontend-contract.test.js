@@ -150,19 +150,21 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
 });
 
 test("排班页支持发送所选日期当天排班到飞书", () => {
-  assert.match(view, /发送当天排班/);
-  assert.match(view, /飞书调试/);
-  assert.match(view, /飞书调试覆盖/);
-  assert.match(view, /直播间群映射/);
-  assert.match(view, /LARK_SCHEDULE_CHAT_ID_STORAGE_KEY/);
-  assert.match(view, /localStorage/);
+  assert.match(view, /发送当前直播间/);
+  assert.match(view, /飞书群/);
+  assert.match(view, /当前直播间.*飞书群/);
+  assert.match(view, /larkChatId/);
   assert.match(view, /handleShareDaySchedule/);
   assert.match(view, /sharingSchedule/);
   assert.match(view, /shareFeedback/);
-  assert.match(view, /target = \{ chatId \}/);
+  assert.match(view, /roomName: activeRoom/);
+  assert.match(view, /target: \{ chatId \}/);
   assert.match(view, /\/api\/schedules\/share-day/);
+  assert.match(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
   assert.match(view, /发送中…/);
   assert.match(view, /已发送/);
+  assert.doesNotMatch(view, /飞书调试覆盖/);
+  assert.doesNotMatch(view, /localStorage/);
 });
 
 test("短按班次打开编辑面板，移动后拖动", () => {

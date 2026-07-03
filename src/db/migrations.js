@@ -55,8 +55,14 @@ const MIGRATIONS = [
       slot_index SMALLINT PRIMARY KEY
         CHECK (slot_index >= 1 AND slot_index <= 5),
       name TEXT NOT NULL,
+      lark_chat_id TEXT NOT NULL DEFAULT '',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `,
+  `
+    ALTER TABLE schedule_rooms
+      ADD COLUMN IF NOT EXISTS lark_chat_id TEXT
+      NOT NULL DEFAULT ''
   `,
   `
     WITH existing_rooms AS (
