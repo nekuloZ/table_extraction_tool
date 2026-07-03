@@ -1,3 +1,5 @@
+const { withTransaction } = require("./transaction");
+
 function createScheduleRepository(pool) {
   return {
     async listRooms() {
@@ -25,9 +27,7 @@ function createScheduleRepository(pool) {
     },
 
     async updateRoom(slotIndex, patch = {}) {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
+      return withTransaction(pool, async (client) => {
         const current = await client.query(
           `
             SELECT slot_index, name, lark_chat_id
@@ -39,7 +39,6 @@ function createScheduleRepository(pool) {
         );
         const currentRoom = current.rows[0];
         if (!currentRoom) {
-          await client.query("ROLLBACK");
           return null;
         }
         const nextName =
@@ -99,14 +98,8 @@ function createScheduleRepository(pool) {
           `,
           [nextName, nextLarkChatId, slotIndex]
         );
-        await client.query("COMMIT");
         return updated.rows[0];
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
 
     async renameRoom(slotIndex, name) {
@@ -197,9 +190,7 @@ function createScheduleRepository(pool) {
     },
 
     async updateStreamer(id, streamer, previousName) {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
+      return withTransaction(pool, async (client) => {
         if (streamer.name !== previousName) {
           await client.query(
             `
@@ -259,14 +250,8 @@ function createScheduleRepository(pool) {
             id,
           ]
         );
-        await client.query("COMMIT");
         return result.rows[0] || null;
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
 
     async isStreamerUsed(id) {
@@ -478,9 +463,7 @@ function createScheduleRepository(pool) {
     },
 
     async replaceGroup(group) {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
+      return withTransaction(pool, async (client) => {
         await client.query(
           `
             DELETE FROM schedule_entries
@@ -516,20 +499,12 @@ function createScheduleRepository(pool) {
           );
           rows.push(result.rows[0]);
         }
-        await client.query("COMMIT");
         return rows;
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
 
     async copyDay(sourceDate, targetDate) {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
+      return withTransaction(pool, async (client) => {
         const source = await client.query(
           `
             SELECT *
@@ -540,7 +515,6 @@ function createScheduleRepository(pool) {
           [sourceDate]
         );
         if (!source.rows.length) {
-          await client.query("ROLLBACK");
           return [];
         }
         await client.query(
@@ -567,20 +541,12 @@ function createScheduleRepository(pool) {
           `,
           [sourceDate, targetDate]
         );
-        await client.query("COMMIT");
         return copied.rows;
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
 
     async copyWeek(sourceStart, targetStart) {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
+      return withTransaction(pool, async (client) => {
         const sourceEnd = await client.query(
           "SELECT ($1::date + INTERVAL '7 days')::date AS value",
           [sourceStart]
@@ -599,7 +565,6 @@ function createScheduleRepository(pool) {
           [sourceStart, sourceEnd.rows[0].value]
         );
         if (!source.rows.length) {
-          await client.query("ROLLBACK");
           return [];
         }
         await client.query(
@@ -630,14 +595,8 @@ function createScheduleRepository(pool) {
           `,
           [sourceStart, targetStart, sourceEnd.rows[0].value]
         );
-        await client.query("COMMIT");
         return copied.rows;
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
   };
 }

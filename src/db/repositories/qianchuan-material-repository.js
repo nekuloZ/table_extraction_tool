@@ -1,19 +1,6 @@
-function createQianchuanMaterialRepository(pool) {
-  async function withTransaction(callback) {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const result = await callback(client);
-      await client.query("COMMIT");
-      return result;
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
+const { withTransaction } = require("./transaction");
 
+function createQianchuanMaterialRepository(pool) {
   return {
     async getQianchuanSheet(id) {
       const result = await pool.query(
@@ -286,7 +273,7 @@ function createQianchuanMaterialRepository(pool) {
     },
 
     async createBatchWithItems(input) {
-      return withTransaction(async (client) => {
+      return withTransaction(pool, async (client) => {
         const batchResult = await client.query(
           `
             INSERT INTO qianchuan_material_batches (

@@ -534,6 +534,12 @@ const MIGRATIONS = [
     )
   `,
   `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_batches_scope_idx
+    ON qianchuan_material_batches (
+      business_date, room_name, account_name, tab_type, created_at DESC, id DESC
+    )
+  `,
+  `
     ALTER TABLE qianchuan_material_batches
       ALTER COLUMN qianchuan_data_sheet_id DROP NOT NULL
   `,
