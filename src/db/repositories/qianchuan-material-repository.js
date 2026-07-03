@@ -114,7 +114,15 @@ function createQianchuanMaterialRepository(pool) {
       );
       const items = await pool.query(
         `
-          SELECT item.*
+          SELECT
+            item.*,
+            batch.business_date,
+            batch.room_name,
+            batch.host_name,
+            batch.account_name,
+            batch.operator_name,
+            batch.created_at AS captured_at,
+            batch.summary AS batch_summary
           FROM qianchuan_material_items item
           JOIN qianchuan_material_batches batch ON batch.id = item.batch_id
           WHERE batch.qianchuan_data_sheet_id = $1

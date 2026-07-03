@@ -3,6 +3,7 @@ const test = require("node:test");
 const request = require("supertest");
 
 const {
+  deriveMaterialMetrics,
   normalizeMaterialRecords,
   parseMaterialCsv,
 } = require("../src/domain/qianchuan-materials");
@@ -290,6 +291,47 @@ test("千川素材接收插件按固定列位抽取后的标准字段", () => {
   assert.equal(records[0].thousandImpressionOrders, 0.11);
 });
 
+test("千川素材派生字段以基础指标重算，覆盖抓取到的旧值", () => {
+  const [record] = normalizeMaterialRecords(
+    [
+      {
+        materialId: "7644889236895678498",
+        title: "5月24日成片2.mp4",
+        impressions: "1,486",
+        clicks: "81",
+        clickRate: "99.00%",
+        conversionRate: "99.00%",
+        orders: "3",
+        revenue: "1,332",
+        revenueShare: "1.00%",
+        spend: "93.80",
+        spendShare: "1.00%",
+        payRoi: "99.00",
+        averageOrderValue: "1,282",
+        costPerOrder: "63.12",
+        thousandImpressionRevenue: "1",
+        thousandImpressionOrders: "1",
+      },
+    ],
+    { tabType: "video" }
+  );
+
+  assert.equal(record.clickRate, 5.4509);
+  assert.equal(record.conversionRate, 3.7037);
+  assert.equal(record.payRoi, 14.2004);
+  assert.equal(record.averageOrderValue, 444);
+  assert.equal(record.costPerOrder, 31.27);
+  assert.equal(record.thousandImpressionRevenue, 896.37);
+  assert.equal(record.thousandImpressionOrders, 2.0188);
+
+  const withBatchShare = deriveMaterialMetrics(record, {
+    totalRevenue: 2208,
+    totalSpend: 275.64,
+  });
+  assert.equal(withBatchShare.revenueShare, 60.3261);
+  assert.equal(withBatchShare.spendShare, 34.0299);
+});
+
 test("直播间画面按账号级资产处理，不保留伪素材 ID", () => {
   const records = normalizeMaterialRecords(
     [
@@ -382,10 +424,11 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
         成交金额占比: "18.50%",
         消耗: "138.16",
         消耗占比: "12.35%",
-        客单价: "538.00",
-        成交订单成本: "69.08",
-        千次展现成交金额: "295.52",
-        千次展现成交订单: "0.55",
+        支付ROI: "99.00",
+        客单价: "1,282.00",
+        成交订单成本: "63.12",
+        千次展现成交金额: "1.00",
+        千次展现成交订单: "1.00",
       },
     ],
   });
@@ -396,10 +439,11 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(repository.items[0].material_id, "7644889236895678498");
   assert.equal(repository.items[0].revenue_share, 18.5);
   assert.equal(repository.items[0].spend_share, 12.35);
+  assert.equal(repository.items[0].pay_roi, 7.7881);
   assert.equal(repository.items[0].average_order_value, 538);
   assert.equal(repository.items[0].cost_per_order, 69.08);
   assert.equal(repository.items[0].thousand_impression_revenue, 295.52);
-  assert.equal(repository.items[0].thousand_impression_orders, 0.55);
+  assert.equal(repository.items[0].thousand_impression_orders, 0.5493);
 
   await service.uploadByToken(task.token, {
     tabType: "live_room",

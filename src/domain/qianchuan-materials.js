@@ -83,6 +83,90 @@ function round(value, precision = 2) {
   return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
 }
 
+function finiteOrNull(value) {
+  if (value === null || value === undefined) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function setDerivedRatio(
+  record,
+  targetKey,
+  numeratorKey,
+  denominatorKey,
+  options = {}
+) {
+  const numerator = finiteOrNull(record[numeratorKey]);
+  const denominator = finiteOrNull(record[denominatorKey]);
+  if (numerator === null || denominator === null) return;
+
+  record[targetKey] =
+    denominator > 0
+      ? round(
+          (numerator / denominator) * (options.multiplier || 1),
+          options.precision || 2
+        )
+      : null;
+}
+
+function deriveMaterialMetrics(record, totals = {}) {
+  const derived = { ...record };
+
+  setDerivedRatio(derived, "clickRate", "clicks", "impressions", {
+    multiplier: 100,
+    precision: 4,
+  });
+  setDerivedRatio(derived, "conversionRate", "orders", "clicks", {
+    multiplier: 100,
+    precision: 4,
+  });
+  setDerivedRatio(derived, "payRoi", "revenue", "spend", {
+    precision: 4,
+  });
+  setDerivedRatio(derived, "averageOrderValue", "revenue", "orders", {
+    precision: 2,
+  });
+  setDerivedRatio(derived, "costPerOrder", "spend", "orders", {
+    precision: 2,
+  });
+  setDerivedRatio(
+    derived,
+    "thousandImpressionRevenue",
+    "revenue",
+    "impressions",
+    {
+      multiplier: 1000,
+      precision: 2,
+    }
+  );
+  setDerivedRatio(
+    derived,
+    "thousandImpressionOrders",
+    "orders",
+    "impressions",
+    {
+      multiplier: 1000,
+      precision: 4,
+    }
+  );
+
+  const totalRevenue = finiteOrNull(totals.totalRevenue);
+  const totalSpend = finiteOrNull(totals.totalSpend);
+  const revenue = finiteOrNull(derived.revenue);
+  const spend = finiteOrNull(derived.spend);
+
+  if (totalRevenue !== null && revenue !== null) {
+    derived.revenueShare =
+      totalRevenue > 0 ? round((revenue / totalRevenue) * 100, 4) : null;
+  }
+  if (totalSpend !== null && spend !== null) {
+    derived.spendShare =
+      totalSpend > 0 ? round((spend / totalSpend) * 100, 4) : null;
+  }
+
+  return derived;
+}
+
 function normalizeMaterialRecord(record, options = {}) {
   const tabType = String(options.tabType || record.tabType || "video");
   const normalized = {
@@ -127,10 +211,7 @@ function normalizeMaterialRecord(record, options = {}) {
     if (!normalized.title) normalized.title = "直播间画面";
   }
 
-  if (normalized.payRoi === null && normalized.spend > 0) {
-    normalized.payRoi = round((normalized.revenue || 0) / normalized.spend, 4);
-  }
-  return normalized;
+  return deriveMaterialMetrics(normalized, options.totals || {});
 }
 
 function splitDelimitedLine(line, delimiter) {
@@ -244,6 +325,7 @@ function buildMaterialSummary(records) {
 
 module.exports = {
   buildMaterialSummary,
+  deriveMaterialMetrics,
   normalizeMaterialRecord,
   normalizeMaterialRecords,
   parseMaterialCsv,

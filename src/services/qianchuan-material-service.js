@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const {
   buildMaterialSummary,
+  deriveMaterialMetrics,
   normalizeMaterialRecords,
   parseMaterialCsv,
 } = require("../domain/qianchuan-materials");
@@ -56,6 +57,17 @@ function numberOrNull(value) {
   if (value === null || value === undefined) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function objectOrEmpty(value) {
+  if (!value) return {};
+  if (typeof value === "object") return value;
+  try {
+    const parsed = JSON.parse(String(value));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 function sumMetric(records, key) {
@@ -214,7 +226,7 @@ function serializeItem(row) {
     roomName,
     accountName,
   });
-  return {
+  const serialized = {
     id: Number(row.id),
     batchId: Number(row.batch_id),
     tabType,
@@ -245,6 +257,11 @@ function serializeItem(row) {
     oneHourRefundRate: numberOrNull(row.one_hour_refund_rate),
     rawRow: row.raw_row || {},
   };
+  const batchSummary = objectOrEmpty(row.batch_summary || row.batchSummary);
+  return deriveMaterialMetrics(serialized, {
+    totalRevenue: numberOrNull(batchSummary.totalRevenue),
+    totalSpend: numberOrNull(batchSummary.totalSpend),
+  });
 }
 
 function normalizeTabType(value) {
