@@ -13,9 +13,7 @@ import {
   minuteToInput,
   inputToMinute,
   shanghaiDate,
-  snapMinute,
 } from "@/lib/date";
-import { SNAP_MINUTES as SCHEDULE_TIME_STEP_MINUTES } from "@/lib/timeline";
 import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
 const emptyShift = {
@@ -37,7 +35,12 @@ const DURATION_TEMPLATES = [
   { label: "2.5小时", minutes: 150 },
   { label: "4小时", minutes: 240 },
 ];
-const TIME_INPUT_STEP_SECONDS = SCHEDULE_TIME_STEP_MINUTES * 60;
+const TIME_INPUT_STEP_SECONDS = 60;
+
+function readTimeInputMinute(value) {
+  const minute = inputToMinute(value);
+  return Number.isFinite(minute) ? minute : null;
+}
 
 function validateShiftForm(form) {
   return {
@@ -109,7 +112,8 @@ export function ShiftEditor({
   };
 
   const handleStartChange = (value) => {
-    const start = snapMinute(inputToMinute(value), SCHEDULE_TIME_STEP_MINUTES);
+    const start = readTimeInputMinute(value);
+    if (start === null) return;
     setForm((prev) => ({
       ...prev,
       startMinute: start,
@@ -121,7 +125,8 @@ export function ShiftEditor({
   };
 
   const handleEndChange = (value) => {
-    const rawEnd = snapMinute(inputToMinute(value), SCHEDULE_TIME_STEP_MINUTES);
+    const rawEnd = readTimeInputMinute(value);
+    if (rawEnd === null) return;
     setForm((prev) => ({
       ...prev,
       endMinute:

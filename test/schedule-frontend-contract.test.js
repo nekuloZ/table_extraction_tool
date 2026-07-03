@@ -271,6 +271,10 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /快速时长/);
   assert.match(shiftEditor, /validateShiftForm/);
   assert.match(shiftEditor, /hasValidationError/);
+  assert.match(shiftEditor, /TIME_INPUT_STEP_SECONDS = 60/);
+  assert.match(shiftEditor, /readTimeInputMinute/);
+  assert.doesNotMatch(shiftEditor, /SCHEDULE_TIME_STEP_MINUTES/);
+  assert.doesNotMatch(shiftEditor, /snapMinute/);
 });
 
 test("直播工作台使用左侧导航并提供三个子路由", () => {
