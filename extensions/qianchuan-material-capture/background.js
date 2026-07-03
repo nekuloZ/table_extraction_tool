@@ -628,6 +628,37 @@ async function requestJson(path, { method = "GET", body } = {}) {
   return data.data;
 }
 
+async function listScheduleRoomOptions() {
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), 1200)
+    : null;
+  const rooms = await (async () => {
+    try {
+      const baseUrl = await getBaseUrl();
+      const response = await fetch(`${baseUrl}/api/schedules/rooms`, {
+        headers: { Accept: "application/json" },
+        signal: controller?.signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      return response.ok ? data.data : [];
+    } catch {
+      return [];
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+  if (!Array.isArray(rooms)) return [];
+  return [
+    ...new Set(
+      rooms
+        .map((room) => String(room?.name || room || "").trim())
+        .filter(Boolean)
+    ),
+  ];
+}
+
 async function requestFormData(path, formData, { method = "POST" } = {}) {
   const baseUrl = await getBaseUrl();
   const response = await fetch(`${baseUrl}${path}`, {
@@ -1693,6 +1724,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         executor: await getExecutor(),
         baseUrl: await getBaseUrl(),
         captureProfiles: Object.values(CAPTURE_PAGE_PROFILES).map(captureProfileSummary),
+        scheduleRooms: await listScheduleRoomOptions(),
         captureLabExecutors: captureLabExecutorStates,
         captureLabSchedule,
         captureLabPageState: captureLabSchedule?.pageState || null,

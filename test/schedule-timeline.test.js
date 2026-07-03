@@ -17,18 +17,18 @@ async function loadTimeline() {
   return import(pathToFileURL(modulePath).href);
 }
 
-test("时间轴工具以 5 分钟吸附并限制在一天内", async () => {
+test("时间轴工具以 30 分钟吸附并限制在一天内", async () => {
   const { snapMinute } = await loadTimeline();
   assert.equal(snapMinute(62), 60);
-  assert.equal(snapMinute(63), 65);
+  assert.equal(snapMinute(76), 90);
   assert.equal(snapMinute(-10), 0);
   assert.equal(snapMinute(1500), 1440);
 });
 
-test("时间轴磁吸优先贴近 15 分钟刻度，其他位置仍按 5 分钟对齐", async () => {
+test("时间轴磁吸优先贴近整点，其他位置仍按 30 分钟对齐", async () => {
   const { magnetMinute } = await loadTimeline();
-  assert.equal(magnetMinute(611), 615);
-  assert.equal(magnetMinute(608), 610);
+  assert.equal(magnetMinute(616), 600);
+  assert.equal(magnetMinute(617), 630);
   assert.equal(magnetMinute(-10), 0);
 });
 
@@ -128,7 +128,7 @@ test("多选班次整体移动时保留间距、时长并按天平移", async ()
         endMinute: 840,
       },
     ],
-    5,
+    30,
     1
   );
 
@@ -136,14 +136,14 @@ test("多选班次整体移动时保留间距、时长并按天平移", async ()
     {
       id: 1,
       scheduleDate: "2026-06-23",
-      startMinute: 605,
-      endMinute: 725,
+      startMinute: 630,
+      endMinute: 750,
     },
     {
       id: 2,
       scheduleDate: "2026-06-24",
-      startMinute: 755,
-      endMinute: 845,
+      startMinute: 780,
+      endMinute: 870,
     },
   ]);
 });
@@ -166,6 +166,31 @@ test("多选班次靠近零点时使用统一偏移，避免组内间距变形",
       { startMinute: 30, endMinute: 90 },
     ]
   );
+});
+
+test("历史非 30 分钟起点在零偏移时不会被强制回弹", async () => {
+  const { moveEntriesInWeek } = await loadTimeline();
+  const moved = moveEntriesInWeek(
+    [
+      {
+        id: 1,
+        scheduleDate: "2026-06-22",
+        startMinute: 1430,
+        endMinute: 1490,
+      },
+    ],
+    0,
+    0
+  );
+
+  assert.deepEqual(moved, [
+    {
+      id: 1,
+      scheduleDate: "2026-06-22",
+      startMinute: 1430,
+      endMinute: 1490,
+    },
+  ]);
 });
 
 test("拖动班次压到后续班次时自动顺延同直播间冲突链", async () => {

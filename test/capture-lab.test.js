@@ -240,6 +240,95 @@ test("数据单自动上传超过排班结束时间误差时跳过 OCR", async (
   assert.equal(result.reason, "no_match");
 });
 
+test("数据单自动上传缺少直播间或账号时不靠时间猜测", async () => {
+  let uploadCalled = false;
+  let listCalled = false;
+  const service = createSheetAutoUploadService({
+    now: () => new Date("2026-07-01T10:00:00+08:00"),
+    targetType: "live_data_sheet",
+    targetLabel: "直播数据单",
+    sheetService: {
+      async listDay() {
+        listCalled = true;
+        return { sheets: [] };
+      },
+      async upload() {
+        uploadCalled = true;
+      },
+    },
+  });
+
+  const result = await service.upload(
+    {
+      uploadedAt: "2026-07-01T10:00:00+08:00",
+    },
+    {
+      file: {
+        buffer: Buffer.from("fake image"),
+        mimetype: "image/png",
+        originalname: "capture.png",
+        size: 10,
+      },
+    }
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "missing_scope");
+  assert.equal(listCalled, false);
+  assert.equal(uploadCalled, false);
+});
+
+test("数据单自动上传提供数据单 ID 时优先精确挂载", async () => {
+  let uploadedId = null;
+  let listCalled = false;
+  const service = createSheetAutoUploadService({
+    now: () => new Date("2026-07-01T10:00:00+08:00"),
+    targetType: "qianchuan_data_sheet",
+    targetLabel: "千川数据单",
+    sheetService: {
+      async listDay() {
+        listCalled = true;
+        return { sheets: [] };
+      },
+      async get(id) {
+        return {
+          id,
+          businessDate: "2026-07-01",
+          roomName: "水泵直播间",
+          accountName: "大号",
+          startMinute: 360,
+          endMinute: 540,
+        };
+      },
+      async upload(id) {
+        uploadedId = Number(id);
+        return { id: Number(id), status: "needs_review" };
+      },
+    },
+  });
+
+  const result = await service.upload(
+    {
+      uploadedAt: "2026-07-01T13:00:00+08:00",
+      qianchuanDataSheetId: 42,
+    },
+    {
+      file: {
+        buffer: Buffer.from("fake image"),
+        mimetype: "image/png",
+        originalname: "capture.png",
+        size: 10,
+      },
+    }
+  );
+
+  assert.equal(result.status, "attached");
+  assert.equal(result.matchedBy, "sheet_id");
+  assert.equal(result.sheetId, 42);
+  assert.equal(uploadedId, 42);
+  assert.equal(listCalled, false);
+});
+
 test("数据单自动上传 HTTP API 支持 multipart 并返回归档结果", async () => {
   const sheetService = {
     async listDay(date) {

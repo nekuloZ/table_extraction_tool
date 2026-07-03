@@ -114,9 +114,10 @@ test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高�
   assert.doesNotMatch(view, /timeline-interaction-hint/);
 });
 
-test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 删除", () => {
+test("排班快捷键支持三十分钟移动、复制、粘贴、撤回和 Delete 删除", () => {
   assert.match(view, /ArrowUp/);
   assert.match(view, /ArrowDown/);
+  assert.match(view, /SCHEDULE_TIME_STEP_MINUTES/);
   assert.match(view, /Delete/);
   assert.match(view, /handleDeleteSelected/);
   assert.match(view, /handleCopy/);
@@ -124,6 +125,19 @@ test("排班快捷键支持五分钟微调、复制、粘贴、撤回和 Delete 
   assert.match(view, /handleUndo/);
   assert.match(view, /ctrlKey/);
   assert.match(view, /metaKey/);
+});
+
+test("复制和普通编辑不会长期保留选中或复制状态", () => {
+  assert.match(timelineGrid, /toggleSelection: e\.ctrlKey \|\| e\.metaKey/);
+  assert.match(timelineGrid, /onEdit\(interaction\.segment\)/);
+  assert.match(
+    view,
+    /setClipboardTemplate\(template\);[\s\S]*setSelectedIds\(new Set\(\)\);/
+  );
+  assert.match(
+    view,
+    /setClipboardTemplate\(null\);[\s\S]*setPasteAnchor\(null\);[\s\S]*setSelectedIds\(new Set\(\)\);/
+  );
 });
 
 test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成", () => {

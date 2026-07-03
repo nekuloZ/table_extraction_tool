@@ -318,6 +318,28 @@
         gap: 0;
       }
 
+      .material-options {
+        margin-top: 10px;
+        border-radius: 12px;
+        background: #f8fafc;
+        padding: 10px 12px;
+      }
+
+      label.checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 4px;
+        color: #344054;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .checkbox-row input {
+        width: auto;
+        margin: 0;
+      }
+
       .status {
         min-height: 18px;
         margin-top: 10px;
@@ -343,12 +365,34 @@
       <div class="card state-card" id="captureLabSchedule">正在读取执行器状态...</div>
       <label for="labExecutorName">执行器实例名称</label>
       <input id="labExecutorName" placeholder="水泵大号直播大屏" />
+      <div class="grid">
+        <div>
+          <label for="labRoomName">直播间</label>
+          <input id="labRoomName" list="labRoomOptions" placeholder="例如：水泵直播间" />
+          <datalist id="labRoomOptions"></datalist>
+        </div>
+        <div>
+          <label for="labAccountName">账号</label>
+          <input id="labAccountName" list="labAccountOptions" placeholder="大号 / 小号" />
+          <datalist id="labAccountOptions">
+            <option value="大号"></option>
+            <option value="小号"></option>
+          </datalist>
+        </div>
+      </div>
       <label for="labProfile">页面类型</label>
       <select id="labProfile">
         <option value="qianchuan_material">千川素材页</option>
         <option value="qianchuan_dashboard">千川大屏</option>
         <option value="compass_live_dashboard">直播大屏</option>
       </select>
+      <div class="material-options" id="labMaterialOptions">
+        <label class="checkbox-row" for="labIncludeAigc">
+          <input id="labIncludeAigc" type="checkbox" />
+          同时采集 AIGC 标签
+        </label>
+        <div class="muted">可选项：没有 AIGC 标签时会自动跳过，不影响直播间画面和视频素材。</div>
+      </div>
       <label for="labScheduleMode">触发频率</label>
       <select id="labScheduleMode">
         <option value="hourly">每小时 · 整点 00 分</option>

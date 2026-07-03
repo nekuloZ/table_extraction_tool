@@ -1,10 +1,12 @@
 const TAB_LABELS = {
   live_room: ["直播间画面", "直播间"],
   video: ["视频"],
+  aigc: ["AIGC"],
 };
 
 const HEARTBEAT_INTERVAL_MS = 60 * 1000;
 const AUTO_CAPTURE_INTERVAL_MS = 60 * 60 * 1000;
+const OPTIONAL_MATERIAL_TABS = new Set(["aigc"]);
 
 const MATERIAL_COLUMNS = {
   video: {
@@ -54,6 +56,8 @@ const MATERIAL_COLUMNS = {
     oneHourRefundRate: 28,
   },
 };
+
+MATERIAL_COLUMNS.aigc = MATERIAL_COLUMNS.video;
 
 const DEFAULT_MATERIAL_COLUMNS = MATERIAL_COLUMNS.video;
 
@@ -170,6 +174,16 @@ function columnsForTab(tabType) {
   return MATERIAL_COLUMNS[tabType] || DEFAULT_MATERIAL_COLUMNS;
 }
 
+function materialInfoLabelsForTab(tabType) {
+  if (tabType === "live_room") return ["直播间画面", "直播间"];
+  if (tabType === "aigc") return ["AIGC", "素材"];
+  return ["视频", "素材"];
+}
+
+function isOptionalMaterialTab(tabType) {
+  return OPTIONAL_MATERIAL_TABS.has(tabType);
+}
+
 function headerColumnsFromCells(cells, tabType) {
   const normalized = cells.map(comparableText);
   const findExact = (labels) => {
@@ -191,12 +205,7 @@ function headerColumnsFromCells(cells, tabType) {
     if (index >= 0) detected[key] = index;
   };
 
-  assign(
-    "materialInfo",
-    tabType === "live_room"
-      ? findMatched(["直播间画面", "直播间"])
-      : findMatched(["视频", "素材"])
-  );
+  assign("materialInfo", findMatched(materialInfoLabelsForTab(tabType)));
   assign("reviewStatus", findExact(["审核状态"]));
   assign("materialSuggestion", findExact(["素材建议"]));
   assign("tags", findExact(["标签"]));
@@ -1010,7 +1019,10 @@ async function captureTab(tabType) {
   const labels = TAB_LABELS[tabType] || [tabType];
   setStatus(`正在切换到${labels[0]}...`);
   await clickByText(["素材"]);
-  await clickByText(labels);
+  const tabClicked = await clickByText(labels);
+  if (!tabClicked) {
+    throw new Error(`没有找到${labels[0]}标签`);
+  }
   setStatus(`正在点击「整体消耗(元)」排序，并读取${labels[0]}第一页...`);
   const table = await sortCurrentTableBySpendDesc(tabType);
   const records = sortBySpend(table.records);
@@ -1083,12 +1095,25 @@ async function runPendingCapture() {
     const capturedTabs = [];
 
     for (const tabType of tabs) {
-      const captured = await captureTab(tabType);
-      if (!captured.records.length) {
-        throw new Error(`${TAB_LABELS[tabType]?.[0] || tabType}没有识别到素材表格`);
+      try {
+        const captured = await captureTab(tabType);
+        if (!captured.records.length) {
+          if (isOptionalMaterialTab(tabType)) {
+            setStatus(`${TAB_LABELS[tabType]?.[0] || tabType}没有识别到素材表格，已跳过可选采集。`);
+            continue;
+          }
+          throw new Error(`${TAB_LABELS[tabType]?.[0] || tabType}没有识别到素材表格`);
+        }
+        capturedTabs.push(captured);
+      } catch (error) {
+        if (isOptionalMaterialTab(tabType)) {
+          setStatus(`${error.message || "可选素材区域采集失败"}，已跳过可选采集。`);
+          continue;
+        }
+        throw error;
       }
-      capturedTabs.push(captured);
     }
+    if (!capturedTabs.length) throw new Error("没有识别到可上传的素材表格");
 
     setStatus("素材数据已读取，正在上传...");
     const uploadResponse = await sendRuntimeMessage({
@@ -1193,22 +1218,27 @@ async function runMaterialCaptureLab({
   try {
     for (const tabType of tabs) {
       const tabLabel = TAB_LABELS[tabType]?.[0] || tabType;
+      const optionalTab = isOptionalMaterialTab(tabType);
       try {
         const captured = await captureTab(tabType);
         const records = sortBySpend(captured.records || []);
         tabResults.push({
           tabType,
-          status: records.length ? "succeeded" : "failed",
+          status: records.length ? "succeeded" : optionalTab ? "skipped" : "failed",
           recordCount: records.length,
           fieldCompleteness: fieldCompleteness(records),
           records,
           meta: captured.rawPayload || {},
-          errorMessage: records.length ? "" : `${tabLabel}没有识别到素材表格`,
+          errorMessage: records.length
+            ? ""
+            : optionalTab
+              ? `${tabLabel}没有识别到素材表格，已跳过可选采集`
+              : `${tabLabel}没有识别到素材表格`,
         });
       } catch (error) {
         tabResults.push({
           tabType,
-          status: "failed",
+          status: optionalTab ? "skipped" : "failed",
           recordCount: 0,
           fieldCompleteness: 0,
           records: [],
@@ -1217,12 +1247,15 @@ async function runMaterialCaptureLab({
             pageTitle: document.title,
             capturedAt: new Date().toISOString(),
           },
-          errorMessage: error.message || "采集失败",
+          errorMessage: optionalTab
+            ? `${error.message || "采集失败"}，已跳过可选采集`
+            : error.message || "采集失败",
         });
       }
     }
 
     const failedTabs = tabResults.filter((tab) => tab.status === "failed");
+    const skippedTabs = tabResults.filter((tab) => tab.status === "skipped");
     const totalRecords = tabResults.reduce((sum, tab) => sum + tab.recordCount, 0);
     const runStatus = totalRecords > 0 ? "succeeded" : "failed";
     const finishedAt = new Date();
@@ -1266,6 +1299,8 @@ async function runMaterialCaptureLab({
     setStatus(
       failedTabs.length
         ? `采集完成：已抓到 ${totalRecords} 条；未识别 ${failedTabs.length} 个区域。`
+        : skippedTabs.length
+          ? `采集成功：${totalRecords} 条记录；已跳过 ${skippedTabs.length} 个可选区域。`
         : `采集成功：${totalRecords} 条记录。`,
       runStatus === "succeeded" ? "success" : "error"
     );
@@ -1318,13 +1353,15 @@ function screenshotUploadStatusMessage(uploadResult, filename) {
   }
   if (attachment?.status === "skipped") {
     const reason =
-      attachment.reason === "no_match"
-        ? "上传时间未匹配到排班结束时间 ±5 分钟内的数据单，未调用 OCR"
-        : attachment.reason === "ambiguous"
-          ? "匹配到多个候选排班，未调用 OCR"
-          : "当前页面未进入 OCR 归档范围";
+      attachment.reason === "missing_scope"
+        ? "执行器没有绑定直播间和账号，无法安全匹配排班数据单，未调用 OCR"
+        : attachment.reason === "no_match"
+          ? "上传时间未匹配到排班结束时间 ±5 分钟内的数据单，未调用 OCR"
+          : attachment.reason === "ambiguous"
+            ? "匹配到多个候选排班，未调用 OCR"
+            : "当前页面未进入 OCR 归档范围";
     return {
-      tone: "success",
+      tone: attachment.reason === "no_match" ? "success" : "error",
       message: `截图已保存本地并上传系统：${reason}。`,
     };
   }

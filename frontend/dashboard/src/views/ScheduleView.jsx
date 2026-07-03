@@ -9,6 +9,7 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import {
+  SNAP_MINUTES as SCHEDULE_TIME_STEP_MINUTES,
   createClipboardTemplate,
   reflowMovedEntries,
   reflowCopiedEntries,
@@ -135,7 +136,7 @@ export function ScheduleView() {
         { type: "move", before },
       ]);
       refresh();
-      setSelectedIds(new Set([id]));
+      setSelectedIds(new Set());
     } catch (err) {
       alert(err.message);
       refresh();
@@ -187,7 +188,7 @@ export function ScheduleView() {
       handleDeleteSelected();
       return;
     }
-    const step = e.shiftKey ? 60 : 5;
+    const step = e.shiftKey ? 60 : SCHEDULE_TIME_STEP_MINUTES;
     if (e.key === "ArrowUp") {
       e.preventDefault();
       handleMove(Array.from(selectedIds), -step, 0);
@@ -200,8 +201,11 @@ export function ScheduleView() {
   const handleCopy = () => {
     if (selectedIds.size === 0) return;
     const copied = entries.filter((e) => selectedIds.has(e.id));
-    setClipboardTemplate(createClipboardTemplate(copied));
+    const template = createClipboardTemplate(copied);
+    if (!template) return;
+    setClipboardTemplate(template);
     setPasteAnchor(null);
+    setSelectedIds(new Set());
   };
 
   const handlePaste = async () => {
@@ -246,7 +250,9 @@ export function ScheduleView() {
         },
       ]);
       await refresh();
-      setSelectedIds(new Set(created.map((c) => c.data.id)));
+      setClipboardTemplate(null);
+      setPasteAnchor(null);
+      setSelectedIds(new Set());
     } catch (err) {
       await Promise.allSettled(
         created.map((item) => api.delete(`/api/schedules/${item.data.id}`))
@@ -561,7 +567,7 @@ export function ScheduleView() {
           <span>
             已复制 {clipboardTemplate.count} 个时间块
             {pasteAnchor
-              ? ` · 鼠标位置 ${pasteAnchor.date.slice(5)} ${minuteLabel(
+              ? ` · 当前吸附 ${pasteAnchor.date.slice(5)} ${minuteLabel(
                   pasteAnchor.minute
                 )}`
               : " · 移到空白时间点后按 Ctrl/Cmd + V"}
@@ -675,7 +681,8 @@ export function ScheduleView() {
               <p>单击班次：打开编辑面板</p>
               <p>拖动班次：移动排班，上下边拖动可调整时长</p>
               <p>空白拖动：框选多选</p>
-              <p>↑ / ↓：上下微调 5 分钟，Shift + ↑ / ↓：微调 60 分钟</p>
+              <p>Ctrl/Cmd + 单击班次：选择或取消选择单个时间块</p>
+              <p>↑ / ↓：上下移动 30 分钟，Shift + ↑ / ↓：移动 60 分钟</p>
               <p>Ctrl/Cmd + C：复制选中时间块</p>
               <p>Ctrl/Cmd + V：粘贴到当前鼠标位置，后续时间块自动顺延</p>
               <p>Delete / Backspace：删除选中班次</p>

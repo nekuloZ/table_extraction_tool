@@ -8,14 +8,20 @@ const RECEIVER_MISSING_RE =
 const baseUrlInput = document.getElementById("baseUrl");
 const saveSettingsButton = document.getElementById("saveSettingsButton");
 const labExecutorNameInput = document.getElementById("labExecutorName");
+const labRoomNameInput = document.getElementById("labRoomName");
+const labAccountNameInput = document.getElementById("labAccountName");
 const labProfileSelect = document.getElementById("labProfile");
 const labScheduleModeSelect = document.getElementById("labScheduleMode");
 const labRegisterButton = document.getElementById("labRegisterButton");
+const labMaterialOptionsBox = document.getElementById("labMaterialOptions");
+const labIncludeAigcInput = document.getElementById("labIncludeAigc");
 const statusBox = document.getElementById("status");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
+const labRoomOptionsList = document.getElementById("labRoomOptions");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
+let scheduleRooms = [];
 let captureProfiles = [
   { id: "qianchuan_material", label: "千川素材页" },
   { id: "qianchuan_dashboard", label: "千川大屏" },
@@ -190,10 +196,58 @@ function syncProfileFromCurrentTab(tab = currentActiveTab) {
   return detectedProfileId;
 }
 
-function selectedProfileTabs() {
-  if (selectedProfileId() === "qianchuan_dashboard") return ["dashboard_screenshot"];
-  if (selectedProfileId() === "compass_live_dashboard") return ["live_dashboard_screenshot"];
-  return ["live_room", "video"];
+function selectedProfileTabs(profileId = selectedProfileId()) {
+  if (profileId === "qianchuan_dashboard") return ["dashboard_screenshot"];
+  if (profileId === "compass_live_dashboard") return ["live_dashboard_screenshot"];
+  const tabs = ["live_room", "video"];
+  if (labIncludeAigcInput?.checked) tabs.push("aigc");
+  return tabs;
+}
+
+function normalizeScopeText(value) {
+  return String(value || "").trim();
+}
+
+function readScopeInput(fallback = {}) {
+  return {
+    roomName:
+      normalizeScopeText(labRoomNameInput.value) ||
+      normalizeScopeText(fallback.roomName),
+    accountName:
+      normalizeScopeText(labAccountNameInput.value) ||
+      normalizeScopeText(fallback.accountName),
+  };
+}
+
+function requireScopeInput(fallback = {}) {
+  const scope = readScopeInput(fallback);
+  if (!scope.roomName) {
+    throw new Error("请先填写直播间。执行器需要用直播间匹配对应排班数据单。");
+  }
+  if (!scope.accountName) {
+    throw new Error("请先填写账号（大号/小号）。执行器需要用账号匹配对应排班数据单。");
+  }
+  return scope;
+}
+
+function requireExecutorScope(executor = {}) {
+  const scope = {
+    roomName: normalizeScopeText(executor.roomName),
+    accountName: normalizeScopeText(executor.accountName),
+  };
+  if (!scope.roomName || !scope.accountName) {
+    throw new Error("这个执行器还没有保存直播间/账号。请先在上方填写后点击「更新」。");
+  }
+  return scope;
+}
+
+function syncScopeInputs(executor = {}) {
+  if (executor.roomName && !labRoomNameInput.value.trim()) {
+    labRoomNameInput.value = executor.roomName;
+  }
+  if (executor.accountName && !labAccountNameInput.value.trim()) {
+    labAccountNameInput.value = executor.accountName;
+  }
 }
 
 function sendRuntimeMessage(message, options = {}) {
@@ -461,6 +515,7 @@ function renderCaptureLabSchedule(executors = []) {
       const pageLabel = pageState.label || (executor.enabled ? "未检测" : "已停止");
       const pageTitle = executor.pageTitle || executor.pageUrl || "未记录";
       const canOpenPage = canOpenPageUrl(executor.pageUrl);
+      const hasScope = Boolean(executor.roomName && executor.accountName);
       const lastStatus =
         executor.lastStatus === "succeeded"
           ? "上次成功"
@@ -487,6 +542,11 @@ function renderCaptureLabSchedule(executors = []) {
         `<div class="state-row"><span class="state-label">类型</span><span class="state-value">${escapeHtml(
           executor.profileLabel || profileLabel(executor.profileId)
         )}</span></div>`,
+        `<div class="state-row"><span class="state-label">绑定</span><span class="state-value">${
+          hasScope
+            ? `${escapeHtml(executor.roomName)} · ${escapeHtml(executor.accountName)}`
+            : '<span class="badge bad">缺直播间/账号</span>'
+        }</span></div>`,
         `<div class="state-row"><span class="state-label">网页</span><span class="state-value"><button class="link-button" type="button" title="${escapeHtml(
           executor.pageUrl || ""
         )}" aria-label="${escapeHtml(`打开绑定网页：${pageTitle}`)}" data-open-instance="${escapeHtml(
@@ -557,11 +617,35 @@ function renderProfileOptions(profiles = [], preferredProfileId = "") {
     : captureProfiles[0]?.id || "qianchuan_material";
 }
 
+function renderScheduleRoomOptions(rooms = []) {
+  scheduleRooms = [
+    ...new Set(
+      (Array.isArray(rooms) ? rooms : [])
+        .map((room) => normalizeScopeText(room?.name || room))
+        .filter(Boolean)
+    ),
+  ];
+  labRoomOptionsList.innerHTML = scheduleRooms
+    .map((room) => `<option value="${escapeHtml(room)}"></option>`)
+    .join("");
+}
+
 function renderLabControls() {
   const matching = currentMatchingLabExecutor();
+  const materialProfileSelected = selectedProfileId() === "qianchuan_material";
+  if (labMaterialOptionsBox) {
+    labMaterialOptionsBox.style.display = materialProfileSelected ? "block" : "none";
+  }
   labProfileSelect.disabled = false;
   if (matching?.name && !labExecutorNameInput.value.trim()) {
     labExecutorNameInput.value = matching.name;
+  }
+  if (matching) {
+    syncScopeInputs(matching);
+    if (labIncludeAigcInput) {
+      labIncludeAigcInput.checked =
+        Array.isArray(matching.tabs) && matching.tabs.includes("aigc");
+    }
   }
 }
 
@@ -571,6 +655,7 @@ async function loadStatus() {
   const response = await sendRuntimeMessage({ type: "EXECUTOR_STATUS" });
   baseUrlInput.value = response.baseUrl || DEFAULT_BASE_URL;
   renderProfileOptions(response.captureProfiles || [], detectedProfileId);
+  renderScheduleRoomOptions(response.scheduleRooms || []);
   syncProfileFromCurrentTab();
   currentCaptureLabExecutors = Array.isArray(response.captureLabExecutors)
     ? response.captureLabExecutors
@@ -586,6 +671,8 @@ async function loadStatus() {
   if (matching?.profileId) {
     labProfileSelect.value = matching.profileId;
     labExecutorNameInput.value = matching.name || "";
+    labRoomNameInput.value = matching.roomName || "";
+    labAccountNameInput.value = matching.accountName || "";
     labScheduleModeSelect.value =
       matching.scheduleMode === "half_hourly" || Number(matching.scheduleMinute) === 30
         ? "half_hourly"
@@ -626,6 +713,7 @@ labRegisterButton.addEventListener("click", async () => {
     if (!isSupportedCaptureUrl(tab.url, profileId)) {
       throw new Error(`请先打开${profileLabel(profileId)}，再注册执行器。`);
     }
+    const scope = requireScopeInput();
     const response = await sendRuntimeMessage({
       type: "CAPTURE_LAB_REGISTER",
       payload: {
@@ -637,8 +725,7 @@ labRegisterButton.addEventListener("click", async () => {
         scheduleMode: labScheduleMode(),
         scheduleMinute: scheduleMinuteForMode(),
         tabs: selectedProfileTabs(),
-        roomName: "",
-        accountName: "",
+        ...scope,
         pageUrl: tab.url,
         pageTitle: tab.title,
       },
@@ -695,6 +782,7 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
       if (!isSupportedCaptureUrl(tab.url, profileId)) {
         throw new Error(`请先打开${profileLabel(profileId)}，再更新执行器。`);
       }
+      const scope = requireScopeInput(executor);
       await sendRuntimeMessage({
         type: "CAPTURE_LAB_REGISTER",
         payload: {
@@ -704,14 +792,8 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
           intervalMs: labIntervalMs(),
           scheduleMode: labScheduleMode(),
           scheduleMinute: scheduleMinuteForMode(),
-          tabs:
-            profileId === "qianchuan_dashboard"
-              ? ["dashboard_screenshot"]
-              : profileId === "compass_live_dashboard"
-                ? ["live_dashboard_screenshot"]
-                : ["live_room", "video"],
-          roomName: executor.roomName || "",
-          accountName: executor.accountName || "",
+          tabs: selectedProfileTabs(profileId),
+          ...scope,
           pageUrl: tab.url,
           pageTitle: tab.title,
         },
@@ -731,6 +813,8 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
     runButton.disabled = true;
     setStatus("正在执行一次采集...");
     try {
+      const executor = captureLabExecutorById(runButton.dataset.runInstance);
+      requireExecutorScope(executor || {});
       const response = await sendRuntimeMessage({
         type: "CAPTURE_LAB_RUN_EXECUTOR_ONCE",
         payload: { instanceId: runButton.dataset.runInstance },
@@ -756,6 +840,10 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
     const nextEnabled = switchButton.dataset.enabled !== "true";
     setStatus(nextEnabled ? "正在开启执行器定时..." : "正在关闭执行器定时...");
     try {
+      const executor = captureLabExecutorById(switchButton.dataset.toggleInstance);
+      if (nextEnabled) {
+        requireExecutorScope(executor || {});
+      }
       await sendRuntimeMessage({
         type: "CAPTURE_LAB_TOGGLE",
         payload: {

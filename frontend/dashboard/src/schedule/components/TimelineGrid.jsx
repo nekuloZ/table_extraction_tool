@@ -345,10 +345,16 @@ export function TimelineGrid({
     return magnetMinute(ratio * DAY_MINUTES);
   };
 
+  const startMinuteAtPointer = (clientY, columnEl) =>
+    Math.min(
+      minuteAtPointer(clientY, columnEl),
+      DAY_MINUTES - MIN_SHIFT_MINUTES
+    );
+
   const anchorFromPointer = (clientY, columnEl, dayIndex) => ({
     dayIndex,
     date: addDays(weekStart, dayIndex),
-    minute: minuteAtPointer(clientY, columnEl),
+    minute: startMinuteAtPointer(clientY, columnEl),
     roomName: activeRoom,
   });
 
@@ -366,10 +372,7 @@ export function TimelineGrid({
   const handleDayDoubleClick = (e, dayIndex) => {
     if (e.shiftKey) return;
     const columnEl = e.currentTarget;
-    const start = Math.min(
-      minuteAtPointer(e.clientY, columnEl),
-      DAY_MINUTES - MIN_SHIFT_MINUTES
-    );
+    const start = startMinuteAtPointer(e.clientY, columnEl);
     const date = addDays(weekStart, dayIndex);
     onCreate({
       scheduleDate: date,
@@ -386,7 +389,7 @@ export function TimelineGrid({
       e.preventDefault();
       const columnEl = e.currentTarget;
       const startPoint = { x: e.clientX, y: e.clientY };
-      const startMinute = minuteAtPointer(e.clientY, columnEl);
+      const startMinute = startMinuteAtPointer(e.clientY, columnEl);
       interactionRef.current = {
         type: "marquee",
         dayIndex,
@@ -404,7 +407,7 @@ export function TimelineGrid({
     if (e.button !== 0) return;
     e.preventDefault();
     const columnEl = e.currentTarget;
-    const startMinute = minuteAtPointer(e.clientY, columnEl);
+    const startMinute = startMinuteAtPointer(e.clientY, columnEl);
     interactionRef.current = {
       type: "create",
       dayIndex,
@@ -432,17 +435,13 @@ export function TimelineGrid({
     const original = entries.find((entry) => entry.id === segment.id);
     if (!original) return;
 
-    const isSelected = selectedIdsRef.current.has(segment.id);
-    if (!isSelected) {
-      onSelect(new Set([segment.id]));
-    }
-
     const startPoint = { x: e.clientX, y: e.clientY };
     interactionRef.current = {
       type: "press",
       segment,
       original,
       startPoint,
+      toggleSelection: e.ctrlKey || e.metaKey,
       moved: false,
       dragging: false,
     };
@@ -495,10 +494,14 @@ export function TimelineGrid({
         interaction.moved = true;
         if (!interaction.dragging) {
           interaction.dragging = true;
+          const ids = selectedIdsRef.current.has(interaction.segment.id)
+            ? Array.from(selectedIdsRef.current)
+            : [interaction.segment.id];
+          if (!selectedIdsRef.current.has(interaction.segment.id)) {
+            onSelect(new Set([interaction.segment.id]));
+          }
           setDragPreviewSynced({
-            ids: selectedIdsRef.current.has(interaction.segment.id)
-              ? Array.from(selectedIdsRef.current)
-              : [interaction.segment.id],
+            ids,
             deltaMinutes: 0,
             deltaDays: 0,
           });
@@ -587,7 +590,20 @@ export function TimelineGrid({
 
     if (interaction.type === "press") {
       if (!interaction.moved && !interaction.dragging) {
-        onEdit(interaction.segment);
+        if (interaction.toggleSelection) {
+          const nextSelected = new Set(selectedIdsRef.current);
+          if (nextSelected.has(interaction.segment.id)) {
+            nextSelected.delete(interaction.segment.id);
+          } else {
+            nextSelected.add(interaction.segment.id);
+          }
+          onSelect(nextSelected);
+        } else {
+          if (selectedIdsRef.current.size > 0) {
+            onSelect(new Set());
+          }
+          onEdit(interaction.segment);
+        }
       } else if (interaction.dragging && dragPreviewRef.current) {
         onMove(
           dragPreviewRef.current.ids,
@@ -837,7 +853,7 @@ export function TimelineGrid({
                     tone="hover"
                     label={`粘贴到 ${minuteLabel(
                       hoverAnchor.minute
-                    )} · Ctrl+V`}
+                    )} · 已吸附 · Ctrl+V`}
                   />
                 )}
               {hoverAnchor?.dayIndex === dayIndex &&
@@ -857,7 +873,7 @@ export function TimelineGrid({
                   <TimeGuideLine
                     minute={hoverAnchor.minute}
                     tone="hover"
-                    label={minuteLabel(hoverAnchor.minute)}
+                    label={`吸附到 ${minuteLabel(hoverAnchor.minute)}`}
                   />
                 )}
               {dragGuideSegment?.displayDayIndex === dayIndex && (
@@ -866,7 +882,7 @@ export function TimelineGrid({
                   tone="hover"
                   label={`移动到 ${minuteLabel(
                     dragGuideSegment.displayStartMinute
-                  )} · 冲突会顺延`}
+                  )} · 30 分钟对齐 · 冲突会顺延`}
                 />
               )}
               {/* Create preview */}

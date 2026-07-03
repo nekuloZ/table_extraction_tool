@@ -664,6 +664,53 @@ test("素材占比按直播间画面和视频素材的当前资产池重算", as
   assert.equal(videoOnly.videoAssets[0].latest.spendShare, 37.5);
 });
 
+test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "aigc",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        标题: "AIGC 素材 A",
+        素材ID: "aigc-a",
+        展现: "1,000",
+        点击: "80",
+        成交订单: "2",
+        成交金额: "120",
+        消耗: "30",
+      },
+    ],
+  });
+
+  const assets = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+  });
+  assert.equal(assets.summary.aigcAssets, 1);
+  assert.equal(assets.aigcAssets.length, 1);
+  assert.equal(assets.videoAssets.length, 0);
+  assert.equal(assets.aigcAssets[0].assetType, "aigc");
+  assert.equal(assets.aigcAssets[0].assetKey, "aigc:吹风机直播间:小号:id:aigc-a");
+
+  const aigcOnly = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+    tabType: "aigc",
+  });
+  assert.equal(aigcOnly.aigcAssets.length, 1);
+  assert.equal(aigcOnly.summary.totalSpend, 30);
+});
+
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
   const calls = [];
   const router = createQianchuanMaterialsRouter({

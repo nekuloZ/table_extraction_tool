@@ -18,6 +18,7 @@ import {
   MonitorPlay,
   RefreshCcw,
   SlidersHorizontal,
+  Sparkles,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -40,12 +41,14 @@ const EMPTY_ANALYSIS = {
   assets: [],
   liveRoomAssets: [],
   videoAssets: [],
+  aigcAssets: [],
 };
 
 const TAB_OPTIONS = [
   { value: "all", label: "整体" },
   { value: "live_room", label: "直播间画面" },
   { value: "video", label: "视频素材" },
+  { value: "aigc", label: "AIGC素材" },
 ];
 
 const TREND_GRANULARITY_OPTIONS = [
@@ -97,6 +100,12 @@ const STATUS_META = {
     className: "bg-slate-50 text-slate-600 ring-slate-200",
   },
 };
+
+function assetTypeLabel(assetType) {
+  if (assetType === "live_room") return "直播间画面";
+  if (assetType === "aigc") return "AIGC素材";
+  return "视频素材";
+}
 
 export function QianchuanMaterialsView() {
   const navigate = useNavigate();
@@ -182,6 +191,10 @@ export function QianchuanMaterialsView() {
     () => summarizeAssets(analysis.videoAssets),
     [analysis.videoAssets]
   );
+  const aigcSummary = useMemo(
+    () => summarizeAssets(analysis.aigcAssets),
+    [analysis.aigcAssets]
+  );
   const chartData = useMemo(
     () => buildTrendRows(analysis.trendPoints, trendGranularity),
     [analysis.trendPoints, trendGranularity]
@@ -230,6 +243,7 @@ export function QianchuanMaterialsView() {
       if (!asset?.assetKey) return;
       const params = new URLSearchParams({
         assetKey: asset.assetKey,
+        tabType: asset.tabType || asset.assetType || "video",
         roomName: asset.roomName || selectedRoom || "",
         accountName: asset.accountName || selectedAccount || "",
         dateRangeType: dateParams.dateRangeType,
@@ -262,7 +276,7 @@ export function QianchuanMaterialsView() {
               素材数据
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              按直播间、账号、直播间画面和视频素材拆分复盘。整体模式下会把同一抓取时间的直播间画面与视频素材合并成一个经营时间点；占比字段以同范围直播间画面与视频素材组成的资产池为分母。
+              按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘。整体模式下会把同一抓取时间的不同素材层合并成一个经营时间点；占比字段以同范围素材资产池为分母。
             </p>
           </div>
 
@@ -319,7 +333,7 @@ export function QianchuanMaterialsView() {
           </StatusBanner>
         )}
 
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+        <section className="grid grid-cols-2 gap-2 lg:grid-cols-7">
           <MetricCell
             label="当前累计消耗"
             value={formatCurrency(analysis.summary.totalSpend)}
@@ -344,6 +358,11 @@ export function QianchuanMaterialsView() {
             label="视频素材"
             value={`${analysis.summary.videoAssets || 0} 个素材`}
             subValue={`有效 ${videoSummary.effectiveAssets} · 空耗 ${videoSummary.wasteAssets}`}
+          />
+          <MetricCell
+            label="AIGC素材"
+            value={`${analysis.summary.aigcAssets || 0} 个素材`}
+            subValue={`有效 ${aigcSummary.effectiveAssets} · 空耗 ${aigcSummary.wasteAssets}`}
           />
           <MetricCell
             label="最近抓取"
@@ -373,7 +392,7 @@ export function QianchuanMaterialsView() {
                     趋势对比
                   </h2>
                   <p className="mt-0.5 text-xs text-ed-ink-soft">
-                    横坐标为抓取时间；每个点按所选粒度汇总区间数据，整体模式会合并同一时刻的直播间画面和视频素材。
+                    横坐标为抓取时间；每个点按所选粒度汇总区间数据，整体模式会合并同一时刻的直播间画面、视频素材和 AIGC 素材。
                   </p>
                 </div>
               </div>
@@ -437,6 +456,13 @@ export function QianchuanMaterialsView() {
                 )}`}
               />
               <InsightLine
+                label="AIGC素材累计"
+                value={formatCurrency(aigcSummary.totalSpend)}
+                description={`${aigcSummary.totalAssets} 个素材 · 当前累计成交 ${formatCurrency(
+                  aigcSummary.totalRevenue
+                )}`}
+              />
+              <InsightLine
                 label="素材状态"
                 value={`有效 ${analysis.summary.effectiveAssets || 0} / 空耗 ${
                   analysis.summary.wasteAssets || 0
@@ -450,7 +476,7 @@ export function QianchuanMaterialsView() {
         {(tabType === "all" || tabType === "live_room") && (
           <AssetTable
             title="直播间画面表现"
-            description="父行是当前累计；占比按同范围直播间画面+视频素材资产池计算；展开后查看每 30 分钟区间数据。"
+            description="父行是当前累计；占比按同范围素材资产池计算；展开后查看每 30 分钟区间数据。"
             assets={analysis.liveRoomAssets}
             emptyText="当前范围还没有直播间画面数据。"
             onOpen={openAssetDetail}
@@ -460,9 +486,20 @@ export function QianchuanMaterialsView() {
         {(tabType === "all" || tabType === "video") && (
           <AssetTable
             title="素材表现"
-            description="父行是当前累计；占比按同范围直播间画面+视频素材资产池计算；展开后查看每 30 分钟区间数据。"
+            description="父行是当前累计；占比按同范围素材资产池计算；展开后查看每 30 分钟区间数据。"
             assets={analysis.videoAssets}
             emptyText="当前范围还没有视频素材数据。"
+            onOpen={openAssetDetail}
+            showMaterialId
+          />
+        )}
+
+        {(tabType === "all" || tabType === "aigc") && (
+          <AssetTable
+            title="AIGC素材表现"
+            description="父行是当前累计；占比按同范围素材资产池计算；展开后查看每 30 分钟区间数据。"
+            assets={analysis.aigcAssets}
+            emptyText="当前范围还没有 AIGC 素材数据。"
             onOpen={openAssetDetail}
             showMaterialId
           />
@@ -476,7 +513,9 @@ export function QianchuanMaterialDetailView() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const assetType = location.pathname.includes("live-room") ? "live_room" : "video";
+  const assetType =
+    searchParams.get("tabType") ||
+    (location.pathname.includes("live-room") ? "live_room" : "video");
   const assetKey = searchParams.get("assetKey") || "";
   const roomName = searchParams.get("roomName") || "";
   const accountName = searchParams.get("accountName") || "";
@@ -543,8 +582,9 @@ export function QianchuanMaterialDetailView() {
     DETAIL_GRANULARITY_OPTIONS[0];
   const columns = useMemo(() => buildDetailTableColumns(), []);
   const isLiveRoom = assetType === "live_room";
-  const title = isLiveRoom ? "直播间详情" : "素材详情";
-  const assetTitle = isLiveRoom ? "直播间画面" : asset?.title || "视频素材";
+  const currentAssetLabel = assetTypeLabel(assetType);
+  const title = `${currentAssetLabel}详情`;
+  const assetTitle = isLiveRoom ? "直播间画面" : asset?.title || currentAssetLabel;
 
   function handleDateChange(nextParams) {
     setDateParams(nextParams);
@@ -865,7 +905,7 @@ function AccountGroupSection({
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">账号与直播间</h2>
           <p className="mt-1 text-xs text-ed-ink-soft">
-            每个账号下分开看直播间画面和视频素材，点击卡片可快速聚焦。
+            每个账号下分开看直播间画面、视频素材和 AIGC 素材，点击卡片可快速聚焦。
           </p>
         </div>
         <span className="text-xs text-ed-muted">{groups.length} 个账号范围</span>
@@ -910,7 +950,7 @@ function AccountGroupSection({
                     {active ? "当前" : "聚焦"}
                   </span>
                 </div>
-                <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+                <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
                   <LayerMiniPanel
                     icon={MonitorPlay}
                     title="直播间画面"
@@ -922,6 +962,13 @@ function AccountGroupSection({
                     title="视频素材"
                     summary={group.video}
                     emptyText="未抓到视频素材"
+                    showCount
+                  />
+                  <LayerMiniPanel
+                    icon={Sparkles}
+                    title="AIGC素材"
+                    summary={group.aigc}
+                    emptyText="未抓到 AIGC"
                     showCount
                   />
                 </div>
@@ -1130,6 +1177,10 @@ function TrendTooltip({
           <div className="mt-1 flex justify-between gap-3">
             <span>视频素材消耗</span>
             <span>{formatCurrency(row.videoSpend)}</span>
+          </div>
+          <div className="mt-1 flex justify-between gap-3">
+            <span>AIGC素材消耗</span>
+            <span>{formatCurrency(row.aigcSpend)}</span>
           </div>
         </div>
       ) : null}
@@ -1520,7 +1571,9 @@ function assetToTableRow(asset) {
     asset,
     historyRows: assetHistoryToTableRows(asset),
     assetName:
-      asset.assetType === "live_room" ? "直播间画面" : asset.title || "-",
+      asset.assetType === "live_room"
+        ? "直播间画面"
+        : asset.title || assetTypeLabel(asset.assetType),
     materialIdText: asset.materialId || "无素材 ID",
     roomName: asset.roomName || "-",
     accountName: asset.accountName || "-",
@@ -1613,10 +1666,12 @@ function AssetDrawer({ asset, onClose }) {
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-ed-border bg-ed-bg px-5 py-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
-              {asset.assetType === "live_room" ? "直播间画面详情" : "视频素材详情"}
+              {assetTypeLabel(asset.assetType)}详情
             </p>
             <h2 className="mt-1 text-lg font-bold text-ed-ink">
-              {asset.assetType === "live_room" ? "直播间画面" : asset.title || "-"}
+              {asset.assetType === "live_room"
+                ? "直播间画面"
+                : asset.title || assetTypeLabel(asset.assetType)}
             </h2>
             <p className="mt-1 text-xs text-ed-ink-soft">
               {asset.roomName} · {asset.accountName}
@@ -1728,10 +1783,12 @@ function buildAccountGroups(assets) {
       assets: [],
       liveRoomAssets: [],
       videoAssets: [],
+      aigcAssets: [],
     };
     group.assets.push(asset);
     if (asset.assetType === "live_room") group.liveRoomAssets.push(asset);
     if (asset.assetType === "video") group.videoAssets.push(asset);
+    if (asset.assetType === "aigc") group.aigcAssets.push(asset);
     groups.set(key, group);
   }
 
@@ -1741,6 +1798,7 @@ function buildAccountGroups(assets) {
       summary: summarizeAssets(group.assets),
       liveRoom: summarizeAssets(group.liveRoomAssets),
       video: summarizeAssets(group.videoAssets),
+      aigc: summarizeAssets(group.aigcAssets),
     }))
     .sort((left, right) => right.summary.totalSpend - left.summary.totalSpend);
 }
@@ -1828,8 +1886,10 @@ function buildTrendRows(points = [], granularity = "30m") {
       totalItems: 0,
       liveRoomSpend: 0,
       videoSpend: 0,
+      aigcSpend: 0,
       liveRoomRevenue: 0,
       videoRevenue: 0,
+      aigcRevenue: 0,
     };
     row.spend += numberOrZero(point.spend);
     row.revenue += numberOrZero(point.revenue);
@@ -1844,6 +1904,10 @@ function buildTrendRows(points = [], granularity = "30m") {
     if (point.tabType === "video") {
       row.videoSpend += numberOrZero(point.spend);
       row.videoRevenue += numberOrZero(point.revenue);
+    }
+    if (point.tabType === "aigc") {
+      row.aigcSpend += numberOrZero(point.spend);
+      row.aigcRevenue += numberOrZero(point.revenue);
     }
     row.payRoi = row.spend > 0 ? round(row.revenue / row.spend, 4) : null;
     groups.set(key, row);

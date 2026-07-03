@@ -15,6 +15,7 @@ import {
   shanghaiDate,
   snapMinute,
 } from "@/lib/date";
+import { SNAP_MINUTES as SCHEDULE_TIME_STEP_MINUTES } from "@/lib/timeline";
 import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
 const emptyShift = {
@@ -30,6 +31,7 @@ const emptyShift = {
 };
 
 const DEFAULT_ACCOUNT_OPTIONS = ["大号", "小号"];
+const TIME_INPUT_STEP_SECONDS = SCHEDULE_TIME_STEP_MINUTES * 60;
 
 function formatDuration(minutes) {
   const value = Number(minutes);
@@ -87,7 +89,7 @@ export function ShiftEditor({
   };
 
   const handleStartChange = (value) => {
-    const start = snapMinute(inputToMinute(value), 5);
+    const start = snapMinute(inputToMinute(value), SCHEDULE_TIME_STEP_MINUTES);
     setForm((prev) => ({
       ...prev,
       startMinute: start,
@@ -99,7 +101,7 @@ export function ShiftEditor({
   };
 
   const handleEndChange = (value) => {
-    const rawEnd = snapMinute(inputToMinute(value), 5);
+    const rawEnd = snapMinute(inputToMinute(value), SCHEDULE_TIME_STEP_MINUTES);
     setForm((prev) => ({
       ...prev,
       endMinute:
@@ -254,7 +256,7 @@ export function ShiftEditor({
               </label>
               <input
                 type="time"
-                step="300"
+                step={TIME_INPUT_STEP_SECONDS}
                 value={minuteToInput(form.startMinute)}
                 onChange={(e) => handleStartChange(e.target.value)}
                 className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
@@ -266,7 +268,7 @@ export function ShiftEditor({
               </label>
               <input
                 type="time"
-                step="300"
+                step={TIME_INPUT_STEP_SECONDS}
                 value={minuteToInput(form.endMinute)}
                 onChange={(e) => handleEndChange(e.target.value)}
                 className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
@@ -288,7 +290,7 @@ export function ShiftEditor({
           </div>
 
           <p className="text-xs text-ed-muted">
-            时间按 5 分钟对齐；结束时间早于开始时间时，会按次日处理。
+            时间按 30 分钟对齐；结束时间早于开始时间时，会按次日处理。
           </p>
 
           <div className="rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink-soft">

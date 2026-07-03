@@ -111,6 +111,14 @@ function materialAssetIdentity({ tabType, materialId, title, roomName, accountNa
   const stableId = materialId
     ? `id:${String(materialId)}`
     : `title:${hashText(title)}`;
+  if (tabType === "aigc") {
+    return {
+      assetType: "aigc",
+      assetKey: `aigc:${roomKey}:${accountKey}:${stableId}`,
+      assetLabel: title || materialId || "未命名 AIGC 素材",
+    };
+  }
+
   return {
     assetType: "video",
     assetKey: `video:${roomKey}:${accountKey}:${stableId}`,
@@ -270,6 +278,7 @@ function normalizeTabType(value) {
     return "live_room";
   }
   if (["video", "视频"].includes(text)) return "video";
+  if (["aigc", "aigc素材"].includes(text)) return "aigc";
   return "unknown";
 }
 
@@ -652,6 +661,7 @@ function buildScopeSummary(assets) {
     totalAssets: assets.length,
     liveRoomAssets: assets.filter((asset) => asset.assetType === "live_room").length,
     videoAssets: assets.filter((asset) => asset.assetType === "video").length,
+    aigcAssets: assets.filter((asset) => asset.assetType === "aigc").length,
     effectiveAssets: assets.filter((asset) => asset.status === "effective").length,
     wasteAssets: assets.filter((asset) => asset.status === "waste").length,
     totalSpend,
@@ -821,6 +831,7 @@ function createQianchuanMaterialService({
         assets,
         liveRoomAssets: assets.filter((asset) => asset.assetType === "live_room"),
         videoAssets: assets.filter((asset) => asset.assetType === "video"),
+        aigcAssets: assets.filter((asset) => asset.assetType === "aigc"),
       };
     },
 

@@ -1,7 +1,7 @@
 export const DAY_MINUTES = 24 * 60;
-export const SNAP_MINUTES = 5;
-export const MAGNET_MINUTES = 15;
-export const MAGNET_THRESHOLD_MINUTES = 4;
+export const SNAP_MINUTES = 30;
+export const MAGNET_MINUTES = 60;
+export const MAGNET_THRESHOLD_MINUTES = 16;
 
 export function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
@@ -121,10 +121,14 @@ export function moveEntriesInWeek(entries, deltaMinutes, deltaDays = 0) {
   const starts = entries.map((entry) => Number(entry.startMinute));
   const snappedDelta =
     Math.round(Number(deltaMinutes) / SNAP_MINUTES) * SNAP_MINUTES;
+  const maximumDelta = Math.max(
+    0,
+    DAY_MINUTES - SNAP_MINUTES - Math.max(...starts)
+  );
   const sharedDelta = clamp(
     snappedDelta,
     -Math.min(...starts),
-    DAY_MINUTES - SNAP_MINUTES - Math.max(...starts)
+    maximumDelta
   );
 
   return entries.map((entry) => ({

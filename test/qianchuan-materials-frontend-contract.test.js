@@ -104,8 +104,8 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
 test("千川素材数据页按直播间、账号和数据层展示素材时间序列", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /按直播间、账号、直播间画面和视频素材拆分复盘/);
-  assert.match(view, /同一抓取时间的直播间画面与视频素材合并成一个经营时间点/);
+  assert.match(view, /按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘/);
+  assert.match(view, /同一抓取时间的不同素材层合并成一个经营时间点/);
   assert.match(view, /账号与直播间/);
   assert.match(view, /DateRangeFilter/);
   assert.match(view, /getDefaultDateRangeParams/);
@@ -132,6 +132,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /captureBucketKey/);
   assert.match(view, /liveRoomSpend/);
   assert.match(view, /videoSpend/);
+  assert.match(view, /aigcSpend/);
   assert.match(view, /DataTable/);
   assert.match(view, /getSubRows/);
   assert.match(view, /historyRows/);
@@ -153,6 +154,8 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /qianchuan-materials\.detail/);
   assert.match(view, /直播间画面表现/);
   assert.match(view, /素材表现/);
+  assert.match(view, /AIGC素材表现/);
+  assert.match(view, /AIGC素材/);
   assert.match(view, /父行是当前累计/);
   assert.match(view, /每 30 分钟区间数据/);
   assert.match(view, /账号级页面资产/);
@@ -206,6 +209,9 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
 
   assert.match(contentScript, /MATERIAL_COLUMNS/);
+  assert.match(contentScript, /aigc:\s*\["AIGC"\]/);
+  assert.match(contentScript, /OPTIONAL_MATERIAL_TABS/);
+  assert.match(contentScript, /MATERIAL_COLUMNS\.aigc\s*=\s*MATERIAL_COLUMNS\.video/);
   assert.match(contentScript, /video:\s*\{/);
   assert.match(contentScript, /video:[\s\S]*materialInfo:\s*1/);
   assert.match(contentScript, /video:[\s\S]*impressions:\s*10/);
@@ -287,6 +293,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.doesNotMatch(contentScript, /CAPTURE_LAB_STOP/);
   assert.doesNotMatch(contentScript, /triggerType:\s*"initial"/);
   assert.match(contentScript, /tab_capture_partial/);
+  assert.match(contentScript, /status:\s*records\.length\s*\?\s*"succeeded"\s*:\s*optionalTab\s*\?\s*"skipped"\s*:\s*"failed"/);
+  assert.match(contentScript, /已跳过可选采集/);
   assert.match(contentScript, /runStatus\s*=\s*totalRecords\s*>\s*0\s*\?\s*"succeeded"\s*:\s*"failed"/);
   assert.match(contentScript, /\$\{tabLabel\}没有识别到素材表格/);
   assert.match(contentScript, /function reloadPageAfterCapture/);
@@ -337,6 +345,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /restoredActiveTabId/);
   assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
   assert.match(background, /captureLabExecutors/);
+  assert.match(background, /scheduleRooms/);
+  assert.match(background, /\/api\/schedules\/rooms/);
   assert.match(background, /executorInstanceId/);
   assert.match(background, /PAGE_STATE_TIMEOUT_MS/);
   assert.match(background, /页面脚本状态检测超时/);
@@ -363,12 +373,22 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popup, /注册当前页面并绑定网页/);
   assert.match(popup, /id="captureLabSchedule"/);
   assert.match(popup, /id="labExecutorName"/);
+  assert.match(popup, /id="labRoomName"/);
+  assert.match(popup, /id="labAccountName"/);
+  assert.match(popup, /id="labIncludeAigc"/);
+  assert.match(popup, /同时采集 AIGC 标签/);
   assert.match(popup, /id="labScheduleMode"/);
   assert.match(popup, /每小时 · 整点 00 分/);
   assert.match(popup, /每半小时 · 00\/30 分/);
   assert.match(popup, /id="labRegisterButton"/);
   assert.match(popup, /注册当前页执行器/);
   assert.match(popupScript, /renderCaptureLabSchedule/);
+  assert.match(popupScript, /selectedProfileTabs\(profileId/);
+  assert.match(popupScript, /tabs\.push\("aigc"\)/);
+  assert.match(popupScript, /selectedProfileTabs\(profileId\)/);
+  assert.match(popupScript, /requireScopeInput/);
+  assert.match(popupScript, /requireExecutorScope/);
+  assert.match(popupScript, /scheduleRooms/);
   assert.match(popupScript, /currentCaptureLabExecutors/);
   assert.match(popupScript, /data-remove-instance/);
   assert.match(popupScript, /detectProfileIdForUrl/);
