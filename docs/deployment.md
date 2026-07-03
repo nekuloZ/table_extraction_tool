@@ -1,6 +1,6 @@
 ---
 title: 直播运营工作台部署与回滚
-date: 2026-06-25
+date: 2026-07-03
 tags:
   - deployment
   - operations
@@ -51,16 +51,25 @@ tags:
 
 ### 3.1 部署
 
+> [!important]
+> Windows / Codex 环境必须使用 **Git for Windows Bash** 执行部署脚本，不要直接运行 `bash scripts/deploy.sh`。
+>
+> 直接运行 `bash` 可能命中 WSL Bash。WSL 无法正确解析 Windows Git worktree 的 `.git` 路径，常见错误是：
+>
+> ```text
+> fatal: not a git repository: /mnt/e/.../E:/.../.git/worktrees/...
+> ```
+
 ```powershell
-# 自动递增 patch 版本（1.0.0 -> 1.0.1）
-./scripts/deploy.sh
+# Windows / Codex 推荐命令：自动递增 patch 版本（1.0.0 -> 1.0.1）
+& 'C:\Program Files\Git\bin\bash.exe' scripts/deploy.sh
 
 # 指定递增级别
-./scripts/deploy.sh minor   # 1.0.0 -> 1.1.0
-./scripts/deploy.sh major   # 1.0.0 -> 2.0.0
+& 'C:\Program Files\Git\bin\bash.exe' scripts/deploy.sh minor   # 1.0.0 -> 1.1.0
+& 'C:\Program Files\Git\bin\bash.exe' scripts/deploy.sh major   # 1.0.0 -> 2.0.0
 
 # 使用固定版本号
-./scripts/deploy.sh 1.2.3
+& 'C:\Program Files\Git\bin\bash.exe' scripts/deploy.sh 1.2.3
 ```
 
 脚本会：
@@ -80,14 +89,47 @@ tags:
 - `VPS_PORT`：应用端口，默认 `27890`
 - `COMPOSE_PROJECT`：Docker Compose 项目名，默认 `e9f712e`
 
-### 3.2 回滚
+### 3.2 部署失败后的重试
+
+如果脚本在版本提交前失败，可能已经把 `VERSION` 写成新版本但还没提交。此时不要再次直接运行 patch 部署，否则会继续递增版本号。
+
+按下面流程恢复：
+
+```powershell
+# 1. 确认当前 VERSION
+Get-Content VERSION
+
+# 2. 确认 VERSION 是否只是未提交变更
+git diff -- VERSION
+git status --short
+
+# 3. 用当前 VERSION 固定重跑，避免再次递增
+$version = (Get-Content VERSION).Trim()
+& 'C:\Program Files\Git\bin\bash.exe' scripts/deploy.sh $version
+```
+
+如果失败发生在 `npm test`、上传、远程构建或健康检查阶段，仍然优先使用当前 `VERSION` 固定重跑。只有确认本次版本号还没被写入或你明确要发布下一个版本时，才重新使用默认 patch 部署。
+
+部署脚本完成后必须看到：
+
+```text
+部署成功: version=<版本号> commit=<commit>
+```
+
+然后从本机再检查一次线上健康状态：
+
+```powershell
+curl.exe --noproxy "*" -fsS http://159.75.92.235:27890/health
+```
+
+### 3.3 回滚
 
 ```powershell
 # 列出可回滚版本
-./scripts/rollback.sh
+& 'C:\Program Files\Git\bin\bash.exe' scripts/rollback.sh
 
 # 回滚到指定版本
-./scripts/rollback.sh 1.0.0
+& 'C:\Program Files\Git\bin\bash.exe' scripts/rollback.sh 1.0.0
 ```
 
 回滚脚本会切换软链接、重启对应 release 的容器，并更新 `manifest.json` 的 `current` 指针。
