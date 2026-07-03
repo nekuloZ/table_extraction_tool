@@ -309,6 +309,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /tableId="host-detail-sessions"/);
   assert.match(hostDetailSource, /有效汇总/);
   assert.match(hostDetailSource, /按当前异常规则排除后汇总/);
+  assert.match(hostDetailSource, /buildActivitySummary/);
+  assert.match(hostDetailSource, /直播天数 \/ 场数/);
+  assert.match(hostDetailSource, /直播时长/);
+  assert.match(hostDetailSource, /formatDurationHours\(activitySummary\.durationHours\)/);
   assert.match(hostDetailSource, /includedCount/);
   assert.match(hostDetailSource, /excludedCount/);
   assert.match(hostDetailSource, /详细场次/);

@@ -120,6 +120,30 @@ function buildSummary(rows) {
   };
 }
 
+function buildActivitySummary(rows) {
+  const liveRows = rows.filter((row) => row.status !== "not_started");
+  const liveDays = new Set(
+    liveRows
+      .map((row) => row.businessDate)
+      .filter((date) => date && date !== "—")
+  );
+  return {
+    liveDayCount: liveDays.size,
+    liveSessionCount: liveRows.length,
+    durationHours: sumRows(liveRows, "durationHours") || 0,
+  };
+}
+
+function formatDurationHours(hours) {
+  if (!Number.isFinite(Number(hours)) || Number(hours) <= 0) return "0小时";
+  const totalMinutes = Math.round(Number(hours) * 60);
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (wholeHours && minutes) return `${wholeHours}小时${minutes}分钟`;
+  if (wholeHours) return `${wholeHours}小时`;
+  return `${minutes}分钟`;
+}
+
 const ACCOUNT_ORDER = ["大号", "小号"];
 
 function accountSortValue(accountName) {
@@ -257,6 +281,7 @@ function AccountSummaryCard({ item }) {
 export default function HostDetailView({ data, onOpenSession }) {
   const rows = useMemo(() => buildRows(data?.sheets || []), [data]);
   const summary = useMemo(() => buildSummary(rows), [rows]);
+  const activitySummary = useMemo(() => buildActivitySummary(rows), [rows]);
   const accountSummaries = useMemo(() => buildAccountSummaries(rows), [rows]);
   const [filter, setFilter] = useState("all");
   const [sort, handleSort] = useSort("businessDate");
@@ -375,8 +400,18 @@ export default function HostDetailView({ data, onOpenSession }) {
             </Text>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-md bg-ed-surface-soft px-2 py-1 text-ed-ink-soft">
-              {rows.length} 场
+            <span
+              className="rounded-md bg-ed-surface-soft px-2 py-1 text-ed-ink-soft"
+              title="直播天数 / 场数（不含未开播）"
+            >
+              直播 {formatMetric(activitySummary.liveDayCount, "counter")} 天 /{" "}
+              {formatMetric(activitySummary.liveSessionCount, "counter")} 场
+            </span>
+            <span
+              className="rounded-md bg-ed-surface-soft px-2 py-1 text-ed-ink-soft"
+              title="直播时长（不含未开播）"
+            >
+              时长 {formatDurationHours(activitySummary.durationHours)}
             </span>
             <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">
               已确认 {completedRows.length}
