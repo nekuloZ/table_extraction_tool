@@ -24,6 +24,9 @@ tags:
 - 新增 `src/services/schedule-formatters.js` 与 `src/services/schedule-share.js`，把排班展示格式和飞书分享卡片从服务主体拆出。
 - 新增 `src/db/repositories/transaction.js`，统一 repository 事务提交、失败回滚和连接释放。
 - `qianchuan-material-repository.js` 复用共享事务 helper，并为素材批次范围查询补充复合索引。
+- 新增 `frontend/dashboard/src/schedule/lib/keyboard-shortcuts.js` 与 `useScheduleKeyboardShortcuts.js`，把排班全局快捷键规则从页面组件中拆出。
+- 新增 `frontend/dashboard/src/schedule/lib/timeline-interactions.js`，把时间轴拖拽、resize、创建和框选预览计算从 `TimelineGrid.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/schedule/lib/timeline-rendering.js`，把时间轴展示段、粘贴预览段和 guide label 组装从 `TimelineGrid.jsx` 中拆出。
 
 验证证据：
 
@@ -32,7 +35,11 @@ tags:
 - `node --test test/schedule-service.test.js test/schedules-route.test.js`：26/26 通过。
 - `node --test test/schedule-repository.test.js`：2/2 通过。
 - `node --test test/db-shape.test.js test/qianchuan-material-repository.test.js test/schedule-repository.test.js`：7/7 通过。
-- `npm test`：235/235 通过。
+- `node --test test/schedule-keyboard.test.js test/schedule-frontend-contract.test.js`：19/19 通过。
+- `node --test test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：38/38 通过。
+- `node --test test/schedule-timeline-rendering.test.js test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：43/43 通过。
+- `npm run build:dashboard`：通过。
+- `npm test`：247/247 通过。
 
 ## 模块审查记录
 
@@ -135,21 +142,82 @@ tags:
 - 健壮性：新增测试覆盖批次和多条素材明细一起提交、明细失败整体回滚。
 - 性能：新增 `qianchuan_material_batches_scope_idx`，支撑素材页按 `business_date / room_name / account_name / tab_type` 查询批次范围。
 
+### 排班前端页面快捷键
+
+涉及文件：
+
+- `frontend/dashboard/src/views/ScheduleView.jsx`
+- `frontend/dashboard/src/schedule/hooks/useScheduleKeyboardShortcuts.js`
+- `frontend/dashboard/src/schedule/lib/keyboard-shortcuts.js`
+- `test/schedule-keyboard.test.js`
+- `test/schedule-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`ScheduleView.jsx` 不再直接持有全局 `keydown` 分发逻辑，只声明复制、粘贴、撤销、删除、移动等业务动作。
+- 幂等性：快捷键解析为纯函数 `resolveScheduleKeyboardAction`，重复解析同一输入只返回动作描述，不写页面状态或触发 API。
+- 低耦合高内聚：React hook 只负责注册/注销监听和分发回调；按键规则集中到 `schedule/lib`，可以独立演进和测试。
+- 失败隔离：输入框、重复按键、空选区等边界在纯函数层先过滤，避免全局快捷键误伤表单输入。
+- 演进友好：后续如果增加快捷键，只需要先扩展纯函数和单测，再接到 hook 分发，不必在 1000 行级页面组件里改判断。
+- 可读性：页面移除大段 `handleKeyDown` 条件分支，快捷键优先级（菜单、复制态、选中态）在单测里直接表达。
+- 健壮性：新增测试覆盖输入控件忽略、Ctrl/Cmd 复制粘贴撤销、Escape 优先级、删除和三十/六十分钟移动。
+- 性能：监听数量和事件频率不变；本次只调整职责边界。
+
+### 排班时间轴指针交互
+
+涉及文件：
+
+- `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`
+- `frontend/dashboard/src/schedule/lib/timeline-interactions.js`
+- `test/schedule-timeline-interactions.test.js`
+- `test/schedule-timeline.test.js`
+- `test/schedule-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`TimelineGrid.jsx` 仍负责 DOM 事件和预览状态编排，但拖拽偏移、resize 结果、创建预览、框选矩形、框选命中和前置边界计算已移入纯函数。
+- 幂等性：`timeline-interactions.js` 函数只根据输入返回结果，不读取 DOM、不写 React state、不触发 API。
+- 低耦合高内聚：指针坐标和时间轴规则集中到 `schedule/lib`，组件只依赖明确的 helper。
+- 失败隔离：新增测试暴露并修复 `Math.round` 产生 `-0` 的边界，避免拖拽小幅反向移动时把负零传进后续状态。
+- 演进友好：后续改吸附阈值、创建阈值、框选相交或 resize 边界，可以先改单测和 helper，不需要在大组件事件分支里摸索。
+- 可读性：组件中 `handleWindowPointerMove` 少了多段数学计算，事件分支更接近“读取交互状态 -> 调 helper -> 更新预览”。
+- 健壮性：新增测试覆盖拖拽日期/分钟吸附、resize 最短时长、创建阈值、框选相交、缺失 DOM rect 忽略和同日同直播间前置边界。
+- 性能：计算复杂度不变；抽取后没有新增渲染状态，也没有新增事件监听。
+
+### 排班时间轴渲染组装
+
+涉及文件：
+
+- `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`
+- `frontend/dashboard/src/schedule/lib/timeline-rendering.js`
+- `test/schedule-timeline-rendering.test.js`
+- `test/schedule-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`TimelineGrid.jsx` 不再直接组装 `displayedSegments`、paste preview segments、current-time guide 和 guide label，只负责把计算结果绑定到 JSX。
+- 幂等性：`timeline-rendering.js` 以 segments、plan、hoverAnchor 等输入生成展示数据，不读写 DOM、React state 或服务端状态。
+- 低耦合高内聚：展示段覆盖、阻塞粘贴段、拖拽/resize guide 选择和时长文案集中在同一个渲染 helper。
+- 失败隔离：渲染组装规则可以通过单测单独失败，不会和真实 DOM 指针事件、选区状态混在一起。
+- 演进友好：后续如果要改变预览段样式、阻塞提示时长或 guide 文案，可以先调整 helper 和测试。
+- 可读性：组件中原来的多段 map / flatMap / sort / template string 分支收敛为少量函数调用。
+- 健壮性：新增测试覆盖 resize 优先覆盖 drag、阻塞粘贴提示段、跨日 display 映射、当前时间提示和 guide 文案格式。
+- 性能：本次不改变计算复杂度；helper 仍按已有 segments 和 preview plan 一次性计算。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. `frontend/dashboard/src/views/ScheduleView.jsx` + `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`：排班交互复杂，需继续拆分拖拽/复制/顺延算法和 UI 状态。
-2. `frontend/dashboard/src/views/StreamersView.jsx`：主播管理页面仍偏大，需检查筛选、编辑抽屉、花名册/表格视图是否可进一步分层。
+1. `frontend/dashboard/src/views/StreamersView.jsx`：主播管理页面仍偏大，需检查筛选、编辑抽屉、花名册/表格视图是否可进一步分层。
+2. `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`：继续检查指针事件监听注册/清理是否能抽成 hook。
 3. `src/db/migrations.js` 与 repositories：迁移文件增长较快，需检查 schema 演进、索引策略和仓库职责边界。
 4. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续从 `frontend/dashboard/src/views/ScheduleView.jsx` 和 `frontend/dashboard/src/schedule/components/TimelineGrid.jsx` 开始，先读测试覆盖，再沿排班交互路径检查：
+继续从 `frontend/dashboard/src/views/StreamersView.jsx` 开始，检查主播管理剩余页面职责：
 
-- 拖拽、复制、粘贴、顺延算法是否能从页面状态中进一步拆成纯函数。
-- 复杂指针事件失败时是否只影响当前交互，不污染已保存排班。
-- 多选和单选状态是否存在隐藏副作用。
-- UI 组件是否承载过多业务计算，能否向 `schedule/lib` 下沉。
+- 筛选、编辑抽屉、花名册和表格视图是否能拆成更小的组件。
+- 录用/归档/合作阶段状态是否有单一数据口径。
+- 批量操作先删除后，是否还残留无效 UI 状态。
 - 现有前端契约测试是否覆盖关键工作流。

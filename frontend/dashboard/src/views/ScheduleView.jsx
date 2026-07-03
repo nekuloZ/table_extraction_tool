@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
+import { useScheduleKeyboardShortcuts } from "@/schedule/hooks/useScheduleKeyboardShortcuts";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import {
@@ -230,71 +231,6 @@ export function ScheduleView() {
     }
   };
 
-  const handleKeyDown = (e) => {
-    if (e.repeat) return;
-    const target = e.target;
-    if (
-      target &&
-      (target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT" ||
-        target.isContentEditable)
-    ) {
-      return;
-    }
-
-    const isCtrl = e.ctrlKey || e.metaKey;
-
-    if (isCtrl && e.key.toLowerCase() === "c") {
-      e.preventDefault();
-      handleCopy();
-      return;
-    }
-    if (isCtrl && e.key.toLowerCase() === "v") {
-      e.preventDefault();
-      handlePaste();
-      return;
-    }
-    if (isCtrl && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      handleUndo();
-      return;
-    }
-    if (e.key === "Escape") {
-      if (contextMenu) {
-        e.preventDefault();
-        setContextMenu(null);
-        return;
-      }
-      if (clipboardTemplate) {
-        e.preventDefault();
-        setClipboardTemplate(null);
-        setPasteAnchor(null);
-        return;
-      }
-      if (selectedIds.size > 0) {
-        e.preventDefault();
-        setSelectedIds(new Set());
-        return;
-      }
-    }
-
-    if (selectedIds.size === 0) return;
-    if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      handleDeleteSelected();
-      return;
-    }
-    const step = e.shiftKey ? 60 : SCHEDULE_TIME_STEP_MINUTES;
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      handleMove(Array.from(selectedIds), -step, 0);
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      handleMove(Array.from(selectedIds), step, 0);
-    }
-  };
-
   const copyEntriesByIds = (idsInput) => {
     const ids = new Set(Array.from(idsInput || []));
     if (ids.size === 0) return;
@@ -427,6 +363,25 @@ export function ScheduleView() {
   const handleDeleteSelected = async () => {
     await deleteEntriesByIds(selectedIds);
   };
+
+  useScheduleKeyboardShortcuts({
+    selectedIds,
+    hasContextMenu: Boolean(contextMenu),
+    hasClipboardTemplate: Boolean(clipboardTemplate),
+    stepMinutes: SCHEDULE_TIME_STEP_MINUTES,
+    onCopy: handleCopy,
+    onPaste: handlePaste,
+    onUndo: handleUndo,
+    onDeleteSelected: handleDeleteSelected,
+    onMoveSelected: (deltaMinutes) =>
+      handleMove(Array.from(selectedIds), deltaMinutes, 0),
+    onCloseContextMenu: () => setContextMenu(null),
+    onClearClipboard: () => {
+      setClipboardTemplate(null);
+      setPasteAnchor(null);
+    },
+    onClearSelection: () => setSelectedIds(new Set()),
+  });
 
   const contextMenuEntry = contextMenu
     ? entries.find((entry) => String(entry.id) === String(contextMenu.entryId))
@@ -575,12 +530,6 @@ export function ScheduleView() {
       setSavingLarkSettings(false);
     }
   };
-
-  useEffect(() => {
-    const listener = (e) => handleKeyDown(e);
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
-  }, [handleKeyDown]);
 
   useEffect(() => {
     setSelectedIds(new Set());

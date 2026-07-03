@@ -42,6 +42,26 @@ const useSchedulesFile = path.join(
   "hooks",
   "useSchedules.js"
 );
+const keyboardShortcutsHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleKeyboardShortcuts.js"
+);
+const keyboardShortcutsLibFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "lib",
+  "keyboard-shortcuts.js"
+);
 const timelineLibFile = path.join(
   __dirname,
   "..",
@@ -50,6 +70,26 @@ const timelineLibFile = path.join(
   "src",
   "lib",
   "timeline.js"
+);
+const timelineInteractionsFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "lib",
+  "timeline-interactions.js"
+);
+const timelineRenderingFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "lib",
+  "timeline-rendering.js"
 );
 const apiFile = path.join(
   __dirname,
@@ -64,7 +104,11 @@ const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
+const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
+const keyboardShortcutsLib = fs.readFileSync(keyboardShortcutsLibFile, "utf8");
 const timelineLib = fs.readFileSync(timelineLibFile, "utf8");
+const timelineInteractions = fs.readFileSync(timelineInteractionsFile, "utf8");
+const timelineRendering = fs.readFileSync(timelineRenderingFile, "utf8");
 const apiClient = fs.readFileSync(apiFile, "utf8");
 
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
@@ -93,14 +137,33 @@ test("排班时间轴统一为拖动、框选多选和选中态", () => {
   assert.match(timelineGrid, /window\.addEventListener\("pointerup"/);
   assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /marquee/);
+  assert.match(timelineGrid, /dragOffsetFromPointer/);
+  assert.match(timelineGrid, /marqueePreviewFromPointer/);
+  assert.match(timelineGrid, /collectIntersectingSegmentIds/);
+  assert.match(timelineInteractions, /rectanglesIntersect/);
+  assert.match(timelineInteractions, /collectIntersectingSegmentIds/);
   assert.match(timelineLib, /moveEntriesInWeek/);
   assert.doesNotMatch(view, /已选中 \{selectedIds\.size\} 条排班/);
   assert.doesNotMatch(view, /清除选择/);
   assert.match(timelineGrid, /data-resize-handle="start"/);
   assert.match(timelineGrid, /data-resize-handle="end"/);
   assert.match(timelineGrid, /onResizePointerDown/);
+  assert.match(timelineGrid, /resizeEntryFromPointer/);
   assert.match(timelineGrid, /ring-2 ring-ed-accent/);
   assert.match(timelineGrid, /w-1 rounded-r bg-ed-accent/);
+});
+
+test("排班时间轴渲染预览和提示文案下沉到纯函数", () => {
+  assert.match(timelineGrid, /buildDisplayedSegments/);
+  assert.match(timelineGrid, /buildPastePreviewSegments/);
+  assert.match(timelineGrid, /buildCurrentTimeGuide/);
+  assert.match(timelineGrid, /formatTimelineGuideLabel/);
+  assert.match(timelineRendering, /dateOffset/);
+  assert.match(timelineRendering, /splitEntryForWeek/);
+  assert.match(timelineRendering, /findDragGuideSegment/);
+  assert.match(timelineRendering, /findResizeGuideSegment/);
+  assert.match(timelineRendering, /formatDuration/);
+  assert.match(timelineRendering, /shanghaiMinuteOfDay/);
 });
 
 test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定义时长", () => {
@@ -125,16 +188,25 @@ test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高�
 });
 
 test("排班快捷键支持三十分钟移动、复制、粘贴、撤回和 Delete 删除", () => {
-  assert.match(view, /ArrowUp/);
-  assert.match(view, /ArrowDown/);
+  assert.match(view, /useScheduleKeyboardShortcuts/);
+  assert.match(keyboardShortcutsHook, /document\.addEventListener\("keydown"/);
+  assert.match(keyboardShortcutsHook, /resolveScheduleKeyboardAction/);
+  assert.match(keyboardShortcutsLib, /INPUT/);
+  assert.match(keyboardShortcutsLib, /TEXTAREA/);
+  assert.match(keyboardShortcutsLib, /SELECT/);
+  assert.match(keyboardShortcutsLib, /ArrowUp/);
+  assert.match(keyboardShortcutsLib, /ArrowDown/);
   assert.match(view, /SCHEDULE_TIME_STEP_MINUTES/);
-  assert.match(view, /Delete/);
+  assert.match(keyboardShortcutsLib, /Delete/);
+  assert.match(keyboardShortcutsLib, /Backspace/);
+  assert.match(keyboardShortcutsLib, /Escape/);
   assert.match(view, /handleDeleteSelected/);
   assert.match(view, /handleCopy/);
   assert.match(view, /handlePaste/);
   assert.match(view, /handleUndo/);
-  assert.match(view, /ctrlKey/);
-  assert.match(view, /metaKey/);
+  assert.match(keyboardShortcutsLib, /ctrlKey/);
+  assert.match(keyboardShortcutsLib, /metaKey/);
+  assert.match(keyboardShortcutsHook, /onMoveSelected/);
 });
 
 test("单击班次只选中，双击班次打开编辑", () => {

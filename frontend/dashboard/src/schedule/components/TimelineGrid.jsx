@@ -3,20 +3,31 @@ import {
   splitEntryForWeek,
   entryLayout,
   DAY_MINUTES,
-  SNAP_MINUTES,
-  MAGNET_MINUTES,
-  MAGNET_THRESHOLD_MINUTES,
   magnetMinute,
   reflowMovedEntries,
   reflowCopiedEntries,
   reflowResizedEntry,
-  dateOffset,
 } from "@/lib/timeline";
+import {
+  collectIntersectingSegmentIds,
+  createPreviewFromPointer,
+  dragOffsetFromPointer,
+  findPreviousResizeBoundary,
+  marqueePreviewFromPointer,
+  resizeEntryFromPointer,
+} from "@/schedule/lib/timeline-interactions";
+import {
+  buildCurrentTimeGuide,
+  buildDisplayedSegments,
+  buildPastePreviewSegments,
+  findDragGuideSegment,
+  findResizeGuideSegment,
+  formatDuration,
+  formatTimelineGuideLabel,
+} from "@/schedule/lib/timeline-rendering";
 import {
   minuteLabel,
   addDays,
-  shanghaiDate,
-  shanghaiMinuteOfDay,
 } from "@/lib/date";
 
 const HOUR_MARKS = Array.from({ length: 25 }, (_, i) => i);
@@ -44,16 +55,6 @@ function markClass(hour) {
     .join(" ");
 }
 
-function formatDuration(minutes) {
-  const value = Number(minutes);
-  if (!Number.isFinite(value) || value <= 0) return "0 分钟";
-  const hours = Math.floor(value / 60);
-  const rest = value % 60;
-  if (!hours) return `${rest} 分钟`;
-  if (!rest) return `${hours} 小时`;
-  return `${hours} 小时 ${rest} 分钟`;
-}
-
 function formatOperatorSummary(segment) {
   const operatorName = String(segment.operatorName || "").trim();
   const handoffOperatorName = String(segment.handoffOperatorName || "").trim();
@@ -70,27 +71,9 @@ function formatOperatorSummary(segment) {
   return operatorName;
 }
 
-function rectFromPointer(a, b) {
-  return {
-    left: Math.min(a.x, b.x),
-    top: Math.min(a.y, b.y),
-    right: Math.max(a.x, b.x),
-    bottom: Math.max(a.y, b.y),
-  };
-}
-
 function elementRect(el) {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-}
-
-function magnetDeltaMinute(value) {
-  const minute = Number(value);
-  const snapped = Math.round(minute / SNAP_MINUTES) * SNAP_MINUTES;
-  const magnet = Math.round(minute / MAGNET_MINUTES) * MAGNET_MINUTES;
-  return Math.abs(minute - magnet) <= MAGNET_THRESHOLD_MINUTES
-    ? magnet
-    : snapped;
 }
 
 function ShiftCard({
@@ -495,17 +478,6 @@ export function TimelineGrid({
     window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
   };
 
-  const findPreviousBoundary = (entry) => {
-    const start = Number(entry.startMinute);
-    const sameDayEntries = entries
-      .filter((item) => item.roomName === entry.roomName)
-      .filter((item) => String(item.id) !== String(entry.id))
-      .filter((item) => item.scheduleDate === entry.scheduleDate)
-      .filter((item) => Number(item.endMinute) <= start)
-      .sort((left, right) => Number(right.endMinute) - Number(left.endMinute));
-    return Number(sameDayEntries[0]?.endMinute || 0);
-  };
-
   const handleResizePointerDown = (e, segment, edge) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -521,7 +493,7 @@ export function TimelineGrid({
       segment,
       original,
       columnEl,
-      previousBoundary: findPreviousBoundary(original),
+      previousBoundary: findPreviousResizeBoundary(entries, original),
     };
     window.addEventListener("pointermove", handleWindowPointerMove);
     window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
@@ -556,10 +528,12 @@ export function TimelineGrid({
       if (interaction.dragging) {
         const columnEl = interaction.segment.columnEl || gridRef.current;
         const dayWidth = columnEl.clientWidth / 7;
-        const deltaDays = Math.round(dx / dayWidth);
-        const deltaMinutes = magnetDeltaMinute(
-          (dy / columnEl.clientHeight) * DAY_MINUTES
-        );
+        const { deltaDays, deltaMinutes } = dragOffsetFromPointer({
+          deltaX: dx,
+          deltaY: dy,
+          dayWidth,
+          columnHeight: columnEl.clientHeight,
+        });
         setDragPreviewSynced({
           ids: selectedIdsRef.current.has(interaction.segment.id)
             ? Array.from(selectedIdsRef.current)
@@ -573,21 +547,13 @@ export function TimelineGrid({
 
     if (interaction.type === "resize") {
       const currentMinute = minuteAtPointer(e.clientY, interaction.columnEl);
-      const originalStart = Number(interaction.original.startMinute);
-      const originalEnd = Number(interaction.original.endMinute);
-      let nextEntry = { ...interaction.original };
-
-      if (interaction.edge === "start") {
-        nextEntry.startMinute = Math.min(
-          Math.max(currentMinute, interaction.previousBoundary),
-          originalEnd - MIN_SHIFT_MINUTES
-        );
-      } else {
-        nextEntry.endMinute = Math.max(
-          currentMinute,
-          originalStart + MIN_SHIFT_MINUTES
-        );
-      }
+      const nextEntry = resizeEntryFromPointer({
+        original: interaction.original,
+        edge: interaction.edge,
+        currentMinute,
+        previousBoundary: interaction.previousBoundary,
+        minShiftMinutes: MIN_SHIFT_MINUTES,
+      });
 
       setResizePreviewSynced({
         id: interaction.original.id,
@@ -599,32 +565,28 @@ export function TimelineGrid({
 
     if (interaction.type === "create") {
       const currentMinute = minuteAtPointer(e.clientY, interaction.columnEl);
-      const distance = Math.hypot(
-        e.clientX - interaction.startPoint.x,
-        e.clientY - interaction.startPoint.y
-      );
-      const isActive = distance >= CREATE_DRAG_THRESHOLD_PX;
-      interaction.currentMinute = currentMinute;
-      interaction.isActive = isActive;
-      setCreatePreviewSynced({
+      const preview = createPreviewFromPointer({
         dayIndex: interaction.dayIndex,
-        startMinute: Math.min(interaction.startMinute, currentMinute),
-        endMinute: Math.max(interaction.startMinute, currentMinute),
-        isActive,
+        startMinute: interaction.startMinute,
+        currentMinute,
+        startPoint: interaction.startPoint,
+        currentPoint: { x: e.clientX, y: e.clientY },
+        activationDistance: CREATE_DRAG_THRESHOLD_PX,
       });
+      interaction.currentMinute = currentMinute;
+      interaction.isActive = preview.isActive;
+      setCreatePreviewSynced(preview);
       return;
     }
 
     if (interaction.type === "marquee") {
       const currentPoint = { x: e.clientX, y: e.clientY };
-      const distance = Math.hypot(
-        currentPoint.x - interaction.startPoint.x,
-        currentPoint.y - interaction.startPoint.y,
-      );
-      if (distance <= DRAG_THRESHOLD_PX) return;
-      setMarqueeSynced({
-        rect: rectFromPointer(interaction.startPoint, currentPoint),
+      const preview = marqueePreviewFromPointer({
+        startPoint: interaction.startPoint,
+        currentPoint,
+        activationDistance: DRAG_THRESHOLD_PX,
       });
+      if (preview) setMarqueeSynced(preview);
       return;
     }
   };
@@ -684,15 +646,15 @@ export function TimelineGrid({
 
     if (interaction.type === "marquee") {
       if (marqueeRef.current) {
-        const selected = new Set();
-        segments.forEach((segment) => {
-          const cardEl = document.querySelector(`[data-segment-key="${segment.segmentKey}"]`);
-          if (cardEl) {
-            const rect = elementRect(cardEl);
-            if (rectanglesIntersect(marqueeRef.current.rect, rect)) {
-              selected.add(segment.id);
-            }
-          }
+        const selected = collectIntersectingSegmentIds({
+          segments,
+          marqueeRect: marqueeRef.current.rect,
+          getSegmentRect: (segment) => {
+            const cardEl = document.querySelector(
+              `[data-segment-key="${segment.segmentKey}"]`
+            );
+            return cardEl ? elementRect(cardEl) : null;
+          },
         });
         onSelect(selected);
       }
@@ -709,14 +671,8 @@ export function TimelineGrid({
         dragPreview.deltaDays
       )
     : null;
-  const dragPlacementById = dragPlan
-    ? new Map(dragPlan.changedEntries.map((entry) => [String(entry.id), entry]))
-    : null;
   const resizePlan = resizePreview
     ? reflowResizedEntry(entries, resizePreview.id, resizePreview.entry)
-    : null;
-  const resizePlacementById = resizePlan
-    ? new Map(resizePlan.changedEntries.map((entry) => [String(entry.id), entry]))
     : null;
   const pastePlan =
     clipboardTemplate && hoverAnchor
@@ -725,115 +681,41 @@ export function TimelineGrid({
         })
       : null;
 
-  const displayedSegments = segments.map((segment) => {
-    let previewStart = segment.startMinute;
-    let previewEnd = segment.endMinute;
-    let previewDay = segment.dayIndex;
-    let previewDate = segment.scheduleDate;
-    const dragPlacement = dragPlacementById?.get(String(segment.id));
-    const resizePlacement = resizePlacementById?.get(String(segment.id));
-    const operationPlacement = resizePlacement || dragPlacement;
-
-    if (operationPlacement) {
-      previewStart = Number(operationPlacement.startMinute);
-      previewEnd = Number(operationPlacement.endMinute);
-      previewDate = operationPlacement.scheduleDate;
-      previewDay = dateOffset(operationPlacement.scheduleDate, weekStart);
-    }
-
-    return {
-      ...segment,
-      displayStartMinute: previewStart,
-      displayEndMinute: previewEnd,
-      displayDayIndex: previewDay,
-      displayDate: previewDate,
-    };
+  const displayedSegments = buildDisplayedSegments({
+    segments,
+    dragPlan,
+    resizePlan,
+    weekStart,
   });
 
-  const today = shanghaiDate(now);
-  const currentMinute = shanghaiMinuteOfDay(now);
-  const currentDayIndex = weekDays.indexOf(today);
-  const currentSegment = segments.find(
-    (segment) =>
-      segment.dayIndex === currentDayIndex &&
-      Number(segment.startMinute) <= currentMinute &&
-      Number(segment.endMinute) > currentMinute
-  );
-  const currentTimeLabel = currentSegment
-    ? `正在直播 · ${currentSegment.hostNames?.join("、") || "未选主播"} · ${minuteLabel(currentMinute)}`
-    : `当前无排班 · ${minuteLabel(currentMinute)}`;
+  const { currentMinute, currentDayIndex, currentTimeLabel } =
+    buildCurrentTimeGuide({ now, weekDays, segments });
 
-  const previewSegments = (pastePlan?.previewEntries || []).flatMap((entry) =>
-    splitEntryForWeek(
-      {
-        ...entry,
-        id: entry.previewKey || entry.id,
-      },
-      weekStart
-    ).map((segment) => ({
-      ...segment,
-      hasConflict: entry.hasConflict,
-      previewKind: entry.previewKind,
-    }))
+  const { allPreviewSegments } = buildPastePreviewSegments({
+    pastePlan,
+    hoverAnchor,
+    activeRoom,
+    weekStart,
+    minShiftMinutes: MIN_SHIFT_MINUTES,
+  });
+  const dragGuideSegment = findDragGuideSegment(
+    displayedSegments,
+    dragPreview
   );
-  const blockedPasteSegment =
-    pastePlan?.blockedReason === "target_occupied" && hoverAnchor
-      ? {
-          previewKey: "blocked-paste-target",
-          scheduleDate: hoverAnchor.date,
-          roomName: activeRoom,
-          startMinute: hoverAnchor.minute,
-          endMinute: Math.min(hoverAnchor.minute + MIN_SHIFT_MINUTES, DAY_MINUTES),
-          hostNames: ["不能粘贴"],
-          previewKind: "blocked",
-        }
-      : null;
-  const blockedPasteSegments = blockedPasteSegment
-    ? splitEntryForWeek(
-        { ...blockedPasteSegment, id: blockedPasteSegment.previewKey },
-        weekStart
-      ).map((segment) => ({
-        ...segment,
-        previewKind: "blocked",
-      }))
-    : [];
-  const dragGuideSegment = dragPreview
-    ? displayedSegments
-        .filter((segment) => dragPreview.ids.includes(segment.id))
-        .sort(
-          (left, right) =>
-            left.displayDayIndex - right.displayDayIndex ||
-            left.displayStartMinute - right.displayStartMinute
-        )[0]
-    : null;
-  const resizeGuideSegment = resizePreview
-    ? displayedSegments.find(
-        (segment) => String(segment.id) === String(resizePreview.id)
-      )
-    : null;
-  const dragGuideLabel = dragGuideSegment
-    ? `移动到 ${minuteLabel(dragGuideSegment.displayStartMinute)}-${minuteLabel(
-        dragGuideSegment.displayEndMinute
-      )} · ${formatDuration(
-        dragGuideSegment.displayEndMinute - dragGuideSegment.displayStartMinute
-      )}${
-        dragPlan?.shiftedEntries?.length
-          ? ` · 顺延 ${dragPlan.shiftedEntries.length} 条`
-          : ""
-      }`
-    : "";
-  const resizeGuideLabel = resizeGuideSegment
-    ? `调整到 ${minuteLabel(resizeGuideSegment.displayStartMinute)}-${minuteLabel(
-        resizeGuideSegment.displayEndMinute
-      )} · ${formatDuration(
-        resizeGuideSegment.displayEndMinute -
-          resizeGuideSegment.displayStartMinute
-      )}${
-        resizePlan?.shiftedEntries?.length
-          ? ` · 顺延 ${resizePlan.shiftedEntries.length} 条`
-          : ""
-      }`
-    : "";
+  const resizeGuideSegment = findResizeGuideSegment(
+    displayedSegments,
+    resizePreview
+  );
+  const dragGuideLabel = formatTimelineGuideLabel({
+    action: "move",
+    segment: dragGuideSegment,
+    shiftedCount: dragPlan?.shiftedEntries?.length || 0,
+  });
+  const resizeGuideLabel = formatTimelineGuideLabel({
+    action: "resize",
+    segment: resizeGuideSegment,
+    shiftedCount: resizePlan?.shiftedEntries?.length || 0,
+  });
 
   return (
     <div
@@ -881,10 +763,7 @@ export function TimelineGrid({
 
           {/* Days */}
           {weekDays.map((date, dayIndex) => {
-            const dayPreviewSegments = [
-              ...previewSegments,
-              ...blockedPasteSegments,
-            ].filter(
+            const dayPreviewSegments = allPreviewSegments.filter(
               (segment) => segment.dayIndex === dayIndex,
             );
             return (
@@ -1021,14 +900,5 @@ export function TimelineGrid({
         />
       )}
     </div>
-  );
-}
-
-function rectanglesIntersect(first, second) {
-  return !(
-    first.right < second.left ||
-    first.left > second.right ||
-    first.bottom < second.top ||
-    first.top > second.bottom
   );
 }
