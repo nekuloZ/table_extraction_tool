@@ -31,7 +31,7 @@ import {
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
-  const [shareDate, setShareDate] = useState(selectedDate);
+  const [shareDate, setShareDate] = useState(addDays(selectedDate, 1));
   const {
     rooms,
     streamers,
@@ -58,6 +58,7 @@ export function ScheduleView() {
   const [pasteAnchor, setPasteAnchor] = useState(null);
   const [savingPaste, setSavingPaste] = useState(false);
   const [sharingSchedule, setSharingSchedule] = useState(false);
+  const [shareConfirmOpen, setShareConfirmOpen] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(null);
   const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
   const [savingLarkSettings, setSavingLarkSettings] = useState(false);
@@ -406,7 +407,7 @@ export function ScheduleView() {
     setContextMenu(null);
   };
 
-  const handleShareDaySchedule = async () => {
+  const openShareConfirm = () => {
     if (sharingSchedule) return;
     if (!activeRoom || !activeRoomRecord) {
       setShareFeedback({
@@ -425,6 +426,33 @@ export function ScheduleView() {
       setLarkSettingsOpen(true);
       return;
     }
+    setShareDate(addDays(selectedDate, 1));
+    setShareFeedback(null);
+    setShareConfirmOpen(true);
+  };
+
+  const handleShareDaySchedule = async (e) => {
+    e.preventDefault();
+    if (sharingSchedule) return;
+    if (!activeRoom || !activeRoomRecord) {
+      setShareFeedback({
+        mode: "error",
+        message: "请先选择一个直播间。",
+      });
+      setShareConfirmOpen(false);
+      return;
+    }
+    const chatId = activeRoomChatId.trim();
+    if (!chatId) {
+      setShareFeedback({
+        mode: "error",
+        message: `请先配置 ${activeRoom} 的飞书群 chat_id。`,
+      });
+      setShareConfirmOpen(false);
+      setLarkScheduleChatIdDraft("");
+      setLarkSettingsOpen(true);
+      return;
+    }
     setSharingSchedule(true);
     setShareFeedback(null);
     const payload = {
@@ -434,6 +462,7 @@ export function ScheduleView() {
     };
     try {
       const result = await api.post("/api/schedules/share-day", payload);
+      setShareConfirmOpen(false);
       setShareFeedback({
         mode: "success",
         message: `已发送 ${result.data.date} ${activeRoom} 排班到飞书群，共 ${result.data.count} 条。`,
@@ -487,10 +516,6 @@ export function ScheduleView() {
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
   }, [handleKeyDown]);
-
-  useEffect(() => {
-    setShareDate(selectedDate);
-  }, [selectedDate]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -582,19 +607,9 @@ export function ScheduleView() {
             >
               飞书群
             </Button>
-            <label className="flex h-10 items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3">
-              <span className="text-xs font-medium text-ed-muted">发送日期</span>
-              <input
-                type="date"
-                value={shareDate}
-                onChange={(e) => setShareDate(e.target.value)}
-                className="bg-transparent text-sm text-ed-ink outline-none"
-                aria-label="选择发送排班日期"
-              />
-            </label>
             <Button
               variant="secondary"
-              onClick={handleShareDaySchedule}
+              onClick={openShareConfirm}
               disabled={sharingSchedule}
               icon={Send}
             >
@@ -745,6 +760,88 @@ export function ScheduleView() {
         onDeleted={refresh}
       />
 
+      {shareConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="share-schedule-title"
+            onSubmit={handleShareDaySchedule}
+            className="w-full max-w-md rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="share-schedule-title"
+                  className="text-base font-semibold text-ed-ink"
+                >
+                  发送排班到飞书
+                </h2>
+                <p className="mt-1 text-sm text-ed-muted">
+                  确认日期后，只发送当前直播间对应日期的排班。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareConfirmOpen(false)}
+                disabled={sharingSchedule}
+                className="rounded-md px-2 py-1 text-sm text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink disabled:opacity-50"
+              >
+                关闭
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-ed-muted">直播间</span>
+                <span className="font-medium text-ed-ink">
+                  {activeRoom || "-"}
+                </span>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <span className="text-ed-muted">飞书群</span>
+                <span className="font-medium text-ed-ink">
+                  {activeRoomChatId ? "已配置" : "未配置"}
+                </span>
+              </div>
+            </div>
+
+            <label
+              htmlFor="share-schedule-date"
+              className="mt-4 block text-sm font-medium text-ed-ink"
+            >
+              发送日期
+            </label>
+            <input
+              id="share-schedule-date"
+              type="date"
+              value={shareDate}
+              onChange={(event) => setShareDate(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+              aria-label="选择发送排班日期"
+            />
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShareConfirmOpen(false)}
+                disabled={sharingSchedule}
+                className="rounded-lg border border-ed-border px-4 py-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={sharingSchedule}
+                className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90 disabled:opacity-60"
+              >
+                {sharingSchedule ? "发送中…" : "确认发送"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {larkSettingsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
           <form
@@ -757,7 +854,7 @@ export function ScheduleView() {
                   {activeRoom || "当前直播间"}飞书群
                 </h2>
                 <p className="mt-1 text-sm text-ed-muted">
-                  每个直播间单独配置一个群 ID；手动发送时只会发送当前直播间所选日期排班。
+                  每个直播间单独配置一个群 ID；手动发送时会先确认日期，只发送当前直播间对应日期排班。
                 </p>
               </div>
               <button

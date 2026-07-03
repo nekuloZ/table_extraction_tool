@@ -173,10 +173,17 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 
-test("排班页支持发送所选日期当天排班到飞书", () => {
+test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(view, /发送当前直播间/);
+  assert.match(view, /openShareConfirm/);
+  assert.match(view, /shareConfirmOpen/);
   assert.match(view, /shareDate/);
   assert.match(view, /setShareDate/);
+  assert.match(view, /setShareDate\(addDays\(selectedDate, 1\)\)/);
+  assert.match(view, /onClick=\{openShareConfirm\}/);
+  assert.match(view, /role="dialog"/);
+  assert.match(view, /发送排班到飞书/);
+  assert.match(view, /确认发送/);
   assert.match(view, /发送日期/);
   assert.match(view, /选择发送排班日期/);
   assert.match(view, /飞书群/);
@@ -192,6 +199,8 @@ test("排班页支持发送所选日期当天排班到飞书", () => {
   assert.match(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
   assert.match(view, /发送中…/);
   assert.match(view, /已发送/);
+  assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
+  assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
   assert.doesNotMatch(view, /飞书调试覆盖/);
   assert.doesNotMatch(view, /localStorage/);
 });
