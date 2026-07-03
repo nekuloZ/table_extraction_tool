@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import DataTable from "@/comparison/components/DataTable";
 import DateRangeFilter, {
+  buildDateRangeParams,
   getDefaultDateRangeParams,
 } from "@/comparison/components/DateRangeFilter";
 import { resolveDateRange } from "@/comparison/dataLoaders";
@@ -9,6 +10,8 @@ import { Layout } from "@/components/Layout";
 import { Button, Card, LineChart } from "@tremor/react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ChevronDown,
   CheckCircle2,
   Film,
   Loader2,
@@ -18,6 +21,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CartesianGrid,
   Legend,
@@ -44,28 +48,39 @@ const TAB_OPTIONS = [
   { value: "video", label: "视频素材" },
 ];
 
+const TREND_GRANULARITY_OPTIONS = [
+  { value: "30m", label: "30分钟粒度", minutes: 30 },
+  { value: "1h", label: "1小时粒度", minutes: 60 },
+];
+
+const DETAIL_GRANULARITY_OPTIONS = [
+  { value: "30m", label: "每30分钟", minutes: 30 },
+  { value: "60m", label: "每60分钟", minutes: 60 },
+  { value: "day", label: "每日", unit: "day" },
+];
+
 const METRIC_OPTIONS = [
-  { value: "spend", label: "半小时消耗(元)", shortLabel: "半小时消耗", formatter: formatCurrency },
+  { value: "spend", label: "消耗(元)", shortLabel: "消耗", formatter: formatCurrency },
   {
     value: "payRoi",
-    label: "半小时支付 ROI",
-    shortLabel: "半小时 ROI",
+    label: "支付 ROI",
+    shortLabel: "支付 ROI",
     formatter: formatRatio,
   },
   {
     value: "revenue",
-    label: "半小时成交金额(元)",
-    shortLabel: "半小时成交",
+    label: "成交金额(元)",
+    shortLabel: "成交金额",
     formatter: formatCurrency,
   },
   {
     value: "orders",
-    label: "半小时成交订单数",
-    shortLabel: "半小时订单",
+    label: "成交订单数",
+    shortLabel: "成交订单",
     formatter: formatNumber,
   },
-  { value: "impressions", label: "半小时展现次数", shortLabel: "半小时展现", formatter: formatNumber },
-  { value: "clicks", label: "半小时点击次数", shortLabel: "半小时点击", formatter: formatNumber },
+  { value: "impressions", label: "展现次数", shortLabel: "展现", formatter: formatNumber },
+  { value: "clicks", label: "点击次数", shortLabel: "点击", formatter: formatNumber },
 ];
 
 const STATUS_META = {
@@ -84,6 +99,7 @@ const STATUS_META = {
 };
 
 export function QianchuanMaterialsView() {
+  const navigate = useNavigate();
   const [dateParams, setDateParams] = useState(() => getDefaultDateRangeParams());
   const { startDate: fromDate, endDate: toDate } = useMemo(
     () => resolveDateRange(dateParams),
@@ -92,11 +108,11 @@ export function QianchuanMaterialsView() {
   const [selectedRoom, setSelectedRoom] = useState("");
   const [selectedAccount, setSelectedAccount] = useState("");
   const [tabType, setTabType] = useState("all");
+  const [trendGranularity, setTrendGranularity] = useState("30m");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
   const [optionAssets, setOptionAssets] = useState([]);
   const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
-  const [selectedAsset, setSelectedAsset] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -167,8 +183,8 @@ export function QianchuanMaterialsView() {
     [analysis.videoAssets]
   );
   const chartData = useMemo(
-    () => buildTrendRows(analysis.trendPoints),
-    [analysis.trendPoints]
+    () => buildTrendRows(analysis.trendPoints, trendGranularity),
+    [analysis.trendPoints, trendGranularity]
   );
   const leftMetricOption =
     METRIC_OPTIONS.find((option) => option.value === leftMetric) ||
@@ -176,6 +192,9 @@ export function QianchuanMaterialsView() {
   const rightMetricOption =
     METRIC_OPTIONS.find((option) => option.value === rightMetric) ||
     METRIC_OPTIONS[1];
+  const trendGranularityOption =
+    TREND_GRANULARITY_OPTIONS.find((option) => option.value === trendGranularity) ||
+    TREND_GRANULARITY_OPTIONS[0];
   const scopeLabel = useMemo(
     () =>
       [
@@ -205,6 +224,31 @@ export function QianchuanMaterialsView() {
       setSelectedAccount(accountOptions[0]);
     }
   }, [accountOptions, selectedAccount]);
+
+  const openAssetDetail = useCallback(
+    (asset) => {
+      if (!asset?.assetKey) return;
+      const params = new URLSearchParams({
+        assetKey: asset.assetKey,
+        roomName: asset.roomName || selectedRoom || "",
+        accountName: asset.accountName || selectedAccount || "",
+        dateRangeType: dateParams.dateRangeType,
+        date: dateParams.date,
+        startDate: dateParams.startDate,
+        endDate: dateParams.endDate,
+        fromDate,
+        toDate,
+      });
+      navigate({
+        pathname:
+          asset.assetType === "live_room"
+            ? "/qianchuan-materials/live-room"
+            : "/qianchuan-materials/material",
+        search: params.toString(),
+      });
+    },
+    [dateParams, fromDate, navigate, selectedAccount, selectedRoom, toDate]
+  );
 
   return (
     <Layout>
@@ -329,11 +373,16 @@ export function QianchuanMaterialsView() {
                     趋势对比
                   </h2>
                   <p className="mt-0.5 text-xs text-ed-ink-soft">
-                    横坐标为抓取时间；每个点为相邻抓取批次扣减后的半小时增量，整体模式会合并同一时刻的直播间画面和视频素材。
+                    横坐标为抓取时间；每个点按所选粒度汇总区间数据，整体模式会合并同一时刻的直播间画面和视频素材。
                   </p>
                 </div>
               </div>
-              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <GranularitySelect
+                  value={trendGranularity}
+                  onChange={setTrendGranularity}
+                  options={TREND_GRANULARITY_OPTIONS}
+                />
                 <MetricSelect
                   value={leftMetric}
                   onChange={setLeftMetric}
@@ -357,6 +406,7 @@ export function QianchuanMaterialsView() {
                 data={chartData}
                 leftMetric={leftMetricOption}
                 rightMetric={rightMetricOption}
+                granularityLabel={trendGranularityOption.label}
               />
             ) : (
               <EmptyBlock
@@ -391,7 +441,7 @@ export function QianchuanMaterialsView() {
                 value={`有效 ${analysis.summary.effectiveAssets || 0} / 空耗 ${
                   analysis.summary.wasteAssets || 0
                 }`}
-                description="按最近两次抓取之间的增量判断。"
+                description="按最近两次抓取之间的区间表现判断。"
               />
             </div>
           </Card>
@@ -400,29 +450,267 @@ export function QianchuanMaterialsView() {
         {(tabType === "all" || tabType === "live_room") && (
           <AssetTable
             title="直播间画面表现"
-            description="一个直播间账号只有一条直播间画面时间序列，不展示素材 ID。"
+            description="父行是当前累计；展开后查看每 30 分钟区间数据。"
             assets={analysis.liveRoomAssets}
             emptyText="当前范围还没有直播间画面数据。"
-            onOpen={setSelectedAsset}
+            onOpen={openAssetDetail}
           />
         )}
 
         {(tabType === "all" || tabType === "video") && (
           <AssetTable
-            title="视频素材表现"
-            description="视频素材按素材 ID 绑定，默认按增量消耗或最新消耗排序。"
+            title="素材表现"
+            description="父行是当前累计；展开后查看每 30 分钟区间数据。"
             assets={analysis.videoAssets}
             emptyText="当前范围还没有视频素材数据。"
-            onOpen={setSelectedAsset}
+            onOpen={openAssetDetail}
             showMaterialId
           />
         )}
+      </div>
+    </Layout>
+  );
+}
 
-        {selectedAsset && (
-          <AssetDrawer
-            asset={selectedAsset}
-            onClose={() => setSelectedAsset(null)}
+export function QianchuanMaterialDetailView() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const assetType = location.pathname.includes("live-room") ? "live_room" : "video";
+  const assetKey = searchParams.get("assetKey") || "";
+  const roomName = searchParams.get("roomName") || "";
+  const accountName = searchParams.get("accountName") || "";
+  const [dateParams, setDateParams] = useState(() =>
+    buildDateRangeParams(searchParams)
+  );
+  const { startDate: fromDate, endDate: toDate } = useMemo(
+    () => resolveDateRange(dateParams),
+    [dateParams]
+  );
+  const [asset, setAsset] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [granularity, setGranularity] = useState("30m");
+  const [leftMetric, setLeftMetric] = useState("spend");
+  const [rightMetric, setRightMetric] = useState("payRoi");
+  const [sortKey, setSortKey] = useState("capturedAt");
+  const [sortDirection, setSortDirection] = useState("desc");
+
+  const loadAsset = useCallback(async () => {
+    if (!assetKey) {
+      setAsset(null);
+      return;
+    }
+    const params = new URLSearchParams({
+      fromDate,
+      toDate,
+      tabType: assetType,
+    });
+    if (roomName) params.set("roomName", roomName);
+    if (accountName) params.set("accountName", accountName);
+
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api.get(`/api/qianchuan-materials/assets?${params}`);
+      const assets = result.data?.assets || [];
+      setAsset(assets.find((item) => item.assetKey === assetKey) || null);
+    } catch (err) {
+      setError(err.message || "加载详情失败");
+      setAsset(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [accountName, assetKey, assetType, fromDate, roomName, toDate]);
+
+  useEffect(() => {
+    loadAsset();
+  }, [loadAsset]);
+
+  const detailRows = useMemo(
+    () => buildDetailRows(asset?.history || [], granularity),
+    [asset, granularity]
+  );
+  const latest = asset?.latest || {};
+  const leftMetricOption =
+    METRIC_OPTIONS.find((option) => option.value === leftMetric) ||
+    METRIC_OPTIONS[0];
+  const rightMetricOption =
+    METRIC_OPTIONS.find((option) => option.value === rightMetric) ||
+    METRIC_OPTIONS[1];
+  const granularityOption =
+    DETAIL_GRANULARITY_OPTIONS.find((option) => option.value === granularity) ||
+    DETAIL_GRANULARITY_OPTIONS[0];
+  const columns = useMemo(() => buildDetailTableColumns(), []);
+  const isLiveRoom = assetType === "live_room";
+  const title = isLiveRoom ? "直播间详情" : "素材详情";
+  const assetTitle = isLiveRoom ? "直播间画面" : asset?.title || "视频素材";
+
+  function handleDateChange(nextParams) {
+    setDateParams(nextParams);
+    const nextSearch = new URLSearchParams(searchParams);
+    const range = resolveDateRange(nextParams);
+    for (const key of ["dateRangeType", "date", "startDate", "endDate"]) {
+      nextSearch.set(key, nextParams[key] || "");
+    }
+    nextSearch.set("fromDate", range.startDate);
+    nextSearch.set("toDate", range.endDate);
+    setSearchParams(nextSearch, { replace: true });
+  }
+
+  function handleSort(nextKey) {
+    if (sortKey === nextKey) {
+      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDirection(nextKey === "capturedAt" ? "desc" : "desc");
+  }
+
+  return (
+    <Layout>
+      <div className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5">
+        <header className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-ed-muted">
+              直播模块 · 素材数据 · {title}
+            </p>
+            <h1 className="mt-1 text-xl font-bold text-ed-ink md:text-2xl">
+              {asset ? assetTitle : title}
+            </h1>
+            <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
+              {roomName || asset?.roomName || "-"} ·{" "}
+              {accountName || asset?.accountName || "-"}
+              {asset?.materialId ? ` · 素材ID ${asset.materialId}` : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              icon={ArrowLeft}
+              onClick={() => navigate("/qianchuan-materials")}
+            >
+              返回素材数据
+            </Button>
+            <Button
+              variant="secondary"
+              icon={RefreshCcw}
+              loading={loading}
+              onClick={loadAsset}
+            >
+              刷新
+            </Button>
+          </div>
+        </header>
+
+        <DateRangeFilter params={dateParams} onChange={handleDateChange} />
+
+        {error && (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            {error}
+          </StatusBanner>
+        )}
+
+        {loading ? (
+          <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+            <LoadingBlock label="正在读取千川详情..." />
+          </Card>
+        ) : !asset ? (
+          <EmptyBlock
+            title="未找到对应详情"
+            description="请从素材数据列表进入详情，或检查当前日期范围内是否已经抓取过这条资产。"
           />
+        ) : (
+          <>
+            <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+              <MetricCell label="当前累计消耗" value={formatCurrency(latest.spend)} />
+              <MetricCell label="当前累计成交" value={formatCurrency(latest.revenue)} />
+              <MetricCell label="当前累计 ROI" value={formatRatio(latest.payRoi)} />
+              <MetricCell label="成交订单" value={formatNumber(latest.orders)} />
+              <MetricCell label="展现 / 点击" value={`${formatNumber(latest.impressions)} / ${formatNumber(latest.clicks)}`} />
+              <MetricCell
+                label="最近抓取"
+                value={formatDateTime(latest.capturedAt)}
+                subValue={`${asset.captureCount || 0} 次抓取`}
+              />
+            </section>
+
+            <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+              <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-ed-primary" />
+                  <div>
+                    <h2 className="text-sm font-semibold text-ed-ink">
+                      千川趋势
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ed-ink-soft">
+                      按每30分钟、每60分钟或每日汇总区间数据，折线展示当前资产的千川表现。
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <GranularitySelect
+                    value={granularity}
+                    onChange={setGranularity}
+                    options={DETAIL_GRANULARITY_OPTIONS}
+                  />
+                  <MetricSelect
+                    value={leftMetric}
+                    onChange={setLeftMetric}
+                    options={METRIC_OPTIONS}
+                    colorClass="bg-blue-500"
+                    ariaLabel="左轴详情趋势指标"
+                  />
+                  <MetricSelect
+                    value={rightMetric}
+                    onChange={setRightMetric}
+                    options={METRIC_OPTIONS}
+                    colorClass="bg-teal-500"
+                    ariaLabel="右轴详情趋势指标"
+                  />
+                </div>
+              </div>
+              {detailRows.length ? (
+                <TrendComparisonChart
+                  data={detailRows}
+                  leftMetric={leftMetricOption}
+                  rightMetric={rightMetricOption}
+                  granularityLabel={granularityOption.label}
+                  showBreakdown={false}
+                />
+              ) : (
+                <EmptyBlock
+                  title="暂无趋势数据"
+                  description="当前资产还没有可汇总的抓取区间。"
+                  compact
+                />
+              )}
+            </Card>
+
+            <section className="space-y-2">
+              <div className="flex items-center justify-between gap-3 px-1">
+                <div>
+                  <h2 className="text-sm font-semibold text-ed-ink">
+                    千川明细
+                  </h2>
+                  <p className="mt-1 text-xs text-ed-ink-soft">
+                    当前按 {granularityOption.label} 汇总；字段名保持千川原始指标口径。
+                  </p>
+                </div>
+                <span className="text-xs text-ed-muted">{detailRows.length} 行</span>
+              </div>
+              <DataTable
+                tableId={`qianchuan-materials.detail.${assetType}`}
+                columns={columns}
+                rows={detailRows}
+                sortKey={sortKey}
+                sortDirection={sortDirection}
+                onSort={handleSort}
+                emptyText="当前粒度下没有明细数据。"
+                maxHeight="560px"
+              />
+            </section>
+          </>
         )}
       </div>
     </Layout>
@@ -485,6 +773,26 @@ function SegmentedControl({ label, value, onChange, options }) {
         })}
       </div>
     </fieldset>
+  );
+}
+
+function GranularitySelect({ value, onChange, options }) {
+  return (
+    <label className="relative inline-flex h-9 items-center rounded-lg bg-ed-ink pl-3 pr-8 text-xs font-medium text-white shadow-sm">
+      <span className="sr-only">趋势时间粒度</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="appearance-none bg-transparent pr-1 text-xs font-semibold text-white outline-none"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value} className="text-ed-ink">
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-white/80" />
+    </label>
   );
 }
 
@@ -698,7 +1006,13 @@ function EmptyBlock({ title, description, compact = false }) {
   );
 }
 
-function TrendComparisonChart({ data, leftMetric, rightMetric }) {
+function TrendComparisonChart({
+  data,
+  leftMetric,
+  rightMetric,
+  granularityLabel,
+  showBreakdown = true,
+}) {
   const sameMetric = leftMetric.value === rightMetric.value;
   const chartData = data.map((row) => ({
     ...row,
@@ -739,7 +1053,16 @@ function TrendComparisonChart({ data, leftMetric, rightMetric }) {
               width={64}
             />
           )}
-          <Tooltip content={<TrendTooltip leftMetric={leftMetric} rightMetric={rightMetric} />} />
+          <Tooltip
+            content={
+              <TrendTooltip
+                leftMetric={leftMetric}
+                rightMetric={rightMetric}
+                granularityLabel={granularityLabel}
+                showBreakdown={showBreakdown}
+              />
+            }
+          />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line
             yAxisId="left"
@@ -769,12 +1092,21 @@ function TrendComparisonChart({ data, leftMetric, rightMetric }) {
   );
 }
 
-function TrendTooltip({ active, payload, label, leftMetric, rightMetric }) {
+function TrendTooltip({
+  active,
+  payload,
+  label,
+  leftMetric,
+  rightMetric,
+  granularityLabel,
+  showBreakdown = true,
+}) {
   if (!active || !payload?.length) return null;
   const row = payload[0]?.payload || {};
   return (
     <div className="min-w-56 rounded-lg border border-ed-border bg-white px-3 py-2 text-xs shadow-lg">
       <div className="font-semibold text-ed-ink">{label}</div>
+      <div className="mt-0.5 text-[11px] text-ed-muted">{granularityLabel}</div>
       <div className="mt-2 space-y-1">
         <TooltipLine
           color="bg-blue-500"
@@ -789,16 +1121,18 @@ function TrendTooltip({ active, payload, label, leftMetric, rightMetric }) {
           />
         )}
       </div>
-      <div className="mt-2 border-t border-ed-border pt-2 text-ed-ink-soft">
-        <div className="flex justify-between gap-3">
-          <span>半小时直播间画面消耗</span>
-          <span>{formatCurrency(row.liveRoomSpend)}</span>
+      {showBreakdown ? (
+        <div className="mt-2 border-t border-ed-border pt-2 text-ed-ink-soft">
+          <div className="flex justify-between gap-3">
+            <span>直播间画面消耗</span>
+            <span>{formatCurrency(row.liveRoomSpend)}</span>
+          </div>
+          <div className="mt-1 flex justify-between gap-3">
+            <span>视频素材消耗</span>
+            <span>{formatCurrency(row.videoSpend)}</span>
+          </div>
         </div>
-        <div className="mt-1 flex justify-between gap-3">
-          <span>半小时视频素材消耗</span>
-          <span>{formatCurrency(row.videoSpend)}</span>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -835,7 +1169,7 @@ function AssetTable({
   onOpen,
   showMaterialId = false,
 }) {
-  const [sortKey, setSortKey] = useState("deltaSpend");
+  const [sortKey, setSortKey] = useState("spend");
   const [sortDirection, setSortDirection] = useState("desc");
   const rows = useMemo(
     () => assets.map((asset) => assetToTableRow(asset)),
@@ -877,6 +1211,10 @@ function AssetTable({
         onSort={handleSort}
         emptyText={emptyText}
         maxHeight="520px"
+        getSubRows={(row) => row.historyRows || []}
+        getRowClassName={(_row, entry) =>
+          entry.depth > 0 ? "text-ed-ink-soft" : ""
+        }
       />
     </section>
   );
@@ -892,18 +1230,29 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
       mono: false,
       hideable: false,
       format: (_value, row) => (
-        <button
-          type="button"
-          className="block min-w-0 text-left"
-          onClick={() => onOpen(row.asset)}
-        >
-          <span className="block truncate font-semibold text-ed-ink">
-            {row.assetName}
+        row.rowType === "interval" ? (
+          <span className="block min-w-0 text-left">
+            <span className="block truncate font-medium text-ed-ink-soft">
+              {row.assetName}
+            </span>
+            <span className="mt-1 block truncate text-xs text-ed-muted">
+              {row.materialIdText}
+            </span>
           </span>
-          <span className="mt-1 block truncate text-xs text-ed-muted">
-            {showMaterialId ? row.materialIdText : "账号级页面资产"}
-          </span>
-        </button>
+        ) : (
+          <button
+            type="button"
+            className="block min-w-0 text-left"
+            onClick={() => onOpen(row.asset)}
+          >
+            <span className="block truncate font-semibold text-ed-ink">
+              {row.assetName}
+            </span>
+            <span className="mt-1 block truncate text-xs text-ed-muted">
+              {showMaterialId ? row.materialIdText : "账号级页面资产"}
+            </span>
+          </button>
+        )
       ),
     },
     {
@@ -924,21 +1273,19 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
       width: 86,
       align: "center",
       mono: false,
-      format: (value) => <StatusPill status={value} />,
+      format: (value, row) =>
+        row.rowType === "interval" ? (
+          <span className="text-xs text-ed-muted">区间</span>
+        ) : (
+          <StatusPill status={value} />
+        ),
     },
     {
-      key: "totalSpend",
-      label: "累计消耗",
+      key: "spend",
+      label: "消耗",
       width: 112,
       align: "right",
       format: formatCurrency,
-    },
-    {
-      key: "deltaSpend",
-      label: "增量消耗",
-      width: 112,
-      align: "right",
-      format: formatSignedCurrency,
     },
     {
       key: "spendShare",
@@ -949,7 +1296,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "revenue",
-      label: "增量成交",
+      label: "成交金额",
       width: 112,
       align: "right",
       format: formatCurrency,
@@ -963,21 +1310,21 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "payRoi",
-      label: "增量 ROI",
+      label: "支付 ROI",
       width: 98,
       align: "right",
       format: formatRatio,
     },
     {
       key: "impressions",
-      label: "增量展现",
+      label: "展现",
       width: 112,
       align: "right",
       format: formatNumber,
     },
     {
       key: "clicks",
-      label: "增量点击",
+      label: "点击",
       width: 100,
       align: "right",
       format: formatNumber,
@@ -998,7 +1345,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "orders",
-      label: "增量订单",
+      label: "成交订单",
       width: 100,
       align: "right",
       format: formatNumber,
@@ -1043,7 +1390,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     },
     {
       key: "capturedAt",
-      label: "最近抓取",
+      label: "抓取时间",
       width: 122,
       align: "right",
       mono: false,
@@ -1058,50 +1405,181 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
       draggable: false,
       mono: false,
       format: (_value, row) => (
-        <button
-          type="button"
-          className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-blue-50"
-          onClick={() => onOpen(row.asset)}
-        >
-          查看
-        </button>
+        row.rowType === "interval" ? (
+          <span className="text-xs text-ed-muted">—</span>
+        ) : (
+          <button
+            type="button"
+            className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-blue-50"
+            onClick={() => onOpen(row.asset)}
+          >
+            查看
+          </button>
+        )
       ),
+    },
+  ];
+}
+
+function buildDetailTableColumns() {
+  return [
+    {
+      key: "capturedAt",
+      label: "时间",
+      width: 150,
+      fixed: true,
+      mono: false,
+      hideable: false,
+      format: (_value, row) => row.time || "-",
+    },
+    {
+      key: "spend",
+      label: "消耗",
+      width: 112,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "revenue",
+      label: "成交金额",
+      width: 112,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "payRoi",
+      label: "支付 ROI",
+      width: 98,
+      align: "right",
+      format: formatRatio,
+    },
+    {
+      key: "impressions",
+      label: "展现",
+      width: 112,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "clicks",
+      label: "点击",
+      width: 100,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "clickRate",
+      label: "点击率",
+      width: 92,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "conversionRate",
+      label: "转化率",
+      width: 92,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "orders",
+      label: "成交订单",
+      width: 100,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "averageOrderValue",
+      label: "客单价",
+      width: 98,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "costPerOrder",
+      label: "成交订单成本",
+      width: 124,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "sourceCount",
+      label: "抓取点",
+      width: 86,
+      align: "right",
+      format: formatNumber,
     },
   ];
 }
 
 function assetToTableRow(asset) {
   const latest = asset.latest || {};
-  const delta = asset.delta || {};
-  const interval = Object.keys(delta).length ? delta : latest;
   return {
     key: asset.assetKey,
+    rowType: "asset",
     asset,
+    historyRows: assetHistoryToTableRows(asset),
     assetName:
       asset.assetType === "live_room" ? "直播间画面" : asset.title || "-",
     materialIdText: asset.materialId || "无素材 ID",
     roomName: asset.roomName || "-",
     accountName: asset.accountName || "-",
     status: asset.status,
-    totalSpend: latest.spend,
-    deltaSpend: delta.spend,
+    spend: latest.spend,
     spendShare: latest.spendShare,
-    revenue: interval.revenue,
+    revenue: latest.revenue,
     revenueShare: latest.revenueShare,
-    payRoi: interval.payRoi,
-    impressions: interval.impressions,
-    clicks: interval.clicks,
-    clickRate: interval.clickRate,
-    conversionRate: interval.conversionRate,
-    orders: interval.orders,
-    averageOrderValue: interval.averageOrderValue,
-    costPerOrder: interval.costPerOrder,
-    thousandImpressionRevenue: interval.thousandImpressionRevenue,
-    thousandImpressionOrders: interval.thousandImpressionOrders,
+    payRoi: latest.payRoi,
+    impressions: latest.impressions,
+    clicks: latest.clicks,
+    clickRate: latest.clickRate,
+    conversionRate: latest.conversionRate,
+    orders: latest.orders,
+    averageOrderValue: latest.averageOrderValue,
+    costPerOrder: latest.costPerOrder,
+    thousandImpressionRevenue: latest.thousandImpressionRevenue,
+    thousandImpressionOrders: latest.thousandImpressionOrders,
     oneHourRefundRate: latest.oneHourRefundRate,
     capturedAt: latest.capturedAt,
     detail: "查看",
   };
+}
+
+function assetHistoryToTableRows(asset) {
+  return [...(asset.history || [])]
+    .sort((left, right) => new Date(right.capturedAt) - new Date(left.capturedAt))
+    .map((item) => {
+      const interval = item.interval || item;
+      return {
+        key: `${asset.assetKey || "asset"}::${item.batchId || "batch"}::${
+          item.id || item.capturedAt
+        }`,
+        rowType: "interval",
+        asset,
+        assetName: formatDateTime(item.capturedAt),
+        materialIdText: "30分钟数据",
+        roomName: asset.roomName || "-",
+        accountName: asset.accountName || "-",
+        status: "interval",
+        spend: interval.spend,
+        spendShare: null,
+        revenue: interval.revenue,
+        revenueShare: null,
+        payRoi: interval.payRoi,
+        impressions: interval.impressions,
+        clicks: interval.clicks,
+        clickRate: interval.clickRate,
+        conversionRate: interval.conversionRate,
+        orders: interval.orders,
+        averageOrderValue: interval.averageOrderValue,
+        costPerOrder: interval.costPerOrder,
+        thousandImpressionRevenue: interval.thousandImpressionRevenue,
+        thousandImpressionOrders: interval.thousandImpressionOrders,
+        oneHourRefundRate: item.oneHourRefundRate,
+        capturedAt: item.capturedAt,
+        detail: "",
+      };
+    });
 }
 
 function StatusPill({ status }) {
@@ -1193,12 +1671,12 @@ function AssetDrawer({ asset, onClose }) {
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr>
                     <th className="px-4 py-3 text-left font-medium">抓取时间</th>
-                    <th className="px-3 py-3 text-right font-medium">增量消耗</th>
-                    <th className="px-3 py-3 text-right font-medium">增量成交</th>
-                    <th className="px-3 py-3 text-right font-medium">增量 ROI</th>
-                    <th className="px-3 py-3 text-right font-medium">增量展现</th>
-                    <th className="px-3 py-3 text-right font-medium">增量点击</th>
-                    <th className="px-4 py-3 text-right font-medium">增量订单</th>
+                    <th className="px-3 py-3 text-right font-medium">消耗</th>
+                    <th className="px-3 py-3 text-right font-medium">成交金额</th>
+                    <th className="px-3 py-3 text-right font-medium">支付 ROI</th>
+                    <th className="px-3 py-3 text-right font-medium">展现</th>
+                    <th className="px-3 py-3 text-right font-medium">点击</th>
+                    <th className="px-4 py-3 text-right font-medium">成交订单</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ed-border">
@@ -1294,14 +1772,54 @@ function summarizeAssets(assets = []) {
   };
 }
 
-function buildTrendRows(points = []) {
+function buildDetailRows(history = [], granularity = "30m") {
   const groups = new Map();
-  for (const point of points) {
-    const key = captureMinuteKey(point.capturedAt);
+  for (const item of history) {
+    const capturedAt = item.capturedAt || item.businessDate;
+    const key = detailBucketKey(capturedAt, granularity);
     const row = groups.get(key) || {
       key,
-      capturedAt: point.capturedAt,
-      time: formatDateTime(point.capturedAt),
+      capturedAt: key,
+      time: detailBucketLabel(key, granularity),
+      spend: 0,
+      revenue: 0,
+      orders: 0,
+      impressions: 0,
+      clicks: 0,
+      sourceCount: 0,
+    };
+    const interval = item.interval || item;
+    row.spend += numberOrZero(interval.spend);
+    row.revenue += numberOrZero(interval.revenue);
+    row.orders += numberOrZero(interval.orders);
+    row.impressions += numberOrZero(interval.impressions);
+    row.clicks += numberOrZero(interval.clicks);
+    row.sourceCount += 1;
+    row.payRoi = row.spend > 0 ? round(row.revenue / row.spend, 4) : null;
+    row.clickRate =
+      row.impressions > 0 ? round(row.clicks / row.impressions * 100, 4) : null;
+    row.conversionRate =
+      row.clicks > 0 ? round(row.orders / row.clicks * 100, 4) : null;
+    row.averageOrderValue =
+      row.orders > 0 ? round(row.revenue / row.orders, 2) : null;
+    row.costPerOrder = row.orders > 0 ? round(row.spend / row.orders, 2) : null;
+    groups.set(key, row);
+  }
+  return Array.from(groups.values()).sort(
+    (left, right) => new Date(left.capturedAt) - new Date(right.capturedAt)
+  );
+}
+
+function buildTrendRows(points = [], granularity = "30m") {
+  const groups = new Map();
+  const bucketMinutes = trendGranularityMinutes(granularity);
+  for (const point of points) {
+    const key = captureBucketKey(point.capturedAt, bucketMinutes);
+    const bucketTime = formatDateTime(key || point.capturedAt);
+    const row = groups.get(key) || {
+      key,
+      capturedAt: key || point.capturedAt,
+      time: bucketTime,
       spend: 0,
       revenue: 0,
       orders: 0,
@@ -1313,8 +1831,6 @@ function buildTrendRows(points = []) {
       liveRoomRevenue: 0,
       videoRevenue: 0,
     };
-    row.capturedAt = earlierDateText(row.capturedAt, point.capturedAt);
-    row.time = formatDateTime(row.capturedAt);
     row.spend += numberOrZero(point.spend);
     row.revenue += numberOrZero(point.revenue);
     row.orders += numberOrZero(point.orders);
@@ -1337,19 +1853,30 @@ function buildTrendRows(points = []) {
   );
 }
 
-function captureMinuteKey(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value || "");
-  date.setSeconds(0, 0);
-  return date.toISOString();
+function detailGranularityMinutes(value) {
+  return DETAIL_GRANULARITY_OPTIONS.find((option) => option.value === value)?.minutes || 30;
 }
 
-function earlierDateText(left, right) {
-  const leftDate = new Date(left);
-  const rightDate = new Date(right);
-  if (Number.isNaN(leftDate.getTime())) return right;
-  if (Number.isNaN(rightDate.getTime())) return left;
-  return leftDate <= rightDate ? left : right;
+function detailBucketKey(value, granularity) {
+  if (granularity === "day") return formatDateOnly(value);
+  return captureBucketKey(value, detailGranularityMinutes(granularity));
+}
+
+function detailBucketLabel(value, granularity) {
+  if (granularity === "day") return formatDateOnly(value);
+  return formatDateTime(value);
+}
+
+function trendGranularityMinutes(value) {
+  return TREND_GRANULARITY_OPTIONS.find((option) => option.value === value)?.minutes || 30;
+}
+
+function captureBucketKey(value, bucketMinutes) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value || "");
+  const minute = Math.floor(date.getMinutes() / bucketMinutes) * bucketMinutes;
+  date.setMinutes(minute, 0, 0);
+  return date.toISOString();
 }
 
 function sumBy(items, key) {
@@ -1401,15 +1928,6 @@ function formatCurrency(value) {
   })}`;
 }
 
-function formatSignedCurrency(value) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return "-";
-  }
-  const number = Number(value);
-  const prefix = number > 0 ? "+" : "";
-  return `${prefix}${formatCurrency(number)}`;
-}
-
 function formatRatio(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return "-";
@@ -1434,4 +1952,22 @@ function formatDateTime(value) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function formatDateOnly(value) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const fields = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value])
+  );
+  return `${fields.year}-${fields.month}-${fields.day}`;
 }

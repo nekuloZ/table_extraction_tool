@@ -2,7 +2,10 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 import { ScheduleView } from "./views/ScheduleView";
 import { LiveDataView } from "./views/LiveDataView";
 import { QianchuanDataView } from "./views/QianchuanDataView";
-import { QianchuanMaterialsView } from "./views/QianchuanMaterialsView";
+import {
+  QianchuanMaterialDetailView,
+  QianchuanMaterialsView,
+} from "./views/QianchuanMaterialsView";
 import { StreamersView } from "./views/StreamersView";
 import { StreamerDetailView } from "./views/StreamerDetailView";
 import { ComparisonView } from "./views/ComparisonView";
@@ -35,6 +38,14 @@ export const router = createBrowserRouter([
   {
     path: "/qianchuan-materials",
     element: <QianchuanMaterialsView />,
+  },
+  {
+    path: "/qianchuan-materials/live-room",
+    element: <QianchuanMaterialDetailView />,
+  },
+  {
+    path: "/qianchuan-materials/material",
+    element: <QianchuanMaterialDetailView />,
   },
   {
     path: "/live-comparison/session/:sheetId",
