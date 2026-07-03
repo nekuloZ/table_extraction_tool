@@ -12,6 +12,7 @@ import { api } from "@/api";
 import {
   minuteToInput,
   inputToMinute,
+  minuteLabel,
   shanghaiDate,
 } from "@/lib/date";
 import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
@@ -25,6 +26,9 @@ const emptyShift = {
   hostNames: [],
   accountName: "",
   operatorName: "",
+  operatorHandoffEnabled: false,
+  operatorHandoffMinute: null,
+  handoffOperatorName: "",
   notes: "",
 };
 
@@ -42,7 +46,31 @@ function readTimeInputMinute(value) {
   return Number.isFinite(minute) ? minute : null;
 }
 
+function optionalMinuteToInput(value) {
+  if (value === undefined || value === null || value === "") return "";
+  return minuteToInput(value);
+}
+
 function validateShiftForm(form) {
+  const handoffEnabled = Boolean(form.operatorHandoffEnabled);
+  const handoffMinute = Number(form.operatorHandoffMinute);
+  let handoffError = "";
+  if (handoffEnabled) {
+    if (!String(form.operatorName || "").trim()) {
+      handoffError = "请先选择原中控";
+    } else if (!Number.isInteger(handoffMinute)) {
+      handoffError = "请填写接班时间";
+    } else if (!String(form.handoffOperatorName || "").trim()) {
+      handoffError = "请选择接班中控";
+    } else if (
+      handoffMinute <= Number(form.startMinute) ||
+      handoffMinute >= Number(form.endMinute)
+    ) {
+      handoffError = "接班时间必须在直播时段内";
+    } else if (form.handoffOperatorName === form.operatorName) {
+      handoffError = "接班中控不能和原中控相同";
+    }
+  }
   return {
     hostNames: form.hostNames.length !== 1 ? "请选择一位主播" : "",
     accountName: !String(form.accountName || "").trim()
@@ -52,6 +80,7 @@ function validateShiftForm(form) {
       Number(form.endMinute) - Number(form.startMinute) < 30
         ? "单场直播至少 30 分钟"
         : "",
+    handoff: handoffError,
   };
 }
 
@@ -63,6 +92,25 @@ function formatDuration(minutes) {
   if (!hours) return `${rest} 分钟`;
   if (!rest) return `${hours} 小时`;
   return `${hours} 小时 ${rest} 分钟`;
+}
+
+function formatHandoffPreview(form) {
+  const handoffMinute = Number(form.operatorHandoffMinute);
+  if (
+    !form.operatorHandoffEnabled ||
+    !form.operatorName ||
+    !form.handoffOperatorName ||
+    !Number.isInteger(handoffMinute) ||
+    handoffMinute <= Number(form.startMinute) ||
+    handoffMinute >= Number(form.endMinute)
+  ) {
+    return "";
+  }
+  return `${form.operatorName} ${minuteLabel(form.startMinute)}-${minuteLabel(
+    handoffMinute
+  )} / ${form.handoffOperatorName} ${minuteLabel(handoffMinute)}-${minuteLabel(
+    form.endMinute
+  )}`;
 }
 
 export function ShiftEditor({
@@ -97,6 +145,12 @@ export function ShiftEditor({
           scheduleDate: selectedDate,
           roomName: activeRoom,
         };
+      nextForm.operatorHandoffEnabled = Boolean(
+        nextForm.operatorHandoffMinute !== null &&
+          nextForm.operatorHandoffMinute !== undefined &&
+          nextForm.operatorHandoffMinute !== "" &&
+          nextForm.handoffOperatorName
+      );
       setForm(nextForm);
       setAccountMode(
         nextForm.accountName &&
@@ -154,6 +208,32 @@ export function ShiftEditor({
     }));
   };
 
+  const toggleOperatorHandoff = (checked) => {
+    setForm((prev) => ({
+      ...prev,
+      operatorHandoffEnabled: checked,
+      operatorHandoffMinute: checked
+        ? prev.operatorHandoffMinute ?? ""
+        : null,
+      handoffOperatorName: checked ? prev.handoffOperatorName || "" : "",
+    }));
+  };
+
+  const handleHandoffTimeChange = (value) => {
+    const rawMinute = readTimeInputMinute(value);
+    if (rawMinute === null) {
+      updateField("operatorHandoffMinute", "");
+      return;
+    }
+    setForm((prev) => {
+      const minute =
+        Number(prev.endMinute) >= 1440 && rawMinute <= Number(prev.startMinute)
+          ? rawMinute + 1440
+          : rawMinute;
+      return { ...prev, operatorHandoffMinute: minute };
+    });
+  };
+
   const handleRoomChange = (value) => {
     setForm((prev) => ({
       ...prev,
@@ -195,7 +275,11 @@ export function ShiftEditor({
     setLoading(true);
     setError(null);
     try {
-      const payload = { ...form };
+      const { operatorHandoffEnabled, ...payload } = form;
+      if (!operatorHandoffEnabled) {
+        payload.operatorHandoffMinute = null;
+        payload.handoffOperatorName = "";
+      }
       if (isNew) {
         await api.post("/api/schedules", payload);
       } else {
@@ -237,11 +321,14 @@ export function ShiftEditor({
   const hasValidationError = Object.values(validationErrors).some(Boolean);
   const operatorOptions = [
     ...new Set(
-      [...(operators || CONTROL_OPERATOR_OPTIONS), form.operatorName].filter(
-        Boolean
-      )
+      [
+        ...(operators || CONTROL_OPERATOR_OPTIONS),
+        form.operatorName,
+        form.handoffOperatorName,
+      ].filter(Boolean)
     ),
   ];
+  const handoffPreview = formatHandoffPreview(form);
 
   return (
     <Dialog open={isOpen} onClose={onClose} static={true}>
@@ -460,6 +547,70 @@ export function ShiftEditor({
                   </option>
                 ))}
               </select>
+              <label className="mt-2 flex items-center gap-2 text-xs font-medium text-ed-ink-soft">
+                <input
+                  type="checkbox"
+                  checked={form.operatorHandoffEnabled}
+                  onChange={(e) => toggleOperatorHandoff(e.target.checked)}
+                  className="h-4 w-4 rounded border-ed-border text-ed-primary focus:ring-ed-primary"
+                />
+                分段接班
+              </label>
+              {form.operatorHandoffEnabled && (
+                <div className="mt-2 rounded-lg border border-ed-border bg-ed-surface-soft p-2.5">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-ed-muted mb-1">
+                        接班时间
+                      </label>
+                      <input
+                        type="time"
+                        step={TIME_INPUT_STEP_SECONDS}
+                        value={optionalMinuteToInput(form.operatorHandoffMinute)}
+                        onChange={(e) => handleHandoffTimeChange(e.target.value)}
+                        className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
+                          validationErrors.handoff
+                            ? "border-red-300"
+                            : "border-ed-border"
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-ed-muted mb-1">
+                        接班中控
+                      </label>
+                      <select
+                        value={form.handoffOperatorName}
+                        onChange={(e) =>
+                          updateField("handoffOperatorName", e.target.value)
+                        }
+                        className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
+                          validationErrors.handoff
+                            ? "border-red-300"
+                            : "border-ed-border"
+                        }`}
+                      >
+                        <option value="">选择接班中控</option>
+                        {operatorOptions.map((operator) => (
+                          <option key={operator} value={operator}>
+                            {operator}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {handoffPreview && (
+                    <p className="mt-2 text-xs text-ed-ink-soft">
+                      保存后显示：{handoffPreview}
+                    </p>
+                  )}
+                  {validationErrors.handoff && (
+                    <p className="mt-2 text-xs text-red-600">
+                      {validationErrors.handoff}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

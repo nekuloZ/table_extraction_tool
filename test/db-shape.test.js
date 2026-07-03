@@ -24,6 +24,8 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_entries/i);
   assert.match(sql, /host_names JSONB/i);
   assert.match(sql, /start_minute SMALLINT/i);
+  assert.match(sql, /operator_handoff_minute SMALLINT/i);
+  assert.match(sql, /handoff_operator_name TEXT/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_rooms/i);
   assert.match(sql, /slot_index SMALLINT/i);
   assert.match(sql, /lark_chat_id TEXT/i);

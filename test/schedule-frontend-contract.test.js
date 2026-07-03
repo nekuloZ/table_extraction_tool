@@ -233,6 +233,10 @@ test("班次卡片显示直播时长、账号和中控字段", () => {
   assert.match(timelineGrid, /formatDuration/);
   assert.match(timelineGrid, /accountName/);
   assert.match(timelineGrid, /operatorName/);
+  assert.match(timelineGrid, /formatOperatorSummary/);
+  assert.match(timelineGrid, /operatorHandoffMinute/);
+  assert.match(timelineGrid, /handoffOperatorName/);
+  assert.match(timelineGrid, /->/);
   assert.match(timelineGrid, /isCompact \? timeText : hostText/);
   assert.match(timelineGrid, /originalTimeText/);
   assert.match(timelineGrid, /displayTimeText/);
@@ -273,6 +277,15 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /陈欣怡/);
   assert.match(shiftEditor, /中控/);
   assert.match(shiftEditor, /选择中控/);
+  assert.match(shiftEditor, /operatorHandoffEnabled/);
+  assert.match(shiftEditor, /operatorHandoffMinute/);
+  assert.match(shiftEditor, /handoffOperatorName/);
+  assert.match(shiftEditor, /分段接班/);
+  assert.match(shiftEditor, /接班时间/);
+  assert.match(shiftEditor, /接班中控/);
+  assert.match(shiftEditor, /toggleOperatorHandoff/);
+  assert.match(shiftEditor, /handleHandoffTimeChange/);
+  assert.match(shiftEditor, /formatHandoffPreview/);
   assert.match(shiftEditor, /DURATION_TEMPLATES/);
   assert.match(shiftEditor, /2小时/);
   assert.match(shiftEditor, /2\.5小时/);
@@ -283,6 +296,8 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /hasValidationError/);
   assert.match(shiftEditor, /TIME_INPUT_STEP_SECONDS = 60/);
   assert.match(shiftEditor, /readTimeInputMinute/);
+  assert.doesNotMatch(shiftEditor, /handoffSegments/);
+  assert.doesNotMatch(shiftEditor, /addHandoff/);
   assert.doesNotMatch(shiftEditor, /SCHEDULE_TIME_STEP_MINUTES/);
   assert.doesNotMatch(shiftEditor, /snapMinute/);
 });

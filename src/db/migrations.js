@@ -36,6 +36,9 @@ const MIGRATIONS = [
       host_names JSONB NOT NULL DEFAULT '[]'::jsonb,
       account_name TEXT,
       operator_name TEXT,
+      operator_handoff_minute SMALLINT
+        CHECK (operator_handoff_minute IS NULL OR operator_handoff_minute >= 0),
+      handoff_operator_name TEXT,
       notes TEXT,
       source TEXT NOT NULL DEFAULT 'manual'
         CHECK (source IN ('manual', 'import')),
@@ -43,6 +46,15 @@ const MIGRATIONS = [
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CHECK (end_minute > start_minute)
     )
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS operator_handoff_minute SMALLINT
+        CHECK (operator_handoff_minute IS NULL OR operator_handoff_minute >= 0)
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS handoff_operator_name TEXT
   `,
   `
     CREATE INDEX IF NOT EXISTS schedule_entries_date_room_time_idx

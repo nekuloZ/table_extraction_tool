@@ -142,6 +142,64 @@ test("排班时长不能少于 30 分钟", async () => {
   );
 });
 
+test("排班支持单次中控接班并校验接班时间", async () => {
+  const savedEntries = [];
+  const service = createScheduleService({
+    repository: {
+      async findOverlap() {
+        return null;
+      },
+      async createEntry(entry) {
+        savedEntries.push(entry);
+        return {
+          id: 1,
+          schedule_date: entry.scheduleDate,
+          room_name: entry.roomName,
+          start_minute: entry.startMinute,
+          end_minute: entry.endMinute,
+          host_names: entry.hostNames,
+          account_name: entry.accountName,
+          operator_name: entry.operatorName,
+          operator_handoff_minute: entry.operatorHandoffMinute,
+          handoff_operator_name: entry.handoffOperatorName,
+          source: entry.source,
+        };
+      },
+    },
+  });
+
+  const saved = await service.create({
+    scheduleDate: "2026-07-04",
+    roomName: "水泵直播间",
+    startMinute: 1260,
+    endMinute: 1500,
+    hostNames: ["卢家博"],
+    accountName: "大号",
+    operatorName: "陈豪",
+    operatorHandoffMinute: 1380,
+    handoffOperatorName: "陈欣怡",
+  });
+
+  assert.equal(saved.operatorHandoffMinute, 1380);
+  assert.equal(saved.handoffOperatorName, "陈欣怡");
+  assert.equal(savedEntries[0].operatorHandoffMinute, 1380);
+
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-07-04",
+      roomName: "水泵直播间",
+      startMinute: 1260,
+      endMinute: 1500,
+      hostNames: ["卢家博"],
+      accountName: "大号",
+      operatorName: "陈豪",
+      operatorHandoffMinute: 1500,
+      handoffOperatorName: "陈欣怡",
+    }),
+    /接班时间必须在直播时段内/
+  );
+});
+
 test("排班允许从当天晚上跨到次日凌晨", async () => {
   const savedEntries = [];
   const service = createScheduleService({
@@ -233,6 +291,8 @@ test("发送当天排班到飞书时按开始日期筛选并保留跨日完整�
             host_names: ["曾广钰"],
             account_name: "大号",
             operator_name: "陈豪",
+            operator_handoff_minute: 1380,
+            handoff_operator_name: "陈欣怡",
           },
           {
             id: 2,
@@ -281,10 +341,18 @@ test("发送当天排班到飞书时按开始日期筛选并保留跨日完整�
   assert.match(cardText, /\*\*时段\*\*/);
   assert.match(cardText, /\*\*中控\*\*/);
   assert.match(cardText, /陈欣怡/);
+  assert.match(
+    cardText,
+    /陈豪 21:00-23:00 \/ 陈欣怡 23:00-次日01:00/
+  );
   assert.doesNotMatch(cardText, /运营：/);
   assert.match(result.text, /2026-06-29 直播排班/);
   assert.match(result.text, /【直播间 1】/);
   assert.match(result.text, /21:00-次日01:00 主播：曾广钰/);
+  assert.match(
+    result.text,
+    /中控：陈豪 21:00-23:00 \/ 陈欣怡 23:00-次日01:00/
+  );
   assert.doesNotMatch(result.text, /接上日/);
   assert.match(result.text, /10:00-12:00 主播：卢家博/);
   assert.match(result.text, /账号：小号/);

@@ -103,6 +103,23 @@ function normalizeMinute(value, name, maximum = 1440) {
   return minute;
 }
 
+function normalizeOptionalMinute(value, name, maximum = 1440) {
+  if (value === undefined || value === null || value === "") return null;
+  return normalizeMinute(value, name, maximum);
+}
+
+function operatorHandoffInput(input) {
+  const rawMinute = hasOwn(input, "operatorHandoffMinute")
+    ? input.operatorHandoffMinute
+    : input.operator_handoff_minute;
+  return {
+    minute: normalizeOptionalMinute(rawMinute, "接班时间", 2880),
+    operatorName: String(
+      input.handoffOperatorName || input.handoff_operator_name || ""
+    ).trim(),
+  };
+}
+
 function normalizeEntry(input, { source = "manual" } = {}) {
   const scheduleDate = normalizeDate(input.scheduleDate);
   const roomName = String(input.roomName || "").trim();
@@ -126,6 +143,19 @@ function normalizeEntry(input, { source = "manual" } = {}) {
   }
   const accountName = String(input.accountName || "").trim();
   if (!accountName) throw scheduleError("请选择直播账号");
+  const operatorName = String(input.operatorName || input.operator_name || "").trim();
+  const handoff = operatorHandoffInput(input);
+  if (handoff.minute !== null || handoff.operatorName) {
+    if (!operatorName) throw scheduleError("请先选择原中控");
+    if (handoff.minute === null) throw scheduleError("请填写接班时间");
+    if (!handoff.operatorName) throw scheduleError("请选择接班中控");
+    if (handoff.minute <= startMinute || handoff.minute >= endMinute) {
+      throw scheduleError("接班时间必须在直播时段内");
+    }
+    if (handoff.operatorName === operatorName) {
+      throw scheduleError("接班中控不能和原中控相同");
+    }
+  }
 
   return {
     scheduleDate,
@@ -134,7 +164,9 @@ function normalizeEntry(input, { source = "manual" } = {}) {
     endMinute,
     hostNames,
     accountName,
-    operatorName: String(input.operatorName || "").trim(),
+    operatorName,
+    operatorHandoffMinute: handoff.minute,
+    handoffOperatorName: handoff.operatorName,
     notes: String(input.notes || "").trim(),
     source,
   };
@@ -167,6 +199,25 @@ function minuteText(value) {
   return day > 0 ? `次日${time}` : time;
 }
 
+function formatOperatorText(entry) {
+  const operatorName = String(entry.operatorName || "").trim();
+  const handoffOperatorName = String(entry.handoffOperatorName || "").trim();
+  const handoffMinute = Number(entry.operatorHandoffMinute);
+  if (
+    operatorName &&
+    handoffOperatorName &&
+    Number.isFinite(handoffMinute) &&
+    handoffMinute > Number(entry.startMinute) &&
+    handoffMinute < Number(entry.endMinute)
+  ) {
+    return [
+      `${operatorName} ${minuteText(entry.startMinute)}-${minuteText(handoffMinute)}`,
+      `${handoffOperatorName} ${minuteText(handoffMinute)}-${minuteText(entry.endMinute)}`,
+    ].join(" / ");
+  }
+  return operatorName;
+}
+
 function visibleRangeForDate(entry, targetDate) {
   const dayOffset = daysBetween(entry.scheduleDate, targetDate);
   const startMinute =
@@ -184,10 +235,11 @@ function visibleRangeForDate(entry, targetDate) {
 
 function formatScheduleEntry(entry, targetDate) {
   const host = (entry.hostNames || []).join("、") || "未选主播";
+  const operatorText = formatOperatorText(entry);
   const parts = [
     `主播：${host}`,
     entry.accountName ? `账号：${entry.accountName}` : null,
-    entry.operatorName ? `中控：${entry.operatorName}` : null,
+    operatorText ? `中控：${operatorText}` : null,
     entry.notes ? `备注：${entry.notes}` : null,
   ].filter(Boolean);
   return `${formatScheduleEntryTime(entry, targetDate)} ${parts.join(" | ")}`;
@@ -259,7 +311,7 @@ function scheduleEntryCardCells(entry, targetDate) {
     formatScheduleEntryTime(entry, targetDate),
     (entry.hostNames || []).join("、") || "未选主播",
     entry.accountName || "-",
-    entry.operatorName || "-",
+    formatOperatorText(entry) || "-",
     entry.notes || "-",
   ];
 }
@@ -365,6 +417,10 @@ function serializeEntry(row) {
       : [],
     accountName: row.account_name || row.accountName || "",
     operatorName: row.operator_name || row.operatorName || "",
+    operatorHandoffMinute:
+      row.operator_handoff_minute ?? row.operatorHandoffMinute ?? null,
+    handoffOperatorName:
+      row.handoff_operator_name || row.handoffOperatorName || "",
     notes: row.notes || "",
     source: row.source || "manual",
   };
@@ -874,6 +930,7 @@ function createScheduleService({
 
 module.exports = {
   createScheduleService,
+  formatOperatorText,
   normalizeEntry,
   scheduleError,
   serializeEntry,

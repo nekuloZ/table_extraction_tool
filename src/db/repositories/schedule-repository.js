@@ -394,9 +394,11 @@ function createScheduleRepository(pool) {
         `
           INSERT INTO schedule_entries (
             schedule_date, room_name, start_minute, end_minute,
-            host_names, account_name, operator_name, notes, source
+            host_names, account_name, operator_name,
+            operator_handoff_minute, handoff_operator_name,
+            notes, source
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
           RETURNING *
         `,
         [
@@ -407,6 +409,8 @@ function createScheduleRepository(pool) {
           JSON.stringify(entry.hostNames || []),
           entry.accountName || null,
           entry.operatorName || null,
+          entry.operatorHandoffMinute ?? null,
+          entry.handoffOperatorName || null,
           entry.notes || null,
           entry.source || "manual",
         ]
@@ -426,9 +430,11 @@ function createScheduleRepository(pool) {
             host_names = $5,
             account_name = $6,
             operator_name = $7,
-            notes = $8,
+            operator_handoff_minute = $8,
+            handoff_operator_name = $9,
+            notes = $10,
             updated_at = NOW()
-          WHERE id = $9
+          WHERE id = $11
           RETURNING *
         `,
         [
@@ -439,6 +445,8 @@ function createScheduleRepository(pool) {
           JSON.stringify(entry.hostNames || []),
           entry.accountName || null,
           entry.operatorName || null,
+          entry.operatorHandoffMinute ?? null,
+          entry.handoffOperatorName || null,
           entry.notes || null,
           id,
         ]
@@ -471,9 +479,11 @@ function createScheduleRepository(pool) {
             `
               INSERT INTO schedule_entries (
                 schedule_date, room_name, start_minute, end_minute,
-                host_names, account_name, operator_name, notes, source
+                host_names, account_name, operator_name,
+                operator_handoff_minute, handoff_operator_name,
+                notes, source
               )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'import')
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'import')
               RETURNING *
             `,
             [
@@ -484,6 +494,8 @@ function createScheduleRepository(pool) {
               JSON.stringify(entry.hostNames || []),
               entry.accountName || null,
               entry.operatorName || null,
+              entry.operatorHandoffMinute ?? null,
+              entry.handoffOperatorName || null,
               entry.notes || null,
             ]
           );
@@ -524,11 +536,15 @@ function createScheduleRepository(pool) {
           `
             INSERT INTO schedule_entries (
               schedule_date, room_name, start_minute, end_minute,
-              host_names, account_name, operator_name, notes, source
+              host_names, account_name, operator_name,
+              operator_handoff_minute, handoff_operator_name,
+              notes, source
             )
             SELECT
               $2, room_name, start_minute, end_minute,
-              host_names, account_name, operator_name, notes, 'manual'
+              host_names, account_name, operator_name,
+              operator_handoff_minute, handoff_operator_name,
+              notes, 'manual'
             FROM schedule_entries
             WHERE schedule_date = $1
             ORDER BY room_name, start_minute, end_minute, id
@@ -582,12 +598,16 @@ function createScheduleRepository(pool) {
           `
             INSERT INTO schedule_entries (
               schedule_date, room_name, start_minute, end_minute,
-              host_names, account_name, operator_name, notes, source
+              host_names, account_name, operator_name,
+              operator_handoff_minute, handoff_operator_name,
+              notes, source
             )
             SELECT
               schedule_date + ($2::date - $1::date),
               room_name, start_minute, end_minute,
-              host_names, account_name, operator_name, notes, 'manual'
+              host_names, account_name, operator_name,
+              operator_handoff_minute, handoff_operator_name,
+              notes, 'manual'
             FROM schedule_entries
             WHERE schedule_date >= $1 AND schedule_date < $3
             ORDER BY schedule_date, room_name, start_minute, id

@@ -54,6 +54,22 @@ function formatDuration(minutes) {
   return `${hours} 小时 ${rest} 分钟`;
 }
 
+function formatOperatorSummary(segment) {
+  const operatorName = String(segment.operatorName || "").trim();
+  const handoffOperatorName = String(segment.handoffOperatorName || "").trim();
+  const handoffMinute = Number(segment.operatorHandoffMinute);
+  if (
+    operatorName &&
+    handoffOperatorName &&
+    Number.isFinite(handoffMinute) &&
+    handoffMinute > Number(segment.originalStartMinute ?? segment.startMinute) &&
+    handoffMinute < Number(segment.originalEndMinute ?? segment.endMinute)
+  ) {
+    return `${operatorName} -> ${handoffOperatorName}`;
+  }
+  return operatorName;
+}
+
 function rectFromPointer(a, b) {
   return {
     left: Math.min(a.x, b.x),
@@ -104,7 +120,7 @@ function ShiftCard({
   })}`;
   const displayTimeText = segment.continuation ? originalTimeText : timeText;
   const hostText = segment.hostNames?.join(", ") || "未选主播";
-  const metaText = [segment.accountName, segment.operatorName]
+  const metaText = [segment.accountName, formatOperatorSummary(segment)]
     .filter(Boolean)
     .join(" · ");
 
