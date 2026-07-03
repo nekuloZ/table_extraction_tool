@@ -69,9 +69,10 @@ async function start() {
   const snapshotRouter = createSnapshotsRouter({ service, config });
   const scheduleService = createScheduleService({
     repository: database.scheduleRepository,
+    scheduleRoomTargets: config.lark.scheduleRoomTargets,
     larkMessenger: createLarkOpenApiService({
-      appId: config.lark.appId,
-      appSecret: config.lark.appSecret,
+      appId: config.lark.scheduleAppId,
+      appSecret: config.lark.scheduleAppSecret,
       defaultChatId: config.lark.scheduleChatId,
       defaultReceiveIdType: config.lark.scheduleReceiveIdType,
     }),

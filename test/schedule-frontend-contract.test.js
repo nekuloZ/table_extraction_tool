@@ -151,8 +151,9 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
 
 test("排班页支持发送所选日期当天排班到飞书", () => {
   assert.match(view, /发送当天排班/);
-  assert.match(view, /飞书群/);
-  assert.match(view, /飞书发送设置/);
+  assert.match(view, /飞书调试/);
+  assert.match(view, /飞书调试覆盖/);
+  assert.match(view, /直播间群映射/);
   assert.match(view, /LARK_SCHEDULE_CHAT_ID_STORAGE_KEY/);
   assert.match(view, /localStorage/);
   assert.match(view, /handleShareDaySchedule/);

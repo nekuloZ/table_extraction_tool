@@ -292,6 +292,72 @@ test("发送当天排班到飞书时按真实时间轴格式化跨日班次", as
   assert.doesNotMatch(result.text, /运营：/);
 });
 
+test("发送当天排班到飞书时按直播间群配置分开发送", async () => {
+  const sent = [];
+  const service = createScheduleService({
+    repository: {
+      async listEntriesForTimelineDay(date) {
+        assert.equal(date, "2026-07-03");
+        return [
+          {
+            id: 1,
+            schedule_date: "2026-07-03",
+            room_name: "吹风机直播间",
+            start_minute: 480,
+            end_minute: 720,
+            host_names: ["施雨楠"],
+            account_name: "小号",
+            operator_name: "陈豪",
+          },
+          {
+            id: 2,
+            schedule_date: "2026-07-03",
+            room_name: "水泵直播间",
+            start_minute: 600,
+            end_minute: 840,
+            host_names: ["刘洋"],
+            account_name: "大号",
+            operator_name: "陈欣怡",
+          },
+        ];
+      },
+    },
+    scheduleRoomTargets: {
+      "吹风机直播间": { chatId: "oc_blower" },
+      "水泵直播间": { chatId: "oc_pump" },
+    },
+    larkMessenger: {
+      async sendInteractiveMessage(payload) {
+        sent.push(payload);
+        return {
+          chatId: payload.chatId,
+          receiveIdType: payload.receiveIdType || "chat_id",
+          messageId: `om_${sent.length}`,
+        };
+      },
+    },
+  });
+
+  const result = await service.shareDay({ date: "2026-07-03" });
+
+  assert.equal(result.count, 2);
+  assert.equal(result.sentCount, 2);
+  assert.deepEqual(
+    sent.map((item) => item.chatId),
+    ["oc_blower", "oc_pump"]
+  );
+  assert.deepEqual(
+    result.deliveries.map((item) => item.rooms),
+    [["吹风机直播间"], ["水泵直播间"]]
+  );
+  const blowerCardText = collectCardText(sent[0].card);
+  const pumpCardText = collectCardText(sent[1].card);
+  assert.match(blowerCardText, /吹风机直播间/);
+  assert.doesNotMatch(blowerCardText, /水泵直播间/);
+  assert.match(pumpCardText, /水泵直播间/);
+  assert.doesNotMatch(pumpCardText, /吹风机直播间/);
+});
+
 test("导入按日期和直播间整体替换", async () => {
   const groups = [];
   const service = createScheduleService({

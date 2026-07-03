@@ -343,9 +343,13 @@ export function ScheduleView() {
     }
     try {
       const result = await api.post("/api/schedules/share-day", payload);
+      const sentCount =
+        result.data.sentCount || result.data.deliveries?.length || 1;
       setShareFeedback({
         mode: "success",
-        message: `已发送 ${result.data.date} 排班到飞书，共 ${result.data.count} 条。`,
+        message: chatId
+          ? `已发送 ${result.data.date} 排班到调试群，共 ${result.data.count} 条。`
+          : `已按直播间分发 ${result.data.date} 排班，共 ${result.data.count} 条，${sentCount} 个飞书群。`,
       });
     } catch (err) {
       setShareFeedback({
@@ -373,8 +377,8 @@ export function ScheduleView() {
     setShareFeedback({
       mode: "success",
       message: nextChatId
-        ? "飞书群 chat_id 已保存到当前浏览器。"
-        : "已清空页面群 chat_id，将使用服务端默认配置。",
+        ? "调试覆盖群 chat_id 已保存到当前浏览器。"
+        : "已清空调试覆盖，将按服务端直播间群映射发送。",
     });
   };
 
@@ -453,7 +457,7 @@ export function ScheduleView() {
               onClick={openLarkSettings}
               icon={Settings}
             >
-              飞书群
+              飞书调试
             </Button>
             <Button
               variant="secondary"
@@ -593,10 +597,10 @@ export function ScheduleView() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-ed-ink">
-                  飞书发送设置
+                  飞书调试覆盖
                 </h2>
                 <p className="mt-1 text-sm text-ed-muted">
-                  这里只保存排班消息的接收群，App ID/Secret 仍由服务端环境变量管理。
+                  默认按服务端配置把不同直播间发送到对应排班群；这里仅用于临时覆盖到一个群。机器人 App ID/Secret 由服务端环境变量管理。
                 </p>
               </div>
               <button
@@ -609,7 +613,7 @@ export function ScheduleView() {
             </div>
 
             <label className="mt-4 block text-sm font-medium text-ed-ink">
-              飞书群 chat_id
+              覆盖群 chat_id
             </label>
             <input
               type="text"
@@ -619,7 +623,7 @@ export function ScheduleView() {
               className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
             />
             <p className="mt-2 text-xs text-ed-muted">
-              留空时使用服务端默认的 LARK_SCHEDULE_CHAT_ID；填写后当前浏览器会优先使用这个群。
+              留空时按服务端直播间群映射发送；填写后会把当天所有排班发到这个群，适合测试。
             </p>
 
             <div className="mt-5 flex justify-end gap-2">

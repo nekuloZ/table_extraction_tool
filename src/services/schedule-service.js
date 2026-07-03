@@ -12,6 +12,40 @@ function scheduleError(message, status = 400) {
   return error;
 }
 
+function normalizeShareTarget(target) {
+  if (!target) return {};
+  if (typeof target === "string") {
+    const chatId = target.trim();
+    return chatId ? { chatId } : {};
+  }
+  const chatId = String(target.chatId || target.chat_id || "").trim();
+  const receiveIdType = String(
+    target.receiveIdType || target.receive_id_type || ""
+  ).trim();
+  return {
+    ...(chatId ? { chatId } : {}),
+    ...(receiveIdType ? { receiveIdType } : {}),
+  };
+}
+
+function normalizeRoomTargetMap(targets = {}) {
+  const entries =
+    targets instanceof Map ? targets.entries() : Object.entries(targets || {});
+  const map = new Map();
+  for (const [roomName, target] of entries) {
+    const normalizedRoomName = String(roomName || "").trim();
+    const normalizedTarget = normalizeShareTarget(target);
+    if (normalizedRoomName && normalizedTarget.chatId) {
+      map.set(normalizedRoomName, normalizedTarget);
+    }
+  }
+  return map;
+}
+
+function shareTargetKey(target = {}) {
+  return `${target.receiveIdType || ""}:${target.chatId || ""}`;
+}
+
 const STREAMER_COOPERATION_STATUSES = new Set([
   "trialing",
   "full_time",
@@ -436,7 +470,10 @@ function createScheduleService({
   repository,
   now = () => new Date(),
   larkMessenger = null,
+  scheduleRoomTargets = {},
 }) {
+  const roomTargetMap = normalizeRoomTargetMap(scheduleRoomTargets);
+
   async function prepareStreamer(input, options = {}) {
     const streamer = normalizeStreamer(input, options);
     if (!repository.listRooms) return streamer;
@@ -594,31 +631,75 @@ function createScheduleService({
         ? await repository.listEntriesForTimelineDay(date)
         : await repository.listEntries(date);
       const entries = rows.map(serializeEntry);
-      const text = formatDayScheduleMessage(date, entries);
-      const card = formatDayScheduleCard(date, entries);
-      const target = input?.target || {};
-      const sent = larkMessenger.sendInteractiveMessage
-        ? await larkMessenger.sendInteractiveMessage({
-            chatId: target.chatId,
-            receiveIdType: target.receiveIdType,
-            card,
-          })
-        : await larkMessenger.sendTextMessage({
-            chatId: target.chatId,
-            receiveIdType: target.receiveIdType,
-            text,
-          });
+      const manualTarget = normalizeShareTarget(input?.target);
+      const buckets = [];
+
+      if (manualTarget.chatId || !entries.length) {
+        buckets.push({
+          entries,
+          rooms: groupDayScheduleEntries(date, entries).map(
+            (group) => group.roomName
+          ),
+          target: manualTarget,
+        });
+      } else {
+        const bucketMap = new Map();
+        for (const group of groupDayScheduleEntries(date, entries)) {
+          const target = roomTargetMap.get(group.roomName) || {};
+          const key = shareTargetKey(target);
+          if (!bucketMap.has(key)) {
+            bucketMap.set(key, {
+              entries: [],
+              rooms: [],
+              target,
+            });
+          }
+          const bucket = bucketMap.get(key);
+          bucket.entries.push(...group.entries);
+          bucket.rooms.push(group.roomName);
+        }
+        buckets.push(...bucketMap.values());
+      }
+
+      const deliveries = [];
+      for (const bucket of buckets) {
+        const text = formatDayScheduleMessage(date, bucket.entries);
+        const card = formatDayScheduleCard(date, bucket.entries);
+        const sent = larkMessenger.sendInteractiveMessage
+          ? await larkMessenger.sendInteractiveMessage({
+              chatId: bucket.target.chatId,
+              receiveIdType: bucket.target.receiveIdType,
+              card,
+            })
+          : await larkMessenger.sendTextMessage({
+              chatId: bucket.target.chatId,
+              receiveIdType: bucket.target.receiveIdType,
+              text,
+            });
+        deliveries.push({
+          count: bucket.entries.length,
+          rooms: bucket.rooms,
+          text,
+          card,
+          target: {
+            type: "feishu",
+            chatId: sent.chatId || bucket.target.chatId || null,
+            receiveIdType:
+              sent.receiveIdType || bucket.target.receiveIdType || "chat_id",
+          },
+          messageId: sent.messageId || null,
+        });
+      }
+      const primaryDelivery = deliveries[0] || {};
       return {
         date,
         count: entries.length,
-        text,
-        card,
-        target: {
-          type: "feishu",
-          chatId: sent.chatId || target.chatId || null,
-          receiveIdType: sent.receiveIdType || target.receiveIdType || "chat_id",
-        },
-        messageId: sent.messageId || null,
+        sentCount: deliveries.length,
+        text: primaryDelivery.text || formatDayScheduleMessage(date, entries),
+        card: primaryDelivery.card || formatDayScheduleCard(date, entries),
+        target: primaryDelivery.target || null,
+        messageId: primaryDelivery.messageId || null,
+        deliveries,
       };
     },
 
