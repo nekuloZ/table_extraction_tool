@@ -243,7 +243,7 @@ function scheduleTableCell(content, weight) {
 }
 
 function scheduleTableRow(cells, { header = false } = {}) {
-  const weights = [2, 1.4, 1, 1, 1.4];
+  const weights = [4, 3, 2, 2, 3];
   return {
     tag: "column_set",
     flex_mode: "none",

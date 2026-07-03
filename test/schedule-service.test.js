@@ -18,6 +18,21 @@ function collectCardText(node) {
   return parts.filter(Boolean).join("\n");
 }
 
+function collectColumnWeights(node) {
+  if (!node || typeof node !== "object") return [];
+  const weights = [];
+  if (node.tag === "column" && node.weight !== undefined) {
+    weights.push(node.weight);
+  }
+  if (Array.isArray(node.elements)) {
+    weights.push(...node.elements.flatMap(collectColumnWeights));
+  }
+  if (Array.isArray(node.columns)) {
+    weights.push(...node.columns.flatMap(collectColumnWeights));
+  }
+  return weights;
+}
+
 test("手工新增排班并拒绝同直播间重叠时段", async () => {
   const created = [];
   const repository = {
@@ -255,6 +270,11 @@ test("发送当天排班到飞书时按真实时间轴格式化跨日班次", as
   assert.equal(sent[0].card.header.title.content, "2026-06-29 直播排班");
   assert.ok(
     sent[0].card.elements.some((element) => element.tag === "column_set")
+  );
+  assert.ok(
+    collectColumnWeights(sent[0].card).every((weight) =>
+      Number.isInteger(weight)
+    )
   );
   const cardText = collectCardText(sent[0].card);
   assert.match(cardText, /共 2 场 · 1 个直播间/);
