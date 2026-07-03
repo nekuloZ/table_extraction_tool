@@ -45,8 +45,6 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(view, /所属直播间/);
   assert.match(view, /可排班直播间/);
   assert.match(view, /合作阶段/);
-  assert.match(view, /合作开始/);
-  assert.match(view, /试播日期/);
   assert.match(view, /人员备注/);
   assert.match(view, /管理视角/);
   assert.match(view, /合作阶段/);
@@ -55,8 +53,6 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(view, /\/api\/schedules\/streamers/);
   assert.match(view, /roomNames/);
   assert.match(view, /cooperationStatus/);
-  assert.match(view, /startedOn/);
-  assert.match(view, /trialStartedOn/);
   assert.match(view, /setRoomFilter/);
   assert.match(view, /setRosterFilter/);
   assert.match(view, /setStageFilter/);
@@ -73,47 +69,43 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.doesNotMatch(statusLib, /试播后/);
 });
 
+test("主播管理不再维护合作和试播日期", () => {
+  assert.doesNotMatch(view, /合作开始|试播日期/);
+  assert.doesNotMatch(view, /缺合作开始|缺试播日期/);
+  assert.doesNotMatch(view, /startedOn|trialStartedOn/);
+  assert.doesNotMatch(view, /setStartedOn|setTrialStartedOn/);
+  assert.doesNotMatch(view, /compactDate|MetaItem/);
+});
+
 test("主播管理列表以摘要展示并通过抽屉编辑", () => {
   assert.match(view, /StreamerEditDrawer/);
   assert.match(view, /onEdit/);
-  assert.match(view, /savedStreamerPayload/);
   assert.match(view, /aria-pressed/);
   assert.match(view, /roomSummary/);
   assert.match(view, /AttentionBadges/);
   assert.match(view, /编辑档案/);
   assert.match(view, /主播档案/);
   assert.match(view, /至少选择一个直播间/);
-  assert.match(view, /移出/);
-  assert.match(view, /加入/);
   assert.doesNotMatch(view, /handleQuickUpdate/);
   assert.doesNotMatch(view, /CompactRoomSelect|QuickRoomButtons|更多字段/);
 });
 
 test("主播合作阶段只提供三种基础阶段", () => {
   assert.match(view, /CooperationStatusSelect/);
-  assert.match(view, /批量合作阶段/);
-  assert.match(view, /应用阶段/);
   assert.match(view, /全部阶段/);
   assert.doesNotMatch(view, /COOPERATION_STATUS_GROUPS/);
   assert.doesNotMatch(view, /试播后录用|试播后放弃|试播流转/);
-  assert.doesNotMatch(view, /批量流转目标|应用流转|会归档并移出排班候选/);
+  assert.doesNotMatch(view, /批量合作阶段|应用阶段|批量流转目标|应用流转|会归档并移出排班候选/);
   assert.doesNotMatch(view, /StatusFlowEditor|StatusTransitionActions/);
   assert.doesNotMatch(view, /CooperationStatusSwitch/);
   assert.doesNotMatch(view, /function StatusSelect/);
 });
 
-test("主播管理支持花名册和表格批量处理", () => {
+test("主播管理支持花名册和表格视图，暂不提供批量操作", () => {
   assert.match(view, /viewMode/);
   assert.match(view, /ViewModeToggle/);
   assert.match(view, /花名册/);
   assert.match(view, /表格/);
-  assert.match(view, /BatchActionBar/);
-  assert.match(view, /selectedIds/);
-  assert.match(view, /toggleVisibleSelection/);
-  assert.match(view, /选择当前结果/);
-  assert.match(view, /handleBulkPatch/);
-  assert.match(view, /handleBulkStatus/);
-  assert.match(view, /handleBulkRoom/);
   assert.match(view, /StreamerRosterCard/);
   assert.match(view, /StreamersTable/);
   assert.match(view, /RosterStatePill/);
@@ -121,7 +113,9 @@ test("主播管理支持花名册和表格批量处理", () => {
   assert.match(view, /需处理/);
   assert.match(view, /已录用/);
   assert.match(view, /已归档/);
-  assert.match(view, /批量录用/);
-  assert.match(view, /批量归档/);
-  assert.doesNotMatch(view, /启用主播|已停用|批量启用|批量停用/);
+  assert.doesNotMatch(view, /BatchActionBar|selectedIds|toggleVisibleSelection/);
+  assert.doesNotMatch(view, /选择当前结果|取消当前选择|已选/);
+  assert.doesNotMatch(view, /handleBulkPatch|handleBulkStatus|handleBulkRoom/);
+  assert.doesNotMatch(view, /批量录用|批量归档|批量启用|批量停用|批量操作/);
+  assert.doesNotMatch(view, /type="checkbox"|启用主播|已停用/);
 });
