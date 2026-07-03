@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const viewFile = path.join(
   __dirname,
@@ -11,6 +12,16 @@ const viewFile = path.join(
   "src",
   "views",
   "QianchuanMaterialsView.jsx"
+);
+const materialsLibFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "lib",
+  "materials.js"
 );
 const qianchuanDataViewFile = path.join(
   __dirname,
@@ -103,7 +114,9 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
 
 test("千川素材数据页按直播间、账号和数据层展示素材时间序列", () => {
   const view = fs.readFileSync(viewFile, "utf8");
+  const materialsLib = fs.readFileSync(materialsLibFile, "utf8");
 
+  assert.match(view, /from "@\/qianchuan-data\/lib\/materials"/);
   assert.match(view, /按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘/);
   assert.match(view, /同一抓取时间的不同素材层合并成一个经营时间点/);
   assert.match(view, /账号与直播间/);
@@ -121,18 +134,20 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /RechartsLineChart/);
   assert.match(view, /趋势对比/);
   assert.match(view, /TREND_GRANULARITY_OPTIONS/);
-  assert.match(view, /30分钟粒度/);
-  assert.match(view, /1小时粒度/);
+  assert.match(materialsLib, /TREND_GRANULARITY_OPTIONS/);
+  assert.match(materialsLib, /30分钟粒度/);
+  assert.match(materialsLib, /1小时粒度/);
   assert.match(view, /GranularitySelect/);
   assert.match(view, /trendGranularity/);
-  assert.match(view, /消耗\(元\)/);
-  assert.match(view, /支付 ROI/);
+  assert.match(materialsLib, /消耗\(元\)/);
+  assert.match(materialsLib, /支付 ROI/);
   assert.match(view, /每个点按所选粒度汇总区间数据/);
   assert.match(view, /buildTrendRows/);
-  assert.match(view, /captureBucketKey/);
-  assert.match(view, /liveRoomSpend/);
-  assert.match(view, /videoSpend/);
-  assert.match(view, /aigcSpend/);
+  assert.match(materialsLib, /buildTrendRows/);
+  assert.match(materialsLib, /captureBucketKey/);
+  assert.match(materialsLib, /liveRoomSpend/);
+  assert.match(materialsLib, /videoSpend/);
+  assert.match(materialsLib, /aigcSpend/);
   assert.match(view, /DataTable/);
   assert.match(view, /getSubRows/);
   assert.match(view, /historyRows/);
@@ -141,10 +156,12 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /\/qianchuan-materials\/live-room/);
   assert.match(view, /\/qianchuan-materials\/material/);
   assert.match(view, /DETAIL_GRANULARITY_OPTIONS/);
-  assert.match(view, /每30分钟/);
-  assert.match(view, /每60分钟/);
-  assert.match(view, /每日/);
+  assert.match(materialsLib, /DETAIL_GRANULARITY_OPTIONS/);
+  assert.match(materialsLib, /每30分钟/);
+  assert.match(materialsLib, /每60分钟/);
+  assert.match(materialsLib, /每日/);
   assert.match(view, /buildDetailRows/);
+  assert.match(materialsLib, /buildDetailRows/);
   assert.match(view, /buildDetailTableColumns/);
   assert.match(view, /showBreakdown=\{false\}/);
   assert.match(view, /千川趋势/);
@@ -191,6 +208,88 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.doesNotMatch(view, /复制 token/);
   assert.doesNotMatch(view, /sendTaskToExtension/);
   assert.doesNotMatch(view, /window\.open/);
+});
+
+test("千川素材前端数据工具按粒度聚合趋势和明细", async () => {
+  const {
+    buildDetailRows,
+    buildTrendRows,
+    summarizeAssets,
+  } = await import(pathToFileURL(materialsLibFile).href);
+
+  const trendRows = buildTrendRows(
+    [
+      {
+        capturedAt: "2026-07-03T10:05:00.000Z",
+        tabType: "live_room",
+        spend: 10,
+        revenue: 50,
+        orders: 1,
+        impressions: 100,
+        clicks: 20,
+      },
+      {
+        capturedAt: "2026-07-03T10:35:00.000Z",
+        tabType: "video",
+        spend: 20,
+        revenue: 70,
+        orders: 2,
+        impressions: 200,
+        clicks: 30,
+      },
+      {
+        capturedAt: "2026-07-03T11:05:00.000Z",
+        tabType: "aigc",
+        spend: 5,
+        revenue: 0,
+        orders: 0,
+        impressions: 50,
+        clicks: 5,
+      },
+    ],
+    "1h"
+  );
+
+  assert.equal(trendRows.length, 2);
+  assert.equal(trendRows[0].spend, 30);
+  assert.equal(trendRows[0].revenue, 120);
+  assert.equal(trendRows[0].payRoi, 4);
+  assert.equal(trendRows[0].liveRoomSpend, 10);
+  assert.equal(trendRows[0].videoSpend, 20);
+  assert.equal(trendRows[1].aigcSpend, 5);
+
+  const detailRows = buildDetailRows(
+    [
+      {
+        capturedAt: "2026-07-03T10:05:00.000Z",
+        interval: { spend: 10, revenue: 40, orders: 2, impressions: 100, clicks: 20 },
+      },
+      {
+        capturedAt: "2026-07-03T10:35:00.000Z",
+        interval: { spend: 5, revenue: 20, orders: 1, impressions: 50, clicks: 10 },
+      },
+    ],
+    "60m"
+  );
+
+  assert.equal(detailRows.length, 1);
+  assert.equal(detailRows[0].spend, 15);
+  assert.equal(detailRows[0].revenue, 60);
+  assert.equal(detailRows[0].orders, 3);
+  assert.equal(detailRows[0].averageOrderValue, 20);
+  assert.equal(detailRows[0].costPerOrder, 5);
+
+  const summary = summarizeAssets([
+    { status: "effective", latest: { spend: 15, revenue: 90, orders: 3 } },
+    { status: "waste", latest: { spend: 5, revenue: 0, orders: 0 } },
+  ]);
+
+  assert.equal(summary.totalAssets, 2);
+  assert.equal(summary.effectiveAssets, 1);
+  assert.equal(summary.wasteAssets, 1);
+  assert.equal(summary.totalSpend, 20);
+  assert.equal(summary.totalRevenue, 90);
+  assert.equal(summary.payRoi, 4.5);
 });
 
 test("千川数据页不再承载过时的千川账号链接配置", () => {

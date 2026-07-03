@@ -5,6 +5,12 @@ const ExcelJS = require("exceljs");
 const {
   createScheduleService,
 } = require("../src/services/schedule-service");
+const {
+  formatDayScheduleCard,
+  formatDayScheduleMessage,
+  groupDayScheduleEntries,
+  normalizeRoomTargetMap,
+} = require("../src/services/schedule-share");
 
 function collectCardText(node) {
   if (!node || typeof node !== "object") return "";
@@ -33,6 +39,55 @@ function collectColumnWeights(node) {
   }
   return weights;
 }
+
+test("排班分享工具按直播间分组并生成可发送的表格卡", () => {
+  const entries = [
+    {
+      id: 2,
+      scheduleDate: "2026-07-03",
+      roomName: "水泵直播间",
+      startMinute: 600,
+      endMinute: 840,
+      hostNames: ["刘洋"],
+      accountName: "小号",
+      operatorName: "陈豪",
+    },
+    {
+      id: 1,
+      scheduleDate: "2026-07-03",
+      roomName: "吹风机直播间",
+      startMinute: 480,
+      endMinute: 720,
+      hostNames: ["施雨楠"],
+      accountName: "大号",
+      operatorName: "陈豪",
+      operatorHandoffMinute: 600,
+      handoffOperatorName: "陈欣怡",
+    },
+  ];
+
+  const roomTargetMap = normalizeRoomTargetMap({
+    "吹风机直播间": { chatId: "oc_blower" },
+    "空配置直播间": {},
+  });
+  assert.equal(roomTargetMap.get("吹风机直播间").chatId, "oc_blower");
+  assert.equal(roomTargetMap.has("空配置直播间"), false);
+
+  const groups = groupDayScheduleEntries("2026-07-03", entries);
+  assert.deepEqual(
+    groups.map((group) => group.roomName),
+    ["吹风机直播间", "水泵直播间"]
+  );
+
+  const text = formatDayScheduleMessage("2026-07-03", entries);
+  assert.match(text, /【吹风机直播间】/);
+  assert.match(text, /中控：陈豪 08:00-10:00 \/ 陈欣怡 10:00-12:00/);
+
+  const card = formatDayScheduleCard("2026-07-03", entries);
+  assert.equal(card.header.title.content, "2026-07-03 直播排班");
+  assert.match(collectCardText(card), /\*\*共 2 场 · 2 个直播间\*\*/);
+  assert.ok(collectColumnWeights(card).every((weight) => Number.isInteger(weight)));
+});
 
 test("手工新增排班并拒绝同直播间重叠时段", async () => {
   const created = [];

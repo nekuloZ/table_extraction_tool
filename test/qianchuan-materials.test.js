@@ -11,6 +11,12 @@ const {
   createQianchuanMaterialService,
 } = require("../src/services/qianchuan-material-service");
 const {
+  applyAssetPoolShares,
+  buildAssetRows,
+  buildScopeSummary,
+  buildTrendPoints,
+} = require("../src/services/qianchuan-material-analytics");
+const {
   createQianchuanMaterialsRouter,
 } = require("../src/routes/qianchuan-materials");
 const { createApp } = require("../src/app");
@@ -375,6 +381,132 @@ test("千川素材派生字段以基础指标重算，覆盖抓取到的旧值",
   });
   assert.equal(withBatchShare.revenueShare, 60.3261);
   assert.equal(withBatchShare.spendShare, 34.0299);
+});
+
+test("千川素材分析工具按累计抓取生成增量、资产池占比和范围汇总", () => {
+  const items = [
+    {
+      assetKey: "video:room:account:id:v1",
+      assetType: "video",
+      assetLabel: "视频 A",
+      tabType: "video",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      materialId: "v1",
+      title: "视频 A",
+      capturedAt: "2026-07-03T10:00:00.000Z",
+      impressions: 100,
+      clicks: 10,
+      orders: 1,
+      revenue: 100,
+      spend: 10,
+    },
+    {
+      assetKey: "video:room:account:id:v1",
+      assetType: "video",
+      assetLabel: "视频 A",
+      tabType: "video",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      materialId: "v1",
+      title: "视频 A",
+      capturedAt: "2026-07-03T10:30:00.000Z",
+      impressions: 150,
+      clicks: 18,
+      orders: 2,
+      revenue: 220,
+      spend: 30,
+    },
+    {
+      assetKey: "live_room:room:account",
+      assetType: "live_room",
+      assetLabel: "直播间画面",
+      tabType: "live_room",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      title: "直播间画面",
+      capturedAt: "2026-07-03T10:00:00.000Z",
+      impressions: 200,
+      clicks: 20,
+      orders: 1,
+      revenue: 50,
+      spend: 5,
+    },
+    {
+      assetKey: "live_room:room:account",
+      assetType: "live_room",
+      assetLabel: "直播间画面",
+      tabType: "live_room",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      title: "直播间画面",
+      capturedAt: "2026-07-03T10:30:00.000Z",
+      impressions: 260,
+      clicks: 26,
+      orders: 2,
+      revenue: 150,
+      spend: 15,
+    },
+  ];
+
+  const assets = applyAssetPoolShares(buildAssetRows(items));
+  const videoAsset = assets.find((asset) => asset.assetType === "video");
+  const liveRoomAsset = assets.find((asset) => asset.assetType === "live_room");
+
+  assert.equal(videoAsset.delta.spend, 20);
+  assert.equal(videoAsset.delta.revenue, 120);
+  assert.equal(videoAsset.latest.spend, 20);
+  assert.equal(videoAsset.latest.revenue, 120);
+  assert.equal(videoAsset.latest.spendShare, 66.6667);
+  assert.equal(videoAsset.latest.revenueShare, 54.5455);
+  assert.equal(liveRoomAsset.latest.spendShare, 33.3333);
+  assert.equal(liveRoomAsset.latest.revenueShare, 45.4545);
+
+  const trendPoints = buildTrendPoints([
+    {
+      id: 1,
+      capturedAt: "2026-07-03T10:00:00.000Z",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      tabType: "video",
+      summary: { totalSpend: 10, totalRevenue: 100 },
+    },
+    {
+      id: 2,
+      capturedAt: "2026-07-03T10:30:00.000Z",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      tabType: "video",
+      summary: { totalSpend: 30, totalRevenue: 220 },
+    },
+    {
+      id: 3,
+      capturedAt: "2026-07-03T10:00:00.000Z",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      tabType: "live_room",
+      summary: { totalSpend: 5, totalRevenue: 50 },
+    },
+    {
+      id: 4,
+      capturedAt: "2026-07-03T10:30:00.000Z",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      tabType: "live_room",
+      summary: { totalSpend: 15, totalRevenue: 150 },
+    },
+  ]);
+
+  assert.equal(trendPoints[1].spend, 0);
+  assert.equal(trendPoints[2].spend, 20);
+  assert.equal(trendPoints[3].spend, 10);
+
+  const summary = buildScopeSummary(assets, trendPoints);
+  assert.equal(summary.totalSpend, 30);
+  assert.equal(summary.totalRevenue, 220);
+  assert.equal(summary.payRoi, 7.3333);
+  assert.equal(summary.videoSpend, 20);
+  assert.equal(summary.liveRoomSpend, 10);
 });
 
 test("直播间画面按账号级资产处理，不保留伪素材 ID", () => {
