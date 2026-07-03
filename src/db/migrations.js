@@ -534,6 +534,14 @@ const MIGRATIONS = [
     )
   `,
   `
+    ALTER TABLE qianchuan_material_batches
+      ALTER COLUMN qianchuan_data_sheet_id DROP NOT NULL
+  `,
+  `
+    ALTER TABLE qianchuan_material_batches
+      ALTER COLUMN host_name DROP NOT NULL
+  `,
+  `
     CREATE TABLE IF NOT EXISTS qianchuan_material_items (
       id BIGSERIAL PRIMARY KEY,
       batch_id BIGINT NOT NULL

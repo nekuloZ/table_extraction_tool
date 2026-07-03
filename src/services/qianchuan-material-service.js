@@ -192,7 +192,11 @@ function serializeMaterialTask(row) {
 function serializeBatch(row) {
   return {
     id: Number(row.id),
-    qianchuanDataSheetId: Number(row.qianchuan_data_sheet_id),
+    qianchuanDataSheetId:
+      row.qianchuan_data_sheet_id === null ||
+      row.qianchuan_data_sheet_id === undefined
+        ? null
+        : Number(row.qianchuan_data_sheet_id),
     liveDataSheetId:
       row.live_data_sheet_id === null || row.live_data_sheet_id === undefined
         ? null
@@ -632,6 +636,32 @@ function formatMinuteLabel(value) {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
+function materialContextFromRow(row, matchedWindow = null) {
+  return {
+    qianchuanDataSheetId: null,
+    liveDataSheetId: null,
+    businessDate: dateText(row.business_date || row.schedule_date),
+    roomName: row.room_name || "",
+    hostName: null,
+    accountName: row.account_name || "",
+    operatorName: row.operator_name || null,
+    rawMatch: {
+      scheduleEntryId:
+        row.schedule_entry_id === null || row.schedule_entry_id === undefined
+          ? null
+          : Number(row.schedule_entry_id),
+      sourceQianchuanDataSheetId:
+        row.id === null || row.id === undefined ? null : Number(row.id),
+      accountWindow: matchedWindow
+        ? {
+            startMinute: matchedWindow.startMinute,
+            endMinute: matchedWindow.endMinute,
+          }
+        : null,
+    },
+  };
+}
+
 const DELTA_METRICS = [
   "impressions",
   "clicks",
@@ -955,11 +985,16 @@ function createQianchuanMaterialService({
     return sheet;
   }
 
-  async function resolveImportSheetId(input = {}) {
+  async function resolveImportContext(input = {}) {
+    if (input.materialContext) return input.materialContext;
+
     const explicitId = Number(
       input.qianchuanDataSheetId || input.qianchuan_data_sheet_id
     );
-    if (Number.isInteger(explicitId) && explicitId > 0) return explicitId;
+    if (Number.isInteger(explicitId) && explicitId > 0) {
+      const sheet = await getRequiredSheet(explicitId);
+      return materialContextFromRow(sheet);
+    }
 
     const rawPayload = input.rawPayload || {};
     const capturedAt =
@@ -974,7 +1009,6 @@ function createQianchuanMaterialService({
       input.businessDate || input.date || capturedAt,
       current
     );
-    await ensureDataSheets(businessDate);
 
     const roomName = normalizeKey(
       input.roomName || rawPayload.roomName || rawPayload.executorRoomName
@@ -988,9 +1022,14 @@ function createQianchuanMaterialService({
       input.pageUrl || rawPayload.pageUrl || rawPayload.configuredPageUrl
     );
     if (!roomName && !accountName && !pageAdId) {
-      throw materialError("缺少直播间、账号或千川链接，无法匹配素材数据单");
+      throw materialError("缺少直播间、账号或千川链接，无法匹配素材账号");
     }
-    const rows = await repository.listCaptureTasksByBusinessDate(businessDate);
+    const rows = repository.listMaterialContextsByBusinessDate
+      ? await repository.listMaterialContextsByBusinessDate(businessDate)
+      : await (async () => {
+          await ensureDataSheets(businessDate);
+          return repository.listCaptureTasksByBusinessDate(businessDate);
+        })();
     const candidates = rows.filter((row) => {
       if (roomName && normalizeKey(row.room_name) !== roomName) return false;
       if (accountName && normalizeKey(row.account_name) !== accountName) {
@@ -1000,7 +1039,7 @@ function createQianchuanMaterialService({
       return true;
     });
     if (!candidates.length) {
-      throw materialError("未匹配到可保存素材数据的千川数据单", 404);
+      throw materialError("未匹配到可保存素材数据的账号开播记录", 404);
     }
 
     const uploadMinute = uploadMinuteInShanghai(capturedAt, current);
@@ -1021,12 +1060,11 @@ function createQianchuanMaterialService({
         409
       );
     }
-    return Number(matched.id);
+    return materialContextFromRow(matched, matchedWindow);
   }
 
   async function saveImportedMaterials(input = {}) {
-    const sheetId = await resolveImportSheetId(input);
-    const sheet = await getRequiredSheet(sheetId);
+    const context = await resolveImportContext(input);
     const tabType = normalizeTabType(input.tabType);
     const rawRecords = extractRecords(input);
     rejectVisibleTextRecords(rawRecords);
@@ -1047,15 +1085,15 @@ function createQianchuanMaterialService({
     }
     const summary = buildBatchSummary({ items, tabType, tabSummary });
     const result = await repository.createBatchWithItems({
-      qianchuanDataSheetId: Number(sheet.id),
-      liveDataSheetId: sheet.live_data_sheet_id,
+      qianchuanDataSheetId: context.qianchuanDataSheetId,
+      liveDataSheetId: context.liveDataSheetId,
       captureTaskId: input.captureTaskId || null,
       executorCaptureTaskId: input.executorCaptureTaskId || null,
-      businessDate: dateText(sheet.business_date),
-      roomName: sheet.room_name,
-      hostName: sheet.host_name,
-      accountName: sheet.account_name,
-      operatorName: sheet.operator_name,
+      businessDate: context.businessDate,
+      roomName: context.roomName,
+      hostName: context.hostName,
+      accountName: context.accountName,
+      operatorName: context.operatorName,
       tabType,
       source,
       summary,
@@ -1065,6 +1103,7 @@ function createQianchuanMaterialService({
         ...(input.rawPayload || {}),
         rawRecordCount: rawRecords.length,
         tabSummary,
+        materialMatch: context.rawMatch,
       },
     });
 
@@ -1181,14 +1220,14 @@ function createQianchuanMaterialService({
       if (!tabs.length) throw materialError("没有可保存的素材数据");
       if (!Array.isArray(input.tabs)) return saveImportedMaterials(input);
 
-      const qianchuanDataSheetId = await resolveImportSheetId(input);
+      const materialContext = await resolveImportContext(input);
       const batches = [];
       const items = [];
       for (const tab of tabs) {
         const saved = await saveImportedMaterials({
           ...input,
           ...tab,
-          qianchuanDataSheetId,
+          materialContext,
           source: input.source || "extension",
           rawPayload: {
             ...(input.rawPayload || {}),
@@ -1202,7 +1241,8 @@ function createQianchuanMaterialService({
         items.push(...saved.items);
       }
       return {
-        qianchuanDataSheetId,
+        qianchuanDataSheetId: null,
+        materialContext,
         batches,
         items,
       };

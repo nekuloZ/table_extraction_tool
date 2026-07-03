@@ -70,6 +70,32 @@ function createQianchuanMaterialRepository(pool) {
       return result.rows;
     },
 
+    async listMaterialContextsByBusinessDate(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT
+            entry.id AS schedule_entry_id,
+            entry.schedule_date AS business_date,
+            entry.room_name,
+            entry.host_names,
+            entry.account_name,
+            entry.operator_name,
+            entry.start_minute,
+            entry.end_minute,
+            link.qianchuan_url
+          FROM schedule_entries entry
+          LEFT JOIN qianchuan_material_links link
+            ON LOWER(link.room_name) = LOWER(entry.room_name)
+           AND LOWER(link.account_name) = LOWER(entry.account_name)
+          WHERE entry.schedule_date = $1
+            AND COALESCE(entry.account_name, '') <> ''
+          ORDER BY entry.start_minute, entry.room_name, entry.id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
     async getMaterialLink({ roomName, accountName }) {
       const result = await pool.query(
         `

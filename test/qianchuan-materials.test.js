@@ -503,10 +503,9 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
     ],
   });
 
-  const listed = await service.listBySheetId(7);
-  assert.equal(listed.batches.length, 2);
-  assert.equal(listed.items.length, 2);
-  assert.equal(listed.items[0].spend, 138.16);
+  const legacySheetList = await service.listBySheetId(7);
+  assert.equal(legacySheetList.batches.length, 0);
+  assert.equal(legacySheetList.items.length, 0);
 
   const assets = await service.listAssets({
     fromDate: "2026-06-29",
@@ -587,8 +586,16 @@ test("素材自动入库按账号开播窗口匹配，不按单个主播块拒�
   });
 
   assert.equal(repository.batches.length, 1);
-  assert.equal(repository.batches[0].qianchuan_data_sheet_id, 8);
-  assert.equal(repository.batches[0].host_name, "titi");
+  assert.equal(repository.batches[0].qianchuan_data_sheet_id, null);
+  assert.equal(repository.batches[0].host_name, null);
+  assert.equal(
+    repository.batches[0].raw_payload.materialMatch.accountWindow.startMinute,
+    960
+  );
+  assert.equal(
+    repository.batches[0].raw_payload.materialMatch.accountWindow.endMinute,
+    1440
+  );
   assert.equal(repository.items[0].material_id, "7644889236895678498");
 });
 

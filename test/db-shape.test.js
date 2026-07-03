@@ -63,6 +63,8 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /token_hash TEXT NOT NULL UNIQUE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_batches/i);
   assert.match(sql, /qianchuan_data_sheet_id BIGINT NOT NULL/i);
+  assert.match(sql, /ALTER COLUMN qianchuan_data_sheet_id DROP NOT NULL/i);
+  assert.match(sql, /ALTER COLUMN host_name DROP NOT NULL/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_items/i);
   assert.match(sql, /material_id TEXT/i);
   assert.match(sql, /pay_roi NUMERIC/i);
