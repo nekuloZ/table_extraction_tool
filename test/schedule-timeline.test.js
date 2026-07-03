@@ -59,10 +59,19 @@ test("跨日班次在周视图拆成开始日与次日两个视觉分段", async
   );
 
   assert.deepEqual(
-    segments.map(({ dayIndex, startMinute, endMinute, continuation }) => ({
+    segments.map(({
       dayIndex,
       startMinute,
       endMinute,
+      originalStartMinute,
+      originalEndMinute,
+      continuation,
+    }) => ({
+      dayIndex,
+      startMinute,
+      endMinute,
+      originalStartMinute,
+      originalEndMinute,
       continuation,
     })),
     [
@@ -70,12 +79,16 @@ test("跨日班次在周视图拆成开始日与次日两个视觉分段", async
         dayIndex: 0,
         startMinute: 1320,
         endMinute: 1440,
+        originalStartMinute: 1320,
+        originalEndMinute: 1560,
         continuation: false,
       },
       {
         dayIndex: 1,
         startMinute: 0,
         endMinute: 120,
+        originalStartMinute: 1320,
+        originalEndMinute: 1560,
         continuation: true,
       },
     ]
@@ -615,4 +628,6 @@ test("跨日视觉分段保留首段和末段归属", async () => {
   assert.equal(segments[1].isFirstSegment, false);
   assert.equal(segments[1].isLastSegment, true);
   assert.equal(segments[1].segmentOffset, 1);
+  assert.equal(segments[1].originalStartMinute, 1320);
+  assert.equal(segments[1].originalEndMinute, 1560);
 });

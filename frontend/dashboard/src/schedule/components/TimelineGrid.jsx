@@ -88,11 +88,21 @@ function ShiftCard({
 }) {
   const { topPercent, heightPercent } = entryLayout(segment);
   const durationMinutes = segment.endMinute - segment.startMinute;
+  const originalDurationMinutes =
+    Number(segment.originalEndMinute ?? segment.endMinute) -
+    Number(segment.originalStartMinute ?? segment.startMinute);
   const isCompact = durationMinutes < 60;
   const showMeta = durationMinutes >= 90;
   const timeText = `${minuteLabel(segment.startMinute, {
     compact: true,
   })}-${minuteLabel(segment.endMinute, { compact: true })}`;
+  const originalTimeText = `${minuteLabel(
+    segment.originalStartMinute ?? segment.startMinute,
+    { compact: true }
+  )}-${minuteLabel(segment.originalEndMinute ?? segment.endMinute, {
+    compact: true,
+  })}`;
+  const displayTimeText = segment.continuation ? originalTimeText : timeText;
   const hostText = segment.hostNames?.join(", ") || "未选主播";
   const metaText = [segment.accountName, segment.operatorName]
     .filter(Boolean)
@@ -110,9 +120,9 @@ function ShiftCard({
         top: `${topPercent}%`,
         height: `${Math.max(heightPercent, 1.8)}%`,
       }}
-      title={`${hostText} ${minuteLabel(
-        segment.startMinute
-      )}-${minuteLabel(segment.endMinute)} · ${formatDuration(durationMinutes)}${
+      title={`${hostText} ${displayTimeText} · ${formatDuration(
+        segment.continuation ? originalDurationMinutes : durationMinutes
+      )}${
         metaText ? ` · ${metaText}` : ""
       }`}
       onPointerDown={(e) => onPointerDown(e, segment)}
@@ -154,7 +164,7 @@ function ShiftCard({
           {segment.continuation && (
             <span className="text-ed-muted">接上日 · </span>
           )}
-          {timeText}
+          {displayTimeText}
         </div>
       )}
       {isCompact && !segment.continuation && (
@@ -164,7 +174,7 @@ function ShiftCard({
       )}
       {isCompact && segment.continuation && (
         <div className="text-[10px] leading-tight text-ed-muted truncate">
-          接上日
+          接上日 · {displayTimeText}
         </div>
       )}
       {showMeta && metaText && (
@@ -812,7 +822,7 @@ export function TimelineGrid({
   return (
     <div
       ref={gridRef}
-      className="flex flex-col h-full border border-ed-border rounded-xl bg-ed-surface overflow-auto overscroll-contain select-none [touch-action:none]"
+      className="flex flex-col border border-ed-border rounded-xl bg-ed-surface overflow-x-auto overflow-y-visible overscroll-x-contain select-none [touch-action:none]"
       role="region"
       aria-label="周排班时间轴"
     >
@@ -839,7 +849,7 @@ export function TimelineGrid({
             本周暂无排班，双击空白时间点可新增默认 2 小时班次。
           </div>
         )}
-        <div className="flex h-full min-h-[720px]">
+        <div className="flex min-h-[1080px]">
           {/* Hour labels */}
           <div className="w-14 shrink-0 relative border-r border-ed-border bg-ed-surface-soft">
             {HOUR_MARKS.map((hour) => (

@@ -550,7 +550,7 @@ export function ScheduleView() {
 
   return (
     <Layout>
-      <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
+      <div className="flex min-h-[calc(100vh-7rem)] flex-col md:min-h-[calc(100vh-3.5rem)]">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
@@ -653,9 +653,9 @@ export function ScheduleView() {
         </div>
 
         {/* Timeline */}
-        <div className="flex-1 min-h-0">
+        <div className="min-h-[1080px]">
           {loading ? (
-            <div className="h-full flex items-center justify-center text-ed-muted">
+            <div className="flex min-h-[420px] items-center justify-center text-ed-muted">
               正在读取排班…
             </div>
           ) : (

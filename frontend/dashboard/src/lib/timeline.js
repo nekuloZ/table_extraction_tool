@@ -546,6 +546,8 @@ export function splitEntryForWeek(entry, weekStart) {
         dayIndex,
         startMinute: segmentStart,
         endMinute: localEnd,
+        originalStartMinute: Number(entry.startMinute),
+        originalEndMinute: Number(entry.endMinute),
         continuation: dayOffset > 0,
         segmentOffset: dayOffset,
         isFirstSegment: dayOffset === 0,

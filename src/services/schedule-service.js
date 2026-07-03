@@ -194,10 +194,10 @@ function formatScheduleEntry(entry, targetDate) {
 }
 
 function formatScheduleEntryTime(entry, targetDate) {
-  const range = visibleRangeForDate(entry, targetDate);
-  const prefix = range.continuation ? "接上日 " : "";
-  return `${prefix}${minuteText(range.startMinute)}-${minuteText(
-    range.endMinute
+  const isContinuation = entry.scheduleDate !== targetDate;
+  const prefix = isContinuation ? "接上日 " : "";
+  return `${prefix}${minuteText(entry.startMinute)}-${minuteText(
+    entry.endMinute
   )}`;
 }
 
@@ -679,9 +679,7 @@ function createScheduleService({
       ) {
         throw scheduleError("未配置飞书发送服务", 503);
       }
-      const rows = repository.listEntriesForTimelineDay
-        ? await repository.listEntriesForTimelineDay(date)
-        : await repository.listEntries(date);
+      const rows = await repository.listEntries(date);
       const entries = rows
         .map(serializeEntry)
         .filter((entry) => !roomName || entry.roomName === roomName);

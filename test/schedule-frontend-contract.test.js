@@ -216,6 +216,11 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
   assert.match(timelineGrid, /onSegmentContextMenu/);
   assert.match(timelineGrid, /本周暂无排班/);
   assert.match(timelineGrid, /min-w-\[960px\]/);
+  assert.match(timelineGrid, /overflow-x-auto/);
+  assert.match(timelineGrid, /overflow-y-visible/);
+  assert.match(timelineGrid, /min-h-\[1080px\]/);
+  assert.match(view, /min-h-\[1080px\]/);
+  assert.doesNotMatch(timelineGrid, /overflow-auto/);
   assert.match(timelineGrid, /aria-label="周排班时间轴"/);
   assert.match(view, /contextMenu/);
   assert.match(view, /handleContextEdit/);
@@ -229,6 +234,11 @@ test("班次卡片显示直播时长、账号和中控字段", () => {
   assert.match(timelineGrid, /accountName/);
   assert.match(timelineGrid, /operatorName/);
   assert.match(timelineGrid, /isCompact \? timeText : hostText/);
+  assert.match(timelineGrid, /originalTimeText/);
+  assert.match(timelineGrid, /displayTimeText/);
+  assert.match(timelineGrid, /接上日 ·/);
+  assert.match(timelineLib, /originalStartMinute/);
+  assert.match(timelineLib, /originalEndMinute/);
   assert.doesNotMatch(timelineGrid, /\}\s*relative`/);
 });
 
