@@ -215,6 +215,7 @@ test("班次卡片显示直播时长、账号和中控字段", () => {
   assert.match(timelineGrid, /accountName/);
   assert.match(timelineGrid, /operatorName/);
   assert.match(timelineGrid, /isCompact \? timeText : hostText/);
+  assert.doesNotMatch(timelineGrid, /\}\s*relative`/);
 });
 
 test("排班使用统一直播间和主播字典，并移除整周复制入口", () => {

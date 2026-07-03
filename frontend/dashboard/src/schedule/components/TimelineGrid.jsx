@@ -105,7 +105,7 @@ function ShiftCard({
         isSelected
           ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
           : "bg-ed-primary/15 border-ed-primary/35 hover:bg-ed-primary/25"
-      } relative`}
+      }`}
       style={{
         top: `${topPercent}%`,
         height: `${Math.max(heightPercent, 1.8)}%`,

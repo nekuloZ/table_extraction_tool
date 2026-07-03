@@ -372,9 +372,13 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popup, /自然刻度定时采集/);
   assert.match(popup, /注册当前页面并绑定网页/);
   assert.match(popup, /id="captureLabSchedule"/);
-  assert.match(popup, /id="labExecutorName"/);
+  assert.match(popup, /id="labExecutorName"[\s\S]*readonly/);
   assert.match(popup, /id="labRoomName"/);
+  assert.match(popup, /<select id="labRoomName">/);
+  assert.doesNotMatch(popup, /list="labRoomOptions"/);
+  assert.doesNotMatch(popup, /<datalist id="labRoomOptions">/);
   assert.match(popup, /id="labAccountName"/);
+  assert.match(popup, /<select id="labAccountName">/);
   assert.match(popup, /id="labIncludeAigc"/);
   assert.match(popup, /同时采集 AIGC 标签/);
   assert.match(popup, /id="labScheduleMode"/);
@@ -389,6 +393,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /requireScopeInput/);
   assert.match(popupScript, /requireExecutorScope/);
   assert.match(popupScript, /scheduleRooms/);
+  assert.match(popupScript, /function autoExecutorName/);
+  assert.match(popupScript, /updateExecutorNamePreview/);
+  assert.match(popupScript, /直播间不在系统排班直播间中/);
   assert.match(popupScript, /currentCaptureLabExecutors/);
   assert.match(popupScript, /data-remove-instance/);
   assert.match(popupScript, /detectProfileIdForUrl/);
@@ -413,6 +420,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /空闲 · 顺序执行/);
   assert.match(popupScript, /执行中：/);
   assert.match(background, /按自然刻度抓取/);
+  assert.match(background, /function captureLabExecutorAutoName/);
+  assert.match(background, /请选择系统直播间后再注册执行器/);
+  assert.match(background, /请选择账号后再注册执行器/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);
 });

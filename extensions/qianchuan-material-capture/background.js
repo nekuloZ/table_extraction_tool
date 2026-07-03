@@ -292,14 +292,24 @@ function meaningfulCaptureLabExecutorName(name, fallback) {
   return normalizedName;
 }
 
+function captureLabExecutorAutoName(input = {}, profile = captureProfile(input.profileId)) {
+  const roomName = String(input.roomName || "").trim();
+  const accountName = String(input.accountName || "").trim();
+  return [roomName, accountName, profile.label].filter(Boolean).join(" · ");
+}
+
 function normalizeCaptureLabExecutor(input = {}) {
   const profile = captureProfile(input.profileId);
   const scheduleMode = inferCaptureScheduleMode(input);
   const scheduleMinute = scheduleMode === "half_hourly" ? 30 : 0;
+  const roomName = String(input.roomName || "").trim();
+  const accountName = String(input.accountName || "").trim();
   const fallbackName = String(input.pageTitle || profile.label || "采集执行器").trim();
   return {
     id: input.id || createCaptureLabExecutorId(),
-    name: meaningfulCaptureLabExecutorName(input.name, fallbackName),
+    name:
+      captureLabExecutorAutoName({ ...input, roomName, accountName }, profile) ||
+      meaningfulCaptureLabExecutorName(input.name, fallbackName),
     enabled: input.enabled !== false,
     profileId: profile.id,
     profileLabel: profile.label,
@@ -311,8 +321,8 @@ function normalizeCaptureLabExecutor(input = {}) {
     pageTitle: String(input.pageTitle || ""),
     tabId: Number.isInteger(input.tabId) ? input.tabId : null,
     windowId: Number.isInteger(input.windowId) ? input.windowId : null,
-    roomName: String(input.roomName || ""),
-    accountName: String(input.accountName || ""),
+    roomName,
+    accountName,
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt || new Date().toISOString(),
     nextRunAt: input.nextRunAt || null,
@@ -1573,17 +1583,20 @@ async function upsertCaptureLabExecutor(
     : executors.findIndex(matchesCurrentTarget);
   const now = new Date().toISOString();
   const existing = existingIndex >= 0 ? executors[existingIndex] : null;
+  const roomName = String(input.roomName || existing?.roomName || "").trim();
+  const accountName = String(input.accountName || existing?.accountName || "").trim();
+  if (!roomName) {
+    throw new Error("请选择系统直播间后再注册执行器。");
+  }
+  if (!accountName) {
+    throw new Error("请选择账号后再注册执行器。");
+  }
   const enabled =
     forceEnabled === null ? (existing ? existing.enabled : defaultEnabled) : forceEnabled;
   const config = normalizeCaptureLabExecutor({
     ...existing,
     id: existing?.id || input.instanceId || createCaptureLabExecutorId(),
-    name:
-      input.name ||
-      existing?.name ||
-      input.pageTitle ||
-      tab?.title ||
-      profile.label,
+    name: captureLabExecutorAutoName({ roomName, accountName }, profile),
     enabled,
     profileId: profile.id,
     profileLabel: profile.label,
@@ -1595,8 +1608,8 @@ async function upsertCaptureLabExecutor(
     pageTitle: input.pageTitle || (tabMatchesPage ? tab?.title : existing?.pageTitle) || "",
     tabId: tabMatchesPage ? tab?.id || null : existing?.tabId || null,
     windowId: tabMatchesPage ? tab?.windowId || null : existing?.windowId || null,
-    roomName: input.roomName || existing?.roomName || "",
-    accountName: input.accountName || existing?.accountName || "",
+    roomName,
+    accountName,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
     nextRunAt: nextCaptureLabRunAt(enabled, scheduleMode, existing),

@@ -440,6 +440,7 @@ function itemTime(item) {
 function buildDelta(latest, previous) {
   if (!latest) return null;
   const delta = {};
+  const hasPrevious = Boolean(previous);
   for (const key of DELTA_METRICS) {
     const latestValue = finiteMetric(latest, key);
     const previousValue = finiteMetric(previous, key);
@@ -448,7 +449,7 @@ function buildDelta(latest, previous) {
       continue;
     }
     if (previousValue === null) {
-      delta[key] = round(latestValue, 2);
+      delta[key] = hasPrevious ? round(latestValue, 2) : 0;
       continue;
     }
     const difference = latestValue - previousValue;
@@ -457,25 +458,25 @@ function buildDelta(latest, previous) {
   delta.clickRate =
     Number(delta.impressions) > 0
       ? round((Number(delta.clicks) || 0) / delta.impressions * 100, 4)
-      : null;
+      : 0;
   delta.conversionRate =
     Number(delta.clicks) > 0
       ? round((Number(delta.orders) || 0) / delta.clicks * 100, 4)
-      : null;
+      : 0;
   delta.payRoi =
-    Number(delta.spend) > 0 ? round((Number(delta.revenue) || 0) / delta.spend, 4) : null;
+    Number(delta.spend) > 0 ? round((Number(delta.revenue) || 0) / delta.spend, 4) : 0;
   delta.averageOrderValue =
-    Number(delta.orders) > 0 ? round((Number(delta.revenue) || 0) / delta.orders, 2) : null;
+    Number(delta.orders) > 0 ? round((Number(delta.revenue) || 0) / delta.orders, 2) : 0;
   delta.costPerOrder =
-    Number(delta.orders) > 0 ? round((Number(delta.spend) || 0) / delta.orders, 2) : null;
+    Number(delta.orders) > 0 ? round((Number(delta.spend) || 0) / delta.orders, 2) : 0;
   delta.thousandImpressionRevenue =
     Number(delta.impressions) > 0
       ? round((Number(delta.revenue) || 0) / delta.impressions * 1000, 2)
-      : null;
+      : 0;
   delta.thousandImpressionOrders =
     Number(delta.impressions) > 0
       ? round((Number(delta.orders) || 0) / delta.impressions * 1000, 4)
-      : null;
+      : 0;
   return delta;
 }
 
@@ -647,15 +648,72 @@ function buildTrendPoints(batches) {
     });
 }
 
-function buildScopeSummary(assets) {
+function batchTime(batch) {
+  const time = new Date(batch?.capturedAt || batch?.createdAt || 0).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+function latestBatchesByScope(batches = []) {
+  const latestByScope = new Map();
+  for (const batch of batches) {
+    const key = [
+      normalizeKey(batch.roomName),
+      normalizeKey(batch.accountName),
+      batch.tabType || "unknown",
+    ].join("::");
+    const current = latestByScope.get(key);
+    if (
+      !current ||
+      batchTime(batch) > batchTime(current) ||
+      (batchTime(batch) === batchTime(current) &&
+        Number(batch.id || 0) > Number(current.id || 0))
+    ) {
+      latestByScope.set(key, batch);
+    }
+  }
+  return Array.from(latestByScope.values());
+}
+
+function sumBatchSummary(batches, key) {
+  return batches.reduce(
+    (total, batch) => total + (Number(batch.summary?.[key]) || 0),
+    0
+  );
+}
+
+function batchTypeTotals(batches, tabType) {
+  const typedBatches = batches.filter((batch) => batch.tabType === tabType);
+  return {
+    spend: round(sumBatchSummary(typedBatches, "totalSpend")),
+    revenue: round(sumBatchSummary(typedBatches, "totalRevenue")),
+  };
+}
+
+function buildScopeSummary(assets, batches = []) {
   const latestItems = assets.map((asset) => asset.latest).filter(Boolean);
-  const totalSpend = round(sumMetric(latestItems, "spend"));
-  const totalRevenue = round(sumMetric(latestItems, "revenue"));
-  const lastCapturedAt = latestItems
-    .map((item) => item.capturedAt)
-    .filter(Boolean)
-    .sort()
-    .at(-1);
+  const latestBatches = latestBatchesByScope(batches);
+  const hasBatchSummary = latestBatches.length > 0;
+  const totalSpend = hasBatchSummary
+    ? round(sumBatchSummary(latestBatches, "totalSpend"))
+    : round(sumMetric(latestItems, "spend"));
+  const totalRevenue = hasBatchSummary
+    ? round(sumBatchSummary(latestBatches, "totalRevenue"))
+    : round(sumMetric(latestItems, "revenue"));
+  const lastCapturedAt =
+    (hasBatchSummary
+      ? latestBatches
+          .map((batch) => batch.capturedAt || batch.createdAt)
+          .filter(Boolean)
+          .sort()
+          .at(-1)
+      : latestItems
+          .map((item) => item.capturedAt)
+          .filter(Boolean)
+          .sort()
+          .at(-1)) || null;
+  const liveRoomTotals = batchTypeTotals(latestBatches, "live_room");
+  const videoTotals = batchTypeTotals(latestBatches, "video");
+  const aigcTotals = batchTypeTotals(latestBatches, "aigc");
 
   return {
     totalAssets: assets.length,
@@ -666,8 +724,14 @@ function buildScopeSummary(assets) {
     wasteAssets: assets.filter((asset) => asset.status === "waste").length,
     totalSpend,
     totalRevenue,
-    payRoi: totalSpend > 0 ? round(totalRevenue / totalSpend, 4) : null,
-    lastCapturedAt: lastCapturedAt || null,
+    payRoi: totalSpend > 0 ? round(totalRevenue / totalSpend, 4) : 0,
+    liveRoomSpend: liveRoomTotals.spend,
+    liveRoomRevenue: liveRoomTotals.revenue,
+    videoSpend: videoTotals.spend,
+    videoRevenue: videoTotals.revenue,
+    aigcSpend: aigcTotals.spend,
+    aigcRevenue: aigcTotals.revenue,
+    lastCapturedAt,
   };
 }
 
@@ -826,7 +890,7 @@ function createQianchuanMaterialService({
       const assets = applyAssetPoolShares(assetRows, sharePoolRows);
       return {
         scope,
-        summary: buildScopeSummary(assets),
+        summary: buildScopeSummary(assets, batches),
         trendPoints: buildTrendPoints(batches),
         assets,
         liveRoomAssets: assets.filter((asset) => asset.assetType === "live_room"),

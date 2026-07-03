@@ -539,12 +539,66 @@ test("素材数据按半小时累计抓取计算增量表现", async () => {
   assert.equal(asset.delta.costPerOrder, 20);
   assert.equal(asset.delta.thousandImpressionRevenue, 2250);
   assert.equal(asset.delta.thousandImpressionOrders, 25);
+  assert.equal(asset.history[0].interval.spend, 0);
+  assert.equal(asset.history[0].interval.revenue, 0);
+  assert.equal(asset.history[0].interval.payRoi, 0);
   assert.equal(asset.history[1].interval.spend, 40);
   assert.equal(asset.history[1].interval.revenue, 180);
-  assert.equal(assets.trendPoints[0].spend, 20);
+  assert.equal(assets.trendPoints[0].spend, 0);
+  assert.equal(assets.trendPoints[0].revenue, 0);
+  assert.equal(assets.trendPoints[0].payRoi, 0);
   assert.equal(assets.trendPoints[1].spend, 40);
   assert.equal(assets.trendPoints[1].revenue, 180);
   assert.equal(assets.summary.totalSpend, 60);
+});
+
+test("素材数据当前累计只取最新抓取批次，不叠加历史资产", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        标题: "旧素材",
+        素材ID: "video-old",
+        成交金额: "100",
+        消耗: "20",
+      },
+    ],
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+    records: [
+      {
+        标题: "新素材",
+        素材ID: "video-new",
+        成交金额: "280",
+        消耗: "60",
+      },
+    ],
+  });
+
+  const assets = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+  });
+
+  assert.equal(assets.videoAssets.length, 2);
+  assert.equal(assets.summary.totalSpend, 60);
+  assert.equal(assets.summary.totalRevenue, 280);
+  assert.equal(assets.summary.videoSpend, 60);
+  assert.equal(assets.summary.videoRevenue, 280);
 });
 
 test("素材占比按直播间画面和视频素材的当前资产池重算", async () => {

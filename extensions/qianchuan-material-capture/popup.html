@@ -52,6 +52,11 @@
         outline: none;
       }
 
+      input[readonly] {
+        background: #f8fafc;
+        color: #475467;
+      }
+
       button {
         width: 100%;
         margin-top: 10px;
@@ -364,20 +369,20 @@
       <p>注册当前页面并绑定网页，再用开关控制该执行器是否参与定时采集。</p>
       <div class="card state-card" id="captureLabSchedule">正在读取执行器状态...</div>
       <label for="labExecutorName">执行器实例名称</label>
-      <input id="labExecutorName" placeholder="水泵大号直播大屏" />
+      <input id="labExecutorName" placeholder="选择直播间、账号和页面类型后自动生成" readonly />
       <div class="grid">
         <div>
           <label for="labRoomName">直播间</label>
-          <input id="labRoomName" list="labRoomOptions" placeholder="例如：水泵直播间" />
-          <datalist id="labRoomOptions"></datalist>
+          <select id="labRoomName">
+            <option value="">正在读取系统直播间...</option>
+          </select>
         </div>
         <div>
           <label for="labAccountName">账号</label>
-          <input id="labAccountName" list="labAccountOptions" placeholder="大号 / 小号" />
-          <datalist id="labAccountOptions">
-            <option value="大号"></option>
-            <option value="小号"></option>
-          </datalist>
+          <select id="labAccountName">
+            <option value="大号">大号</option>
+            <option value="小号">小号</option>
+          </select>
         </div>
       </div>
       <label for="labProfile">页面类型</label>
