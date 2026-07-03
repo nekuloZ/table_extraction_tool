@@ -50,6 +50,55 @@ function createLarkOpenApiService({
   }
 
   return {
+    async sendInteractiveMessage({
+      chatId,
+      receiveIdType,
+      card,
+      idempotencyKey = crypto.randomUUID(),
+    }) {
+      const receiveId = String(chatId || defaultChatId || "").trim();
+      if (!receiveId) {
+        throw larkError(
+          "缺少飞书接收群 chat_id，请在页面填写或配置 LARK_SCHEDULE_CHAT_ID",
+          400
+        );
+      }
+      if (!card || typeof card !== "object") {
+        throw larkError("飞书卡片内容不能为空", 400);
+      }
+      const token = await getTenantAccessToken();
+      const type = normalizeReceiveIdType(receiveIdType || defaultReceiveIdType);
+      const url = new URL("https://open.feishu.cn/open-apis/im/v1/messages");
+      url.searchParams.set("receive_id_type", type);
+
+      const response = await fetchImpl(url.toString(), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=utf-8",
+        },
+        body: JSON.stringify({
+          receive_id: receiveId,
+          msg_type: "interactive",
+          content: JSON.stringify(card),
+          uuid: idempotencyKey,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.code !== 0) {
+        throw larkError(
+          `飞书消息发送失败：${data.msg || response.statusText}`
+        );
+      }
+
+      return {
+        ok: true,
+        chatId: receiveId,
+        receiveIdType: type,
+        messageId: data.data?.message_id || null,
+      };
+    },
+
     async sendTextMessage({
       chatId,
       receiveIdType,

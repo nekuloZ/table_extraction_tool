@@ -52,6 +52,46 @@ test("飞书 OpenAPI 文本发送先取 tenant token 再发送消息", async () 
   assert.equal(payload.uuid, "schedule-test");
 });
 
+test("飞书 OpenAPI 卡片发送使用 interactive 消息", async () => {
+  const calls = [];
+  const service = createLarkOpenApiService({
+    appId: "cli_app_id",
+    appSecret: "cli_secret",
+    defaultChatId: "oc_default",
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (String(url).includes("/auth/v3/tenant_access_token/internal")) {
+        return jsonResponse({
+          code: 0,
+          tenant_access_token: "tenant-token",
+        });
+      }
+      return jsonResponse({ code: 0, data: { message_id: "om_card" } });
+    },
+  });
+
+  const card = {
+    config: { wide_screen_mode: true },
+    header: {
+      title: { tag: "plain_text", content: "2026-06-29 直播排班" },
+    },
+    elements: [],
+  };
+  const result = await service.sendInteractiveMessage({
+    card,
+    idempotencyKey: "schedule-card-test",
+  });
+
+  assert.equal(result.messageId, "om_card");
+  assert.equal(calls.length, 2);
+
+  const payload = JSON.parse(calls[1].init.body);
+  assert.equal(payload.receive_id, "oc_default");
+  assert.equal(payload.msg_type, "interactive");
+  assert.deepEqual(JSON.parse(payload.content), card);
+  assert.equal(payload.uuid, "schedule-card-test");
+});
+
 test("飞书 OpenAPI 文本发送缺少 chat_id 时返回可读错误", async () => {
   const service = createLarkOpenApiService({
     appId: "cli_app_id",

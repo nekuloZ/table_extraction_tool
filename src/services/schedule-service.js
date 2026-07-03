@@ -148,7 +148,7 @@ function formatScheduleEntry(entry, targetDate) {
   const parts = [
     `主播：${host}`,
     entry.accountName ? `账号：${entry.accountName}` : null,
-    entry.operatorName ? `运营：${entry.operatorName}` : null,
+    entry.operatorName ? `中控：${entry.operatorName}` : null,
     entry.notes ? `备注：${entry.notes}` : null,
   ].filter(Boolean);
   const prefix = range.continuation ? "接上日 " : "";
@@ -157,8 +157,8 @@ function formatScheduleEntry(entry, targetDate) {
   )} ${parts.join(" | ")}`;
 }
 
-function formatDayScheduleMessage(scheduleDate, entries) {
-  const sorted = [...entries].sort((left, right) => {
+function sortedDayScheduleEntries(scheduleDate, entries) {
+  return [...entries].sort((left, right) => {
     const byRoom = String(left.roomName || "").localeCompare(
       String(right.roomName || ""),
       "zh-Hans-CN"
@@ -174,21 +174,106 @@ function formatDayScheduleMessage(scheduleDate, entries) {
       Number(left.id || 0) - Number(right.id || 0)
     );
   });
+}
+
+function groupDayScheduleEntries(scheduleDate, entries) {
+  const sorted = sortedDayScheduleEntries(scheduleDate, entries);
+  const groups = [];
+  let current = null;
+  for (const entry of sorted) {
+    if (!current || current.roomName !== entry.roomName) {
+      current = {
+        roomName: entry.roomName || "未命名直播间",
+        entries: [],
+      };
+      groups.push(current);
+    }
+    current.entries.push(entry);
+  }
+  return groups;
+}
+
+function formatDayScheduleMessage(scheduleDate, entries) {
+  const groups = groupDayScheduleEntries(scheduleDate, entries);
   const lines = [`${scheduleDate} 直播排班`];
-  if (!sorted.length) {
+  if (!groups.length) {
     lines.push("", "暂无排班。");
     return lines.join("\n");
   }
 
-  let currentRoom = "";
-  for (const entry of sorted) {
-    if (entry.roomName !== currentRoom) {
-      currentRoom = entry.roomName;
-      lines.push("", `【${currentRoom || "未命名直播间"}】`);
+  for (const group of groups) {
+    lines.push("", `【${group.roomName}】`);
+    for (const entry of group.entries) {
+      lines.push(formatScheduleEntry(entry, scheduleDate));
     }
-    lines.push(formatScheduleEntry(entry, scheduleDate));
   }
   return lines.join("\n");
+}
+
+function scheduleEntryCardLine(entry, targetDate) {
+  const range = visibleRangeForDate(entry, targetDate);
+  const host = (entry.hostNames || []).join("、") || "未选主播";
+  const prefix = range.continuation ? "接上日 " : "";
+  const details = [
+    `**主播：**${host}`,
+    entry.accountName ? `**账号：**${entry.accountName}` : null,
+    entry.operatorName ? `**中控：**${entry.operatorName}` : null,
+    entry.notes ? `**备注：**${entry.notes}` : null,
+  ].filter(Boolean);
+  return `\`${prefix}${minuteText(range.startMinute)}-${minuteText(
+    range.endMinute
+  )}\` ${details.join("　")}`;
+}
+
+function formatDayScheduleCard(scheduleDate, entries) {
+  const groups = groupDayScheduleEntries(scheduleDate, entries);
+  const count = groups.reduce((sum, group) => sum + group.entries.length, 0);
+  const elements = [
+    {
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `**共 ${count} 场 · ${groups.length} 个直播间**`,
+      },
+    },
+  ];
+
+  if (!groups.length) {
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: "今日暂无直播排班。",
+      },
+    });
+  }
+
+  for (const group of groups) {
+    elements.push({ tag: "hr" });
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `**${group.roomName}**\n${group.entries
+          .map((entry) => scheduleEntryCardLine(entry, scheduleDate))
+          .join("\n")}`,
+      },
+    });
+  }
+
+  return {
+    config: {
+      wide_screen_mode: true,
+    },
+    header: {
+      template: "blue",
+      title: {
+        tag: "plain_text",
+        content: `${scheduleDate} 直播排班`,
+      },
+    },
+    elements,
+  };
 }
 
 function serializeEntry(row) {
@@ -464,7 +549,10 @@ function createScheduleService({
 
     async shareDay(input = {}) {
       const date = normalizeDate(input?.date || toShanghaiDate(now()));
-      if (!larkMessenger?.sendTextMessage) {
+      if (
+        !larkMessenger?.sendInteractiveMessage &&
+        !larkMessenger?.sendTextMessage
+      ) {
         throw scheduleError("未配置飞书发送服务", 503);
       }
       const rows = repository.listEntriesForTimelineDay
@@ -472,16 +560,24 @@ function createScheduleService({
         : await repository.listEntries(date);
       const entries = rows.map(serializeEntry);
       const text = formatDayScheduleMessage(date, entries);
+      const card = formatDayScheduleCard(date, entries);
       const target = input?.target || {};
-      const sent = await larkMessenger.sendTextMessage({
-        chatId: target.chatId,
-        receiveIdType: target.receiveIdType,
-        text,
-      });
+      const sent = larkMessenger.sendInteractiveMessage
+        ? await larkMessenger.sendInteractiveMessage({
+            chatId: target.chatId,
+            receiveIdType: target.receiveIdType,
+            card,
+          })
+        : await larkMessenger.sendTextMessage({
+            chatId: target.chatId,
+            receiveIdType: target.receiveIdType,
+            text,
+          });
       return {
         date,
         count: entries.length,
         text,
+        card,
         target: {
           type: "feishu",
           chatId: sent.chatId || target.chatId || null,

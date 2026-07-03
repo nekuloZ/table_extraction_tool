@@ -221,7 +221,7 @@ test("发送当天排班到飞书时按真实时间轴格式化跨日班次", as
       },
     },
     larkMessenger: {
-      async sendTextMessage(payload) {
+      async sendInteractiveMessage(payload) {
         sent.push(payload);
         return {
           chatId: "oc_test",
@@ -239,13 +239,19 @@ test("发送当天排班到飞书时按真实时间轴格式化跨日班次", as
 
   assert.equal(result.count, 2);
   assert.equal(result.messageId, "om_test");
-  assert.match(sent[0].text, /2026-06-29 直播排班/);
-  assert.match(sent[0].text, /【直播间 1】/);
-  assert.match(sent[0].text, /接上日 00:00-02:00 主播：曾广钰/);
-  assert.match(sent[0].text, /10:00-12:00 主播：卢家博/);
-  assert.match(sent[0].text, /账号：小号/);
-  assert.match(sent[0].text, /运营：陈欣怡/);
-  assert.match(sent[0].text, /备注：重点场/);
+  assert.equal(sent[0].card.header.title.content, "2026-06-29 直播排班");
+  const cardText = sent[0].card.elements.map((item) => item.text?.content || "").join("\n");
+  assert.match(cardText, /共 2 场 · 1 个直播间/);
+  assert.match(cardText, /\*\*中控：\*\*陈欣怡/);
+  assert.doesNotMatch(cardText, /运营：/);
+  assert.match(result.text, /2026-06-29 直播排班/);
+  assert.match(result.text, /【直播间 1】/);
+  assert.match(result.text, /接上日 00:00-02:00 主播：曾广钰/);
+  assert.match(result.text, /10:00-12:00 主播：卢家博/);
+  assert.match(result.text, /账号：小号/);
+  assert.match(result.text, /中控：陈欣怡/);
+  assert.match(result.text, /备注：重点场/);
+  assert.doesNotMatch(result.text, /运营：/);
 });
 
 test("导入按日期和直播间整体替换", async () => {
