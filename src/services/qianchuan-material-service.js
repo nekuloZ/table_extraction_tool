@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const {
   buildMaterialSummary,
   deriveMaterialMetrics,
+  normalizeMaterialRecord,
   normalizeMaterialRecords,
   parseMaterialCsv,
 } = require("../domain/qianchuan-materials");
@@ -370,6 +371,64 @@ function extractRecords(input = {}) {
   return [];
 }
 
+function isVisibleTextMaterialRecord(record = {}) {
+  return String(record.source || record.rawRow?.source || "").trim() === "visible_text";
+}
+
+function rejectVisibleTextRecords(records = []) {
+  const pollutedCount = records.filter(isVisibleTextMaterialRecord).length;
+  if (pollutedCount > 0) {
+    throw materialError(
+      `素材采集未识别到真实表格，已拒绝 ${pollutedCount} 条页面文本兜底数据`,
+      422
+    );
+  }
+}
+
+function extractTabSummary(input = {}) {
+  return (
+    input.tabSummary ||
+    input.summaryRow ||
+    input.rawPayload?.tabSummary ||
+    input.meta?.tabSummary ||
+    null
+  );
+}
+
+function hasImportableTab(input = {}) {
+  return extractRecords(input).length > 0 || Boolean(extractTabSummary(input));
+}
+
+function buildBatchSummary({ items, tabType, tabSummary }) {
+  const fallback = buildMaterialSummary(items);
+  if (!tabSummary) return fallback;
+
+  const normalized = normalizeMaterialRecord(
+    {
+      ...tabSummary,
+      tabType,
+      title: tabSummary.title || tabSummary.label || "tab-summary",
+    },
+    { tabType }
+  );
+  const pick = (value, fallbackValue) => {
+    const number = numberOrNull(value);
+    return number === null ? fallbackValue : number;
+  };
+
+  return {
+    ...fallback,
+    totalItems: pick(tabSummary.totalItems, fallback.totalItems),
+    totalSpend: round(pick(normalized.spend, fallback.totalSpend)),
+    totalRevenue: round(pick(normalized.revenue, fallback.totalRevenue)),
+    totalImpressions: Math.round(pick(normalized.impressions, fallback.totalImpressions)),
+    totalClicks: Math.round(pick(normalized.clicks, fallback.totalClicks)),
+    totalOrders: Math.round(pick(normalized.orders, fallback.totalOrders)),
+    payRoi: pick(normalized.payRoi, fallback.payRoi),
+    source: "tab_summary",
+  };
+}
+
 function payloadTabs(input = {}) {
   if (Array.isArray(input.tabs)) return input.tabs;
   return [
@@ -419,6 +478,42 @@ function sheetTimeScore(row, minute) {
   );
 }
 
+function normalizeMinuteForSheet(row, minute) {
+  const startMinute = Number(row.start_minute);
+  const endMinute = Number(row.end_minute);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) {
+    return minute;
+  }
+  if (endMinute >= 24 * 60 && minute < startMinute) {
+    return minute + 24 * 60;
+  }
+  if (endMinute < startMinute && minute < startMinute) {
+    return minute + 24 * 60;
+  }
+  return minute;
+}
+
+function sheetContainsMinute(row, minute, graceMinutes = 5) {
+  const startMinute = Number(row.start_minute);
+  let endMinute = Number(row.end_minute);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) {
+    return true;
+  }
+  if (endMinute < startMinute) endMinute += 24 * 60;
+  const normalizedMinute = normalizeMinuteForSheet(row, minute);
+  return (
+    normalizedMinute >= startMinute - graceMinutes &&
+    normalizedMinute <= endMinute + graceMinutes
+  );
+}
+
+function formatMinuteLabel(value) {
+  const normalized = ((Number(value) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const hour = Math.floor(normalized / 60);
+  const minute = normalized % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 const DELTA_METRICS = [
   "impressions",
   "clicks",
@@ -453,31 +548,42 @@ function buildDelta(latest, previous) {
       continue;
     }
     const difference = latestValue - previousValue;
-    delta[key] = round(difference >= 0 ? difference : latestValue, 2);
+    delta[key] = round(difference >= 0 ? difference : 0, 2);
   }
-  delta.clickRate =
-    Number(delta.impressions) > 0
-      ? round((Number(delta.clicks) || 0) / delta.impressions * 100, 4)
+  return withDerivedIntervalMetrics(delta);
+}
+
+function withDerivedIntervalMetrics(record) {
+  const derived = { ...record };
+  derived.clickRate =
+    Number(derived.impressions) > 0
+      ? round((Number(derived.clicks) || 0) / derived.impressions * 100, 4)
       : 0;
-  delta.conversionRate =
-    Number(delta.clicks) > 0
-      ? round((Number(delta.orders) || 0) / delta.clicks * 100, 4)
+  derived.conversionRate =
+    Number(derived.clicks) > 0
+      ? round((Number(derived.orders) || 0) / derived.clicks * 100, 4)
       : 0;
-  delta.payRoi =
-    Number(delta.spend) > 0 ? round((Number(delta.revenue) || 0) / delta.spend, 4) : 0;
-  delta.averageOrderValue =
-    Number(delta.orders) > 0 ? round((Number(delta.revenue) || 0) / delta.orders, 2) : 0;
-  delta.costPerOrder =
-    Number(delta.orders) > 0 ? round((Number(delta.spend) || 0) / delta.orders, 2) : 0;
-  delta.thousandImpressionRevenue =
-    Number(delta.impressions) > 0
-      ? round((Number(delta.revenue) || 0) / delta.impressions * 1000, 2)
+  derived.payRoi =
+    Number(derived.spend) > 0
+      ? round((Number(derived.revenue) || 0) / derived.spend, 4)
       : 0;
-  delta.thousandImpressionOrders =
-    Number(delta.impressions) > 0
-      ? round((Number(delta.orders) || 0) / delta.impressions * 1000, 4)
+  derived.averageOrderValue =
+    Number(derived.orders) > 0
+      ? round((Number(derived.revenue) || 0) / derived.orders, 2)
       : 0;
-  return delta;
+  derived.costPerOrder =
+    Number(derived.orders) > 0
+      ? round((Number(derived.spend) || 0) / derived.orders, 2)
+      : 0;
+  derived.thousandImpressionRevenue =
+    Number(derived.impressions) > 0
+      ? round((Number(derived.revenue) || 0) / derived.impressions * 1000, 2)
+      : 0;
+  derived.thousandImpressionOrders =
+    Number(derived.impressions) > 0
+      ? round((Number(derived.orders) || 0) / derived.impressions * 1000, 4)
+      : 0;
+  return derived;
 }
 
 function metricShare(value, total) {
@@ -503,11 +609,26 @@ function captureShareBucketKey(item) {
   return String(Math.round(time / bucketMs) * bucketMs);
 }
 
+function cumulativeFromHistory(history = []) {
+  const latest = history[history.length - 1] || null;
+  if (!latest) return null;
+  const cumulative = { ...latest };
+  for (const key of DELTA_METRICS) {
+    cumulative[key] = round(
+      history.reduce((total, item) => total + (Number(item.interval?.[key]) || 0), 0)
+    );
+  }
+  return withDerivedIntervalMetrics(cumulative);
+}
+
 function applyAssetPoolShares(assets, poolAssets = assets) {
-  const latestTotals = poolAssets.reduce(
+  const poolCumulativeRecords = poolAssets
+    .map((asset) => cumulativeFromHistory(asset.history || []))
+    .filter(Boolean);
+  const latestTotals = poolCumulativeRecords.reduce(
     (totals, asset) => ({
-      revenue: totals.revenue + (Number(asset.latest?.revenue) || 0),
-      spend: totals.spend + (Number(asset.latest?.spend) || 0),
+      revenue: totals.revenue + (Number(asset.revenue) || 0),
+      spend: totals.spend + (Number(asset.spend) || 0),
     }),
     { revenue: 0, spend: 0 }
   );
@@ -539,7 +660,7 @@ function applyAssetPoolShares(assets, poolAssets = assets) {
         interval: withAssetPoolShares(item.interval, intervalTotals),
       };
     });
-    const latest = withAssetPoolShares(asset.latest, latestTotals);
+    const latest = withAssetPoolShares(cumulativeFromHistory(history), latestTotals);
     const previous = history.length > 1 ? history[history.length - 2] : null;
     const current = history[history.length - 1] || null;
 
@@ -648,61 +769,27 @@ function buildTrendPoints(batches) {
     });
 }
 
-function batchTime(batch) {
-  const time = new Date(batch?.capturedAt || batch?.createdAt || 0).getTime();
-  return Number.isFinite(time) ? time : 0;
-}
-
-function latestBatchesByScope(batches = []) {
-  const latestByScope = new Map();
-  for (const batch of batches) {
-    const key = [
-      normalizeKey(batch.roomName),
-      normalizeKey(batch.accountName),
-      batch.tabType || "unknown",
-    ].join("::");
-    const current = latestByScope.get(key);
-    if (
-      !current ||
-      batchTime(batch) > batchTime(current) ||
-      (batchTime(batch) === batchTime(current) &&
-        Number(batch.id || 0) > Number(current.id || 0))
-    ) {
-      latestByScope.set(key, batch);
-    }
-  }
-  return Array.from(latestByScope.values());
-}
-
-function sumBatchSummary(batches, key) {
-  return batches.reduce(
-    (total, batch) => total + (Number(batch.summary?.[key]) || 0),
-    0
-  );
-}
-
-function batchTypeTotals(batches, tabType) {
-  const typedBatches = batches.filter((batch) => batch.tabType === tabType);
+function trendTypeTotals(trendPoints, tabType) {
+  const typedBatches = trendPoints.filter((point) => point.tabType === tabType);
   return {
-    spend: round(sumBatchSummary(typedBatches, "totalSpend")),
-    revenue: round(sumBatchSummary(typedBatches, "totalRevenue")),
+    spend: round(sumMetric(typedBatches, "spend")),
+    revenue: round(sumMetric(typedBatches, "revenue")),
   };
 }
 
-function buildScopeSummary(assets, batches = []) {
+function buildScopeSummary(assets, trendPoints = []) {
   const latestItems = assets.map((asset) => asset.latest).filter(Boolean);
-  const latestBatches = latestBatchesByScope(batches);
-  const hasBatchSummary = latestBatches.length > 0;
-  const totalSpend = hasBatchSummary
-    ? round(sumBatchSummary(latestBatches, "totalSpend"))
+  const hasTrendPoints = trendPoints.length > 0;
+  const totalSpend = hasTrendPoints
+    ? round(sumMetric(trendPoints, "spend"))
     : round(sumMetric(latestItems, "spend"));
-  const totalRevenue = hasBatchSummary
-    ? round(sumBatchSummary(latestBatches, "totalRevenue"))
+  const totalRevenue = hasTrendPoints
+    ? round(sumMetric(trendPoints, "revenue"))
     : round(sumMetric(latestItems, "revenue"));
   const lastCapturedAt =
-    (hasBatchSummary
-      ? latestBatches
-          .map((batch) => batch.capturedAt || batch.createdAt)
+    (hasTrendPoints
+      ? trendPoints
+          .map((point) => point.capturedAt)
           .filter(Boolean)
           .sort()
           .at(-1)
@@ -711,9 +798,9 @@ function buildScopeSummary(assets, batches = []) {
           .filter(Boolean)
           .sort()
           .at(-1)) || null;
-  const liveRoomTotals = batchTypeTotals(latestBatches, "live_room");
-  const videoTotals = batchTypeTotals(latestBatches, "video");
-  const aigcTotals = batchTypeTotals(latestBatches, "aigc");
+  const liveRoomTotals = trendTypeTotals(trendPoints, "live_room");
+  const videoTotals = trendTypeTotals(trendPoints, "video");
+  const aigcTotals = trendTypeTotals(trendPoints, "aigc");
 
   return {
     totalAssets: assets.length,
@@ -808,6 +895,19 @@ function createQianchuanMaterialService({
         Number(left.id || 0) - Number(right.id || 0)
       );
     });
+    if (!sheetContainsMinute(matched, uploadMinute)) {
+      throw materialError(
+        [
+          "素材采集时间不在匹配排班时段内，已拒绝入库",
+          `${matched.room_name || ""} / ${matched.account_name || ""}`,
+          `${formatMinuteLabel(matched.start_minute)}-${formatMinuteLabel(matched.end_minute)}`,
+          `采集时间 ${formatMinuteLabel(uploadMinute)}`,
+        ]
+          .filter(Boolean)
+          .join("；"),
+        409
+      );
+    }
     return Number(matched.id);
   }
 
@@ -816,9 +916,11 @@ function createQianchuanMaterialService({
     const sheet = await getRequiredSheet(sheetId);
     const tabType = normalizeTabType(input.tabType);
     const rawRecords = extractRecords(input);
+    rejectVisibleTextRecords(rawRecords);
+    const tabSummary = extractTabSummary(input);
     const items = normalizeMaterialRecords(rawRecords, { tabType });
 
-    if (!items.length) {
+    if (!items.length && !tabSummary) {
       throw materialError("没有可保存的素材数据");
     }
 
@@ -826,7 +928,7 @@ function createQianchuanMaterialService({
       input.source,
       input.csvText ? "manual_csv" : "manual_json"
     );
-    const summary = buildMaterialSummary(items);
+    const summary = buildBatchSummary({ items, tabType, tabSummary });
     const result = await repository.createBatchWithItems({
       qianchuanDataSheetId: Number(sheet.id),
       liveDataSheetId: sheet.live_data_sheet_id,
@@ -841,9 +943,11 @@ function createQianchuanMaterialService({
       source,
       summary,
       items,
-      rawPayload: input.rawPayload || {
+      rawPayload: {
         importedAt: now().toISOString(),
+        ...(input.rawPayload || {}),
         rawRecordCount: rawRecords.length,
+        tabSummary,
       },
     });
 
@@ -888,10 +992,11 @@ function createQianchuanMaterialService({
         sharePoolRows = buildAssetRows(poolResult.items.map(serializeItem));
       }
       const assets = applyAssetPoolShares(assetRows, sharePoolRows);
+      const trendPoints = buildTrendPoints(batches);
       return {
         scope,
-        summary: buildScopeSummary(assets, batches),
-        trendPoints: buildTrendPoints(batches),
+        summary: buildScopeSummary(assets, trendPoints),
+        trendPoints,
         assets,
         liveRoomAssets: assets.filter((asset) => asset.assetType === "live_room"),
         videoAssets: assets.filter((asset) => asset.assetType === "video"),
@@ -955,7 +1060,7 @@ function createQianchuanMaterialService({
     },
 
     async importMaterials(input = {}) {
-      const tabs = payloadTabs(input).filter((tab) => extractRecords(tab).length);
+      const tabs = payloadTabs(input).filter(hasImportableTab);
       if (!tabs.length) throw materialError("没有可保存的素材数据");
       if (!Array.isArray(input.tabs)) return saveImportedMaterials(input);
 
@@ -970,8 +1075,10 @@ function createQianchuanMaterialService({
           source: input.source || "extension",
           rawPayload: {
             ...(input.rawPayload || {}),
+            ...(tab.rawPayload || {}),
             tabType: tab.tabType,
             tabMeta: tab.meta || {},
+            tabSummary: extractTabSummary(tab),
           },
         });
         batches.push(saved.batch);

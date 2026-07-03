@@ -1192,6 +1192,21 @@ async function activateCaptureTab(tab, config = {}) {
   if (!isSupportedCaptureUrl(pageUrl, profile.id)) {
     throw new Error(`当前页面不是${profile.label}，无法执行采集`);
   }
+  return current?.id ? current : tab;
+}
+
+async function refreshCaptureTab(tab, config = {}) {
+  if (!tab?.id) {
+    throw new Error("没有找到可刷新的采集页面");
+  }
+  const profile = captureProfile(config.profileId);
+  await chrome.tabs.reload(tab.id, { bypassCache: true });
+  const current = await waitForTabComplete(tab.id, 30 * 1000);
+  const pageUrl = current?.url || tab.url || "";
+  if (!isSupportedCaptureUrl(pageUrl, profile.id)) {
+    throw new Error(`刷新后当前页面不是${profile.label}，无法执行采集`);
+  }
+  // 采集前统一刷新，刷新完成后再按页面类型等待数据区稳定。
   await wait(captureTabSettleMs(profile.id));
   return current?.id ? current : tab;
 }
@@ -1239,13 +1254,14 @@ async function ensureContentScript(tab, config = {}) {
 
 async function sendCaptureLabMessage(tab, message, config = {}) {
   const readyTab = await activateCaptureTab(tab, config);
+  const refreshedTab = await refreshCaptureTab(readyTab, config);
   try {
-    await ensureContentScript(readyTab, config);
-    return await sendTabMessage(readyTab.id, message);
+    await ensureContentScript(refreshedTab, config);
+    return await sendTabMessage(refreshedTab.id, message);
   } catch (error) {
     if (!isReceiverMissingError(error)) throw error;
-    await injectContentScript(readyTab, config);
-    return sendTabMessage(readyTab.id, message);
+    await injectContentScript(refreshedTab, config);
+    return sendTabMessage(refreshedTab.id, message);
   }
 }
 

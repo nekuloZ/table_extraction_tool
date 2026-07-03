@@ -15,7 +15,7 @@ const {
 } = require("../src/routes/qianchuan-materials");
 const { createApp } = require("../src/app");
 
-function createMemoryRepository() {
+function createMemoryRepository({ sheetOverrides = {}, linkOverrides = {} } = {}) {
   const sheet = {
     id: 7,
     live_data_sheet_id: 17,
@@ -24,6 +24,9 @@ function createMemoryRepository() {
     host_name: "小颖",
     account_name: "小号",
     operator_name: "陈豪",
+    start_minute: null,
+    end_minute: null,
+    ...sheetOverrides,
   };
   let nextTaskId = 1;
   let nextBatchId = 1;
@@ -34,11 +37,12 @@ function createMemoryRepository() {
   const links = [
     {
       id: 1,
-      room_name: "吹风机直播间",
-      account_name: "小号",
+      room_name: sheet.room_name,
+      account_name: sheet.account_name,
       qianchuan_url:
         "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
       updated_at: "2026-06-29T08:00:00.000Z",
+      ...linkOverrides,
     },
   ];
 
@@ -196,6 +200,7 @@ function createMemoryRepository() {
         status: "completed",
         total_items: input.items.length,
         summary: input.summary,
+        raw_payload: input.rawPayload,
         created_at: new Date(
           input.rawPayload?.capturedAt || "2026-06-29T09:00:00.000Z"
         ),
@@ -289,6 +294,43 @@ test("千川素材接收插件按固定列位抽取后的标准字段", () => {
   assert.equal(records[0].costPerOrder, 71.44);
   assert.equal(records[0].thousandImpressionRevenue, 59.57);
   assert.equal(records[0].thousandImpressionOrders, 0.11);
+});
+
+test("千川素材支持千川 DOM 表头里的整体字段别名", () => {
+  const [record] = normalizeMaterialRecords(
+    [
+      {
+        title: "看哈这水压！",
+        materialId: "7644889236895678498",
+        "整体展现次数": "10,000",
+        "整体点击次数": "500",
+        "整体成交订单数": "20",
+        "整体成交金额(元)": "4,000.00",
+        "整体成交金额占比": "25.50%",
+        "整体消耗(元)": "800.00",
+        "整体消耗占比": "40.25%",
+        "整体支付ROI": "5.00",
+        "整体成交订单成本(元)": "40.00",
+        "1小时内退款率": "7.50%",
+      },
+    ],
+    { tabType: "video" }
+  );
+
+  assert.equal(record.materialId, "7644889236895678498");
+  assert.equal(record.impressions, 10000);
+  assert.equal(record.clicks, 500);
+  assert.equal(record.orders, 20);
+  assert.equal(record.revenue, 4000);
+  assert.equal(record.revenueShare, 25.5);
+  assert.equal(record.spend, 800);
+  assert.equal(record.spendShare, 40.25);
+  assert.equal(record.payRoi, 5);
+  assert.equal(record.costPerOrder, 40);
+  assert.equal(record.averageOrderValue, 200);
+  assert.equal(record.thousandImpressionRevenue, 400);
+  assert.equal(record.thousandImpressionOrders, 2);
+  assert.equal(record.oneHourRefundRate, 7.5);
 });
 
 test("千川素材派生字段以基础指标重算，覆盖抓取到的旧值", () => {
@@ -477,6 +519,53 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(assets.videoAssets[0].latest.materialId, "7644889236895678498");
 });
 
+test("素材批次优先使用 tab 汇总行生成整体趋势 summary", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  const result = await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabs: [
+      {
+        tabType: "video",
+        tabSummary: {
+          label: "共27个视频",
+          totalItems: 27,
+          impressions: "18,989",
+          clicks: "1,316",
+          orders: "9",
+          revenue: "3,570.00",
+          spend: "352.79",
+          payRoi: "10.12",
+        },
+        records: [
+          {
+            title: "看哈这水压！",
+            materialId: "7644889236895678498",
+            impressions: "5,419",
+            clicks: "290",
+            revenue: "0",
+            spend: "10.00",
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(result.batches[0].summary.totalItems, 27);
+  assert.equal(result.batches[0].summary.totalImpressions, 18989);
+  assert.equal(result.batches[0].summary.totalClicks, 1316);
+  assert.equal(result.batches[0].summary.totalOrders, 9);
+  assert.equal(result.batches[0].summary.totalRevenue, 3570);
+  assert.equal(result.batches[0].summary.totalSpend, 352.79);
+  assert.equal(result.batches[0].summary.source, "tab_summary");
+  assert.equal(repository.items.length, 1);
+  assert.equal(repository.batches[0].raw_payload.tabSummary.label, "共27个视频");
+});
+
 test("素材数据按半小时累计抓取计算增量表现", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
@@ -528,7 +617,8 @@ test("素材数据按半小时累计抓取计算增量表现", async () => {
   });
 
   const [asset] = assets.videoAssets;
-  assert.equal(asset.latest.spend, 60);
+  assert.equal(asset.latest.spend, 40);
+  assert.equal(asset.latest.revenue, 180);
   assert.equal(asset.delta.spend, 40);
   assert.equal(asset.delta.revenue, 180);
   assert.equal(asset.delta.orders, 2);
@@ -549,10 +639,11 @@ test("素材数据按半小时累计抓取计算增量表现", async () => {
   assert.equal(assets.trendPoints[0].payRoi, 0);
   assert.equal(assets.trendPoints[1].spend, 40);
   assert.equal(assets.trendPoints[1].revenue, 180);
-  assert.equal(assets.summary.totalSpend, 60);
+  assert.equal(assets.summary.totalSpend, 40);
+  assert.equal(assets.summary.totalRevenue, 180);
 });
 
-test("素材数据当前累计只取最新抓取批次，不叠加历史资产", async () => {
+test("素材数据当前累计按本场首条抓取做 baseline 扣减", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
     repository,
@@ -595,10 +686,115 @@ test("素材数据当前累计只取最新抓取批次，不叠加历史资产",
   });
 
   assert.equal(assets.videoAssets.length, 2);
-  assert.equal(assets.summary.totalSpend, 60);
-  assert.equal(assets.summary.totalRevenue, 280);
-  assert.equal(assets.summary.videoSpend, 60);
-  assert.equal(assets.summary.videoRevenue, 280);
+  assert.equal(assets.summary.totalSpend, 40);
+  assert.equal(assets.summary.totalRevenue, 180);
+  assert.equal(assets.summary.videoSpend, 40);
+  assert.equal(assets.summary.videoRevenue, 180);
+});
+
+test("素材自动入库会拒绝超出排班时段的采集批次", async () => {
+  const repository = createMemoryRepository({
+    sheetOverrides: {
+      business_date: "2026-07-02",
+      room_name: "水泵直播间",
+      account_name: "大号",
+      start_minute: 16 * 60,
+      end_minute: 20 * 60,
+    },
+  });
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-07-02T12:30:00.000Z"),
+  });
+
+  await assert.rejects(
+    () =>
+      service.importMaterials({
+        roomName: "水泵直播间",
+        accountName: "大号",
+        uploadedAt: "2026-07-02T12:30:00.000Z",
+        pageUrl:
+          "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
+        tabType: "video",
+        records: [
+          {
+            标题: "超时素材",
+            素材ID: "video-late",
+            成交金额: "100",
+            消耗: "20",
+          },
+        ],
+      }),
+    /素材采集时间不在匹配排班时段内/
+  );
+  assert.equal(repository.batches.length, 0);
+
+  await service.importMaterials({
+    roomName: "水泵直播间",
+    accountName: "大号",
+    uploadedAt: "2026-07-02T12:05:00.000Z",
+    pageUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
+    tabType: "video",
+    records: [
+      {
+        标题: "结束宽限素材",
+        素材ID: "video-on-time",
+        成交金额: "100",
+        消耗: "20",
+      },
+    ],
+  });
+  assert.equal(repository.batches.length, 1);
+});
+
+test("素材累计倒退时不会把当前值误算为新增", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        标题: "看哈这水压！",
+        素材ID: "video-a",
+        成交金额: "1570",
+        消耗: "100",
+      },
+    ],
+  });
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+    records: [
+      {
+        标题: "看哈这水压！",
+        素材ID: "video-a",
+        成交金额: "1314",
+        消耗: "80",
+      },
+    ],
+  });
+
+  const assets = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+  });
+
+  const [asset] = assets.videoAssets;
+  assert.equal(asset.history[0].interval.revenue, 0);
+  assert.equal(asset.history[1].interval.revenue, 0);
+  assert.equal(asset.latest.revenue, 0);
+  assert.equal(assets.trendPoints[1].revenue, 0);
+  assert.equal(assets.summary.totalRevenue, 0);
 });
 
 test("素材占比按直播间画面和视频素材的当前资产池重算", async () => {
@@ -686,12 +882,12 @@ test("素材占比按直播间画面和视频素材的当前资产池重算", as
     (asset) => asset.materialId === "video-a"
   );
 
-  assert.equal(assets.summary.totalRevenue, 700);
-  assert.equal(assets.summary.totalSpend, 80);
-  assert.equal(liveRoomAsset.latest.revenueShare, 57.1429);
-  assert.equal(liveRoomAsset.latest.spendShare, 62.5);
-  assert.equal(videoAsset.latest.revenueShare, 42.8571);
-  assert.equal(videoAsset.latest.spendShare, 37.5);
+  assert.equal(assets.summary.totalRevenue, 300);
+  assert.equal(assets.summary.totalSpend, 40);
+  assert.equal(liveRoomAsset.latest.revenueShare, 33.3333);
+  assert.equal(liveRoomAsset.latest.spendShare, 50);
+  assert.equal(videoAsset.latest.revenueShare, 66.6667);
+  assert.equal(videoAsset.latest.spendShare, 50);
   assert.equal(liveRoomAsset.history[1].interval.revenueShare, 33.3333);
   assert.equal(liveRoomAsset.history[1].interval.spendShare, 50);
   assert.equal(videoAsset.history[1].interval.revenueShare, 66.6667);
@@ -712,10 +908,10 @@ test("素材占比按直播间画面和视频素材的当前资产池重算", as
     tabType: "video",
   });
 
-  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.revenueShare, 57.1429);
-  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.spendShare, 62.5);
-  assert.equal(videoOnly.videoAssets[0].latest.revenueShare, 42.8571);
-  assert.equal(videoOnly.videoAssets[0].latest.spendShare, 37.5);
+  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.revenueShare, 33.3333);
+  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.spendShare, 50);
+  assert.equal(videoOnly.videoAssets[0].latest.revenueShare, 66.6667);
+  assert.equal(videoOnly.videoAssets[0].latest.spendShare, 50);
 });
 
 test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
@@ -762,7 +958,7 @@ test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
     tabType: "aigc",
   });
   assert.equal(aigcOnly.aigcAssets.length, 1);
-  assert.equal(aigcOnly.summary.totalSpend, 30);
+  assert.equal(aigcOnly.summary.totalSpend, 0);
 });
 
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {

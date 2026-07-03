@@ -10,54 +10,88 @@ const OPTIONAL_MATERIAL_TABS = new Set(["aigc"]);
 
 const MATERIAL_COLUMNS = {
   video: {
-    materialInfo: 1,
-    reviewStatus: 3,
-    materialSuggestion: 4,
-    tags: 5,
-    legacyVideoData: 6,
-    chaseStatus: 7,
-    videoType: 8,
-    createdAt: 9,
-    impressions: 10,
-    clicks: 11,
-    clickRate: 12,
-    conversionRate: 13,
-    orders: 14,
-    revenue: 15,
-    revenueShare: 16,
-    spend: 17,
-    spendShare: 18,
-    cpm: 19,
-    payRoi: 20,
-    averageOrderValue: 21,
-    costPerOrder: 22,
-    thousandImpressionRevenue: 23,
-    thousandImpressionOrders: 24,
-    netRoi: 30,
-    oneHourRefundRate: 35,
+    materialInfo: 0,
+    reviewStatus: 2,
+    materialSuggestion: 3,
+    tags: 4,
+    legacyVideoData: 5,
+    chaseStatus: 6,
+    videoType: 7,
+    createdAt: 8,
+    impressions: 9,
+    clicks: 10,
+    clickRate: 11,
+    conversionRate: 12,
+    orders: 13,
+    revenue: 14,
+    revenueShare: 15,
+    spend: 16,
+    spendShare: 17,
+    baseSpend: 18,
+    payRoi: 19,
+    costPerOrder: 20,
+    actualPayAmount: 21,
+    cpm: 22,
+    clickCost: 23,
+    netRoi: 29,
+    netRevenue: 30,
+    netOrders: 31,
+    netCostPerOrder: 32,
+    netSettlementRate: 33,
+    oneHourRefundRate: 34,
   },
   live_room: {
-    materialInfo: 1,
-    impressions: 3,
-    clicks: 4,
-    clickRate: 5,
-    conversionRate: 6,
-    orders: 7,
-    revenue: 8,
-    revenueShare: 9,
-    spend: 10,
-    spendShare: 11,
-    payRoi: 13,
-    averageOrderValue: 14,
-    costPerOrder: 15,
-    thousandImpressionRevenue: 16,
-    thousandImpressionOrders: 17,
-    netRoi: 23,
-    oneHourRefundRate: 28,
+    materialInfo: 0,
+    impressions: 2,
+    clicks: 3,
+    clickRate: 4,
+    conversionRate: 5,
+    orders: 6,
+    revenue: 7,
+    revenueShare: 8,
+    spend: 9,
+    spendShare: 10,
+    baseSpend: 11,
+    costPerOrder: 12,
+    actualPayAmount: 13,
+    cpm: 14,
+    clickCost: 15,
+    netRoi: 21,
+    netRevenue: 22,
+    netOrders: 23,
+    netCostPerOrder: 24,
+    netSettlementRate: 25,
+    oneHourRefundRate: 26,
+    newFans: 27,
+    comments: 28,
+    likes: 29,
+  },
+  aigc: {
+    materialInfo: 0,
+    createdAt: 1,
+    impressions: 2,
+    clicks: 3,
+    clickRate: 4,
+    conversionRate: 5,
+    orders: 6,
+    revenue: 7,
+    revenueShare: 8,
+    spend: 9,
+    spendShare: 10,
+    baseSpend: 11,
+    payRoi: 12,
+    costPerOrder: 13,
+    actualPayAmount: 14,
+    cpm: 15,
+    clickCost: 16,
+    netRoi: 22,
+    netRevenue: 23,
+    netOrders: 24,
+    netCostPerOrder: 25,
+    netSettlementRate: 26,
+    oneHourRefundRate: 27,
   },
 };
-
-MATERIAL_COLUMNS.aigc = MATERIAL_COLUMNS.video;
 
 const DEFAULT_MATERIAL_COLUMNS = MATERIAL_COLUMNS.video;
 
@@ -175,9 +209,9 @@ function columnsForTab(tabType) {
 }
 
 function materialInfoLabelsForTab(tabType) {
-  if (tabType === "live_room") return ["直播间画面", "直播间"];
-  if (tabType === "aigc") return ["AIGC", "素材"];
-  return ["视频", "素材"];
+  if (tabType === "live_room") return ["直播间画面"];
+  if (tabType === "aigc") return ["AIGC素材", "AIGC"];
+  return ["视频"];
 }
 
 function isOptionalMaterialTab(tabType) {
@@ -204,16 +238,24 @@ function headerColumnsFromCells(cells, tabType) {
   const assign = (key, index) => {
     if (index >= 0) detected[key] = index;
   };
+  const firstFound = (...indexes) =>
+    indexes.find((index) => Number.isInteger(index) && index >= 0) ?? -1;
 
-  assign("materialInfo", findMatched(materialInfoLabelsForTab(tabType)));
+  assign(
+    "materialInfo",
+    firstFound(
+      findExact(materialInfoLabelsForTab(tabType)),
+      findMatched(materialInfoLabelsForTab(tabType), ["素材建议", "素材追投"])
+    )
+  );
   assign("reviewStatus", findExact(["审核状态"]));
   assign("materialSuggestion", findExact(["素材建议"]));
   assign("tags", findExact(["标签"]));
-  assign("legacyVideoData", findMatched(["视频追投"], ["旧版数据"]));
+  assign("legacyVideoData", findMatched(["视频追投(旧版数据)", "视频追投旧版数据", "视频追投"]));
   assign("chaseStatus", findExact(["素材追投"]));
   assign("videoType", findExact(["视频类型"]));
   assign("createdAt", findExact(["创建时间"]));
-  assign("impressions", findMatched(["整体展现次数", "展现次数", "曝光次数"]));
+  assign("impressions", findMatched(["整体展现次数", "整体展示次数", "展现次数", "展示次数", "曝光次数"]));
   assign("clicks", findMatched(["整体点击次数", "点击次数"], ["点击率"]));
   assign("clickRate", findMatched(["整体点击率", "点击率"], ["点击次数"]));
   assign("conversionRate", findMatched(["整体转化率", "转化率"]));
@@ -222,17 +264,28 @@ function headerColumnsFromCells(cells, tabType) {
   assign("revenue", findMatched(["整体成交金额", "成交金额"], ["占比"]));
   assign("spendShare", findMatched(["整体消耗占比", "消耗占比"]));
   assign("spend", findMatched(["整体消耗(元)", "整体消耗", "消耗(元)", "消耗"], ["占比"]));
+  assign("baseSpend", findMatched(["基础消耗"]));
   assign("payRoi", findMatched(["整体支付ROI", "支付ROI"]));
-  assign("averageOrderValue", findExact(["客单价"]));
-  assign("costPerOrder", findExact(["成交订单成本"]));
+  assign("averageOrderValue", findMatched(["客单价"]));
+  assign("costPerOrder", findMatched(["整体成交订单成本", "成交订单成本"]));
+  assign("actualPayAmount", findMatched(["用户实际支付金额", "实际支付金额"]));
+  assign("cpm", findMatched(["整体千次展现费用", "千次展现费用"]));
+  assign("clickCost", findMatched(["整体点击单价", "点击单价"]));
   assign("thousandImpressionRevenue", findExact(["千次展现成交金额"]));
   assign("thousandImpressionOrders", findExact(["千次展现成交订单"]));
   assign("netRoi", findMatched(["净成交ROI"]));
-  assign("oneHourRefundRate", findMatched(["1小时退款率", "1H退款率"]));
+  assign("netRevenue", findMatched(["净成交金额"]));
+  assign("netOrders", findMatched(["净成交订单数"]));
+  assign("netCostPerOrder", findMatched(["净成交订单成本"]));
+  assign("netSettlementRate", findMatched(["净成交金额结算率"]));
+  assign("oneHourRefundRate", findMatched(["1小时内退款率", "1小时退款率", "1H退款率"]));
+  assign("newFans", findMatched(["新增粉丝数"]));
+  assign("comments", findMatched(["直播间评论次数", "评论次数"]));
+  assign("likes", findMatched(["直播间点赞次数", "点赞次数"]));
 
   const metricCount = Object.keys(detected).filter((key) => key !== "materialInfo").length;
   if (metricCount < 3) return null;
-  return { ...columnsForTab(tabType), ...detected };
+  return detected;
 }
 
 function headerColumnsFromRows(rows, tabType) {
@@ -245,8 +298,8 @@ function headerColumnsFromRows(rows, tabType) {
 }
 
 function materialInfoIndex(cells, columns) {
-  const fixed = Number(columns.materialInfo);
-  if (splitMaterialInfo(cells[fixed])) return fixed;
+  const fixed = Number(columns?.materialInfo);
+  if (Number.isFinite(fixed) && splitMaterialInfo(cells[fixed])) return fixed;
   return cells.findIndex((cell) => Boolean(splitMaterialInfo(cell)));
 }
 
@@ -271,9 +324,11 @@ function hashText(value) {
 }
 
 function valueAt(cells, key, columns, offset = 0) {
-  const index = columns[key];
+  const index = columns?.[key];
   if (!Number.isFinite(index)) return "";
-  return cells[index + offset] || "";
+  const actualIndex = index + offset;
+  if (actualIndex < 0) return "";
+  return cells[actualIndex] || "";
 }
 
 function recordWithMetricCells(cells, tabType, material, offset, columnsOverride) {
@@ -299,8 +354,11 @@ function recordWithMetricCells(cells, tabType, material, offset, columnsOverride
     revenueShare: valueAt(cells, "revenueShare", columns, offset),
     spend: valueAt(cells, "spend", columns, offset),
     spendShare: valueAt(cells, "spendShare", columns, offset),
+    baseSpend: valueAt(cells, "baseSpend", columns, offset),
     cpm: valueAt(cells, "cpm", columns, offset),
+    clickCost: valueAt(cells, "clickCost", columns, offset),
     payRoi: valueAt(cells, "payRoi", columns, offset),
+    actualPayAmount: valueAt(cells, "actualPayAmount", columns, offset),
     averageOrderValue: valueAt(cells, "averageOrderValue", columns, offset),
     costPerOrder: valueAt(cells, "costPerOrder", columns, offset),
     thousandImpressionRevenue: valueAt(
@@ -316,13 +374,21 @@ function recordWithMetricCells(cells, tabType, material, offset, columnsOverride
       offset
     ),
     netRoi: valueAt(cells, "netRoi", columns, offset),
+    netRevenue: valueAt(cells, "netRevenue", columns, offset),
+    netOrders: valueAt(cells, "netOrders", columns, offset),
+    netCostPerOrder: valueAt(cells, "netCostPerOrder", columns, offset),
+    netSettlementRate: valueAt(cells, "netSettlementRate", columns, offset),
     oneHourRefundRate: valueAt(cells, "oneHourRefundRate", columns, offset),
+    newFans: valueAt(cells, "newFans", columns, offset),
+    comments: valueAt(cells, "comments", columns, offset),
+    likes: valueAt(cells, "likes", columns, offset),
     rawCells: cells,
   };
 }
 
 function recordFromVideoCells(cells, tabType, columnsOverride) {
-  const columns = columnsOverride || columnsForTab(tabType);
+  if (!columnsOverride) return null;
+  const columns = columnsOverride;
   const infoIndex = materialInfoIndex(cells, columns);
   if (infoIndex < 0) return null;
 
@@ -367,15 +433,17 @@ function liveRoomMaterialInfo(cells, columns) {
     if (material) return { ...material, index: idIndex, generated: false };
   }
 
-  const fixed = Number(columns.materialInfo);
-  const fixedTitle = cleanLiveRoomTitle(cells[fixed]);
-  if (fixedTitle) {
-    return {
-      index: fixed,
-      materialId: `live_room:${hashText(fixedTitle)}`,
-      title: fixedTitle,
-      generated: true,
-    };
+  const fixed = Number(columns?.materialInfo);
+  if (Number.isFinite(fixed)) {
+    const fixedTitle = cleanLiveRoomTitle(cells[fixed]);
+    if (fixedTitle) {
+      return {
+        index: fixed,
+        materialId: `live_room:${hashText(fixedTitle)}`,
+        title: fixedTitle,
+        generated: true,
+      };
+    }
   }
 
   const index = cells.findIndex((cell) => cleanLiveRoomTitle(cell));
@@ -390,8 +458,9 @@ function liveRoomMaterialInfo(cells, columns) {
 }
 
 function recordFromLiveRoomCells(cells, tabType, columnsOverride) {
+  if (!columnsOverride) return null;
   if (isSummaryOrHeaderRow(cells)) return null;
-  const columns = columnsOverride || columnsForTab(tabType);
+  const columns = columnsOverride;
   const material = liveRoomMaterialInfo(cells, columns);
   if (!material) return null;
   const offset = material.index - Number(columns.materialInfo || 0);
@@ -401,6 +470,7 @@ function recordFromLiveRoomCells(cells, tabType, columnsOverride) {
 }
 
 function recordFromMaterialCells(cells, tabType, columnsOverride) {
+  if (!columnsOverride) return null;
   if (tabType === "live_room") {
     return recordFromLiveRoomCells(cells, tabType, columnsOverride);
   }
@@ -408,24 +478,35 @@ function recordFromMaterialCells(cells, tabType, columnsOverride) {
 }
 
 function rowCellsFromTable(table) {
-  return Array.from(table.querySelectorAll("tbody tr, tr"))
+  return Array.from(table.querySelectorAll("tbody tr, tr, [role='row'], .ovui-tr"))
     .filter(isVisible)
-    .map((row) => Array.from(row.querySelectorAll("td,th")).map(cellText))
+    .map((row) =>
+      Array.from(
+        row.querySelectorAll(
+          "td,th,[role='cell'],[role='columnheader'],.ovui-td,.ovui-th"
+        )
+      ).map(cellText)
+    )
     .filter((cells) => cells.some(Boolean));
 }
 
 function materialRowsFromTable(table, tabType) {
   const rows = rowCellsFromTable(table);
   const columns = headerColumnsFromRows(rows, tabType);
+  if (!columns) return [];
   return rows.filter((cells) => Boolean(recordFromMaterialCells(cells, tabType, columns)));
 }
 
 function collectTableFragmentRows() {
-  const rows = Array.from(document.querySelectorAll("table tr, [role='row']"))
+  const rows = Array.from(document.querySelectorAll("table tr, [role='row'], .ovui-tr"))
     .filter(isVisible)
     .map((row) => {
       const rect = row.getBoundingClientRect();
-      const cells = Array.from(row.querySelectorAll("td,th,[role='cell']"))
+      const cells = Array.from(
+        row.querySelectorAll(
+          "td,th,[role='cell'],[role='columnheader'],.ovui-td,.ovui-th"
+        )
+      )
         .map(cellText)
         .filter((text) => text !== "");
       return {
@@ -466,11 +547,62 @@ function collectTableFragmentRows() {
   });
 }
 
-function recordsFromCellsRows(rows, tabType) {
-  const columns = headerColumnsFromRows(rows, tabType);
+function recordsFromCellsRows(rows, tabType, columnsOverride = null) {
+  const columns = columnsOverride || headerColumnsFromRows(rows, tabType);
+  if (!columns) return [];
   return rows
     .map((row) => recordFromMaterialCells(row.cells || row, tabType, columns))
     .filter(Boolean);
+}
+
+function summaryLabelPattern(tabType) {
+  if (tabType === "live_room") return /^共\s*\d+\s*(个)?(直播间画面|直播间)/;
+  if (tabType === "aigc") return /^共\s*\d+\s*(个)?(AIGC素材|AIGC)/i;
+  return /^共\s*\d+\s*(个)?视频/;
+}
+
+function isTabSummaryRow(cells, tabType) {
+  const firstCell = comparableText(cells?.[0] || "");
+  if (!firstCell) return false;
+  return summaryLabelPattern(tabType).test(firstCell);
+}
+
+function totalItemsFromSummaryLabel(value) {
+  const match = String(value || "").match(/共\s*(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+function tabSummaryFromCells(cells, tabType, columns) {
+  if (!columns || !isTabSummaryRow(cells, tabType)) return null;
+  const label = String(cells[0] || "").trim();
+  const summary = recordWithMetricCells(
+    cells,
+    tabType,
+    {
+      materialId: null,
+      title: label,
+    },
+    0,
+    columns
+  );
+  return {
+    ...summary,
+    totalItems: totalItemsFromSummaryLabel(label),
+    label,
+    rawCells: cells,
+  };
+}
+
+function collectTabSummary(tabType) {
+  const rows = collectTableFragmentRows();
+  const columns = headerColumnsFromRows(rows, tabType);
+  if (!columns) return null;
+  for (const row of rows) {
+    const cells = row.cells || row;
+    const summary = tabSummaryFromCells(cells, tabType, columns);
+    if (summary) return summary;
+  }
+  return null;
 }
 
 function materialRecordScore(record) {
@@ -483,7 +615,7 @@ function materialRecordScore(record) {
 
 function collectVisibleMaterialRecords(tabType) {
   const elements = Array.from(
-    document.querySelectorAll("tr,[role='row'],li,td,div,span")
+    document.querySelectorAll("tr,[role='row'],.ovui-tr,li,td,.ovui-td,div,span")
   ).filter(isVisible);
   const bestByMaterialId = new Map();
 
@@ -519,7 +651,7 @@ function collectVisibleMaterialRecords(tabType) {
 }
 
 function collectMaterialRecords(tabType) {
-  const tables = Array.from(document.querySelectorAll("table"));
+  const tables = Array.from(document.querySelectorAll("table,.ovui-table"));
   const fragmentRows = collectTableFragmentRows();
   const fragmentRecords = recordsFromCellsRows(fragmentRows, tabType);
   if (fragmentRecords.length) {
@@ -541,8 +673,9 @@ function collectMaterialRecords(tabType) {
 
   const candidates = tables
     .map((table, tableIndex) => {
-      const cellsRows = materialRowsFromTable(table, tabType);
-      const records = recordsFromCellsRows(cellsRows, tabType);
+      const cellsRows = rowCellsFromTable(table);
+      const columns = headerColumnsFromRows(cellsRows, tabType);
+      const records = recordsFromCellsRows(cellsRows, tabType, columns);
       return {
         tableIndex,
         records,
@@ -557,11 +690,14 @@ function collectMaterialRecords(tabType) {
   const best = candidates.sort(
     (left, right) => right.records.length - left.records.length
   )[0];
-  const fallbackRecords = best ? [] : collectVisibleMaterialRecords(tabType);
+  // 这里不能再用整页 visible text 兜底。
+  // 千川页面未加载完成或 DOM 结构不匹配时，整页文案会被误识别成素材行，
+  // 造成“39 条全 0”的污染数据。宁可失败，也不要保存假数据。
+  const fallbackRecords = [];
   return {
     records: best?.records || fallbackRecords,
     meta: {
-      source: best ? "table" : fallbackRecords.length ? "visible_text" : "none",
+      source: best ? "table" : "none",
       tableCount: tables.length,
       tableIndex: best?.tableIndex ?? null,
       rowCount: best?.rowCount || fallbackRecords.length || 0,
@@ -571,31 +707,87 @@ function collectMaterialRecords(tabType) {
   };
 }
 
-function parseNumberLike(value) {
-  const text = String(value || "");
-  if (!text || text === "-" || text === "—") return 0;
-  const multiplier = text.includes("万") ? 10000 : 1;
-  const cleaned = text
-    .replace(/[,\s￥¥%]/g, "")
-    .replace(/万/g, "")
-    .replace(/[^\d.-]/g, "");
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed * multiplier : 0;
+function materialRecordKey(record) {
+  return [
+    record.tabType || "",
+    record.materialId || "",
+    comparableText(record.title || ""),
+  ].join("::");
 }
 
-function spendOf(record) {
-  const key = Object.keys(record).find((name) => name.includes("消耗"));
-  return parseNumberLike(key ? record[key] : record.spend);
+function dedupeMaterialRecords(records) {
+  const byKey = new Map();
+  for (const record of records) {
+    const key = materialRecordKey(record);
+    if (!key.replace(/:/g, "")) continue;
+    if (!byKey.has(key)) {
+      byKey.set(key, record);
+    }
+  }
+  return Array.from(byKey.values());
 }
 
-function sortBySpend(records) {
-  return [...records].sort((left, right) => spendOf(right) - spendOf(left));
+function materialPageSignature(records) {
+  return records.map(materialRecordKey).join("|");
 }
 
-function isSpendDescending(records) {
-  const values = records.map(spendOf).filter((value) => value > 0);
-  if (values.length < 2) return true;
-  return values.every((value, index) => index === 0 || values[index - 1] >= value);
+function paginationRoot() {
+  return (
+    Array.from(document.querySelectorAll(".oc-table-pagination,.ovui-pagination"))
+      .filter(isVisible)
+      .at(-1) || document
+  );
+}
+
+function pageNumberFromElement(element) {
+  const text = comparableText(cellText(element));
+  if (!/^\d+$/.test(text)) return null;
+  return Number(text);
+}
+
+function currentMaterialPageNumber() {
+  const root = paginationRoot();
+  const active = Array.from(
+    root.querySelectorAll(
+      ".ovui-page-turner__item-active,[class*='page'][class*='active'],[aria-current='page']"
+    )
+  )
+    .filter(isVisible)
+    .map(pageNumberFromElement)
+    .find((value) => Number.isInteger(value));
+  return active || 1;
+}
+
+function nextMaterialPageButton() {
+  const root = paginationRoot();
+  const current = currentMaterialPageNumber();
+  const candidates = Array.from(
+    root.querySelectorAll("button,a,[role='button'],.ovui-page-turner__item")
+  ).filter(isVisible);
+  return candidates.find((element) => pageNumberFromElement(element) === current + 1);
+}
+
+async function clickMaterialPage(pageNumber) {
+  const root = paginationRoot();
+  const target = Array.from(
+    root.querySelectorAll("button,a,[role='button'],.ovui-page-turner__item")
+  )
+    .filter(isVisible)
+    .find((element) => pageNumberFromElement(element) === pageNumber);
+  if (!target) return false;
+  target.scrollIntoView({ block: "center", inline: "center" });
+  target.click();
+  await wait(1200);
+  return true;
+}
+
+async function clickNextMaterialPage() {
+  const target = nextMaterialPageButton();
+  if (!target) return false;
+  target.scrollIntoView({ block: "center", inline: "center" });
+  target.click();
+  await wait(1200);
+  return true;
 }
 
 function findClickableByText(labels) {
@@ -614,21 +806,6 @@ function findClickableByText(labels) {
   );
 }
 
-function findTableHeaderByText(labels) {
-  const expected = labels.map(comparableText).filter(Boolean);
-  const headers = Array.from(
-    document.querySelectorAll("th,[role='columnheader']")
-  ).filter(isVisible);
-  return (
-    headers.find((element) =>
-      expected.some((label) => comparableText(cellText(element)) === label)
-    ) ||
-    headers.find((element) =>
-      expected.some((label) => comparableText(cellText(element)).includes(label))
-    )
-  );
-}
-
 async function clickByText(labels) {
   const target = findClickableByText(labels);
   if (!target) return false;
@@ -637,203 +814,55 @@ async function clickByText(labels) {
   return true;
 }
 
-const DASHBOARD_CLICKABLE_SELECTOR = [
-  "button",
-  "a",
-  '[role="button"]',
-  "[aria-label]",
-  "[title]",
-  ".semi-button",
-  ".semi-button-content",
-  '[class*="button"]',
-  '[class*="Button"]',
-  '[class*="icon"]',
-  '[class*="Icon"]',
-].join(",");
+const DASHBOARD_MODULE_FULLSCREEN_ICON = 'iconpark-icon[name="oc-icon-full-screen"]';
+const DASHBOARD_MODULE_EXIT_FULLSCREEN_ICON = 'iconpark-icon[name="oc-icon-off-screen"]';
 
-const DASHBOARD_FULLSCREEN_XPATHS = [
-  '//*[@id="full-screen-main-content"]/div[1]/div[2]/div[1]/div[2]/div[4]/div[3]',
-];
-
-const DASHBOARD_PAGE_FULLSCREEN_SELECTORS = [
-  '[data-e2e="oc_emptyKey_board-next"] .custom-icon-op-reference-span',
-  '[data-e2e="oc_emptyKey_board-next"] .board-common-icon-container',
-  '[data-e2e="oc_emptyKey_board-next"] iconpark-icon[name="oc-icon-full-screen"]',
-  '[data-e2e="oc_emptyKey_board-next"]',
-];
-
-function dashboardElementText(element) {
-  if (!element) return "";
-  return [
-    element.getAttribute?.("aria-label"),
-    element.getAttribute?.("title"),
-    cellText(element),
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function isDashboardTopRightControl(element) {
-  if (!isVisible(element)) return false;
-  const rect = element.getBoundingClientRect();
-  return (
-    rect.top >= 0 &&
-    rect.top <= 130 &&
-    rect.left >= window.innerWidth * 0.55 &&
-    rect.right <= window.innerWidth + 8 &&
-    rect.width <= 260 &&
-    rect.height <= 90
-  );
-}
-
-function closestDashboardControl(element) {
-  let current = element;
-  while (current && current !== document.body) {
-    if (
-      current.matches?.(DASHBOARD_CLICKABLE_SELECTOR) &&
-      isDashboardTopRightControl(current)
-    ) {
-      return current;
-    }
-    current = current.parentElement;
-  }
-  return isDashboardTopRightControl(element) ? element : null;
-}
-
-function elementByXPath(xpath) {
-  try {
-    return document.evaluate(
-      xpath,
-      document,
-      null,
-      XPathResult.FIRST_ORDERED_NODE_TYPE,
-      null
-    ).singleNodeValue;
-  } catch {
-    return null;
-  }
-}
-
-function dashboardFullscreenButtonByXPath() {
-  for (const xpath of DASHBOARD_FULLSCREEN_XPATHS) {
-    const element = elementByXPath(xpath);
-    if (!isVisible(element)) continue;
-    const control = closestDashboardControl(element) || element;
-    return {
-      element: control,
-      score: 10,
-      strategy: "xpath",
-    };
-  }
-  return null;
-}
-
-function dashboardFullscreenButtonByKnownDom() {
-  for (const selector of DASHBOARD_PAGE_FULLSCREEN_SELECTORS) {
-    const element = document.querySelector(selector);
-    if (!isVisible(element)) continue;
-    const control =
-      element.closest?.(".custom-icon-op-wrapper") ||
-      element.closest?.("[data-e2e='oc_emptyKey_board-next']") ||
-      element;
-    if (!isVisible(control)) continue;
-    return {
-      element: control,
-      score: 20,
-      strategy: `known-dom:${selector}`,
-    };
-  }
-  return null;
-}
-
-function dashboardFullscreenCandidateScore(element, control) {
-  const text = comparableText(
-    `${dashboardElementText(element)} ${dashboardElementText(control)}`
-  );
-  if (!text.includes("全屏") || text.includes("退出全屏")) return 0;
-
-  const rect = control.getBoundingClientRect();
-  let score = 1;
-  if (rect.top <= 80) score += 4;
-  if (rect.left >= window.innerWidth * 0.75) score += 4;
-  if (text === "全屏") score += 3;
-  if (text.includes("刷新数据")) score -= 2;
-  if (rect.width <= 120) score += 1;
-  return score;
-}
-
-function dashboardFullscreenButtonByText() {
-  const candidates = Array.from(
-    document.querySelectorAll(
-      [
-        DASHBOARD_CLICKABLE_SELECTOR,
-        "span",
-        "div",
-        "i",
-        "svg",
-        "use",
-      ].join(",")
+function isDashboardPageLevelControl(element) {
+  return Boolean(
+    element?.closest?.(
+      ".header-op,.op-item,.board-common-button,[class*='header-op']"
     )
-  )
-    .filter(isVisible)
-    .map((element) => {
-      const control = closestDashboardControl(element);
+  );
+}
+
+function dashboardModuleIconControl(icon) {
+  if (!isVisible(icon) || isDashboardPageLevelControl(icon)) return null;
+  const control =
+    icon.closest?.(".board-common-icon-container-content") ||
+    icon.closest?.(".board-common-icon-container") ||
+    icon.closest?.(".custom-icon-op-wrapper") ||
+    icon;
+  if (!isVisible(control) || isDashboardPageLevelControl(control)) return null;
+  return control;
+}
+
+function dashboardModuleIconControls(selector) {
+  return Array.from(document.querySelectorAll(selector))
+    .map((icon) => {
+      const control = dashboardModuleIconControl(icon);
       if (!control) return null;
-      const score = dashboardFullscreenCandidateScore(element, control);
-      if (!score) return null;
-      return { element: control, score, strategy: "text" };
+      const rect = control.getBoundingClientRect();
+      return { element: control, rect };
     })
-    .filter(Boolean);
-
-  const unique = Array.from(
-    candidates
-      .reduce((map, candidate) => {
-        const previous = map.get(candidate.element);
-        if (!previous || candidate.score > previous.score) {
-          map.set(candidate.element, candidate);
-        }
-        return map;
-      }, new Map())
-      .values()
-  );
-
-  unique.sort((left, right) => right.score - left.score);
-  return unique[0] || null;
+    .filter(Boolean)
+    .sort(
+      (left, right) =>
+        left.rect.top - right.rect.top ||
+        right.rect.left - left.rect.left
+    );
 }
 
-function dashboardFullscreenButtonByPoint() {
-  const points = [
-    [window.innerWidth - 44, 42],
-    [window.innerWidth - 56, 42],
-    [window.innerWidth - 38, 52],
-    [window.innerWidth - 72, 42],
-  ];
-
-  for (const [x, y] of points) {
-    const elements = document.elementsFromPoint(x, y);
-    for (const element of elements) {
-      const control = closestDashboardControl(element);
-      if (!control) continue;
-      const text = comparableText(dashboardElementText(control));
-      if (text.includes("刷新") && !text.includes("全屏")) continue;
-      return {
-        element: control,
-        score: 1,
-        strategy: `top-right-point:${Math.round(x)},${Math.round(y)}`,
-      };
-    }
-  }
-
-  return null;
+function dashboardModuleFullscreenButton() {
+  const [candidate] = dashboardModuleIconControls(DASHBOARD_MODULE_FULLSCREEN_ICON);
+  if (!candidate) return null;
+  return {
+    element: candidate.element,
+    strategy: "module-icon:oc-icon-full-screen:first-visible",
+  };
 }
 
-function dashboardFullscreenButton() {
-  return (
-    dashboardFullscreenButtonByKnownDom() ||
-    dashboardFullscreenButtonByXPath() ||
-    dashboardFullscreenButtonByText() ||
-    dashboardFullscreenButtonByPoint()
-  );
+function dashboardModuleExitFullscreenButtons() {
+  return dashboardModuleIconControls(DASHBOARD_MODULE_EXIT_FULLSCREEN_ICON);
 }
 
 function clickElementAtCenter(element) {
@@ -878,13 +907,16 @@ function clickElementAtCenter(element) {
   );
 }
 
-function isDashboardFullscreenLike() {
-  if (document.fullscreenElement) return true;
-  return (
-    window.screen?.height &&
-    window.innerHeight >= window.screen.height - 80 &&
-    window.innerWidth >= window.screen.width - 80
-  );
+function isDashboardModuleFullscreenLike() {
+  return dashboardModuleExitFullscreenButtons().length > 0;
+}
+
+async function waitForDashboardModuleFullscreen(attempts = 12) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (isDashboardModuleFullscreenLike()) return true;
+    await wait(300);
+  }
+  return false;
 }
 
 function reloadPageAfterCapture(delayMs = 1200) {
@@ -901,28 +933,33 @@ async function enterDashboardFullscreen() {
   if (!isQianchuanDashboardPage()) {
     throw new Error("请先打开千川大屏页面。");
   }
-  const target = dashboardFullscreenButton();
+  if (isDashboardModuleFullscreenLike()) {
+    return {
+      clicked: false,
+      alreadyFullscreen: true,
+      strategy: "module-icon:already-fullscreen",
+      moduleFullscreenLike: true,
+    };
+  }
+
+  const target = dashboardModuleFullscreenButton();
   if (!target?.element) {
     throw new Error(
-      "没有找到千川大屏页面内的「全屏」按钮：已尝试 data-e2e、XPath、文本、顶部右侧控件和右上角坐标兜底。"
+      "没有找到千川大屏数据模块内的「全屏」按钮：需要可见的 iconpark-icon[name='oc-icon-full-screen']，且不能是页面右上角全屏。"
     );
   }
   clickElementAtCenter(target.element);
-  await wait(1800);
+  const moduleFullscreenLike = await waitForDashboardModuleFullscreen();
+  if (!moduleFullscreenLike) {
+    throw new Error(
+      `已点击千川大屏数据模块全屏按钮，但没有检测到 oc-icon-off-screen，策略：${target.strategy}`
+    );
+  }
   return {
     clicked: true,
     strategy: target.strategy,
-    browserFullscreenLike: isDashboardFullscreenLike(),
+    moduleFullscreenLike,
   };
-}
-
-async function clickTableHeader(labels) {
-  const target = findTableHeaderByText(labels);
-  if (!target) return false;
-  target.scrollIntoView({ block: "center", inline: "center" });
-  target.click();
-  await wait(1200);
-  return true;
 }
 
 async function waitForRecords(tabType, attempts = 12) {
@@ -930,26 +967,57 @@ async function waitForRecords(tabType, attempts = 12) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const result = collectMaterialRecords(tabType);
     latest = result;
-    if (result.records.length) return result;
+    if (result.records.length || collectTabSummary(tabType)) return result;
     await wait(500);
   }
   return latest;
 }
 
-async function sortCurrentTableBySpendDesc(tabType) {
-  let result = await waitForRecords(tabType);
-  const clicked = await clickTableHeader([
-    "整体消耗(元)",
-    "整体消耗",
-    "整体消耗元",
-  ]);
-  if (!clicked) return result;
+async function collectAllMaterialPages(tabType) {
+  const collectedRecords = [];
+  const pages = [];
+  let tabSummary = null;
+  let previousSignature = "";
+  const maxPages = 20;
 
-  result = await waitForRecords(tabType, 8);
-  if (isSpendDescending(result.records)) return result;
+  await clickMaterialPage(1);
 
-  await clickTableHeader(["整体消耗(元)", "整体消耗", "整体消耗元"]);
-  return waitForRecords(tabType, 8);
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const currentPage = currentMaterialPageNumber();
+    const result = await waitForRecords(tabType);
+    const records = result.records || [];
+    const signature = materialPageSignature(records);
+    const summary = collectTabSummary(tabType);
+    if (!tabSummary && summary) tabSummary = summary;
+
+    pages.push({
+      page: currentPage,
+      recordCount: records.length,
+      source: result.meta?.source || "",
+      signature,
+    });
+    collectedRecords.push(...records);
+
+    if (pageIndex > 0 && signature && signature === previousSignature) break;
+    previousSignature = signature;
+
+    const moved = await clickNextMaterialPage();
+    if (!moved) break;
+  }
+
+  return {
+    records: dedupeMaterialRecords(collectedRecords),
+    tabSummary,
+    meta: {
+      source: "all_pages",
+      pageCount: pages.length,
+      pages,
+      tableCount: pages.length ? undefined : 0,
+      rowCount: collectedRecords.length,
+      maxColumnCount: 0,
+      pageTextPreview: visibleText(document.body).slice(0, 500),
+    },
+  };
 }
 
 let statusPanelHideTimer = null;
@@ -1023,12 +1091,13 @@ async function captureTab(tabType) {
   if (!tabClicked) {
     throw new Error(`没有找到${labels[0]}标签`);
   }
-  setStatus(`正在点击「整体消耗(元)」排序，并读取${labels[0]}第一页...`);
-  const table = await sortCurrentTableBySpendDesc(tabType);
-  const records = sortBySpend(table.records);
+  setStatus(`正在按当前表格顺序读取${labels[0]}全量分页数据...`);
+  const table = await collectAllMaterialPages(tabType);
+  const records = table.records;
   return {
     tabType,
     records,
+    tabSummary: table.tabSummary,
     rawPayload: {
       pageUrl: location.href,
       pageTitle: document.title,
@@ -1039,9 +1108,13 @@ async function captureTab(tabType) {
       maxColumnCount: table.meta.maxColumnCount,
       source: table.meta.source,
       recordCount: records.length,
+      tabSummary: table.tabSummary,
+      pages: table.meta.pages || [],
+      pageCount: table.meta.pageCount || 1,
       capturedAt: new Date().toISOString(),
-      pageScope: "first_page",
-      sortBy: "spend_desc",
+      pageScope: "all_pages",
+      collectionMode: "all_pages_natural_order",
+      sortBy: "current_table_order",
       uploadedBy: "qianchuan-material-capture-extension",
     },
   };
@@ -1097,7 +1170,7 @@ async function runPendingCapture() {
     for (const tabType of tabs) {
       try {
         const captured = await captureTab(tabType);
-        if (!captured.records.length) {
+        if (!captured.records.length && !captured.tabSummary) {
           if (isOptionalMaterialTab(tabType)) {
             setStatus(`${TAB_LABELS[tabType]?.[0] || tabType}没有识别到素材表格，已跳过可选采集。`);
             continue;
@@ -1160,7 +1233,8 @@ async function runPendingCapture() {
 function collectFromTables(tabType = "video") {
   const result = collectMaterialRecords(tabType);
   return {
-    records: sortBySpend(result.records),
+    records: result.records,
+    tabSummary: collectTabSummary(tabType),
     meta: {
       ...result.meta,
       pageTextPreview: visibleText(document.body).slice(0, 500),
@@ -1221,15 +1295,17 @@ async function runMaterialCaptureLab({
       const optionalTab = isOptionalMaterialTab(tabType);
       try {
         const captured = await captureTab(tabType);
-        const records = sortBySpend(captured.records || []);
+        const records = captured.records || [];
+        const hasTabData = records.length > 0 || Boolean(captured.tabSummary);
         tabResults.push({
           tabType,
-          status: records.length ? "succeeded" : optionalTab ? "skipped" : "failed",
+          status: hasTabData ? "succeeded" : optionalTab ? "skipped" : "failed",
           recordCount: records.length,
           fieldCompleteness: fieldCompleteness(records),
           records,
+          tabSummary: captured.tabSummary || null,
           meta: captured.rawPayload || {},
-          errorMessage: records.length
+          errorMessage: hasTabData
             ? ""
             : optionalTab
               ? `${tabLabel}没有识别到素材表格，已跳过可选采集`
@@ -1257,7 +1333,10 @@ async function runMaterialCaptureLab({
     const failedTabs = tabResults.filter((tab) => tab.status === "failed");
     const skippedTabs = tabResults.filter((tab) => tab.status === "skipped");
     const totalRecords = tabResults.reduce((sum, tab) => sum + tab.recordCount, 0);
-    const runStatus = totalRecords > 0 ? "succeeded" : "failed";
+    const hasCapturedData = tabResults.some(
+      (tab) => tab.recordCount > 0 || Boolean(tab.tabSummary)
+    );
+    const runStatus = hasCapturedData ? "succeeded" : "failed";
     const finishedAt = new Date();
     const payload = {
       pageUrl: location.href,
@@ -1613,7 +1692,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({
       ok: true,
       tabType,
-      records: sortBySpend(result.records),
+      records: result.records,
+      tabSummary: result.tabSummary || null,
       meta: result.meta,
     });
   } catch (error) {
