@@ -313,6 +313,21 @@ function createScheduleRepository(pool) {
       return result.rows;
     },
 
+    async listEntriesRange(startDate, endDate, roomName = "") {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM schedule_entries
+          WHERE schedule_date >= $1
+            AND schedule_date < $2
+            AND ($3::text = '' OR room_name = $3)
+          ORDER BY schedule_date, room_name, start_minute, end_minute, id
+        `,
+        [startDate, endDate, roomName]
+      );
+      return result.rows;
+    },
+
     async listEntriesForTimelineDay(scheduleDate) {
       const result = await pool.query(
         `

@@ -1,6 +1,11 @@
 const express = require("express");
 const multer = require("multer");
 
+function contentDisposition(filename) {
+  const asciiFallback = String(filename || "schedule.xlsx").replace(/[^\x20-\x7E]/g, "_");
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
 function createSchedulesRouter({ service }) {
   const router = express.Router();
   const upload = multer({
@@ -85,6 +90,21 @@ function createSchedulesRouter({ service }) {
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/export", async (req, res, next) => {
+    try {
+      const result = await service.exportExcel(req.query);
+      res.set({
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": contentDisposition(result.filename),
+        "Cache-Control": "no-store",
+      });
+      res.send(result.buffer);
     } catch (error) {
       next(error);
     }

@@ -4,6 +4,7 @@ const {
   splitHosts,
 } = require("../domain/schedule-parser");
 const { toShanghaiDate } = require("../db");
+const ExcelJS = require("exceljs");
 
 function scheduleError(message, status = 400) {
   const error = new Error(message);
@@ -183,6 +184,12 @@ function addDays(value, days) {
   return date.toISOString().slice(0, 10);
 }
 
+function addMonths(value, months) {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 10);
+}
+
 function daysBetween(startDate, endDate) {
   const start = new Date(`${startDate}T12:00:00Z`);
   const end = new Date(`${endDate}T12:00:00Z`);
@@ -216,6 +223,496 @@ function formatOperatorText(entry) {
     ].join(" / ");
   }
   return operatorName;
+}
+
+function weekdayText(dateText) {
+  const day = new Date(`${dateText}T12:00:00Z`).getUTCDay();
+  return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][day];
+}
+
+function sourceText(value) {
+  return value === "import" ? "导入" : "手工";
+}
+
+function sanitizeFilenamePart(value) {
+  return String(value || "")
+    .replace(/[\\/:*?"<>|]/g, "-")
+    .replace(/\s+/g, "")
+    .slice(0, 60);
+}
+
+function currentShanghaiMonth(now) {
+  return toShanghaiDate(now).slice(0, 7);
+}
+
+function normalizeMonthRange(monthValue) {
+  const month = String(monthValue || "").trim();
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    throw scheduleError("导出月份格式应为 YYYY-MM");
+  }
+  const startDate = normalizeDate(`${month}-01`);
+  const endExclusiveDate = addMonths(startDate, 1);
+  return {
+    mode: "month",
+    month,
+    startDate,
+    endDate: addDays(endExclusiveDate, -1),
+    endExclusiveDate,
+    label: `${month} 月`,
+  };
+}
+
+function normalizeExportRange(input = {}, now = new Date()) {
+  const mode = String(input.mode || "").trim();
+  const roomName = String(input.roomName || input.room_name || "").trim();
+  if (mode === "month" || input.month) {
+    const range = normalizeMonthRange(input.month || currentShanghaiMonth(now));
+    return { ...range, roomName };
+  }
+
+  const startDate = normalizeDate(
+    input.startDate || input.start_date || toShanghaiDate(now)
+  );
+  const endDate = normalizeDate(input.endDate || input.end_date || startDate);
+  if (daysBetween(startDate, endDate) < 0) {
+    throw scheduleError("导出结束日期不能早于开始日期");
+  }
+  const endExclusiveDate = addDays(endDate, 1);
+  if (daysBetween(startDate, endExclusiveDate) > 370) {
+    throw scheduleError("单次最多导出 370 天排班");
+  }
+  return {
+    mode: "range",
+    startDate,
+    endDate,
+    endExclusiveDate,
+    roomName,
+    label: startDate === endDate ? startDate : `${startDate} 至 ${endDate}`,
+  };
+}
+
+function formatExportFilename(range) {
+  const scope = range.roomName ? sanitizeFilenamePart(range.roomName) : "全部直播间";
+  const rangePart =
+    range.mode === "month"
+      ? sanitizeFilenamePart(range.month)
+      : sanitizeFilenamePart(`${range.startDate}至${range.endDate}`);
+  return `直播排班表_${rangePart}_${scope}.xlsx`;
+}
+
+function scheduleDurationHours(entry) {
+  return Math.round(((Number(entry.endMinute) - Number(entry.startMinute)) / 60) * 100) / 100;
+}
+
+function detailRows(entries) {
+  return entries.map((entry, index) => ({
+    index: index + 1,
+    scheduleDate: entry.scheduleDate,
+    weekday: weekdayText(entry.scheduleDate),
+    roomName: entry.roomName,
+    start: minuteText(entry.startMinute),
+    end: minuteText(entry.endMinute),
+    range: `${minuteText(entry.startMinute)}-${minuteText(entry.endMinute)}`,
+    hours: scheduleDurationHours(entry),
+    host: (entry.hostNames || []).join("、") || "未选主播",
+    accountName: entry.accountName || "-",
+    operator: formatOperatorText(entry) || "-",
+    handoffTime:
+      entry.operatorHandoffMinute === null || entry.operatorHandoffMinute === undefined
+        ? "-"
+        : minuteText(entry.operatorHandoffMinute),
+    handoffOperator: entry.handoffOperatorName || "-",
+    notes: entry.notes || "",
+    source: sourceText(entry.source),
+  }));
+}
+
+function dateRange(startDate, endDate) {
+  const dates = [];
+  let cursor = startDate;
+  while (daysBetween(cursor, endDate) >= 0) {
+    dates.push(cursor);
+    cursor = addDays(cursor, 1);
+  }
+  return dates;
+}
+
+function shortDateText(dateText) {
+  return dateText.slice(5).replace("-", "/");
+}
+
+function roundHours(minutes) {
+  return Math.round((Number(minutes || 0) / 60) * 100) / 100;
+}
+
+function sortedAccountNames(entries) {
+  const priority = new Map([
+    ["大号", 1],
+    ["小号", 2],
+  ]);
+  return [
+    ...new Set(entries.map((entry) => entry.accountName || "未填账号")),
+  ].sort((left, right) => {
+    const byPriority =
+      (priority.get(left) || 99) - (priority.get(right) || 99);
+    if (byPriority) return byPriority;
+    return left.localeCompare(right, "zh-Hans-CN");
+  });
+}
+
+function hostWorkHourRows(entries, dateKeys, accountNames) {
+  const map = new Map();
+  for (const entry of entries) {
+    const hosts = (entry.hostNames || [])
+      .map((host) => String(host || "").trim())
+      .filter(Boolean);
+    const hostNames = hosts.length ? hosts : ["未选主播"];
+    const minutes = Number(entry.endMinute) - Number(entry.startMinute);
+    const accountName = entry.accountName || "未填账号";
+    for (const hostName of hostNames) {
+      if (!map.has(hostName)) {
+        map.set(hostName, {
+          hostName,
+          totalMinutes: 0,
+          shiftCount: 0,
+          accountMinutes: new Map(accountNames.map((name) => [name, 0])),
+          dateMinutes: new Map(dateKeys.map((date) => [date, 0])),
+          rooms: new Set(),
+          firstDate: "",
+          lastDate: "",
+        });
+      }
+      const row = map.get(hostName);
+      row.totalMinutes += minutes;
+      row.shiftCount += 1;
+      row.accountMinutes.set(
+        accountName,
+        (row.accountMinutes.get(accountName) || 0) + minutes
+      );
+      row.dateMinutes.set(
+        entry.scheduleDate,
+        (row.dateMinutes.get(entry.scheduleDate) || 0) + minutes
+      );
+      if (entry.roomName) row.rooms.add(entry.roomName);
+      if (!row.firstDate || entry.scheduleDate < row.firstDate) {
+        row.firstDate = entry.scheduleDate;
+      }
+      if (!row.lastDate || entry.scheduleDate > row.lastDate) {
+        row.lastDate = entry.scheduleDate;
+      }
+    }
+  }
+  return [...map.values()]
+    .sort((left, right) => left.hostName.localeCompare(right.hostName, "zh-Hans-CN"))
+    .map((row) => ({
+      ...row,
+      totalHours: roundHours(row.totalMinutes),
+      averageHours: row.shiftCount ? roundHours(row.totalMinutes / row.shiftCount) : 0,
+    }));
+}
+
+function styleHeader(row) {
+  row.height = 22;
+  row.eachCell((cell) => {
+    cell.font = { name: "Microsoft YaHei", bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF1F4E79" },
+    };
+    cell.alignment = { vertical: "middle", horizontal: "center" };
+    cell.border = {
+      top: { style: "thin", color: { argb: "FFCBD5E1" } },
+      bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+      left: { style: "thin", color: { argb: "FFCBD5E1" } },
+      right: { style: "thin", color: { argb: "FFCBD5E1" } },
+    };
+  });
+}
+
+function styleBodyRow(row) {
+  row.eachCell((cell) => {
+    cell.font = { name: "Microsoft YaHei", size: 10 };
+    cell.alignment = { vertical: "middle", wrapText: true };
+    cell.border = {
+      top: { style: "thin", color: { argb: "FFE2E8F0" } },
+      bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+      left: { style: "thin", color: { argb: "FFE2E8F0" } },
+      right: { style: "thin", color: { argb: "FFE2E8F0" } },
+    };
+  });
+}
+
+function addTitle(sheet, title, subtitle, columnCount) {
+  sheet.mergeCells(1, 1, 1, columnCount);
+  const titleCell = sheet.getCell(1, 1);
+  titleCell.value = title;
+  titleCell.font = { name: "Microsoft YaHei", size: 18, bold: true, color: { argb: "FF0F172A" } };
+  titleCell.alignment = { vertical: "middle", horizontal: "center" };
+  sheet.getRow(1).height = 30;
+  sheet.mergeCells(2, 1, 2, columnCount);
+  const subtitleCell = sheet.getCell(2, 1);
+  subtitleCell.value = subtitle;
+  subtitleCell.font = { name: "Microsoft YaHei", size: 10, color: { argb: "FF64748B" } };
+  subtitleCell.alignment = { vertical: "middle", horizontal: "center" };
+}
+
+function addOverviewSheet(workbook, entries, range, generatedAt) {
+  const dateKeys = dateRange(range.startDate, range.endDate);
+  const accountNames = sortedAccountNames(entries);
+  const rows = hostWorkHourRows(entries, dateKeys, accountNames);
+  const baseColumns = [
+    { key: "hostName", width: 16 },
+    { key: "totalHours", width: 14 },
+    { key: "shiftCount", width: 12 },
+    { key: "averageHours", width: 14 },
+    ...accountNames.map((accountName) => ({
+      key: `account:${accountName}`,
+      width: 13,
+    })),
+    { key: "rooms", width: 22 },
+    { key: "firstDate", width: 14 },
+    { key: "lastDate", width: 14 },
+  ];
+  const dailyColumns = dateKeys.map((date) => ({
+    key: `date:${date}`,
+    width: 9,
+  }));
+  const columns = [...baseColumns, ...dailyColumns];
+  const accountStartColumn = 5;
+  const roomColumn = accountStartColumn + accountNames.length;
+  const firstDateColumn = roomColumn + 1;
+  const lastDateColumn = roomColumn + 2;
+  const dailyStartColumn = lastDateColumn + 1;
+  const sheet = workbook.addWorksheet("排班总览", {
+    views: [{ state: "frozen", xSplit: 1, ySplit: 9 }],
+    properties: { tabColor: { argb: "FF1F4E79" } },
+  });
+  sheet.columns = columns;
+  const totalHours = entries.reduce(
+    (sum, entry) => sum + Number(entry.endMinute) - Number(entry.startMinute),
+    0
+  ) / 60;
+  const allocatedHostHours = rows.reduce(
+    (sum, row) => sum + row.totalMinutes,
+    0
+  ) / 60;
+  addTitle(
+    sheet,
+    "主播工时汇总",
+    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 生成时间：${generatedAt}`,
+    columns.length
+  );
+  const metrics = [
+    ["主播人数", rows.length],
+    ["排班场次", entries.length],
+    ["直播间时长", `${Math.round(totalHours * 100) / 100} 小时`],
+    ["主播工时合计", `${Math.round(allocatedHostHours * 100) / 100} 小时`],
+  ];
+  metrics.forEach(([label, value], index) => {
+    const row = sheet.getRow(4 + index);
+    row.values = [label, value];
+    row.getCell(1).font = { name: "Microsoft YaHei", bold: true, color: { argb: "FF475569" } };
+    row.getCell(2).font = { name: "Microsoft YaHei", bold: true, size: 12 };
+  });
+
+  const headerRow = sheet.getRow(9);
+  headerRow.values = [
+    "主播",
+    "合计工时(h)",
+    "排班场次",
+    "平均单场(h)",
+    ...accountNames.map((accountName) => `${accountName}工时(h)`),
+    "涉及直播间",
+    "首次排班",
+    "最后排班",
+    ...dateKeys.map(shortDateText),
+  ];
+  styleHeader(headerRow);
+  if (!rows.length) {
+    const emptyRow = sheet.getRow(10);
+    emptyRow.values = ["当前范围暂无排班"];
+    sheet.mergeCells(10, 1, 10, columns.length);
+    styleBodyRow(emptyRow);
+  } else {
+    rows.forEach((item, index) => {
+      const row = sheet.getRow(10 + index);
+      row.values = [
+        item.hostName,
+        item.totalHours,
+        item.shiftCount,
+        item.averageHours,
+        ...accountNames.map((accountName) =>
+          roundHours(item.accountMinutes.get(accountName) || 0)
+        ),
+        [...item.rooms].join("、"),
+        item.firstDate,
+        item.lastDate,
+        ...dateKeys.map((date) => {
+          const hours = roundHours(item.dateMinutes.get(date) || 0);
+          return hours || "";
+        }),
+      ];
+      styleBodyRow(row);
+      for (let column = 2; column < roomColumn; column += 1) {
+        row.getCell(column).numFmt = "0.00";
+      }
+      for (let column = dailyStartColumn; column <= columns.length; column += 1) {
+        row.getCell(column).numFmt = "0.00";
+      }
+    });
+    const totalRow = sheet.getRow(10 + rows.length);
+    totalRow.values = [
+      "合计",
+      roundHours(rows.reduce((sum, row) => sum + row.totalMinutes, 0)),
+      rows.reduce((sum, row) => sum + row.shiftCount, 0),
+      "",
+      ...accountNames.map((accountName) =>
+        roundHours(
+          rows.reduce(
+            (sum, row) => sum + (row.accountMinutes.get(accountName) || 0),
+            0
+          )
+        )
+      ),
+      "",
+      "",
+      "",
+      ...dateKeys.map((date) => {
+        const hours = roundHours(
+          rows.reduce((sum, row) => sum + (row.dateMinutes.get(date) || 0), 0)
+        );
+        return hours || "";
+      }),
+    ];
+    styleBodyRow(totalRow);
+    totalRow.eachCell((cell) => {
+      cell.font = { name: "Microsoft YaHei", size: 10, bold: true };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFF8FAFC" },
+      };
+    });
+    for (let column = 2; column < roomColumn; column += 1) {
+      totalRow.getCell(column).numFmt = "0.00";
+    }
+    for (let column = dailyStartColumn; column <= columns.length; column += 1) {
+      totalRow.getCell(column).numFmt = "0.00";
+    }
+  }
+  sheet.getRow(9).height = 28;
+  sheet.autoFilter = {
+    from: { row: 9, column: 1 },
+    to: { row: 9, column: columns.length },
+  };
+}
+
+function addDetailSheet(workbook, entries, range, generatedAt) {
+  const sheet = workbook.addWorksheet("排班明细", {
+    views: [{ state: "frozen", ySplit: 4 }],
+    properties: { tabColor: { argb: "FF2563EB" } },
+  });
+  sheet.columns = [
+    { key: "index", width: 8 },
+    { key: "scheduleDate", width: 14 },
+    { key: "weekday", width: 10 },
+    { key: "roomName", width: 20 },
+    { key: "start", width: 12 },
+    { key: "end", width: 12 },
+    { key: "range", width: 20 },
+    { key: "hours", width: 12 },
+    { key: "host", width: 16 },
+    { key: "accountName", width: 14 },
+    { key: "operator", width: 32 },
+    { key: "handoffTime", width: 12 },
+    { key: "handoffOperator", width: 14 },
+    { key: "notes", width: 24 },
+    { key: "source", width: 10 },
+  ];
+  addTitle(
+    sheet,
+    "直播排班明细",
+    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 生成时间：${generatedAt}`,
+    15
+  );
+  const headerRow = sheet.getRow(4);
+  headerRow.values = [
+    "序号",
+    "日期",
+    "星期",
+    "直播间",
+    "开始",
+    "结束",
+    "完整时段",
+    "时长(h)",
+    "主播",
+    "账号",
+    "中控安排",
+    "接班时间",
+    "接班中控",
+    "备注",
+    "录入",
+  ];
+  styleHeader(headerRow);
+  const rows = detailRows(entries);
+  if (!rows.length) {
+    const emptyRow = sheet.getRow(5);
+    emptyRow.values = ["当前范围暂无排班"];
+    sheet.mergeCells(5, 1, 5, 15);
+    styleBodyRow(emptyRow);
+  } else {
+    rows.forEach((item, index) => {
+      const row = sheet.getRow(5 + index);
+      row.values = [
+        item.index,
+        item.scheduleDate,
+        item.weekday,
+        item.roomName,
+        item.start,
+        item.end,
+        item.range,
+        item.hours,
+        item.host,
+        item.accountName,
+        item.operator,
+        item.handoffTime,
+        item.handoffOperator,
+        item.notes,
+        item.source,
+      ];
+      styleBodyRow(row);
+      row.getCell(8).numFmt = "0.00";
+    });
+  }
+  sheet.autoFilter = { from: "A4", to: "O4" };
+}
+
+async function buildScheduleExportWorkbook(entries, range, { generatedAt } = {}) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "table-extraction-tool";
+  workbook.created = new Date();
+  workbook.modified = new Date();
+  workbook.properties.date1904 = false;
+  const generatedText = generatedAt || new Date().toISOString();
+  addOverviewSheet(workbook, entries, range, generatedText);
+  addDetailSheet(workbook, entries, range, generatedText);
+  const buffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(buffer);
+}
+
+function shanghaiDateTimeText(date = new Date()) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+    .format(date)
+    .replace(/\//g, "-");
 }
 
 function visibleRangeForDate(entry, targetDate) {
@@ -809,6 +1306,37 @@ function createScheduleService({
         target: primaryDelivery.target || null,
         messageId: primaryDelivery.messageId || null,
         deliveries,
+      };
+    },
+
+    async exportExcel(input = {}) {
+      const current = now();
+      const range = normalizeExportRange(input, current);
+      if (
+        range.roomName &&
+        repository.findRoomByName &&
+        !(await repository.findRoomByName(range.roomName))
+      ) {
+        throw scheduleError("请选择已配置的直播间");
+      }
+      if (!repository.listEntriesRange) {
+        throw scheduleError("当前存储层不支持排班导出", 503);
+      }
+      const entries = (
+        await repository.listEntriesRange(
+          range.startDate,
+          range.endExclusiveDate,
+          range.roomName
+        )
+      ).map(serializeEntry);
+      const buffer = await buildScheduleExportWorkbook(entries, range, {
+        generatedAt: shanghaiDateTimeText(current),
+      });
+      return {
+        filename: formatExportFilename(range),
+        buffer,
+        count: entries.length,
+        range,
       };
     },
 

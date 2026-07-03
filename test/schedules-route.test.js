@@ -259,3 +259,42 @@ test("排班 API 支持发送当天排班到飞书", async () => {
     target: { chatId: "oc_test" },
   });
 });
+
+test("排班 API 支持导出 Excel 文件", async () => {
+  const calls = [];
+  const service = {
+    async exportExcel(input) {
+      calls.push(input);
+      return {
+        filename: "直播排班表_2026-07_水泵直播间.xlsx",
+        buffer: Buffer.from("xlsx-content"),
+      };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/export?mode=month&month=2026-07&roomName=水泵直播间")
+    .expect(200)
+    .expect(
+      "Content-Type",
+      /application\/vnd.openxmlformats-officedocument.spreadsheetml.sheet/
+    )
+    .expect("Cache-Control", /no-store/)
+    .expect(({ headers }) => {
+      assert.match(headers["content-disposition"], /filename\*=UTF-8''/);
+      assert.match(
+        decodeURIComponent(
+          headers["content-disposition"].match(/filename\*=UTF-8''([^;]+)/)[1]
+        ),
+        /直播排班表_2026-07_水泵直播间\.xlsx/
+      );
+    });
+
+  assert.equal(calls[0].mode, "month");
+  assert.equal(calls[0].month, "2026-07");
+  assert.equal(calls[0].roomName, "水泵直播间");
+});

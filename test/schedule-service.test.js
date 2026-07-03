@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const ExcelJS = require("exceljs");
 
 const {
   createScheduleService,
@@ -482,6 +483,125 @@ test("发送当天排班到飞书时可只发送当前直播间", async () => {
   const cardText = collectCardText(sent[0].card);
   assert.match(cardText, /水泵直播间/);
   assert.doesNotMatch(cardText, /吹风机直播间/);
+});
+
+test("导出排班 Excel 支持指定月份和直播间范围", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    now: () => new Date("2026-07-03T11:00:00+08:00"),
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async listEntriesRange(startDate, endDate, roomName) {
+        calls.push([startDate, endDate, roomName]);
+        return [
+          {
+            id: 1,
+            schedule_date: "2026-07-04",
+            room_name: "水泵直播间",
+            start_minute: 1260,
+            end_minute: 1500,
+            host_names: ["卢家博"],
+            account_name: "大号",
+            operator_name: "陈豪",
+            operator_handoff_minute: 1380,
+            handoff_operator_name: "陈欣怡",
+            notes: "晚间主推",
+            source: "manual",
+          },
+          {
+            id: 2,
+            schedule_date: "2026-07-04",
+            room_name: "水泵直播间",
+            start_minute: 540,
+            end_minute: 660,
+            host_names: ["卢家博"],
+            account_name: "小号",
+            operator_name: "陈豪",
+            operator_handoff_minute: null,
+            handoff_operator_name: "",
+            notes: "",
+            source: "manual",
+          },
+        ];
+      },
+    },
+  });
+
+  const result = await service.exportExcel({
+    mode: "month",
+    month: "2026-07",
+    roomName: "水泵直播间",
+  });
+
+  assert.deepEqual(calls[0], ["2026-07-01", "2026-08-01", "水泵直播间"]);
+  assert.match(result.filename, /直播排班表_2026-07_水泵直播间\.xlsx/);
+  assert.ok(result.buffer.length > 1024);
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  const overview = workbook.getWorksheet("排班总览");
+  assert.ok(overview);
+  assert.equal(overview.getCell("A1").value, "主播工时汇总");
+  assert.equal(overview.getCell("A9").value, "主播");
+  assert.equal(overview.getCell("B9").value, "合计工时(h)");
+  assert.equal(overview.getCell("A10").value, "卢家博");
+  assert.equal(overview.getCell("B10").value, 6);
+  assert.equal(overview.getCell("C10").value, 2);
+  assert.equal(overview.getCell("E10").value, 4);
+  assert.equal(overview.getCell("F10").value, 2);
+  assert.equal(overview.getCell("M10").value, 6);
+  assert.equal(overview.getCell("A11").value, "合计");
+  assert.equal(overview.getCell("B11").value, 6);
+  const detail = workbook.getWorksheet("排班明细");
+  assert.ok(detail);
+  assert.equal(detail.getCell("A1").value, "直播排班明细");
+  assert.equal(detail.getCell("D5").value, "水泵直播间");
+  assert.equal(detail.getCell("G5").value, "21:00-次日01:00");
+  assert.equal(
+    detail.getCell("K5").value,
+    "陈豪 21:00-23:00 / 陈欣怡 23:00-次日01:00"
+  );
+  assert.equal(detail.getCell("L5").value, "23:00");
+  assert.equal(detail.getCell("M5").value, "陈欣怡");
+});
+
+test("导出排班 Excel 支持自定义日期范围并限制过大区间", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async listEntriesRange(startDate, endDate, roomName) {
+        calls.push([startDate, endDate, roomName]);
+        return [];
+      },
+    },
+  });
+
+  const result = await service.exportExcel({
+    mode: "range",
+    startDate: "2026-07-03",
+    endDate: "2026-07-05",
+  });
+
+  assert.deepEqual(calls[0], ["2026-07-03", "2026-07-06", ""]);
+  assert.match(result.filename, /2026-07-03至2026-07-05_全部直播间/);
+  await assert.rejects(
+    service.exportExcel({
+      mode: "range",
+      startDate: "2026-07-05",
+      endDate: "2026-07-03",
+    }),
+    /结束日期不能早于开始日期/
+  );
+  await assert.rejects(
+    service.exportExcel({
+      mode: "range",
+      startDate: "2026-01-01",
+      endDate: "2027-02-01",
+    }),
+    /最多导出 370 天/
+  );
 });
 
 test("导入按日期和直播间整体替换", async () => {

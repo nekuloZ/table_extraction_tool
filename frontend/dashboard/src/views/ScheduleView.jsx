@@ -24,14 +24,31 @@ import {
   HelpCircle,
   Send,
   Settings,
+  Download,
   Copy,
   Pencil,
   Trash2,
 } from "lucide-react";
 
+function saveBlob(blob, filename) {
+  const url = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
   const [shareDate, setShareDate] = useState(addDays(selectedDate, 1));
+  const [exportMode, setExportMode] = useState("month");
+  const [exportMonth, setExportMonth] = useState(selectedDate.slice(0, 7));
+  const [exportStartDate, setExportStartDate] = useState(selectedDate);
+  const [exportEndDate, setExportEndDate] = useState(selectedDate);
+  const [exportRoomScope, setExportRoomScope] = useState("active");
   const {
     rooms,
     streamers,
@@ -59,6 +76,9 @@ export function ScheduleView() {
   const [savingPaste, setSavingPaste] = useState(false);
   const [sharingSchedule, setSharingSchedule] = useState(false);
   const [shareConfirmOpen, setShareConfirmOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportingSchedule, setExportingSchedule] = useState(false);
+  const [exportError, setExportError] = useState(null);
   const [shareFeedback, setShareFeedback] = useState(null);
   const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
   const [savingLarkSettings, setSavingLarkSettings] = useState(false);
@@ -74,6 +94,51 @@ export function ScheduleView() {
 
   const showOperationFeedback = (message, mode = "success") => {
     setOperationFeedback({ message, mode });
+  };
+
+  const openExportDialog = () => {
+    setExportMode("month");
+    setExportMonth(selectedDate.slice(0, 7));
+    setExportStartDate(currentWeekStart);
+    setExportEndDate(addDays(currentWeekStart, 6));
+    setExportRoomScope(activeRoom ? "active" : "all");
+    setExportError(null);
+    setExportOpen(true);
+  };
+
+  const handleExportSchedule = async (event) => {
+    event.preventDefault();
+    if (exportingSchedule) return;
+    if (exportMode === "range" && exportEndDate < exportStartDate) {
+      setExportError("结束日期不能早于开始日期。");
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set("mode", exportMode);
+    if (exportMode === "month") {
+      params.set("month", exportMonth);
+    } else {
+      params.set("startDate", exportStartDate);
+      params.set("endDate", exportEndDate);
+    }
+    if (exportRoomScope === "active" && activeRoom) {
+      params.set("roomName", activeRoom);
+    }
+    setExportingSchedule(true);
+    setExportError(null);
+    try {
+      const result = await api.download(
+        `/api/schedules/export?${params.toString()}`,
+        "直播排班表.xlsx"
+      );
+      saveBlob(result.blob, result.filename);
+      setExportOpen(false);
+      showOperationFeedback(`已导出 ${result.filename}`);
+    } catch (err) {
+      setExportError(err.message || "导出失败，请稍后重试。");
+    } finally {
+      setExportingSchedule(false);
+    }
   };
 
   const handleOpenNew = (preset = null) => {
@@ -609,6 +674,14 @@ export function ScheduleView() {
             </Button>
             <Button
               variant="secondary"
+              onClick={openExportDialog}
+              disabled={exportingSchedule}
+              icon={Download}
+            >
+              {exportingSchedule ? "导出中…" : "导出 Excel"}
+            </Button>
+            <Button
+              variant="secondary"
               onClick={openShareConfirm}
               disabled={sharingSchedule}
               icon={Send}
@@ -759,6 +832,160 @@ export function ScheduleView() {
         onSaved={refresh}
         onDeleted={refresh}
       />
+
+      {exportOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-schedule-title"
+            onSubmit={handleExportSchedule}
+            className="w-full max-w-lg rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="export-schedule-title"
+                  className="text-base font-semibold text-ed-ink"
+                >
+                  导出排班 Excel
+                </h2>
+                <p className="mt-1 text-sm text-ed-muted">
+                  生成包含总览和明细的企业排班表。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExportOpen(false)}
+                disabled={exportingSchedule}
+                className="rounded-md px-2 py-1 text-sm text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink disabled:opacity-50"
+              >
+                关闭
+              </button>
+            </div>
+
+            {exportError && (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {exportError}
+              </div>
+            )}
+
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg border border-ed-border bg-ed-surface-soft p-1">
+              <button
+                type="button"
+                onClick={() => setExportMode("month")}
+                className={`rounded-md px-3 py-2 text-sm font-medium ${
+                  exportMode === "month"
+                    ? "bg-ed-primary text-white"
+                    : "text-ed-ink-soft hover:bg-ed-surface hover:text-ed-ink"
+                }`}
+              >
+                指定月份
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportMode("range")}
+                className={`rounded-md px-3 py-2 text-sm font-medium ${
+                  exportMode === "range"
+                    ? "bg-ed-primary text-white"
+                    : "text-ed-ink-soft hover:bg-ed-surface hover:text-ed-ink"
+                }`}
+              >
+                自定义范围
+              </button>
+            </div>
+
+            {exportMode === "month" ? (
+              <div className="mt-4">
+                <label
+                  htmlFor="schedule-export-month"
+                  className="block text-sm font-medium text-ed-ink"
+                >
+                  导出月份
+                </label>
+                <input
+                  id="schedule-export-month"
+                  type="month"
+                  value={exportMonth}
+                  onChange={(event) => setExportMonth(event.target.value)}
+                  className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+                />
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="schedule-export-start"
+                    className="block text-sm font-medium text-ed-ink"
+                  >
+                    开始日期
+                  </label>
+                  <input
+                    id="schedule-export-start"
+                    type="date"
+                    value={exportStartDate}
+                    onChange={(event) =>
+                      setExportStartDate(event.target.value)
+                    }
+                    className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="schedule-export-end"
+                    className="block text-sm font-medium text-ed-ink"
+                  >
+                    结束日期
+                  </label>
+                  <input
+                    id="schedule-export-end"
+                    type="date"
+                    value={exportEndDate}
+                    onChange={(event) => setExportEndDate(event.target.value)}
+                    className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+                  />
+                </div>
+              </div>
+            )}
+
+            <label
+              htmlFor="schedule-export-room-scope"
+              className="mt-4 block text-sm font-medium text-ed-ink"
+            >
+              直播间范围
+            </label>
+            <select
+              id="schedule-export-room-scope"
+              value={exportRoomScope}
+              onChange={(event) => setExportRoomScope(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+            >
+              <option value="active">
+                当前直播间{activeRoom ? `：${activeRoom}` : ""}
+              </option>
+              <option value="all">全部直播间</option>
+            </select>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setExportOpen(false)}
+                disabled={exportingSchedule}
+                className="rounded-lg border border-ed-border px-4 py-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={exportingSchedule}
+                className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90 disabled:opacity-60"
+              >
+                {exportingSchedule ? "导出中…" : "下载 Excel"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {shareConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">

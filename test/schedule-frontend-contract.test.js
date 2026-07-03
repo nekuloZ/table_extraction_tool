@@ -51,12 +51,21 @@ const timelineLibFile = path.join(
   "lib",
   "timeline.js"
 );
+const apiFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "api.js"
+);
 
 const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const timelineLib = fs.readFileSync(timelineLibFile, "utf8");
+const apiClient = fs.readFileSync(apiFile, "utf8");
 
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
   assert.doesNotMatch(view, /复制上周/);
@@ -203,6 +212,35 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
   assert.doesNotMatch(view, /飞书调试覆盖/);
   assert.doesNotMatch(view, /localStorage/);
+});
+
+test("排班页支持按月份或自定义范围导出专业 Excel", () => {
+  assert.match(view, /导出 Excel/);
+  assert.match(view, /Download/);
+  assert.match(view, /exportOpen/);
+  assert.match(view, /exportMode/);
+  assert.match(view, /exportMonth/);
+  assert.match(view, /exportStartDate/);
+  assert.match(view, /exportEndDate/);
+  assert.match(view, /exportRoomScope/);
+  assert.match(view, /openExportDialog/);
+  assert.match(view, /handleExportSchedule/);
+  assert.match(view, /URLSearchParams/);
+  assert.match(view, /api\.download/);
+  assert.match(view, /\/api\/schedules\/export/);
+  assert.match(view, /指定月份/);
+  assert.match(view, /自定义范围/);
+  assert.match(view, /type="month"/);
+  assert.match(view, /开始日期/);
+  assert.match(view, /结束日期/);
+  assert.match(view, /当前直播间/);
+  assert.match(view, /全部直播间/);
+  assert.match(view, /下载 Excel/);
+  assert.match(view, /saveBlob/);
+  assert.match(apiClient, /download/);
+  assert.match(apiClient, /filenameFromDisposition/);
+  assert.match(apiClient, /response\.blob/);
+  assert.match(apiClient, /content-disposition/);
 });
 
 test("短按班次选中，移动后拖动", () => {

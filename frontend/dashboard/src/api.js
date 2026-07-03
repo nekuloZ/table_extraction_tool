@@ -40,10 +40,50 @@ async function request(method, path, body, options = {}) {
   return data;
 }
 
+function filenameFromDisposition(value, fallback = "download") {
+  const header = String(value || "");
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return fallback;
+    }
+  }
+  const asciiMatch = header.match(/filename="([^"]+)"/i);
+  return asciiMatch?.[1] || fallback;
+}
+
+async function download(path, fallbackFilename = "download") {
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      Accept: "application/octet-stream",
+    },
+  });
+  if (!response.ok) {
+    const contentType = response.headers.get("content-type") || "";
+    const data = contentType.includes("application/json")
+      ? await response.json()
+      : await response.text();
+    const error = new Error(data?.error ?? `HTTP ${response.status}`);
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(
+      response.headers.get("content-disposition"),
+      fallbackFilename
+    ),
+  };
+}
+
 export const api = {
   get: (path, options) => request("GET", path, null, options),
   post: (path, body, options) => request("POST", path, body, options),
   put: (path, body, options) => request("PUT", path, body, options),
   patch: (path, body, options) => request("PATCH", path, body, options),
   delete: (path, options) => request("DELETE", path, null, options),
+  download,
 };
