@@ -385,6 +385,24 @@ function rejectVisibleTextRecords(records = []) {
   }
 }
 
+function hasDomTableRows(records = []) {
+  return records.some((record) => Array.isArray(record.rawCells));
+}
+
+function rejectOutdatedExtensionPayload({ source, input, records }) {
+  if (source !== "extension" || !hasDomTableRows(records)) return;
+  const rawPayload = input.rawPayload || {};
+  const isModernPayload =
+    rawPayload.pageScope === "all_pages" &&
+    rawPayload.collectionMode === "all_pages_natural_order";
+  if (isModernPayload) return;
+
+  throw materialError(
+    "素材采集插件版本过旧，已拒绝入库；请重新加载最新版插件后再采集",
+    426
+  );
+}
+
 function extractTabSummary(input = {}) {
   return (
     input.tabSummary ||
@@ -918,16 +936,20 @@ function createQianchuanMaterialService({
     const rawRecords = extractRecords(input);
     rejectVisibleTextRecords(rawRecords);
     const tabSummary = extractTabSummary(input);
+    const source = normalizeSource(
+      input.source,
+      input.csvText ? "manual_csv" : "manual_json"
+    );
+    rejectOutdatedExtensionPayload({
+      source,
+      input,
+      records: rawRecords,
+    });
     const items = normalizeMaterialRecords(rawRecords, { tabType });
 
     if (!items.length && !tabSummary) {
       throw materialError("没有可保存的素材数据");
     }
-
-    const source = normalizeSource(
-      input.source,
-      input.csvText ? "manual_csv" : "manual_json"
-    );
     const summary = buildBatchSummary({ items, tabType, tabSummary });
     const result = await repository.createBatchWithItems({
       qianchuanDataSheetId: Number(sheet.id),

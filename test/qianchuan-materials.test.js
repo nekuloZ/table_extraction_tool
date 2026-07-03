@@ -519,6 +519,55 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(assets.videoAssets[0].latest.materialId, "7644889236895678498");
 });
 
+test("素材入库拒绝 visible_text 兜底和旧插件 DOM payload", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await assert.rejects(
+    () =>
+      service.importMaterials({
+        qianchuanDataSheetId: 7,
+        tabType: "video",
+        source: "extension",
+        records: [
+          {
+            title: "页面文本误识别",
+            source: "visible_text",
+          },
+        ],
+      }),
+    /页面文本兜底数据/
+  );
+
+  await assert.rejects(
+    () =>
+      service.importMaterials({
+        qianchuanDataSheetId: 7,
+        tabType: "video",
+        source: "extension",
+        rawPayload: {
+          pageScope: "first_page",
+          sortBy: "spend_desc",
+        },
+        records: [
+          {
+            title: "旧插件行",
+            materialId: "old-plugin-row",
+            rawCells: ["旧插件行", "1,000", "100"],
+            impressions: "1,000",
+          },
+        ],
+      }),
+    (error) => error.status === 426 && /插件版本过旧/.test(error.message)
+  );
+
+  assert.equal(repository.batches.length, 0);
+  assert.equal(repository.items.length, 0);
+});
+
 test("素材批次优先使用 tab 汇总行生成整体趋势 summary", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
