@@ -481,12 +481,12 @@ function uploadMinuteInShanghai(value, fallback) {
 function sheetTimeScore(row, minute) {
   const startMinute = Number(row.start_minute || 0);
   const endMinute = Number(row.end_minute || 0);
-  const normalizedMinute = endMinute >= 24 * 60 ? minute + 24 * 60 : minute;
+  const normalizedMinute = normalizeMinuteForSheet(row, minute);
   if (
     Number.isFinite(startMinute) &&
     Number.isFinite(endMinute) &&
     normalizedMinute >= startMinute &&
-    normalizedMinute <= endMinute
+    normalizedMinute < endMinute
   ) {
     return 0;
   }
@@ -523,6 +523,106 @@ function sheetContainsMinute(row, minute, graceMinutes = 5) {
     normalizedMinute >= startMinute - graceMinutes &&
     normalizedMinute <= endMinute + graceMinutes
   );
+}
+
+function sheetStrictlyContainsMinute(row, minute) {
+  const startMinute = Number(row.start_minute);
+  let endMinute = Number(row.end_minute);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) {
+    return true;
+  }
+  if (endMinute < startMinute) endMinute += 24 * 60;
+  const normalizedMinute = normalizeMinuteForSheet(row, minute);
+  return normalizedMinute >= startMinute && normalizedMinute < endMinute;
+}
+
+function sheetInterval(row) {
+  const startMinute = Number(row.start_minute);
+  let endMinute = Number(row.end_minute);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) {
+    return null;
+  }
+  if (endMinute < startMinute) endMinute += 24 * 60;
+  return { startMinute, endMinute };
+}
+
+function normalizeMinuteForWindow(window, minute) {
+  if (window.endMinute > 24 * 60 && minute < window.startMinute) {
+    return minute + 24 * 60;
+  }
+  return minute;
+}
+
+function accountWindowsFromSheets(rows, gapMinutes = 0) {
+  const intervals = rows
+    .map((row) => ({ row, interval: sheetInterval(row) }))
+    .filter((item) => item.interval)
+    .sort(
+      (left, right) =>
+        left.interval.startMinute - right.interval.startMinute ||
+        Number(left.row.id || 0) - Number(right.row.id || 0)
+    );
+
+  const windows = [];
+  for (const item of intervals) {
+    const { row, interval } = item;
+    const current = windows[windows.length - 1];
+    if (!current || interval.startMinute > current.endMinute + gapMinutes) {
+      windows.push({
+        startMinute: interval.startMinute,
+        endMinute: interval.endMinute,
+        rows: [row],
+      });
+      continue;
+    }
+    current.endMinute = Math.max(current.endMinute, interval.endMinute);
+    current.rows.push(row);
+  }
+  return windows;
+}
+
+function windowContainsMinute(window, minute, graceMinutes = 0) {
+  const normalizedMinute = normalizeMinuteForWindow(window, minute);
+  return (
+    normalizedMinute >= window.startMinute - graceMinutes &&
+    normalizedMinute <= window.endMinute + graceMinutes
+  );
+}
+
+function windowDistance(window, minute) {
+  const normalizedMinute = normalizeMinuteForWindow(window, minute);
+  if (normalizedMinute >= window.startMinute && normalizedMinute <= window.endMinute) {
+    return 0;
+  }
+  return Math.min(
+    Math.abs(normalizedMinute - window.startMinute),
+    Math.abs(normalizedMinute - window.endMinute)
+  );
+}
+
+function selectSheetForMaterialUpload(candidates, uploadMinute) {
+  const windows = accountWindowsFromSheets(candidates);
+  const matchedWindow =
+    windows.find((window) => windowContainsMinute(window, uploadMinute)) ||
+    [...windows].sort(
+      (left, right) =>
+        windowDistance(left, uploadMinute) - windowDistance(right, uploadMinute) ||
+        left.startMinute - right.startMinute
+    )[0];
+
+  const rows = matchedWindow?.rows?.length ? matchedWindow.rows : candidates;
+  const matched = [...rows].sort((left, right) => {
+    const leftInside = sheetStrictlyContainsMinute(left, uploadMinute) ? 0 : 1;
+    const rightInside = sheetStrictlyContainsMinute(right, uploadMinute) ? 0 : 1;
+    return (
+      leftInside - rightInside ||
+      sheetTimeScore(left, uploadMinute) - sheetTimeScore(right, uploadMinute) ||
+      Number(left.start_minute || 0) - Number(right.start_minute || 0) ||
+      Number(left.id || 0) - Number(right.id || 0)
+    );
+  })[0];
+
+  return { matched, matchedWindow };
 }
 
 function formatMinuteLabel(value) {
@@ -904,21 +1004,16 @@ function createQianchuanMaterialService({
     }
 
     const uploadMinute = uploadMinuteInShanghai(capturedAt, current);
-    const [matched] = [...candidates].sort((left, right) => {
-      const leftScore = sheetTimeScore(left, uploadMinute);
-      const rightScore = sheetTimeScore(right, uploadMinute);
-      return (
-        leftScore - rightScore ||
-        Number(left.start_minute || 0) - Number(right.start_minute || 0) ||
-        Number(left.id || 0) - Number(right.id || 0)
-      );
-    });
-    if (!sheetContainsMinute(matched, uploadMinute)) {
+    const { matched, matchedWindow } = selectSheetForMaterialUpload(
+      candidates,
+      uploadMinute
+    );
+    if (matchedWindow && !windowContainsMinute(matchedWindow, uploadMinute, 5)) {
       throw materialError(
         [
-          "素材采集时间不在匹配排班时段内，已拒绝入库",
+          "素材采集时间不在账号开播时段内，已拒绝入库",
           `${matched.room_name || ""} / ${matched.account_name || ""}`,
-          `${formatMinuteLabel(matched.start_minute)}-${formatMinuteLabel(matched.end_minute)}`,
+          `${formatMinuteLabel(matchedWindow.startMinute)}-${formatMinuteLabel(matchedWindow.endMinute)}`,
           `采集时间 ${formatMinuteLabel(uploadMinute)}`,
         ]
           .filter(Boolean)

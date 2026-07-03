@@ -15,7 +15,11 @@ const {
 } = require("../src/routes/qianchuan-materials");
 const { createApp } = require("../src/app");
 
-function createMemoryRepository({ sheetOverrides = {}, linkOverrides = {} } = {}) {
+function createMemoryRepository({
+  sheetOverrides = {},
+  extraSheets = [],
+  linkOverrides = {},
+} = {}) {
   const sheet = {
     id: 7,
     live_data_sheet_id: 17,
@@ -28,6 +32,7 @@ function createMemoryRepository({ sheetOverrides = {}, linkOverrides = {} } = {}
     end_minute: null,
     ...sheetOverrides,
   };
+  const sheets = [sheet, ...extraSheets];
   let nextTaskId = 1;
   let nextBatchId = 1;
   let nextItemId = 1;
@@ -52,22 +57,20 @@ function createMemoryRepository({ sheetOverrides = {}, linkOverrides = {} } = {}
     items,
 
     async getQianchuanSheet(id) {
-      return Number(id) === sheet.id ? sheet : null;
+      return sheets.find((entry) => Number(entry.id) === Number(id)) || null;
     },
 
     async listCaptureTasksByBusinessDate(businessDate) {
       if (String(businessDate) !== sheet.business_date) return [];
       const latestBatch = batches[batches.length - 1] || null;
-      return [
-        {
-          ...sheet,
-          qianchuan_url: links[0].qianchuan_url,
-          latest_batch_id: latestBatch?.id || null,
-          latest_captured_at: latestBatch?.created_at || null,
-          latest_summary: latestBatch?.summary || {},
-          latest_total_items: latestBatch?.total_items || 0,
-        },
-      ];
+      return sheets.map((entry) => ({
+        ...entry,
+        qianchuan_url: links[0].qianchuan_url,
+        latest_batch_id: latestBatch?.id || null,
+        latest_captured_at: latestBatch?.created_at || null,
+        latest_summary: latestBatch?.summary || {},
+        latest_total_items: latestBatch?.total_items || 0,
+      }));
     },
 
     async getMaterialLink({ roomName, accountName }) {
@@ -519,6 +522,76 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(assets.videoAssets[0].latest.materialId, "7644889236895678498");
 });
 
+test("素材自动入库按账号开播窗口匹配，不按单个主播块拒绝", async () => {
+  const repository = createMemoryRepository({
+    sheetOverrides: {
+      id: 7,
+      business_date: "2026-07-03",
+      room_name: "水泵直播间",
+      host_name: "kimi",
+      account_name: "大号",
+      start_minute: 960,
+      end_minute: 1200,
+    },
+    extraSheets: [
+      {
+        id: 8,
+        live_data_sheet_id: 18,
+        business_date: "2026-07-03",
+        room_name: "水泵直播间",
+        host_name: "titi",
+        account_name: "大号",
+        operator_name: "陈欣怡",
+        start_minute: 1200,
+        end_minute: 1440,
+      },
+    ],
+    linkOverrides: {
+      room_name: "水泵直播间",
+      account_name: "大号",
+      qianchuan_url:
+        "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1867622314843737",
+    },
+  });
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-07-03T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    source: "extension",
+    tabType: "video",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    pageUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1867622314843737",
+    capturedAt: "2026-07-03T15:06:00.000Z",
+    rawPayload: {
+      pageScope: "all_pages",
+      collectionMode: "all_pages_natural_order",
+      sortBy: "current_table_order",
+      capturedAt: "2026-07-03T15:06:00.000Z",
+    },
+    records: [
+      {
+        title: "看哈这水压！",
+        materialId: "7644889236895678498",
+        rawCells: ["看哈这水压！", "审核通过", "1,000"],
+        impressions: "1,000",
+        clicks: "50",
+        orders: "1",
+        revenue: "399.00",
+        spend: "100.00",
+      },
+    ],
+  });
+
+  assert.equal(repository.batches.length, 1);
+  assert.equal(repository.batches[0].qianchuan_data_sheet_id, 8);
+  assert.equal(repository.batches[0].host_name, "titi");
+  assert.equal(repository.items[0].material_id, "7644889236895678498");
+});
+
 test("素材入库拒绝 visible_text 兜底和旧插件 DOM payload", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
@@ -741,7 +814,7 @@ test("素材数据当前累计按本场首条抓取做 baseline 扣减", async (
   assert.equal(assets.summary.videoRevenue, 180);
 });
 
-test("素材自动入库会拒绝超出排班时段的采集批次", async () => {
+test("素材自动入库会拒绝超出账号开播时段的采集批次", async () => {
   const repository = createMemoryRepository({
     sheetOverrides: {
       business_date: "2026-07-02",
@@ -774,7 +847,7 @@ test("素材自动入库会拒绝超出排班时段的采集批次", async () =>
           },
         ],
       }),
-    /素材采集时间不在匹配排班时段内/
+    /素材采集时间不在账号开播时段内/
   );
   assert.equal(repository.batches.length, 0);
 
