@@ -493,8 +493,8 @@ function captureShareBucketKey(item) {
   return String(Math.round(time / bucketMs) * bucketMs);
 }
 
-function applyAssetPoolShares(assets) {
-  const latestTotals = assets.reduce(
+function applyAssetPoolShares(assets, poolAssets = assets) {
+  const latestTotals = poolAssets.reduce(
     (totals, asset) => ({
       revenue: totals.revenue + (Number(asset.latest?.revenue) || 0),
       spend: totals.spend + (Number(asset.latest?.spend) || 0),
@@ -503,7 +503,7 @@ function applyAssetPoolShares(assets) {
   );
   const intervalTotalsByBucket = new Map();
 
-  for (const asset of assets) {
+  for (const asset of poolAssets) {
     for (const item of asset.history || []) {
       const key = captureShareBucketKey(item);
       const current = intervalTotalsByBucket.get(key) || {
@@ -804,7 +804,16 @@ function createQianchuanMaterialService({
       const result = await repository.listByScope(scope);
       const batches = result.batches.map(serializeBatch);
       const items = result.items.map(serializeItem);
-      const assets = applyAssetPoolShares(buildAssetRows(items));
+      const assetRows = buildAssetRows(items);
+      let sharePoolRows = assetRows;
+      if (scope.tabType !== "all") {
+        const poolResult = await repository.listByScope({
+          ...scope,
+          tabType: "all",
+        });
+        sharePoolRows = buildAssetRows(poolResult.items.map(serializeItem));
+      }
+      const assets = applyAssetPoolShares(assetRows, sharePoolRows);
       return {
         scope,
         summary: buildScopeSummary(assets),

@@ -262,7 +262,7 @@ export function QianchuanMaterialsView() {
               素材数据
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              按直播间、账号、直播间画面和视频素材拆分复盘。整体模式下会把同一抓取时间的直播间画面与视频素材合并成一个经营时间点。
+              按直播间、账号、直播间画面和视频素材拆分复盘。整体模式下会把同一抓取时间的直播间画面与视频素材合并成一个经营时间点；占比字段以同范围直播间画面与视频素材组成的资产池为分母。
             </p>
           </div>
 
@@ -450,7 +450,7 @@ export function QianchuanMaterialsView() {
         {(tabType === "all" || tabType === "live_room") && (
           <AssetTable
             title="直播间画面表现"
-            description="父行是当前累计；展开后查看每 30 分钟区间数据。"
+            description="父行是当前累计；占比按同范围直播间画面+视频素材资产池计算；展开后查看每 30 分钟区间数据。"
             assets={analysis.liveRoomAssets}
             emptyText="当前范围还没有直播间画面数据。"
             onOpen={openAssetDetail}
@@ -460,7 +460,7 @@ export function QianchuanMaterialsView() {
         {(tabType === "all" || tabType === "video") && (
           <AssetTable
             title="素材表现"
-            description="父行是当前累计；展开后查看每 30 分钟区间数据。"
+            description="父行是当前累计；占比按同范围直播间画面+视频素材资产池计算；展开后查看每 30 分钟区间数据。"
             assets={analysis.videoAssets}
             emptyText="当前范围还没有视频素材数据。"
             onOpen={openAssetDetail}

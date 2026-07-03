@@ -642,6 +642,26 @@ test("素材占比按直播间画面和视频素材的当前资产池重算", as
   assert.equal(liveRoomAsset.history[1].interval.spendShare, 50);
   assert.equal(videoAsset.history[1].interval.revenueShare, 66.6667);
   assert.equal(videoAsset.history[1].interval.spendShare, 50);
+
+  const liveRoomOnly = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+    tabType: "live_room",
+  });
+  const videoOnly = await service.listAssets({
+    fromDate: "2026-06-29",
+    toDate: "2026-06-29",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+    tabType: "video",
+  });
+
+  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.revenueShare, 57.1429);
+  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.spendShare, 62.5);
+  assert.equal(videoOnly.videoAssets[0].latest.revenueShare, 42.8571);
+  assert.equal(videoOnly.videoAssets[0].latest.spendShare, 37.5);
 });
 
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
