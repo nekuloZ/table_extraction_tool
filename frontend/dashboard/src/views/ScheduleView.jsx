@@ -31,6 +31,7 @@ import {
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
+  const [shareDate, setShareDate] = useState(selectedDate);
   const {
     rooms,
     streamers,
@@ -427,7 +428,7 @@ export function ScheduleView() {
     setSharingSchedule(true);
     setShareFeedback(null);
     const payload = {
-      date: selectedDate,
+      date: shareDate,
       roomName: activeRoom,
       target: { chatId },
     };
@@ -486,6 +487,10 @@ export function ScheduleView() {
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
   }, [handleKeyDown]);
+
+  useEffect(() => {
+    setShareDate(selectedDate);
+  }, [selectedDate]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -577,6 +582,16 @@ export function ScheduleView() {
             >
               飞书群
             </Button>
+            <label className="flex h-10 items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3">
+              <span className="text-xs font-medium text-ed-muted">发送日期</span>
+              <input
+                type="date"
+                value={shareDate}
+                onChange={(e) => setShareDate(e.target.value)}
+                className="bg-transparent text-sm text-ed-ink outline-none"
+                aria-label="选择发送排班日期"
+              />
+            </label>
             <Button
               variant="secondary"
               onClick={handleShareDaySchedule}
@@ -742,7 +757,7 @@ export function ScheduleView() {
                   {activeRoom || "当前直播间"}飞书群
                 </h2>
                 <p className="mt-1 text-sm text-ed-muted">
-                  每个直播间单独配置一个群 ID；手动发送时只会发送当前直播间当天排班。
+                  每个直播间单独配置一个群 ID；手动发送时只会发送当前直播间所选日期排班。
                 </p>
               </div>
               <button

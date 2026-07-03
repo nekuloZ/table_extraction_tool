@@ -175,6 +175,10 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
 
 test("排班页支持发送所选日期当天排班到飞书", () => {
   assert.match(view, /发送当前直播间/);
+  assert.match(view, /shareDate/);
+  assert.match(view, /setShareDate/);
+  assert.match(view, /发送日期/);
+  assert.match(view, /选择发送排班日期/);
   assert.match(view, /飞书群/);
   assert.match(view, /当前直播间.*飞书群/);
   assert.match(view, /larkChatId/);
@@ -182,6 +186,7 @@ test("排班页支持发送所选日期当天排班到飞书", () => {
   assert.match(view, /sharingSchedule/);
   assert.match(view, /shareFeedback/);
   assert.match(view, /roomName: activeRoom/);
+  assert.match(view, /date: shareDate/);
   assert.match(view, /target: \{ chatId \}/);
   assert.match(view, /\/api\/schedules\/share-day/);
   assert.match(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
