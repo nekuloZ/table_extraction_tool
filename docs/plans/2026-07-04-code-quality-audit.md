@@ -21,6 +21,7 @@ tags:
 - `QianchuanMaterialsView.jsx` 只保留请求、状态和 UI 组合，继续复用原有展示行为。
 - `test/qianchuan-materials-frontend-contract.test.js` 改为验证页面依赖工具模块，并新增纯函数聚合测试。
 - 新增 `src/services/qianchuan-material-analytics.js`，集中承载素材累计扣减、资产池占比、趋势汇总和范围汇总。
+- 新增 `src/services/qianchuan-material-window.js`，集中承载素材入库上传时间、账号开播窗口、跨日窗口和宽限边界匹配。
 - 新增 `src/services/schedule-formatters.js` 与 `src/services/schedule-share.js`，把排班展示格式和飞书分享卡片从服务主体拆出。
 - 新增 `src/db/repositories/transaction.js`，统一 repository 事务提交、失败回滚和连接释放。
 - `qianchuan-material-repository.js` 复用共享事务 helper，并为素材批次范围查询补充复合索引。
@@ -40,7 +41,7 @@ tags:
 验证证据：
 
 - `node --test test/qianchuan-materials-frontend-contract.test.js`：8/8 通过。
-- `node --test test/qianchuan-materials.test.js`：20/20 通过。
+- `node --test test/qianchuan-material-window.test.js test/qianchuan-materials.test.js test/qianchuan-material-repository.test.js`：28/28 通过。
 - `node --test test/schedule-service.test.js test/schedules-route.test.js`：26/26 通过。
 - `node --test test/schedule-repository.test.js`：2/2 通过。
 - `node --test test/db-shape.test.js test/qianchuan-material-repository.test.js test/schedule-repository.test.js`：7/7 通过。
@@ -57,7 +58,7 @@ tags:
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：276/276 通过。
+- `npm test`：284/284 通过。
 
 ## 模块审查记录
 
@@ -106,17 +107,19 @@ tags:
 
 - `src/services/qianchuan-material-service.js`
 - `src/services/qianchuan-material-analytics.js`
+- `src/services/qianchuan-material-window.js`
+- `test/qianchuan-material-window.test.js`
 - `test/qianchuan-materials.test.js`
 
 审查结果：
 
-- 单一职责：已改善。服务层保留上下文匹配、任务兼容、repository 编排和输入校验；素材累计扣减、资产池占比、趋势点和范围汇总移入 analytics 模块。
+- 单一职责：已改善。服务层保留上下文匹配、任务兼容、repository 编排和输入校验；素材累计扣减、资产池占比、趋势点和范围汇总移入 analytics 模块；上传时间与账号开播窗口匹配移入 window 模块。
 - 幂等性：本轮不改变入库写入语义；分析函数按输入 history / batches 纯计算，重复读取不会写状态。
-- 低耦合高内聚：数据口径集中到 `qianchuan-material-analytics.js`，服务层只依赖 `applyAssetPoolShares`、`buildAssetRows`、`buildScopeSummary`、`buildTrendPoints` 四个入口。
-- 失败隔离：素材分析口径可以独立测试；插件上传、任务领取和数据库保存仍在服务层，避免一个公式调整牵动入库流程。
-- 演进友好：后续调整 baseline、半小时累计扣减、直播间画面/视频素材占比时，优先改 analytics 模块和对应测试。
-- 可读性：`qianchuan-material-service.js` 从约 1290 行降到约 984 行，素材分析逻辑从服务主体中移出。
-- 健壮性：新增测试覆盖累计抓取转增量、资产池占比、范围汇总和趋势汇总；既有测试继续覆盖回退、倒退累计、AIGC 标签、插件上传等路径。
+- 低耦合高内聚：数据口径集中到 `qianchuan-material-analytics.js`，账号窗口规则集中到 `qianchuan-material-window.js`，服务层通过少量显式入口调用。
+- 失败隔离：素材分析口径和时间窗口匹配都可以独立测试；插件上传、任务领取和数据库保存仍在服务层，避免一个公式或窗口边界调整牵动入库流程。
+- 演进友好：后续调整 baseline、半小时累计扣减、直播间画面/视频素材占比时，优先改 analytics；后续调整跨日、连续账号窗口和宽限时间时，优先改 window。
+- 可读性：`qianchuan-material-service.js` 从约 1290 行降到 762 行，素材分析和账号窗口匹配都从服务主体中移出。
+- 健壮性：新增测试覆盖累计抓取转增量、资产池占比、范围汇总、趋势汇总、上海时区换算、连续账号窗口、跨日窗口、宽限边界和时间标签格式；既有测试继续覆盖回退、倒退累计、AIGC 标签、插件上传等路径。
 - 性能：本次只做职责拆分，算法复杂度不变；后续再按真实素材规模评估批量聚合成本。
 
 ### 排班仓库
