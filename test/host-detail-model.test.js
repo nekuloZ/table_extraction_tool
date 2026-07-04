@@ -85,6 +85,38 @@ test("主播详情有效汇总排除异常后重新计算派生指标", async ()
   assert.equal(summary.averageOrderValue, 200);
 });
 
+test("主播详情有效汇总不排除低消耗高 ROI 的正常记录", async () => {
+  const { buildHostSummary, buildHostDetailRows } = await import(modelUrl);
+
+  const [row] = buildHostDetailRows([
+    {
+      id: "low-spend-high-roi",
+      businessDate: "2026-06-30",
+      roomName: "吹风机直播间",
+      hostName: "妮妮",
+      accountName: "大号",
+      startMinute: 780,
+      endMinute: 900,
+      status: "completed",
+      metrics: {
+        liveRevenue: { value: 3924 },
+        netRevenue: { value: 3878 },
+        qianchuanSpend: { value: 0.29 },
+        paymentRoi: { value: 13531.03 },
+        netRevenueRoi: { value: 13372.41 },
+      },
+    },
+  ]);
+
+  assert.equal(row.isAnomaly, false);
+  assert.equal(row.anomalyReasonsText, "—");
+
+  const summary = buildHostSummary([row]);
+  assert.equal(summary.includedCount, 1);
+  assert.equal(summary.excludedCount, 0);
+  assert.equal(summary.gmv, 3924);
+});
+
 test("主播详情账号汇总按大小号排序并分别计算", async () => {
   const { buildHostAccountSummaries } = await import(modelUrl);
 

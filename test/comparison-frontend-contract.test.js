@@ -79,7 +79,7 @@ test("数据对比页使用相同的 activeMetrics 回退链", async () => {
   assert.equal(result.netRevenue.value, 1664);
 });
 
-test("主播异常规则识别低消耗导致的 ROI 失真", async () => {
+test("主播异常规则不再把低消耗高 ROI 当异常", async () => {
   const anomalyRules = await import(
     pathToFileURL(path.join(srcDir, "anomalyRules.js")).href
   );
@@ -96,8 +96,8 @@ test("主播异常规则识别低消耗导致的 ROI 失真", async () => {
     netRevenueRoi: 13372.41,
   });
 
-  assert.equal(row.isAnomaly, true);
-  assert.match(row.anomalyReasonsText, /低消耗 ROI 失真/);
+  assert.equal(row.isAnomaly, false);
+  assert.equal(row.anomalyReasonsText, "—");
 });
 
 test("数据对比页包含合计卡片", () => {
@@ -357,9 +357,9 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(anomalyRulesSource, /退款率偏高/);
   assert.match(anomalyRulesSource, /支付 ROI < 1/);
   assert.match(anomalyRulesSource, /有消耗无成交/);
-  assert.match(anomalyRulesSource, /LOW_SPEND_ROI_MAX_SPEND = 10/);
-  assert.match(anomalyRulesSource, /EXTREME_ROI_THRESHOLD = 100/);
-  assert.match(anomalyRulesSource, /低消耗 ROI 失真/);
+  assert.doesNotMatch(anomalyRulesSource, /LOW_SPEND_ROI_MAX_SPEND/);
+  assert.doesNotMatch(anomalyRulesSource, /EXTREME_ROI_THRESHOLD/);
+  assert.doesNotMatch(anomalyRulesSource, /低消耗 ROI 失真/);
   assert.doesNotMatch(hostDetailSource, /状态未确认/);
   assert.doesNotMatch(hostDetailSource, /净成交高于支付/);
   assert.doesNotMatch(hostDetailSource, /退款高于支付/);

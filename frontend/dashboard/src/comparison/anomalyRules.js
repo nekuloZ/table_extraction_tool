@@ -5,9 +5,6 @@ const NORMAL_MISSING_NET_REVENUE_SESSIONS = new Set([
   "2026/6/1|大号|杨永泰|17:00 - 19:00",
 ]);
 
-const LOW_SPEND_ROI_MAX_SPEND = 10;
-const EXTREME_ROI_THRESHOLD = 100;
-
 export function finiteNumber(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
@@ -74,16 +71,6 @@ export function buildAnomalyReasons(row) {
   }
   if (spend !== null && spend > 0 && gmv !== null && gmv === 0) {
     reasons.push("有消耗无成交");
-  }
-  if (
-    spend !== null &&
-    spend > 0 &&
-    spend < LOW_SPEND_ROI_MAX_SPEND &&
-    [paymentRoi, netRevenueRoi].some(
-      (roi) => roi !== null && roi >= EXTREME_ROI_THRESHOLD
-    )
-  ) {
-    reasons.push("低消耗 ROI 失真");
   }
 
   return reasons;
