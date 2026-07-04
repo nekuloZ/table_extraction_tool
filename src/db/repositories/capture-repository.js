@@ -1,19 +1,6 @@
-function createCaptureRepository(pool) {
-  async function withTransaction(callback) {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const result = await callback(client);
-      await client.query("COMMIT");
-      return result;
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
+const { withTransaction } = require("./transaction");
 
+function createCaptureRepository(pool) {
   return {
     async listExecutors() {
       const result = await pool.query(
@@ -191,7 +178,7 @@ function createCaptureRepository(pool) {
     },
 
     async claimNextTask(executorId) {
-      return withTransaction(async (client) => {
+      return withTransaction(pool, async (client) => {
         const result = await client.query(
           `
             SELECT task.*

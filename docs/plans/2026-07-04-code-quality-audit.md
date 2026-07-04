@@ -24,6 +24,7 @@ tags:
 - 新增 `src/services/schedule-formatters.js` 与 `src/services/schedule-share.js`，把排班展示格式和飞书分享卡片从服务主体拆出。
 - 新增 `src/db/repositories/transaction.js`，统一 repository 事务提交、失败回滚和连接释放。
 - `qianchuan-material-repository.js` 复用共享事务 helper，并为素材批次范围查询补充复合索引。
+- `capture-repository.js` 与 `migrate.js` 复用共享事务 helper，避免各自手写 `BEGIN / COMMIT / ROLLBACK / release`。
 - 新增 `frontend/dashboard/src/schedule/lib/keyboard-shortcuts.js` 与 `useScheduleKeyboardShortcuts.js`，把排班全局快捷键规则从页面组件中拆出。
 - 新增 `frontend/dashboard/src/schedule/lib/timeline-interactions.js`，把时间轴拖拽、resize、创建和框选预览计算从 `TimelineGrid.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/schedule/lib/timeline-rendering.js`，把时间轴展示段、粘贴预览段和 guide label 组装从 `TimelineGrid.jsx` 中拆出。
@@ -38,6 +39,7 @@ tags:
 - `node --test test/schedule-service.test.js test/schedules-route.test.js`：26/26 通过。
 - `node --test test/schedule-repository.test.js`：2/2 通过。
 - `node --test test/db-shape.test.js test/qianchuan-material-repository.test.js test/schedule-repository.test.js`：7/7 通过。
+- `node --test test/migrate.test.js test/capture-repository.test.js test/db-shape.test.js test/schedule-repository.test.js test/qianchuan-material-repository.test.js`：11/11 通过。
 - `node --test test/schedule-keyboard.test.js test/schedule-frontend-contract.test.js`：19/19 通过。
 - `node --test test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：38/38 通过。
 - `node --test test/schedule-timeline-rendering.test.js test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：43/43 通过。
@@ -147,6 +149,28 @@ tags:
 - 可读性：移除素材仓库内嵌事务 helper，减少重复的 `connect / BEGIN / COMMIT / ROLLBACK / release`。
 - 健壮性：新增测试覆盖批次和多条素材明细一起提交、明细失败整体回滚。
 - 性能：新增 `qianchuan_material_batches_scope_idx`，支撑素材页按 `business_date / room_name / account_name / tab_type` 查询批次范围。
+
+### 数据库事务与迁移入口
+
+涉及文件：
+
+- `src/db/migrate.js`
+- `src/db/repositories/capture-repository.js`
+- `src/db/repositories/transaction.js`
+- `test/migrate.test.js`
+- `test/capture-repository.test.js`
+- `test/db-shape.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`capture-repository.js` 和 `migrate.js` 不再各自维护事务生命周期，事务开始、提交、回滚和连接释放集中到 `withTransaction`。
+- 幂等性：`claimNextTask` 没有可领取任务时仍会正常提交并释放连接；静态测试防止仓库重新引入手写事务样板。
+- 低耦合高内聚：数据库事务失败处理收敛到一个 helper；仓库只表达 SQL 持久化动作，迁移入口只表达“按顺序执行 MIGRATIONS”。
+- 失败隔离：业务 SQL 失败且 rollback 也失败时，优先抛出原始错误，并把 rollback 失败挂到 `rollbackError`，避免真正故障被二次错误遮住。
+- 演进友好：后续仓库或迁移入口需要事务时直接复用 `withTransaction`，不用重复写连接释放和异常处理。
+- 可读性：`capture-repository.js` 删除本地事务 helper，`migrate.js` 从显式 try/catch 样板收缩为一层事务回调。
+- 健壮性：新增测试覆盖采集任务空领取、领取失败回滚失败、迁移失败回滚失败，以及静态约束 repository/migrate 不直接手写事务。
+- 性能：事务数量不变，不新增数据库往返；只是统一错误和连接释放路径。
 
 ### 排班前端页面快捷键
 
@@ -280,16 +304,16 @@ tags:
 
 按当前体量和业务风险优先级：
 
-1. `src/db/migrations.js` 与 repositories：迁移文件增长较快，需检查 schema 演进、索引策略和仓库职责边界。
-2. `frontend/dashboard/src/views/StreamerDetailView.jsx` / `frontend/dashboard/src/comparison/views/HostDetailView.jsx`：主播详情页复用数据对比组件，需继续检查数据口径与展示边界。
-3. `frontend/dashboard/src/views/LiveDataView.jsx` 与数据单详情组件：上传、确认、未开播和校正流程较长，需检查页面状态和业务动作是否还能继续拆分。
+1. `frontend/dashboard/src/views/StreamerDetailView.jsx` / `frontend/dashboard/src/comparison/views/HostDetailView.jsx`：主播详情页复用数据对比组件，需继续检查数据口径与展示边界。
+2. `frontend/dashboard/src/views/LiveDataView.jsx` 与数据单详情组件：上传、确认、未开播和校正流程较长，需检查页面状态和业务动作是否还能继续拆分。
+3. `src/db/migrations.js`：迁移文件仍偏大，后续整体整理时评估是否按 schema 域拆分为可命名分组或目录化迁移。
 4. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续从 `src/db/migrations.js` 与 repositories 开始，检查 schema 演进和仓库职责边界：
+继续从主播详情复用边界开始，检查 `StreamerDetailView.jsx` 和 `HostDetailView.jsx`：
 
-- 迁移创建是否幂等，重复执行不会破坏现有数据。
-- 索引是否按实际查询路径组织，避免迁移文件无限堆叠而没人知道用途。
-- repository 是否仍只负责 SQL 持久化，业务口径是否有下沉风险。
-- 失败回滚和连接释放是否统一，是否还有未复用 `withTransaction` 的写入路径。
+- 主播详情页是否只负责路由、筛选和主播切换，不夹带数据对比口径。
+- `HostDetailView.jsx` 是否同时承担汇总计算、表格列定义和 UI 渲染，是否需要继续拆纯函数。
+- 直播天数/场数/时长、异常排除和账号汇总是否有独立测试锁口径。
+- 复用数据对比组件时，是否会让主播管理的需求污染数据对比页面。

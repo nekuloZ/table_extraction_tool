@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
 const {
@@ -78,6 +80,29 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /idempotency_key TEXT UNIQUE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_artifacts/i);
   assert.match(sql, /executor_capture_task_id BIGINT/i);
+});
+
+test("数据库事务入口统一复用 withTransaction", () => {
+  const repositoriesDir = path.join(__dirname, "..", "src", "db", "repositories");
+  const repositoryFiles = fs
+    .readdirSync(repositoriesDir)
+    .filter((name) => name.endsWith(".js") && name !== "transaction.js");
+
+  for (const fileName of repositoryFiles) {
+    const source = fs.readFileSync(path.join(repositoriesDir, fileName), "utf8");
+    assert.doesNotMatch(source, /pool\.connect\(/, `${fileName} 不应直接取连接`);
+    assert.doesNotMatch(source, /query\(["'`]BEGIN["'`]\)/, `${fileName} 不应手写 BEGIN`);
+    assert.doesNotMatch(source, /query\(["'`]ROLLBACK["'`]\)/, `${fileName} 不应手写 ROLLBACK`);
+  }
+
+  const migrateSource = fs.readFileSync(
+    path.join(__dirname, "..", "src", "db", "migrate.js"),
+    "utf8"
+  );
+  assert.match(migrateSource, /withTransaction/);
+  assert.doesNotMatch(migrateSource, /pool\.connect\(/);
+  assert.doesNotMatch(migrateSource, /query\(["'`]BEGIN["'`]\)/);
+  assert.doesNotMatch(migrateSource, /query\(["'`]ROLLBACK["'`]\)/);
 });
 
 test("仓库按同一天和递增 id 查询紧邻上一条", async () => {
