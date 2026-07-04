@@ -35,7 +35,6 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   DETAIL_GRANULARITY_OPTIONS,
-  EMPTY_ANALYSIS,
   METRIC_OPTIONS,
   TAB_OPTIONS,
   TREND_GRANULARITY_OPTIONS,
@@ -48,8 +47,8 @@ import {
   formatNumber,
   formatRatio,
   summarizeAssets,
-  uniqueText,
 } from "@/qianchuan-data/lib/materials";
+import { useQianchuanMaterialsAnalysis } from "@/qianchuan-data/hooks/useMaterialsAnalysis";
 
 export function QianchuanMaterialsView() {
   const navigate = useNavigate();
@@ -58,70 +57,23 @@ export function QianchuanMaterialsView() {
     () => resolveDateRange(dateParams),
     [dateParams]
   );
-  const [selectedRoom, setSelectedRoom] = useState("");
-  const [selectedAccount, setSelectedAccount] = useState("");
   const [tabType, setTabType] = useState("all");
   const [trendGranularity, setTrendGranularity] = useState("30m");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
-  const [optionAssets, setOptionAssets] = useState([]);
-  const [analysis, setAnalysis] = useState(EMPTY_ANALYSIS);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const loadAnalysis = useCallback(async () => {
-    const params = new URLSearchParams({
-      fromDate,
-      toDate,
-      tabType,
-    });
-    if (selectedRoom) params.set("roomName", selectedRoom);
-    if (selectedAccount) params.set("accountName", selectedAccount);
-
-    const optionParams = new URLSearchParams({
-      fromDate,
-      toDate,
-      tabType: "all",
-    });
-    const [result, optionResult] = await Promise.all([
-      api.get(`/api/qianchuan-materials/assets?${params}`),
-      api.get(`/api/qianchuan-materials/assets?${optionParams}`),
-    ]);
-    setAnalysis(result.data || EMPTY_ANALYSIS);
-    setOptionAssets(optionResult.data?.assets || []);
-  }, [fromDate, toDate, selectedRoom, selectedAccount, tabType]);
-
-  const refresh = useCallback(async ({ silent = false } = {}) => {
-    setLoading(true);
-    setError("");
-    try {
-      await loadAnalysis();
-      if (!silent) setNotice("素材数据已刷新。");
-    } catch (err) {
-      setError(err.message || "加载素材数据失败");
-      setAnalysis(EMPTY_ANALYSIS);
-      setOptionAssets([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [loadAnalysis]);
-
-  useEffect(() => {
-    refresh({ silent: true });
-  }, [refresh]);
-
-  const roomOptions = useMemo(
-    () => uniqueText(optionAssets.map((asset) => asset.roomName)),
-    [optionAssets]
-  );
-
-  const accountOptions = useMemo(() => {
-    const source = optionAssets.filter(
-      (asset) => !selectedRoom || asset.roomName === selectedRoom
-    );
-    return uniqueText(source.map((item) => item.accountName));
-  }, [optionAssets, selectedRoom]);
+  const {
+    analysis,
+    loading,
+    error,
+    notice,
+    refresh,
+    roomOptions,
+    accountOptions,
+    selectedRoom,
+    setSelectedRoom,
+    selectedAccount,
+    setSelectedAccount,
+  } = useQianchuanMaterialsAnalysis({ fromDate, toDate, tabType });
 
   const accountGroups = useMemo(
     () => buildAccountGroups(analysis.assets),
@@ -161,26 +113,6 @@ export function QianchuanMaterialsView() {
       ].join(" · "),
     [selectedRoom, selectedAccount, tabType]
   );
-
-  useEffect(() => {
-    if (!roomOptions.length) {
-      if (selectedRoom) setSelectedRoom("");
-      return;
-    }
-    if (!roomOptions.includes(selectedRoom)) {
-      setSelectedRoom(roomOptions[0]);
-    }
-  }, [roomOptions, selectedRoom]);
-
-  useEffect(() => {
-    if (!accountOptions.length) {
-      if (selectedAccount) setSelectedAccount("");
-      return;
-    }
-    if (!accountOptions.includes(selectedAccount)) {
-      setSelectedAccount(accountOptions[0]);
-    }
-  }, [accountOptions, selectedAccount]);
 
   const openAssetDetail = useCallback(
     (asset) => {

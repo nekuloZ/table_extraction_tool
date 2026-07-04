@@ -53,6 +53,16 @@ const materialsTablesFile = path.join(
   "components",
   "QianchuanMaterialsTables.jsx"
 );
+const materialsAnalysisHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "hooks",
+  "useMaterialsAnalysis.js"
+);
 const qianchuanDataViewFile = path.join(
   __dirname,
   "..",
@@ -148,11 +158,17 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   const materialsChart = fs.readFileSync(materialsChartFile, "utf8");
   const materialsControls = fs.readFileSync(materialsControlsFile, "utf8");
   const materialsTables = fs.readFileSync(materialsTablesFile, "utf8");
+  const materialsAnalysisHook = fs.readFileSync(materialsAnalysisHookFile, "utf8");
 
   assert.match(view, /from "@\/qianchuan-data\/lib\/materials"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsChart"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsControls"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsTables"/);
+  assert.match(view, /from "@\/qianchuan-data\/hooks\/useMaterialsAnalysis"/);
+  assert.match(materialsAnalysisHook, /export function useQianchuanMaterialsAnalysis/);
+  assert.match(materialsAnalysisHook, /\/api\/qianchuan-materials\/assets/);
+  assert.match(materialsAnalysisHook, /setSelectedRoom\(roomOptions\[0\]\)/);
+  assert.match(materialsAnalysisHook, /setSelectedAccount\(accountOptions\[0\]\)/);
   assert.match(materialsControls, /export function FilterSelect/);
   assert.match(materialsControls, /export function SegmentedControl/);
   assert.match(materialsControls, /export function GranularitySelect/);
@@ -172,6 +188,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /selectedRoom/);
   assert.match(view, /selectedAccount/);
   assert.match(view, /tabType/);
+  assert.doesNotMatch(view, /const loadAnalysis/);
   assert.match(materialsChart, /RechartsLineChart/);
   assert.match(materialsChart, /compactAxisValue/);
   assert.match(materialsChart, /numberOrZero/);
