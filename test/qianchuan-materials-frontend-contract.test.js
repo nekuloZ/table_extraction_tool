@@ -414,6 +414,8 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.match(contentScript, /liveRoomMaterialInfo/);
   assert.match(contentScript, /collectTableFragmentRows/);
   assert.match(contentScript, /source:\s*"table_fragments"/);
+  assert.doesNotMatch(contentScript, /\.filter\(\(text\)\s*=>\s*text\s*!==\s*""\)/);
+  assert.match(contentScript, /\.filter\(\(row\)\s*=>\s*row\.cells\.some\(Boolean\)\)/);
   assert.doesNotMatch(contentScript, /collectVisibleMaterialRecords/);
   assert.doesNotMatch(contentScript, /source:\s*"visible_text"/);
   assert.match(contentScript, /generated_from_live_room/);
@@ -484,6 +486,14 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(contentScript, /千川大屏截图已上传，页面即将刷新以恢复下次采集入口/);
   assert.match(contentScript, /千川页面全屏按钮未生效/);
   assert.match(contentScript, /已停止截图/);
+  assert.match(contentScript, /formal_capture_upload_failed/);
+  assert.match(contentScript, /截图已保存本地，但上传\/归档失败/);
+  assert.match(contentScript, /screenshotSavedLocally:\s*true/);
+  assert.match(contentScript, /function isDisabledPaginationControl/);
+  assert.match(contentScript, /no_next_page_control/);
+  assert.match(contentScript, /clicked_next_but_page_number_unchanged/);
+  assert.match(contentScript, /duplicated_page_signature/);
+  assert.match(contentScript, /stopReason:\s*table\.meta\.stopReason/);
   assert.doesNotMatch(contentScript, /strategy:\s*"page-fullscreen-failed"/);
   assert.match(manifest, /"alarms"/);
   assert.match(background, /function alarmApi/);
@@ -516,6 +526,12 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /function isInternalCaptureScreenshotRequest/);
   assert.match(background, /activeCaptureExecutorJob\?\.executorInstanceId === executorInstanceId/);
   assert.match(background, /return captureScreenshotToLocal\(sender, input\)/);
+  assert.match(background, /SCREENSHOT_RETRY_DELAYS_MS/);
+  assert.match(background, /function focusTabForVisibleCapture/);
+  assert.match(background, /chrome\.windows\.get\(windowId\)/);
+  assert.match(background, /state:\s*"normal"/);
+  assert.match(background, /image readback failed/i);
+  assert.match(background, /captureVisibleTabWithRetry\(tab,/);
   assert.match(background, /function setActiveCaptureExecutorStep/);
   assert.match(
     background,

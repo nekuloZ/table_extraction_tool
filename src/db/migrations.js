@@ -569,6 +569,27 @@ const QIANCHUAN_MATERIAL_MIGRATIONS = [
       ALTER COLUMN host_name DROP NOT NULL
   `,
   `
+    ALTER TABLE qianchuan_material_batches
+      DROP CONSTRAINT IF EXISTS qianchuan_material_batches_tab_type_check
+  `,
+  `
+    ALTER TABLE qianchuan_material_batches
+      ADD CONSTRAINT qianchuan_material_batches_tab_type_check
+      CHECK (tab_type IN ('video', 'live_room', 'aigc', 'unknown'))
+  `,
+  `
+    ALTER TABLE qianchuan_material_batches
+      ADD COLUMN IF NOT EXISTS captured_at TIMESTAMPTZ
+  `,
+  `
+    ALTER TABLE qianchuan_material_batches
+      ADD COLUMN IF NOT EXISTS page_url TEXT
+  `,
+  `
+    ALTER TABLE qianchuan_material_batches
+      ADD COLUMN IF NOT EXISTS page_title TEXT
+  `,
+  `
     CREATE TABLE IF NOT EXISTS qianchuan_material_items (
       id BIGSERIAL PRIMARY KEY,
       batch_id BIGINT NOT NULL
@@ -622,9 +643,92 @@ const QIANCHUAN_MATERIAL_MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS thousand_impression_orders NUMERIC(14, 4)
   `,
   `
+    ALTER TABLE qianchuan_material_items
+      DROP CONSTRAINT IF EXISTS qianchuan_material_items_tab_type_check
+  `,
+  `
+    ALTER TABLE qianchuan_material_items
+      ADD CONSTRAINT qianchuan_material_items_tab_type_check
+      CHECK (tab_type IN ('video', 'live_room', 'aigc', 'unknown'))
+  `,
+  `
     CREATE INDEX IF NOT EXISTS qianchuan_material_items_batch_idx
     ON qianchuan_material_items (
       batch_id, spend DESC NULLS LAST, id
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_material_tab_snapshots (
+      id BIGSERIAL PRIMARY KEY,
+      batch_id BIGINT NOT NULL
+        REFERENCES qianchuan_material_batches(id) ON DELETE CASCADE,
+      tab_type TEXT NOT NULL
+        CHECK (tab_type IN ('video', 'live_room', 'aigc', 'unknown')),
+      title TEXT NOT NULL DEFAULT '',
+      total_items INTEGER NOT NULL DEFAULT 0,
+      impressions BIGINT,
+      clicks BIGINT,
+      click_rate NUMERIC(10, 4),
+      conversion_rate NUMERIC(10, 4),
+      orders INTEGER,
+      revenue NUMERIC(14, 2),
+      revenue_share NUMERIC(10, 4),
+      spend NUMERIC(14, 2),
+      spend_share NUMERIC(10, 4),
+      pay_roi NUMERIC(12, 4),
+      average_order_value NUMERIC(14, 2),
+      cost_per_order NUMERIC(14, 2),
+      thousand_impression_revenue NUMERIC(14, 2),
+      thousand_impression_orders NUMERIC(14, 4),
+      net_roi NUMERIC(12, 4),
+      one_hour_refund_rate NUMERIC(10, 4),
+      raw_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+      raw_row JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (batch_id, tab_type)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_tab_snapshots_batch_idx
+    ON qianchuan_material_tab_snapshots (
+      batch_id, tab_type, id
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_material_asset_snapshots (
+      id BIGSERIAL PRIMARY KEY,
+      batch_id BIGINT NOT NULL
+        REFERENCES qianchuan_material_batches(id) ON DELETE CASCADE,
+      tab_type TEXT NOT NULL
+        CHECK (tab_type IN ('video', 'aigc', 'unknown')),
+      asset_type TEXT NOT NULL DEFAULT 'video'
+        CHECK (asset_type IN ('video', 'aigc', 'unknown')),
+      material_id TEXT,
+      title TEXT NOT NULL DEFAULT '',
+      impressions BIGINT,
+      clicks BIGINT,
+      click_rate NUMERIC(10, 4),
+      conversion_rate NUMERIC(10, 4),
+      orders INTEGER,
+      revenue NUMERIC(14, 2),
+      revenue_share NUMERIC(10, 4),
+      spend NUMERIC(14, 2),
+      spend_share NUMERIC(10, 4),
+      pay_roi NUMERIC(12, 4),
+      average_order_value NUMERIC(14, 2),
+      cost_per_order NUMERIC(14, 2),
+      thousand_impression_revenue NUMERIC(14, 2),
+      thousand_impression_orders NUMERIC(14, 4),
+      net_roi NUMERIC(12, 4),
+      one_hour_refund_rate NUMERIC(10, 4),
+      raw_row JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_asset_snapshots_batch_idx
+    ON qianchuan_material_asset_snapshots (
+      batch_id, tab_type, spend DESC NULLS LAST, id
     )
   `,
   `

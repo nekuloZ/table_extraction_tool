@@ -49,20 +49,25 @@ function batchInput(items = [{ materialId: "video-a" }]) {
 }
 
 test("千川素材仓库批次和明细写入成功时提交事务", async () => {
+  let tabId = 10;
   let itemId = 20;
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (statement.startsWith("INSERT INTO qianchuan_material_batches")) {
       return { rows: [{ id: 11, total_items: params[11] }] };
     }
-    if (statement.startsWith("INSERT INTO qianchuan_material_items")) {
+    if (statement.startsWith("INSERT INTO qianchuan_material_tab_snapshots")) {
+      tabId += 1;
+      return { rows: [{ id: tabId, batch_id: params[0], tab_type: params[1] }] };
+    }
+    if (statement.startsWith("INSERT INTO qianchuan_material_asset_snapshots")) {
       itemId += 1;
       return {
         rows: [
           {
             id: itemId,
             batch_id: params[0],
-            material_id: params[2],
+            material_id: params[3],
           },
         ],
       };
@@ -94,7 +99,10 @@ test("千川素材仓库明细写入失败时回滚整个批次", async () => {
     if (statement.startsWith("INSERT INTO qianchuan_material_batches")) {
       return { rows: [{ id: 12 }] };
     }
-    if (statement.startsWith("INSERT INTO qianchuan_material_items")) {
+    if (statement.startsWith("INSERT INTO qianchuan_material_tab_snapshots")) {
+      return { rows: [{ id: 13, batch_id: 12, tab_type: "video" }] };
+    }
+    if (statement.startsWith("INSERT INTO qianchuan_material_asset_snapshots")) {
       itemInsertCount += 1;
       if (itemInsertCount === 2) throw new Error("item insert failed");
       return { rows: [{ id: 21, batch_id: 12, material_id: "video-a" }] };
@@ -150,10 +158,10 @@ test("千川素材仓库按任务和 tab 查询已完成批次用于幂等复用
   assert.equal(direct.id, 31);
   assert.equal(executor.id, 31);
   assert.equal(missing, null);
-  assert.match(calls[0].statement, /WHERE capture_task_id = \$1/);
-  assert.match(calls[0].statement, /AND tab_type = \$2/);
-  assert.match(calls[0].statement, /AND status = 'completed'/);
-  assert.match(calls[1].statement, /WHERE executor_capture_task_id = \$1/);
+  assert.match(calls[0].statement, /WHERE batch\.capture_task_id = \$1/);
+  assert.match(calls[0].statement, /AND snapshot\.tab_type = \$2/);
+  assert.match(calls[0].statement, /AND batch\.status = 'completed'/);
+  assert.match(calls[1].statement, /WHERE batch\.executor_capture_task_id = \$1/);
   assert.deepEqual(calls[0].params, [9, "video"]);
   assert.deepEqual(calls[1].params, [10, "live_room"]);
 });

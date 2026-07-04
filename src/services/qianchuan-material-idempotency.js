@@ -45,17 +45,29 @@ function hashFingerprint(value) {
 function buildMaterialImportFingerprint({ input = {}, context = {}, payload }) {
   const capturedAt = captureMomentFromInput(input);
   if (!capturedAt || !payload) return "";
+  const payloadIdentity = Array.isArray(payload.tabs)
+    ? {
+        tabs: payload.tabs.map((tab) => ({
+          tabType: tab.tabType || "",
+          source: tab.source || "",
+          rawRecords: tab.rawRecords || [],
+          tabSummary: tab.tabSummary || null,
+        })),
+      }
+    : {
+        tabType: payload.tabType || "",
+        source: payload.source || "",
+        rawRecords: payload.rawRecords || [],
+        tabSummary: payload.tabSummary || null,
+      };
   return hashFingerprint(
     stableStringify({
-      version: 1,
+      version: 2,
       capturedAt,
       businessDate: context.businessDate || "",
       roomName: context.roomName || "",
       accountName: context.accountName || "",
-      tabType: payload.tabType || "",
-      source: payload.source || "",
-      rawRecords: payload.rawRecords || [],
-      tabSummary: payload.tabSummary || null,
+      ...payloadIdentity,
     })
   );
 }

@@ -163,9 +163,80 @@ function normalizeMaterialImportPayload(input = {}) {
   return {
     tabType,
     source,
+    rawPayload: input.rawPayload || {},
     rawRecords,
     tabSummary,
     items,
+    summary,
+  };
+}
+
+function normalizeTabInput(input = {}, tab = {}) {
+  return {
+    ...tab,
+    source: tab.source || input.source,
+    rawPayload: {
+      ...(input.rawPayload || {}),
+      ...(tab.meta || {}),
+      ...(tab.rawPayload || {}),
+      tabType: tab.tabType,
+      tabMeta: tab.meta || {},
+      tabSummary: extractTabSummary(tab),
+    },
+  };
+}
+
+function buildOverallSummary(tabs = []) {
+  return tabs.reduce(
+    (summary, tab) => {
+      const itemSummary = tab.summary || {};
+      summary.totalTabs += 1;
+      summary.totalItems += Number(itemSummary.totalItems || 0);
+      summary.totalSpend = round(
+        Number(summary.totalSpend || 0) + Number(itemSummary.totalSpend || 0)
+      );
+      summary.totalRevenue = round(
+        Number(summary.totalRevenue || 0) +
+          Number(itemSummary.totalRevenue || 0)
+      );
+      summary.totalImpressions += Number(itemSummary.totalImpressions || 0);
+      summary.totalClicks += Number(itemSummary.totalClicks || 0);
+      summary.totalOrders += Number(itemSummary.totalOrders || 0);
+      summary.tabs[tab.tabType] = itemSummary;
+      return summary;
+    },
+    {
+      totalTabs: 0,
+      totalItems: 0,
+      totalSpend: 0,
+      totalRevenue: 0,
+      totalImpressions: 0,
+      totalClicks: 0,
+      totalOrders: 0,
+      payRoi: 0,
+      source: tabs.some((tab) => tab.summary?.source === "tab_summary")
+        ? "tab_summary"
+        : "items_summary",
+      tabs: {},
+    }
+  );
+}
+
+function normalizeMaterialImportBatch(input = {}) {
+  const normalizedTabs = payloadTabs(input)
+    .filter(hasImportableTab)
+    .map((tab) => normalizeMaterialImportPayload(normalizeTabInput(input, tab)));
+  if (!normalizedTabs.length) {
+    throw materialImportError("没有可保存的素材数据");
+  }
+  const summary = buildOverallSummary(normalizedTabs);
+  summary.payRoi =
+    Number(summary.totalSpend) > 0
+      ? round(Number(summary.totalRevenue || 0) / summary.totalSpend, 4)
+      : 0;
+  return {
+    source: normalizedTabs[0]?.source || normalizeSource(input.source),
+    tabs: normalizedTabs,
     summary,
   };
 }
@@ -175,6 +246,7 @@ module.exports = {
   extractRecords,
   extractTabSummary,
   hasImportableTab,
+  normalizeMaterialImportBatch,
   normalizeMaterialImportPayload,
   normalizeSource,
   normalizeTabType,

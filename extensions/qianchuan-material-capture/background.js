@@ -16,6 +16,8 @@ const CAPTURE_TAB_SETTLE_MS = 900;
 const HEAVY_CAPTURE_TAB_SETTLE_MS = 1800;
 const CAPTURE_EXECUTOR_GAP_MS = 1200;
 const HEAVY_CAPTURE_EXECUTOR_GAP_MS = 3200;
+const SCREENSHOT_RETRY_DELAYS_MS = [1200, 2000, 3200, 5000];
+const SCREENSHOT_FOCUS_SETTLE_MS = 600;
 const RECEIVER_MISSING_RE =
   /Receiving end does not exist|Could not establish connection|No tab with id/i;
 const CAPTURE_PAGE_PROFILES = {
@@ -966,6 +968,66 @@ function captureVisibleTab(windowId, options = { format: "png" }) {
   });
 }
 
+async function focusTabForVisibleCapture(tab, attempt = 0) {
+  if (!tab?.id) {
+    throw new Error("没有找到可截图的标签页");
+  }
+  const latestTab = await chrome.tabs.get(tab.id).catch(() => tab);
+  const windowId = latestTab?.windowId || tab.windowId;
+  if (!windowId) {
+    throw new Error("没有找到可截图的浏览器窗口");
+  }
+
+  const currentWindow = await chrome.windows.get(windowId).catch(() => null);
+  if (currentWindow?.state === "minimized") {
+    await chrome.windows
+      .update(windowId, { state: "normal", focused: true })
+      .catch(() => {});
+    await wait(SCREENSHOT_FOCUS_SETTLE_MS);
+  } else {
+    await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+  }
+
+  await chrome.tabs.update(latestTab.id || tab.id, { active: true }).catch(() => {});
+  await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+  const readyTab = await waitForTabComplete(latestTab.id || tab.id, 12 * 1000);
+  await wait(SCREENSHOT_FOCUS_SETTLE_MS + attempt * 450);
+  return readyTab?.id ? readyTab : latestTab;
+}
+
+function screenshotFailureMessage(error, retryCount) {
+  const message = error?.message || "浏览器没有返回图片数据";
+  const hint = /image readback failed/i.test(message)
+    ? "；插件已重新聚焦窗口/标签页并等待页面稳定后重试"
+    : "";
+  return `截图失败：${message}${hint}；已自动重试 ${retryCount} 次`;
+}
+
+async function captureVisibleTabWithRetry(target, options = { format: "png" }) {
+  const hasTabTarget = typeof target === "object" && target !== null;
+  let tab = hasTabTarget ? target : null;
+  let windowId = hasTabTarget ? target.windowId : target;
+  let lastError = null;
+  for (let attempt = 0; attempt <= SCREENSHOT_RETRY_DELAYS_MS.length; attempt += 1) {
+    if (attempt > 0) {
+      await wait(SCREENSHOT_RETRY_DELAYS_MS[attempt - 1]);
+    }
+    try {
+      if (tab) {
+        tab = await focusTabForVisibleCapture(tab, attempt);
+        windowId = tab.windowId || windowId;
+      } else if (windowId && chrome.windows?.update) {
+        await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+        await wait(SCREENSHOT_FOCUS_SETTLE_MS + attempt * 450);
+      }
+      return await captureVisibleTab(windowId, options);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw new Error(screenshotFailureMessage(lastError, SCREENSHOT_RETRY_DELAYS_MS.length));
+}
+
 function downloadDataUrl({ url, filename }) {
   return new Promise((resolve, reject) => {
     if (!chrome.downloads?.download) {
@@ -1043,9 +1105,9 @@ async function captureScreenshotToLocal(sender, input = {}) {
       }
     }
 
-    await wait(windowFullscreen.requested ? 600 : 800);
+    await wait(profile.id === "qianchuan_dashboard" ? 1800 : windowFullscreen.requested ? 900 : 800);
     const capturedAt = new Date();
-    const dataUrl = await captureVisibleTab(tab.windowId, { format: "png" });
+    const dataUrl = await captureVisibleTabWithRetry(tab, { format: "png" });
     const filename = [
       "qianchuan-captures",
       sanitizeFilenamePart(profile.id),

@@ -1,7 +1,6 @@
 const {
-  extractTabSummary,
   hasImportableTab,
-  normalizeMaterialImportPayload,
+  normalizeMaterialImportBatch,
   payloadTabs,
 } = require("./qianchuan-material-import");
 const {
@@ -26,10 +25,8 @@ const {
   serializeMaterialTask,
 } = require("./qianchuan-material-tasks");
 const {
-  formatMinuteLabel,
   selectSheetForMaterialUpload,
   uploadMinuteInShanghai,
-  windowContainsMinute,
 } = require("./qianchuan-material-window");
 
 function materialError(message, status = 400) {
@@ -120,6 +117,70 @@ function materialContextFromRow(row, matchedWindow = null) {
   };
 }
 
+function capturedAtFromInput(input = {}, fallback) {
+  const rawPayload = input.rawPayload || {};
+  const value =
+    input.capturedAt ||
+    input.uploadedAt ||
+    input.finishedAt ||
+    rawPayload.capturedAt ||
+    rawPayload.uploadedAt ||
+    rawPayload.finishedAt;
+  const parsed = new Date(value);
+  if (Number.isFinite(parsed.getTime())) return parsed.toISOString();
+  return fallback.toISOString();
+}
+
+function tabLabel(tabType) {
+  if (tabType === "live_room") return "直播间画面";
+  if (tabType === "aigc") return "AIGC素材";
+  if (tabType === "video") return "视频素材";
+  return "未知素材层";
+}
+
+function tabSnapshotFromPayload(payload = {}) {
+  const summary = payload.summary || {};
+  const normalizedSummary = {
+    tabType: payload.tabType,
+    title:
+      payload.tabSummary?.title ||
+      payload.tabSummary?.label ||
+      tabLabel(payload.tabType),
+    totalItems: Number(summary.totalItems || 0),
+    impressions: summary.totalImpressions ?? null,
+    clicks: summary.totalClicks ?? null,
+    orders: summary.totalOrders ?? null,
+    revenue: summary.totalRevenue ?? null,
+    spend: summary.totalSpend ?? null,
+    payRoi: summary.payRoi ?? null,
+    rawSummary: payload.tabSummary || summary,
+    rawRow: payload.tabSummary || {},
+  };
+  return {
+    ...normalizedSummary,
+    clickRate:
+      Number(normalizedSummary.impressions) > 0
+        ? Number(summary.totalClicks || 0) / Number(summary.totalImpressions) * 100
+        : null,
+    conversionRate:
+      Number(normalizedSummary.clicks) > 0
+        ? Number(summary.totalOrders || 0) / Number(summary.totalClicks) * 100
+        : null,
+  };
+}
+
+function assetSnapshotFromItem(item = {}) {
+  return {
+    ...item,
+    assetType: item.tabType === "aigc" ? "aigc" : "video",
+  };
+}
+
+function materialBatchTabType(tabs = []) {
+  if (tabs.length === 1) return tabs[0].tabType || "unknown";
+  return "unknown";
+}
+
 function createQianchuanMaterialService({
   repository,
   ensureDataSheets = async () => {},
@@ -197,19 +258,6 @@ function createQianchuanMaterialService({
       candidates,
       uploadMinute
     );
-    if (matchedWindow && !windowContainsMinute(matchedWindow, uploadMinute, 5)) {
-      throw materialError(
-        [
-          "素材采集时间不在账号开播时段内，已拒绝入库",
-          `${matched.room_name || ""} / ${matched.account_name || ""}`,
-          `${formatMinuteLabel(matchedWindow.startMinute)}-${formatMinuteLabel(matchedWindow.endMinute)}`,
-          `采集时间 ${formatMinuteLabel(uploadMinute)}`,
-        ]
-          .filter(Boolean)
-          .join("；"),
-        409
-      );
-    }
     return materialContextFromRow(matched, matchedWindow);
   }
 
@@ -235,7 +283,7 @@ function createQianchuanMaterialService({
 
   async function saveImportedMaterials(input = {}) {
     const context = await resolveImportContext(input);
-    const payload = normalizeMaterialImportPayload(input);
+    const payload = normalizeMaterialImportBatch(input);
     const importFingerprint = buildMaterialImportFingerprint({
       input,
       context,
@@ -243,16 +291,20 @@ function createQianchuanMaterialService({
     });
     const existingBatch = await findExistingImportBatch({
       input,
-      tabType: payload.tabType,
+      tabType: materialBatchTabType(payload.tabs),
       fingerprint: importFingerprint,
     });
     if (existingBatch) {
       return {
         batch: serializeBatch(existingBatch),
+        materialContext: context,
+        tabSnapshots: [],
+        assetSnapshots: [],
         items: [],
       };
     }
-    const result = await repository.createBatchWithItems({
+    const capturedAt = capturedAtFromInput(input, now());
+    const result = await repository.createBatchWithSnapshots({
       qianchuanDataSheetId: context.qianchuanDataSheetId,
       liveDataSheetId: context.liveDataSheetId,
       captureTaskId: input.captureTaskId || null,
@@ -262,23 +314,50 @@ function createQianchuanMaterialService({
       hostName: context.hostName,
       accountName: context.accountName,
       operatorName: context.operatorName,
-      tabType: payload.tabType,
+      tabType: materialBatchTabType(payload.tabs),
       source: payload.source,
       summary: payload.summary,
-      items: payload.items,
+      totalItems: payload.tabs.reduce(
+        (total, tab) => total + (tab.items || []).length,
+        0
+      ),
+      tabSnapshots: payload.tabs.map(tabSnapshotFromPayload),
+      assetSnapshots: payload.tabs.flatMap((tab) =>
+        tab.tabType === "live_room" ? [] : tab.items.map(assetSnapshotFromItem)
+      ),
+      capturedAt,
+      pageUrl: input.pageUrl || input.rawPayload?.pageUrl || null,
+      pageTitle: input.pageTitle || input.rawPayload?.pageTitle || null,
       rawPayload: {
         importedAt: now().toISOString(),
         ...(input.rawPayload || {}),
+        ...(payload.tabs.length === 1 ? payload.tabs[0].rawPayload || {} : {}),
         ...(importFingerprint ? { importFingerprint } : {}),
-        rawRecordCount: payload.rawRecords.length,
-        tabSummary: payload.tabSummary,
+        rawRecordCount: payload.tabs.reduce(
+          (total, tab) => total + tab.rawRecords.length,
+          0
+        ),
+        tabs: payload.tabs.map((tab) => ({
+          tabType: tab.tabType,
+          rawRecordCount: tab.rawRecords.length,
+          tabSummary: tab.tabSummary,
+          summary: tab.summary,
+        })),
         materialMatch: context.rawMatch,
       },
     });
 
     return {
       batch: serializeBatch(result.batch),
-      items: result.items.map(serializeItem),
+      materialContext: context,
+      tabSnapshots: (result.tabSnapshots || []).map(serializeItem),
+      assetSnapshots: (result.assetSnapshots || []).map(serializeItem),
+      items: [
+        ...(result.tabSnapshots || [])
+          .filter((snapshot) => snapshot.tab_type === "live_room")
+          .map(serializeItem),
+        ...(result.assetSnapshots || []).map(serializeItem),
+      ],
     };
   }
 
@@ -346,34 +425,18 @@ function createQianchuanMaterialService({
     async importMaterials(input = {}) {
       const tabs = payloadTabs(input).filter(hasImportableTab);
       if (!tabs.length) throw materialError("没有可保存的素材数据");
-      if (!Array.isArray(input.tabs)) return saveImportedMaterials(input);
-
-      const materialContext = await resolveImportContext(input);
-      const batches = [];
-      const items = [];
-      for (const tab of tabs) {
-        const saved = await saveImportedMaterials({
-          ...input,
-          ...tab,
-          materialContext,
-          source: input.source || "extension",
-          rawPayload: {
-            ...(input.rawPayload || {}),
-            ...(tab.meta || {}),
-            ...(tab.rawPayload || {}),
-            tabType: tab.tabType,
-            tabMeta: tab.meta || {},
-            tabSummary: extractTabSummary(tab),
-          },
-        });
-        batches.push(saved.batch);
-        items.push(...saved.items);
-      }
+      const saved = await saveImportedMaterials({
+        ...input,
+        source: input.source || (Array.isArray(input.tabs) ? "extension" : undefined),
+      });
       return {
         qianchuanDataSheetId: null,
-        materialContext,
-        batches,
-        items,
+        materialContext: saved.materialContext,
+        batch: saved.batch,
+        batches: [saved.batch],
+        tabSnapshots: saved.tabSnapshots,
+        assetSnapshots: saved.assetSnapshots,
+        items: saved.items,
       };
     },
 
@@ -385,21 +448,18 @@ function createQianchuanMaterialService({
       assertCaptureTaskUploadable(task, now);
 
       try {
-        const batches = [];
-        for (const tab of payloadTabs(input)) {
-          const saved = await saveImportedMaterials({
-            ...tab,
-            qianchuanDataSheetId: Number(task.qianchuan_data_sheet_id),
-            captureTaskId: Number(task.id),
-            source: "extension",
-            rawPayload: tab.rawPayload || tab,
-          });
-          batches.push(saved.batch);
-        }
+        const saved = await saveImportedMaterials({
+          ...input,
+          qianchuanDataSheetId: Number(task.qianchuan_data_sheet_id),
+          captureTaskId: Number(task.id),
+          source: "extension",
+        });
         const updatedTask = await repository.markCaptureTaskCompleted(task.id);
         return {
           task: serializeCaptureTask(updatedTask),
-          batches,
+          batches: [saved.batch],
+          tabSnapshots: saved.tabSnapshots,
+          assetSnapshots: saved.assetSnapshots,
         };
       } catch (error) {
         await repository.markCaptureTaskFailed(task.id, error.message);

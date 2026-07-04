@@ -507,8 +507,7 @@ function collectTableFragmentRows() {
           "td,th,[role='cell'],[role='columnheader'],.ovui-td,.ovui-th"
         )
       )
-        .map(cellText)
-        .filter((text) => text !== "");
+        .map(cellText);
       return {
         cells,
         left: rect.left,
@@ -516,7 +515,7 @@ function collectTableFragmentRows() {
         centerY: rect.top + rect.height / 2,
       };
     })
-    .filter((row) => row.cells.length);
+    .filter((row) => row.cells.some(Boolean));
 
   const groups = [];
   rows
@@ -694,6 +693,18 @@ function paginationRoot() {
   );
 }
 
+function isDisabledPaginationControl(element) {
+  if (!element) return true;
+  const ariaDisabled = String(element.getAttribute?.("aria-disabled") || "");
+  const className = String(element.className || "");
+  return Boolean(
+    element.disabled ||
+      ariaDisabled === "true" ||
+      /disabled|disable|forbid|ban/i.test(className) ||
+      element.closest?.("[disabled],[aria-disabled='true'],[class*='disabled']")
+  );
+}
+
 function pageNumberFromElement(element) {
   const text = comparableText(cellText(element));
   if (!/^\d+$/.test(text)) return null;
@@ -718,8 +729,28 @@ function nextMaterialPageButton() {
   const current = currentMaterialPageNumber();
   const candidates = Array.from(
     root.querySelectorAll("button,a,[role='button'],.ovui-page-turner__item")
-  ).filter(isVisible);
-  return candidates.find((element) => pageNumberFromElement(element) === current + 1);
+  ).filter((element) => isVisible(element) && !isDisabledPaginationControl(element));
+  const nextNumber = candidates.find(
+    (element) => pageNumberFromElement(element) === current + 1
+  );
+  if (nextNumber) return nextNumber;
+
+  return candidates.find((element) => {
+    const text = comparableText(
+      [
+        cellText(element),
+        element.getAttribute?.("aria-label"),
+        element.getAttribute?.("title"),
+        element.className,
+      ].join(" ")
+    ).toLowerCase();
+    return (
+      /下一页|下一|next|pageright|right|arrowright/.test(text) ||
+      text === ">" ||
+      text === "›" ||
+      text === "»"
+    );
+  });
 }
 
 async function clickMaterialPage(pageNumber) {
@@ -737,12 +768,26 @@ async function clickMaterialPage(pageNumber) {
 }
 
 async function clickNextMaterialPage() {
+  const beforePage = currentMaterialPageNumber();
   const target = nextMaterialPageButton();
-  if (!target) return false;
+  if (!target) {
+    return {
+      moved: false,
+      reason: "no_next_page_control",
+      beforePage,
+      afterPage: beforePage,
+    };
+  }
   target.scrollIntoView({ block: "center", inline: "center" });
   target.click();
   await wait(1200);
-  return true;
+  const afterPage = currentMaterialPageNumber();
+  return {
+    moved: true,
+    reason: afterPage === beforePage ? "clicked_next_but_page_number_unchanged" : "",
+    beforePage,
+    afterPage,
+  };
 }
 
 function findClickableByText(labels) {
@@ -933,6 +978,7 @@ async function collectAllMaterialPages(tabType) {
   const pages = [];
   let tabSummary = null;
   let previousSignature = "";
+  let stopReason = "";
   const maxPages = 20;
 
   await clickMaterialPage(1);
@@ -953,11 +999,21 @@ async function collectAllMaterialPages(tabType) {
     });
     collectedRecords.push(...records);
 
-    if (pageIndex > 0 && signature && signature === previousSignature) break;
+    if (pageIndex > 0 && signature && signature === previousSignature) {
+      stopReason = "duplicated_page_signature";
+      break;
+    }
     previousSignature = signature;
 
-    const moved = await clickNextMaterialPage();
-    if (!moved) break;
+    const moveResult = await clickNextMaterialPage();
+    pages[pages.length - 1].nextPage = moveResult;
+    if (!moveResult.moved) {
+      stopReason = moveResult.reason || "no_next_page";
+      break;
+    }
+  }
+  if (!stopReason && pages.length >= maxPages) {
+    stopReason = "max_pages_reached";
   }
 
   return {
@@ -967,6 +1023,7 @@ async function collectAllMaterialPages(tabType) {
       source: "all_pages",
       pageCount: pages.length,
       pages,
+      stopReason,
       tableCount: pages.length ? undefined : 0,
       rowCount: collectedRecords.length,
       maxColumnCount: 0,
@@ -1066,6 +1123,7 @@ async function captureTab(tabType) {
       tabSummary: table.tabSummary,
       pages: table.meta.pages || [],
       pageCount: table.meta.pageCount || 1,
+      stopReason: table.meta.stopReason || "",
       capturedAt: new Date().toISOString(),
       pageScope: "all_pages",
       collectionMode: "all_pages_natural_order",
@@ -1501,10 +1559,36 @@ async function runScreenshotCaptureLab({
       },
     };
 
-    const uploadResult = await sendRuntimeMessage({
-      type: "FORMAL_CAPTURE_UPLOAD",
-      payload,
-    });
+    let uploadResult = null;
+    try {
+      uploadResult = await sendRuntimeMessage({
+        type: "FORMAL_CAPTURE_UPLOAD",
+        payload,
+      });
+    } catch (error) {
+      const uploadErrorMessage = error.message || "上传系统失败";
+      payload.status = "failed";
+      payload.errorCode = "formal_capture_upload_failed";
+      payload.errorMessage = `截图已保存本地，但上传/归档失败：${uploadErrorMessage}`;
+      payload.summary = {
+        ...payload.summary,
+        status: "failed",
+        failedTabs: 1,
+        succeededTabs: 0,
+      };
+      payload.tabs = payload.tabs.map((tab) => ({
+        ...tab,
+        status: "failed",
+        errorMessage: payload.errorMessage,
+      }));
+      payload.rawPayload = {
+        ...payload.rawPayload,
+        screenshotSavedLocally: true,
+        uploadErrorMessage,
+      };
+      setStatus(payload.errorMessage, "error");
+      return payload;
+    }
     const uploadStatus = screenshotUploadStatusMessage(
       uploadResult,
       screenshot.filename

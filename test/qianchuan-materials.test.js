@@ -51,10 +51,13 @@ function createMemoryRepository({
   const sheets = [sheet, ...extraSheets];
   let nextTaskId = 1;
   let nextBatchId = 1;
-  let nextItemId = 1;
+  let nextTabSnapshotId = 1;
+  let nextAssetSnapshotId = 1;
   const tasks = [];
   const batches = [];
-  const items = [];
+  const tabSnapshots = [];
+  const assetSnapshots = [];
+  const items = assetSnapshots;
   const links = [
     {
       id: 1,
@@ -70,6 +73,8 @@ function createMemoryRepository({
   return {
     tasks,
     batches,
+    tabSnapshots,
+    assetSnapshots,
     items,
 
     async getQianchuanSheet(id) {
@@ -125,7 +130,11 @@ function createMemoryRepository({
       const batchIds = new Set(relatedBatches.map((batch) => batch.id));
       return {
         batches: relatedBatches,
-        items: items.filter((item) => batchIds.has(item.batch_id)),
+        tabSnapshots: tabSnapshots.filter((item) => batchIds.has(item.batch_id)),
+        assetSnapshots: assetSnapshots.filter((item) =>
+          batchIds.has(item.batch_id)
+        ),
+        items: assetSnapshots.filter((item) => batchIds.has(item.batch_id)),
       };
     },
 
@@ -135,27 +144,36 @@ function createMemoryRepository({
         if (String(batch.business_date) > String(toDate)) return false;
         if (roomName && batch.room_name !== roomName) return false;
         if (accountName && batch.account_name !== accountName) return false;
-        if (tabType !== "all" && batch.tab_type !== tabType) return false;
         return true;
       });
       const batchIds = new Set(relatedBatches.map((batch) => batch.id));
+      const withBatchContext = (item) => {
+        const batch = batches.find((entry) => entry.id === item.batch_id);
+        return {
+          ...item,
+          business_date: batch.business_date,
+          room_name: batch.room_name,
+          host_name: batch.host_name,
+          account_name: batch.account_name,
+          operator_name: batch.operator_name,
+          captured_at: batch.captured_at || batch.created_at,
+          batch_summary: batch.summary,
+        };
+      };
       return {
         batches: relatedBatches,
-        items: items
+        tabSnapshots: tabSnapshots
           .filter((item) => batchIds.has(item.batch_id))
-          .map((item) => {
-            const batch = batches.find((entry) => entry.id === item.batch_id);
-            return {
-              ...item,
-              business_date: batch.business_date,
-              room_name: batch.room_name,
-              host_name: batch.host_name,
-              account_name: batch.account_name,
-              operator_name: batch.operator_name,
-              captured_at: batch.created_at,
-              batch_summary: batch.summary,
-            };
-          }),
+          .filter((item) => tabType === "all" || item.tab_type === tabType)
+          .map(withBatchContext),
+        assetSnapshots: assetSnapshots
+          .filter((item) => batchIds.has(item.batch_id))
+          .filter((item) => tabType === "all" || item.tab_type === tabType)
+          .map(withBatchContext),
+        items: assetSnapshots
+          .filter((item) => batchIds.has(item.batch_id))
+          .filter((item) => tabType === "all" || item.tab_type === tabType)
+          .map(withBatchContext),
       };
     },
 
@@ -210,9 +228,11 @@ function createMemoryRepository({
     }) {
       return (
         batches.find((batch) => {
-          if (batch.tab_type !== tabType || batch.status !== "completed") {
-            return false;
-          }
+          const hasTab = tabSnapshots.some(
+            (snapshot) =>
+              snapshot.batch_id === batch.id && snapshot.tab_type === tabType
+          );
+          if (!hasTab || batch.status !== "completed") return false;
           if (
             Number.isInteger(Number(captureTaskId)) &&
             Number(captureTaskId) > 0
@@ -243,7 +263,7 @@ function createMemoryRepository({
       );
     },
 
-    async createBatchWithItems(input) {
+    async createBatchWithSnapshots(input) {
       const batch = {
         id: nextBatchId,
         qianchuan_data_sheet_id: input.qianchuanDataSheetId,
@@ -258,47 +278,127 @@ function createMemoryRepository({
         tab_type: input.tabType,
         source: input.source,
         status: "completed",
-        total_items: input.items.length,
+        total_items: input.totalItems || input.assetSnapshots?.length || 0,
         summary: input.summary,
         raw_payload: input.rawPayload,
+        captured_at: input.capturedAt || null,
         created_at: new Date(
-          input.rawPayload?.capturedAt || "2026-06-29T09:00:00.000Z"
+          input.capturedAt ||
+            input.rawPayload?.capturedAt ||
+            "2026-06-29T09:00:00.000Z"
         ),
       };
       nextBatchId += 1;
       batches.push(batch);
 
-      const itemRows = input.items.map((item) => {
-        const row = {
-          id: nextItemId,
-          batch_id: batch.id,
-          tab_type: item.tabType,
-          material_id: item.materialId,
-          title: item.title,
-          impressions: item.impressions,
-          clicks: item.clicks,
-          click_rate: item.clickRate,
-          conversion_rate: item.conversionRate,
-          orders: item.orders,
-          revenue: item.revenue,
-          revenue_share: item.revenueShare,
-          spend: item.spend,
-          spend_share: item.spendShare,
-          pay_roi: item.payRoi,
-          average_order_value: item.averageOrderValue,
-          cost_per_order: item.costPerOrder,
-          thousand_impression_revenue: item.thousandImpressionRevenue,
-          thousand_impression_orders: item.thousandImpressionOrders,
-          net_roi: item.netRoi,
-          one_hour_refund_rate: item.oneHourRefundRate,
-          raw_row: item.rawRow,
-        };
-        nextItemId += 1;
-        items.push(row);
-        return row;
+      const withBatchContext = (row) => ({
+        ...row,
+        business_date: batch.business_date,
+        room_name: batch.room_name,
+        host_name: batch.host_name,
+        account_name: batch.account_name,
+        operator_name: batch.operator_name,
+        captured_at: batch.captured_at || batch.created_at,
+        batch_summary: batch.summary,
       });
 
-      return { batch, items: itemRows };
+      const tabRows = (input.tabSnapshots || []).map((snapshot) => {
+        const row = {
+          id: nextTabSnapshotId,
+          batch_id: batch.id,
+          tab_type: snapshot.tabType,
+          title: snapshot.title || "",
+          total_items: snapshot.totalItems || 0,
+          impressions: snapshot.impressions,
+          clicks: snapshot.clicks,
+          click_rate: snapshot.clickRate,
+          conversion_rate: snapshot.conversionRate,
+          orders: snapshot.orders,
+          revenue: snapshot.revenue,
+          revenue_share: snapshot.revenueShare,
+          spend: snapshot.spend,
+          spend_share: snapshot.spendShare,
+          pay_roi: snapshot.payRoi,
+          average_order_value: snapshot.averageOrderValue,
+          cost_per_order: snapshot.costPerOrder,
+          thousand_impression_revenue: snapshot.thousandImpressionRevenue,
+          thousand_impression_orders: snapshot.thousandImpressionOrders,
+          net_roi: snapshot.netRoi,
+          one_hour_refund_rate: snapshot.oneHourRefundRate,
+          raw_summary: snapshot.rawSummary,
+          raw_row: snapshot.rawRow,
+        };
+        nextTabSnapshotId += 1;
+        tabSnapshots.push(row);
+        return withBatchContext(row);
+      });
+
+      const assetRows = (input.assetSnapshots || []).map((snapshot) => {
+        const row = {
+          id: nextAssetSnapshotId,
+          batch_id: batch.id,
+          tab_type: snapshot.tabType,
+          asset_type: snapshot.assetType || snapshot.tabType,
+          material_id: snapshot.materialId,
+          title: snapshot.title,
+          impressions: snapshot.impressions,
+          clicks: snapshot.clicks,
+          click_rate: snapshot.clickRate,
+          conversion_rate: snapshot.conversionRate,
+          orders: snapshot.orders,
+          revenue: snapshot.revenue,
+          revenue_share: snapshot.revenueShare,
+          spend: snapshot.spend,
+          spend_share: snapshot.spendShare,
+          pay_roi: snapshot.payRoi,
+          average_order_value: snapshot.averageOrderValue,
+          cost_per_order: snapshot.costPerOrder,
+          thousand_impression_revenue: snapshot.thousandImpressionRevenue,
+          thousand_impression_orders: snapshot.thousandImpressionOrders,
+          net_roi: snapshot.netRoi,
+          one_hour_refund_rate: snapshot.oneHourRefundRate,
+          raw_row: snapshot.rawRow,
+        };
+        nextAssetSnapshotId += 1;
+        assetSnapshots.push(row);
+        return withBatchContext(row);
+      });
+
+      return {
+        batch,
+        tabSnapshots: tabRows,
+        assetSnapshots: assetRows,
+        items: assetRows,
+      };
+    },
+
+    async createBatchWithItems(input) {
+      return this.createBatchWithSnapshots({
+        ...input,
+        totalItems: input.items.length,
+        tabSnapshots: [
+          {
+            tabType: input.tabType,
+            title: input.tabType === "live_room" ? "直播间画面" : "",
+            totalItems: input.summary?.totalItems || input.items.length,
+            impressions: input.summary?.totalImpressions,
+            clicks: input.summary?.totalClicks,
+            orders: input.summary?.totalOrders,
+            revenue: input.summary?.totalRevenue,
+            spend: input.summary?.totalSpend,
+            payRoi: input.summary?.payRoi,
+            rawSummary: input.summary,
+            rawRow: input.summary,
+          },
+        ],
+        assetSnapshots:
+          input.tabType === "live_room"
+            ? []
+            : input.items.map((item) => ({
+                ...item,
+                assetType: item.tabType || input.tabType || "video",
+              })),
+      });
     },
   };
 }
@@ -1295,7 +1395,7 @@ test("素材数据当前累计按本场首条抓取做 baseline 扣减", async (
   assert.equal(assets.summary.videoRevenue, 180);
 });
 
-test("素材自动入库会拒绝超出账号开播时段的采集批次", async () => {
+test("素材自动入库不再按主播排班时段拒绝账号素材", async () => {
   const repository = createMemoryRepository({
     sheetOverrides: {
       business_date: "2026-07-02",
@@ -1310,27 +1410,23 @@ test("素材自动入库会拒绝超出账号开播时段的采集批次", async
     now: () => new Date("2026-07-02T12:30:00.000Z"),
   });
 
-  await assert.rejects(
-    () =>
-      service.importMaterials({
-        roomName: "水泵直播间",
-        accountName: "大号",
-        uploadedAt: "2026-07-02T12:30:00.000Z",
-        pageUrl:
-          "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
-        tabType: "video",
-        records: [
-          {
-            标题: "超时素材",
-            素材ID: "video-late",
-            成交金额: "100",
-            消耗: "20",
-          },
-        ],
-      }),
-    /素材采集时间不在账号开播时段内/
-  );
-  assert.equal(repository.batches.length, 0);
+  await service.importMaterials({
+    roomName: "水泵直播间",
+    accountName: "大号",
+    uploadedAt: "2026-07-02T12:30:00.000Z",
+    pageUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
+    tabType: "video",
+    records: [
+      {
+        标题: "超时但仍属于账号资产",
+        素材ID: "video-late",
+        成交金额: "100",
+        消耗: "20",
+      },
+    ],
+  });
+  assert.equal(repository.batches.length, 1);
 
   await service.importMaterials({
     roomName: "水泵直播间",
@@ -1348,7 +1444,7 @@ test("素材自动入库会拒绝超出账号开播时段的采集批次", async
       },
     ],
   });
-  assert.equal(repository.batches.length, 1);
+  assert.equal(repository.batches.length, 2);
 });
 
 test("素材累计倒退时不会把当前值误算为新增", async () => {

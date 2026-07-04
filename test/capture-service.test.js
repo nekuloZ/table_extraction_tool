@@ -24,12 +24,15 @@ function createMemoryMaterialRepository() {
   };
   const batches = [];
   const items = [];
+  const tabSnapshots = [];
   let nextBatchId = 1;
   let nextItemId = 1;
+  let nextTabSnapshotId = 1;
 
   return {
     batches,
     items,
+    tabSnapshots,
 
     async getQianchuanSheet(id) {
       return Number(id) === sheet.id ? sheet : null;
@@ -55,7 +58,93 @@ function createMemoryMaterialRepository() {
     },
 
     async listBySheetId() {
-      return { batches, items };
+      return { batches, tabSnapshots, assetSnapshots: items, items };
+    },
+
+    async createBatchWithSnapshots(input) {
+      const batch = {
+        id: nextBatchId,
+        qianchuan_data_sheet_id: input.qianchuanDataSheetId,
+        live_data_sheet_id: input.liveDataSheetId,
+        capture_task_id: input.captureTaskId,
+        executor_capture_task_id: input.executorCaptureTaskId,
+        business_date: input.businessDate,
+        room_name: input.roomName,
+        host_name: input.hostName,
+        account_name: input.accountName,
+        operator_name: input.operatorName,
+        tab_type: input.tabType,
+        source: input.source,
+        status: "completed",
+        total_items: input.totalItems || input.assetSnapshots?.length || 0,
+        summary: input.summary,
+        raw_payload: input.rawPayload,
+        captured_at: input.capturedAt,
+        created_at: new Date("2026-06-29T09:00:00.000Z"),
+      };
+      nextBatchId += 1;
+      batches.push(batch);
+
+      const savedTabSnapshots = (input.tabSnapshots || []).map((snapshot) => {
+        const row = {
+          id: nextTabSnapshotId,
+          batch_id: batch.id,
+          tab_type: snapshot.tabType,
+          title: snapshot.title,
+          total_items: snapshot.totalItems,
+          impressions: snapshot.impressions,
+          clicks: snapshot.clicks,
+          revenue: snapshot.revenue,
+          spend: snapshot.spend,
+          pay_roi: snapshot.payRoi,
+          raw_summary: snapshot.rawSummary,
+          raw_row: snapshot.rawRow,
+          business_date: batch.business_date,
+          room_name: batch.room_name,
+          host_name: batch.host_name,
+          account_name: batch.account_name,
+          operator_name: batch.operator_name,
+          captured_at: batch.captured_at || batch.created_at,
+          batch_summary: batch.summary,
+        };
+        nextTabSnapshotId += 1;
+        tabSnapshots.push(row);
+        return row;
+      });
+
+      const savedItems = (input.assetSnapshots || []).map((item) => {
+        const row = {
+          id: nextItemId,
+          batch_id: batch.id,
+          tab_type: item.tabType,
+          asset_type: item.assetType,
+          material_id: item.materialId,
+          title: item.title,
+          impressions: item.impressions,
+          clicks: item.clicks,
+          revenue: item.revenue,
+          spend: item.spend,
+          pay_roi: item.payRoi,
+          raw_row: item.rawRow,
+          business_date: batch.business_date,
+          room_name: batch.room_name,
+          host_name: batch.host_name,
+          account_name: batch.account_name,
+          operator_name: batch.operator_name,
+          captured_at: batch.captured_at || batch.created_at,
+          batch_summary: batch.summary,
+        };
+        nextItemId += 1;
+        items.push(row);
+        return row;
+      });
+
+      return {
+        batch,
+        tabSnapshots: savedTabSnapshots,
+        assetSnapshots: savedItems,
+        items: savedItems,
+      };
     },
 
     async createBatchWithItems(input) {

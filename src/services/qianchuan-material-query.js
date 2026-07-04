@@ -109,7 +109,7 @@ function serializeBatch(row) {
     summary: row.summary || {},
     errorMessage: row.error_message || null,
     createdAt: row.created_at || null,
-    capturedAt: row.created_at || null,
+    capturedAt: row.captured_at || row.created_at || null,
   };
 }
 
@@ -164,6 +164,28 @@ function serializeItem(row) {
   });
 }
 
+function serializeTabSnapshot(row) {
+  return {
+    ...serializeItem({
+      ...row,
+      material_id: null,
+      title: row.title || "",
+      raw_row: row.raw_row || row.raw_summary || {},
+    }),
+    totalItems: Number(row.total_items || 0),
+    summary: {
+      totalItems: Number(row.total_items || 0),
+      totalImpressions: numberOrNull(row.impressions),
+      totalClicks: numberOrNull(row.clicks),
+      totalOrders: numberOrNull(row.orders),
+      totalRevenue: numberOrNull(row.revenue),
+      totalSpend: numberOrNull(row.spend),
+      payRoi: numberOrNull(row.pay_roi),
+    },
+    rawSummary: row.raw_summary || {},
+  };
+}
+
 function shiftDate(value, days) {
   const date = new Date(`${dateText(value)}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -191,15 +213,29 @@ function normalizeAssetScope(input = {}, now) {
 
 function buildMaterialAssetsResponse({ scope, result, poolResult = null }) {
   const batches = result.batches.map(serializeBatch);
-  const items = result.items.map(serializeItem);
+  const tabSnapshots = (result.tabSnapshots || []).map(serializeTabSnapshot);
+  const liveRoomItems = tabSnapshots.filter(
+    (snapshot) => snapshot.tabType === "live_room"
+  );
+  const assetItems = (result.assetSnapshots || result.items || []).map(serializeItem);
+  const items = [...liveRoomItems, ...assetItems];
   const assetRows = buildAssetRows(items);
   const sharePoolRows = poolResult
-    ? buildAssetRows(poolResult.items.map(serializeItem))
+    ? buildAssetRows([
+        ...(poolResult.tabSnapshots || [])
+          .map(serializeTabSnapshot)
+          .filter((snapshot) => snapshot.tabType === "live_room"),
+        ...((poolResult.assetSnapshots || poolResult.items || []).map(
+          serializeItem
+        )),
+      ])
     : assetRows;
   const assets = applyAssetPoolShares(assetRows, sharePoolRows);
-  const trendPoints = buildTrendPoints(batches);
+  const trendPoints = buildTrendPoints(tabSnapshots);
   return {
     scope,
+    batches,
+    tabSnapshots,
     summary: buildScopeSummary(assets, trendPoints),
     trendPoints,
     assets,

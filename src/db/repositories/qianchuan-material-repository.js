@@ -1,5 +1,18 @@
 const { withTransaction } = require("./transaction");
 
+function attachBatchContext(row, batch) {
+  return {
+    ...row,
+    business_date: batch.business_date,
+    room_name: batch.room_name,
+    host_name: batch.host_name,
+    account_name: batch.account_name,
+    operator_name: batch.operator_name,
+    captured_at: batch.captured_at || batch.created_at,
+    batch_summary: batch.summary,
+  };
+}
+
 function createQianchuanMaterialRepository(pool) {
   return {
     async getQianchuanSheet(id) {
@@ -125,25 +138,54 @@ function createQianchuanMaterialRepository(pool) {
         `,
         [qianchuanDataSheetId]
       );
-      const items = await pool.query(
+      const tabSnapshots = await pool.query(
         `
           SELECT
-            item.*,
+            snapshot.*,
             batch.business_date,
             batch.room_name,
             batch.host_name,
             batch.account_name,
             batch.operator_name,
-            batch.created_at AS captured_at,
+            COALESCE(batch.captured_at, batch.created_at) AS captured_at,
             batch.summary AS batch_summary
-          FROM qianchuan_material_items item
-          JOIN qianchuan_material_batches batch ON batch.id = item.batch_id
+          FROM qianchuan_material_tab_snapshots snapshot
+          JOIN qianchuan_material_batches batch ON batch.id = snapshot.batch_id
           WHERE batch.qianchuan_data_sheet_id = $1
-          ORDER BY batch.created_at DESC, item.spend DESC NULLS LAST, item.id
+          ORDER BY
+            COALESCE(batch.captured_at, batch.created_at) DESC,
+            snapshot.tab_type,
+            snapshot.id
         `,
         [qianchuanDataSheetId]
       );
-      return { batches: batches.rows, items: items.rows };
+      const assetSnapshots = await pool.query(
+        `
+          SELECT
+            snapshot.*,
+            batch.business_date,
+            batch.room_name,
+            batch.host_name,
+            batch.account_name,
+            batch.operator_name,
+            COALESCE(batch.captured_at, batch.created_at) AS captured_at,
+            batch.summary AS batch_summary
+          FROM qianchuan_material_asset_snapshots snapshot
+          JOIN qianchuan_material_batches batch ON batch.id = snapshot.batch_id
+          WHERE batch.qianchuan_data_sheet_id = $1
+          ORDER BY
+            COALESCE(batch.captured_at, batch.created_at) DESC,
+            snapshot.spend DESC NULLS LAST,
+            snapshot.id
+        `,
+        [qianchuanDataSheetId]
+      );
+      return {
+        batches: batches.rows,
+        tabSnapshots: tabSnapshots.rows,
+        assetSnapshots: assetSnapshots.rows,
+        items: assetSnapshots.rows,
+      };
     },
 
     async listByScope({
@@ -167,11 +209,6 @@ function createQianchuanMaterialRepository(pool) {
         params.push(accountName);
         conditions.push(`LOWER(batch.account_name) = LOWER($${params.length})`);
       }
-      if (tabType && tabType !== "all") {
-        params.push(tabType);
-        conditions.push(`batch.tab_type = $${params.length}`);
-      }
-
       const whereClause = conditions.join(" AND ");
       const batches = await pool.query(
         `
@@ -182,28 +219,64 @@ function createQianchuanMaterialRepository(pool) {
         `,
         params
       );
-      const items = await pool.query(
+      const childParams = [...params];
+      const tabFilter =
+        tabType && tabType !== "all"
+          ? (() => {
+              childParams.push(tabType);
+              return `AND snapshot.tab_type = $${childParams.length}`;
+            })()
+          : "";
+      const tabSnapshots = await pool.query(
         `
           SELECT
-            item.*,
+            snapshot.*,
             batch.business_date,
             batch.room_name,
             batch.host_name,
             batch.account_name,
             batch.operator_name,
-            batch.created_at AS captured_at,
+            COALESCE(batch.captured_at, batch.created_at) AS captured_at,
             batch.summary AS batch_summary
-          FROM qianchuan_material_items item
-          JOIN qianchuan_material_batches batch ON batch.id = item.batch_id
+          FROM qianchuan_material_tab_snapshots snapshot
+          JOIN qianchuan_material_batches batch ON batch.id = snapshot.batch_id
           WHERE ${whereClause}
+            ${tabFilter}
           ORDER BY
-            batch.created_at DESC,
-            item.spend DESC NULLS LAST,
-            item.id
+            COALESCE(batch.captured_at, batch.created_at) DESC,
+            snapshot.tab_type,
+            snapshot.id
         `,
-        params
+        childParams
       );
-      return { batches: batches.rows, items: items.rows };
+      const assetSnapshots = await pool.query(
+        `
+          SELECT
+            snapshot.*,
+            batch.business_date,
+            batch.room_name,
+            batch.host_name,
+            batch.account_name,
+            batch.operator_name,
+            COALESCE(batch.captured_at, batch.created_at) AS captured_at,
+            batch.summary AS batch_summary
+          FROM qianchuan_material_asset_snapshots snapshot
+          JOIN qianchuan_material_batches batch ON batch.id = snapshot.batch_id
+          WHERE ${whereClause}
+            ${tabFilter}
+          ORDER BY
+            COALESCE(batch.captured_at, batch.created_at) DESC,
+            snapshot.spend DESC NULLS LAST,
+            snapshot.id
+        `,
+        childParams
+      );
+      return {
+        batches: batches.rows,
+        tabSnapshots: tabSnapshots.rows,
+        assetSnapshots: assetSnapshots.rows,
+        items: assetSnapshots.rows,
+      };
     },
 
     async createCaptureTask(input) {
@@ -251,12 +324,16 @@ function createQianchuanMaterialRepository(pool) {
       if (Number.isInteger(directTaskId) && directTaskId > 0) {
         const result = await pool.query(
           `
-            SELECT *
-            FROM qianchuan_material_batches
-            WHERE capture_task_id = $1
-              AND tab_type = $2
-              AND status = 'completed'
-            ORDER BY created_at DESC, id DESC
+            SELECT batch.*
+            FROM qianchuan_material_batches batch
+            JOIN qianchuan_material_tab_snapshots snapshot
+              ON snapshot.batch_id = batch.id
+            WHERE batch.capture_task_id = $1
+              AND snapshot.tab_type = $2
+              AND batch.status = 'completed'
+            ORDER BY
+              COALESCE(batch.captured_at, batch.created_at) DESC,
+              batch.id DESC
             LIMIT 1
           `,
           [directTaskId, normalizedTabType]
@@ -268,12 +345,16 @@ function createQianchuanMaterialRepository(pool) {
       if (Number.isInteger(executorTaskId) && executorTaskId > 0) {
         const result = await pool.query(
           `
-            SELECT *
-            FROM qianchuan_material_batches
-            WHERE executor_capture_task_id = $1
-              AND tab_type = $2
-              AND status = 'completed'
-            ORDER BY created_at DESC, id DESC
+            SELECT batch.*
+            FROM qianchuan_material_batches batch
+            JOIN qianchuan_material_tab_snapshots snapshot
+              ON snapshot.batch_id = batch.id
+            WHERE batch.executor_capture_task_id = $1
+              AND snapshot.tab_type = $2
+              AND batch.status = 'completed'
+            ORDER BY
+              COALESCE(batch.captured_at, batch.created_at) DESC,
+              batch.id DESC
             LIMIT 1
           `,
           [executorTaskId, normalizedTabType]
@@ -332,7 +413,7 @@ function createQianchuanMaterialRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async createBatchWithItems(input) {
+    async createBatchWithSnapshots(input) {
       return withTransaction(pool, async (client) => {
         const batchResult = await client.query(
           `
@@ -340,12 +421,14 @@ function createQianchuanMaterialRepository(pool) {
               qianchuan_data_sheet_id, live_data_sheet_id, capture_task_id,
               executor_capture_task_id,
               business_date, room_name, host_name, account_name, operator_name,
-              tab_type, source, status, total_items, summary, raw_payload
+              tab_type, source, status, total_items, summary, raw_payload,
+              captured_at, page_url, page_title
             )
             VALUES (
               $1, $2, $3, $4,
               $5, $6, $7, $8, $9,
-              $10, $11, 'completed', $12, $13::jsonb, $14::jsonb
+              $10, $11, 'completed', $12, $13::jsonb, $14::jsonb,
+              $15, $16, $17
             )
             RETURNING *
           `,
@@ -359,26 +442,30 @@ function createQianchuanMaterialRepository(pool) {
             input.hostName,
             input.accountName,
             input.operatorName || null,
-            input.tabType,
+            input.tabType || "unknown",
             input.source,
-            input.items.length,
+            input.totalItems || input.assetSnapshots?.length || 0,
             JSON.stringify(input.summary || {}),
             JSON.stringify(input.rawPayload || {}),
+            input.capturedAt || null,
+            input.pageUrl || null,
+            input.pageTitle || null,
           ]
         );
         const batch = batchResult.rows[0];
-        const items = [];
+        const tabSnapshots = [];
+        const assetSnapshots = [];
 
-        for (const item of input.items) {
-          const itemResult = await client.query(
+        for (const snapshot of input.tabSnapshots || []) {
+          const tabResult = await client.query(
             `
-              INSERT INTO qianchuan_material_items (
-                batch_id, tab_type, material_id, title,
+              INSERT INTO qianchuan_material_tab_snapshots (
+                batch_id, tab_type, title, total_items,
                 impressions, clicks, click_rate, conversion_rate, orders,
                 revenue, revenue_share, spend, spend_share, pay_roi,
                 average_order_value, cost_per_order,
                 thousand_impression_revenue, thousand_impression_orders,
-                net_roi, one_hour_refund_rate, raw_row
+                net_roi, one_hour_refund_rate, raw_summary, raw_row
               )
               VALUES (
                 $1, $2, $3, $4,
@@ -386,38 +473,121 @@ function createQianchuanMaterialRepository(pool) {
                 $10, $11, $12, $13, $14,
                 $15, $16,
                 $17, $18,
-                $19, $20, $21::jsonb
+                $19, $20, $21::jsonb, $22::jsonb
               )
               RETURNING *
             `,
             [
               batch.id,
-              item.tabType,
-              item.materialId,
-              item.title,
-              item.impressions,
-              item.clicks,
-              item.clickRate,
-              item.conversionRate,
-              item.orders,
-              item.revenue,
-              item.revenueShare,
-              item.spend,
-              item.spendShare,
-              item.payRoi,
-              item.averageOrderValue,
-              item.costPerOrder,
-              item.thousandImpressionRevenue,
-              item.thousandImpressionOrders,
-              item.netRoi,
-              item.oneHourRefundRate,
-              JSON.stringify(item.rawRow || {}),
+              snapshot.tabType,
+              snapshot.title || "",
+              snapshot.totalItems || 0,
+              snapshot.impressions,
+              snapshot.clicks,
+              snapshot.clickRate,
+              snapshot.conversionRate,
+              snapshot.orders,
+              snapshot.revenue,
+              snapshot.revenueShare,
+              snapshot.spend,
+              snapshot.spendShare,
+              snapshot.payRoi,
+              snapshot.averageOrderValue,
+              snapshot.costPerOrder,
+              snapshot.thousandImpressionRevenue,
+              snapshot.thousandImpressionOrders,
+              snapshot.netRoi,
+              snapshot.oneHourRefundRate,
+              JSON.stringify(snapshot.rawSummary || {}),
+              JSON.stringify(snapshot.rawRow || {}),
             ]
           );
-          items.push(itemResult.rows[0]);
+          tabSnapshots.push(attachBatchContext(tabResult.rows[0], batch));
         }
 
-        return { batch, items };
+        for (const snapshot of input.assetSnapshots || []) {
+          const assetResult = await client.query(
+            `
+              INSERT INTO qianchuan_material_asset_snapshots (
+                batch_id, tab_type, asset_type, material_id, title,
+                impressions, clicks, click_rate, conversion_rate, orders,
+                revenue, revenue_share, spend, spend_share, pay_roi,
+                average_order_value, cost_per_order,
+                thousand_impression_revenue, thousand_impression_orders,
+                net_roi, one_hour_refund_rate, raw_row
+              )
+              VALUES (
+                $1, $2, $3, $4, $5,
+                $6, $7, $8, $9, $10,
+                $11, $12, $13, $14, $15,
+                $16, $17,
+                $18, $19,
+                $20, $21, $22::jsonb
+              )
+              RETURNING *
+            `,
+            [
+              batch.id,
+              snapshot.tabType,
+              snapshot.assetType || snapshot.tabType || "video",
+              snapshot.materialId,
+              snapshot.title,
+              snapshot.impressions,
+              snapshot.clicks,
+              snapshot.clickRate,
+              snapshot.conversionRate,
+              snapshot.orders,
+              snapshot.revenue,
+              snapshot.revenueShare,
+              snapshot.spend,
+              snapshot.spendShare,
+              snapshot.payRoi,
+              snapshot.averageOrderValue,
+              snapshot.costPerOrder,
+              snapshot.thousandImpressionRevenue,
+              snapshot.thousandImpressionOrders,
+              snapshot.netRoi,
+              snapshot.oneHourRefundRate,
+              JSON.stringify(snapshot.rawRow || {}),
+            ]
+          );
+          assetSnapshots.push(attachBatchContext(assetResult.rows[0], batch));
+        }
+
+        return {
+          batch,
+          tabSnapshots,
+          assetSnapshots,
+          items: assetSnapshots,
+        };
+      });
+    },
+
+    async createBatchWithItems(input) {
+      const tabSnapshot = {
+        tabType: input.tabType,
+        title: input.tabType === "live_room" ? "直播间画面" : "",
+        totalItems: input.summary?.totalItems || input.items?.length || 0,
+        impressions: input.summary?.totalImpressions ?? null,
+        clicks: input.summary?.totalClicks ?? null,
+        orders: input.summary?.totalOrders ?? null,
+        revenue: input.summary?.totalRevenue ?? null,
+        spend: input.summary?.totalSpend ?? null,
+        payRoi: input.summary?.payRoi ?? null,
+        rawSummary: input.summary || {},
+        rawRow: input.summary || {},
+      };
+      return this.createBatchWithSnapshots({
+        ...input,
+        totalItems: input.items?.length || 0,
+        tabSnapshots: [tabSnapshot],
+        assetSnapshots:
+          input.tabType === "live_room"
+            ? []
+            : (input.items || []).map((item) => ({
+                ...item,
+                assetType: item.tabType || input.tabType || "video",
+              })),
       });
     },
   };
