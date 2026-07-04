@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
-import { shanghaiDate, addDays } from "@/lib/date";
+import {
+  chooseSelectedRoom,
+  chooseSelectedSheetId,
+} from "@/live-data/lib/sheets";
 
 export function useSheets(selectedDate) {
   const [day, setDay] = useState({
@@ -43,23 +46,11 @@ export function useSheets(selectedDate) {
         const sheets = result.data.sheets || [];
         const issues = result.data.issues || [];
         const businessDate = result.data.businessDate || selectedDate;
-        const roomsInSheets = [
-          ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
-        ];
-        setSelectedRoom((prev) =>
-          roomsInSheets.includes(prev) ? prev : roomsInSheets[0] || ""
-        );
+        setSelectedRoom((prev) => chooseSelectedRoom(sheets, prev));
         setDay({ businessDate, sheets, issues });
-        setSelectedId((prev) => {
-          const stillExists = sheets.some(
-            (sheet) => Number(sheet.id) === Number(prev)
-          );
-          if (preserveSelection && stillExists) return prev;
-          const unfinished = sheets.find(
-            (sheet) => !["completed", "not_started"].includes(sheet.status)
-          );
-          return unfinished?.id ?? sheets[0]?.id ?? null;
-        });
+        setSelectedId((prev) =>
+          chooseSelectedSheetId(sheets, prev, { preserveSelection })
+        );
       } catch (err) {
         setError(err.message || "加载失败");
         setDay({ businessDate: selectedDate, sheets: [], issues: [] });
@@ -152,18 +143,7 @@ export function useSheets(selectedDate) {
     [selectedSheet, refresh]
   );
 
-  const goPreviousDay = useCallback(
-    () => addDays(selectedDate, -1),
-    [selectedDate]
-  );
-  const goNextDay = useCallback(
-    () => addDays(selectedDate, 1),
-    [selectedDate]
-  );
-  const goToday = useCallback(() => shanghaiDate(), []);
-
   return {
-    selectedDate,
     day,
     loading,
     error,
@@ -181,8 +161,5 @@ export function useSheets(selectedDate) {
     markNotStarted,
     updateContext,
     setContinuation,
-    goPreviousDay,
-    goNextDay,
-    goToday,
   };
 }

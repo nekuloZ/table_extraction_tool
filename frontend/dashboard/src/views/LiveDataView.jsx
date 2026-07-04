@@ -6,7 +6,12 @@ import { SheetDetail } from "@/live-data/components/SheetDetail";
 import { ContextDialog } from "@/live-data/components/ContextDialog";
 import { NotStartedDialog } from "@/live-data/components/NotStartedDialog";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
-import { shanghaiDate } from "@/lib/date";
+import { addDays, shanghaiDate } from "@/lib/date";
+import {
+  buildContinuationCandidates,
+  buildDayProgress,
+  buildRoomTabs,
+} from "@/live-data/lib/sheets";
 import { Button } from "@tremor/react";
 import { ChevronLeft, ChevronRight, Calendar, RotateCw } from "lucide-react";
 
@@ -38,15 +43,12 @@ export function LiveDataView() {
     setContinuation,
   } = useSheets(selectedDate);
 
-  const continuationCandidates = selectedSheet
-    ? day.sheets.filter(
-        (item) =>
-          Number(item.id) !== Number(selectedSheet.id) &&
-          item.roomName === selectedSheet.roomName &&
-          item.accountName === selectedSheet.accountName &&
-          item.startMinute < selectedSheet.startMinute
-      )
-    : [];
+  const dayProgress = buildDayProgress(day.sheets);
+  const roomTabs = buildRoomTabs(day.sheets);
+  const continuationCandidates = buildContinuationCandidates(
+    day.sheets,
+    selectedSheet
+  );
 
   const handleContextSave = async ({ context, continuation }) => {
     await updateContext(context);
@@ -63,13 +65,7 @@ export function LiveDataView() {
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播数据</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
-              {day.sheets.length > 0
-                ? `${day.sheets.length} 场排班 · ${
-                    day.sheets.filter((sheet) =>
-                      ["completed", "not_started"].includes(sheet.status)
-                    ).length
-                  } 场已处理`
-                : "按排班顺序补齐每一场直播数据。"}
+              {dayProgress.headerText}
             </p>
           </div>
 
@@ -126,35 +122,33 @@ export function LiveDataView() {
 
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          {day.sheets.length > 0 &&
-            [...new Set(day.sheets.map((s) => s.roomName).filter(Boolean))].map(
-              (room) => (
-                <button
-                  key={room}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRoom(room);
-                    setHostFilter("");
-                  }}
-                  className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
-                    selectedRoom === room
-                      ? "bg-ed-primary text-white border-ed-primary"
-                      : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+          {roomTabs.length > 0 &&
+            roomTabs.map(({ roomName, count }) => (
+              <button
+                key={roomName}
+                type="button"
+                onClick={() => {
+                  setSelectedRoom(roomName);
+                  setHostFilter("");
+                }}
+                className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
+                  selectedRoom === roomName
+                    ? "bg-ed-primary text-white border-ed-primary"
+                    : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+                }`}
+              >
+                <span>{roomName}</span>
+                <span
+                  className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
+                    selectedRoom === roomName
+                      ? "bg-white/20 text-white"
+                      : "bg-ed-border text-ed-muted"
                   }`}
                 >
-                  <span>{room}</span>
-                  <span
-                    className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
-                      selectedRoom === room
-                        ? "bg-white/20 text-white"
-                        : "bg-ed-border text-ed-muted"
-                    }`}
-                  >
-                    {day.sheets.filter((s) => s.roomName === room).length}
-                  </span>
-                </button>
-              )
-            )}
+                  {count}
+                </span>
+              </button>
+            ))}
         </div>
 
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row border border-ed-border rounded-xl overflow-hidden bg-ed-surface">
@@ -205,10 +199,4 @@ export function LiveDataView() {
       />
     </Layout>
   );
-}
-
-function addDays(value, days) {
-  const date = new Date(`${value}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
 }

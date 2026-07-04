@@ -1,5 +1,6 @@
 import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
+import { buildSheetListModel } from "@/live-data/lib/sheets";
 
 export function SheetList({
   sheets,
@@ -14,27 +15,11 @@ export function SheetList({
   setStatusFilter,
   loading,
 }) {
-  const rooms = [
-    ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
-  ];
-  const roomSheets = selectedRoom
-    ? sheets.filter((sheet) => sheet.roomName === selectedRoom)
-    : sheets;
-  const hosts = [
-    ...new Set(roomSheets.map((sheet) => sheet.hostName).filter(Boolean)),
-  ];
-
-  const filtered = roomSheets.filter(
-    (sheet) =>
-      (!hostFilter || sheet.hostName === hostFilter) &&
-      (!statusFilter || sheet.status === statusFilter)
-  );
-
-  const total = sheets.length;
-  const processed = sheets.filter((sheet) =>
-    ["completed", "not_started"].includes(sheet.status)
-  ).length;
-  const percent = total ? Math.round((processed / total) * 100) : 0;
+  const { hosts, filteredSheets, progress } = buildSheetListModel(sheets, {
+    selectedRoom,
+    hostFilter,
+    statusFilter,
+  });
 
   return (
     <aside className="flex flex-col h-full border-r border-ed-border bg-ed-surface w-full lg:min-w-[320px] lg:w-[360px]">
@@ -47,7 +32,7 @@ export function SheetList({
             <h2 className="text-lg font-bold text-ed-ink">当天数据单</h2>
           </div>
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
-            {filtered.length}
+            {filteredSheets.length}
           </span>
         </div>
 
@@ -55,22 +40,16 @@ export function SheetList({
           <div className="flex items-center justify-between text-sm">
             <span className="text-ed-muted">当天进度</span>
             <strong className="text-ed-ink">
-              {processed} / {total}
+              {progress.processed} / {progress.total}
             </strong>
           </div>
           <div className="h-2 rounded-full bg-ed-border overflow-hidden">
             <div
               className="h-full bg-ed-primary transition-all"
-              style={{ width: `${percent}%` }}
+              style={{ width: `${progress.percent}%` }}
             />
           </div>
-          <p className="text-xs text-ed-muted">
-            {total === 0
-              ? "当天没有可生成的数据单"
-              : processed === total
-                ? "当天有排班的数据单已全部收口"
-                : `还有 ${total - processed} 条数据单需要处理`}
-          </p>
+          <p className="text-xs text-ed-muted">{progress.listText}</p>
         </div>
       </div>
 
@@ -141,13 +120,13 @@ export function SheetList({
               前往排班
             </a>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : filteredSheets.length === 0 ? (
           <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
             没有符合当前筛选条件的数据单
           </div>
         ) : (
           <div className="space-y-1">
-            {filtered.map((sheet) => {
+            {filteredSheets.map((sheet) => {
               const status = STATUS_META[sheet.status] || STATUS_META.pending;
               const selected = Number(sheet.id) === Number(selectedId);
               return (

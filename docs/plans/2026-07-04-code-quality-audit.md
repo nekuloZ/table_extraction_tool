@@ -32,6 +32,7 @@ tags:
 - 新增 `frontend/dashboard/src/streamers/lib/roster.js`，把主播花名册统计、筛选、排序、归档状态和房间归一化从 `StreamersView.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/streamers/components/*` 与 `useStreamerDraft.js`，把主播管理的新增表单、花名册卡片、表格、编辑抽屉、状态徽章和控件从页面中拆出。
 - 新增 `frontend/dashboard/src/comparison/hostDetailModel.js`，把主播详情页的行适配、有效汇总、活动统计、账号汇总和时长格式化从 UI 组件中拆出。
+- 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
 
 验证证据：
 
@@ -48,8 +49,9 @@ tags:
 - `node --test test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：8/8 通过。
 - `node --test test/comparison-frontend-contract.test.js test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：26/26 通过。
 - `node --test test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：22/22 通过。
+- `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：261/261 通过。
+- `npm test`：265/265 通过。
 
 ## 模块审查记录
 
@@ -323,19 +325,40 @@ tags:
 - 健壮性：新增测试覆盖未开播排除、直播日期去重、时长格式化、异常排除后重算 ROI/退款率/转化率、大小号排序，以及 GMV 继续使用直播 `liveRevenue` 而不是千川支付金额。
 - 性能：计算复杂度不变；拆分后仍在 `useMemo` 中按 rows 变化计算，没有新增网络或数据库 I/O。
 
+### 直播数据页列表模型
+
+涉及文件：
+
+- `frontend/dashboard/src/views/LiveDataView.jsx`
+- `frontend/dashboard/src/live-data/components/SheetList.jsx`
+- `frontend/dashboard/src/live-data/hooks/useSheets.js`
+- `frontend/dashboard/src/live-data/lib/sheets.js`
+- `test/live-data-sheets-frontend-model.test.js`
+- `test/frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`LiveDataView.jsx` 不再直接计算当天进度、房间 tabs 和接播候选；`SheetList.jsx` 不再直接计算房间筛选、主播筛选和进度文案；`useSheets.js` 不再手写默认房间和默认数据单选择规则。
+- 幂等性：`live-data/lib/sheets.js` 全部是纯函数，只根据传入 sheets 和筛选条件返回新结果，不写 React state、不触发 API、不修改输入数组。
+- 低耦合高内聚：直播数据单集合规则集中到一个模型模块，页面、列表和 hook 都依赖同一套 `PROCESSED_SHEET_STATUSES`、`chooseSelectedSheetId`、`buildSheetListModel` 和 `buildContinuationCandidates`。
+- 失败隔离：如果“已处理”的定义、筛选结果、默认选中或接播候选判断出错，`test/live-data-sheets-frontend-model.test.js` 能直接定位到模型层，不会混在上传、确认和详情编辑流程里。
+- 演进友好：后续要调整未开播是否算已处理、默认先选哪类状态、房间 tabs 计数或接播候选规则，可以先改模型和测试，再决定页面是否变化。
+- 可读性：`LiveDataView.jsx` 删除局部 `addDays` 重复实现，日期运算复用 `lib/date`；列表组件从临时数组计算变为消费命名清楚的模型结果。
+- 健壮性：新增测试覆盖完成/未开播进度、空列表文案、房间 tab 计数、筛选组合、默认选中保留、优先未完成场次，以及只把同直播间同账号且更早的场次作为接播候选。
+- 性能：当前仍按 sheets 数量线性扫描，页面体量下足够；抽离没有新增网络、数据库 I/O 或全局监听。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. `frontend/dashboard/src/views/LiveDataView.jsx` 与数据单详情组件：上传、确认、未开播和校正流程较长，需检查页面状态和业务动作是否还能继续拆分。
+1. `frontend/dashboard/src/live-data/components/SheetDetail.jsx` 与 `MetricEditor.jsx`：上传反馈、确认、未开播入口、指标草稿和核对展示仍较长，需继续拆清楚详情动作与指标编辑边界。
 2. `src/db/migrations.js`：迁移文件仍偏大，后续整体整理时评估是否按 schema 域拆分为可命名分组或目录化迁移。
 3. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续检查直播数据单页面和详情组件：
+继续检查直播数据单详情组件：
 
-- `LiveDataView.jsx` 是否同时承担数据加载、筛选、上传、确认、未开播和详情弹层状态。
 - 数据单详情组件里的指标校正、截图、千川关联和状态流转是否能继续拆成更清楚的边界。
 - 上传、确认、未开播等动作是否有清晰的失败隔离和可读错误。
 - 现有测试是否足够证明重复执行不会造成隐藏副作用。

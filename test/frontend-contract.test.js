@@ -60,12 +60,29 @@ function readComponent(filePath) {
 
 test("直播数据页以排班数据单为主线并保留截图上传", () => {
   const view = readComponent(viewFile);
+  const hook = fs.readFileSync(
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "live-data", "hooks", "useSheets.js"),
+    "utf8"
+  );
+  const model = fs.readFileSync(
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "live-data", "lib", "sheets.js"),
+    "utf8"
+  );
   assert.match(view, /SheetList/);
   assert.match(view, /SheetDetail/);
+  assert.match(view, /buildDayProgress/);
+  assert.match(view, /buildRoomTabs/);
+  assert.match(view, /buildContinuationCandidates/);
+  assert.doesNotMatch(view, /function addDays/);
   const sheetList = readComponent(sheetListFile);
   assert.match(sheetList, /当天进度/);
   assert.match(sheetList, /主播/);
   assert.match(sheetList, /状态/);
+  assert.match(sheetList, /buildSheetListModel/);
+  assert.doesNotMatch(sheetList, /new Set\(sheets/);
+  assert.match(hook, /chooseSelectedRoom/);
+  assert.match(hook, /chooseSelectedSheetId/);
+  assert.match(model, /PROCESSED_SHEET_STATUSES/);
   assert.doesNotMatch(sheetList, /productFilter/);
   const uploadZone = readComponent(uploadZoneFile);
   assert.match(uploadZone, /选择文件/);
