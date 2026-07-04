@@ -731,6 +731,53 @@ test("素材自动入库按账号开播窗口匹配，不按单个主播块拒�
   assert.equal(repository.items[0].material_id, "7644889236895678498");
 });
 
+test("素材入库兼容采集一次把新版标记放在 tab meta 的 payload", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    source: "extension",
+    rawPayload: {
+      uploadedBy: "qianchuan-material-capture-extension",
+      mode: "formal_capture",
+    },
+    tabs: [
+      {
+        tabType: "video",
+        meta: {
+          pageScope: "all_pages",
+          collectionMode: "all_pages_natural_order",
+          sortBy: "current_table_order",
+        },
+        records: [
+          {
+            title: "看哈这水压！",
+            materialId: "7644889236895678498",
+            rawCells: ["看哈这水压！", "审核通过", "1,000"],
+            impressions: "1,000",
+            clicks: "50",
+            orders: "1",
+            revenue: "399.00",
+            spend: "100.00",
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(repository.batches.length, 1);
+  assert.equal(repository.batches[0].raw_payload.pageScope, "all_pages");
+  assert.equal(
+    repository.batches[0].raw_payload.collectionMode,
+    "all_pages_natural_order"
+  );
+  assert.equal(repository.items[0].material_id, "7644889236895678498");
+});
+
 test("素材入库拒绝 visible_text 兜底和旧插件 DOM payload", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
