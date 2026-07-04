@@ -7,11 +7,11 @@ const {
 const {
   absoluteMinute,
   applySheetRecognition,
+  confirmSheetWithMetrics,
   dateText,
   durationMinutes,
   findAutomaticPredecessor,
   isScheduleContextOverridden,
-  metricsForConfirmation,
   normalizeSheetContextInput,
   normalizeDate,
   recalculateDependents: recalculateDependentSheets,
@@ -368,18 +368,15 @@ function createLiveDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const calculated = metricsForConfirmation(sheet, "calculated_metrics");
-      const manualOverrides = {
-        ...(sheet.manual_overrides || sheet.manualOverrides || {}),
-        ...(input.manualOverrides || {}),
-      };
-      const updated = await repository.confirmSheet(sheet.id, {
-        manual_overrides: manualOverrides,
-        final_metrics: buildFinalMetrics(calculated, manualOverrides, {
-          durationMinutes: durationMinutes(sheet),
-        }),
-        notes: String(input.notes || sheet.notes || ""),
-        upstream_changed: false,
+      const updated = await confirmSheetWithMetrics({
+        repository,
+        sheet,
+        input,
+        metricsField: "calculated_metrics",
+        buildFinalMetrics: ({ metrics, manualOverrides, sheet }) =>
+          buildFinalMetrics(metrics, manualOverrides, {
+            durationMinutes: durationMinutes(sheet),
+          }),
       });
       await recalculateDependents(updated);
       return serializeSheet(await getRequiredSheet(sheet.id));

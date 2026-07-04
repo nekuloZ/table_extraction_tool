@@ -10,10 +10,10 @@ const {
 const {
   absoluteMinute,
   applySheetRecognition,
+  confirmSheetWithMetrics,
   dateText,
   findAutomaticPredecessor,
   isScheduleContextOverridden,
-  metricsForConfirmation,
   normalizeSheetContextInput,
   normalizeDate,
   recalculateDependents: recalculateDependentSheets,
@@ -314,16 +314,13 @@ function createQianchuanDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const normalized = metricsForConfirmation(sheet, "normalized_metrics");
-      const manualOverrides = {
-        ...(sheet.manual_overrides || sheet.manualOverrides || {}),
-        ...(input.manualOverrides || {}),
-      };
-      const updated = await repository.confirmSheet(sheet.id, {
-        manual_overrides: manualOverrides,
-        final_metrics: buildFinalMetrics(normalized, manualOverrides),
-        notes: String(input.notes || sheet.notes || ""),
-        upstream_changed: false,
+      const updated = await confirmSheetWithMetrics({
+        repository,
+        sheet,
+        input,
+        metricsField: "normalized_metrics",
+        buildFinalMetrics: ({ metrics, manualOverrides }) =>
+          buildFinalMetrics(metrics, manualOverrides),
       });
       await recalculateDependents(updated);
       return serializeSheet(await getRequiredSheet(updated.id));

@@ -39,7 +39,7 @@ tags:
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`，把直播数据单详情的状态判断、前序匹配、时长展示和反馈消息从 `SheetDetail.jsx` 中拆出。
-- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存、重算、确认前校验、状态流转、实际信息调整校验和接播设置解析收敛到共享生命周期 helper。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存、重算、确认保存、确认前校验、状态流转、实际信息调整校验和接播设置解析收敛到共享生命周期 helper。
 - 新增 `src/services/comparison/qianchuan-operator-metrics.js`，把千川运营模板的分组聚合、趋势汇总、summary 和派生指标口径从解释服务中拆出。
 - 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
 - 补充整体架构复盘，明确服务层、仓库层、前端页面层的剩余风险和下一轮优先级。
@@ -64,11 +64,11 @@ tags:
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
-- `node --test test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：37/37 通过。
+- `node --test test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：38/38 通过。
 - `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：304/304 通过。
+- `npm test`：305/305 通过。
 
 ## 模块审查记录
 
@@ -443,13 +443,13 @@ tags:
 
 审查结果：
 
-- 单一职责：已改善。两个业务服务继续保留各自上传入口、字段口径和 repository 编排；识别保存、重算保存、确认前指标校验、计算后状态映射、实际信息调整输入归一和接播设置解析收敛到 `sheet-workflow.js`。
-- 幂等性：重算 helper 在没有源指标时直接返回原 sheet，不写 repository；上下文归一 helper 只返回待保存对象，不写库、不触发下游重算；接播设置解析只读取候选并返回 `{ mode, predecessorSheetId }`，重复调用同一输入结果一致。
-- 低耦合高内聚：直播侧通过 `normalized_metrics -> calculated_metrics` 配置表达 OCR 扣减链，千川侧通过 `raw_metrics -> normalized_metrics` 配置表达累计扣减链；二者共享生命周期壳、实际信息校验和接播设置解析，但不共享业务公式。
+- 单一职责：已改善。两个业务服务继续保留各自上传入口、字段口径和 repository 编排；识别保存、重算保存、确认保存、确认前指标校验、计算后状态映射、实际信息调整输入归一和接播设置解析收敛到 `sheet-workflow.js`。
+- 幂等性：重算 helper 在没有源指标时直接返回原 sheet，不写 repository；上下文归一 helper 只返回待保存对象，不写库、不触发下游重算；接播设置解析只读取候选并返回 `{ mode, predecessorSheetId }`；确认 helper 只基于当前 sheet 和输入生成一次确认保存参数，重复调用同一输入结果一致。
+- 低耦合高内聚：直播侧通过 `normalized_metrics -> calculated_metrics` 配置表达 OCR 扣减链，千川侧通过 `raw_metrics -> normalized_metrics` 配置表达累计扣减链；二者共享生命周期壳、确认保存形状、实际信息校验和接播设置解析，但不共享业务公式。
 - 失败隔离：`waiting_predecessor`、`needs_review`、`completed` 的状态判定统一到 `statusAfterCalculation`；直播间、主播、账号必填和跨日时段边界统一到 `normalizeSheetContextInput`；接播模式和手动前序校验统一到 `resolveContinuationSetting`，避免直播和千川以后各自改出不一致状态。
-- 演进友好：后续新增数据单类型、调整接播状态或实际信息字段，只需要复用同一组 workflow helper，并传入自己的指标字段、公式、最终指标构造函数、候选读取函数和可选字段。
-- 可读性：两个 service 删除重复的 `calculateSheetResult -> saveRecognition/saveRecalculation -> status` 样板、`updateContext` 字段/时段校验样板和 `setContinuation` 模式校验样板，主体更接近“取 sheet -> 调 workflow -> 触发下游重算”。
-- 健壮性：新增测试覆盖空指标不写库、保留完成态重算最终指标、前序未完成时识别结果进入 `waiting_predecessor`、确认前统一拒绝等待前序和空指标、实际信息调整必填字段、跨日时段、直播数据单商品字段、自动接播按业务日期读取候选、手动接播校验前序、手动否不读取候选和非法模式。
+- 演进友好：后续新增数据单类型、调整接播状态、确认保存参数或实际信息字段，只需要复用同一组 workflow helper，并传入自己的指标字段、公式、最终指标构造函数、候选读取函数和可选字段。
+- 可读性：两个 service 删除重复的 `calculateSheetResult -> saveRecognition/saveRecalculation -> status` 样板、`confirm` 手工合并覆盖样板、`updateContext` 字段/时段校验样板和 `setContinuation` 模式校验样板，主体更接近“取 sheet -> 调 workflow -> 触发下游重算”。
+- 健壮性：新增测试覆盖空指标不写库、保留完成态重算最终指标、前序未完成时识别结果进入 `waiting_predecessor`、确认前统一拒绝等待前序和空指标、确认时合并人工修正并保存最终指标、实际信息调整必填字段、跨日时段、直播数据单商品字段、自动接播按业务日期读取候选、手动接播校验前序、手动否不读取候选和非法模式。
 - 性能：本次不新增数据库查询；仍沿用原有前序 sheet 查询和下游重算路径，只减少重复分支。
 
 ### 直播数据单指标编辑模型

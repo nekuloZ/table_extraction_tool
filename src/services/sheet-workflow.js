@@ -255,6 +255,31 @@ function metricsForConfirmation(
   return metrics;
 }
 
+async function confirmSheetWithMetrics({
+  repository,
+  sheet,
+  input = {},
+  metricsField,
+  emptyMessage,
+  buildFinalMetrics = ({ metrics }) => metrics,
+}) {
+  const metrics = metricsForConfirmation(sheet, metricsField, emptyMessage);
+  const manualOverrides = {
+    ...(readField(sheet, "manual_overrides") || {}),
+    ...(input.manualOverrides || {}),
+  };
+  return repository.confirmSheet(sheet.id, {
+    manual_overrides: manualOverrides,
+    final_metrics: buildFinalMetrics({
+      metrics,
+      manualOverrides,
+      sheet,
+    }),
+    notes: String(input.notes || readField(sheet, "notes") || ""),
+    upstream_changed: false,
+  });
+}
+
 function normalizeSheetContextInput(
   sheet,
   input = {},
@@ -406,6 +431,7 @@ module.exports = {
   absoluteMinute,
   applySheetRecognition,
   calculateSheetResult,
+  confirmSheetWithMetrics,
   dateText,
   durationMinutes,
   findAutomaticPredecessor,

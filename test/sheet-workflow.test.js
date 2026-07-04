@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
   applySheetRecognition,
+  confirmSheetWithMetrics,
   metricsForConfirmation,
   normalizeSheetContextInput,
   recalculateSheetMetrics,
@@ -12,11 +13,13 @@ const {
 function createRepository(rows) {
   const saves = [];
   const recognitions = [];
+  const confirmations = [];
   const get = (id) => rows.find((row) => Number(row.id) === Number(id));
   return {
     rows,
     saves,
     recognitions,
+    confirmations,
     async getSheet(id) {
       return get(id) || null;
     },
@@ -28,6 +31,11 @@ function createRepository(rows) {
     async saveRecognition(id, input) {
       recognitions.push({ id, input });
       Object.assign(get(id), input);
+      return get(id);
+    },
+    async confirmSheet(id, input) {
+      confirmations.push({ id, input });
+      Object.assign(get(id), input, { status: "completed" });
       return get(id);
     },
   };
@@ -157,6 +165,48 @@ test("确认前指标校验统一处理等待前序和空指标", () => {
     ),
     { revenue: { value: 1 } }
   );
+});
+
+test("数据单确认统一合并人工修正并保存最终指标", async () => {
+  const sheet = {
+    id: 1,
+    status: "needs_review",
+    normalized_metrics: { revenue: { value: 100 } },
+    manual_overrides: { oldValue: { value: 1 } },
+    notes: "旧备注",
+  };
+  const repository = createRepository([sheet]);
+
+  const result = await confirmSheetWithMetrics({
+    repository,
+    sheet,
+    input: {
+      manualOverrides: { newValue: { value: 2 } },
+      notes: "新备注",
+    },
+    metricsField: "normalized_metrics",
+    buildFinalMetrics: ({ metrics, manualOverrides }) => ({
+      ...metrics,
+      manualCount: { value: Object.keys(manualOverrides).length },
+    }),
+  });
+
+  assert.equal(result.status, "completed");
+  assert.deepEqual(repository.confirmations[0], {
+    id: 1,
+    input: {
+      manual_overrides: {
+        oldValue: { value: 1 },
+        newValue: { value: 2 },
+      },
+      final_metrics: {
+        revenue: { value: 100 },
+        manualCount: { value: 2 },
+      },
+      notes: "新备注",
+      upstream_changed: false,
+    },
+  });
 });
 
 test("计算状态映射保持单一入口", () => {
