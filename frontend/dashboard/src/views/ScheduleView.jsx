@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
-import { useScheduleKeyboardShortcuts } from "@/schedule/hooks/useScheduleKeyboardShortcuts";
+import { useScheduleActions } from "@/schedule/hooks/useScheduleActions";
 import { useScheduleExport } from "@/schedule/hooks/useScheduleExport";
 import { useScheduleShare } from "@/schedule/hooks/useScheduleShare";
 import { ScheduleExportDialog } from "@/schedule/components/ScheduleExportDialog";
@@ -16,13 +16,6 @@ import {
   addDays,
   minuteLabel,
 } from "@/lib/date";
-import {
-  SNAP_MINUTES as SCHEDULE_TIME_STEP_MINUTES,
-  createClipboardTemplate,
-  reflowMovedEntries,
-  reflowCopiedEntries,
-  reflowResizedEntry,
-} from "@/lib/timeline";
 import { api } from "@/api";
 import { Copy, Pencil, Trash2 } from "lucide-react";
 
@@ -46,24 +39,40 @@ export function ScheduleView() {
     rooms.find((room) => room.name === activeRoom) || null;
   const activeRoomChatId = activeRoomRecord?.larkChatId || "";
 
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editingShift, setEditingShift] = useState(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [selectedIds, setSelectedIds] = useState(new Set());
-  const [clipboardTemplate, setClipboardTemplate] = useState(null);
-  const [pasteAnchor, setPasteAnchor] = useState(null);
-  const [savingPaste, setSavingPaste] = useState(false);
-  const [undoStack, setUndoStack] = useState([]);
-  const [operationFeedback, setOperationFeedback] = useState(null);
-  const [contextMenu, setContextMenu] = useState(null);
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
   const goCurrentWeek = () => setSelectedDate(shanghaiDate());
 
-  const showOperationFeedback = (message, mode = "success") => {
-    setOperationFeedback({ message, mode });
-  };
+  const {
+    editorOpen,
+    setEditorOpen,
+    editingShift,
+    selectedIds,
+    setSelectedIds,
+    clipboardTemplate,
+    pasteAnchor,
+    setPasteAnchor,
+    operationFeedback,
+    showOperationFeedback,
+    contextMenu,
+    contextMenuEntry,
+    contextMenuIds,
+    handleOpenNew,
+    handleEdit,
+    handleMove,
+    handleResize,
+    handleSegmentContextMenu,
+    handleContextEdit,
+    handleContextCopy,
+    handleContextDelete,
+  } = useScheduleActions({
+    entries,
+    activeRoom,
+    currentWeekStart,
+    refresh,
+  });
 
   const {
     exportMode,
@@ -112,322 +121,6 @@ export function ScheduleView() {
     activeRoomChatId,
     refreshDictionaries,
   });
-
-  const handleOpenNew = (preset = null) => {
-    if (preset) {
-      setEditingShift({
-        scheduleDate: preset.scheduleDate,
-        roomName: preset.roomName || activeRoom,
-        startMinute: preset.startMinute,
-        endMinute: preset.endMinute,
-        hostNames: preset.hostNames || [],
-        accountName: preset.accountName || "",
-        operatorName: preset.operatorName || "",
-        notes: preset.notes || "",
-      });
-    } else {
-      setEditingShift(null);
-    }
-    setEditorOpen(true);
-  };
-
-  const handleEdit = (segment) => {
-    const original = entries.find((e) => e.id === segment.id);
-    if (!original) return;
-    setEditingShift(original);
-    setEditorOpen(true);
-  };
-
-  const handleMove = async (ids, deltaMinutes, deltaDays) => {
-    const plan = reflowMovedEntries(entries, ids, deltaMinutes, deltaDays);
-    if (!plan.entries.length) return;
-    const affectedIds = new Set(plan.entries.map((entry) => entry.id));
-    const before = JSON.parse(
-      JSON.stringify(entries.filter((entry) => affectedIds.has(entry.id)))
-    );
-    try {
-      for (const entry of plan.entries) {
-        await api.put(`/api/schedules/${entry.id}`, entry);
-      }
-      setUndoStack((prev) => [
-        ...prev,
-        { type: "move", before },
-      ]);
-      showOperationFeedback(
-        plan.shiftedEntries.length
-          ? `已移动 ${ids.length} 条排班，顺延 ${plan.shiftedEntries.length} 条后续排班。`
-          : `已移动 ${ids.length} 条排班。`
-      );
-      refresh();
-      setSelectedIds(new Set());
-    } catch (err) {
-      alert(
-        plan.shiftedEntries.length
-          ? `${err.message}；已尝试自动顺延，请检查周边排班。`
-          : err.message
-      );
-      refresh();
-    }
-  };
-
-  const saveChangedEntries = async (plan) => {
-    for (const entry of plan.entries) {
-      await api.put(`/api/schedules/${entry.id}`, entry);
-    }
-  };
-
-  const handleResize = async (id, resizedEntry) => {
-    const plan = reflowResizedEntry(entries, id, resizedEntry);
-    if (!plan.entries.length) return;
-    const affectedIds = new Set(plan.entries.map((entry) => entry.id));
-    const before = JSON.parse(
-      JSON.stringify(entries.filter((entry) => affectedIds.has(entry.id)))
-    );
-    try {
-      await saveChangedEntries(plan);
-      setUndoStack((prev) => [
-        ...prev,
-        { type: "move", before },
-      ]);
-      showOperationFeedback(
-        plan.shiftedEntries.length
-          ? `已调整时间，顺延 ${plan.shiftedEntries.length} 条后续排班。`
-          : "已调整时间。"
-      );
-      refresh();
-      setSelectedIds(new Set());
-    } catch (err) {
-      alert(err.message);
-      refresh();
-    }
-  };
-
-  const copyEntriesByIds = (idsInput) => {
-    const ids = new Set(Array.from(idsInput || []));
-    if (ids.size === 0) return;
-    const copied = entries.filter((e) => ids.has(e.id));
-    const template = createClipboardTemplate(copied);
-    if (!template) return;
-    setClipboardTemplate(template);
-    setPasteAnchor(null);
-    setSelectedIds(new Set());
-    showOperationFeedback(`已复制 ${template.count} 个时间块。`);
-  };
-
-  const handleCopy = () => {
-    copyEntriesByIds(selectedIds);
-  };
-
-  const handlePaste = async () => {
-    if (!clipboardTemplate) return;
-    if (!pasteAnchor) {
-      alert("请先把鼠标移到要粘贴的空白时间点");
-      return;
-    }
-    const plan = reflowCopiedEntries(clipboardTemplate, pasteAnchor, entries, {
-      roomName: activeRoom,
-    });
-    if (plan.blockedReason === "target_occupied") {
-      alert("鼠标位置已有排班，不能粘贴到时间块内部");
-      return;
-    }
-    if (plan.blockedReason || savingPaste) return;
-    const created = [];
-    setSavingPaste(true);
-    const before = JSON.parse(
-      JSON.stringify(
-        entries.filter((entry) =>
-          plan.updateEntries.some(
-            (updated) => String(updated.id) === String(entry.id)
-          )
-        )
-      )
-    );
-    try {
-      await saveChangedEntries({ entries: plan.updateEntries });
-      for (const entry of plan.createdEntries) {
-        const { previewKey, previewKind, conflicts, hasConflict, ...payload } =
-          entry;
-        const result = await api.post("/api/schedules", payload);
-        created.push(result);
-      }
-      setUndoStack((prev) => [
-        ...prev,
-        {
-          type: "paste",
-          ids: created.map((c) => c.data.id),
-          before,
-        },
-      ]);
-      await refresh();
-      setClipboardTemplate(null);
-      setPasteAnchor(null);
-      setSelectedIds(new Set());
-      showOperationFeedback(
-        plan.updateEntries.length
-          ? `已粘贴 ${plan.createdEntries.length} 个时间块，顺延 ${plan.updateEntries.length} 条后续排班。`
-          : `已粘贴 ${plan.createdEntries.length} 个时间块。`
-      );
-    } catch (err) {
-      await Promise.allSettled(
-        created.map((item) => api.delete(`/api/schedules/${item.data.id}`))
-      );
-      await Promise.allSettled(
-        before.map((entry) => api.put(`/api/schedules/${entry.id}`, entry))
-      );
-      alert(err.message);
-    } finally {
-      setSavingPaste(false);
-    }
-  };
-
-  const handleUndo = async () => {
-    if (undoStack.length === 0) return;
-    const last = undoStack[undoStack.length - 1];
-    setUndoStack((prev) => prev.slice(0, -1));
-    try {
-      if (last.type === "paste") {
-        await Promise.all(
-          last.ids.map((id) => api.delete(`/api/schedules/${id}`))
-        );
-        if (last.before) {
-          await Promise.all(
-            last.before.map((entry) =>
-              api.put(`/api/schedules/${entry.id}`, entry)
-            )
-          );
-        }
-      } else if (last.type === "move" && last.before) {
-        await Promise.all(
-          last.before.map((entry) =>
-            api.put(`/api/schedules/${entry.id}`, entry)
-          )
-        );
-      }
-      showOperationFeedback("已撤销上一次操作。");
-      refresh();
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const deleteEntriesByIds = async (idsInput) => {
-    const selected = new Set(Array.from(idsInput || []));
-    if (selected.size === 0) return;
-    const visibleIds = new Set(entries.map((entry) => entry.id));
-    const ids = Array.from(selected).filter((id) => visibleIds.has(id));
-    if (!ids.length) {
-      setSelectedIds(new Set());
-      return;
-    }
-    if (!window.confirm(`确定删除选中的 ${ids.length} 条排班？`)) return;
-    try {
-      await Promise.all(ids.map((id) => api.delete(`/api/schedules/${id}`)));
-      refresh();
-      setSelectedIds(new Set());
-      showOperationFeedback(`已删除 ${ids.length} 条排班。`);
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const handleDeleteSelected = async () => {
-    await deleteEntriesByIds(selectedIds);
-  };
-
-  useScheduleKeyboardShortcuts({
-    selectedIds,
-    hasContextMenu: Boolean(contextMenu),
-    hasClipboardTemplate: Boolean(clipboardTemplate),
-    stepMinutes: SCHEDULE_TIME_STEP_MINUTES,
-    onCopy: handleCopy,
-    onPaste: handlePaste,
-    onUndo: handleUndo,
-    onDeleteSelected: handleDeleteSelected,
-    onMoveSelected: (deltaMinutes) =>
-      handleMove(Array.from(selectedIds), deltaMinutes, 0),
-    onCloseContextMenu: () => setContextMenu(null),
-    onClearClipboard: () => {
-      setClipboardTemplate(null);
-      setPasteAnchor(null);
-    },
-    onClearSelection: () => setSelectedIds(new Set()),
-  });
-
-  const contextMenuEntry = contextMenu
-    ? entries.find((entry) => String(entry.id) === String(contextMenu.entryId))
-    : null;
-  const contextMenuIds = contextMenuEntry
-    ? selectedIds.has(contextMenuEntry.id)
-      ? Array.from(selectedIds)
-      : [contextMenuEntry.id]
-    : [];
-
-  const handleSegmentContextMenu = (event, segment) => {
-    const original = entries.find(
-      (entry) => String(entry.id) === String(segment.id)
-    );
-    if (!original) return;
-    const width = 176;
-    const height = 132;
-    const x = Math.min(event.clientX, window.innerWidth - width - 8);
-    const y = Math.min(event.clientY, window.innerHeight - height - 8);
-    if (!selectedIds.has(original.id)) {
-      setSelectedIds(new Set([original.id]));
-    }
-    setContextMenu({
-      x: Math.max(8, x),
-      y: Math.max(8, y),
-      entryId: original.id,
-    });
-  };
-
-  const handleContextEdit = () => {
-    if (!contextMenuEntry) return;
-    handleEdit(contextMenuEntry);
-    setContextMenu(null);
-  };
-
-  const handleContextCopy = () => {
-    copyEntriesByIds(contextMenuIds);
-    setContextMenu(null);
-  };
-
-  const handleContextDelete = async () => {
-    await deleteEntriesByIds(contextMenuIds);
-    setContextMenu(null);
-  };
-
-  useEffect(() => {
-    setSelectedIds(new Set());
-    setPasteAnchor(null);
-  }, [activeRoom, currentWeekStart]);
-
-  useEffect(() => {
-    setSelectedIds((prev) => {
-      if (prev.size === 0) return prev;
-      const visibleIds = new Set(entries.map((entry) => entry.id));
-      const next = new Set(Array.from(prev).filter((id) => visibleIds.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [entries]);
-
-  useEffect(() => {
-    if (!operationFeedback) return undefined;
-    const timer = window.setTimeout(() => setOperationFeedback(null), 2600);
-    return () => window.clearTimeout(timer);
-  }, [operationFeedback]);
-
-  useEffect(() => {
-    if (!contextMenu) return undefined;
-    const close = () => setContextMenu(null);
-    window.addEventListener("click", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, [contextMenu]);
 
   return (
     <Layout>

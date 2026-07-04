@@ -112,6 +112,16 @@ const scheduleExportHookFile = path.join(
   "hooks",
   "useScheduleExport.js"
 );
+const scheduleActionsHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleActions.js"
+);
 const scheduleShareHookFile = path.join(
   __dirname,
   "..",
@@ -206,6 +216,7 @@ const scheduleLarkSettingsDialog = fs.readFileSync(
 );
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
+const scheduleActionsHook = fs.readFileSync(scheduleActionsHookFile, "utf8");
 const scheduleShareHook = fs.readFileSync(scheduleShareHookFile, "utf8");
 const timelinePointerSessionHook = fs.readFileSync(
   timelinePointerSessionHookFile,
@@ -311,7 +322,9 @@ test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高�
 });
 
 test("排班快捷键支持三十分钟移动、复制、粘贴、撤回和 Delete 删除", () => {
-  assert.match(view, /useScheduleKeyboardShortcuts/);
+  assert.match(view, /useScheduleActions/);
+  assert.doesNotMatch(view, /useScheduleKeyboardShortcuts/);
+  assert.match(scheduleActionsHook, /useScheduleKeyboardShortcuts/);
   assert.match(keyboardShortcutsHook, /document\.addEventListener\("keydown"/);
   assert.match(keyboardShortcutsHook, /resolveScheduleKeyboardAction/);
   assert.match(keyboardShortcutsLib, /INPUT/);
@@ -319,14 +332,14 @@ test("排班快捷键支持三十分钟移动、复制、粘贴、撤回和 Dele
   assert.match(keyboardShortcutsLib, /SELECT/);
   assert.match(keyboardShortcutsLib, /ArrowUp/);
   assert.match(keyboardShortcutsLib, /ArrowDown/);
-  assert.match(view, /SCHEDULE_TIME_STEP_MINUTES/);
+  assert.match(scheduleActionsHook, /SCHEDULE_TIME_STEP_MINUTES/);
   assert.match(keyboardShortcutsLib, /Delete/);
   assert.match(keyboardShortcutsLib, /Backspace/);
   assert.match(keyboardShortcutsLib, /Escape/);
-  assert.match(view, /handleDeleteSelected/);
-  assert.match(view, /handleCopy/);
-  assert.match(view, /handlePaste/);
-  assert.match(view, /handleUndo/);
+  assert.match(scheduleActionsHook, /handleDeleteSelected/);
+  assert.match(scheduleActionsHook, /handleCopy/);
+  assert.match(scheduleActionsHook, /handlePaste/);
+  assert.match(scheduleActionsHook, /handleUndo/);
   assert.match(keyboardShortcutsLib, /ctrlKey/);
   assert.match(keyboardShortcutsLib, /metaKey/);
   assert.match(keyboardShortcutsHook, /onMoveSelected/);
@@ -340,11 +353,11 @@ test("单击班次只选中，双击班次打开编辑", () => {
   assert.match(scheduleHelpDialog, /单击班次：选中时间块/);
   assert.match(scheduleHelpDialog, /双击班次：打开编辑面板/);
   assert.match(
-    view,
+    scheduleActionsHook,
     /setClipboardTemplate\(template\);[\s\S]*setSelectedIds\(new Set\(\)\);/
   );
   assert.match(
-    view,
+    scheduleActionsHook,
     /setClipboardTemplate\(null\);[\s\S]*setPasteAnchor\(null\);[\s\S]*setSelectedIds\(new Set\(\)\);/
   );
 });
@@ -358,6 +371,9 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(view, /pasteAnchor/);
   assert.match(scheduleHelpDialog, /鼠标位置/);
   assert.match(scheduleHelpDialog, /后续时间块自动顺延/);
+  assert.match(scheduleActionsHook, /api\.post\("\/api\/schedules"/);
+  assert.match(scheduleActionsHook, /api\.delete\(`\/api\/schedules\/\$\{item\.data\.id\}`\)/);
+  assert.match(scheduleActionsHook, /api\.put\(`\/api\/schedules\/\$\{entry\.id\}`/);
   assert.doesNotMatch(view, /lockedAnchor/);
   assert.doesNotMatch(view, /pastePreview/);
   assert.doesNotMatch(view, /确认粘贴/);
@@ -372,8 +388,10 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(timelineGrid, /不能粘贴/);
   assert.match(timelineGrid, /tone="now"/);
   assert.match(view, /operationFeedback/);
-  assert.match(view, /已移动/);
-  assert.match(view, /已粘贴/);
+  assert.match(scheduleActionsHook, /已移动/);
+  assert.match(scheduleActionsHook, /已粘贴/);
+  assert.doesNotMatch(view, /reflowCopiedEntries/);
+  assert.doesNotMatch(view, /createClipboardTemplate/);
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 
@@ -482,6 +500,9 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
   assert.match(view, /handleContextEdit/);
   assert.match(view, /handleContextCopy/);
   assert.match(view, /handleContextDelete/);
+  assert.match(scheduleActionsHook, /handleSegmentContextMenu/);
+  assert.match(scheduleActionsHook, /window\.innerWidth/);
+  assert.match(scheduleActionsHook, /window\.addEventListener\("click"/);
   assert.match(scheduleHelpDialog, /右键班次：编辑、复制或删除/);
 });
 
@@ -524,7 +545,7 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
   assert.match(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
   assert.match(shiftEditor, /结束归属/);
   assert.match(shiftEditor, /跨日班次/);
-  assert.match(view, /setEditingShift\(original\)/);
+  assert.match(scheduleActionsHook, /setEditingShift\(original\)/);
   assert.doesNotMatch(view, /segment\.isFirstSegment/);
   assert.doesNotMatch(view, /segment\.isLastSegment/);
 });
