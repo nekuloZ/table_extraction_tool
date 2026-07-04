@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import {
-  METRIC_META,
   formatMetric,
   formatMetricInputValue,
   metricEntries,
 } from "@/lib/metrics";
+import {
+  buildDraftFinalMetrics,
+  buildMetricAuditModel,
+  buildNextDraftOverrides,
+} from "@/live-data/lib/metricEditorModel";
 
 export function MetricEditor({ sheet, editable, onOverridesChange }) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
@@ -18,19 +22,9 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
     setDraftOverrides(sheet.manualOverrides || {});
   }, [sheet.id, sheet.manualOverrides]);
 
-  // 合并后的指标值：草稿覆盖计算值
   const mergedSheet = {
     ...sheet,
-    finalMetrics: {
-      ...(sheet.finalMetrics || {}),
-      ...(sheet.calculatedMetrics || {}),
-      ...Object.fromEntries(
-        Object.entries(draftOverrides).map(([key, value]) => [
-          key,
-          { ...(sheet.finalMetrics?.[key] || sheet.calculatedMetrics?.[key] || {}), value },
-        ])
-      ),
-    },
+    finalMetrics: buildDraftFinalMetrics(sheet, draftOverrides),
   };
 
   const entries = metricEntries(mergedSheet, "basic");
@@ -46,18 +40,12 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
   };
 
   const updateDraft = (key, value, calculatedValue) => {
-    const num = value === "" ? null : Number(value);
-    const hasCalculated = Number.isFinite(Number(calculatedValue));
-    const next = { ...draftOverrides };
-    if (
-      value === "" ||
-      (hasCalculated && num === Number(calculatedValue)) ||
-      !Number.isFinite(num)
-    ) {
-      delete next[key];
-    } else {
-      next[key] = num;
-    }
+    const next = buildNextDraftOverrides(
+      draftOverrides,
+      key,
+      value,
+      calculatedValue
+    );
     setDraftOverrides(next);
     onOverridesChange(next);
   };
@@ -73,48 +61,19 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
   return (
     <div className="bg-white rounded-lg border border-ed-border overflow-hidden">
       {entries.map(([key, meta, metric]) => {
-        const normalizedMetric = sheet.normalizedMetrics?.[key];
-        const calculatedMetric = sheet.calculatedMetrics?.[key];
-        const normalizedValue = normalizedMetric?.value;
-        const calculatedValue = calculatedMetric?.value;
-        const isContinuation = Boolean(sheet.predecessorSheetId);
-        const predecessorValue =
-          isContinuation &&
-          Number.isFinite(Number(normalizedValue)) &&
-          Number.isFinite(Number(calculatedValue))
-            ? Number(
-                (Number(normalizedValue) - Number(calculatedValue)).toFixed(4)
-              )
-            : null;
-        const isAdjusted = Object.prototype.hasOwnProperty.call(
+        const {
+          calculatedValue,
+          isContinuation,
+          isAdjusted,
+          sourceLabel,
+          auditSteps,
+        } = buildMetricAuditModel({
+          sheet,
+          key,
+          meta,
           draftOverrides,
-          key
-        );
-        const sourceLabel = meta.manual
-          ? "人工录入"
-          : isAdjusted
-            ? "已修正"
-            : isContinuation
-              ? "接播扣减"
-              : "OCR";
+        });
         const expanded = expandedKeys.has(key);
-
-        const auditSteps = [];
-        if (Number.isFinite(Number(normalizedValue))) {
-          auditSteps.push({
-            label: isContinuation ? "OCR 累计值" : "OCR 识别值",
-            value: normalizedValue,
-          });
-        }
-        if (predecessorValue !== null && Number.isFinite(predecessorValue)) {
-          auditSteps.push({ label: "前序确认值", value: predecessorValue });
-        }
-        if (
-          Number.isFinite(Number(calculatedValue)) &&
-          (isContinuation || isAdjusted)
-        ) {
-          auditSteps.push({ label: "系统计算值", value: calculatedValue });
-        }
 
         const inputValue = formatMetricInputValue(metric?.value, meta.kind);
 

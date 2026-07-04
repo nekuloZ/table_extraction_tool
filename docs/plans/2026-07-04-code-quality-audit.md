@@ -33,6 +33,7 @@ tags:
 - 新增 `frontend/dashboard/src/streamers/components/*` 与 `useStreamerDraft.js`，把主播管理的新增表单、花名册卡片、表格、编辑抽屉、状态徽章和控件从页面中拆出。
 - 新增 `frontend/dashboard/src/comparison/hostDetailModel.js`，把主播详情页的行适配、有效汇总、活动统计、账号汇总和时长格式化从 UI 组件中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
+- 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
 
 验证证据：
 
@@ -50,8 +51,9 @@ tags:
 - `node --test test/comparison-frontend-contract.test.js test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：26/26 通过。
 - `node --test test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：22/22 通过。
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
+- `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：265/265 通过。
+- `npm test`：269/269 通过。
 
 ## 模块审查记录
 
@@ -347,11 +349,31 @@ tags:
 - 健壮性：新增测试覆盖完成/未开播进度、空列表文案、房间 tab 计数、筛选组合、默认选中保留、优先未完成场次，以及只把同直播间同账号且更早的场次作为接播候选。
 - 性能：当前仍按 sheets 数量线性扫描，页面体量下足够；抽离没有新增网络、数据库 I/O 或全局监听。
 
+### 直播数据单指标编辑模型
+
+涉及文件：
+
+- `frontend/dashboard/src/live-data/components/MetricEditor.jsx`
+- `frontend/dashboard/src/live-data/lib/metricEditorModel.js`
+- `test/metric-editor-model.test.js`
+- `test/frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`MetricEditor.jsx` 继续负责基础指标列表、展开态、输入框和视觉反馈；草稿合并、重复输入清除、接播扣减核对链和来源标签集中到 `metricEditorModel.js`。
+- 幂等性：模型函数只根据 sheet、key、meta 和 draftOverrides 返回新结果，不修改输入对象、不触发 API、不写 React state。
+- 低耦合高内聚：指标编辑专属规则聚合到一个模型模块，UI 通过 `buildDraftFinalMetrics`、`buildNextDraftOverrides` 和 `buildMetricAuditModel` 显式消费。
+- 失败隔离：后续如果接播扣减、人工录入、人工修正或 OCR 来源标签出错，`test/metric-editor-model.test.js` 可以直接定位，不需要从 JSX 展开态中排查。
+- 演进友好：后续调整指标口径、增加核对步骤或改变“与系统计算值一致则清除草稿”的规则时，优先改模型和测试，UI 结构可以保持稳定。
+- 可读性：`MetricEditor.jsx` 删除 `Object.fromEntries` 合并和多段数值判断，组件主体更接近“取模型 -> 渲染”。
+- 健壮性：新增测试覆盖草稿合并不可变、重复输入计算值/空值/非法值时清除覆盖、接播累计值扣减展示、人工修正和人工录入来源优先级。
+- 性能：计算仍按基础指标数量线性执行；抽离没有新增请求、监听或额外渲染状态。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. `frontend/dashboard/src/live-data/components/SheetDetail.jsx` 与 `MetricEditor.jsx`：上传反馈、确认、未开播入口、指标草稿和核对展示仍较长，需继续拆清楚详情动作与指标编辑边界。
+1. `frontend/dashboard/src/live-data/components/SheetDetail.jsx`：上传反馈、确认、未开播入口、实际信息调整和状态提示仍集中在详情组件里，需继续拆清楚详情动作与状态展示边界。
 2. `src/db/migrations.js`：迁移文件仍偏大，后续整体整理时评估是否按 schema 域拆分为可命名分组或目录化迁移。
 3. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 

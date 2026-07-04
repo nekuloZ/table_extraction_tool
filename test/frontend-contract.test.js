@@ -43,6 +43,26 @@ const uploadZoneFile = path.join(
   "components",
   "UploadZone.jsx"
 );
+const metricEditorFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "live-data",
+  "components",
+  "MetricEditor.jsx"
+);
+const metricEditorModelFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "live-data",
+  "lib",
+  "metricEditorModel.js"
+);
 const metricsFile = path.join(
   __dirname,
   "..",
@@ -96,6 +116,8 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
 test("数据单详情支持指标校正、确认、未开播和实际信息调整", () => {
   const detail = readComponent(sheetDetailFile);
   const view = readComponent(viewFile);
+  const metricEditor = readComponent(metricEditorFile);
+  const metricEditorModel = readComponent(metricEditorModelFile);
   assert.match(detail, /基础数据/);
   assert.match(detail, /业绩数据/);
   assert.match(detail, /每小时数据/);
@@ -106,6 +128,13 @@ test("数据单详情支持指标校正、确认、未开播和实际信息调�
   assert.match(detail, /调整实际信息/);
   assert.match(view, /ContextDialog/);
   assert.match(view, /NotStartedDialog/);
+  assert.match(metricEditor, /buildDraftFinalMetrics/);
+  assert.match(metricEditor, /buildMetricAuditModel/);
+  assert.match(metricEditor, /buildNextDraftOverrides/);
+  assert.doesNotMatch(metricEditor, /Object\.fromEntries/);
+  assert.doesNotMatch(metricEditor, /predecessorValue\s*=/);
+  assert.match(metricEditorModel, /buildMetricAuditModel/);
+  assert.match(metricEditorModel, /buildNextDraftOverrides/);
 });
 
 test("页面加载独立样式和应用脚本", () => {
@@ -169,17 +198,15 @@ test("基础指标输入框按指标类型限制展示精度", async () => {
 
 test("02 指标区三个模块并排，模块内部两列并保留展开核对", () => {
   const detail = readComponent(sheetDetailFile);
-  const metricEditor = fs.readFileSync(
-    path.join(__dirname, "..", "frontend", "dashboard", "src", "live-data", "components", "MetricEditor.jsx"),
-    "utf8"
-  );
+  const metricEditor = readComponent(metricEditorFile);
+  const metricEditorModel = readComponent(metricEditorModelFile);
   assert.match(detail, /grid-cols-1 xl:grid-cols-3/);
   assert.match(detail, /基础数据/);
   assert.match(detail, /业绩数据/);
   assert.match(detail, /每小时数据/);
-  assert.match(metricEditor, /OCR 累计值/);
-  assert.match(metricEditor, /前序确认值/);
-  assert.match(metricEditor, /系统计算值/);
+  assert.match(metricEditorModel, /OCR 累计值/);
+  assert.match(metricEditorModel, /前序确认值/);
+  assert.match(metricEditorModel, /系统计算值/);
   assert.match(metricEditor, /最终保存值/);
 });
 
