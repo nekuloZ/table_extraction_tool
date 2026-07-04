@@ -52,6 +52,16 @@ const keyboardShortcutsHookFile = path.join(
   "hooks",
   "useScheduleKeyboardShortcuts.js"
 );
+const scheduleExportHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleExport.js"
+);
 const timelinePointerSessionHookFile = path.join(
   __dirname,
   "..",
@@ -320,8 +330,11 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
 });
 
 test("排班页支持按月份或自定义范围导出专业 Excel", () => {
+  const scheduleExportHook = fs.readFileSync(scheduleExportHookFile, "utf8");
+
   assert.match(view, /导出 Excel/);
   assert.match(view, /Download/);
+  assert.match(view, /useScheduleExport/);
   assert.match(view, /exportOpen/);
   assert.match(view, /exportMode/);
   assert.match(view, /exportMonth/);
@@ -330,9 +343,10 @@ test("排班页支持按月份或自定义范围导出专业 Excel", () => {
   assert.match(view, /exportRoomScope/);
   assert.match(view, /openExportDialog/);
   assert.match(view, /handleExportSchedule/);
-  assert.match(view, /URLSearchParams/);
-  assert.match(view, /api\.download/);
-  assert.match(view, /\/api\/schedules\/export/);
+  assert.match(scheduleExportHook, /export function useScheduleExport/);
+  assert.match(scheduleExportHook, /URLSearchParams/);
+  assert.match(scheduleExportHook, /api\.download/);
+  assert.match(scheduleExportHook, /\/api\/schedules\/export/);
   assert.match(view, /指定月份/);
   assert.match(view, /自定义范围/);
   assert.match(view, /type="month"/);
@@ -341,7 +355,9 @@ test("排班页支持按月份或自定义范围导出专业 Excel", () => {
   assert.match(view, /当前直播间/);
   assert.match(view, /全部直播间/);
   assert.match(view, /下载 Excel/);
-  assert.match(view, /saveBlob/);
+  assert.match(scheduleExportHook, /saveBlob/);
+  assert.doesNotMatch(view, /api\.download/);
+  assert.doesNotMatch(view, /\/api\/schedules\/export/);
   assert.match(apiClient, /download/);
   assert.match(apiClient, /filenameFromDisposition/);
   assert.match(apiClient, /response\.blob/);
