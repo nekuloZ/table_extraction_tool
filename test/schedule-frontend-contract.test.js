@@ -22,6 +22,16 @@ const timelineGridFile = path.join(
   "components",
   "TimelineGrid.jsx"
 );
+const timelineCardsFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "TimelineCards.jsx"
+);
 const shiftEditorFile = path.join(
   __dirname,
   "..",
@@ -202,6 +212,7 @@ const apiFile = path.join(
 
 const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
+const timelineCards = fs.readFileSync(timelineCardsFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const scheduleToolbar = fs.readFileSync(scheduleToolbarFile, "utf8");
 const scheduleExportDialog = fs.readFileSync(
@@ -272,12 +283,12 @@ test("排班时间轴统一为拖动、框选多选和选中态", () => {
   assert.match(timelineLib, /moveEntriesInWeek/);
   assert.doesNotMatch(view, /已选中 \{selectedIds\.size\} 条排班/);
   assert.doesNotMatch(view, /清除选择/);
-  assert.match(timelineGrid, /data-resize-handle="start"/);
-  assert.match(timelineGrid, /data-resize-handle="end"/);
+  assert.match(timelineCards, /data-resize-handle="start"/);
+  assert.match(timelineCards, /data-resize-handle="end"/);
   assert.match(timelineGrid, /onResizePointerDown/);
   assert.match(timelineGrid, /resizeEntryFromPointer/);
-  assert.match(timelineGrid, /ring-2 ring-ed-accent/);
-  assert.match(timelineGrid, /w-1 rounded-r bg-ed-accent/);
+  assert.match(timelineCards, /ring-2 ring-ed-accent/);
+  assert.match(timelineCards, /w-1 rounded-r bg-ed-accent/);
 });
 
 test("排班时间轴渲染预览和提示文案下沉到纯函数", () => {
@@ -382,7 +393,7 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(timelineGrid, /TimeGuideLine/);
   assert.match(timelineGrid, /PreviewCard/);
   assert.match(timelineGrid, /onPasteAnchorChange/);
-  assert.match(timelineGrid, /顺延/);
+  assert.match(timelineCards, /顺延/);
   assert.match(timelineGrid, /dragGuideLabel/);
   assert.match(timelineGrid, /resizeGuideLabel/);
   assert.match(timelineGrid, /不能粘贴/);
@@ -507,17 +518,19 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
 });
 
 test("班次卡片显示直播时长、账号和中控字段", () => {
-  assert.match(timelineGrid, /formatDuration/);
-  assert.match(timelineGrid, /accountName/);
-  assert.match(timelineGrid, /operatorName/);
-  assert.match(timelineGrid, /formatOperatorSummary/);
-  assert.match(timelineGrid, /operatorHandoffMinute/);
-  assert.match(timelineGrid, /handoffOperatorName/);
-  assert.match(timelineGrid, /->/);
-  assert.match(timelineGrid, /isCompact \? timeText : hostText/);
-  assert.match(timelineGrid, /originalTimeText/);
-  assert.match(timelineGrid, /displayTimeText/);
-  assert.match(timelineGrid, /接上日 ·/);
+  assert.match(timelineGrid, /ShiftCard/);
+  assert.doesNotMatch(timelineGrid, /formatOperatorSummary/);
+  assert.match(timelineCards, /formatDuration/);
+  assert.match(timelineCards, /accountName/);
+  assert.match(timelineCards, /operatorName/);
+  assert.match(timelineCards, /formatOperatorSummary/);
+  assert.match(timelineCards, /operatorHandoffMinute/);
+  assert.match(timelineCards, /handoffOperatorName/);
+  assert.match(timelineCards, /->/);
+  assert.match(timelineCards, /isCompact \? timeText : hostText/);
+  assert.match(timelineCards, /originalTimeText/);
+  assert.match(timelineCards, /displayTimeText/);
+  assert.match(timelineCards, /接上日 ·/);
   assert.match(timelineLib, /originalStartMinute/);
   assert.match(timelineLib, /originalEndMinute/);
   assert.doesNotMatch(timelineGrid, /\}\s*relative`/);
