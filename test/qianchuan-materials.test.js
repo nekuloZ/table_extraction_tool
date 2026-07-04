@@ -203,12 +203,43 @@ function createMemoryRepository({
       return task;
     },
 
+    async findBatchByTaskAndTab({
+      captureTaskId = null,
+      executorCaptureTaskId = null,
+      tabType,
+    }) {
+      return (
+        batches.find((batch) => {
+          if (batch.tab_type !== tabType || batch.status !== "completed") {
+            return false;
+          }
+          if (
+            Number.isInteger(Number(captureTaskId)) &&
+            Number(captureTaskId) > 0
+          ) {
+            return Number(batch.capture_task_id) === Number(captureTaskId);
+          }
+          if (
+            Number.isInteger(Number(executorCaptureTaskId)) &&
+            Number(executorCaptureTaskId) > 0
+          ) {
+            return (
+              Number(batch.executor_capture_task_id) ===
+              Number(executorCaptureTaskId)
+            );
+          }
+          return false;
+        }) || null
+      );
+    },
+
     async createBatchWithItems(input) {
       const batch = {
         id: nextBatchId,
         qianchuan_data_sheet_id: input.qianchuanDataSheetId,
         live_data_sheet_id: input.liveDataSheetId,
         capture_task_id: input.captureTaskId,
+        executor_capture_task_id: input.executorCaptureTaskId,
         business_date: input.businessDate,
         room_name: input.roomName,
         host_name: input.hostName,
@@ -812,6 +843,24 @@ test("浏览器扩展 token 上传后保存素材批次和明细", async () => {
   assert.equal(repository.items[0].cost_per_order, 69.08);
   assert.equal(repository.items[0].thousand_impression_revenue, 295.52);
   assert.equal(repository.items[0].thousand_impression_orders, 0.5493);
+
+  const duplicateResult = await service.uploadByToken(task.token, {
+    tabType: "video",
+    records: [
+      {
+        标题: "看哈这水压！",
+        素材ID: "7644889236895678498",
+        展现: "3,641",
+        点击: "145",
+        成交订单: "2",
+        成交金额: "1,076.00",
+        消耗: "138.16",
+      },
+    ],
+  });
+  assert.equal(duplicateResult.batches[0].id, result.batches[0].id);
+  assert.equal(repository.batches.length, 1);
+  assert.equal(repository.items.length, 1);
 
   await service.uploadByToken(task.token, {
     tabType: "live_room",

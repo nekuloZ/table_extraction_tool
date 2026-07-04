@@ -25,6 +25,7 @@ tags:
 - 新增 `src/services/qianchuan-material-import.js`，集中承载素材入库 payload 清洗、真实表格校验、旧插件拒绝、tab summary 和批次 summary 规则。
 - 新增 `src/services/qianchuan-material-query.js`，集中承载素材资产查询 scope、批次/明细序列化、资产分层响应和全量占比分母组装。
 - 新增 `src/services/qianchuan-material-tasks.js`，集中承载素材任务 token、链接校验、任务序列化、TTL 和上传状态规则。
+- 扩展素材入库幂等：同一个 token 任务或执行器任务的同一个 tab 重复上传时复用已完成 batch，不重复写入 items，并补充任务+tab 查询索引。
 - 新增 `src/services/schedule-formatters.js` 与 `src/services/schedule-share.js`，把排班展示格式和飞书分享卡片从服务主体拆出。
 - 新增 `src/db/repositories/transaction.js`，统一 repository 事务提交、失败回滚和连接释放。
 - 扩展排班导入：`importGroups` 先完成全部引用校验再写入，`schedule-repository.replaceGroups` 支持多直播间替换共用一个事务。
@@ -65,6 +66,7 @@ tags:
 - `node --test test/qianchuan-materials.test.js test/qianchuan-material-repository.test.js test/qianchuan-materials-frontend-contract.test.js`：31/31 通过。
 - `node --test test/qianchuan-materials.test.js test/qianchuan-material-repository.test.js test/qianchuan-materials-frontend-contract.test.js`：32/32 通过。
 - `node --test test/qianchuan-materials.test.js test/qianchuan-material-repository.test.js test/qianchuan-materials-frontend-contract.test.js`：33/33 通过。
+- `node --test test/qianchuan-materials.test.js test/qianchuan-material-repository.test.js test/qianchuan-materials-frontend-contract.test.js test/db-shape.test.js`：39/39 通过。
 - `node --test test/schedule-service.test.js test/schedule-repository.test.js test/schedules-route.test.js`：31/31 通过。
 - `node --test test/db-shape.test.js test/qianchuan-material-repository.test.js test/schedule-repository.test.js`：7/7 通过。
 - `node --test test/migrate.test.js test/capture-repository.test.js test/db-shape.test.js test/schedule-repository.test.js test/qianchuan-material-repository.test.js`：11/11 通过。
@@ -85,7 +87,7 @@ tags:
 - `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：312/312 通过。
+- `npm test`：313/313 通过。
 
 ## 模块审查记录
 
@@ -138,18 +140,20 @@ tags:
 - `src/services/qianchuan-material-tasks.js`
 - `src/services/qianchuan-material-analytics.js`
 - `src/services/qianchuan-material-window.js`
+- `src/db/repositories/qianchuan-material-repository.js`
+- `src/db/migrations.js`
 - `test/qianchuan-material-window.test.js`
 - `test/qianchuan-materials.test.js`
 
 审查结果：
 
 - 单一职责：已改善。服务层保留上下文匹配、任务兼容、repository 编排和输入校验；素材累计扣减、资产池占比、趋势点和范围汇总移入 analytics 模块；上传时间与账号开播窗口匹配移入 window 模块；入库 payload 清洗、tab 解析、旧插件拒绝和批次 summary 移入 import 模块；资产查询 scope、序列化和分层响应组装移入 query 模块；任务 token、链接校验、TTL 和上传状态判断移入 tasks 模块。
-- 幂等性：本轮不改变入库写入语义；分析函数按输入 history / batches 纯计算，重复读取不会写状态。
-- 低耦合高内聚：数据口径集中到 `qianchuan-material-analytics.js`，账号窗口规则集中到 `qianchuan-material-window.js`，入库 payload 规则集中到 `qianchuan-material-import.js`，资产查询响应集中到 `qianchuan-material-query.js`，任务和链接规则集中到 `qianchuan-material-tasks.js`，服务层通过少量显式入口调用。
-- 失败隔离：素材分析口径、时间窗口匹配、payload 校验、查询响应组装、链接配置和上传任务状态都可以独立定位；插件任务领取和数据库保存仍在服务层，避免一个公式、窗口边界、旧插件判断、分组展示口径或 token 状态牵动完整入库流程。
-- 演进友好：后续调整 baseline、半小时累计扣减、直播间画面/视频素材占比时，优先改 analytics；调整跨日、连续账号窗口和宽限时间时，优先改 window；调整 tab summary、旧插件 payload 或真实表格校验时，优先改 import；调整资产筛选返回结构或全量占比分母时，优先改 query；调整任务 TTL、链接约束或 token 上传状态时，优先改 tasks。
-- 可读性：`qianchuan-material-service.js` 从约 1290 行降到 375 行，素材分析、账号窗口匹配、入库 payload 规则、查询响应组装、任务 token 和链接状态规则都从服务主体中移出。
-- 健壮性：新增测试覆盖累计抓取转增量、资产池占比、范围汇总、趋势汇总、上海时区换算、连续账号窗口、跨日窗口、宽限边界、时间标签格式、tab meta/rawPayload、旧插件拒绝、tab summary、查询 scope、全量占比分母、链接归一化、token hash、最小 TTL 和上传状态错误；既有测试继续覆盖回退、倒退累计、AIGC 标签、插件上传等路径。
+- 幂等性：分析函数按输入 history / batches 纯计算，重复读取不会写状态；同一个 token 任务或执行器任务的同一个 tab 重复上传时，服务层会先复用已完成 batch，避免重复生成 items。
+- 低耦合高内聚：数据口径集中到 `qianchuan-material-analytics.js`，账号窗口规则集中到 `qianchuan-material-window.js`，入库 payload 规则集中到 `qianchuan-material-import.js`，资产查询响应集中到 `qianchuan-material-query.js`，任务和链接规则集中到 `qianchuan-material-tasks.js`，任务+tab 查重只通过 repository 入口访问 SQL。
+- 失败隔离：素材分析口径、时间窗口匹配、payload 校验、查询响应组装、链接配置、上传任务状态和重复 tab 复用都可以独立定位；插件任务领取和数据库保存仍在服务层，避免一个公式、窗口边界、旧插件判断、分组展示口径、token 状态或重复上传牵动完整入库流程。
+- 演进友好：后续调整 baseline、半小时累计扣减、直播间画面/视频素材占比时，优先改 analytics；调整跨日、连续账号窗口和宽限时间时，优先改 window；调整 tab summary、旧插件 payload 或真实表格校验时，优先改 import；调整资产筛选返回结构或全量占比分母时，优先改 query；调整任务 TTL、链接约束或 token 上传状态时，优先改 tasks；调整重复采集防重时，优先改服务幂等入口和 repository 查询。
+- 可读性：`qianchuan-material-service.js` 从约 1290 行降到 399 行，素材分析、账号窗口匹配、入库 payload 规则、查询响应组装、任务 token 和链接状态规则都从服务主体中移出。
+- 健壮性：新增测试覆盖累计抓取转增量、资产池占比、范围汇总、趋势汇总、上海时区换算、连续账号窗口、跨日窗口、宽限边界、时间标签格式、tab meta/rawPayload、旧插件拒绝、tab summary、查询 scope、全量占比分母、链接归一化、token hash、最小 TTL、上传状态错误、同 token 同 tab 重复上传和 repository 任务+tab 查询；既有测试继续覆盖回退、倒退累计、AIGC 标签、插件上传等路径。
 - 性能：本次只做职责拆分，算法复杂度不变；后续再按真实素材规模评估批量聚合成本。
 
 ### 千川素材入库 payload 规则
@@ -210,6 +214,28 @@ tags:
 - 可读性：服务主体从 497 行降到 375 行，新增 201 行 tasks 模块承接任务和链接规则，服务层更接近“读上下文 -> 调规则 -> 写 repository”。
 - 健壮性：新增测试覆盖直播间/账号 trim、https 链接约束、token hash 不外泄、最小 10 分钟 TTL、中文 tab 归一化、无效 token、过期任务和失败任务状态。
 - 性能：本次不新增数据库访问；token hash、tabs 归一化和状态判断都是常量或按 tabs 线性的小计算。
+
+### 千川素材重复上传幂等
+
+涉及文件：
+
+- `src/services/qianchuan-material-service.js`
+- `src/db/repositories/qianchuan-material-repository.js`
+- `src/db/migrations.js`
+- `test/qianchuan-materials.test.js`
+- `test/qianchuan-material-repository.test.js`
+- `test/db-shape.test.js`
+
+审查结果：
+
+- 单一职责：已改善。service 只判断“这次入库是否带任务 ID，并按 tab 查重”；SQL 查询封装在 repository；索引定义留在 migration。
+- 幂等性：同一个 `captureTaskId` 或 `executorCaptureTaskId` 的同一个 `tabType` 已经有 completed batch 时，直接返回既有 batch，不再插入新的 batch/items。
+- 低耦合高内聚：防重规则只依赖任务 ID 和 tab，不理解素材指标、窗口匹配和页面展示口径；token 上传与执行器上传共享同一条入库保护。
+- 失败隔离：重复上传被收敛为无副作用返回，不会污染素材明细，也不会阻塞同一任务后续上传其他 tab。
+- 演进友好：后续如果要扩展到“同一抓取时间/同一 payload hash”的更强幂等，可以继续在这个入口增加 key，而不需要改素材分析或前端。
+- 可读性：`saveImportedMaterials` 的防重逻辑保持在入库前 1 个短 helper，避免把重复采集判断散落在 token 上传和执行器上传两处。
+- 健壮性：新增测试覆盖同 token 同 tab 重复上传不新增 batch/items、同 token 不同 tab 仍可继续入库，以及 repository 使用 completed batch 查询。
+- 性能：新增 `capture_task_id + tab_type` 和 `executor_capture_task_id + tab_type` 复合索引，避免重复上传检查变成批次表扫描。
 
 ### 数据对比千川运营口径
 
@@ -837,12 +863,12 @@ flowchart LR
 审查结果：
 
 - 单一职责：P0/P1 的核心规则已经明显下沉，素材列表/详情读取 hook、素材父子行表格和详情明细表、排班导出 hook、排班飞书分享 hook、排班动作编排 hook、排班时间轴展示卡片、排班编辑器表单块、排班工具栏组件、导出弹窗组件、帮助弹窗组件和飞书弹窗组件也已从主页面拆出；`QianchuanMaterialsView.jsx` 主要剩余风险是同时导出列表页和详情页。
-- 幂等性：数据导入、素材分析和多数前端模型已用纯函数或事务保护；飞书分享页面副作用已收敛到 hook，但服务层发送记录、插件上传和重复采集的防重日志仍需单独设计。
+- 幂等性：数据导入、素材分析和多数前端模型已用纯函数或事务保护；素材同任务同 tab 重复上传已复用既有 batch；飞书分享页面副作用已收敛到 hook，但服务层发送记录、payload hash 级别防重和重复采集日志仍需单独设计。
 - 低耦合高内聚：repository 事务、素材窗口、素材分析、排班分享、排班导出、主播候选、数据单生命周期都已经有稳定入口；剩余耦合主要来自大页面同时知道 API 参数、筛选状态、弹窗状态和展示结构。
 - 失败隔离：仓库事务 helper 已统一回滚路径，排班多组导入已先校验再写入；后续需要继续把外部接口失败和局部 tab 采集失败做成明确的可恢复状态。
 - 演进友好：数据口径模块化后，改公式优先改 model/lib 和测试；但素材页、排班页的 UI 状态仍偏集中，未来加筛选、弹窗或表格列容易出现“大文件局部改动互相影响”。
 - 可读性：当前最大文件为 `QianchuanMaterialsView.jsx` 756 行、`schedule-service.js` 738 行、`TimelineGrid.jsx` 653 行、`qianchuan-material-service.js` 375 行；`ShiftEditor.jsx` 已降到 363 行，不再是排班页最大的维护风险。
-- 健壮性：已覆盖跨日、累计转增量、异常排除、归档主播、导入事务等高风险边界；旧插件 payload、重复飞书发送、素材重复抓取和大表格空值列仍应补契约测试。
+- 健壮性：已覆盖跨日、累计转增量、异常排除、归档主播、导入事务、同任务同 tab 重复上传等高风险边界；旧插件 payload、重复飞书发送、payload hash 级别重复抓取和大表格空值列仍应补契约测试。
 - 性能：目前主要计算仍是线性扫描；大表格和素材趋势如果数据量继续增长，优先考虑分页/虚拟滚动/按范围缓存，而不是在页面组件里继续堆 `useMemo`。
 
 模块依赖风险：
@@ -851,14 +877,14 @@ flowchart LR
 - `ScheduleView.jsx` 已移出导出副作用、飞书分享副作用、动作编排、顶部工具栏 JSX、导出弹窗 JSX、帮助弹窗 JSX 和飞书弹窗 JSX；当前剩余内联风险主要是 `RoomTab` 改名逻辑和右键菜单展示，后续如继续压缩可拆 `RoomTab` / `ScheduleContextMenu`。
 - `TimelineGrid.jsx` 已移出展示卡片，但仍集中承担 pointer session、拖拽、resize、创建、框选和 hover anchor 编排；后续如果继续压缩，优先拆可测试的 day column / hour rail 展示，不先动 pointer 状态机。
 - `ShiftEditor.jsx` 已移出表单展示块，当前保留草稿状态、校验和保存/删除副作用；后续只有在校验继续增长时再抽 `shift-editor-model`，避免过早抽象。
-- `qianchuan-material-service.js` 已拆出 analytics/window/import/query/tasks，当前主要保留上下文匹配、批次写入编排和少量 repository 编排；下一轮可评估素材重复采集幂等与外部副作用记录。
+- `qianchuan-material-service.js` 已拆出 analytics/window/import/query/tasks，并补了同任务同 tab 复用；当前主要保留上下文匹配、批次写入编排和少量 repository 编排；下一轮可评估 payload hash 级别防重与外部副作用记录。
 - 数据单 repository 行映射仍分别散落在直播、千川和素材仓库，后续如果字段继续扩展，可以抽出 mapper，但当前不急于大重写。
 - 飞书发送和插件采集属于外部副作用，幂等策略不应藏在 UI 按钮里，应放到 service 层或 repository 记录里统一处理。
 
 下一轮优先级：
 
 1. `QianchuanMaterialsView.jsx`：如果素材页继续增长，再把列表页和详情页拆成两个 view 文件。
-2. 外部副作用幂等：设计素材重复采集识别、飞书发送记录和失败重试边界，继续保护数据正确性。
+2. 外部副作用幂等：设计飞书发送记录、payload hash 级别素材重复采集识别和失败重试边界，继续保护数据正确性。
 3. `TimelineGrid.jsx`：只拆 hour rail / day column 这类展示层，暂不改 pointer 状态机。
 4. 仓库 mapper：等字段扩展稳定后，再统一直播数据单、千川数据单和素材数据的 row/object 转换。
 
@@ -867,7 +893,7 @@ flowchart LR
 按当前体量和业务风险优先级：
 
 1. 素材页文件拆分：如后续继续增长，再把列表页和详情页拆成两个 view 文件。
-2. 外部副作用幂等：飞书发送、插件上传和重复采集的防重与失败恢复。
+2. 外部副作用幂等：飞书发送、payload hash 级别重复采集和局部 tab 失败恢复。
 3. 千川素材服务后续收口：评估批次写入幂等、重复采集日志和旧 payload 兼容边界。
 4. 仓库 mapper 与旧 payload 兼容测试：等字段口径进一步稳定后再做。
 

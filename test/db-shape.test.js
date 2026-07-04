@@ -70,6 +70,7 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /ALTER COLUMN qianchuan_data_sheet_id DROP NOT NULL/i);
   assert.match(sql, /ALTER COLUMN host_name DROP NOT NULL/i);
   assert.match(sql, /qianchuan_material_batches_scope_idx/i);
+  assert.match(sql, /qianchuan_material_batches_capture_task_tab_idx/i);
   assert.match(sql, /business_date, room_name, account_name, tab_type/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_items/i);
   assert.match(sql, /material_id TEXT/i);
@@ -82,6 +83,7 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /idempotency_key TEXT UNIQUE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_artifacts/i);
   assert.match(sql, /executor_capture_task_id BIGINT/i);
+  assert.match(sql, /qianchuan_material_batches_executor_task_tab_idx/i);
 });
 
 test("迁移定义按 schema 域分组并保持公开执行序列", () => {

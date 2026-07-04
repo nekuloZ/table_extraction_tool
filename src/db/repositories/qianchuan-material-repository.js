@@ -241,6 +241,49 @@ function createQianchuanMaterialRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async findBatchByTaskAndTab({
+      captureTaskId = null,
+      executorCaptureTaskId = null,
+      tabType,
+    }) {
+      const normalizedTabType = String(tabType || "").trim();
+      const directTaskId = Number(captureTaskId);
+      if (Number.isInteger(directTaskId) && directTaskId > 0) {
+        const result = await pool.query(
+          `
+            SELECT *
+            FROM qianchuan_material_batches
+            WHERE capture_task_id = $1
+              AND tab_type = $2
+              AND status = 'completed'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+          `,
+          [directTaskId, normalizedTabType]
+        );
+        return result.rows[0] || null;
+      }
+
+      const executorTaskId = Number(executorCaptureTaskId);
+      if (Number.isInteger(executorTaskId) && executorTaskId > 0) {
+        const result = await pool.query(
+          `
+            SELECT *
+            FROM qianchuan_material_batches
+            WHERE executor_capture_task_id = $1
+              AND tab_type = $2
+              AND status = 'completed'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+          `,
+          [executorTaskId, normalizedTabType]
+        );
+        return result.rows[0] || null;
+      }
+
+      return null;
+    },
+
     async markCaptureTaskCompleted(id) {
       const result = await pool.query(
         `

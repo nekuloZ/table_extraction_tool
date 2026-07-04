@@ -550,6 +550,12 @@ const QIANCHUAN_MATERIAL_MIGRATIONS = [
     )
   `,
   `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_batches_capture_task_tab_idx
+    ON qianchuan_material_batches (
+      capture_task_id, tab_type, created_at DESC, id DESC
+    )
+  `,
+  `
     ALTER TABLE qianchuan_material_batches
       ALTER COLUMN qianchuan_data_sheet_id DROP NOT NULL
   `,
@@ -732,6 +738,12 @@ const CAPTURE_MIGRATIONS = [
   `
     CREATE INDEX IF NOT EXISTS qianchuan_material_batches_executor_task_idx
     ON qianchuan_material_batches (executor_capture_task_id)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_batches_executor_task_tab_idx
+    ON qianchuan_material_batches (
+      executor_capture_task_id, tab_type, created_at DESC, id DESC
+    )
   `,
   `
     CREATE TABLE IF NOT EXISTS capture_lab_runs (

@@ -210,9 +210,33 @@ function createQianchuanMaterialService({
     return materialContextFromRow(matched, matchedWindow);
   }
 
+  async function findExistingTaskBatch(input, tabType) {
+    if (!repository.findBatchByTaskAndTab) return null;
+    const captureTaskId = Number(input.captureTaskId || 0);
+    const executorCaptureTaskId = Number(input.executorCaptureTaskId || 0);
+    if (
+      (!Number.isInteger(captureTaskId) || captureTaskId <= 0) &&
+      (!Number.isInteger(executorCaptureTaskId) || executorCaptureTaskId <= 0)
+    ) {
+      return null;
+    }
+    return repository.findBatchByTaskAndTab({
+      captureTaskId,
+      executorCaptureTaskId,
+      tabType,
+    });
+  }
+
   async function saveImportedMaterials(input = {}) {
     const context = await resolveImportContext(input);
     const payload = normalizeMaterialImportPayload(input);
+    const existingBatch = await findExistingTaskBatch(input, payload.tabType);
+    if (existingBatch) {
+      return {
+        batch: serializeBatch(existingBatch),
+        items: [],
+      };
+    }
     const result = await repository.createBatchWithItems({
       qianchuanDataSheetId: context.qianchuanDataSheetId,
       liveDataSheetId: context.liveDataSheetId,

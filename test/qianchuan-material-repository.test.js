@@ -3,7 +3,10 @@ const assert = require("node:assert/strict");
 const {
   createQianchuanMaterialRepository,
 } = require("../src/db/repositories/qianchuan-material-repository");
-const { createFakePool } = require("../test-support/fake-pool.cjs");
+const {
+  createFakePool,
+  normalizeSql,
+} = require("../test-support/fake-pool.cjs");
 
 function batchInput(items = [{ materialId: "video-a" }]) {
   return {
@@ -112,4 +115,45 @@ test("千川素材仓库明细写入失败时回滚整个批次", async () => {
   assert.ok(statements.includes("ROLLBACK"));
   assert.ok(!statements.includes("COMMIT"));
   assert.ok(fake.released);
+});
+
+test("千川素材仓库按任务和 tab 查询已完成批次用于幂等复用", async () => {
+  const calls = [];
+  const repository = createQianchuanMaterialRepository({
+    async query(sql, params = []) {
+      const statement = normalizeSql(sql);
+      calls.push({ statement, params });
+      return {
+        rows: [
+          {
+            id: 31,
+            capture_task_id: params[0],
+            executor_capture_task_id: params[0],
+            tab_type: params[1],
+            status: "completed",
+          },
+        ],
+      };
+    },
+  });
+
+  const direct = await repository.findBatchByTaskAndTab({
+    captureTaskId: 9,
+    tabType: "video",
+  });
+  const executor = await repository.findBatchByTaskAndTab({
+    executorCaptureTaskId: 10,
+    tabType: "live_room",
+  });
+  const missing = await repository.findBatchByTaskAndTab({ tabType: "video" });
+
+  assert.equal(direct.id, 31);
+  assert.equal(executor.id, 31);
+  assert.equal(missing, null);
+  assert.match(calls[0].statement, /WHERE capture_task_id = \$1/);
+  assert.match(calls[0].statement, /AND tab_type = \$2/);
+  assert.match(calls[0].statement, /AND status = 'completed'/);
+  assert.match(calls[1].statement, /WHERE executor_capture_task_id = \$1/);
+  assert.deepEqual(calls[0].params, [9, "video"]);
+  assert.deepEqual(calls[1].params, [10, "live_room"]);
 });
