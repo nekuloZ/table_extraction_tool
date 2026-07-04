@@ -25,6 +25,7 @@ import {
   formatDuration,
   formatTimelineGuideLabel,
 } from "@/schedule/lib/timeline-rendering";
+import { useTimelinePointerSession } from "@/schedule/hooks/useTimelinePointerSession";
 import {
   minuteLabel,
   addDays,
@@ -302,7 +303,11 @@ export function TimelineGrid({
   onSegmentContextMenu,
 }) {
   const gridRef = useRef(null);
-  const interactionRef = useRef(null);
+  const {
+    interactionRef,
+    beginPointerSession,
+    clearPointerSession,
+  } = useTimelinePointerSession();
   const selectedIdsRef = useRef(selectedIds);
 
   useEffect(() => {
@@ -351,12 +356,13 @@ export function TimelineGrid({
   );
 
   const clearInteraction = useCallback(() => {
-    interactionRef.current = null;
+    clearPointerSession();
     setDragPreviewSynced(null);
     setResizePreviewSynced(null);
     setCreatePreviewSynced(null);
     setMarqueeSynced(null);
   }, [
+    clearPointerSession,
     setDragPreviewSynced,
     setResizePreviewSynced,
     setCreatePreviewSynced,
@@ -418,16 +424,20 @@ export function TimelineGrid({
       const columnEl = e.currentTarget;
       const startPoint = { x: e.clientX, y: e.clientY };
       const startMinute = startMinuteAtPointer(e.clientY, columnEl);
-      interactionRef.current = {
-        type: "marquee",
-        dayIndex,
-        startPoint,
-        startMinute,
-        columnEl,
-      };
+      beginPointerSession(
+        {
+          type: "marquee",
+          dayIndex,
+          startPoint,
+          startMinute,
+          columnEl,
+        },
+        {
+          onMove: handleWindowPointerMove,
+          onUp: handleWindowPointerUp,
+        }
+      );
       onSelect(new Set());
-      window.addEventListener("pointermove", handleWindowPointerMove);
-      window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
       return;
     }
 
@@ -436,23 +446,27 @@ export function TimelineGrid({
     e.preventDefault();
     const columnEl = e.currentTarget;
     const startMinute = startMinuteAtPointer(e.clientY, columnEl);
-    interactionRef.current = {
-      type: "create",
-      dayIndex,
-      columnEl,
-      startMinute,
-      currentMinute: startMinute,
-      startPoint: { x: e.clientX, y: e.clientY },
-      isActive: false,
-    };
+    beginPointerSession(
+      {
+        type: "create",
+        dayIndex,
+        columnEl,
+        startMinute,
+        currentMinute: startMinute,
+        startPoint: { x: e.clientX, y: e.clientY },
+        isActive: false,
+      },
+      {
+        onMove: handleWindowPointerMove,
+        onUp: handleWindowPointerUp,
+      }
+    );
     setCreatePreviewSynced({
       dayIndex,
       startMinute,
       endMinute: startMinute,
       isActive: false,
     });
-    window.addEventListener("pointermove", handleWindowPointerMove);
-    window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
   };
 
   const handleSegmentPointerDown = (e, segment) => {
@@ -464,18 +478,21 @@ export function TimelineGrid({
     if (!original) return;
 
     const startPoint = { x: e.clientX, y: e.clientY };
-    interactionRef.current = {
-      type: "press",
-      segment,
-      original,
-      startPoint,
-      toggleSelection: e.ctrlKey || e.metaKey,
-      moved: false,
-      dragging: false,
-    };
-
-    window.addEventListener("pointermove", handleWindowPointerMove);
-    window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
+    beginPointerSession(
+      {
+        type: "press",
+        segment,
+        original,
+        startPoint,
+        toggleSelection: e.ctrlKey || e.metaKey,
+        moved: false,
+        dragging: false,
+      },
+      {
+        onMove: handleWindowPointerMove,
+        onUp: handleWindowPointerUp,
+      }
+    );
   };
 
   const handleResizePointerDown = (e, segment, edge) => {
@@ -487,20 +504,24 @@ export function TimelineGrid({
     const columnEl = e.currentTarget.closest("[data-timeline-day]");
     if (!original || !columnEl) return;
 
-    interactionRef.current = {
-      type: "resize",
-      edge,
-      segment,
-      original,
-      columnEl,
-      previousBoundary: findPreviousResizeBoundary(entries, original),
-    };
-    window.addEventListener("pointermove", handleWindowPointerMove);
-    window.addEventListener("pointerup", handleWindowPointerUp, { once: true });
+    beginPointerSession(
+      {
+        type: "resize",
+        edge,
+        segment,
+        original,
+        columnEl,
+        previousBoundary: findPreviousResizeBoundary(entries, original),
+      },
+      {
+        onMove: handleWindowPointerMove,
+        onUp: handleWindowPointerUp,
+      }
+    );
   };
 
-  const handleWindowPointerMove = (e) => {
-    const interaction = interactionRef.current;
+  const handleWindowPointerMove = (e, activeInteraction) => {
+    const interaction = activeInteraction || interactionRef.current;
     if (!interaction) return;
 
     if (interaction.type === "press") {
@@ -591,9 +612,8 @@ export function TimelineGrid({
     }
   };
 
-  const handleWindowPointerUp = (e) => {
-    window.removeEventListener("pointermove", handleWindowPointerMove);
-    const interaction = interactionRef.current;
+  const handleWindowPointerUp = (e, activeInteraction) => {
+    const interaction = activeInteraction || interactionRef.current;
     if (!interaction) return;
 
     if (interaction.type === "press") {

@@ -52,6 +52,16 @@ const keyboardShortcutsHookFile = path.join(
   "hooks",
   "useScheduleKeyboardShortcuts.js"
 );
+const timelinePointerSessionHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useTimelinePointerSession.js"
+);
 const keyboardShortcutsLibFile = path.join(
   __dirname,
   "..",
@@ -91,6 +101,16 @@ const timelineRenderingFile = path.join(
   "lib",
   "timeline-rendering.js"
 );
+const pointerSessionFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "lib",
+  "pointer-session.js"
+);
 const apiFile = path.join(
   __dirname,
   "..",
@@ -105,10 +125,15 @@ const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
+const timelinePointerSessionHook = fs.readFileSync(
+  timelinePointerSessionHookFile,
+  "utf8"
+);
 const keyboardShortcutsLib = fs.readFileSync(keyboardShortcutsLibFile, "utf8");
 const timelineLib = fs.readFileSync(timelineLibFile, "utf8");
 const timelineInteractions = fs.readFileSync(timelineInteractionsFile, "utf8");
 const timelineRendering = fs.readFileSync(timelineRenderingFile, "utf8");
+const pointerSession = fs.readFileSync(pointerSessionFile, "utf8");
 const apiClient = fs.readFileSync(apiFile, "utf8");
 
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
@@ -133,8 +158,16 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
 
 test("排班时间轴统一为拖动、框选多选和选中态", () => {
   assert.match(timelineGrid, /onPointerDown/);
-  assert.match(timelineGrid, /window\.addEventListener\("pointermove"/);
-  assert.match(timelineGrid, /window\.addEventListener\("pointerup"/);
+  assert.match(timelineGrid, /useTimelinePointerSession/);
+  assert.match(timelineGrid, /beginPointerSession/);
+  assert.doesNotMatch(timelineGrid, /window\.addEventListener\("pointermove"/);
+  assert.doesNotMatch(timelineGrid, /window\.addEventListener\("pointerup"/);
+  assert.match(timelinePointerSessionHook, /startPointerSession/);
+  assert.match(timelinePointerSessionHook, /clearPointerSession/);
+  assert.match(pointerSession, /addEventListener\("pointermove"/);
+  assert.match(pointerSession, /addEventListener\("pointerup"/);
+  assert.match(pointerSession, /removeEventListener\("pointermove"/);
+  assert.match(pointerSession, /removeEventListener\("pointerup"/);
   assert.match(timelineGrid, /DRAG_THRESHOLD_PX/);
   assert.match(timelineGrid, /marquee/);
   assert.match(timelineGrid, /dragOffsetFromPointer/);

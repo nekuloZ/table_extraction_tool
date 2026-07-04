@@ -27,6 +27,7 @@ tags:
 - 新增 `frontend/dashboard/src/schedule/lib/keyboard-shortcuts.js` 与 `useScheduleKeyboardShortcuts.js`，把排班全局快捷键规则从页面组件中拆出。
 - 新增 `frontend/dashboard/src/schedule/lib/timeline-interactions.js`，把时间轴拖拽、resize、创建和框选预览计算从 `TimelineGrid.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/schedule/lib/timeline-rendering.js`，把时间轴展示段、粘贴预览段和 guide label 组装从 `TimelineGrid.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/schedule/lib/pointer-session.js` 与 `useTimelinePointerSession.js`，统一时间轴全局 pointer listener 的开始、结束和卸载清理。
 - 新增 `frontend/dashboard/src/streamers/lib/roster.js`，把主播花名册统计、筛选、排序、归档状态和房间归一化从 `StreamersView.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/streamers/components/*` 与 `useStreamerDraft.js`，把主播管理的新增表单、花名册卡片、表格、编辑抽屉、状态徽章和控件从页面中拆出。
 
@@ -40,6 +41,7 @@ tags:
 - `node --test test/schedule-keyboard.test.js test/schedule-frontend-contract.test.js`：19/19 通过。
 - `node --test test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：38/38 通过。
 - `node --test test/schedule-timeline-rendering.test.js test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：43/43 通过。
+- `node --test test/schedule-pointer-session.test.js test/schedule-frontend-contract.test.js`：20/20 通过。
 - `node --test test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：8/8 通过。
 - `node --test test/comparison-frontend-contract.test.js test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：26/26 通过。
 - `npm run build:dashboard`：通过。
@@ -208,6 +210,27 @@ tags:
 - 健壮性：新增测试覆盖 resize 优先覆盖 drag、阻塞粘贴提示段、跨日 display 映射、当前时间提示和 guide 文案格式。
 - 性能：本次不改变计算复杂度；helper 仍按已有 segments 和 preview plan 一次性计算。
 
+### 排班时间轴指针会话
+
+涉及文件：
+
+- `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`
+- `frontend/dashboard/src/schedule/hooks/useTimelinePointerSession.js`
+- `frontend/dashboard/src/schedule/lib/pointer-session.js`
+- `test/schedule-pointer-session.test.js`
+- `test/schedule-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`TimelineGrid.jsx` 不再直接负责全局 `pointermove` / `pointerup` 监听的注册和注销，只描述“开始哪一种交互会话”。
+- 幂等性：`startPointerSession().stop()` 可重复调用；`pointerup` 会先清理监听再提交结束回调，避免重复结束产生副作用。
+- 低耦合高内聚：DOM 监听生命周期集中到 `pointer-session.js`，React ref 和卸载清理集中到 `useTimelinePointerSession`，时间轴业务分支仍留在组件内。
+- 失败隔离：缺少 `window` 或测试环境没有 target 时安全降级，不会因为 SSR/测试环境崩掉整页。
+- 演进友好：后续如果要支持 pointer cancel、触摸兼容或捕获指针，只需要扩展 pointer session 模块和测试。
+- 可读性：组件里四处重复的 `window.addEventListener` 消失，开始交互统一为 `beginPointerSession(session, handlers)`。
+- 健壮性：新增测试覆盖 pointerup 单次提交、监听清理、重复 stop 幂等和缺 target 降级。
+- 性能：监听数量和事件频率不变；抽离后没有额外渲染状态，也没有新增网络或数据库 I/O。
+
 ### 主播管理花名册规则
 
 涉及文件：
@@ -257,16 +280,16 @@ tags:
 
 按当前体量和业务风险优先级：
 
-1. `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`：继续检查指针事件监听注册/清理是否能抽成 hook。
-2. `src/db/migrations.js` 与 repositories：迁移文件增长较快，需检查 schema 演进、索引策略和仓库职责边界。
-3. `frontend/dashboard/src/views/StreamerDetailView.jsx`：主播详情页承担汇总、筛选和表格展示，需检查数据口径与展示边界。
+1. `src/db/migrations.js` 与 repositories：迁移文件增长较快，需检查 schema 演进、索引策略和仓库职责边界。
+2. `frontend/dashboard/src/views/StreamerDetailView.jsx` / `frontend/dashboard/src/comparison/views/HostDetailView.jsx`：主播详情页复用数据对比组件，需继续检查数据口径与展示边界。
+3. `frontend/dashboard/src/views/LiveDataView.jsx` 与数据单详情组件：上传、确认、未开播和校正流程较长，需检查页面状态和业务动作是否还能继续拆分。
 4. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续从 `frontend/dashboard/src/schedule/components/TimelineGrid.jsx` 开始，检查排班时间轴剩余 UI 状态编排：
+继续从 `src/db/migrations.js` 与 repositories 开始，检查 schema 演进和仓库职责边界：
 
-- 指针事件监听注册/清理是否能抽成 hook。
-- 当前 `interactionRef`、`selectedIdsRef`、各类 preview state 是否能分层。
-- 时间轴 JSX 是否还有可拆的纯展示片段。
-- 现有前端契约测试是否覆盖关键工作流。
+- 迁移创建是否幂等，重复执行不会破坏现有数据。
+- 索引是否按实际查询路径组织，避免迁移文件无限堆叠而没人知道用途。
+- repository 是否仍只负责 SQL 持久化，业务口径是否有下沉风险。
+- 失败回滚和连接释放是否统一，是否还有未复用 `withTransaction` 的写入路径。
