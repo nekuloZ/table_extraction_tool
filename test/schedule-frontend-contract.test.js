@@ -42,6 +42,26 @@ const scheduleToolbarFile = path.join(
   "components",
   "ScheduleToolbar.jsx"
 );
+const scheduleShareDialogFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleShareDialog.jsx"
+);
+const scheduleLarkSettingsDialogFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleLarkSettingsDialog.jsx"
+);
 const useSchedulesFile = path.join(
   __dirname,
   "..",
@@ -154,6 +174,11 @@ const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const scheduleToolbar = fs.readFileSync(scheduleToolbarFile, "utf8");
+const scheduleShareDialog = fs.readFileSync(scheduleShareDialogFile, "utf8");
+const scheduleLarkSettingsDialog = fs.readFileSync(
+  scheduleLarkSettingsDialogFile,
+  "utf8"
+);
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
 const scheduleShareHook = fs.readFileSync(scheduleShareHookFile, "utf8");
@@ -331,13 +356,17 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(view, /setShareDate/);
   assert.match(scheduleShareHook, /setShareDate\(addDays\(selectedDate, 1\)\)/);
   assert.match(view, /onOpenShare=\{openShareConfirm\}/);
-  assert.match(view, /role="dialog"/);
-  assert.match(view, /发送排班到飞书/);
-  assert.match(view, /确认发送/);
-  assert.match(view, /发送日期/);
-  assert.match(view, /选择发送排班日期/);
-  assert.match(view, /飞书群/);
-  assert.match(view, /当前直播间.*飞书群/);
+  assert.match(view, /ScheduleShareDialog/);
+  assert.match(view, /ScheduleLarkSettingsDialog/);
+  assert.match(scheduleShareDialog, /role="dialog"/);
+  assert.match(scheduleShareDialog, /发送排班到飞书/);
+  assert.match(scheduleShareDialog, /确认发送/);
+  assert.match(scheduleShareDialog, /发送日期/);
+  assert.match(scheduleShareDialog, /选择发送排班日期/);
+  assert.match(scheduleShareDialog, /飞书群/);
+  assert.match(scheduleLarkSettingsDialog, /当前直播间.*飞书群/);
+  assert.match(scheduleLarkSettingsDialog, /群 chat_id/);
+  assert.match(scheduleLarkSettingsDialog, /保存设置/);
   assert.match(view, /larkChatId/);
   assert.match(view, /handleShareDaySchedule/);
   assert.match(view, /sharingSchedule/);
@@ -347,10 +376,12 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(scheduleShareHook, /target: \{ chatId \}/);
   assert.match(scheduleShareHook, /\/api\/schedules\/share-day/);
   assert.match(scheduleShareHook, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
-  assert.match(view, /发送中…/);
+  assert.match(scheduleShareDialog, /发送中…/);
   assert.match(scheduleShareHook, /已发送/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
+  assert.doesNotMatch(view, /发送排班到飞书/);
+  assert.doesNotMatch(view, /群 chat_id/);
   assert.doesNotMatch(view, /\/api\/schedules\/share-day/);
   assert.doesNotMatch(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
   assert.doesNotMatch(view, /飞书调试覆盖/);
