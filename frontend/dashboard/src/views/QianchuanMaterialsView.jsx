@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/api";
+import { useCallback, useMemo, useState } from "react";
 import DateRangeFilter, {
   buildDateRangeParams,
   getDefaultDateRangeParams,
@@ -49,6 +48,7 @@ import {
   summarizeAssets,
 } from "@/qianchuan-data/lib/materials";
 import { useQianchuanMaterialsAnalysis } from "@/qianchuan-data/hooks/useMaterialsAnalysis";
+import { useQianchuanMaterialDetail } from "@/qianchuan-data/hooks/useMaterialDetail";
 
 export function QianchuanMaterialsView() {
   const navigate = useNavigate();
@@ -402,43 +402,22 @@ export function QianchuanMaterialDetailView() {
     () => resolveDateRange(dateParams),
     [dateParams]
   );
-  const [asset, setAsset] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [granularity, setGranularity] = useState("30m");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
-
-  const loadAsset = useCallback(async () => {
-    if (!assetKey) {
-      setAsset(null);
-      return;
-    }
-    const params = new URLSearchParams({
-      fromDate,
-      toDate,
-      tabType: assetType,
-    });
-    if (roomName) params.set("roomName", roomName);
-    if (accountName) params.set("accountName", accountName);
-
-    setLoading(true);
-    setError("");
-    try {
-      const result = await api.get(`/api/qianchuan-materials/assets?${params}`);
-      const assets = result.data?.assets || [];
-      setAsset(assets.find((item) => item.assetKey === assetKey) || null);
-    } catch (err) {
-      setError(err.message || "加载详情失败");
-      setAsset(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [accountName, assetKey, assetType, fromDate, roomName, toDate]);
-
-  useEffect(() => {
-    loadAsset();
-  }, [loadAsset]);
+  const {
+    asset,
+    loading,
+    error,
+    refresh: refreshAsset,
+  } = useQianchuanMaterialDetail({
+    assetKey,
+    assetType,
+    roomName,
+    accountName,
+    fromDate,
+    toDate,
+  });
 
   const detailRows = useMemo(
     () => buildDetailRows(asset?.history || [], granularity),
@@ -500,7 +479,7 @@ export function QianchuanMaterialDetailView() {
               variant="secondary"
               icon={RefreshCcw}
               loading={loading}
-              onClick={loadAsset}
+              onClick={refreshAsset}
             >
               刷新
             </Button>

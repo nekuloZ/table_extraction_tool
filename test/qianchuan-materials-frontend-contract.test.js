@@ -63,6 +63,16 @@ const materialsAnalysisHookFile = path.join(
   "hooks",
   "useMaterialsAnalysis.js"
 );
+const materialDetailHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "hooks",
+  "useMaterialDetail.js"
+);
 const qianchuanDataViewFile = path.join(
   __dirname,
   "..",
@@ -159,16 +169,21 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   const materialsControls = fs.readFileSync(materialsControlsFile, "utf8");
   const materialsTables = fs.readFileSync(materialsTablesFile, "utf8");
   const materialsAnalysisHook = fs.readFileSync(materialsAnalysisHookFile, "utf8");
+  const materialDetailHook = fs.readFileSync(materialDetailHookFile, "utf8");
 
   assert.match(view, /from "@\/qianchuan-data\/lib\/materials"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsChart"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsControls"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsTables"/);
   assert.match(view, /from "@\/qianchuan-data\/hooks\/useMaterialsAnalysis"/);
+  assert.match(view, /from "@\/qianchuan-data\/hooks\/useMaterialDetail"/);
   assert.match(materialsAnalysisHook, /export function useQianchuanMaterialsAnalysis/);
   assert.match(materialsAnalysisHook, /\/api\/qianchuan-materials\/assets/);
   assert.match(materialsAnalysisHook, /setSelectedRoom\(roomOptions\[0\]\)/);
   assert.match(materialsAnalysisHook, /setSelectedAccount\(accountOptions\[0\]\)/);
+  assert.match(materialDetailHook, /export function useQianchuanMaterialDetail/);
+  assert.match(materialDetailHook, /\/api\/qianchuan-materials\/assets/);
+  assert.match(materialDetailHook, /item\.assetKey === assetKey/);
   assert.match(materialsControls, /export function FilterSelect/);
   assert.match(materialsControls, /export function SegmentedControl/);
   assert.match(materialsControls, /export function GranularitySelect/);
@@ -182,13 +197,14 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /resolveDateRange/);
   assert.match(view, /数据层/);
   assert.match(view, /整体/);
-  assert.match(view, /\/api\/qianchuan-materials\/assets/);
+  assert.doesNotMatch(view, /\/api\/qianchuan-materials\/assets/);
   assert.match(view, /fromDate/);
   assert.match(view, /toDate/);
   assert.match(view, /selectedRoom/);
   assert.match(view, /selectedAccount/);
   assert.match(view, /tabType/);
   assert.doesNotMatch(view, /const loadAnalysis/);
+  assert.doesNotMatch(view, /const loadAsset/);
   assert.match(materialsChart, /RechartsLineChart/);
   assert.match(materialsChart, /compactAxisValue/);
   assert.match(materialsChart, /numberOrZero/);
