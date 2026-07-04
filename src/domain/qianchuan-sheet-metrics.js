@@ -1,6 +1,9 @@
 const {
   QIANCHUAN_METRIC_DEFINITION_MAP,
 } = require("./qianchuan-metric-definitions");
+const {
+  applyContinuationDelta,
+} = require("./continuation-metrics");
 
 // 千川后台中累计型的基础指标，接播时需要扣减前序数据单的最终值
 const CUMULATIVE_METRIC_KEYS = new Set([
@@ -203,52 +206,13 @@ function calculateMetrics(
     };
   }
 
-  const warnings = [];
   const normalized = normalizeMetrics(rawMetrics);
-
-  // 自动接播保护：任一累计指标前序值大于当前值时，不按接播扣减（手动强制除外）。
-  let valueRegression = false;
-  if (isContinuation && !forceContinuation) {
-    for (const key of CUMULATIVE_METRIC_KEYS) {
-      const current = normalized[key];
-      const predecessor = predecessorMetrics?.[key];
-      if (
-        current?.value === null ||
-        current?.value === undefined ||
-        predecessor?.value === null ||
-        predecessor?.value === undefined
-      ) {
-        continue;
-      }
-      if (predecessor.value > current.value) {
-        valueRegression = true;
-        break;
-      }
-    }
-  }
-
-  const shouldSubtract = isContinuation && !valueRegression;
-
-  for (const [key, current] of Object.entries(normalized)) {
-    if (!shouldSubtract || !CUMULATIVE_METRIC_KEYS.has(key)) continue;
-    const predecessor = predecessorMetrics?.[key];
-    if (
-      current?.value === null ||
-      current?.value === undefined ||
-      predecessor?.value === null ||
-      predecessor?.value === undefined
-    ) {
-      continue;
-    }
-    current.value = rounded(current.value - predecessor.value);
-    if (current.value < 0) {
-      warnings.push({
-        code: "negative_continuation_delta",
-        metricKey: key,
-        message: `${current.label || key}接播扣减后为负数，请人工确认`,
-      });
-    }
-  }
+  const warnings = applyContinuationDelta(
+    normalized,
+    predecessorMetrics,
+    CUMULATIVE_METRIC_KEYS,
+    { isContinuation, forceContinuation, round: rounded }
+  );
 
   const derived = deriveMetrics(normalized);
 

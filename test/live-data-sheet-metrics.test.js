@@ -63,6 +63,48 @@ test("接播金额扣减不保留 JavaScript 浮点误差", () => {
   assert.equal(result.metrics.hourlySpend.value, 445.65);
 });
 
+test("自动接播遇到累计值倒退时不做扣减", () => {
+  const result = calculateMetrics(
+    normalizeMetrics({
+      liveRevenue: { value: 5000, kind: "currency" },
+      qianchuanSpend: { value: 800, kind: "currency" },
+      dealPeople: { value: 50, kind: "counter" },
+    }),
+    normalizeMetrics({
+      liveRevenue: { value: 6000, kind: "currency" },
+      qianchuanSpend: { value: 300, kind: "currency" },
+      dealPeople: { value: 20, kind: "counter" },
+    }),
+    { isContinuation: true, durationMinutes: 120 }
+  );
+
+  assert.equal(result.metrics.liveRevenue.value, 5000);
+  assert.equal(result.metrics.qianchuanSpend.value, 800);
+  assert.equal(result.metrics.paymentRoi.value, 6.25);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("手动强制接播允许负数并给出复核 warning", () => {
+  const result = calculateMetrics(
+    normalizeMetrics({
+      liveRevenue: { value: 5000, kind: "currency" },
+      qianchuanSpend: { value: 100, kind: "currency" },
+    }),
+    normalizeMetrics({
+      liveRevenue: { value: 6000, kind: "currency" },
+      qianchuanSpend: { value: 300, kind: "currency" },
+    }),
+    { isContinuation: true, forceContinuation: true }
+  );
+
+  assert.equal(result.metrics.liveRevenue.value, -1000);
+  assert.equal(result.metrics.qianchuanSpend.value, -200);
+  assert.deepEqual(
+    result.warnings.map((warning) => warning.metricKey).sort(),
+    ["liveRevenue", "qianchuanSpend"]
+  );
+});
+
 test("业绩数据和每小时数据均由当前主播真实基础数据计算", () => {
   const result = calculateMetrics(
     normalizeMetrics({
