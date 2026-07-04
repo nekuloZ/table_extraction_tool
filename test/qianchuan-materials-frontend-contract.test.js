@@ -23,6 +23,26 @@ const materialsLibFile = path.join(
   "lib",
   "materials.js"
 );
+const materialsChartFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "components",
+  "QianchuanMaterialsChart.jsx"
+);
+const materialsControlsFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "components",
+  "QianchuanMaterialsControls.jsx"
+);
 const qianchuanDataViewFile = path.join(
   __dirname,
   "..",
@@ -115,8 +135,16 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
 test("千川素材数据页按直播间、账号和数据层展示素材时间序列", () => {
   const view = fs.readFileSync(viewFile, "utf8");
   const materialsLib = fs.readFileSync(materialsLibFile, "utf8");
+  const materialsChart = fs.readFileSync(materialsChartFile, "utf8");
+  const materialsControls = fs.readFileSync(materialsControlsFile, "utf8");
 
   assert.match(view, /from "@\/qianchuan-data\/lib\/materials"/);
+  assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsChart"/);
+  assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsControls"/);
+  assert.match(materialsControls, /export function FilterSelect/);
+  assert.match(materialsControls, /export function SegmentedControl/);
+  assert.match(materialsControls, /export function GranularitySelect/);
+  assert.match(materialsControls, /export function MetricCell/);
   assert.match(view, /按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘/);
   assert.match(view, /同一抓取时间的不同素材层合并成一个经营时间点/);
   assert.match(view, /账号与直播间/);
@@ -131,7 +159,9 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /selectedRoom/);
   assert.match(view, /selectedAccount/);
   assert.match(view, /tabType/);
-  assert.match(view, /RechartsLineChart/);
+  assert.match(materialsChart, /RechartsLineChart/);
+  assert.match(materialsChart, /compactAxisValue/);
+  assert.match(materialsChart, /numberOrZero/);
   assert.match(view, /趋势对比/);
   assert.match(view, /TREND_GRANULARITY_OPTIONS/);
   assert.match(materialsLib, /TREND_GRANULARITY_OPTIONS/);

@@ -414,6 +414,26 @@ tags:
 - 健壮性：新增测试覆盖分组顺序、展平结果等于公开执行序列、关键依赖顺序，以及重复/空分组的防御性报错。
 - 性能：分组展平只在模块加载时做一次线性扫描；不新增数据库 I/O，也不改变迁移事务数量。
 
+### 千川素材页面展示组件边界
+
+涉及文件：
+
+- `frontend/dashboard/src/views/QianchuanMaterialsView.jsx`
+- `frontend/dashboard/src/qianchuan-data/components/QianchuanMaterialsChart.jsx`
+- `frontend/dashboard/src/qianchuan-data/components/QianchuanMaterialsControls.jsx`
+- `test/qianchuan-materials-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`QianchuanMaterialsView.jsx` 继续负责日期、直播间、账号、数据层、请求和页面组合；Recharts 折线图细节集中到 `QianchuanMaterialsChart.jsx`；筛选、分段、粒度、指标选择、指标卡和状态条集中到 `QianchuanMaterialsControls.jsx`。
+- 幂等性：本轮只搬迁展示组件，不改变请求参数、API、排序、筛选、指标计算或路由跳转；组件仍只根据 props 渲染，不写外部状态。
+- 低耦合高内聚：主页面不再直接依赖 Recharts 的 `XAxis`、`YAxis`、`Tooltip` 等低层 API，也不再内联维护一组通用控件；图表轴值归一和 tooltip 展示聚合在同一组件文件内。
+- 失败隔离：后续如果趋势图 tooltip、双轴渲染或粒度控件出问题，可以先定位到组件层；页面请求和素材明细表不会被 Recharts 细节噪音包围。
+- 演进友好：后续要把素材趋势图复用到素材详情、直播间详情或其他千川页面时，可以直接复用 `TrendComparisonChart`，而不是复制主页面内联函数。
+- 可读性：主视图从 1719 行降到 1433 行，页面主体更接近“加载数据 -> 组装模型 -> 渲染页面块”的阅读顺序。
+- 健壮性：契约测试新增断言，固定主页面导入图表/控件组件，Recharts 低层实现留在 `QianchuanMaterialsChart.jsx`，避免大页面回流。
+- 性能：拆分不改变渲染复杂度、图表数据构造和表格行数；Vite 仍按现有 chunk 策略拆出 `recharts`，未新增网络或数据库 I/O。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
