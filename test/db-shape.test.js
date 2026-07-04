@@ -8,6 +8,8 @@ const {
   createSnapshotRepository,
   toShanghaiDate,
 } = require("../src/db");
+const { MIGRATION_GROUPS } = require("../src/db/migrations");
+const { migrationGroupNames } = require("../src/db/migration-groups");
 
 test("上海日期在 UTC 前一日下午跨入新的一天", () => {
   assert.equal(
@@ -80,6 +82,21 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /idempotency_key TEXT UNIQUE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_artifacts/i);
   assert.match(sql, /executor_capture_task_id BIGINT/i);
+});
+
+test("迁移定义按 schema 域分组并保持公开执行序列", () => {
+  assert.deepEqual(migrationGroupNames(MIGRATION_GROUPS), [
+    "snapshots",
+    "schedule",
+    "live_data",
+    "qianchuan_data",
+    "qianchuan_materials",
+    "capture",
+  ]);
+  assert.equal(
+    MIGRATIONS.length,
+    MIGRATION_GROUPS.reduce((sum, group) => sum + group.migrations.length, 0)
+  );
 });
 
 test("数据库事务入口统一复用 withTransaction", () => {

@@ -1,4 +1,6 @@
-const MIGRATIONS = [
+const { flattenMigrationGroups } = require("./migration-groups");
+
+const SNAPSHOT_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS snapshots (
       id BIGSERIAL PRIMARY KEY,
@@ -24,6 +26,9 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS snapshots_business_time_idx
     ON snapshots (business_date, uploaded_at DESC, id DESC)
   `,
+];
+
+const SCHEDULE_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS schedule_entries (
       id BIGSERIAL PRIMARY KEY,
@@ -265,6 +270,9 @@ const MIGRATIONS = [
     END
     $migration$
   `,
+];
+
+const LIVE_DATA_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS live_data_sheets (
       id BIGSERIAL PRIMARY KEY,
@@ -347,8 +355,9 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS snapshots_live_data_sheet_idx
     ON snapshots (live_data_sheet_id, uploaded_at DESC, id DESC)
   `,
+];
 
-  // Qianchuan data sheets
+const QIANCHUAN_DATA_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS qianchuan_data_sheets (
       id BIGSERIAL PRIMARY KEY,
@@ -475,8 +484,9 @@ const MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS calculation_warnings JSONB
       NOT NULL DEFAULT '[]'::jsonb
   `,
+];
 
-  // Qianchuan material capture tasks and imported material rows
+const QIANCHUAN_MATERIAL_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS qianchuan_material_capture_tasks (
       id BIGSERIAL PRIMARY KEY,
@@ -621,6 +631,9 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS qianchuan_material_links_room_account_idx
     ON qianchuan_material_links (room_name, account_name)
   `,
+];
+
+const CAPTURE_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS capture_executors (
       id BIGSERIAL PRIMARY KEY,
@@ -747,6 +760,18 @@ const MIGRATIONS = [
   `,
 ];
 
+const MIGRATION_GROUPS = [
+  { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
+  { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
+  { name: "live_data", migrations: LIVE_DATA_MIGRATIONS },
+  { name: "qianchuan_data", migrations: QIANCHUAN_DATA_MIGRATIONS },
+  { name: "qianchuan_materials", migrations: QIANCHUAN_MATERIAL_MIGRATIONS },
+  { name: "capture", migrations: CAPTURE_MIGRATIONS },
+];
+
+const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);
+
 module.exports = {
+  MIGRATION_GROUPS,
   MIGRATIONS,
 };

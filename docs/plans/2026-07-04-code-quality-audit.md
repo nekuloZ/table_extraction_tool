@@ -35,6 +35,7 @@ tags:
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`，把直播数据单详情的状态判断、前序匹配、时长展示和反馈消息从 `SheetDetail.jsx` 中拆出。
+- 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
 
 验证证据：
 
@@ -54,8 +55,9 @@ tags:
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
+- `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：273/273 通过。
+- `npm test`：276/276 通过。
 
 ## 模块审查记录
 
@@ -391,17 +393,37 @@ tags:
 - 健壮性：新增测试覆盖可编辑/可确认状态、锁定状态、底部文案、时长格式化、前序匹配、计算警告过滤和错误反馈兜底。
 - 性能：状态计算仍按 sheets 线性查找前序；详情页只处理当前选中场次，未新增网络、数据库 I/O 或全局监听。
 
+### 数据库迁移分组
+
+涉及文件：
+
+- `src/db/migrations.js`
+- `src/db/migration-groups.js`
+- `test/migration-groups.test.js`
+- `test/db-shape.test.js`
+- `test/migrate.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`migrations.js` 仍承载 SQL 定义，但按 schema 域拆成命名迁移组；`migration-groups.js` 只负责分组校验和展平成执行序列。
+- 幂等性：本轮不改任何 SQL 文本和迁移执行顺序；`MIGRATIONS` 仍由确定性的分组数组展平得到。
+- 低耦合高内聚：快照、排班、直播数据、千川数据、素材数据和采集执行器相关迁移不再混在单一匿名数组里；执行入口 `migrate.js` 仍只消费公开的 `MIGRATIONS`。
+- 失败隔离：分组 helper 会拒绝重复分组名、空分组和空迁移；迁移 SQL 失败的事务回滚路径继续由 `withTransaction` 覆盖。
+- 演进友好：后续新增表或索引时先选择迁移组，评审时可以从分组名判断依赖边界；需要进一步目录化时也已有稳定的组名入口。
+- 可读性：752 行迁移文件仍长，但结构从匿名大数组变成 6 个命名域，减少定位某类 schema 的认知成本。
+- 健壮性：新增测试覆盖分组顺序、展平结果等于公开执行序列、关键依赖顺序，以及重复/空分组的防御性报错。
+- 性能：分组展平只在模块加载时做一次线性扫描；不新增数据库 I/O，也不改变迁移事务数量。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. `src/db/migrations.js`：迁移文件仍偏大，后续整体整理时评估是否按 schema 域拆分为可命名分组或目录化迁移。
-2. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
+1. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续检查数据库迁移入口：
+进入整体复盘：
 
-- 迁移定义是否能按 schema 域命名分组，降低单文件认知负担。
-- 迁移执行入口是否仍保持幂等、失败可定位、回滚错误不遮蔽原始错误。
-- 整体复盘前确认数据库层的边界和测试证据是否足够。
+- 横向检查服务层、仓库层、前端页面层是否还有明显大模块或重复事务/状态逻辑。
+- 对照单一职责、幂等性、低耦合高内聚、失败隔离、演进友好整理剩余风险。
+- 明确哪些风险可以本轮收敛，哪些适合作为后续计划。
