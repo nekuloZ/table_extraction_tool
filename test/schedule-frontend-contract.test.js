@@ -62,6 +62,16 @@ const scheduleExportHookFile = path.join(
   "hooks",
   "useScheduleExport.js"
 );
+const scheduleShareHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleShare.js"
+);
 const timelinePointerSessionHookFile = path.join(
   __dirname,
   "..",
@@ -135,6 +145,7 @@ const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
+const scheduleShareHook = fs.readFileSync(scheduleShareHookFile, "utf8");
 const timelinePointerSessionHook = fs.readFileSync(
   timelinePointerSessionHookFile,
   "utf8"
@@ -299,11 +310,12 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
 
 test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(view, /发送当前直播间/);
+  assert.match(view, /useScheduleShare/);
   assert.match(view, /openShareConfirm/);
   assert.match(view, /shareConfirmOpen/);
   assert.match(view, /shareDate/);
   assert.match(view, /setShareDate/);
-  assert.match(view, /setShareDate\(addDays\(selectedDate, 1\)\)/);
+  assert.match(scheduleShareHook, /setShareDate\(addDays\(selectedDate, 1\)\)/);
   assert.match(view, /onClick=\{openShareConfirm\}/);
   assert.match(view, /role="dialog"/);
   assert.match(view, /发送排班到飞书/);
@@ -316,15 +328,17 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(view, /handleShareDaySchedule/);
   assert.match(view, /sharingSchedule/);
   assert.match(view, /shareFeedback/);
-  assert.match(view, /roomName: activeRoom/);
-  assert.match(view, /date: shareDate/);
-  assert.match(view, /target: \{ chatId \}/);
-  assert.match(view, /\/api\/schedules\/share-day/);
-  assert.match(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
+  assert.match(scheduleShareHook, /roomName: activeRoom/);
+  assert.match(scheduleShareHook, /date: shareDate/);
+  assert.match(scheduleShareHook, /target: \{ chatId \}/);
+  assert.match(scheduleShareHook, /\/api\/schedules\/share-day/);
+  assert.match(scheduleShareHook, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
   assert.match(view, /发送中…/);
-  assert.match(view, /已发送/);
+  assert.match(scheduleShareHook, /已发送/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
+  assert.doesNotMatch(view, /\/api\/schedules\/share-day/);
+  assert.doesNotMatch(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
   assert.doesNotMatch(view, /飞书调试覆盖/);
   assert.doesNotMatch(view, /localStorage/);
 });
