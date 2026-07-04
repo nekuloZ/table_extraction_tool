@@ -1,72 +1,121 @@
 import { formatMetric } from "../metrics";
 
-export default function AccountSummary({ account, summary }) {
+function MetricTile({ label, children, className = "" }) {
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-1 shadow-sm overflow-hidden">
+    <div
+      className={[
+        "flex min-h-[64px] flex-col justify-between rounded-lg bg-ed-surface-soft p-2",
+        className,
+      ].join(" ")}
+    >
+      <span className="text-[10px] text-ed-muted">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+export default function AccountSummary({ account, summary, variant = "account" }) {
+  const isOverall = variant === "overall";
+
+  return (
+    <div
+      className={[
+        "overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-sm",
+        isOverall ? "p-1.5" : "p-1",
+      ].join(" ")}
+    >
       <div className="flex items-center justify-between gap-3 px-3 py-2">
-        <span className="text-sm font-semibold text-ed-ink">{account}</span>
+        <span
+          className={[
+            "font-semibold text-ed-ink",
+            isOverall ? "text-base" : "text-sm",
+          ].join(" ")}
+        >
+          {account}
+        </span>
         {summary.caption && (
-          <span className="truncate text-xs text-ed-muted" title={summary.caption}>
+          <span
+            className="truncate rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs text-ed-muted"
+            title={summary.caption}
+          >
             {summary.caption}
           </span>
         )}
       </div>
-      <div className="grid grid-cols-3 grid-rows-3 gap-1 p-1 pt-0">
-        <div className="col-span-2 row-span-2 flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3 transition-transform duration-200 hover:-translate-y-0.5">
+      <div
+        className={[
+          "grid gap-1.5 p-1 pt-0",
+          isOverall
+            ? "lg:grid-cols-[minmax(420px,1.05fr)_minmax(0,1fr)]"
+            : "",
+        ].join(" ")}
+      >
+        <div
+          className={[
+            "flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3",
+            isOverall ? "min-h-[118px] md:p-4" : "min-h-[92px]",
+          ].join(" ")}
+        >
           <span className="text-xs text-ed-muted">整体支付金额 / 净成交金额</span>
-          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif text-2xl md:text-3xl font-semibold text-ed-ink leading-none">
-            <span>{formatMetric(summary.totalPaidAmount, "currency")}</span>
+          <div
+            className={[
+              "mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif font-semibold leading-none text-ed-ink md:flex-nowrap",
+              isOverall ? "text-3xl md:text-4xl" : "text-2xl md:text-3xl",
+            ].join(" ")}
+          >
+            <span className="whitespace-nowrap">
+              {formatMetric(summary.totalPaidAmount, "currency")}
+            </span>
             <span className="text-ed-muted">/</span>
-            <span>{formatMetric(summary.netRevenue, "currency")}</span>
+            <span className="whitespace-nowrap">
+              {formatMetric(summary.netRevenue, "currency")}
+            </span>
           </div>
         </div>
 
-        {/* Spend + ROI combined */}
-        <div className="flex flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-[10px] text-ed-muted">消耗 / ROI</span>
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-            <span>{formatMetric(summary.spend, "currency")}</span>
-            <span className="text-ed-muted">/</span>
-            <span>{formatMetric(summary.paymentRoi, "multiple")}</span>
-          </div>
-        </div>
+        <div
+          className={[
+            "grid gap-1.5",
+            isOverall ? "grid-cols-2 md:grid-cols-3" : "grid-cols-2 xl:grid-cols-3",
+          ].join(" ")}
+        >
+          <MetricTile label="消耗 / ROI">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
+              <span>{formatMetric(summary.spend, "currency")}</span>
+              <span className="text-ed-muted">/</span>
+              <span>{formatMetric(summary.paymentRoi, "multiple")}</span>
+            </div>
+          </MetricTile>
 
-        {/* Refund rate + net ROI */}
-        <div className="flex flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-[10px] text-ed-muted">退款率 / 净成交ROI</span>
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-            <span>{formatMetric(summary.returnRate, "ratio")}</span>
-            <span className="text-ed-muted">/</span>
-            <span>{formatMetric(summary.netRevenueRoi, "multiple")}</span>
-          </div>
-        </div>
+          <MetricTile label="退款率 / 净成交ROI">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
+              <span>{formatMetric(summary.returnRate, "ratio")}</span>
+              <span className="text-ed-muted">/</span>
+              <span>{formatMetric(summary.netRevenueRoi, "multiple")}</span>
+            </div>
+          </MetricTile>
 
-        {/* Deal people + items */}
-        <div className="flex flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-[10px] text-ed-muted">成交</span>
-          <div className="mt-1 flex items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-            <span>{formatMetric(summary.dealPeople, "counter")}</span>
-            <span className="text-ed-muted">人</span>
-            <span className="text-ed-muted">/</span>
-            <span>{formatMetric(summary.dealItems, "counter")}</span>
-            <span className="text-ed-muted">件</span>
-          </div>
-        </div>
+          <MetricTile label="成交">
+            <div className="mt-1 flex items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
+              <span>{formatMetric(summary.dealPeople, "counter")}</span>
+              <span className="text-ed-muted">人</span>
+              <span className="text-ed-muted">/</span>
+              <span>{formatMetric(summary.dealItems, "counter")}</span>
+              <span className="text-ed-muted">件</span>
+            </div>
+          </MetricTile>
 
-        {/* Viewers */}
-        <div className="flex flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-[10px] text-ed-muted">累计观看</span>
-          <span className="mt-1 font-mono text-sm font-medium text-ed-ink">
-            {formatMetric(summary.viewers, "counter")}
-          </span>
-        </div>
+          <MetricTile label="累计观看">
+            <span className="mt-1 font-mono text-sm font-medium text-ed-ink">
+              {formatMetric(summary.viewers, "counter")}
+            </span>
+          </MetricTile>
 
-        {/* AOV */}
-        <div className="flex flex-col justify-between rounded-lg bg-ed-surface-soft p-2 transition-transform duration-200 hover:-translate-y-0.5">
-          <span className="text-[10px] text-ed-muted">客单价</span>
-          <span className="mt-1 font-mono text-sm font-medium text-ed-ink">
-            {formatMetric(summary.gmvAverageOrderValue, "currency")}
-          </span>
+          <MetricTile label="客单价" className="col-span-2">
+            <span className="mt-1 font-mono text-sm font-medium text-ed-ink">
+              {formatMetric(summary.gmvAverageOrderValue, "currency")}
+            </span>
+          </MetricTile>
         </div>
       </div>
     </div>

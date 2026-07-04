@@ -99,6 +99,8 @@ export default function CombinedComparisonView({
     (sum, group) => sum + (group.sheets || []).length,
     0
   );
+  const overallSummary = summaryCards[0] || null;
+  const accountSummaryCards = summaryCards.slice(1);
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -159,18 +161,26 @@ export default function CombinedComparisonView({
             {safeActiveRoom || "全部直播间"} · {totalSessions} 场 · 整体 / 大号 / 小号
           </Text>
         </div>
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-          {summaryCards.map((summary) => (
+        {overallSummary ? (
+          <div className="space-y-3">
             <AccountSummary
-              key={summary.account}
-              account={summary.account}
-              summary={summary}
+              account={overallSummary.account}
+              summary={overallSummary}
+              variant="overall"
             />
-          ))}
-          {summaryCards.length === 0 && (
-            <div className="text-sm text-ed-muted">暂无汇总数据</div>
-          )}
-        </div>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {accountSummaryCards.map((summary) => (
+                <AccountSummary
+                  key={summary.account}
+                  account={summary.account}
+                  summary={summary}
+                />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="text-sm text-ed-muted">暂无汇总数据</div>
+        )}
       </section>
 
       <section className="space-y-3">

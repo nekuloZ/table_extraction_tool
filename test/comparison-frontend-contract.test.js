@@ -194,7 +194,9 @@ test("整体汇总先展示直播间整体再展示大小号", () => {
   assert.match(combinedSource, /ACCOUNT_SUMMARY_ORDER = \["大号", "小号"\]/);
   assert.match(combinedSource, /buildAccountSummary\("整个直播间", sheets\)/);
   assert.match(combinedSource, /整体 \/ 大号 \/ 小号/);
-  assert.match(combinedSource, /xl:grid-cols-3/);
+  assert.match(combinedSource, /overallSummary/);
+  assert.match(combinedSource, /variant="overall"/);
+  assert.match(combinedSource, /lg:grid-cols-2/);
   assert.match(summarySource, /summary\.caption/);
 });
 
