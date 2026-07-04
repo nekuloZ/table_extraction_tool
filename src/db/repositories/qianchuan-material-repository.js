@@ -284,6 +284,23 @@ function createQianchuanMaterialRepository(pool) {
       return null;
     },
 
+    async findBatchByImportFingerprint(fingerprint) {
+      const text = String(fingerprint || "").trim();
+      if (!text) return null;
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_material_batches
+          WHERE raw_payload->>'importFingerprint' = $1
+            AND status = 'completed'
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1
+        `,
+        [text]
+      );
+      return result.rows[0] || null;
+    },
+
     async markCaptureTaskCompleted(id) {
       const result = await pool.query(
         `

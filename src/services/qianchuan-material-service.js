@@ -5,6 +5,9 @@ const {
   payloadTabs,
 } = require("./qianchuan-material-import");
 const {
+  buildMaterialImportFingerprint,
+} = require("./qianchuan-material-idempotency");
+const {
   buildMaterialAssetsResponse,
   normalizeAssetScope,
   serializeBatch,
@@ -210,27 +213,39 @@ function createQianchuanMaterialService({
     return materialContextFromRow(matched, matchedWindow);
   }
 
-  async function findExistingTaskBatch(input, tabType) {
-    if (!repository.findBatchByTaskAndTab) return null;
+  async function findExistingImportBatch({ input, tabType, fingerprint }) {
     const captureTaskId = Number(input.captureTaskId || 0);
     const executorCaptureTaskId = Number(input.executorCaptureTaskId || 0);
-    if (
-      (!Number.isInteger(captureTaskId) || captureTaskId <= 0) &&
-      (!Number.isInteger(executorCaptureTaskId) || executorCaptureTaskId <= 0)
-    ) {
-      return null;
+    if (repository.findBatchByTaskAndTab) {
+      if (
+        (Number.isInteger(captureTaskId) && captureTaskId > 0) ||
+        (Number.isInteger(executorCaptureTaskId) && executorCaptureTaskId > 0)
+      ) {
+        const taskBatch = await repository.findBatchByTaskAndTab({
+          captureTaskId,
+          executorCaptureTaskId,
+          tabType,
+        });
+        if (taskBatch) return taskBatch;
+      }
     }
-    return repository.findBatchByTaskAndTab({
-      captureTaskId,
-      executorCaptureTaskId,
-      tabType,
-    });
+    if (!fingerprint || !repository.findBatchByImportFingerprint) return null;
+    return repository.findBatchByImportFingerprint(fingerprint);
   }
 
   async function saveImportedMaterials(input = {}) {
     const context = await resolveImportContext(input);
     const payload = normalizeMaterialImportPayload(input);
-    const existingBatch = await findExistingTaskBatch(input, payload.tabType);
+    const importFingerprint = buildMaterialImportFingerprint({
+      input,
+      context,
+      payload,
+    });
+    const existingBatch = await findExistingImportBatch({
+      input,
+      tabType: payload.tabType,
+      fingerprint: importFingerprint,
+    });
     if (existingBatch) {
       return {
         batch: serializeBatch(existingBatch),
@@ -254,6 +269,7 @@ function createQianchuanMaterialService({
       rawPayload: {
         importedAt: now().toISOString(),
         ...(input.rawPayload || {}),
+        ...(importFingerprint ? { importFingerprint } : {}),
         rawRecordCount: payload.rawRecords.length,
         tabSummary: payload.tabSummary,
         materialMatch: context.rawMatch,

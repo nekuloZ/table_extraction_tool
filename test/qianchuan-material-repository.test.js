@@ -157,3 +157,35 @@ test("千川素材仓库按任务和 tab 查询已完成批次用于幂等复用
   assert.deepEqual(calls[0].params, [9, "video"]);
   assert.deepEqual(calls[1].params, [10, "live_room"]);
 });
+
+test("千川素材仓库按导入指纹查询已完成批次用于 payload 幂等", async () => {
+  const calls = [];
+  const repository = createQianchuanMaterialRepository({
+    async query(sql, params = []) {
+      const statement = normalizeSql(sql);
+      calls.push({ statement, params });
+      return {
+        rows: [
+          {
+            id: 41,
+            raw_payload: { importFingerprint: params[0] },
+            status: "completed",
+          },
+        ],
+      };
+    },
+  });
+
+  const batch = await repository.findBatchByImportFingerprint("abc123");
+  const missing = await repository.findBatchByImportFingerprint("");
+
+  assert.equal(batch.id, 41);
+  assert.equal(missing, null);
+  assert.match(
+    calls[0].statement,
+    /WHERE raw_payload->>'importFingerprint' = \$1/
+  );
+  assert.match(calls[0].statement, /AND status = 'completed'/);
+  assert.deepEqual(calls[0].params, ["abc123"]);
+  assert.equal(calls.length, 1);
+});

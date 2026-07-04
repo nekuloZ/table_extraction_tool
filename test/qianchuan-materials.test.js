@@ -233,6 +233,16 @@ function createMemoryRepository({
       );
     },
 
+    async findBatchByImportFingerprint(fingerprint) {
+      return (
+        batches.find(
+          (batch) =>
+            batch.status === "completed" &&
+            batch.raw_payload?.importFingerprint === fingerprint
+        ) || null
+      );
+    },
+
     async createBatchWithItems(input) {
       const batch = {
         id: nextBatchId,
@@ -969,6 +979,51 @@ test("素材自动入库按账号开播窗口匹配，不按单个主播块拒�
     1440
   );
   assert.equal(repository.items[0].material_id, "7644889236895678498");
+});
+
+test("素材入库按同一采集时间和 payload 指纹幂等，保留不同时间点", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanMaterialService({
+    repository,
+    now: () => new Date("2026-06-29T08:00:00.000Z"),
+  });
+  const input = {
+    qianchuanDataSheetId: 7,
+    source: "manual_json",
+    tabType: "video",
+    rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
+    records: [
+      {
+        title: "看哈这水压！",
+        materialId: "7644889236895678498",
+        impressions: "1,000",
+        clicks: "50",
+        orders: "1",
+        revenue: "399.00",
+        spend: "100.00",
+      },
+    ],
+  };
+
+  const first = await service.importMaterials(input);
+  const duplicate = await service.importMaterials(input);
+  const nextPoint = await service.importMaterials({
+    ...input,
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+  });
+
+  assert.equal(duplicate.batch.id, first.batch.id);
+  assert.equal(repository.batches.length, 2);
+  assert.equal(repository.items.length, 2);
+  assert.equal(nextPoint.batch.id, 2);
+  assert.match(
+    repository.batches[0].raw_payload.importFingerprint,
+    /^[a-f0-9]{64}$/
+  );
+  assert.notEqual(
+    repository.batches[0].raw_payload.importFingerprint,
+    repository.batches[1].raw_payload.importFingerprint
+  );
 });
 
 test("素材入库兼容采集一次把新版标记放在 tab meta 的 payload", async () => {

@@ -71,6 +71,8 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /ALTER COLUMN host_name DROP NOT NULL/i);
   assert.match(sql, /qianchuan_material_batches_scope_idx/i);
   assert.match(sql, /qianchuan_material_batches_capture_task_tab_idx/i);
+  assert.match(sql, /qianchuan_material_batches_import_fingerprint_idx/i);
+  assert.match(sql, /raw_payload->>'importFingerprint'/i);
   assert.match(sql, /business_date, room_name, account_name, tab_type/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_items/i);
   assert.match(sql, /material_id TEXT/i);

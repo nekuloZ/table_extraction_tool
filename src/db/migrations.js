@@ -556,6 +556,11 @@ const QIANCHUAN_MATERIAL_MIGRATIONS = [
     )
   `,
   `
+    CREATE INDEX IF NOT EXISTS qianchuan_material_batches_import_fingerprint_idx
+    ON qianchuan_material_batches ((raw_payload->>'importFingerprint'))
+    WHERE raw_payload ? 'importFingerprint'
+  `,
+  `
     ALTER TABLE qianchuan_material_batches
       ALTER COLUMN qianchuan_data_sheet_id DROP NOT NULL
   `,
