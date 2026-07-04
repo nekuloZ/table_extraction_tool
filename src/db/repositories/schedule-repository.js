@@ -1,5 +1,44 @@
 const { withTransaction } = require("./transaction");
 
+async function replaceScheduleGroup(client, group) {
+  await client.query(
+    `
+      DELETE FROM schedule_entries
+      WHERE schedule_date = $1 AND room_name = $2
+    `,
+    [group.scheduleDate, group.roomName]
+  );
+  const rows = [];
+  for (const entry of group.entries) {
+    const result = await client.query(
+      `
+        INSERT INTO schedule_entries (
+          schedule_date, room_name, start_minute, end_minute,
+          host_names, account_name, operator_name,
+          operator_handoff_minute, handoff_operator_name,
+          notes, source
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'import')
+        RETURNING *
+      `,
+      [
+        group.scheduleDate,
+        group.roomName,
+        entry.startMinute,
+        entry.endMinute,
+        JSON.stringify(entry.hostNames || []),
+        entry.accountName || null,
+        entry.operatorName || null,
+        entry.operatorHandoffMinute ?? null,
+        entry.handoffOperatorName || null,
+        entry.notes || null,
+      ]
+    );
+    rows.push(result.rows[0]);
+  }
+  return rows;
+}
+
 function createScheduleRepository(pool) {
   return {
     async listRooms() {
@@ -464,42 +503,22 @@ function createScheduleRepository(pool) {
 
     async replaceGroup(group) {
       return withTransaction(pool, async (client) => {
-        await client.query(
-          `
-            DELETE FROM schedule_entries
-            WHERE schedule_date = $1 AND room_name = $2
-          `,
-          [group.scheduleDate, group.roomName]
-        );
-        const rows = [];
-        for (const entry of group.entries) {
-          const result = await client.query(
-            `
-              INSERT INTO schedule_entries (
-                schedule_date, room_name, start_minute, end_minute,
-                host_names, account_name, operator_name,
-                operator_handoff_minute, handoff_operator_name,
-                notes, source
-              )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'import')
-              RETURNING *
-            `,
-            [
-              group.scheduleDate,
-              group.roomName,
-              entry.startMinute,
-              entry.endMinute,
-              JSON.stringify(entry.hostNames || []),
-              entry.accountName || null,
-              entry.operatorName || null,
-              entry.operatorHandoffMinute ?? null,
-              entry.handoffOperatorName || null,
-              entry.notes || null,
-            ]
-          );
-          rows.push(result.rows[0]);
+        return replaceScheduleGroup(client, group);
+      });
+    },
+
+    async replaceGroups(groups) {
+      return withTransaction(pool, async (client) => {
+        const replaced = [];
+        for (const group of groups) {
+          const rows = await replaceScheduleGroup(client, group);
+          replaced.push({
+            scheduleDate: group.scheduleDate,
+            roomName: group.roomName,
+            rows,
+          });
         }
-        return rows;
+        return replaced;
       });
     },
 

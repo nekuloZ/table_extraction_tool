@@ -24,6 +24,7 @@ tags:
 - 新增 `src/services/qianchuan-material-window.js`，集中承载素材入库上传时间、账号开播窗口、跨日窗口和宽限边界匹配。
 - 新增 `src/services/schedule-formatters.js` 与 `src/services/schedule-share.js`，把排班展示格式和飞书分享卡片从服务主体拆出。
 - 新增 `src/db/repositories/transaction.js`，统一 repository 事务提交、失败回滚和连接释放。
+- 扩展排班导入：`importGroups` 先完成全部引用校验再写入，`schedule-repository.replaceGroups` 支持多直播间替换共用一个事务。
 - `qianchuan-material-repository.js` 复用共享事务 helper，并为素材批次范围查询补充复合索引。
 - `capture-repository.js` 与 `migrate.js` 复用共享事务 helper，避免各自手写 `BEGIN / COMMIT / ROLLBACK / release`。
 - 新增 `frontend/dashboard/src/schedule/lib/keyboard-shortcuts.js` 与 `useScheduleKeyboardShortcuts.js`，把排班全局快捷键规则从页面组件中拆出。
@@ -45,8 +46,7 @@ tags:
 
 - `node --test test/qianchuan-materials-frontend-contract.test.js`：8/8 通过。
 - `node --test test/qianchuan-material-window.test.js test/qianchuan-materials.test.js test/qianchuan-material-repository.test.js`：28/28 通过。
-- `node --test test/schedule-service.test.js test/schedules-route.test.js`：26/26 通过。
-- `node --test test/schedule-repository.test.js`：2/2 通过。
+- `node --test test/schedule-service.test.js test/schedule-repository.test.js test/schedules-route.test.js`：31/31 通过。
 - `node --test test/db-shape.test.js test/qianchuan-material-repository.test.js test/schedule-repository.test.js`：7/7 通过。
 - `node --test test/migrate.test.js test/capture-repository.test.js test/db-shape.test.js test/schedule-repository.test.js test/qianchuan-material-repository.test.js`：11/11 通过。
 - `node --test test/schedule-keyboard.test.js test/schedule-frontend-contract.test.js`：19/19 通过。
@@ -63,7 +63,7 @@ tags:
 - `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：295/295 通过。
+- `npm test`：298/298 通过。
 
 ## 模块审查记录
 
@@ -167,6 +167,26 @@ tags:
 - 可读性：排班仓库中 5 段 `connect / BEGIN / COMMIT / ROLLBACK / release` 样板收敛为 `withTransaction`。
 - 健壮性：`withTransaction` 在业务异常后优先保留原始异常，同时记录 rollback 失败信息到 `rollbackError`。
 - 性能：事务数量和 SQL 路径不变，不新增额外数据库往返。
+
+### 排班导入失败隔离
+
+涉及文件：
+
+- `src/services/schedule-service.js`
+- `src/db/repositories/schedule-repository.js`
+- `test/schedule-service.test.js`
+- `test/schedule-repository.test.js`
+
+审查结果：
+
+- 单一职责：已改善。服务层负责解析、引用校验和选择批量写入口；SQL 删除/插入和事务边界仍只在 repository。
+- 幂等性：同一组导入仍以日期和直播间为替换边界；重复导入同一预览结果会得到同一目标状态。
+- 低耦合高内聚：新增 `replaceGroups` 作为多直播间导入的稳定仓库入口，`replaceGroup` 继续兼容单组替换和旧测试。
+- 失败隔离：服务层先校验所有导入组和主播/直播间引用，避免前一组已写入、后一组校验失败；仓库层把多组替换包进同一事务，任一组插入失败整体回滚。
+- 演进友好：后续导入预览增加更多字段时，仍先扩展 `validateGroup` / `validateReferences`，再进入统一事务写入。
+- 可读性：排班仓库复用 `replaceScheduleGroup` helper，单组和多组导入不再复制 DELETE/INSERT SQL。
+- 健壮性：新增测试覆盖多组导入校验失败不写入、多组导入优先使用批量事务入口，以及第二组插入失败时整体回滚。
+- 性能：多组导入从多个独立事务收敛为一个事务，减少事务往返；SQL 插入次数不变。
 
 ### 千川素材仓库
 

@@ -318,6 +318,14 @@ function validateGroup(group) {
   return { scheduleDate, roomName, entries };
 }
 
+function importGroupSummary(group, rows = []) {
+  return {
+    scheduleDate: group.scheduleDate,
+    roomName: group.roomName,
+    count: rows.length,
+  };
+}
+
 function createScheduleService({
   repository,
   now = () => new Date(),
@@ -623,18 +631,24 @@ function createScheduleService({
       if (!Array.isArray(groups) || !groups.length) {
         throw scheduleError("没有可导入的排班数据");
       }
-      const imported = [];
-      for (const groupInput of groups) {
-        const group = validateGroup(groupInput);
+      const validatedGroups = groups.map(validateGroup);
+      for (const group of validatedGroups) {
         for (const entry of group.entries) {
           await validateReferences(entry);
         }
-        const rows = await repository.replaceGroup(group);
-        imported.push({
-          scheduleDate: group.scheduleDate,
-          roomName: group.roomName,
-          count: rows.length,
+      }
+      if (repository.replaceGroups) {
+        const replacedGroups = await repository.replaceGroups(validatedGroups);
+        return validatedGroups.map((group, index) => {
+          const replaced = replacedGroups[index] || {};
+          return importGroupSummary(group, replaced.rows || []);
         });
+      }
+
+      const imported = [];
+      for (const group of validatedGroups) {
+        const rows = await repository.replaceGroup(group);
+        imported.push(importGroupSummary(group, rows));
       }
       return imported;
     },

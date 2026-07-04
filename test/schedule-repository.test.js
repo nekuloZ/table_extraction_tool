@@ -37,6 +37,65 @@ test("排班仓库导入替换失败时回滚并释放连接", async () => {
   assert.ok(fake.released);
 });
 
+test("排班仓库多组导入在同一事务内失败回滚", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "ROLLBACK"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("DELETE FROM schedule_entries")) return { rows: [] };
+    if (statement.startsWith("INSERT INTO schedule_entries")) {
+      if (params[1] === "水泵直播间") {
+        throw new Error("second insert failed");
+      }
+      return {
+        rows: [
+          {
+            id: 1,
+            schedule_date: params[0],
+            room_name: params[1],
+          },
+        ],
+      };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createScheduleRepository(fake.pool);
+
+  await assert.rejects(
+    repository.replaceGroups([
+      {
+        scheduleDate: "2026-07-04",
+        roomName: "吹风机直播间",
+        entries: [
+          {
+            startMinute: 600,
+            endMinute: 720,
+            hostNames: ["kimi"],
+            accountName: "大号",
+          },
+        ],
+      },
+      {
+        scheduleDate: "2026-07-04",
+        roomName: "水泵直播间",
+        entries: [
+          {
+            startMinute: 720,
+            endMinute: 840,
+            hostNames: ["titi"],
+            accountName: "小号",
+          },
+        ],
+      },
+    ]),
+    /second insert failed/
+  );
+
+  const statements = fake.calls.map((call) => call.statement);
+  assert.equal(statements.filter((statement) => statement === "BEGIN").length, 1);
+  assert.ok(statements.includes("ROLLBACK"));
+  assert.ok(!statements.includes("COMMIT"));
+  assert.ok(fake.released);
+});
+
 test("排班仓库复制空来源日期时不删除目标日期", async () => {
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

@@ -693,6 +693,120 @@ test("导入按日期和直播间整体替换", async () => {
   assert.equal(groups[0].entries[0].source, "import");
 });
 
+test("多直播间导入会先完成全部校验再写入", async () => {
+  const replaced = [];
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return ["直播间 1", "直播间 2"].includes(name)
+          ? { slot_index: name === "直播间 1" ? 1 : 2, name }
+          : null;
+      },
+      async findStreamersByNames(names) {
+        return names
+          .filter((name) => name === "曾广钰")
+          .map((name) => ({
+            id: 1,
+            name,
+            room_names: ["直播间 1"],
+            is_active: true,
+          }));
+      },
+      async replaceGroup(group) {
+        replaced.push(group);
+        return [];
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.importGroups([
+      {
+        scheduleDate: "2026-06-22",
+        roomName: "直播间 1",
+        entries: [
+          {
+            startMinute: 840,
+            endMinute: 960,
+            hostNames: ["曾广钰"],
+            accountName: "大号",
+          },
+        ],
+      },
+      {
+        scheduleDate: "2026-06-22",
+        roomName: "直播间 2",
+        entries: [
+          {
+            startMinute: 960,
+            endMinute: 1080,
+            hostNames: ["未录入主播"],
+            accountName: "大号",
+          },
+        ],
+      },
+    ]),
+    /主播未录入或未录用\/已归档/
+  );
+
+  assert.deepEqual(replaced, []);
+});
+
+test("多直播间导入优先使用仓库批量事务入口", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async replaceGroups(groups) {
+        calls.push(["replaceGroups", groups]);
+        return groups.map((group, index) => ({
+          scheduleDate: group.scheduleDate,
+          roomName: group.roomName,
+          rows: Array.from({ length: index + 1 }, (_, rowIndex) => ({
+            id: rowIndex + 1,
+          })),
+        }));
+      },
+      async replaceGroup() {
+        throw new Error("不应逐组写入");
+      },
+    },
+  });
+
+  const result = await service.importGroups([
+    {
+      scheduleDate: "2026-06-22",
+      roomName: "直播间 1",
+      entries: [
+        {
+          startMinute: 840,
+          endMinute: 960,
+          hostNames: ["曾广钰"],
+          accountName: "大号",
+        },
+      ],
+    },
+    {
+      scheduleDate: "2026-06-22",
+      roomName: "直播间 2",
+      entries: [
+        {
+          startMinute: 960,
+          endMinute: 1080,
+          hostNames: ["卢家博"],
+          accountName: "小号",
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "replaceGroups");
+  assert.deepEqual(
+    result.map((item) => item.count),
+    [1, 2]
+  );
+});
+
 test("直播间固定返回五列并支持改名", async () => {
   const renamed = [];
   const service = createScheduleService({
