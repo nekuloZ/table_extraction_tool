@@ -4,6 +4,7 @@ import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { useScheduleKeyboardShortcuts } from "@/schedule/hooks/useScheduleKeyboardShortcuts";
 import { useScheduleExport } from "@/schedule/hooks/useScheduleExport";
 import { useScheduleShare } from "@/schedule/hooks/useScheduleShare";
+import { ScheduleToolbar } from "@/schedule/components/ScheduleToolbar";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import {
@@ -19,19 +20,7 @@ import {
   reflowResizedEntry,
 } from "@/lib/timeline";
 import { api } from "@/api";
-import { Button } from "@tremor/react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Calendar,
-  HelpCircle,
-  Send,
-  Settings,
-  Download,
-  Copy,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { Copy, Pencil, Trash2 } from "lucide-react";
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
@@ -454,64 +443,19 @@ export function ScheduleView() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={goPreviousWeek}
-              className="p-2 rounded-md hover:bg-ed-surface-soft text-ed-ink-soft"
-              aria-label="上一周"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-ed-border bg-ed-surface">
-              <Calendar className="w-4 h-4 text-ed-muted" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-sm text-ed-ink outline-none"
-              />
-            </div>
-            <button
-              onClick={goNextWeek}
-              className="p-2 rounded-md hover:bg-ed-surface-soft text-ed-ink-soft"
-              aria-label="下一周"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-            <Button variant="secondary" onClick={goCurrentWeek}>
-              本周
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setHelpOpen(true)}
-              icon={HelpCircle}
-            >
-              快捷操作
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={openLarkSettings}
-              icon={Settings}
-            >
-              飞书群
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={openExportDialog}
-              disabled={exportingSchedule}
-              icon={Download}
-            >
-              {exportingSchedule ? "导出中…" : "导出 Excel"}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={openShareConfirm}
-              disabled={sharingSchedule}
-              icon={Send}
-            >
-              {sharingSchedule ? "发送中…" : "发送当前直播间"}
-            </Button>
-          </div>
+          <ScheduleToolbar
+            selectedDate={selectedDate}
+            onSelectedDateChange={setSelectedDate}
+            onPreviousWeek={goPreviousWeek}
+            onNextWeek={goNextWeek}
+            onCurrentWeek={goCurrentWeek}
+            onOpenHelp={() => setHelpOpen(true)}
+            onOpenLarkSettings={openLarkSettings}
+            onOpenExport={openExportDialog}
+            onOpenShare={openShareConfirm}
+            exportingSchedule={exportingSchedule}
+            sharingSchedule={sharingSchedule}
+          />
         </header>
 
         {shareFeedback && (

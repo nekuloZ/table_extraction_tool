@@ -47,6 +47,7 @@ tags:
 - 新增 `frontend/dashboard/src/qianchuan-data/components/QianchuanMaterialsTables.jsx`，把素材父子行表格、直播间画面表、素材表和素材详情明细表的列配置从主页面拆出，并移除未使用的旧抽屉详情组件。
 - 新增 `frontend/dashboard/src/schedule/hooks/useScheduleExport.js`，把排班页 Excel 导出的参数、下载和保存副作用从 `ScheduleView.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/schedule/hooks/useScheduleShare.js`，把排班页飞书发送、当前直播间群配置保存和分享反馈状态从 `ScheduleView.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/schedule/components/ScheduleToolbar.jsx`，把排班页顶部周切换、日期选择、快捷操作、飞书、导出和发送按钮从 `ScheduleView.jsx` 中拆出。
 
 验证证据：
 
@@ -605,6 +606,25 @@ tags:
 - 健壮性：契约测试迁移断言，固定分享副作用位于 `useScheduleShare`，页面保留弹窗入口、日期输入和发送状态，但不再直接持有分享 API 路径。
 - 性能：拆分不改变发送触发时机、网络请求次数和状态更新路径；未新增轮询、全局监听或同步阻塞。
 
+### 排班页面工具栏边界
+
+涉及文件：
+
+- `frontend/dashboard/src/views/ScheduleView.jsx`
+- `frontend/dashboard/src/schedule/components/ScheduleToolbar.jsx`
+- `test/schedule-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`ScheduleView.jsx` 继续持有当前周、导出、飞书分享和帮助弹窗状态；顶部周切换、日期选择、快捷操作、飞书群、导出和发送按钮的展示集中到 `ScheduleToolbar`。
+- 幂等性：本轮不改变任何回调语义；工具栏只调用父层传入的 handler，不直接写 API、不保存状态、不派生业务数据。
+- 低耦合高内聚：工具栏视觉和按钮禁用文案聚合在组件层；页面只通过命名 props 表达动作，不再直接依赖 Tremor `Button`、周切换图标和工具栏布局细节。
+- 失败隔离：导出中、发送中和日期切换的按钮状态仍由父层控制；如果工具栏布局或按钮文案出错，可先定位 `ScheduleToolbar`，不影响时间轴、编辑器或弹窗逻辑。
+- 演进友好：后续调整工具栏密度、移动端折行、更多菜单或按钮顺序时，优先改组件和契约测试，不需要触碰排班移动、复制粘贴或飞书发送副作用。
+- 可读性：`ScheduleView.jsx` 从 1046 行降到 990 行，移除顶部工具栏 JSX 和相关图标 import，页面主体更接近“状态编排 + 页面区域组合”。
+- 健壮性：契约测试迁移断言，固定顶部工具栏实现位于 `ScheduleToolbar`，页面仍显式消费 `ScheduleToolbar` 和各个业务 handler。
+- 性能：拆分不改变渲染层级中的状态数量、网络请求或事件监听；组件只随父层状态正常重渲染。
+
 ### 整体架构复盘
 
 扫描范围：
@@ -627,26 +647,26 @@ flowchart LR
 
 审查结果：
 
-- 单一职责：P0/P1 的核心规则已经明显下沉，素材列表/详情读取 hook、素材父子行表格和详情明细表、排班导出 hook、排班飞书分享 hook 也已从主页面拆出；`ScheduleView.jsx`、`TimelineGrid.jsx`、`ShiftEditor.jsx` 仍是大文件，`QianchuanMaterialsView.jsx` 主要剩余风险是同时导出列表页和详情页。
+- 单一职责：P0/P1 的核心规则已经明显下沉，素材列表/详情读取 hook、素材父子行表格和详情明细表、排班导出 hook、排班飞书分享 hook 和排班工具栏组件也已从主页面拆出；`ScheduleView.jsx`、`TimelineGrid.jsx`、`ShiftEditor.jsx` 仍是大文件，`QianchuanMaterialsView.jsx` 主要剩余风险是同时导出列表页和详情页。
 - 幂等性：数据导入、素材分析和多数前端模型已用纯函数或事务保护；飞书分享页面副作用已收敛到 hook，但服务层发送记录、插件上传和重复采集的防重日志仍需单独设计。
 - 低耦合高内聚：repository 事务、素材窗口、素材分析、排班分享、排班导出、主播候选、数据单生命周期都已经有稳定入口；剩余耦合主要来自大页面同时知道 API 参数、筛选状态、弹窗状态和展示结构。
 - 失败隔离：仓库事务 helper 已统一回滚路径，排班多组导入已先校验再写入；后续需要继续把外部接口失败和局部 tab 采集失败做成明确的可恢复状态。
 - 演进友好：数据口径模块化后，改公式优先改 model/lib 和测试；但素材页、排班页的 UI 状态仍偏集中，未来加筛选、弹窗或表格列容易出现“大文件局部改动互相影响”。
-- 可读性：当前最大文件为 `ScheduleView.jsx` 1046 行、`TimelineGrid.jsx` 924 行、`qianchuan-material-service.js` 820 行、`QianchuanMaterialsView.jsx` 756 行、`schedule-service.js` 738 行；这些不是立即错误，但已经是下一轮维护成本最高的区域。
+- 可读性：当前最大文件为 `ScheduleView.jsx` 990 行、`TimelineGrid.jsx` 924 行、`qianchuan-material-service.js` 820 行、`QianchuanMaterialsView.jsx` 756 行、`schedule-service.js` 738 行；这些不是立即错误，但已经是下一轮维护成本最高的区域。
 - 健壮性：已覆盖跨日、累计转增量、异常排除、归档主播、导入事务等高风险边界；旧插件 payload、重复飞书发送、素材重复抓取和大表格空值列仍应补契约测试。
 - 性能：目前主要计算仍是线性扫描；大表格和素材趋势如果数据量继续增长，优先考虑分页/虚拟滚动/按范围缓存，而不是在页面组件里继续堆 `useMemo`。
 
 模块依赖风险：
 
 - `QianchuanMaterialsView.jsx` 已移出列表/详情读取 hook、素材父子行表格和详情明细表，但仍同时承担列表页和详情页两个页面导出；后续如继续增长，可按页面导出拆文件。
-- `ScheduleView.jsx` 已移出导出副作用和飞书分享副作用，但仍同时承担周切换、选择、多选、复制粘贴、撤销、toolbar 和多个弹窗 JSX，后续应继续拆 `useScheduleActions`、`ScheduleToolbar`、`ScheduleShareDialog` 等边界。
+- `ScheduleView.jsx` 已移出导出副作用、飞书分享副作用和顶部工具栏 JSX，但仍同时承担选择、多选、复制粘贴、撤销和多个弹窗 JSX，后续应继续拆 `useScheduleActions`、`ScheduleShareDialog`、`ScheduleExportDialog` 等边界。
 - `qianchuan-material-service.js` 虽然已拆出 analytics/window，但仍包含任务兼容、上传解析、批次写入和查询 API 组装；下一轮可按“写入流程”和“查询流程”继续分层。
 - 数据单 repository 行映射仍分别散落在直播、千川和素材仓库，后续如果字段继续扩展，可以抽出 mapper，但当前不急于大重写。
 - 飞书发送和插件采集属于外部副作用，幂等策略不应藏在 UI 按钮里，应放到 service 层或 repository 记录里统一处理。
 
 下一轮优先级：
 
-1. `ScheduleView.jsx`：下一步拆 toolbar、分享/飞书设置弹窗 JSX 和 action helper，保留页面只做状态编排。
+1. `ScheduleView.jsx`：下一步拆分享/飞书设置/导出弹窗 JSX 和 action helper，保留页面只做状态编排。
 2. `QianchuanMaterialsView.jsx`：如果素材页继续增长，再把列表页和详情页拆成两个 view 文件。
 3. `TimelineGrid.jsx` / `ShiftEditor.jsx`：继续把展示块和表单块拆成小组件，但不改变现有拖拽、复制、顺延语义。
 4. 外部副作用幂等：设计飞书发送记录、插件上传重复批次识别和失败重试边界，避免重复执行产生业务噪声。
@@ -656,7 +676,7 @@ flowchart LR
 
 按当前体量和业务风险优先级：
 
-1. 排班页二次拆分：继续把 toolbar、分享/飞书设置弹窗 JSX 和 action helper 从 `ScheduleView.jsx` 中拆出。
+1. 排班页二次拆分：继续把分享/飞书设置/导出弹窗 JSX 和 action helper 从 `ScheduleView.jsx` 中拆出。
 2. 素材页文件拆分：如后续继续增长，再把列表页和详情页拆成两个 view 文件。
 3. 外部副作用幂等：飞书发送、插件上传和重复采集的防重与失败恢复。
 4. 仓库 mapper 与旧 payload 兼容测试：等字段口径进一步稳定后再做。

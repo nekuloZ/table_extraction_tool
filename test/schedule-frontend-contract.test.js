@@ -32,6 +32,16 @@ const shiftEditorFile = path.join(
   "components",
   "ShiftEditor.jsx"
 );
+const scheduleToolbarFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleToolbar.jsx"
+);
 const useSchedulesFile = path.join(
   __dirname,
   "..",
@@ -143,6 +153,7 @@ const apiFile = path.join(
 const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
+const scheduleToolbar = fs.readFileSync(scheduleToolbarFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
 const scheduleShareHook = fs.readFileSync(scheduleShareHookFile, "utf8");
@@ -159,7 +170,8 @@ const apiClient = fs.readFileSync(apiFile, "utf8");
 
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
   assert.doesNotMatch(view, /复制上周/);
-  assert.match(view, /快捷操作/);
+  assert.match(view, /ScheduleToolbar/);
+  assert.match(scheduleToolbar, /快捷操作/);
   assert.match(timelineGrid, /周一/);
   assert.match(timelineGrid, /周二/);
   assert.match(timelineGrid, /周三/);
@@ -170,8 +182,8 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
   assert.match(view, /room/);
   assert.match(view, /setActiveRoom/);
   assert.match(shiftEditor, /ShiftEditor/);
-  assert.match(view, /上一周/);
-  assert.match(view, /下一周/);
+  assert.match(scheduleToolbar, /上一周/);
+  assert.match(scheduleToolbar, /下一周/);
   assert.doesNotMatch(view, /schedule-table/);
   assert.match(timelineLib, /splitEntryForWeek/);
   assert.match(timelineGrid, /roomName/);
@@ -230,7 +242,8 @@ test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定�
 });
 
 test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高度", () => {
-  assert.match(view, /HelpCircle/);
+  assert.match(scheduleToolbar, /HelpCircle/);
+  assert.match(scheduleToolbar, /onOpenHelp/);
   assert.match(view, /helpOpen/);
   assert.match(view, /排班快捷操作/);
   assert.match(view, /双击空白/);
@@ -309,14 +322,15 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
 });
 
 test("排班页发送飞书时弹窗确认并默认次日", () => {
-  assert.match(view, /发送当前直播间/);
+  assert.match(scheduleToolbar, /发送当前直播间/);
+  assert.match(scheduleToolbar, /onOpenShare/);
   assert.match(view, /useScheduleShare/);
   assert.match(view, /openShareConfirm/);
   assert.match(view, /shareConfirmOpen/);
   assert.match(view, /shareDate/);
   assert.match(view, /setShareDate/);
   assert.match(scheduleShareHook, /setShareDate\(addDays\(selectedDate, 1\)\)/);
-  assert.match(view, /onClick=\{openShareConfirm\}/);
+  assert.match(view, /onOpenShare=\{openShareConfirm\}/);
   assert.match(view, /role="dialog"/);
   assert.match(view, /发送排班到飞书/);
   assert.match(view, /确认发送/);
@@ -346,8 +360,9 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
 test("排班页支持按月份或自定义范围导出专业 Excel", () => {
   const scheduleExportHook = fs.readFileSync(scheduleExportHookFile, "utf8");
 
-  assert.match(view, /导出 Excel/);
-  assert.match(view, /Download/);
+  assert.match(scheduleToolbar, /导出 Excel/);
+  assert.match(scheduleToolbar, /Download/);
+  assert.match(scheduleToolbar, /onOpenExport/);
   assert.match(view, /useScheduleExport/);
   assert.match(view, /exportOpen/);
   assert.match(view, /exportMode/);
