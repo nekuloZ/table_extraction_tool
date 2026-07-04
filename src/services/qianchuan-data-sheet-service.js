@@ -9,12 +9,14 @@ const {
 } = require("../domain/qianchuan-metric-definitions");
 const {
   absoluteMinute,
-  calculateSheetResult,
+  applySheetRecognition,
   dateText,
   findAutomaticPredecessor,
   isScheduleContextOverridden,
+  metricsForConfirmation,
   normalizeDate,
   recalculateDependents: recalculateDependentSheets,
+  recalculateSheetMetrics,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
   sheetError,
@@ -109,41 +111,25 @@ function createQianchuanDataSheetService({
     sheet,
     { preserveCompletion = false } = {}
   ) {
-    const rawMetrics = sheet.raw_metrics || sheet.rawMetrics || {};
-    if (!Object.keys(rawMetrics).length) return sheet;
-    const calculation = await calculateSheetResult({
+    return recalculateSheetMetrics({
       repository,
       sheet,
-      sourceMetrics: rawMetrics,
-      predecessorMetricsField: "raw_metrics",
       calculateMetrics,
+      sourceMetricsField: "raw_metrics",
+      predecessorMetricsField: "raw_metrics",
+      saveMetricsField: "normalized_metrics",
       buildOptions: ({ isContinuation, forceContinuation }) => ({
         isContinuation,
         forceContinuation,
       }),
-    });
-    const keepCompleted =
-      preserveCompletion && sheet.status === "completed";
-    return repository.saveRecalculation(sheet.id, {
-      normalized_metrics: calculation.metrics,
-      calculation_warnings: calculation.warnings,
-      final_metrics: keepCompleted
-        ? buildFinalMetrics(
-            calculation.metrics,
-            sheet.manual_overrides || sheet.manualOverrides || {}
-          )
-        : {},
-      upstream_changed: false,
-      status: calculation.waitingPredecessor
-        ? "waiting_predecessor"
-        : keepCompleted
-          ? "completed"
-          : "needs_review",
+      preserveCompletion,
+      buildFinalMetricsForCompleted: ({ metrics, manualOverrides }) =>
+        buildFinalMetrics(metrics, manualOverrides),
     });
   }
 
   async function applyRawMetrics(sheet, { rawMetrics, snapshotId }) {
-    const calculation = await calculateSheetResult({
+    const updated = await applySheetRecognition({
       repository,
       sheet,
       sourceMetrics: rawMetrics,
@@ -153,18 +139,11 @@ function createQianchuanDataSheetService({
         isContinuation,
         forceContinuation,
       }),
-    });
-    const updated = await repository.saveRecognition(sheet.id, {
-      current_snapshot_id: snapshotId,
-      raw_metrics: rawMetrics,
-      normalized_metrics: calculation.metrics,
-      calculation_warnings: calculation.warnings,
-      final_metrics: {},
-      manual_overrides: {},
-      upstream_changed: false,
-      status: calculation.waitingPredecessor
-        ? "waiting_predecessor"
-        : "needs_review",
+      buildSaveInput: (calculation) => ({
+        current_snapshot_id: snapshotId,
+        raw_metrics: rawMetrics,
+        normalized_metrics: calculation.metrics,
+      }),
     });
     await recalculateDependents(updated);
     return serializeSheet(updated);
@@ -333,14 +312,7 @@ function createQianchuanDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      if (sheet.status === "waiting_predecessor") {
-        throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
-      }
-      const normalized =
-        sheet.normalized_metrics || sheet.normalizedMetrics || {};
-      if (!Object.keys(normalized).length) {
-        throw sheetError("请先上传并完成截图识别");
-      }
+      const normalized = metricsForConfirmation(sheet, "normalized_metrics");
       const manualOverrides = {
         ...(sheet.manual_overrides || sheet.manualOverrides || {}),
         ...(input.manualOverrides || {}),

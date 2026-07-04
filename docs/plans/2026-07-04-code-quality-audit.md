@@ -36,6 +36,7 @@ tags:
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`，把直播数据单详情的状态判断、前序匹配、时长展示和反馈消息从 `SheetDetail.jsx` 中拆出。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存、重算、确认前校验和状态流转收敛到共享生命周期 helper。
 - 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
 
 验证证据：
@@ -56,9 +57,10 @@ tags:
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
+- `node --test test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：32/32 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：284/284 通过。
+- `npm test`：289/289 通过。
 
 ## 模块审查记录
 
@@ -355,6 +357,28 @@ tags:
 - 可读性：`LiveDataView.jsx` 删除局部 `addDays` 重复实现，日期运算复用 `lib/date`；列表组件从临时数组计算变为消费命名清楚的模型结果。
 - 健壮性：新增测试覆盖完成/未开播进度、空列表文案、房间 tab 计数、筛选组合、默认选中保留、优先未完成场次，以及只把同直播间同账号且更早的场次作为接播候选。
 - 性能：当前仍按 sheets 数量线性扫描，页面体量下足够；抽离没有新增网络、数据库 I/O 或全局监听。
+
+### 直播与千川数据单生命周期
+
+涉及文件：
+
+- `src/services/sheet-workflow.js`
+- `src/services/live-data-sheet-service.js`
+- `src/services/qianchuan-data-sheet-service.js`
+- `test/sheet-workflow.test.js`
+- `test/live-data-sheet-service.test.js`
+- `test/qianchuan-data-sheet-service.test.js`
+
+审查结果：
+
+- 单一职责：已改善。两个业务服务继续保留各自上传入口、字段口径和 repository 编排；识别保存、重算保存、确认前指标校验和计算后状态映射收敛到 `sheet-workflow.js`。
+- 幂等性：重算 helper 在没有源指标时直接返回原 sheet，不写 repository；重复打开列表触发的重算不会凭空生成指标或清空已完成数据。
+- 低耦合高内聚：直播侧通过 `normalized_metrics -> calculated_metrics` 配置表达 OCR 扣减链，千川侧通过 `raw_metrics -> normalized_metrics` 配置表达累计扣减链，二者共享生命周期壳但不共享业务公式。
+- 失败隔离：`waiting_predecessor`、`needs_review`、`completed` 的状态判定统一到 `statusAfterCalculation`，避免直播和千川以后各自改出不一致状态。
+- 演进友好：后续新增数据单类型或调整接播状态，只需要复用同一组 workflow helper，并传入自己的指标字段、公式和最终指标构造函数。
+- 可读性：两个 service 删除重复的 `calculateSheetResult -> saveRecognition/saveRecalculation -> status` 样板，主体更接近“取 sheet -> 调 workflow -> 触发下游重算”。
+- 健壮性：新增测试覆盖空指标不写库、保留完成态重算最终指标、前序未完成时识别结果进入 `waiting_predecessor`、确认前统一拒绝等待前序和空指标。
+- 性能：本次不新增数据库查询；仍沿用原有前序 sheet 查询和下游重算路径，只减少重复分支。
 
 ### 直播数据单指标编辑模型
 

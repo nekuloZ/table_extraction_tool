@@ -6,13 +6,15 @@ const {
 } = require("../domain/live-data-sheet-metrics");
 const {
   absoluteMinute,
-  calculateSheetResult,
+  applySheetRecognition,
   dateText,
   durationMinutes,
   findAutomaticPredecessor,
   isScheduleContextOverridden,
+  metricsForConfirmation,
   normalizeDate,
   recalculateDependents: recalculateDependentSheets,
+  recalculateSheetMetrics,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
   sheetError,
@@ -123,45 +125,29 @@ function createLiveDataSheetService({
     sheet,
     { preserveCompletion = false } = {}
   ) {
-    const normalized =
-      sheet.normalized_metrics || sheet.normalizedMetrics || {};
-    if (!Object.keys(normalized).length) return sheet;
-    const calculation = await calculateSheetResult({
+    return recalculateSheetMetrics({
       repository,
       sheet,
-      sourceMetrics: normalized,
-      predecessorMetricsField: "normalized_metrics",
       calculateMetrics,
+      sourceMetricsField: "normalized_metrics",
+      predecessorMetricsField: "normalized_metrics",
+      saveMetricsField: "calculated_metrics",
       buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
         isContinuation,
         durationMinutes: durationMinutes(sheet),
         forceContinuation,
       }),
-    });
-    const keepCompleted =
-      preserveCompletion && sheet.status === "completed";
-    return repository.saveRecalculation(sheet.id, {
-      calculated_metrics: calculation.metrics,
-      calculation_warnings: calculation.warnings,
-      final_metrics: keepCompleted
-        ? buildFinalMetrics(
-            calculation.metrics,
-            sheet.manual_overrides || sheet.manualOverrides || {},
-            { durationMinutes: durationMinutes(sheet) }
-          )
-        : {},
-      upstream_changed: false,
-      status: calculation.waitingPredecessor
-        ? "waiting_predecessor"
-        : keepCompleted
-          ? "completed"
-          : "needs_review",
+      preserveCompletion,
+      buildFinalMetricsForCompleted: ({ metrics, manualOverrides, sheet }) =>
+        buildFinalMetrics(metrics, manualOverrides, {
+          durationMinutes: durationMinutes(sheet),
+        }),
     });
   }
 
   async function applyRawMetrics(sheet, { rawMetrics, productName, snapshotId }) {
     const normalizedMetrics = normalizeMetrics(rawMetrics);
-    const calculation = await calculateSheetResult({
+    const updated = await applySheetRecognition({
       repository,
       sheet,
       sourceMetrics: normalizedMetrics,
@@ -172,20 +158,13 @@ function createLiveDataSheetService({
         durationMinutes: durationMinutes(sheet),
         forceContinuation,
       }),
-    });
-    const updated = await repository.saveRecognition(sheet.id, {
-      current_snapshot_id: snapshotId,
-      product_name: productName || null,
-      raw_metrics: rawMetrics,
-      normalized_metrics: normalizedMetrics,
-      calculated_metrics: calculation.metrics,
-      final_metrics: {},
-      manual_overrides: {},
-      calculation_warnings: calculation.warnings,
-      upstream_changed: false,
-      status: calculation.waitingPredecessor
-        ? "waiting_predecessor"
-        : "needs_review",
+      buildSaveInput: (calculation) => ({
+        current_snapshot_id: snapshotId,
+        product_name: productName || null,
+        raw_metrics: rawMetrics,
+        normalized_metrics: normalizedMetrics,
+        calculated_metrics: calculation.metrics,
+      }),
     });
     await recalculateDependents(updated);
     return serializeSheet(updated);
@@ -387,14 +366,7 @@ function createLiveDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      if (sheet.status === "waiting_predecessor") {
-        throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
-      }
-      const calculated =
-        sheet.calculated_metrics || sheet.calculatedMetrics || {};
-      if (!Object.keys(calculated).length) {
-        throw sheetError("请先上传并完成截图识别");
-      }
+      const calculated = metricsForConfirmation(sheet, "calculated_metrics");
       const manualOverrides = {
         ...(sheet.manual_overrides || sheet.manualOverrides || {}),
         ...(input.manualOverrides || {}),

@@ -26,6 +26,14 @@ function readField(row, snake) {
   return row?.[snake] ?? row?.[camelField(snake)];
 }
 
+function metricMap(row, field) {
+  return readField(row, field) || {};
+}
+
+function hasMetricValues(metrics) {
+  return Boolean(metrics && Object.keys(metrics).length);
+}
+
 function durationMinutes(row) {
   return Number(readField(row, "end_minute")) -
     Number(readField(row, "start_minute"));
@@ -162,6 +170,91 @@ async function calculateSheetResult({
       };
 }
 
+function statusAfterCalculation(calculation, keepCompleted = false) {
+  if (calculation.waitingPredecessor) return "waiting_predecessor";
+  return keepCompleted ? "completed" : "needs_review";
+}
+
+async function recalculateSheetMetrics({
+  repository,
+  sheet,
+  calculateMetrics,
+  sourceMetricsField,
+  predecessorMetricsField,
+  saveMetricsField,
+  buildOptions = () => ({}),
+  preserveCompletion = false,
+  buildFinalMetricsForCompleted = ({ metrics }) => metrics,
+}) {
+  const sourceMetrics = metricMap(sheet, sourceMetricsField);
+  if (!hasMetricValues(sourceMetrics)) return sheet;
+
+  const calculation = await calculateSheetResult({
+    repository,
+    sheet,
+    sourceMetrics,
+    predecessorMetricsField,
+    calculateMetrics,
+    buildOptions,
+  });
+  const keepCompleted = preserveCompletion && sheet.status === "completed";
+  return repository.saveRecalculation(sheet.id, {
+    [saveMetricsField]: calculation.metrics,
+    calculation_warnings: calculation.warnings,
+    final_metrics: keepCompleted
+      ? buildFinalMetricsForCompleted({
+          metrics: calculation.metrics,
+          manualOverrides: metricMap(sheet, "manual_overrides"),
+          sheet,
+        })
+      : {},
+    upstream_changed: false,
+    status: statusAfterCalculation(calculation, keepCompleted),
+  });
+}
+
+async function applySheetRecognition({
+  repository,
+  sheet,
+  sourceMetrics,
+  calculateMetrics,
+  predecessorMetricsField,
+  buildOptions = () => ({}),
+  buildSaveInput,
+}) {
+  const calculation = await calculateSheetResult({
+    repository,
+    sheet,
+    sourceMetrics,
+    predecessorMetricsField,
+    calculateMetrics,
+    buildOptions,
+  });
+  return repository.saveRecognition(sheet.id, {
+    ...buildSaveInput(calculation),
+    final_metrics: {},
+    manual_overrides: {},
+    calculation_warnings: calculation.warnings,
+    upstream_changed: false,
+    status: statusAfterCalculation(calculation),
+  });
+}
+
+function metricsForConfirmation(
+  sheet,
+  metricsField,
+  emptyMessage = "请先上传并完成截图识别"
+) {
+  if (sheet.status === "waiting_predecessor") {
+    throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
+  }
+  const metrics = metricMap(sheet, metricsField);
+  if (!hasMetricValues(metrics)) {
+    throw sheetError(emptyMessage);
+  }
+  return metrics;
+}
+
 async function recalculateDependents({
   repository,
   predecessor,
@@ -209,11 +302,7 @@ async function recalculateDependents({
           waitingPredecessor: true,
         };
     const keepCompleted = dependent.status === "completed";
-    const status = result.waitingPredecessor
-      ? "waiting_predecessor"
-      : keepCompleted
-        ? "completed"
-        : "needs_review";
+    const status = statusAfterCalculation(result, keepCompleted);
     const updated = await repository.saveRecalculation(dependent.id, {
       [saveMetricsField]: result.metrics,
       calculation_warnings: result.warnings,
@@ -245,15 +334,21 @@ async function recalculateDependents({
 
 module.exports = {
   absoluteMinute,
+  applySheetRecognition,
   calculateSheetResult,
   dateText,
   durationMinutes,
   findAutomaticPredecessor,
+  hasMetricValues,
   isScheduleContextOverridden,
+  metricMap,
+  metricsForConfirmation,
   normalizeDate,
   readField,
   recalculateDependents,
+  recalculateSheetMetrics,
   scheduleContextChanged,
   scheduleSnapshot,
   sheetError,
+  statusAfterCalculation,
 };
