@@ -21,6 +21,12 @@ const {
   normalizeAssetScope,
 } = require("../src/services/qianchuan-material-query");
 const {
+  assertCaptureTaskUploadable,
+  buildCaptureTaskDraft,
+  hashCaptureToken,
+  normalizeMaterialLinkInput,
+} = require("../src/services/qianchuan-material-tasks");
+const {
   createQianchuanMaterialsRouter,
 } = require("../src/routes/qianchuan-materials");
 const { createApp } = require("../src/app");
@@ -666,6 +672,77 @@ test("千川素材整数指标遇到误采集的小数比例时置空", () => {
   assert.equal(records[0].clicks, null);
   assert.equal(records[0].orders, null);
   assert.equal(records[0].revenue, 3570);
+});
+
+test("千川素材任务工具归一化链接、token 草稿和上传状态", () => {
+  const link = normalizeMaterialLinkInput({
+    roomName: " 水泵直播间 ",
+    accountName: " 小号 ",
+    qianchuanUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
+  });
+  assert.deepEqual(link, {
+    roomName: "水泵直播间",
+    accountName: "小号",
+    qianchuanUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
+  });
+
+  assert.throws(
+    () =>
+      normalizeMaterialLinkInput({
+        roomName: "水泵直播间",
+        accountName: "小号",
+        qianchuanUrl: "http://qianchuan.jinritemai.com/uni-prom/detail",
+      }),
+    /千川推广页链接必须是 https/
+  );
+
+  const now = () => new Date("2026-06-29T08:00:00.000Z");
+  const draft = buildCaptureTaskDraft({
+    sheet: { id: 7 },
+    input: { tabs: ["直播间画面", "aigc"], ttlMinutes: 2 },
+    now,
+  });
+
+  assert.equal(draft.token.length > 20, true);
+  assert.equal(
+    draft.repositoryInput.tokenHash,
+    hashCaptureToken(draft.token)
+  );
+  assert.notEqual(draft.repositoryInput.tokenHash, draft.token);
+  assert.deepEqual(draft.repositoryInput.requestedTabs, ["live_room", "aigc"]);
+  assert.equal(
+    draft.repositoryInput.expiresAt.toISOString(),
+    "2026-06-29T08:10:00.000Z"
+  );
+
+  assert.doesNotThrow(() =>
+    assertCaptureTaskUploadable(
+      { expires_at: "2026-06-29T08:10:00.000Z", status: "pending" },
+      now
+    )
+  );
+  assert.throws(
+    () => assertCaptureTaskUploadable(null, now),
+    (error) => error.status === 404 && /token 无效/.test(error.message)
+  );
+  assert.throws(
+    () =>
+      assertCaptureTaskUploadable(
+        { expires_at: "2026-06-29T07:59:00.000Z", status: "pending" },
+        now
+      ),
+    (error) => error.status === 410 && /已过期/.test(error.message)
+  );
+  assert.throws(
+    () =>
+      assertCaptureTaskUploadable(
+        { expires_at: "2026-06-29T08:10:00.000Z", status: "failed" },
+        now
+      ),
+    (error) => error.status === 409 && /不可继续上传/.test(error.message)
+  );
 });
 
 test("千川素材任务列表会先同步当天千川数据单", async () => {

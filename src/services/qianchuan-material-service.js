@@ -1,9 +1,7 @@
-const crypto = require("node:crypto");
 const {
   extractTabSummary,
   hasImportableTab,
   normalizeMaterialImportPayload,
-  normalizeTabType,
   payloadTabs,
 } = require("./qianchuan-material-import");
 const {
@@ -12,6 +10,18 @@ const {
   serializeBatch,
   serializeItem,
 } = require("./qianchuan-material-query");
+const {
+  assertCaptureTaskUploadable,
+  assertMaterialLinkConfigured,
+  buildCaptureTaskDraft,
+  buildCaptureTaskResponse,
+  hashCaptureToken,
+  normalizeBusinessDate,
+  normalizeMaterialLinkInput,
+  serializeCaptureTask,
+  serializeMaterialLink,
+  serializeMaterialTask,
+} = require("./qianchuan-material-tasks");
 const {
   formatMinuteLabel,
   selectSheetForMaterialUpload,
@@ -71,107 +81,6 @@ function normalizeKey(value) {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ");
-}
-
-function serializeTask(row, token = null) {
-  return {
-    id: Number(row.id),
-    qianchuanDataSheetId: Number(row.qianchuan_data_sheet_id),
-    token,
-    status: String(row.status || "pending"),
-    requestedTabs: row.requested_tabs || row.requestedTabs || [],
-    expiresAt: row.expires_at || row.expiresAt,
-    completedAt: row.completed_at || row.completedAt || null,
-    errorMessage: row.error_message || row.errorMessage || null,
-  };
-}
-
-function serializeMaterialTask(row) {
-  const hasLink = Boolean(row.qianchuan_url);
-  const hasBatch =
-    row.latest_batch_id !== null && row.latest_batch_id !== undefined;
-  const hasCaptureTask =
-    row.latest_capture_task_id !== null &&
-    row.latest_capture_task_id !== undefined;
-  return {
-    id: Number(row.id),
-    qianchuanDataSheetId: Number(row.id),
-    scheduleEntryId:
-      row.schedule_entry_id === null || row.schedule_entry_id === undefined
-        ? null
-        : Number(row.schedule_entry_id),
-    liveDataSheetId:
-      row.live_data_sheet_id === null || row.live_data_sheet_id === undefined
-        ? null
-        : Number(row.live_data_sheet_id),
-    businessDate: dateText(row.business_date),
-    roomName: String(row.room_name || ""),
-    hostName: String(row.host_name || ""),
-    accountName: String(row.account_name || ""),
-    operatorName: String(row.operator_name || ""),
-    startMinute: Number(row.start_minute || 0),
-    endMinute: Number(row.end_minute || 0),
-    qianchuanUrl: row.qianchuan_url || "",
-    captureStatus: hasLink
-      ? hasBatch
-        ? "completed"
-        : row.latest_capture_task_status || "pending"
-      : "missing_url",
-    latestCaptureTaskId: hasCaptureTask
-      ? Number(row.latest_capture_task_id)
-      : null,
-    latestCaptureTaskStatus: row.latest_capture_task_status || "",
-    latestCaptureErrorCode: row.latest_capture_error_code || "",
-    latestCaptureErrorMessage: row.latest_capture_error_message || "",
-    latestCaptureExecutorId:
-      row.latest_capture_executor_id === null ||
-      row.latest_capture_executor_id === undefined
-        ? null
-        : Number(row.latest_capture_executor_id),
-    latestBatchId: hasBatch ? Number(row.latest_batch_id) : null,
-    latestCapturedAt: row.latest_captured_at || null,
-    latestSummary: row.latest_summary || {},
-    latestTotalItems: Number(row.latest_total_items || 0),
-  };
-}
-
-function hashToken(token) {
-  return crypto.createHash("sha256").update(String(token)).digest("hex");
-}
-
-function createToken() {
-  return crypto.randomBytes(32).toString("base64url");
-}
-
-function normalizeBusinessDate(value, now) {
-  if (value) return dateText(value);
-  return dateText(now());
-}
-
-function normalizeQianchuanUrl(value) {
-  const text = String(value || "").trim();
-  if (!text) throw materialError("请填写千川推广页链接");
-  let url;
-  try {
-    url = new URL(text);
-  } catch {
-    throw materialError("千川推广页链接格式不正确");
-  }
-  if (url.protocol !== "https:") {
-    throw materialError("千川推广页链接必须是 https");
-  }
-  if (
-    url.hostname !== "qianchuan.jinritemai.com" ||
-    !url.pathname.startsWith("/uni-prom/detail")
-  ) {
-    throw materialError(
-      "千川推广页链接必须来自 qianchuan.jinritemai.com/uni-prom/detail"
-    );
-  }
-  if (!url.searchParams.get("adId")) {
-    throw materialError("千川推广页链接必须包含 adId");
-  }
-  return url.toString();
 }
 
 function extractAdId(value) {
@@ -367,24 +276,10 @@ function createQianchuanMaterialService({
     },
 
     async saveMaterialLink(input = {}) {
-      const roomName = String(input.roomName || "").trim();
-      const accountName = String(input.accountName || "").trim();
-      const qianchuanUrl = normalizeQianchuanUrl(input.qianchuanUrl);
-      if (!roomName || !accountName) {
-        throw materialError("直播间和账号不能为空");
-      }
-      const row = await repository.upsertMaterialLink({
-        roomName,
-        accountName,
-        qianchuanUrl,
-      });
-      return {
-        id: Number(row.id),
-        roomName: row.room_name,
-        accountName: row.account_name,
-        qianchuanUrl: row.qianchuan_url,
-        updatedAt: row.updated_at,
-      };
+      const row = await repository.upsertMaterialLink(
+        normalizeMaterialLinkInput(input)
+      );
+      return serializeMaterialLink(row);
     },
 
     async createCaptureTask(input = {}) {
@@ -393,32 +288,19 @@ function createQianchuanMaterialService({
         roomName: sheet.room_name,
         accountName: sheet.account_name,
       });
-      if (!link?.qianchuan_url) {
-        throw materialError("请先配置该直播间和账号对应的千川推广页链接");
-      }
-      const token = createToken();
-      const requestedTabs = Array.isArray(input.tabs)
-        ? input.tabs.map(normalizeTabType)
-        : ["live_room", "video"];
-      const ttlMinutes = Number(input.ttlMinutes || 120);
-      const expiresAt = new Date(
-        now().getTime() + Math.max(10, ttlMinutes) * 60 * 1000
-      );
-      const row = await repository.createCaptureTask({
-        qianchuanDataSheetId: Number(sheet.id),
-        tokenHash: hashToken(token),
-        requestedTabs,
-        expiresAt,
+      assertMaterialLinkConfigured(link);
+      const draft = buildCaptureTaskDraft({
+        input,
+        sheet,
+        now,
       });
-      return {
-        ...serializeTask(row, token),
-        qianchuanUrl: link.qianchuan_url,
-        sheet: serializeMaterialTask({
-          ...sheet,
-          qianchuan_url: link.qianchuan_url,
-        }),
-        uploadPath: `/api/qianchuan-materials/tasks/${token}/upload`,
-      };
+      const row = await repository.createCaptureTask(draft.repositoryInput);
+      return buildCaptureTaskResponse({
+        row,
+        token: draft.token,
+        link,
+        sheet,
+      });
     },
 
     async importMaterials(input = {}) {
@@ -457,14 +339,10 @@ function createQianchuanMaterialService({
 
     async uploadByToken(token, input = {}) {
       if (!token) throw materialError("缺少抓取任务 token", 401);
-      const task = await repository.getCaptureTaskByTokenHash(hashToken(token));
-      if (!task) throw materialError("抓取任务不存在或 token 无效", 404);
-      if (new Date(task.expires_at).getTime() < now().getTime()) {
-        throw materialError("抓取任务已过期，请重新生成", 410);
-      }
-      if (!["pending", "completed"].includes(task.status)) {
-        throw materialError("抓取任务不可继续上传，请重新生成", 409);
-      }
+      const task = await repository.getCaptureTaskByTokenHash(
+        hashCaptureToken(token)
+      );
+      assertCaptureTaskUploadable(task, now);
 
       try {
         const batches = [];
@@ -480,7 +358,7 @@ function createQianchuanMaterialService({
         }
         const updatedTask = await repository.markCaptureTaskCompleted(task.id);
         return {
-          task: serializeTask(updatedTask),
+          task: serializeCaptureTask(updatedTask),
           batches,
         };
       } catch (error) {
