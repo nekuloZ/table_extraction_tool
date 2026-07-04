@@ -26,6 +26,11 @@ const {
   joinLiveAndQianchuanSheets,
   normalizeSheetDate,
 } = require("./comparison/sheet-metric-reader");
+const {
+  aggregateQianchuanGroup,
+  buildQianchuanDailyTrends,
+  buildQianchuanSummary,
+} = require("./comparison/qianchuan-operator-metrics");
 
 function interpretError(message, status = 400) {
   const error = new Error(message);
@@ -198,121 +203,6 @@ function aggregateGroup(sheets, template) {
   };
 }
 
-function deriveQianchuanMetrics(base) {
-  const derived = {};
-  const gmv = numericValue(base.qianchuanGmv?.value);
-  const liveGmv = numericValue(base.liveRevenue?.value);
-  const spend = numericValue(base.qianchuanSpend?.value);
-  const netRevenue = numericValue(base.qianchuanNetRevenue?.value) || numericValue(base.netRevenue?.value);
-  const refundAmount1h = numericValue(base.qianchuanRefundAmount1h?.value);
-  const liveRefundAmount = numericValue(base.qianchuanLiveRefundAmount?.value);
-  const viewers = numericValue(base.qianchuanViewers?.value);
-  const qianchuanExposureCount = numericValue(base.qianchuanExposureCount?.value);
-  const exposureCount = numericValue(base.exposureCount?.value);
-  const dealPeople = numericValue(base.dealPeople?.value);
-  const cumulativeViewers = numericValue(base.cumulativeViewers?.value);
-  const productExposure = numericValue(base.qianchuanProductExposure?.value);
-  const productClicks = numericValue(base.qianchuanProductClicks?.value);
-  const newFans = numericValue(base.qianchuanNewFans?.value);
-  const shares = numericValue(base.qianchuanShares?.value);
-  const netDealOrders = numericValue(base.qianchuanNetDealOrders?.value);
-  const totalDealOrders = numericValue(base.qianchuanTotalDealOrders?.value);
-
-  const effectiveGmv = liveGmv;
-
-  if (Number.isFinite(effectiveGmv) && spend > 0) {
-    derived.qianchuanPaymentRoi = { value: effectiveGmv / spend };
-  }
-  if (Number.isFinite(netRevenue) && spend > 0) {
-    derived.qianchuanNetRevenueRoi = { value: netRevenue / spend };
-  }
-  if (Number.isFinite(effectiveGmv) && viewers > 0) {
-    derived.qianchuanGpm = { value: (effectiveGmv / viewers) * 1000 };
-  }
-  if (Number.isFinite(refundAmount1h) && effectiveGmv > 0) {
-    derived.qianchuanRefundRate1h = { value: (refundAmount1h / effectiveGmv) * 100 };
-  }
-  if (Number.isFinite(liveRefundAmount) && effectiveGmv > 0) {
-    derived.qianchuanLiveRefundRate = { value: (liveRefundAmount / effectiveGmv) * 100 };
-  }
-  if (Number.isFinite(viewers) && qianchuanExposureCount > 0) {
-    derived.qianchuanExposureViewRate = { value: (viewers / qianchuanExposureCount) * 100 };
-  }
-  if (Number.isFinite(dealPeople) && viewers > 0) {
-    derived.qianchuanViewConversionRate = { value: (dealPeople / viewers) * 100 };
-  }
-  if (Number.isFinite(productClicks) && productExposure > 0) {
-    derived.qianchuanProductClickRate = { value: (productClicks / productExposure) * 100 };
-  }
-  if (Number.isFinite(newFans) && viewers > 0) {
-    derived.qianchuanFanConversionRate = { value: (newFans / viewers) * 100 };
-  }
-  if (Number.isFinite(shares) && viewers > 0) {
-    derived.qianchuanShareRate = { value: (shares / viewers) * 100 };
-  }
-  if (Number.isFinite(netRevenue) && netDealOrders > 0) {
-    derived.qianchuanNetOrderAverageValue = { value: netRevenue / netDealOrders };
-  }
-  if (Number.isFinite(effectiveGmv) && totalDealOrders > 0) {
-    derived.qianchuanAverageOrderValue = { value: effectiveGmv / totalDealOrders };
-  }
-  if (Number.isFinite(netRevenue) && netDealOrders > 0) {
-    derived.qianchuanNetAverageOrderValue = { value: netRevenue / netDealOrders };
-  }
-  if (Number.isFinite(cumulativeViewers) && exposureCount > 0) {
-    derived.exposureEntryRate = { value: (cumulativeViewers / exposureCount) * 100 };
-  }
-  if (Number.isFinite(dealPeople) && cumulativeViewers > 0) {
-    derived.viewConversionRate = { value: (dealPeople / cumulativeViewers) * 100 };
-  }
-  if (Number.isFinite(liveGmv) && dealPeople > 0) {
-    derived.gmvAverageOrderValue = { value: liveGmv / dealPeople };
-  }
-
-  return derived;
-}
-
-function aggregateQianchuanGroup(sheets) {
-  const sums = {};
-  let totalDurationMinutes = 0;
-
-  for (const sheet of sheets) {
-    totalDurationMinutes += durationMinutes(sheet);
-    const metrics = sheet.combinedMetrics || {};
-
-    // 千川净成交金额按单场回退：单场缺失 qianchuanNetRevenue 时，用直播数据单 netRevenue 补齐
-    const qianchuanNetRevenue = numericValue(metrics.qianchuanNetRevenue?.value);
-    const netRevenue = numericValue(metrics.netRevenue?.value);
-    const effectiveNetRevenue = Number.isFinite(qianchuanNetRevenue)
-      ? qianchuanNetRevenue
-      : netRevenue;
-    if (Number.isFinite(effectiveNetRevenue)) {
-      sums.qianchuanNetRevenue = (sums.qianchuanNetRevenue || 0) + effectiveNetRevenue;
-    }
-
-    for (const [key, metric] of Object.entries(metrics)) {
-      if (key === "qianchuanNetRevenue") continue;
-      if (isAdditiveMetric(key)) {
-        sums[key] = (sums[key] || 0) + numericValue(metric.value);
-      }
-    }
-  }
-
-  const base = Object.fromEntries(
-    Object.entries(sums).map(([key, value]) => [key, { value }])
-  );
-  const derived = deriveQianchuanMetrics(base);
-
-  return {
-    metrics: { ...base, ...derived },
-    sheets,
-    sheetIds: sheets.map((s) => Number(s.id)),
-    sheetCount: sheets.length,
-    totalDurationMinutes,
-    continuationCount: sheets.filter(isContinuation).length,
-  };
-}
-
 function formatMetricValue(value, unit) {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
   if (unit === "currency") return Math.round(value * 100) / 100;
@@ -373,164 +263,24 @@ function sortGroups(groups, template) {
   });
 }
 
-function buildQianchuanDailyTrends(sheets) {
-  const dateMap = new Map();
-  const additiveKeys = [
-    "liveRevenue",
-    "dealPeople",
-    "qianchuanSpend",
-    "netRevenue",
-    "qianchuanNetRevenue",
-    "qianchuanRefundAmount1h",
-    "qianchuanLiveRefundAmount",
-    "qianchuanViewers",
-    "qianchuanExposureCount",
-    "qianchuanGmv",
-    "qianchuanProductExposure",
-    "qianchuanProductClicks",
-    "qianchuanNewFans",
-    "qianchuanShares",
-  ];
-
-  for (const sheet of sheets) {
-    const date = normalizeSheetDate(getField(sheet, "business_date", "businessDate"));
-    if (!date) continue;
-    const metrics = sheet.combinedMetrics || {};
-    if (!dateMap.has(date)) {
-      const initial = {};
-      for (const key of additiveKeys) initial[key] = 0;
-      dateMap.set(date, initial);
-    }
-    const day = dateMap.get(date);
-    for (const key of additiveKeys) {
-      const value = numericValue(metrics[key]?.value);
-      if (Number.isFinite(value)) {
-        day[key] += value;
-      }
-    }
-  }
-
-  const sortedDates = Array.from(dateMap.keys()).sort();
-  return sortedDates.map((date) => {
-    const day = dateMap.get(date);
-    const gmv = day.liveRevenue || 0;
-    const result = { date, gmv: Math.round(gmv * 100) / 100 };
-    for (const key of additiveKeys) {
-      result[key] = Math.round(day[key] * 100) / 100;
-    }
-    result.qianchuanPaymentRoi = day.qianchuanSpend > 0
-      ? Math.round((gmv / day.qianchuanSpend) * 100) / 100
-      : null;
-    const effectiveNetRevenue = day.qianchuanNetRevenue || day.netRevenue || 0;
-    result.qianchuanNetRevenueRoi = day.qianchuanSpend > 0
-      ? Math.round((effectiveNetRevenue / day.qianchuanSpend) * 100) / 100
-      : null;
-    result.qianchuanGpm = day.qianchuanViewers > 0
-      ? Math.round((gmv / day.qianchuanViewers) * 1000 * 100) / 100
-      : null;
-    result.qianchuanRefundRate1h = gmv > 0
-      ? Math.round((day.qianchuanRefundAmount1h / gmv) * 10000) / 100
-      : null;
-    result.qianchuanLiveRefundRate = gmv > 0
-      ? Math.round((day.qianchuanLiveRefundAmount / gmv) * 10000) / 100
-      : null;
-    result.qianchuanExposureViewRate = day.qianchuanExposureCount > 0
-      ? Math.round((day.qianchuanViewers / day.qianchuanExposureCount) * 10000) / 100
-      : null;
-    result.qianchuanViewConversionRate = day.qianchuanViewers > 0
-      ? Math.round((day.dealPeople / day.qianchuanViewers) * 10000) / 100
-      : null;
-    result.qianchuanProductClickRate = day.qianchuanProductExposure > 0
-      ? Math.round((day.qianchuanProductClicks / day.qianchuanProductExposure) * 10000) / 100
-      : null;
-    result.qianchuanFanConversionRate = day.qianchuanViewers > 0
-      ? Math.round((day.qianchuanNewFans / day.qianchuanViewers) * 10000) / 100
-      : null;
-    result.qianchuanShareRate = day.qianchuanViewers > 0
-      ? Math.round((day.qianchuanShares / day.qianchuanViewers) * 10000) / 100
-      : null;
-    return result;
-  });
-}
-
 function buildSummary(groups, template) {
   const isQianchuan = isQianchuanTemplate(template);
+  if (isQianchuan) return buildQianchuanSummary(groups);
+
   const summary = {};
-  const additiveKeys = isQianchuan
-    ? [
-        "liveRevenue",
-        "dealPeople",
-        "dealItems",
-        "refundAmount",
-        "cumulativeViewers",
-        "exposureCount",
-        "qianchuanSpend",
-        "netRevenue",
-        "qianchuanNetRevenue",
-        "qianchuanNetDealOrders",
-        "qianchuanRefundAmount1h",
-        "qianchuanLiveRefundAmount",
-        "qianchuanViewers",
-        "qianchuanExposureCount",
-        "qianchuanGmv",
-        "qianchuanTotalDealOrders",
-        "qianchuanProductExposure",
-        "qianchuanProductClicks",
-        "qianchuanNewFans",
-        "qianchuanShares",
-      ]
-    : [
-        "liveRevenue",
-        "qianchuanSpend",
-        "dealPeople",
-        "dealItems",
-        "refundAmount",
-        "cumulativeViewers",
-        "exposureCount",
-      ];
+  const additiveKeys = [
+    "liveRevenue",
+    "qianchuanSpend",
+    "dealPeople",
+    "dealItems",
+    "refundAmount",
+    "cumulativeViewers",
+    "exposureCount",
+  ];
 
   for (const key of additiveKeys) {
     const value = groups.reduce((sum, g) => sum + (g.metrics[key]?.value || 0), 0);
     summary[key] = Number.isFinite(value) ? value : null;
-  }
-
-  if (isQianchuan) {
-    const gmv = summary.liveRevenue || 0;
-    const spend = summary.qianchuanSpend || 0;
-    const netRevenue = summary.qianchuanNetRevenue || summary.netRevenue || 0;
-    const refundAmount1h = summary.qianchuanRefundAmount1h || 0;
-    const liveRefundAmount = summary.qianchuanLiveRefundAmount || 0;
-    const viewers = summary.qianchuanViewers || 0;
-    const exposureCount = summary.qianchuanExposureCount || 0;
-    const dealPeople = summary.dealPeople || 0;
-    const productExposure = summary.qianchuanProductExposure || 0;
-    const productClicks = summary.qianchuanProductClicks || 0;
-    const newFans = summary.qianchuanNewFans || 0;
-    const shares = summary.qianchuanShares || 0;
-
-    if (spend > 0) {
-      summary.qianchuanPaymentRoi = Math.round((gmv / spend) * 100) / 100;
-      summary.qianchuanNetRevenueRoi = Math.round((netRevenue / spend) * 100) / 100;
-    }
-    if (viewers > 0) {
-      summary.qianchuanGpm = Math.round((gmv / viewers) * 1000 * 100) / 100;
-    }
-    if (gmv > 0) {
-      summary.qianchuanRefundRate1h = Math.round((refundAmount1h / gmv) * 10000) / 100;
-      summary.qianchuanLiveRefundRate = Math.round((liveRefundAmount / gmv) * 10000) / 100;
-    }
-    if (exposureCount > 0) {
-      summary.qianchuanExposureViewRate = Math.round((viewers / exposureCount) * 10000) / 100;
-    }
-    if (viewers > 0) {
-      summary.qianchuanViewConversionRate = Math.round((dealPeople / viewers) * 10000) / 100;
-      summary.qianchuanFanConversionRate = Math.round((newFans / viewers) * 10000) / 100;
-      summary.qianchuanShareRate = Math.round((shares / viewers) * 10000) / 100;
-    }
-    if (productExposure > 0) {
-      summary.qianchuanProductClickRate = Math.round((productClicks / productExposure) * 10000) / 100;
-    }
-    return summary;
   }
 
   // Derived summary metrics for legacy templates

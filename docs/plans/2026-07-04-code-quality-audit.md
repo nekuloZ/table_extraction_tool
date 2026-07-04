@@ -37,6 +37,7 @@ tags:
 - 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`，把直播数据单详情的状态判断、前序匹配、时长展示和反馈消息从 `SheetDetail.jsx` 中拆出。
 - 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存、重算、确认前校验和状态流转收敛到共享生命周期 helper。
+- 新增 `src/services/comparison/qianchuan-operator-metrics.js`，把千川运营模板的分组聚合、趋势汇总、summary 和派生指标口径从解释服务中拆出。
 - 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
 
 验证证据：
@@ -58,9 +59,10 @@ tags:
 - `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：32/32 通过。
+- `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：289/289 通过。
+- `npm test`：294/294 通过。
 
 ## 模块审查记录
 
@@ -123,6 +125,28 @@ tags:
 - 可读性：`qianchuan-material-service.js` 从约 1290 行降到 762 行，素材分析和账号窗口匹配都从服务主体中移出。
 - 健壮性：新增测试覆盖累计抓取转增量、资产池占比、范围汇总、趋势汇总、上海时区换算、连续账号窗口、跨日窗口、宽限边界和时间标签格式；既有测试继续覆盖回退、倒退累计、AIGC 标签、插件上传等路径。
 - 性能：本次只做职责拆分，算法复杂度不变；后续再按真实素材规模评估批量聚合成本。
+
+### 数据对比千川运营口径
+
+涉及文件：
+
+- `src/services/live-comparison-interpret-service.js`
+- `src/services/comparison/qianchuan-operator-metrics.js`
+- `test/qianchuan-operator-metrics.test.js`
+- `test/live-comparison-interpret.test.js`
+- `test/host-detail-model.test.js`
+- `test/comparison-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。解释服务只保留模板编排、过滤、分组和响应组装；千川运营模板的分组聚合、日报趋势、summary 和派生公式移入独立口径模块。
+- 幂等性：千川运营口径模块是纯函数，重复执行同一批 joined sheets 不写状态、不触发 repository，也不会改变输入对象。
+- 低耦合高内聚：GMV、净成交 fallback、ROI、GPM、退款率、曝光进入率、观看成交率等千川运营口径集中在一个模块，页面和服务不再分别理解公式细节。
+- 失败隔离：公式或字段口径出错时，`qianchuan-operator-metrics.test.js` 可以先定位到纯规则层，不需要先经过接口、页面或数据库。
+- 演进友好：后续如果业务确认改“整体成交金额”来源，只需要调整该模块和测试；当前锁定为直播数据 `liveRevenue`，不 fallback 到 `qianchuanGmv`。
+- 可读性：`live-comparison-interpret-service.js` 删除千川运营公式细节，模板解释流程更接近“取数 -> 合并 -> 分组 -> 输出”。
+- 健壮性：新增测试覆盖 `qianchuanGmv` 不参与 GMV fallback、千川净成交显式为 0 不被当缺失、单场净成交 fallback、日报趋势 fallback 和 summary fallback。
+- 性能：本次不增加额外查询；聚合仍按 sheets 单次遍历完成，复杂度保持 O(n)。
 
 ### 排班仓库
 
