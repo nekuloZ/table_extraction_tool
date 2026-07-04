@@ -69,6 +69,45 @@ export function AssetTable({
   );
 }
 
+export function AssetDetailTable({ assetType, detailRows, granularityLabel }) {
+  const [sortKey, setSortKey] = useState("capturedAt");
+  const [sortDirection, setSortDirection] = useState("desc");
+  const columns = useMemo(() => buildDetailTableColumns(), []);
+
+  function handleSort(nextKey) {
+    if (sortKey === nextKey) {
+      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDirection("desc");
+  }
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div>
+          <h2 className="text-sm font-semibold text-ed-ink">千川明细</h2>
+          <p className="mt-1 text-xs text-ed-ink-soft">
+            当前按 {granularityLabel} 汇总；字段名保持千川原始指标口径。
+          </p>
+        </div>
+        <span className="text-xs text-ed-muted">{detailRows.length} 行</span>
+      </div>
+      <DataTable
+        tableId={`qianchuan-materials.detail.${assetType}`}
+        columns={columns}
+        rows={detailRows}
+        sortKey={sortKey}
+        sortDirection={sortDirection}
+        onSort={handleSort}
+        emptyText="当前粒度下没有明细数据。"
+        maxHeight="560px"
+      />
+    </section>
+  );
+}
+
 function buildAssetTableColumns({ showMaterialId, onOpen }) {
   return [
     {
@@ -264,6 +303,97 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
             查看
           </button>
         ),
+    },
+  ];
+}
+
+function buildDetailTableColumns() {
+  return [
+    {
+      key: "capturedAt",
+      label: "时间",
+      width: 150,
+      fixed: true,
+      mono: false,
+      hideable: false,
+      format: (_value, row) => row.time || "-",
+    },
+    {
+      key: "spend",
+      label: "消耗",
+      width: 112,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "revenue",
+      label: "成交金额",
+      width: 112,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "payRoi",
+      label: "支付 ROI",
+      width: 98,
+      align: "right",
+      format: formatRatio,
+    },
+    {
+      key: "impressions",
+      label: "展现",
+      width: 112,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "clicks",
+      label: "点击",
+      width: 100,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "clickRate",
+      label: "点击率",
+      width: 92,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "conversionRate",
+      label: "转化率",
+      width: 92,
+      align: "right",
+      format: formatPercent,
+    },
+    {
+      key: "orders",
+      label: "成交订单",
+      width: 100,
+      align: "right",
+      format: formatNumber,
+    },
+    {
+      key: "averageOrderValue",
+      label: "客单价",
+      width: 98,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "costPerOrder",
+      label: "成交订单成本",
+      width: 124,
+      align: "right",
+      format: formatCurrency,
+    },
+    {
+      key: "sourceCount",
+      label: "抓取点",
+      width: 86,
+      align: "right",
+      format: formatNumber,
     },
   ];
 }

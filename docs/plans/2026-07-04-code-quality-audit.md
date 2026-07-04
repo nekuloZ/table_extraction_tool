@@ -43,7 +43,7 @@ tags:
 - 新增 `src/services/comparison/qianchuan-operator-metrics.js`，把千川运营模板的分组聚合、趋势汇总、summary 和派生指标口径从解释服务中拆出。
 - 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
 - 补充整体架构复盘，明确服务层、仓库层、前端页面层的剩余风险和下一轮优先级。
-- 新增 `frontend/dashboard/src/qianchuan-data/components/QianchuanMaterialsTables.jsx`，把素材父子行表格、直播间画面表和素材表的列配置从主页面拆出，并移除未使用的旧抽屉详情组件。
+- 新增 `frontend/dashboard/src/qianchuan-data/components/QianchuanMaterialsTables.jsx`，把素材父子行表格、直播间画面表、素材表和素材详情明细表的列配置从主页面拆出，并移除未使用的旧抽屉详情组件。
 
 验证证据：
 
@@ -524,13 +524,13 @@ tags:
 
 审查结果：
 
-- 单一职责：已改善。`QianchuanMaterialsView.jsx` 继续负责日期、直播间、账号、数据层、请求和页面组合；Recharts 折线图细节集中到 `QianchuanMaterialsChart.jsx`；筛选、分段、粒度、指标选择、指标卡和状态条集中到 `QianchuanMaterialsControls.jsx`；素材父子行表格、直播间画面表、素材表列配置和状态徽章集中到 `QianchuanMaterialsTables.jsx`。
+- 单一职责：已改善。`QianchuanMaterialsView.jsx` 继续负责日期、直播间、账号、数据层、请求和页面组合；Recharts 折线图细节集中到 `QianchuanMaterialsChart.jsx`；筛选、分段、粒度、指标选择、指标卡和状态条集中到 `QianchuanMaterialsControls.jsx`；素材父子行表格、直播间画面表、素材表、素材详情明细表列配置和状态徽章集中到 `QianchuanMaterialsTables.jsx`。
 - 幂等性：本轮只搬迁展示组件，不改变请求参数、API、排序、筛选、指标计算或路由跳转；表格组件只根据 props 和本地排序状态渲染，不写外部状态。
-- 低耦合高内聚：主页面不再直接依赖 Recharts 的 `XAxis`、`YAxis`、`Tooltip` 等低层 API，也不再内联维护通用控件和父子行表格列；图表轴值归一和 tooltip 展示聚合在图表组件，资产表行转换和列配置聚合在表格组件。
-- 失败隔离：后续如果趋势图 tooltip、双轴渲染、粒度控件、父子行展开或素材表列配置出问题，可以先定位到组件层；页面请求和素材筛选状态不会被展示细节噪音包围。
+- 低耦合高内聚：主页面不再直接依赖 Recharts 的 `XAxis`、`YAxis`、`Tooltip` 等低层 API，也不再内联维护通用控件、父子行表格列和详情表列；图表轴值归一和 tooltip 展示聚合在图表组件，资产表行转换和列配置聚合在表格组件。
+- 失败隔离：后续如果趋势图 tooltip、双轴渲染、粒度控件、父子行展开、素材表列配置或详情明细表排序出问题，可以先定位到组件层；页面请求和素材筛选状态不会被展示细节噪音包围。
 - 演进友好：后续要把素材趋势图或素材父子行表复用到素材详情、直播间详情或其他千川页面时，可以复用对应组件，而不是复制主页面内联函数。
-- 可读性：主视图从 1719 行逐步降到 966 行，页面主体更接近“加载数据 -> 组装模型 -> 渲染页面块”的阅读顺序；旧的未使用 `AssetDrawer` 已移除，详情入口统一走路由。
-- 健壮性：契约测试新增断言，固定主页面导入图表/控件/表格组件，Recharts 低层实现留在图表组件，父子行表格实现留在 `QianchuanMaterialsTables.jsx`，避免大页面回流。
+- 可读性：主视图从 1719 行逐步降到 845 行，页面主体更接近“加载数据 -> 组装模型 -> 渲染页面块”的阅读顺序；旧的未使用 `AssetDrawer` 已移除，详情入口统一走路由。
+- 健壮性：契约测试新增断言，固定主页面导入图表/控件/表格组件，Recharts 低层实现留在图表组件，父子行表格和详情明细表实现留在 `QianchuanMaterialsTables.jsx`，避免大页面回流。
 - 性能：拆分不改变渲染复杂度、图表数据构造和表格行数；Vite 仍按现有 chunk 策略拆出 `recharts`，未新增网络或数据库 I/O。
 
 ### 排班服务导出边界
@@ -576,18 +576,18 @@ flowchart LR
 
 审查结果：
 
-- 单一职责：P0/P1 的核心规则已经明显下沉，素材父子行表格也已从主页面拆出；`ScheduleView.jsx`、`TimelineGrid.jsx`、`ShiftEditor.jsx` 仍是大文件，`QianchuanMaterialsView.jsx` 还可以继续拆请求 hook 和详情明细表。
+- 单一职责：P0/P1 的核心规则已经明显下沉，素材父子行表格和详情明细表也已从主页面拆出；`ScheduleView.jsx`、`TimelineGrid.jsx`、`ShiftEditor.jsx` 仍是大文件，`QianchuanMaterialsView.jsx` 后续可继续拆请求 hook。
 - 幂等性：数据导入、素材分析和多数前端模型已用纯函数或事务保护；外部副作用仍需单独设计，例如飞书发送、插件上传和重复采集的防重日志。
 - 低耦合高内聚：repository 事务、素材窗口、素材分析、排班分享、排班导出、主播候选、数据单生命周期都已经有稳定入口；剩余耦合主要来自大页面同时知道 API 参数、筛选状态、弹窗状态和展示结构。
 - 失败隔离：仓库事务 helper 已统一回滚路径，排班多组导入已先校验再写入；后续需要继续把外部接口失败和局部 tab 采集失败做成明确的可恢复状态。
 - 演进友好：数据口径模块化后，改公式优先改 model/lib 和测试；但素材页、排班页的 UI 状态仍偏集中，未来加筛选、弹窗或表格列容易出现“大文件局部改动互相影响”。
-- 可读性：当前最大文件为 `ScheduleView.jsx` 1172 行、`QianchuanMaterialsView.jsx` 966 行、`TimelineGrid.jsx` 924 行、`qianchuan-material-service.js` 820 行、`schedule-service.js` 738 行；这些不是立即错误，但已经是下一轮维护成本最高的区域。
+- 可读性：当前最大文件为 `ScheduleView.jsx` 1172 行、`TimelineGrid.jsx` 924 行、`QianchuanMaterialsView.jsx` 845 行、`qianchuan-material-service.js` 820 行、`schedule-service.js` 738 行；这些不是立即错误，但已经是下一轮维护成本最高的区域。
 - 健壮性：已覆盖跨日、累计转增量、异常排除、归档主播、导入事务等高风险边界；旧插件 payload、重复飞书发送、素材重复抓取和大表格空值列仍应补契约测试。
 - 性能：目前主要计算仍是线性扫描；大表格和素材趋势如果数据量继续增长，优先考虑分页/虚拟滚动/按范围缓存，而不是在页面组件里继续堆 `useMemo`。
 
 模块依赖风险：
 
-- `QianchuanMaterialsView.jsx` 已移出素材父子行表格，但仍同时承担日期/直播间/账号筛选、素材层级、详情页读取、详情明细表和刷新反馈，后续应继续拆请求 hook 与详情明细表。
+- `QianchuanMaterialsView.jsx` 已移出素材父子行表格和详情明细表，但仍同时承担日期/直播间/账号筛选、素材层级、详情页读取和刷新反馈，后续可继续拆请求 hook。
 - `ScheduleView.jsx` 同时承担周切换、选择、多选、复制粘贴、撤销、飞书设置、导出和多个弹窗，后续应拆成 `useScheduleActions`、`ScheduleToolbar`、`ScheduleShareDialog`、`ScheduleExportDialog` 等边界。
 - `qianchuan-material-service.js` 虽然已拆出 analytics/window，但仍包含任务兼容、上传解析、批次写入和查询 API 组装；下一轮可按“写入流程”和“查询流程”继续分层。
 - 数据单 repository 行映射仍分别散落在直播、千川和素材仓库，后续如果字段继续扩展，可以抽出 mapper，但当前不急于大重写。
@@ -595,7 +595,7 @@ flowchart LR
 
 下一轮优先级：
 
-1. `QianchuanMaterialsView.jsx`：继续拆素材详情明细表，再评估是否需要 `useQianchuanMaterialsAnalysis` / `useQianchuanMaterialDetail` hook。
+1. `QianchuanMaterialsView.jsx`：评估是否需要 `useQianchuanMaterialsAnalysis` / `useQianchuanMaterialDetail` hook。
 2. `ScheduleView.jsx`：先拆分享/导出/飞书设置弹窗和 action helper，保留页面只做状态编排。
 3. `TimelineGrid.jsx` / `ShiftEditor.jsx`：继续把展示块和表单块拆成小组件，但不改变现有拖拽、复制、顺延语义。
 4. 外部副作用幂等：设计飞书发送记录、插件上传重复批次识别和失败重试边界，避免重复执行产生业务噪声。
@@ -605,7 +605,7 @@ flowchart LR
 
 按当前体量和业务风险优先级：
 
-1. 素材详情页二次拆分：把详情明细表和详情读取 hook 从 `QianchuanMaterialsView.jsx` 中拆出。
+1. 素材页 hook 拆分：评估把主列表读取和详情读取从 `QianchuanMaterialsView.jsx` 中拆出。
 2. 排班页二次拆分：把分享、导出、飞书设置和 toolbar action 从 `ScheduleView.jsx` 中拆出。
 3. 外部副作用幂等：飞书发送、插件上传和重复采集的防重与失败恢复。
 4. 仓库 mapper 与旧 payload 兼容测试：等字段口径进一步稳定后再做。
@@ -614,6 +614,6 @@ flowchart LR
 
 进入 P2/P3 收口：
 
-- 继续处理 `QianchuanMaterialsView.jsx` 的详情页部分，或转入 `ScheduleView.jsx` 的高频操作弹窗拆分。
+- 继续评估 `QianchuanMaterialsView.jsx` 的请求 hook 拆分，或转入 `ScheduleView.jsx` 的高频操作弹窗拆分。
 - 继续遵守“小步拆分 + 契约测试 + 完整 npm test”的节奏，不做一次性大重写。
 - 每完成一个拆分点，继续在本文档追加审查记录和验证证据。

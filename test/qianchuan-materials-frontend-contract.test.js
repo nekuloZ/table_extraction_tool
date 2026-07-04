@@ -206,13 +206,14 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(materialsLib, /每日/);
   assert.match(view, /buildDetailRows/);
   assert.match(materialsLib, /buildDetailRows/);
-  assert.match(view, /buildDetailTableColumns/);
+  assert.match(view, /AssetDetailTable/);
+  assert.match(materialsTables, /buildDetailTableColumns/);
   assert.match(view, /showBreakdown=\{false\}/);
   assert.match(view, /千川趋势/);
-  assert.match(view, /千川明细/);
+  assert.match(materialsTables, /千川明细/);
   assert.match(materialsTables, /qianchuan-materials\.video-assets/);
   assert.match(materialsTables, /qianchuan-materials\.live-room-assets/);
-  assert.match(view, /qianchuan-materials\.detail/);
+  assert.match(materialsTables, /qianchuan-materials\.detail/);
   assert.match(view, /直播间画面表现/);
   assert.match(view, /素材表现/);
   assert.match(view, /AIGC素材表现/);
