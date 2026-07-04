@@ -1,6 +1,9 @@
-import { streamerRoomNames, isStreamerInRoom } from "../../lib/streamers.js";
 import {
-  isAbandonedStreamer,
+  streamerRoomNames,
+  isStreamerInRoom,
+  isSchedulableStreamer,
+} from "../../lib/streamers.js";
+import {
   normalizeStreamerStatus,
   streamerStatusLabel,
 } from "../../lib/streamer-status.js";
@@ -10,7 +13,7 @@ export function streamerId(streamer) {
 }
 
 export function isHiredStreamer(streamer) {
-  return Boolean(streamer?.isActive && !isAbandonedStreamer(streamer));
+  return isSchedulableStreamer(streamer);
 }
 
 export function isArchivedStreamer(streamer) {

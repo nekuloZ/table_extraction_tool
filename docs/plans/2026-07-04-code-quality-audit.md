@@ -33,6 +33,7 @@ tags:
 - 新增 `frontend/dashboard/src/schedule/lib/pointer-session.js` 与 `useTimelinePointerSession.js`，统一时间轴全局 pointer listener 的开始、结束和卸载清理。
 - 新增 `frontend/dashboard/src/streamers/lib/roster.js`，把主播花名册统计、筛选、排序、归档状态和房间归一化从 `StreamersView.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/streamers/components/*` 与 `useStreamerDraft.js`，把主播管理的新增表单、花名册卡片、表格、编辑抽屉、状态徽章和控件从页面中拆出。
+- 新增 `frontend/dashboard/src/lib/streamers.js` 的 `isSchedulableStreamer` 共享规则，排班编辑器和主播花名册统一使用录用/归档判断。
 - 新增 `frontend/dashboard/src/comparison/hostDetailModel.js`，把主播详情页的行适配、有效汇总、活动统计、账号汇总和时长格式化从 UI 组件中拆出。
 - 收敛 `frontend/dashboard/src/comparison/anomalyRules.js` 的异常清单，移除“低消耗 ROI 失真”这类未确认规则，避免正常记录被排除出主播有效汇总。
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
@@ -54,6 +55,7 @@ tags:
 - `node --test test/schedule-timeline-rendering.test.js test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：43/43 通过。
 - `node --test test/schedule-pointer-session.test.js test/schedule-frontend-contract.test.js`：20/20 通过。
 - `node --test test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：8/8 通过。
+- `node --test test/streamers-lib.test.js test/streamer-roster.test.js test/schedule-frontend-contract.test.js`：21/21 通过。
 - `node --test test/comparison-frontend-contract.test.js test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：26/26 通过。
 - `node --test test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：23/23 通过。
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
@@ -63,7 +65,7 @@ tags:
 - `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：298/298 通过。
+- `npm test`：299/299 通过。
 
 ## 模块审查记录
 
@@ -359,6 +361,28 @@ tags:
 - 可读性：页面从近千行级 UI 细节收缩为页面状态和主流程，组件名称直接表达用途。
 - 健壮性：契约测试覆盖组件拆分后的入口、状态徽章、编辑抽屉、花名册/表格视图和移除批量操作约束。
 - 性能：组件拆分不改变渲染复杂度；列表仍按当前筛选结果渲染，未新增全局监听或额外请求。
+
+### 排班候选主播规则
+
+涉及文件：
+
+- `frontend/dashboard/src/lib/streamers.js`
+- `frontend/dashboard/src/schedule/components/ShiftEditor.jsx`
+- `frontend/dashboard/src/streamers/lib/roster.js`
+- `test/streamers-lib.test.js`
+- `test/schedule-frontend-contract.test.js`
+- `test/streamer-roster.test.js`
+
+审查结果：
+
+- 单一职责：已改善。录用、归档和历史试播放弃是否能进入排班候选，由 `isSchedulableStreamer` 统一判断；排班编辑器只消费过滤后的候选列表。
+- 幂等性：`filterStreamersForRoom` 仍是纯函数，重复执行同一 streamers 和 roomName 只返回同一候选结果，不修改输入数组或页面状态。
+- 低耦合高内聚：主播花名册的“已录用”和排班编辑器的“可排班”复用同一规则，避免两个页面各自理解 `isActive` 与 `trial_abandoned`。
+- 失败隔离：候选规则有独立单测，组件契约测试防止 `ShiftEditor.jsx` 重新引入 `streamer.isActive && ...` 这类临时判断。
+- 演进友好：后续如果合作阶段或归档规则继续变化，只需要先调整 `streamers.js` 和测试，再影响花名册与排班候选。
+- 可读性：`handleRoomChange` 不再内联遍历主播并拼业务条件，而是基于共享候选结果保留已选主播。
+- 健壮性：新增测试覆盖默认全直播间主播、指定直播间主播、非当前直播间、已归档主播和历史试播放弃主播。
+- 性能：候选过滤仍是单次线性扫描，组件只在切换直播间时生成一个 `Set` 做已选主播保留判断。
 
 ### 主播详情页汇总口径
 

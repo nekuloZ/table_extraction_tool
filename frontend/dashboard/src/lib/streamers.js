@@ -10,11 +10,15 @@ export function isStreamerInRoom(streamer, roomName) {
   return rooms.length === 0 || rooms.includes(roomName);
 }
 
+export function isSchedulableStreamer(streamer) {
+  return Boolean(streamer?.isActive && !isAbandonedStreamer(streamer));
+}
+
 export function filterStreamersForRoom(streamers, roomName, options = {}) {
   const { includeInactive = false } = options;
   return (streamers || []).filter((streamer) => {
-    if (!includeInactive && isAbandonedStreamer(streamer)) return false;
-    if (!includeInactive && !streamer.isActive) return false;
+    if (!streamer) return false;
+    if (!includeInactive && !isSchedulableStreamer(streamer)) return false;
     return isStreamerInRoom(streamer, roomName);
   });
 }

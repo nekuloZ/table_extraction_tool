@@ -406,6 +406,8 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
   assert.match(shiftEditor, /selectHost/);
   assert.match(shiftEditor, /filterStreamersForRoom/);
   assert.match(shiftEditor, /handleRoomChange/);
+  assert.doesNotMatch(shiftEditor, /isStreamerInRoom/);
+  assert.doesNotMatch(shiftEditor, /streamer\.isActive\s*&&/);
   assert.match(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
   assert.match(shiftEditor, /结束归属/);
   assert.match(shiftEditor, /跨日班次/);

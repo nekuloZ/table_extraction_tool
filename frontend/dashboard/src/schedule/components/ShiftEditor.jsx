@@ -15,7 +15,7 @@ import {
   minuteLabel,
   shanghaiDate,
 } from "@/lib/date";
-import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
+import { filterStreamersForRoom } from "@/lib/streamers";
 
 const emptyShift = {
   id: null,
@@ -235,17 +235,13 @@ export function ShiftEditor({
   };
 
   const handleRoomChange = (value) => {
+    const eligibleHostNames = new Set(
+      filterStreamersForRoom(streamers, value).map((streamer) => streamer.name)
+    );
     setForm((prev) => ({
       ...prev,
       roomName: value,
-      hostNames: prev.hostNames.filter((name) =>
-        streamers.some(
-          (streamer) =>
-            streamer.name === name &&
-            streamer.isActive &&
-            isStreamerInRoom(streamer, value)
-        )
-      ),
+      hostNames: prev.hostNames.filter((name) => eligibleHostNames.has(name)),
     }));
   };
 
