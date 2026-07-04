@@ -255,6 +255,45 @@ function metricsForConfirmation(
   return metrics;
 }
 
+function normalizeSheetContextInput(
+  sheet,
+  input = {},
+  { includeProductName = false } = {}
+) {
+  const context = {
+    room_name: String(input.roomName || readField(sheet, "room_name") || "").trim(),
+    host_name: String(input.hostName || readField(sheet, "host_name") || "").trim(),
+    account_name: String(
+      input.accountName || readField(sheet, "account_name") || ""
+    ).trim(),
+    operator_name: String(
+      input.operatorName ?? readField(sheet, "operator_name") ?? ""
+    ).trim(),
+    start_minute: Number(input.startMinute ?? readField(sheet, "start_minute")),
+    end_minute: Number(input.endMinute ?? readField(sheet, "end_minute")),
+    notes: String(input.notes ?? readField(sheet, "notes") ?? ""),
+  };
+  if (includeProductName) {
+    context.product_name = String(
+      input.productName ?? readField(sheet, "product_name") ?? ""
+    ).trim();
+  }
+  if (!context.room_name || !context.host_name || !context.account_name) {
+    throw sheetError("直播间、主播和账号不能为空");
+  }
+  if (
+    !Number.isInteger(context.start_minute) ||
+    !Number.isInteger(context.end_minute) ||
+    context.start_minute < 0 ||
+    context.start_minute >= 1440 ||
+    context.end_minute <= context.start_minute ||
+    context.end_minute > 2880
+  ) {
+    throw sheetError("数据单时段无效");
+  }
+  return context;
+}
+
 async function recalculateDependents({
   repository,
   predecessor,
@@ -343,6 +382,7 @@ module.exports = {
   isScheduleContextOverridden,
   metricMap,
   metricsForConfirmation,
+  normalizeSheetContextInput,
   normalizeDate,
   readField,
   recalculateDependents,

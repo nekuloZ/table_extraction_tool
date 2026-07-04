@@ -12,6 +12,7 @@ const {
   findAutomaticPredecessor,
   isScheduleContextOverridden,
   metricsForConfirmation,
+  normalizeSheetContextInput,
   normalizeDate,
   recalculateDependents: recalculateDependentSheets,
   recalculateSheetMetrics,
@@ -397,35 +398,9 @@ function createLiveDataSheetService({
 
     async updateContext(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const context = {
-        room_name: String(input.roomName || sheet.room_name || "").trim(),
-        host_name: String(input.hostName || sheet.host_name || "").trim(),
-        account_name: String(
-          input.accountName || sheet.account_name || ""
-        ).trim(),
-        operator_name: String(
-          input.operatorName ?? sheet.operator_name ?? ""
-        ).trim(),
-        product_name: String(
-          input.productName ?? sheet.product_name ?? ""
-        ).trim(),
-        start_minute: Number(input.startMinute ?? sheet.start_minute),
-        end_minute: Number(input.endMinute ?? sheet.end_minute),
-        notes: String(input.notes ?? sheet.notes ?? ""),
-      };
-      if (!context.room_name || !context.host_name || !context.account_name) {
-        throw sheetError("直播间、主播和账号不能为空");
-      }
-      if (
-        !Number.isInteger(context.start_minute) ||
-        !Number.isInteger(context.end_minute) ||
-        context.start_minute < 0 ||
-        context.start_minute >= 1440 ||
-        context.end_minute <= context.start_minute ||
-        context.end_minute > 2880
-      ) {
-        throw sheetError("数据单时段无效");
-      }
+      const context = normalizeSheetContextInput(sheet, input, {
+        includeProductName: true,
+      });
       const updated = await repository.updateContext(sheet.id, context);
       await recalculateDependents(updated);
       return serializeSheet(await getRequiredSheet(sheet.id));

@@ -3,6 +3,7 @@ const test = require("node:test");
 const {
   applySheetRecognition,
   metricsForConfirmation,
+  normalizeSheetContextInput,
   recalculateSheetMetrics,
   statusAfterCalculation,
 } = require("../src/services/sheet-workflow");
@@ -161,4 +162,83 @@ test("计算状态映射保持单一入口", () => {
   assert.equal(statusAfterCalculation({ waitingPredecessor: true }), "waiting_predecessor");
   assert.equal(statusAfterCalculation({}, true), "completed");
   assert.equal(statusAfterCalculation({}, false), "needs_review");
+});
+
+test("数据单上下文归一化统一校验必填字段、跨日时段和可选商品", () => {
+  const context = normalizeSheetContextInput(
+    {
+      room_name: " 吹风机直播间 ",
+      host_name: " 曾广钰 ",
+      account_name: " 大号 ",
+      operator_name: " 中控A ",
+      product_name: " 旧商品 ",
+      start_minute: 1320,
+      end_minute: 1500,
+      notes: "旧备注",
+    },
+    {
+      hostName: " 施雨楠 ",
+      productName: " 新商品 ",
+      notes: "",
+    },
+    { includeProductName: true }
+  );
+
+  assert.deepEqual(context, {
+    room_name: "吹风机直播间",
+    host_name: "施雨楠",
+    account_name: "大号",
+    operator_name: "中控A",
+    product_name: "新商品",
+    start_minute: 1320,
+    end_minute: 1500,
+    notes: "",
+  });
+});
+
+test("数据单上下文归一化拒绝缺少核心上下文和无效时段", () => {
+  assert.throws(
+    () =>
+      normalizeSheetContextInput(
+        {
+          room_name: "水泵直播间",
+          host_name: "",
+          account_name: "小号",
+          start_minute: 600,
+          end_minute: 720,
+        },
+        {}
+      ),
+    /直播间、主播和账号不能为空/
+  );
+
+  assert.throws(
+    () =>
+      normalizeSheetContextInput(
+        {
+          room_name: "水泵直播间",
+          host_name: "kimi",
+          account_name: "小号",
+          start_minute: 720,
+          end_minute: 720,
+        },
+        {}
+      ),
+    /数据单时段无效/
+  );
+
+  assert.throws(
+    () =>
+      normalizeSheetContextInput(
+        {
+          room_name: "水泵直播间",
+          host_name: "kimi",
+          account_name: "小号",
+          start_minute: 1440,
+          end_minute: 1500,
+        },
+        {}
+      ),
+    /数据单时段无效/
+  );
 });
