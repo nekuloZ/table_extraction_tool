@@ -42,6 +42,7 @@ tags:
 - 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存、重算、确认前校验和状态流转收敛到共享生命周期 helper。
 - 新增 `src/services/comparison/qianchuan-operator-metrics.js`，把千川运营模板的分组聚合、趋势汇总、summary 和派生指标口径从解释服务中拆出。
 - 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
+- 补充整体架构复盘，明确服务层、仓库层、前端页面层的剩余风险和下一轮优先级。
 
 验证证据：
 
@@ -551,16 +552,66 @@ tags:
 - 健壮性：新增测试覆盖默认上海月份、自定义日期范围、结束日期早于开始日期、月份格式错误、非法文件名字符清理，以及生成的 Excel 双工作表关键单元格。
 - 性能：导出仍只在用户请求导出时构建 workbook；拆分没有新增数据库 I/O，也没有改变 entries 遍历复杂度。
 
+### 整体架构复盘
+
+扫描范围：
+
+- 服务层：`src/services/*.js`
+- 仓库层：`src/db/repositories/*.js`
+- 前端页面与组件：`frontend/dashboard/src/**/*.js(x)`
+- 审查记录：`docs/plans/2026-07-04-code-quality-audit.md`
+
+当前数据流：
+
+```mermaid
+flowchart LR
+  A["插件采集 / OCR 上传 / 手工录入"] --> B["service 编排与校验"]
+  B --> C["repository SQL 与事务"]
+  C --> D["model/lib 纯规则"]
+  D --> E["页面状态编排"]
+  E --> F["components 展示与交互"]
+```
+
+审查结果：
+
+- 单一职责：P0/P1 的核心规则已经明显下沉，但 `QianchuanMaterialsView.jsx`、`ScheduleView.jsx`、`TimelineGrid.jsx` 和 `ShiftEditor.jsx` 仍是大文件；下一轮应继续拆页面 action hook、弹窗组件和明细表组件。
+- 幂等性：数据导入、素材分析和多数前端模型已用纯函数或事务保护；外部副作用仍需单独设计，例如飞书发送、插件上传和重复采集的防重日志。
+- 低耦合高内聚：repository 事务、素材窗口、素材分析、排班分享、排班导出、主播候选、数据单生命周期都已经有稳定入口；剩余耦合主要来自大页面同时知道 API 参数、筛选状态、弹窗状态和展示结构。
+- 失败隔离：仓库事务 helper 已统一回滚路径，排班多组导入已先校验再写入；后续需要继续把外部接口失败和局部 tab 采集失败做成明确的可恢复状态。
+- 演进友好：数据口径模块化后，改公式优先改 model/lib 和测试；但素材页、排班页的 UI 状态仍偏集中，未来加筛选、弹窗或表格列容易出现“大文件局部改动互相影响”。
+- 可读性：当前最大文件为 `QianchuanMaterialsView.jsx` 1433 行、`ScheduleView.jsx` 1172 行、`TimelineGrid.jsx` 924 行、`qianchuan-material-service.js` 820 行、`schedule-service.js` 738 行；这些不是立即错误，但已经是下一轮维护成本最高的区域。
+- 健壮性：已覆盖跨日、累计转增量、异常排除、归档主播、导入事务等高风险边界；旧插件 payload、重复飞书发送、素材重复抓取和大表格空值列仍应补契约测试。
+- 性能：目前主要计算仍是线性扫描；大表格和素材趋势如果数据量继续增长，优先考虑分页/虚拟滚动/按范围缓存，而不是在页面组件里继续堆 `useMemo`。
+
+模块依赖风险：
+
+- `QianchuanMaterialsView.jsx` 同时承担日期/直播间/账号筛选、素材层级、图表、详情入口、表格父子行和刷新反馈，容易在交互改动时误伤数据口径。
+- `ScheduleView.jsx` 同时承担周切换、选择、多选、复制粘贴、撤销、飞书设置、导出和多个弹窗，后续应拆成 `useScheduleActions`、`ScheduleToolbar`、`ScheduleShareDialog`、`ScheduleExportDialog` 等边界。
+- `qianchuan-material-service.js` 虽然已拆出 analytics/window，但仍包含任务兼容、上传解析、批次写入和查询 API 组装；下一轮可按“写入流程”和“查询流程”继续分层。
+- 数据单 repository 行映射仍分别散落在直播、千川和素材仓库，后续如果字段继续扩展，可以抽出 mapper，但当前不急于大重写。
+- 飞书发送和插件采集属于外部副作用，幂等策略不应藏在 UI 按钮里，应放到 service 层或 repository 记录里统一处理。
+
+下一轮优先级：
+
+1. `QianchuanMaterialsView.jsx`：先拆素材表现父子表、直播间画面表和详情页入口组件，再评估是否需要 `useQianchuanMaterialsAnalysis` hook。
+2. `ScheduleView.jsx`：先拆分享/导出/飞书设置弹窗和 action helper，保留页面只做状态编排。
+3. `TimelineGrid.jsx` / `ShiftEditor.jsx`：继续把展示块和表单块拆成小组件，但不改变现有拖拽、复制、顺延语义。
+4. 外部副作用幂等：设计飞书发送记录、插件上传重复批次识别和失败重试边界，避免重复执行产生业务噪声。
+5. 仓库 mapper：等字段扩展稳定后，再统一直播数据单、千川数据单和素材数据的 row/object 转换，避免过早抽象。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
+1. 素材数据页二次拆分：把父子表、直播间画面表和详情入口从 `QianchuanMaterialsView.jsx` 中拆出。
+2. 排班页二次拆分：把分享、导出、飞书设置和 toolbar action 从 `ScheduleView.jsx` 中拆出。
+3. 外部副作用幂等：飞书发送、插件上传和重复采集的防重与失败恢复。
+4. 仓库 mapper 与旧 payload 兼容测试：等字段口径进一步稳定后再做。
 
 ## 下一步
 
-进入整体复盘：
+进入 P2/P3 收口：
 
-- 横向检查服务层、仓库层、前端页面层是否还有明显大模块或重复事务/状态逻辑。
-- 对照单一职责、幂等性、低耦合高内聚、失败隔离、演进友好整理剩余风险。
-- 明确哪些风险可以本轮收敛，哪些适合作为后续计划。
+- 优先处理 `QianchuanMaterialsView.jsx`，因为它同时影响素材数据读取、趋势、表格和详情入口。
+- 继续遵守“小步拆分 + 契约测试 + 完整 npm test”的节奏，不做一次性大重写。
+- 每完成一个拆分点，继续在本文档追加审查记录和验证证据。
