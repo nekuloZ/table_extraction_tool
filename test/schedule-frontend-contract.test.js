@@ -42,6 +42,16 @@ const shiftEditorFile = path.join(
   "components",
   "ShiftEditor.jsx"
 );
+const shiftEditorSectionsFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ShiftEditorSections.jsx"
+);
 const scheduleToolbarFile = path.join(
   __dirname,
   "..",
@@ -214,6 +224,7 @@ const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const timelineCards = fs.readFileSync(timelineCardsFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
+const shiftEditorSections = fs.readFileSync(shiftEditorSectionsFile, "utf8");
 const scheduleToolbar = fs.readFileSync(scheduleToolbarFile, "utf8");
 const scheduleExportDialog = fs.readFileSync(
   scheduleExportDialogFile,
@@ -545,19 +556,23 @@ test("排班使用统一直播间和主播字典，并移除整周复制入口",
   assert.match(useSchedules, /\/api\/schedules\/week/);
   assert.match(shiftEditor, /roomName/);
   assert.match(shiftEditor, /streamers/);
+  assert.match(shiftEditor, /ShiftDateRoomSection/);
+  assert.match(shiftEditor, /ShiftStreamerSection/);
   assert.match(shiftEditor, /operators = CONTROL_OPERATOR_OPTIONS/);
 });
 
 test("排班编辑器按单主播、账号选项和跨日结束归属约束输入", () => {
-  assert.match(shiftEditor, /主播（当前直播间）/);
+  assert.match(shiftEditor, /ShiftTimeSection/);
+  assert.match(shiftEditor, /ShiftAccountOperatorSection/);
+  assert.match(shiftEditorSections, /主播（当前直播间）/);
   assert.match(shiftEditor, /selectHost/);
   assert.match(shiftEditor, /filterStreamersForRoom/);
   assert.match(shiftEditor, /handleRoomChange/);
-  assert.doesNotMatch(shiftEditor, /isStreamerInRoom/);
-  assert.doesNotMatch(shiftEditor, /streamer\.isActive\s*&&/);
+  assert.doesNotMatch(shiftEditorSections, /isStreamerInRoom/);
+  assert.doesNotMatch(shiftEditorSections, /streamer\.isActive\s*&&/);
   assert.match(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
-  assert.match(shiftEditor, /结束归属/);
-  assert.match(shiftEditor, /跨日班次/);
+  assert.match(shiftEditorSections, /结束归属/);
+  assert.match(shiftEditorSections, /跨日班次/);
   assert.match(scheduleActionsHook, /setEditingShift\(original\)/);
   assert.doesNotMatch(view, /segment\.isFirstSegment/);
   assert.doesNotMatch(view, /segment\.isLastSegment/);
@@ -567,14 +582,14 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /CONTROL_OPERATOR_OPTIONS/);
   assert.match(shiftEditor, /陈豪/);
   assert.match(shiftEditor, /陈欣怡/);
-  assert.match(shiftEditor, /中控/);
-  assert.match(shiftEditor, /选择中控/);
+  assert.match(shiftEditorSections, /中控/);
+  assert.match(shiftEditorSections, /选择中控/);
   assert.match(shiftEditor, /operatorHandoffEnabled/);
   assert.match(shiftEditor, /operatorHandoffMinute/);
   assert.match(shiftEditor, /handoffOperatorName/);
-  assert.match(shiftEditor, /分段接班/);
-  assert.match(shiftEditor, /接班时间/);
-  assert.match(shiftEditor, /接班中控/);
+  assert.match(shiftEditorSections, /分段接班/);
+  assert.match(shiftEditorSections, /接班时间/);
+  assert.match(shiftEditorSections, /接班中控/);
   assert.match(shiftEditor, /toggleOperatorHandoff/);
   assert.match(shiftEditor, /handleHandoffTimeChange/);
   assert.match(shiftEditor, /formatHandoffPreview/);
@@ -583,7 +598,7 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /2\.5小时/);
   assert.match(shiftEditor, /4小时/);
   assert.match(shiftEditor, /applyDurationTemplate/);
-  assert.match(shiftEditor, /快速时长/);
+  assert.match(shiftEditorSections, /快速时长/);
   assert.match(shiftEditor, /validateShiftForm/);
   assert.match(shiftEditor, /hasValidationError/);
   assert.match(shiftEditor, /TIME_INPUT_STEP_SECONDS = 60/);
