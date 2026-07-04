@@ -17,6 +17,10 @@ const {
   buildTrendPoints,
 } = require("../src/services/qianchuan-material-analytics");
 const {
+  buildMaterialAssetsResponse,
+  normalizeAssetScope,
+} = require("../src/services/qianchuan-material-query");
+const {
   createQianchuanMaterialsRouter,
 } = require("../src/routes/qianchuan-materials");
 const { createApp } = require("../src/app");
@@ -507,6 +511,116 @@ test("千川素材分析工具按累计抓取生成增量、资产池占比和�
   assert.equal(summary.payRoi, 7.3333);
   assert.equal(summary.videoSpend, 20);
   assert.equal(summary.liveRoomSpend, 10);
+});
+
+test("千川素材查询工具组装范围、资产分层和全量占比分母", () => {
+  const scope = normalizeAssetScope(
+    {
+      date: "2026-07-03",
+      roomName: " 水泵直播间 ",
+      accountName: " 小号 ",
+      tabType: "直播间画面",
+    },
+    () => new Date("2026-07-04T00:00:00.000Z")
+  );
+
+  assert.deepEqual(scope, {
+    fromDate: "2026-06-27",
+    toDate: "2026-07-03",
+    roomName: "水泵直播间",
+    accountName: "小号",
+    tabType: "live_room",
+  });
+
+  const liveItems = [
+    {
+      id: 1,
+      batch_id: 1,
+      tab_type: "live_room",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      title: "直播间画面",
+      created_at: "2026-07-03T10:00:00.000Z",
+      revenue: 50,
+      spend: 10,
+    },
+    {
+      id: 2,
+      batch_id: 2,
+      tab_type: "live_room",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      title: "直播间画面",
+      created_at: "2026-07-03T10:30:00.000Z",
+      revenue: 150,
+      spend: 30,
+    },
+  ];
+  const videoItems = [
+    {
+      id: 3,
+      batch_id: 3,
+      tab_type: "video",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      material_id: "video-a",
+      title: "视频 A",
+      created_at: "2026-07-03T10:00:00.000Z",
+      revenue: 100,
+      spend: 10,
+    },
+    {
+      id: 4,
+      batch_id: 4,
+      tab_type: "video",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      material_id: "video-a",
+      title: "视频 A",
+      created_at: "2026-07-03T10:30:00.000Z",
+      revenue: 400,
+      spend: 40,
+    },
+  ];
+  const response = buildMaterialAssetsResponse({
+    scope,
+    result: {
+      batches: [
+        {
+          id: 1,
+          business_date: "2026-07-03",
+          room_name: "水泵直播间",
+          account_name: "小号",
+          tab_type: "live_room",
+          summary: { totalRevenue: 50, totalSpend: 10 },
+          created_at: "2026-07-03T10:00:00.000Z",
+        },
+        {
+          id: 2,
+          business_date: "2026-07-03",
+          room_name: "水泵直播间",
+          account_name: "小号",
+          tab_type: "live_room",
+          summary: { totalRevenue: 150, totalSpend: 30 },
+          created_at: "2026-07-03T10:30:00.000Z",
+        },
+      ],
+      items: liveItems,
+    },
+    poolResult: {
+      batches: [],
+      items: [...liveItems, ...videoItems],
+    },
+  });
+
+  assert.equal(response.assets.length, 1);
+  assert.equal(response.liveRoomAssets.length, 1);
+  assert.equal(response.videoAssets.length, 0);
+  assert.equal(response.aigcAssets.length, 0);
+  assert.equal(response.liveRoomAssets[0].latest.revenue, 100);
+  assert.equal(response.liveRoomAssets[0].latest.spend, 20);
+  assert.equal(response.liveRoomAssets[0].latest.revenueShare, 25);
+  assert.equal(response.liveRoomAssets[0].latest.spendShare, 40);
 });
 
 test("直播间画面按账号级资产处理，不保留伪素材 ID", () => {
