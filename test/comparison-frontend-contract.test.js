@@ -244,6 +244,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "views", "HostDetailView.jsx"),
     "utf8"
   );
+  const hostDetailModelSource = fs.readFileSync(
+    path.join(srcDir, "hostDetailModel.js"),
+    "utf8"
+  );
   const anomalyRulesSource = fs.readFileSync(
     path.join(srcDir, "anomalyRules.js"),
     "utf8"
@@ -318,7 +322,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /tableId="host-detail-sessions"/);
   assert.match(hostDetailSource, /有效汇总/);
   assert.match(hostDetailSource, /按当前异常规则排除后汇总/);
-  assert.match(hostDetailSource, /buildActivitySummary/);
+  assert.match(hostDetailSource, /buildHostActivitySummary/);
+  assert.match(hostDetailSource, /buildHostDetailRows/);
+  assert.match(hostDetailSource, /buildHostSummary/);
+  assert.match(hostDetailSource, /buildHostAccountSummaries/);
   assert.match(hostDetailSource, /直播天数 \/ 场数/);
   assert.match(hostDetailSource, /直播时长/);
   assert.match(hostDetailSource, /formatDurationHours\(activitySummary\.durationHours\)/);
@@ -326,19 +333,22 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /excludedCount/);
   assert.match(hostDetailSource, /详细场次/);
   assert.match(hostDetailSource, /整体支付金额/);
-  assert.match(hostDetailSource, /exposureCount = sumRows\(includedRows, "exposureCount"\)/);
-  assert.match(hostDetailSource, /exposureEntryRate: divide\(cumulativeViewers, exposureCount, 100\)/);
-  assert.match(hostDetailSource, /viewConversionRate: divide\(dealPeople, cumulativeViewers, 100\)/);
   assert.match(hostDetailSource, /曝光次数 \/ 观看人数/);
   assert.match(hostDetailSource, /曝光进入率/);
   assert.match(hostDetailSource, /观看成交率/);
-  assert.match(hostDetailSource, /buildAccountSummaries/);
-  assert.match(hostDetailSource, /ACCOUNT_ORDER = \["大号", "小号"\]/);
   assert.match(hostDetailSource, /AccountSummaryCard/);
   assert.match(hostDetailSource, /纳入 \{formatMetric\(item\.includedCount, "counter"\)\} 场/);
   assert.match(hostDetailSource, /整体支付金额 \/ 净成交金额/);
   assert.match(hostDetailSource, /item\.accountName/);
-  assert.match(hostDetailSource, /enrichAnomalyFields/);
+  assert.match(hostDetailModelSource, /enrichAnomalyFields/);
+  assert.match(hostDetailModelSource, /export const ACCOUNT_ORDER = \["大号", "小号"\]/);
+  assert.match(hostDetailModelSource, /const exposureCount = sumRows\(includedRows, "exposureCount"\)/);
+  assert.match(hostDetailModelSource, /exposureEntryRate: divide\(cumulativeViewers, exposureCount, 100\)/);
+  assert.match(hostDetailModelSource, /viewConversionRate: divide\(dealPeople, cumulativeViewers, 100\)/);
+  assert.match(hostDetailModelSource, /const liveRows = rows\.filter\(\(row\) => row\.status !== "not_started"\)/);
+  assert.match(hostDetailModelSource, /durationHours: sumRows\(liveRows, "durationHours"\) \|\| 0/);
+  assert.doesNotMatch(hostDetailSource, /adaptSheetToComparisonRow/);
+  assert.doesNotMatch(hostDetailSource, /enrichAnomalyFields/);
   assert.match(anomalyRulesSource, /NORMAL_MISSING_NET_REVENUE_SESSIONS/);
   assert.match(anomalyRulesSource, /"186"/);
   assert.match(anomalyRulesSource, /"188"/);
