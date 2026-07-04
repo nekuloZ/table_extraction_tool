@@ -434,6 +434,27 @@ tags:
 - 健壮性：契约测试新增断言，固定主页面导入图表/控件组件，Recharts 低层实现留在 `QianchuanMaterialsChart.jsx`，避免大页面回流。
 - 性能：拆分不改变渲染复杂度、图表数据构造和表格行数；Vite 仍按现有 chunk 策略拆出 `recharts`，未新增网络或数据库 I/O。
 
+### 排班服务导出边界
+
+涉及文件：
+
+- `src/services/schedule-service.js`
+- `src/services/schedule-core.js`
+- `src/services/schedule-export.js`
+- `test/schedule-export.test.js`
+- `test/schedule-service.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`schedule-service.js` 继续负责排班 CRUD、导入、复制、分享和导出编排；Excel 范围归一、文件名、总览 sheet、明细 sheet 和工作簿生成集中到 `schedule-export.js`；公共排班错误和日期工具集中到 `schedule-core.js`。
+- 幂等性：本轮不改仓库写入、导入替换、复制和飞书发送逻辑；导出模块只根据输入 entries、range 和 generatedAt 生成 buffer，不写数据库、不修改输入。
+- 低耦合高内聚：服务层不再直接依赖 `ExcelJS`，只消费 `normalizeExportRange`、`formatExportFilename` 和 `buildScheduleExportWorkbook` 三个导出入口；日期校验与错误对象由 core 模块复用，减少重复规则。
+- 失败隔离：如果 Excel 样式、工作表列、文件名或导出范围出错，`test/schedule-export.test.js` 可直接定位到导出模块；排班新增、复制、分享等服务测试不需要承载 Excel 细节。
+- 演进友好：后续导出要新增主播工时列、日报 sheet 或其他文件格式时，可以扩展 `schedule-export.js`，服务层 API 和排班校验规则保持稳定。
+- 可读性：`schedule-service.js` 从 1221 行降到 724 行，移除了 497 行导出格式细节，服务主体更接近“校验输入 -> 调仓库 -> 序列化结果”的阅读路径。
+- 健壮性：新增测试覆盖默认上海月份、自定义日期范围、结束日期早于开始日期、月份格式错误、非法文件名字符清理，以及生成的 Excel 双工作表关键单元格。
+- 性能：导出仍只在用户请求导出时构建 workbook；拆分没有新增数据库 I/O，也没有改变 entries 遍历复杂度。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
