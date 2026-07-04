@@ -33,6 +33,16 @@ const sheetDetailFile = path.join(
   "components",
   "SheetDetail.jsx"
 );
+const sheetDetailModelFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "live-data",
+  "lib",
+  "sheetDetailModel.js"
+);
 const uploadZoneFile = path.join(
   __dirname,
   "..",
@@ -115,6 +125,7 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
 
 test("数据单详情支持指标校正、确认、未开播和实际信息调整", () => {
   const detail = readComponent(sheetDetailFile);
+  const detailModel = readComponent(sheetDetailModelFile);
   const view = readComponent(viewFile);
   const metricEditor = readComponent(metricEditorFile);
   const metricEditorModel = readComponent(metricEditorModelFile);
@@ -123,11 +134,19 @@ test("数据单详情支持指标校正、确认、未开播和实际信息调�
   assert.match(detail, /每小时数据/);
   assert.doesNotMatch(detail, /实时流量/);
   assert.doesNotMatch(detail, /realtimeMetrics/);
-  assert.match(detail, /确认并完成/);
   assert.match(detail, /标记未开播/);
   assert.match(detail, /调整实际信息/);
   assert.match(view, /ContextDialog/);
   assert.match(view, /NotStartedDialog/);
+  assert.match(detail, /buildSheetDetailState/);
+  assert.match(detail, /feedbackFromError/);
+  assert.match(detail, /feedbackMessage/);
+  assert.doesNotMatch(detail, /\["processing",\s*"waiting_predecessor",\s*"not_started"\]/);
+  assert.doesNotMatch(detail, /Object\.keys\(sheet\.calculatedMetrics/);
+  assert.match(detailModel, /SHEET_DETAIL_LOCKED_STATUSES/);
+  assert.match(detailModel, /canConfirmSheet/);
+  assert.match(detailModel, /footerHintForStatus/);
+  assert.match(detailModel, /确认并完成/);
   assert.match(metricEditor, /buildDraftFinalMetrics/);
   assert.match(metricEditor, /buildMetricAuditModel/);
   assert.match(metricEditor, /buildNextDraftOverrides/);

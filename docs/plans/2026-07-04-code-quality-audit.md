@@ -34,6 +34,7 @@ tags:
 - 新增 `frontend/dashboard/src/comparison/hostDetailModel.js`，把主播详情页的行适配、有效汇总、活动统计、账号汇总和时长格式化从 UI 组件中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`，把直播数据单详情的状态判断、前序匹配、时长展示和反馈消息从 `SheetDetail.jsx` 中拆出。
 
 验证证据：
 
@@ -52,8 +53,9 @@ tags:
 - `node --test test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：22/22 通过。
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
+- `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：269/269 通过。
+- `npm test`：273/273 通过。
 
 ## 模块审查记录
 
@@ -369,18 +371,37 @@ tags:
 - 健壮性：新增测试覆盖草稿合并不可变、重复输入计算值/空值/非法值时清除覆盖、接播累计值扣减展示、人工修正和人工录入来源优先级。
 - 性能：计算仍按基础指标数量线性执行；抽离没有新增请求、监听或额外渲染状态。
 
+### 直播数据单详情状态模型
+
+涉及文件：
+
+- `frontend/dashboard/src/live-data/components/SheetDetail.jsx`
+- `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`
+- `test/sheet-detail-model.test.js`
+- `test/frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`SheetDetail.jsx` 继续负责上传区、指标区、底部操作和异步动作；可编辑/可确认状态、前序数据单匹配、时长标签、计算警告过滤、底部文案和反馈消息集中到 `sheetDetailModel.js`。
+- 幂等性：模型函数只根据 sheet、sheets、statusMeta 和 uploading 返回新结果，不修改输入对象、不触发 API、不写 React state。
+- 低耦合高内聚：直播数据单详情的状态规则聚合在一个模型模块，UI 通过 `buildSheetDetailState`、`feedbackMessage` 和 `feedbackFromError` 显式消费。
+- 失败隔离：如果等待前序、处理中、未开播、已完成修正等状态规则出错，`test/sheet-detail-model.test.js` 可以直接定位到模型层，不需要从异步上传或确认流程里倒查。
+- 演进友好：后续如果新增数据单状态、调整确认条件或改变上传/保存反馈文案，可以先改模型和测试，再决定 UI 是否需要变化。
+- 可读性：`SheetDetail.jsx` 删除多处内联状态数组、`Object.keys(sheet.calculatedMetrics)` 判断和重复错误兜底，组件更接近“状态模型 -> 渲染与动作”。
+- 健壮性：新增测试覆盖可编辑/可确认状态、锁定状态、底部文案、时长格式化、前序匹配、计算警告过滤和错误反馈兜底。
+- 性能：状态计算仍按 sheets 线性查找前序；详情页只处理当前选中场次，未新增网络、数据库 I/O 或全局监听。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. `frontend/dashboard/src/live-data/components/SheetDetail.jsx`：上传反馈、确认、未开播入口、实际信息调整和状态提示仍集中在详情组件里，需继续拆清楚详情动作与状态展示边界。
-2. `src/db/migrations.js`：迁移文件仍偏大，后续整体整理时评估是否按 schema 域拆分为可命名分组或目录化迁移。
-3. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
+1. `src/db/migrations.js`：迁移文件仍偏大，后续整体整理时评估是否按 schema 域拆分为可命名分组或目录化迁移。
+2. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续检查直播数据单详情组件：
+继续检查数据库迁移入口：
 
-- 数据单详情组件里的指标校正、截图、千川关联和状态流转是否能继续拆成更清楚的边界。
-- 上传、确认、未开播等动作是否有清晰的失败隔离和可读错误。
-- 现有测试是否足够证明重复执行不会造成隐藏副作用。
+- 迁移定义是否能按 schema 域命名分组，降低单文件认知负担。
+- 迁移执行入口是否仍保持幂等、失败可定位、回滚错误不遮蔽原始错误。
+- 整体复盘前确认数据库层的边界和测试证据是否足够。

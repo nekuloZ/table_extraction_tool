@@ -1,0 +1,99 @@
+export const SHEET_DETAIL_LOCKED_STATUSES = new Set([
+  "processing",
+  "waiting_predecessor",
+  "not_started",
+]);
+
+export function findPredecessorSheet(sheets = [], sheet = {}) {
+  const predecessorId = Number(sheet?.predecessorSheetId);
+  if (!Number.isFinite(predecessorId)) return null;
+  return (
+    (sheets || []).find((item) => Number(item.id) === predecessorId) || null
+  );
+}
+
+export function listCalculationWarnings(sheet = {}) {
+  if (!Array.isArray(sheet.calculationWarnings)) return [];
+  return sheet.calculationWarnings.filter(
+    (warning) => warning && typeof warning.message === "string"
+  );
+}
+
+export function calculateDurationHours(sheet = {}) {
+  const startMinute = Number(sheet.startMinute);
+  const endMinute = Number(sheet.endMinute);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) return 0;
+  return Math.max(0, endMinute - startMinute) / 60;
+}
+
+export function formatDurationHours(hours) {
+  const number = Number(hours);
+  if (!Number.isFinite(number)) return "0 小时";
+  return `${number.toLocaleString("zh-CN", {
+    maximumFractionDigits: 2,
+  })} 小时`;
+}
+
+export function isSheetEditable(sheet = {}) {
+  return !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status);
+}
+
+export function canConfirmSheet(sheet = {}) {
+  return (
+    isSheetEditable(sheet) &&
+    Object.keys(sheet.calculatedMetrics || {}).length > 0
+  );
+}
+
+export function footerHintForStatus(status) {
+  if (status === "waiting_predecessor") return "前序数据确认后会自动计算";
+  if (status === "completed") return "已完成，可再次修正";
+  return "确认后计入当天完成进度";
+}
+
+export function confirmLabelForStatus(status) {
+  return status === "completed" ? "保存修正" : "确认并完成";
+}
+
+export function feedbackMessage(mode, message) {
+  return { mode, message };
+}
+
+export function feedbackFromError(error, fallbackMessage) {
+  return feedbackMessage("error", error?.message || fallbackMessage);
+}
+
+export function buildSheetDetailState({
+  sheet,
+  sheets = [],
+  statusMeta = {},
+  uploading = false,
+}) {
+  if (!sheet) {
+    return { empty: true };
+  }
+
+  const status = statusMeta[sheet.status] || statusMeta.pending || {
+    label: sheet.status || "待上传",
+    tone: "neutral",
+  };
+  const calculationWarnings = listCalculationWarnings(sheet);
+  const durationHours = calculateDurationHours(sheet);
+
+  return {
+    empty: false,
+    status,
+    predecessor: findPredecessorSheet(sheets, sheet),
+    hasSnapshot: Boolean(sheet.currentSnapshotId),
+    editable: isSheetEditable(sheet),
+    canConfirm: canConfirmSheet(sheet),
+    durationHours,
+    durationLabel: formatDurationHours(durationHours),
+    hasCalculationNotice:
+      Boolean(sheet.upstreamChanged) || calculationWarnings.length > 0,
+    calculationWarnings,
+    footerHint: footerHintForStatus(sheet.status),
+    confirmLabel: confirmLabelForStatus(sheet.status),
+    notStartedDisabled: uploading || sheet.status === "processing",
+  };
+}

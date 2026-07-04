@@ -4,6 +4,11 @@ import { STATUS_META } from "@/lib/metrics";
 import { UploadZone } from "./UploadZone";
 import { MetricEditor } from "./MetricEditor";
 import { ReadonlyMetrics } from "./ReadonlyMetrics";
+import {
+  buildSheetDetailState,
+  feedbackFromError,
+  feedbackMessage,
+} from "@/live-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
 import { Eye, Edit, XCircle } from "lucide-react";
 
@@ -20,9 +25,15 @@ export function SheetDetail({
   const [overrides, setOverrides] = useState({});
   const [feedback, setFeedback] = useState(null);
 
-  const predecessor = useMemo(
-    () => sheets.find((item) => Number(item.id) === Number(sheet?.predecessorSheetId)),
-    [sheets, sheet?.predecessorSheetId]
+  const detailState = useMemo(
+    () =>
+      buildSheetDetailState({
+        sheet,
+        sheets,
+        statusMeta: STATUS_META,
+        uploading,
+      }),
+    [sheet, sheets, uploading]
   );
 
   if (!sheet) {
@@ -40,26 +51,32 @@ export function SheetDetail({
     );
   }
 
-  const status = STATUS_META[sheet.status] || STATUS_META.pending;
-  const hasSnapshot = Boolean(sheet.currentSnapshotId);
-  const editable = !["processing", "waiting_predecessor", "not_started"].includes(
-    sheet.status
-  );
-  const canConfirm =
-    Object.keys(sheet.calculatedMetrics || {}).length > 0 &&
-    !["processing", "waiting_predecessor", "not_started"].includes(sheet.status);
-  const durationHours = (sheet.endMinute - sheet.startMinute) / 60;
+  const {
+    status,
+    predecessor,
+    hasSnapshot,
+    editable,
+    canConfirm,
+    durationLabel,
+    hasCalculationNotice,
+    calculationWarnings,
+    footerHint,
+    confirmLabel,
+    notStartedDisabled,
+  } = detailState;
 
   const handleUpload = async (file, errorMessage) => {
     if (errorMessage) {
-      setFeedback({ message: errorMessage, mode: "error" });
+      setFeedback(feedbackMessage("error", errorMessage));
       return;
     }
     try {
       await onUpload(file);
-      setFeedback({ message: "截图识别完成，请核对真实指标", mode: "success" });
+      setFeedback(
+        feedbackMessage("success", "截图识别完成，请核对真实指标")
+      );
     } catch (err) {
-      setFeedback({ message: err.message || "上传失败", mode: "error" });
+      setFeedback(feedbackFromError(err, "上传失败"));
     }
   };
 
@@ -67,9 +84,9 @@ export function SheetDetail({
     try {
       await onConfirm(overrides);
       setOverrides({});
-      setFeedback({ message: "数据单已完成", mode: "success" });
+      setFeedback(feedbackMessage("success", "数据单已完成"));
     } catch (err) {
-      setFeedback({ message: err.message || "保存失败", mode: "error" });
+      setFeedback(feedbackFromError(err, "保存失败"));
     }
   };
 
@@ -126,12 +143,12 @@ export function SheetDetail({
           </div>
         )}
 
-        {(sheet.upstreamChanged || (Array.isArray(sheet.calculationWarnings) ? sheet.calculationWarnings : []).length > 0) && (
+        {hasCalculationNotice && (
           <div className="mt-4 p-3 rounded-lg bg-orange-50 text-sm text-orange-800 space-y-1">
             {sheet.upstreamChanged && (
               <strong>前序数据已变化，请重新核对本场结果。</strong>
             )}
-            {(Array.isArray(sheet.calculationWarnings) ? sheet.calculationWarnings : []).map((warning, idx) => (
+            {calculationWarnings.map((warning, idx) => (
               <p key={idx}>{warning.message}</p>
             ))}
           </div>
@@ -227,10 +244,7 @@ export function SheetDetail({
               <div className="flex items-center justify-between mb-2">
                 <h4 className="text-sm font-bold text-ed-ink">每小时数据</h4>
                 <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
-                  {durationHours.toLocaleString("zh-CN", {
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  小时
+                  {durationLabel}
                 </span>
               </div>
               <ReadonlyMetrics
@@ -248,18 +262,14 @@ export function SheetDetail({
           variant="secondary"
           icon={XCircle}
           onClick={onNotStartedOpen}
-          disabled={uploading || sheet.status === "processing"}
+          disabled={notStartedDisabled}
           className="w-full sm:w-auto"
         >
           标记未开播
         </Button>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <span className="text-xs md:text-sm text-ed-muted">
-            {sheet.status === "waiting_predecessor"
-              ? "前序数据确认后会自动计算"
-              : sheet.status === "completed"
-                ? "已完成，可再次修正"
-                : "确认后计入当天完成进度"}
+            {footerHint}
           </span>
           <Button
             onClick={handleConfirm}
@@ -267,7 +277,7 @@ export function SheetDetail({
             loading={uploading}
             className="w-full sm:w-auto"
           >
-            {sheet.status === "completed" ? "保存修正" : "确认并完成"}
+            {confirmLabel}
           </Button>
         </div>
       </footer>
