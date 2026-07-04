@@ -42,6 +42,16 @@ const scheduleToolbarFile = path.join(
   "components",
   "ScheduleToolbar.jsx"
 );
+const scheduleExportDialogFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleExportDialog.jsx"
+);
 const scheduleShareDialogFile = path.join(
   __dirname,
   "..",
@@ -174,6 +184,10 @@ const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const scheduleToolbar = fs.readFileSync(scheduleToolbarFile, "utf8");
+const scheduleExportDialog = fs.readFileSync(
+  scheduleExportDialogFile,
+  "utf8"
+);
 const scheduleShareDialog = fs.readFileSync(scheduleShareDialogFile, "utf8");
 const scheduleLarkSettingsDialog = fs.readFileSync(
   scheduleLarkSettingsDialogFile,
@@ -403,21 +417,27 @@ test("排班页支持按月份或自定义范围导出专业 Excel", () => {
   assert.match(view, /exportRoomScope/);
   assert.match(view, /openExportDialog/);
   assert.match(view, /handleExportSchedule/);
+  assert.match(view, /ScheduleExportDialog/);
   assert.match(scheduleExportHook, /export function useScheduleExport/);
   assert.match(scheduleExportHook, /URLSearchParams/);
   assert.match(scheduleExportHook, /api\.download/);
   assert.match(scheduleExportHook, /\/api\/schedules\/export/);
-  assert.match(view, /指定月份/);
-  assert.match(view, /自定义范围/);
-  assert.match(view, /type="month"/);
-  assert.match(view, /开始日期/);
-  assert.match(view, /结束日期/);
-  assert.match(view, /当前直播间/);
-  assert.match(view, /全部直播间/);
-  assert.match(view, /下载 Excel/);
+  assert.match(scheduleExportDialog, /role="dialog"/);
+  assert.match(scheduleExportDialog, /导出排班 Excel/);
+  assert.match(scheduleExportDialog, /生成包含总览和明细的企业排班表/);
+  assert.match(scheduleExportDialog, /指定月份/);
+  assert.match(scheduleExportDialog, /自定义范围/);
+  assert.match(scheduleExportDialog, /type="month"/);
+  assert.match(scheduleExportDialog, /开始日期/);
+  assert.match(scheduleExportDialog, /结束日期/);
+  assert.match(scheduleExportDialog, /当前直播间/);
+  assert.match(scheduleExportDialog, /全部直播间/);
+  assert.match(scheduleExportDialog, /下载 Excel/);
   assert.match(scheduleExportHook, /saveBlob/);
   assert.doesNotMatch(view, /api\.download/);
   assert.doesNotMatch(view, /\/api\/schedules\/export/);
+  assert.doesNotMatch(view, /导出排班 Excel/);
+  assert.doesNotMatch(view, /schedule-export-month/);
   assert.match(apiClient, /download/);
   assert.match(apiClient, /filenameFromDisposition/);
   assert.match(apiClient, /response\.blob/);
