@@ -43,6 +43,16 @@ const materialsControlsFile = path.join(
   "components",
   "QianchuanMaterialsControls.jsx"
 );
+const materialsTablesFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "components",
+  "QianchuanMaterialsTables.jsx"
+);
 const qianchuanDataViewFile = path.join(
   __dirname,
   "..",
@@ -137,14 +147,17 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   const materialsLib = fs.readFileSync(materialsLibFile, "utf8");
   const materialsChart = fs.readFileSync(materialsChartFile, "utf8");
   const materialsControls = fs.readFileSync(materialsControlsFile, "utf8");
+  const materialsTables = fs.readFileSync(materialsTablesFile, "utf8");
 
   assert.match(view, /from "@\/qianchuan-data\/lib\/materials"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsChart"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsControls"/);
+  assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsTables"/);
   assert.match(materialsControls, /export function FilterSelect/);
   assert.match(materialsControls, /export function SegmentedControl/);
   assert.match(materialsControls, /export function GranularitySelect/);
   assert.match(materialsControls, /export function MetricCell/);
+  assert.match(materialsTables, /export function AssetTable/);
   assert.match(view, /按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘/);
   assert.match(view, /同一抓取时间的不同素材层合并成一个经营时间点/);
   assert.match(view, /账号与直播间/);
@@ -178,10 +191,11 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(materialsLib, /liveRoomSpend/);
   assert.match(materialsLib, /videoSpend/);
   assert.match(materialsLib, /aigcSpend/);
-  assert.match(view, /DataTable/);
-  assert.match(view, /getSubRows/);
-  assert.match(view, /historyRows/);
-  assert.match(view, /assetHistoryToTableRows/);
+  assert.match(materialsTables, /DataTable/);
+  assert.match(materialsTables, /getSubRows/);
+  assert.match(materialsTables, /historyRows/);
+  assert.match(materialsTables, /assetHistoryToTableRows/);
+  assert.doesNotMatch(view, /assetHistoryToTableRows/);
   assert.match(view, /QianchuanMaterialDetailView/);
   assert.match(view, /\/qianchuan-materials\/live-room/);
   assert.match(view, /\/qianchuan-materials\/material/);
@@ -196,8 +210,8 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /showBreakdown=\{false\}/);
   assert.match(view, /千川趋势/);
   assert.match(view, /千川明细/);
-  assert.match(view, /qianchuan-materials\.video-assets/);
-  assert.match(view, /qianchuan-materials\.live-room-assets/);
+  assert.match(materialsTables, /qianchuan-materials\.video-assets/);
+  assert.match(materialsTables, /qianchuan-materials\.live-room-assets/);
   assert.match(view, /qianchuan-materials\.detail/);
   assert.match(view, /直播间画面表现/);
   assert.match(view, /素材表现/);
@@ -205,16 +219,16 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /AIGC素材/);
   assert.match(view, /父行是当前累计/);
   assert.match(view, /每 30 分钟区间数据/);
-  assert.match(view, /账号级页面资产/);
-  assert.match(view, /AssetDrawer/);
+  assert.match(materialsTables, /账号级页面资产/);
+  assert.doesNotMatch(view, /AssetDrawer/);
   assert.match(view, /直播间画面/);
   assert.match(view, /视频素材/);
-  assert.match(view, /成交金额占比/);
-  assert.match(view, /消耗占比/);
-  assert.match(view, /客单价/);
-  assert.match(view, /成交订单成本/);
-  assert.match(view, /千次展现成交金额/);
-  assert.match(view, /千次展现成交订单/);
+  assert.match(materialsTables, /成交金额占比/);
+  assert.match(materialsTables, /消耗占比/);
+  assert.match(materialsTables, /客单价/);
+  assert.match(materialsTables, /成交订单成本/);
+  assert.match(materialsTables, /千次展现成交金额/);
+  assert.match(materialsTables, /千次展现成交订单/);
   assert.doesNotMatch(view, /min-w-\[1760px\]/);
   assert.doesNotMatch(view, /消耗口径/);
   assert.doesNotMatch(view, /SPEND_SCOPE_OPTIONS/);
