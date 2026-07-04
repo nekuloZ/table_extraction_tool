@@ -95,7 +95,7 @@ function deriveCanonicalMetrics(m, durationHours) {
   const dealItems = firstFinite(m, "dealItems", "qianchuanTotalDealOrders");
   const refundAmount = firstFinite(m, "refundAmount", "qianchuanLiveRefundAmount", "qianchuanRefundAmount1h");
   const spend = firstFinite(m, "qianchuanSpend");
-  const netRevenue = firstFinite(m, "netRevenue", "qianchuanNetRevenue");
+  const netRevenue = firstFinite(m, "netRevenue");
 
   return {
     gmv,

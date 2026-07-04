@@ -61,7 +61,7 @@ tags:
 - `node --test test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：8/8 通过。
 - `node --test test/streamers-lib.test.js test/streamer-roster.test.js test/schedule-frontend-contract.test.js`：21/21 通过。
 - `node --test test/comparison-frontend-contract.test.js test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：26/26 通过。
-- `node --test test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：23/23 通过。
+- `node --test test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：24/24 通过。
 - `node --test test/live-data-sheets-frontend-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/metric-editor-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
@@ -70,7 +70,7 @@ tags:
 - `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：309/309 通过。
+- `npm test`：310/310 通过。
 
 ## 模块审查记录
 
@@ -395,6 +395,7 @@ tags:
 
 - `frontend/dashboard/src/views/StreamerDetailView.jsx`
 - `frontend/dashboard/src/comparison/views/HostDetailView.jsx`
+- `frontend/dashboard/src/comparison/api.js`
 - `frontend/dashboard/src/comparison/hostDetailModel.js`
 - `test/host-detail-model.test.js`
 - `test/comparison-frontend-contract.test.js`
@@ -403,11 +404,11 @@ tags:
 
 - 单一职责：已改善。`StreamerDetailView.jsx` 继续只负责路由、日期筛选、主播切换和加载状态；`HostDetailView.jsx` 只负责把汇总结果渲染成卡片和表格；行适配、异常排除后的汇总、直播天数/场数/时长和账号汇总集中到 `hostDetailModel.js`。
 - 幂等性：`hostDetailModel.js` 函数只根据传入 sheets 或 rows 返回新结果，不写 React state、不触发 API、不修改输入数组。
-- 低耦合高内聚：主播详情专属口径和格式化集中在 comparison model，页面只依赖命名良好的 `buildHostDetailRows`、`buildHostSummary`、`buildHostActivitySummary` 和 `buildHostAccountSummaries`。
-- 失败隔离：如果直播天数、时长、账号汇总或直播支付金额口径出错，`test/host-detail-model.test.js` 可以直接定位到模型层，不再需要从 JSX 里倒推公式。
+- 低耦合高内聚：主播详情专属口径和格式化集中在 comparison model，页面只依赖命名良好的 `buildHostDetailRows`、`buildHostSummary`、`buildHostActivitySummary` 和 `buildHostAccountSummaries`；行适配层明确区分直播净成交 `netRevenue` 和千川净成交 `qianchuanNetRevenue`。
+- 失败隔离：如果直播天数、时长、账号汇总、直播支付金额或直播净成交来源口径出错，`test/host-detail-model.test.js` 可以直接定位到模型层，不再需要从 JSX 里倒推公式。
 - 演进友好：后续要调整异常排除、大小号排序、活动统计或日期筛选口径时，可以先改模型和测试，再决定 UI 是否需要变化；未确认的新异常规则先不进入排除逻辑。
 - 可读性：`HostDetailView.jsx` 顶部删除一组业务 helper，组件更接近“取模型结果 -> 渲染 UI”。
-- 健壮性：新增测试覆盖未开播排除、直播日期去重、时长格式化、异常排除后重算 ROI/退款率/转化率、大小号排序、低消耗高 ROI 不再误判异常，以及 GMV 继续使用直播 `liveRevenue` 而不是千川支付金额。
+- 健壮性：新增测试覆盖未开播排除、直播日期去重、时长格式化、异常排除后重算 ROI/退款率/转化率、大小号排序、低消耗高 ROI 不再误判异常、GMV 继续使用直播 `liveRevenue` 而不是千川支付金额，以及缺直播净成交时不能用 `qianchuanNetRevenue` 补齐。
 - 性能：计算复杂度不变；拆分后仍在 `useMemo` 中按 rows 变化计算，没有新增网络或数据库 I/O。
 
 ### 直播数据页列表模型

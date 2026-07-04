@@ -178,3 +178,35 @@ test("主播详情行适配使用直播支付金额口径并按最近开播排�
   assert.equal(rows[0].timeRange, "10:00 - 12:00");
   assert.equal(rows[1].gmv, 100);
 });
+
+test("主播详情缺直播净成交不能用千川净成交补齐", async () => {
+  const { buildHostDetailRows, buildHostSummary } = await import(modelUrl);
+
+  const [row] = buildHostDetailRows([
+    {
+      id: "missing-live-net",
+      businessDate: "2026-06-30",
+      roomName: "吹风机直播间",
+      hostName: "曾广钰",
+      accountName: "大号",
+      startMinute: 600,
+      endMinute: 720,
+      status: "completed",
+      metrics: {
+        liveRevenue: { value: 200 },
+        qianchuanNetRevenue: { value: 180 },
+        dealPeople: { value: 4 },
+      },
+    },
+  ]);
+
+  assert.equal(row.gmv, 200);
+  assert.equal(row.netRevenue, null);
+  assert.equal(row.qianchuanNetRevenue, 180);
+  assert.equal(row.isAnomaly, true);
+  assert.ok(row.anomalyReasons.includes("缺净成交金额"));
+
+  const summary = buildHostSummary([row]);
+  assert.equal(summary.includedCount, 0);
+  assert.equal(summary.excludedCount, 1);
+});
