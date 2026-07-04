@@ -16,6 +16,7 @@ const {
   normalizeDate,
   recalculateDependents: recalculateDependentSheets,
   recalculateSheetMetrics,
+  resolveContinuationSetting,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
   sheetError,
@@ -408,25 +409,15 @@ function createLiveDataSheetService({
 
     async setContinuation(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const mode = String(input.mode || "");
-      if (!["auto", "manual_yes", "manual_no"].includes(mode)) {
-        throw sheetError("接播设置无效");
-      }
-      let predecessorSheetId = null;
-      if (mode === "manual_yes") {
-        predecessorSheetId = Number(input.predecessorSheetId);
-        if (!Number.isInteger(predecessorSheetId) || predecessorSheetId <= 0) {
-          throw sheetError("请选择前序数据单");
-        }
-      } else if (mode === "auto") {
-        const candidates = repository.listContinuationCandidates
-          ? await repository.listContinuationCandidates(
-              dateText(sheet.business_date)
-            )
-          : [];
-        predecessorSheetId =
-          findAutomaticPredecessor(sheet, candidates)?.id || null;
-      }
+      const { mode, predecessorSheetId } =
+        await resolveContinuationSetting({
+          sheet,
+          input,
+          listContinuationCandidates: async (businessDate) =>
+            repository.listContinuationCandidates
+              ? repository.listContinuationCandidates(businessDate)
+              : [],
+        });
       const updated = await repository.setContinuation(
         sheet.id,
         mode,

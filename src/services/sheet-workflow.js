@@ -294,6 +294,37 @@ function normalizeSheetContextInput(
   return context;
 }
 
+async function resolveContinuationSetting({
+  sheet,
+  input = {},
+  listContinuationCandidates = async () => [],
+}) {
+  const mode = String(input.mode || "");
+  if (!["auto", "manual_yes", "manual_no"].includes(mode)) {
+    throw sheetError("接播设置无效");
+  }
+  if (mode === "manual_yes") {
+    const predecessorSheetId = Number(input.predecessorSheetId);
+    if (!Number.isInteger(predecessorSheetId) || predecessorSheetId <= 0) {
+      throw sheetError("请选择前序数据单");
+    }
+    return { mode, predecessorSheetId };
+  }
+  if (mode === "manual_no") {
+    return { mode, predecessorSheetId: null };
+  }
+
+  const candidates =
+    (await listContinuationCandidates(
+      dateText(readField(sheet, "business_date"))
+    )) || [];
+  return {
+    mode,
+    predecessorSheetId:
+      findAutomaticPredecessor(sheet, candidates)?.id || null,
+  };
+}
+
 async function recalculateDependents({
   repository,
   predecessor,
@@ -387,6 +418,7 @@ module.exports = {
   readField,
   recalculateDependents,
   recalculateSheetMetrics,
+  resolveContinuationSetting,
   scheduleContextChanged,
   scheduleSnapshot,
   sheetError,

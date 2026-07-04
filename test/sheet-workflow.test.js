@@ -5,6 +5,7 @@ const {
   metricsForConfirmation,
   normalizeSheetContextInput,
   recalculateSheetMetrics,
+  resolveContinuationSetting,
   statusAfterCalculation,
 } = require("../src/services/sheet-workflow");
 
@@ -240,5 +241,96 @@ test("数据单上下文归一化拒绝缺少核心上下文和无效时段", ()
         {}
       ),
     /数据单时段无效/
+  );
+});
+
+test("接播设置自动模式按业务日期寻找前序数据单", async () => {
+  const sheet = {
+    id: 2,
+    business_date: "2026-06-30",
+    room_name: "水泵直播间",
+    account_name: "小号",
+    host_name: "当前主播",
+    start_minute: 720,
+    end_minute: 840,
+  };
+  const requestedDates = [];
+  const result = await resolveContinuationSetting({
+    sheet,
+    input: { mode: "auto" },
+    listContinuationCandidates: async (businessDate) => {
+      requestedDates.push(businessDate);
+      return [
+        {
+          id: 1,
+          business_date: "2026-06-30",
+          room_name: "水泵直播间",
+          account_name: "小号",
+          host_name: "前序主播",
+          start_minute: 600,
+          end_minute: 720,
+        },
+        {
+          id: 3,
+          business_date: "2026-06-30",
+          room_name: "吹风机直播间",
+          account_name: "小号",
+          host_name: "其他主播",
+          start_minute: 600,
+          end_minute: 720,
+        },
+      ];
+    },
+  });
+
+  assert.deepEqual(requestedDates, ["2026-06-30"]);
+  assert.deepEqual(result, { mode: "auto", predecessorSheetId: 1 });
+});
+
+test("接播设置手动模式校验前序数据单且不读取候选", async () => {
+  let candidateCalls = 0;
+  const result = await resolveContinuationSetting({
+    sheet: { id: 2, business_date: "2026-06-30" },
+    input: { mode: "manual_yes", predecessorSheetId: "8" },
+    listContinuationCandidates: async () => {
+      candidateCalls += 1;
+      return [];
+    },
+  });
+
+  assert.equal(candidateCalls, 0);
+  assert.deepEqual(result, { mode: "manual_yes", predecessorSheetId: 8 });
+
+  await assert.rejects(
+    () =>
+      resolveContinuationSetting({
+        sheet: { id: 2, business_date: "2026-06-30" },
+        input: { mode: "manual_yes", predecessorSheetId: "0" },
+      }),
+    /请选择前序数据单/
+  );
+});
+
+test("接播设置拒绝非法模式，手动否不绑定前序", async () => {
+  let candidateCalls = 0;
+  const result = await resolveContinuationSetting({
+    sheet: { id: 2, business_date: "2026-06-30" },
+    input: { mode: "manual_no" },
+    listContinuationCandidates: async () => {
+      candidateCalls += 1;
+      return [];
+    },
+  });
+
+  assert.equal(candidateCalls, 0);
+  assert.deepEqual(result, { mode: "manual_no", predecessorSheetId: null });
+
+  await assert.rejects(
+    () =>
+      resolveContinuationSetting({
+        sheet: { id: 2, business_date: "2026-06-30" },
+        input: { mode: "manual_maybe" },
+      }),
+    /接播设置无效/
   );
 });
