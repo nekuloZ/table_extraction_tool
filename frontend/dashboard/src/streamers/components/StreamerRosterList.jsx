@@ -1,0 +1,180 @@
+import { Link } from "react-router-dom";
+import { FileText, Pencil } from "lucide-react";
+import { streamerRoomNames } from "@/lib/streamers";
+import { streamerStatusLabel, streamerStatusTone } from "@/lib/streamer-status";
+import {
+  attentionReasons,
+  isArchivedStreamer,
+  roomSummary,
+  streamerStage,
+} from "@/streamers/lib/roster";
+import {
+  AttentionBadges,
+  RosterStatePill,
+  StatusBadge,
+} from "@/streamers/components/StreamerStatusBadges";
+
+export function StreamerRosterCard({ streamer, rooms, onEdit }) {
+  const reasons = attentionReasons(streamer);
+
+  return (
+    <article className="rounded-xl border border-ed-border bg-white p-3 shadow-sm transition hover:border-ed-primary/30">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <strong className="truncate text-base text-ed-ink" title={streamer.name}>
+              {streamer.name}
+            </strong>
+            <StatusBadge streamer={streamer} />
+          </span>
+          {streamer.notes ? (
+            <span className="mt-1 line-clamp-2 block text-xs text-ed-ink-soft" title={streamer.notes}>
+              {streamer.notes}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+        <div className="rounded-lg bg-ed-surface px-2.5 py-2">
+          <div className="text-[11px] leading-4 text-ed-muted">可排班直播间</div>
+          <div
+            className="mt-0.5 truncate font-medium text-ed-ink"
+            title={streamerRoomNames(streamer).join("、") || "全部直播间"}
+          >
+            {roomSummary(streamer, rooms)}
+          </div>
+        </div>
+        <div className="rounded-lg bg-ed-surface px-2.5 py-2">
+          <div className="text-[11px] leading-4 text-ed-muted">录用状态</div>
+          <div className="mt-1">
+            <RosterStatePill streamer={streamer} />
+          </div>
+        </div>
+        <div className="sm:col-span-2">
+          <AttentionBadges reasons={reasons} />
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ed-border pt-2">
+        <div className="flex flex-wrap gap-1">
+          <Link
+            to={`/streamers/${encodeURIComponent(streamer.name)}`}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm font-medium text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
+          >
+            <FileText className="h-4 w-4" />
+            详情
+          </Link>
+          <button
+            type="button"
+            onClick={() => onEdit(streamer)}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm font-medium text-ed-primary transition hover:bg-ed-primary/10"
+          >
+            <Pencil className="h-4 w-4" />
+            编辑
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function StreamersTable({ streamers, rooms, onEdit }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-ed-border bg-white shadow-sm">
+      <div className="overflow-x-auto">
+        <table className="min-w-[780px] w-full text-left text-sm">
+          <thead className="bg-ed-surface-soft text-xs text-ed-muted">
+            <tr>
+              <th className="px-3 py-2 font-medium">主播</th>
+              <th className="w-32 px-3 py-2 font-medium">合作阶段</th>
+              <th className="w-44 px-3 py-2 font-medium">可排班直播间</th>
+              <th className="w-36 whitespace-nowrap px-3 py-2 font-medium">
+                录用状态
+              </th>
+              <th className="w-40 px-3 py-2 font-medium">需处理</th>
+              <th className="w-24 px-3 py-2 font-medium">操作</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ed-border">
+            {streamers.map((streamer) => (
+              <StreamerTableRow
+                key={streamer.id}
+                streamer={streamer}
+                rooms={rooms}
+                onEdit={onEdit}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function StreamerTableRow({ streamer, rooms, onEdit }) {
+  const savedStatus = streamerStage(streamer);
+  const reasons = attentionReasons(streamer);
+
+  return (
+    <tr className="bg-white hover:bg-ed-surface">
+      <td className="px-3 py-2 align-top">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <strong className="text-ed-ink" title={streamer.name}>
+            {streamer.name}
+          </strong>
+          {isArchivedStreamer(streamer) ? (
+            <span className="rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs font-medium text-ed-muted">
+              已归档
+            </span>
+          ) : null}
+        </div>
+        {streamer.notes ? (
+          <div className="mt-1 max-w-[18rem] truncate text-xs text-ed-muted" title={streamer.notes}>
+            {streamer.notes}
+          </div>
+        ) : null}
+      </td>
+      <td className="px-3 py-2 align-top">
+        <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${streamerStatusTone(savedStatus)}`}>
+          {streamerStatusLabel(savedStatus)}
+        </span>
+      </td>
+      <td
+        className="px-3 py-2 align-top font-medium text-ed-ink"
+        title={streamerRoomNames(streamer).join("、") || "全部直播间"}
+      >
+        {roomSummary(streamer, rooms)}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 align-top">
+        <RosterStatePill streamer={streamer} />
+      </td>
+      <td className="px-3 py-2 align-top">
+        <AttentionBadges reasons={reasons} compact />
+      </td>
+      <td className="px-3 py-2 align-top">
+        <div className="flex flex-nowrap gap-1.5 whitespace-nowrap">
+          <Link
+            to={`/streamers/${encodeURIComponent(streamer.name)}`}
+            title="查看详情"
+            aria-label={`查看${streamer.name}详情`}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
+          >
+            <FileText className="h-4 w-4" />
+            <span className="sr-only">详情</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => onEdit(streamer)}
+            title="编辑档案"
+            aria-label={`编辑${streamer.name}档案`}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ed-primary transition hover:bg-ed-primary/10"
+          >
+            <Pencil className="h-4 w-4" />
+            <span className="sr-only">编辑</span>
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}

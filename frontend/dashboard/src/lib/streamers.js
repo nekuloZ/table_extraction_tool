@@ -1,4 +1,4 @@
-import { isAbandonedStreamer } from "@/lib/streamer-status";
+import { isAbandonedStreamer } from "./streamer-status.js";
 
 export function streamerRoomNames(streamer) {
   if (!Array.isArray(streamer?.roomNames)) return [];

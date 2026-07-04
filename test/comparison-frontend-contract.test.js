@@ -223,8 +223,17 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "dataLoaders.js"),
     "utf8"
   );
-  const streamersSource = fs.readFileSync(
-    path.join(__dirname, "..", "frontend", "dashboard", "src", "views", "StreamersView.jsx"),
+  const streamersRosterSource = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "frontend",
+      "dashboard",
+      "src",
+      "streamers",
+      "components",
+      "StreamerRosterList.jsx"
+    ),
     "utf8"
   );
   const streamerDetailSource = fs.readFileSync(
@@ -291,7 +300,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(apiSource, /endDate/);
   assert.match(dataLoaderSource, /loadHostDetailData/);
   assert.match(dataLoaderSource, /resolveDateRange\(params\)/);
-  assert.match(streamersSource, /\/streamers\/\$\{encodeURIComponent\(streamer\.name\)\}/);
+  assert.match(streamersRosterSource, /\/streamers\/\$\{encodeURIComponent\(streamer\.name\)\}/);
   assert.match(streamerDetailSource, /loadHostDetailData/);
   assert.match(streamerDetailSource, /DateRangeFilter/);
   assert.match(streamerDetailSource, /buildDateRangeParams/);

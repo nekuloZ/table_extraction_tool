@@ -27,6 +27,8 @@ tags:
 - 新增 `frontend/dashboard/src/schedule/lib/keyboard-shortcuts.js` 与 `useScheduleKeyboardShortcuts.js`，把排班全局快捷键规则从页面组件中拆出。
 - 新增 `frontend/dashboard/src/schedule/lib/timeline-interactions.js`，把时间轴拖拽、resize、创建和框选预览计算从 `TimelineGrid.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/schedule/lib/timeline-rendering.js`，把时间轴展示段、粘贴预览段和 guide label 组装从 `TimelineGrid.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/streamers/lib/roster.js`，把主播花名册统计、筛选、排序、归档状态和房间归一化从 `StreamersView.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/streamers/components/*` 与 `useStreamerDraft.js`，把主播管理的新增表单、花名册卡片、表格、编辑抽屉、状态徽章和控件从页面中拆出。
 
 验证证据：
 
@@ -38,8 +40,10 @@ tags:
 - `node --test test/schedule-keyboard.test.js test/schedule-frontend-contract.test.js`：19/19 通过。
 - `node --test test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：38/38 通过。
 - `node --test test/schedule-timeline-rendering.test.js test/schedule-timeline-interactions.test.js test/schedule-timeline.test.js test/schedule-frontend-contract.test.js`：43/43 通过。
+- `node --test test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：8/8 通过。
+- `node --test test/comparison-frontend-contract.test.js test/streamer-roster.test.js test/streamers-frontend-contract.test.js`：26/26 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：247/247 通过。
+- `npm test`：250/250 通过。
 
 ## 模块审查记录
 
@@ -204,20 +208,65 @@ tags:
 - 健壮性：新增测试覆盖 resize 优先覆盖 drag、阻塞粘贴提示段、跨日 display 映射、当前时间提示和 guide 文案格式。
 - 性能：本次不改变计算复杂度；helper 仍按已有 segments 和 preview plan 一次性计算。
 
+### 主播管理花名册规则
+
+涉及文件：
+
+- `frontend/dashboard/src/views/StreamersView.jsx`
+- `frontend/dashboard/src/streamers/lib/roster.js`
+- `frontend/dashboard/src/lib/streamers.js`
+- `test/streamer-roster.test.js`
+- `test/streamers-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`StreamersView.jsx` 不再直接定义录用/归档判断、注意事项、筛选排序、房间摘要和编辑草稿房间归一化规则。
+- 幂等性：`roster.js` 只根据传入 streamers、rooms 和筛选条件返回新结果；新增测试锁住筛选排序不修改原数组。
+- 低耦合高内聚：主播花名册的数据口径集中到 `streamers/lib/roster.js`，页面只负责加载、提交和 UI 组合。
+- 失败隔离：状态计数、筛选、搜索、直播间摘要和房间归一化可以独立失败并通过单测定位，不会和抽屉渲染或 API 请求混在一起。
+- 演进友好：后续如果调整“需处理”规则、录用池口径或默认直播间含义，只需要先改 roster helper 和测试。
+- 可读性：页面顶部移除一组业务 helper，`sortedStreamers` 和统计卡变为显式调用命名良好的纯函数。
+- 健壮性：新增测试覆盖录用/正式/试播/归档统计、默认录用池筛选、需处理筛选、阶段筛选、搜索过滤、房间摘要和无效房间过滤。
+- 性能：筛选排序复杂度不变；统计计算被包进 `useMemo`，避免无关渲染中重复扫描列表。
+
+### 主播管理 UI 组件边界
+
+涉及文件：
+
+- `frontend/dashboard/src/views/StreamersView.jsx`
+- `frontend/dashboard/src/streamers/components/StreamerControls.jsx`
+- `frontend/dashboard/src/streamers/components/StreamerCreateForm.jsx`
+- `frontend/dashboard/src/streamers/components/StreamerRosterList.jsx`
+- `frontend/dashboard/src/streamers/components/StreamerEditDrawer.jsx`
+- `frontend/dashboard/src/streamers/components/StreamerStatusBadges.jsx`
+- `frontend/dashboard/src/streamers/hooks/useStreamerDraft.js`
+- `test/streamers-frontend-contract.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`StreamersView.jsx` 只保留 API 加载、创建/更新/删除提交、筛选状态和页面编排；新增表单、列表卡、表格、编辑抽屉、状态徽章和基础控件都移入组件目录。
+- 幂等性：编辑草稿状态集中到 `useStreamerDraft`，重置和房间切换只作用于本地草稿，不会隐式写入服务端。
+- 低耦合高内聚：列表展示组件只依赖 streamer、rooms 和 onEdit；编辑抽屉只依赖 streamer、rooms、onUpdate、onDelete；页面不再知道表格行和徽章细节。
+- 失败隔离：新增、编辑、列表展示和筛选控件分别在独立文件中，后续其中一个组件的渲染或交互调整不会牵动整页。
+- 演进友好：后续要改花名册卡片、表格列或编辑抽屉，可在对应组件中小步演进；契约测试也改为检查页面引用组件、组件承载 UI。
+- 可读性：页面从近千行级 UI 细节收缩为页面状态和主流程，组件名称直接表达用途。
+- 健壮性：契约测试覆盖组件拆分后的入口、状态徽章、编辑抽屉、花名册/表格视图和移除批量操作约束。
+- 性能：组件拆分不改变渲染复杂度；列表仍按当前筛选结果渲染，未新增全局监听或额外请求。
+
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. `frontend/dashboard/src/views/StreamersView.jsx`：主播管理页面仍偏大，需检查筛选、编辑抽屉、花名册/表格视图是否可进一步分层。
-2. `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`：继续检查指针事件监听注册/清理是否能抽成 hook。
-3. `src/db/migrations.js` 与 repositories：迁移文件增长较快，需检查 schema 演进、索引策略和仓库职责边界。
+1. `frontend/dashboard/src/schedule/components/TimelineGrid.jsx`：继续检查指针事件监听注册/清理是否能抽成 hook。
+2. `src/db/migrations.js` 与 repositories：迁移文件增长较快，需检查 schema 演进、索引策略和仓库职责边界。
+3. `frontend/dashboard/src/views/StreamerDetailView.jsx`：主播详情页承担汇总、筛选和表格展示，需检查数据口径与展示边界。
 4. 整体复盘：检查服务层、仓库层、前端页面层的边界是否稳定，整理后续重构路线。
 
 ## 下一步
 
-继续从 `frontend/dashboard/src/views/StreamersView.jsx` 开始，检查主播管理剩余页面职责：
+继续从 `frontend/dashboard/src/schedule/components/TimelineGrid.jsx` 开始，检查排班时间轴剩余 UI 状态编排：
 
-- 筛选、编辑抽屉、花名册和表格视图是否能拆成更小的组件。
-- 录用/归档/合作阶段状态是否有单一数据口径。
-- 批量操作先删除后，是否还残留无效 UI 状态。
+- 指针事件监听注册/清理是否能抽成 hook。
+- 当前 `interactionRef`、`selectedIdsRef`、各类 preview state 是否能分层。
+- 时间轴 JSX 是否还有可拆的纯展示片段。
 - 现有前端契约测试是否覆盖关键工作流。
