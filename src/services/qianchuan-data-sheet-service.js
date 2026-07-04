@@ -8,73 +8,37 @@ const {
   QIANCHUAN_METRIC_DEFINITIONS,
 } = require("../domain/qianchuan-metric-definitions");
 const {
-  absoluteMinute,
-  applySheetRecognition,
-  confirmSheetWithMetrics,
+  applySheetConfirmation,
+  applySheetContextUpdate,
+  applySheetContinuationSetting,
+  applySheetRecognitionUpdate,
   dateText,
-  findAutomaticPredecessor,
+  deleteUnsnapshottedOrphanSheets,
   isScheduleContextOverridden,
-  normalizeSheetContextInput,
   normalizeDate,
+  readField,
   recalculateDependents: recalculateDependentSheets,
   recalculateSheetMetrics,
-  resolveContinuationSetting,
+  runSheetProcessing,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
+  serializeSheetBase,
   sheetError,
+  sortSheetsByStartAndRoom,
+  syncAutomaticContinuationLinks,
 } = require("./sheet-workflow");
 
 function serializeSheet(row) {
+  const liveDataSheetId = readField(row, "live_data_sheet_id");
   return {
-    id: Number(row.id),
-    scheduleEntryId:
-      row.schedule_entry_id === null || row.scheduleEntryId === null
-        ? null
-        : Number(row.schedule_entry_id ?? row.scheduleEntryId),
+    ...serializeSheetBase(row),
     liveDataSheetId:
-      row.live_data_sheet_id === null || row.liveDataSheetId === null
+      liveDataSheetId === null ||
+      liveDataSheetId === undefined
         ? null
-        : Number(row.live_data_sheet_id ?? row.liveDataSheetId),
-    businessDate: dateText(row.business_date || row.businessDate),
-    roomName: String(row.room_name || row.roomName || ""),
-    hostName: String(row.host_name || row.hostName || ""),
-    accountName: String(row.account_name || row.accountName || ""),
-    operatorName: String(row.operator_name || row.operatorName || ""),
-    startMinute: Number(row.start_minute ?? row.startMinute),
-    endMinute: Number(row.end_minute ?? row.endMinute),
-    status: String(row.status || "pending"),
-    predecessorSheetId:
-      row.predecessor_sheet_id === null ||
-      row.predecessor_sheet_id === undefined
-        ? null
-        : Number(row.predecessor_sheet_id),
-    continuationMode: String(
-      row.continuation_mode || row.continuationMode || "auto"
-    ),
-    currentSnapshotId:
-      row.current_snapshot_id === null ||
-      row.current_snapshot_id === undefined
-        ? null
-        : Number(row.current_snapshot_id),
-    rawMetrics: row.raw_metrics || row.rawMetrics || {},
-    normalizedMetrics:
-      row.normalized_metrics || row.normalizedMetrics || {},
-    finalMetrics: row.final_metrics || row.finalMetrics || {},
-    manualOverrides: row.manual_overrides || row.manualOverrides || {},
-    calculationWarnings: Array.isArray(
-      row.calculation_warnings || row.calculationWarnings
-    )
-      ? row.calculation_warnings || row.calculationWarnings
-      : [],
-    upstreamChanged: Boolean(
-      row.upstream_changed ?? row.upstreamChanged
-    ),
-    errorMessage: row.error_message || row.errorMessage || null,
-    contextOverridden: Boolean(
-      row.context_overridden ?? row.contextOverridden
-    ),
-    notes: row.notes || "",
-    confirmedAt: row.confirmed_at || row.confirmedAt || null,
+        : Number(liveDataSheetId),
+    errorMessage: readField(row, "error_message") || null,
+    confirmedAt: readField(row, "confirmed_at") || null,
   };
 }
 
@@ -131,7 +95,7 @@ function createQianchuanDataSheetService({
   }
 
   async function applyRawMetrics(sheet, { rawMetrics, snapshotId }) {
-    const updated = await applySheetRecognition({
+    const updated = await applySheetRecognitionUpdate({
       repository,
       sheet,
       sourceMetrics: rawMetrics,
@@ -146,8 +110,8 @@ function createQianchuanDataSheetService({
         raw_metrics: rawMetrics,
         normalized_metrics: calculation.metrics,
       }),
+      recalculateDependents,
     });
-    await recalculateDependents(updated);
     return serializeSheet(updated);
   }
 
@@ -168,21 +132,11 @@ function createQianchuanDataSheetService({
       );
       const existingRows = await repository.listByBusinessDate(businessDate);
 
-      // 清理排班已删除且没有上传过截图的孤儿数据单
-      for (const row of existingRows) {
-        const scheduleEntryId =
-          row.schedule_entry_id === null || row.scheduleEntryId === null
-            ? null
-            : Number(row.schedule_entry_id ?? row.scheduleEntryId);
-        const snapshotId = row.current_snapshot_id ?? row.currentSnapshotId;
-        const hasSnapshot = snapshotId !== null && snapshotId !== undefined;
-        if (
-          !hasSnapshot &&
-          (scheduleEntryId === null || !scheduleIds.has(scheduleEntryId))
-        ) {
-          await repository.deleteSheet(row.id);
-        }
-      }
+      await deleteUnsnapshottedOrphanSheets({
+        repository,
+        existingRows,
+        scheduleIds,
+      });
 
       const liveSheets = liveDataSheetRepository
         ? await liveDataSheetRepository.listByBusinessDate(businessDate)
@@ -226,46 +180,25 @@ function createQianchuanDataSheetService({
       const candidates = repository.listContinuationCandidates
         ? await repository.listContinuationCandidates(businessDate)
         : dayRows;
-      for (const row of dayRows) {
-        const mode = String(row.continuation_mode || "auto");
-        if (mode !== "auto") continue;
-        const previousPredecessorId =
-          row.predecessor_sheet_id ?? row.predecessorSheetId ?? null;
-        const predecessor = findAutomaticPredecessor(row, candidates);
-        const updated = await repository.updateContinuation(
-          row.id,
-          predecessor?.id || null
-        );
-        const newPredecessorId =
-          updated?.predecessor_sheet_id ??
-          updated?.predecessorSheetId ??
-          predecessor?.id ??
-          null;
-        const hasRawMetrics = Object.keys(
-          row.raw_metrics || row.rawMetrics || {}
-        ).length > 0;
-        if (
-          hasRawMetrics &&
-          Number(previousPredecessorId || 0) !== Number(newPredecessorId || 0)
-        ) {
+      await syncAutomaticContinuationLinks({
+        repository,
+        rows: dayRows,
+        candidates,
+        onChanged: async ({ row }) => {
+          const hasRawMetrics = Object.keys(
+            row.raw_metrics || row.rawMetrics || {}
+          ).length > 0;
+          if (!hasRawMetrics) return;
           const latest = await repository.getSheet(row.id);
           const recalculated = await recalculateSheet(latest, {
             preserveCompletion: latest.status === "completed",
           });
           await recalculateDependents(recalculated);
-        }
-      }
+        },
+      });
 
       const sheets = await repository.listByBusinessDate(businessDate);
-      sheets.sort(
-        (left, right) =>
-          absoluteMinute(left, "start_minute") -
-            absoluteMinute(right, "start_minute") ||
-          String(left.room_name).localeCompare(
-            String(right.room_name),
-            "zh-CN"
-          )
-      );
+      sortSheetsByStartAndRoom(sheets);
       return {
         businessDate,
         sheets: sheets.map(serializeSheet),
@@ -276,82 +209,79 @@ function createQianchuanDataSheetService({
     async upload(id, { file, sourceIp }) {
       if (!snapshotService) throw sheetError("截图识别服务不可用", 503);
       const sheet = await getRequiredSheet(id);
-      await repository.markProcessing(sheet.id);
-      try {
-        const result = await snapshotService.uploadSnapshot({
-          file,
-          sourceIp,
-          businessDate: dateText(
-            sheet.business_date || sheet.businessDate
-          ),
-          qianchuanDataSheetId: Number(sheet.id),
-          compare: false,
-          definitions: QIANCHUAN_METRIC_DEFINITIONS,
-        });
-        return applyRawMetrics(sheet, {
-          rawMetrics: result.snapshot.metrics || {},
-          snapshotId: result.snapshot.id,
-        });
-      } catch (error) {
-        await repository.markFailed(sheet.id, error.message);
-        throw error;
-      }
+      return runSheetProcessing({
+        repository,
+        sheet,
+        action: async () => {
+          const result = await snapshotService.uploadSnapshot({
+            file,
+            sourceIp,
+            businessDate: dateText(
+              sheet.business_date || sheet.businessDate
+            ),
+            qianchuanDataSheetId: Number(sheet.id),
+            compare: false,
+            definitions: QIANCHUAN_METRIC_DEFINITIONS,
+          });
+          return applyRawMetrics(sheet, {
+            rawMetrics: result.snapshot.metrics || {},
+            snapshotId: result.snapshot.id,
+          });
+        },
+      });
     },
 
     async importMetrics(id, { metrics = {} } = {}) {
       const sheet = await getRequiredSheet(id);
-      await repository.markProcessing(sheet.id);
-      try {
-        return applyRawMetrics(sheet, {
-          rawMetrics: metrics,
-          snapshotId: null,
-        });
-      } catch (error) {
-        await repository.markFailed(sheet.id, error.message);
-        throw error;
-      }
+      return runSheetProcessing({
+        repository,
+        sheet,
+        action: async () =>
+          applyRawMetrics(sheet, {
+            rawMetrics: metrics,
+            snapshotId: null,
+          }),
+      });
     },
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const updated = await confirmSheetWithMetrics({
+      const updated = await applySheetConfirmation({
         repository,
         sheet,
         input,
         metricsField: "normalized_metrics",
         buildFinalMetrics: ({ metrics, manualOverrides }) =>
           buildFinalMetrics(metrics, manualOverrides),
+        recalculateDependents,
       });
-      await recalculateDependents(updated);
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async updateContext(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const context = normalizeSheetContextInput(sheet, input);
-      const updated = await repository.updateContext(sheet.id, context);
-      await recalculateDependents(updated);
+      const updated = await applySheetContextUpdate({
+        repository,
+        sheet,
+        input,
+        recalculateDependents,
+      });
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async setContinuation(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const { mode, predecessorSheetId } =
-        await resolveContinuationSetting({
-          sheet,
-          input,
-          listContinuationCandidates: async (businessDate) =>
-            repository.listContinuationCandidates
-              ? repository.listContinuationCandidates(businessDate)
-              : [],
-        });
-      const updated = await repository.setContinuation(
-        sheet.id,
-        mode,
-        predecessorSheetId
-      );
-      const recalculated = await recalculateSheet(updated);
-      await recalculateDependents(recalculated);
+      await applySheetContinuationSetting({
+        repository,
+        sheet,
+        input,
+        listContinuationCandidates: async (businessDate) =>
+          repository.listContinuationCandidates
+            ? repository.listContinuationCandidates(businessDate)
+            : [],
+        recalculateSheet,
+        recalculateDependents,
+      });
       return serializeSheet(await getRequiredSheet(sheet.id));
     },
   };

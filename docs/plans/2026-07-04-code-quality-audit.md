@@ -9,11 +9,18 @@ tags:
 
 # 代码质量分模块审查
 
-目标：按模块分别检查，再做整体架构复盘。检查维度包括单一职责、幂等性、低耦合高内聚、失败隔离、演进友好、可读性、可维护性、健壮性和资源效率。
+MVP 目标：按模块分别检查，优先把关键规则拆到可单测、可替换的位置，让代码分工明确、主流程清爽。检查维度仍参考单一职责、幂等性、低耦合高内聚、失败隔离、演进友好、可读性、可维护性、健壮性和资源效率，但不追求一次性补齐所有防御性代码。
 
 ## 当前结论
 
-本轮先处理体量和风险较高的素材数据、排班服务和排班仓库。`QianchuanMaterialsView.jsx` 原来同时负责页面状态、接口请求、渲染、素材聚合、趋势分桶、明细分桶和格式化。`qianchuan-material-service.js` 同时承载入库编排和素材分析口径。`schedule-service.js` 与 `schedule-repository.js` 则分别存在飞书分享构造、时间格式化和事务样板重复的问题。
+素材模块已经完成第一轮核心解耦，先冻结，不继续做防御性扩展。当前优先级切到直播数据单和千川数据单：先把上传、确认、状态流转、接播扣减、OCR 修正、字段口径这些高频规则从服务主流程里拆清楚，做到关键规则可单测、可替换，页面和 service 不再各自理解一套口径。
+
+本轮目标边界：
+
+- 做：关键规则下沉到 `domain` / `lib` / `model`，服务层保留编排，repository 保留 SQL，补最小必要测试。
+- 做：消除直播数据单和千川数据单之间已经出现的重复口径与状态判断。
+- 不做：大规模重写、复杂状态机、完整失败重试框架、过度防御性校验。
+- 不做：继续扩展素材模块防重、飞书发送记录或插件采集防御策略，除非它们阻塞数据单 MVP。
 
 已完成的调整：
 
@@ -44,7 +51,15 @@ tags:
 - 新增 `frontend/dashboard/src/live-data/lib/sheets.js`，把直播数据页的当天进度、房间 tabs、列表筛选、默认选中和接播候选规则从页面、列表组件和 hook 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/metricEditorModel.js`，把直播数据单指标草稿、接播扣减核对链和来源标签从 `MetricEditor.jsx` 中拆出。
 - 新增 `frontend/dashboard/src/live-data/lib/sheetDetailModel.js`，把直播数据单详情的状态判断、前序匹配、时长展示和反馈消息从 `SheetDetail.jsx` 中拆出。
+- 新增 `frontend/dashboard/src/qianchuan-data/lib/sheetDetailModel.js`，把千川数据单详情的状态判断、确认动作、指标分组和反馈消息从 `SheetDetail.jsx` 中拆出。
 - 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存、重算、确认保存、确认前校验、状态流转、实际信息调整校验和接播设置解析收敛到共享生命周期 helper。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的无截图孤儿单清理、自动接播前序链接和按开播时间排序收敛到日同步 helper。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的 API 基础序列化字段收敛到 `serializeSheetBase`，两个业务服务只补各自差异字段。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单上传/导入共用的 `markProcessing -> action -> markFailed` 生命周期收敛到 `runSheetProcessing`。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的识别保存和下游刷新收敛到 `applySheetRecognitionUpdate`。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的接播设置保存、当前重算和下游刷新收敛到 `applySheetContinuationSetting`。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的实际信息保存、上下文归一化和下游刷新收敛到 `applySheetContextUpdate`。
+- 扩展 `src/services/sheet-workflow.js`，把直播数据单与千川数据单共用的确认保存和下游刷新收敛到 `applySheetConfirmation`。
 - 新增 `src/domain/continuation-metrics.js`，把直播数据单和千川数据单共用的累计指标接播扣减、自动倒退保护和负数 warning 规则收敛到领域层纯函数。
 - 新增 `src/services/comparison/qianchuan-operator-metrics.js`，把千川运营模板的分组聚合、趋势汇总、summary 和派生指标口径从解释服务中拆出。
 - 新增 `src/db/migration-groups.js`，并把 `src/db/migrations.js` 按 snapshots、schedule、live_data、qianchuan_data、qianchuan_materials、capture 分组后展平执行。
@@ -85,10 +100,12 @@ tags:
 - `node --test test/sheet-detail-model.test.js test/frontend-contract.test.js`：13/13 通过。
 - `node --test test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：38/38 通过。
 - `node --test test/live-data-sheet-metrics.test.js test/qianchuan-sheet-metrics.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：37/37 通过。
+- `node --test test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js test/live-data-sheet-metrics.test.js test/qianchuan-sheet-metrics.test.js`：57/57 通过。
+- `node --test test/qianchuan-sheet-detail-model.test.js test/sheet-detail-model.test.js test/frontend-contract.test.js test/sheet-workflow.test.js test/live-data-sheet-service.test.js test/qianchuan-data-sheet-service.test.js`：65/65 通过。
 - `node --test test/qianchuan-operator-metrics.test.js test/live-comparison-interpret.test.js test/host-detail-model.test.js test/comparison-frontend-contract.test.js`：50/50 通过。
 - `node --test test/migration-groups.test.js test/db-shape.test.js test/migrate.test.js`：8/8 通过。
 - `npm run build:dashboard`：通过。
-- `npm test`：315/315 通过。
+- `npm test`：329/329 通过。
 
 ## 模块审查记录
 
@@ -557,14 +574,14 @@ tags:
 
 审查结果：
 
-- 单一职责：已改善。两个业务服务继续保留各自上传入口、字段口径和 repository 编排；识别保存、重算保存、确认保存、确认前指标校验、计算后状态映射、实际信息调整输入归一和接播设置解析收敛到 `sheet-workflow.js`；累计指标接播扣减规则收敛到 `continuation-metrics.js`。
-- 幂等性：重算 helper 在没有源指标时直接返回原 sheet，不写 repository；上下文归一 helper 只返回待保存对象，不写库、不触发下游重算；接播设置解析只读取候选并返回 `{ mode, predecessorSheetId }`；确认 helper 只基于当前 sheet 和输入生成一次确认保存参数，重复调用同一输入结果一致。
-- 低耦合高内聚：直播侧通过 `normalized_metrics -> calculated_metrics` 配置表达 OCR 扣减链，千川侧通过 `raw_metrics -> normalized_metrics` 配置表达累计扣减链；二者共享生命周期壳、确认保存形状、实际信息校验、接播设置解析和累计扣减规则，但不共享业务字段定义和派生公式。
-- 失败隔离：`waiting_predecessor`、`needs_review`、`completed` 的状态判定统一到 `statusAfterCalculation`；直播间、主播、账号必填和跨日时段边界统一到 `normalizeSheetContextInput`；接播模式和手动前序校验统一到 `resolveContinuationSetting`；自动接播累计倒退保护和强制接播负数 warning 统一到 `applyContinuationDelta`，避免直播和千川以后各自改出不一致状态。
+- 单一职责：已改善。两个业务服务继续保留各自上传入口、字段口径和 repository 编排；识别保存与下游刷新、重算保存、确认保存与下游刷新、确认前指标校验、计算后状态映射、上传/导入处理状态、实际信息调整输入归一与保存刷新、接播设置解析与保存重算、无截图孤儿单清理、自动接播前序链接、日列表排序和 API 基础序列化字段收敛到 `sheet-workflow.js`；累计指标接播扣减规则收敛到 `continuation-metrics.js`。
+- 幂等性：重算 helper 在没有源指标时直接返回原 sheet，不写 repository；上下文归一 helper 只返回待保存对象；上下文保存 helper 只执行一次 `updateContext` 和一次下游刷新；接播设置解析只读取候选并返回 `{ mode, predecessorSheetId }`；日同步 helper 只按当前排班集合清理无截图孤儿单，并只对自动接播数据单更新前序链接；处理状态 helper 只包裹一次既有上传/导入动作，成功不额外写失败状态，失败沿用既有 `markFailed` 后抛错语义；确认 helper 只基于当前 sheet 和输入生成一次确认保存参数，重复调用同一输入结果一致。
+- 低耦合高内聚：直播侧通过 `normalized_metrics -> calculated_metrics` 配置表达 OCR 扣减链，千川侧通过 `raw_metrics -> normalized_metrics` 配置表达累计扣减链；二者共享生命周期壳、识别保存后的下游刷新、确认保存形状与下游刷新、实际信息校验与保存刷新、接播设置解析与保存重算、基础序列化字段和累计扣减规则，但不共享业务字段定义、专属响应字段和派生公式。
+- 失败隔离：`waiting_predecessor`、`needs_review`、`completed` 的状态判定统一到 `statusAfterCalculation`；直播间、主播、账号必填和跨日时段边界统一到 `normalizeSheetContextInput`；接播模式和手动前序校验统一到 `resolveContinuationSetting`；自动接播累计倒退保护和强制接播负数 warning 统一到 `applyContinuationDelta`；日同步里的删除孤儿单、更新自动前序和排序也有单独测试，避免直播和千川以后各自改出不一致状态。
 - 演进友好：后续新增数据单类型、调整接播状态、确认保存参数、实际信息字段或累计扣减保护策略，只需要复用同一组 workflow/domain helper，并传入自己的指标字段、公式、最终指标构造函数、候选读取函数和可选字段。
-- 可读性：两个 service 删除重复的 `calculateSheetResult -> saveRecognition/saveRecalculation -> status` 样板、`confirm` 手工合并覆盖样板、`updateContext` 字段/时段校验样板和 `setContinuation` 模式校验样板；两个指标模块删除重复的累计指标倒退扫描和扣减循环。
-- 健壮性：新增测试覆盖空指标不写库、保留完成态重算最终指标、前序未完成时识别结果进入 `waiting_predecessor`、确认前统一拒绝等待前序和空指标、确认时合并人工修正并保存最终指标、实际信息调整必填字段、跨日时段、直播数据单商品字段、自动接播按业务日期读取候选、手动接播校验前序、手动否不读取候选、非法模式、自动接播累计倒退不扣减，以及手动强制接播负数 warning。
-- 性能：本次不新增数据库查询；仍沿用原有前序 sheet 查询和下游重算路径，只减少重复分支。
+- 可读性：两个 service 删除重复的 `calculateSheetResult -> saveRecognition/saveRecalculation -> status` 样板、`confirm` 手工合并覆盖样板、`updateContext` 字段/时段校验样板、`setContinuation` 模式校验与保存重算样板、`serializeSheet` 基础字段样板、上传/导入 `markProcessing`/`markFailed` 样板，以及 `ensureDay` 里的孤儿单清理、自动接播链接和排序样板；两个指标模块删除重复的累计指标倒退扫描和扣减循环。
+- 健壮性：新增测试覆盖空指标不写库、保留完成态重算最终指标、前序未完成时识别结果进入 `waiting_predecessor`、识别保存后刷新下游、确认前统一拒绝等待前序和空指标、确认时合并人工修正并保存最终指标、确认保存后刷新下游、基础序列化契约字段、上传/导入处理状态成功和失败路径、实际信息调整必填字段、跨日时段、直播数据单商品字段、实际信息保存后刷新下游、自动接播按业务日期读取候选、手动接播校验前序、手动否不读取候选、非法模式、接播设置保存后重算并刷新下游、无截图孤儿单清理、日同步自动前序更新、日列表排序、自动接播累计倒退不扣减，以及手动强制接播负数 warning。
+- 性能：本次不新增数据库查询；仍沿用原有前序 sheet 查询和下游重算路径，只把重复循环收敛到共享 helper。
 
 ### 直播数据单指标编辑模型
 
@@ -605,6 +622,25 @@ tags:
 - 可读性：`SheetDetail.jsx` 删除多处内联状态数组、`Object.keys(sheet.calculatedMetrics)` 判断和重复错误兜底，组件更接近“状态模型 -> 渲染与动作”。
 - 健壮性：新增测试覆盖可编辑/可确认状态、锁定状态、底部文案、时长格式化、前序匹配、计算警告过滤和错误反馈兜底。
 - 性能：状态计算仍按 sheets 线性查找前序；详情页只处理当前选中场次，未新增网络、数据库 I/O 或全局监听。
+
+### 千川数据单详情状态模型
+
+涉及文件：
+
+- `frontend/dashboard/src/qianchuan-data/components/SheetDetail.jsx`
+- `frontend/dashboard/src/qianchuan-data/lib/sheetDetailModel.js`
+- `test/qianchuan-sheet-detail-model.test.js`
+
+审查结果：
+
+- 单一职责：已改善。`SheetDetail.jsx` 继续负责截图上传、指标编辑、确认按钮和异步动作；状态 meta、可编辑/可确认判断、指标分组、底部文案和反馈消息集中到 `sheetDetailModel.js`。
+- 幂等性：模型函数只根据 sheet、statusMeta 和 uploading 返回新结果，不修改输入对象、不触发 API、不写 React state。
+- 低耦合高内聚：千川详情规则保留在千川模块内，不复用直播详情 model，也不把 `normalizedMetrics` 是否可确认这类判断散落回 JSX。
+- 失败隔离：如果处理中锁定、已完成修正、空指标不可确认或错误反馈文案出错，`test/qianchuan-sheet-detail-model.test.js` 可以直接定位到模型层。
+- 演进友好：后续新增千川数据单状态、调整确认条件或指标分组时，先改这个 model 和测试即可；不为了未确认场景提前做复杂状态机。
+- 可读性：`SheetDetail.jsx` 删除内联分组、状态三元表达式和 `Object.keys(sheet.normalizedMetrics)` 判断，组件更接近“模型结果 -> 渲染与动作”。
+- 健壮性：新增测试覆盖完成态、处理中、空指标、固定分组、可编辑分组、反馈兜底，以及组件必须读取模型而不是内联状态判断。
+- 性能：状态计算是常量级小对象组装；没有新增网络、数据库 I/O 或额外渲染副作用。
 
 ### 数据库迁移分组
 
@@ -886,24 +922,25 @@ flowchart LR
 
 下一轮优先级：
 
-1. `QianchuanMaterialsView.jsx`：如果素材页继续增长，再把列表页和详情页拆成两个 view 文件。
-2. 外部副作用幂等：设计飞书发送记录、缺少采集时间 payload 的防重策略和失败重试边界，继续保护数据正确性。
-3. `TimelineGrid.jsx`：只拆 hour rail / day column 这类展示层，暂不改 pointer 状态机。
-4. 仓库 mapper：等字段扩展稳定后，再统一直播数据单、千川数据单和素材数据的 row/object 转换。
+1. 直播数据单：梳理上传、识别保存、确认、未开播、接播扣减、状态流转和详情页展示口径。
+2. 千川数据单：梳理 OCR 保存、人工修正、确认、接播扣减、消耗/ROI/订单口径和运营模板复用规则。
+3. 数据单共享规则：只抽直播和千川已经重复的状态判断、字段口径、接播扣减和确认前校验，不为了未来场景预留复杂抽象。
+4. 数据对比与主播详情：等数据单口径稳定后，再回看汇总、异常排除、大小号拆分和主播维度统计。
 
 ### 待审查模块队列
 
 按当前体量和业务风险优先级：
 
-1. 素材页文件拆分：如后续继续增长，再把列表页和详情页拆成两个 view 文件。
-2. 外部副作用幂等：飞书发送、缺少采集时间 payload 和局部 tab 失败恢复。
-3. 千川素材服务后续收口：评估批次写入幂等、重复采集日志和旧 payload 兼容边界。
-4. 仓库 mapper 与旧 payload 兼容测试：等字段口径进一步稳定后再做。
+1. 直播数据单服务与前端 model：先确认现有共享生命周期 helper 是否已经够清爽，继续拆明显重复的状态和口径规则。
+2. 千川数据单服务与前端 model：优先处理 OCR 不完整、接播扣减、确认保存和派生指标口径，避免服务层和页面重复计算。
+3. 数据单共享规则测试：补最小必要的重复确认、缺字段、跨日、接播链和扣减后负数边界测试。
+4. 数据对比与主播详情：只在数据单规则稳定后处理汇总读取，避免上游口径没稳就改展示。
 
 ## 下一步
 
-进入 P2/P3 收口：
+进入 P0 数据单收口：
 
-- 转入素材页拆分或外部副作用幂等评估，继续优先保护数据正确性。
-- 继续遵守“小步拆分 + 契约测试 + 完整 npm test”的节奏，不做一次性大重写。
+- 素材模块先暂停，除非发现会污染直播/千川数据单结果。
+- 下一步先审查直播数据单和千川数据单现有 service、workflow、model 和测试，找出已经重复或职责混杂的规则。
+- 继续遵守“小步拆分 + 最小必要测试”的节奏；达到 MVP 开发要求即可停止，不做一次性大重写。
 - 每完成一个拆分点，继续在本文档追加审查记录和验证证据。

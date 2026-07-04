@@ -1,13 +1,22 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
+  applySheetConfirmation,
+  applySheetContextUpdate,
+  applySheetContinuationSetting,
   applySheetRecognition,
+  applySheetRecognitionUpdate,
   confirmSheetWithMetrics,
+  deleteUnsnapshottedOrphanSheets,
   metricsForConfirmation,
   normalizeSheetContextInput,
   recalculateSheetMetrics,
   resolveContinuationSetting,
+  runSheetProcessing,
+  serializeSheetBase,
+  sortSheetsByStartAndRoom,
   statusAfterCalculation,
+  syncAutomaticContinuationLinks,
 } = require("../src/services/sheet-workflow");
 
 function createRepository(rows) {
@@ -138,6 +147,34 @@ test("数据单识别保存统一处理等待前序状态", async () => {
   assert.deepEqual(result.manual_overrides, {});
 });
 
+test("数据单识别保存统一刷新下游", async () => {
+  const calls = [];
+  const sheet = {
+    id: 2,
+    status: "processing",
+  };
+  const repository = createRepository([sheet]);
+
+  const result = await applySheetRecognitionUpdate({
+    repository,
+    sheet,
+    sourceMetrics: { revenue: { value: 1600 } },
+    calculateMetrics,
+    predecessorMetricsField: "raw_metrics",
+    buildSaveInput: (calculation) => ({
+      raw_metrics: { revenue: { value: 1600 } },
+      normalized_metrics: calculation.metrics,
+    }),
+    recalculateDependents: async (updated) => {
+      calls.push(["dependents", updated.id, updated.status]);
+    },
+  });
+
+  assert.equal(result.status, "needs_review");
+  assert.deepEqual(calls, [["dependents", 2, "needs_review"]]);
+  assert.equal(repository.recognitions.length, 1);
+});
+
 test("确认前指标校验统一处理等待前序和空指标", () => {
   assert.throws(
     () =>
@@ -209,10 +246,127 @@ test("数据单确认统一合并人工修正并保存最终指标", async () =>
   });
 });
 
+test("数据单确认保存统一刷新下游", async () => {
+  const calls = [];
+  const sheet = {
+    id: 2,
+    status: "needs_review",
+    normalized_metrics: { revenue: { value: 100 } },
+    manual_overrides: {},
+  };
+  const repository = {
+    async confirmSheet(id, input) {
+      calls.push(["confirm", id, input.final_metrics.revenue.value]);
+      return { ...sheet, ...input, status: "completed" };
+    },
+  };
+
+  const result = await applySheetConfirmation({
+    repository,
+    sheet,
+    input: {},
+    metricsField: "normalized_metrics",
+    buildFinalMetrics: ({ metrics }) => metrics,
+    recalculateDependents: async (updated) => {
+      calls.push(["dependents", updated.id, updated.status]);
+    },
+  });
+
+  assert.equal(result.status, "completed");
+  assert.deepEqual(calls, [
+    ["confirm", 2, 100],
+    ["dependents", 2, "completed"],
+  ]);
+});
+
 test("计算状态映射保持单一入口", () => {
   assert.equal(statusAfterCalculation({ waitingPredecessor: true }), "waiting_predecessor");
   assert.equal(statusAfterCalculation({}, true), "completed");
   assert.equal(statusAfterCalculation({}, false), "needs_review");
+});
+
+test("数据单基础序列化统一输出 API 契约字段", () => {
+  const result = serializeSheetBase({
+    id: "7",
+    scheduleEntryId: "101",
+    businessDate: "2026-06-30T00:00:00.000Z",
+    roomName: "水泵直播间",
+    hostName: "kimi",
+    accountName: "小号",
+    operatorName: "中控A",
+    startMinute: "600",
+    endMinute: "720",
+    predecessorSheetId: "6",
+    currentSnapshotId: "88",
+    rawMetrics: { spend: { value: 10 } },
+    normalizedMetrics: { spend: { value: 9 } },
+    finalMetrics: { spend: { value: 8 } },
+    manualOverrides: { spend: { value: 8 } },
+    calculationWarnings: "not-array",
+    upstreamChanged: 1,
+    contextOverridden: 0,
+    notes: "备注",
+  });
+
+  assert.deepEqual(result, {
+    id: 7,
+    scheduleEntryId: 101,
+    businessDate: "2026-06-30",
+    roomName: "水泵直播间",
+    hostName: "kimi",
+    accountName: "小号",
+    operatorName: "中控A",
+    startMinute: 600,
+    endMinute: 720,
+    status: "pending",
+    predecessorSheetId: 6,
+    continuationMode: "auto",
+    currentSnapshotId: 88,
+    rawMetrics: { spend: { value: 10 } },
+    normalizedMetrics: { spend: { value: 9 } },
+    finalMetrics: { spend: { value: 8 } },
+    manualOverrides: { spend: { value: 8 } },
+    calculationWarnings: [],
+    upstreamChanged: true,
+    contextOverridden: false,
+    notes: "备注",
+  });
+});
+
+test("数据单处理过程统一标记处理中和失败状态", async () => {
+  const calls = [];
+  const repository = {
+    async markProcessing(id) {
+      calls.push(["processing", Number(id)]);
+    },
+    async markFailed(id, message) {
+      calls.push(["failed", Number(id), message]);
+    },
+  };
+
+  const result = await runSheetProcessing({
+    repository,
+    sheet: { id: 7 },
+    action: async () => "ok",
+  });
+  assert.equal(result, "ok");
+  assert.deepEqual(calls, [["processing", 7]]);
+
+  await assert.rejects(
+    () =>
+      runSheetProcessing({
+        repository,
+        sheet: { id: 8 },
+        action: async () => {
+          throw new Error("OCR failed");
+        },
+      }),
+    /OCR failed/
+  );
+  assert.deepEqual(calls.slice(1), [
+    ["processing", 8],
+    ["failed", 8, "OCR failed"],
+  ]);
 });
 
 test("数据单上下文归一化统一校验必填字段、跨日时段和可选商品", () => {
@@ -292,6 +446,60 @@ test("数据单上下文归一化拒绝缺少核心上下文和无效时段", ()
       ),
     /数据单时段无效/
   );
+});
+
+test("数据单上下文保存统一更新上下文并刷新下游", async () => {
+  const calls = [];
+  const sheet = {
+    id: 3,
+    room_name: "水泵直播间",
+    host_name: "kimi",
+    account_name: "小号",
+    operator_name: "中控A",
+    product_name: "旧商品",
+    start_minute: 600,
+    end_minute: 720,
+    notes: "旧备注",
+  };
+
+  const result = await applySheetContextUpdate({
+    repository: {
+      async updateContext(id, context) {
+        calls.push(["update", id, context]);
+        return { ...sheet, ...context, context_overridden: true };
+      },
+    },
+    sheet,
+    input: {
+      hostName: " 樊冰 ",
+      productName: " 新商品 ",
+      notes: "",
+    },
+    includeProductName: true,
+    recalculateDependents: async (updated) => {
+      calls.push(["dependents", updated.id, updated.host_name]);
+    },
+  });
+
+  assert.equal(result.context_overridden, true);
+  assert.equal(result.host_name, "樊冰");
+  assert.deepEqual(calls, [
+    [
+      "update",
+      3,
+      {
+        room_name: "水泵直播间",
+        host_name: "樊冰",
+        account_name: "小号",
+        operator_name: "中控A",
+        product_name: "新商品",
+        start_minute: 600,
+        end_minute: 720,
+        notes: "",
+      },
+    ],
+    ["dependents", 3, "樊冰"],
+  ]);
 });
 
 test("接播设置自动模式按业务日期寻找前序数据单", async () => {
@@ -382,5 +590,173 @@ test("接播设置拒绝非法模式，手动否不绑定前序", async () => {
         input: { mode: "manual_maybe" },
       }),
     /接播设置无效/
+  );
+});
+
+test("接播设置保存统一执行重算和下游刷新", async () => {
+  const calls = [];
+  const sheet = {
+    id: 2,
+    business_date: "2026-06-30",
+    room_name: "水泵直播间",
+    account_name: "小号",
+    host_name: "当前主播",
+    start_minute: 720,
+    end_minute: 840,
+  };
+  const predecessor = {
+    id: 1,
+    business_date: "2026-06-30",
+    room_name: "水泵直播间",
+    account_name: "小号",
+    host_name: "前序主播",
+    start_minute: 600,
+    end_minute: 720,
+  };
+
+  const result = await applySheetContinuationSetting({
+    repository: {
+      async setContinuation(id, mode, predecessorSheetId) {
+        calls.push(["set", id, mode, predecessorSheetId]);
+        return {
+          ...sheet,
+          continuation_mode: mode,
+          predecessor_sheet_id: predecessorSheetId,
+        };
+      },
+    },
+    sheet,
+    input: { mode: "auto" },
+    listContinuationCandidates: async (businessDate) => {
+      calls.push(["candidates", businessDate]);
+      return [predecessor, sheet];
+    },
+    recalculateSheet: async (updated) => {
+      calls.push(["recalculate", updated.id, updated.predecessor_sheet_id]);
+      return { ...updated, status: "needs_review" };
+    },
+    recalculateDependents: async (updated) => {
+      calls.push(["dependents", updated.id, updated.status]);
+    },
+  });
+
+  assert.equal(result.status, "needs_review");
+  assert.deepEqual(calls, [
+    ["candidates", "2026-06-30"],
+    ["set", 2, "auto", 1],
+    ["recalculate", 2, 1],
+    ["dependents", 2, "needs_review"],
+  ]);
+});
+
+test("数据单日同步统一清理无截图孤儿单", async () => {
+  const deleted = [];
+  await deleteUnsnapshottedOrphanSheets({
+    repository: {
+      async deleteSheet(id) {
+        deleted.push(Number(id));
+      },
+    },
+    scheduleIds: new Set([101]),
+    existingRows: [
+      { id: 1, schedule_entry_id: 101, current_snapshot_id: null },
+      { id: 2, schedule_entry_id: 202, current_snapshot_id: null },
+      { id: 3, schedule_entry_id: null, current_snapshot_id: null },
+      { id: 4, schedule_entry_id: 303, current_snapshot_id: 88 },
+    ],
+  });
+
+  assert.deepEqual(deleted, [2, 3]);
+});
+
+test("数据单日同步统一更新自动接播前序链接", async () => {
+  const rows = [
+    {
+      id: 1,
+      business_date: "2026-06-30",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      host_name: "前序主播",
+      start_minute: 600,
+      end_minute: 720,
+      continuation_mode: "manual_no",
+    },
+    {
+      id: 2,
+      business_date: "2026-06-30",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      host_name: "当前主播",
+      start_minute: 720,
+      end_minute: 840,
+      predecessor_sheet_id: null,
+    },
+    {
+      id: 3,
+      business_date: "2026-06-30",
+      room_name: "水泵直播间",
+      account_name: "小号",
+      host_name: "手动主播",
+      start_minute: 840,
+      end_minute: 960,
+      continuation_mode: "manual_no",
+    },
+  ];
+  const updates = [];
+  const changed = [];
+
+  await syncAutomaticContinuationLinks({
+    repository: {
+      async updateContinuation(id, predecessorSheetId) {
+        updates.push({ id, predecessorSheetId });
+        const row = rows.find((item) => Number(item.id) === Number(id));
+        row.predecessor_sheet_id = predecessorSheetId;
+        return row;
+      },
+    },
+    rows,
+    candidates: rows,
+    onChanged: async ({ row, previousPredecessorId, newPredecessorId }) => {
+      changed.push({
+        id: row.id,
+        previousPredecessorId,
+        newPredecessorId,
+      });
+    },
+  });
+
+  assert.deepEqual(updates, [{ id: 2, predecessorSheetId: 1 }]);
+  assert.deepEqual(changed, [
+    { id: 2, previousPredecessorId: null, newPredecessorId: 1 },
+  ]);
+});
+
+test("数据单排序统一按开播时间和直播间", () => {
+  const rows = [
+    {
+      id: 1,
+      business_date: "2026-06-30",
+      room_name: "水泵直播间",
+      start_minute: 720,
+    },
+    {
+      id: 2,
+      business_date: "2026-06-30",
+      room_name: "吹风机直播间",
+      start_minute: 720,
+    },
+    {
+      id: 3,
+      business_date: "2026-06-30",
+      room_name: "水泵直播间",
+      start_minute: 600,
+    },
+  ];
+
+  sortSheetsByStartAndRoom(rows);
+
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    [3, 2, 1]
   );
 });

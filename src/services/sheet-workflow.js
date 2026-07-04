@@ -26,6 +26,11 @@ function readField(row, snake) {
   return row?.[snake] ?? row?.[camelField(snake)];
 }
 
+function nullableNumberField(row, snake) {
+  const value = readField(row, snake);
+  return value === null || value === undefined ? null : Number(value);
+}
+
 function metricMap(row, field) {
   return readField(row, field) || {};
 }
@@ -37,6 +42,35 @@ function hasMetricValues(metrics) {
 function durationMinutes(row) {
   return Number(readField(row, "end_minute")) -
     Number(readField(row, "start_minute"));
+}
+
+function serializeSheetBase(row) {
+  const calculationWarnings = readField(row, "calculation_warnings");
+  return {
+    id: Number(row.id),
+    scheduleEntryId: nullableNumberField(row, "schedule_entry_id"),
+    businessDate: dateText(readField(row, "business_date")),
+    roomName: String(readField(row, "room_name") || ""),
+    hostName: String(readField(row, "host_name") || ""),
+    accountName: String(readField(row, "account_name") || ""),
+    operatorName: String(readField(row, "operator_name") || ""),
+    startMinute: Number(readField(row, "start_minute")),
+    endMinute: Number(readField(row, "end_minute")),
+    status: String(readField(row, "status") || "pending"),
+    predecessorSheetId: nullableNumberField(row, "predecessor_sheet_id"),
+    continuationMode: String(readField(row, "continuation_mode") || "auto"),
+    currentSnapshotId: nullableNumberField(row, "current_snapshot_id"),
+    rawMetrics: readField(row, "raw_metrics") || {},
+    normalizedMetrics: readField(row, "normalized_metrics") || {},
+    finalMetrics: readField(row, "final_metrics") || {},
+    manualOverrides: readField(row, "manual_overrides") || {},
+    calculationWarnings: Array.isArray(calculationWarnings)
+      ? calculationWarnings
+      : [],
+    upstreamChanged: Boolean(readField(row, "upstream_changed")),
+    contextOverridden: Boolean(readField(row, "context_overridden")),
+    notes: readField(row, "notes") || "",
+  };
 }
 
 function absoluteMinute(row, field) {
@@ -110,6 +144,32 @@ function predecessorMetricsForCalculation(predecessor, metricsField) {
   return readField(predecessor, metricsField) || {};
 }
 
+function sheetScheduleEntryId(row) {
+  const value = readField(row, "schedule_entry_id");
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function hasCurrentSnapshot(row) {
+  const value = readField(row, "current_snapshot_id");
+  return value !== null && value !== undefined;
+}
+
+async function deleteUnsnapshottedOrphanSheets({
+  repository,
+  existingRows,
+  scheduleIds,
+}) {
+  for (const row of existingRows) {
+    const scheduleEntryId = sheetScheduleEntryId(row);
+    if (
+      !hasCurrentSnapshot(row) &&
+      (scheduleEntryId === null || !scheduleIds.has(scheduleEntryId))
+    ) {
+      await repository.deleteSheet(row.id);
+    }
+  }
+}
+
 function findAutomaticPredecessor(current, candidates) {
   const currentStart = absoluteMinute(current, "start_minute");
   return (
@@ -130,6 +190,53 @@ function findAutomaticPredecessor(current, candidates) {
           absoluteMinute(right, "end_minute") -
           absoluteMinute(left, "end_minute")
       )[0] || null
+  );
+}
+
+async function syncAutomaticContinuationLinks({
+  repository,
+  rows,
+  candidates,
+  onChanged = async () => {},
+}) {
+  for (const row of rows) {
+    const mode = String(row.continuation_mode || row.continuationMode || "auto");
+    if (mode !== "auto") continue;
+    const previousPredecessorId =
+      row.predecessor_sheet_id ?? row.predecessorSheetId ?? null;
+    const predecessor = findAutomaticPredecessor(row, candidates);
+    const updated = await repository.updateContinuation(
+      row.id,
+      predecessor?.id || null
+    );
+    const newPredecessorId =
+      updated?.predecessor_sheet_id ??
+      updated?.predecessorSheetId ??
+      predecessor?.id ??
+      null;
+    if (
+      Number(previousPredecessorId || 0) !== Number(newPredecessorId || 0)
+    ) {
+      await onChanged({
+        row,
+        updated,
+        predecessor,
+        previousPredecessorId,
+        newPredecessorId,
+      });
+    }
+  }
+}
+
+function sortSheetsByStartAndRoom(rows) {
+  return rows.sort(
+    (left, right) =>
+      absoluteMinute(left, "start_minute") -
+        absoluteMinute(right, "start_minute") ||
+      String(left.room_name || left.roomName || "").localeCompare(
+        String(right.room_name || right.roomName || ""),
+        "zh-CN"
+      )
   );
 }
 
@@ -240,6 +347,39 @@ async function applySheetRecognition({
   });
 }
 
+async function applySheetRecognitionUpdate({
+  repository,
+  sheet,
+  sourceMetrics,
+  calculateMetrics,
+  predecessorMetricsField,
+  buildOptions = () => ({}),
+  buildSaveInput,
+  recalculateDependents,
+}) {
+  const updated = await applySheetRecognition({
+    repository,
+    sheet,
+    sourceMetrics,
+    calculateMetrics,
+    predecessorMetricsField,
+    buildOptions,
+    buildSaveInput,
+  });
+  await recalculateDependents(updated);
+  return updated;
+}
+
+async function runSheetProcessing({ repository, sheet, action }) {
+  await repository.markProcessing(sheet.id);
+  try {
+    return await action();
+  } catch (error) {
+    await repository.markFailed(sheet.id, error.message);
+    throw error;
+  }
+}
+
 function metricsForConfirmation(
   sheet,
   metricsField,
@@ -278,6 +418,42 @@ async function confirmSheetWithMetrics({
     notes: String(input.notes || readField(sheet, "notes") || ""),
     upstream_changed: false,
   });
+}
+
+async function applySheetConfirmation({
+  repository,
+  sheet,
+  input = {},
+  metricsField,
+  emptyMessage,
+  buildFinalMetrics = ({ metrics }) => metrics,
+  recalculateDependents,
+}) {
+  const updated = await confirmSheetWithMetrics({
+    repository,
+    sheet,
+    input,
+    metricsField,
+    emptyMessage,
+    buildFinalMetrics,
+  });
+  await recalculateDependents(updated);
+  return updated;
+}
+
+async function applySheetContextUpdate({
+  repository,
+  sheet,
+  input = {},
+  includeProductName = false,
+  recalculateDependents,
+}) {
+  const context = normalizeSheetContextInput(sheet, input, {
+    includeProductName,
+  });
+  const updated = await repository.updateContext(sheet.id, context);
+  await recalculateDependents(updated);
+  return updated;
 }
 
 function normalizeSheetContextInput(
@@ -348,6 +524,29 @@ async function resolveContinuationSetting({
     predecessorSheetId:
       findAutomaticPredecessor(sheet, candidates)?.id || null,
   };
+}
+
+async function applySheetContinuationSetting({
+  repository,
+  sheet,
+  input = {},
+  listContinuationCandidates = async () => [],
+  recalculateSheet,
+  recalculateDependents,
+}) {
+  const { mode, predecessorSheetId } = await resolveContinuationSetting({
+    sheet,
+    input,
+    listContinuationCandidates,
+  });
+  const updated = await repository.setContinuation(
+    sheet.id,
+    mode,
+    predecessorSheetId
+  );
+  const recalculated = await recalculateSheet(updated);
+  await recalculateDependents(recalculated);
+  return recalculated;
 }
 
 async function recalculateDependents({
@@ -429,10 +628,15 @@ async function recalculateDependents({
 
 module.exports = {
   absoluteMinute,
+  applySheetConfirmation,
+  applySheetContextUpdate,
+  applySheetContinuationSetting,
   applySheetRecognition,
+  applySheetRecognitionUpdate,
   calculateSheetResult,
   confirmSheetWithMetrics,
   dateText,
+  deleteUnsnapshottedOrphanSheets,
   durationMinutes,
   findAutomaticPredecessor,
   hasMetricValues,
@@ -445,8 +649,12 @@ module.exports = {
   recalculateDependents,
   recalculateSheetMetrics,
   resolveContinuationSetting,
+  runSheetProcessing,
   scheduleContextChanged,
   scheduleSnapshot,
+  serializeSheetBase,
   sheetError,
+  sortSheetsByStartAndRoom,
   statusAfterCalculation,
+  syncAutomaticContinuationLinks,
 };
