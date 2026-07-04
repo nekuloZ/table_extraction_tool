@@ -39,7 +39,8 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
     });
   };
 
-  const updateDraft = (key, value, calculatedValue) => {
+  const updateDraft = (key, value, calculatedValue, meta) => {
+    if (meta?.computed) return;
     const next = buildNextDraftOverrides(
       draftOverrides,
       key,
@@ -132,7 +133,9 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                     </div>
                   ) : (
                     <p className="text-xs text-ed-muted">
-                      {meta.manual
+                      {meta.computed
+                        ? "该指标由整体成交金额 - 退款金额自动计算。"
+                        : meta.manual
                         ? "该指标由运营人工录入。"
                         : "当前没有可核对的识别值。"}
                     </p>
@@ -149,12 +152,18 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                       <input
                         type="number"
                         step="any"
-                        disabled={!editable}
+                        disabled={!editable || meta.computed}
                         required={meta.manual}
-                        placeholder={meta.manual ? "请输入" : "未识别"}
+                        placeholder={
+                          meta.computed
+                            ? "自动计算"
+                            : meta.manual
+                              ? "请输入"
+                              : "未识别"
+                        }
                         value={inputValue}
                         onChange={(e) =>
-                          updateDraft(key, e.target.value, calculatedValue)
+                          updateDraft(key, e.target.value, calculatedValue, meta)
                         }
                         className="w-32 outline-none text-sm"
                       />

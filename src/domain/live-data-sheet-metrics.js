@@ -13,12 +13,9 @@ const BASE_METRIC_KEYS = [
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
-  "netRevenue",
 ];
 
-const CUMULATIVE_METRIC_KEYS = new Set(
-  BASE_METRIC_KEYS.filter((key) => key !== "netRevenue")
-);
+const CUMULATIVE_METRIC_KEYS = new Set(BASE_METRIC_KEYS);
 
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;
@@ -88,11 +85,23 @@ function baseMetrics(metrics = {}) {
 }
 
 function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
-  const value = (key) => numericValue(metrics[key]?.value);
   const derived = {};
+  const sourceValue = (key) => numericValue(metrics[key]?.value);
+  const derivedValue = (key) => numericValue(derived[key]?.value);
+  const value = (key) =>
+    key === "netRevenue" ? derivedValue(key) : sourceValue(key);
   const set = (key, result) => {
     if (result) derived[key] = result;
   };
+
+  const liveRevenue = sourceValue("liveRevenue");
+  const refundAmount = sourceValue("refundAmount");
+  if (Number.isFinite(liveRevenue) && Number.isFinite(refundAmount)) {
+    derived.netRevenue = metric(
+      "netRevenue",
+      rounded(liveRevenue - refundAmount)
+    );
+  }
 
   set(
     "revenuePerThousandViews",

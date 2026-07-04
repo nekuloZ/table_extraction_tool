@@ -181,6 +181,23 @@ test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
   assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
 });
 
+test("整体汇总先展示直播间整体再展示大小号", () => {
+  const summarySource = fs.readFileSync(
+    path.join(srcDir, "components", "AccountSummary.jsx"),
+    "utf8"
+  );
+  const combinedSource = fs.readFileSync(
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    "utf8"
+  );
+
+  assert.match(combinedSource, /ACCOUNT_SUMMARY_ORDER = \["大号", "小号"\]/);
+  assert.match(combinedSource, /buildAccountSummary\("整个直播间", sheets\)/);
+  assert.match(combinedSource, /整体 \/ 大号 \/ 小号/);
+  assert.match(combinedSource, /xl:grid-cols-3/);
+  assert.match(summarySource, /summary\.caption/);
+});
+
 test("主播综合能力表压缩展示覆盖时段", () => {
   const hostSource = fs.readFileSync(
     path.join(srcDir, "views", "HostComparisonView.jsx"),

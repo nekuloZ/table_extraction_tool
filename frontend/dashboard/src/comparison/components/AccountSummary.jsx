@@ -3,8 +3,13 @@ import { formatMetric } from "../metrics";
 export default function AccountSummary({ account, summary }) {
   return (
     <div className="rounded-xl border border-ed-border bg-ed-surface p-1 shadow-sm overflow-hidden">
-      <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-ed-ink-soft">
-        {account}
+      <div className="flex items-center justify-between gap-3 px-3 py-2">
+        <span className="text-sm font-semibold text-ed-ink">{account}</span>
+        {summary.caption && (
+          <span className="truncate text-xs text-ed-muted" title={summary.caption}>
+            {summary.caption}
+          </span>
+        )}
       </div>
       <div className="grid grid-cols-3 grid-rows-3 gap-1 p-1 pt-0">
         <div className="col-span-2 row-span-2 flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3 transition-transform duration-200 hover:-translate-y-0.5">

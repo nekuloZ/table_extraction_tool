@@ -51,7 +51,7 @@ const METRIC_DEFINITIONS = [
     label: "净成交金额",
     aliases: [],
     kind: "currency",
-    module: "core",
+    module: "derived",
   },
   {
     key: "cumulativeViewers",

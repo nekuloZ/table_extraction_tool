@@ -181,6 +181,15 @@ test("曝光进入率归入业绩数据而不是每小时数据", () => {
   );
 });
 
+test("净成交金额按自动指标展示而不是人工录入", () => {
+  const metricEditor = readComponent(metricEditorFile);
+  assert.match(appFile, /netRevenue:\s*\{[^}]*computed:\s*true/s);
+  assert.doesNotMatch(appFile, /netRevenue:\s*\{[^}]*manual:\s*true/s);
+  assert.match(metricEditor, /自动计算/);
+  assert.match(metricEditor, /整体成交金额 - 退款金额/);
+  assert.match(metricEditor, /meta\.computed/);
+});
+
 test("基础指标按字段合并，计算结果不应遮住 OCR 已识别字段", async () => {
   const { activeMetrics } = await import(
     pathToFileURL(metricsFile).href

@@ -61,6 +61,7 @@ export function buildPredecessorValue(sheet = {}, key) {
 }
 
 export function buildMetricSourceLabel({ meta = {}, isAdjusted, isContinuation }) {
+  if (meta.computed) return "自动";
   if (meta.manual) return "人工录入";
   if (isAdjusted) return "已修正";
   if (isContinuation) return "接播扣减";
@@ -73,6 +74,7 @@ export function buildMetricAuditSteps({
   predecessorValue,
   isContinuation,
   isAdjusted,
+  isComputed,
 }) {
   const steps = [];
 
@@ -89,7 +91,7 @@ export function buildMetricAuditSteps({
 
   if (
     finiteNumber(calculatedValue) !== null &&
-    (isContinuation || isAdjusted)
+    (isContinuation || isAdjusted || isComputed)
   ) {
     steps.push({ label: "系统计算值", value: calculatedValue });
   }
@@ -117,6 +119,7 @@ export function buildMetricAuditModel({ sheet = {}, key, meta = {}, draftOverrid
       predecessorValue,
       isContinuation,
       isAdjusted,
+      isComputed: Boolean(meta.computed),
     }),
   };
 }

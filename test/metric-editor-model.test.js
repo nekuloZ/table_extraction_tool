@@ -85,7 +85,7 @@ test("接播指标核对模型展示累计值、前序确认值和系统计算�
   );
 });
 
-test("人工修正和人工录入指标使用稳定来源标签", async () => {
+test("人工修正和自动计算指标使用稳定来源标签", async () => {
   const { buildMetricAuditModel } = await import(modelUrl);
 
   const adjusted = buildMetricAuditModel({
@@ -103,11 +103,17 @@ test("人工修正和人工录入指标使用稳定来源标签", async () => {
     ["OCR 识别值", "系统计算值"]
   );
 
-  const manual = buildMetricAuditModel({
-    sheet: { predecessorSheetId: 8 },
+  const computed = buildMetricAuditModel({
+    sheet: {
+      calculatedMetrics: { netRevenue: { value: 25095 } },
+    },
     key: "netRevenue",
-    meta: { label: "净成交金额", kind: "currency", manual: true },
-    draftOverrides: { netRevenue: 700 },
+    meta: { label: "净成交金额", kind: "currency", computed: true },
+    draftOverrides: {},
   });
-  assert.equal(manual.sourceLabel, "人工录入");
+  assert.equal(computed.sourceLabel, "自动");
+  assert.deepEqual(
+    computed.auditSteps.map((item) => item.label),
+    ["系统计算值"]
+  );
 });

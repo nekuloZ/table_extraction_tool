@@ -11,7 +11,7 @@ export const METRIC_META = {
     label: "净成交金额",
     kind: "currency",
     group: "basic",
-    manual: true,
+    computed: true,
   },
   revenuePerThousandViews: {
     label: "千次观看成交金额",

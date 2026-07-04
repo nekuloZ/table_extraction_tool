@@ -10,6 +10,52 @@ function safeSum(values) {
   return values.filter(Number.isFinite).reduce((a, b) => a + b, 0);
 }
 
+const ACCOUNT_SUMMARY_ORDER = ["大号", "小号"];
+
+function buildAccountSummary(account, sheets = []) {
+  const gmv = safeSum(sheets.map((s) => metricValue(s.metrics, "liveRevenue")));
+  const spend = safeSum(
+    sheets.map((s) => metricValue(s.metrics, "qianchuanSpend"))
+  );
+  const netRevenue = safeSum(
+    sheets.map((s) => metricValue(s.metrics, "netRevenue"))
+  );
+  const refundAmount = safeSum(
+    sheets.map((s) => metricValue(s.metrics, "refundAmount"))
+  );
+  const dealPeople = safeSum(
+    sheets.map((s) => metricValue(s.metrics, "dealPeople"))
+  );
+  const dealItems = safeSum(
+    sheets.map((s) => metricValue(s.metrics, "dealItems"))
+  );
+  const viewers = safeSum(
+    sheets.map((s) => metricValue(s.metrics, "cumulativeViewers"))
+  );
+  const accountCount = new Set(
+    sheets.map((sheet) => sheet.accountName?.trim()).filter(Boolean)
+  ).size;
+
+  return {
+    account,
+    caption:
+      account === "整个直播间"
+        ? `${accountCount} 个账号 · ${sheets.length} 场`
+        : `${sheets.length} 场`,
+    gmv,
+    totalPaidAmount: gmv,
+    spend,
+    netRevenue,
+    paymentRoi: spend > 0 ? gmv / spend : null,
+    netRevenueRoi: spend > 0 ? netRevenue / spend : null,
+    returnRate: gmv > 0 ? (refundAmount / gmv) * 100 : null,
+    dealPeople,
+    dealItems,
+    viewers,
+    gmvAverageOrderValue: dealPeople > 0 ? gmv / dealPeople : null,
+  };
+}
+
 export default function CombinedComparisonView({
   hostData,
   onOpenSession,
@@ -35,57 +81,18 @@ export default function CombinedComparisonView({
     return hostGroups.filter((g) => g.roomName === safeActiveRoom);
   }, [hostGroups, safeActiveRoom]);
 
-  const accountSummaries = useMemo(() => {
-    const accountMap = new Map();
-    for (const group of filteredHostGroups) {
-      for (const sheet of group.sheets || []) {
-        const account = sheet.accountName?.trim() || "其他";
-        if (!accountMap.has(account)) accountMap.set(account, []);
-        accountMap.get(account).push(sheet);
-      }
-    }
-
-    const result = [];
-    for (const [account, sheets] of accountMap.entries()) {
-      const gmv = safeSum(sheets.map((s) => metricValue(s.metrics, "liveRevenue")));
-      const spend = safeSum(
-        sheets.map((s) => metricValue(s.metrics, "qianchuanSpend"))
-      );
-      const netRevenue = safeSum(
-        sheets.map((s) => metricValue(s.metrics, "netRevenue"))
-      );
-      const refundAmount = safeSum(
-        sheets.map((s) => metricValue(s.metrics, "refundAmount"))
-      );
-      const dealPeople = safeSum(
-        sheets.map((s) => metricValue(s.metrics, "dealPeople"))
-      );
-      const dealItems = safeSum(
-        sheets.map((s) => metricValue(s.metrics, "dealItems"))
-      );
-      const viewers = safeSum(
-        sheets.map((s) => metricValue(s.metrics, "cumulativeViewers"))
-      );
-
-      result.push({
-        account,
-        gmv,
-        totalPaidAmount: gmv,
-        spend,
-        netRevenue,
-        paymentRoi: spend > 0 ? gmv / spend : null,
-        netRevenueRoi: spend > 0 ? netRevenue / spend : null,
-        returnRate: gmv > 0 ? (refundAmount / gmv) * 100 : null,
-        dealPeople,
-        dealItems,
-        viewers,
-        gmvAverageOrderValue: dealPeople > 0 ? gmv / dealPeople : null,
-      });
-    }
-
-    const order = { 大号: 0, 小号: 1 };
-    result.sort((a, b) => (order[a.account] ?? 2) - (order[b.account] ?? 2));
-    return result;
+  const summaryCards = useMemo(() => {
+    const sheets = filteredHostGroups.flatMap((group) => group.sheets || []);
+    if (sheets.length === 0) return [];
+    return [
+      buildAccountSummary("整个直播间", sheets),
+      ...ACCOUNT_SUMMARY_ORDER.map((account) =>
+        buildAccountSummary(
+          account,
+          sheets.filter((sheet) => sheet.accountName?.trim() === account)
+        )
+      ),
+    ];
   }, [filteredHostGroups]);
 
   const totalSessions = filteredHostGroups.reduce(
@@ -145,22 +152,22 @@ export default function CombinedComparisonView({
               整体汇总
             </Title>
             <Text className="text-xs text-ed-muted mt-0.5">
-              当前时间范围 + 直播间筛选下，按账号拆分的汇总数据
+              当前时间范围 + 直播间筛选下，先看整个直播间，再看大号/小号账号拆分
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">
-            {safeActiveRoom || "全部直播间"} · {accountSummaries.length} 个账号
+            {safeActiveRoom || "全部直播间"} · {totalSessions} 场 · 整体 / 大号 / 小号
           </Text>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {accountSummaries.map((summary) => (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          {summaryCards.map((summary) => (
             <AccountSummary
               key={summary.account}
               account={summary.account}
               summary={summary}
             />
           ))}
-          {accountSummaries.length === 0 && (
+          {summaryCards.length === 0 && (
             <div className="text-sm text-ed-muted">暂无汇总数据</div>
           )}
         </div>

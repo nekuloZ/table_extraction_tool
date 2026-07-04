@@ -122,18 +122,47 @@ test("业绩数据和每小时数据均由当前主播真实基础数据计算",
   );
 
   assert.equal(result.metrics.revenuePerThousandViews.value, 4413.5567);
+  assert.equal(result.metrics.netRevenue.value, 5339.6);
   assert.equal(result.metrics.gmvAverageOrderValue.value, 67.3837);
+  assert.equal(result.metrics.averageOrderValue.value, 62.0884);
   assert.equal(result.metrics.returnRate.value, 7.8585);
   assert.equal(result.metrics.viewConversionRate.value, 6.5499);
   assert.equal(result.metrics.exposureEntryRate.value, 4.0276);
   assert.equal(result.metrics.paymentRoi.value, 3.4037);
+  assert.equal(result.metrics.netRevenueRoi.value, 3.1362);
   assert.equal(result.metrics.paymentRoi.kind, "multiple");
   assert.equal(result.metrics.hourlyExposure.value, 16300);
   assert.equal(result.metrics.hourlyViewers.value, 656.5);
   assert.equal(result.metrics.hourlyOrders.value, 43.5);
   assert.equal(result.metrics.hourlyOrderPeople.value, 43);
   assert.equal(result.metrics.hourlyGmv.value, 2897.5);
+  assert.equal(result.metrics.hourlyNetRevenue.value, 2669.8);
   assert.equal(result.metrics.hourlySpend.value, 851.28);
+});
+
+test("净成交金额自动按整体成交金额减退款金额计算且忽略人工覆盖", () => {
+  const calculated = calculateMetrics(
+    normalizeMetrics({
+      liveRevenue: { value: 25633, kind: "currency" },
+      refundAmount: { value: 538, kind: "currency" },
+      dealPeople: { value: 29, kind: "counter" },
+      qianchuanSpend: { value: 1740.35, kind: "currency" },
+    }),
+    null,
+    { durationMinutes: 240 }
+  ).metrics;
+
+  assert.equal(calculated.netRevenue.value, 25095);
+  assert.equal(calculated.averageOrderValue.value, 865.3448);
+  assert.equal(calculated.netRevenueRoi.value, 14.4195);
+  assert.equal(calculated.hourlyNetRevenue.value, 6273.75);
+
+  const finalMetrics = buildFinalMetrics(
+    calculated,
+    { netRevenue: 1 },
+    { durationMinutes: 240 }
+  );
+  assert.equal(finalMetrics.netRevenue.value, 25095);
 });
 
 test("接播前序尚未完成时进入等待状态", () => {
