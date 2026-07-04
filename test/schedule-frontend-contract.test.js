@@ -52,6 +52,16 @@ const scheduleExportDialogFile = path.join(
   "components",
   "ScheduleExportDialog.jsx"
 );
+const scheduleHelpDialogFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleHelpDialog.jsx"
+);
 const scheduleShareDialogFile = path.join(
   __dirname,
   "..",
@@ -188,6 +198,7 @@ const scheduleExportDialog = fs.readFileSync(
   scheduleExportDialogFile,
   "utf8"
 );
+const scheduleHelpDialog = fs.readFileSync(scheduleHelpDialogFile, "utf8");
 const scheduleShareDialog = fs.readFileSync(scheduleShareDialogFile, "utf8");
 const scheduleLarkSettingsDialog = fs.readFileSync(
   scheduleLarkSettingsDialogFile,
@@ -284,11 +295,17 @@ test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高�
   assert.match(scheduleToolbar, /HelpCircle/);
   assert.match(scheduleToolbar, /onOpenHelp/);
   assert.match(view, /helpOpen/);
-  assert.match(view, /排班快捷操作/);
-  assert.match(view, /双击空白/);
-  assert.match(view, /Shift/);
-  assert.match(view, /拖动班次/);
-  assert.match(view, /框选多选/);
+  assert.match(view, /ScheduleHelpDialog/);
+  assert.match(scheduleHelpDialog, /role="dialog"/);
+  assert.match(scheduleHelpDialog, /排班快捷操作/);
+  assert.match(scheduleHelpDialog, /双击空白/);
+  assert.match(scheduleHelpDialog, /Shift/);
+  assert.match(scheduleHelpDialog, /拖动班次/);
+  assert.match(scheduleHelpDialog, /框选多选/);
+  assert.match(scheduleHelpDialog, /鼠标位置/);
+  assert.match(scheduleHelpDialog, /后续时间块自动顺延/);
+  assert.doesNotMatch(view, /排班快捷操作/);
+  assert.doesNotMatch(view, /双击空白/);
   assert.doesNotMatch(view, /timeline-help/);
   assert.doesNotMatch(view, /timeline-interaction-hint/);
 });
@@ -320,8 +337,8 @@ test("单击班次只选中，双击班次打开编辑", () => {
   assert.match(timelineGrid, /onSelect\(new Set\(\[interaction\.segment\.id\]\)\)/);
   assert.match(timelineGrid, /onDoubleClick=\{onEdit\}/);
   assert.doesNotMatch(timelineGrid, /onEdit\(interaction\.segment\)/);
-  assert.match(view, /单击班次：选中时间块/);
-  assert.match(view, /双击班次：打开编辑面板/);
+  assert.match(scheduleHelpDialog, /单击班次：选中时间块/);
+  assert.match(scheduleHelpDialog, /双击班次：打开编辑面板/);
   assert.match(
     view,
     /setClipboardTemplate\(template\);[\s\S]*setSelectedIds\(new Set\(\)\);/
@@ -339,8 +356,8 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(timelineLib, /reflowResizedEntry/);
   assert.match(view, /clipboardTemplate/);
   assert.match(view, /pasteAnchor/);
-  assert.match(view, /鼠标位置/);
-  assert.match(view, /后续时间块自动顺延/);
+  assert.match(scheduleHelpDialog, /鼠标位置/);
+  assert.match(scheduleHelpDialog, /后续时间块自动顺延/);
   assert.doesNotMatch(view, /lockedAnchor/);
   assert.doesNotMatch(view, /pastePreview/);
   assert.doesNotMatch(view, /确认粘贴/);
@@ -465,7 +482,7 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
   assert.match(view, /handleContextEdit/);
   assert.match(view, /handleContextCopy/);
   assert.match(view, /handleContextDelete/);
-  assert.match(view, /右键班次：编辑、复制或删除/);
+  assert.match(scheduleHelpDialog, /右键班次：编辑、复制或删除/);
 });
 
 test("班次卡片显示直播时长、账号和中控字段", () => {
