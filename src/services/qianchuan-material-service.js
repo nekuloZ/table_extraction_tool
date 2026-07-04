@@ -925,6 +925,7 @@ function createQianchuanMaterialService({
           source: input.source || "extension",
           rawPayload: {
             ...(input.rawPayload || {}),
+            ...(tab.meta || {}),
             ...(tab.rawPayload || {}),
             tabType: tab.tabType,
             tabMeta: tab.meta || {},

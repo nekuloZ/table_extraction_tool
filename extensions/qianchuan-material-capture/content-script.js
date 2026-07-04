@@ -1260,6 +1260,7 @@ async function runMaterialCaptureLab({
           records,
           tabSummary: captured.tabSummary || null,
           meta: captured.rawPayload || {},
+          rawPayload: captured.rawPayload || {},
           errorMessage: hasTabData
             ? ""
             : optionalTab
