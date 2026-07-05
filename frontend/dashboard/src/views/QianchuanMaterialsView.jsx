@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DateRangeFilter, {
   buildDateRangeParams,
   getDefaultDateRangeParams,
@@ -27,7 +27,6 @@ import {
   Loader2,
   MonitorPlay,
   RefreshCcw,
-  SlidersHorizontal,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
@@ -38,12 +37,12 @@ import {
   TAB_OPTIONS,
   TREND_GRANULARITY_OPTIONS,
   assetTypeLabel,
-  buildAccountGroups,
   buildDetailRows,
   buildTrendRows,
   formatCurrency,
   formatDateTime,
   formatNumber,
+  formatPercent,
   formatRatio,
   summarizeAssets,
 } from "@/qianchuan-data/lib/materials";
@@ -58,6 +57,7 @@ export function QianchuanMaterialsView() {
     [dateParams]
   );
   const [tabType, setTabType] = useState("all");
+  const [assetLayer, setAssetLayer] = useState("video");
   const [trendGranularity, setTrendGranularity] = useState("30m");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
@@ -75,10 +75,6 @@ export function QianchuanMaterialsView() {
     setSelectedAccount,
   } = useQianchuanMaterialsAnalysis({ fromDate, toDate, tabType });
 
-  const accountGroups = useMemo(
-    () => buildAccountGroups(analysis.assets),
-    [analysis.assets]
-  );
   const liveRoomSummary = useMemo(
     () => summarizeAssets(analysis.liveRoomAssets),
     [analysis.liveRoomAssets]
@@ -113,6 +109,62 @@ export function QianchuanMaterialsView() {
       ].join(" · "),
     [selectedRoom, selectedAccount, tabType]
   );
+  const layerRows = useMemo(
+    () => [
+      {
+        key: "live_room",
+        label: "直播间画面",
+        description: "账号级页面资产，无素材 ID",
+        icon: MonitorPlay,
+        assetCount: analysis.summary.liveRoomAssets || 0,
+        summary: liveRoomSummary,
+      },
+      {
+        key: "video",
+        label: "视频素材",
+        description: "视频素材明细，可追踪到素材 ID",
+        icon: Film,
+        assetCount: analysis.summary.videoAssets || 0,
+        summary: videoSummary,
+      },
+      {
+        key: "aigc",
+        label: "AIGC素材",
+        description: "可选采集层，没有数据时不影响整体判断",
+        icon: Sparkles,
+        assetCount: analysis.summary.aigcAssets || 0,
+        summary: aigcSummary,
+      },
+    ],
+    [aigcSummary, analysis.summary, liveRoomSummary, videoSummary]
+  );
+  const assetLayerOptions = useMemo(() => {
+    if (tabType === "video") return [{ value: "video", label: "视频素材" }];
+    if (tabType === "aigc") return [{ value: "aigc", label: "AIGC素材" }];
+    if (tabType === "live_room") return [];
+    return [
+      { value: "video", label: "视频素材" },
+      { value: "aigc", label: "AIGC素材" },
+    ];
+  }, [tabType]);
+  const activeAssetLayer = assetLayerOptions.some(
+    (option) => option.value === assetLayer
+  )
+    ? assetLayer
+    : assetLayerOptions[0]?.value || "video";
+  const activeAssetList =
+    activeAssetLayer === "aigc" ? analysis.aigcAssets : analysis.videoAssets;
+  const activeAssetLabel =
+    activeAssetLayer === "aigc" ? "AIGC素材" : "视频素材";
+
+  useEffect(() => {
+    if (
+      assetLayerOptions.length &&
+      !assetLayerOptions.some((option) => option.value === assetLayer)
+    ) {
+      setAssetLayer(assetLayerOptions[0].value);
+    }
+  }, [assetLayer, assetLayerOptions]);
 
   const openAssetDetail = useCallback(
     (asset) => {
@@ -152,7 +204,7 @@ export function QianchuanMaterialsView() {
               素材数据
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘。整体模式下会把同一抓取时间的不同素材层合并成一个经营时间点；占比字段以同范围素材资产池为分母。
+              判断千川素材资产池是否健康：钱花在哪一层、哪些素材有效、哪些素材空耗。直播间画面按账号级资产看，视频和 AIGC 才进入素材明细。
             </p>
           </div>
 
@@ -211,34 +263,34 @@ export function QianchuanMaterialsView() {
 
         <section className="grid grid-cols-2 gap-2 lg:grid-cols-7">
           <MetricCell
-            label="当前累计消耗"
+            label="筛选范围消耗"
             value={formatCurrency(analysis.summary.totalSpend)}
             accent="blue"
           />
           <MetricCell
-            label="当前累计成交"
+            label="筛选范围成交"
             value={formatCurrency(analysis.summary.totalRevenue)}
           />
           <MetricCell
-            label="当前累计 ROI"
+            label="支付 ROI"
             value={formatRatio(analysis.summary.payRoi)}
           />
           <MetricCell
-            label="直播间画面"
-            value={`${analysis.summary.liveRoomAssets || 0} 个账号资产`}
-            subValue={`${formatCurrency(liveRoomSummary.totalSpend)} / ${formatCurrency(
-              liveRoomSummary.totalRevenue
-            )}`}
+            label="资产总数"
+            value={`${analysis.summary.totalAssets || 0} 个`}
+            subValue={`直播间画面 ${analysis.summary.liveRoomAssets || 0} · 素材 ${
+              (analysis.summary.videoAssets || 0) + (analysis.summary.aigcAssets || 0)
+            }`}
           />
           <MetricCell
-            label="视频素材"
-            value={`${analysis.summary.videoAssets || 0} 个素材`}
-            subValue={`有效 ${videoSummary.effectiveAssets} · 空耗 ${videoSummary.wasteAssets}`}
+            label="有效资产"
+            value={`${analysis.summary.effectiveAssets || 0} 个`}
+            subValue="区间有成交或订单"
           />
           <MetricCell
-            label="AIGC素材"
-            value={`${analysis.summary.aigcAssets || 0} 个素材`}
-            subValue={`有效 ${aigcSummary.effectiveAssets} · 空耗 ${aigcSummary.wasteAssets}`}
+            label="空耗资产"
+            value={`${analysis.summary.wasteAssets || 0} 个`}
+            subValue="区间有消耗无成交"
           />
           <MetricCell
             label="最近抓取"
@@ -247,15 +299,10 @@ export function QianchuanMaterialsView() {
           />
         </section>
 
-        <AccountGroupSection
-          groups={accountGroups}
-          selectedRoom={selectedRoom}
-          selectedAccount={selectedAccount}
+        <LayerSummaryTable
+          rows={layerRows}
           loading={loading}
-          onSelect={(group) => {
-            setSelectedRoom(group.roomName);
-            setSelectedAccount(group.accountName);
-          }}
+          onFocusLayer={setTabType}
         />
 
         <section className="grid grid-cols-1 gap-4 xl:grid-cols-[1.45fr_0.75fr]">
@@ -265,10 +312,10 @@ export function QianchuanMaterialsView() {
                 <TrendingUp className="h-4 w-4 text-ed-primary" />
                 <div>
                   <h2 className="text-sm font-semibold text-ed-ink">
-                    趋势对比
+                    区间趋势
                   </h2>
                   <p className="mt-0.5 text-xs text-ed-ink-soft">
-                    横坐标为抓取时间；每个点按所选粒度汇总区间数据，整体模式会合并同一时刻的直播间画面、视频素材和 AIGC 素材。
+                    横坐标为抓取时间；展示每个区间新增表现，不展示页面原始累计值。
                   </p>
                 </div>
               </div>
@@ -312,74 +359,25 @@ export function QianchuanMaterialsView() {
           </Card>
 
           <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
-            <div className="mb-3 flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-ed-primary" />
-              <h2 className="text-sm font-semibold text-ed-ink">数据分层</h2>
-            </div>
-            <div className="space-y-2">
-              <InsightLine
-                label="直播间画面累计"
-                value={formatCurrency(liveRoomSummary.totalSpend)}
-                description={`账号级页面资产 · 当前累计成交 ${formatCurrency(
-                  liveRoomSummary.totalRevenue
-                )}`}
-              />
-              <InsightLine
-                label="视频素材累计"
-                value={formatCurrency(videoSummary.totalSpend)}
-                description={`${videoSummary.totalAssets} 个素材 · 当前累计成交 ${formatCurrency(
-                  videoSummary.totalRevenue
-                )}`}
-              />
-              <InsightLine
-                label="AIGC素材累计"
-                value={formatCurrency(aigcSummary.totalSpend)}
-                description={`${aigcSummary.totalAssets} 个素材 · 当前累计成交 ${formatCurrency(
-                  aigcSummary.totalRevenue
-                )}`}
-              />
-              <InsightLine
-                label="素材状态"
-                value={`有效 ${analysis.summary.effectiveAssets || 0} / 空耗 ${
-                  analysis.summary.wasteAssets || 0
-                }`}
-                description="按最近两次抓取之间的区间表现判断。"
-              />
-            </div>
+            <AnalysisFocusPanel
+              scopeLabel={scopeLabel}
+              summary={analysis.summary}
+              videoSummary={videoSummary}
+              aigcSummary={aigcSummary}
+            />
           </Card>
         </section>
 
-        {(tabType === "all" || tabType === "live_room") && (
-          <AssetTable
-            title="直播间画面表现"
-            description="父行是当前累计；占比按同范围素材资产池计算；展开后查看每 30 分钟区间数据。"
-            assets={analysis.liveRoomAssets}
-            emptyText="当前范围还没有直播间画面数据。"
-            onOpen={openAssetDetail}
-          />
-        )}
-
-        {(tabType === "all" || tabType === "video") && (
-          <AssetTable
-            title="素材表现"
-            description="父行是当前累计；占比按同范围素材资产池计算；展开后查看每 30 分钟区间数据。"
-            assets={analysis.videoAssets}
-            emptyText="当前范围还没有视频素材数据。"
-            onOpen={openAssetDetail}
-            showMaterialId
-          />
-        )}
-
-        {(tabType === "all" || tabType === "aigc") && (
-          <AssetTable
-            title="AIGC素材表现"
-            description="父行是当前累计；占比按同范围素材资产池计算；展开后查看每 30 分钟区间数据。"
-            assets={analysis.aigcAssets}
-            emptyText="当前范围还没有 AIGC 素材数据。"
-            onOpen={openAssetDetail}
-            showMaterialId
-          />
-        )}
+        <MaterialAssetSection
+          tabType={tabType}
+          assetLayer={activeAssetLayer}
+          assetLayerOptions={assetLayerOptions}
+          onAssetLayerChange={setAssetLayer}
+          activeAssetLabel={activeAssetLabel}
+          assets={activeAssetList}
+          loading={loading}
+          onOpen={openAssetDetail}
+        />
       </div>
     </Layout>
   );
@@ -506,9 +504,9 @@ export function QianchuanMaterialDetailView() {
         ) : (
           <>
             <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
-              <MetricCell label="当前累计消耗" value={formatCurrency(latest.spend)} />
-              <MetricCell label="当前累计成交" value={formatCurrency(latest.revenue)} />
-              <MetricCell label="当前累计 ROI" value={formatRatio(latest.payRoi)} />
+              <MetricCell label="筛选范围消耗" value={formatCurrency(latest.spend)} />
+              <MetricCell label="筛选范围成交" value={formatCurrency(latest.revenue)} />
+              <MetricCell label="筛选范围 ROI" value={formatRatio(latest.payRoi)} />
               <MetricCell label="成交订单" value={formatNumber(latest.orders)} />
               <MetricCell label="展现 / 点击" value={`${formatNumber(latest.impressions)} / ${formatNumber(latest.clicks)}`} />
               <MetricCell
@@ -524,10 +522,10 @@ export function QianchuanMaterialDetailView() {
                   <TrendingUp className="h-4 w-4 text-ed-primary" />
                   <div>
                     <h2 className="text-sm font-semibold text-ed-ink">
-                      千川趋势
+                      区间趋势
                     </h2>
                     <p className="mt-0.5 text-xs text-ed-ink-soft">
-                      按每30分钟、每60分钟或每日汇总区间数据，折线展示当前资产的千川表现。
+                      按每30分钟、每60分钟或每日汇总区间数据，折线展示当前资产的新增表现。
                     </p>
                   </div>
                 </div>
@@ -582,94 +580,129 @@ export function QianchuanMaterialDetailView() {
   );
 }
 
-function AccountGroupSection({
-  groups,
-  selectedRoom,
-  selectedAccount,
-  loading,
-  onSelect,
-}) {
+function LayerSummaryTable({ rows, loading, onFocusLayer }) {
+  const totalSpend = rows.reduce(
+    (sum, row) => sum + (Number(row.summary?.totalSpend) || 0),
+    0
+  );
+  const totalRevenue = rows.reduce(
+    (sum, row) => sum + (Number(row.summary?.totalRevenue) || 0),
+    0
+  );
+
   return (
     <Card className="border border-ed-border bg-ed-surface p-0 shadow-sm">
       <div className="flex flex-col gap-2 border-b border-ed-border px-4 py-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-ed-ink">账号与直播间</h2>
+          <h2 className="text-sm font-semibold text-ed-ink">分层总览</h2>
           <p className="mt-1 text-xs text-ed-ink-soft">
-            每个账号下分开看直播间画面、视频素材和 AIGC 素材，点击卡片可快速聚焦。
+            三行对应千川素材页三个 tab 汇总；直播间画面是账号级资产，视频/AIGC 才有素材明细。
           </p>
         </div>
-        <span className="text-xs text-ed-muted">{groups.length} 个账号范围</span>
+        <span className="text-xs text-ed-muted">用于判断钱主要花在哪一层</span>
       </div>
       {loading ? (
         <div className="p-4">
-          <LoadingBlock label="正在读取账号素材范围..." compact />
+          <LoadingBlock label="正在读取分层数据..." compact />
         </div>
-      ) : groups.length ? (
-        <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2">
-          {groups.map((group) => {
-            const active =
-              selectedRoom === group.roomName &&
-              selectedAccount === group.accountName;
-            return (
-              <button
-                key={group.key}
-                type="button"
-                className={`rounded-xl border p-3 text-left transition ${
-                  active
-                    ? "border-ed-primary bg-blue-50/60 shadow-sm"
-                    : "border-ed-border bg-white hover:border-ed-primary/60 hover:bg-ed-surface-soft"
-                }`}
-                onClick={() => onSelect(group)}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-ed-ink">
-                      {group.roomName || "未命名直播间"}
-                    </div>
-                    <div className="mt-1 truncate text-xs text-ed-ink-soft">
-                      {group.accountName || "未命名账号"}
-                    </div>
-                  </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      active
-                        ? "bg-ed-primary text-white"
-                        : "bg-ed-surface-soft text-ed-ink-soft"
-                    }`}
-                  >
-                    {active ? "当前" : "聚焦"}
-                  </span>
-                </div>
-                <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
-                  <LayerMiniPanel
-                    icon={MonitorPlay}
-                    title="直播间画面"
-                    summary={group.liveRoom}
-                    emptyText="未抓到账号级页面资产"
-                  />
-                  <LayerMiniPanel
-                    icon={Film}
-                    title="视频素材"
-                    summary={group.video}
-                    emptyText="未抓到视频素材"
-                    showCount
-                  />
-                  <LayerMiniPanel
-                    icon={Sparkles}
-                    title="AIGC素材"
-                    summary={group.aigc}
-                    emptyText="未抓到 AIGC"
-                    showCount
-                  />
-                </div>
-              </button>
-            );
-          })}
+      ) : rows.length ? (
+        <div className="overflow-x-auto">
+          <table className="min-w-[980px] w-full text-sm">
+            <thead className="bg-ed-surface-soft text-xs text-ed-muted">
+              <tr>
+                <th className="px-4 py-3 text-left font-medium">数据层</th>
+                <th className="px-3 py-3 text-right font-medium">资产数</th>
+                <th className="px-3 py-3 text-right font-medium">消耗</th>
+                <th className="px-3 py-3 text-right font-medium">消耗占比</th>
+                <th className="px-3 py-3 text-right font-medium">成交金额</th>
+                <th className="px-3 py-3 text-right font-medium">成交金额占比</th>
+                <th className="px-3 py-3 text-right font-medium">支付 ROI</th>
+                <th className="px-3 py-3 text-right font-medium">展现 / 点击率</th>
+                <th className="px-3 py-3 text-right font-medium">状态</th>
+                <th className="px-4 py-3 text-center font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ed-border">
+              {rows.map((row) => {
+                const Icon = row.icon;
+                const summary = row.summary || {};
+                const spend = Number(summary.totalSpend) || 0;
+                const revenue = Number(summary.totalRevenue) || 0;
+                const clickRate =
+                  Number(summary.totalImpressions) > 0
+                    ? (Number(summary.totalClicks) || 0) /
+                        Number(summary.totalImpressions) *
+                      100
+                    : null;
+                return (
+                  <tr key={row.key} className="hover:bg-ed-surface-soft/70">
+                    <td className="px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-ed-primary">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-ed-ink">
+                            {row.label}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-ed-ink-soft">
+                            {row.description}
+                          </span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium text-ed-ink">
+                      {formatNumber(row.assetCount || summary.totalAssets || 0)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium text-ed-ink">
+                      {formatCurrency(spend)}
+                    </td>
+                    <td className="px-3 py-3 text-right text-ed-ink-soft">
+                      {formatPercent(totalSpend > 0 ? spend / totalSpend * 100 : null)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium text-ed-ink">
+                      {formatCurrency(revenue)}
+                    </td>
+                    <td className="px-3 py-3 text-right text-ed-ink-soft">
+                      {formatPercent(
+                        totalRevenue > 0 ? revenue / totalRevenue * 100 : null
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium text-ed-ink">
+                      {formatRatio(summary.payRoi)}
+                    </td>
+                    <td className="px-3 py-3 text-right text-ed-ink">
+                      <div>{formatNumber(summary.totalImpressions)}</div>
+                      <div className="mt-0.5 text-xs text-ed-muted">
+                        点击率 {formatPercent(clickRate)}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-right text-xs text-ed-ink-soft">
+                      <span className="whitespace-nowrap">
+                        有效 {summary.effectiveAssets || 0} · 空耗{" "}
+                        {summary.wasteAssets || 0} · 观察{" "}
+                        {summary.watchAssets || 0}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <button
+                        type="button"
+                        className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-blue-50"
+                        onClick={() => onFocusLayer(row.key)}
+                      >
+                        聚焦
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="px-4 py-8">
           <EmptyBlock
-            title="当前范围没有素材资产"
+            title="当前范围没有分层数据"
             description="确认插件页面采集执行器在线，并选择有数据的日期、直播间或账号。"
             compact
           />
@@ -679,38 +712,125 @@ function AccountGroupSection({
   );
 }
 
-function LayerMiniPanel({ icon: Icon, title, summary, emptyText, showCount = false }) {
-  const hasAssets = Number(summary.totalAssets || 0) > 0;
+function AnalysisFocusPanel({ scopeLabel, summary, videoSummary, aigcSummary }) {
+  const layerCandidates = [
+    {
+      label: "直播间画面",
+      spend: Number(summary.liveRoomSpend) || 0,
+      revenue: Number(summary.liveRoomRevenue) || 0,
+    },
+    {
+      label: "视频素材",
+      spend: Number(summary.videoSpend || videoSummary.totalSpend) || 0,
+      revenue: Number(summary.videoRevenue || videoSummary.totalRevenue) || 0,
+    },
+    {
+      label: "AIGC素材",
+      spend: Number(summary.aigcSpend || aigcSummary.totalSpend) || 0,
+      revenue: Number(summary.aigcRevenue || aigcSummary.totalRevenue) || 0,
+    },
+  ];
+  const topSpendLayer =
+    [...layerCandidates].sort((left, right) => right.spend - left.spend)[0] ||
+    layerCandidates[0];
+  const totalSpend = Number(summary.totalSpend) || 0;
+  const topSpendShare =
+    totalSpend > 0 ? topSpendLayer.spend / totalSpend * 100 : null;
+  const materialAssets =
+    (Number(summary.videoAssets) || 0) + (Number(summary.aigcAssets) || 0);
+
   return (
-    <div className="rounded-lg bg-ed-surface-soft px-3 py-2">
-      <div className="flex items-center gap-2 text-xs font-medium text-ed-ink-soft">
-        <Icon className="h-3.5 w-3.5 text-ed-primary" />
-        {title}
-        {showCount && hasAssets && (
-          <span className="ml-auto text-ed-muted">{summary.totalAssets} 个</span>
-        )}
-      </div>
-      {hasAssets ? (
-        <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-          <MetricMini label="消耗" value={formatCurrency(summary.totalSpend)} />
-          <MetricMini label="成交" value={formatCurrency(summary.totalRevenue)} />
-          <MetricMini label="ROI" value={formatRatio(summary.payRoi)} />
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4 text-amber-500" />
+        <div>
+          <h2 className="text-sm font-semibold text-ed-ink">当前判断</h2>
+          <p className="mt-0.5 text-xs text-ed-ink-soft">
+            这里给运营看结论，细节再下钻到素材表。
+          </p>
         </div>
-      ) : (
-        <div className="mt-2 text-xs text-ed-muted">{emptyText}</div>
-      )}
+      </div>
+      <InsightLine
+        label="当前范围"
+        value={scopeLabel}
+        description="所有图表和表格都只看这个直播间、账号和日期范围。"
+      />
+      <InsightLine
+        label="花费集中"
+        value={`${topSpendLayer.label} · ${formatPercent(topSpendShare)}`}
+        description={`消耗 ${formatCurrency(topSpendLayer.spend)}，成交 ${formatCurrency(
+          topSpendLayer.revenue
+        )}。`}
+      />
+      <InsightLine
+        label="素材状态"
+        value={`有效 ${summary.effectiveAssets || 0} / 空耗 ${
+          summary.wasteAssets || 0
+        }`}
+        description={`共 ${summary.totalAssets || 0} 个资产，其中可追踪素材 ${materialAssets} 个。`}
+      />
+      <InsightLine
+        label="最近抓取"
+        value={formatDateTime(summary.lastCapturedAt)}
+        description="如果时间不是最新，先检查插件执行器是否在线。"
+      />
     </div>
   );
 }
 
-function MetricMini({ label, value }) {
+function MaterialAssetSection({
+  tabType,
+  assetLayer,
+  assetLayerOptions,
+  onAssetLayerChange,
+  activeAssetLabel,
+  assets,
+  loading,
+  onOpen,
+}) {
+  if (tabType === "live_room") {
+    return (
+      <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+        <EmptyBlock
+          title="直播间画面不进入素材明细"
+          description="直播间画面没有素材 ID，它是账号级页面资产。请在分层总览和区间趋势里看它的表现。"
+          compact
+        />
+      </Card>
+    );
+  }
+
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] text-ed-muted">{label}</div>
-      <div className="mt-0.5 truncate font-semibold text-ed-ink" title={value}>
-        {value}
+    <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
+      <div className="mb-3 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-ed-ink">素材资产表</h2>
+          <p className="mt-1 text-xs text-ed-ink-soft">
+            父行是筛选范围内的素材累计；展开后查看每个抓取点之间的区间表现。
+          </p>
+        </div>
+        {assetLayerOptions.length > 1 && (
+          <SegmentedControl
+            label="明细层"
+            value={assetLayer}
+            onChange={onAssetLayerChange}
+            options={assetLayerOptions}
+          />
+        )}
       </div>
-    </div>
+      {loading ? (
+        <LoadingBlock label="正在读取素材明细..." compact />
+      ) : (
+        <AssetTable
+          title={`${activeAssetLabel}明细`}
+          description="按素材 ID 聚合，默认按消耗排序；字段可在表格右上角自行隐藏、固定和拖动排序。"
+          assets={assets}
+          emptyText={`当前范围还没有${activeAssetLabel}数据。`}
+          onOpen={onOpen}
+          showMaterialId
+        />
+      )}
+    </Card>
   );
 }
 

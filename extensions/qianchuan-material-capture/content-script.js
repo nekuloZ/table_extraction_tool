@@ -7,6 +7,8 @@ const TAB_LABELS = {
 const HEARTBEAT_INTERVAL_MS = 60 * 1000;
 const AUTO_CAPTURE_INTERVAL_MS = 60 * 60 * 1000;
 const OPTIONAL_MATERIAL_TABS = new Set(["aigc"]);
+const MATERIAL_TABLE_STABLE_ATTEMPTS = 18;
+const MATERIAL_TABLE_STABLE_INTERVAL_MS = 700;
 
 const MATERIAL_COLUMNS = {
   video: {
@@ -566,14 +568,74 @@ function isTabSummaryRow(cells, tabType) {
   return summaryLabelPattern(tabType).test(firstCell);
 }
 
+function tabSummaryLabelIndex(cells, tabType) {
+  if (!Array.isArray(cells)) return -1;
+  return cells.findIndex((cell) =>
+    summaryLabelPattern(tabType).test(comparableText(cell))
+  );
+}
+
 function totalItemsFromSummaryLabel(value) {
   const match = String(value || "").match(/共\s*(\d+)/);
   return match ? Number(match[1]) : null;
 }
 
+function isMetricLikeCell(value) {
+  const text = comparableText(value);
+  return /^[-—]?$/.test(text) || /^[￥¥]?\d[\d,]*(\.\d+)?%?$/.test(text);
+}
+
+function firstSummaryMetricIndex(cells, labelIndex) {
+  for (let index = labelIndex + 1; index < cells.length; index += 1) {
+    const value = comparableText(cells[index]);
+    if (!value) continue;
+    if (!isMetricLikeCell(value)) continue;
+
+    const nextValues = cells
+      .slice(index + 1, index + 5)
+      .filter((cell) => comparableText(cell));
+    const metricLikeNextCount = nextValues.filter(isMetricLikeCell).length;
+    if (metricLikeNextCount >= 2) return index;
+  }
+  return -1;
+}
+
+function summaryMetricColumnsFromCells(cells, labelIndex) {
+  const start = firstSummaryMetricIndex(cells, labelIndex);
+  if (start < 0) return null;
+  return {
+    materialInfo: labelIndex,
+    impressions: start,
+    clicks: start + 1,
+    clickRate: start + 2,
+    conversionRate: start + 3,
+    orders: start + 4,
+    revenue: start + 5,
+    revenueShare: start + 6,
+    spend: start + 7,
+    spendShare: start + 8,
+    baseSpend: start + 9,
+    payRoi: start + 10,
+    costPerOrder: start + 11,
+    actualPayAmount: start + 12,
+    cpm: start + 13,
+    clickCost: start + 14,
+    netRoi: start + 20,
+    netRevenue: start + 21,
+    netOrders: start + 22,
+    netCostPerOrder: start + 23,
+    netSettlementRate: start + 24,
+    oneHourRefundRate: start + 25,
+  };
+}
+
 function tabSummaryFromCells(cells, tabType, columns) {
   if (!columns || !isTabSummaryRow(cells, tabType)) return null;
-  const label = String(cells[0] || "").trim();
+  const labelIndex = tabSummaryLabelIndex(cells, tabType);
+  if (labelIndex < 0) return null;
+  const label = String(cells[labelIndex] || "").trim();
+  const summaryColumns = summaryMetricColumnsFromCells(cells, labelIndex);
+  if (!summaryColumns) return null;
   const summary = recordWithMetricCells(
     cells,
     tabType,
@@ -582,7 +644,7 @@ function tabSummaryFromCells(cells, tabType, columns) {
       title: label,
     },
     0,
-    columns
+    summaryColumns
   );
   return {
     ...summary,
@@ -963,14 +1025,50 @@ async function enterDashboardFullscreen() {
 }
 
 async function waitForRecords(tabType, attempts = 12) {
-  let latest = collectMaterialRecords(tabType);
+  let latest = {
+    ...collectMaterialRecords(tabType),
+    tabSummary: collectTabSummary(tabType),
+  };
+  let previousSignature = "";
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const result = collectMaterialRecords(tabType);
-    latest = result;
-    if (result.records.length || collectTabSummary(tabType)) return result;
-    await wait(500);
+    const tabSummary = collectTabSummary(tabType);
+    latest = {
+      ...result,
+      tabSummary,
+    };
+
+    const hasData = result.records.length || tabSummary;
+    const signature = hasData
+      ? materialTableStableSignature(result.records, tabSummary)
+      : "";
+    if (signature && signature === previousSignature) return latest;
+
+    previousSignature = signature;
+    await wait(hasData ? MATERIAL_TABLE_STABLE_INTERVAL_MS : 500);
   }
   return latest;
+}
+
+function materialTableStableSignature(records = [], tabSummary = null) {
+  const summaryCells = Array.isArray(tabSummary?.rawCells)
+    ? tabSummary.rawCells.join("|")
+    : "";
+  const recordSignature = records
+    .slice(0, 8)
+    .map((record) =>
+      [
+        record.materialId,
+        record.title,
+        record.impressions,
+        record.clicks,
+        record.orders,
+        record.revenue,
+        record.spend,
+      ].join(":")
+    )
+    .join("|");
+  return `${records.length}:${summaryCells}:${recordSignature}`;
 }
 
 async function collectAllMaterialPages(tabType) {
@@ -985,10 +1083,10 @@ async function collectAllMaterialPages(tabType) {
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
     const currentPage = currentMaterialPageNumber();
-    const result = await waitForRecords(tabType);
+    const result = await waitForRecords(tabType, MATERIAL_TABLE_STABLE_ATTEMPTS);
     const records = result.records || [];
     const signature = materialPageSignature(records);
-    const summary = collectTabSummary(tabType);
+    const summary = result.tabSummary || collectTabSummary(tabType);
     if (!tabSummary && summary) tabSummary = summary;
 
     pages.push({

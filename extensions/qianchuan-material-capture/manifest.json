@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "页面采集执行器",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "管理网页采集执行器，支持手动采集、定时执行、素材读取和大屏截图。",
   "permissions": [
     "activeTab",
@@ -9,7 +9,8 @@
     "storage",
     "alarms",
     "tabs",
-    "downloads"
+    "downloads",
+    "debugger"
   ],
   "host_permissions": [
     "https://qianchuan.jinritemai.com/*",

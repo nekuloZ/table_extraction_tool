@@ -18,8 +18,13 @@ const CAPTURE_EXECUTOR_GAP_MS = 1200;
 const HEAVY_CAPTURE_EXECUTOR_GAP_MS = 3200;
 const SCREENSHOT_RETRY_DELAYS_MS = [1200, 2000, 3200, 5000];
 const SCREENSHOT_FOCUS_SETTLE_MS = 600;
+const DEBUGGER_PROTOCOL_VERSION = "1.3";
 const RECEIVER_MISSING_RE =
   /Receiving end does not exist|Could not establish connection|No tab with id/i;
+const SCREENSHOT_PROFILE_IDS = new Set([
+  "qianchuan_dashboard",
+  "compass_live_dashboard",
+]);
 const CAPTURE_PAGE_PROFILES = {
   qianchuan_material: {
     id: "qianchuan_material",
@@ -968,6 +973,94 @@ function captureVisibleTab(windowId, options = { format: "png" }) {
   });
 }
 
+function debuggerTarget(tabId) {
+  return { tabId };
+}
+
+function attachDebugger(tabId) {
+  return new Promise((resolve, reject) => {
+    if (!chrome.debugger?.attach) {
+      reject(new Error("当前插件没有 debugger 权限，请重新加载扩展。"));
+      return;
+    }
+    chrome.debugger.attach(debuggerTarget(tabId), DEBUGGER_PROTOCOL_VERSION, () => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function detachDebugger(tabId) {
+  return new Promise((resolve) => {
+    if (!chrome.debugger?.detach) {
+      resolve();
+      return;
+    }
+    chrome.debugger.detach(debuggerTarget(tabId), () => {
+      resolve();
+    });
+  });
+}
+
+function sendDebuggerCommand(tabId, method, params = {}) {
+  return new Promise((resolve, reject) => {
+    chrome.debugger.sendCommand(debuggerTarget(tabId), method, params, (result) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message));
+        return;
+      }
+      resolve(result || {});
+    });
+  });
+}
+
+function debuggerCaptureErrorMessage(error) {
+  const message = error?.message || "CDP 截图失败";
+  if (/Another debugger is already attached/i.test(message)) {
+    return "当前标签页已经被 DevTools 或其他调试器占用，请关闭该页开发者工具后重试";
+  }
+  if (/Cannot access|not permitted|permission/i.test(message)) {
+    return "插件没有 debugger 权限，请重新加载最新版扩展并允许调试权限";
+  }
+  if (/No tab with id|Cannot find context|Target closed/i.test(message)) {
+    return "目标标签页已关闭或被浏览器丢弃，请重新打开页面后重试";
+  }
+  return message;
+}
+
+async function captureTabWithDebugger(tabId, options = {}) {
+  if (!tabId) {
+    throw new Error("没有找到可截图的标签页");
+  }
+  let attached = false;
+  try {
+    await attachDebugger(tabId);
+    attached = true;
+    await sendDebuggerCommand(tabId, "Page.enable").catch(() => {});
+    const result = await sendDebuggerCommand(tabId, "Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      ...options,
+    });
+    if (!result?.data) {
+      throw new Error("CDP 截图失败：浏览器没有返回图片数据");
+    }
+    return `data:image/png;base64,${result.data}`;
+  } catch (error) {
+    const message = debuggerCaptureErrorMessage(error);
+    throw new Error(`后台截图失败：${message}`);
+  } finally {
+    if (attached) {
+      await detachDebugger(tabId);
+    }
+  }
+}
+
 async function focusTabForVisibleCapture(tab, attempt = 0) {
   if (!tab?.id) {
     throw new Error("没有找到可截图的标签页");
@@ -1059,10 +1152,6 @@ async function captureScreenshotToLocal(sender, input = {}) {
     throw new Error("没有找到当前采集页面，无法截图");
   }
   const profile = captureProfile(input.profileId);
-  const [previousActiveTab] = await queryTabs({
-    active: true,
-    currentWindow: true,
-  }).catch(() => []);
   let windowFullscreen = {
     requested: false,
     applied: false,
@@ -1072,42 +1161,19 @@ async function captureScreenshotToLocal(sender, input = {}) {
   };
 
   try {
-    await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
-    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-
     if (input.fullscreenWindow === true) {
-      const beforeWindow = await chrome.windows.get(tab.windowId).catch(() => null);
       windowFullscreen = {
         requested: true,
         applied: false,
-        beforeState: beforeWindow?.state || "",
+        beforeState: "",
         afterState: "",
-        errorMessage: "",
+        errorMessage: "CDP 后台截图模式不会切换浏览器窗口全屏",
       };
-      try {
-        const updatedWindow = await chrome.windows.update(tab.windowId, {
-          focused: true,
-          state: "fullscreen",
-        });
-        await wait(1400);
-        const afterWindow = await chrome.windows.get(tab.windowId).catch(() => updatedWindow);
-        windowFullscreen.afterState = afterWindow?.state || updatedWindow?.state || "";
-        windowFullscreen.applied = windowFullscreen.afterState === "fullscreen";
-      } catch (error) {
-        windowFullscreen.errorMessage = error.message || "浏览器窗口全屏失败";
-      }
-
-      if (input.requireFullscreenWindow === true && !windowFullscreen.applied) {
-        throw new Error(
-          windowFullscreen.errorMessage ||
-            `浏览器窗口没有进入全屏状态，当前状态：${windowFullscreen.afterState || "未知"}`
-        );
-      }
     }
 
     await wait(profile.id === "qianchuan_dashboard" ? 1800 : windowFullscreen.requested ? 900 : 800);
     const capturedAt = new Date();
-    const dataUrl = await captureVisibleTabWithRetry(tab, { format: "png" });
+    const dataUrl = await captureTabWithDebugger(tab.id);
     const filename = [
       "qianchuan-captures",
       sanitizeFilenamePart(profile.id),
@@ -1126,27 +1192,13 @@ async function captureScreenshotToLocal(sender, input = {}) {
       pageUrl: tab.url || input.pageUrl || "",
       pageTitle: tab.title || input.pageTitle || "",
       capturedAt: capturedAt.toISOString(),
+      captureEngine: "cdp-debugger",
+      backgroundCapture: true,
       windowFullscreen,
-      restoredActiveTabId: previousActiveTab?.id || null,
+      restoredActiveTabId: null,
     };
   } finally {
-    if (
-      windowFullscreen.requested &&
-      windowFullscreen.beforeState &&
-      windowFullscreen.beforeState !== "fullscreen"
-    ) {
-      await chrome.windows
-        .update(tab.windowId, { state: windowFullscreen.beforeState })
-        .catch(() => {});
-    }
-    if (previousActiveTab?.id && previousActiveTab.id !== tab.id) {
-      await chrome.tabs.update(previousActiveTab.id, { active: true }).catch(() => {});
-    }
-    if (previousActiveTab?.windowId) {
-      await chrome.windows
-        .update(previousActiveTab.windowId, { focused: true })
-        .catch(() => {});
-    }
+    // CDP 截图不切前台、不改窗口状态，因此不需要恢复用户当前桌面。
   }
 }
 
@@ -1240,6 +1292,10 @@ function captureExecutorGapMs(profileId) {
     : CAPTURE_EXECUTOR_GAP_MS;
 }
 
+function isScreenshotProfile(profileId) {
+  return SCREENSHOT_PROFILE_IDS.has(captureProfile(profileId).id);
+}
+
 async function activateCaptureTab(tab, config = {}) {
   if (!tab?.id) {
     throw new Error("没有找到可执行采集的页面");
@@ -1315,7 +1371,9 @@ async function ensureContentScript(tab, config = {}) {
 }
 
 async function sendCaptureLabMessage(tab, message, config = {}) {
-  const readyTab = await activateCaptureTab(tab, config);
+  const readyTab = isScreenshotProfile(config.profileId)
+    ? tab
+    : await activateCaptureTab(tab, config);
   const refreshedTab = await refreshCaptureTab(readyTab, config);
   try {
     await ensureContentScript(refreshedTab, config);

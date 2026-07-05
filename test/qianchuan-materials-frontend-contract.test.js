@@ -134,7 +134,6 @@ const extensionPopupScriptFile = path.join(
   "qianchuan-material-capture",
   "popup.js"
 );
-
 test("千川素材数据模块提供独立入口，采集调试工具不暴露在主工作台", () => {
   const router = fs.readFileSync(routerFile, "utf8");
   const sidebar = fs.readFileSync(sidebarFile, "utf8");
@@ -162,7 +161,7 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
   assert.doesNotMatch(sidebar, /\/qianchuan-materials".*level:\s*1/);
 });
 
-test("千川素材数据页按直播间、账号和数据层展示素材时间序列", () => {
+test("千川素材数据页按直播间、账号和数据层展示素材分析页", () => {
   const view = fs.readFileSync(viewFile, "utf8");
   const materialsLib = fs.readFileSync(materialsLibFile, "utf8");
   const materialsChart = fs.readFileSync(materialsChartFile, "utf8");
@@ -189,9 +188,11 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(materialsControls, /export function GranularitySelect/);
   assert.match(materialsControls, /export function MetricCell/);
   assert.match(materialsTables, /export function AssetTable/);
-  assert.match(view, /按直播间、账号、直播间画面、视频素材和 AIGC 素材拆分复盘/);
-  assert.match(view, /同一抓取时间的不同素材层合并成一个经营时间点/);
-  assert.match(view, /账号与直播间/);
+  assert.match(view, /判断千川素材资产池是否健康/);
+  assert.match(view, /直播间画面按账号级资产看，视频和 AIGC 才进入素材明细/);
+  assert.match(view, /分层总览/);
+  assert.match(view, /三行对应千川素材页三个 tab 汇总/);
+  assert.match(view, /素材资产表/);
   assert.match(view, /DateRangeFilter/);
   assert.match(view, /getDefaultDateRangeParams/);
   assert.match(view, /resolveDateRange/);
@@ -208,7 +209,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(materialsChart, /RechartsLineChart/);
   assert.match(materialsChart, /compactAxisValue/);
   assert.match(materialsChart, /numberOrZero/);
-  assert.match(view, /趋势对比/);
+  assert.match(view, /区间趋势/);
   assert.match(view, /TREND_GRANULARITY_OPTIONS/);
   assert.match(materialsLib, /TREND_GRANULARITY_OPTIONS/);
   assert.match(materialsLib, /30分钟粒度/);
@@ -217,7 +218,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /trendGranularity/);
   assert.match(materialsLib, /消耗\(元\)/);
   assert.match(materialsLib, /支付 ROI/);
-  assert.match(view, /每个点按所选粒度汇总区间数据/);
+  assert.match(view, /横坐标为抓取时间；展示每个区间新增表现/);
   assert.match(view, /buildTrendRows/);
   assert.match(materialsLib, /buildTrendRows/);
   assert.match(materialsLib, /captureBucketKey/);
@@ -242,17 +243,17 @@ test("千川素材数据页按直播间、账号和数据层展示素材时间�
   assert.match(view, /AssetDetailTable/);
   assert.match(materialsTables, /buildDetailTableColumns/);
   assert.match(view, /showBreakdown=\{false\}/);
-  assert.match(view, /千川趋势/);
+  assert.match(view, /区间趋势/);
   assert.match(materialsTables, /千川明细/);
   assert.match(materialsTables, /qianchuan-materials\.video-assets/);
   assert.match(materialsTables, /qianchuan-materials\.live-room-assets/);
   assert.match(materialsTables, /qianchuan-materials\.detail/);
-  assert.match(view, /直播间画面表现/);
-  assert.match(view, /素材表现/);
-  assert.match(view, /AIGC素材表现/);
+  assert.match(view, /直播间画面不进入素材明细/);
+  assert.match(view, /当前判断/);
+  assert.match(view, /花费集中/);
   assert.match(view, /AIGC素材/);
-  assert.match(view, /父行是当前累计/);
-  assert.match(view, /每 30 分钟区间数据/);
+  assert.match(view, /父行是筛选范围内的素材累计/);
+  assert.match(materialsTables, /30分钟数据/);
   assert.match(materialsTables, /账号级页面资产/);
   assert.doesNotMatch(view, /AssetDrawer/);
   assert.match(view, /直播间画面/);
@@ -422,6 +423,21 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.match(contentScript, /live_room:\$\{hashText/);
   assert.match(contentScript, /素材\\s\*ID/);
   assert.match(contentScript, /collectAllMaterialPages/);
+  assert.match(contentScript, /function tabSummaryLabelIndex/);
+  assert.match(contentScript, /function summaryMetricColumnsFromCells/);
+  assert.match(contentScript, /firstSummaryMetricIndex/);
+  assert.match(contentScript, /MATERIAL_TABLE_STABLE_ATTEMPTS/);
+  assert.match(contentScript, /MATERIAL_TABLE_STABLE_INTERVAL_MS/);
+  assert.match(contentScript, /function materialTableStableSignature/);
+  assert.match(contentScript, /signature && signature === previousSignature/);
+  assert.match(contentScript, /impressions:\s*start/);
+  assert.match(contentScript, /revenue:\s*start \+ 5/);
+  assert.match(contentScript, /spend:\s*start \+ 7/);
+  assert.match(contentScript, /payRoi:\s*start \+ 10/);
+  assert.doesNotMatch(
+    contentScript,
+    /recordWithMetricCells\([\s\S]*title: label,[\s\S]*\},\s*0,\s*columns/
+  );
   assert.match(contentScript, /pageScope:\s*"all_pages"/);
   assert.match(contentScript, /sortBy:\s*"current_table_order"/);
   assert.doesNotMatch(contentScript, /findTableHeaderByText/);
@@ -460,7 +476,6 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   const manifest = fs.readFileSync(extensionManifestFile, "utf8");
   const popup = fs.readFileSync(extensionPopupFile, "utf8");
   const popupScript = fs.readFileSync(extensionPopupScriptFile, "utf8");
-
   assert.match(contentScript, /runCaptureLab/);
   assert.match(contentScript, /FORMAL_CAPTURE_UPLOAD/);
   assert.doesNotMatch(contentScript, /CAPTURE_LAB_UPLOAD/);
@@ -512,6 +527,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /function activateCaptureTab/);
   assert.match(background, /chrome\.tabs\.update\(tab\.id,\s*\{\s*active:\s*true\s*\}\)/);
   assert.match(background, /chrome\.windows\.update\(tab\.windowId,\s*\{\s*focused:\s*true\s*\}\)/);
+  assert.match(background, /function isScreenshotProfile/);
+  assert.match(background, /SCREENSHOT_PROFILE_IDS/);
+  assert.match(background, /isScreenshotProfile\(config\.profileId\)\s*\?\s*tab\s*:\s*await activateCaptureTab/);
   assert.match(background, /function captureExecutorGapMs/);
   assert.match(background, /HEAVY_CAPTURE_EXECUTOR_GAP_MS/);
   assert.match(
@@ -526,20 +544,23 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /function isInternalCaptureScreenshotRequest/);
   assert.match(background, /activeCaptureExecutorJob\?\.executorInstanceId === executorInstanceId/);
   assert.match(background, /return captureScreenshotToLocal\(sender, input\)/);
-  assert.match(background, /SCREENSHOT_RETRY_DELAYS_MS/);
-  assert.match(background, /function focusTabForVisibleCapture/);
-  assert.match(background, /chrome\.windows\.get\(windowId\)/);
-  assert.match(background, /state:\s*"normal"/);
-  assert.match(background, /image readback failed/i);
-  assert.match(background, /captureVisibleTabWithRetry\(tab,/);
+  assert.match(manifest, /"debugger"/);
+  assert.match(background, /DEBUGGER_PROTOCOL_VERSION/);
+  assert.match(background, /function attachDebugger/);
+  assert.match(background, /function detachDebugger/);
+  assert.match(background, /function sendDebuggerCommand/);
+  assert.match(background, /function captureTabWithDebugger/);
+  assert.match(background, /Page\.captureScreenshot/);
+  assert.match(background, /captureEngine:\s*"cdp-debugger"/);
+  assert.match(background, /backgroundCapture:\s*true/);
+  assert.match(background, /captureTabWithDebugger\(tab\.id\)/);
   assert.match(background, /function setActiveCaptureExecutorStep/);
   assert.match(
     background,
     /enqueueCaptureExecutorJob\([\s\S]*"screenshot-capture"[\s\S]*captureScreenshotToLocal/
   );
   assert.match(background, /await wait\(captureExecutorGapMs\(executor\.profileId\)\)/);
-  assert.match(background, /previousActiveTab/);
-  assert.match(background, /restoredActiveTabId/);
+  assert.match(background, /restoredActiveTabId:\s*null/);
   assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
   assert.match(background, /captureLabExecutors/);
   assert.match(background, /scheduleRooms/);
