@@ -104,6 +104,10 @@ export function loadHostComparisonData(params) {
   return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
 }
 
+export function loadQianchuanComparisonData(params) {
+  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+}
+
 export async function loadSessionDetailData(sheetId) {
   const liveSheet = await fetchLiveDataSheet(sheetId);
   let qianchuanSheet = null;

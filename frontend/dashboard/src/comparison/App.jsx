@@ -3,13 +3,20 @@ import { Button } from "@tremor/react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   loadHostComparisonData,
+  loadQianchuanComparisonData,
   loadSessionDetailData,
 } from "./dataLoaders";
 import DateRangeFilter, {
   buildDateRangeParams,
 } from "./components/DateRangeFilter";
 import CombinedComparisonView from "./views/CombinedComparisonView";
+import QianchuanComparisonView from "./views/QianchuanComparisonView";
 import SessionDetailView from "./views/SessionDetailView";
+
+const DATA_SOURCES = [
+  { id: "live", label: "直播数据" },
+  { id: "qianchuan", label: "千川数据（实验）" },
+];
 
 export default function App() {
   const navigate = useNavigate();
@@ -19,10 +26,12 @@ export default function App() {
   const [params, setParams] = useState(buildDateRangeParams(url.searchParams));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [dataSource, setDataSource] = useState("live");
   const [cache, setCache] = useState(new Map());
   const cacheRef = useRef(cache);
   const [data, setData] = useState({
     host: null,
+    qianchuan: null,
     session: null,
   });
   useEffect(() => {
@@ -51,16 +60,25 @@ export default function App() {
           }
           setData((prev) => ({ ...prev, session }));
         } else {
-          const key = cacheKey("host", { params: p });
+          const key = cacheKey("host", { source: dataSource, params: p });
           let comparison;
           if (cacheRef.current.has(key)) {
             comparison = cacheRef.current.get(key);
           } else {
-            const host = await loadHostComparisonData(p);
-            comparison = { host };
+            if (dataSource === "qianchuan") {
+              const qianchuan = await loadQianchuanComparisonData(p);
+              comparison = { qianchuan };
+            } else {
+              const host = await loadHostComparisonData(p);
+              comparison = { host };
+            }
             setCache((prev) => new Map(prev).set(key, comparison));
           }
-          setData((prev) => ({ ...prev, host: comparison.host }));
+          setData((prev) => ({
+            ...prev,
+            host: comparison.host ?? prev.host,
+            qianchuan: comparison.qianchuan ?? prev.qianchuan,
+          }));
         }
         setError("");
       } catch (err) {
@@ -70,7 +88,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [params, sheetId, cacheKey]
+    [params, sheetId, cacheKey, dataSource]
   );
 
   useEffect(() => {
@@ -83,6 +101,10 @@ export default function App() {
   const handleDateRangeChange = useCallback((nextParams) => {
     setParams(nextParams);
     setCache(new Map());
+  }, []);
+
+  const handleDataSourceChange = useCallback((nextSource) => {
+    setDataSource(nextSource);
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -144,7 +166,34 @@ export default function App() {
         </div>
 
         {!isSessionDetail && (
-          <DateRangeFilter params={params} onChange={handleDateRangeChange} />
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 rounded-xl border border-ed-border bg-ed-surface p-2 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="px-1">
+                <div className="text-xs font-medium text-ed-muted">数据来源</div>
+                <div className="text-[11px] text-ed-muted">
+                  临时实验开关，只切换本页对比来源
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {DATA_SOURCES.map((source) => (
+                  <button
+                    key={source.id}
+                    type="button"
+                    onClick={() => handleDataSourceChange(source.id)}
+                    className={[
+                      "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                      dataSource === source.id
+                        ? "bg-ed-ink text-white shadow-sm"
+                        : "text-ed-ink-soft hover:bg-ed-surface-soft",
+                    ].join(" ")}
+                  >
+                    {source.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <DateRangeFilter params={params} onChange={handleDateRangeChange} />
+          </div>
         )}
       </header>
 
@@ -172,9 +221,15 @@ export default function App() {
           {isSessionDetail && data.session ? (
             <SessionDetailView data={data.session} />
           ) : null}
-          {!isSessionDetail && data.host ? (
+          {!isSessionDetail && dataSource === "live" && data.host ? (
             <CombinedComparisonView
               hostData={data.host}
+              onOpenSession={handleOpenSession}
+            />
+          ) : null}
+          {!isSessionDetail && dataSource === "qianchuan" && data.qianchuan ? (
+            <QianchuanComparisonView
+              data={data.qianchuan}
               onOpenSession={handleOpenSession}
             />
           ) : null}

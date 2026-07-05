@@ -164,6 +164,112 @@ test("数据对比页接入后端 interpret 接口", () => {
   assert.match(dataLoaderSource, /fetchInterpret/);
 });
 
+test("数据对比页支持临时切换到千川数据实验视图且不替换直播视图", () => {
+  const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const dataLoaderSource = fs.readFileSync(path.join(srcDir, "dataLoaders.js"), "utf8");
+  const qianchuanViewSource = fs.readFileSync(
+    path.join(srcDir, "views", "QianchuanComparisonView.jsx"),
+    "utf8"
+  );
+  const qianchuanModelSource = fs.readFileSync(
+    path.join(srcDir, "qianchuanComparisonModel.js"),
+    "utf8"
+  );
+  const combinedSource = fs.readFileSync(
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    "utf8"
+  );
+
+  assert.match(appSource, /DATA_SOURCES/);
+  assert.match(appSource, /直播数据/);
+  assert.match(appSource, /千川数据（实验）/);
+  assert.match(appSource, /loadHostComparisonData/);
+  assert.match(appSource, /loadQianchuanComparisonData/);
+  assert.match(appSource, /QianchuanComparisonView/);
+  assert.match(appSource, /source:\s*dataSource/);
+  assert.match(appSource, /dataSource === "live"/);
+  assert.match(appSource, /dataSource === "qianchuan"/);
+
+  assert.match(dataLoaderSource, /loadHostComparisonData/);
+  assert.match(dataLoaderSource, /loadQianchuanComparisonData/);
+  assert.match(qianchuanViewSource, /千川数据对比（实验）/);
+  assert.match(qianchuanViewSource, /成交与 ROI 采用后端千川聚合口径/);
+  assert.match(
+    qianchuanModelSource,
+    /grossAmount:\s*\[\s*"liveRevenue",\s*"gmv",\s*"totalPaidAmount",\s*"qianchuanGmv"/
+  );
+  assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_TABLE_FIELDS/);
+  assert.match(qianchuanViewSource, /buildQianchuanComparisonSummary/);
+  assert.match(qianchuanModelSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
+  assert.match(qianchuanModelSource, /qianchuanGrossAmount/);
+  assert.match(qianchuanModelSource, /qianchuanNetAmount/);
+  assert.match(qianchuanModelSource, /qianchuanSpend/);
+  assert.match(qianchuanModelSource, /qianchuanExposureCount/);
+  assert.match(qianchuanModelSource, /qianchuanProductClickRate/);
+  assert.match(qianchuanViewSource, /tableId="qianchuan-comparison"/);
+  assert.match(combinedSource, /<HostComparisonView/);
+  assert.match(combinedSource, /<HourlyComparisonView/);
+});
+
+test("千川数据对比字段模型整理金额优先级和表格字段", async () => {
+  const model = await import(
+    pathToFileURL(path.join(srcDir, "qianchuanComparisonModel.js")).href
+  );
+
+  const row = model.normalizeQianchuanComparisonRow({
+    liveRevenue: 1000,
+    qianchuanGmv: 2000,
+    qianchuanTotalPaidAmount: 2200,
+    qianchuanSpend: 100,
+    qianchuanNetRevenue: 780,
+    qianchuanTotalDealOrders: 5,
+    qianchuanNetDealOrders: 3,
+  });
+  assert.equal(row.qianchuanGrossAmount, 1000);
+  assert.equal(row.qianchuanNetAmount, 780);
+  assert.equal(row.qianchuanPaymentRoi, 10);
+  assert.equal(row.qianchuanNetRevenueRoi, 7.8);
+  assert.equal(row.qianchuanAverageOrderValue, 200);
+  assert.equal(row.qianchuanNetAverageOrderValue, 260);
+
+  const fallbackRow = model.normalizeQianchuanComparisonRow({
+    qianchuanGmv: 2000,
+    qianchuanTotalPaidAmount: 2200,
+    qianchuanSpend: 200,
+    qianchuanNetPaidAmount: 1500,
+  });
+  assert.equal(fallbackRow.qianchuanGrossAmount, 2000);
+  assert.equal(fallbackRow.qianchuanNetAmount, 1500);
+
+  const summary = model.buildQianchuanComparisonSummary([
+    row,
+    {
+      qianchuanSpend: 50,
+      qianchuanGrossAmount: 500,
+      qianchuanNetAmount: 400,
+      qianchuanTotalDealOrders: 5,
+      qianchuanNetDealOrders: 5,
+      qianchuanExposureCount: 1000,
+      qianchuanViewers: 100,
+      qianchuanProductExposure: 200,
+      qianchuanProductClicks: 20,
+    },
+  ]);
+  assert.equal(summary.spend, 150);
+  assert.equal(summary.grossAmount, 1500);
+  assert.equal(summary.netAmount, 1180);
+  assert.equal(summary.paymentRoi, 10);
+  assert.equal(summary.exposureViewRate, 10);
+  assert.equal(summary.productClickRate, 10);
+
+  assert.ok(model.QIANCHUAN_COMPARISON_FIELD_GROUPS.length >= 4);
+  assert.ok(
+    model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
+      (field) => field.key === "qianchuanProductClickRate"
+    )
+  );
+});
+
 test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
   const summarySource = fs.readFileSync(
     path.join(srcDir, "components", "AccountSummary.jsx"),
