@@ -37,6 +37,8 @@ DEFAULT_PAGE = (
 DEFAULT_ASSISTANT_HOST = "127.0.0.1"
 DEFAULT_ASSISTANT_PORT = 27891
 LOGIN_WINDOW_SECONDS = 30 * 60
+KIMI_WEBBRIDGE_BASE = "http://127.0.0.1:10086"
+KIMI_WEBBRIDGE_SESSION = "competitor-buyin"
 
 TARGET_METRICS = [
     "viewer",
@@ -65,6 +67,10 @@ class LoginRequired(RuntimeError):
     pass
 
 
+class WebBridgeError(RuntimeError):
+    pass
+
+
 def api_json(server, method, path, payload=None, timeout=60):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
@@ -79,6 +85,39 @@ def api_json(server, method, path, payload=None, timeout=60):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         text = resp.read().decode("utf-8")
         return json.loads(text) if text else {}
+
+
+def webbridge_json(action, args=None, session=KIMI_WEBBRIDGE_SESSION, timeout=120):
+    payload = {
+        "action": action,
+        "args": args or {},
+        "session": session,
+    }
+    req = urllib.request.Request(
+        f"{KIMI_WEBBRIDGE_BASE}/command",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8")
+            data = json.loads(text) if text else {}
+    except urllib.error.URLError as exc:
+        raise WebBridgeError("Kimi WebBridge 未连接，请先启动 WebBridge 和浏览器扩展") from exc
+    if data.get("success") is False:
+        message = data.get("error") or data.get("message") or "Kimi WebBridge 操作失败"
+        raise WebBridgeError(message)
+    return data
+
+
+def webbridge_value(result):
+    if isinstance(result, dict) and "value" in result:
+        return result["value"]
+    return result
 
 
 def evaluate(page, code, arg=None):
@@ -284,6 +323,217 @@ def scrape_detail(page, keyword, item):
     }
 
 
+def webbridge_search_code(keyword, limit):
+    return f"""
+(async () => {{
+  const keyword = {json.dumps(keyword, ensure_ascii=False)};
+  const limit = {int(limit)};
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const isLogin = () => /login|passport/i.test(location.href) || document.title.includes('登录');
+  const setValue = (el, value) => {{
+    const proto = Object.getPrototypeOf(el);
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, value);
+    else el.value = value;
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }};
+  if (isLogin()) return {{ loginRequired: true, url: location.href, title: document.title, items: [] }};
+  const inputs = Array.from(document.querySelectorAll('input'));
+  const input = document.querySelector('#rc_select_0')
+    || inputs.find((el) => /搜索|达人|请输入|昵称|关键词/.test(el.placeholder || ''))
+    || inputs[0];
+  if (!input) return {{ error: '未找到达人广场搜索输入框', url: location.href, title: document.title, items: [] }};
+  input.focus();
+  setValue(input, keyword);
+  await wait(800);
+  const searchEl = Array.from(document.querySelectorAll('button, div, span'))
+    .find((el) => el.children.length === 0 && el.textContent.trim() === '搜索');
+  if (!searchEl) return {{ error: '未找到达人广场搜索按钮', url: location.href, title: document.title, items: [] }};
+  searchEl.click();
+  await wait(5000);
+  const rows = Array.from(document.querySelectorAll('tr.auxo-table-row, tr'))
+    .filter((tr) => tr.getAttribute('data-row-key'));
+  const items = rows.slice(0, limit).map((tr, index) => {{
+    const nameEl = tr.querySelector('.index-module__title___MZNea')
+      || tr.querySelector('.auxo-dorami-info-card-title-content span');
+    const avatarEl = tr.querySelector('img[alt="达人头像"]');
+    const cells = Array.from(tr.querySelectorAll('td'))
+      .map((td) => td.textContent.trim().replace(/\\s+/g, ' '))
+      .filter(Boolean);
+    return {{
+      index,
+      uid: tr.getAttribute('data-row-key'),
+      name: nameEl ? nameEl.textContent.trim() : '',
+      summary: cells[1] || '',
+      avatar: avatarEl ? avatarEl.src : ''
+    }};
+  }});
+  return {{ loginRequired: false, url: location.href, title: document.title, items }};
+}})()
+"""
+
+
+def webbridge_detail_code(keyword, item):
+    opened = {
+        "uid": item["uid"],
+        "profileUrl": (
+            "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile"
+            f"?uid={item['uid']}&enter_from=1&scene=1&author_type=1"
+        ),
+        "name": item.get("name", ""),
+        "summary": item.get("summary", ""),
+        "avatar": item.get("avatar", ""),
+    }
+    return f"""
+(async () => {{
+  const keyword = {json.dumps(keyword, ensure_ascii=False)};
+  const opened = {json.dumps(opened, ensure_ascii=False)};
+  const targets = {json.dumps(TARGET_METRICS)};
+  const all = {json.dumps(METRIC_VALUES)};
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const isLogin = () => /login|passport/i.test(location.href) || document.title.includes('登录');
+  if (isLogin()) return {{ loginRequired: true, keyword, opened, overview: {{}}, sceneTable: {{ headers: [], rows: [] }} }};
+  const overview = {{}};
+  const matchItems = Array.from(document.querySelectorAll('[class*="index-module__match-data-item"], [class*="index-module__match-data-highlight"]'));
+  overview.match = matchItems.map((el) => el.textContent.trim()).filter(Boolean);
+  const cards = Array.from(document.querySelectorAll('[class*="index-module__detail-data-container"]'));
+  overview.cards = cards.map((card) => {{
+    const title = card.querySelector('.card-title');
+    const num = card.querySelector('[class*="index-module__detail-data-num"]');
+    const desc = card.querySelector('[class*="index-module__detail-data-desc"]');
+    return {{
+      title: title ? title.textContent.trim() : '',
+      num: num ? num.textContent.trim() : '',
+      desc: desc ? desc.textContent.trim() : ''
+    }};
+  }});
+  overview.baseInfo = Array.from(document.querySelectorAll('[class*="auxo-dorami-info-card"]'))
+    .map((el) => el.textContent.trim())
+    .filter((text) => text.length > 0 && text.length < 300);
+  const tab = Array.from(document.querySelectorAll('[role="tab"], button, div, span'))
+    .find((el) => el.textContent.trim() === '场景分析');
+  if (!tab) return {{ error: '未找到场景分析 tab', keyword, opened, overview, sceneTable: {{ headers: [], rows: [] }} }};
+  tab.click();
+  await wait(3500);
+  const checkboxes = () => Array.from(document.querySelectorAll('input[type="checkbox"]'))
+    .filter((cb) => all.includes(cb.value));
+  const clickBox = (cb) => {{
+    const label = cb.closest('label');
+    const inner = cb.parentElement && cb.parentElement.querySelector('.auxo-checkbox-inner');
+    (label || inner || cb).click();
+  }};
+  for (let round = 0; round < 4; round += 1) {{
+    const cbs = checkboxes();
+    let changed = 0;
+    for (const value of all) {{
+      const cb = cbs.find((item) => item.value === value);
+      if (!cb) continue;
+      const want = targets.includes(value);
+      if (cb.checked !== want) {{
+        clickBox(cb);
+        changed += 1;
+        await wait(500);
+      }}
+    }}
+    if (changed === 0) break;
+    await wait(300);
+  }}
+  await wait(1500);
+  const tables = Array.from(document.querySelectorAll('table'));
+  const dataTable = tables.reduce((best, table) => {{
+    const rows = table.querySelectorAll('tbody tr').length;
+    return rows > (best ? best.rows : 0) ? {{ el: table, rows }} : best;
+  }}, null);
+  if (!dataTable) return {{ keyword, opened, overview, sceneTable: {{ headers: [], rowCount: 0, rows: [] }} }};
+  const table = dataTable.el;
+  const headers = Array.from(table.querySelectorAll('thead th, th')).map((th) => th.textContent.trim());
+  const rows = Array.from(table.querySelectorAll('tbody tr')).map((tr) =>
+    Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim())
+  );
+  return {{ keyword, opened, overview, sceneTable: {{ headers, rowCount: rows.length, rows }} }};
+}})()
+"""
+
+
+def webbridge_open_square():
+    return webbridge_json("navigate", {
+        "url": DEFAULT_PAGE,
+        "newTab": True,
+        "group_title": "同行对比",
+    })
+
+
+def webbridge_search(keyword, limit):
+    webbridge_open_square()
+    result = webbridge_value(webbridge_json(
+        "evaluate",
+        {"code": webbridge_search_code(keyword, limit)},
+    ))
+    if result.get("loginRequired"):
+        raise LoginRequired("buyin 当前浏览器未登录，请先在打开的页面完成登录")
+    if result.get("error"):
+        raise WebBridgeError(result["error"])
+    items = result.get("items") or []
+    if not items:
+        raise WebBridgeError("达人广场没有搜索结果")
+    return items
+
+
+def webbridge_scrape_detail(keyword, item):
+    profile_url = (
+        "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile"
+        f"?uid={item['uid']}&enter_from=1&scene=1&author_type=1"
+    )
+    webbridge_json("navigate", {
+        "url": profile_url,
+        "newTab": False,
+        "group_title": "同行对比",
+    })
+    result = webbridge_value(webbridge_json(
+        "evaluate",
+        {"code": webbridge_detail_code(keyword, item)},
+    ))
+    if result.get("loginRequired"):
+        raise LoginRequired("buyin 当前浏览器未登录，请先在打开的页面完成登录")
+    if result.get("error"):
+        raise WebBridgeError(result["error"])
+    return result
+
+
+def run_webbridge_capture(server, keyword, limit, mode):
+    keyword = str(keyword or "").strip()
+    if not keyword:
+        raise WebBridgeError("请输入同行搜索关键词")
+    limit = max(1, min(int(limit or 1), 50))
+    mode = mode if mode in {"search_only", "search_and_detail"} else "search_and_detail"
+    items = webbridge_search(keyword, limit)
+    if mode == "search_only":
+        imported = api_json(server, "POST", "/api/competitors/import", {
+            "keyword": keyword,
+            "count": len(items),
+            "items": items,
+        })
+        return {
+            "profileCount": imported.get("data", {}).get("summary", {}).get("profileCount", len(items)),
+            "sessionCount": 0,
+            "mode": mode,
+        }
+    profile_count = 0
+    session_count = 0
+    for item in items:
+        detail = webbridge_scrape_detail(keyword, item)
+        imported = api_json(server, "POST", "/api/competitors/import", detail)
+        summary = imported.get("data", {}).get("summary", {})
+        profile_count += summary.get("profileCount", 1)
+        session_count += summary.get("sessionCount", 0)
+    return {
+        "profileCount": profile_count,
+        "sessionCount": session_count,
+        "mode": mode,
+    }
+
+
 def process_run(server, run, user_data_dir, headless):
     try:
         from playwright.sync_api import sync_playwright
@@ -409,12 +659,31 @@ class BuyinAssistantHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def read_json(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        body = self.rfile.read(length).decode("utf-8")
+        return json.loads(body) if body else {}
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.end_headers()
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/webbridge/health":
+            try:
+                result = webbridge_json("list_tabs", {})
+                tabs = result.get("tabs") or []
+                self.send_json(200, {
+                    "status": "ok",
+                    "tabCount": len(tabs),
+                    "webbridge": KIMI_WEBBRIDGE_BASE,
+                })
+            except Exception as exc:
+                self.send_json(503, {"error": str(exc)})
+            return
         if path != "/health":
             self.send_json(404, {"error": "not_found"})
             return
@@ -440,6 +709,38 @@ class BuyinAssistantHandler(BaseHTTPRequestHandler):
                 "pid": process.pid,
                 "message": "buyin 登录窗口已打开",
             })
+            return
+        if path == "/webbridge/open":
+            try:
+                webbridge_open_square()
+                self.send_json(202, {
+                    "status": "opened",
+                    "message": "已在当前浏览器打开 buyin 达人广场",
+                })
+            except Exception as exc:
+                self.send_json(503, {"error": str(exc)})
+            return
+        if path == "/webbridge/scrape":
+            try:
+                body = self.read_json()
+                summary = run_webbridge_capture(
+                    self.server.remote_server,
+                    body.get("keyword"),
+                    body.get("limit"),
+                    body.get("mode"),
+                )
+                self.send_json(201, {
+                    "status": "completed",
+                    "summary": summary,
+                    "message": (
+                        f"已导入 {summary['profileCount']} 位达人、"
+                        f"{summary['sessionCount']} 场直播"
+                    ),
+                })
+            except LoginRequired as exc:
+                self.send_json(409, {"error": str(exc), "code": "login_required"})
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
             return
         if path == "/run-once":
             command = [

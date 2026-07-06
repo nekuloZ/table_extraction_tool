@@ -4,9 +4,11 @@ import { api } from "@/api";
 import {
   AlertCircle,
   CheckCircle2,
+  Globe2,
   KeyRound,
   Loader2,
   MonitorPlay,
+  MousePointerClick,
   Play,
   RefreshCcw,
   Search,
@@ -17,13 +19,18 @@ import {
 const LOCAL_EXECUTOR_BASE = "http://127.0.0.1:27891";
 
 async function requestLocalExecutor(path, options = {}) {
-  const response = await fetch(`${LOCAL_EXECUTOR_BASE}${path}`, {
+  const init = {
     method: options.method || "GET",
     headers: {
       Accept: "application/json",
       ...(options.headers || {}),
     },
-  });
+  };
+  if (options.body) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(options.body);
+  }
+  const response = await fetch(`${LOCAL_EXECUTOR_BASE}${path}`, init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data?.error || `HTTP ${response.status}`);
@@ -98,6 +105,9 @@ export function CompetitorsView() {
   const [executorBusy, setExecutorBusy] = useState("");
   const [executorStatus, setExecutorStatus] = useState("unknown");
   const [executorMessage, setExecutorMessage] = useState("");
+  const [webbridgeBusy, setWebbridgeBusy] = useState("");
+  const [webbridgeStatus, setWebbridgeStatus] = useState("unknown");
+  const [webbridgeMessage, setWebbridgeMessage] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -162,6 +172,74 @@ export function CompetitorsView() {
     }
   }
 
+  function localBridgeErrorMessage(err) {
+    const message = err?.message || "";
+    if (message === "Failed to fetch" || message.includes("NetworkError")) {
+      return "本机助手未启动，先运行下方命令。";
+    }
+    return message || "本机连接失败";
+  }
+
+  async function checkWebBridge() {
+    setWebbridgeBusy("check");
+    setWebbridgeMessage("");
+    try {
+      const result = await requestLocalExecutor("/webbridge/health");
+      setWebbridgeStatus("online");
+      setWebbridgeMessage(`Kimi WebBridge 已连接，当前浏览器 ${result.tabCount} 个标签。`);
+    } catch (err) {
+      setWebbridgeStatus("offline");
+      setWebbridgeMessage(localBridgeErrorMessage(err));
+    } finally {
+      setWebbridgeBusy("");
+    }
+  }
+
+  async function openBuyinByWebBridge() {
+    setWebbridgeBusy("open");
+    setWebbridgeMessage("");
+    try {
+      const result = await requestLocalExecutor("/webbridge/open", {
+        method: "POST",
+      });
+      setWebbridgeStatus("online");
+      setWebbridgeMessage(result.message || "已在当前浏览器打开 buyin 达人广场。");
+    } catch (err) {
+      setWebbridgeStatus("offline");
+      setWebbridgeMessage(localBridgeErrorMessage(err));
+    } finally {
+      setWebbridgeBusy("");
+    }
+  }
+
+  async function captureWithWebBridge() {
+    setWebbridgeBusy("capture");
+    setWebbridgeMessage("");
+    setError("");
+    setNotice("");
+    try {
+      const result = await requestLocalExecutor("/webbridge/scrape", {
+        method: "POST",
+        body: {
+          keyword,
+          limit: Number(limit),
+          mode,
+        },
+      });
+      setWebbridgeStatus("online");
+      setWebbridgeMessage(result.message || "当前浏览器采集完成。");
+      setNotice(result.message || "当前浏览器采集完成。");
+      await refresh();
+    } catch (err) {
+      const message = localBridgeErrorMessage(err);
+      setWebbridgeStatus(err?.message?.includes("未登录") ? "login" : "offline");
+      setWebbridgeMessage(message);
+      setError(message);
+    } finally {
+      setWebbridgeBusy("");
+    }
+  }
+
   async function checkLocalExecutor() {
     setExecutorBusy("check");
     setExecutorMessage("");
@@ -218,7 +296,7 @@ export function CompetitorsView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              先用本机 Playwright 执行器采集 buyin 达人广场，系统只保存任务、达人和场次数据，不保存 buyin cookie。
+              优先用 Kimi WebBridge 采集当前浏览器里的 buyin 达人广场；Playwright 本机执行器保留为后台兜底。
             </p>
           </div>
           <button
@@ -325,9 +403,88 @@ export function CompetitorsView() {
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h2 className="text-base font-semibold text-ed-ink">本机执行器</h2>
+              <div className="flex items-center gap-2">
+                <Globe2 className="h-4 w-4 text-ed-primary" />
+                <h2 className="text-base font-semibold text-ed-ink">
+                  当前浏览器采集
+                </h2>
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                  Kimi WebBridge
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-ed-muted">
+                使用你当前浏览器的 buyin 登录态；本机助手只做代理，不保存 cookie。
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={checkWebBridge}
+                disabled={Boolean(webbridgeBusy)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {webbridgeBusy === "check" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MonitorPlay className="h-4 w-4" />
+                )}
+                检测 WebBridge
+              </button>
+              <button
+                type="button"
+                onClick={openBuyinByWebBridge}
+                disabled={Boolean(webbridgeBusy)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {webbridgeBusy === "open" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MousePointerClick className="h-4 w-4" />
+                )}
+                打开 buyin
+              </button>
+              <button
+                type="button"
+                onClick={captureWithWebBridge}
+                disabled={Boolean(webbridgeBusy) || !keyword.trim()}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-ed-primary px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
+              >
+                {webbridgeBusy === "capture" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                当前浏览器采集
+              </button>
+            </div>
+          </div>
+          <div
+            className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+              webbridgeStatus === "online"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : webbridgeStatus === "login"
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : webbridgeStatus === "offline"
+                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                    : "border-ed-border bg-ed-surface-soft text-ed-muted"
+            }`}
+          >
+            {webbridgeMessage || "先检测 WebBridge；未登录时点“打开 buyin”后在当前浏览器完成登录。"}
+          </div>
+          {webbridgeStatus !== "online" && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-xs text-ed-ink-soft">
+              <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-ed-muted" />
+              <code className="break-all">{helperCommand}</code>
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-ed-ink">后台执行器</h2>
               <p className="text-xs text-ed-muted">
-                页面按钮只调用你电脑上的 127.0.0.1 助手；buyin 登录态仍只保存在本机。
+                Playwright 独立浏览器用于后台领取 pending 任务；当前浏览器采集不可用时再用它。
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
