@@ -34,8 +34,8 @@ function qianchuanMetricField(key, overrides = {}) {
 
 export const QIANCHUAN_COMPARISON_FIELD_GROUPS = [
   {
-    id: "performance",
-    label: "成交与消耗",
+    id: "commerce",
+    label: "投放成交",
     fields: [
       qianchuanMetricField("qianchuanSpend", { label: "千川消耗", width: 136 }),
       qianchuanMetricField("qianchuanGmv", {
@@ -54,12 +54,14 @@ export const QIANCHUAN_COMPARISON_FIELD_GROUPS = [
   },
   {
     id: "orders",
-    label: "订单与客单",
+    label: "订单售后",
     fields: [
       qianchuanMetricField("qianchuanTotalDealOrders", { label: "整体成交订单", width: 132 }),
       qianchuanMetricField("qianchuanNetDealOrders", { label: "净成交订单", width: 120 }),
       qianchuanMetricField("qianchuanAverageOrderValue", { label: "整体客单价", width: 120 }),
       qianchuanMetricField("qianchuanNetAverageOrderValue", { label: "净成交客单价", width: 132 }),
+      qianchuanMetricField("qianchuanRefundRate1h", { label: "1小时退款率", width: 124 }),
+      qianchuanMetricField("qianchuanLiveRefundRate", { label: "直播间退款率", width: 132 }),
     ],
   },
   {
@@ -70,17 +72,18 @@ export const QIANCHUAN_COMPARISON_FIELD_GROUPS = [
       qianchuanMetricField("qianchuanViewers", { label: "观看人数", width: 120 }),
       qianchuanMetricField("qianchuanExposureViewRate", { label: "曝光进入率", width: 120 }),
       qianchuanMetricField("qianchuanViewConversionRate", { label: "观看成交率", width: 120 }),
+      qianchuanMetricField("qianchuanGpm", { label: "GPM", width: 112 }),
     ],
   },
   {
-    id: "productAndRefund",
-    label: "商品与售后",
+    id: "product",
+    label: "商品互动",
     fields: [
       qianchuanMetricField("qianchuanProductExposure", { label: "商品曝光", width: 120 }),
       qianchuanMetricField("qianchuanProductClicks", { label: "商品点击", width: 120 }),
       qianchuanMetricField("qianchuanProductClickRate", { label: "商品点击率", width: 120 }),
-      qianchuanMetricField("qianchuanRefundRate1h", { label: "1小时退款率", width: 124 }),
-      qianchuanMetricField("qianchuanLiveRefundRate", { label: "直播间退款率", width: 132 }),
+      qianchuanMetricField("qianchuanFanConversionRate", { label: "粉丝转化率", width: 120 }),
+      qianchuanMetricField("qianchuanShareRate", { label: "分享率", width: 100 }),
     ],
   },
 ];
@@ -154,6 +157,9 @@ export const QIANCHUAN_PRIMARY_SUMMARY_FIELDS = [
   { key: "grossAmount", label: "整体成交金额", kind: "currency" },
   { key: "netAmount", label: "净成交金额", kind: "currency" },
   { key: "paymentRoi", label: "支付 ROI", kind: "multiple" },
+  { key: "netRevenueRoi", label: "净成交 ROI", kind: "multiple" },
+  { key: "exposureViewRate", label: "曝光进入率", kind: "ratio" },
+  { key: "viewConversionRate", label: "观看成交率", kind: "ratio" },
 ];
 
 function firstNumber(...values) {
@@ -262,6 +268,7 @@ export function buildQianchuanComparisonSummary(rows) {
   const productClicks = safeSum(rows, "qianchuanProductClicks");
   const refundAmount1h = safeSum(rows, "qianchuanRefundAmount1h");
   const liveRefundAmount = safeSum(rows, "qianchuanLiveRefundAmount");
+  const grossPerViewer = divide(grossAmount, viewers);
 
   return {
     spend,
@@ -275,9 +282,11 @@ export function buildQianchuanComparisonSummary(rows) {
     productClicks,
     paymentRoi: divide(grossAmount, spend),
     netRevenueRoi: divide(netAmount, spend),
+    gpm: grossPerViewer === null ? null : grossPerViewer * 1000,
     averageOrderValue: divide(grossAmount, totalOrders),
     netAverageOrderValue: divide(netAmount, netOrders),
     exposureViewRate: percentRatio(viewers, exposure),
+    viewConversionRate: percentRatio(totalOrders, viewers),
     productClickRate: percentRatio(productClicks, productExposure),
     refundRate1h: percentRatio(refundAmount1h, grossAmount),
     liveRefundRate: percentRatio(liveRefundAmount, grossAmount),

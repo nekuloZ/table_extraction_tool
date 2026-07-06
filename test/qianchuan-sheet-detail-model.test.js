@@ -17,6 +17,19 @@ const modelUrl = pathToFileURL(
   )
 ).href;
 
+const metricsUrl = pathToFileURL(
+  path.join(
+    __dirname,
+    "..",
+    "frontend",
+    "dashboard",
+    "src",
+    "qianchuan-data",
+    "lib",
+    "metrics.js"
+  )
+).href;
+
 const statusMeta = {
   pending: { label: "待上传", tone: "neutral" },
   processing: { label: "识别中", tone: "info" },
@@ -92,12 +105,46 @@ test("千川数据单详情模型固定分组和可编辑组", async () => {
 
   assert.deepEqual(
     state.groups.map((group) => group.key),
-    ["performance", "orders", "audience", "engagement", "efficiency"]
+    ["commerce", "efficiency", "audience", "product", "settlement"]
   );
   assert.equal(state.groups[0].editable, true);
+  assert.equal(state.groups[4].editable, true);
+  assert.match(state.groups[0].description, /核心成交/);
   assert.equal(
     state.groups.filter((group) => group.editable).length,
-    1
+    2
+  );
+});
+
+test("千川数据单字段元数据按业务分组输出", async () => {
+  const {
+    QIANCHUAN_FIELD_GROUPS,
+    QIANCHUAN_METRIC_META,
+    qianchuanMetricEntries,
+  } = await import(metricsUrl);
+
+  assert.deepEqual(
+    QIANCHUAN_FIELD_GROUPS.map((group) => group.title),
+    ["成交与消耗", "ROI 与客单", "流量转化", "商品与互动", "退款与结算"]
+  );
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanSpend.group, "commerce");
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanPaymentRoi.group, "efficiency");
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanProductClickRate.group, "product");
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanRefundAmount1h.group, "settlement");
+
+  const entries = qianchuanMetricEntries(
+    {
+      finalMetrics: {
+        qianchuanSpend: { value: 100 },
+        qianchuanGmv: { value: 800 },
+        qianchuanPaymentRoi: { value: 8 },
+      },
+    },
+    "commerce"
+  );
+  assert.deepEqual(
+    entries.map(([key]) => key),
+    ["qianchuanSpend", "qianchuanGmv"]
   );
 });
 
@@ -128,6 +175,8 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.match(detail, /buildQianchuanSheetDetailState/);
   assert.match(detail, /qianchuanFeedbackFromError/);
   assert.match(detail, /qianchuanFeedbackMessage/);
+  assert.match(detail, /group\.description/);
+  assert.match(detail, /group=\{group\.key\}/);
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);

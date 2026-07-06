@@ -207,9 +207,19 @@ export function SheetDetail({
             {groups.map((group) => (
               <div key={group.key}>
                 <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-sm font-bold text-ed-ink">
-                    {group.title}
-                  </h4>
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-ed-ink">
+                      {group.title}
+                    </h4>
+                    {group.description && (
+                      <p
+                        className="mt-0.5 truncate text-xs text-ed-muted"
+                        title={group.description}
+                      >
+                        {group.description}
+                      </p>
+                    )}
+                  </div>
                   {group.editable && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
                       可编辑
@@ -219,6 +229,7 @@ export function SheetDetail({
                 {group.editable ? (
                   <MetricEditor
                     sheet={sheet}
+                    group={group.key}
                     editable={editable}
                     onOverridesChange={setOverrides}
                   />

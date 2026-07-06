@@ -8,6 +8,7 @@ import { formatMetric } from "../metrics";
 import {
   buildQianchuanAccountSummaries,
   normalizeQianchuanComparisonRow,
+  QIANCHUAN_COMPARISON_FIELD_GROUPS,
   QIANCHUAN_HOURLY_TABLE_FIELDS,
   QIANCHUAN_COMPARISON_TABLE_FIELDS,
 } from "../qianchuanComparisonModel";
@@ -133,33 +134,39 @@ function QianchuanAccountSummary({ summary, variant = "account" }) {
             )}`}
           />
           <SummaryTile
-            label="退款率 / 净成交ROI"
-            value={`${formatMetric(summary.liveRefundRate, "ratio")} / ${formatMetric(
+            label="净成交 / 净成交ROI"
+            value={`${formatMetric(summary.netAmount, "currency")} / ${formatMetric(
               summary.netRevenueRoi,
               "multiple"
             )}`}
           />
           <SummaryTile
-            label="整体 / 净成交订单"
+            label="订单 / 客单价"
             value={`${formatMetric(summary.totalOrders, "counter")} / ${formatMetric(
-              summary.netOrders,
-              "counter"
+              summary.averageOrderValue,
+              "currency"
             )}`}
           />
           <SummaryTile
-            label="曝光 / 观看"
-            value={`${formatMetric(summary.exposure, "counter")} / ${formatMetric(
-              summary.viewers,
-              "counter"
+            label="曝光进入 / 观看成交"
+            value={`${formatMetric(summary.exposureViewRate, "ratio")} / ${formatMetric(
+              summary.viewConversionRate,
+              "ratio"
             )}`}
           />
           <SummaryTile
-            label="商品点击率"
-            value={formatMetric(summary.productClickRate, "ratio")}
+            label="GPM / 商品点击率"
+            value={`${formatMetric(summary.gpm, "currency")} / ${formatMetric(
+              summary.productClickRate,
+              "ratio"
+            )}`}
           />
           <SummaryTile
-            label="异常场次"
-            value={formatMetric(summary.anomalyCount, "counter")}
+            label="1小时退款率 / 异常"
+            value={`${formatMetric(summary.refundRate1h, "ratio")} / ${formatMetric(
+              summary.anomalyCount,
+              "counter"
+            )}`}
             tone={hasAnomaly ? "danger" : ""}
           />
         </div>
@@ -399,6 +406,24 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
           <Text className="text-xs text-ed-muted">
             {safeActiveRoom || "暂无直播间"} · {totalSessions} 场
           </Text>
+        </div>
+        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+          {QIANCHUAN_COMPARISON_FIELD_GROUPS.map((group) => (
+            <div
+              key={group.id}
+              className="rounded-lg border border-blue-100 bg-white/65 px-2.5 py-2"
+            >
+              <div className="text-xs font-semibold text-ed-ink">
+                {group.label}
+              </div>
+              <div
+                className="mt-1 truncate text-[11px] text-ed-muted"
+                title={group.fields.map((field) => field.label).join(" / ")}
+              >
+                {group.fields.slice(0, 3).map((field) => field.label).join(" / ")}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 

@@ -4,12 +4,16 @@ import {
   formatMetricInputValue,
 } from "@/lib/metrics";
 import {
-  QIANCHUAN_METRIC_META,
   qianchuanMetricEntries,
   QIANCHUAN_CUMULATIVE_METRIC_KEYS,
 } from "@/qianchuan-data/lib/metrics";
 
-export function MetricEditor({ sheet, editable, onOverridesChange }) {
+export function MetricEditor({
+  sheet,
+  group = "commerce",
+  editable,
+  onOverridesChange,
+}) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
     const manualKeys = Object.keys(sheet.manualOverrides || {});
     return new Set([...manualKeys]);
@@ -41,7 +45,7 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
     },
   };
 
-  const entries = qianchuanMetricEntries(mergedSheet, "performance");
+  const entries = qianchuanMetricEntries(mergedSheet, group);
   const hasRecognition = entries.length > 0;
 
   const toggle = (key) => {

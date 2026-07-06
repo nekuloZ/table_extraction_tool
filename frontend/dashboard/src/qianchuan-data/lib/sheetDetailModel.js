@@ -1,15 +1,6 @@
-export const QIANCHUAN_DETAIL_GROUPS = [
-  {
-    key: "performance",
-    title: "成交与消耗",
-    emptyText: "上传截图后显示成交指标",
-    editable: true,
-  },
-  { key: "orders", title: "订单与退款", emptyText: "上传截图后显示订单指标" },
-  { key: "audience", title: "流量与粉丝", emptyText: "上传截图后显示流量指标" },
-  { key: "engagement", title: "互动指标", emptyText: "上传截图后显示互动指标" },
-  { key: "efficiency", title: "效率指标", emptyText: "数据完整后自动计算" },
-];
+import { QIANCHUAN_SHEET_DETAIL_GROUPS } from "./metrics.js";
+
+export const QIANCHUAN_DETAIL_GROUPS = QIANCHUAN_SHEET_DETAIL_GROUPS;
 
 export function isQianchuanSheetEditable(sheet = {}) {
   return sheet.status !== "processing";

@@ -236,11 +236,18 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   );
   assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_TABLE_FIELDS/);
   assert.match(qianchuanViewSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
+  assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
+  assert.match(qianchuanViewSource, /GPM \/ 商品点击率/);
+  assert.match(qianchuanViewSource, /1小时退款率 \/ 异常/);
   assert.match(qianchuanViewSource, /buildQianchuanAccountSummaries/);
   assert.match(qianchuanViewSource, /QianchuanAccountSummary/);
   assert.match(qianchuanViewSource, /getCellClassName/);
   assert.match(qianchuanViewSource, /anomalyFieldKeys/);
   assert.match(qianchuanModelSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
+  assert.match(qianchuanModelSource, /label:\s*"投放成交"/);
+  assert.match(qianchuanModelSource, /label:\s*"订单售后"/);
+  assert.match(qianchuanModelSource, /label:\s*"流量转化"/);
+  assert.match(qianchuanModelSource, /label:\s*"商品互动"/);
   assert.match(qianchuanModelSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
   assert.match(qianchuanModelSource, /buildQianchuanAccountSummaries/);
   assert.match(qianchuanModelSource, /buildQianchuanAnomalyReasons/);
@@ -307,6 +314,8 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.equal(summary.netAmount, 1180);
   assert.equal(summary.paymentRoi, 10);
   assert.equal(summary.exposureViewRate, 10);
+  assert.equal(summary.viewConversionRate, 10);
+  assert.equal(summary.gpm, 15000);
   assert.equal(summary.productClickRate, 10);
   assert.equal(summary.refundRate1h, null);
   assert.equal(summary.liveRefundRate, null);
