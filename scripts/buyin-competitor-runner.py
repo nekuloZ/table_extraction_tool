@@ -15,12 +15,15 @@ buyin cookie。
 """
 
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 if sys.platform == "win32":
@@ -31,6 +34,9 @@ DEFAULT_PAGE = (
     "https://buyin.jinritemai.com/dashboard/servicehall/daren-square"
     "?previous_page_name=3&previous_page_type=4"
 )
+DEFAULT_ASSISTANT_HOST = "127.0.0.1"
+DEFAULT_ASSISTANT_PORT = 27891
+LOGIN_WINDOW_SECONDS = 30 * 60
 
 TARGET_METRICS = [
     "viewer",
@@ -348,6 +354,141 @@ def open_login_window(user_data_dir):
         context.close()
 
 
+def open_login_window_until_closed(user_data_dir, seconds):
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError("缺少 playwright：请先执行 python -m pip install playwright && python -m playwright install chromium") from exc
+
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(
+            user_data_dir=user_data_dir,
+            headless=False,
+            viewport={"width": 1440, "height": 960},
+        )
+        page = context.pages[0] if context.pages else context.new_page()
+        page.goto(DEFAULT_PAGE, wait_until="domcontentloaded", timeout=60000)
+        print("[INFO] buyin 登录窗口已打开。登录完成后可以直接关闭窗口。")
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            live_pages = [item for item in context.pages if not item.is_closed()]
+            if not live_pages:
+                break
+            time.sleep(1)
+        context.close()
+
+
+def spawn_runner(args, *, cwd=None):
+    command = [sys.executable, os.path.abspath(__file__), *args]
+    popen_kwargs = {
+        "cwd": cwd or os.getcwd(),
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if sys.platform == "win32":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    return subprocess.Popen(command, **popen_kwargs)
+
+
+class BuyinAssistantHandler(BaseHTTPRequestHandler):
+    server_version = "BuyinCompetitorAssistant/1.0"
+
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        super().end_headers()
+
+    def send_json(self, status, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path != "/health":
+            self.send_json(404, {"error": "not_found"})
+            return
+        self.send_json(200, {
+            "status": "ok",
+            "server": self.server.remote_server,
+            "userDataDir": self.server.user_data_dir,
+            "executorId": self.server.executor_id,
+        })
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/login":
+            process = spawn_runner([
+                "--user-data-dir",
+                self.server.user_data_dir,
+                "--login-window",
+                "--login-window-seconds",
+                str(LOGIN_WINDOW_SECONDS),
+            ])
+            self.send_json(202, {
+                "status": "started",
+                "pid": process.pid,
+                "message": "buyin 登录窗口已打开",
+            })
+            return
+        if path == "/run-once":
+            command = [
+                "--server",
+                self.server.remote_server,
+                "--executor-id",
+                self.server.executor_id,
+                "--user-data-dir",
+                self.server.user_data_dir,
+                "--once",
+            ]
+            if self.server.headless:
+                command.append("--headless")
+            process = spawn_runner(command)
+            self.send_json(202, {
+                "status": "started",
+                "pid": process.pid,
+                "message": "已启动一次同行采集",
+            })
+            return
+        self.send_json(404, {"error": "not_found"})
+
+    def log_message(self, format, *args):
+        print("[ASSISTANT]", format % args)
+
+
+def serve_local_assistant(args):
+    server = ThreadingHTTPServer(
+        (args.assistant_host, args.assistant_port),
+        BuyinAssistantHandler,
+    )
+    server.remote_server = args.server
+    server.user_data_dir = args.user_data_dir
+    server.executor_id = args.executor_id
+    server.headless = args.headless
+    print(
+        "[INFO] 本机 buyin 助手已启动："
+        f"http://{args.assistant_host}:{args.assistant_port}"
+    )
+    print(f"[INFO] 远端任务服务：{args.server}")
+    print("[INFO] 页面上的登录/执行按钮会调用这个本机助手。按 Ctrl+C 退出。")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[INFO] 本机助手已退出")
+    finally:
+        server.server_close()
+
+
 def run_once(args):
     run = api_json(args.server, "POST", "/api/competitors/scrape-runs/claim", {
         "executorId": args.executor_id,
@@ -382,13 +523,24 @@ def main():
     )
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--login", action="store_true")
+    parser.add_argument("--login-window", action="store_true")
+    parser.add_argument("--login-window-seconds", type=int, default=LOGIN_WINDOW_SECONDS)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--assistant-host", default=DEFAULT_ASSISTANT_HOST)
+    parser.add_argument("--assistant-port", type=int, default=DEFAULT_ASSISTANT_PORT)
     parser.add_argument("--interval", type=int, default=20)
     args = parser.parse_args()
 
     os.makedirs(args.user_data_dir, exist_ok=True)
+    if args.serve:
+        serve_local_assistant(args)
+        return
     if args.login:
         open_login_window(args.user_data_dir)
+        return
+    if args.login_window:
+        open_login_window_until_closed(args.user_data_dir, args.login_window_seconds)
         return
     while True:
         run_once(args)

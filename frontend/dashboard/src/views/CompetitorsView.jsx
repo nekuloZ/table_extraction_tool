@@ -4,12 +4,32 @@ import { api } from "@/api";
 import {
   AlertCircle,
   CheckCircle2,
+  KeyRound,
   Loader2,
+  MonitorPlay,
   Play,
   RefreshCcw,
   Search,
+  Terminal,
   Users,
 } from "lucide-react";
+
+const LOCAL_EXECUTOR_BASE = "http://127.0.0.1:27891";
+
+async function requestLocalExecutor(path, options = {}) {
+  const response = await fetch(`${LOCAL_EXECUTOR_BASE}${path}`, {
+    method: options.method || "GET",
+    headers: {
+      Accept: "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `HTTP ${response.status}`);
+  }
+  return data;
+}
 
 function formatNumber(value) {
   if (value === null || value === undefined || value === "") return "-";
@@ -75,8 +95,16 @@ export function CompetitorsView() {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [executorBusy, setExecutorBusy] = useState("");
+  const [executorStatus, setExecutorStatus] = useState("unknown");
+  const [executorMessage, setExecutorMessage] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const helperCommand = useMemo(() => {
+    const server = window.location.origin;
+    return `python scripts\\buyin-competitor-runner.py --server ${server} --serve`;
+  }, []);
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
@@ -131,6 +159,52 @@ export function CompetitorsView() {
       setError(err.message || "创建采集任务失败");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function checkLocalExecutor() {
+    setExecutorBusy("check");
+    setExecutorMessage("");
+    try {
+      const result = await requestLocalExecutor("/health");
+      setExecutorStatus("online");
+      setExecutorMessage(`本机助手在线，任务服务：${result.server}`);
+    } catch (err) {
+      setExecutorStatus("offline");
+      setExecutorMessage("本机助手未启动，先在 PowerShell 运行下方命令。");
+    } finally {
+      setExecutorBusy("");
+    }
+  }
+
+  async function openBuyinLogin() {
+    setExecutorBusy("login");
+    setExecutorMessage("");
+    try {
+      const result = await requestLocalExecutor("/login", { method: "POST" });
+      setExecutorStatus("online");
+      setExecutorMessage(result.message || "buyin 登录窗口已打开。");
+    } catch (err) {
+      setExecutorStatus("offline");
+      setExecutorMessage("无法打开登录窗口：本机助手未启动。");
+    } finally {
+      setExecutorBusy("");
+    }
+  }
+
+  async function runLocalOnce() {
+    setExecutorBusy("run");
+    setExecutorMessage("");
+    try {
+      const result = await requestLocalExecutor("/run-once", { method: "POST" });
+      setExecutorStatus("online");
+      setExecutorMessage(result.message || "已启动一次采集，稍后刷新查看进度。");
+      window.setTimeout(refresh, 1200);
+    } catch (err) {
+      setExecutorStatus("offline");
+      setExecutorMessage("无法启动采集：本机助手未启动。");
+    } finally {
+      setExecutorBusy("");
     }
   }
 
@@ -247,6 +321,75 @@ export function CompetitorsView() {
             <span>{error || notice}</span>
           </div>
         )}
+
+        <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-ed-ink">本机执行器</h2>
+              <p className="text-xs text-ed-muted">
+                页面按钮只调用你电脑上的 127.0.0.1 助手；buyin 登录态仍只保存在本机。
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={checkLocalExecutor}
+                disabled={Boolean(executorBusy)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {executorBusy === "check" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MonitorPlay className="h-4 w-4" />
+                )}
+                检测助手
+              </button>
+              <button
+                type="button"
+                onClick={openBuyinLogin}
+                disabled={Boolean(executorBusy)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {executorBusy === "login" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <KeyRound className="h-4 w-4" />
+                )}
+                登录 buyin
+              </button>
+              <button
+                type="button"
+                onClick={runLocalOnce}
+                disabled={Boolean(executorBusy)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-ed-primary px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
+              >
+                {executorBusy === "run" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                执行一次采集
+              </button>
+            </div>
+          </div>
+          <div
+            className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+              executorStatus === "online"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : executorStatus === "offline"
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-ed-border bg-ed-surface-soft text-ed-muted"
+            }`}
+          >
+            {executorMessage || "第一次使用先启动本机助手，然后点“登录 buyin”。"}
+          </div>
+          {executorStatus !== "online" && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-xs text-ed-ink-soft">
+              <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-ed-muted" />
+              <code className="break-all">{helperCommand}</code>
+            </div>
+          )}
+        </section>
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">

@@ -1,0 +1,38 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const repoRoot = path.join(__dirname, "..");
+
+function readRepoFile(...parts) {
+  return fs.readFileSync(path.join(repoRoot, ...parts), "utf8");
+}
+
+test("同行对比页提供本机登录和执行入口", () => {
+  const view = readRepoFile(
+    "frontend",
+    "dashboard",
+    "src",
+    "views",
+    "CompetitorsView.jsx"
+  );
+
+  assert.match(view, /LOCAL_EXECUTOR_BASE = "http:\/\/127\.0\.0\.1:27891"/);
+  assert.match(view, /登录 buyin/);
+  assert.match(view, /执行一次采集/);
+  assert.match(view, /buyin-competitor-runner\.py --server/);
+  assert.match(view, /127\.0\.0\.1 助手/);
+});
+
+test("buyin 执行器暴露本机助手服务", () => {
+  const runner = readRepoFile("scripts", "buyin-competitor-runner.py");
+
+  assert.match(runner, /DEFAULT_ASSISTANT_PORT = 27891/);
+  assert.match(runner, /ThreadingHTTPServer/);
+  assert.match(runner, /Access-Control-Allow-Origin/);
+  assert.match(runner, /Access-Control-Allow-Private-Network/);
+  assert.match(runner, /path == "\/login"/);
+  assert.match(runner, /path == "\/run-once"/);
+  assert.match(runner, /parser\.add_argument\("--serve"/);
+});
