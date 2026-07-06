@@ -58,6 +58,43 @@ function createQianchuanDataSheetsRouter({ service, autoUploadService, config })
     }
   });
 
+  router.get("/:id/snapshots", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listSnapshots(req.params.id, {
+          includeAdjacentDays:
+            req.query.includeAdjacentDays === "1" ||
+            req.query.includeAdjacentDays === "true",
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/:id/current-snapshot", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.setCurrentSnapshot(req.params.id, req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/:id/snapshots/:snapshotId/ocr", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.rerunSnapshotOcr(
+          req.params.id,
+          req.params.snapshotId
+        ),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post(
     "/auto-upload",
     uploadLimiter,

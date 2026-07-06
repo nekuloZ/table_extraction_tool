@@ -220,6 +220,20 @@ function isOptionalMaterialTab(tabType) {
   return OPTIONAL_MATERIAL_TABS.has(tabType);
 }
 
+function materialTabNotFoundMessage(tabType) {
+  const label = TAB_LABELS[tabType]?.[0] || tabType;
+  return `没有找到${label}标签`;
+}
+
+function isMaterialTabNotFoundError(error, tabType) {
+  return String(error?.message || "").includes(materialTabNotFoundMessage(tabType));
+}
+
+function materialTabEmptyMessage(tabType) {
+  const label = TAB_LABELS[tabType]?.[0] || tabType;
+  return `${label}没有识别到汇总行或素材表格`;
+}
+
 function headerColumnsFromCells(cells, tabType) {
   const normalized = cells.map(comparableText);
   const findExact = (labels) => {
@@ -1199,7 +1213,7 @@ async function captureTab(tabType) {
   await clickByText(["素材"]);
   const tabClicked = await clickByText(labels);
   if (!tabClicked) {
-    throw new Error(`没有找到${labels[0]}标签`);
+    throw new Error(materialTabNotFoundMessage(tabType));
   }
   setStatus(`正在按当前表格顺序读取${labels[0]}全量分页数据...`);
   const table = await collectAllMaterialPages(tabType);
@@ -1275,23 +1289,48 @@ async function runPendingCapture() {
     );
     const tabs = Array.isArray(task.tabs) && task.tabs.length
       ? task.tabs
-      : ["live_room", "video"];
+      : ["live_room", "video", "aigc"];
     const capturedTabs = [];
+    const tabLogs = [];
 
     for (const tabType of tabs) {
       try {
         const captured = await captureTab(tabType);
         if (!captured.records.length && !captured.tabSummary) {
+          const errorMessage = materialTabEmptyMessage(tabType);
+          tabLogs.push({
+            tabType,
+            status: isOptionalMaterialTab(tabType) ? "empty" : "failed",
+            recordCount: 0,
+            errorMessage,
+          });
           if (isOptionalMaterialTab(tabType)) {
-            setStatus(`${TAB_LABELS[tabType]?.[0] || tabType}没有识别到素材表格，已跳过可选采集。`);
+            setStatus(`${errorMessage}，已记为空数据。`);
             continue;
           }
-          throw new Error(`${TAB_LABELS[tabType]?.[0] || tabType}没有识别到素材表格`);
+          throw new Error(errorMessage);
         }
         capturedTabs.push(captured);
+        tabLogs.push({
+          tabType,
+          status: "succeeded",
+          recordCount: captured.records.length,
+          hasTabSummary: Boolean(captured.tabSummary),
+        });
       } catch (error) {
         if (isOptionalMaterialTab(tabType)) {
-          setStatus(`${error.message || "可选素材区域采集失败"}，已跳过可选采集。`);
+          const status = isMaterialTabNotFoundError(error, tabType) ? "skipped" : "failed";
+          tabLogs.push({
+            tabType,
+            status,
+            recordCount: 0,
+            errorMessage: error.message || "可选素材区域采集失败",
+          });
+          setStatus(
+            status === "skipped"
+              ? `${error.message || "可选素材区域不存在"}，已记为跳过。`
+              : `${error.message || "可选素材区域采集失败"}，已记为失败。`
+          );
           continue;
         }
         throw error;
@@ -1312,6 +1351,20 @@ async function runPendingCapture() {
             pageUrl: location.href,
             pageTitle: document.title,
             uploadedAt: new Date().toISOString(),
+            requestedTabs: tabs,
+            capturedTabs: tabLogs
+              .filter((tab) => tab.status === "succeeded")
+              .map((tab) => tab.tabType),
+            emptyTabs: tabLogs
+              .filter((tab) => tab.status === "empty")
+              .map((tab) => tab.tabType),
+            skippedTabs: tabLogs
+              .filter((tab) => tab.status === "skipped")
+              .map((tab) => tab.tabType),
+            failedTabs: tabLogs
+              .filter((tab) => tab.status === "failed")
+              .map((tab) => tab.tabType),
+            tabLogs,
           },
         },
       },
@@ -1389,7 +1442,7 @@ async function runMaterialCaptureLab({
   intervalMs = null,
   scheduleMode = null,
   scheduleMinute = null,
-  tabs = ["live_room", "video"],
+  tabs = ["live_room", "video", "aigc"],
 } = {}) {
   if (!isQianchuanMaterialPage()) {
     throw new Error("请先打开千川推广详情页，再执行页面采集。");
@@ -1410,7 +1463,7 @@ async function runMaterialCaptureLab({
         const hasTabData = records.length > 0 || Boolean(captured.tabSummary);
         tabResults.push({
           tabType,
-          status: hasTabData ? "succeeded" : optionalTab ? "skipped" : "failed",
+          status: hasTabData ? "succeeded" : optionalTab ? "empty" : "failed",
           recordCount: records.length,
           fieldCompleteness: fieldCompleteness(records),
           records,
@@ -1420,13 +1473,17 @@ async function runMaterialCaptureLab({
           errorMessage: hasTabData
             ? ""
             : optionalTab
-              ? `${tabLabel}没有识别到素材表格，已跳过可选采集`
-              : `${tabLabel}没有识别到素材表格`,
+              ? materialTabEmptyMessage(tabType)
+              : materialTabEmptyMessage(tabType),
         });
       } catch (error) {
+        const optionalStatus =
+          optionalTab && isMaterialTabNotFoundError(error, tabType)
+            ? "skipped"
+            : "failed";
         tabResults.push({
           tabType,
-          status: optionalTab ? "skipped" : "failed",
+          status: optionalTab ? optionalStatus : "failed",
           recordCount: 0,
           fieldCompleteness: 0,
           records: [],
@@ -1436,7 +1493,7 @@ async function runMaterialCaptureLab({
             capturedAt: new Date().toISOString(),
           },
           errorMessage: optionalTab
-            ? `${error.message || "采集失败"}，已跳过可选采集`
+            ? error.message || "采集失败"
             : error.message || "采集失败",
         });
       }
@@ -1444,6 +1501,7 @@ async function runMaterialCaptureLab({
 
     const failedTabs = tabResults.filter((tab) => tab.status === "failed");
     const skippedTabs = tabResults.filter((tab) => tab.status === "skipped");
+    const emptyTabs = tabResults.filter((tab) => tab.status === "empty");
     const totalRecords = tabResults.reduce((sum, tab) => sum + tab.recordCount, 0);
     const hasCapturedData = tabResults.some(
       (tab) => tab.recordCount > 0 || Boolean(tab.tabSummary)
@@ -1460,6 +1518,13 @@ async function runMaterialCaptureLab({
       finishedAt: finishedAt.toISOString(),
       durationMs: Math.max(1, Math.round(performance.now() - startedMs)),
       tabs: tabResults,
+      requestedTabs: tabs,
+      capturedTabs: tabResults
+        .filter((tab) => tab.status === "succeeded")
+        .map((tab) => tab.tabType),
+      emptyTabs: emptyTabs.map((tab) => tab.tabType),
+      skippedTabs: skippedTabs.map((tab) => tab.tabType),
+      failedTabs: failedTabs.map((tab) => tab.tabType),
       errorCode: failedTabs.length
         ? runStatus === "succeeded"
           ? "tab_capture_partial"
@@ -1728,7 +1793,7 @@ async function runCaptureLab({
   intervalMs = null,
   scheduleMode = null,
   scheduleMinute = null,
-  tabs = ["live_room", "video"],
+  tabs = ["live_room", "video", "aigc"],
 } = {}) {
   if (profileId === "qianchuan_dashboard") {
     return runDashboardScreenshotLab({
@@ -1794,7 +1859,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       intervalMs: message.payload?.intervalMs || null,
       scheduleMode: message.payload?.scheduleMode || null,
       scheduleMinute: message.payload?.scheduleMinute ?? null,
-      tabs: message.payload?.tabs || ["live_room", "video"],
+        tabs: message.payload?.tabs || ["live_room", "video", "aigc"],
     })
       .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>
@@ -1813,7 +1878,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       intervalMs: message.payload?.intervalMs || AUTO_CAPTURE_INTERVAL_MS,
       scheduleMode: message.payload?.scheduleMode || null,
       scheduleMinute: message.payload?.scheduleMinute ?? null,
-      tabs: message.payload?.tabs || ["live_room", "video"],
+        tabs: message.payload?.tabs || ["live_room", "video", "aigc"],
     })
       .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>

@@ -99,6 +99,10 @@ function createLifecycleRepository(initial) {
       Object.assign(get(id), input);
       return get(id);
     },
+    async saveSnapshotVersions(id, snapshotVersions) {
+      Object.assign(get(id), { snapshot_versions: snapshotVersions || {} });
+      return get(id);
+    },
     async markFailed(id, message) {
       Object.assign(get(id), { status: "failed", error_message: message });
       return get(id);
@@ -794,4 +798,211 @@ test("下游已有人工修正时，上游变化只标记复核不静默覆盖",
   assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 480);
 });
 
+test("直播数据单按直播间账号列出截图，切换已有 OCR 截图时复用缓存", async () => {
+  let listInput;
+  let rerunCount = 0;
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      current_snapshot_id: null,
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    snapshotService: {
+      async listCandidates(input) {
+        listInput = input;
+        return [
+          {
+            id: 10,
+            capturedAt: "2026-06-22T12:00:00.000Z",
+            roomName: "直播间 1",
+            accountName: "大号",
+            profileType: "compass_live_dashboard",
+            ocrStatus: "recognized",
+          },
+        ];
+      },
+      async getSnapshotDetails(snapshotId) {
+        return {
+          snapshot: {
+            id: Number(snapshotId),
+            status: "success",
+            roomName: "直播间 1",
+            accountName: "大号",
+            profileType: "compass_live_dashboard",
+            metrics: {
+              liveRevenue: { value: 1000, kind: "currency" },
+            },
+            modules: {
+              products: {
+                card: {
+                  title: "测试商品",
+                },
+              },
+            },
+          },
+        };
+      },
+      async rerunOcr() {
+        rerunCount += 1;
+      },
+    },
+  });
 
+  const candidates = await service.listSnapshots(1, { includeAdjacentDays: true });
+  const updated = await service.setCurrentSnapshot(1, { snapshotId: 10 });
+
+  assert.deepEqual(listInput, {
+    businessDate: "2026-06-22",
+    roomName: "直播间 1",
+    accountName: "大号",
+    profileType: "compass_live_dashboard",
+    includeAdjacentDays: true,
+  });
+  assert.equal(candidates.snapshots.length, 1);
+  assert.equal(repository.rows[0].current_snapshot_id, 10);
+  assert.equal(repository.rows[0].product_name, "测试商品");
+  assert.equal(updated.calculatedMetrics.liveRevenue.value, 1000);
+  assert.equal(rerunCount, 0);
+});
+
+test("直播数据单切换未 OCR 截图时只更新当前截图，不沿用旧修正", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      current_snapshot_id: 9,
+      raw_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 980, kind: "currency" },
+      },
+      manual_overrides: {
+        liveRevenue: 980,
+      },
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    snapshotService: {
+      async getSnapshotDetails(snapshotId) {
+        return {
+          snapshot: {
+            id: Number(snapshotId),
+            status: "pending",
+            roomName: "直播间 1",
+            accountName: "大号",
+            profileType: "compass_live_dashboard",
+            metrics: {},
+            modules: {},
+          },
+        };
+      },
+    },
+  });
+
+  const updated = await service.setCurrentSnapshot(1, { snapshotId: 11 });
+
+  assert.equal(updated.currentSnapshotId, 11);
+  assert.equal(updated.status, "pending");
+  assert.deepEqual(repository.rows[0].raw_metrics, {});
+  assert.deepEqual(repository.rows[0].manual_overrides, {});
+  assert.deepEqual(repository.rows[0].final_metrics, {});
+});
+
+test("直播数据单切回旧截图时恢复该截图对应的人工修正版本", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      current_snapshot_id: 9,
+      raw_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 980, kind: "currency" },
+      },
+      manual_overrides: {
+        liveRevenue: 980,
+      },
+      snapshot_versions: {},
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    snapshotService: {
+      async getSnapshotDetails(snapshotId) {
+        if (Number(snapshotId) === 9) {
+          return {
+            snapshot: {
+              id: 9,
+              status: "success",
+              ocrRequestId: "ocr-old",
+              roomName: "直播间 1",
+              accountName: "大号",
+              profileType: "compass_live_dashboard",
+              metrics: {
+                liveRevenue: { value: 1000, kind: "currency" },
+              },
+              modules: {},
+            },
+          };
+        }
+        return {
+          snapshot: {
+            id: 11,
+            status: "success",
+            ocrRequestId: "ocr-new",
+            roomName: "直播间 1",
+            accountName: "大号",
+            profileType: "compass_live_dashboard",
+            metrics: {
+              liveRevenue: { value: 1200, kind: "currency" },
+            },
+            modules: {},
+          },
+        };
+      },
+    },
+  });
+
+  await service.setCurrentSnapshot(1, { snapshotId: 11 });
+  assert.equal(repository.rows[0].current_snapshot_id, 11);
+  assert.deepEqual(repository.rows[0].manual_overrides, {});
+
+  const restored = await service.setCurrentSnapshot(1, { snapshotId: 9 });
+
+  assert.equal(restored.currentSnapshotId, 9);
+  assert.equal(restored.finalMetrics.liveRevenue.value, 980);
+  assert.deepEqual(restored.manualOverrides, { liveRevenue: 980 });
+});

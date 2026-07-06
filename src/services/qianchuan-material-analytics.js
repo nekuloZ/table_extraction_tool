@@ -116,21 +116,14 @@ function captureShareBucketKey(item) {
   return String(Math.round(time / bucketMs) * bucketMs);
 }
 
-function cumulativeFromHistory(history = []) {
+function latestFromHistory(history = []) {
   const latest = history[history.length - 1] || null;
-  if (!latest) return null;
-  const cumulative = { ...latest };
-  for (const key of DELTA_METRICS) {
-    cumulative[key] = round(
-      history.reduce((total, item) => total + (Number(item.interval?.[key]) || 0), 0)
-    );
-  }
-  return withDerivedIntervalMetrics(cumulative);
+  return latest ? withDerivedIntervalMetrics(latest) : null;
 }
 
 function applyAssetPoolShares(assets, poolAssets = assets) {
   const poolCumulativeRecords = poolAssets
-    .map((asset) => cumulativeFromHistory(asset.history || []))
+    .map((asset) => latestFromHistory(asset.history || []))
     .filter(Boolean);
   const latestTotals = poolCumulativeRecords.reduce(
     (totals, asset) => ({
@@ -167,7 +160,7 @@ function applyAssetPoolShares(assets, poolAssets = assets) {
         interval: withAssetPoolShares(item.interval, intervalTotals),
       };
     });
-    const latest = withAssetPoolShares(cumulativeFromHistory(history), latestTotals);
+    const latest = withAssetPoolShares(latestFromHistory(history), latestTotals);
     const previous = history.length > 1 ? history[history.length - 2] : null;
     const current = history[history.length - 1] || null;
 
@@ -276,38 +269,19 @@ function buildTrendPoints(batches) {
     });
 }
 
-function trendTypeTotals(trendPoints, tabType) {
-  const typedBatches = trendPoints.filter((point) => point.tabType === tabType);
-  return {
-    spend: round(sumMetric(typedBatches, "spend")),
-    revenue: round(sumMetric(typedBatches, "revenue")),
-  };
-}
-
-function buildScopeSummary(assets, trendPoints = []) {
+function buildScopeSummary(assets) {
   const latestItems = assets.map((asset) => asset.latest).filter(Boolean);
-  const hasTrendPoints = trendPoints.length > 0;
-  const totalSpend = hasTrendPoints
-    ? round(sumMetric(trendPoints, "spend"))
-    : round(sumMetric(latestItems, "spend"));
-  const totalRevenue = hasTrendPoints
-    ? round(sumMetric(trendPoints, "revenue"))
-    : round(sumMetric(latestItems, "revenue"));
+  const totalSpend = round(sumMetric(latestItems, "spend"));
+  const totalRevenue = round(sumMetric(latestItems, "revenue"));
   const lastCapturedAt =
-    (hasTrendPoints
-      ? trendPoints
-          .map((point) => point.capturedAt)
-          .filter(Boolean)
-          .sort()
-          .at(-1)
-      : latestItems
-          .map((item) => item.capturedAt)
-          .filter(Boolean)
-          .sort()
-          .at(-1)) || null;
-  const liveRoomTotals = trendTypeTotals(trendPoints, "live_room");
-  const videoTotals = trendTypeTotals(trendPoints, "video");
-  const aigcTotals = trendTypeTotals(trendPoints, "aigc");
+    latestItems
+      .map((item) => item.capturedAt)
+      .filter(Boolean)
+      .sort()
+      .at(-1) || null;
+  const liveRoomTotals = assetTypeTotals(assets, "live_room");
+  const videoTotals = assetTypeTotals(assets, "video");
+  const aigcTotals = assetTypeTotals(assets, "aigc");
 
   return {
     totalAssets: assets.length,
@@ -326,6 +300,17 @@ function buildScopeSummary(assets, trendPoints = []) {
     aigcSpend: aigcTotals.spend,
     aigcRevenue: aigcTotals.revenue,
     lastCapturedAt,
+  };
+}
+
+function assetTypeTotals(assets, assetType) {
+  const latestItems = assets
+    .filter((asset) => asset.assetType === assetType)
+    .map((asset) => asset.latest)
+    .filter(Boolean);
+  return {
+    spend: round(sumMetric(latestItems, "spend")),
+    revenue: round(sumMetric(latestItems, "revenue")),
   };
 }
 

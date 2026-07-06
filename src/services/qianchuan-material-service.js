@@ -323,7 +323,9 @@ function createQianchuanMaterialService({
       ),
       tabSnapshots: payload.tabs.map(tabSnapshotFromPayload),
       assetSnapshots: payload.tabs.flatMap((tab) =>
-        tab.tabType === "live_room" ? [] : tab.items.map(assetSnapshotFromItem)
+        tab.tabType === "live_room" || tab.tabType === "aigc"
+          ? []
+          : tab.items.map(assetSnapshotFromItem)
       ),
       capturedAt,
       pageUrl: input.pageUrl || input.rawPayload?.pageUrl || null,
@@ -354,7 +356,10 @@ function createQianchuanMaterialService({
       assetSnapshots: (result.assetSnapshots || []).map(serializeItem),
       items: [
         ...(result.tabSnapshots || [])
-          .filter((snapshot) => snapshot.tab_type === "live_room")
+          .filter(
+            (snapshot) =>
+              snapshot.tab_type === "live_room" || snapshot.tab_type === "aigc"
+          )
           .map(serializeItem),
         ...(result.assetSnapshots || []).map(serializeItem),
       ],

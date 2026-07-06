@@ -235,6 +235,20 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async saveSnapshotVersions(id, snapshotVersions) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET snapshot_versions = $1::jsonb,
+              updated_at = NOW()
+          WHERE id = $2
+          RETURNING *
+        `,
+        [JSON.stringify(snapshotVersions || {}), id]
+      );
+      return result.rows[0] || null;
+    },
+
     async markFailed(id, message) {
       const result = await pool.query(
         `

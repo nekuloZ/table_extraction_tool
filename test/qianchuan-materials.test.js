@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const request = require("supertest");
 
@@ -606,12 +608,12 @@ test("千川素材分析工具按累计抓取生成增量、资产池占比和�
 
   assert.equal(videoAsset.delta.spend, 20);
   assert.equal(videoAsset.delta.revenue, 120);
-  assert.equal(videoAsset.latest.spend, 20);
-  assert.equal(videoAsset.latest.revenue, 120);
+  assert.equal(videoAsset.latest.spend, 30);
+  assert.equal(videoAsset.latest.revenue, 220);
   assert.equal(videoAsset.latest.spendShare, 66.6667);
-  assert.equal(videoAsset.latest.revenueShare, 54.5455);
+  assert.equal(videoAsset.latest.revenueShare, 59.4595);
   assert.equal(liveRoomAsset.latest.spendShare, 33.3333);
-  assert.equal(liveRoomAsset.latest.revenueShare, 45.4545);
+  assert.equal(liveRoomAsset.latest.revenueShare, 40.5405);
 
   const trendPoints = buildTrendPoints([
     {
@@ -653,11 +655,11 @@ test("千川素材分析工具按累计抓取生成增量、资产池占比和�
   assert.equal(trendPoints[3].spend, 10);
 
   const summary = buildScopeSummary(assets, trendPoints);
-  assert.equal(summary.totalSpend, 30);
-  assert.equal(summary.totalRevenue, 220);
-  assert.equal(summary.payRoi, 7.3333);
-  assert.equal(summary.videoSpend, 20);
-  assert.equal(summary.liveRoomSpend, 10);
+  assert.equal(summary.totalSpend, 45);
+  assert.equal(summary.totalRevenue, 370);
+  assert.equal(summary.payRoi, 8.2222);
+  assert.equal(summary.videoSpend, 30);
+  assert.equal(summary.liveRoomSpend, 15);
 });
 
 test("千川素材查询工具组装范围、资产分层和全量占比分母", () => {
@@ -764,10 +766,10 @@ test("千川素材查询工具组装范围、资产分层和全量占比分母",
   assert.equal(response.liveRoomAssets.length, 1);
   assert.equal(response.videoAssets.length, 0);
   assert.equal(response.aigcAssets.length, 0);
-  assert.equal(response.liveRoomAssets[0].latest.revenue, 100);
-  assert.equal(response.liveRoomAssets[0].latest.spend, 20);
-  assert.equal(response.liveRoomAssets[0].latest.revenueShare, 25);
-  assert.equal(response.liveRoomAssets[0].latest.spendShare, 40);
+  assert.equal(response.liveRoomAssets[0].latest.revenue, 150);
+  assert.equal(response.liveRoomAssets[0].latest.spend, 30);
+  assert.equal(response.liveRoomAssets[0].latest.revenueShare, 27.2727);
+  assert.equal(response.liveRoomAssets[0].latest.spendShare, 42.8571);
 });
 
 test("直播间画面按账号级资产处理，不保留伪素材 ID", () => {
@@ -1320,8 +1322,8 @@ test("素材数据按半小时累计抓取计算增量表现", async () => {
   });
 
   const [asset] = assets.videoAssets;
-  assert.equal(asset.latest.spend, 40);
-  assert.equal(asset.latest.revenue, 180);
+  assert.equal(asset.latest.spend, 60);
+  assert.equal(asset.latest.revenue, 280);
   assert.equal(asset.delta.spend, 40);
   assert.equal(asset.delta.revenue, 180);
   assert.equal(asset.delta.orders, 2);
@@ -1342,11 +1344,11 @@ test("素材数据按半小时累计抓取计算增量表现", async () => {
   assert.equal(assets.trendPoints[0].payRoi, 0);
   assert.equal(assets.trendPoints[1].spend, 40);
   assert.equal(assets.trendPoints[1].revenue, 180);
-  assert.equal(assets.summary.totalSpend, 40);
-  assert.equal(assets.summary.totalRevenue, 180);
+  assert.equal(assets.summary.totalSpend, 60);
+  assert.equal(assets.summary.totalRevenue, 280);
 });
 
-test("素材数据当前累计按本场首条抓取做 baseline 扣减", async () => {
+test("素材数据最新累计不做本场 baseline 扣减", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
     repository,
@@ -1389,10 +1391,10 @@ test("素材数据当前累计按本场首条抓取做 baseline 扣减", async (
   });
 
   assert.equal(assets.videoAssets.length, 2);
-  assert.equal(assets.summary.totalSpend, 40);
-  assert.equal(assets.summary.totalRevenue, 180);
-  assert.equal(assets.summary.videoSpend, 40);
-  assert.equal(assets.summary.videoRevenue, 180);
+  assert.equal(assets.summary.totalSpend, 80);
+  assert.equal(assets.summary.totalRevenue, 380);
+  assert.equal(assets.summary.videoSpend, 80);
+  assert.equal(assets.summary.videoRevenue, 380);
 });
 
 test("素材自动入库不再按主播排班时段拒绝账号素材", async () => {
@@ -1491,9 +1493,9 @@ test("素材累计倒退时不会把当前值误算为新增", async () => {
   const [asset] = assets.videoAssets;
   assert.equal(asset.history[0].interval.revenue, 0);
   assert.equal(asset.history[1].interval.revenue, 0);
-  assert.equal(asset.latest.revenue, 0);
+  assert.equal(asset.latest.revenue, 1314);
   assert.equal(assets.trendPoints[1].revenue, 0);
-  assert.equal(assets.summary.totalRevenue, 0);
+  assert.equal(assets.summary.totalRevenue, 1314);
 });
 
 test("素材占比按直播间画面和视频素材的当前资产池重算", async () => {
@@ -1581,12 +1583,12 @@ test("素材占比按直播间画面和视频素材的当前资产池重算", as
     (asset) => asset.materialId === "video-a"
   );
 
-  assert.equal(assets.summary.totalRevenue, 300);
-  assert.equal(assets.summary.totalSpend, 40);
-  assert.equal(liveRoomAsset.latest.revenueShare, 33.3333);
-  assert.equal(liveRoomAsset.latest.spendShare, 50);
-  assert.equal(videoAsset.latest.revenueShare, 66.6667);
-  assert.equal(videoAsset.latest.spendShare, 50);
+  assert.equal(assets.summary.totalRevenue, 700);
+  assert.equal(assets.summary.totalSpend, 80);
+  assert.equal(liveRoomAsset.latest.revenueShare, 57.1429);
+  assert.equal(liveRoomAsset.latest.spendShare, 62.5);
+  assert.equal(videoAsset.latest.revenueShare, 42.8571);
+  assert.equal(videoAsset.latest.spendShare, 37.5);
   assert.equal(liveRoomAsset.history[1].interval.revenueShare, 33.3333);
   assert.equal(liveRoomAsset.history[1].interval.spendShare, 50);
   assert.equal(videoAsset.history[1].interval.revenueShare, 66.6667);
@@ -1607,13 +1609,13 @@ test("素材占比按直播间画面和视频素材的当前资产池重算", as
     tabType: "video",
   });
 
-  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.revenueShare, 33.3333);
-  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.spendShare, 50);
-  assert.equal(videoOnly.videoAssets[0].latest.revenueShare, 66.6667);
-  assert.equal(videoOnly.videoAssets[0].latest.spendShare, 50);
+  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.revenueShare, 57.1429);
+  assert.equal(liveRoomOnly.liveRoomAssets[0].latest.spendShare, 62.5);
+  assert.equal(videoOnly.videoAssets[0].latest.revenueShare, 42.8571);
+  assert.equal(videoOnly.videoAssets[0].latest.spendShare, 37.5);
 });
 
-test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
+test("AIGC 按账号级汇总资产入库，父行展示最新累计，历史展示区间增量", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanMaterialService({
     repository,
@@ -1626,8 +1628,7 @@ test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
     rawPayload: { capturedAt: "2026-06-29T09:00:00.000Z" },
     records: [
       {
-        标题: "AIGC 素材 A",
-        素材ID: "aigc-a",
+        标题: "AIGC动态创意视频素材集合",
         展现: "1,000",
         点击: "80",
         成交订单: "2",
@@ -1635,6 +1636,21 @@ test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
         消耗: "30",
       },
     ],
+  });
+
+  await service.importMaterials({
+    qianchuanDataSheetId: 7,
+    tabType: "aigc",
+    rawPayload: { capturedAt: "2026-06-29T09:30:00.000Z" },
+    tabSummary: {
+      label: "AIGC动态创意视频素材集合",
+      totalItems: 1,
+      impressions: "1,500",
+      clicks: "120",
+      orders: "3",
+      revenue: "200",
+      spend: "50",
+    },
   });
 
   const assets = await service.listAssets({
@@ -1647,7 +1663,15 @@ test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
   assert.equal(assets.aigcAssets.length, 1);
   assert.equal(assets.videoAssets.length, 0);
   assert.equal(assets.aigcAssets[0].assetType, "aigc");
-  assert.equal(assets.aigcAssets[0].assetKey, "aigc:吹风机直播间:小号:id:aigc-a");
+  assert.equal(assets.aigcAssets[0].assetKey, "aigc:吹风机直播间:小号");
+  assert.equal(assets.aigcAssets[0].latest.spend, 50);
+  assert.equal(assets.aigcAssets[0].latest.revenue, 200);
+  assert.equal(assets.aigcAssets[0].delta.spend, 20);
+  assert.equal(assets.aigcAssets[0].delta.revenue, 80);
+  assert.equal(assets.aigcAssets[0].history[0].interval.spend, 0);
+  assert.equal(assets.aigcAssets[0].history[1].interval.spend, 20);
+  assert.equal(assets.summary.totalSpend, 50);
+  assert.equal(assets.summary.totalRevenue, 200);
 
   const aigcOnly = await service.listAssets({
     fromDate: "2026-06-29",
@@ -1657,7 +1681,18 @@ test("素材数据支持 AIGC 标签独立入库和筛选", async () => {
     tabType: "aigc",
   });
   assert.equal(aigcOnly.aigcAssets.length, 1);
-  assert.equal(aigcOnly.summary.totalSpend, 0);
+  assert.equal(aigcOnly.summary.totalSpend, 50);
+});
+
+test("素材分析查询只读取已完成批次，避免失败采集中断最新汇总", () => {
+  const repositorySource = fs.readFileSync(
+    path.join(__dirname, "../src/db/repositories/qianchuan-material-repository.js"),
+    "utf8"
+  );
+
+  assert.match(repositorySource, /qianchuan_data_sheet_id = \$1[\s\S]*status = 'completed'/);
+  assert.match(repositorySource, /batch\.business_date >= \$1[\s\S]*batch\.status = 'completed'/);
+  assert.match(repositorySource, /batch\.qianchuan_data_sheet_id = \$1[\s\S]*batch\.status = 'completed'/);
 });
 
 test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {

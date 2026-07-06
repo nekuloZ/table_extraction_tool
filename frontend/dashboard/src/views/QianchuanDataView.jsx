@@ -169,6 +169,7 @@ export function QianchuanDataView() {
             onUpload={uploadFile}
             onConfirm={confirmSheet}
             onContextOpen={() => setContextOpen(true)}
+            onRefresh={refresh}
           />
         </div>
       </div>

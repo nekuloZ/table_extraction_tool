@@ -174,6 +174,7 @@ export function LiveDataView() {
             onNotStartedOpen={() => setNotStartedOpen(true)}
             onContextOpen={() => setContextOpen(true)}
             onImageOpen={() => setImageOpen(true)}
+            onRefresh={refresh}
           />
         </div>
       </div>

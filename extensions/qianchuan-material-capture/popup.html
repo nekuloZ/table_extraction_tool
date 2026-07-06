@@ -393,10 +393,10 @@
       </select>
       <div class="material-options" id="labMaterialOptions">
         <label class="checkbox-row" for="labIncludeAigc">
-          <input id="labIncludeAigc" type="checkbox" />
-          同时采集 AIGC 标签
+          <input id="labIncludeAigc" type="checkbox" checked disabled />
+          默认采集直播间画面、视频素材、AIGC
         </label>
-        <div class="muted">可选项：没有 AIGC 标签时会自动跳过，不影响直播间画面和视频素材。</div>
+        <div class="muted">AIGC 无数据会记为空，标签不存在会记为跳过，不影响其他素材层。</div>
       </div>
       <label for="labScheduleMode">触发频率</label>
       <select id="labScheduleMode">

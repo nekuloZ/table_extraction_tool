@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { UploadZone } from "@/live-data/components/UploadZone";
+import { SnapshotSelector } from "@/live-data/components/SnapshotSelector";
 import { MetricEditor } from "./MetricEditor";
 import { ReadonlyMetrics } from "./ReadonlyMetrics";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
@@ -20,6 +21,7 @@ export function SheetDetail({
   onConfirm,
   onContextOpen,
   onImageOpen,
+  onRefresh,
 }) {
   const [overrides, setOverrides] = useState({});
   const [feedback, setFeedback] = useState(null);
@@ -152,7 +154,7 @@ export function SheetDetail({
             <div>
               <h3 className="text-base font-bold text-ed-ink">上传千川截图</h3>
               <p className="text-xs text-ed-muted">
-                每个数据单保留一张当前截图；重新上传会替换当前结果。
+                上传会新增一张截图并设为当前，历史截图和 OCR 缓存会保留。
               </p>
             </div>
           </div>
@@ -161,6 +163,17 @@ export function SheetDetail({
             uploading={uploading}
             onUpload={handleUpload}
           />
+          <div className="mt-3">
+            <SnapshotSelector
+              sheet={sheet}
+              apiBase="/api/qianchuan-data-sheets"
+              title="当前采用截图"
+              description="按直播间、账号和千川大屏类型筛选截图；选错图时直接切换。"
+              onChanged={onRefresh}
+              onImageOpen={() => setImageOpen(true)}
+              onFeedback={setFeedback}
+            />
+          </div>
         </section>
 
         <section>

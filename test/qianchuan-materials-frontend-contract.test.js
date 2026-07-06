@@ -189,7 +189,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材分析�
   assert.match(materialsControls, /export function MetricCell/);
   assert.match(materialsTables, /export function AssetTable/);
   assert.match(view, /判断千川素材资产池是否健康/);
-  assert.match(view, /直播间画面按账号级资产看，视频和 AIGC 才进入素材明细/);
+  assert.match(view, /直播间画面和 AIGC 按账号级汇总看，视频进入素材明细/);
   assert.match(view, /分层总览/);
   assert.match(view, /三行对应千川素材页三个 tab 汇总/);
   assert.match(view, /素材资产表/);
@@ -252,7 +252,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材分析�
   assert.match(view, /当前判断/);
   assert.match(view, /花费集中/);
   assert.match(view, /AIGC素材/);
-  assert.match(view, /父行是筛选范围内的素材累计/);
+  assert.match(view, /父行显示最新累计/);
   assert.match(materialsTables, /30分钟数据/);
   assert.match(materialsTables, /账号级页面资产/);
   assert.doesNotMatch(view, /AssetDrawer/);
@@ -490,11 +490,15 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.doesNotMatch(contentScript, /triggerType:\s*"initial"/);
   assert.match(contentScript, /tab_capture_partial/);
   assert.match(contentScript, /const hasTabData = records\.length > 0 \|\| Boolean\(captured\.tabSummary\)/);
-  assert.match(contentScript, /status:\s*hasTabData\s*\?\s*"succeeded"\s*:\s*optionalTab\s*\?\s*"skipped"\s*:\s*"failed"/);
-  assert.match(contentScript, /已跳过可选采集/);
+  assert.match(contentScript, /status:\s*hasTabData\s*\?\s*"succeeded"\s*:\s*optionalTab\s*\?\s*"empty"\s*:\s*"failed"/);
+  assert.match(contentScript, /emptyTabs/);
+  assert.match(contentScript, /skippedTabs/);
+  assert.match(contentScript, /failedTabs/);
+  assert.match(contentScript, /已跳过/);
   assert.match(contentScript, /hasCapturedData = tabResults\.some/);
   assert.match(contentScript, /runStatus\s*=\s*hasCapturedData\s*\?\s*"succeeded"\s*:\s*"failed"/);
-  assert.match(contentScript, /\$\{tabLabel\}没有识别到素材表格/);
+  assert.match(contentScript, /function materialTabEmptyMessage/);
+  assert.match(contentScript, /\$\{label\}没有识别到汇总行或素材表格/);
   assert.match(contentScript, /function reloadPageAfterCapture/);
   assert.match(contentScript, /window\.location\.reload\(\)/);
   assert.match(contentScript, /afterSuccess:\s*\(\)\s*=>/);
@@ -598,7 +602,7 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popup, /id="labAccountName"/);
   assert.match(popup, /<select id="labAccountName">/);
   assert.match(popup, /id="labIncludeAigc"/);
-  assert.match(popup, /同时采集 AIGC 标签/);
+  assert.match(popup, /默认采集直播间画面、视频素材、AIGC/);
   assert.match(popup, /id="labScheduleMode"/);
   assert.match(popup, /每小时 · 整点 00 分/);
   assert.match(popup, /每半小时 · 00\/30 分/);
@@ -606,7 +610,7 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popup, /注册当前页执行器/);
   assert.match(popupScript, /renderCaptureLabSchedule/);
   assert.match(popupScript, /selectedProfileTabs\(profileId/);
-  assert.match(popupScript, /tabs\.push\("aigc"\)/);
+  assert.match(popupScript, /\["live_room",\s*"video",\s*"aigc"\]/);
   assert.match(popupScript, /selectedProfileTabs\(profileId\)/);
   assert.match(popupScript, /requireScopeInput/);
   assert.match(popupScript, /requireExecutorScope/);

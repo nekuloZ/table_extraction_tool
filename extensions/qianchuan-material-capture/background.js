@@ -32,7 +32,7 @@ const CAPTURE_PAGE_PROFILES = {
     tabUrlPatterns: ["https://qianchuan.jinritemai.com/uni-prom/detail*"],
     isValidUrl: isQianchuanCaptureUrl,
     sameTargetUrl: sameQianchuanTaskUrl,
-    defaultTabs: ["live_room", "video"],
+    defaultTabs: ["live_room", "video", "aigc"],
   },
   qianchuan_dashboard: {
     id: "qianchuan_dashboard",
@@ -910,12 +910,23 @@ async function uploadFormalCapture(input = {}) {
     throw new Error(`未知采集 profile：${profileId || "empty"}`);
   }
 
-  const payload = stripImageDataUrls({
+  const scopedInput = {
     ...input,
     ...captureScope(input),
     profileId,
     source: "extension",
     uploadedAt: captureUploadedAt(input),
+  };
+  const fileName = structuredCaptureFilename({
+    capturedAt: scopedInput.uploadedAt,
+    roomName: scopedInput.roomName,
+    accountName: scopedInput.accountName,
+    profileId,
+    pageTitle: input.pageTitle || input.rawPayload?.pageTitle || "",
+  });
+  const payload = stripImageDataUrls({
+    ...scopedInput,
+    fileName,
   });
 
   if (endpoint.type === "json") {
@@ -931,7 +942,7 @@ async function uploadFormalCapture(input = {}) {
 
   const formData = new FormData();
   formData.append("payload", JSON.stringify(payload));
-  formData.append("image", blob, `${sanitizeFilenamePart(profileId)}.png`);
+  formData.append("image", blob, fileName);
   return requestFormData(endpoint.path, formData);
 }
 
@@ -954,6 +965,35 @@ function timestampForFilename(date = new Date()) {
   ].join("-") +
     "_" +
     [pad(date.getHours()), pad(date.getMinutes()), pad(date.getSeconds())].join("-");
+}
+
+function compactTimestampForFilename(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  const safeDate = Number.isFinite(date.getTime()) ? date : new Date();
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${safeDate.getFullYear()}${pad(safeDate.getMonth() + 1)}${pad(
+    safeDate.getDate()
+  )}_${pad(safeDate.getHours())}${pad(safeDate.getMinutes())}${pad(
+    safeDate.getSeconds()
+  )}`;
+}
+
+function structuredCaptureFilename({
+  capturedAt = new Date(),
+  roomName = "",
+  accountName = "",
+  profileId = "",
+  profileLabel = "",
+  pageTitle = "",
+} = {}) {
+  const profile = captureProfile(profileId);
+  const parts = [
+    compactTimestampForFilename(capturedAt),
+    sanitizeFilenamePart(roomName, "未知直播间"),
+    sanitizeFilenamePart(accountName, "未知账号"),
+    sanitizeFilenamePart(profileLabel || profile.label || pageTitle || profileId, "采集页面"),
+  ];
+  return `${parts.join("_")}.png`;
 }
 
 function captureVisibleTab(windowId, options = { format: "png" }) {
@@ -1174,13 +1214,18 @@ async function captureScreenshotToLocal(sender, input = {}) {
     await wait(profile.id === "qianchuan_dashboard" ? 1800 : windowFullscreen.requested ? 900 : 800);
     const capturedAt = new Date();
     const dataUrl = await captureTabWithDebugger(tab.id);
+    const fileName = structuredCaptureFilename({
+      capturedAt,
+      roomName: input.roomName,
+      accountName: input.accountName,
+      profileId: profile.id,
+      profileLabel: profile.label,
+      pageTitle: tab.title || input.pageTitle || "",
+    });
     const filename = [
       "qianchuan-captures",
       sanitizeFilenamePart(profile.id),
-      `${timestampForFilename(capturedAt)}_${sanitizeFilenamePart(
-        tab.title || input.pageTitle || profile.label,
-        "page"
-      )}.png`,
+      fileName,
     ].join("/");
     const downloadId = await downloadDataUrl({ url: dataUrl, filename });
     return {
@@ -1207,7 +1252,7 @@ async function uploadCaptureLabFailure(config, errorCode, errorMessage) {
   const tabs =
     Array.isArray(config?.tabs) && config.tabs.length
       ? config.tabs
-      : ["live_room", "video"];
+      : ["live_room", "video", "aigc"];
   await uploadLabRun({
     pageUrl:
       config?.pageUrl || "https://qianchuan.jinritemai.com/uni-prom/detail",
@@ -1510,7 +1555,7 @@ async function runScheduledCaptureLabExecutor(config) {
         intervalMs: config.intervalMs,
         scheduleMode: config.scheduleMode,
         scheduleMinute: config.scheduleMinute,
-        tabs: config.tabs || ["live_room", "video"],
+        tabs: config.tabs || ["live_room", "video", "aigc"],
       },
     }, config);
     if (!response?.ok) {
@@ -1577,7 +1622,7 @@ async function runCaptureLabExecutorOnce(input = {}) {
         intervalMs: config.intervalMs,
         scheduleMode: config.scheduleMode,
         scheduleMinute: config.scheduleMinute,
-        tabs: config.tabs || ["live_room", "video"],
+        tabs: config.tabs || ["live_room", "video", "aigc"],
       },
     }, config);
     const ok = captureLabResponseSucceeded(response);

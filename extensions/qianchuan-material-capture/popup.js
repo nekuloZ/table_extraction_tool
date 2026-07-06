@@ -198,9 +198,7 @@ function syncProfileFromCurrentTab(tab = currentActiveTab) {
 function selectedProfileTabs(profileId = selectedProfileId()) {
   if (profileId === "qianchuan_dashboard") return ["dashboard_screenshot"];
   if (profileId === "compass_live_dashboard") return ["live_dashboard_screenshot"];
-  const tabs = ["live_room", "video"];
-  if (labIncludeAigcInput?.checked) tabs.push("aigc");
-  return tabs;
+  return ["live_room", "video", "aigc"];
 }
 
 function normalizeScopeText(value) {
@@ -698,9 +696,10 @@ function renderLabControls() {
   if (matching) {
     syncScopeInputs(matching);
     if (labIncludeAigcInput) {
-      labIncludeAigcInput.checked =
-        Array.isArray(matching.tabs) && matching.tabs.includes("aigc");
+      labIncludeAigcInput.checked = true;
     }
+  } else if (labIncludeAigcInput) {
+    labIncludeAigcInput.checked = true;
   }
   updateExecutorNamePreview(matching || {});
 }

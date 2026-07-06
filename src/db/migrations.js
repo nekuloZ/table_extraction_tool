@@ -26,6 +26,34 @@ const SNAPSHOT_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS snapshots_business_time_idx
     ON snapshots (business_date, uploaded_at DESC, id DESC)
   `,
+  `
+    ALTER TABLE snapshots
+      ADD COLUMN IF NOT EXISTS captured_at TIMESTAMPTZ
+  `,
+  `
+    ALTER TABLE snapshots
+      ADD COLUMN IF NOT EXISTS room_name TEXT
+  `,
+  `
+    ALTER TABLE snapshots
+      ADD COLUMN IF NOT EXISTS account_name TEXT
+  `,
+  `
+    ALTER TABLE snapshots
+      ADD COLUMN IF NOT EXISTS profile_type TEXT
+  `,
+  `
+    UPDATE snapshots
+    SET captured_at = COALESCE(captured_at, uploaded_at)
+    WHERE captured_at IS NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS snapshots_scope_capture_idx
+    ON snapshots (
+      business_date, room_name, account_name, profile_type,
+      captured_at DESC, id DESC
+    )
+  `,
 ];
 
 const SCHEDULE_MIGRATIONS = [
@@ -306,6 +334,7 @@ const LIVE_DATA_MIGRATIONS = [
       calculated_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
       final_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
       manual_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+      snapshot_versions JSONB NOT NULL DEFAULT '{}'::jsonb,
       calculation_warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
       upstream_changed BOOLEAN NOT NULL DEFAULT FALSE,
       context_overridden BOOLEAN NOT NULL DEFAULT FALSE,
@@ -322,6 +351,11 @@ const LIVE_DATA_MIGRATIONS = [
     ALTER TABLE live_data_sheets
       ADD COLUMN IF NOT EXISTS context_overridden BOOLEAN
       NOT NULL DEFAULT FALSE
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS snapshot_versions JSONB
+      NOT NULL DEFAULT '{}'::jsonb
   `,
   `
     CREATE INDEX IF NOT EXISTS live_data_sheets_date_time_idx
@@ -355,6 +389,20 @@ const LIVE_DATA_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS snapshots_live_data_sheet_idx
     ON snapshots (live_data_sheet_id, uploaded_at DESC, id DESC)
   `,
+  `
+    UPDATE snapshots AS s
+    SET
+      room_name = COALESCE(s.room_name, l.room_name),
+      account_name = COALESCE(s.account_name, l.account_name),
+      profile_type = COALESCE(s.profile_type, 'compass_live_dashboard')
+    FROM live_data_sheets AS l
+    WHERE s.live_data_sheet_id = l.id
+      AND (
+        s.room_name IS NULL OR
+        s.account_name IS NULL OR
+        s.profile_type IS NULL
+      )
+  `,
 ];
 
 const QIANCHUAN_DATA_MIGRATIONS = [
@@ -386,6 +434,7 @@ const QIANCHUAN_DATA_MIGRATIONS = [
       normalized_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
       final_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
       manual_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+      snapshot_versions JSONB NOT NULL DEFAULT '{}'::jsonb,
       error_message TEXT,
       not_started_reason TEXT,
       notes TEXT,
@@ -404,6 +453,11 @@ const QIANCHUAN_DATA_MIGRATIONS = [
     ALTER TABLE qianchuan_data_sheets
       ADD COLUMN IF NOT EXISTS context_overridden BOOLEAN
       NOT NULL DEFAULT FALSE
+  `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS snapshot_versions JSONB
+      NOT NULL DEFAULT '{}'::jsonb
   `,
 
   // Link snapshots to qianchuan data sheets
@@ -432,6 +486,20 @@ const QIANCHUAN_DATA_MIGRATIONS = [
   `
     CREATE INDEX IF NOT EXISTS snapshots_qianchuan_data_sheet_idx
     ON snapshots (qianchuan_data_sheet_id, uploaded_at DESC, id DESC)
+  `,
+  `
+    UPDATE snapshots AS s
+    SET
+      room_name = COALESCE(s.room_name, q.room_name),
+      account_name = COALESCE(s.account_name, q.account_name),
+      profile_type = COALESCE(s.profile_type, 'qianchuan_dashboard')
+    FROM qianchuan_data_sheets AS q
+    WHERE s.qianchuan_data_sheet_id = q.id
+      AND (
+        s.room_name IS NULL OR
+        s.account_name IS NULL OR
+        s.profile_type IS NULL
+      )
   `,
 
   // Qianchuan data sheets continuation support

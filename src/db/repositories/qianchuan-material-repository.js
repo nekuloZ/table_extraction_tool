@@ -134,6 +134,7 @@ function createQianchuanMaterialRepository(pool) {
           SELECT *
           FROM qianchuan_material_batches
           WHERE qianchuan_data_sheet_id = $1
+            AND status = 'completed'
           ORDER BY created_at DESC, id DESC
         `,
         [qianchuanDataSheetId]
@@ -152,6 +153,7 @@ function createQianchuanMaterialRepository(pool) {
           FROM qianchuan_material_tab_snapshots snapshot
           JOIN qianchuan_material_batches batch ON batch.id = snapshot.batch_id
           WHERE batch.qianchuan_data_sheet_id = $1
+            AND batch.status = 'completed'
           ORDER BY
             COALESCE(batch.captured_at, batch.created_at) DESC,
             snapshot.tab_type,
@@ -173,6 +175,7 @@ function createQianchuanMaterialRepository(pool) {
           FROM qianchuan_material_asset_snapshots snapshot
           JOIN qianchuan_material_batches batch ON batch.id = snapshot.batch_id
           WHERE batch.qianchuan_data_sheet_id = $1
+            AND batch.status = 'completed'
           ORDER BY
             COALESCE(batch.captured_at, batch.created_at) DESC,
             snapshot.spend DESC NULLS LAST,
@@ -198,6 +201,7 @@ function createQianchuanMaterialRepository(pool) {
       const conditions = [
         "batch.business_date >= $1",
         "batch.business_date <= $2",
+        "batch.status = 'completed'",
       ];
       const params = [fromDate, toDate];
 

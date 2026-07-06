@@ -208,6 +208,7 @@ function createSheetAutoUploadService({
       const updatedSheet = await sheetService.upload(sheet.id, {
         file,
         sourceIp,
+        capturedAt: uploadedAt,
       });
       return {
         status: "attached",

@@ -204,7 +204,7 @@ export function QianchuanMaterialsView() {
               素材数据
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              判断千川素材资产池是否健康：钱花在哪一层、哪些素材有效、哪些素材空耗。直播间画面按账号级资产看，视频和 AIGC 才进入素材明细。
+              判断千川素材资产池是否健康：钱花在哪一层、哪些素材有效、哪些素材空耗。直播间画面和 AIGC 按账号级汇总看，视频进入素材明细。
             </p>
           </div>
 
@@ -263,12 +263,12 @@ export function QianchuanMaterialsView() {
 
         <section className="grid grid-cols-2 gap-2 lg:grid-cols-7">
           <MetricCell
-            label="筛选范围消耗"
+            label="最新累计消耗"
             value={formatCurrency(analysis.summary.totalSpend)}
             accent="blue"
           />
           <MetricCell
-            label="筛选范围成交"
+            label="最新累计成交"
             value={formatCurrency(analysis.summary.totalRevenue)}
           />
           <MetricCell
@@ -504,9 +504,9 @@ export function QianchuanMaterialDetailView() {
         ) : (
           <>
             <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
-              <MetricCell label="筛选范围消耗" value={formatCurrency(latest.spend)} />
-              <MetricCell label="筛选范围成交" value={formatCurrency(latest.revenue)} />
-              <MetricCell label="筛选范围 ROI" value={formatRatio(latest.payRoi)} />
+              <MetricCell label="最新累计消耗" value={formatCurrency(latest.spend)} />
+              <MetricCell label="最新累计成交" value={formatCurrency(latest.revenue)} />
+              <MetricCell label="最新累计 ROI" value={formatRatio(latest.payRoi)} />
               <MetricCell label="成交订单" value={formatNumber(latest.orders)} />
               <MetricCell label="展现 / 点击" value={`${formatNumber(latest.impressions)} / ${formatNumber(latest.clicks)}`} />
               <MetricCell
@@ -596,7 +596,7 @@ function LayerSummaryTable({ rows, loading, onFocusLayer }) {
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">分层总览</h2>
           <p className="mt-1 text-xs text-ed-ink-soft">
-            三行对应千川素材页三个 tab 汇总；直播间画面是账号级资产，视频/AIGC 才有素材明细。
+            三行对应千川素材页三个 tab 汇总；直播间画面和 AIGC 是账号级汇总资产，视频才有素材明细。
           </p>
         </div>
         <span className="text-xs text-ed-muted">用于判断钱主要花在哪一层</span>
@@ -793,12 +793,17 @@ function MaterialAssetSection({
       <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
         <EmptyBlock
           title="直播间画面不进入素材明细"
-          description="直播间画面没有素材 ID，它是账号级页面资产。请在分层总览和区间趋势里看它的表现。"
+          description="直播间画面和 AIGC 没有素材 ID，它们是账号级汇总资产。请在分层总览和区间趋势里看它们的表现。"
           compact
         />
       </Card>
     );
   }
+  const isAigcLayer = assetLayer === "aigc";
+  const tableTitle = isAigcLayer ? "AIGC汇总资产" : `${activeAssetLabel}明细`;
+  const tableDescription = isAigcLayer
+    ? "按直播间和账号聚合 AIGC tab 汇总行；父行是最新累计，展开后是相邻两次抓取的区间变化。"
+    : "按素材 ID 聚合，默认按消耗排序；字段可在表格右上角自行隐藏、固定和拖动排序。";
 
   return (
     <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
@@ -806,7 +811,7 @@ function MaterialAssetSection({
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">素材资产表</h2>
           <p className="mt-1 text-xs text-ed-ink-soft">
-            父行是筛选范围内的素材累计；展开后查看每个抓取点之间的区间表现。
+            父行显示最新累计；展开后查看每个抓取点相对上一次采集的区间变化。
           </p>
         </div>
         {assetLayerOptions.length > 1 && (
@@ -822,8 +827,8 @@ function MaterialAssetSection({
         <LoadingBlock label="正在读取素材明细..." compact />
       ) : (
         <AssetTable
-          title={`${activeAssetLabel}明细`}
-          description="按素材 ID 聚合，默认按消耗排序；字段可在表格右上角自行隐藏、固定和拖动排序。"
+          title={tableTitle}
+          description={tableDescription}
           assets={assets}
           emptyText={`当前范围还没有${activeAssetLabel}数据。`}
           onOpen={onOpen}

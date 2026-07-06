@@ -149,7 +149,7 @@ function buildCaptureTaskDraft({ input = {}, sheet, now }) {
   const token = createCaptureToken();
   const requestedTabs = Array.isArray(input.tabs)
     ? input.tabs.map(normalizeTabType)
-    : ["live_room", "video"];
+    : ["live_room", "video", "aigc"];
   const ttlMinutes = Number(input.ttlMinutes || 120);
   const expiresAt = new Date(
     now().getTime() + Math.max(10, ttlMinutes) * 60 * 1000

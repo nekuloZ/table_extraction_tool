@@ -25,6 +25,7 @@ function serializeSnapshot(row, { includeRaw = false } = {}) {
   const snapshot = {
     id: Number(row.id),
     uploadedAt: row.uploaded_at || row.uploadedAt || null,
+    capturedAt: row.captured_at || row.capturedAt || row.uploaded_at || null,
     businessDate: normalizeBusinessDate(
       row.business_date || row.businessDate
     ),
@@ -42,6 +43,9 @@ function serializeSnapshot(row, { includeRaw = false } = {}) {
     metrics: row.metrics || {},
     modules: row.modules || {},
     errorMessage: row.error_message || row.errorMessage || null,
+    roomName: row.room_name || row.roomName || "",
+    accountName: row.account_name || row.accountName || "",
+    profileType: row.profile_type || row.profileType || "",
     liveDataSheetId:
       row.live_data_sheet_id === null ||
       row.live_data_sheet_id === undefined
@@ -75,6 +79,15 @@ function validateImage(file, dimensions) {
   }
 }
 
+function snapshotOcrStatus(snapshot) {
+  if (snapshot.status === "failed") return "failed";
+  if (snapshot.ocrRequestId && Object.keys(snapshot.metrics || {}).length) {
+    return "recognized";
+  }
+  if (snapshot.ocrRequestId) return "empty";
+  return "pending";
+}
+
 function createSnapshotService({
   repository,
   storage,
@@ -89,6 +102,10 @@ function createSnapshotService({
       businessDate: requestedBusinessDate,
       liveDataSheetId,
       qianchuanDataSheetId,
+      capturedAt,
+      roomName,
+      accountName,
+      profileType,
       compare = true,
       definitions,
     }) {
@@ -101,9 +118,15 @@ function createSnapshotService({
       validateImage(file, dimensions);
 
       const receivedAt = now();
+      const normalizedCapturedAt =
+        capturedAt instanceof Date
+          ? capturedAt
+          : Number.isFinite(new Date(capturedAt).getTime())
+            ? new Date(capturedAt)
+            : receivedAt;
       const businessDate = requestedBusinessDate
         ? normalizeBusinessDate(requestedBusinessDate)
-        : toShanghaiDate(receivedAt);
+        : toShanghaiDate(normalizedCapturedAt);
       const normalizedIp = normalizeIp(sourceIp);
       const imageObjectKey = await storage.uploadBuffer({
         buffer: file.buffer,
@@ -137,6 +160,10 @@ function createSnapshotService({
           ocrRaw: ocrResult.raw,
           liveDataSheetId,
           qianchuanDataSheetId,
+          capturedAt: normalizedCapturedAt,
+          roomName,
+          accountName,
+          profileType,
         });
         const snapshot = serializeSnapshot(row);
         const previous =
@@ -164,6 +191,11 @@ function createSnapshotService({
               modules: {},
               errorMessage: error.message,
               liveDataSheetId,
+              qianchuanDataSheetId,
+              capturedAt: normalizedCapturedAt,
+              roomName,
+              accountName,
+              profileType,
             })
             .catch(() => {});
         }
@@ -186,6 +218,18 @@ function createSnapshotService({
         };
       });
       return withComparisons.reverse();
+    },
+
+    async listCandidates(input = {}) {
+      if (!repository.listSnapshotCandidates) return [];
+      const rows = await repository.listSnapshotCandidates(input);
+      return rows.map((row) => {
+        const snapshot = serializeSnapshot(row);
+        return {
+          ...snapshot,
+          ocrStatus: snapshotOcrStatus(snapshot),
+        };
+      });
     },
 
     async getSnapshotDetails(id) {
@@ -219,6 +263,44 @@ function createSnapshotService({
         ),
         mimeType: row.mime_type || row.mimeType || "application/octet-stream",
       };
+    },
+
+    async rerunOcr(id, { definitions } = {}) {
+      const row = await repository.getSnapshot(id);
+      if (!row) throw publicError("记录不存在", 404);
+      const image = await this.getImage(id);
+      const width = Number(row.image_width || row.imageWidth || 0);
+      const height = Number(row.image_height || row.imageHeight || 0);
+      if (!width || !height) {
+        throw publicError("截图缺少尺寸信息，无法重新识别");
+      }
+      try {
+        const ocrResult = await ocr.recognize(image.buffer);
+        const extracted = extractSnapshot({
+          detections: ocrResult.detections,
+          width,
+          height,
+          definitions,
+        });
+        const updated = await repository.updateSnapshotRecognition(id, {
+          status: "success",
+          ocrRequestId: ocrResult.requestId,
+          ocrElapsedMs: ocrResult.elapsedMs,
+          metrics: extracted.metrics,
+          modules: extracted.modules,
+          ocrRaw: ocrResult.raw,
+          errorMessage: null,
+        });
+        return serializeSnapshot(updated, { includeRaw: true });
+      } catch (error) {
+        await repository.updateSnapshotRecognition(id, {
+          status: "failed",
+          metrics: {},
+          modules: {},
+          errorMessage: error.message,
+        });
+        throw publicError(error.message || "截图识别失败", 502);
+      }
     },
   };
 }

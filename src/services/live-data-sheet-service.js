@@ -26,6 +26,11 @@ const {
   sortSheetsByStartAndRoom,
   syncAutomaticContinuationLinks,
 } = require("./sheet-workflow");
+const {
+  applySnapshotVersion,
+  findSnapshotVersion,
+  persistCurrentSnapshotVersion,
+} = require("./sheet-snapshot-versions");
 
 function hasLegacyCalculatedMetrics(row) {
   const calculated =
@@ -63,6 +68,8 @@ function createLiveDataSheetService({
   snapshotService,
   now = () => new Date(),
 }) {
+  const snapshotProfileType = "compass_live_dashboard";
+
   async function getRequiredSheet(id) {
     const row = await repository.getSheet(id);
     if (!row) throw sheetError("数据单不存在", 404);
@@ -133,6 +140,49 @@ function createLiveDataSheetService({
       recalculateDependents,
     });
     return serializeSheet(updated);
+  }
+
+  async function applyEmptySnapshot(sheet, snapshotId) {
+    const updated = await repository.saveRecognition(sheet.id, {
+      current_snapshot_id: snapshotId,
+      product_name: null,
+      raw_metrics: {},
+      normalized_metrics: {},
+      calculated_metrics: {},
+      final_metrics: {},
+      manual_overrides: {},
+      calculation_warnings: [],
+      upstream_changed: false,
+      status: "pending",
+    });
+    await recalculateDependents(updated);
+    return serializeSheet(updated);
+  }
+
+  async function saveCurrentVersion(sheet) {
+    return persistCurrentSnapshotVersion({
+      repository,
+      snapshotService,
+      sheet,
+    });
+  }
+
+  async function getScopedSnapshot(sheet, snapshotId) {
+    const details = await snapshotService.getSnapshotDetails(snapshotId);
+    const snapshot = details.snapshot;
+    const sameScope =
+      snapshot.roomName === String(sheet.room_name || sheet.roomName || "") &&
+      snapshot.accountName === String(sheet.account_name || sheet.accountName || "") &&
+      snapshot.profileType === snapshotProfileType;
+    if (!sameScope) {
+      throw sheetError("截图不属于当前数据单的直播间、账号或页面类型");
+    }
+    return snapshot;
+  }
+
+  function hasRecognizedMetrics(snapshot) {
+    return snapshot.status === "success" &&
+      Object.keys(snapshot.metrics || {}).length > 0;
   }
 
   return {
@@ -271,9 +321,9 @@ function createLiveDataSheetService({
       };
     },
 
-    async upload(id, { file, sourceIp }) {
+    async upload(id, { file, sourceIp, capturedAt } = {}) {
       if (!snapshotService) throw sheetError("截图识别服务不可用", 503);
-      const sheet = await getRequiredSheet(id);
+      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
       return runSheetProcessing({
         repository,
         sheet,
@@ -283,6 +333,10 @@ function createLiveDataSheetService({
             sourceIp,
             businessDate: dateText(sheet.business_date || sheet.businessDate),
             liveDataSheetId: Number(sheet.id),
+            capturedAt,
+            roomName: String(sheet.room_name || sheet.roomName || ""),
+            accountName: String(sheet.account_name || sheet.accountName || ""),
+            profileType: snapshotProfileType,
             compare: false,
           });
           const rawMetrics = result.snapshot.metrics || {};
@@ -325,6 +379,7 @@ function createLiveDataSheetService({
           }),
         recalculateDependents,
       });
+      await saveCurrentVersion(updated);
       return serializeSheet(await getRequiredSheet(sheet.id));
     },
 
@@ -366,6 +421,62 @@ function createLiveDataSheetService({
         recalculateDependents,
       });
       return serializeSheet(await getRequiredSheet(sheet.id));
+    },
+
+    async listSnapshots(id, { includeAdjacentDays = false } = {}) {
+      if (!snapshotService) throw sheetError("截图服务不可用", 503);
+      const sheet = await getRequiredSheet(id);
+      const snapshots = await snapshotService.listCandidates({
+        businessDate: dateText(sheet.business_date || sheet.businessDate),
+        roomName: String(sheet.room_name || sheet.roomName || ""),
+        accountName: String(sheet.account_name || sheet.accountName || ""),
+        profileType: snapshotProfileType,
+        includeAdjacentDays,
+      });
+      return {
+        sheetId: Number(sheet.id),
+        currentSnapshotId:
+          sheet.current_snapshot_id === null ||
+          sheet.current_snapshot_id === undefined
+            ? null
+            : Number(sheet.current_snapshot_id),
+        snapshots,
+      };
+    },
+
+    async setCurrentSnapshot(id, { snapshotId }) {
+      if (!snapshotService) throw sheetError("截图服务不可用", 503);
+      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const snapshot = await getScopedSnapshot(sheet, snapshotId);
+      const version = findSnapshotVersion(sheet, snapshot);
+      if (version) {
+        const restored = await applySnapshotVersion({
+          repository,
+          sheet,
+          version,
+          recalculateDependents,
+        });
+        return serializeSheet(restored);
+      }
+      if (!hasRecognizedMetrics(snapshot)) {
+        return applyEmptySnapshot(sheet, Number(snapshot.id));
+      }
+      const productName = String(
+        snapshot.modules?.products?.card?.title || ""
+      ).trim();
+      return applyRawMetrics(sheet, {
+        rawMetrics: snapshot.metrics || {},
+        productName,
+        snapshotId: Number(snapshot.id),
+      });
+    },
+
+    async rerunSnapshotOcr(id, snapshotId) {
+      if (!snapshotService) throw sheetError("截图服务不可用", 503);
+      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      await getScopedSnapshot(sheet, snapshotId);
+      await snapshotService.rerunOcr(snapshotId);
+      return this.setCurrentSnapshot(id, { snapshotId });
     },
   };
 }

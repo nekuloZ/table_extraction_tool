@@ -122,7 +122,7 @@ function taskExpiry(now, hours = 12) {
 
 function captureTabs(input = {}) {
   if (Array.isArray(input.tabs) && input.tabs.length) return input.tabs;
-  return ["live_room", "video"];
+  return ["live_room", "video", "aigc"];
 }
 
 function createCaptureService({
@@ -171,7 +171,7 @@ function createCaptureService({
       roomName: sheet.room_name,
       accountName: sheet.account_name,
     });
-    const tabs = ["live_room", "video"];
+    const tabs = ["live_room", "video", "aigc"];
     const task = await repository.createTask({
       targetType: "qianchuan_material_sheet",
       targetId: Number(sheet.id),

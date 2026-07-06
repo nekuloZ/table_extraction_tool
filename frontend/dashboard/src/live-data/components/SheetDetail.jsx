@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
 import { UploadZone } from "./UploadZone";
+import { SnapshotSelector } from "./SnapshotSelector";
 import { MetricEditor } from "./MetricEditor";
 import { ReadonlyMetrics } from "./ReadonlyMetrics";
 import {
@@ -21,6 +22,7 @@ export function SheetDetail({
   onNotStartedOpen,
   onContextOpen,
   onImageOpen,
+  onRefresh,
 }) {
   const [overrides, setOverrides] = useState({});
   const [feedback, setFeedback] = useState(null);
@@ -176,7 +178,7 @@ export function SheetDetail({
             <div>
               <h3 className="text-base font-bold text-ed-ink">上传中控截图</h3>
               <p className="text-xs text-ed-muted">
-                每个数据单保留一张当前截图；重新上传会替换当前结果。
+                上传会新增一张截图并设为当前，历史截图和 OCR 缓存会保留。
               </p>
             </div>
           </div>
@@ -185,6 +187,17 @@ export function SheetDetail({
             uploading={uploading}
             onUpload={handleUpload}
           />
+          <div className="mt-3">
+            <SnapshotSelector
+              sheet={sheet}
+              apiBase="/api/live-data-sheets"
+              title="当前采用截图"
+              description="按直播间、账号和页面类型筛选截图；选错图时直接切回正确时间。"
+              onChanged={onRefresh}
+              onImageOpen={onImageOpen}
+              onFeedback={setFeedback}
+            />
+          </div>
         </section>
 
         <section>

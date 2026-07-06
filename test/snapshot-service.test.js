@@ -130,11 +130,19 @@ test("数据单上传使用数据单日期并把快照关联到数据单", async
     sourceIp: "127.0.0.1",
     businessDate: "2026-06-22",
     liveDataSheetId: 18,
+    capturedAt: "2026-06-22T12:00:00.000Z",
+    roomName: "直播间 1",
+    accountName: "大号",
+    profileType: "compass_live_dashboard",
     compare: false,
   });
 
   assert.equal(inserted.businessDate, "2026-06-22");
   assert.equal(inserted.liveDataSheetId, 18);
+  assert.equal(inserted.capturedAt.toISOString(), "2026-06-22T12:00:00.000Z");
+  assert.equal(inserted.roomName, "直播间 1");
+  assert.equal(inserted.accountName, "大号");
+  assert.equal(inserted.profileType, "compass_live_dashboard");
   assert.equal(result.snapshot.liveDataSheetId, 18);
   assert.deepEqual(result.comparison, {});
 });

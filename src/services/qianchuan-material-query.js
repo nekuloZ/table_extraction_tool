@@ -58,6 +58,14 @@ function materialAssetIdentity({ tabType, materialId, title, roomName, accountNa
     };
   }
 
+  if (tabType === "aigc" && !materialId) {
+    return {
+      assetType: "aigc",
+      assetKey: `aigc:${roomKey}:${accountKey}`,
+      assetLabel: "AIGC素材",
+    };
+  }
+
   const stableId = materialId
     ? `id:${String(materialId)}`
     : `title:${hashText(title)}`;
@@ -214,17 +222,20 @@ function normalizeAssetScope(input = {}, now) {
 function buildMaterialAssetsResponse({ scope, result, poolResult = null }) {
   const batches = result.batches.map(serializeBatch);
   const tabSnapshots = (result.tabSnapshots || []).map(serializeTabSnapshot);
-  const liveRoomItems = tabSnapshots.filter(
-    (snapshot) => snapshot.tabType === "live_room"
+  const tabSummaryItems = tabSnapshots.filter(
+    (snapshot) => snapshot.tabType === "live_room" || snapshot.tabType === "aigc"
   );
   const assetItems = (result.assetSnapshots || result.items || []).map(serializeItem);
-  const items = [...liveRoomItems, ...assetItems];
+  const items = [...tabSummaryItems, ...assetItems];
   const assetRows = buildAssetRows(items);
   const sharePoolRows = poolResult
     ? buildAssetRows([
         ...(poolResult.tabSnapshots || [])
           .map(serializeTabSnapshot)
-          .filter((snapshot) => snapshot.tabType === "live_room"),
+          .filter(
+            (snapshot) =>
+              snapshot.tabType === "live_room" || snapshot.tabType === "aigc"
+          ),
         ...((poolResult.assetSnapshots || poolResult.items || []).map(
           serializeItem
         )),

@@ -721,3 +721,84 @@ test("排班删除后其孤儿千川数据单（含 schedule_entry_id 为空）�
   assert.equal(repository.rows.length, 0);
   assert.equal(result.sheets.length, 0);
 });
+
+test("千川数据单按千川大屏 scope 选择截图，单张 OCR 后复用新缓存", async () => {
+  let listInput;
+  let rerunInput;
+  let detailsCalls = 0;
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      current_snapshot_id: null,
+      raw_metrics: {},
+      normalized_metrics: {},
+      final_metrics: {},
+      manual_overrides: {},
+      calculation_warnings: [],
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+    snapshotService: {
+      async listCandidates(input) {
+        listInput = input;
+        return [
+          {
+            id: 21,
+            roomName: "直播间 1",
+            accountName: "大号",
+            profileType: "qianchuan_dashboard",
+            ocrStatus: "pending",
+          },
+        ];
+      },
+      async getSnapshotDetails(snapshotId) {
+        detailsCalls += 1;
+        return {
+          snapshot: {
+            id: Number(snapshotId),
+            status: detailsCalls === 1 ? "pending" : "success",
+            roomName: "直播间 1",
+            accountName: "大号",
+            profileType: "qianchuan_dashboard",
+            metrics:
+              detailsCalls === 1
+                ? {}
+                : {
+                    qianchuanGmv: { value: 10000, kind: "currency" },
+                    qianchuanSpend: { value: 2000, kind: "currency" },
+                  },
+          },
+        };
+      },
+      async rerunOcr(snapshotId, input) {
+        rerunInput = { snapshotId, input };
+      },
+    },
+  });
+
+  const candidates = await service.listSnapshots(1);
+  const updated = await service.rerunSnapshotOcr(1, 21);
+
+  assert.deepEqual(listInput, {
+    businessDate: "2026-06-22",
+    roomName: "直播间 1",
+    accountName: "大号",
+    profileType: "qianchuan_dashboard",
+    includeAdjacentDays: false,
+  });
+  assert.equal(candidates.snapshots[0].id, 21);
+  assert.equal(rerunInput.snapshotId, 21);
+  assert.ok(rerunInput.input.definitions);
+  assert.equal(repository.rows[0].current_snapshot_id, 21);
+  assert.equal(updated.normalizedMetrics.qianchuanGmv.value, 10000);
+  assert.equal(updated.normalizedMetrics.qianchuanSpend.value, 2000);
+});

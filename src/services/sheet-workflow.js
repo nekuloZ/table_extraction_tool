@@ -64,6 +64,7 @@ function serializeSheetBase(row) {
     normalizedMetrics: readField(row, "normalized_metrics") || {},
     finalMetrics: readField(row, "final_metrics") || {},
     manualOverrides: readField(row, "manual_overrides") || {},
+    snapshotVersions: readField(row, "snapshot_versions") || {},
     calculationWarnings: Array.isArray(calculationWarnings)
       ? calculationWarnings
       : [],
