@@ -57,14 +57,14 @@ function buildAccountSummary(account, sheets = []) {
 }
 
 export default function CombinedComparisonView({
-  hostData,
+  data,
   onOpenSession,
 }) {
   const [activeRoom, setActiveRoom] = useState("吹风机直播间");
 
   const hostGroups = useMemo(
-    () => (hostData?.groups || []).map(adaptInterpretGroup),
-    [hostData]
+    () => (data?.groups || []).map(adaptInterpretGroup),
+    [data]
   );
 
   const rooms = useMemo(() => {
@@ -104,6 +104,22 @@ export default function CombinedComparisonView({
 
   return (
     <div className="space-y-4 md:space-y-5">
+      <section className="rounded-xl border border-emerald-100 bg-emerald-50/45 p-3 md:p-4">
+        <div className="flex flex-col gap-1 md:flex-row md:items-end md:justify-between">
+          <div>
+            <Title className="font-serif text-sm md:text-base text-ed-ink">
+              直播数据对比
+            </Title>
+            <Text className="mt-0.5 text-xs text-ed-muted">
+              只读取已完成直播数据单；千川数据缺失不会影响本页场次展示。
+            </Text>
+          </div>
+          <Text className="text-xs text-ed-muted">
+            {safeActiveRoom || "暂无直播间"} · {totalSessions} 场
+          </Text>
+        </div>
+      </section>
+
       {rooms.length > 0 && (
         <div className="rounded-xl border border-ed-border bg-ed-surface p-2 shadow-sm">
           <div className="mb-2 flex items-center justify-between px-1">
@@ -194,12 +210,12 @@ export default function CombinedComparisonView({
         </div>
 
         <HostComparisonView
-          data={hostData}
+          data={data}
           roomFilter={safeActiveRoom}
           onOpenSession={onOpenSession}
         />
         <HourlyComparisonView
-          data={hostData}
+          data={data}
           roomFilter={safeActiveRoom}
           onOpenSession={onOpenSession}
         />

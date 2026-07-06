@@ -332,6 +332,7 @@ function createLiveComparisonInterpretService({
       }
 
       const isQianchuan = isQianchuanTemplate(template);
+      const dataSource = isQianchuan ? "qianchuan_data_sheets" : "live_data_sheets";
       const requireQianchuanData = isQianchuan;
       if (isQianchuan && !qianchuanRepository) {
         throw interpretError("qianchuanOperator 模板需要 qianchuanRepository");
@@ -448,11 +449,14 @@ function createLiveComparisonInterpretService({
           template,
           params,
           audience,
+          dataSource,
           generatedAt: now().toISOString(),
           timezone: "Asia/Shanghai",
           metricSource: "final_metrics",
           metricSourceNote:
-            "仅使用已确认数据单的 final_metrics；未确认场次已排除",
+            isQianchuan
+              ? "千川数据源：只展示已匹配 completed 千川数据单的场次；成交口径可使用直播扣减后的上下文"
+              : "直播数据源：只使用 completed 直播数据单的 final_metrics；不要求存在千川数据单",
           requireQianchuanData,
           groupCount: groups.length,
           totalSheets: allSheets.length,

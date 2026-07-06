@@ -122,6 +122,68 @@ test("daily 模板按主播分组并聚合GMV", async () => {
   assert.equal(result.summary.qianchuanSpend, 3000);
 });
 
+test("直播数据源和千川数据源按数据单隔离", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        business_date: "2026-07-05",
+        room_name: "吹风机直播间",
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 10000, qianchuanSpend: 2000 }),
+      }),
+      sheet({
+        id: 2,
+        business_date: "2026-07-05",
+        room_name: "水泵直播间",
+        host_name: "张三",
+        schedule_entry_id: 102,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 5000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 12,
+        business_date: "2026-07-05",
+        room_name: "水泵直播间",
+        host_name: "张三",
+        schedule_entry_id: 102,
+        live_data_sheet_id: 2,
+        status: "completed",
+        final_metrics: metrics({ qianchuanSpend: 1000 }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+
+  const liveResult = await service.interpret({
+    template: "daily",
+    params: { date: "2026-07-05" },
+    audience: "operator",
+  });
+  const qianchuanResult = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-07-05" },
+    audience: "operator",
+  });
+
+  assert.equal(liveResult.metadata.dataSource, "live_data_sheets");
+  assert.equal(qianchuanResult.metadata.dataSource, "qianchuan_data_sheets");
+  assert.equal(liveResult.groups.length, 2);
+  assert.ok(liveResult.groups.some((group) => group.roomName === "吹风机直播间"));
+  assert.equal(qianchuanResult.groups.length, 1);
+  assert.equal(qianchuanResult.groups[0].roomName, "水泵直播间");
+});
+
 test("只使用 completed 状态的数据单", async () => {
   const repository = {
     listByBusinessDate: async () => [

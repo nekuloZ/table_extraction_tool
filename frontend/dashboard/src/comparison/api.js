@@ -20,6 +20,26 @@ export async function fetchInterpret(template, params, audience, options = {}) {
   });
 }
 
+export function fetchLiveComparisonInterpret(template, params, audience, options = {}) {
+  return fetchInterpret(template, params, audience, {
+    ...options,
+    dataSource: "liveDataSheets",
+  });
+}
+
+export function fetchQianchuanComparisonInterpret(
+  template,
+  params,
+  audience,
+  options = {}
+) {
+  return fetchInterpret(template, params, audience, {
+    ...options,
+    dataSource: "qianchuanDataSheets",
+    requireQianchuanData: true,
+  });
+}
+
 export async function fetchSheetsByDate(date) {
   const payload = await api(`/api/live-data-sheets?date=${encodeURIComponent(date)}`);
   return payload?.sheets || [];

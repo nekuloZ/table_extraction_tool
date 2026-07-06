@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@tremor/react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
-  loadHostComparisonData,
+  loadLiveComparisonData,
   loadQianchuanComparisonData,
   loadSessionDetailData,
 } from "./dataLoaders";
@@ -14,8 +14,18 @@ import QianchuanComparisonView from "./views/QianchuanComparisonView";
 import SessionDetailView from "./views/SessionDetailView";
 
 const DATA_SOURCES = [
-  { id: "live", label: "直播数据" },
-  { id: "qianchuan", label: "千川数据（实验）" },
+  {
+    id: "live",
+    label: "直播数据",
+    eyebrow: "直播数据源",
+    description: "只读取直播数据单；7/5 吹风机有直播数据就在这里展示。",
+  },
+  {
+    id: "qianchuan",
+    label: "千川数据（实验）",
+    eyebrow: "千川数据源",
+    description: "只展示已匹配千川数据单的场次；7/5 吹风机没有千川单就不展示。",
+  },
 ];
 
 export default function App() {
@@ -30,8 +40,8 @@ export default function App() {
   const [cache, setCache] = useState(new Map());
   const cacheRef = useRef(cache);
   const [data, setData] = useState({
-    host: null,
-    qianchuan: null,
+    liveComparison: null,
+    qianchuanComparison: null,
     session: null,
   });
   useEffect(() => {
@@ -66,18 +76,19 @@ export default function App() {
             comparison = cacheRef.current.get(key);
           } else {
             if (dataSource === "qianchuan") {
-              const qianchuan = await loadQianchuanComparisonData(p);
-              comparison = { qianchuan };
+              const qianchuanComparison = await loadQianchuanComparisonData(p);
+              comparison = { qianchuanComparison };
             } else {
-              const host = await loadHostComparisonData(p);
-              comparison = { host };
+              const liveComparison = await loadLiveComparisonData(p);
+              comparison = { liveComparison };
             }
             setCache((prev) => new Map(prev).set(key, comparison));
           }
           setData((prev) => ({
             ...prev,
-            host: comparison.host ?? prev.host,
-            qianchuan: comparison.qianchuan ?? prev.qianchuan,
+            liveComparison: comparison.liveComparison ?? prev.liveComparison,
+            qianchuanComparison:
+              comparison.qianchuanComparison ?? prev.qianchuanComparison,
           }));
         }
         setError("");
@@ -130,19 +141,28 @@ export default function App() {
   }, [location.search, navigate]);
 
   const isSessionDetail = Boolean(sheetId);
+  const activeSource =
+    DATA_SOURCES.find((source) => source.id === dataSource) || DATA_SOURCES[0];
   return (
     <div className="flex flex-col min-h-0 h-full">
       <header className="mb-4 md:mb-6 space-y-3 md:space-y-4">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-ed-muted">
-              直播数据对比
+              {isSessionDetail ? "单场数据详情" : activeSource.eyebrow}
             </p>
             <h1 className="mt-1 font-serif text-xl md:text-2xl font-semibold text-ed-ink">
               {isSessionDetail
                 ? "单场直播详情"
-                : "数据对比"}
+                : dataSource === "qianchuan"
+                  ? "千川数据对比"
+                  : "直播数据对比"}
             </h1>
+            {!isSessionDetail ? (
+              <p className="mt-1 text-xs text-ed-muted">
+                {activeSource.description}
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
             {isSessionDetail ? (
@@ -171,7 +191,7 @@ export default function App() {
               <div className="px-1">
                 <div className="text-xs font-medium text-ed-muted">数据来源</div>
                 <div className="text-[11px] text-ed-muted">
-                  临时实验开关，只切换本页对比来源
+                  两个来源独立读取、独立展示，不共享场次可见性
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -187,7 +207,15 @@ export default function App() {
                         : "text-ed-ink-soft hover:bg-ed-surface-soft",
                     ].join(" ")}
                   >
-                    {source.label}
+                    <span>{source.label}</span>
+                    <span
+                      className={[
+                        "ml-2 hidden text-[11px] font-normal sm:inline",
+                        dataSource === source.id ? "text-white/70" : "text-ed-muted",
+                      ].join(" ")}
+                    >
+                      {source.id === "live" ? "直播单" : "千川单"}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -221,15 +249,17 @@ export default function App() {
           {isSessionDetail && data.session ? (
             <SessionDetailView data={data.session} />
           ) : null}
-          {!isSessionDetail && dataSource === "live" && data.host ? (
+          {!isSessionDetail && dataSource === "live" && data.liveComparison ? (
             <CombinedComparisonView
-              hostData={data.host}
+              data={data.liveComparison}
               onOpenSession={handleOpenSession}
             />
           ) : null}
-          {!isSessionDetail && dataSource === "qianchuan" && data.qianchuan ? (
+          {!isSessionDetail &&
+          dataSource === "qianchuan" &&
+          data.qianchuanComparison ? (
             <QianchuanComparisonView
-              data={data.qianchuan}
+              data={data.qianchuanComparison}
               onOpenSession={handleOpenSession}
             />
           ) : null}

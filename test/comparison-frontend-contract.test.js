@@ -199,16 +199,32 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(appSource, /DATA_SOURCES/);
   assert.match(appSource, /直播数据/);
   assert.match(appSource, /千川数据（实验）/);
-  assert.match(appSource, /loadHostComparisonData/);
+  assert.match(appSource, /loadLiveComparisonData/);
   assert.match(appSource, /loadQianchuanComparisonData/);
+  assert.match(appSource, /liveComparison/);
+  assert.match(appSource, /qianchuanComparison/);
   assert.match(appSource, /QianchuanComparisonView/);
   assert.match(appSource, /source:\s*dataSource/);
   assert.match(appSource, /dataSource === "live"/);
   assert.match(appSource, /dataSource === "qianchuan"/);
+  assert.match(appSource, /两个来源独立读取、独立展示/);
 
   assert.match(dataLoaderSource, /loadHostComparisonData/);
+  assert.match(dataLoaderSource, /loadLiveComparisonData/);
   assert.match(dataLoaderSource, /loadQianchuanComparisonData/);
-  assert.match(dataLoaderSource, /requireQianchuanData:\s*true/);
+  assert.match(
+    dataLoaderSource,
+    /export function loadLiveComparisonData\(params\) {\s*return fetchLiveComparisonInterpret\("daily"/
+  );
+  assert.match(
+    dataLoaderSource,
+    /export function loadQianchuanComparisonData\(params\) {\s*return fetchQianchuanComparisonInterpret\(\s*"qianchuanOperator"/
+  );
+  assert.match(apiSource, /fetchLiveComparisonInterpret/);
+  assert.match(apiSource, /fetchQianchuanComparisonInterpret/);
+  assert.match(apiSource, /dataSource:\s*"liveDataSheets"/);
+  assert.match(apiSource, /dataSource:\s*"qianchuanDataSheets"/);
+  assert.match(apiSource, /requireQianchuanData:\s*true/);
   assert.match(apiSource, /includeRawSheets:\s*true,\s*...options/);
   assert.match(qianchuanViewSource, /千川数据对比（实验）/);
   assert.match(qianchuanViewSource, /只显示已匹配千川数据单的场次/);
@@ -235,6 +251,8 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanModelSource, /qianchuanProductClickRate/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-comparison"/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-hourly-comparison"/);
+  assert.match(combinedSource, /直播数据对比/);
+  assert.match(combinedSource, /千川数据缺失不会影响本页场次展示/);
   assert.match(combinedSource, /<HostComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
 });

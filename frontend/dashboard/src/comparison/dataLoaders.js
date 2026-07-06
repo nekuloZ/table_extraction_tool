@@ -1,5 +1,7 @@
 import {
   fetchInterpret,
+  fetchLiveComparisonInterpret,
+  fetchQianchuanComparisonInterpret,
   fetchHostSessions,
   fetchLiveDataSheet,
   fetchQianchuanSheetsByDate,
@@ -101,15 +103,18 @@ function buildFilteredOperatorParams(params, filters = {}) {
 }
 
 export function loadHostComparisonData(params) {
-  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+  return loadLiveComparisonData(params);
+}
+
+export function loadLiveComparisonData(params) {
+  return fetchLiveComparisonInterpret("daily", buildOperatorParams(params), "operator");
 }
 
 export function loadQianchuanComparisonData(params) {
-  return fetchInterpret(
+  return fetchQianchuanComparisonInterpret(
     "qianchuanOperator",
     buildOperatorParams(params),
-    "operator",
-    { requireQianchuanData: true }
+    "operator"
   );
 }
 
@@ -191,11 +196,11 @@ export async function loadBossData(params) {
 }
 
 export async function loadOperatorData(params) {
-  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+  return fetchLiveComparisonInterpret("daily", buildOperatorParams(params), "operator");
 }
 
 export async function loadModuleComparisonData(params) {
-  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+  return fetchLiveComparisonInterpret("daily", buildOperatorParams(params), "operator");
 }
 
 export async function loadHostData(params) {
