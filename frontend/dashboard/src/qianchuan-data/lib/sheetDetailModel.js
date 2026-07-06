@@ -13,6 +13,22 @@ export function canConfirmQianchuanSheet(sheet = {}) {
   );
 }
 
+export function hasResettableQianchuanSheetData(sheet = {}) {
+  return (
+    sheet.status !== "pending" ||
+    [
+      "rawMetrics",
+      "normalizedMetrics",
+      "finalMetrics",
+      "manualOverrides",
+    ].some((field) => Object.keys(sheet[field] || {}).length > 0)
+  );
+}
+
+export function canResetQianchuanSheet(sheet = {}) {
+  return sheet.status !== "processing" && hasResettableQianchuanSheetData(sheet);
+}
+
 export function qianchuanFooterHintForStatus(status) {
   return status === "completed"
     ? "已完成，可再次修正"
@@ -54,5 +70,6 @@ export function buildQianchuanSheetDetailState({
     footerHint: qianchuanFooterHintForStatus(sheet.status),
     confirmLabel: qianchuanConfirmLabelForStatus(sheet.status),
     confirmDisabled: !canConfirmQianchuanSheet(sheet) || uploading,
+    resetDisabled: uploading || !canResetQianchuanSheet(sheet),
   };
 }

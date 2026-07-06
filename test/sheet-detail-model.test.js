@@ -46,6 +46,7 @@ test("数据单详情状态模型识别可编辑、可确认和底部动作文�
   assert.equal(completed.durationLabel, "2.25 小时");
   assert.equal(completed.footerHint, "已完成，可再次修正");
   assert.equal(completed.confirmLabel, "保存修正");
+  assert.equal(completed.resetDisabled, false);
 });
 
 test("数据单详情锁定处理中、等待前序和未开播状态", async () => {
@@ -63,6 +64,7 @@ test("数据单详情锁定处理中、等待前序和未开播状态", async ()
     });
     assert.equal(state.editable, false);
     assert.equal(state.canConfirm, false);
+    assert.equal(state.resetDisabled, status === "processing");
   }
 
   const waiting = buildSheetDetailState({

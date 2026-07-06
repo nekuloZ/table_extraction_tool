@@ -119,6 +119,12 @@ export function useSheets(selectedDate) {
     [selectedSheet, refresh]
   );
 
+  const resetSheet = useCallback(async () => {
+    if (!selectedSheet) return;
+    await api.post(`/api/live-data-sheets/${selectedSheet.id}/reset`, {});
+    await refresh();
+  }, [selectedSheet, refresh]);
+
   const updateContext = useCallback(
     async (context) => {
       if (!selectedSheet) return;
@@ -159,6 +165,7 @@ export function useSheets(selectedDate) {
     uploadFile,
     confirmSheet,
     markNotStarted,
+    resetSheet,
     updateContext,
     setContinuation,
   };

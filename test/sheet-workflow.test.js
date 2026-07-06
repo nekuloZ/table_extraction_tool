@@ -11,6 +11,7 @@ const {
   metricsForConfirmation,
   normalizeSheetContextInput,
   recalculateSheetMetrics,
+  resetSheetMetrics,
   resolveContinuationSetting,
   runSheetProcessing,
   serializeSheetBase,
@@ -500,6 +501,45 @@ test("数据单上下文保存统一更新上下文并刷新下游", async () =>
       },
     ],
     ["dependents", 3, "樊冰"],
+  ]);
+});
+
+test("数据单重置统一清空指标并刷新下游", async () => {
+  const calls = [];
+  const sheet = {
+    id: 3,
+    status: "completed",
+    raw_metrics: { revenue: { value: 100 } },
+    normalized_metrics: { revenue: { value: 100 } },
+    final_metrics: { revenue: { value: 90 } },
+    manual_overrides: { revenue: 90 },
+  };
+
+  const result = await resetSheetMetrics({
+    repository: {
+      async resetSheet(id) {
+        calls.push(["reset", id]);
+        return {
+          ...sheet,
+          raw_metrics: {},
+          normalized_metrics: {},
+          final_metrics: {},
+          manual_overrides: {},
+          status: "pending",
+        };
+      },
+    },
+    sheet,
+    recalculateDependents: async (updated) => {
+      calls.push(["dependents", updated.id, updated.status]);
+    },
+  });
+
+  assert.equal(result.status, "pending");
+  assert.deepEqual(result.final_metrics, {});
+  assert.deepEqual(calls, [
+    ["reset", 3],
+    ["dependents", 3, "pending"],
   ]);
 });
 

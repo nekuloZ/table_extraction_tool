@@ -107,6 +107,24 @@ function createLifecycleRepository(initial) {
       Object.assign(get(id), { status: "failed", error_message: message });
       return get(id);
     },
+    async resetSheet(id) {
+      Object.assign(get(id), {
+        product_name: null,
+        raw_metrics: {},
+        normalized_metrics: {},
+        calculated_metrics: {},
+        final_metrics: {},
+        manual_overrides: {},
+        calculation_warnings: [],
+        upstream_changed: false,
+        status: "pending",
+        error_message: null,
+        not_started_reason: null,
+        confirmed_at: null,
+        locked_at: null,
+      });
+      return get(id);
+    },
     async confirmSheet(id, input) {
       Object.assign(get(id), {
         ...input,
@@ -756,6 +774,71 @@ test("未开播场次计为已处理，后续场次不再扣减它", async () =>
   assert.equal(result.status, "not_started");
   assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 1500);
   assert.equal(repository.rows[1].status, "needs_review");
+});
+
+test("直播数据单重置清零保留截图并刷新后续接播", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      current_snapshot_id: 9,
+      product_name: "测试商品",
+      normalized_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 980, kind: "currency" },
+      },
+      manual_overrides: { liveRevenue: 980 },
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "completed",
+      predecessor_sheet_id: 1,
+      normalized_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 500, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 480, kind: "currency" },
+      },
+      manual_overrides: {},
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const result = await service.reset(1);
+
+  assert.equal(result.status, "pending");
+  assert.equal(result.currentSnapshotId, 9);
+  assert.equal(result.productName, "");
+  assert.deepEqual(result.rawMetrics, {});
+  assert.deepEqual(result.calculatedMetrics, {});
+  assert.deepEqual(result.finalMetrics, {});
+  assert.deepEqual(result.manualOverrides, {});
+  assert.equal(repository.rows[1].status, "waiting_predecessor");
+  assert.deepEqual(repository.rows[1].calculated_metrics, {});
+  assert.deepEqual(repository.rows[1].final_metrics, {});
 });
 
 test("下游已有人工修正时，上游变化只标记复核不静默覆盖", async () => {

@@ -68,6 +68,7 @@ test("千川数据单详情模型识别状态、可编辑和确认按钮", async
   assert.equal(completed.confirmDisabled, false);
   assert.equal(completed.footerHint, "已完成，可再次修正");
   assert.equal(completed.confirmLabel, "保存修正");
+  assert.equal(completed.resetDisabled, false);
 });
 
 test("千川数据单详情模型锁定处理中和空指标状态", async () => {
@@ -85,6 +86,7 @@ test("千川数据单详情模型锁定处理中和空指标状态", async () =>
   assert.equal(processing.editable, false);
   assert.equal(processing.canConfirm, false);
   assert.equal(processing.confirmDisabled, true);
+  assert.equal(processing.resetDisabled, true);
 
   const emptyMetrics = buildQianchuanSheetDetailState({
     sheet: { id: 9, status: "needs_review", normalizedMetrics: {} },
@@ -93,6 +95,7 @@ test("千川数据单详情模型锁定处理中和空指标状态", async () =>
   assert.equal(emptyMetrics.editable, true);
   assert.equal(emptyMetrics.canConfirm, false);
   assert.equal(emptyMetrics.confirmLabel, "确认并完成");
+  assert.equal(emptyMetrics.resetDisabled, false);
 });
 
 test("千川数据单详情模型固定分组和可编辑组", async () => {
@@ -177,6 +180,8 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.match(detail, /qianchuanFeedbackMessage/);
   assert.match(detail, /group\.description/);
   assert.match(detail, /group=\{group\.key\}/);
+  assert.match(detail, /重置清零/);
+  assert.match(detail, /resetDisabled/);
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);

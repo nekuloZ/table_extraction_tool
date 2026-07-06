@@ -34,6 +34,7 @@ export function QianchuanDataView() {
     refresh,
     uploadFile,
     confirmSheet,
+    resetSheet,
     updateContext,
   } = useQianchuanSheets(selectedDate);
 
@@ -168,6 +169,7 @@ export function QianchuanDataView() {
             uploading={uploading}
             onUpload={uploadFile}
             onConfirm={confirmSheet}
+            onReset={resetSheet}
             onContextOpen={() => setContextOpen(true)}
             onRefresh={refresh}
           />

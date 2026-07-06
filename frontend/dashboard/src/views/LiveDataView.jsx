@@ -39,6 +39,7 @@ export function LiveDataView() {
     uploadFile,
     confirmSheet,
     markNotStarted,
+    resetSheet,
     updateContext,
     setContinuation,
   } = useSheets(selectedDate);
@@ -171,6 +172,7 @@ export function LiveDataView() {
             uploading={uploading}
             onUpload={uploadFile}
             onConfirm={confirmSheet}
+            onReset={resetSheet}
             onNotStartedOpen={() => setNotStartedOpen(true)}
             onContextOpen={() => setContextOpen(true)}
             onImageOpen={() => setImageOpen(true)}

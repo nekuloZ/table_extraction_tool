@@ -11,7 +11,7 @@ import {
   feedbackMessage,
 } from "@/live-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
-import { Eye, Edit, XCircle } from "lucide-react";
+import { Eye, Edit, RotateCcw, XCircle } from "lucide-react";
 
 export function SheetDetail({
   sheet,
@@ -19,6 +19,7 @@ export function SheetDetail({
   uploading,
   onUpload,
   onConfirm,
+  onReset,
   onNotStartedOpen,
   onContextOpen,
   onImageOpen,
@@ -65,6 +66,7 @@ export function SheetDetail({
     footerHint,
     confirmLabel,
     notStartedDisabled,
+    resetDisabled,
   } = detailState;
 
   const handleUpload = async (file, errorMessage) => {
@@ -89,6 +91,21 @@ export function SheetDetail({
       setFeedback(feedbackMessage("success", "数据单已完成"));
     } catch (err) {
       setFeedback(feedbackFromError(err, "保存失败"));
+    }
+  };
+
+  const handleReset = async () => {
+    if (!onReset) return;
+    const confirmed = window.confirm(
+      "确认重置清零这张数据单？当前指标、人工修正和完成状态会清空，截图历史会保留。"
+    );
+    if (!confirmed) return;
+    try {
+      await onReset();
+      setOverrides({});
+      setFeedback(feedbackMessage("success", "数据单已重置清零"));
+    } catch (err) {
+      setFeedback(feedbackFromError(err, "重置失败"));
     }
   };
 
@@ -272,15 +289,26 @@ export function SheetDetail({
       </div>
 
       <footer className="p-3 md:p-4 border-t border-ed-border bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <Button
-          variant="secondary"
-          icon={XCircle}
-          onClick={onNotStartedOpen}
-          disabled={notStartedDisabled}
-          className="w-full sm:w-auto"
-        >
-          标记未开播
-        </Button>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <Button
+            variant="secondary"
+            icon={XCircle}
+            onClick={onNotStartedOpen}
+            disabled={notStartedDisabled}
+            className="w-full sm:w-auto"
+          >
+            标记未开播
+          </Button>
+          <Button
+            variant="secondary"
+            icon={RotateCcw}
+            onClick={handleReset}
+            disabled={resetDisabled}
+            className="w-full sm:w-auto text-red-700"
+          >
+            重置清零
+          </Button>
+        </div>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <span className="text-xs md:text-sm text-ed-muted">
             {footerHint}

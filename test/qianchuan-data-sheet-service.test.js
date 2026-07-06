@@ -109,6 +109,22 @@ function createMemoryRepository(initial = []) {
       row.error_message = message;
       return row;
     },
+    async resetSheet(id) {
+      const row = rows.find((item) => item.id === id);
+      Object.assign(row, {
+        raw_metrics: {},
+        normalized_metrics: {},
+        final_metrics: {},
+        manual_overrides: {},
+        calculation_warnings: [],
+        upstream_changed: false,
+        status: "pending",
+        error_message: null,
+        not_started_reason: null,
+        confirmed_at: null,
+      });
+      return row;
+    },
     async confirmSheet(id, input) {
       const row = rows.find((item) => item.id === id);
       Object.assign(row, input, {
@@ -682,6 +698,60 @@ test("未开播前序不扣减后续场次", async () => {
   const sheet = repository.rows.find((row) => row.id === 2);
   assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 12000);
   assert.equal(sheet.status, "needs_review");
+});
+
+test("千川数据单重置清零保留截图并刷新后续接播", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      current_snapshot_id: 21,
+      raw_metrics: { qianchuanGmv: { value: 10000 } },
+      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 9800, kind: "currency" } },
+      manual_overrides: { qianchuanGmv: 9800 },
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "completed",
+      predecessor_sheet_id: 1,
+      raw_metrics: { qianchuanGmv: { value: 15000 } },
+      normalized_metrics: { qianchuanGmv: { value: 5000, kind: "currency" } },
+      final_metrics: { qianchuanGmv: { value: 4800, kind: "currency" } },
+      manual_overrides: {},
+    },
+  ]);
+
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  const result = await service.reset(1);
+
+  assert.equal(result.status, "pending");
+  assert.equal(result.currentSnapshotId, 21);
+  assert.deepEqual(result.rawMetrics, {});
+  assert.deepEqual(result.normalizedMetrics, {});
+  assert.deepEqual(result.finalMetrics, {});
+  assert.deepEqual(result.manualOverrides, {});
+  assert.equal(repository.rows[1].status, "waiting_predecessor");
+  assert.deepEqual(repository.rows[1].normalized_metrics, {});
+  assert.deepEqual(repository.rows[1].final_metrics, {});
 });
 
 test("排班删除后其孤儿千川数据单（含 schedule_entry_id 为空）应被清理", async () => {

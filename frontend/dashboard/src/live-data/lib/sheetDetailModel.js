@@ -45,6 +45,23 @@ export function canConfirmSheet(sheet = {}) {
   );
 }
 
+export function hasResettableSheetData(sheet = {}) {
+  return (
+    sheet.status !== "pending" ||
+    [
+      "rawMetrics",
+      "normalizedMetrics",
+      "calculatedMetrics",
+      "finalMetrics",
+      "manualOverrides",
+    ].some((field) => Object.keys(sheet[field] || {}).length > 0)
+  );
+}
+
+export function canResetSheet(sheet = {}) {
+  return sheet.status !== "processing" && hasResettableSheetData(sheet);
+}
+
 export function footerHintForStatus(status) {
   if (status === "waiting_predecessor") return "前序数据确认后会自动计算";
   if (status === "completed") return "已完成，可再次修正";
@@ -95,5 +112,6 @@ export function buildSheetDetailState({
     footerHint: footerHintForStatus(sheet.status),
     confirmLabel: confirmLabelForStatus(sheet.status),
     notStartedDisabled: uploading || sheet.status === "processing",
+    resetDisabled: uploading || !canResetSheet(sheet),
   };
 }

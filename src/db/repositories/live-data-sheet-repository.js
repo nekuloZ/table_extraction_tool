@@ -262,6 +262,33 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async resetSheet(id) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            product_name = NULL,
+            raw_metrics = '{}'::jsonb,
+            normalized_metrics = '{}'::jsonb,
+            calculated_metrics = '{}'::jsonb,
+            final_metrics = '{}'::jsonb,
+            manual_overrides = '{}'::jsonb,
+            calculation_warnings = '[]'::jsonb,
+            upstream_changed = FALSE,
+            status = 'pending',
+            error_message = NULL,
+            not_started_reason = NULL,
+            confirmed_at = NULL,
+            locked_at = NULL,
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
     async confirmSheet(id, input) {
       const result = await pool.query(
         `

@@ -19,6 +19,7 @@ const {
   readField,
   recalculateDependents: recalculateDependentSheets,
   recalculateSheetMetrics,
+  resetSheetMetrics,
   runSheetProcessing,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
@@ -307,6 +308,16 @@ function createQianchuanDataSheetService({
         recalculateDependents,
       });
       await saveCurrentVersion(updated);
+      return serializeSheet(await getRequiredSheet(updated.id));
+    },
+
+    async reset(id) {
+      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const updated = await resetSheetMetrics({
+        repository,
+        sheet,
+        recalculateDependents,
+      });
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 

@@ -119,6 +119,12 @@ export function useQianchuanSheets(selectedDate) {
     [selectedSheet, refresh]
   );
 
+  const resetSheet = useCallback(async () => {
+    if (!selectedSheet) return;
+    await api.post(`/api/qianchuan-data-sheets/${selectedSheet.id}/reset`, {});
+    await refresh();
+  }, [selectedSheet, refresh]);
+
   const updateContext = useCallback(
     async (context) => {
       if (!selectedSheet) return;
@@ -147,6 +153,7 @@ export function useQianchuanSheets(selectedDate) {
     refresh,
     uploadFile,
     confirmSheet,
+    resetSheet,
     updateContext,
   };
 }

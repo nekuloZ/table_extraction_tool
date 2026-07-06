@@ -12,13 +12,14 @@ import {
   qianchuanFeedbackMessage,
 } from "@/qianchuan-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
-import { Eye, Edit } from "lucide-react";
+import { Eye, Edit, RotateCcw } from "lucide-react";
 
 export function SheetDetail({
   sheet,
   uploading,
   onUpload,
   onConfirm,
+  onReset,
   onContextOpen,
   onImageOpen,
   onRefresh,
@@ -60,6 +61,7 @@ export function SheetDetail({
     confirmDisabled,
     footerHint,
     confirmLabel,
+    resetDisabled,
   } = detailState;
 
   const handleUpload = async (file, errorMessage) => {
@@ -87,6 +89,21 @@ export function SheetDetail({
       setFeedback(qianchuanFeedbackMessage("success", "数据单已完成"));
     } catch (err) {
       setFeedback(qianchuanFeedbackFromError(err, "保存失败"));
+    }
+  };
+
+  const handleReset = async () => {
+    if (!onReset) return;
+    const confirmed = window.confirm(
+      "确认重置清零这张千川数据单？当前指标、人工修正和完成状态会清空，截图历史会保留。"
+    );
+    if (!confirmed) return;
+    try {
+      await onReset();
+      setOverrides({});
+      setFeedback(qianchuanFeedbackMessage("success", "数据单已重置清零"));
+    } catch (err) {
+      setFeedback(qianchuanFeedbackFromError(err, "重置失败"));
     }
   };
 
@@ -246,7 +263,16 @@ export function SheetDetail({
         </section>
       </div>
 
-      <footer className="p-3 md:p-4 border-t border-ed-border bg-white flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3">
+      <footer className="p-3 md:p-4 border-t border-ed-border bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <Button
+          variant="secondary"
+          icon={RotateCcw}
+          onClick={handleReset}
+          disabled={resetDisabled}
+          className="w-full sm:w-auto text-red-700"
+        >
+          重置清零
+        </Button>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <span className="text-xs md:text-sm text-ed-muted">
             {footerHint}

@@ -457,6 +457,19 @@ async function applySheetContextUpdate({
   return updated;
 }
 
+async function resetSheetMetrics({
+  repository,
+  sheet,
+  recalculateDependents,
+}) {
+  if (!repository?.resetSheet) {
+    throw sheetError("数据单重置能力不可用", 503);
+  }
+  const updated = await repository.resetSheet(sheet.id);
+  await recalculateDependents(updated);
+  return updated;
+}
+
 function normalizeSheetContextInput(
   sheet,
   input = {},
@@ -649,6 +662,7 @@ module.exports = {
   readField,
   recalculateDependents,
   recalculateSheetMetrics,
+  resetSheetMetrics,
   resolveContinuationSetting,
   runSheetProcessing,
   scheduleContextChanged,

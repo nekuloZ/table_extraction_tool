@@ -156,6 +156,16 @@ function createQianchuanDataSheetsRouter({ service, autoUploadService, config })
     }
   });
 
+  router.post("/:id/reset", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.reset(req.params.id),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.patch("/:id/context", async (req, res, next) => {
     try {
       res.json({

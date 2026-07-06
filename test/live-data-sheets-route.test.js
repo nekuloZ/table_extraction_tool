@@ -49,7 +49,7 @@ test("数据单 API 按日期列出并支持上传截图", async () => {
   assert.equal(calls[1][2].sourceIp, "203.0.113.20");
 });
 
-test("数据单 API 支持确认和标记未开播", async () => {
+test("数据单 API 支持确认、标记未开播和重置清零", async () => {
   const calls = [];
   const router = createRouter({
     async confirm(id, input) {
@@ -59,6 +59,10 @@ test("数据单 API 支持确认和标记未开播", async () => {
     async markNotStarted(id, input) {
       calls.push(["not-started", id, input]);
       return { id: Number(id), status: "not_started" };
+    },
+    async reset(id) {
+      calls.push(["reset", id]);
+      return { id: Number(id), status: "pending" };
     },
   });
   const app = createApp({
@@ -72,9 +76,14 @@ test("数据单 API 支持确认和标记未开播", async () => {
   const notStartedResponse = await request(app)
     .post("/api/live-data-sheets/9/not-started")
     .send({ reason: "临时停播" });
+  const resetResponse = await request(app)
+    .post("/api/live-data-sheets/10/reset")
+    .send({});
 
   assert.equal(confirmResponse.status, 200);
   assert.equal(notStartedResponse.status, 200);
+  assert.equal(resetResponse.status, 200);
   assert.equal(calls[0][0], "confirm");
   assert.equal(calls[1][0], "not-started");
+  assert.deepEqual(calls[2], ["reset", "10"]);
 });
