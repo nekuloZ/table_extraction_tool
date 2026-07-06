@@ -129,6 +129,8 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
   assert.match(uploadZone, /粘贴截图/);
   assert.match(uploadZone, /读取截图夹/);
   assert.match(uploadZone, /webkitdirectory/);
+  assert.match(uploadZone, /setAttribute\("webkitdirectory"/);
+  assert.match(uploadZone, /node\.webkitdirectory\s*=\s*true/);
   assert.match(uploadZone, /scopedLocalScreenshots/);
   assert.match(uploadZone, /roomName/);
   assert.match(uploadZone, /accountName/);

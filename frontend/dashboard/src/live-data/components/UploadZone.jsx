@@ -72,6 +72,17 @@ export function UploadZone({
   const [selectedLocalKey, setSelectedLocalKey] = useState("");
   const hasSnapshot = Boolean(sheet?.currentSnapshotId);
 
+  const bindFolderInput = useCallback((node) => {
+    folderRef.current = node;
+    if (!node) return;
+
+    // React 对非标准布尔属性的序列化不稳定，直接写 DOM 保证打开文件夹选择器。
+    node.setAttribute("webkitdirectory", "");
+    node.setAttribute("directory", "");
+    node.setAttribute("mozdirectory", "");
+    node.webkitdirectory = true;
+  }, []);
+
   const handleFile = useCallback(
     (file) => {
       if (!file) return;
@@ -192,13 +203,11 @@ export function UploadZone({
           }}
         />
         <input
-          ref={folderRef}
+          ref={bindFolderInput}
           type="file"
           accept="image/png,image/jpeg"
           hidden
           multiple
-          webkitdirectory=""
-          directory=""
           onChange={(e) => {
             handleFolder(e.target.files);
             e.target.value = "";
