@@ -140,6 +140,30 @@ function cellClassName(col, value, row, entry) {
   return col.cellClassName || "";
 }
 
+function cellTitle(value, formatted) {
+  if (
+    typeof formatted === "string" ||
+    typeof formatted === "number" ||
+    typeof formatted === "boolean"
+  ) {
+    return String(formatted);
+  }
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return String(value);
+  }
+  return undefined;
+}
+
+function anomalyTitle(row) {
+  const reason = row?.anomalyReasonsText;
+  if (reason && reason !== "—") return `异常：${reason}`;
+  return "异常数据";
+}
+
 function storageKeyFor(tableId) {
   return tableId ? `${STORAGE_PREFIX}.${tableId}` : "";
 }
@@ -339,24 +363,6 @@ export default function DataTable({
     ].join(" ");
   }
 
-  function cellTitle(value, formatted) {
-    if (
-      typeof formatted === "string" ||
-      typeof formatted === "number" ||
-      typeof formatted === "boolean"
-    ) {
-      return String(formatted);
-    }
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    ) {
-      return String(value);
-    }
-    return undefined;
-  }
-
   if (!rows.length) {
     return (
       <div className="rounded-xl border border-ed-border bg-ed-surface p-8 text-center text-sm text-ed-muted">
@@ -536,6 +542,7 @@ export default function DataTable({
                   const formatted = col.format ? col.format(value, row) : value ?? "—";
                   const isFixed = fixedKeys.has(col.key);
                   const isFirstColumn = colIndex === 0;
+                  const isAnomalyAnchor = isFirstColumn && row?.isAnomaly;
                   const title = cellTitle(value, formatted);
                   const customCellClassName = cellClassName(col, value, row, entry);
                   return (
@@ -545,6 +552,7 @@ export default function DataTable({
                         "whitespace-nowrap px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
                         col.mono === false ? "" : "font-mono",
                         alignmentClass(col),
+                        isAnomalyAnchor ? "border-l-2 border-l-red-500" : "",
                         isFixed ? "group-hover:bg-ed-surface-soft" : "",
                         fixedCellClass(col, false, entry.depth),
                         customCellClassName,
@@ -582,6 +590,15 @@ export default function DataTable({
                         ) : null}
                         {isFirstColumn && entry.depth > 0 ? (
                           <span className="inline-block h-px w-5 shrink-0 bg-ed-border" />
+                        ) : null}
+                        {isAnomalyAnchor ? (
+                          <span
+                            aria-label={anomalyTitle(row)}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-red-300 bg-red-50 text-[11px] font-bold leading-none text-red-700 shadow-sm"
+                            title={anomalyTitle(row)}
+                          >
+                            !
+                          </span>
                         ) : null}
                         <span className="min-w-0 truncate" title={title}>
                           {formatted}

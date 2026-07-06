@@ -254,28 +254,12 @@ function HostCell({ row, value, onOpenSession }) {
           value={value}
           onOpenSession={onOpenSession}
         />
-        {row.isAnomaly ? (
-          <span
-            className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
-            title={row.anomalyReasonsText}
-          >
-            异常
-          </span>
-        ) : null}
       </span>
     );
   }
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       <span className="font-semibold text-ed-ink">{row?.hostName || value || "—"}</span>
-      {row?.isAnomaly ? (
-        <span
-          className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
-          title={row.anomalyReasonsText}
-        >
-          异常
-        </span>
-      ) : null}
     </span>
   );
 }

@@ -5,4 +5,4 @@ export const DATA_COMPARISON_ANOMALY_THRESHOLDS = {
 };
 
 export const ANOMALY_CELL_CLASS_NAME =
-  "font-semibold text-red-700";
+  "font-bold text-red-700 underline decoration-red-400 decoration-2 underline-offset-2";

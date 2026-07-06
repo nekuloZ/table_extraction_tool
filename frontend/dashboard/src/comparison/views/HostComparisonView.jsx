@@ -159,14 +159,6 @@ function HostNameCell({ row, value, onOpenSession }) {
           value={value}
           onOpenSession={onOpenSession}
         />
-        {row.isAnomaly ? (
-          <span
-            className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
-            title={row.anomalyReasonsText}
-          >
-            异常
-          </span>
-        ) : null}
       </span>
     );
   }

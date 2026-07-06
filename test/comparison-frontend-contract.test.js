@@ -123,6 +123,8 @@ test("数据对比异常阈值基于历史分布标记高退款率", async () =>
 
   assert.equal(thresholds.DATA_COMPARISON_ANOMALY_THRESHOLDS.refundRateHigh, 20);
   assert.match(thresholds.ANOMALY_CELL_CLASS_NAME, /text-red-700/);
+  assert.match(thresholds.ANOMALY_CELL_CLASS_NAME, /font-bold/);
+  assert.match(thresholds.ANOMALY_CELL_CLASS_NAME, /underline/);
   assert.doesNotMatch(thresholds.ANOMALY_CELL_CLASS_NAME, /bg-red/);
 
   const normalRow = anomalyRules.enrichAnomalyFields({
@@ -197,6 +199,10 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /depth > 0/);
   assert.match(dataTableSource, /getCellClassName/);
   assert.match(dataTableSource, /cellClassName/);
+  assert.match(dataTableSource, /anomalyTitle/);
+  assert.match(dataTableSource, /row\?\.isAnomaly/);
+  assert.match(dataTableSource, /border-l-red-500/);
+  assert.match(dataTableSource, /aria-label=\{anomalyTitle\(row\)\}/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -274,6 +280,7 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanViewSource, /getCellClassName/);
   assert.match(qianchuanViewSource, /anomalyFieldKeys/);
   assert.doesNotMatch(qianchuanViewSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
+  assert.doesNotMatch(qianchuanViewSource, /shrink-0 rounded bg-red-50 px-1\.5 py-0\.5 text-\[11px\] font-medium text-red-700/);
   assert.match(qianchuanModelSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
   assert.match(qianchuanModelSource, /label:\s*"投放成交"/);
   assert.match(qianchuanModelSource, /label:\s*"订单售后"/);
@@ -551,6 +558,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
     path.join(srcDir, "components", "DateRangeFilter.jsx"),
     "utf8"
   );
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
 
   assert.match(hostSource, /accountStructure/);
   assert.match(hostSource, /adaptSheetToComparisonRow/);
@@ -563,11 +574,12 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /exposureEntryRate/);
   assert.match(hostSource, /refundAmount/);
   assert.match(hostSource, /SessionDetailLink/);
-  assert.match(hostSource, /row\.isAnomaly/);
   assert.match(hostSource, /getCellClassName/);
   assert.match(hostSource, /anomalyFieldKeys/);
-  assert.match(hostSource, /异常/);
   assert.doesNotMatch(hostSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
+  assert.doesNotMatch(hostSource, /shrink-0 rounded bg-red-50 px-1\.5 py-0\.5 text-\[11px\] font-medium text-red-700/);
+  assert.match(dataTableSource, /row\?\.isAnomaly/);
+  assert.match(dataTableSource, /anomalyTitle/);
   assert.doesNotMatch(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
   assert.doesNotMatch(hostSource, /onSelectHost/);
