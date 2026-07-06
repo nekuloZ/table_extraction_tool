@@ -1,3 +1,5 @@
+import { DATA_COMPARISON_ANOMALY_THRESHOLDS } from "./anomalyThresholds.js";
+
 const NORMAL_MISSING_NET_REVENUE_SESSIONS = new Set([
   "186",
   "188",
@@ -75,7 +77,12 @@ export function buildAnomalyReport(row) {
   if (netRevenue !== null && netRevenue < 0) add("净成交金额为负", "netRevenue");
   if (refundAmount !== null && refundAmount < 0) add("退款金额为负", "refundAmount");
   if (spend !== null && spend < 0) add("千川消耗为负", "qianchuanSpend", "spend");
-  if (returnRate !== null && returnRate >= 30) add("退款率偏高", "returnRate");
+  if (
+    returnRate !== null &&
+    returnRate >= DATA_COMPARISON_ANOMALY_THRESHOLDS.refundRateHigh
+  ) {
+    add("退款率偏高", "returnRate");
+  }
   if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
     add("支付 ROI < 1", "paymentRoi", "qianchuanPaymentRoi");
   }

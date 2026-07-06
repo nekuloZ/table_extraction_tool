@@ -113,6 +113,33 @@ test("主播异常规则不再把低消耗高 ROI 当异常", async () => {
   assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanPaymentRoi"));
 });
 
+test("数据对比异常阈值基于历史分布标记高退款率", async () => {
+  const anomalyRules = await import(
+    pathToFileURL(path.join(srcDir, "anomalyRules.js")).href
+  );
+  const thresholds = await import(
+    pathToFileURL(path.join(srcDir, "anomalyThresholds.js")).href
+  );
+
+  assert.equal(thresholds.DATA_COMPARISON_ANOMALY_THRESHOLDS.refundRateHigh, 20);
+
+  const normalRow = anomalyRules.enrichAnomalyFields({
+    gmv: 1000,
+    netRevenue: 900,
+    returnRate: 19.99,
+  });
+  assert.equal(normalRow.isAnomaly, false);
+
+  const highRefundRow = anomalyRules.enrichAnomalyFields({
+    gmv: 1000,
+    netRevenue: 900,
+    returnRate: 20,
+  });
+  assert.equal(highRefundRow.isAnomaly, true);
+  assert.ok(highRefundRow.anomalyReasons.includes("退款率偏高"));
+  assert.ok(highRefundRow.anomalyFieldKeys.includes("returnRate"));
+});
+
 test("数据对比页包含合计卡片", () => {
   const bossSource = fs.readFileSync(path.join(srcDir, "views", "BossView.jsx"), "utf8");
   assert.match(bossSource, /KpiCards/);
@@ -371,6 +398,21 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanGrossAmount"));
   assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanNetAmount"));
   assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanPaymentRoi"));
+
+  const highRefundRow = model.normalizeQianchuanComparisonRow({
+    qianchuanSpend: 100,
+    qianchuanGmv: 1000,
+    qianchuanNetRevenue: 900,
+    qianchuanRefundRate1h: 20,
+    qianchuanLiveRefundRate: 19.99,
+  });
+  assert.equal(highRefundRow.isAnomaly, true);
+  assert.ok(highRefundRow.anomalyReasons.includes("1小时退款率偏高"));
+  assert.ok(highRefundRow.anomalyFieldKeys.includes("qianchuanRefundRate1h"));
+  assert.equal(
+    highRefundRow.anomalyFieldKeys.includes("qianchuanLiveRefundRate"),
+    false
+  );
 
   assert.ok(model.QIANCHUAN_COMPARISON_FIELD_GROUPS.length >= 4);
   assert.ok(

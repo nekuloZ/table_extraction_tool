@@ -5,6 +5,7 @@ import CoverageText from "../components/CoverageText";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 import { formatMetric } from "../metrics";
+import { ANOMALY_CELL_CLASS_NAME } from "../anomalyThresholds";
 import {
   buildQianchuanAccountSummaries,
   normalizeQianchuanComparisonRow,
@@ -36,7 +37,7 @@ function metricColumn(field) {
     getCellClassName: (_value, row) => {
       const anomalyKeys = field.anomalyKeys || [field.key];
       return anomalyKeys.some((key) => row?.anomalyFieldKeys?.includes(key))
-        ? "bg-red-50/80 font-semibold text-red-700"
+        ? ANOMALY_CELL_CLASS_NAME
         : "";
     },
   };

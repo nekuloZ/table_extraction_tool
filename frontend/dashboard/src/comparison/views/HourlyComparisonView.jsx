@@ -3,6 +3,7 @@ import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
 import { enrichAnomalyFields } from "../anomalyRules";
+import { ANOMALY_CELL_CLASS_NAME } from "../anomalyThresholds";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 import CoverageText from "../components/CoverageText";
@@ -30,7 +31,7 @@ function metricColumn(key, label, kind, options = {}) {
     format: (v) => formatMetric(v, kind),
     getCellClassName: (_value, row) =>
       anomalyKeys.some((fieldKey) => row?.anomalyFieldKeys?.includes(fieldKey))
-        ? "bg-red-50/80 font-semibold text-red-700"
+        ? ANOMALY_CELL_CLASS_NAME
         : "",
     ...restOptions,
   };

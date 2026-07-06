@@ -1,9 +1,8 @@
 import { numericValue } from "./metrics.js";
 import { QIANCHUAN_METRIC_META } from "../qianchuan-data/lib/metrics.js";
+import { DATA_COMPARISON_ANOMALY_THRESHOLDS } from "./anomalyThresholds.js";
 
 export const QIANCHUAN_ACCOUNT_ORDER = ["大号", "小号"];
-
-const REFUND_RATE_WARNING_THRESHOLD = 30;
 
 export const QIANCHUAN_AMOUNT_SOURCE_PRIORITY = {
   grossAmount: ["qianchuanGmv", "qianchuanTotalPaidAmount"],
@@ -419,10 +418,16 @@ export function buildQianchuanAnomalyReasons(row) {
     add("整体成交金额为负", "qianchuanGrossAmount");
   }
   if (netAmount !== null && netAmount < 0) add("净成交金额为负", "qianchuanNetAmount");
-  if (refundRate1h !== null && refundRate1h >= REFUND_RATE_WARNING_THRESHOLD) {
+  if (
+    refundRate1h !== null &&
+    refundRate1h >= DATA_COMPARISON_ANOMALY_THRESHOLDS.refundRateHigh
+  ) {
     add("1小时退款率偏高", "qianchuanRefundRate1h");
   }
-  if (liveRefundRate !== null && liveRefundRate >= REFUND_RATE_WARNING_THRESHOLD) {
+  if (
+    liveRefundRate !== null &&
+    liveRefundRate >= DATA_COMPARISON_ANOMALY_THRESHOLDS.refundRateHigh
+  ) {
     add("直播间退款率偏高", "qianchuanLiveRefundRate");
   }
   if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
