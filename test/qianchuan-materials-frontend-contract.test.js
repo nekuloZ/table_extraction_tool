@@ -134,6 +134,13 @@ const extensionPopupScriptFile = path.join(
   "qianchuan-material-capture",
   "popup.js"
 );
+const extensionReadmeFile = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture",
+  "README.md"
+);
 test("千川素材数据模块提供独立入口，采集调试工具不暴露在主工作台", () => {
   const router = fs.readFileSync(routerFile, "utf8");
   const sidebar = fs.readFileSync(sidebarFile, "utf8");
@@ -405,8 +412,10 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.match(contentScript, /live_room:[\s\S]*revenueShare:\s*8/);
   assert.match(contentScript, /live_room:[\s\S]*spend:\s*9/);
   assert.match(contentScript, /aigc:\s*\{/);
-  assert.match(contentScript, /aigc:[\s\S]*materialInfo:\s*0/);
-  assert.match(contentScript, /aigc:[\s\S]*spend:\s*9/);
+  assert.match(contentScript, /aigc:[\s\S]*materialInfo:\s*1/);
+  assert.match(contentScript, /aigc:[\s\S]*createdAt:\s*2/);
+  assert.match(contentScript, /aigc:[\s\S]*spend:\s*10/);
+  assert.match(contentScript, /aigc:[\s\S]*oneHourRefundRate:\s*28/);
   assert.match(contentScript, /materialInfoIndex/);
   assert.doesNotMatch(contentScript, /REQUIRED_COLUMN_COUNT/);
   assert.match(contentScript, /recordFromMaterialCells/);
@@ -424,6 +433,13 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
   assert.match(contentScript, /素材\\s\*ID/);
   assert.match(contentScript, /collectAllMaterialPages/);
   assert.match(contentScript, /function tabSummaryLabelIndex/);
+  assert.match(contentScript, /AIGC动态创意\.\*素材集合/);
+  assert.match(contentScript, /function isSummaryOnlyMaterialTab/);
+  assert.match(contentScript, /isSummaryOnlyMaterialTab\(tabType\)/);
+  assert.match(contentScript, /source:\s*"summary_only"/);
+  assert.match(contentScript, /stopReason:\s*"summary_only_tab"/);
+  assert.match(contentScript, /function aigcTotalItemsFromBanners/);
+  assert.match(contentScript, /提升在投素材数\\s\*\(\\d\+\)\\s\*条/);
   assert.match(contentScript, /function summaryMetricColumnsFromCells/);
   assert.match(contentScript, /firstSummaryMetricIndex/);
   assert.match(contentScript, /MATERIAL_TABLE_STABLE_ATTEMPTS/);
@@ -546,6 +562,13 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   );
   assert.match(background, /function captureScreenshotWithQueue/);
   assert.match(background, /function isInternalCaptureScreenshotRequest/);
+  assert.match(background, /function assertCaptureScope/);
+  assert.match(background, /缺少直播间绑定/);
+  assert.match(background, /缺少账号绑定/);
+  assert.match(background, /assertCaptureScope\(captureScreenshotScope\(input\), "截图采集"\)/);
+  assert.match(background, /assertCaptureScope\(captureScope\(input\), "采集上传"\)/);
+  assert.doesNotMatch(background, /未知直播间/);
+  assert.doesNotMatch(background, /未知账号/);
   assert.match(background, /activeCaptureExecutorJob\?\.executorInstanceId === executorInstanceId/);
   assert.match(background, /return captureScreenshotToLocal\(sender, input\)/);
   assert.match(manifest, /"debugger"/);
@@ -647,6 +670,15 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /请选择账号后再注册执行器/);
   assert.match(popupScript, /Receiving end does not exist/);
   assert.match(popupScript, /当前标签页没有采集脚本/);
+});
+
+test("插件文档说明截图按直播间账号分目录，且不再保留旧的单层截图路径", () => {
+  const readme = fs.readFileSync(extensionReadmeFile, "utf8");
+
+  assert.match(readme, /qianchuan-captures\/\{直播间\}\/\{账号\}\/\{页面类型\}/);
+  assert.match(readme, /拒绝截图\/上传/);
+  assert.match(readme, /直播间画面 \/ 视频 \/ AIGC/);
+  assert.doesNotMatch(readme, /qianchuan_dashboard\/\*\.png/);
 });
 
 test("千川素材插件使用执行器注册和领取任务，不再依赖 token", () => {

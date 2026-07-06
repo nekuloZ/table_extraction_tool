@@ -4,7 +4,7 @@
 
 当前已内置三个页面 profile：
 
-- `qianchuan_material`：千川素材页，读取「直播间画面 / 视频」第一页表格。
+- `qianchuan_material`：千川素材页，读取「直播间画面 / 视频 / AIGC」素材数据。
 - `qianchuan_dashboard`：千川大屏，点击「全屏」后截图并保存到本地下载目录。
 - `compass_live_dashboard`：直播大屏，点击「全屏」后截图并保存到本地下载目录。
 
@@ -22,11 +22,13 @@
 10. 使用执行器实例右侧的滑块开关，切换该执行器是否参与自然整点触发；关闭只暂停，不删除绑定 URL。
 11. 工作台地址在「工作台设置」里保存；采集结果写入工作台 `/api/capture-lab/runs`。
 
-千川大屏截图会额外保存到本地下载目录：
+截图类 profile 会额外保存到本地下载目录，并按直播间、账号、页面类型分目录：
 
 ```text
-Downloads/qianchuan-captures/qianchuan_dashboard/*.png
+Downloads/qianchuan-captures/{直播间}/{账号}/{页面类型}/YYYYMMDD_HHmmss_{直播间}_{账号}_{页面类型}.png
 ```
+
+如果执行器没有绑定系统直播间或账号，插件会拒绝截图/上传，避免生成「未知直播间 / 未知账号」目录。
 
 ## 给同事使用
 
@@ -56,7 +58,7 @@ Downloads/qianchuan-captures/qianchuan_dashboard/*.png
 - 新页面不要复制定时器，应该新增 profile + 页面采集 adapter。
 - 插件只上传结构化素材数据，不上传 Cookie、不保存千川账号密码。
 - 「采集一次」按执行器绑定页执行；定时采集按执行器逐个触发。
-- 插件只抓第一页，不下载视频文件。
+- 插件只读取页面结构化数据，不下载视频文件。
 
 ## 上传验证
 

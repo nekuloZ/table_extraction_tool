@@ -139,6 +139,8 @@ function setActiveCaptureExecutorStep(executor = {}, index = 0, total = 1, trigg
     executorName: executor.name || "",
     profileId: executor.profileId || "",
     profileLabel: executor.profileLabel || captureProfile(executor.profileId).label,
+    roomName: executor.roomName || "",
+    accountName: executor.accountName || "",
     stepIndex: index + 1,
     stepTotal: total,
     stepStartedAt: new Date().toISOString(),
@@ -153,6 +155,19 @@ function isInternalCaptureScreenshotRequest(input = {}) {
   );
 }
 
+function captureScreenshotScope(input = {}) {
+  const executorInstanceId = String(input.executorInstanceId || "");
+  const activeScope =
+    executorInstanceId &&
+    activeCaptureExecutorJob?.executorInstanceId === executorInstanceId
+      ? activeCaptureExecutorJob
+      : {};
+  return {
+    roomName: String(input.roomName || activeScope.roomName || "").trim(),
+    accountName: String(input.accountName || activeScope.accountName || "").trim(),
+  };
+}
+
 async function captureScreenshotWithQueue(sender, input = {}) {
   if (isInternalCaptureScreenshotRequest(input)) {
     return captureScreenshotToLocal(sender, input);
@@ -164,6 +179,8 @@ async function captureScreenshotWithQueue(sender, input = {}) {
       triggerType: "screenshot",
       executorInstanceId: input.executorInstanceId || "",
       profileId: input.profileId || "",
+      roomName: input.roomName || "",
+      accountName: input.accountName || "",
       label: captureExecutorLabel({
         ...input,
         name: "截图采集",
@@ -903,6 +920,18 @@ function captureScope(input = {}) {
   };
 }
 
+function assertCaptureScope(scope = {}, actionName = "采集") {
+  const roomName = String(scope.roomName || "").trim();
+  const accountName = String(scope.accountName || "").trim();
+  if (!roomName) {
+    throw new Error(`${actionName}缺少直播间绑定，请在执行器里选择系统直播间后再采集。`);
+  }
+  if (!accountName) {
+    throw new Error(`${actionName}缺少账号绑定，请在执行器里选择账号后再采集。`);
+  }
+  return { roomName, accountName };
+}
+
 async function uploadFormalCapture(input = {}) {
   const profileId = captureProfileId(input);
   const endpoint = FORMAL_CAPTURE_ENDPOINTS[profileId];
@@ -910,9 +939,10 @@ async function uploadFormalCapture(input = {}) {
     throw new Error(`未知采集 profile：${profileId || "empty"}`);
   }
 
+  const scope = assertCaptureScope(captureScope(input), "采集上传");
   const scopedInput = {
     ...input,
-    ...captureScope(input),
+    ...scope,
     profileId,
     source: "extension",
     uploadedAt: captureUploadedAt(input),
@@ -989,8 +1019,8 @@ function structuredCaptureFilename({
   const profile = captureProfile(profileId);
   const parts = [
     compactTimestampForFilename(capturedAt),
-    sanitizeFilenamePart(roomName, "未知直播间"),
-    sanitizeFilenamePart(accountName, "未知账号"),
+    sanitizeFilenamePart(roomName, "直播间"),
+    sanitizeFilenamePart(accountName, "账号"),
     sanitizeFilenamePart(profileLabel || profile.label || pageTitle || profileId, "采集页面"),
   ];
   return `${parts.join("_")}.png`;
@@ -1192,6 +1222,7 @@ async function captureScreenshotToLocal(sender, input = {}) {
     throw new Error("没有找到当前采集页面，无法截图");
   }
   const profile = captureProfile(input.profileId);
+  const scope = assertCaptureScope(captureScreenshotScope(input), "截图采集");
   let windowFullscreen = {
     requested: false,
     applied: false,
@@ -1216,16 +1247,16 @@ async function captureScreenshotToLocal(sender, input = {}) {
     const dataUrl = await captureTabWithDebugger(tab.id);
     const fileName = structuredCaptureFilename({
       capturedAt,
-      roomName: input.roomName,
-      accountName: input.accountName,
+      roomName: scope.roomName,
+      accountName: scope.accountName,
       profileId: profile.id,
       profileLabel: profile.label,
       pageTitle: tab.title || input.pageTitle || "",
     });
     const filename = [
       "qianchuan-captures",
-      sanitizeFilenamePart(input.roomName, "未知直播间"),
-      sanitizeFilenamePart(input.accountName, "未知账号"),
+      sanitizeFilenamePart(scope.roomName, "直播间"),
+      sanitizeFilenamePart(scope.accountName, "账号"),
       sanitizeFilenamePart(profile.label || profile.id, "采集页面"),
       fileName,
     ].join("/");
