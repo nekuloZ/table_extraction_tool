@@ -159,8 +159,9 @@ export function qianchuanMetricEntries(sheet, group) {
   const source = qianchuanActiveMetrics(sheet);
   const fieldGroup = QIANCHUAN_FIELD_GROUPS.find((item) => item.key === group);
   const keys = fieldGroup?.fields.map((field) => field.key) || [];
+  const includeMissing = QIANCHUAN_EDITABLE_GROUP_KEYS.has(group);
   return keys
-    .filter((key) => source[key])
+    .filter((key) => includeMissing || source[key])
     .map((key) => [key, QIANCHUAN_METRIC_META[key] || {}, source[key] || null]);
 }
 

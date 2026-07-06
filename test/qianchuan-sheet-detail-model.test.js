@@ -152,7 +152,29 @@ test("千川数据单字段元数据按业务分组输出", async () => {
   );
   assert.deepEqual(
     entries.map(([key]) => key),
-    ["qianchuanSpend", "qianchuanGmv"]
+    [
+      "qianchuanSpend",
+      "qianchuanGmv",
+      "qianchuanNetRevenue",
+      "qianchuanTotalPaidAmount",
+      "qianchuanNetPaidAmount",
+      "qianchuanTotalDealOrders",
+      "qianchuanNetDealOrders",
+    ]
+  );
+  assert.equal(entries.find(([key]) => key === "qianchuanNetRevenue")?.[2], null);
+
+  const readonlyEntries = qianchuanMetricEntries(
+    {
+      finalMetrics: {
+        qianchuanPaymentRoi: { value: 8 },
+      },
+    },
+    "efficiency"
+  );
+  assert.deepEqual(
+    readonlyEntries.map(([key]) => key),
+    ["qianchuanPaymentRoi"]
   );
 });
 
