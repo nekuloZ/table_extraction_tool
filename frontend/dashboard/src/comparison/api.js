@@ -168,6 +168,23 @@ function deriveCanonicalMetrics(m, durationHours) {
   };
 }
 
+function withComparisonMetricAliases(metrics) {
+  return {
+    ...metrics,
+    qianchuanPaymentRoi: firstFinite(
+      metrics,
+      "qianchuanPaymentRoi",
+      "paymentRoi"
+    ),
+    qianchuanNetRevenueRoi: firstFinite(
+      metrics,
+      "qianchuanNetRevenueRoi",
+      "netRevenueRoi"
+    ),
+    qianchuanSpend: firstFinite(metrics, "qianchuanSpend", "spend"),
+  };
+}
+
 export function adaptInterpretGroup(group) {
   const sheets = group.sheets || [];
   const roomName = group.roomName || (sheets[0] && sheets[0].roomName) || "";
@@ -187,6 +204,11 @@ export function adaptInterpretGroup(group) {
     rawMetrics[key] = metric.value;
   }
 
+  const metrics = withComparisonMetricAliases({
+    ...rawMetrics,
+    ...deriveCanonicalMetrics(rawMetrics, durationHours),
+  });
+
   return {
     key: group.id,
     label: group.label,
@@ -200,8 +222,7 @@ export function adaptInterpretGroup(group) {
     sheets,
     durationHours,
     sheetCount: group.sheetCount,
-    ...rawMetrics,
-    ...deriveCanonicalMetrics(rawMetrics, durationHours),
+    ...metrics,
   };
 }
 
@@ -220,21 +241,10 @@ export function adaptSheetToComparisonRow(sheet, parentKey = "") {
     rawMetrics[key] = metric.value;
   }
   const canonicalMetrics = deriveCanonicalMetrics(rawMetrics, durationHours);
-  const metrics = {
+  const metrics = withComparisonMetricAliases({
     ...rawMetrics,
     ...canonicalMetrics,
-  };
-  metrics.qianchuanPaymentRoi = firstFinite(
-    metrics,
-    "qianchuanPaymentRoi",
-    "paymentRoi"
-  );
-  metrics.qianchuanNetRevenueRoi = firstFinite(
-    metrics,
-    "qianchuanNetRevenueRoi",
-    "netRevenueRoi"
-  );
-  metrics.qianchuanSpend = firstFinite(metrics, "qianchuanSpend", "spend");
+  });
 
   return {
     key: `${parentKey || "sheet"}-${sheet.id || `${sheet.businessDate}-${startMinute}`}`,

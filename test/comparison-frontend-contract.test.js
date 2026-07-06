@@ -79,6 +79,28 @@ test("数据对比页使用相同的 activeMetrics 回退链", async () => {
   assert.equal(result.netRevenue.value, 1664);
 });
 
+test("主播汇总父行补齐 ROI 字段别名", async () => {
+  const apiModule = await import(pathToFileURL(path.join(srcDir, "api.js")).href);
+  const row = apiModule.adaptInterpretGroup({
+    id: "host-zeng",
+    label: "曾广钰",
+    sheetCount: 2,
+    totalDurationMinutes: 300,
+    metrics: {
+      liveRevenue: { value: 11156 },
+      netRevenue: { value: 9818.01 },
+      qianchuanSpend: { value: 3255.56 },
+      paymentRoi: { value: 3.43 },
+      netRevenueRoi: { value: 3.02 },
+    },
+    sheets: [],
+  });
+
+  assert.equal(row.qianchuanPaymentRoi, 3.43);
+  assert.equal(row.qianchuanNetRevenueRoi, 3.02);
+  assert.equal(row.qianchuanSpend, 3255.56);
+});
+
 test("主播异常规则不再把低消耗高 ROI 当异常", async () => {
   const anomalyRules = await import(
     pathToFileURL(path.join(srcDir, "anomalyRules.js")).href
