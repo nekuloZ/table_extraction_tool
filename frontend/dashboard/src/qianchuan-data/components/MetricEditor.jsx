@@ -26,13 +26,22 @@ export function MetricEditor({
     setDraftOverrides(sheet.manualOverrides || {});
   }, [sheet.id, sheet.manualOverrides]);
 
+  const isRawContinuationKey = (key) =>
+    Boolean(sheet.predecessorSheetId) &&
+    QIANCHUAN_CUMULATIVE_METRIC_KEYS.has(key);
+  const displayDraftOverrides = Object.fromEntries(
+    Object.entries(draftOverrides).filter(
+      ([key]) => !isRawContinuationKey(key)
+    )
+  );
+
   const mergedSheet = {
     ...sheet,
     finalMetrics: {
       ...(sheet.finalMetrics || {}),
       ...(sheet.normalizedMetrics || {}),
       ...Object.fromEntries(
-        Object.entries(draftOverrides).map(([key, value]) => [
+        Object.entries(displayDraftOverrides).map(([key, value]) => [
           key,
           {
             ...(sheet.finalMetrics?.[key] ||
@@ -90,6 +99,7 @@ export function MetricEditor({
         const calculatedValue = metric?.value;
         const isContinuation = Boolean(sheet.predecessorSheetId);
         const isCumulative = QIANCHUAN_CUMULATIVE_METRIC_KEYS.has(key);
+        const editsRawContinuationValue = isContinuation && isCumulative;
         const predecessorValue =
           isContinuation &&
           isCumulative &&
@@ -109,10 +119,25 @@ export function MetricEditor({
               ? "接播扣减"
               : "OCR";
         const expanded = expandedKeys.has(key);
-        const inputValue = formatMetricInputValue(metric?.value, meta.kind);
+        const inputReferenceValue = editsRawContinuationValue
+          ? rawValue
+          : calculatedValue;
+        const inputValue = formatMetricInputValue(
+          isAdjusted ? draftOverrides[key] : inputReferenceValue,
+          meta.kind
+        );
 
         const auditSteps = [];
-        if (Number.isFinite(Number(rawValue))) {
+        if (
+          editsRawContinuationValue &&
+          isAdjusted &&
+          Number.isFinite(Number(draftOverrides[key]))
+        ) {
+          auditSteps.push({
+            label: "修正累计值",
+            value: draftOverrides[key],
+          });
+        } else if (Number.isFinite(Number(rawValue))) {
           auditSteps.push({
             label: isContinuation && isCumulative ? "OCR 累计值" : "OCR 识别值",
             value: rawValue,
@@ -123,7 +148,9 @@ export function MetricEditor({
         }
         if (
           Number.isFinite(Number(calculatedValue)) &&
-          ((isContinuation && isCumulative) || isAdjusted)
+          ((editsRawContinuationValue && !isAdjusted) ||
+            (!editsRawContinuationValue &&
+              ((isContinuation && isCumulative) || isAdjusted)))
         ) {
           auditSteps.push({ label: "系统计算值", value: calculatedValue });
         }
@@ -191,7 +218,7 @@ export function MetricEditor({
 
                   <label className="block">
                     <span className="text-xs text-ed-muted block mb-1">
-                      最终保存值
+                      {editsRawContinuationValue ? "截图累计值" : "最终保存值"}
                     </span>
                     <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-white px-3 py-2">
                       {meta.kind === "currency" && (
@@ -205,7 +232,7 @@ export function MetricEditor({
                         placeholder={meta.manual ? "请输入" : "未识别"}
                         value={inputValue}
                         onChange={(e) =>
-                          updateDraft(key, e.target.value, calculatedValue)
+                          updateDraft(key, e.target.value, inputReferenceValue)
                         }
                         className="w-32 outline-none text-sm"
                       />
@@ -213,7 +240,9 @@ export function MetricEditor({
                         <i className="text-ed-muted">%</i>
                       )}
                     </span>
-                    {isAdjusted && calculatedValue !== undefined && (
+                    {isAdjusted &&
+                      !editsRawContinuationValue &&
+                      calculatedValue !== undefined && (
                       <span className="block text-xs text-ed-muted mt-1">
                         系统计算值：{formatMetric(calculatedValue, meta.kind)}
                       </span>

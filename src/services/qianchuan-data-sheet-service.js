@@ -2,6 +2,7 @@ const { toShanghaiDate } = require("../db");
 const {
   buildFinalMetrics,
   calculateMetrics,
+  CUMULATIVE_METRIC_KEYS,
   normalizeMetrics,
 } = require("../domain/qianchuan-sheet-metrics");
 const {
@@ -12,8 +13,10 @@ const {
   applySheetContextUpdate,
   applySheetContinuationSetting,
   applySheetRecognitionUpdate,
+  calculateSheetResult,
   dateText,
   deleteUnsnapshottedOrphanSheets,
+  hasMetricValues,
   isScheduleContextOverridden,
   normalizeDate,
   readField,
@@ -55,6 +58,31 @@ function metricMap(row, field) {
 
 function hasMetric(row, field, key) {
   return Object.prototype.hasOwnProperty.call(metricMap(row, field), key);
+}
+
+function splitContinuationRawOverrides(sheet, overrides = {}) {
+  const rawOverrides = {};
+  const finalOverrides = {};
+  const isContinuation = Boolean(readField(sheet, "predecessor_sheet_id"));
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (isContinuation && CUMULATIVE_METRIC_KEYS.has(key)) {
+      rawOverrides[key] = value;
+    } else {
+      finalOverrides[key] = value;
+    }
+  }
+  return { rawOverrides, finalOverrides };
+}
+
+function mergeFinalOverrides(sheet, finalOverrides, rawOverrides) {
+  const merged = { ...metricMap(sheet, "manual_overrides") };
+  for (const key of Object.keys(rawOverrides || {})) {
+    delete merged[key];
+  }
+  return {
+    ...merged,
+    ...(finalOverrides || {}),
+  };
 }
 
 function createQianchuanDataSheetService({
@@ -231,6 +259,47 @@ function createQianchuanDataSheetService({
     return snapshot;
   }
 
+  async function confirmWithRawOverrides(sheet, input, rawOverrides, finalOverrides) {
+    const rawMetrics = {
+      ...metricMap(sheet, "raw_metrics"),
+      ...normalizeMetrics(rawOverrides),
+    };
+    const calculation = await calculateSheetResult({
+      repository,
+      sheet,
+      sourceMetrics: rawMetrics,
+      predecessorMetricsField: "raw_metrics",
+      calculateMetrics,
+      buildOptions: ({ isContinuation, forceContinuation }) => ({
+        isContinuation,
+        forceContinuation,
+      }),
+    });
+    if (calculation.waitingPredecessor) {
+      throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
+    }
+    if (!hasMetricValues(calculation.metrics)) {
+      throw sheetError("请先上传并完成截图识别");
+    }
+    await repository.saveRecognition(sheet.id, {
+      current_snapshot_id: readField(sheet, "current_snapshot_id"),
+      raw_metrics: rawMetrics,
+      normalized_metrics: calculation.metrics,
+      final_metrics: {},
+      manual_overrides: finalOverrides,
+      calculation_warnings: calculation.warnings,
+      status: statusAfterCalculation(calculation),
+    });
+    const confirmed = await repository.confirmSheet(sheet.id, {
+      manual_overrides: finalOverrides,
+      final_metrics: buildFinalMetrics(calculation.metrics, finalOverrides),
+      notes: String(input.notes || readField(sheet, "notes") || ""),
+      upstream_changed: false,
+    });
+    await recalculateDependents(confirmed);
+    return confirmed;
+  }
+
   function hasRecognizedMetrics(snapshot) {
     return snapshot.status === "success" &&
       Object.keys(snapshot.metrics || {}).length > 0;
@@ -375,6 +444,20 @@ function createQianchuanDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
+      const { rawOverrides, finalOverrides } = splitContinuationRawOverrides(
+        sheet,
+        input.manualOverrides || {}
+      );
+      if (Object.keys(rawOverrides).length) {
+        const updated = await confirmWithRawOverrides(
+          sheet,
+          input,
+          rawOverrides,
+          mergeFinalOverrides(sheet, finalOverrides, rawOverrides)
+        );
+        await saveCurrentVersion(updated);
+        return serializeSheet(await getRequiredSheet(updated.id));
+      }
       const updated = await applySheetConfirmation({
         repository,
         sheet,

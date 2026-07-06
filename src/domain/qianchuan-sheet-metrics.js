@@ -259,6 +259,7 @@ function buildFinalMetrics(calculatedMetrics, overrides = {}) {
 module.exports = {
   buildFinalMetrics,
   calculateMetrics,
+  CUMULATIVE_METRIC_KEYS,
   deriveMetrics,
   normalizeMetrics,
   numericValue,

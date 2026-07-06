@@ -47,6 +47,16 @@ const detailFile = path.join(
   "components",
   "SheetDetail.jsx"
 );
+const metricEditorFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "components",
+  "MetricEditor.jsx"
+);
 
 test("千川数据单详情模型识别状态、可编辑和确认按钮", async () => {
   const { buildQianchuanSheetDetailState } = await import(modelUrl);
@@ -201,6 +211,7 @@ test("千川数据单详情反馈模型保留可读错误并提供兜底文案",
 
 test("千川数据单详情组件读取模型结果而不是内联状态判断", () => {
   const detail = fs.readFileSync(detailFile, "utf8");
+  const metricEditor = fs.readFileSync(metricEditorFile, "utf8");
 
   assert.match(detail, /buildQianchuanSheetDetailState/);
   assert.match(detail, /qianchuanFeedbackFromError/);
@@ -209,6 +220,8 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.match(detail, /group=\{group\.key\}/);
   assert.match(detail, /重置清零/);
   assert.match(detail, /resetDisabled/);
+  assert.match(metricEditor, /截图累计值/);
+  assert.match(metricEditor, /最终保存值/);
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);
