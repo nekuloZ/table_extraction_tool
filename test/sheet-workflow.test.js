@@ -326,6 +326,7 @@ test("数据单基础序列化统一输出 API 契约字段", () => {
     normalizedMetrics: { spend: { value: 9 } },
     finalMetrics: { spend: { value: 8 } },
     manualOverrides: { spend: { value: 8 } },
+    snapshotVersions: {},
     calculationWarnings: [],
     upstreamChanged: true,
     contextOverridden: false,
