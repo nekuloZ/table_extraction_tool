@@ -130,6 +130,16 @@ function alignmentClass(col) {
   return "text-left";
 }
 
+function cellClassName(col, value, row, entry) {
+  if (typeof col.getCellClassName === "function") {
+    return col.getCellClassName(value, row, entry) || "";
+  }
+  if (typeof col.cellClassName === "function") {
+    return col.cellClassName(value, row, entry) || "";
+  }
+  return col.cellClassName || "";
+}
+
 function storageKeyFor(tableId) {
   return tableId ? `${STORAGE_PREFIX}.${tableId}` : "";
 }
@@ -527,6 +537,7 @@ export default function DataTable({
                   const isFixed = fixedKeys.has(col.key);
                   const isFirstColumn = colIndex === 0;
                   const title = cellTitle(value, formatted);
+                  const customCellClassName = cellClassName(col, value, row, entry);
                   return (
                     <td
                       key={col.key}
@@ -536,6 +547,7 @@ export default function DataTable({
                         alignmentClass(col),
                         isFixed ? "group-hover:bg-ed-surface-soft" : "",
                         fixedCellClass(col, false, entry.depth),
+                        customCellClassName,
                       ].join(" ")}
                       style={cellStyle(col, isFixed)}
                     >

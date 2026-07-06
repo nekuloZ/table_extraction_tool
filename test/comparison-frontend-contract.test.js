@@ -98,6 +98,19 @@ test("主播异常规则不再把低消耗高 ROI 当异常", async () => {
 
   assert.equal(row.isAnomaly, false);
   assert.equal(row.anomalyReasonsText, "—");
+  assert.deepEqual(row.anomalyFieldKeys, []);
+
+  const anomalyRow = anomalyRules.enrichAnomalyFields({
+    gmv: 0,
+    netRevenue: -1,
+    qianchuanSpend: 10,
+    qianchuanPaymentRoi: 0,
+  });
+  assert.equal(anomalyRow.isAnomaly, true);
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("gmv"));
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("netRevenue"));
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanSpend"));
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanPaymentRoi"));
 });
 
 test("数据对比页包含合计卡片", () => {
@@ -153,6 +166,8 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /table-fixed/);
   assert.match(dataTableSource, /cellTitle/);
   assert.match(dataTableSource, /depth > 0/);
+  assert.match(dataTableSource, /getCellClassName/);
+  assert.match(dataTableSource, /cellClassName/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -194,19 +209,29 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(dataLoaderSource, /loadQianchuanComparisonData/);
   assert.match(qianchuanViewSource, /千川数据对比（实验）/);
   assert.match(qianchuanViewSource, /成交与 ROI 采用后端千川聚合口径/);
+  assert.match(qianchuanModelSource, /QIANCHUAN_METRIC_META/);
+  assert.match(qianchuanModelSource, /qianchuanMetricField/);
   assert.match(
     qianchuanModelSource,
     /grossAmount:\s*\[\s*"liveRevenue",\s*"gmv",\s*"totalPaidAmount",\s*"qianchuanGmv"/
   );
   assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_TABLE_FIELDS/);
-  assert.match(qianchuanViewSource, /buildQianchuanComparisonSummary/);
+  assert.match(qianchuanViewSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
+  assert.match(qianchuanViewSource, /buildQianchuanAccountSummaries/);
+  assert.match(qianchuanViewSource, /QianchuanAccountSummary/);
+  assert.match(qianchuanViewSource, /getCellClassName/);
+  assert.match(qianchuanViewSource, /anomalyFieldKeys/);
   assert.match(qianchuanModelSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
+  assert.match(qianchuanModelSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
+  assert.match(qianchuanModelSource, /buildQianchuanAccountSummaries/);
+  assert.match(qianchuanModelSource, /buildQianchuanAnomalyReasons/);
   assert.match(qianchuanModelSource, /qianchuanGrossAmount/);
   assert.match(qianchuanModelSource, /qianchuanNetAmount/);
   assert.match(qianchuanModelSource, /qianchuanSpend/);
   assert.match(qianchuanModelSource, /qianchuanExposureCount/);
   assert.match(qianchuanModelSource, /qianchuanProductClickRate/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-comparison"/);
+  assert.match(qianchuanViewSource, /tableId="qianchuan-hourly-comparison"/);
   assert.match(combinedSource, /<HostComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
 });
@@ -231,6 +256,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.equal(row.qianchuanNetRevenueRoi, 7.8);
   assert.equal(row.qianchuanAverageOrderValue, 200);
   assert.equal(row.qianchuanNetAverageOrderValue, 260);
+  assert.equal(row.isAnomaly, false);
 
   const fallbackRow = model.normalizeQianchuanComparisonRow({
     qianchuanGmv: 2000,
@@ -261,11 +287,41 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.equal(summary.paymentRoi, 10);
   assert.equal(summary.exposureViewRate, 10);
   assert.equal(summary.productClickRate, 10);
+  assert.equal(summary.refundRate1h, null);
+  assert.equal(summary.liveRefundRate, null);
+
+  const accountSummaries = model.buildQianchuanAccountSummaries([
+    { ...row, accountName: "大号" },
+    { ...fallbackRow, accountName: "小号" },
+  ]);
+  assert.deepEqual(
+    accountSummaries.map((item) => item.accountName),
+    ["整个直播间", "大号", "小号"]
+  );
+  assert.deepEqual(model.buildQianchuanAccountSummaries([]), []);
+
+  const anomalyRow = model.normalizeQianchuanComparisonRow({
+    qianchuanSpend: 100,
+    liveRevenue: 0,
+    qianchuanNetRevenue: -1,
+  });
+  assert.equal(anomalyRow.isAnomaly, true);
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanSpend"));
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanGrossAmount"));
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanNetAmount"));
+  assert.ok(anomalyRow.anomalyFieldKeys.includes("qianchuanPaymentRoi"));
 
   assert.ok(model.QIANCHUAN_COMPARISON_FIELD_GROUPS.length >= 4);
   assert.ok(
     model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
-      (field) => field.key === "qianchuanProductClickRate"
+      (field) => field.key === "qianchuanProductClickRate" && field.kind === "ratio"
+    )
+  );
+  assert.ok(
+    model.QIANCHUAN_HOURLY_TABLE_FIELDS.some(
+      (field) =>
+        field.key === "qianchuanHourlySpend" &&
+        field.anomalyKeys.includes("qianchuanSpend")
     )
   );
 });
@@ -402,6 +458,8 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /refundAmount/);
   assert.match(hostSource, /SessionDetailLink/);
   assert.match(hostSource, /row\.isAnomaly/);
+  assert.match(hostSource, /getCellClassName/);
+  assert.match(hostSource, /anomalyFieldKeys/);
   assert.match(hostSource, /异常/);
   assert.doesNotMatch(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
@@ -416,6 +474,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hourlySource, /每小时净成交金额/);
   assert.match(hourlySource, /exposureEntryRate/);
   assert.match(hourlySource, /SessionDetailLink/);
+  assert.match(hourlySource, /getCellClassName/);
+  assert.match(hourlySource, /anomalyFieldKeys/);
+  assert.match(hourlySource, /anomalyKeys: \["gmv"\]/);
+  assert.match(hourlySource, /anomalyKeys: \["qianchuanSpend", "spend"\]/);
   assert.doesNotMatch(hourlySource, /defaultHidden/);
 
   assert.match(appSource, /loadSessionDetailData/);

@@ -44,7 +44,12 @@ function isNormalMissingNetRevenue(row) {
 }
 
 export function buildAnomalyReasons(row) {
+  return buildAnomalyReport(row).reasons;
+}
+
+export function buildAnomalyReport(row) {
   const reasons = [];
+  const fieldKeys = new Set();
   const gmv = finiteNumber(row.gmv);
   const netRevenue = finiteNumber(row.netRevenue);
   const refundAmount = finiteNumber(row.refundAmount);
@@ -57,31 +62,40 @@ export function buildAnomalyReasons(row) {
   );
   const returnRate = finiteNumber(row.returnRate);
 
-  if (isMissing(row.gmv)) reasons.push("缺整体支付金额");
+  const add = (reason, ...keys) => {
+    reasons.push(reason);
+    keys.forEach((key) => fieldKeys.add(key));
+  };
+
+  if (isMissing(row.gmv)) add("缺整体支付金额", "gmv");
   if (isMissing(row.netRevenue) && !isNormalMissingNetRevenue(row)) {
-    reasons.push("缺净成交金额");
+    add("缺净成交金额", "netRevenue");
   }
-  if (gmv !== null && gmv < 0) reasons.push("整体支付金额为负");
-  if (netRevenue !== null && netRevenue < 0) reasons.push("净成交金额为负");
-  if (refundAmount !== null && refundAmount < 0) reasons.push("退款金额为负");
-  if (spend !== null && spend < 0) reasons.push("千川消耗为负");
-  if (returnRate !== null && returnRate >= 30) reasons.push("退款率偏高");
+  if (gmv !== null && gmv < 0) add("整体支付金额为负", "gmv");
+  if (netRevenue !== null && netRevenue < 0) add("净成交金额为负", "netRevenue");
+  if (refundAmount !== null && refundAmount < 0) add("退款金额为负", "refundAmount");
+  if (spend !== null && spend < 0) add("千川消耗为负", "qianchuanSpend", "spend");
+  if (returnRate !== null && returnRate >= 30) add("退款率偏高", "returnRate");
   if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
-    reasons.push("支付 ROI < 1");
+    add("支付 ROI < 1", "paymentRoi", "qianchuanPaymentRoi");
   }
   if (spend !== null && spend > 0 && gmv !== null && gmv === 0) {
-    reasons.push("有消耗无成交");
+    add("有消耗无成交", "qianchuanSpend", "spend", "gmv");
   }
 
-  return reasons;
+  return {
+    reasons,
+    fieldKeys: [...fieldKeys],
+  };
 }
 
 export function enrichAnomalyFields(row) {
-  const anomalyReasons = buildAnomalyReasons(row);
+  const { reasons: anomalyReasons, fieldKeys } = buildAnomalyReport(row);
   return {
     ...row,
     anomalyReasons,
     anomalyReasonsText: anomalyReasons.length ? anomalyReasons.join("、") : "—",
+    anomalyFieldKeys: fieldKeys,
     isAnomaly: anomalyReasons.length > 0,
   };
 }

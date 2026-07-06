@@ -3,14 +3,13 @@ import { Card, Text, Title } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import CoverageText from "../components/CoverageText";
 import DataTable from "../components/DataTable";
-import KpiCards from "../components/KpiCards";
 import SessionDetailLink from "../components/SessionDetailLink";
 import { formatMetric } from "../metrics";
 import {
-  buildQianchuanComparisonSummary,
+  buildQianchuanAccountSummaries,
   normalizeQianchuanComparisonRow,
+  QIANCHUAN_HOURLY_TABLE_FIELDS,
   QIANCHUAN_COMPARISON_TABLE_FIELDS,
-  QIANCHUAN_PRIMARY_SUMMARY_FIELDS,
 } from "../qianchuanComparisonModel";
 import { buildDateCoverage } from "../utils";
 
@@ -33,7 +32,140 @@ function metricColumn(field) {
     align: "right",
     width: field.width || 136,
     format: (v) => formatMetric(v, field.kind),
+    getCellClassName: (_value, row) => {
+      const anomalyKeys = field.anomalyKeys || [field.key];
+      return anomalyKeys.some((key) => row?.anomalyFieldKeys?.includes(key))
+        ? "bg-red-50/80 font-semibold text-red-700"
+        : "";
+    },
   };
+}
+
+function SummaryTile({ label, value, tone = "" }) {
+  return (
+    <div className="flex min-h-[62px] flex-col justify-between rounded-lg bg-ed-surface-soft p-2">
+      <span className="text-[10px] text-ed-muted">{label}</span>
+      <span
+        className={[
+          "mt-1 font-mono text-sm font-medium",
+          tone === "danger" ? "text-red-700" : "text-ed-ink",
+        ].join(" ")}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function QianchuanAccountSummary({ summary, variant = "account" }) {
+  const isOverall = variant === "overall";
+  const hasAnomaly = summary.anomalyCount > 0;
+
+  return (
+    <div
+      className={[
+        "overflow-hidden rounded-xl border bg-ed-surface shadow-sm",
+        hasAnomaly ? "border-red-200" : "border-ed-border",
+        isOverall ? "p-1.5" : "p-1",
+      ].join(" ")}
+    >
+      <div className="flex items-center justify-between gap-3 px-3 py-2">
+        <span
+          className={[
+            "font-semibold text-ed-ink",
+            isOverall ? "text-base" : "text-sm",
+          ].join(" ")}
+        >
+          {summary.accountName}
+        </span>
+        <span
+          className={[
+            "truncate rounded-full px-2 py-0.5 text-xs",
+            hasAnomaly ? "bg-red-50 text-red-700" : "bg-ed-surface-soft text-ed-muted",
+          ].join(" ")}
+          title={summary.caption}
+        >
+          {hasAnomaly
+            ? `${summary.caption} · 异常 ${summary.anomalyCount}`
+            : summary.caption}
+        </span>
+      </div>
+      <div
+        className={[
+          "grid gap-1.5 p-1 pt-0",
+          isOverall ? "lg:grid-cols-[minmax(420px,1.05fr)_minmax(0,1fr)]" : "",
+        ].join(" ")}
+      >
+        <div
+          className={[
+            "flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3",
+            isOverall ? "min-h-[118px] md:p-4" : "min-h-[92px]",
+          ].join(" ")}
+        >
+          <span className="text-xs text-ed-muted">整体成交金额 / 净成交金额</span>
+          <div
+            className={[
+              "mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif font-semibold leading-none text-ed-ink md:flex-nowrap",
+              isOverall ? "text-3xl md:text-4xl" : "text-2xl md:text-3xl",
+            ].join(" ")}
+          >
+            <span className="whitespace-nowrap">
+              {formatMetric(summary.grossAmount, "currency")}
+            </span>
+            <span className="text-ed-muted">/</span>
+            <span className="whitespace-nowrap">
+              {formatMetric(summary.netAmount, "currency")}
+            </span>
+          </div>
+        </div>
+
+        <div
+          className={[
+            "grid gap-1.5",
+            isOverall ? "grid-cols-2 md:grid-cols-3" : "grid-cols-2 xl:grid-cols-3",
+          ].join(" ")}
+        >
+          <SummaryTile
+            label="消耗 / 支付ROI"
+            value={`${formatMetric(summary.spend, "currency")} / ${formatMetric(
+              summary.paymentRoi,
+              "multiple"
+            )}`}
+          />
+          <SummaryTile
+            label="退款率 / 净成交ROI"
+            value={`${formatMetric(summary.liveRefundRate, "ratio")} / ${formatMetric(
+              summary.netRevenueRoi,
+              "multiple"
+            )}`}
+          />
+          <SummaryTile
+            label="整体 / 净成交订单"
+            value={`${formatMetric(summary.totalOrders, "counter")} / ${formatMetric(
+              summary.netOrders,
+              "counter"
+            )}`}
+          />
+          <SummaryTile
+            label="曝光 / 观看"
+            value={`${formatMetric(summary.exposure, "counter")} / ${formatMetric(
+              summary.viewers,
+              "counter"
+            )}`}
+          />
+          <SummaryTile
+            label="商品点击率"
+            value={formatMetric(summary.productClickRate, "ratio")}
+          />
+          <SummaryTile
+            label="异常场次"
+            value={formatMetric(summary.anomalyCount, "counter")}
+            tone={hasAnomaly ? "danger" : ""}
+          />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function formatMinutes(minutes) {
@@ -108,14 +240,36 @@ function buildDetailRows(group) {
 function HostCell({ row, value, onOpenSession }) {
   if (row?.isDetailRow) {
     return (
-      <SessionDetailLink
-        row={row}
-        value={value}
-        onOpenSession={onOpenSession}
-      />
+      <span className="inline-flex min-w-0 items-center gap-2">
+        <SessionDetailLink
+          row={row}
+          value={value}
+          onOpenSession={onOpenSession}
+        />
+        {row.isAnomaly ? (
+          <span
+            className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
+            title={row.anomalyReasonsText}
+          >
+            异常
+          </span>
+        ) : null}
+      </span>
     );
   }
-  return <span className="font-semibold text-ed-ink">{row?.hostName || value || "—"}</span>;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <span className="font-semibold text-ed-ink">{row?.hostName || value || "—"}</span>
+      {row?.isAnomaly ? (
+        <span
+          className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
+          title={row.anomalyReasonsText}
+        >
+          异常
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 export default function QianchuanComparisonView({ data, onOpenSession }) {
@@ -151,7 +305,16 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
     }));
   }, [filteredGroups]);
 
-  const summary = useMemo(() => buildQianchuanComparisonSummary(rows), [rows]);
+  const detailRows = useMemo(
+    () => rows.flatMap((row) => row.detailRows || []),
+    [rows]
+  );
+  const accountSummaries = useMemo(
+    () => buildQianchuanAccountSummaries(detailRows),
+    [detailRows]
+  );
+  const overallSummary = accountSummaries[0] || null;
+  const accountSummaryCards = accountSummaries.slice(1);
   const totalSessions = filteredGroups.reduce(
     (sum, group) => sum + (group.sheets || []).length,
     0
@@ -208,6 +371,18 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
     },
     ...QIANCHUAN_COMPARISON_TABLE_FIELDS.map(metricColumn),
   ];
+
+  const hourlyColumns = [
+    ...columns.slice(0, 6),
+    ...QIANCHUAN_HOURLY_TABLE_FIELDS.map(metricColumn),
+  ];
+
+  const rowClassName = (row) =>
+    row.isAnomaly
+      ? "bg-red-50/35 text-red-800 hover:bg-red-50/60"
+      : row.isDetailRow
+        ? "text-ed-ink-soft"
+        : "";
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -270,20 +445,36 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
         </div>
       )}
 
-      <KpiCards
-        items={QIANCHUAN_PRIMARY_SUMMARY_FIELDS.map((field) => ({
-          label: field.label,
-          value: formatMetric(summary[field.key], field.kind),
-        }))}
-      />
-      <KpiCards
-        items={[
-          { label: "净成交 ROI", value: formatMetric(summary.netRevenueRoi, "multiple") },
-          { label: "整体 / 净成交订单", value: `${formatMetric(summary.totalOrders, "counter")} / ${formatMetric(summary.netOrders, "counter")}` },
-          { label: "曝光 / 观看", value: `${formatMetric(summary.exposure, "counter")} / ${formatMetric(summary.viewers, "counter")}` },
-          { label: "商品点击率", value: formatMetric(summary.productClickRate, "ratio") },
-        ]}
-      />
+      <section className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+        <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+          <div>
+            <Title className="font-serif text-sm md:text-base text-ed-ink">
+              整体汇总
+            </Title>
+            <Text className="text-xs text-ed-muted mt-0.5">
+              当前时间范围 + 直播间筛选下，先看整个直播间，再看大号/小号账号拆分
+            </Text>
+          </div>
+          <Text className="text-xs text-ed-muted">
+            {safeActiveRoom || "暂无直播间"} · {totalSessions} 场 · 异常 {formatMetric(
+              detailRows.filter((row) => row.isAnomaly).length,
+              "counter"
+            )} 场
+          </Text>
+        </div>
+        {overallSummary ? (
+          <div className="space-y-3">
+            <QianchuanAccountSummary summary={overallSummary} variant="overall" />
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {accountSummaryCards.map((item) => (
+                <QianchuanAccountSummary key={item.accountName} summary={item} />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="text-sm text-ed-muted">暂无汇总数据</div>
+        )}
+      </section>
 
       <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
@@ -305,8 +496,33 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
           sortDirection={sort.direction}
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
-          getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
+          getRowClassName={rowClassName}
           maxHeight="min(58vh, 520px)"
+        />
+      </Card>
+
+      <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <Title className="font-serif text-sm md:text-base text-ed-ink">
+              千川每小时效率
+            </Title>
+            <Text className="text-xs text-ed-muted mt-0.5">
+              父行看主播单位时间投放产出，展开查看每场直播的每小时效率
+            </Text>
+          </div>
+          <Text className="text-xs text-ed-muted">{rows.length} 位主播</Text>
+        </div>
+        <DataTable
+          tableId="qianchuan-hourly-comparison"
+          columns={hourlyColumns}
+          rows={rows}
+          sortKey={sort.key}
+          sortDirection={sort.direction}
+          onSort={handleSort}
+          getSubRows={(row) => row.detailRows || []}
+          getRowClassName={rowClassName}
+          maxHeight="min(52vh, 420px)"
         />
       </Card>
     </div>

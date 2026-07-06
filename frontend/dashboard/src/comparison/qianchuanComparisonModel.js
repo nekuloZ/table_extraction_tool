@@ -1,4 +1,9 @@
 import { numericValue } from "./metrics.js";
+import { QIANCHUAN_METRIC_META } from "../qianchuan-data/lib/metrics.js";
+
+export const QIANCHUAN_ACCOUNT_ORDER = ["大号", "小号"];
+
+const REFUND_RATE_WARNING_THRESHOLD = 30;
 
 export const QIANCHUAN_AMOUNT_SOURCE_PRIORITY = {
   // 千川对比页沿用 qianchuanOperator 聚合口径：成交额优先使用扣减后的直播成交。
@@ -16,53 +21,133 @@ export const QIANCHUAN_AMOUNT_SOURCE_PRIORITY = {
   ],
 };
 
+function qianchuanMetricField(key, overrides = {}) {
+  const meta = QIANCHUAN_METRIC_META[key] || {};
+  return {
+    key,
+    label: meta.label || key,
+    kind: meta.kind || "counter",
+    width: 136,
+    ...overrides,
+  };
+}
+
 export const QIANCHUAN_COMPARISON_FIELD_GROUPS = [
   {
     id: "performance",
     label: "成交与消耗",
     fields: [
-      { key: "qianchuanSpend", label: "千川消耗", kind: "currency", width: 136 },
-      { key: "qianchuanGrossAmount", label: "整体成交金额", kind: "currency", width: 148 },
-      { key: "qianchuanNetAmount", label: "净成交金额", kind: "currency", width: 132 },
-      { key: "qianchuanPaymentRoi", label: "支付 ROI", kind: "multiple", width: 112 },
-      { key: "qianchuanNetRevenueRoi", label: "净成交 ROI", kind: "multiple", width: 120 },
+      qianchuanMetricField("qianchuanSpend", { label: "千川消耗", width: 136 }),
+      qianchuanMetricField("qianchuanGmv", {
+        key: "qianchuanGrossAmount",
+        label: "整体成交金额",
+        width: 148,
+      }),
+      qianchuanMetricField("qianchuanNetRevenue", {
+        key: "qianchuanNetAmount",
+        label: "净成交金额",
+        width: 132,
+      }),
+      qianchuanMetricField("qianchuanPaymentRoi", { label: "支付 ROI", width: 112 }),
+      qianchuanMetricField("qianchuanNetRevenueRoi", { label: "净成交 ROI", width: 120 }),
     ],
   },
   {
     id: "orders",
     label: "订单与客单",
     fields: [
-      { key: "qianchuanTotalDealOrders", label: "整体成交订单", kind: "counter", width: 132 },
-      { key: "qianchuanNetDealOrders", label: "净成交订单", kind: "counter", width: 120 },
-      { key: "qianchuanAverageOrderValue", label: "整体客单价", kind: "currency", width: 120 },
-      { key: "qianchuanNetAverageOrderValue", label: "净成交客单价", kind: "currency", width: 132 },
+      qianchuanMetricField("qianchuanTotalDealOrders", { label: "整体成交订单", width: 132 }),
+      qianchuanMetricField("qianchuanNetDealOrders", { label: "净成交订单", width: 120 }),
+      qianchuanMetricField("qianchuanAverageOrderValue", { label: "整体客单价", width: 120 }),
+      qianchuanMetricField("qianchuanNetAverageOrderValue", { label: "净成交客单价", width: 132 }),
     ],
   },
   {
     id: "audience",
     label: "流量转化",
     fields: [
-      { key: "qianchuanExposureCount", label: "曝光次数", kind: "counter", width: 120 },
-      { key: "qianchuanViewers", label: "观看人数", kind: "counter", width: 120 },
-      { key: "qianchuanExposureViewRate", label: "曝光进入率", kind: "ratio", width: 120 },
-      { key: "qianchuanViewConversionRate", label: "观看成交率", kind: "ratio", width: 120 },
+      qianchuanMetricField("qianchuanExposureCount", { label: "曝光次数", width: 120 }),
+      qianchuanMetricField("qianchuanViewers", { label: "观看人数", width: 120 }),
+      qianchuanMetricField("qianchuanExposureViewRate", { label: "曝光进入率", width: 120 }),
+      qianchuanMetricField("qianchuanViewConversionRate", { label: "观看成交率", width: 120 }),
     ],
   },
   {
     id: "productAndRefund",
     label: "商品与售后",
     fields: [
-      { key: "qianchuanProductExposure", label: "商品曝光", kind: "counter", width: 120 },
-      { key: "qianchuanProductClicks", label: "商品点击", kind: "counter", width: 120 },
-      { key: "qianchuanProductClickRate", label: "商品点击率", kind: "ratio", width: 120 },
-      { key: "qianchuanRefundRate1h", label: "1小时退款率", kind: "ratio", width: 124 },
-      { key: "qianchuanLiveRefundRate", label: "直播间退款率", kind: "ratio", width: 132 },
+      qianchuanMetricField("qianchuanProductExposure", { label: "商品曝光", width: 120 }),
+      qianchuanMetricField("qianchuanProductClicks", { label: "商品点击", width: 120 }),
+      qianchuanMetricField("qianchuanProductClickRate", { label: "商品点击率", width: 120 }),
+      qianchuanMetricField("qianchuanRefundRate1h", { label: "1小时退款率", width: 124 }),
+      qianchuanMetricField("qianchuanLiveRefundRate", { label: "直播间退款率", width: 132 }),
     ],
   },
 ];
 
 export const QIANCHUAN_COMPARISON_TABLE_FIELDS =
   QIANCHUAN_COMPARISON_FIELD_GROUPS.flatMap((group) => group.fields);
+
+export const QIANCHUAN_HOURLY_TABLE_FIELDS = [
+  {
+    key: "qianchuanHourlySpend",
+    label: "每小时消耗",
+    kind: "currency",
+    width: 124,
+    anomalyKeys: ["qianchuanSpend"],
+  },
+  {
+    key: "qianchuanHourlyGrossAmount",
+    label: "每小时成交金额",
+    kind: "currency",
+    width: 148,
+    anomalyKeys: ["qianchuanGrossAmount"],
+  },
+  {
+    key: "qianchuanHourlyNetAmount",
+    label: "每小时净成交",
+    kind: "currency",
+    width: 136,
+    anomalyKeys: ["qianchuanNetAmount"],
+  },
+  {
+    key: "qianchuanHourlyTotalOrders",
+    label: "每小时整体订单",
+    kind: "counter",
+    width: 144,
+  },
+  {
+    key: "qianchuanHourlyNetOrders",
+    label: "每小时净成交订单",
+    kind: "counter",
+    width: 156,
+  },
+  {
+    key: "qianchuanHourlyExposure",
+    label: "每小时曝光",
+    kind: "counter",
+    width: 124,
+  },
+  {
+    key: "qianchuanHourlyViewers",
+    label: "每小时观看",
+    kind: "counter",
+    width: 124,
+  },
+  {
+    key: "qianchuanPaymentRoi",
+    label: "支付 ROI",
+    kind: "multiple",
+    width: 112,
+    anomalyKeys: ["qianchuanPaymentRoi"],
+  },
+  {
+    key: "qianchuanNetRevenueRoi",
+    label: "净成交 ROI",
+    kind: "multiple",
+    width: 120,
+  },
+];
 
 export const QIANCHUAN_PRIMARY_SUMMARY_FIELDS = [
   { key: "spend", label: "千川消耗", kind: "currency" },
@@ -84,17 +169,30 @@ function firstNumberByKeys(row, keys) {
 }
 
 function safeSum(rows, key) {
-  return rows.reduce((sum, row) => {
+  let hasValue = false;
+  const value = rows.reduce((sum, row) => {
     const value = numericValue(row[key]);
-    return Number.isFinite(value) ? sum + value : sum;
+    if (!Number.isFinite(value)) return sum;
+    hasValue = true;
+    return sum + value;
   }, 0);
+  return hasValue ? value : null;
 }
 
 function divide(numerator, denominator) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) {
+  if (
+    !Number.isFinite(numerator) ||
+    !Number.isFinite(denominator) ||
+    denominator === 0
+  ) {
     return null;
   }
   return numerator / denominator;
+}
+
+function percentRatio(numerator, denominator) {
+  const value = divide(numerator, denominator);
+  return value === null ? null : value * 100;
 }
 
 export function normalizeQianchuanComparisonRow(row) {
@@ -117,14 +215,15 @@ export function normalizeQianchuanComparisonRow(row) {
   );
   const qianchuanAverageOrderValue = firstNumber(
     row.qianchuanAverageOrderValue,
-    divide(qianchuanGrossAmount, row.qianchuanTotalDealOrders)
+    divide(qianchuanGrossAmount, firstNumber(row.qianchuanTotalDealOrders))
   );
   const qianchuanNetAverageOrderValue = firstNumber(
     row.qianchuanNetAverageOrderValue,
-    divide(qianchuanNetAmount, row.qianchuanNetDealOrders)
+    divide(qianchuanNetAmount, firstNumber(row.qianchuanNetDealOrders))
   );
+  const durationHours = firstNumber(row.durationHours);
 
-  return {
+  return enrichQianchuanAnomalyFields({
     ...row,
     qianchuanGrossAmount,
     qianchuanNetAmount,
@@ -132,7 +231,23 @@ export function normalizeQianchuanComparisonRow(row) {
     qianchuanNetRevenueRoi,
     qianchuanAverageOrderValue,
     qianchuanNetAverageOrderValue,
-  };
+    qianchuanHourlySpend: divide(spend, durationHours),
+    qianchuanHourlyGrossAmount: divide(qianchuanGrossAmount, durationHours),
+    qianchuanHourlyNetAmount: divide(qianchuanNetAmount, durationHours),
+    qianchuanHourlyTotalOrders: divide(
+      firstNumber(row.qianchuanTotalDealOrders),
+      durationHours
+    ),
+    qianchuanHourlyNetOrders: divide(
+      firstNumber(row.qianchuanNetDealOrders),
+      durationHours
+    ),
+    qianchuanHourlyExposure: divide(
+      firstNumber(row.qianchuanExposureCount),
+      durationHours
+    ),
+    qianchuanHourlyViewers: divide(firstNumber(row.qianchuanViewers), durationHours),
+  });
 }
 
 export function buildQianchuanComparisonSummary(rows) {
@@ -145,6 +260,8 @@ export function buildQianchuanComparisonSummary(rows) {
   const viewers = safeSum(rows, "qianchuanViewers");
   const productExposure = safeSum(rows, "qianchuanProductExposure");
   const productClicks = safeSum(rows, "qianchuanProductClicks");
+  const refundAmount1h = safeSum(rows, "qianchuanRefundAmount1h");
+  const liveRefundAmount = safeSum(rows, "qianchuanLiveRefundAmount");
 
   return {
     spend,
@@ -160,7 +277,98 @@ export function buildQianchuanComparisonSummary(rows) {
     netRevenueRoi: divide(netAmount, spend),
     averageOrderValue: divide(grossAmount, totalOrders),
     netAverageOrderValue: divide(netAmount, netOrders),
-    exposureViewRate: divide(viewers * 100, exposure),
-    productClickRate: divide(productClicks * 100, productExposure),
+    exposureViewRate: percentRatio(viewers, exposure),
+    productClickRate: percentRatio(productClicks, productExposure),
+    refundRate1h: percentRatio(refundAmount1h, grossAmount),
+    liveRefundRate: percentRatio(liveRefundAmount, grossAmount),
+  };
+}
+
+export function buildQianchuanAccountSummaries(rows) {
+  if (!rows.length) return [];
+
+  const accountNames = new Set(
+    rows.map((row) => row.accountName?.trim()).filter(Boolean)
+  );
+  return [
+    buildQianchuanAccountSummary("整个直播间", rows, {
+      caption: `${accountNames.size} 个账号 · ${rows.length} 场`,
+    }),
+    ...QIANCHUAN_ACCOUNT_ORDER.map((accountName) =>
+      buildQianchuanAccountSummary(
+        accountName,
+        rows.filter((row) => row.accountName?.trim() === accountName),
+        {
+          caption: `${
+            rows.filter((row) => row.accountName?.trim() === accountName).length
+          } 场`,
+        }
+      )
+    ),
+  ];
+}
+
+function buildQianchuanAccountSummary(accountName, rows, options = {}) {
+  const summary = buildQianchuanComparisonSummary(rows);
+  const anomalyCount = rows.filter((row) => row.isAnomaly).length;
+  return {
+    accountName,
+    caption: options.caption || `${rows.length} 场`,
+    anomalyCount,
+    includedCount: rows.length - anomalyCount,
+    ...summary,
+  };
+}
+
+export function buildQianchuanAnomalyReasons(row) {
+  const reasons = [];
+  const fields = new Set();
+  const spend = numericValue(row.qianchuanSpend);
+  const grossAmount = numericValue(row.qianchuanGrossAmount);
+  const netAmount = numericValue(row.qianchuanNetAmount);
+  const paymentRoi = numericValue(row.qianchuanPaymentRoi);
+  const refundRate1h = numericValue(row.qianchuanRefundRate1h);
+  const liveRefundRate = numericValue(row.qianchuanLiveRefundRate);
+
+  const add = (reason, ...keys) => {
+    reasons.push(reason);
+    keys.forEach((key) => fields.add(key));
+  };
+
+  if (spend === null) add("缺千川消耗", "qianchuanSpend");
+  if (grossAmount === null) add("缺整体成交金额", "qianchuanGrossAmount");
+  if (netAmount === null) add("缺净成交金额", "qianchuanNetAmount");
+  if (spend !== null && spend < 0) add("千川消耗为负", "qianchuanSpend");
+  if (grossAmount !== null && grossAmount < 0) {
+    add("整体成交金额为负", "qianchuanGrossAmount");
+  }
+  if (netAmount !== null && netAmount < 0) add("净成交金额为负", "qianchuanNetAmount");
+  if (refundRate1h !== null && refundRate1h >= REFUND_RATE_WARNING_THRESHOLD) {
+    add("1小时退款率偏高", "qianchuanRefundRate1h");
+  }
+  if (liveRefundRate !== null && liveRefundRate >= REFUND_RATE_WARNING_THRESHOLD) {
+    add("直播间退款率偏高", "qianchuanLiveRefundRate");
+  }
+  if (spend !== null && spend > 0 && paymentRoi !== null && paymentRoi < 1) {
+    add("支付 ROI < 1", "qianchuanPaymentRoi");
+  }
+  if (spend !== null && spend > 0 && grossAmount !== null && grossAmount === 0) {
+    add("有消耗无成交", "qianchuanSpend", "qianchuanGrossAmount");
+  }
+
+  return {
+    reasons,
+    fieldKeys: [...fields],
+  };
+}
+
+export function enrichQianchuanAnomalyFields(row) {
+  const { reasons, fieldKeys } = buildQianchuanAnomalyReasons(row);
+  return {
+    ...row,
+    anomalyReasons: reasons,
+    anomalyReasonsText: reasons.length ? reasons.join("、") : "—",
+    anomalyFieldKeys: fieldKeys,
+    isAnomaly: reasons.length > 0,
   };
 }

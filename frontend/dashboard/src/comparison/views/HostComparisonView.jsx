@@ -21,13 +21,18 @@ function useSort(initialKey) {
 }
 
 function metricColumn(key, label, kind, options = {}) {
+  const { anomalyKeys = [key], ...restOptions } = options;
   return {
     key,
     label,
     align: "right",
     width: 132,
     format: (v) => formatMetric(v, kind),
-    ...options,
+    getCellClassName: (_value, row) =>
+      anomalyKeys.some((fieldKey) => row?.anomalyFieldKeys?.includes(fieldKey))
+        ? "bg-red-50/80 font-semibold text-red-700"
+        : "",
+    ...restOptions,
   };
 }
 

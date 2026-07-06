@@ -21,13 +21,18 @@ function useSort(initialKey) {
 }
 
 function metricColumn(key, label, kind, options = {}) {
+  const { anomalyKeys = [key], ...restOptions } = options;
   return {
     key,
     label,
     align: "right",
     width: 144,
     format: (v) => formatMetric(v, kind),
-    ...options,
+    getCellClassName: (_value, row) =>
+      anomalyKeys.some((fieldKey) => row?.anomalyFieldKeys?.includes(fieldKey))
+        ? "bg-red-50/80 font-semibold text-red-700"
+        : "",
+    ...restOptions,
   };
 }
 
@@ -178,11 +183,17 @@ export default function HourlyComparisonView({ data, roomFilter, onOpenSession }
     }),
     metricColumn("hourlyOrderPeople", "每小时成交人数", "counter"),
     metricColumn("hourlyOrders", "每小时成交件数", "counter"),
-    metricColumn("hourlyGmv", "每小时 GMV", "currency"),
+    metricColumn("hourlyGmv", "每小时 GMV", "currency", {
+      anomalyKeys: ["gmv"],
+    }),
     metricColumn("hourlyNetRevenue", "每小时净成交金额", "currency", {
       width: 156,
+      anomalyKeys: ["netRevenue"],
     }),
-    metricColumn("hourlySpend", "每小时千川消耗", "currency", { width: 148 }),
+    metricColumn("hourlySpend", "每小时千川消耗", "currency", {
+      width: 148,
+      anomalyKeys: ["qianchuanSpend", "spend"],
+    }),
   ];
 
   return (
