@@ -17,6 +17,7 @@ const { createCaptureRouter } = require("./src/routes/capture");
 const { createCaptureLabRouter } = require("./src/routes/capture-lab");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
 const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
+const { createCompetitorsRouter } = require("./src/routes/competitors");
 const {
   createLiveDataSheetService,
 } = require("./src/services/live-data-sheet-service");
@@ -44,6 +45,9 @@ const {
 const {
   createLiveComparisonInterpretService,
 } = require("./src/services/live-comparison-interpret-service");
+const {
+  createCompetitorService,
+} = require("./src/services/competitor-service");
 const { createR2Storage } = require("./src/storage/r2");
 
 function addDays(value, days) {
@@ -142,6 +146,12 @@ async function start() {
     qianchuanRepository: database.qianchuanDataSheetRepository,
     config,
   });
+  const competitorService = createCompetitorService({
+    repository: database.competitorRepository,
+  });
+  const competitorsRouter = createCompetitorsRouter({
+    service: competitorService,
+  });
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,
     interpretService: liveComparisonInterpretService,
@@ -157,6 +167,7 @@ async function start() {
     captureRouter,
     captureLabRouter,
     liveComparisonRouter,
+    competitorsRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");
       return { database: "ok", r2: "ok" };

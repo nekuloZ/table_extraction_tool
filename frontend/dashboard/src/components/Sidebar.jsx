@@ -6,6 +6,7 @@ import {
   TrendingUp,
   ArrowLeftRight,
   Film,
+  Telescope,
   X,
   PanelLeft,
   PanelRight,
@@ -30,6 +31,7 @@ const navSections = [
       { to: "/live-data", label: "直播数据", icon: BarChart3 },
       { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
       { to: "/qianchuan-materials", label: "素材数据", icon: Film },
+      { to: "/competitors", label: "同行对比", icon: Telescope },
     ],
   },
   {

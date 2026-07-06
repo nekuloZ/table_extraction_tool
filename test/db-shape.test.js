@@ -86,6 +86,12 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /CREATE TABLE IF NOT EXISTS capture_artifacts/i);
   assert.match(sql, /executor_capture_task_id BIGINT/i);
   assert.match(sql, /qianchuan_material_batches_executor_task_tab_idx/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_profiles/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_live_sessions/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_scrape_runs/i);
+  assert.match(sql, /profile_uid TEXT NOT NULL/i);
+  assert.match(sql, /average_online_users BIGINT/i);
+  assert.match(sql, /UNIQUE \(profile_uid, live_key\)/i);
 });
 
 test("迁移定义按 schema 域分组并保持公开执行序列", () => {
@@ -96,6 +102,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "qianchuan_data",
     "qianchuan_materials",
     "capture",
+    "competitors",
   ]);
   assert.equal(
     MIGRATIONS.length,

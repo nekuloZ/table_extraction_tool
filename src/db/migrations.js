@@ -949,6 +949,85 @@ const CAPTURE_MIGRATIONS = [
   `,
 ];
 
+const COMPETITOR_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS competitor_profiles (
+      uid TEXT PRIMARY KEY,
+      name TEXT NOT NULL DEFAULT '',
+      avatar TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      profile_url TEXT NOT NULL DEFAULT '',
+      source_keyword TEXT NOT NULL DEFAULT '',
+      overview JSONB NOT NULL DEFAULT '{}'::jsonb,
+      raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      last_scraped_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_profiles_keyword_updated_idx
+    ON competitor_profiles (source_keyword, updated_at DESC)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_live_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      profile_uid TEXT NOT NULL
+        REFERENCES competitor_profiles(uid) ON DELETE CASCADE,
+      live_key TEXT NOT NULL,
+      live_started_at TIMESTAMPTZ,
+      duration_seconds INTEGER,
+      exposed_viewers BIGINT,
+      viewers BIGINT,
+      transaction_users BIGINT,
+      viewer_peak BIGINT,
+      average_online_users BIGINT,
+      products_text TEXT NOT NULL DEFAULT '',
+      raw_row JSONB NOT NULL DEFAULT '{}'::jsonb,
+      scraped_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (profile_uid, live_key)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_live_sessions_profile_time_idx
+    ON competitor_live_sessions (
+      profile_uid, live_started_at DESC NULLS LAST, id DESC
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_scrape_runs (
+      id BIGSERIAL PRIMARY KEY,
+      keyword TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'search_and_detail'
+        CHECK (mode IN ('search_only', 'search_and_detail')),
+      limit_count INTEGER NOT NULL DEFAULT 1
+        CHECK (limit_count > 0 AND limit_count <= 50),
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (
+          status IN (
+            'pending', 'running', 'login_required',
+            'completed', 'failed', 'cancelled'
+          )
+        ),
+      executor_id TEXT NOT NULL DEFAULT '',
+      progress_current INTEGER NOT NULL DEFAULT 0,
+      progress_total INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT NOT NULL DEFAULT '',
+      result_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      started_at TIMESTAMPTZ,
+      finished_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_scrape_runs_status_idx
+    ON competitor_scrape_runs (status, created_at, id)
+  `,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -956,6 +1035,7 @@ const MIGRATION_GROUPS = [
   { name: "qianchuan_data", migrations: QIANCHUAN_DATA_MIGRATIONS },
   { name: "qianchuan_materials", migrations: QIANCHUAN_MATERIAL_MIGRATIONS },
   { name: "capture", migrations: CAPTURE_MIGRATIONS },
+  { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

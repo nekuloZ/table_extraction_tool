@@ -23,6 +23,9 @@ const {
 const {
   createScheduleRepository,
 } = require("./repositories/schedule-repository");
+const {
+  createCompetitorRepository,
+} = require("./repositories/competitor-repository");
 
 function createDatabase({ connectionString, pool } = {}) {
   const databasePool =
@@ -43,6 +46,7 @@ function createDatabase({ connectionString, pool } = {}) {
       createQianchuanMaterialRepository(databasePool),
     captureRepository: createCaptureRepository(databasePool),
     captureLabRepository: createCaptureLabRepository(databasePool),
+    competitorRepository: createCompetitorRepository(databasePool),
     migrate: () => migrate(databasePool),
     close: () => databasePool.end(),
   };
@@ -53,6 +57,7 @@ module.exports = {
   createDatabase,
   createCaptureRepository,
   createCaptureLabRepository,
+  createCompetitorRepository,
   createLiveDataSheetRepository,
   createQianchuanDataSheetRepository,
   createQianchuanMaterialRepository,

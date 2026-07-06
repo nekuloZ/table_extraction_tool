@@ -1,0 +1,348 @@
+function dateText(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value.slice(0, 10);
+  return value.toISOString().slice(0, 10);
+}
+
+function createCompetitorRepository(pool) {
+  return {
+    async listProfiles({ keyword = "", limit = 50 } = {}) {
+      const params = [];
+      const conditions = [];
+      if (keyword) {
+        params.push(`%${keyword}%`);
+        conditions.push(
+          `(profile.source_keyword ILIKE $${params.length} OR profile.name ILIKE $${params.length})`
+        );
+      }
+      params.push(Math.min(Math.max(Number(limit) || 50, 1), 200));
+      const whereClause = conditions.length
+        ? `WHERE ${conditions.join(" AND ")}`
+        : "";
+      const result = await pool.query(
+        `
+          SELECT
+            profile.*,
+            COUNT(session.id)::INTEGER AS session_count,
+            MAX(session.scraped_at) AS latest_session_scraped_at
+          FROM competitor_profiles profile
+          LEFT JOIN competitor_live_sessions session
+            ON session.profile_uid = profile.uid
+          ${whereClause}
+          GROUP BY profile.uid
+          ORDER BY profile.updated_at DESC, profile.uid
+          LIMIT $${params.length}
+        `,
+        params
+      );
+      return result.rows;
+    },
+
+    async listSessions({ profileUid = "", keyword = "", limit = 100 } = {}) {
+      const params = [];
+      const conditions = [];
+      if (profileUid) {
+        params.push(profileUid);
+        conditions.push(`session.profile_uid = $${params.length}`);
+      }
+      if (keyword) {
+        params.push(`%${keyword}%`);
+        conditions.push(
+          `(profile.source_keyword ILIKE $${params.length} OR profile.name ILIKE $${params.length})`
+        );
+      }
+      params.push(Math.min(Math.max(Number(limit) || 100, 1), 500));
+      const whereClause = conditions.length
+        ? `WHERE ${conditions.join(" AND ")}`
+        : "";
+      const result = await pool.query(
+        `
+          SELECT
+            session.*,
+            profile.name AS profile_name,
+            profile.avatar AS profile_avatar,
+            profile.summary AS profile_summary,
+            profile.source_keyword
+          FROM competitor_live_sessions session
+          JOIN competitor_profiles profile
+            ON profile.uid = session.profile_uid
+          ${whereClause}
+          ORDER BY
+            session.live_started_at DESC NULLS LAST,
+            session.scraped_at DESC,
+            session.id DESC
+          LIMIT $${params.length}
+        `,
+        params
+      );
+      return result.rows;
+    },
+
+    async listRuns({ limit = 20 } = {}) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM competitor_scrape_runs
+          ORDER BY created_at DESC, id DESC
+          LIMIT $1
+        `,
+        [Math.min(Math.max(Number(limit) || 20, 1), 100)]
+      );
+      return result.rows;
+    },
+
+    async createRun({ keyword, mode, limitCount, payload }) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_scrape_runs (
+            keyword, mode, limit_count, payload
+          )
+          VALUES ($1, $2, $3, $4::jsonb)
+          RETURNING *
+        `,
+        [keyword, mode, limitCount, JSON.stringify(payload || {})]
+      );
+      return result.rows[0] || null;
+    },
+
+    async claimNextRun({ executorId = "" } = {}) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_scrape_runs
+          SET
+            status = 'running',
+            executor_id = $1,
+            started_at = COALESCE(started_at, NOW()),
+            updated_at = NOW()
+          WHERE id = (
+            SELECT id
+            FROM competitor_scrape_runs
+            WHERE status = 'pending'
+            ORDER BY created_at, id
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+          )
+          RETURNING *
+        `,
+        [executorId]
+      );
+      return result.rows[0] || null;
+    },
+
+    async updateRunProgress(id, { status, current, total, message }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_scrape_runs
+          SET
+            status = COALESCE($2, status),
+            progress_current = COALESCE($3, progress_current),
+            progress_total = COALESCE($4, progress_total),
+            error_message = COALESCE($5, error_message),
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id, status || null, current ?? null, total ?? null, message || null]
+      );
+      return result.rows[0] || null;
+    },
+
+    async completeRun(id, { summary = {}, payload = {} } = {}) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_scrape_runs
+          SET
+            status = 'completed',
+            result_summary = $2::jsonb,
+            payload = payload || $3::jsonb,
+            finished_at = NOW(),
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id, JSON.stringify(summary), JSON.stringify(payload)]
+      );
+      return result.rows[0] || null;
+    },
+
+    async failRun(id, { status = "failed", message = "" } = {}) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_scrape_runs
+          SET
+            status = $2,
+            error_message = $3,
+            finished_at = CASE WHEN $2 = 'failed' THEN NOW() ELSE finished_at END,
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id, status, message]
+      );
+      return result.rows[0] || null;
+    },
+
+    async upsertProfile(profile) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_profiles (
+            uid, name, avatar, summary, profile_url, source_keyword,
+            overview, raw_payload, last_scraped_at
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, NOW())
+          ON CONFLICT (uid)
+          DO UPDATE SET
+            name = COALESCE(NULLIF(EXCLUDED.name, ''), competitor_profiles.name),
+            avatar = COALESCE(NULLIF(EXCLUDED.avatar, ''), competitor_profiles.avatar),
+            summary = COALESCE(NULLIF(EXCLUDED.summary, ''), competitor_profiles.summary),
+            profile_url = COALESCE(NULLIF(EXCLUDED.profile_url, ''), competitor_profiles.profile_url),
+            source_keyword = COALESCE(NULLIF(EXCLUDED.source_keyword, ''), competitor_profiles.source_keyword),
+            overview = EXCLUDED.overview,
+            raw_payload = EXCLUDED.raw_payload,
+            last_scraped_at = NOW(),
+            updated_at = NOW()
+          RETURNING *
+        `,
+        [
+          profile.uid,
+          profile.name,
+          profile.avatar,
+          profile.summary,
+          profile.profileUrl,
+          profile.sourceKeyword,
+          JSON.stringify(profile.overview || {}),
+          JSON.stringify(profile.rawPayload || {}),
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async upsertSessions(sessions = []) {
+      const rows = [];
+      for (const session of sessions) {
+        const result = await pool.query(
+          `
+            INSERT INTO competitor_live_sessions (
+              profile_uid, live_key, live_started_at, duration_seconds,
+              exposed_viewers, viewers, transaction_users, viewer_peak,
+              average_online_users, products_text, raw_row, scraped_at
+            )
+            VALUES (
+              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, NOW()
+            )
+            ON CONFLICT (profile_uid, live_key)
+            DO UPDATE SET
+              live_started_at = EXCLUDED.live_started_at,
+              duration_seconds = EXCLUDED.duration_seconds,
+              exposed_viewers = EXCLUDED.exposed_viewers,
+              viewers = EXCLUDED.viewers,
+              transaction_users = EXCLUDED.transaction_users,
+              viewer_peak = EXCLUDED.viewer_peak,
+              average_online_users = EXCLUDED.average_online_users,
+              products_text = EXCLUDED.products_text,
+              raw_row = EXCLUDED.raw_row,
+              scraped_at = NOW()
+            RETURNING *
+          `,
+          [
+            session.profileUid,
+            session.liveKey,
+            session.liveStartedAt,
+            session.durationSeconds,
+            session.exposedViewers,
+            session.viewers,
+            session.transactionUsers,
+            session.viewerPeak,
+            session.averageOnlineUsers,
+            session.productsText,
+            JSON.stringify(session.rawRow || {}),
+          ]
+        );
+        if (result.rows[0]) rows.push(result.rows[0]);
+      }
+      return rows;
+    },
+  };
+}
+
+function serializeProfile(row) {
+  if (!row) return null;
+  return {
+    uid: row.uid,
+    name: row.name || "",
+    avatar: row.avatar || "",
+    summary: row.summary || "",
+    profileUrl: row.profile_url || "",
+    sourceKeyword: row.source_keyword || "",
+    overview: row.overview || {},
+    sessionCount: Number(row.session_count || 0),
+    lastScrapedAt: row.last_scraped_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+function serializeSession(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    profileUid: row.profile_uid,
+    profileName: row.profile_name || "",
+    profileAvatar: row.profile_avatar || "",
+    sourceKeyword: row.source_keyword || "",
+    liveStartedAt: row.live_started_at || null,
+    businessDate: dateText(row.live_started_at),
+    durationSeconds:
+      row.duration_seconds === null || row.duration_seconds === undefined
+        ? null
+        : Number(row.duration_seconds),
+    exposedViewers:
+      row.exposed_viewers === null || row.exposed_viewers === undefined
+        ? null
+        : Number(row.exposed_viewers),
+    viewers:
+      row.viewers === null || row.viewers === undefined ? null : Number(row.viewers),
+    transactionUsers:
+      row.transaction_users === null || row.transaction_users === undefined
+        ? null
+        : Number(row.transaction_users),
+    viewerPeak:
+      row.viewer_peak === null || row.viewer_peak === undefined
+        ? null
+        : Number(row.viewer_peak),
+    averageOnlineUsers:
+      row.average_online_users === null || row.average_online_users === undefined
+        ? null
+        : Number(row.average_online_users),
+    productsText: row.products_text || "",
+    rawRow: row.raw_row || {},
+    scrapedAt: row.scraped_at || null,
+  };
+}
+
+function serializeRun(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    keyword: row.keyword || "",
+    mode: row.mode || "search_and_detail",
+    limit: Number(row.limit_count || 1),
+    status: row.status || "pending",
+    executorId: row.executor_id || "",
+    progressCurrent: Number(row.progress_current || 0),
+    progressTotal: Number(row.progress_total || 0),
+    errorMessage: row.error_message || "",
+    resultSummary: row.result_summary || {},
+    payload: row.payload || {},
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+    startedAt: row.started_at || null,
+    finishedAt: row.finished_at || null,
+  };
+}
+
+module.exports = {
+  createCompetitorRepository,
+  serializeProfile,
+  serializeRun,
+  serializeSession,
+};

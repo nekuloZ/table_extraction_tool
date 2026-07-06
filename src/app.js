@@ -12,6 +12,7 @@ function createApp({
   captureRouter,
   captureLabRouter,
   liveComparisonRouter,
+  competitorsRouter,
   healthCheck,
 } = {}) {
   const app = express();
@@ -61,6 +62,9 @@ function createApp({
   if (liveComparisonRouter) {
     app.use("/api/live-comparison", liveComparisonRouter);
   }
+  if (competitorsRouter) {
+    app.use("/api/competitors", competitorsRouter);
+  }
 
   const publicDir = path.resolve(__dirname, "..", "public");
   const dashboardPath = path.resolve(
@@ -88,6 +92,7 @@ function createApp({
     "/qianchuan-materials",
     "/qianchuan-materials/live-room",
     "/qianchuan-materials/material",
+    "/competitors",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {

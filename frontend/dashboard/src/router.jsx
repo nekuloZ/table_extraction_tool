@@ -9,6 +9,7 @@ import {
 import { StreamersView } from "./views/StreamersView";
 import { StreamerDetailView } from "./views/StreamerDetailView";
 import { ComparisonView } from "./views/ComparisonView";
+import { CompetitorsView } from "./views/CompetitorsView";
 
 export const router = createBrowserRouter([
   {
@@ -46,6 +47,10 @@ export const router = createBrowserRouter([
   {
     path: "/qianchuan-materials/material",
     element: <QianchuanMaterialDetailView />,
+  },
+  {
+    path: "/competitors",
+    element: <CompetitorsView />,
   },
   {
     path: "/live-comparison/session/:sheetId",
