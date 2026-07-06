@@ -10,6 +10,7 @@ import {
 } from "../hostDetailModel";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
+import { ANOMALY_CELL_CLASS_NAME } from "../anomalyThresholds";
 
 function useSort(initialKey) {
   const [sort, setSort] = useState({ key: initialKey, direction: "desc" });
@@ -24,13 +25,18 @@ function useSort(initialKey) {
 }
 
 function metricColumn(key, label, kind, options = {}) {
+  const { anomalyKeys = [key], ...restOptions } = options;
   return {
     key,
     label,
     align: "right",
     width: 132,
     format: (value) => formatMetric(value, kind),
-    ...options,
+    getCellClassName: (_value, row) =>
+      anomalyKeys.some((fieldKey) => row?.anomalyFieldKeys?.includes(fieldKey))
+        ? ANOMALY_CELL_CLASS_NAME
+        : "",
+    ...restOptions,
   };
 }
 
@@ -361,9 +367,6 @@ export default function HostDetailView({ data, onOpenSession }) {
             filter === "abnormal"
               ? "这个主播暂时没有异常场次"
               : "这个主播暂时没有直播场次"
-          }
-          getRowClassName={(row) =>
-            row.isAnomaly ? "bg-red-50/35 hover:bg-red-50/60" : ""
           }
           maxHeight="min(68vh, 640px)"
         />

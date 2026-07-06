@@ -386,11 +386,7 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
   ];
 
   const rowClassName = (row) =>
-    row.isAnomaly
-      ? "bg-red-50/35 text-red-800 hover:bg-red-50/60"
-      : row.isDetailRow
-        ? "text-ed-ink-soft"
-        : "";
+    row.isDetailRow ? "text-ed-ink-soft" : "";
 
   return (
     <div className="space-y-4 md:space-y-5">

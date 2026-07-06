@@ -220,11 +220,7 @@ export default function HourlyComparisonView({ data, roomFilter, onOpenSession }
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
           getRowClassName={(row) =>
-            row.isDetailRow
-              ? row.isAnomaly
-                ? "bg-red-50/35 text-ed-ink-soft hover:bg-red-50/60"
-                : "text-ed-ink-soft"
-              : ""
+            row.isDetailRow ? "text-ed-ink-soft" : ""
           }
           maxHeight="min(52vh, 420px)"
         />

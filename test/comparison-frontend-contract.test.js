@@ -122,6 +122,8 @@ test("数据对比异常阈值基于历史分布标记高退款率", async () =>
   );
 
   assert.equal(thresholds.DATA_COMPARISON_ANOMALY_THRESHOLDS.refundRateHigh, 20);
+  assert.match(thresholds.ANOMALY_CELL_CLASS_NAME, /text-red-700/);
+  assert.doesNotMatch(thresholds.ANOMALY_CELL_CLASS_NAME, /bg-red/);
 
   const normalRow = anomalyRules.enrichAnomalyFields({
     gmv: 1000,
@@ -271,6 +273,7 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanViewSource, /QianchuanAccountSummary/);
   assert.match(qianchuanViewSource, /getCellClassName/);
   assert.match(qianchuanViewSource, /anomalyFieldKeys/);
+  assert.doesNotMatch(qianchuanViewSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
   assert.match(qianchuanModelSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
   assert.match(qianchuanModelSource, /label:\s*"投放成交"/);
   assert.match(qianchuanModelSource, /label:\s*"订单售后"/);
@@ -564,6 +567,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /getCellClassName/);
   assert.match(hostSource, /anomalyFieldKeys/);
   assert.match(hostSource, /异常/);
+  assert.doesNotMatch(hostSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
   assert.doesNotMatch(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
   assert.doesNotMatch(hostSource, /onSelectHost/);
@@ -581,6 +585,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hourlySource, /anomalyFieldKeys/);
   assert.match(hourlySource, /anomalyKeys: \["gmv"\]/);
   assert.match(hourlySource, /anomalyKeys: \["qianchuanSpend", "spend"\]/);
+  assert.doesNotMatch(hourlySource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
   assert.doesNotMatch(hourlySource, /defaultHidden/);
 
   assert.match(appSource, /loadSessionDetailData/);
@@ -610,6 +615,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(streamerDetailSource, /\/live-comparison\/session\/\$\{sheetId\}/);
   assert.match(hostDetailSource, /DataTable/);
   assert.match(hostDetailSource, /tableId="host-detail-sessions"/);
+  assert.match(hostDetailSource, /ANOMALY_CELL_CLASS_NAME/);
+  assert.match(hostDetailSource, /getCellClassName/);
+  assert.match(hostDetailSource, /anomalyFieldKeys/);
+  assert.doesNotMatch(hostDetailSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
   assert.match(hostDetailSource, /有效汇总/);
   assert.match(hostDetailSource, /按当前异常规则排除后汇总/);
   assert.match(hostDetailSource, /buildHostActivitySummary/);
