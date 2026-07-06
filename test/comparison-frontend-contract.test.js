@@ -232,8 +232,9 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanModelSource, /qianchuanMetricField/);
   assert.match(
     qianchuanModelSource,
-    /grossAmount:\s*\[\s*"liveRevenue",\s*"gmv",\s*"totalPaidAmount",\s*"qianchuanGmv"/
+    /grossAmount:\s*\["qianchuanGmv",\s*"qianchuanTotalPaidAmount"\]/
   );
+  assert.doesNotMatch(qianchuanModelSource, /grossAmount:\s*\[\s*"liveRevenue"/);
   assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_TABLE_FIELDS/);
   assert.match(qianchuanViewSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
   assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
@@ -270,20 +271,35 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   );
 
   const row = model.normalizeQianchuanComparisonRow({
-    liveRevenue: 1000,
     qianchuanGmv: 2000,
     qianchuanTotalPaidAmount: 2200,
     qianchuanSpend: 100,
     qianchuanNetRevenue: 780,
     qianchuanTotalDealOrders: 5,
     qianchuanNetDealOrders: 3,
+    qianchuanExposureCount: 500,
+    qianchuanViewers: 50,
+    qianchuanProductExposure: 100,
+    qianchuanProductClicks: 10,
+    qianchuanNewFans: 5,
+    qianchuanShares: 1,
+    qianchuanRefundAmount1h: 20,
+    qianchuanLiveRefundAmount: 30,
   });
-  assert.equal(row.qianchuanGrossAmount, 1000);
+  assert.equal(row.qianchuanGrossAmount, 2000);
   assert.equal(row.qianchuanNetAmount, 780);
-  assert.equal(row.qianchuanPaymentRoi, 10);
+  assert.equal(row.qianchuanPaymentRoi, 20);
   assert.equal(row.qianchuanNetRevenueRoi, 7.8);
-  assert.equal(row.qianchuanAverageOrderValue, 200);
+  assert.equal(row.qianchuanAverageOrderValue, 400);
   assert.equal(row.qianchuanNetAverageOrderValue, 260);
+  assert.equal(row.qianchuanExposureViewRate, 10);
+  assert.equal(row.qianchuanViewConversionRate, 10);
+  assert.equal(row.qianchuanProductClickRate, 10);
+  assert.equal(row.qianchuanFanConversionRate, 10);
+  assert.equal(row.qianchuanShareRate, 2);
+  assert.equal(row.qianchuanRefundRate1h, 1);
+  assert.equal(row.qianchuanLiveRefundRate, 1.5);
+  assert.equal(row.qianchuanGpm, 40000);
   assert.equal(row.isAnomaly, false);
 
   const fallbackRow = model.normalizeQianchuanComparisonRow({
@@ -307,18 +323,33 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
       qianchuanViewers: 100,
       qianchuanProductExposure: 200,
       qianchuanProductClicks: 20,
+      qianchuanRefundAmount1h: 0,
+      qianchuanLiveRefundAmount: 0,
     },
   ]);
   assert.equal(summary.spend, 150);
-  assert.equal(summary.grossAmount, 1500);
+  assert.equal(summary.grossAmount, 2500);
   assert.equal(summary.netAmount, 1180);
-  assert.equal(summary.paymentRoi, 10);
+  assert.equal(Math.round(summary.paymentRoi * 100) / 100, 16.67);
   assert.equal(summary.exposureViewRate, 10);
-  assert.equal(summary.viewConversionRate, 10);
-  assert.equal(summary.gpm, 15000);
+  assert.equal(Math.round(summary.viewConversionRate * 100) / 100, 6.67);
+  assert.equal(Math.round(summary.gpm * 100) / 100, 16666.67);
   assert.equal(summary.productClickRate, 10);
-  assert.equal(summary.refundRate1h, null);
-  assert.equal(summary.liveRefundRate, null);
+  assert.equal(summary.refundRate1h, 0.8);
+  assert.equal(summary.liveRefundRate, 1.2);
+
+  const partialTrafficSummary = model.buildQianchuanComparisonSummary([
+    {
+      qianchuanGrossAmount: 1000,
+      qianchuanViewers: 100,
+    },
+    {
+      qianchuanGrossAmount: 500,
+      qianchuanViewers: 50,
+      qianchuanExposureCount: 1000,
+    },
+  ]);
+  assert.equal(partialTrafficSummary.exposureViewRate, null);
 
   const accountSummaries = model.buildQianchuanAccountSummaries([
     { ...row, accountName: "大号" },
@@ -332,7 +363,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
 
   const anomalyRow = model.normalizeQianchuanComparisonRow({
     qianchuanSpend: 100,
-    liveRevenue: 0,
+    qianchuanGmv: 0,
     qianchuanNetRevenue: -1,
   });
   assert.equal(anomalyRow.isAnomaly, true);

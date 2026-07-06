@@ -140,8 +140,8 @@ export function SnapshotSelector({
   };
 
   return (
-    <section className="rounded-lg border border-ed-border bg-white p-3">
-      <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+    <section className="rounded-lg border border-ed-border bg-white p-2">
+      <div className="flex flex-col gap-1.5 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0 flex items-center gap-2">
           <h3 className="text-sm font-bold text-ed-ink shrink-0">{title}</h3>
           {selectedSnapshot?.ocrStatus && (
@@ -164,9 +164,9 @@ export function SnapshotSelector({
         </label>
       </div>
 
-      <div className="mt-2 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+      <div className="mt-1.5 grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
         <select
-          className="h-9 rounded-md border border-ed-border bg-white px-3 text-sm text-ed-ink disabled:bg-gray-50"
+          className="h-8 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink disabled:bg-gray-50"
           value={currentSnapshotId || ""}
           onChange={handleSelect}
           disabled={loading || saving || !snapshots.length}
@@ -192,7 +192,7 @@ export function SnapshotSelector({
           icon={Eye}
           onClick={onImageOpen}
           disabled={!currentSnapshotId}
-          className="h-9"
+          className="h-8"
         >
           查看当前图
         </Button>
@@ -203,7 +203,7 @@ export function SnapshotSelector({
           loading={ocrRunning}
           disabled={!canRunOcr(selectedSnapshot) || saving}
           onClick={handleOcr}
-          className="h-9"
+          className="h-8"
         >
           识别这张截图
         </Button>

@@ -25,8 +25,8 @@ function sheet(overrides = {}, metricValues = {}) {
   };
 }
 
-test("千川支付 ROI 和 GPM 只使用直播成交金额，不 fallback 到 qianchuanGmv", () => {
-  const withoutLiveGmv = deriveQianchuanMetrics(
+test("千川支付 ROI 和 GPM 使用千川成交字段", () => {
+  const withQianchuanGmv = deriveQianchuanMetrics(
     metrics({
       qianchuanGmv: 11000,
       qianchuanSpend: 1000,
@@ -34,23 +34,22 @@ test("千川支付 ROI 和 GPM 只使用直播成交金额，不 fallback 到 qi
     })
   );
 
-  assert.equal(withoutLiveGmv.qianchuanPaymentRoi, undefined);
-  assert.equal(withoutLiveGmv.qianchuanGpm, undefined);
+  assert.equal(withQianchuanGmv.qianchuanPaymentRoi.value, 11);
+  assert.equal(withQianchuanGmv.qianchuanGpm.value, 5500);
 
-  const withLiveGmv = deriveQianchuanMetrics(
+  const withTotalPaid = deriveQianchuanMetrics(
     metrics({
-      liveRevenue: 10000,
-      qianchuanGmv: 11000,
       qianchuanSpend: 1000,
+      qianchuanTotalPaidAmount: 10000,
       qianchuanViewers: 2000,
     })
   );
 
-  assert.equal(withLiveGmv.qianchuanPaymentRoi.value, 10);
-  assert.equal(withLiveGmv.qianchuanGpm.value, 5000);
+  assert.equal(withTotalPaid.qianchuanPaymentRoi.value, 10);
+  assert.equal(withTotalPaid.qianchuanGpm.value, 5000);
 });
 
-test("千川净成交金额显式为 0 时不 fallback 到直播净成交", () => {
+test("千川净成交金额显式为 0 时不 fallback 到非千川净成交", () => {
   const derived = deriveQianchuanMetrics(
     metrics({
       qianchuanSpend: 1000,
@@ -64,12 +63,12 @@ test("千川净成交金额显式为 0 时不 fallback 到直播净成交", () =
   assert.equal(derived.qianchuanNetOrderAverageValue.value, 0);
 });
 
-test("千川分组按单场回退净成交金额并聚合", () => {
+test("千川分组只聚合千川净成交金额", () => {
   const aggregate = aggregateQianchuanGroup([
     sheet(
       { id: 1 },
       {
-        liveRevenue: 5674,
+        qianchuanGmv: 5674,
         qianchuanSpend: 1834.58,
         netRevenue: 5501,
         qianchuanNetRevenue: 5303,
@@ -78,28 +77,29 @@ test("千川分组按单场回退净成交金额并聚合", () => {
     sheet(
       { id: 2 },
       {
-        liveRevenue: 7307,
+        qianchuanGmv: 7307,
         qianchuanSpend: 1831.23,
         netRevenue: 6846,
       }
     ),
   ]);
 
-  assert.equal(aggregate.metrics.liveRevenue.value, 12981);
+  assert.equal(aggregate.metrics.liveRevenue, undefined);
+  assert.equal(aggregate.metrics.qianchuanGmv.value, 12981);
   assert.equal(aggregate.metrics.qianchuanSpend.value, 3665.81);
-  assert.equal(aggregate.metrics.qianchuanNetRevenue.value, 12149);
+  assert.equal(aggregate.metrics.qianchuanNetRevenue.value, 5303);
   assert.equal(
     Math.round(aggregate.metrics.qianchuanNetRevenueRoi.value * 100) / 100,
-    3.31
+    1.45
   );
 });
 
-test("千川日报趋势使用与分组一致的净成交单场 fallback", () => {
+test("千川日报趋势使用千川成交和千川净成交", () => {
   const [trend] = buildQianchuanDailyTrends([
     sheet(
       { id: 1 },
       {
-        liveRevenue: 5674,
+        qianchuanGmv: 5674,
         qianchuanSpend: 1834.58,
         netRevenue: 5501,
         qianchuanNetRevenue: 5303,
@@ -108,7 +108,7 @@ test("千川日报趋势使用与分组一致的净成交单场 fallback", () =>
     sheet(
       { id: 2 },
       {
-        liveRevenue: 7307,
+        qianchuanGmv: 7307,
         qianchuanSpend: 1831.23,
         netRevenue: 6846,
       }
@@ -116,16 +116,16 @@ test("千川日报趋势使用与分组一致的净成交单场 fallback", () =>
   ]);
 
   assert.equal(trend.date, "2026-06-24");
-  assert.equal(trend.liveRevenue, 12981);
-  assert.equal(trend.qianchuanNetRevenue, 12149);
-  assert.equal(trend.qianchuanNetRevenueRoi, 3.31);
+  assert.equal(trend.qianchuanGmv, 12981);
+  assert.equal(trend.qianchuanNetRevenue, 5303);
+  assert.equal(trend.qianchuanNetRevenueRoi, 1.45);
 });
 
-test("千川 summary 不把显式 0 净成交当缺失，也不使用 qianchuanGmv 补 GMV", () => {
+test("千川 summary 不把显式 0 净成交当缺失，并使用千川成交", () => {
   const zeroNetSummary = buildQianchuanSummary([
     {
       metrics: metrics({
-        liveRevenue: 10000,
+        qianchuanGmv: 10000,
         qianchuanSpend: 1000,
         qianchuanNetRevenue: 0,
         netRevenue: 5000,
@@ -136,15 +136,14 @@ test("千川 summary 不把显式 0 净成交当缺失，也不使用 qianchuanG
   assert.equal(zeroNetSummary.qianchuanPaymentRoi, 10);
   assert.equal(zeroNetSummary.qianchuanNetRevenueRoi, 0);
 
-  const missingLiveGmvSummary = buildQianchuanSummary([
+  const totalPaidSummary = buildQianchuanSummary([
     {
       metrics: metrics({
-        qianchuanGmv: 11000,
+        qianchuanTotalPaidAmount: 11000,
         qianchuanSpend: 1000,
       }),
     },
   ]);
 
-  assert.equal(missingLiveGmvSummary.qianchuanPaymentRoi, undefined);
-  assert.equal(missingLiveGmvSummary.qianchuanGpm, undefined);
+  assert.equal(totalPaidSummary.qianchuanPaymentRoi, 11);
 });

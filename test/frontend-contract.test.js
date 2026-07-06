@@ -33,6 +33,16 @@ const sheetDetailFile = path.join(
   "components",
   "SheetDetail.jsx"
 );
+const qianchuanSheetDetailFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "components",
+  "SheetDetail.jsx"
+);
 const sheetDetailModelFile = path.join(
   __dirname,
   "..",
@@ -117,10 +127,32 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
   const uploadZone = readComponent(uploadZoneFile);
   assert.match(uploadZone, /选择文件/);
   assert.match(uploadZone, /粘贴截图/);
+  assert.match(uploadZone, /读取截图夹/);
+  assert.match(uploadZone, /webkitdirectory/);
+  assert.match(uploadZone, /scopedLocalScreenshots/);
+  assert.match(uploadZone, /roomName/);
+  assert.match(uploadZone, /accountName/);
   assert.match(uploadZone, /Ctrl\+V/);
   assert.match(uploadZone, /image\/png/);
   assert.doesNotMatch(view, /historyList/);
   assert.doesNotMatch(view, /上传时间线/);
+});
+
+test("直播和千川数据单统一使用紧凑截图工具条与截图池", () => {
+  const liveDetail = readComponent(sheetDetailFile);
+  const qianchuanDetail = readComponent(qianchuanSheetDetailFile);
+
+  for (const detail of [liveDetail, qianchuanDetail]) {
+    assert.match(detail, /截图工具/);
+    assert.match(detail, /UploadZone/);
+    assert.match(detail, /SnapshotSelector/);
+    assert.match(detail, /当前采用截图/);
+    assert.match(detail, /读取本地截图夹/);
+    assert.match(detail, /2xl:grid-cols-\[minmax\(0,0\.92fr\)_minmax\(420px,1\.08fr\)\]/);
+  }
+
+  assert.match(liveDetail, /compass_live_dashboard/);
+  assert.match(qianchuanDetail, /qianchuan_dashboard/);
 });
 
 test("数据单详情支持指标校正、确认、未开播和实际信息调整", () => {

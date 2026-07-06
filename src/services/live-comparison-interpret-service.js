@@ -455,7 +455,7 @@ function createLiveComparisonInterpretService({
           metricSource: "final_metrics",
           metricSourceNote:
             isQianchuan
-              ? "千川数据源：只展示已匹配 completed 千川数据单的场次；成交口径可使用直播扣减后的上下文"
+              ? "千川数据源：只展示 completed 千川数据单；指标只来自千川数据单 final_metrics"
               : "直播数据源：只使用 completed 直播数据单的 final_metrics；不要求存在千川数据单",
           requireQianchuanData,
           groupCount: groups.length,
@@ -475,6 +475,8 @@ function createLiveComparisonInterpretService({
         rawSheets: options.includeRawSheets
           ? filteredSheets.map((sheet) => ({
               id: Number(sheet.id),
+              qianchuanSheetId: sheet.qianchuanSheetId ?? null,
+              liveDataSheetId: sheet.liveDataSheetId ?? null,
               businessDate: normalizeSheetDate(getField(sheet, "business_date", "businessDate")),
               roomName: String(getField(sheet, "room_name", "roomName") || ""),
               hostName: String(getField(sheet, "host_name", "hostName") || ""),

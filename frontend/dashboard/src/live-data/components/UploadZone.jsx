@@ -149,7 +149,7 @@ export function UploadZone({
   })();
 
   return (
-    <div className="bg-white rounded-lg border border-ed-border p-3">
+    <div className="rounded-lg border border-ed-border bg-white p-2">
       <div
         ref={dropRef}
         role="button"
@@ -175,7 +175,7 @@ export function UploadZone({
           setIsDragging(false);
           handleFile(e.dataTransfer.files[0]);
         }}
-        className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition-colors cursor-pointer ${
+        className={`flex flex-col lg:flex-row lg:items-center justify-between gap-2 rounded-md border border-dashed px-2.5 py-2 transition-colors cursor-pointer ${
           isDragging
             ? "border-ed-primary bg-ed-primary/5"
             : "border-ed-border bg-ed-surface-soft"
@@ -204,15 +204,15 @@ export function UploadZone({
             e.target.value = "";
           }}
         />
-        <div className="flex items-center gap-3">
-          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white border border-ed-border text-ed-primary">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ed-border bg-white text-ed-primary">
             <Upload className="w-4 h-4" />
           </span>
-          <div>
-            <strong className="block text-sm text-ed-ink">
+          <div className="min-w-0">
+            <strong className="block truncate text-sm text-ed-ink">
               {hasSnapshot ? "新增截图并设为当前" : "上传这场截图"}
             </strong>
-            <span className="text-xs text-ed-muted">
+            <span className="block truncate text-xs text-ed-muted">
               {hasSnapshot
                 ? "旧截图、OCR 和修正会保留"
                 : "支持 PNG、JPEG，最低 600 × 400"}
@@ -227,7 +227,7 @@ export function UploadZone({
               handlePaste();
             }}
             disabled={uploading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-ed-border bg-white text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
           >
             <ClipboardPaste className="w-4 h-4" />
             粘贴截图 <kbd className="hidden sm:inline text-xs">Ctrl+V</kbd>
@@ -239,7 +239,7 @@ export function UploadZone({
               folderRef.current?.click();
             }}
             disabled={uploading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-ed-border bg-white text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
           >
             <FolderOpen className="w-4 h-4" />
             读取截图夹
@@ -251,7 +251,7 @@ export function UploadZone({
               fileRef.current?.click();
             }}
             disabled={uploading}
-            className="inline-flex items-center px-3 py-1.5 rounded-md bg-ed-primary text-white text-sm font-medium hover:bg-ed-primary/90 disabled:opacity-50"
+            className="inline-flex h-8 items-center rounded-md bg-ed-primary px-3 text-sm font-medium text-white hover:bg-ed-primary/90 disabled:opacity-50"
           >
             选择文件
           </button>
@@ -259,7 +259,7 @@ export function UploadZone({
       </div>
 
       {localCandidates.length > 0 && (
-        <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-md bg-ed-surface-soft px-2.5 py-2">
+        <div className="mt-1.5 flex flex-col gap-2 rounded-md bg-ed-surface-soft px-2.5 py-2 sm:flex-row sm:items-center">
           <span className="text-xs font-medium text-ed-ink">
             本地截图夹 · {localCandidates.length} 张匹配
           </span>
@@ -286,7 +286,7 @@ export function UploadZone({
         </div>
       )}
 
-      <div className="mt-2 flex items-center gap-2 text-xs">
+      <div className="mt-1.5 flex items-center gap-2 text-xs">
         <span
           className={`w-2 h-2 rounded-full ${
             status.mode === "error"

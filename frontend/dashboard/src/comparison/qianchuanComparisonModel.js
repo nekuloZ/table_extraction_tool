@@ -6,19 +6,8 @@ export const QIANCHUAN_ACCOUNT_ORDER = ["大号", "小号"];
 const REFUND_RATE_WARNING_THRESHOLD = 30;
 
 export const QIANCHUAN_AMOUNT_SOURCE_PRIORITY = {
-  // 千川对比页沿用 qianchuanOperator 聚合口径：成交额优先使用扣减后的直播成交。
-  grossAmount: [
-    "liveRevenue",
-    "gmv",
-    "totalPaidAmount",
-    "qianchuanGmv",
-    "qianchuanTotalPaidAmount",
-  ],
-  netAmount: [
-    "qianchuanNetRevenue",
-    "qianchuanNetPaidAmount",
-    "netRevenue",
-  ],
+  grossAmount: ["qianchuanGmv", "qianchuanTotalPaidAmount"],
+  netAmount: ["qianchuanNetRevenue", "qianchuanNetPaidAmount"],
 };
 
 function qianchuanMetricField(key, overrides = {}) {
@@ -185,6 +174,22 @@ function safeSum(rows, key) {
   return hasValue ? value : null;
 }
 
+function sumPairRatio(rows, numeratorKey, denominatorKey) {
+  if (!rows.length) return null;
+  let numerator = 0;
+  let denominator = 0;
+
+  for (const row of rows) {
+    const n = numericValue(row[numeratorKey]);
+    const d = numericValue(row[denominatorKey]);
+    if (!Number.isFinite(n) || !Number.isFinite(d)) return null;
+    numerator += n;
+    denominator += d;
+  }
+
+  return percentRatio(numerator, denominator);
+}
+
 function divide(numerator, denominator) {
   if (
     !Number.isFinite(numerator) ||
@@ -227,6 +232,16 @@ export function normalizeQianchuanComparisonRow(row) {
     row.qianchuanNetAverageOrderValue,
     divide(qianchuanNetAmount, firstNumber(row.qianchuanNetDealOrders))
   );
+  const qianchuanViewers = firstNumber(row.qianchuanViewers);
+  const qianchuanExposureCount = firstNumber(row.qianchuanExposureCount);
+  const qianchuanTotalDealOrders = firstNumber(row.qianchuanTotalDealOrders);
+  const qianchuanProductExposure = firstNumber(row.qianchuanProductExposure);
+  const qianchuanProductClicks = firstNumber(row.qianchuanProductClicks);
+  const qianchuanNewFans = firstNumber(row.qianchuanNewFans);
+  const qianchuanShares = firstNumber(row.qianchuanShares);
+  const qianchuanRefundAmount1h = firstNumber(row.qianchuanRefundAmount1h);
+  const qianchuanLiveRefundAmount = firstNumber(row.qianchuanLiveRefundAmount);
+  const grossPerQianchuanViewer = divide(qianchuanGrossAmount, qianchuanViewers);
   const durationHours = firstNumber(row.durationHours);
 
   return enrichQianchuanAnomalyFields({
@@ -237,6 +252,38 @@ export function normalizeQianchuanComparisonRow(row) {
     qianchuanNetRevenueRoi,
     qianchuanAverageOrderValue,
     qianchuanNetAverageOrderValue,
+    qianchuanGpm: firstNumber(
+      row.qianchuanGpm,
+      grossPerQianchuanViewer === null ? null : grossPerQianchuanViewer * 1000
+    ),
+    qianchuanRefundRate1h: firstNumber(
+      row.qianchuanRefundRate1h,
+      percentRatio(qianchuanRefundAmount1h, qianchuanGrossAmount)
+    ),
+    qianchuanLiveRefundRate: firstNumber(
+      row.qianchuanLiveRefundRate,
+      percentRatio(qianchuanLiveRefundAmount, qianchuanGrossAmount)
+    ),
+    qianchuanExposureViewRate: firstNumber(
+      row.qianchuanExposureViewRate,
+      percentRatio(qianchuanViewers, qianchuanExposureCount)
+    ),
+    qianchuanViewConversionRate: firstNumber(
+      row.qianchuanViewConversionRate,
+      percentRatio(qianchuanTotalDealOrders, qianchuanViewers)
+    ),
+    qianchuanProductClickRate: firstNumber(
+      row.qianchuanProductClickRate,
+      percentRatio(qianchuanProductClicks, qianchuanProductExposure)
+    ),
+    qianchuanFanConversionRate: firstNumber(
+      row.qianchuanFanConversionRate,
+      percentRatio(qianchuanNewFans, qianchuanViewers)
+    ),
+    qianchuanShareRate: firstNumber(
+      row.qianchuanShareRate,
+      percentRatio(qianchuanShares, qianchuanViewers)
+    ),
     qianchuanHourlySpend: divide(spend, durationHours),
     qianchuanHourlyGrossAmount: divide(qianchuanGrossAmount, durationHours),
     qianchuanHourlyNetAmount: divide(qianchuanNetAmount, durationHours),
@@ -285,11 +332,31 @@ export function buildQianchuanComparisonSummary(rows) {
     gpm: grossPerViewer === null ? null : grossPerViewer * 1000,
     averageOrderValue: divide(grossAmount, totalOrders),
     netAverageOrderValue: divide(netAmount, netOrders),
-    exposureViewRate: percentRatio(viewers, exposure),
-    viewConversionRate: percentRatio(totalOrders, viewers),
-    productClickRate: percentRatio(productClicks, productExposure),
-    refundRate1h: percentRatio(refundAmount1h, grossAmount),
-    liveRefundRate: percentRatio(liveRefundAmount, grossAmount),
+    exposureViewRate: sumPairRatio(
+      rows,
+      "qianchuanViewers",
+      "qianchuanExposureCount"
+    ),
+    viewConversionRate: sumPairRatio(
+      rows,
+      "qianchuanTotalDealOrders",
+      "qianchuanViewers"
+    ),
+    productClickRate: sumPairRatio(
+      rows,
+      "qianchuanProductClicks",
+      "qianchuanProductExposure"
+    ),
+    refundRate1h: sumPairRatio(
+      rows,
+      "qianchuanRefundAmount1h",
+      "qianchuanGrossAmount"
+    ),
+    liveRefundRate: sumPairRatio(
+      rows,
+      "qianchuanLiveRefundAmount",
+      "qianchuanGrossAmount"
+    ),
   };
 }
 

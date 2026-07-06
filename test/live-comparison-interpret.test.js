@@ -547,7 +547,7 @@ test("TEMPLATE_CONFIG 包含五种模板", () => {
   assert.equal(TEMPLATE_CONFIG.hostRace.showTotalCard, false);
 });
 
-test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", async () => {
+test("qianchuanOperator 模板只用千川数据单指标并按主播聚合", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [
       sheet({
@@ -555,14 +555,14 @@ test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", as
         host_name: "刘洋",
         schedule_entry_id: 101,
         status: "completed",
-        final_metrics: metrics({ liveRevenue: 10000 }),
+        final_metrics: metrics({ liveRevenue: 999999 }),
       }),
       sheet({
         id: 2,
         host_name: "张三",
         schedule_entry_id: 102,
         status: "completed",
-        final_metrics: metrics({ liveRevenue: 5000 }),
+        final_metrics: metrics({ liveRevenue: 999999 }),
       }),
     ],
   };
@@ -576,9 +576,11 @@ test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", as
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 2000,
+          qianchuanGmv: 10000,
           qianchuanNetRevenue: 8000,
           qianchuanRefundAmount1h: 500,
           qianchuanViewers: 2000,
+          qianchuanTotalDealOrders: 100,
         }),
       }),
       sheet({
@@ -589,9 +591,11 @@ test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", as
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 1000,
+          qianchuanGmv: 5000,
           qianchuanNetRevenue: 3500,
           qianchuanRefundAmount1h: 200,
           qianchuanViewers: 1000,
+          qianchuanTotalDealOrders: 50,
         }),
       }),
     ],
@@ -611,14 +615,16 @@ test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", as
   assert.equal(result.groups.length, 2);
 
   const liu = result.groups.find((g) => g.label === "刘洋");
-  assert.equal(liu.metrics.liveRevenue.value, 10000);
+  assert.equal(liu.metrics.liveRevenue, undefined);
   assert.equal(liu.metrics.qianchuanSpend.value, 2000);
   assert.equal(liu.metrics.qianchuanPaymentRoi.value, 5);
   assert.equal(liu.metrics.qianchuanNetRevenueRoi.value, 4);
   assert.equal(liu.metrics.qianchuanGpm.value, 5000);
   assert.equal(liu.metrics.qianchuanRefundRate1h.value, 5);
+  assert.equal(liu.metrics.qianchuanViewConversionRate.value, 5);
 
-  assert.equal(result.summary.liveRevenue, 15000);
+  assert.equal(result.summary.liveRevenue, undefined);
+  assert.equal(result.summary.qianchuanGmv, 15000);
   assert.equal(result.summary.qianchuanSpend, 3000);
   assert.equal(result.summary.qianchuanPaymentRoi, 5);
 
@@ -648,6 +654,47 @@ test("qianchuanOperator 千川未完成时不展示直播数据兜底", async ()
         live_data_sheet_id: 1,
         status: "needs_review",
         final_metrics: metrics({ qianchuanSpend: 2000 }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+  });
+
+  assert.equal(result.groups.length, 0);
+  assert.equal(result.metadata.totalSheets, 0);
+  assert.equal(result.summary, null);
+});
+
+test("qianchuanOperator 只从千川 final_metrics 取指标", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 10000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 11,
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        live_data_sheet_id: 1,
+        status: "completed",
+        normalized_metrics: metrics({ qianchuanSpend: 2000 }),
+        final_metrics: {},
       }),
     ],
   };
@@ -699,6 +746,7 @@ test("qianchuanOperator 可要求只展示已匹配千川数据单的场次", as
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 1000,
+          qianchuanGmv: 5000,
           qianchuanNetRevenue: 3500,
         }),
       }),
@@ -723,6 +771,9 @@ test("qianchuanOperator 可要求只展示已匹配千川数据单的场次", as
   assert.equal(result.groups[0].metrics.qianchuanSpend.value, 1000);
   assert.equal(result.rawSheets.length, 1);
   assert.equal(result.rawSheets[0].roomName, "水泵直播间");
+  assert.equal(result.rawSheets[0].liveDataSheetId, 2);
+  assert.equal(result.rawSheets[0].metrics.liveRevenue, undefined);
+  assert.equal(result.rawSheets[0].metrics.qianchuanSpend.value, 1000);
 });
 
 test("qianchuanOperator 默认只展示已匹配千川数据单的场次", async () => {
@@ -760,6 +811,7 @@ test("qianchuanOperator 默认只展示已匹配千川数据单的场次", async
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 1000,
+          qianchuanGmv: 5000,
           qianchuanNetRevenue: 3500,
         }),
       }),
@@ -784,6 +836,7 @@ test("qianchuanOperator 默认只展示已匹配千川数据单的场次", async
   assert.equal(result.groups[0].metrics.qianchuanSpend.value, 1000);
   assert.equal(result.rawSheets.length, 1);
   assert.equal(result.rawSheets[0].roomName, "水泵直播间");
+  assert.equal(result.rawSheets[0].metrics.liveRevenue, undefined);
 });
 
 test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => {
@@ -808,6 +861,7 @@ test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => 
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 2000,
+          qianchuanGmv: 10000,
           qianchuanNetRevenue: 8000,
           qianchuanRefundAmount1h: 500,
           qianchuanViewers: 2000,
@@ -832,7 +886,7 @@ test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => 
   assert.equal(result.groups[0].metrics.qianchuanSpend.value, 2000);
 });
 
-test("qianchuanOperator 派生直播模块效率指标", async () => {
+test("qianchuanOperator 只派生千川字段效率指标", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [
       sheet({
@@ -862,7 +916,7 @@ test("qianchuanOperator 派生直播模块效率指标", async () => {
           qianchuanNetRevenue: 8000,
           qianchuanRefundAmount1h: 500,
           qianchuanViewers: 2000,
-          qianchuanGmv: 11000,
+          qianchuanGmv: 10000,
           qianchuanTotalDealOrders: 150,
           qianchuanNetDealOrders: 120,
           qianchuanProductExposure: 3000,
@@ -885,19 +939,19 @@ test("qianchuanOperator 派生直播模块效率指标", async () => {
   });
 
   const g = result.groups[0];
-  assert.equal(g.metrics.exposureEntryRate.value, 10);
-  assert.equal(g.metrics.viewConversionRate.value, 2);
-  assert.equal(g.metrics.gmvAverageOrderValue.value, 100);
-  // GMV 口径统一为直播数据（liveRevenue），不再 fallback 到 qianchuanGmv
+  assert.equal(g.metrics.exposureEntryRate, undefined);
+  assert.equal(g.metrics.viewConversionRate, undefined);
+  assert.equal(g.metrics.gmvAverageOrderValue, undefined);
   assert.equal(g.metrics.qianchuanPaymentRoi.value, 5);
   assert.equal(g.metrics.qianchuanGpm.value, 5000);
+  assert.equal(g.metrics.qianchuanViewConversionRate.value, 7.5);
   assert.equal(g.metrics.qianchuanProductClickRate.value, 10);
   assert.equal(g.metrics.qianchuanFanConversionRate.value, 5);
   assert.equal(g.metrics.qianchuanShareRate.value, 2.5);
   assert.equal(g.metrics.qianchuanNetOrderAverageValue.value, 66.67);
 });
 
-test("qianchuanOperator 有千川单但净成交字段缺失时回退到直播净成交", async () => {
+test("qianchuanOperator 有千川单但净成交字段缺失时不回退直播净成交", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [
       sheet({
@@ -936,6 +990,7 @@ test("qianchuanOperator 有千川单但净成交字段缺失时回退到直播�
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 1834.58,
+          qianchuanGmv: 5674,
           qianchuanNetRevenue: 5303,
         }),
       }),
@@ -947,6 +1002,7 @@ test("qianchuanOperator 有千川单但净成交字段缺失时回退到直播�
         status: "completed",
         final_metrics: metrics({
           qianchuanSpend: 1831.23,
+          qianchuanGmv: 7307,
         }),
       }),
     ],
@@ -964,6 +1020,7 @@ test("qianchuanOperator 有千川单但净成交字段缺失时回退到直播�
 
   const g = result.groups[0];
   assert.equal(g.metrics.qianchuanSpend.value, 3665.81);
-  assert.equal(g.metrics.qianchuanNetRevenue.value, 12149);
-  assert.equal(g.metrics.qianchuanNetRevenueRoi.value, 3.31);
+  assert.equal(g.metrics.qianchuanNetRevenue.value, 5303);
+  assert.equal(g.metrics.qianchuanNetRevenueRoi.value, 1.45);
+  assert.equal(g.metrics.netRevenue, undefined);
 });

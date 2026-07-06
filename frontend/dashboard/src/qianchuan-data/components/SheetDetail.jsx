@@ -147,24 +147,24 @@ export function SheetDetail({
 
       <div className="flex-1 overflow-auto p-4 md:p-6 space-y-5 md:space-y-6 min-h-0">
         <section>
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex items-center gap-2 mb-2">
             <span className="flex items-center justify-center w-6 h-6 rounded bg-ed-primary text-white text-xs font-bold">
               01
             </span>
             <div>
-              <h3 className="text-base font-bold text-ed-ink">上传千川截图</h3>
+              <h3 className="text-base font-bold text-ed-ink">截图工具</h3>
               <p className="text-xs text-ed-muted">
-                上传会新增一张截图并设为当前，历史截图和 OCR 缓存会保留。
+                上传、读取本地截图夹、切换当前采用截图；历史截图和 OCR 缓存都会保留。
               </p>
             </div>
           </div>
-          <UploadZone
-            sheet={sheet}
-            uploading={uploading}
-            onUpload={handleUpload}
-            localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
-          />
-          <div className="mt-3">
+          <div className="grid grid-cols-1 gap-2 2xl:grid-cols-[minmax(0,0.92fr)_minmax(420px,1.08fr)]">
+            <UploadZone
+              sheet={sheet}
+              uploading={uploading}
+              onUpload={handleUpload}
+              localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
+            />
             <SnapshotSelector
               sheet={sheet}
               apiBase="/api/qianchuan-data-sheets"

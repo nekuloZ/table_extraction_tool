@@ -208,6 +208,8 @@ export function adaptInterpretGroup(group) {
 export function adaptSheetToComparisonRow(sheet, parentKey = "") {
   const startMinute = Number(sheet.startMinute ?? sheet.start_minute);
   const endMinute = Number(sheet.endMinute ?? sheet.end_minute);
+  const liveDataSheetId = Number(sheet.liveDataSheetId ?? sheet.live_data_sheet_id);
+  const sourceSheetId = sheet.id;
   const durationMinutes =
     Number.isFinite(startMinute) && Number.isFinite(endMinute)
       ? Math.max(0, endMinute - startMinute)
@@ -236,7 +238,11 @@ export function adaptSheetToComparisonRow(sheet, parentKey = "") {
 
   return {
     key: `${parentKey || "sheet"}-${sheet.id || `${sheet.businessDate}-${startMinute}`}`,
-    sheetId: sheet.id,
+    sheetId:
+      Number.isFinite(liveDataSheetId) && liveDataSheetId > 0
+        ? liveDataSheetId
+        : sourceSheetId,
+    qianchuanSheetId: sheet.qianchuanSheetId ?? sheet.qianchuan_sheet_id ?? null,
     isDetailRow: true,
     businessDate: sheet.businessDate || sheet.business_date || "—",
     roomName: sheet.roomName || sheet.room_name || "—",
