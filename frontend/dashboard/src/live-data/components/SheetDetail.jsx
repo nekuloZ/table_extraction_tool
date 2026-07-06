@@ -186,6 +186,7 @@ export function SheetDetail({
             sheet={sheet}
             uploading={uploading}
             onUpload={handleUpload}
+            localPoolKeywords={["直播大屏", "中控", "compass_live_dashboard"]}
           />
           <div className="mt-3">
             <SnapshotSelector

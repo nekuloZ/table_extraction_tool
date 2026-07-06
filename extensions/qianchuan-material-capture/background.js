@@ -1224,7 +1224,9 @@ async function captureScreenshotToLocal(sender, input = {}) {
     });
     const filename = [
       "qianchuan-captures",
-      sanitizeFilenamePart(profile.id),
+      sanitizeFilenamePart(input.roomName, "未知直播间"),
+      sanitizeFilenamePart(input.accountName, "未知账号"),
+      sanitizeFilenamePart(profile.label || profile.id, "采集页面"),
       fileName,
     ].join("/");
     const downloadId = await downloadDataUrl({ url: dataUrl, filename });

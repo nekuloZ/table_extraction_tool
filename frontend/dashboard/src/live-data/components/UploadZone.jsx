@@ -1,16 +1,81 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Upload, ClipboardPaste } from "lucide-react";
+import { Upload, ClipboardPaste, FolderOpen } from "lucide-react";
 
-export function UploadZone({ sheet, uploading, onUpload }) {
+function screenshotTimeLabel(file) {
+  const path = file.webkitRelativePath || file.name || "";
+  const match = path.match(/(\d{4})(\d{2})(\d{2})[_-](\d{2})(\d{2})/);
+  if (match) return `${match[2]}/${match[3]} ${match[4]}:${match[5]}`;
+
+  const date = new Date(file.lastModified || Date.now());
+  if (!Number.isFinite(date.getTime())) return "--:--";
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function localScreenshotKey(file) {
+  return `${file.webkitRelativePath || file.name}-${file.lastModified}-${file.size}`;
+}
+
+function localScreenshotLabel(file) {
+  const name = file.webkitRelativePath || file.name;
+  return `${screenshotTimeLabel(file)}｜${name.split(/[\\/]/).pop()}`;
+}
+
+function isImageFile(file) {
+  return (
+    ["image/png", "image/jpeg"].includes(file.type) ||
+    /\.(png|jpe?g)$/i.test(file.name || "")
+  );
+}
+
+function scopedLocalScreenshots(files, sheet, keywords = []) {
+  const images = [...(files || [])].filter(isImageFile);
+  const room = String(sheet?.roomName || "").trim();
+  const account = String(sheet?.accountName || "").trim();
+  const scoped = images.filter((file) => {
+    const text = String(file.webkitRelativePath || file.name || "");
+    return (!room || text.includes(room)) && (!account || text.includes(account));
+  });
+  const typed = keywords.length
+    ? scoped.filter((file) => {
+        const text = String(file.webkitRelativePath || file.name || "");
+        return keywords.some((keyword) => text.includes(keyword));
+      })
+    : scoped;
+
+  return (typed.length ? typed : scoped)
+    .sort(
+      (a, b) =>
+        (b.lastModified || 0) - (a.lastModified || 0) ||
+        String(b.name).localeCompare(String(a.name))
+    )
+    .slice(0, 200);
+}
+
+export function UploadZone({
+  sheet,
+  uploading,
+  onUpload,
+  localPoolKeywords = [],
+}) {
   const dropRef = useRef(null);
   const fileRef = useRef(null);
+  const folderRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [localCandidates, setLocalCandidates] = useState([]);
+  const [selectedLocalKey, setSelectedLocalKey] = useState("");
   const hasSnapshot = Boolean(sheet?.currentSnapshotId);
 
   const handleFile = useCallback(
     (file) => {
       if (!file) return;
-      if (!["image/png", "image/jpeg"].includes(file.type)) {
+      if (!isImageFile(file)) {
         onUpload(null, "文件格式不支持，请选择 PNG 或 JPEG");
         return;
       }
@@ -19,25 +84,35 @@ export function UploadZone({ sheet, uploading, onUpload }) {
     [onUpload]
   );
 
-  const handlePaste = useCallback(
-    async () => {
-      try {
-        const items = await navigator.clipboard.read();
-        for (const item of items) {
-          const imageType = item.types.find((type) =>
-            type.startsWith("image/")
-          );
-          if (!imageType) continue;
-          const blob = await item.getType(imageType);
-          handleFile(new File([blob], "clipboard.png", { type: imageType }));
-          return;
-        }
-        onUpload(null, "剪贴板中没有图片");
-      } catch (err) {
-        onUpload(null, `无法直接读取剪贴板：${err.message}`);
+  const handlePaste = useCallback(async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imageType = item.types.find((type) => type.startsWith("image/"));
+        if (!imageType) continue;
+        const blob = await item.getType(imageType);
+        handleFile(new File([blob], "clipboard.png", { type: imageType }));
+        return;
+      }
+      onUpload(null, "剪贴板中没有图片");
+    } catch (err) {
+      onUpload(null, `无法直接读取剪贴板：${err.message}`);
+    }
+  }, [handleFile, onUpload]);
+
+  const handleFolder = useCallback(
+    (files) => {
+      const candidates = scopedLocalScreenshots(files, sheet, localPoolKeywords);
+      setLocalCandidates(candidates);
+      setSelectedLocalKey(candidates[0] ? localScreenshotKey(candidates[0]) : "");
+      if (!candidates.length) {
+        onUpload(
+          null,
+          "本地截图夹里没有匹配当前直播间和账号的 PNG/JPEG 截图"
+        );
       }
     },
-    [handleFile, onUpload]
+    [localPoolKeywords, onUpload, sheet]
   );
 
   useEffect(() => {
@@ -54,21 +129,27 @@ export function UploadZone({ sheet, uploading, onUpload }) {
     return () => document.removeEventListener("paste", onDocumentPaste);
   }, [handleFile]);
 
+  const selectedLocalFile = localCandidates.find(
+    (file) => localScreenshotKey(file) === selectedLocalKey
+  );
+
   const status = (() => {
-    if (sheet?.status === "failed")
+    if (sheet?.status === "failed") {
       return { mode: "error", text: "上次识别失败", detail: "请重新上传清晰原图" };
-    if (sheet?.status === "processing" || uploading)
+    }
+    if (sheet?.status === "processing" || uploading) {
       return {
         mode: "busy",
         text: uploading ? "正在上传并识别" : "正在识别",
         detail: "通常需要几秒钟",
       };
-    if (hasSnapshot) return { mode: "success", text: "截图已识别", detail: "请核对下方指标" };
+    }
+    if (hasSnapshot) return { mode: "success", text: "已有关联截图", detail: "可在截图池切换" };
     return { mode: "", text: "等待上传", detail: "" };
   })();
 
   return (
-    <div className="bg-white rounded-lg border border-ed-border p-4">
+    <div className="bg-white rounded-lg border border-ed-border p-3">
       <div
         ref={dropRef}
         role="button"
@@ -94,7 +175,7 @@ export function UploadZone({ sheet, uploading, onUpload }) {
           setIsDragging(false);
           handleFile(e.dataTransfer.files[0]);
         }}
-        className={`flex flex-col sm:flex-row items-center justify-between gap-4 p-6 rounded-lg border-2 border-dashed transition-colors cursor-pointer ${
+        className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition-colors cursor-pointer ${
           isDragging
             ? "border-ed-primary bg-ed-primary/5"
             : "border-ed-border bg-ed-surface-soft"
@@ -110,22 +191,35 @@ export function UploadZone({ sheet, uploading, onUpload }) {
             e.target.value = "";
           }}
         />
+        <input
+          ref={folderRef}
+          type="file"
+          accept="image/png,image/jpeg"
+          hidden
+          multiple
+          webkitdirectory=""
+          directory=""
+          onChange={(e) => {
+            handleFolder(e.target.files);
+            e.target.value = "";
+          }}
+        />
         <div className="flex items-center gap-3">
-          <span className="flex items-center justify-center w-10 h-10 rounded-full bg-white border border-ed-border text-ed-primary">
-            <Upload className="w-5 h-5" />
+          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white border border-ed-border text-ed-primary">
+            <Upload className="w-4 h-4" />
           </span>
           <div>
             <strong className="block text-sm text-ed-ink">
-              {hasSnapshot ? "重新上传这场直播的截图" : "选择这场直播的截图"}
+              {hasSnapshot ? "新增截图并设为当前" : "上传这场截图"}
             </strong>
             <span className="text-xs text-ed-muted">
               {hasSnapshot
-                ? "当前已有识别结果，重新上传会替换当前结果"
+                ? "旧截图、OCR 和修正会保留"
                 : "支持 PNG、JPEG，最低 600 × 400"}
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={(e) => {
@@ -133,7 +227,7 @@ export function UploadZone({ sheet, uploading, onUpload }) {
               handlePaste();
             }}
             disabled={uploading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-ed-border bg-white text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-ed-border bg-white text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
           >
             <ClipboardPaste className="w-4 h-4" />
             粘贴截图 <kbd className="hidden sm:inline text-xs">Ctrl+V</kbd>
@@ -142,17 +236,57 @@ export function UploadZone({ sheet, uploading, onUpload }) {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              folderRef.current?.click();
+            }}
+            disabled={uploading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-ed-border bg-white text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+          >
+            <FolderOpen className="w-4 h-4" />
+            读取截图夹
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               fileRef.current?.click();
             }}
             disabled={uploading}
-            className="inline-flex items-center px-4 py-2 rounded-md bg-ed-primary text-white text-sm font-medium hover:bg-ed-primary/90 disabled:opacity-50"
+            className="inline-flex items-center px-3 py-1.5 rounded-md bg-ed-primary text-white text-sm font-medium hover:bg-ed-primary/90 disabled:opacity-50"
           >
             选择文件
           </button>
         </div>
       </div>
 
-      <div className="mt-3 flex items-center gap-2 text-sm">
+      {localCandidates.length > 0 && (
+        <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-md bg-ed-surface-soft px-2.5 py-2">
+          <span className="text-xs font-medium text-ed-ink">
+            本地截图夹 · {localCandidates.length} 张匹配
+          </span>
+          <select
+            className="min-w-0 flex-1 rounded-md border border-ed-border bg-white px-2 py-1.5 text-xs text-ed-ink"
+            value={selectedLocalKey}
+            onChange={(event) => setSelectedLocalKey(event.target.value)}
+            aria-label="选择本地截图"
+          >
+            {localCandidates.map((file) => (
+              <option key={localScreenshotKey(file)} value={localScreenshotKey(file)}>
+                {localScreenshotLabel(file)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={!selectedLocalFile || uploading}
+            onClick={() => handleFile(selectedLocalFile)}
+            className="inline-flex items-center justify-center px-3 py-1.5 rounded-md border border-ed-primary text-ed-primary text-xs font-medium hover:bg-ed-primary/5 disabled:opacity-50"
+          >
+            上传选中
+          </button>
+        </div>
+      )}
+
+      <div className="mt-2 flex items-center gap-2 text-xs">
         <span
           className={`w-2 h-2 rounded-full ${
             status.mode === "error"
@@ -165,9 +299,7 @@ export function UploadZone({ sheet, uploading, onUpload }) {
           }`}
         />
         <span className="font-medium text-ed-ink">{status.text}</span>
-        {status.detail && (
-          <span className="text-ed-muted">{status.detail}</span>
-        )}
+        {status.detail && <span className="text-ed-muted">{status.detail}</span>}
       </div>
     </div>
   );

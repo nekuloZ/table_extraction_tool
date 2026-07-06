@@ -140,33 +140,33 @@ export function SnapshotSelector({
   };
 
   return (
-    <section className="rounded-xl border border-ed-border bg-white p-3 md:p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-sm font-bold text-ed-ink">{title}</h3>
-            {selectedSnapshot?.ocrStatus && (
-              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
-                {OCR_LABELS[selectedSnapshot.ocrStatus] ||
-                  selectedSnapshot.ocrStatus}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-ed-muted">{description}</p>
+    <section className="rounded-lg border border-ed-border bg-white p-3">
+      <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+        <div className="min-w-0 flex items-center gap-2">
+          <h3 className="text-sm font-bold text-ed-ink shrink-0">{title}</h3>
+          {selectedSnapshot?.ocrStatus && (
+            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
+              {OCR_LABELS[selectedSnapshot.ocrStatus] ||
+                selectedSnapshot.ocrStatus}
+            </span>
+          )}
+          <span className="hidden md:inline truncate text-xs text-ed-muted">
+            {description}
+          </span>
         </div>
-        <label className="flex items-center gap-2 text-xs text-ed-muted">
+        <label className="flex items-center gap-2 text-xs text-ed-muted shrink-0">
           <input
             type="checkbox"
             checked={includeAdjacentDays}
             onChange={(event) => setIncludeAdjacentDays(event.target.checked)}
           />
-          显示前后一天截图
+          前后一天
         </label>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+      <div className="mt-2 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
         <select
-          className="h-10 rounded-lg border border-ed-border bg-white px-3 text-sm text-ed-ink disabled:bg-gray-50"
+          className="h-9 rounded-md border border-ed-border bg-white px-3 text-sm text-ed-ink disabled:bg-gray-50"
           value={currentSnapshotId || ""}
           onChange={handleSelect}
           disabled={loading || saving || !snapshots.length}
@@ -192,6 +192,7 @@ export function SnapshotSelector({
           icon={Eye}
           onClick={onImageOpen}
           disabled={!currentSnapshotId}
+          className="h-9"
         >
           查看当前图
         </Button>
@@ -202,6 +203,7 @@ export function SnapshotSelector({
           loading={ocrRunning}
           disabled={!canRunOcr(selectedSnapshot) || saving}
           onClick={handleOcr}
+          className="h-9"
         >
           识别这张截图
         </Button>

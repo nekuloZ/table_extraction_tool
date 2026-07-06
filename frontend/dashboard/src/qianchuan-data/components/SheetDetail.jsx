@@ -162,6 +162,7 @@ export function SheetDetail({
             sheet={sheet}
             uploading={uploading}
             onUpload={handleUpload}
+            localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
           />
           <div className="mt-3">
             <SnapshotSelector
