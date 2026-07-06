@@ -12,11 +12,13 @@ test("千川自动接播遇到累计值倒退时不做扣减", () => {
       qianchuanGmv: { value: 5000, kind: "currency" },
       qianchuanSpend: { value: 800, kind: "currency" },
       qianchuanTotalDealOrders: { value: 10, kind: "counter" },
+      qianchuanOnlineViewers: { value: 18, kind: "counter" },
     },
     normalizeMetrics({
       qianchuanGmv: { value: 6000, kind: "currency" },
       qianchuanSpend: { value: 300, kind: "currency" },
       qianchuanTotalDealOrders: { value: 3, kind: "counter" },
+      qianchuanOnlineViewers: { value: 42, kind: "counter" },
     }),
     { isContinuation: true }
   );
@@ -24,8 +26,27 @@ test("千川自动接播遇到累计值倒退时不做扣减", () => {
   assert.equal(result.metrics.qianchuanGmv.value, 5000);
   assert.equal(result.metrics.qianchuanSpend.value, 800);
   assert.equal(result.metrics.qianchuanTotalDealOrders.value, 10);
+  assert.equal(result.metrics.qianchuanOnlineViewers.value, 18);
   assert.equal(result.metrics.qianchuanPaymentRoi.value, 6.25);
   assert.equal(result.metrics.qianchuanTotalOrderCost.value, 80);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("千川下播/接播前在线人数识别为点位值，不参与接播扣减", () => {
+  const normalized = normalizeMetrics({
+    qianchuanOnlineViewers: { value: "26", label: "实时在线人数" },
+  });
+  const result = calculateMetrics(
+    normalized,
+    normalizeMetrics({
+      qianchuanOnlineViewers: { value: "99", label: "实时在线人数" },
+    }),
+    { isContinuation: true, forceContinuation: true }
+  );
+
+  assert.equal(normalized.qianchuanOnlineViewers.label, "实时在线人数");
+  assert.equal(result.metrics.qianchuanOnlineViewers.label, "实时在线人数");
+  assert.equal(result.metrics.qianchuanOnlineViewers.value, 26);
   assert.deepEqual(result.warnings, []);
 });
 

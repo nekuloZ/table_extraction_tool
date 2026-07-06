@@ -132,6 +132,11 @@ test("千川数据单字段元数据按业务分组输出", async () => {
   );
   assert.equal(QIANCHUAN_METRIC_META.qianchuanSpend.group, "commerce");
   assert.equal(QIANCHUAN_METRIC_META.qianchuanPaymentRoi.group, "efficiency");
+  assert.equal(
+    QIANCHUAN_METRIC_META.qianchuanOnlineViewers.label,
+    "下播/接播前在线人数"
+  );
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanOnlineViewers.group, "audience");
   assert.equal(QIANCHUAN_METRIC_META.qianchuanProductClickRate.group, "product");
   assert.equal(QIANCHUAN_METRIC_META.qianchuanRefundAmount1h.group, "settlement");
 

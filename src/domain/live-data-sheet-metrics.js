@@ -13,9 +13,12 @@ const BASE_METRIC_KEYS = [
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
+  "onlineViewers",
 ];
 
-const CUMULATIVE_METRIC_KEYS = new Set(BASE_METRIC_KEYS);
+const CUMULATIVE_METRIC_KEYS = new Set(
+  BASE_METRIC_KEYS.filter((key) => key !== "onlineViewers")
+);
 
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;

@@ -243,6 +243,7 @@ test("前端按基础、业绩、每小时三组展示已确认指标口径", ()
   assert.match(appFile, /liveRevenue/);
   assert.match(appFile, /revenuePerThousandViews/);
   assert.match(appFile, /exposureEntryRate/);
+  assert.match(appFile, /onlineViewers:\s*\{[^}]*下播\/接播前在线人数/s);
   assert.match(appFile, /hourlyExposure/);
   assert.match(appFile, /hourlyGmv/);
   assert.doesNotMatch(appFile, /商品点击-成交率/);

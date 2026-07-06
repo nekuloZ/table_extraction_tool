@@ -102,8 +102,8 @@ const METRIC_DEFINITIONS = [
   },
   {
     key: "onlineViewers",
-    label: "在线人数",
-    aliases: ["在线人数"],
+    label: "下播/接播前在线人数",
+    aliases: ["在线人数", "实时在线人数", "下播前在线人数", "接播前在线人数"],
     kind: "counter",
     module: "realtime",
   },

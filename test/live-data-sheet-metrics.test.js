@@ -15,6 +15,7 @@ test("接播场次先扣减累计指标，再重算转化率且忽略商品点�
     dealPeople: { value: 512, kind: "counter" },
     cumulativeViewers: { value: 14700, kind: "counter" },
     exposureCount: { value: 390000, kind: "counter" },
+    onlineViewers: { value: 49, kind: "counter" },
     clickConversionRate: { value: 23.22, kind: "ratio" },
     viewConversionRate: { value: 6.04, kind: "ratio" },
   });
@@ -24,6 +25,7 @@ test("接播场次先扣减累计指标，再重算转化率且忽略商品点�
     dealPeople: { value: 300, kind: "counter" },
     cumulativeViewers: { value: 8624, kind: "counter" },
     exposureCount: { value: 200000, kind: "counter" },
+    onlineViewers: { value: 80, kind: "counter" },
     clickConversionRate: { value: 22.14, kind: "ratio" },
   });
 
@@ -38,11 +40,36 @@ test("接播场次先扣减累计指标，再重算转化率且忽略商品点�
   assert.equal(result.metrics.dealPeople.value, 212);
   assert.equal(result.metrics.cumulativeViewers.value, 6076);
   assert.equal(result.metrics.exposureCount.value, 190000);
+  assert.equal(result.metrics.onlineViewers.value, 49);
   assert.equal(result.metrics.viewConversionRate.value, 3.4891);
   assert.equal(result.metrics.exposureEntryRate.value, 3.1979);
   assert.equal(result.metrics.revenuePerThousandViews.value, 4329.6577);
   assert.equal(result.metrics.hourlyGmv.value, 13153.5);
   assert.equal(result.metrics.clickConversionRate, undefined);
+});
+
+test("下播/接播前在线人数进入最终指标且不参与接播扣减", () => {
+  const calculated = calculateMetrics(
+    normalizeMetrics({
+      liveRevenue: { value: 1000, kind: "currency" },
+      cumulativeViewers: { value: 500, kind: "counter" },
+      onlineViewers: { value: 23, kind: "counter" },
+    }),
+    normalizeMetrics({
+      liveRevenue: { value: 800, kind: "currency" },
+      cumulativeViewers: { value: 300, kind: "counter" },
+      onlineViewers: { value: 88, kind: "counter" },
+    }),
+    { isContinuation: true, durationMinutes: 60 }
+  ).metrics;
+
+  assert.equal(calculated.liveRevenue.value, 200);
+  assert.equal(calculated.cumulativeViewers.value, 200);
+  assert.equal(calculated.onlineViewers.value, 23);
+
+  const finalMetrics = buildFinalMetrics(calculated, {}, { durationMinutes: 60 });
+  assert.equal(finalMetrics.onlineViewers.label, "下播/接播前在线人数");
+  assert.equal(finalMetrics.onlineViewers.value, 23);
 });
 
 test("接播金额扣减不保留 JavaScript 浮点误差", () => {

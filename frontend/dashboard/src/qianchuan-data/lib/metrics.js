@@ -49,7 +49,7 @@ export const QIANCHUAN_FIELD_GROUPS = [
       metric("qianchuanViewers", "直播间整体观看人数", "counter"),
       metric("qianchuanExposureViewRate", "曝光观看率", "ratio"),
       metric("qianchuanViewConversionRate", "观看成交转化率", "ratio"),
-      metric("qianchuanOnlineViewers", "实时在线人数", "counter"),
+      metric("qianchuanOnlineViewers", "下播/接播前在线人数", "counter"),
       metric("qianchuanAvgStayDuration", "直播间平均停留时长", "duration"),
     ],
   },
