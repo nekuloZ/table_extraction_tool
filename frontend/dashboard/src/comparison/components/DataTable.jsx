@@ -158,10 +158,41 @@ function cellTitle(value, formatted) {
   return undefined;
 }
 
-function anomalyTitle(row) {
+function anomalyReasonsFor(row) {
+  if (Array.isArray(row?.anomalyReasons) && row.anomalyReasons.length) {
+    return row.anomalyReasons.filter(Boolean);
+  }
   const reason = row?.anomalyReasonsText;
-  if (reason && reason !== "—") return `异常：${reason}`;
-  return "异常数据";
+  if (reason && reason !== "—") return [reason];
+  return [];
+}
+
+function buildAnomalyMeta(row, subRows = []) {
+  const anomalyRows = [row, ...subRows].filter((item) => item?.isAnomaly);
+  const reasons = [];
+  for (const item of anomalyRows) {
+    for (const reason of anomalyReasonsFor(item)) {
+      if (!reasons.includes(reason)) reasons.push(reason);
+    }
+  }
+  return {
+    hasAnomaly: anomalyRows.length > 0,
+    anomalyCount: anomalyRows.length,
+    anomalyReasonsText: reasons.length ? reasons.join("、") : "异常数据",
+  };
+}
+
+function anomalyTitle(entry) {
+  const countText =
+    entry.anomalyCount > 1 ? `异常 ${entry.anomalyCount} 条` : "异常";
+  return `${countText}：${entry.anomalyReasonsText || "异常数据"}`;
+}
+
+function anomalyAnchorLabel(entry) {
+  if (entry.hasSubRows && entry.anomalyCount > 0) {
+    return `异${entry.anomalyCount}`;
+  }
+  return "!";
 }
 
 function storageKeyFor(tableId) {
@@ -215,6 +246,7 @@ export default function DataTable({
         hasSubRows: false,
         expanded: false,
         rowKey: row.key ?? row.id ?? rowIndex,
+        ...buildAnomalyMeta(row),
       }));
     }
 
@@ -229,6 +261,7 @@ export default function DataTable({
         hasSubRows: subRows.length > 0,
         expanded,
         rowKey,
+        ...buildAnomalyMeta(row, subRows),
       };
       if (!expanded) return [parent];
       return [
@@ -240,6 +273,7 @@ export default function DataTable({
           hasSubRows: false,
           expanded: false,
           rowKey: subRow.key ?? subRow.id ?? `${rowKey}-${subIndex}`,
+          ...buildAnomalyMeta(subRow),
         })),
       ];
     });
@@ -542,7 +576,7 @@ export default function DataTable({
                   const formatted = col.format ? col.format(value, row) : value ?? "—";
                   const isFixed = fixedKeys.has(col.key);
                   const isFirstColumn = colIndex === 0;
-                  const isAnomalyAnchor = isFirstColumn && row?.isAnomaly;
+                  const isAnomalyAnchor = isFirstColumn && entry.hasAnomaly;
                   const title = cellTitle(value, formatted);
                   const customCellClassName = cellClassName(col, value, row, entry);
                   return (
@@ -593,11 +627,14 @@ export default function DataTable({
                         ) : null}
                         {isAnomalyAnchor ? (
                           <span
-                            aria-label={anomalyTitle(row)}
-                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-red-300 bg-red-50 text-[11px] font-bold leading-none text-red-700 shadow-sm"
-                            title={anomalyTitle(row)}
+                            aria-label={anomalyTitle(entry)}
+                            className={[
+                              "inline-flex h-5 shrink-0 items-center justify-center rounded-full border border-red-300 bg-red-50 px-1.5 text-[11px] font-bold leading-none text-red-700 shadow-sm",
+                              entry.hasSubRows ? "min-w-8" : "w-5",
+                            ].join(" ")}
+                            title={anomalyTitle(entry)}
                           >
-                            !
+                            {anomalyAnchorLabel(entry)}
                           </span>
                         ) : null}
                         <span className="min-w-0 truncate" title={title}>

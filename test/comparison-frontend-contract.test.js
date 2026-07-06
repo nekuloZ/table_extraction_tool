@@ -199,10 +199,14 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /depth > 0/);
   assert.match(dataTableSource, /getCellClassName/);
   assert.match(dataTableSource, /cellClassName/);
+  assert.match(dataTableSource, /buildAnomalyMeta/);
+  assert.match(dataTableSource, /buildAnomalyMeta\(row, subRows\)/);
   assert.match(dataTableSource, /anomalyTitle/);
-  assert.match(dataTableSource, /row\?\.isAnomaly/);
+  assert.match(dataTableSource, /entry\.hasAnomaly/);
+  assert.match(dataTableSource, /anomalyAnchorLabel/);
+  assert.match(dataTableSource, /`异\$\{entry\.anomalyCount\}`/);
   assert.match(dataTableSource, /border-l-red-500/);
-  assert.match(dataTableSource, /aria-label=\{anomalyTitle\(row\)\}/);
+  assert.match(dataTableSource, /aria-label=\{anomalyTitle\(entry\)\}/);
 });
 
 test("数据对比页接入后端 interpret 接口", () => {
@@ -578,7 +582,8 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /anomalyFieldKeys/);
   assert.doesNotMatch(hostSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
   assert.doesNotMatch(hostSource, /shrink-0 rounded bg-red-50 px-1\.5 py-0\.5 text-\[11px\] font-medium text-red-700/);
-  assert.match(dataTableSource, /row\?\.isAnomaly/);
+  assert.match(dataTableSource, /buildAnomalyMeta\(row, subRows\)/);
+  assert.match(dataTableSource, /entry\.hasAnomaly/);
   assert.match(dataTableSource, /anomalyTitle/);
   assert.doesNotMatch(hostSource, /onOpenHost/);
   assert.doesNotMatch(hostSource, /defaultHidden/);
