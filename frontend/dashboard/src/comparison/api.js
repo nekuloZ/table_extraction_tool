@@ -7,7 +7,7 @@ export async function api(path, options = {}) {
   return payload.data;
 }
 
-export async function fetchInterpret(template, params, audience) {
+export async function fetchInterpret(template, params, audience, options = {}) {
   return api("/api/live-comparison/interpret", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -15,7 +15,7 @@ export async function fetchInterpret(template, params, audience) {
       template,
       params,
       audience,
-      options: { includeRawSheets: true },
+      options: { includeRawSheets: true, ...options },
     }),
   });
 }

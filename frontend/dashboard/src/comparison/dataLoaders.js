@@ -105,7 +105,12 @@ export function loadHostComparisonData(params) {
 }
 
 export function loadQianchuanComparisonData(params) {
-  return fetchInterpret("qianchuanOperator", buildOperatorParams(params), "operator");
+  return fetchInterpret(
+    "qianchuanOperator",
+    buildOperatorParams(params),
+    "operator",
+    { requireQianchuanData: true }
+  );
 }
 
 export async function loadSessionDetailData(sheetId) {

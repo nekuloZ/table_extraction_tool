@@ -393,7 +393,7 @@ export default function QianchuanComparisonView({ data, onOpenSession }) {
               千川数据对比（实验）
             </Title>
             <Text className="mt-0.5 text-xs text-ed-muted">
-              只切换本页对比来源，原直播数据对比页不变；成交与 ROI 采用后端千川聚合口径。
+              只显示已匹配千川数据单的场次；原直播数据对比页不变，成交与 ROI 采用后端千川聚合口径。
             </Text>
           </div>
           <Text className="text-xs text-ed-muted">

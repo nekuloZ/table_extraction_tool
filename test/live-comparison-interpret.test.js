@@ -605,6 +605,64 @@ test("qianchuanOperator 千川未完成时仍展示直播数据", async () => {
   assert.ok(!result.groups[0].metrics.qianchuanSpend);
 });
 
+test("qianchuanOperator 可要求只展示已匹配千川数据单的场次", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        room_name: "吹风机直播间",
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 10000 }),
+      }),
+      sheet({
+        id: 2,
+        room_name: "水泵直播间",
+        host_name: "张三",
+        schedule_entry_id: 102,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 5000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 12,
+        room_name: "水泵直播间",
+        host_name: "张三",
+        schedule_entry_id: 102,
+        live_data_sheet_id: 2,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 1000,
+          qianchuanNetRevenue: 3500,
+        }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+    options: { requireQianchuanData: true, includeRawSheets: true },
+  });
+
+  assert.equal(result.metadata.requireQianchuanData, true);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].label, "张三");
+  assert.equal(result.groups[0].roomName, "水泵直播间");
+  assert.equal(result.groups[0].metrics.qianchuanSpend.value, 1000);
+  assert.equal(result.rawSheets.length, 1);
+  assert.equal(result.rawSheets[0].roomName, "水泵直播间");
+});
+
 test("qianchuanOperator 支持字符串/BigInt 形式的关联 ID", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [

@@ -334,6 +334,8 @@ function createLiveComparisonInterpretService({
       }
 
       const isQianchuan = isQianchuanTemplate(template);
+      const requireQianchuanData =
+        isQianchuan && options.requireQianchuanData === true;
       if (isQianchuan && !qianchuanRepository) {
         throw interpretError("qianchuanOperator 模板需要 qianchuanRepository");
       }
@@ -357,6 +359,9 @@ function createLiveComparisonInterpretService({
           params
         );
         allSheets = joinLiveAndQianchuanSheets(allLiveSheets, allQianchuanSheets);
+      }
+      if (requireQianchuanData) {
+        allSheets = allSheets.filter((sheet) => sheet.hasQianchuanData === true);
       }
       const excludedSheets = {
         pending: 0,
@@ -461,6 +466,7 @@ function createLiveComparisonInterpretService({
           metricSource: "final_metrics",
           metricSourceNote:
             "仅使用已确认数据单的 final_metrics；未确认场次已排除",
+          requireQianchuanData,
           groupCount: groups.length,
           totalSheets: allSheets.length,
           interpretableSheets: interpretableSheets.length,

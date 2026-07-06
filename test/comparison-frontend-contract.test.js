@@ -181,6 +181,7 @@ test("数据对比页接入后端 interpret 接口", () => {
 
 test("数据对比页支持临时切换到千川数据实验视图且不替换直播视图", () => {
   const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const apiSource = fs.readFileSync(path.join(srcDir, "api.js"), "utf8");
   const dataLoaderSource = fs.readFileSync(path.join(srcDir, "dataLoaders.js"), "utf8");
   const qianchuanViewSource = fs.readFileSync(
     path.join(srcDir, "views", "QianchuanComparisonView.jsx"),
@@ -207,8 +208,10 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
 
   assert.match(dataLoaderSource, /loadHostComparisonData/);
   assert.match(dataLoaderSource, /loadQianchuanComparisonData/);
+  assert.match(dataLoaderSource, /requireQianchuanData:\s*true/);
+  assert.match(apiSource, /includeRawSheets:\s*true,\s*...options/);
   assert.match(qianchuanViewSource, /千川数据对比（实验）/);
-  assert.match(qianchuanViewSource, /成交与 ROI 采用后端千川聚合口径/);
+  assert.match(qianchuanViewSource, /只显示已匹配千川数据单的场次/);
   assert.match(qianchuanModelSource, /QIANCHUAN_METRIC_META/);
   assert.match(qianchuanModelSource, /qianchuanMetricField/);
   assert.match(
