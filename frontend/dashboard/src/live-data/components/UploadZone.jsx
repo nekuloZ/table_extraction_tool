@@ -205,9 +205,11 @@ export function UploadZone({
         <input
           ref={bindFolderInput}
           type="file"
-          accept="image/png,image/jpeg"
           hidden
           multiple
+          webkitdirectory=""
+          directory=""
+          mozdirectory=""
           onChange={(e) => {
             handleFolder(e.target.files);
             e.target.value = "";
@@ -251,7 +253,7 @@ export function UploadZone({
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
           >
             <FolderOpen className="w-4 h-4" />
-            读取截图夹
+            选择截图文件夹
           </button>
           <button
             type="button"

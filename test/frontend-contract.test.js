@@ -127,7 +127,10 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
   const uploadZone = readComponent(uploadZoneFile);
   assert.match(uploadZone, /选择文件/);
   assert.match(uploadZone, /粘贴截图/);
-  assert.match(uploadZone, /读取截图夹/);
+  assert.match(uploadZone, /选择截图文件夹/);
+  assert.doesNotMatch(uploadZone, /showDirectoryPicker/);
+  assert.doesNotMatch(uploadZone, /filesFromDirectoryHandle/);
+  assert.doesNotMatch(uploadZone, /handleFolderPick/);
   assert.match(uploadZone, /webkitdirectory/);
   assert.match(uploadZone, /setAttribute\("webkitdirectory"/);
   assert.match(uploadZone, /node\.webkitdirectory\s*=\s*true/);
@@ -169,9 +172,13 @@ test("数据单详情支持指标校正、确认、未开播和实际信息调�
   assert.doesNotMatch(detail, /实时流量/);
   assert.doesNotMatch(detail, /realtimeMetrics/);
   assert.match(detail, /标记未开播/);
+  assert.match(detail, /重置清零/);
+  assert.match(detail, /onReset/);
+  assert.match(detail, /resetDisabled/);
   assert.match(detail, /调整实际信息/);
   assert.match(view, /ContextDialog/);
   assert.match(view, /NotStartedDialog/);
+  assert.match(view, /resetSheet/);
   assert.match(detail, /buildSheetDetailState/);
   assert.match(detail, /feedbackFromError/);
   assert.match(detail, /feedbackMessage/);
@@ -179,6 +186,7 @@ test("数据单详情支持指标校正、确认、未开播和实际信息调�
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.calculatedMetrics/);
   assert.match(detailModel, /SHEET_DETAIL_LOCKED_STATUSES/);
   assert.match(detailModel, /canConfirmSheet/);
+  assert.match(detailModel, /canResetSheet/);
   assert.match(detailModel, /footerHintForStatus/);
   assert.match(detailModel, /确认并完成/);
   assert.match(metricEditor, /buildDraftFinalMetrics/);

@@ -69,29 +69,29 @@ const MATERIAL_COLUMNS = {
     likes: 29,
   },
   aigc: {
-    materialInfo: 0,
-    createdAt: 1,
-    impressions: 2,
-    clicks: 3,
-    clickRate: 4,
-    conversionRate: 5,
-    orders: 6,
-    revenue: 7,
-    revenueShare: 8,
-    spend: 9,
-    spendShare: 10,
-    baseSpend: 11,
-    payRoi: 12,
-    costPerOrder: 13,
-    actualPayAmount: 14,
-    cpm: 15,
-    clickCost: 16,
-    netRoi: 22,
-    netRevenue: 23,
-    netOrders: 24,
-    netCostPerOrder: 25,
-    netSettlementRate: 26,
-    oneHourRefundRate: 27,
+    materialInfo: 1,
+    createdAt: 2,
+    impressions: 3,
+    clicks: 4,
+    clickRate: 5,
+    conversionRate: 6,
+    orders: 7,
+    revenue: 8,
+    revenueShare: 9,
+    spend: 10,
+    spendShare: 11,
+    baseSpend: 12,
+    payRoi: 13,
+    costPerOrder: 14,
+    actualPayAmount: 15,
+    cpm: 16,
+    clickCost: 17,
+    netRoi: 23,
+    netRevenue: 24,
+    netOrders: 25,
+    netCostPerOrder: 26,
+    netSettlementRate: 27,
+    oneHourRefundRate: 28,
   },
 };
 
@@ -218,6 +218,10 @@ function materialInfoLabelsForTab(tabType) {
 
 function isOptionalMaterialTab(tabType) {
   return OPTIONAL_MATERIAL_TABS.has(tabType);
+}
+
+function isSummaryOnlyMaterialTab(tabType) {
+  return tabType === "aigc";
 }
 
 function materialTabNotFoundMessage(tabType) {
@@ -487,6 +491,7 @@ function recordFromLiveRoomCells(cells, tabType, columnsOverride) {
 
 function recordFromMaterialCells(cells, tabType, columnsOverride) {
   if (!columnsOverride) return null;
+  if (tabType === "aigc") return null;
   if (tabType === "live_room") {
     return recordFromLiveRoomCells(cells, tabType, columnsOverride);
   }
@@ -572,14 +577,14 @@ function recordsFromCellsRows(rows, tabType, columnsOverride = null) {
 
 function summaryLabelPattern(tabType) {
   if (tabType === "live_room") return /^共\s*\d+\s*(个)?(直播间画面|直播间)/;
-  if (tabType === "aigc") return /^共\s*\d+\s*(个)?(AIGC素材|AIGC)/i;
+  if (tabType === "aigc") {
+    return /^(共\s*\d+\s*(个)?(AIGC素材|AIGC)|AIGC动态创意.*素材集合)$/i;
+  }
   return /^共\s*\d+\s*(个)?视频/;
 }
 
 function isTabSummaryRow(cells, tabType) {
-  const firstCell = comparableText(cells?.[0] || "");
-  if (!firstCell) return false;
-  return summaryLabelPattern(tabType).test(firstCell);
+  return tabSummaryLabelIndex(cells, tabType) >= 0;
 }
 
 function tabSummaryLabelIndex(cells, tabType) {
@@ -592,6 +597,19 @@ function tabSummaryLabelIndex(cells, tabType) {
 function totalItemsFromSummaryLabel(value) {
   const match = String(value || "").match(/共\s*(\d+)/);
   return match ? Number(match[1]) : null;
+}
+
+function aigcTotalItemsFromBanners() {
+  const text = visibleText(document.body);
+  const match = text.match(/AIGC动态创意为您提升在投素材数\s*(\d+)\s*条/);
+  return match ? Number(match[1]) : null;
+}
+
+function totalItemsFromTabSummary(tabType, label) {
+  const labelTotal = totalItemsFromSummaryLabel(label);
+  if (Number.isFinite(labelTotal)) return labelTotal;
+  if (tabType === "aigc") return aigcTotalItemsFromBanners() || 1;
+  return labelTotal;
 }
 
 function isMetricLikeCell(value) {
@@ -648,6 +666,25 @@ function tabSummaryFromCells(cells, tabType, columns) {
   const labelIndex = tabSummaryLabelIndex(cells, tabType);
   if (labelIndex < 0) return null;
   const label = String(cells[labelIndex] || "").trim();
+  if (tabType === "aigc") {
+    const offset = labelIndex - Number(columns.materialInfo || 0);
+    const summary = recordWithMetricCells(
+      cells,
+      tabType,
+      {
+        materialId: null,
+        title: label,
+      },
+      offset,
+      columns
+    );
+    return {
+      ...summary,
+      totalItems: totalItemsFromTabSummary(tabType, label),
+      label,
+      rawCells: cells,
+    };
+  }
   const summaryColumns = summaryMetricColumnsFromCells(cells, labelIndex);
   if (!summaryColumns) return null;
   const summary = recordWithMetricCells(
@@ -670,7 +707,9 @@ function tabSummaryFromCells(cells, tabType, columns) {
 
 function collectTabSummary(tabType) {
   const rows = collectTableFragmentRows();
-  const columns = headerColumnsFromRows(rows, tabType);
+  const columns =
+    headerColumnsFromRows(rows, tabType) ||
+    (tabType === "aigc" ? columnsForTab(tabType) : null);
   if (!columns) return null;
   for (const row of rows) {
     const cells = row.cells || row;
@@ -880,6 +919,43 @@ function findClickableByText(labels) {
       labels.some((label) => cellText(element).includes(label))
     )
   );
+}
+
+function findMaterialTypeTabByText(labels) {
+  const candidates = Array.from(
+    document.querySelectorAll(
+      ".ovui-radio-group .ovui-radio-item,.ovui-radio-item,[role='tab'],[role='radio']"
+    )
+  ).filter(isVisible);
+  const matches = (element) => {
+    const text = comparableText(cellText(element));
+    return labels.some((label) => text === comparableText(label));
+  };
+  return candidates.find(matches) || null;
+}
+
+function activeMaterialTypeTabText() {
+  const active = Array.from(
+    document.querySelectorAll(
+      ".ovui-radio-item--checked,.ovui-radio-item[aria-checked='true'],[role='tab'][aria-selected='true'],[role='radio'][aria-checked='true']"
+    )
+  ).find(isVisible);
+  return comparableText(cellText(active));
+}
+
+async function clickMaterialTypeTab(tabType) {
+  const labels = TAB_LABELS[tabType] || [tabType];
+  const normalizedLabels = labels.map(comparableText);
+  const activeText = activeMaterialTypeTabText();
+  if (normalizedLabels.includes(activeText)) return true;
+
+  const target = findMaterialTypeTabByText(labels);
+  if (!target) return false;
+  target.click();
+  await wait(1000);
+
+  const nextActiveText = activeMaterialTypeTabText();
+  return normalizedLabels.includes(nextActiveText);
 }
 
 async function clickByText(labels) {
@@ -1093,6 +1169,33 @@ async function collectAllMaterialPages(tabType) {
   let stopReason = "";
   const maxPages = 20;
 
+  if (isSummaryOnlyMaterialTab(tabType)) {
+    const result = await waitForRecords(tabType, MATERIAL_TABLE_STABLE_ATTEMPTS);
+    const summary = result.tabSummary || collectTabSummary(tabType);
+    return {
+      records: [],
+      tabSummary: summary,
+      meta: {
+        source: "summary_only",
+        pageCount: 1,
+        pages: [
+          {
+            page: 1,
+            recordCount: 0,
+            hasTabSummary: Boolean(summary),
+            source: result.meta?.source || "",
+          },
+        ],
+        stopReason: "summary_only_tab",
+        tableCount: result.meta?.tableCount,
+        tableIndex: result.meta?.tableIndex ?? null,
+        rowCount: result.meta?.rowCount || 0,
+        maxColumnCount: result.meta?.maxColumnCount || 0,
+        pageTextPreview: visibleText(document.body).slice(0, 500),
+      },
+    };
+  }
+
   await clickMaterialPage(1);
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
@@ -1211,7 +1314,7 @@ async function captureTab(tabType) {
   const labels = TAB_LABELS[tabType] || [tabType];
   setStatus(`正在切换到${labels[0]}...`);
   await clickByText(["素材"]);
-  const tabClicked = await clickByText(labels);
+  const tabClicked = await clickMaterialTypeTab(tabType);
   if (!tabClicked) {
     throw new Error(materialTabNotFoundMessage(tabType));
   }
@@ -1544,6 +1647,25 @@ async function runMaterialCaptureLab({
         scheduleMode,
         scheduleMinute,
         requestedTabs: tabs,
+        capturedTabs: tabResults
+          .filter((tab) => tab.status === "succeeded")
+          .map((tab) => tab.tabType),
+        emptyTabs: emptyTabs.map((tab) => tab.tabType),
+        skippedTabs: skippedTabs.map((tab) => tab.tabType),
+        failedTabs: failedTabs.map((tab) => tab.tabType),
+        tabLogs: tabResults.map((tab) => ({
+          tabType: tab.tabType,
+          status: tab.status,
+          recordCount: tab.recordCount,
+          hasTabSummary: Boolean(tab.tabSummary),
+          errorMessage: tab.errorMessage || "",
+          source: tab.meta?.source || "",
+          pageCount: tab.meta?.pageCount || 0,
+          rowCount: tab.meta?.rowCount || 0,
+          maxColumnCount: tab.meta?.maxColumnCount || 0,
+          stopReason: tab.meta?.stopReason || "",
+          pages: tab.meta?.pages || [],
+        })),
         pageTextPreview: visibleText(document.body).slice(0, 500),
       },
     };
@@ -1664,6 +1786,8 @@ async function runScreenshotCaptureLab({
       payload: {
         executorInstanceId,
         profileId,
+        roomName,
+        accountName,
         pageUrl: location.href,
         pageTitle: document.title,
         triggerType,
