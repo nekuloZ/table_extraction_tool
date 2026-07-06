@@ -565,7 +565,7 @@ test("qianchuanOperator 模板合并直播与千川数据并按主播聚合", as
   assert.equal(result.dailyTrends[0].gmv, 15000);
 });
 
-test("qianchuanOperator 千川未完成时仍展示直播数据", async () => {
+test("qianchuanOperator 千川未完成时不展示直播数据兜底", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [
       sheet({
@@ -600,9 +600,9 @@ test("qianchuanOperator 千川未完成时仍展示直播数据", async () => {
     audience: "operator",
   });
 
-  assert.equal(result.groups.length, 1);
-  assert.equal(result.groups[0].metrics.liveRevenue.value, 10000);
-  assert.ok(!result.groups[0].metrics.qianchuanSpend);
+  assert.equal(result.groups.length, 0);
+  assert.equal(result.metadata.totalSheets, 0);
+  assert.equal(result.summary, null);
 });
 
 test("qianchuanOperator 可要求只展示已匹配千川数据单的场次", async () => {
@@ -652,6 +652,67 @@ test("qianchuanOperator 可要求只展示已匹配千川数据单的场次", as
     params: { date: "2026-06-24" },
     audience: "operator",
     options: { requireQianchuanData: true, includeRawSheets: true },
+  });
+
+  assert.equal(result.metadata.requireQianchuanData, true);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].label, "张三");
+  assert.equal(result.groups[0].roomName, "水泵直播间");
+  assert.equal(result.groups[0].metrics.qianchuanSpend.value, 1000);
+  assert.equal(result.rawSheets.length, 1);
+  assert.equal(result.rawSheets[0].roomName, "水泵直播间");
+});
+
+test("qianchuanOperator 默认只展示已匹配千川数据单的场次", async () => {
+  const liveRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 1,
+        room_name: "吹风机直播间",
+        host_name: "刘洋",
+        schedule_entry_id: 101,
+        status: "completed",
+        final_metrics: metrics({
+          liveRevenue: 10000,
+          qianchuanSpend: 2000,
+        }),
+      }),
+      sheet({
+        id: 2,
+        room_name: "水泵直播间",
+        host_name: "张三",
+        schedule_entry_id: 102,
+        status: "completed",
+        final_metrics: metrics({ liveRevenue: 5000 }),
+      }),
+    ],
+  };
+  const qianchuanRepository = {
+    listByBusinessDate: async () => [
+      sheet({
+        id: 12,
+        room_name: "水泵直播间",
+        host_name: "张三",
+        schedule_entry_id: 102,
+        live_data_sheet_id: 2,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 1000,
+          qianchuanNetRevenue: 3500,
+        }),
+      }),
+    ],
+  };
+
+  const service = createLiveComparisonInterpretService({
+    liveRepository,
+    qianchuanRepository,
+  });
+  const result = await service.interpret({
+    template: "qianchuanOperator",
+    params: { date: "2026-06-24" },
+    audience: "operator",
+    options: { includeRawSheets: true },
   });
 
   assert.equal(result.metadata.requireQianchuanData, true);
@@ -774,7 +835,7 @@ test("qianchuanOperator 派生直播模块效率指标", async () => {
   assert.equal(g.metrics.qianchuanNetOrderAverageValue.value, 66.67);
 });
 
-test("qianchuanOperator 千川净成交单场缺失时回退到直播净成交", async () => {
+test("qianchuanOperator 有千川单但净成交字段缺失时回退到直播净成交", async () => {
   const liveRepository = {
     listByBusinessDate: async () => [
       sheet({
@@ -816,7 +877,16 @@ test("qianchuanOperator 千川净成交单场缺失时回退到直播净成交",
           qianchuanNetRevenue: 5303,
         }),
       }),
-      // 第二场千川数据单缺失
+      sheet({
+        id: 12,
+        host_name: "卢家博",
+        schedule_entry_id: 102,
+        live_data_sheet_id: 2,
+        status: "completed",
+        final_metrics: metrics({
+          qianchuanSpend: 1831.23,
+        }),
+      }),
     ],
   };
 
