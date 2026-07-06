@@ -754,6 +754,71 @@ test("千川数据单重置清零保留截图并刷新后续接播", async () =>
   assert.deepEqual(repository.rows[1].final_metrics, {});
 });
 
+test("打开当天列表时用旧截图 OCR 缓存补齐千川在线人数", async () => {
+  let reprocessInput;
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      current_snapshot_id: 21,
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: {
+        qianchuanGmv: { value: 12000, kind: "currency" },
+      },
+      normalized_metrics: {
+        qianchuanGmv: { value: 12000, kind: "currency" },
+      },
+      final_metrics: {
+        qianchuanGmv: { value: 11800, kind: "currency" },
+      },
+      manual_overrides: {
+        qianchuanGmv: 11800,
+      },
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [scheduleRow()];
+      },
+    },
+    snapshotService: {
+      async reprocessSnapshotMetrics(snapshotId, input) {
+        reprocessInput = { snapshotId, input };
+        return {
+          id: Number(snapshotId),
+          metrics: {
+            qianchuanGmv: { value: 12000, kind: "currency" },
+            qianchuanOnlineViewers: { value: 4, kind: "counter" },
+          },
+        };
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(reprocessInput.snapshotId, 21);
+  assert.ok(reprocessInput.input.definitions);
+  assert.equal(result.sheets[0].status, "completed");
+  assert.equal(result.sheets[0].rawMetrics.qianchuanOnlineViewers.value, 4);
+  assert.equal(
+    result.sheets[0].normalizedMetrics.qianchuanOnlineViewers.value,
+    4
+  );
+  assert.equal(result.sheets[0].finalMetrics.qianchuanGmv.value, 11800);
+  assert.equal(result.sheets[0].finalMetrics.qianchuanOnlineViewers.value, 4);
+});
+
 test("排班删除后其孤儿千川数据单（含 schedule_entry_id 为空）应被清理", async () => {
   const repository = createMemoryRepository([
     {

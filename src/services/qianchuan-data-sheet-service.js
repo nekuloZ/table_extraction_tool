@@ -26,6 +26,7 @@ const {
   serializeSheetBase,
   sheetError,
   sortSheetsByStartAndRoom,
+  statusAfterCalculation,
   syncAutomaticContinuationLinks,
 } = require("./sheet-workflow");
 const {
@@ -46,6 +47,14 @@ function serializeSheet(row) {
     errorMessage: readField(row, "error_message") || null,
     confirmedAt: readField(row, "confirmed_at") || null,
   };
+}
+
+function metricMap(row, field) {
+  return readField(row, field) || {};
+}
+
+function hasMetric(row, field, key) {
+  return Object.prototype.hasOwnProperty.call(metricMap(row, field), key);
 }
 
 function createQianchuanDataSheetService({
@@ -135,6 +144,68 @@ function createQianchuanDataSheetService({
     });
     await recalculateDependents(updated);
     return serializeSheet(updated);
+  }
+
+  async function refreshLegacyCurrentSnapshotMetrics(row) {
+    const snapshotId = readField(row, "current_snapshot_id");
+    if (
+      !snapshotId ||
+      !snapshotService?.reprocessSnapshotMetrics ||
+      String(readField(row, "status")) === "processing" ||
+      hasMetric(row, "raw_metrics", "qianchuanOnlineViewers")
+    ) {
+      return row;
+    }
+
+    let snapshot;
+    try {
+      snapshot = await snapshotService.reprocessSnapshotMetrics(snapshotId, {
+        definitions: QIANCHUAN_METRIC_DEFINITIONS,
+      });
+    } catch {
+      return row;
+    }
+    if (!snapshot.metrics?.qianchuanOnlineViewers) return row;
+
+    const predecessorId = readField(row, "predecessor_sheet_id");
+    const predecessor = predecessorId
+      ? await repository.getSheet(predecessorId)
+      : null;
+    const isContinuation =
+      Boolean(predecessorId) && predecessor?.status !== "not_started";
+    const forceContinuation =
+      String(readField(row, "continuation_mode") || "auto") === "manual_yes";
+    const predecessorReady =
+      !isContinuation || predecessor?.status === "completed";
+    const calculation = predecessorReady
+      ? calculateMetrics(
+          snapshot.metrics || {},
+          isContinuation ? metricMap(predecessor, "raw_metrics") : null,
+          { isContinuation, forceContinuation }
+        )
+      : {
+          metrics: {},
+          warnings: [],
+          waitingPredecessor: true,
+        };
+    const keepCompleted = String(readField(row, "status")) === "completed";
+    const updated = await repository.saveRecognition(row.id, {
+      current_snapshot_id: Number(snapshotId),
+      raw_metrics: snapshot.metrics || {},
+      normalized_metrics: calculation.metrics,
+      final_metrics: keepCompleted
+        ? buildFinalMetrics(
+            calculation.metrics,
+            metricMap(row, "manual_overrides")
+          )
+        : {},
+      manual_overrides: metricMap(row, "manual_overrides"),
+      calculation_warnings: calculation.warnings,
+      upstream_changed: false,
+      status: statusAfterCalculation(calculation, keepCompleted),
+    });
+    await recalculateDependents(updated);
+    return updated;
   }
 
   async function saveCurrentVersion(sheet) {
@@ -246,10 +317,14 @@ function createQianchuanDataSheetService({
       });
 
       const sheets = await repository.listByBusinessDate(businessDate);
-      sortSheetsByStartAndRoom(sheets);
+      const refreshedSheets = [];
+      for (const sheet of sheets) {
+        refreshedSheets.push(await refreshLegacyCurrentSnapshotMetrics(sheet));
+      }
+      sortSheetsByStartAndRoom(refreshedSheets);
       return {
         businessDate,
-        sheets: sheets.map(serializeSheet),
+        sheets: refreshedSheets.map(serializeSheet),
         issues,
       };
     },

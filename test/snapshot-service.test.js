@@ -2,6 +2,9 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const { createSnapshotService } = require("../src/services/snapshot-service");
+const {
+  QIANCHUAN_METRIC_DEFINITIONS,
+} = require("../src/domain/qianchuan-metric-definitions");
 
 function detection(text, left, top, right, bottom) {
   return {
@@ -260,4 +263,55 @@ test("详情查询将 PostgreSQL DATE 标准化后再查上一条", async () => 
   assert.equal(previousDate, "2026-06-21");
   assert.equal(detail.snapshot.businessDate, "2026-06-21");
   assert.equal(detail.comparison.dealItems.delta, 1);
+});
+
+test("可用已保存 OCR 原文按新 definitions 重算截图指标", async () => {
+  let saved;
+  const service = createSnapshotService({
+    repository: {
+      async getSnapshot() {
+        return {
+          id: 21,
+          image_width: 3200,
+          image_height: 1800,
+          business_date: "2026-07-06",
+          status: "success",
+          ocr_request_id: "ocr-old",
+          ocr_elapsed_ms: 800,
+          ocr_raw: {
+            TextDetections: [
+              detection("实时在线人数", 253, 1088, 443, 1137),
+              detection("4", 324, 1146, 372, 1214),
+            ],
+          },
+          metrics: {},
+          modules: {},
+        };
+      },
+      async updateSnapshotRecognition(id, input) {
+        saved = { id, input };
+        return {
+          id,
+          image_width: 3200,
+          image_height: 1800,
+          business_date: "2026-07-06",
+          ...input,
+        };
+      },
+    },
+    storage: {},
+    ocr: {},
+  });
+
+  const snapshot = await service.reprocessSnapshotMetrics(21, {
+    definitions: QIANCHUAN_METRIC_DEFINITIONS,
+  });
+
+  assert.equal(saved.id, 21);
+  assert.equal(saved.input.ocrRequestId, "ocr-old");
+  assert.equal(snapshot.metrics.qianchuanOnlineViewers.value, 4);
+  assert.equal(
+    snapshot.metrics.qianchuanOnlineViewers.label,
+    "下播/接播前在线人数"
+  );
 });

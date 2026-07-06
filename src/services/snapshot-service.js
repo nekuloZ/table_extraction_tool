@@ -246,6 +246,34 @@ function createSnapshotService({
       };
     },
 
+    async reprocessSnapshotMetrics(id, { definitions } = {}) {
+      const row = await repository.getSnapshot(id);
+      if (!row) throw publicError("记录不存在", 404);
+      const width = Number(row.image_width || row.imageWidth || 0);
+      const height = Number(row.image_height || row.imageHeight || 0);
+      const ocrRaw = row.ocr_raw || row.ocrRaw || null;
+      const detections = ocrRaw?.TextDetections || [];
+      if (!width || !height || !detections.length) {
+        throw publicError("截图缺少 OCR 原文或尺寸信息，无法重算指标");
+      }
+      const extracted = extractSnapshot({
+        detections,
+        width,
+        height,
+        definitions,
+      });
+      const updated = await repository.updateSnapshotRecognition(id, {
+        status: "success",
+        ocrRequestId: row.ocr_request_id || row.ocrRequestId || null,
+        ocrElapsedMs: row.ocr_elapsed_ms || row.ocrElapsedMs || null,
+        metrics: extracted.metrics,
+        modules: extracted.modules,
+        ocrRaw,
+        errorMessage: null,
+      });
+      return serializeSnapshot(updated, { includeRaw: true });
+    },
+
     async getImageUrl(id) {
       const row = await repository.getSnapshot(id);
       if (!row) throw publicError("记录不存在", 404);
