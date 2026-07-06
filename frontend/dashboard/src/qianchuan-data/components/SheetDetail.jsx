@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { UploadZone } from "@/live-data/components/UploadZone";
+import { LocalScreenshotLibrary } from "@/live-data/components/LocalScreenshotLibrary";
 import { SnapshotSelector } from "@/live-data/components/SnapshotSelector";
 import { MetricEditor } from "./MetricEditor";
 import { ReadonlyMetrics } from "./ReadonlyMetrics";
@@ -171,17 +172,11 @@ export function SheetDetail({
             <div>
               <h3 className="text-base font-bold text-ed-ink">截图工具</h3>
               <p className="text-xs text-ed-muted">
-                上传、读取本地截图夹、切换当前采用截图；历史截图和 OCR 缓存都会保留。
+                当前截图、单张上传、本地截图库分开处理；历史截图和 OCR 缓存都会保留。
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-2 2xl:grid-cols-[minmax(0,0.92fr)_minmax(420px,1.08fr)]">
-            <UploadZone
-              sheet={sheet}
-              uploading={uploading}
-              onUpload={handleUpload}
-              localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
-            />
+          <div className="space-y-3">
             <SnapshotSelector
               sheet={sheet}
               apiBase="/api/qianchuan-data-sheets"
@@ -191,6 +186,19 @@ export function SheetDetail({
               onImageOpen={() => setImageOpen(true)}
               onFeedback={setFeedback}
             />
+            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+              <UploadZone
+                sheet={sheet}
+                uploading={uploading}
+                onUpload={handleUpload}
+              />
+              <LocalScreenshotLibrary
+                sheet={sheet}
+                uploading={uploading}
+                onUpload={handleUpload}
+                localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
+              />
+            </div>
           </div>
         </section>
 

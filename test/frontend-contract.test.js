@@ -63,6 +63,26 @@ const uploadZoneFile = path.join(
   "components",
   "UploadZone.jsx"
 );
+const localScreenshotLibraryFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "live-data",
+  "components",
+  "LocalScreenshotLibrary.jsx"
+);
+const localScreenshotsModelFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "live-data",
+  "lib",
+  "localScreenshots.js"
+);
 const metricEditorFile = path.join(
   __dirname,
   "..",
@@ -125,18 +145,28 @@ test("直播数据页以排班数据单为主线并保留截图上传", () => {
   assert.match(model, /PROCESSED_SHEET_STATUSES/);
   assert.doesNotMatch(sheetList, /productFilter/);
   const uploadZone = readComponent(uploadZoneFile);
-  assert.match(uploadZone, /选择文件/);
+  const localScreenshotLibrary = readComponent(localScreenshotLibraryFile);
+  const localScreenshotsModel = readComponent(localScreenshotsModelFile);
+  assert.match(uploadZone, /添加本场截图/);
+  assert.match(uploadZone, /选择单张截图/);
   assert.match(uploadZone, /粘贴截图/);
-  assert.match(uploadZone, /选择截图文件夹/);
   assert.doesNotMatch(uploadZone, /showDirectoryPicker/);
   assert.doesNotMatch(uploadZone, /filesFromDirectoryHandle/);
   assert.doesNotMatch(uploadZone, /handleFolderPick/);
-  assert.match(uploadZone, /webkitdirectory/);
-  assert.match(uploadZone, /setAttribute\("webkitdirectory"/);
-  assert.match(uploadZone, /node\.webkitdirectory\s*=\s*true/);
-  assert.match(uploadZone, /scopedLocalScreenshots/);
-  assert.match(uploadZone, /roomName/);
-  assert.match(uploadZone, /accountName/);
+  assert.doesNotMatch(uploadZone, /webkitdirectory/);
+  assert.doesNotMatch(uploadZone, /选择截图文件夹/);
+  assert.doesNotMatch(uploadZone, /scopedLocalScreenshots/);
+  assert.match(localScreenshotLibrary, /本地截图库/);
+  assert.match(localScreenshotLibrary, /选择根目录/);
+  assert.match(localScreenshotLibrary, /设为当前并识别/);
+  assert.match(localScreenshotLibrary, /webkitdirectory/);
+  assert.match(localScreenshotLibrary, /setAttribute\("webkitdirectory"/);
+  assert.match(localScreenshotLibrary, /matchLocalScreenshots/);
+  assert.match(localScreenshotsModel, /screenshotMatchPath/);
+  assert.match(localScreenshotsModel, /segments\.slice\(1\)/);
+  assert.match(localScreenshotsModel, /businessDate/);
+  assert.match(localScreenshotsModel, /startMinute/);
+  assert.match(localScreenshotsModel, /endMinute/);
   assert.match(uploadZone, /Ctrl\+V/);
   assert.match(uploadZone, /image\/png/);
   assert.doesNotMatch(view, /historyList/);
@@ -150,10 +180,12 @@ test("直播和千川数据单统一使用紧凑截图工具条与截图池", ()
   for (const detail of [liveDetail, qianchuanDetail]) {
     assert.match(detail, /截图工具/);
     assert.match(detail, /UploadZone/);
+    assert.match(detail, /LocalScreenshotLibrary/);
     assert.match(detail, /SnapshotSelector/);
     assert.match(detail, /当前采用截图/);
-    assert.match(detail, /读取本地截图夹/);
-    assert.match(detail, /2xl:grid-cols-\[minmax\(0,0\.92fr\)_minmax\(420px,1\.08fr\)\]/);
+    assert.match(detail, /本地截图库/);
+    assert.match(detail, /xl:grid-cols-2/);
+    assert.doesNotMatch(detail, /读取本地截图夹/);
   }
 
   assert.match(liveDetail, /compass_live_dashboard/);
