@@ -701,6 +701,7 @@ test("未开播前序不扣减后续场次", async () => {
 });
 
 test("千川数据单重置清零保留截图并刷新后续接播", async () => {
+  let reprocessCalls = 0;
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -738,10 +739,34 @@ test("千川数据单重置清零保留截图并刷新后续接播", async () =>
 
   const service = createQianchuanDataSheetService({
     repository,
-    scheduleRepository: { async listEntries() { return []; } },
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow(),
+          scheduleRow({
+            id: 2,
+            start_minute: 720,
+            end_minute: 840,
+            host_names: ["卢家博"],
+          }),
+        ];
+      },
+    },
+    snapshotService: {
+      async reprocessSnapshotMetrics() {
+        reprocessCalls += 1;
+        return {
+          metrics: {
+            qianchuanGmv: { value: 10000, kind: "currency" },
+            qianchuanOnlineViewers: { value: 4, kind: "counter" },
+          },
+        };
+      },
+    },
   });
 
   const result = await service.reset(1);
+  const refreshed = await service.ensureDay("2026-06-22");
 
   assert.equal(result.status, "pending");
   assert.equal(result.currentSnapshotId, 21);
@@ -749,6 +774,10 @@ test("千川数据单重置清零保留截图并刷新后续接播", async () =>
   assert.deepEqual(result.normalizedMetrics, {});
   assert.deepEqual(result.finalMetrics, {});
   assert.deepEqual(result.manualOverrides, {});
+  assert.equal(reprocessCalls, 0);
+  assert.equal(refreshed.sheets[0].status, "pending");
+  assert.deepEqual(refreshed.sheets[0].rawMetrics, {});
+  assert.deepEqual(refreshed.sheets[0].normalizedMetrics, {});
   assert.equal(repository.rows[1].status, "waiting_predecessor");
   assert.deepEqual(repository.rows[1].normalized_metrics, {});
   assert.deepEqual(repository.rows[1].final_metrics, {});

@@ -148,10 +148,12 @@ function createQianchuanDataSheetService({
 
   async function refreshLegacyCurrentSnapshotMetrics(row) {
     const snapshotId = readField(row, "current_snapshot_id");
+    const rawMetrics = metricMap(row, "raw_metrics");
     if (
       !snapshotId ||
       !snapshotService?.reprocessSnapshotMetrics ||
       String(readField(row, "status")) === "processing" ||
+      !Object.keys(rawMetrics).length ||
       hasMetric(row, "raw_metrics", "qianchuanOnlineViewers")
     ) {
       return row;
