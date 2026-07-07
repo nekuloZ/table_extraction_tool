@@ -2190,6 +2190,14 @@ async function captureCompetitorSearchAndDetails(tab, input = {}, searchCapture)
           backgroundCapture: true,
         };
       }
+      if (detailCapture.kind !== "profile_detail") {
+        throw new Error(
+          detailCapture.message ||
+            `达人详情页未返回场景分析数据：kind=${detailCapture.kind || "unknown"} page=${
+              detailCapture.pageUrl || ""
+            }`
+        );
+      }
       const detailImport = await importCompetitorCapture(detailCapture);
       const detailSessionCount = competitorSummaryCount(
         detailImport.summary,

@@ -477,11 +477,47 @@ function collectBuyinOverview() {
   return overview;
 }
 
-async function clickBuyinSceneAnalysis() {
-  const tab = Array.from(document.querySelectorAll('[role="tab"], button, div, span')).find(
-    (element) => normalizeInlineText(element.textContent) === "场景分析"
+function findBuyinSceneAnalysisTab() {
+  return Array.from(document.querySelectorAll('[role="tab"], button, div, span')).find(
+    (element) => {
+      const text = normalizeInlineText(element.textContent);
+      return text === "场景分析" || text.includes("场景分析");
+    }
   );
-  if (!tab) throw new Error("未找到场景分析 tab");
+}
+
+async function waitForBuyinSceneAnalysisTab(timeoutMs = 15000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const tab = findBuyinSceneAnalysisTab();
+    if (tab) return tab;
+    await wait(500);
+  }
+  return null;
+}
+
+function buyinProfileDebugText() {
+  const visibleTabs = Array.from(document.querySelectorAll('[role="tab"], button'))
+    .map((element) => normalizeInlineText(element.textContent))
+    .filter(Boolean)
+    .slice(0, 12)
+    .join(" / ");
+  return normalizeInlineText(
+    [
+      `url=${location.href}`,
+      `title=${document.title}`,
+      `ready=${document.readyState}`,
+      `tabs=${visibleTabs || "-"}`,
+      normalizeInlineText(document.body?.innerText || "").slice(0, 160),
+    ].join(" | ")
+  );
+}
+
+async function clickBuyinSceneAnalysis() {
+  const tab = await waitForBuyinSceneAnalysisTab();
+  if (!tab) {
+    throw new Error(`未找到场景分析 tab：${buyinProfileDebugText()}`);
+  }
   tab.click();
   await wait(3500);
 }

@@ -126,6 +126,7 @@ export function CompetitorsView() {
   const [pluginStatus, setPluginStatus] = useState("unknown");
   const [pluginMessage, setPluginMessage] = useState("");
   const [pluginContext, setPluginContext] = useState(null);
+  const [lastCapture, setLastCapture] = useState(null);
   const [deletingUid, setDeletingUid] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -178,6 +179,12 @@ export function CompetitorsView() {
     return message.includes("没有收到插件响应") || message.includes("Extension context invalidated");
   }
 
+  function compactFailureText(value, maxLength = 96) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    if (!text) return "";
+    return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
+  }
+
   function pluginCaptureMessage(data = {}) {
     if (data.loginRequired) return "buyin 需要登录，请在打开的页面完成登录后再采集。";
     if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
@@ -186,7 +193,13 @@ export function CompetitorsView() {
     const sessionCount = Number(summary.sessionCount) || 0;
     const failedDetailCount = Number(summary.failedDetailCount) || 0;
     if (data.kind === "search_and_detail") {
-      const failureText = failedDetailCount ? `，${failedDetailCount} 个达人详情失败` : "";
+      const firstFailure = Array.isArray(data.failures)
+        ? data.failures.find((failure) => failure?.error)
+        : null;
+      const firstFailureText = compactFailureText(firstFailure?.error);
+      const failureText = failedDetailCount
+        ? `，${failedDetailCount} 个达人详情失败${firstFailureText ? `（首个：${firstFailureText}）` : ""}`
+        : "";
       return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
     }
     if (data.kind === "search_list") return `已导入 ${profileCount} 个同行达人。`;
@@ -214,6 +227,7 @@ export function CompetitorsView() {
   async function openBuyinWithPlugin() {
     setPluginBusy("open");
     setPluginMessage("");
+    setLastCapture(null);
     setError("");
     try {
       await requestCapturePlugin("COMPETITOR_OPEN_BUYIN", {}, 8000);
@@ -239,16 +253,19 @@ export function CompetitorsView() {
     setPluginMessage("");
     setError("");
     setNotice("");
+    setLastCapture(null);
     try {
       const captureLimit = Math.max(1, Number(limit) || 1);
       const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
         keyword,
         limit: captureLimit,
       }, Math.max(120000, captureLimit * 45000));
-      const message = pluginCaptureMessage(result.data || {});
-      setPluginStatus(result.data?.imported ? "online" : "warn");
+      const data = result.data || {};
+      const message = pluginCaptureMessage(data);
+      setLastCapture(data);
+      setPluginStatus(data.imported ? "online" : "warn");
       setPluginMessage(message);
-      if (result.data?.imported) {
+      if (data.imported) {
         setNotice(message);
         await refresh();
         await checkPlugin();
@@ -316,6 +333,9 @@ export function CompetitorsView() {
       active: loading,
     },
   ];
+  const captureFailures = Array.isArray(lastCapture?.failures)
+    ? lastCapture.failures.filter((failure) => failure?.error)
+    : [];
 
   return (
     <Layout>
@@ -477,6 +497,58 @@ export function CompetitorsView() {
             )}
             <span>{error || notice}</span>
           </div>
+        )}
+
+        {captureFailures.length > 0 && (
+          <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h2 className="font-semibold">达人详情失败明细</h2>
+                <p className="mt-1 text-xs text-amber-800">
+                  列表达人已入库；下面这些达人主页或场景分析没有抓成功，按错误信息处理后可重新后台采集。
+                </p>
+                <div className="mt-3 divide-y divide-amber-200 rounded-lg border border-amber-200 bg-white/70">
+                  {captureFailures.slice(0, 10).map((failure, index) => (
+                    <div
+                      key={`${failure.uid || failure.profileUrl || index}`}
+                      className="grid gap-2 px-3 py-2 md:grid-cols-[180px_minmax(0,1fr)_auto] md:items-center"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold" title={failure.name || failure.uid || ""}>
+                          {failure.name || failure.uid || `达人 ${index + 1}`}
+                        </p>
+                        {failure.uid ? (
+                          <p className="truncate text-xs text-amber-700" title={failure.uid}>
+                            {failure.uid}
+                          </p>
+                        ) : null}
+                      </div>
+                      <p className="break-words text-xs text-red-700">
+                        {failure.error || "达人详情采集失败"}
+                      </p>
+                      {failure.profileUrl ? (
+                        <a
+                          href={failure.profileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-ed-primary hover:underline"
+                        >
+                          打开达人页
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+                {captureFailures.length > 10 ? (
+                  <p className="mt-2 text-xs text-amber-800">
+                    还有 {captureFailures.length - 10} 条失败记录未展开显示。
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </section>
         )}
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">

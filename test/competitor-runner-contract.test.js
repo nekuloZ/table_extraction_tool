@@ -30,6 +30,8 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /当前 buyin/);
   assert.match(view, /workflowSteps/);
   assert.match(view, /打开详情页/);
+  assert.match(view, /达人详情失败明细/);
+  assert.match(view, /captureFailures/);
   assert.match(view, /api\.delete\(`\/api\/competitors\/profiles/);
   assert.doesNotMatch(view, /采集任务/);
   assert.doesNotMatch(view, /scrape-runs/);
@@ -80,6 +82,7 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(background, /createCompetitorCdpTab/);
   assert.match(background, /captureCompetitorSearchAndDetails/);
   assert.match(background, /navigateBuyinTabWithCdp/);
+  assert.match(background, /达人详情页未返回场景分析数据/);
   assert.match(background, /Page\.navigate/);
   assert.match(background, /captureEngine:\s*"cdp-debugger"/);
   assert.match(background, /backgroundCapture:\s*true/);
@@ -89,6 +92,8 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /captureBuyinCompetitor/);
   assert.match(contentScript, /collectBuyinProfileDetail/);
   assert.match(contentScript, /clickBuyinSceneAnalysis/);
+  assert.match(contentScript, /waitForBuyinSceneAnalysisTab/);
+  assert.match(contentScript, /buyinProfileDebugText/);
   assert.match(contentScript, /selectBuyinTargetMetrics/);
   assert.match(contentScript, /collectBuyinSceneTable/);
   assert.match(contentScript, /runBuyinSearch\(keyword\)/);
