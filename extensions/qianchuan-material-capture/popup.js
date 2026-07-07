@@ -373,7 +373,7 @@ async function sendActiveTabMessage(message) {
 }
 
 function labIntervalMs() {
-  return 60 * 60 * 1000;
+  return 30 * 60 * 1000;
 }
 
 function labScheduleMode() {

@@ -586,6 +586,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
     background,
     /enqueueCaptureExecutorJob\([\s\S]*"screenshot-capture"[\s\S]*captureScreenshotToLocal/
   );
+  assert.match(background, /DEFAULT_CAPTURE_LAB_INTERVAL_MS\s*=\s*30 \* 60 \* 1000/);
+  assert.match(background, /DEFAULT_CAPTURE_SCHEDULE_MODE\s*=\s*"half_hourly"/);
   assert.match(background, /await wait\(captureExecutorGapMs\(executor\.profileId\)\)/);
   assert.match(background, /restoredActiveTabId:\s*null/);
   assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
@@ -627,6 +629,7 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popup, /id="labIncludeAigc"/);
   assert.match(popup, /默认采集直播间画面、视频素材、AIGC/);
   assert.match(popup, /id="labScheduleMode"/);
+  assert.match(popup, /<option value="half_hourly">每半小时 · 00\/30 分<\/option>[\s\S]*<option value="hourly">每小时 · 整点 00 分<\/option>/);
   assert.match(popup, /每小时 · 整点 00 分/);
   assert.match(popup, /每半小时 · 00\/30 分/);
   assert.match(popup, /id="labRegisterButton"/);

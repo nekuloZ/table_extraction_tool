@@ -4,19 +4,8 @@ const {
 } = require("../domain/competitor-metrics");
 const {
   serializeProfile,
-  serializeRun,
   serializeSession,
 } = require("../db/repositories/competitor-repository");
-
-const MODES = new Set(["search_only", "search_and_detail"]);
-const RUN_STATUSES = new Set([
-  "pending",
-  "running",
-  "login_required",
-  "completed",
-  "failed",
-  "cancelled",
-]);
 
 function competitorError(message, status = 400) {
   const error = new Error(message);
@@ -27,20 +16,6 @@ function competitorError(message, status = 400) {
 
 function normalizeText(value) {
   return String(value || "").trim();
-}
-
-function normalizeMode(value) {
-  const mode = normalizeText(value || "search_and_detail");
-  if (!MODES.has(mode)) throw competitorError("采集模式不正确");
-  return mode;
-}
-
-function normalizeLimit(value) {
-  const limit = Number(value || 1);
-  if (!Number.isInteger(limit) || limit <= 0) {
-    throw competitorError("抓取数量必须是正整数");
-  }
-  return Math.min(limit, 50);
 }
 
 function createCompetitorService({ repository }) {
@@ -60,63 +35,6 @@ function createCompetitorService({ repository }) {
         limit: query.limit,
       });
       return rows.map(serializeSession);
-    },
-
-    async listRuns(query = {}) {
-      return (await repository.listRuns({ limit: query.limit })).map(serializeRun);
-    },
-
-    async createRun(input = {}) {
-      const keyword = normalizeText(input.keyword);
-      if (!keyword) throw competitorError("请输入同行搜索关键词");
-      const mode = normalizeMode(input.mode);
-      const limit = normalizeLimit(input.limit);
-      const row = await repository.createRun({
-        keyword,
-        mode,
-        limitCount: limit,
-        payload: {
-          createdBy: "dashboard",
-          requestedAt: new Date().toISOString(),
-        },
-      });
-      return serializeRun(row);
-    },
-
-    async claimNextRun(input = {}) {
-      return serializeRun(
-        await repository.claimNextRun({
-          executorId: normalizeText(input.executorId || "local-playwright"),
-        })
-      );
-    },
-
-    async updateRunProgress(id, input = {}) {
-      const status = input.status ? normalizeText(input.status) : "";
-      if (status && !RUN_STATUSES.has(status)) {
-        throw competitorError("任务状态不正确");
-      }
-      return serializeRun(
-        await repository.updateRunProgress(id, {
-          status: status || null,
-          current: input.current,
-          total: input.total,
-          message: normalizeText(input.message),
-        })
-      );
-    },
-
-    async markRunFailed(id, input = {}) {
-      const status =
-        normalizeText(input.status) === "login_required"
-          ? "login_required"
-          : "failed";
-      return serializeRun(
-        await repository.failRun(id, {
-          status,
-          message: normalizeText(input.message || input.errorMessage),
-        })
-      );
     },
 
     async importPayload(payload = {}) {
@@ -150,21 +68,15 @@ function createCompetitorService({ repository }) {
       };
     },
 
-    async completeRun(id, input = {}) {
-      let importResult = null;
-      if (input.result) {
-        importResult = await this.importPayload(input.result);
-      }
-      const summary = input.summary || importResult?.summary || {};
-      return serializeRun(
-        await repository.completeRun(id, {
-          summary,
-          payload: {
-            completedBy: normalizeText(input.executorId || "local-playwright"),
-            completedAt: new Date().toISOString(),
-          },
-        })
-      );
+    async deleteProfile(uid) {
+      const normalizedUid = normalizeText(uid);
+      if (!normalizedUid) throw competitorError("达人 uid 缺失");
+      const deleted = await repository.deleteProfile(normalizedUid);
+      if (!deleted) throw competitorError("没有找到这个同行达人", 404);
+      return {
+        uid: normalizedUid,
+        deleted: true,
+      };
     },
   };
 }

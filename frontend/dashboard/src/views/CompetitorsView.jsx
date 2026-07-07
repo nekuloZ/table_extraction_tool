@@ -4,12 +4,14 @@ import { api } from "@/api";
 import {
   AlertCircle,
   CheckCircle2,
+  ExternalLink,
   Loader2,
   MonitorPlay,
   MousePointerClick,
   Play,
   RefreshCcw,
   Search,
+  Trash2,
   Users,
 } from "lucide-react";
 
@@ -85,26 +87,6 @@ function formatDateTime(value) {
   });
 }
 
-function statusLabel(status) {
-  const labels = {
-    pending: "待执行",
-    running: "采集中",
-    login_required: "需登录",
-    completed: "已完成",
-    failed: "失败",
-    cancelled: "已取消",
-  };
-  return labels[status] || status || "-";
-}
-
-function statusClassName(status) {
-  if (status === "completed") return "bg-emerald-50 text-emerald-700";
-  if (status === "running") return "bg-blue-50 text-blue-700";
-  if (status === "login_required") return "bg-amber-50 text-amber-700";
-  if (status === "failed") return "bg-red-50 text-red-700";
-  return "bg-ed-surface-soft text-ed-ink-soft";
-}
-
 function pluginToneClass(status) {
   if (status === "online") return "border-emerald-200 bg-emerald-50 text-emerald-700";
   if (status === "offline") return "border-red-200 bg-red-50 text-red-700";
@@ -137,7 +119,6 @@ function EmptyState({ children }) {
 export function CompetitorsView() {
   const [keyword, setKeyword] = useState("无线水泵厂商");
   const [limit, setLimit] = useState(3);
-  const [runs, setRuns] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -145,15 +126,12 @@ export function CompetitorsView() {
   const [pluginStatus, setPluginStatus] = useState("unknown");
   const [pluginMessage, setPluginMessage] = useState("");
   const [pluginContext, setPluginContext] = useState(null);
+  const [deletingUid, setDeletingUid] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
-  const latestRun = runs[0] || null;
-  const activeCount = runs.filter((run) =>
-    ["pending", "running", "login_required"].includes(run.status)
-  ).length;
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -166,12 +144,10 @@ export function CompetitorsView() {
     setError("");
     try {
       const suffix = queryString ? `?${queryString}` : "";
-      const [runRes, profileRes, sessionRes] = await Promise.all([
-        api.get("/api/competitors/scrape-runs?limit=10"),
+      const [profileRes, sessionRes] = await Promise.all([
         api.get(`/api/competitors/profiles${suffix}`),
         api.get(`/api/competitors/sessions${suffix}`),
       ]);
-      setRuns(runRes.data || []);
       setProfiles(profileRes.data || []);
       setSessions(sessionRes.data || []);
     } catch (err) {
@@ -275,6 +251,25 @@ export function CompetitorsView() {
       setError(message);
     } finally {
       setPluginBusy("");
+    }
+  }
+
+  async function deleteProfile(profile) {
+    const name = profile.name || "这个同行达人";
+    if (!window.confirm(`确认删除「${name}」？已抓到的同行场次也会一起删除。`)) {
+      return;
+    }
+    setDeletingUid(profile.uid);
+    setError("");
+    setNotice("");
+    try {
+      await api.delete(`/api/competitors/profiles/${encodeURIComponent(profile.uid)}`);
+      setNotice(`已删除「${name}」。`);
+      await refresh();
+    } catch (err) {
+      setError(err.message || "删除同行达人失败");
+    } finally {
+      setDeletingUid("");
     }
   }
 
@@ -447,14 +442,14 @@ export function CompetitorsView() {
               <p className="mt-1 text-xl font-bold text-ed-ink">{sessionCount}</p>
             </div>
             <div className="rounded-lg bg-ed-surface-soft p-3">
-              <p className="text-xs text-ed-muted">待处理任务</p>
-              <p className="mt-1 text-xl font-bold text-ed-ink">{activeCount}</p>
+              <p className="text-xs text-ed-muted">当前关键词</p>
+              <p className="mt-1 truncate text-sm font-semibold text-ed-ink">
+                {keyword.trim() || "-"}
+              </p>
             </div>
             <div className="rounded-lg bg-ed-surface-soft p-3">
-              <p className="text-xs text-ed-muted">最新任务</p>
-              <p className="mt-1 truncate text-sm font-semibold text-ed-ink">
-                {latestRun ? `#${latestRun.id} ${statusLabel(latestRun.status)}` : "-"}
-              </p>
+              <p className="text-xs text-ed-muted">采集方式</p>
+              <p className="mt-1 text-sm font-semibold text-ed-ink">浏览器插件</p>
             </div>
           </div>
         </section>
@@ -477,69 +472,12 @@ export function CompetitorsView() {
         )}
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-ed-ink">采集任务</h2>
-              <p className="text-xs text-ed-muted">
-                兼容旧任务记录；新的采集优先使用上方浏览器插件入口。
-              </p>
-            </div>
-          </div>
-          {runs.length ? (
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-y border-ed-border bg-ed-surface-soft text-xs text-ed-muted">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">任务</th>
-                    <th className="px-3 py-2 font-semibold">关键词</th>
-                    <th className="px-3 py-2 font-semibold">模式</th>
-                    <th className="px-3 py-2 font-semibold">进度</th>
-                    <th className="px-3 py-2 font-semibold">更新时间</th>
-                    <th className="px-3 py-2 font-semibold">错误</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ed-border">
-                  {runs.map((run) => (
-                    <tr key={run.id}>
-                      <td className="px-3 py-2">
-                        <span
-                          className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${statusClassName(
-                            run.status
-                          )}`}
-                        >
-                          #{run.id} {statusLabel(run.status)}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 font-medium text-ed-ink">
-                        {run.keyword}
-                      </td>
-                      <td className="px-3 py-2 text-ed-ink-soft">
-                        {run.mode === "search_only" ? "只抓列表" : "列表+详情"}
-                      </td>
-                      <td className="px-3 py-2">
-                        {run.progressCurrent} / {run.progressTotal || run.limit}
-                      </td>
-                      <td className="px-3 py-2">{formatDateTime(run.updatedAt)}</td>
-                      <td className="max-w-xs truncate px-3 py-2 text-red-600">
-                        {run.errorMessage || "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <EmptyState>还没有采集任务。</EmptyState>
-          )}
-        </section>
-
-        <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
           <div className="mb-3 flex items-center gap-2">
             <Users className="h-4 w-4 text-ed-primary" />
             <div>
               <h2 className="text-base font-semibold text-ed-ink">同行达人库</h2>
               <p className="text-xs text-ed-muted">
-                达人按 uid 幂等更新，重复采集不会重复创建。
+                达人按 uid 幂等更新；打开详情页后再采集，可写入场景分析表格。
               </p>
             </div>
           </div>
@@ -572,8 +510,46 @@ export function CompetitorsView() {
                     </div>
                   </div>
                   <div className="mt-3 flex items-center justify-between border-t border-ed-border pt-3 text-xs text-ed-muted">
-                    <span>{profile.sourceKeyword || "无关键词"}</span>
-                    <span>{profile.sessionCount} 场</span>
+                    <span className="truncate" title={profile.sourceKeyword || ""}>
+                      {profile.sourceKeyword || "无关键词"}
+                    </span>
+                    <span
+                      className={
+                        profile.sessionCount
+                          ? "font-semibold text-emerald-700"
+                          : "text-ed-muted"
+                      }
+                    >
+                      {profile.sessionCount ? `${profile.sessionCount} 场详情` : "仅列表"}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    {profile.profileUrl ? (
+                      <a
+                        href={profile.profileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        打开详情页
+                      </a>
+                    ) : (
+                      <span className="text-xs text-ed-muted">缺少详情页 URL</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteProfile(profile)}
+                      disabled={deletingUid === profile.uid}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                    >
+                      {deletingUid === profile.uid ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      删除
+                    </button>
                   </div>
                 </article>
               ))}
@@ -589,7 +565,7 @@ export function CompetitorsView() {
           <div className="mb-3">
             <h2 className="text-base font-semibold text-ed-ink">同行场次表现</h2>
             <p className="text-xs text-ed-muted">
-              第一版只展示 buyin 场景分析里的核心流量与成交人数，后续再接我方直播数据对比。
+              来自达人详情页「场景分析」表格；列表采集只会进入达人库，详情页采集后才会出现这里的场次。
             </p>
           </div>
           {sessions.length ? (

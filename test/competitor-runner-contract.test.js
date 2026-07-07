@@ -27,9 +27,25 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /系统负责流程和结果/);
   assert.match(view, /当前 buyin/);
   assert.match(view, /workflowSteps/);
+  assert.match(view, /打开详情页/);
+  assert.match(view, /api\.delete\(`\/api\/competitors\/profiles/);
+  assert.doesNotMatch(view, /采集任务/);
+  assert.doesNotMatch(view, /scrape-runs/);
+  assert.doesNotMatch(view, /setRuns/);
   assert.doesNotMatch(view, /Kimi WebBridge/);
   assert.doesNotMatch(view, /LOCAL_EXECUTOR_BASE/);
   assert.doesNotMatch(view, /buyin-competitor-runner\.py --server/);
+});
+
+test("同行对比后端不再暴露旧版采集任务入口", () => {
+  const route = readRepoFile("src", "routes", "competitors.js");
+  const service = readRepoFile("src", "services", "competitor-service.js");
+
+  assert.match(route, /router\.delete\("\/profiles\/:uid"/);
+  assert.match(service, /deleteProfile/);
+  assert.doesNotMatch(route, /scrape-runs/);
+  assert.doesNotMatch(service, /createRun/);
+  assert.doesNotMatch(service, /claimNextRun/);
 });
 
 test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
@@ -60,6 +76,12 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(background, /\/api\/competitors\/import/);
   assert.match(contentScript, /BUYIN_COMPETITOR_CAPTURE/);
   assert.match(contentScript, /captureBuyinCompetitor/);
+  assert.match(contentScript, /runBuyinSearch\(keyword\)/);
+  assert.match(contentScript, /findBuyinSearchInput/);
+  assert.match(contentScript, /findBuyinSearchButton/);
+  assert.match(contentScript, /KeyboardEvent/);
+  assert.match(contentScript, /buyinListSignature/);
+  assert.match(contentScript, /search:\s*searchResult/);
   assert.match(contentScript, /table-extraction-dashboard/);
   assert.match(popup, /同行采集状态/);
   assert.match(popup, /打开系统/);

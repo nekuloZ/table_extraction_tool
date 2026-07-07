@@ -217,32 +217,123 @@ function setNativeInputValue(input, value) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function findTextAction(text) {
-  return Array.from(document.querySelectorAll("button, div, span, a")).find(
-    (element) =>
-      element.children.length === 0 && normalizeInlineText(element.textContent) === text
+function closestClickable(element) {
+  return (
+    element?.closest?.(
+      'button,a,[role="button"],[tabindex],[class*="btn"],[class*="button"]'
+    ) || element
   );
+}
+
+function findTextAction(text) {
+  const seen = new Set();
+  const elements = Array.from(
+    document.querySelectorAll(
+      'button, div, span, a, [role="button"], [tabindex], [class*="btn"], [class*="button"]'
+    )
+  );
+  for (const element of elements) {
+    if (!isVisible(element) || normalizeInlineText(element.textContent) !== text) {
+      continue;
+    }
+    const clickable = closestClickable(element);
+    if (!clickable || seen.has(clickable)) continue;
+    seen.add(clickable);
+    return clickable;
+  }
+  return null;
+}
+
+function findBuyinSearchInput() {
+  const visibleInputs = Array.from(document.querySelectorAll("input")).filter(isVisible);
+  const idInput = document.querySelector("#rc_select_0");
+  const candidates =
+    idInput && isVisible(idInput)
+      ? [idInput, ...visibleInputs.filter((input) => input !== idInput)]
+      : visibleInputs;
+  return (
+    candidates.find((element) =>
+      /搜索|达人|请输入|昵称|关键词|厂商/.test(
+        `${element.placeholder || ""} ${element.getAttribute("aria-label") || ""} ${
+          element.title || ""
+        }`
+      )
+    ) ||
+    candidates[0] ||
+    null
+  );
+}
+
+function findBuyinSearchButton() {
+  return ["搜索", "查询"].map(findTextAction).find(Boolean) || null;
+}
+
+function dispatchKeyboardEnter(element) {
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    element.dispatchEvent(
+      new KeyboardEvent(type, {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+        which: 13,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  }
+}
+
+function clickElement(element) {
+  if (!element) return false;
+  const target = closestClickable(element);
+  target.scrollIntoView({ block: "center", inline: "center" });
+  target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+  target.click();
+  return true;
+}
+
+function buyinListSignature() {
+  return collectBuyinDarenList(20)
+    .map((item) => `${item.uid}:${item.name}`)
+    .join("|");
+}
+
+async function waitForBuyinSearchResult(previousSignature, timeoutMs = 12000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    await wait(500);
+    const currentSignature = buyinListSignature();
+    if (currentSignature && currentSignature !== previousSignature) return true;
+  }
+  return false;
 }
 
 async function runBuyinSearch(keyword) {
   const safeKeyword = normalizeInlineText(keyword);
-  if (!safeKeyword) return false;
-  const inputs = Array.from(document.querySelectorAll("input"));
-  const input =
-    document.querySelector("#rc_select_0") ||
-    inputs.find((element) =>
-      /搜索|达人|请输入|昵称|关键词/.test(element.placeholder || "")
-    ) ||
-    inputs[0];
+  if (!safeKeyword) return { searched: false, keyword: "" };
+  const input = findBuyinSearchInput();
   if (!input) throw new Error("未找到达人广场搜索输入框");
+
+  const previousSignature = buyinListSignature();
+  input.scrollIntoView({ block: "center", inline: "center" });
   input.focus();
+  setNativeInputValue(input, "");
+  await wait(80);
   setNativeInputValue(input, safeKeyword);
-  await wait(800);
-  const searchElement = findTextAction("搜索");
-  if (!searchElement) throw new Error("未找到达人广场搜索按钮");
-  searchElement.click();
-  await wait(5000);
-  return true;
+  await wait(300);
+
+  dispatchKeyboardEnter(input);
+  await wait(500);
+  const clicked = clickElement(findBuyinSearchButton());
+  const changed = await waitForBuyinSearchResult(previousSignature);
+  if (!changed) await wait(2500);
+  return {
+    searched: true,
+    keyword: safeKeyword,
+    clicked,
+    changed,
+  };
 }
 
 function buyinProfileUrl(uid) {
@@ -429,12 +520,15 @@ async function captureBuyinCompetitor(payload = {}) {
       message: "请打开 buyin 达人广场或达人详情页后再采集。",
     };
   }
-  if (keyword) await runBuyinSearch(keyword);
+  const searchResult = keyword
+    ? await runBuyinSearch(keyword)
+    : { searched: false, keyword: "" };
   const items = collectBuyinDarenList(limit);
   return {
     kind: "search_list",
     payload: {
       keyword,
+      search: searchResult,
       count: items.length,
       items,
     },

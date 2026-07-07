@@ -217,6 +217,18 @@ function createCompetitorRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async deleteProfile(uid) {
+      const result = await pool.query(
+        `
+          DELETE FROM competitor_profiles
+          WHERE uid = $1
+          RETURNING uid
+        `,
+        [uid]
+      );
+      return result.rowCount > 0;
+    },
+
     async upsertSessions(sessions = []) {
       const rows = [];
       for (const session of sessions) {
