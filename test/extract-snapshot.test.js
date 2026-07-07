@@ -2,6 +2,9 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const { extractSnapshot } = require("../src/domain/extract-snapshot");
+const {
+  QIANCHUAN_METRIC_DEFINITIONS,
+} = require("../src/domain/qianchuan-metric-definitions");
 
 function detection(text, left, top, right, bottom, confidence = 100) {
   return {
@@ -203,4 +206,28 @@ test("指标位置不固定时仍可识别", () => {
   });
 
   assert.equal(result.metrics.qianchuanSpend.value, 297.35);
+});
+
+test("千川底部行被 OCR 合并时仍从标签后提取数值", () => {
+  const result = extractSnapshot({
+    detections: [
+      detection(
+        "点赞率0.12% 整体消耗(元)1,430.46 整体支付ROI3.70 整体成交金额(元)5,298.00 净成交ROI3.33 净成交金额(元)4,770.00",
+        120,
+        1632,
+        3560,
+        1740
+      ),
+    ],
+    width: 3840,
+    height: 1980,
+    definitions: QIANCHUAN_METRIC_DEFINITIONS,
+  });
+
+  assert.equal(result.metrics.qianchuanLikesRate.value, 0.12);
+  assert.equal(result.metrics.qianchuanSpend.value, 1430.46);
+  assert.equal(result.metrics.qianchuanPaymentRoi.value, 3.7);
+  assert.equal(result.metrics.qianchuanGmv.value, 5298);
+  assert.equal(result.metrics.qianchuanNetRevenueRoi.value, 3.33);
+  assert.equal(result.metrics.qianchuanNetRevenue.value, 4770);
 });

@@ -68,18 +68,15 @@ function isInModule(box, module, width, height) {
   return true;
 }
 
-function projectDetection(detection, normalizedText, normalizedAlias) {
+function projectTextRange(detection, normalizedText, start, length, text) {
   const sourceBox = getBox(detection);
-  const start = normalizedText.indexOf(normalizedAlias);
-  if (start < 0 || normalizedText === normalizedAlias) return detection;
-
   const unitWidth = sourceBox.width / normalizedText.length;
   const left = sourceBox.left + start * unitWidth;
-  const right = left + normalizedAlias.length * unitWidth;
+  const right = left + length * unitWidth;
 
   return {
     ...detection,
-    DetectedText: normalizedAlias,
+    DetectedText: text,
     Polygon: [
       { X: left, Y: sourceBox.top },
       { X: right, Y: sourceBox.top },
@@ -88,6 +85,19 @@ function projectDetection(detection, normalizedText, normalizedAlias) {
     ],
     SourceDetection: detection,
   };
+}
+
+function projectDetection(detection, normalizedText, normalizedAlias) {
+  const start = normalizedText.indexOf(normalizedAlias);
+  if (start < 0 || normalizedText === normalizedAlias) return detection;
+
+  return projectTextRange(
+    detection,
+    normalizedText,
+    start,
+    normalizedAlias.length,
+    normalizedAlias
+  );
 }
 
 function getSourceDetection(detection) {
@@ -118,7 +128,51 @@ function findLabel(detections, definition, usedDetections, usedLabels) {
   return null;
 }
 
+function findInlineValue(labelDetection, definition) {
+  const sourceDetection = getSourceDetection(labelDetection);
+  if (!sourceDetection || sourceDetection === labelDetection) return null;
+
+  const normalizedText = normalizeText(sourceDetection.DetectedText);
+  const normalizedAlias = normalizeText(labelDetection.DetectedText);
+  const aliasStart = normalizedText.indexOf(normalizedAlias);
+  if (aliasStart < 0) return null;
+
+  const suffixStart = aliasStart + normalizedAlias.length;
+  const suffix = normalizedText.slice(suffixStart);
+  const skippedPrefix = suffix.match(/^[^\d￥¥+-]{0,4}/)?.[0] || "";
+  const valueStartInSuffix = skippedPrefix.length;
+  const valueMatch = suffix
+    .slice(valueStartInSuffix)
+    .match(/^[￥¥]?[+-]?\d[\d,，]*(?:\.\d+)?万?%?/);
+  if (!valueMatch) return null;
+
+  const raw = valueMatch[0];
+  const parsed = parseMetricValue(raw, definition.kind);
+  if (!parsed) return null;
+
+  const valueStart = suffixStart + valueStartInSuffix;
+  const detection = projectTextRange(
+    sourceDetection,
+    normalizedText,
+    valueStart,
+    raw.length,
+    raw
+  );
+  delete detection.SourceDetection;
+  const box = getBox(detection);
+  const labelBox = getBox(labelDetection);
+  return {
+    detection,
+    parsed,
+    box,
+    score: Math.max(0, box.left - labelBox.left),
+  };
+}
+
 function findValue(detections, labelDetection, definition, usedDetections) {
+  const inlineValue = findInlineValue(labelDetection, definition);
+  if (inlineValue) return inlineValue;
+
   const labelBox = getBox(labelDetection);
   const sourceDetection = getSourceDetection(labelDetection);
   const candidates = [];
