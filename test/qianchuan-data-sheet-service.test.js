@@ -599,6 +599,51 @@ test("waiting_predecessor 状态不能直接确认", async () => {
   );
 });
 
+test("千川在线人数人工修正保存为最终覆盖值", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: {
+        qianchuanGmv: { value: 10000, kind: "currency" },
+        qianchuanOnlineViewers: { value: 0, kind: "counter" },
+      },
+      normalized_metrics: {
+        qianchuanGmv: { value: 10000, kind: "currency" },
+        qianchuanOnlineViewers: { value: 0, kind: "counter" },
+      },
+      final_metrics: {},
+      manual_overrides: {},
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  const updated = await service.confirm(1, {
+    manualOverrides: {
+      qianchuanOnlineViewers: 20,
+    },
+  });
+
+  const row = repository.rows.find((item) => item.id === 1);
+  assert.equal(row.raw_metrics.qianchuanOnlineViewers.value, 0);
+  assert.equal(row.normalized_metrics.qianchuanOnlineViewers.value, 0);
+  assert.equal(row.final_metrics.qianchuanOnlineViewers.value, 20);
+  assert.deepEqual(row.manual_overrides, { qianchuanOnlineViewers: 20 });
+  assert.equal(updated.finalMetrics.qianchuanOnlineViewers.value, 20);
+});
+
 test("接播累计字段人工修正按截图累计值保存后再扣减", async () => {
   const repository = createMemoryRepository([
     {

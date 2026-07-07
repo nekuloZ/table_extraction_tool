@@ -247,7 +247,7 @@ export function SheetDetail({
                   </div>
                   {group.editable && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
-                      可编辑
+                      {group.partialEditable ? "部分可编辑" : "可编辑"}
                     </span>
                   )}
                 </div>

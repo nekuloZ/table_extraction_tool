@@ -119,6 +119,7 @@ export function MetricEditor({
               ? "接播扣减"
               : "OCR";
         const expanded = expandedKeys.has(key);
+        const canEditMetric = editable && meta.editable;
         const inputReferenceValue = editsRawContinuationValue
           ? rawValue
           : calculatedValue;
@@ -227,14 +228,14 @@ export function MetricEditor({
                       <input
                         type="number"
                         step="any"
-                        disabled={!editable}
+                        disabled={!canEditMetric}
                         required={meta.manual}
                         placeholder={meta.manual ? "请输入" : "未识别"}
                         value={inputValue}
                         onChange={(e) =>
                           updateDraft(key, e.target.value, inputReferenceValue)
                         }
-                        className="w-32 outline-none text-sm"
+                        className="w-32 outline-none text-sm disabled:bg-transparent disabled:text-ed-muted"
                       />
                       {meta.kind === "ratio" && (
                         <i className="text-ed-muted">%</i>

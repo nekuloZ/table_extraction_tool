@@ -7,6 +7,17 @@ export const QIANCHUAN_EDITABLE_GROUP_KEYS = new Set([
   "settlement",
 ]);
 
+export const QIANCHUAN_EDITABLE_METRIC_KEYS = new Set([
+  "qianchuanOnlineViewers",
+]);
+
+export function isQianchuanMetricEditable(groupKey, fieldKey) {
+  return (
+    QIANCHUAN_EDITABLE_GROUP_KEYS.has(groupKey) ||
+    QIANCHUAN_EDITABLE_METRIC_KEYS.has(fieldKey)
+  );
+}
+
 export const QIANCHUAN_FIELD_GROUPS = [
   {
     key: "commerce",
@@ -93,13 +104,20 @@ export const QIANCHUAN_FIELD_GROUPS = [
 ];
 
 export const QIANCHUAN_SHEET_DETAIL_GROUPS = QIANCHUAN_FIELD_GROUPS.map(
-  ({ key, title, description, emptyText }) => ({
-    key,
-    title,
-    description,
-    emptyText,
-    editable: QIANCHUAN_EDITABLE_GROUP_KEYS.has(key),
-  })
+  ({ key, title, description, emptyText, fields }) => {
+    const groupEditable = QIANCHUAN_EDITABLE_GROUP_KEYS.has(key);
+    const hasEditableField = fields.some((field) =>
+      isQianchuanMetricEditable(key, field.key)
+    );
+    return {
+      key,
+      title,
+      description,
+      emptyText,
+      editable: hasEditableField,
+      partialEditable: hasEditableField && !groupEditable,
+    };
+  }
 );
 
 export const QIANCHUAN_METRIC_META = Object.fromEntries(
@@ -111,6 +129,7 @@ export const QIANCHUAN_METRIC_META = Object.fromEntries(
         kind: field.kind,
         group: group.key,
         groupTitle: group.title,
+        editable: isQianchuanMetricEditable(group.key, field.key),
       },
     ])
   )
@@ -161,7 +180,12 @@ export function qianchuanMetricEntries(sheet, group) {
   const keys = fieldGroup?.fields.map((field) => field.key) || [];
   const includeMissing = QIANCHUAN_EDITABLE_GROUP_KEYS.has(group);
   return keys
-    .filter((key) => includeMissing || source[key])
+    .filter(
+      (key) =>
+        includeMissing ||
+        source[key] !== undefined ||
+        QIANCHUAN_METRIC_META[key]?.editable
+    )
     .map((key) => [key, QIANCHUAN_METRIC_META[key] || {}, source[key] || null]);
 }
 

@@ -121,11 +121,14 @@ test("千川数据单详情模型固定分组和可编辑组", async () => {
     ["commerce", "efficiency", "audience", "product", "settlement"]
   );
   assert.equal(state.groups[0].editable, true);
+  assert.equal(state.groups[0].partialEditable, false);
+  assert.equal(state.groups[2].editable, true);
+  assert.equal(state.groups[2].partialEditable, true);
   assert.equal(state.groups[4].editable, true);
   assert.match(state.groups[0].description, /核心成交/);
   assert.equal(
     state.groups.filter((group) => group.editable).length,
-    2
+    3
   );
 });
 
@@ -147,6 +150,8 @@ test("千川数据单字段元数据按业务分组输出", async () => {
     "下播/接播前在线人数"
   );
   assert.equal(QIANCHUAN_METRIC_META.qianchuanOnlineViewers.group, "audience");
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanOnlineViewers.editable, true);
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanViewers.editable, false);
   assert.equal(QIANCHUAN_METRIC_META.qianchuanProductClickRate.group, "product");
   assert.equal(QIANCHUAN_METRIC_META.qianchuanRefundAmount1h.group, "settlement");
 
@@ -186,6 +191,23 @@ test("千川数据单字段元数据按业务分组输出", async () => {
     readonlyEntries.map(([key]) => key),
     ["qianchuanPaymentRoi"]
   );
+
+  const audienceEntries = qianchuanMetricEntries(
+    {
+      finalMetrics: {
+        qianchuanViewers: { value: 1000 },
+      },
+    },
+    "audience"
+  );
+  assert.deepEqual(
+    audienceEntries.map(([key]) => key),
+    ["qianchuanViewers", "qianchuanOnlineViewers"]
+  );
+  assert.equal(
+    audienceEntries.find(([key]) => key === "qianchuanOnlineViewers")?.[2],
+    null
+  );
 });
 
 test("千川数据单详情反馈模型保留可读错误并提供兜底文案", async () => {
@@ -222,6 +244,7 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.match(detail, /resetDisabled/);
   assert.match(metricEditor, /截图累计值/);
   assert.match(metricEditor, /最终保存值/);
+  assert.match(metricEditor, /meta\.editable/);
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);
