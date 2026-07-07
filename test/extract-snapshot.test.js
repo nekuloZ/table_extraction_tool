@@ -231,3 +231,30 @@ test("千川底部行被 OCR 合并时仍从标签后提取数值", () => {
   assert.equal(result.metrics.qianchuanNetRevenueRoi.value, 3.33);
   assert.equal(result.metrics.qianchuanNetRevenue.value, 4770);
 });
+
+test("千川底部行数值框轻微压住标签时仍能配对", () => {
+  const result = extractSnapshot({
+    detections: [
+      detection("点赞率", 173, 895, 233, 923),
+      detection("整体消耗(元)", 475, 897, 573, 925),
+      detection("整体支付ROI", 795, 897, 895, 923),
+      detection("整体成交金额(元)", 1098, 895, 1234, 925),
+      detection("净成交ROI", 1444, 897, 1528, 923),
+      detection("净成交金额(元)", 1750, 897, 1864, 925),
+      detection("1,185.16", 460, 920, 587, 973),
+      detection("9.88", 817, 925, 873, 969),
+      detection("11,751.00", 1092, 925, 1238, 969),
+      detection("9.88", 1460, 925, 1515, 969),
+      detection("11,751.00", 1733, 922, 1881, 970),
+    ],
+    width: 2004,
+    height: 1030,
+    definitions: QIANCHUAN_METRIC_DEFINITIONS,
+  });
+
+  assert.equal(result.metrics.qianchuanSpend.value, 1185.16);
+  assert.equal(result.metrics.qianchuanPaymentRoi.value, 9.88);
+  assert.equal(result.metrics.qianchuanGmv.value, 11751);
+  assert.equal(result.metrics.qianchuanNetRevenueRoi.value, 9.88);
+  assert.equal(result.metrics.qianchuanNetRevenue.value, 11751);
+});

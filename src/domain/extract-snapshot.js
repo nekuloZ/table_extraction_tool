@@ -186,7 +186,14 @@ function findValue(detections, labelDetection, definition, usedDetections) {
 
     const box = getBox(detection);
     const verticalGap = box.top - labelBox.bottom;
-    if (verticalGap < -2 || verticalGap > 65) continue;
+    const allowedOverlap = Math.max(8, labelBox.height * 0.35);
+    if (
+      box.centerY <= labelBox.centerY ||
+      verticalGap < -allowedOverlap ||
+      verticalGap > 65
+    ) {
+      continue;
+    }
 
     const horizontalDistance = Math.abs(box.left - labelBox.left);
     const maxHorizontalDistance = Math.max(labelBox.width * 0.8, 90);
