@@ -922,6 +922,97 @@ test("千川数据单重置清零保留截图并刷新后续接播", async () =>
   assert.deepEqual(repository.rows[1].final_metrics, {});
 });
 
+test("打开当天列表时迁移旧的累计字段人工修正并刷新接播扣减", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "刘洋",
+      account_name: "小号",
+      start_minute: 580,
+      end_minute: 660,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      current_snapshot_id: 21,
+      raw_metrics: {
+        qianchuanNetRevenue: { value: 0, kind: "currency" },
+      },
+      normalized_metrics: {
+        qianchuanNetRevenue: { value: 0, kind: "currency" },
+      },
+      final_metrics: {
+        qianchuanNetRevenue: { value: 1051, kind: "currency" },
+      },
+      manual_overrides: {
+        qianchuanNetRevenue: 1051,
+      },
+      calculation_warnings: [],
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "珍珠roro",
+      account_name: "小号",
+      start_minute: 660,
+      end_minute: 780,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+      current_snapshot_id: 22,
+      raw_metrics: {
+        qianchuanNetRevenue: { value: 3341, kind: "currency" },
+      },
+      normalized_metrics: {
+        qianchuanNetRevenue: { value: 3341, kind: "currency" },
+      },
+      final_metrics: {
+        qianchuanNetRevenue: { value: 3341, kind: "currency" },
+      },
+      manual_overrides: {},
+      calculation_warnings: [],
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [
+          scheduleRow({
+            id: 1,
+            start_minute: 580,
+            end_minute: 660,
+            host_names: ["刘洋"],
+            account_name: "小号",
+          }),
+          scheduleRow({
+            id: 2,
+            start_minute: 660,
+            end_minute: 780,
+            host_names: ["珍珠roro"],
+            account_name: "小号",
+          }),
+        ];
+      },
+    },
+  });
+
+  await service.ensureDay("2026-06-22");
+
+  const predecessor = repository.rows.find((row) => row.id === 1);
+  const dependent = repository.rows.find((row) => row.id === 2);
+  assert.equal(predecessor.raw_metrics.qianchuanNetRevenue.value, 1051);
+  assert.equal(predecessor.normalized_metrics.qianchuanNetRevenue.value, 1051);
+  assert.equal(predecessor.final_metrics.qianchuanNetRevenue.value, 1051);
+  assert.deepEqual(predecessor.manual_overrides, {});
+  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 2290);
+  assert.equal(dependent.final_metrics.qianchuanNetRevenue.value, 2290);
+});
+
 test("打开当天列表时用旧截图 OCR 缓存补齐千川在线人数", async () => {
   let reprocessInput;
   const repository = createMemoryRepository([

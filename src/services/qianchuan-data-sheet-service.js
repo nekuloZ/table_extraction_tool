@@ -300,6 +300,45 @@ function createQianchuanDataSheetService({
     return confirmed;
   }
 
+  async function migrateLegacyCumulativeOverrides(sheet) {
+    const { rawOverrides, finalOverrides } = splitCumulativeRawOverrides(
+      metricMap(sheet, "manual_overrides")
+    );
+    if (!Object.keys(rawOverrides).length) return sheet;
+
+    const rawMetrics = {
+      ...metricMap(sheet, "raw_metrics"),
+      ...normalizeMetrics(rawOverrides),
+    };
+    const calculation = await calculateSheetResult({
+      repository,
+      sheet,
+      sourceMetrics: rawMetrics,
+      predecessorMetricsField: "raw_metrics",
+      calculateMetrics,
+      buildOptions: ({ isContinuation, forceContinuation }) => ({
+        isContinuation,
+        forceContinuation,
+      }),
+    });
+    const keepCompleted = String(readField(sheet, "status")) === "completed";
+    const updated = await repository.saveRecognition(sheet.id, {
+      current_snapshot_id: readField(sheet, "current_snapshot_id"),
+      raw_metrics: rawMetrics,
+      normalized_metrics: calculation.metrics,
+      final_metrics:
+        keepCompleted && !calculation.waitingPredecessor
+          ? buildFinalMetrics(calculation.metrics, finalOverrides)
+          : {},
+      manual_overrides: finalOverrides,
+      calculation_warnings: calculation.warnings,
+      upstream_changed: false,
+      status: statusAfterCalculation(calculation, keepCompleted),
+    });
+    await recalculateDependents(updated);
+    return updated;
+  }
+
   function hasRecognizedMetrics(snapshot) {
     return snapshot.status === "success" &&
       Object.keys(snapshot.metrics || {}).length > 0;
@@ -390,7 +429,10 @@ function createQianchuanDataSheetService({
       const sheets = await repository.listByBusinessDate(businessDate);
       const refreshedSheets = [];
       for (const sheet of sheets) {
-        refreshedSheets.push(await refreshLegacyCurrentSnapshotMetrics(sheet));
+        const withOnlineViewers = await refreshLegacyCurrentSnapshotMetrics(sheet);
+        refreshedSheets.push(
+          await migrateLegacyCumulativeOverrides(withOnlineViewers)
+        );
       }
       sortSheetsByStartAndRoom(refreshedSheets);
       return {
