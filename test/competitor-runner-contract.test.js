@@ -40,10 +40,10 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /清空同行数据/);
   assert.match(view, /api\.delete\("\/api\/competitors"\)/);
   assert.match(view, /同行场景分析/);
-  assert.match(view, /达人 \/ 单场证据/);
-  assert.match(view, /流量规模/);
-  assert.match(view, /成交效率/);
-  assert.match(view, /在线承接/);
+  assert.match(view, /达人 \/ 证据/);
+  assert.match(view, /商品 \/ 备注/);
+  assert.match(view, /关键词：/);
+  assert.match(view, /INVALID_COMPETITOR_NAMES/);
   assert.match(view, /名称待修/);
   assert.match(view, /缺字段/);
   assert.match(view, /api\.delete\(`\/api\/competitors\/profiles/);

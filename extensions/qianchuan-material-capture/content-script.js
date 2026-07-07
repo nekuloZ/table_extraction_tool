@@ -443,6 +443,9 @@ function isInvalidBuyinProfileName(value) {
   return (
     !text ||
     text === "达人主页" ||
+    text === "达人昵称" ||
+    text === "达人名称" ||
+    text === "达人名" ||
     text === "详情" ||
     text === "添加达人库" ||
     text === "在线沟通" ||

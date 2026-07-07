@@ -4,14 +4,22 @@ function normalizeText(value) {
   return String(value ?? "").trim();
 }
 
+const INVALID_PROFILE_NAMES = new Set([
+  "达人主页",
+  "达人昵称",
+  "达人名称",
+  "达人名",
+  "详情",
+  "添加达人库",
+  "在线沟通",
+]);
+
 function isInvalidProfileName(value) {
   const text = normalizeText(value);
   return (
     !text ||
-    text === "达人主页" ||
-    text === "详情" ||
-    text === "添加达人库" ||
-    text === "在线沟通"
+    INVALID_PROFILE_NAMES.has(text) ||
+    /^(首页|推商品|找达人|管合作|看数据)$/.test(text)
   );
 }
 
@@ -66,6 +74,63 @@ function stableProfileUid({ uid, profileUrl, name, keyword }) {
   const fallbackKeyword = normalizeText(keyword);
   if (fallbackName) return `name_${sha1Short(`${fallbackKeyword}|${fallbackName}`)}`;
   return "";
+}
+
+function profileDedupKeys(profile = {}) {
+  const keys = [];
+  const uid = normalizeText(profile.uid);
+  const profileUrl = canonicalProfileUrl(profile.profileUrl || profile.profile_url);
+  const name = normalizeProfileName(profile.name).toLowerCase();
+  const summary = normalizeText(profile.summary).toLowerCase();
+  const keyword = normalizeText(profile.sourceKeyword || profile.keyword).toLowerCase();
+
+  if (uid) keys.push(`uid:${uid}`);
+  if (profileUrl) keys.push(`url:${profileUrl}`);
+  if (keyword && name && summary) {
+    keys.push(`name-summary:${keyword}|${name}|${summary}`);
+  } else if (keyword && name) {
+    keys.push(`name:${keyword}|${name}`);
+  }
+  return keys;
+}
+
+function mergeCompetitorProfile(base, incoming) {
+  return {
+    ...base,
+    uid: base.uid || incoming.uid,
+    name: base.name || incoming.name,
+    avatar: base.avatar || incoming.avatar,
+    summary: base.summary || incoming.summary,
+    profileUrl: base.profileUrl || incoming.profileUrl,
+    sourceKeyword: base.sourceKeyword || incoming.sourceKeyword,
+    overview:
+      Object.keys(base.overview || {}).length > 0 ? base.overview : incoming.overview,
+    rawPayload: base.rawPayload || incoming.rawPayload,
+  };
+}
+
+function dedupeCompetitorProfiles(profiles = []) {
+  const entriesByKey = new Map();
+  const result = [];
+  for (const profile of profiles) {
+    const keys = profileDedupKeys(profile);
+    if (!keys.length) continue;
+    const existingEntry = keys.map((key) => entriesByKey.get(key)).find(Boolean);
+    if (existingEntry) {
+      Object.assign(
+        existingEntry.profile,
+        mergeCompetitorProfile(existingEntry.profile, profile)
+      );
+      profileDedupKeys(existingEntry.profile).forEach((key) => {
+        entriesByKey.set(key, existingEntry);
+      });
+      continue;
+    }
+    const entry = { profile: { ...profile } };
+    result.push(entry.profile);
+    keys.forEach((key) => entriesByKey.set(key, entry));
+  }
+  return result;
 }
 
 function parseNumber(value) {
@@ -233,11 +298,12 @@ function normalizeCompetitorSearchList(payload = {}) {
       };
     })
     .filter((profile) => profile.uid);
+  const dedupedProfiles = dedupeCompetitorProfiles(profiles);
   return {
     keyword,
-    profiles,
+    profiles: dedupedProfiles,
     summary: {
-      profileCount: profiles.length,
+      profileCount: dedupedProfiles.length,
       sessionCount: 0,
     },
   };
@@ -245,6 +311,7 @@ function normalizeCompetitorSearchList(payload = {}) {
 
 module.exports = {
   canonicalProfileUrl,
+  dedupeCompetitorProfiles,
   normalizeCompetitorSearchList,
   normalizeCompetitorPayload,
   normalizeProfileName,

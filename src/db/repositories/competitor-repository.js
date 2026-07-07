@@ -197,7 +197,10 @@ function createCompetitorRepository(pool) {
               AND $4 <> ''
               AND LOWER(name) = LOWER($2)
               AND source_keyword = $4
-              AND (profile_url = '' OR $3 = '')
+              AND (
+                ($5 <> '' AND summary = $5)
+                OR (profile_url = '' OR $3 = '')
+              )
             )
           ORDER BY
             CASE
@@ -213,11 +216,10 @@ function createCompetitorRepository(pool) {
           profile.name,
           profile.profileUrl,
           profile.sourceKeyword,
+          profile.summary,
         ]
       );
-      const uid = profile.profileUrl
-        ? profile.uid
-        : duplicate.rows[0]?.uid || profile.uid;
+      const uid = duplicate.rows[0]?.uid || profile.uid;
       const result = await pool.query(
         `
           INSERT INTO competitor_profiles (
@@ -261,9 +263,24 @@ function createCompetitorRepository(pool) {
             AND (
               ($2 <> '' AND substring(profile_url from '[?&]uid=([^&#]+)') = $2)
               OR ($3 <> '' AND profile_url = $3)
+              OR (
+                $4 <> ''
+                AND $5 <> ''
+                AND $6 <> ''
+                AND LOWER(name) = LOWER($4)
+                AND source_keyword = $5
+                AND summary = $6
+              )
             )
         `,
-        [row.uid, profile.uid, profile.profileUrl]
+        [
+          row.uid,
+          profile.uid,
+          profile.profileUrl,
+          profile.name,
+          profile.sourceKeyword,
+          profile.summary,
+        ]
       );
       const duplicateUids = duplicates.rows
         .map((item) => item.uid)

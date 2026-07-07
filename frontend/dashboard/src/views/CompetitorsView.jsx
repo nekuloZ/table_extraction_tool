@@ -107,15 +107,28 @@ function formatShortDateTime(value) {
   });
 }
 
+const INVALID_COMPETITOR_NAMES = new Set([
+  "达人主页",
+  "达人昵称",
+  "达人名称",
+  "达人名",
+]);
+
 function isDirtyCompetitorName(value) {
   const name = String(value || "").trim();
-  return !name || name === "达人主页";
+  return !name || INVALID_COMPETITOR_NAMES.has(name);
 }
 
 function displayCompetitorName(session = {}) {
   const name = String(session.profileName || "").trim();
-  if (name && name !== "达人主页") return name;
+  if (!isDirtyCompetitorName(name)) return name;
   return session.sourceKeyword || session.profileUid || "未命名达人";
+}
+
+function displayProfileName(profile = {}) {
+  const name = String(profile.name || "").trim();
+  if (!isDirtyCompetitorName(name)) return name;
+  return profile.sourceKeyword || profile.uid || "未命名达人";
 }
 
 function numberValue(value) {
@@ -949,104 +962,117 @@ export function CompetitorsView() {
           </div>
           {profiles.length ? (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {profiles.map((profile) => (
-                <article
-                  key={profile.uid}
-                  className="rounded-lg border border-ed-border bg-white p-3"
-                >
-                  <div className="flex items-start gap-3">
-                    {profile.avatar ? (
-                      <img
-                        src={profile.avatar}
-                        alt=""
-                        className="h-10 w-10 rounded-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ed-surface-soft text-sm font-semibold text-ed-muted">
-                        同
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="min-w-0 flex-1 truncate font-semibold text-ed-ink">
-                          {profile.name || "未命名达人"}
-                        </h3>
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            profileStatus(profile).className
-                          }`}
-                        >
-                          {profileStatus(profile).label}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-xs text-ed-muted">
-                        {profile.summary || "暂无简介"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between border-t border-ed-border pt-3 text-xs text-ed-muted">
-                    <span className="truncate" title={profile.sourceKeyword || ""}>
-                      {profile.sourceKeyword || "无关键词"}
-                    </span>
-                    <span
-                      className={
-                        profile.sessionCount
-                          ? "font-semibold text-emerald-700"
-                          : "text-ed-muted"
-                      }
-                    >
-                      {profile.sessionCount ? `${profile.sessionCount} 场详情` : "仅列表"}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {profile.profileUrl ? (
-                        <a
-                          href={profile.profileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          打开
-                        </a>
+              {profiles.map((profile) => {
+                const profileName = displayProfileName(profile);
+                const dirtyName = isDirtyCompetitorName(profile.name);
+                const status = profileStatus(profile);
+                return (
+                  <article
+                    key={profile.uid}
+                    className="rounded-lg border border-ed-border bg-white p-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      {profile.avatar ? (
+                        <img
+                          src={profile.avatar}
+                          alt=""
+                          className="h-10 w-10 rounded-full object-cover"
+                        />
                       ) : (
-                        <span className="text-xs text-ed-muted">缺少详情页 URL</span>
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ed-surface-soft text-sm font-semibold text-ed-muted">
+                          {profileName.slice(0, 1)}
+                        </div>
                       )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="min-w-0 flex-1 truncate font-semibold text-ed-ink">
+                            {profileName}
+                          </h3>
+                          {dirtyName ? (
+                            <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                              名称待修
+                            </span>
+                          ) : null}
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}
+                          >
+                            {status.label}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-xs text-ed-muted">
+                          {profile.summary || "暂无粉丝摘要"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-ed-border pt-3 text-xs text-ed-muted">
+                      <span
+                        className="truncate"
+                        title={profile.sourceKeyword ? `关键词：${profile.sourceKeyword}` : ""}
+                      >
+                        关键词：{profile.sourceKeyword || "未记录"}
+                      </span>
+                      <span
+                        className={
+                          profile.sessionCount
+                            ? "font-semibold text-emerald-700"
+                            : "text-ed-muted"
+                        }
+                      >
+                        {profile.sessionCount
+                          ? `${profile.sessionCount} 场详情`
+                          : "仅列表"}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {profile.profileUrl ? (
+                          <a
+                            href={profile.profileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            打开
+                          </a>
+                        ) : (
+                          <span className="text-xs text-ed-muted">缺少详情页 URL</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => captureProfileDetail(profile)}
+                          disabled={
+                            Boolean(pluginBusy) ||
+                            Boolean(detailBusyUid) ||
+                            !profile.profileUrl
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60"
+                        >
+                          {detailBusyUid === profile.uid ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" />
+                          )}
+                          {profile.sessionCount ? "重新采集" : "采集详情"}
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => captureProfileDetail(profile)}
-                        disabled={
-                          Boolean(pluginBusy) ||
-                          Boolean(detailBusyUid) ||
-                          !profile.profileUrl
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60"
+                        onClick={() => deleteProfile(profile)}
+                        disabled={deletingUid === profile.uid}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
                       >
-                        {detailBusyUid === profile.uid ? (
+                        {deletingUid === profile.uid ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <Play className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         )}
-                        {profile.sessionCount ? "重新采集" : "采集详情"}
+                        删除
                       </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteProfile(profile)}
-                      disabled={deletingUid === profile.uid}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
-                    >
-                      {deletingUid === profile.uid ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      删除
-                    </button>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <EmptyState>
@@ -1102,45 +1128,29 @@ export function CompetitorsView() {
           </div>
           {competitorGroups.length ? (
             <div className="overflow-x-auto rounded-lg border border-ed-border">
-              <table className="min-w-[1120px] text-left text-sm">
+              <table className="min-w-[1080px] text-left text-sm">
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr className="border-b border-ed-border">
-                    <th rowSpan={2} className="w-[230px] px-3 py-2 font-semibold">
-                      达人 / 单场证据
+                    <th className="w-[240px] px-3 py-2 font-semibold">
+                      达人 / 证据
                     </th>
-                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
-                      直播证据
-                    </th>
-                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
-                      流量规模
-                    </th>
-                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
-                      成交效率
-                    </th>
-                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
-                      在线承接
-                    </th>
-                    <th rowSpan={2} className="border-l border-ed-border px-3 py-2 font-semibold">
-                      商品
-                    </th>
-                  </tr>
-                  <tr className="border-b border-ed-border">
-                    <th className="border-l border-ed-border px-3 py-2 font-semibold">
-                      日期 / 场次
-                    </th>
+                    <th className="border-l border-ed-border px-3 py-2 font-semibold">直播</th>
                     <th className="px-3 py-2 text-right font-semibold">时长</th>
                     <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      曝光人数
+                      曝光
                     </th>
-                    <th className="px-3 py-2 text-right font-semibold">观看人数</th>
+                    <th className="px-3 py-2 text-right font-semibold">观看</th>
                     <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      成交人数
+                      成交
                     </th>
-                    <th className="px-3 py-2 text-right font-semibold">观看成交率</th>
+                    <th className="px-3 py-2 text-right font-semibold">成交率</th>
                     <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      峰值人数
+                      峰值
                     </th>
                     <th className="px-3 py-2 text-right font-semibold">平均在线</th>
+                    <th className="border-l border-ed-border px-3 py-2 font-semibold">
+                      商品 / 备注
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ed-border">
@@ -1152,7 +1162,7 @@ export function CompetitorsView() {
                         <tr
                           className={groupIssue ? "bg-amber-50/50" : "bg-white"}
                         >
-                          <td className="px-3 py-3 align-top">
+                          <td className="px-3 py-2.5 align-top">
                             <div className="flex items-start gap-2">
                               <button
                                 type="button"
@@ -1172,7 +1182,11 @@ export function CompetitorsView() {
                                   alt=""
                                   className="h-8 w-8 rounded-full object-cover"
                                 />
-                              ) : null}
+                              ) : (
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ed-surface-soft text-xs font-semibold text-ed-muted">
+                                  {group.displayName.slice(0, 1)}
+                                </div>
+                              )}
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-semibold text-ed-ink">
@@ -1190,7 +1204,7 @@ export function CompetitorsView() {
                                   ) : null}
                                 </div>
                                 <div className="mt-1 flex flex-wrap gap-2 text-xs text-ed-muted">
-                                  <span>{group.sourceKeyword || "无关键词"}</span>
+                                  <span>关键词：{group.sourceKeyword || "未记录"}</span>
                                   {group.profileUrl ? (
                                     <a
                                       href={group.profileUrl}
@@ -1206,7 +1220,7 @@ export function CompetitorsView() {
                               </div>
                             </div>
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                          <td className="border-l border-ed-border px-3 py-2.5 align-top">
                             <div className="font-semibold text-ed-ink">
                               {group.sessionCount} 场
                             </div>
@@ -1214,29 +1228,29 @@ export function CompetitorsView() {
                               最近 {formatShortDateTime(group.latestLiveStartedAt)}
                             </div>
                           </td>
-                          <td className="px-3 py-3 text-right align-top">
+                          <td className="px-3 py-2.5 text-right align-top">
                             {formatDuration(group.totalDurationSeconds)}
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 text-right align-top">
+                          <td className="border-l border-ed-border px-3 py-2.5 text-right align-top">
                             {formatNumber(group.totalExposedViewers)}
                           </td>
-                          <td className="px-3 py-3 text-right align-top">
+                          <td className="px-3 py-2.5 text-right align-top">
                             {formatNumber(group.totalViewers)}
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 text-right align-top font-semibold text-ed-ink">
+                          <td className="border-l border-ed-border px-3 py-2.5 text-right align-top font-semibold text-ed-ink">
                             {formatNumber(group.totalTransactions)}
                           </td>
-                          <td className="px-3 py-3 text-right align-top">
+                          <td className="px-3 py-2.5 text-right align-top">
                             {formatPercent(group.conversionRate)}
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 text-right align-top">
+                          <td className="border-l border-ed-border px-3 py-2.5 text-right align-top">
                             {formatNumber(group.maxViewerPeak)}
                           </td>
-                          <td className="px-3 py-3 text-right align-top">
+                          <td className="px-3 py-2.5 text-right align-top">
                             {formatNumber(group.averageOnlineUsers)}
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 text-ed-muted">
-                            汇总
+                          <td className="border-l border-ed-border px-3 py-2.5 text-xs text-ed-muted">
+                            汇总行
                           </td>
                         </tr>
                         {expanded

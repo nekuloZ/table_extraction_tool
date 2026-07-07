@@ -86,6 +86,30 @@ function repeatedBuyinSearchPayload() {
   };
 }
 
+function duplicatedSearchListPayload() {
+  return {
+    keyword: "无线水泵厂商",
+    items: [
+      {
+        uid: "temp-duplicate-1",
+        profileUrl:
+          "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=temp-duplicate-1&enter_from=1",
+        name: "无线水泵厂商",
+        summary: "2.67万",
+        avatar: "https://example.com/duplicate.png",
+      },
+      {
+        uid: "temp-duplicate-2",
+        profileUrl:
+          "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=temp-duplicate-2&enter_from=1",
+        name: "无线水泵厂商",
+        summary: "2.67万",
+        avatar: "https://example.com/duplicate.png",
+      },
+    ],
+  };
+}
+
 function repeatedBuyinDetailPayload() {
   return {
     ...samplePayload(),
@@ -130,7 +154,9 @@ function createMemoryRepository() {
             profile.name &&
             item.name.toLowerCase() === profile.name.toLowerCase() &&
             item.source_keyword === profile.sourceKeyword &&
-            (!item.profile_url || !profile.profileUrl))
+            ((item.summary && profile.summary && item.summary === profile.summary) ||
+              !item.profile_url ||
+              !profile.profileUrl))
       );
       const uid = duplicate?.uid || profile.uid;
       const row = {
@@ -212,10 +238,18 @@ test("同行详情 payload 归一化为达人和场次", () => {
   assert.equal(normalized.sessions[0].viewerPeak, 12000);
   assert.equal(normalized.sessions[0].averageOnlineUsers, 538);
   assert.equal(normalizeProfileName("达人主页"), "");
+  assert.equal(normalizeProfileName("达人昵称"), "");
   assert.equal(
     normalizeCompetitorPayload({
       ...samplePayload(),
       opened: { ...samplePayload().opened, name: "达人主页" },
+    }).profile.name,
+    ""
+  );
+  assert.equal(
+    normalizeCompetitorPayload({
+      ...samplePayload(),
+      opened: { ...samplePayload().opened, name: "达人昵称" },
     }).profile.name,
     ""
   );
@@ -248,6 +282,23 @@ test("同行达人身份优先使用规范化详情页 URL，重复采集不重�
   assert.equal(profiles[0].uid, "real-daren-1");
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].profileUid, "real-daren-1");
+});
+
+test("同行列表按关键词、昵称和粉丝摘要去重，避免临时 uid 造成重复入库", async () => {
+  const normalized = normalizeCompetitorSearchList(duplicatedSearchListPayload());
+  assert.equal(normalized.profiles.length, 1);
+  assert.equal(normalized.summary.profileCount, 1);
+
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  await service.importPayload(duplicatedSearchListPayload());
+  await service.importPayload(duplicatedSearchListPayload());
+
+  const profiles = await service.listProfiles();
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].name, "无线水泵厂商");
+  assert.equal(profiles[0].summary, "2.67万");
 });
 
 test("同行服务支持列表导入、详情导入和删除达人", async () => {
