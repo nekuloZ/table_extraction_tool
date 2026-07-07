@@ -127,12 +127,16 @@ export function CompetitorsView() {
   const [pluginMessage, setPluginMessage] = useState("");
   const [pluginContext, setPluginContext] = useState(null);
   const [lastCapture, setLastCapture] = useState(null);
+  const [detailBusyUid, setDetailBusyUid] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
+  const incompleteProfiles = profiles.filter(
+    (profile) => !profile.sessionCount && profile.profileUrl
+  );
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -187,11 +191,23 @@ export function CompetitorsView() {
 
   function pluginCaptureMessage(data = {}) {
     if (data.loginRequired) return "buyin 需要登录，请在打开的页面完成登录后再采集。";
-    if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
     const summary = data.summary || {};
     const profileCount = Number(summary.profileCount) || 0;
     const sessionCount = Number(summary.sessionCount) || 0;
     const failedDetailCount = Number(summary.failedDetailCount) || 0;
+    if (data.kind === "profile_detail") {
+      const detailName = data.details?.[0]?.name || data.capture?.payload?.opened?.name || "这个达人";
+      const failure = data.failures?.find((item) => item?.error);
+      if (failure) {
+        return `「${failure.name || detailName}」详情采集失败：${compactFailureText(failure.error)}`;
+      }
+      return `已采集「${detailName}」详情，抓到 ${sessionCount} 场场景分析。`;
+    }
+    if (data.kind === "profile_details") {
+      const successCount = Number(summary.detailProfileCount) || 0;
+      const failureText = failedDetailCount ? `，${failedDetailCount} 个失败` : "";
+      return `已处理 ${profileCount} 个达人详情，成功 ${successCount} 个，抓到 ${sessionCount} 场场景分析${failureText}。`;
+    }
     if (data.kind === "search_and_detail") {
       const firstFailure = Array.isArray(data.failures)
         ? data.failures.find((failure) => failure?.error)
@@ -202,8 +218,17 @@ export function CompetitorsView() {
         : "";
       return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
     }
-    if (data.kind === "search_list") return `已导入 ${profileCount} 个同行达人。`;
+    if (data.kind === "search_list") {
+      return `已入库 ${profileCount} 个同行达人；下一步可逐个采集详情。`;
+    }
+    if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
     return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
+  }
+
+  function profileStatus(profile) {
+    if (profile.sessionCount) return { label: "已完成", className: "bg-emerald-50 text-emerald-700" };
+    if (!profile.profileUrl) return { label: "缺详情页", className: "bg-red-50 text-red-700" };
+    return { label: "待采集", className: "bg-amber-50 text-amber-700" };
   }
 
   async function checkPlugin() {
@@ -248,8 +273,8 @@ export function CompetitorsView() {
     }
   }
 
-  async function captureWithPlugin() {
-    setPluginBusy("capture");
+  async function captureSearchList() {
+    setPluginBusy("searchList");
     setPluginMessage("");
     setError("");
     setNotice("");
@@ -259,7 +284,8 @@ export function CompetitorsView() {
       const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
         keyword,
         limit: captureLimit,
-      }, Math.max(120000, captureLimit * 45000));
+        mode: "search_list",
+      }, Math.max(120000, captureLimit * 15000));
       const data = result.data || {};
       const message = pluginCaptureMessage(data);
       setLastCapture(data);
@@ -280,6 +306,123 @@ export function CompetitorsView() {
     } finally {
       setPluginBusy("");
     }
+  }
+
+  async function captureProfileDetail(profile) {
+    setDetailBusyUid(profile.uid);
+    setPluginMessage("");
+    setError("");
+    setNotice("");
+    setLastCapture(null);
+    try {
+      const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
+        mode: "profile_detail",
+        keyword: profile.sourceKeyword || keyword,
+        profileUrl: profile.profileUrl,
+        profile,
+      }, 90000);
+      const data = result.data || {};
+      const message = pluginCaptureMessage(data);
+      setLastCapture(data);
+      setPluginStatus(data.imported ? "online" : "warn");
+      setPluginMessage(message);
+      if (data.imported) {
+        setNotice(message);
+        await refresh();
+      } else {
+        setError(message);
+      }
+    } catch (err) {
+      const message = pluginErrorMessage(err);
+      const failureCapture = {
+        kind: "profile_detail",
+        imported: false,
+        failures: [
+          {
+            uid: profile.uid,
+            name: profile.name,
+            profileUrl: profile.profileUrl,
+            error: message,
+          },
+        ],
+        summary: {
+          profileCount: 1,
+          sessionCount: 0,
+          detailProfileCount: 0,
+          failedDetailCount: 1,
+        },
+      };
+      setLastCapture(failureCapture);
+      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
+      setPluginMessage(message);
+      setError(message);
+    } finally {
+      setDetailBusyUid("");
+    }
+  }
+
+  async function captureIncompleteProfiles() {
+    const targets = incompleteProfiles.slice(0, 20);
+    if (!targets.length) {
+      setNotice("当前筛选范围没有待采集详情的达人。");
+      return;
+    }
+    setPluginBusy("batchDetail");
+    setPluginMessage("");
+    setError("");
+    setNotice("");
+    setLastCapture(null);
+    const details = [];
+    const failures = [];
+    let sessionCount = 0;
+    for (const profile of targets) {
+      setDetailBusyUid(profile.uid);
+      try {
+        const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
+          mode: "profile_detail",
+          keyword: profile.sourceKeyword || keyword,
+          profileUrl: profile.profileUrl,
+          profile,
+        }, 90000);
+        const data = result.data || {};
+        if (data.imported) {
+          details.push(...(data.details || []));
+          sessionCount += Number(data.summary?.sessionCount) || 0;
+        }
+        failures.push(...(data.failures || []));
+      } catch (err) {
+        failures.push({
+          uid: profile.uid,
+          name: profile.name,
+          profileUrl: profile.profileUrl,
+          error: pluginErrorMessage(err),
+        });
+      }
+    }
+    const summary = {
+      profileCount: targets.length,
+      sessionCount,
+      detailProfileCount: details.length,
+      failedDetailCount: failures.length,
+    };
+    const data = {
+      kind: "profile_details",
+      imported: details.length > 0,
+      details,
+      failures,
+      summary,
+    };
+    const message = pluginCaptureMessage(data);
+    setLastCapture(data);
+    setPluginStatus(details.length ? "online" : "warn");
+    setPluginMessage(message);
+    if (details.length) {
+      setNotice(message);
+      await refresh();
+    }
+    if (!details.length && failures.length) setError(message);
+    setDetailBusyUid("");
+    setPluginBusy("");
   }
 
   async function deleteProfile(profile) {
@@ -320,10 +463,10 @@ export function CompetitorsView() {
       warn: Boolean(pluginContext?.isLoginPage),
     },
     {
-      label: "后台采集",
-      value: buyinLoggedIn ? "CDP 临时页" : "需先登录",
+      label: "详情采集",
+      value: pluginBusy === "batchDetail" ? "逐个采集" : buyinLoggedIn ? "可逐个补齐" : "需先登录",
       done: buyinLoggedIn,
-      active: pluginBusy === "capture",
+      active: pluginBusy === "batchDetail" || Boolean(detailBusyUid),
       warn: pluginContext?.isLoginPage || (!buyinLoggedIn && buyinOpened),
     },
     {
@@ -415,16 +558,29 @@ export function CompetitorsView() {
               </button>
               <button
                 type="button"
-                onClick={captureWithPlugin}
-                disabled={Boolean(pluginBusy) || !keyword.trim()}
+                onClick={captureSearchList}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !keyword.trim()}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
               >
-                {pluginBusy === "capture" ? (
+                {pluginBusy === "searchList" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                后台采集
+                搜索入库
+              </button>
+              <button
+                type="button"
+                onClick={captureIncompleteProfiles}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !incompleteProfiles.length}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {pluginBusy === "batchDetail" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                采集未完成 {incompleteProfiles.length ? incompleteProfiles.length : ""}
               </button>
             </div>
           </div>
@@ -433,7 +589,7 @@ export function CompetitorsView() {
             <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
               <span>
                 {pluginMessage ||
-                  "先点“打开 buyin”完成登录；后台采集会搜索关键词、逐个打开达人主页并抓取场景分析。"}
+                  "先搜索入库达人列表，再从达人卡片逐个采集详情和场景分析。"}
               </span>
               <span className="shrink-0 text-xs">
                 当前 buyin：{pluginContext?.label || "未检测"}
@@ -476,8 +632,8 @@ export function CompetitorsView() {
               </p>
             </div>
             <div className="rounded-lg bg-ed-surface-soft p-3">
-              <p className="text-xs text-ed-muted">采集方式</p>
-              <p className="mt-1 text-sm font-semibold text-ed-ink">浏览器插件</p>
+              <p className="text-xs text-ed-muted">待采集详情</p>
+              <p className="mt-1 text-xl font-bold text-ed-ink">{incompleteProfiles.length}</p>
             </div>
           </div>
         </section>
@@ -581,9 +737,18 @@ export function CompetitorsView() {
                       </div>
                     )}
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate font-semibold text-ed-ink">
-                        {profile.name || "未命名达人"}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        <h3 className="min-w-0 flex-1 truncate font-semibold text-ed-ink">
+                          {profile.name || "未命名达人"}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            profileStatus(profile).className
+                          }`}
+                        >
+                          {profileStatus(profile).label}
+                        </span>
+                      </div>
                       <p className="mt-1 line-clamp-2 text-xs text-ed-muted">
                         {profile.summary || "暂无简介"}
                       </p>
@@ -604,19 +769,38 @@ export function CompetitorsView() {
                     </span>
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-2">
-                    {profile.profileUrl ? (
-                      <a
-                        href={profile.profileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+                    <div className="flex flex-wrap items-center gap-2">
+                      {profile.profileUrl ? (
+                        <a
+                          href={profile.profileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          打开
+                        </a>
+                      ) : (
+                        <span className="text-xs text-ed-muted">缺少详情页 URL</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => captureProfileDetail(profile)}
+                        disabled={
+                          Boolean(pluginBusy) ||
+                          Boolean(detailBusyUid) ||
+                          !profile.profileUrl
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        打开详情页
-                      </a>
-                    ) : (
-                      <span className="text-xs text-ed-muted">缺少详情页 URL</span>
-                    )}
+                        {detailBusyUid === profile.uid ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                        {profile.sessionCount ? "重新采集" : "采集详情"}
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => deleteProfile(profile)}

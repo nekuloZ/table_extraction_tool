@@ -23,13 +23,15 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /COMPETITOR_OPEN_BUYIN/);
   assert.match(view, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
   assert.match(view, /检测插件/);
-  assert.match(view, /后台采集/);
-  assert.match(view, /CDP 临时页/);
+  assert.match(view, /搜索入库/);
+  assert.match(view, /采集详情/);
+  assert.match(view, /采集未完成/);
+  assert.match(view, /profile_detail/);
   assert.match(view, /search_and_detail/);
   assert.match(view, /系统负责流程和结果/);
   assert.match(view, /当前 buyin/);
   assert.match(view, /workflowSteps/);
-  assert.match(view, /打开详情页/);
+  assert.match(view, /待采集详情/);
   assert.match(view, /达人详情失败明细/);
   assert.match(view, /captureFailures/);
   assert.match(view, /api\.delete\(`\/api\/competitors\/profiles/);
@@ -80,6 +82,7 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(background, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
   assert.match(background, /\/api\/competitors\/import/);
   assert.match(background, /createCompetitorCdpTab/);
+  assert.match(background, /captureCompetitorProfileDetail/);
   assert.match(background, /captureCompetitorSearchAndDetails/);
   assert.match(background, /navigateBuyinTabWithCdp/);
   assert.match(background, /达人详情页未返回场景分析数据/);

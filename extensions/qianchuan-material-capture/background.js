@@ -2239,7 +2239,128 @@ async function captureCompetitorSearchAndDetails(tab, input = {}, searchCapture)
   };
 }
 
+async function captureCompetitorProfileDetail(input = {}) {
+  const profile = input.profile || {};
+  const profileUrl = input.profileUrl || profile.profileUrl || profile.profile_url || "";
+  const keyword = String(input.keyword || profile.sourceKeyword || "").trim();
+  const baseFailure = {
+    uid: profile.uid || "",
+    name: profile.name || "",
+    profileUrl,
+  };
+  if (!profileUrl) {
+    return {
+      imported: false,
+      kind: "profile_detail",
+      details: [],
+      failures: [
+        {
+          ...baseFailure,
+          error: "缺少达人详情页 URL",
+        },
+      ],
+      summary: {
+        profileCount: 1,
+        sessionCount: 0,
+        detailProfileCount: 0,
+        failedDetailCount: 1,
+      },
+      captureEngine: "cdp-debugger",
+      backgroundCapture: true,
+    };
+  }
+
+  let captureTab = null;
+  try {
+    captureTab = await createCompetitorCdpTab(profileUrl);
+    const detailCapture = await captureBuyinTab(captureTab, {
+      keyword,
+      limit: 1,
+      backgroundCapture: true,
+      captureEngine: "cdp-debugger",
+    });
+    if (detailCapture.loginRequired) {
+      return {
+        imported: false,
+        loginRequired: true,
+        kind: "profile_detail",
+        message: "buyin 需要登录，请在打开的页面完成登录后再采集。",
+        details: [],
+        failures: [],
+        summary: {
+          profileCount: 1,
+          sessionCount: 0,
+          detailProfileCount: 0,
+          failedDetailCount: 0,
+        },
+        captureEngine: "cdp-debugger",
+        backgroundCapture: true,
+      };
+    }
+    if (detailCapture.kind !== "profile_detail") {
+      throw new Error(
+        detailCapture.message ||
+          `达人详情页未返回场景分析数据：kind=${detailCapture.kind || "unknown"} page=${
+            detailCapture.pageUrl || ""
+          }`
+      );
+    }
+
+    const detailImport = await importCompetitorCapture(detailCapture);
+    const sessionCount = competitorSummaryCount(detailImport.summary, "sessionCount");
+    return {
+      imported: Boolean(detailImport.imported),
+      kind: "profile_detail",
+      capture: detailCapture,
+      details: [
+        {
+          uid: profile.uid || detailCapture.payload?.opened?.uid || "",
+          name: profile.name || detailCapture.payload?.opened?.name || "",
+          profileUrl,
+          imported: detailImport.imported,
+          sessionCount,
+        },
+      ],
+      failures: [],
+      summary: {
+        profileCount: detailImport.imported ? 1 : 0,
+        sessionCount,
+        detailProfileCount: detailImport.imported ? 1 : 0,
+        failedDetailCount: 0,
+      },
+      captureEngine: "cdp-debugger",
+      backgroundCapture: true,
+    };
+  } catch (error) {
+    return {
+      imported: false,
+      kind: "profile_detail",
+      details: [],
+      failures: [
+        {
+          ...baseFailure,
+          error: error.message || "达人详情采集失败",
+        },
+      ],
+      summary: {
+        profileCount: 1,
+        sessionCount: 0,
+        detailProfileCount: 0,
+        failedDetailCount: 1,
+      },
+      captureEngine: "cdp-debugger",
+      backgroundCapture: true,
+    };
+  } finally {
+    if (captureTab) await closeCompetitorCdpTab(captureTab);
+  }
+}
+
 async function captureActiveBuyinCompetitor(input = {}) {
+  if (input.mode === "profile_detail") {
+    return captureCompetitorProfileDetail(input);
+  }
+
   const captureTab = await createCompetitorCdpTab(BUYIN_COMPETITOR_DEFAULT_PAGE);
   try {
     const capture = await captureBuyinTab(captureTab, {
@@ -2259,7 +2380,15 @@ async function captureActiveBuyinCompetitor(input = {}) {
       };
     }
     if (capture.kind === "search_list") {
-      return captureCompetitorSearchAndDetails(captureTab, input, capture);
+      if (input.mode === "search_and_detail") {
+        return captureCompetitorSearchAndDetails(captureTab, input, capture);
+      }
+      return {
+        ...(await importCompetitorCapture(capture)),
+        kind: "search_list",
+        captureEngine: "cdp-debugger",
+        backgroundCapture: true,
+      };
     }
     return {
       ...(await importCompetitorCapture(capture)),
