@@ -62,6 +62,7 @@ function createCompetitorRepository(pool) {
             profile.name AS profile_name,
             profile.avatar AS profile_avatar,
             profile.summary AS profile_summary,
+            profile.profile_url,
             profile.source_keyword
           FROM competitor_live_sessions session
           JOIN competitor_profiles profile
@@ -310,6 +311,32 @@ function createCompetitorRepository(pool) {
       return result.rowCount > 0;
     },
 
+    async clearAllData() {
+      const deletedSessions = await pool.query(
+        `
+          DELETE FROM competitor_live_sessions
+          RETURNING id
+        `
+      );
+      const deletedProfiles = await pool.query(
+        `
+          DELETE FROM competitor_profiles
+          RETURNING uid
+        `
+      );
+      const deletedRuns = await pool.query(
+        `
+          DELETE FROM competitor_scrape_runs
+          RETURNING id
+        `
+      );
+      return {
+        profileCount: deletedProfiles.rowCount,
+        sessionCount: deletedSessions.rowCount,
+        runCount: deletedRuns.rowCount,
+      };
+    },
+
     async upsertSessions(sessions = []) {
       const rows = [];
       for (const session of sessions) {
@@ -381,6 +408,7 @@ function serializeSession(row) {
     profileUid: row.profile_uid,
     profileName: row.profile_name || "",
     profileAvatar: row.profile_avatar || "",
+    profileUrl: row.profile_url || "",
     sourceKeyword: row.source_keyword || "",
     liveStartedAt: row.live_started_at || null,
     businessDate: dateText(row.live_started_at),

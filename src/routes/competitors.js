@@ -35,6 +35,14 @@ function createCompetitorsRouter({ service }) {
     }
   });
 
+  router.delete("/", async (req, res, next) => {
+    try {
+      res.json({ data: await service.clearAllData() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   return router;
 }
 

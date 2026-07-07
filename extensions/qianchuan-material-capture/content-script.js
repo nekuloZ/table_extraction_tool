@@ -438,14 +438,46 @@ function buyinUidFromLocation() {
   }
 }
 
+function isInvalidBuyinProfileName(value) {
+  const text = normalizeInlineText(value);
+  return (
+    !text ||
+    text === "达人主页" ||
+    text === "详情" ||
+    text === "添加达人库" ||
+    text === "在线沟通" ||
+    /^(首页|推商品|找达人|管合作|看数据)$/.test(text) ||
+    /粉丝|履约分|带货评价|关联企业|签约机构|达人简介/.test(text)
+  );
+}
+
 function inferBuyinProfileName() {
-  const titleElement =
-    document.querySelector(".index-module__title___MZNea") ||
-    document.querySelector(".auxo-dorami-info-card-title-content span") ||
-    document.querySelector("h1, h2");
-  const title = normalizeInlineText(titleElement?.textContent);
-  if (title) return title;
-  return normalizeInlineText(document.title).replace(/[-_].*$/, "");
+  const selectors = [
+    '[class*="info-card"] [class*="title"]',
+    '[class*="info-wrapper"] [class*="title"]',
+    ".auxo-dorami-info-card-title-content span",
+    ".index-module__title___MZNea",
+    "h1",
+    "h2",
+  ];
+  const candidates = selectors
+    .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+    .map((element) => normalizeInlineText(element.textContent))
+    .filter((text) => !isInvalidBuyinProfileName(text));
+  if (candidates[0]) return candidates[0];
+
+  const infoText =
+    document.querySelector('[class*="info-card"]')?.innerText ||
+    document.querySelector('[class*="info-wrapper"]')?.innerText ||
+    "";
+  const line = String(infoText)
+    .split(/\n+/)
+    .map(normalizeInlineText)
+    .find((text) => !isInvalidBuyinProfileName(text) && text.length <= 40);
+  if (line) return line;
+
+  const title = normalizeInlineText(document.title).replace(/[-_].*$/, "");
+  return isInvalidBuyinProfileName(title) ? "" : title;
 }
 
 function collectBuyinOverview() {
@@ -478,11 +510,19 @@ function collectBuyinOverview() {
 }
 
 function findBuyinSceneAnalysisTab() {
-  return Array.from(document.querySelectorAll('[role="tab"], button, div, span')).find(
-    (element) => {
-      const text = normalizeInlineText(element.textContent);
-      return text === "场景分析" || text.includes("场景分析");
-    }
+  const selectors = ['[role="tab"]', "a", "button"];
+  const candidates = selectors.flatMap((selector) =>
+    Array.from(document.querySelectorAll(selector))
+  );
+  const visibleCandidates = Array.from(new Set(candidates)).filter(isVisible);
+  return (
+    visibleCandidates.find(
+      (element) => normalizeInlineText(element.textContent) === "场景分析"
+    ) ||
+    visibleCandidates.find((element) =>
+      normalizeInlineText(element.textContent).includes("场景分析")
+    ) ||
+    null
   );
 }
 
@@ -513,42 +553,101 @@ function buyinProfileDebugText() {
   );
 }
 
+async function waitForBuyinSceneAnalysisReady(timeoutMs = 15000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const pageText = normalizeInlineText(document.body?.innerText || "");
+    const hasLiveSelector = Boolean(
+      document.querySelector('input[type="radio"][value="2"]')
+    );
+    if (hasLiveSelector && pageText.includes("数据详情")) return true;
+    await wait(500);
+  }
+  return false;
+}
+
 async function clickBuyinSceneAnalysis() {
   const tab = await waitForBuyinSceneAnalysisTab();
   if (!tab) {
     throw new Error(`未找到场景分析 tab：${buyinProfileDebugText()}`);
   }
-  tab.click();
-  await wait(3500);
+  clickElement(tab);
+  const ready = await waitForBuyinSceneAnalysisReady();
+  if (!ready) {
+    throw new Error(`场景分析区域未加载完成：${buyinProfileDebugText()}`);
+  }
+}
+
+function findBuyinLiveSceneRadio() {
+  return Array.from(document.querySelectorAll('input[type="radio"]')).find(
+    (radio) =>
+      radio.value === "2" &&
+      normalizeInlineText(radio.closest("label")?.textContent) === "直播"
+  );
+}
+
+async function selectBuyinLiveSceneType() {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < 12000) {
+    const radio = findBuyinLiveSceneRadio();
+    if (radio?.checked) {
+      await wait(1000);
+      return true;
+    }
+    if (radio) {
+      clickElement(radio.closest("label") || radio);
+      await wait(2000);
+      const refreshed = findBuyinLiveSceneRadio();
+      if (refreshed?.checked) return true;
+    }
+    await wait(500);
+  }
+  throw new Error(`未能切换到直播场景分析：${buyinProfileDebugText()}`);
+}
+
+function buyinMetricCheckbox(value) {
+  return Array.from(document.querySelectorAll('input[type="checkbox"]')).find(
+    (checkbox) => checkbox.value === value
+  );
+}
+
+function buyinCheckedMetricValues() {
+  return BUYIN_METRIC_VALUES.filter((value) => buyinMetricCheckbox(value)?.checked);
 }
 
 async function selectBuyinTargetMetrics() {
-  const checkboxList = () =>
-    Array.from(document.querySelectorAll('input[type="checkbox"]')).filter((checkbox) =>
-      BUYIN_METRIC_VALUES.includes(checkbox.value)
-    );
   const clickBox = (checkbox) => {
     const label = checkbox.closest("label");
     const inner =
       checkbox.parentElement &&
       checkbox.parentElement.querySelector(".auxo-checkbox-inner");
-    (label || inner || checkbox).click();
+    clickElement(label || inner || checkbox);
   };
-  for (let round = 0; round < 4; round += 1) {
-    const checkboxes = checkboxList();
+  for (let round = 0; round < 6; round += 1) {
     let changed = 0;
     for (const value of BUYIN_METRIC_VALUES) {
-      const checkbox = checkboxes.find((item) => item.value === value);
-      if (!checkbox) continue;
-      const want = BUYIN_TARGET_METRICS.includes(value);
-      if (checkbox.checked !== want) {
+      if (BUYIN_TARGET_METRICS.includes(value)) continue;
+      const checkbox = buyinMetricCheckbox(value);
+      if (checkbox?.checked) {
         clickBox(checkbox);
         changed += 1;
         await wait(500);
       }
     }
+    for (const value of BUYIN_TARGET_METRICS) {
+      const checkbox = buyinMetricCheckbox(value);
+      if (checkbox && !checkbox.checked) {
+        clickBox(checkbox);
+        changed += 1;
+        await wait(700);
+      }
+    }
+    const checked = buyinCheckedMetricValues();
+    const targetReady = BUYIN_TARGET_METRICS.every((value) => checked.includes(value));
+    const extraChecked = checked.some((value) => !BUYIN_TARGET_METRICS.includes(value));
+    if (targetReady && !extraChecked) break;
     if (changed === 0) break;
-    await wait(300);
+    await wait(500);
   }
   await wait(1500);
 }
@@ -564,26 +663,34 @@ function collectBuyinSceneTable() {
   const headers = Array.from(table.querySelectorAll("thead th, th")).map((header) =>
     normalizeInlineText(header.textContent)
   );
-  const rows = Array.from(table.querySelectorAll("tbody tr")).map((row) =>
-    Array.from(row.querySelectorAll("td")).map((cell) =>
-      normalizeInlineText(cell.textContent)
+  const rows = Array.from(table.querySelectorAll("tbody tr"))
+    .map((row) =>
+      Array.from(row.querySelectorAll("td")).map((cell) =>
+        normalizeInlineText(cell.textContent)
+      )
     )
-  );
+    .filter((row) => row.length > 1 && !row.join("").includes("暂无数据"));
   return { headers, rowCount: rows.length, rows };
 }
 
-async function collectBuyinProfileDetail(keyword = "") {
+async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
   const uid = buyinUidFromLocation();
   if (!uid) throw new Error("当前达人详情页缺少 uid");
+  const sourceName = normalizeInlineText(sourceProfile.name);
+  const inferredName = inferBuyinProfileName();
   const opened = {
     uid,
-    profileUrl: location.href,
-    name: inferBuyinProfileName(),
-    summary: "",
-    avatar: document.querySelector('img[alt="达人头像"], img')?.src || "",
+    profileUrl: sourceProfile.profileUrl || sourceProfile.profile_url || location.href,
+    name: isInvalidBuyinProfileName(sourceName) ? inferredName : sourceName,
+    summary: normalizeInlineText(sourceProfile.summary),
+    avatar:
+      sourceProfile.avatar ||
+      document.querySelector('img[alt="达人头像"], img')?.src ||
+      "",
   };
   const overview = collectBuyinOverview();
   await clickBuyinSceneAnalysis();
+  await selectBuyinLiveSceneType();
   await selectBuyinTargetMetrics();
   const sceneTable = collectBuyinSceneTable();
   return {
@@ -610,7 +717,7 @@ async function captureBuyinCompetitor(payload = {}) {
   const keyword = normalizeInlineText(payload.keyword);
   const limit = Math.max(1, Number(payload.limit) || 20);
   if (isBuyinDarenProfilePage()) {
-    return collectBuyinProfileDetail(keyword);
+    return collectBuyinProfileDetail(keyword, payload.profile || {});
   }
   if (!isBuyinDarenSquarePage()) {
     return {

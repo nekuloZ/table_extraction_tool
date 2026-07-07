@@ -2169,6 +2169,7 @@ async function captureCompetitorSearchAndDetails(tab, input = {}, searchCapture)
       currentTab = await navigateBuyinTabWithCdp(currentTab, profileUrl);
       const detailCapture = await captureBuyinTab(currentTab, {
         keyword,
+        profile: item,
         limit: 1,
       });
       if (detailCapture.loginRequired) {
@@ -2275,6 +2276,7 @@ async function captureCompetitorProfileDetail(input = {}) {
     captureTab = await createCompetitorCdpTab(profileUrl);
     const detailCapture = await captureBuyinTab(captureTab, {
       keyword,
+      profile,
       limit: 1,
       backgroundCapture: true,
       captureEngine: "cdp-debugger",

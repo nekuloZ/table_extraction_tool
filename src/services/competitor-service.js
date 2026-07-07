@@ -96,6 +96,14 @@ function createCompetitorService({ repository }) {
         deleted: true,
       };
     },
+
+    async clearAllData() {
+      const summary = await repository.clearAllData();
+      return {
+        cleared: true,
+        summary,
+      };
+    },
   };
 }
 

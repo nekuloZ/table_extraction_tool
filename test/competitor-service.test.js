@@ -6,6 +6,7 @@ const {
   canonicalProfileUrl,
   normalizeCompetitorPayload,
   normalizeCompetitorSearchList,
+  normalizeProfileName,
   parseDurationSeconds,
   parseInteger,
   parseLiveInfo,
@@ -117,6 +118,7 @@ function createMemoryRepository() {
       return Array.from(sessions.values()).map((session) => ({
         ...session,
         profile_name: profiles.get(session.profile_uid)?.name || "",
+        profile_url: profiles.get(session.profile_uid)?.profile_url || "",
       }));
     },
     async upsertProfile(profile) {
@@ -152,6 +154,17 @@ function createMemoryRepository() {
         if (session.profile_uid === uid) sessions.delete(key);
       }
       return existed;
+    },
+    async clearAllData() {
+      const profileCount = profiles.size;
+      const sessionCount = sessions.size;
+      profiles.clear();
+      sessions.clear();
+      return {
+        profileCount,
+        sessionCount,
+        runCount: 0,
+      };
     },
     async upsertSessions(inputSessions) {
       return inputSessions.map((session) => {
@@ -198,6 +211,14 @@ test("同行详情 payload 归一化为达人和场次", () => {
   assert.equal(normalized.sessions[0].transactionUsers, 748);
   assert.equal(normalized.sessions[0].viewerPeak, 12000);
   assert.equal(normalized.sessions[0].averageOnlineUsers, 538);
+  assert.equal(normalizeProfileName("达人主页"), "");
+  assert.equal(
+    normalizeCompetitorPayload({
+      ...samplePayload(),
+      opened: { ...samplePayload().opened, name: "达人主页" },
+    }).profile.name,
+    ""
+  );
 });
 
 test("同行达人身份优先使用规范化详情页 URL，重复采集不重复入库", async () => {
@@ -263,13 +284,21 @@ test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入
   const sessionResponse = await request(app).get("/api/competitors/sessions");
   const profileResponse = await request(app).get("/api/competitors/profiles");
   const deleteResponse = await request(app).delete("/api/competitors/profiles/uid-1");
+  const clearResponse = await request(app).delete("/api/competitors");
+  const afterClearProfiles = await request(app).get("/api/competitors/profiles");
+  const afterClearSessions = await request(app).get("/api/competitors/sessions");
   const legacyTaskResponse = await request(app)
     .post("/api/competitors/scrape-runs")
     .send({ keyword: "无线水泵厂商", limit: 1, mode: "search_and_detail" });
 
   assert.equal(importResponse.status, 201);
   assert.equal(sessionResponse.body.data[0].profileName, "同行A");
+  assert.equal(sessionResponse.body.data[0].profileUrl, samplePayload().opened.profileUrl);
   assert.equal(profileResponse.body.data[0].profileUrl, samplePayload().opened.profileUrl);
   assert.equal(deleteResponse.status, 200);
+  assert.equal(clearResponse.status, 200);
+  assert.equal(clearResponse.body.data.cleared, true);
+  assert.equal(afterClearProfiles.body.data.length, 0);
+  assert.equal(afterClearSessions.body.data.length, 0);
   assert.equal(legacyTaskResponse.status, 404);
 });

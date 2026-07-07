@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import {
   AlertCircle,
+  ChevronDown,
+  ChevronRight,
   CheckCircle2,
   ExternalLink,
   Loader2,
@@ -65,6 +67,11 @@ function formatNumber(value) {
   return new Intl.NumberFormat("zh-CN").format(Number(value));
 }
 
+function formatPercent(value) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "-";
+  return `${(value * 100).toFixed(2)}%`;
+}
+
 function formatDuration(seconds) {
   if (!seconds) return "-";
   const hours = Math.floor(seconds / 3600);
@@ -85,6 +92,91 @@ function formatDateTime(value) {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+function formatShortDateTime(value) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function isDirtyCompetitorName(value) {
+  const name = String(value || "").trim();
+  return !name || name === "达人主页";
+}
+
+function displayCompetitorName(session = {}) {
+  const name = String(session.profileName || "").trim();
+  if (name && name !== "达人主页") return name;
+  return session.sourceKeyword || session.profileUid || "未命名达人";
+}
+
+function numberValue(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function sumMetric(items, key) {
+  let hasValue = false;
+  const sum = items.reduce((total, item) => {
+    const number = numberValue(item[key]);
+    if (number === null) return total;
+    hasValue = true;
+    return total + number;
+  }, 0);
+  return hasValue ? sum : null;
+}
+
+function averageMetric(items, key) {
+  const values = items
+    .map((item) => numberValue(item[key]))
+    .filter((value) => value !== null);
+  if (!values.length) return null;
+  return Math.round(
+    values.reduce((total, value) => total + value, 0) / values.length
+  );
+}
+
+function maxMetric(items, key) {
+  const values = items
+    .map((item) => numberValue(item[key]))
+    .filter((value) => value !== null);
+  return values.length ? Math.max(...values) : null;
+}
+
+const REQUIRED_SESSION_FIELDS = [
+  ["liveStartedAt", "开播时间"],
+  ["durationSeconds", "时长"],
+  ["exposedViewers", "曝光人数"],
+  ["viewers", "观看人数"],
+  ["transactionUsers", "成交人数"],
+  ["viewerPeak", "峰值人数"],
+  ["averageOnlineUsers", "平均在线"],
+];
+
+function sessionIssueLabels(session) {
+  return REQUIRED_SESSION_FIELDS.filter(([key]) => {
+    const value = session[key];
+    return value === null || value === undefined || value === "";
+  }).map(([, label]) => label);
+}
+
+function metricClass(isIssue) {
+  return isIssue ? "font-semibold text-red-600" : "";
+}
+
+function MetricValue({ value, issue = false, suffix = "" }) {
+  if (issue) {
+    return <span className="font-semibold text-red-600">缺</span>;
+  }
+  return <span className={metricClass(false)}>{value}{suffix}</span>;
 }
 
 function pluginToneClass(status) {
@@ -129,13 +221,75 @@ export function CompetitorsView() {
   const [lastCapture, setLastCapture] = useState(null);
   const [detailBusyUid, setDetailBusyUid] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
+  const [clearingData, setClearingData] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [expandedProfileKeys, setExpandedProfileKeys] = useState(() => new Set());
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
   const incompleteProfiles = profiles.filter(
     (profile) => !profile.sessionCount && profile.profileUrl
+  );
+
+  const competitorGroups = useMemo(() => {
+    const groups = new Map();
+    sessions.forEach((session) => {
+      const key =
+        session.profileUid ||
+        `${session.profileName || session.sourceKeyword || "unknown"}-${session.profileUrl || ""}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          profileUid: session.profileUid,
+          profileName: session.profileName,
+          displayName: displayCompetitorName(session),
+          profileAvatar: session.profileAvatar,
+          profileUrl: session.profileUrl,
+          sourceKeyword: session.sourceKeyword,
+          sessions: [],
+        });
+      }
+      groups.get(key).sessions.push(session);
+    });
+    return Array.from(groups.values())
+      .map((group) => {
+        const totalViewers = sumMetric(group.sessions, "viewers");
+        const totalTransactions = sumMetric(group.sessions, "transactionUsers");
+        const issueSessions = group.sessions.filter(
+          (session) => sessionIssueLabels(session).length > 0
+        );
+        const latestSession = group.sessions.find((session) => session.liveStartedAt);
+        return {
+          ...group,
+          sessionCount: group.sessions.length,
+          totalDurationSeconds: sumMetric(group.sessions, "durationSeconds"),
+          totalExposedViewers: sumMetric(group.sessions, "exposedViewers"),
+          totalViewers,
+          totalTransactions,
+          conversionRate:
+            totalViewers && totalTransactions !== null
+              ? totalTransactions / totalViewers
+              : null,
+          maxViewerPeak: maxMetric(group.sessions, "viewerPeak"),
+          averageOnlineUsers: averageMetric(group.sessions, "averageOnlineUsers"),
+          latestLiveStartedAt: latestSession?.liveStartedAt || null,
+          dirtyName: isDirtyCompetitorName(group.profileName),
+          issueSessionCount: issueSessions.length,
+        };
+      })
+      .sort((a, b) => {
+        const transactionDiff =
+          (b.totalTransactions || 0) - (a.totalTransactions || 0);
+        if (transactionDiff) return transactionDiff;
+        return (b.totalViewers || 0) - (a.totalViewers || 0);
+      });
+  }, [sessions]);
+
+  const dirtyProfileCount = competitorGroups.filter((group) => group.dirtyName).length;
+  const issueSessionCount = competitorGroups.reduce(
+    (total, group) => total + group.issueSessionCount,
+    0
   );
 
   const queryString = useMemo(() => {
@@ -169,6 +323,17 @@ export function CompetitorsView() {
   useEffect(() => {
     checkPlugin();
   }, []);
+
+  useEffect(() => {
+    if (!competitorGroups.length) {
+      setExpandedProfileKeys(new Set());
+      return;
+    }
+    const defaults = competitorGroups
+      .filter((group, index) => index < 3 || group.dirtyName || group.issueSessionCount)
+      .map((group) => group.key);
+    setExpandedProfileKeys(new Set(defaults));
+  }, [competitorGroups]);
 
   function pluginErrorMessage(err) {
     const message = err?.message || "";
@@ -444,6 +609,56 @@ export function CompetitorsView() {
     }
   }
 
+  async function clearCompetitorData() {
+    if (
+      !window.confirm(
+        "确认清空同行对比数据？这会删除达人库、场景分析场次和历史采集记录，不能撤回。清空后需要重新搜索入库并采集详情。"
+      )
+    ) {
+      return;
+    }
+    setClearingData(true);
+    setError("");
+    setNotice("");
+    setLastCapture(null);
+    try {
+      const response = await api.delete("/api/competitors");
+      const summary = response.data?.summary || {};
+      setProfiles([]);
+      setSessions([]);
+      setExpandedProfileKeys(new Set());
+      setNotice(
+        `已清空同行数据：${summary.profileCount || 0} 个达人、${
+          summary.sessionCount || 0
+        } 场场景分析。请重新搜索入库并采集详情。`
+      );
+    } catch (err) {
+      setError(err.message || "清空同行数据失败");
+    } finally {
+      setClearingData(false);
+    }
+  }
+
+  function toggleProfileGroup(key) {
+    setExpandedProfileKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  function expandAllProfiles() {
+    setExpandedProfileKeys(new Set(competitorGroups.map((group) => group.key)));
+  }
+
+  function collapseAllProfiles() {
+    setExpandedProfileKeys(new Set());
+  }
+
   const pluginAvailable = pluginStatus === "online" || pluginStatus === "warn";
   const buyinOpened = pluginAvailable && Boolean(pluginContext?.connected);
   const buyinLoggedIn = buyinOpened && !pluginContext?.isLoginPage;
@@ -493,15 +708,30 @@ export function CompetitorsView() {
               系统负责流程和结果，插件用后台 CDP 临时页读取 buyin；系统只保存达人和场次数据，不保存 buyin cookie。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-          >
-            <RefreshCcw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            刷新
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={clearCompetitorData}
+              disabled={clearingData || loading || (!profileCount && !sessionCount)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-100 disabled:opacity-60"
+            >
+              {clearingData ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              清空同行数据
+            </button>
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+            >
+              <RefreshCcw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+              刷新
+            </button>
+          </div>
         </header>
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
@@ -826,52 +1056,289 @@ export function CompetitorsView() {
         </section>
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold text-ed-ink">同行场次表现</h2>
-            <p className="text-xs text-ed-muted">
-              来自达人详情页「场景分析」表格；后台 CDP 会按抓取数量逐个打开达人主页并抓取 5 个核心指标。
-            </p>
+          <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-ed-ink">同行场景分析</h2>
+              <p className="text-xs text-ed-muted">
+                父行按达人汇总，展开后查看达人主页「场景分析」的单场证据。
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-ed-surface-soft px-2 py-1 text-ed-muted">
+                  {competitorGroups.length} 位达人
+                </span>
+                <span className="rounded-full bg-ed-surface-soft px-2 py-1 text-ed-muted">
+                  {sessionCount} 场直播
+                </span>
+                {dirtyProfileCount ? (
+                  <span className="rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-700">
+                    {dirtyProfileCount} 位名称待修
+                  </span>
+                ) : null}
+                {issueSessionCount ? (
+                  <span className="rounded-full bg-red-50 px-2 py-1 font-semibold text-red-700">
+                    {issueSessionCount} 场缺字段
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            {competitorGroups.length ? (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={expandAllProfiles}
+                  className="rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+                >
+                  展开全部
+                </button>
+                <button
+                  type="button"
+                  onClick={collapseAllProfiles}
+                  className="rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+                >
+                  折叠全部
+                </button>
+              </div>
+            ) : null}
           </div>
-          {sessions.length ? (
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-y border-ed-border bg-ed-surface-soft text-xs text-ed-muted">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">达人</th>
-                    <th className="px-3 py-2 font-semibold">开播时间</th>
-                    <th className="px-3 py-2 font-semibold">时长</th>
-                    <th className="px-3 py-2 text-right font-semibold">曝光人数</th>
+          {competitorGroups.length ? (
+            <div className="overflow-x-auto rounded-lg border border-ed-border">
+              <table className="min-w-[1120px] text-left text-sm">
+                <thead className="bg-ed-surface-soft text-xs text-ed-muted">
+                  <tr className="border-b border-ed-border">
+                    <th rowSpan={2} className="w-[230px] px-3 py-2 font-semibold">
+                      达人 / 单场证据
+                    </th>
+                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
+                      直播证据
+                    </th>
+                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
+                      流量规模
+                    </th>
+                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
+                      成交效率
+                    </th>
+                    <th colSpan={2} className="border-l border-ed-border px-3 py-2 text-center font-semibold">
+                      在线承接
+                    </th>
+                    <th rowSpan={2} className="border-l border-ed-border px-3 py-2 font-semibold">
+                      商品
+                    </th>
+                  </tr>
+                  <tr className="border-b border-ed-border">
+                    <th className="border-l border-ed-border px-3 py-2 font-semibold">
+                      日期 / 场次
+                    </th>
+                    <th className="px-3 py-2 text-right font-semibold">时长</th>
+                    <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      曝光人数
+                    </th>
                     <th className="px-3 py-2 text-right font-semibold">观看人数</th>
-                    <th className="px-3 py-2 text-right font-semibold">成交人数</th>
-                    <th className="px-3 py-2 text-right font-semibold">峰值人数</th>
+                    <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      成交人数
+                    </th>
+                    <th className="px-3 py-2 text-right font-semibold">观看成交率</th>
+                    <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      峰值人数
+                    </th>
                     <th className="px-3 py-2 text-right font-semibold">平均在线</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ed-border">
-                  {sessions.map((session) => (
-                    <tr key={session.id}>
-                      <td className="px-3 py-2 font-medium text-ed-ink">
-                        {session.profileName || session.profileUid}
-                      </td>
-                      <td className="px-3 py-2">{formatDateTime(session.liveStartedAt)}</td>
-                      <td className="px-3 py-2">{formatDuration(session.durationSeconds)}</td>
-                      <td className="px-3 py-2 text-right">
-                        {formatNumber(session.exposedViewers)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {formatNumber(session.viewers)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {formatNumber(session.transactionUsers)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {formatNumber(session.viewerPeak)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {formatNumber(session.averageOnlineUsers)}
-                      </td>
-                    </tr>
-                  ))}
+                  {competitorGroups.map((group) => {
+                    const expanded = expandedProfileKeys.has(group.key);
+                    const groupIssue = group.dirtyName || group.issueSessionCount > 0;
+                    return (
+                      <Fragment key={group.key}>
+                        <tr
+                          className={groupIssue ? "bg-amber-50/50" : "bg-white"}
+                        >
+                          <td className="px-3 py-3 align-top">
+                            <div className="flex items-start gap-2">
+                              <button
+                                type="button"
+                                onClick={() => toggleProfileGroup(group.key)}
+                                className="mt-0.5 rounded-md border border-ed-border bg-ed-surface p-0.5 text-ed-ink hover:bg-ed-surface-soft"
+                                aria-label={expanded ? "折叠达人场次" : "展开达人场次"}
+                              >
+                                {expanded ? (
+                                  <ChevronDown className="h-4 w-4" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4" />
+                                )}
+                              </button>
+                              {group.profileAvatar ? (
+                                <img
+                                  src={group.profileAvatar}
+                                  alt=""
+                                  className="h-8 w-8 rounded-full object-cover"
+                                />
+                              ) : null}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-ed-ink">
+                                    {group.displayName}
+                                  </span>
+                                  {group.dirtyName ? (
+                                    <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                                      名称待修
+                                    </span>
+                                  ) : null}
+                                  {group.issueSessionCount ? (
+                                    <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">
+                                      缺字段 {group.issueSessionCount}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="mt-1 flex flex-wrap gap-2 text-xs text-ed-muted">
+                                  <span>{group.sourceKeyword || "无关键词"}</span>
+                                  {group.profileUrl ? (
+                                    <a
+                                      href={group.profileUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 font-medium text-ed-primary hover:underline"
+                                    >
+                                      达人主页
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                            <div className="font-semibold text-ed-ink">
+                              {group.sessionCount} 场
+                            </div>
+                            <div className="mt-1 text-xs text-ed-muted">
+                              最近 {formatShortDateTime(group.latestLiveStartedAt)}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right align-top">
+                            {formatDuration(group.totalDurationSeconds)}
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-3 text-right align-top">
+                            {formatNumber(group.totalExposedViewers)}
+                          </td>
+                          <td className="px-3 py-3 text-right align-top">
+                            {formatNumber(group.totalViewers)}
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-3 text-right align-top font-semibold text-ed-ink">
+                            {formatNumber(group.totalTransactions)}
+                          </td>
+                          <td className="px-3 py-3 text-right align-top">
+                            {formatPercent(group.conversionRate)}
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-3 text-right align-top">
+                            {formatNumber(group.maxViewerPeak)}
+                          </td>
+                          <td className="px-3 py-3 text-right align-top">
+                            {formatNumber(group.averageOnlineUsers)}
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-3 text-ed-muted">
+                            汇总
+                          </td>
+                        </tr>
+                        {expanded
+                          ? group.sessions.map((session) => {
+                              const issues = sessionIssueLabels(session);
+                              const issueSet = new Set(
+                                REQUIRED_SESSION_FIELDS.filter(([, label]) =>
+                                  issues.includes(label)
+                                ).map(([key]) => key)
+                              );
+                              const sessionViewers = numberValue(session.viewers);
+                              const sessionTransactions = numberValue(
+                                session.transactionUsers
+                              );
+                              const conversionRate =
+                                sessionViewers && sessionTransactions !== null
+                                  ? sessionTransactions / sessionViewers
+                                  : null;
+                              return (
+                                <tr key={session.id} className="bg-ed-surface/60">
+                                  <td className="px-3 py-2 pl-11 align-top">
+                                    <div className="flex items-center gap-2">
+                                      {issues.length ? (
+                                        <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
+                                      ) : (
+                                        <span className="h-4 w-4 shrink-0" />
+                                      )}
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-semibold text-ed-ink">
+                                          单场证据
+                                        </div>
+                                        {issues.length ? (
+                                          <div className="mt-0.5 truncate text-xs text-red-600" title={issues.join("、")}>
+                                            缺：{issues.join("、")}
+                                          </div>
+                                        ) : (
+                                          <div className="mt-0.5 text-xs text-ed-muted">
+                                            数据完整
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-2 align-top">
+                                    <span className={metricClass(issueSet.has("liveStartedAt"))}>
+                                      {issueSet.has("liveStartedAt")
+                                        ? "缺"
+                                        : formatDateTime(session.liveStartedAt)}
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2 text-right align-top">
+                                    <MetricValue
+                                      issue={issueSet.has("durationSeconds")}
+                                      value={formatDuration(session.durationSeconds)}
+                                    />
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
+                                    <MetricValue
+                                      issue={issueSet.has("exposedViewers")}
+                                      value={formatNumber(session.exposedViewers)}
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 text-right align-top">
+                                    <MetricValue
+                                      issue={issueSet.has("viewers")}
+                                      value={formatNumber(session.viewers)}
+                                    />
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
+                                    <MetricValue
+                                      issue={issueSet.has("transactionUsers")}
+                                      value={formatNumber(session.transactionUsers)}
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 text-right align-top">
+                                    {formatPercent(conversionRate)}
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
+                                    <MetricValue
+                                      issue={issueSet.has("viewerPeak")}
+                                      value={formatNumber(session.viewerPeak)}
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 text-right align-top">
+                                    <MetricValue
+                                      issue={issueSet.has("averageOnlineUsers")}
+                                      value={formatNumber(session.averageOnlineUsers)}
+                                    />
+                                  </td>
+                                  <td
+                                    className="max-w-[220px] truncate border-l border-ed-border px-3 py-2 align-top text-xs text-ed-muted"
+                                    title={session.productsText || ""}
+                                  >
+                                    {session.productsText || "-"}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          : null}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -34,6 +34,18 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /待采集详情/);
   assert.match(view, /达人详情失败明细/);
   assert.match(view, /captureFailures/);
+  assert.match(view, /competitorGroups/);
+  assert.match(view, /expandedProfileKeys/);
+  assert.match(view, /clearCompetitorData/);
+  assert.match(view, /清空同行数据/);
+  assert.match(view, /api\.delete\("\/api\/competitors"\)/);
+  assert.match(view, /同行场景分析/);
+  assert.match(view, /达人 \/ 单场证据/);
+  assert.match(view, /流量规模/);
+  assert.match(view, /成交效率/);
+  assert.match(view, /在线承接/);
+  assert.match(view, /名称待修/);
+  assert.match(view, /缺字段/);
   assert.match(view, /api\.delete\(`\/api\/competitors\/profiles/);
   assert.doesNotMatch(view, /采集任务/);
   assert.doesNotMatch(view, /scrape-runs/);
@@ -48,7 +60,9 @@ test("同行对比后端不再暴露旧版采集任务入口", () => {
   const service = readRepoFile("src", "services", "competitor-service.js");
 
   assert.match(route, /router\.delete\("\/profiles\/:uid"/);
+  assert.match(route, /router\.delete\("\/"/);
   assert.match(service, /deleteProfile/);
+  assert.match(service, /clearAllData/);
   assert.doesNotMatch(route, /scrape-runs/);
   assert.doesNotMatch(service, /createRun/);
   assert.doesNotMatch(service, /claimNextRun/);
@@ -84,6 +98,8 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(background, /createCompetitorCdpTab/);
   assert.match(background, /captureCompetitorProfileDetail/);
   assert.match(background, /captureCompetitorSearchAndDetails/);
+  assert.match(background, /profile:\s*item/);
+  assert.match(background, /profile,\s*\n\s*limit:\s*1/);
   assert.match(background, /navigateBuyinTabWithCdp/);
   assert.match(background, /达人详情页未返回场景分析数据/);
   assert.match(background, /Page\.navigate/);
@@ -94,10 +110,15 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /BUYIN_COMPETITOR_CAPTURE/);
   assert.match(contentScript, /captureBuyinCompetitor/);
   assert.match(contentScript, /collectBuyinProfileDetail/);
+  assert.match(contentScript, /isInvalidBuyinProfileName/);
+  assert.match(contentScript, /payload\.profile/);
   assert.match(contentScript, /clickBuyinSceneAnalysis/);
   assert.match(contentScript, /waitForBuyinSceneAnalysisTab/);
+  assert.match(contentScript, /selectBuyinLiveSceneType/);
+  assert.match(contentScript, /input\[type="radio"\]\[value="2"\]/);
   assert.match(contentScript, /buyinProfileDebugText/);
   assert.match(contentScript, /selectBuyinTargetMetrics/);
+  assert.match(contentScript, /buyinCheckedMetricValues/);
   assert.match(contentScript, /collectBuyinSceneTable/);
   assert.match(contentScript, /runBuyinSearch\(keyword\)/);
   assert.match(contentScript, /findBuyinSearchInput/);

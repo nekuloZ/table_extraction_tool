@@ -4,6 +4,22 @@ function normalizeText(value) {
   return String(value ?? "").trim();
 }
 
+function isInvalidProfileName(value) {
+  const text = normalizeText(value);
+  return (
+    !text ||
+    text === "达人主页" ||
+    text === "详情" ||
+    text === "添加达人库" ||
+    text === "在线沟通"
+  );
+}
+
+function normalizeProfileName(value) {
+  const text = normalizeText(value);
+  return isInvalidProfileName(text) ? "" : text;
+}
+
 function sha1Short(value, length = 20) {
   return crypto.createHash("sha1").update(value).digest("hex").slice(0, length);
 }
@@ -133,7 +149,7 @@ function stableLiveKey({ profileUid, liveInfo, row, index }) {
 function normalizeCompetitorPayload(payload = {}) {
   const keyword = normalizeText(payload.keyword);
   const opened = payload.opened || payload.profile || {};
-  const name = normalizeText(opened.name || payload.name);
+  const name = normalizeProfileName(opened.name || payload.name);
   const profileUrl = canonicalProfileUrl(opened.profileUrl || opened.profile_url);
   const uid = stableProfileUid({
     uid: opened.uid || payload.uid,
@@ -197,7 +213,7 @@ function normalizeCompetitorSearchList(payload = {}) {
   const items = Array.isArray(payload.items) ? payload.items : [];
   const profiles = items
     .map((item) => {
-      const name = normalizeText(item.name);
+      const name = normalizeProfileName(item.name);
       const profileUrl = canonicalProfileUrl(item.profileUrl || item.profile_url);
       const uid = stableProfileUid({
         uid: item.uid,
@@ -231,6 +247,7 @@ module.exports = {
   canonicalProfileUrl,
   normalizeCompetitorSearchList,
   normalizeCompetitorPayload,
+  normalizeProfileName,
   parseDurationSeconds,
   parseInteger,
   parseLiveInfo,
