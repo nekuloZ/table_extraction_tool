@@ -19,6 +19,15 @@ import {
 
 const DASHBOARD_BRIDGE_SOURCE = "table-extraction-dashboard";
 const EXTENSION_BRIDGE_SOURCE = "page-capture-extension";
+const SCENE_SORT_OPTIONS = [
+  { value: "transactions", label: "成交人数" },
+  { value: "conversion", label: "观看成交率" },
+  { value: "exposure", label: "曝光人数" },
+  { value: "viewers", label: "观看人数" },
+  { value: "peak", label: "峰值在线" },
+  { value: "averageOnline", label: "平均在线" },
+  { value: "latest", label: "最近开播" },
+];
 
 function requestCapturePlugin(type, payload = {}, timeoutMs = 120000) {
   if (typeof window === "undefined") {
@@ -111,7 +120,7 @@ function formatProductsSummary(value) {
   const text = String(value || "").trim();
   if (!text) return "-";
   const moreProducts = text.match(/^\+(\d+)$/);
-  if (moreProducts) return `${moreProducts[1]} 个商品`;
+  if (moreProducts) return moreProducts[1];
   return text;
 }
 
@@ -172,6 +181,36 @@ function maxMetric(items, key) {
   return values.length ? Math.max(...values) : null;
 }
 
+function timestampValue(value) {
+  if (!value) return 0;
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+function sceneGroupSortValue(group, sortKey) {
+  if (sortKey === "conversion") return numberValue(group.conversionRate) || 0;
+  if (sortKey === "exposure") return numberValue(group.totalExposedViewers) || 0;
+  if (sortKey === "viewers") return numberValue(group.totalViewers) || 0;
+  if (sortKey === "peak") return numberValue(group.maxViewerPeak) || 0;
+  if (sortKey === "averageOnline") return numberValue(group.averageOnlineUsers) || 0;
+  if (sortKey === "latest") return timestampValue(group.latestLiveStartedAt);
+  return numberValue(group.totalTransactions) || 0;
+}
+
+function sceneSessionSortValue(session, sortKey) {
+  if (sortKey === "conversion") {
+    const viewers = numberValue(session.viewers);
+    const transactions = numberValue(session.transactionUsers);
+    return viewers && transactions !== null ? transactions / viewers : 0;
+  }
+  if (sortKey === "exposure") return numberValue(session.exposedViewers) || 0;
+  if (sortKey === "viewers") return numberValue(session.viewers) || 0;
+  if (sortKey === "peak") return numberValue(session.viewerPeak) || 0;
+  if (sortKey === "averageOnline") return numberValue(session.averageOnlineUsers) || 0;
+  if (sortKey === "latest") return timestampValue(session.liveStartedAt);
+  return numberValue(session.transactionUsers) || 0;
+}
+
 const REQUIRED_SESSION_FIELDS = [
   ["liveStartedAt", "开播时间"],
   ["durationSeconds", "时长"],
@@ -200,29 +239,23 @@ function MetricValue({ value, issue = false, suffix = "" }) {
   return <span className={metricClass(false)}>{value}{suffix}</span>;
 }
 
-function MetricStack({
-  primaryLabel,
+function CompactMetricPair({
   primary,
   primaryIssue = false,
-  secondaryLabel,
   secondary,
   secondaryIssue = false,
-  align = "right",
+  title,
 }) {
-  const alignment = align === "left" ? "items-start text-left" : "items-end text-right";
   return (
-    <div className={`flex flex-col gap-1 ${alignment}`}>
-      <div>
-        <div className="text-[11px] text-ed-muted">{primaryLabel}</div>
-        <div className="font-semibold text-ed-ink">
-          <MetricValue issue={primaryIssue} value={primary} />
-        </div>
+    <div
+      className="space-y-0.5 whitespace-nowrap text-right leading-tight tabular-nums"
+      title={title}
+    >
+      <div className="font-semibold text-ed-ink">
+        <MetricValue issue={primaryIssue} value={primary} />
       </div>
-      <div>
-        <div className="text-[11px] text-ed-muted">{secondaryLabel}</div>
-        <div className="text-ed-ink-soft">
-          <MetricValue issue={secondaryIssue} value={secondary} />
-        </div>
+      <div className="text-xs text-ed-ink-soft">
+        <MetricValue issue={secondaryIssue} value={secondary} />
       </div>
     </div>
   );
@@ -274,6 +307,8 @@ export function CompetitorsView() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [expandedProfileKeys, setExpandedProfileKeys] = useState(() => new Set());
+  const [profileViewMode, setProfileViewMode] = useState("list");
+  const [sceneSortKey, setSceneSortKey] = useState("transactions");
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
@@ -305,35 +340,58 @@ export function CompetitorsView() {
       .map((group) => {
         const totalViewers = sumMetric(group.sessions, "viewers");
         const totalTransactions = sumMetric(group.sessions, "transactionUsers");
+        const totalExposedViewers = sumMetric(group.sessions, "exposedViewers");
+        const conversionRate =
+          totalViewers && totalTransactions !== null
+            ? totalTransactions / totalViewers
+            : null;
+        const maxViewerPeak = maxMetric(group.sessions, "viewerPeak");
+        const averageOnlineUsers = averageMetric(group.sessions, "averageOnlineUsers");
         const issueSessions = group.sessions.filter(
           (session) => sessionIssueLabels(session).length > 0
         );
         const latestSession = group.sessions.find((session) => session.liveStartedAt);
+        const latestLiveStartedAt = latestSession?.liveStartedAt || null;
+        const sortedSessions = [...group.sessions].sort(
+          (a, b) =>
+            sceneSessionSortValue(b, sceneSortKey) -
+            sceneSessionSortValue(a, sceneSortKey)
+        );
+        const sortValue = sceneGroupSortValue(
+          {
+            totalTransactions,
+            totalViewers,
+            totalExposedViewers,
+            conversionRate,
+            maxViewerPeak,
+            averageOnlineUsers,
+            latestLiveStartedAt,
+          },
+          sceneSortKey
+        );
         return {
           ...group,
           sessionCount: group.sessions.length,
           totalDurationSeconds: sumMetric(group.sessions, "durationSeconds"),
-          totalExposedViewers: sumMetric(group.sessions, "exposedViewers"),
+          totalExposedViewers,
           totalViewers,
           totalTransactions,
-          conversionRate:
-            totalViewers && totalTransactions !== null
-              ? totalTransactions / totalViewers
-              : null,
-          maxViewerPeak: maxMetric(group.sessions, "viewerPeak"),
-          averageOnlineUsers: averageMetric(group.sessions, "averageOnlineUsers"),
-          latestLiveStartedAt: latestSession?.liveStartedAt || null,
+          conversionRate,
+          maxViewerPeak,
+          averageOnlineUsers,
+          latestLiveStartedAt,
           dirtyName: isDirtyCompetitorName(group.profileName),
           issueSessionCount: issueSessions.length,
+          sortValue,
+          sessions: sortedSessions,
         };
       })
       .sort((a, b) => {
-        const transactionDiff =
-          (b.totalTransactions || 0) - (a.totalTransactions || 0);
-        if (transactionDiff) return transactionDiff;
+        const sortDiff = (b.sortValue || 0) - (a.sortValue || 0);
+        if (sortDiff) return sortDiff;
         return (b.totalViewers || 0) - (a.totalViewers || 0);
       });
-  }, [sessions]);
+  }, [sessions, sceneSortKey]);
 
   const dirtyProfileCount = competitorGroups.filter((group) => group.dirtyName).length;
   const issueSessionCount = competitorGroups.reduce(
@@ -433,7 +491,7 @@ export function CompetitorsView() {
       return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
     }
     if (data.kind === "search_list") {
-      return `已入库 ${profileCount} 个同行达人；下一步可逐个采集详情。`;
+      return `已导入 ${profileCount} 个同行达人；下一步可补采达人详情。`;
     }
     if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
     return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
@@ -476,7 +534,7 @@ export function CompetitorsView() {
         label: "达人广场",
         pageTitle: "buyin 达人广场",
       });
-      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“后台采集”。");
+      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“搜索并导入达人”。");
     } catch (err) {
       const message = pluginErrorMessage(err);
       setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
@@ -661,7 +719,7 @@ export function CompetitorsView() {
   async function clearCompetitorData() {
     if (
       !window.confirm(
-        "确认清空同行对比数据？这会删除达人库、场景分析场次和历史采集记录，不能撤回。清空后需要重新搜索入库并采集详情。"
+        "确认清空同行对比数据？这会删除达人库、场景分析场次和历史采集记录，不能撤回。清空后需要重新搜索并导入达人，再采集详情。"
       )
     ) {
       return;
@@ -679,7 +737,7 @@ export function CompetitorsView() {
       setNotice(
         `已清空同行数据：${summary.profileCount || 0} 个达人、${
           summary.sessionCount || 0
-        } 场场景分析。请重新搜索入库并采集详情。`
+        } 场场景分析。请重新搜索并导入达人，再采集详情。`
       );
     } catch (err) {
       setError(err.message || "清空同行数据失败");
@@ -754,7 +812,7 @@ export function CompetitorsView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              系统负责流程和结果，插件用后台 CDP 临时页读取 buyin；系统只保存达人和场次数据，不保存 buyin cookie。
+              输入关键词搜索同行，导入达人后补采主页「场景分析」表格；系统只保存达人和场次数据，不保存 buyin cookie。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -846,7 +904,7 @@ export function CompetitorsView() {
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                搜索入库
+                搜索并导入达人
               </button>
               <button
                 type="button"
@@ -859,7 +917,7 @@ export function CompetitorsView() {
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                采集未完成 {incompleteProfiles.length ? incompleteProfiles.length : ""}
+                补采待完成达人 {incompleteProfiles.length ? incompleteProfiles.length : ""}
               </button>
             </div>
           </div>
@@ -868,7 +926,7 @@ export function CompetitorsView() {
             <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
               <span>
                 {pluginMessage ||
-                  "先搜索入库达人列表，再从达人卡片逐个采集详情和场景分析。"}
+                  "先搜索并导入达人列表，再补采达人详情和场景分析。"}
               </span>
               <span className="shrink-0 text-xs">
                 当前 buyin：{pluginContext?.label || "未检测"}
@@ -987,16 +1045,157 @@ export function CompetitorsView() {
         )}
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="mb-3 flex items-center gap-2">
-            <Users className="h-4 w-4 text-ed-primary" />
-            <div>
-              <h2 className="text-base font-semibold text-ed-ink">同行达人库</h2>
-              <p className="text-xs text-ed-muted">
-                达人按 uid 幂等更新；打开详情页后再采集，可写入场景分析表格。
-              </p>
+          <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-ed-primary" />
+              <div>
+                <h2 className="text-base font-semibold text-ed-ink">同行达人库</h2>
+                <p className="text-xs text-ed-muted">
+                  达人按 uid 幂等更新；列表适合批量处理，卡片适合查看头像和摘要。
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex w-fit rounded-lg border border-ed-border bg-ed-surface-soft p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setProfileViewMode("list")}
+                className={`rounded-md px-3 py-1.5 ${
+                  profileViewMode === "list"
+                    ? "bg-ed-ink text-white shadow-sm"
+                    : "text-ed-ink-soft hover:bg-white"
+                }`}
+              >
+                列表
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileViewMode("card")}
+                className={`rounded-md px-3 py-1.5 ${
+                  profileViewMode === "card"
+                    ? "bg-ed-ink text-white shadow-sm"
+                    : "text-ed-ink-soft hover:bg-white"
+                }`}
+              >
+                卡片
+              </button>
             </div>
           </div>
-          {profiles.length ? (
+          {profiles.length && profileViewMode === "list" ? (
+            <div className="overflow-x-auto rounded-lg border border-ed-border">
+              <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+                <thead className="bg-ed-surface-soft text-xs text-ed-muted">
+                  <tr className="border-b border-ed-border">
+                    <th className="w-[260px] px-3 py-2 font-semibold">达人</th>
+                    <th className="w-[150px] border-l border-ed-border px-3 py-2 font-semibold">关键词</th>
+                    <th className="w-[110px] border-l border-ed-border px-3 py-2 font-semibold">状态</th>
+                    <th className="w-[110px] border-l border-ed-border px-3 py-2 text-right font-semibold">场景数</th>
+                    <th className="border-l border-ed-border px-3 py-2 font-semibold">摘要</th>
+                    <th className="w-[210px] border-l border-ed-border px-3 py-2 text-right font-semibold">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ed-border">
+                  {profiles.map((profile) => {
+                    const profileName = displayProfileName(profile);
+                    const dirtyName = isDirtyCompetitorName(profile.name);
+                    const status = profileStatus(profile);
+                    return (
+                      <tr key={profile.uid} className="bg-white">
+                        <td className="px-3 py-2 align-middle">
+                          <div className="flex min-w-0 items-center gap-2">
+                            {profile.avatar ? (
+                              <img
+                                src={profile.avatar}
+                                alt=""
+                                className="h-8 w-8 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ed-surface-soft text-xs font-semibold text-ed-muted">
+                                {profileName.slice(0, 1)}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-semibold text-ed-ink" title={profileName}>
+                                  {profileName}
+                                </span>
+                                {dirtyName ? (
+                                  <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                                    名称待修
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="truncate text-xs text-ed-muted" title={profile.uid}>
+                                {profile.uid || "-"}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="truncate border-l border-ed-border px-3 py-2 align-middle text-xs text-ed-ink-soft" title={profile.sourceKeyword || ""}>
+                          {profile.sourceKeyword || "未记录"}
+                        </td>
+                        <td className="border-l border-ed-border px-3 py-2 align-middle">
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}>
+                            {status.label}
+                          </span>
+                        </td>
+                        <td className="border-l border-ed-border px-3 py-2 text-right align-middle tabular-nums">
+                          {profile.sessionCount ? `${profile.sessionCount} 场` : "-"}
+                        </td>
+                        <td className="truncate border-l border-ed-border px-3 py-2 align-middle text-xs text-ed-muted" title={profile.summary || ""}>
+                          {profile.summary || "暂无粉丝摘要"}
+                        </td>
+                        <td className="border-l border-ed-border px-3 py-2 align-middle">
+                          <div className="flex justify-end gap-2">
+                            {profile.profileUrl ? (
+                              <a
+                                href={profile.profileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                打开
+                              </a>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => captureProfileDetail(profile)}
+                              disabled={
+                                Boolean(pluginBusy) ||
+                                Boolean(detailBusyUid) ||
+                                !profile.profileUrl
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-ed-border px-2 py-1 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60"
+                            >
+                              {detailBusyUid === profile.uid ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Play className="h-3.5 w-3.5" />
+                              )}
+                              {profile.sessionCount ? "重采" : "采集"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteProfile(profile)}
+                              disabled={deletingUid === profile.uid}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                            >
+                              {deletingUid === profile.uid ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" />
+                              )}
+                              删除
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : profiles.length ? (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {profiles.map((profile) => {
                 const profileName = displayProfileName(profile);
@@ -1144,7 +1343,21 @@ export function CompetitorsView() {
               </div>
             </div>
             {competitorGroups.length ? (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-xs font-semibold text-ed-muted">
+                  排序
+                  <select
+                    value={sceneSortKey}
+                    onChange={(event) => setSceneSortKey(event.target.value)}
+                    className="h-9 rounded-lg border border-ed-border bg-white px-2 text-xs font-semibold text-ed-ink outline-none focus:border-ed-primary"
+                  >
+                    {SCENE_SORT_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button
                   type="button"
                   onClick={expandAllProfiles}
@@ -1164,29 +1377,29 @@ export function CompetitorsView() {
           </div>
           {competitorGroups.length ? (
             <div className="overflow-x-auto rounded-lg border border-ed-border">
-              <table className="min-w-[980px] text-left text-sm">
+              <table className="w-full min-w-[920px] table-fixed text-left text-sm">
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr className="border-b border-ed-border">
-                    <th className="w-[280px] px-3 py-2 font-semibold">
-                      达人 / 开播
+                    <th className="w-[250px] px-3 py-2 font-semibold">
+                      达人 / 单场
                     </th>
-                    <th className="w-[120px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                    <th className="w-[100px] border-l border-ed-border px-3 py-2 text-right font-semibold">
                       场次 / 时长
                     </th>
-                    <th className="w-[160px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      流量规模
-                    </th>
                     <th className="w-[150px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      成交效率
+                      曝光 / 观看
                     </th>
-                    <th className="w-[150px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      在线承接
+                    <th className="w-[130px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      成交 / 转化
                     </th>
-                    <th className="w-[170px] border-l border-ed-border px-3 py-2 font-semibold">
-                      商品
+                    <th className="w-[130px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      峰值 / 均值
                     </th>
-                    <th className="w-[120px] border-l border-ed-border px-3 py-2 font-semibold">
-                      数据状态
+                    <th className="w-[80px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      商品数
+                    </th>
+                    <th className="w-[80px] border-l border-ed-border px-3 py-2 font-semibold">
+                      状态
                     </th>
                   </tr>
                 </thead>
@@ -1199,7 +1412,7 @@ export function CompetitorsView() {
                         <tr
                           className={groupIssue ? "bg-amber-50/50" : "bg-white"}
                         >
-                          <td className="px-3 py-3 align-top">
+                          <td className="px-3 py-2 align-middle">
                             <div className="flex items-start gap-2">
                               <button
                                 type="button"
@@ -1242,6 +1455,7 @@ export function CompetitorsView() {
                                 </div>
                                 <div className="mt-1 flex flex-wrap gap-2 text-xs text-ed-muted">
                                   <span>关键词：{group.sourceKeyword || "未记录"}</span>
+                                  <span>最近 {formatShortDateTime(group.latestLiveStartedAt)}</span>
                                   {group.profileUrl ? (
                                     <a
                                       href={group.profileUrl}
@@ -1257,7 +1471,7 @@ export function CompetitorsView() {
                               </div>
                             </div>
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 text-right align-top">
+                          <td className="border-l border-ed-border px-3 py-2 text-right align-middle leading-tight tabular-nums">
                             <div className="font-semibold text-ed-ink">
                               {group.sessionCount} 场
                             </div>
@@ -1265,37 +1479,33 @@ export function CompetitorsView() {
                               {formatDuration(group.totalDurationSeconds)}
                             </div>
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 align-top">
-                            <MetricStack
-                              primaryLabel="曝光"
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <CompactMetricPair
                               primary={formatNumber(group.totalExposedViewers)}
-                              secondaryLabel="观看"
                               secondary={formatNumber(group.totalViewers)}
+                              title="曝光人数 / 观看人数"
                             />
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 align-top">
-                            <MetricStack
-                              primaryLabel="成交人数"
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <CompactMetricPair
                               primary={formatNumber(group.totalTransactions)}
-                              secondaryLabel="观看成交率"
                               secondary={formatPercent(group.conversionRate)}
+                              title="成交人数 / 观看成交率"
                             />
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 align-top">
-                            <MetricStack
-                              primaryLabel="峰值在线"
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <CompactMetricPair
                               primary={formatNumber(group.maxViewerPeak)}
-                              secondaryLabel="平均在线"
                               secondary={formatNumber(group.averageOnlineUsers)}
+                              title="峰值在线 / 平均在线"
                             />
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 align-top text-xs text-ed-muted">
-                            <div className="font-medium text-ed-ink-soft">场景分析汇总</div>
-                            <div className="mt-1">最近 {formatShortDateTime(group.latestLiveStartedAt)}</div>
+                          <td className="border-l border-ed-border px-3 py-2 text-right align-middle text-xs text-ed-muted">
+                            汇总
                           </td>
-                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
                             {groupIssue ? (
-                              <div className="space-y-1">
+                              <div className="flex flex-wrap gap-1">
                                 {group.dirtyName ? (
                                   <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
                                     名称待修
@@ -1335,7 +1545,7 @@ export function CompetitorsView() {
                               );
                               return (
                                 <tr key={session.id} className="bg-ed-surface/60">
-                                  <td className="px-3 py-2 pl-11 align-top">
+                                  <td className="px-3 py-1.5 pl-11 align-middle">
                                     <div className="flex items-center gap-2">
                                       {issues.length ? (
                                         <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
@@ -1343,65 +1553,62 @@ export function CompetitorsView() {
                                         <span className="h-4 w-4 shrink-0" />
                                       )}
                                       <div className="min-w-0">
-                                        <div className="font-semibold text-ed-ink">
+                                        <div className="font-semibold leading-tight text-ed-ink">
                                           {issueSet.has("liveStartedAt")
                                             ? "缺开播时间"
                                             : formatDateTime(session.liveStartedAt)}
                                         </div>
                                         {issues.length ? (
-                                          <div className="mt-0.5 truncate text-xs text-red-600" title={issues.join("、")}>
+                                          <div className="mt-0.5 truncate text-xs leading-tight text-red-600" title={issues.join("、")}>
                                             缺：{issues.join("、")}
                                           </div>
                                         ) : (
-                                          <div className="mt-0.5 text-xs text-ed-muted">
+                                          <div className="mt-0.5 text-xs leading-tight text-ed-muted">
                                             单场证据 · 数据完整
                                           </div>
                                         )}
                                       </div>
                                     </div>
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
+                                  <td className="border-l border-ed-border px-3 py-1.5 text-right align-middle leading-tight tabular-nums">
                                     <MetricValue
                                       issue={issueSet.has("durationSeconds")}
                                       value={formatDuration(session.durationSeconds)}
                                     />
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 align-top">
-                                    <MetricStack
-                                      primaryLabel="曝光"
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <CompactMetricPair
                                       primary={formatNumber(session.exposedViewers)}
                                       primaryIssue={issueSet.has("exposedViewers")}
-                                      secondaryLabel="观看"
                                       secondary={formatNumber(session.viewers)}
                                       secondaryIssue={issueSet.has("viewers")}
+                                      title="曝光人数 / 观看人数"
                                     />
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 align-top">
-                                    <MetricStack
-                                      primaryLabel="成交人数"
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <CompactMetricPair
                                       primary={formatNumber(session.transactionUsers)}
                                       primaryIssue={issueSet.has("transactionUsers")}
-                                      secondaryLabel="观看成交率"
                                       secondary={formatPercent(conversionRate)}
+                                      title="成交人数 / 观看成交率"
                                     />
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 align-top">
-                                    <MetricStack
-                                      primaryLabel="峰值在线"
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <CompactMetricPair
                                       primary={formatNumber(session.viewerPeak)}
                                       primaryIssue={issueSet.has("viewerPeak")}
-                                      secondaryLabel="平均在线"
                                       secondary={formatNumber(session.averageOnlineUsers)}
                                       secondaryIssue={issueSet.has("averageOnlineUsers")}
+                                      title="峰值在线 / 平均在线"
                                     />
                                   </td>
                                   <td
-                                    className="max-w-[170px] truncate border-l border-ed-border px-3 py-2 align-top text-xs text-ed-ink-soft"
+                                    className="truncate border-l border-ed-border px-3 py-1.5 text-right align-middle text-xs text-ed-ink-soft"
                                     title={session.productsText || ""}
                                   >
                                     {productsSummary}
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 align-top">
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
                                     {issues.length ? (
                                       <span
                                         className="inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
