@@ -6,6 +6,7 @@ const {
   canonicalProfileUrl,
   normalizeCompetitorPayload,
   normalizeCompetitorSearchList,
+  normalizeAvatar,
   normalizeProfileName,
   parseDurationSeconds,
   parseInteger,
@@ -272,6 +273,38 @@ test("同行详情 payload 归一化为达人和场次", () => {
       opened: { ...samplePayload().opened, name: "达人昵称" },
     }).profile.name,
     ""
+  );
+});
+
+test("同行头像优先保留 buyin 接口头像并过滤页面占位图", () => {
+  assert.equal(
+    normalizeAvatar(
+      "data:image/svg+xml,%3Csvg viewBox='0 0 100 100' fill='none'%3E%3C/svg%3E"
+    ),
+    ""
+  );
+  const normalized = normalizeCompetitorSearchList({
+    keyword: "无线水泵厂商",
+    items: [
+      {
+        uid: "row-uid",
+        name: "",
+        avatar: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///w==",
+        summary: "2.67万",
+        author_base: {
+          uid: "real-uid",
+          nickname: "无线水泵厂商",
+          avatar: "https://p9-sign.douyinpic.com/aweme/200x200/avatar.jpeg",
+        },
+      },
+    ],
+  });
+
+  assert.equal(normalized.profiles[0].uid, "real-uid");
+  assert.equal(normalized.profiles[0].name, "无线水泵厂商");
+  assert.equal(
+    normalized.profiles[0].avatar,
+    "https://p9-sign.douyinpic.com/aweme/200x200/avatar.jpeg"
   );
 });
 

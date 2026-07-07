@@ -178,6 +178,14 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /waitForBuyinSearchInput/);
   assert.match(contentScript, /buyinSearchDebugText/);
   assert.match(contentScript, /imageUrlFromElement/);
+  assert.match(contentScript, /buyinAuthorRecordFromRow/);
+  assert.match(contentScript, /buyinAuthorRecordFromPage/);
+  assert.match(contentScript, /collectBuyinProfileAvatar/);
+  assert.match(contentScript, /author_base/);
+  assert.match(contentScript, /avatar_big/);
+  assert.match(contentScript, /og:image/);
+  assert.match(contentScript, /isUsableImageUrl/);
+  assert.match(contentScript, /srcset/);
   assert.match(contentScript, /data-src/);
   assert.match(contentScript, /findBuyinSearchButton/);
   assert.match(contentScript, /KeyboardEvent/);

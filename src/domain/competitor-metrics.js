@@ -28,6 +28,14 @@ function normalizeProfileName(value) {
   return isInvalidProfileName(text) ? "" : text;
 }
 
+function normalizeAvatar(value) {
+  const text = normalizeText(value);
+  if (!text) return "";
+  if (/^data:image\/(gif|svg\+xml)/i.test(text)) return "";
+  if (/auxo_empty_no_content|placeholder/i.test(text)) return "";
+  return text;
+}
+
 function sha1Short(value, length = 20) {
   return crypto.createHash("sha1").update(value).digest("hex").slice(0, length);
 }
@@ -92,11 +100,13 @@ function profileDedupKeys(profile = {}) {
 }
 
 function mergeCompetitorProfile(base, incoming) {
+  const baseAvatar = normalizeAvatar(base.avatar);
+  const incomingAvatar = normalizeAvatar(incoming.avatar);
   return {
     ...base,
     uid: base.uid || incoming.uid,
     name: base.name || incoming.name,
-    avatar: base.avatar || incoming.avatar,
+    avatar: baseAvatar || incomingAvatar,
     summary: base.summary || incoming.summary,
     profileUrl: base.profileUrl || incoming.profileUrl,
     sourceKeyword: base.sourceKeyword || incoming.sourceKeyword,
@@ -211,10 +221,13 @@ function stableLiveKey({ profileUid, liveInfo, row, index }) {
 function normalizeCompetitorPayload(payload = {}) {
   const keyword = normalizeText(payload.keyword);
   const opened = payload.opened || payload.profile || {};
-  const name = normalizeProfileName(opened.name || payload.name);
+  const openedAuthorBase = opened.author_base || {};
+  const name = normalizeProfileName(
+    opened.name || openedAuthorBase.nickname || payload.name
+  );
   const profileUrl = canonicalProfileUrl(opened.profileUrl || opened.profile_url);
   const uid = stableProfileUid({
-    uid: opened.uid || payload.uid,
+    uid: openedAuthorBase.uid || opened.uid || payload.uid,
     profileUrl,
     name,
     keyword,
@@ -231,7 +244,11 @@ function normalizeCompetitorPayload(payload = {}) {
   const profile = {
     uid,
     name,
-    avatar: normalizeText(opened.avatar || payload.avatar),
+    avatar:
+      normalizeAvatar(opened.avatar) ||
+      normalizeAvatar(openedAuthorBase.avatar) ||
+      normalizeAvatar(openedAuthorBase.avatar_big) ||
+      normalizeAvatar(payload.avatar),
     summary: normalizeText(opened.summary || payload.summary),
     profileUrl,
     sourceKeyword: keyword,
@@ -275,10 +292,11 @@ function normalizeCompetitorSearchList(payload = {}) {
   const items = Array.isArray(payload.items) ? payload.items : [];
   const profiles = items
     .map((item) => {
-      const name = normalizeProfileName(item.name);
+      const authorBase = item.author_base || item.authorBase || {};
+      const name = normalizeProfileName(item.name || authorBase.nickname);
       const profileUrl = canonicalProfileUrl(item.profileUrl || item.profile_url);
       const uid = stableProfileUid({
-        uid: item.uid,
+        uid: authorBase.uid || item.uid,
         profileUrl,
         name,
         keyword,
@@ -286,7 +304,10 @@ function normalizeCompetitorSearchList(payload = {}) {
       return {
         uid,
         name,
-        avatar: normalizeText(item.avatar),
+        avatar:
+          normalizeAvatar(item.avatar) ||
+          normalizeAvatar(authorBase.avatar) ||
+          normalizeAvatar(authorBase.avatar_big),
         summary: normalizeText(item.summary),
         profileUrl,
         sourceKeyword: keyword,
@@ -311,6 +332,7 @@ module.exports = {
   dedupeCompetitorProfiles,
   normalizeCompetitorSearchList,
   normalizeCompetitorPayload,
+  normalizeAvatar,
   normalizeProfileName,
   parseDurationSeconds,
   parseInteger,

@@ -406,16 +406,169 @@ function buyinProfileUrl(uid) {
   )}&enter_from=1&scene=1&author_type=1`;
 }
 
+function normalizeImageUrl(value) {
+  const text = normalizeInlineText(value);
+  if (!text) return "";
+  if (text.startsWith("//")) return `https:${text}`;
+  return text;
+}
+
+function isUsableImageUrl(value) {
+  const text = normalizeImageUrl(value);
+  if (!text) return false;
+  if (/^data:image\/(gif|svg\+xml)/i.test(text)) return false;
+  if (/auxo_empty_no_content|empty|placeholder/i.test(text)) return false;
+  return /^https?:\/\//i.test(text);
+}
+
+function firstImageFromSrcset(value) {
+  return (
+    normalizeInlineText(value)
+      .split(",")
+      .map((item) => normalizeImageUrl(item.trim().split(/\s+/)[0]))
+      .find(isUsableImageUrl) || ""
+  );
+}
+
 function imageUrlFromElement(element) {
   if (!element) return "";
-  return (
+  const candidates = [
     element.currentSrc ||
     element.src ||
     element.getAttribute("src") ||
+      "",
+    firstImageFromSrcset(element.getAttribute("srcset")),
     element.getAttribute("data-src") ||
-    element.getAttribute("data-original") ||
-    element.getAttribute("data-lazy-src") ||
-    ""
+      element.getAttribute("data-original") ||
+      element.getAttribute("data-lazy-src") ||
+      "",
+  ];
+  return candidates.map(normalizeImageUrl).find(isUsableImageUrl) || "";
+}
+
+function isBuyinAuthorRecord(value, rowUid = "") {
+  const base = value?.author_base;
+  if (!base || typeof base !== "object") return false;
+  return !rowUid || base.uid === rowUid || Boolean(base.nickname || base.avatar);
+}
+
+function findBuyinAuthorRecord(value, rowUid = "") {
+  const queue = [value];
+  const seen = new WeakSet();
+  let inspected = 0;
+  while (queue.length && inspected < 160) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    inspected += 1;
+    if (isBuyinAuthorRecord(current, rowUid)) return current;
+    [
+      current.props?.record,
+      current.record,
+      current.memoizedProps,
+      current.pendingProps,
+      current.props,
+      current.ref?.current,
+      current.children,
+    ].forEach((item) => {
+      if (!item) return;
+      if (Array.isArray(item)) {
+        item.forEach((child) => queue.push(child));
+        return;
+      }
+      queue.push(item);
+    });
+  }
+  return null;
+}
+
+function buyinAuthorRecordFromRow(row, uid = "") {
+  if (!row) return null;
+  for (const key of Object.keys(row)) {
+    if (!key.startsWith("__react")) continue;
+    const record = findBuyinAuthorRecord(row[key], uid);
+    if (record) return record;
+  }
+  return null;
+}
+
+function buyinAuthorRecordFromPage(uid = "") {
+  const candidates = Array.from(
+    document.querySelectorAll(
+      [
+        '[class*="info-card"]',
+        '[class*="info-wrapper"]',
+        '[class*="profile"]',
+        '[class*="avatar"]',
+        ".auxo-dorami-info-card",
+        "img",
+      ].join(",")
+    )
+  ).slice(0, 160);
+
+  for (const element of candidates) {
+    for (const key of Object.keys(element)) {
+      if (!key.startsWith("__react")) continue;
+      const record = findBuyinAuthorRecord(element[key], uid);
+      if (record) return record;
+    }
+  }
+  return null;
+}
+
+function buyinAuthorAvatarFromRecord(record = {}) {
+  const base = record.author_base || {};
+  return normalizeImageUrl(base.avatar) || normalizeImageUrl(base.avatar_big) || "";
+}
+
+function buyinProfileAvatarFromMeta() {
+  const selectors = [
+    'meta[property="og:image"]',
+    'meta[property="og:image:secure_url"]',
+    'meta[name="twitter:image"]',
+    'link[rel~="image_src"]',
+  ];
+  return (
+    selectors
+      .map((selector) => document.querySelector(selector))
+      .map((element) => element?.content || element?.href || "")
+      .map(normalizeImageUrl)
+      .find(isUsableImageUrl) || ""
+  );
+}
+
+function buyinProfileAvatarFromImage() {
+  const selectors = [
+    'img[alt*="达人头像"]',
+    'img[alt*="头像"]',
+    '[class*="avatar"] img',
+    '[class*="Avatar"] img',
+    '[class*="info-card"] img',
+    '[class*="info-wrapper"] img',
+    ".auxo-dorami-info-card img",
+    'img[src*="avatar"]',
+    'img[src*="aweme"]',
+    'img[src*="douyinpic"]',
+  ];
+  return (
+    selectors
+      .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+      .map(imageUrlFromElement)
+      .find(isUsableImageUrl) || ""
+  );
+}
+
+function collectBuyinProfileAvatar(sourceProfile = {}, uid = "") {
+  const pageRecord = buyinAuthorRecordFromPage(uid);
+  return (
+    [
+      sourceProfile.avatar,
+      buyinAuthorAvatarFromRecord(pageRecord),
+      buyinProfileAvatarFromImage(),
+      buyinProfileAvatarFromMeta(),
+    ]
+      .map(normalizeImageUrl)
+      .find(isUsableImageUrl) || ""
   );
 }
 
@@ -424,7 +577,9 @@ function collectBuyinDarenList(limit = 20) {
     (row) => row.getAttribute("data-row-key")
   );
   return rows.slice(0, Math.max(1, Number(limit) || 20)).map((row, index) => {
-    const uid = row.getAttribute("data-row-key") || "";
+    const rowUid = row.getAttribute("data-row-key") || "";
+    const record = buyinAuthorRecordFromRow(row, rowUid);
+    const authorBase = record?.author_base || {};
     const nameElement =
       row.querySelector(".index-module__title___MZNea") ||
       row.querySelector(".auxo-dorami-info-card-title-content span");
@@ -432,12 +587,16 @@ function collectBuyinDarenList(limit = 20) {
     const cells = Array.from(row.querySelectorAll("td"))
       .map((cell) => normalizeInlineText(cell.textContent))
       .filter(Boolean);
+    const uid = authorBase.uid || rowUid;
     return {
       index,
       uid,
-      name: normalizeInlineText(nameElement?.textContent),
+      name: normalizeInlineText(authorBase.nickname || nameElement?.textContent),
       summary: cells[1] || "",
-      avatar: imageUrlFromElement(avatarElement),
+      avatar:
+        [buyinAuthorAvatarFromRecord(record), imageUrlFromElement(avatarElement)]
+          .map(normalizeImageUrl)
+          .find(isUsableImageUrl) || "",
       profileUrl: uid ? buyinProfileUrl(uid) : "",
     };
   });
@@ -699,10 +858,7 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
     profileUrl: sourceProfile.profileUrl || sourceProfile.profile_url || location.href,
     name: isInvalidBuyinProfileName(sourceName) ? inferredName : sourceName,
     summary: normalizeInlineText(sourceProfile.summary),
-    avatar:
-      sourceProfile.avatar ||
-      imageUrlFromElement(document.querySelector('img[alt="达人头像"], img')) ||
-      "",
+    avatar: collectBuyinProfileAvatar(sourceProfile, uid),
   };
   const overview = collectBuyinOverview();
   await clickBuyinSceneAnalysis();
