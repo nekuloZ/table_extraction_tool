@@ -4,6 +4,54 @@ function normalizeText(value) {
   return String(value ?? "").trim();
 }
 
+function sha1Short(value, length = 20) {
+  return crypto.createHash("sha1").update(value).digest("hex").slice(0, length);
+}
+
+function canonicalProfileUrl(value) {
+  const text = normalizeText(value);
+  if (!text) return "";
+  try {
+    const url = new URL(text);
+    const uid = normalizeText(url.searchParams.get("uid"));
+    if (
+      uid &&
+      /(^|\.)jinritemai\.com$/i.test(url.hostname) &&
+      url.pathname.startsWith("/dashboard/servicehall/daren-profile")
+    ) {
+      return `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${encodeURIComponent(
+        uid
+      )}`;
+    }
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return text;
+  }
+}
+
+function profileUidFromUrl(value) {
+  const text = normalizeText(value);
+  if (!text) return "";
+  try {
+    return normalizeText(new URL(text).searchParams.get("uid"));
+  } catch {
+    return "";
+  }
+}
+
+function stableProfileUid({ uid, profileUrl, name, keyword }) {
+  const urlUid = profileUidFromUrl(profileUrl);
+  const directUid = normalizeText(urlUid || uid);
+  if (directUid) return directUid;
+  const canonicalUrl = canonicalProfileUrl(profileUrl);
+  if (canonicalUrl) return `url_${sha1Short(canonicalUrl)}`;
+  const fallbackName = normalizeText(name);
+  const fallbackKeyword = normalizeText(keyword);
+  if (fallbackName) return `name_${sha1Short(`${fallbackKeyword}|${fallbackName}`)}`;
+  return "";
+}
+
 function parseNumber(value) {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -74,7 +122,6 @@ function rowObjectFromTable(headers = [], row = []) {
 
 function stableLiveKey({ profileUid, liveInfo, row, index }) {
   const base = [
-    profileUid,
     liveInfo.liveStartedAt || "",
     liveInfo.text || "",
     index,
@@ -86,10 +133,16 @@ function stableLiveKey({ profileUid, liveInfo, row, index }) {
 function normalizeCompetitorPayload(payload = {}) {
   const keyword = normalizeText(payload.keyword);
   const opened = payload.opened || payload.profile || {};
-  const uid = normalizeText(opened.uid || payload.uid);
   const name = normalizeText(opened.name || payload.name);
+  const profileUrl = canonicalProfileUrl(opened.profileUrl || opened.profile_url);
+  const uid = stableProfileUid({
+    uid: opened.uid || payload.uid,
+    profileUrl,
+    name,
+    keyword,
+  });
   if (!uid) {
-    const error = new Error("同行达人 uid 缺失");
+    const error = new Error("同行达人身份缺失");
     error.status = 400;
     error.expose = true;
     throw error;
@@ -102,7 +155,7 @@ function normalizeCompetitorPayload(payload = {}) {
     name,
     avatar: normalizeText(opened.avatar || payload.avatar),
     summary: normalizeText(opened.summary || payload.summary),
-    profileUrl: normalizeText(opened.profileUrl || opened.profile_url),
+    profileUrl,
     sourceKeyword: keyword,
     overview: payload.overview || {},
     rawPayload: payload,
@@ -142,32 +195,45 @@ function normalizeCompetitorPayload(payload = {}) {
 function normalizeCompetitorSearchList(payload = {}) {
   const keyword = normalizeText(payload.keyword);
   const items = Array.isArray(payload.items) ? payload.items : [];
-  return {
-    keyword,
-    profiles: items
-      .map((item) => ({
-        uid: normalizeText(item.uid),
-        name: normalizeText(item.name),
+  const profiles = items
+    .map((item) => {
+      const name = normalizeText(item.name);
+      const profileUrl = canonicalProfileUrl(item.profileUrl || item.profile_url);
+      const uid = stableProfileUid({
+        uid: item.uid,
+        profileUrl,
+        name,
+        keyword,
+      });
+      return {
+        uid,
+        name,
         avatar: normalizeText(item.avatar),
         summary: normalizeText(item.summary),
-        profileUrl: normalizeText(item.profileUrl || item.profile_url),
+        profileUrl,
         sourceKeyword: keyword,
         overview: {},
         rawPayload: item,
-      }))
-      .filter((profile) => profile.uid),
+      };
+    })
+    .filter((profile) => profile.uid);
+  return {
+    keyword,
+    profiles,
     summary: {
-      profileCount: items.filter((item) => normalizeText(item.uid)).length,
+      profileCount: profiles.length,
       sessionCount: 0,
     },
   };
 }
 
 module.exports = {
+  canonicalProfileUrl,
   normalizeCompetitorSearchList,
   normalizeCompetitorPayload,
   parseDurationSeconds,
   parseInteger,
   parseLiveInfo,
   parseNumber,
+  stableProfileUid,
 };

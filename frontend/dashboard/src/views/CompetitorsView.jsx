@@ -179,6 +179,11 @@ export function CompetitorsView() {
     const summary = data.summary || {};
     const profileCount = Number(summary.profileCount) || 0;
     const sessionCount = Number(summary.sessionCount) || 0;
+    const failedDetailCount = Number(summary.failedDetailCount) || 0;
+    if (data.kind === "search_and_detail") {
+      const failureText = failedDetailCount ? `，${failedDetailCount} 个达人详情失败` : "";
+      return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
+    }
     if (data.kind === "search_list") return `已导入 ${profileCount} 个同行达人。`;
     return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
   }
@@ -213,7 +218,7 @@ export function CompetitorsView() {
         label: "达人广场",
         pageTitle: "buyin 达人广场",
       });
-      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“采集当前页”。");
+      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“后台采集”。");
     } catch (err) {
       const message = pluginErrorMessage(err);
       setPluginStatus("offline");
@@ -230,10 +235,11 @@ export function CompetitorsView() {
     setError("");
     setNotice("");
     try {
+      const captureLimit = Math.max(1, Number(limit) || 1);
       const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
         keyword,
-        limit: Number(limit),
-      });
+        limit: captureLimit,
+      }, Math.max(120000, captureLimit * 45000));
       const message = pluginCaptureMessage(result.data || {});
       setPluginStatus(result.data?.imported ? "online" : "warn");
       setPluginMessage(message);
@@ -276,9 +282,6 @@ export function CompetitorsView() {
   const pluginAvailable = pluginStatus === "online" || pluginStatus === "warn";
   const buyinOpened = pluginAvailable && Boolean(pluginContext?.connected);
   const buyinLoggedIn = buyinOpened && !pluginContext?.isLoginPage;
-  const buyinCollectable =
-    buyinLoggedIn &&
-    (pluginContext?.isBuyinDarenSquarePage || pluginContext?.isBuyinDarenProfilePage);
   const workflowSteps = [
     {
       label: "插件",
@@ -295,11 +298,11 @@ export function CompetitorsView() {
       warn: Boolean(pluginContext?.isLoginPage),
     },
     {
-      label: "当前页采集",
-      value: buyinCollectable ? pluginContext.label || "可采集" : "列表或详情",
-      done: buyinCollectable,
+      label: "后台采集",
+      value: buyinLoggedIn ? "CDP 临时页" : "需先登录",
+      done: buyinLoggedIn,
       active: pluginBusy === "capture",
-      warn: buyinLoggedIn && !buyinCollectable,
+      warn: pluginContext?.isLoginPage || (!buyinLoggedIn && buyinOpened),
     },
     {
       label: "系统入库",
@@ -319,7 +322,7 @@ export function CompetitorsView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              系统负责流程和结果，插件只负责打开和读取 buyin 页面；系统只保存达人和场次数据，不保存 buyin cookie。
+              系统负责流程和结果，插件用后台 CDP 临时页读取 buyin；系统只保存达人和场次数据，不保存 buyin cookie。
             </p>
           </div>
           <button
@@ -396,7 +399,7 @@ export function CompetitorsView() {
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                采集当前页
+                后台采集
               </button>
             </div>
           </div>
@@ -405,7 +408,7 @@ export function CompetitorsView() {
             <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
               <span>
                 {pluginMessage ||
-                  "先点“打开 buyin”，登录后可采集当前达人列表；打开某个达人详情后可采集场次明细。"}
+                  "先点“打开 buyin”完成登录；后台采集会搜索关键词、逐个打开达人主页并抓取场景分析。"}
               </span>
               <span className="shrink-0 text-xs">
                 当前 buyin：{pluginContext?.label || "未检测"}
@@ -565,7 +568,7 @@ export function CompetitorsView() {
           <div className="mb-3">
             <h2 className="text-base font-semibold text-ed-ink">同行场次表现</h2>
             <p className="text-xs text-ed-muted">
-              来自达人详情页「场景分析」表格；列表采集只会进入达人库，详情页采集后才会出现这里的场次。
+              来自达人详情页「场景分析」表格；后台 CDP 会按抓取数量逐个打开达人主页并抓取 5 个核心指标。
             </p>
           </div>
           {sessions.length ? (

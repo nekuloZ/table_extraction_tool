@@ -20,6 +20,7 @@ const CAPTURE_EXECUTOR_GAP_MS = 1200;
 const HEAVY_CAPTURE_EXECUTOR_GAP_MS = 3200;
 const SCREENSHOT_RETRY_DELAYS_MS = [1200, 2000, 3200, 5000];
 const SCREENSHOT_FOCUS_SETTLE_MS = 600;
+const COMPETITOR_CDP_SETTLE_MS = 1500;
 const DEBUGGER_PROTOCOL_VERSION = "1.3";
 const RECEIVER_MISSING_RE =
   /Receiving end does not exist|Could not establish connection|No tab with id/i;
@@ -2066,32 +2067,200 @@ async function importCompetitorCapture(capture) {
   };
 }
 
-async function captureActiveBuyinCompetitor(input = {}) {
-  const tab = await findBuyinTab();
-  if (!tab?.id) {
-    throw new Error("没有找到 buyin 页面。请先打开 buyin 达人广场。");
-  }
-  const focused = await focusTab(tab);
-  const current = await waitForTabComplete(focused?.id || tab.id, 5000);
-  await ensureBuyinContentScript(current || focused || tab);
-  const response = await sendTabMessage((current || focused || tab).id, {
+function competitorSummaryCount(summary = {}, key) {
+  return Number(summary?.[key]) || 0;
+}
+
+function competitorSearchItems(capture = {}) {
+  return Array.isArray(capture?.payload?.items) ? capture.payload.items : [];
+}
+
+async function captureBuyinTab(tab, input = {}) {
+  const current = await waitForTabComplete(tab.id, 20 * 1000);
+  await ensureBuyinContentScript(current || tab);
+  const response = await sendTabMessage((current || tab).id, {
     type: "BUYIN_COMPETITOR_CAPTURE",
     payload: input,
   });
   if (!response?.ok) {
     throw new Error(response?.error || "同行采集失败");
   }
-  const capture = response.data || {};
-  if (capture.loginRequired) {
+  return response.data || {};
+}
+
+async function createCompetitorCdpTab(url = BUYIN_COMPETITOR_DEFAULT_PAGE) {
+  const tab = await chrome.tabs.create({
+    url: "about:blank",
+    active: false,
+  });
+  try {
+    return await navigateBuyinTabWithCdp(tab, url);
+  } catch (error) {
+    await closeCompetitorCdpTab(tab);
+    throw error;
+  }
+}
+
+async function closeCompetitorCdpTab(tab) {
+  if (!tab?.id) return;
+  await chrome.tabs.remove(tab.id).catch(() => {});
+}
+
+async function navigateBuyinTabWithCdp(tab, url) {
+  if (!tab?.id) throw new Error("没有找到可后台采集的 buyin 标签页");
+  let attached = false;
+  try {
+    await attachDebugger(tab.id);
+    attached = true;
+    await sendDebuggerCommand(tab.id, "Page.enable").catch(() => {});
+    await sendDebuggerCommand(tab.id, "Page.navigate", { url });
+    const current = await waitForTabComplete(tab.id, 30 * 1000);
+    await wait(COMPETITOR_CDP_SETTLE_MS);
+    return current?.id ? current : await chrome.tabs.get(tab.id).catch(() => tab);
+  } catch (error) {
+    throw new Error(
+      `CDP 后台导航失败：${debuggerCaptureErrorMessage(error)}`
+    );
+  } finally {
+    if (attached) {
+      await detachDebugger(tab.id);
+    }
+  }
+}
+
+async function captureCompetitorSearchAndDetails(tab, input = {}, searchCapture) {
+  const keyword = String(input.keyword || "").trim();
+  const listItems = competitorSearchItems(searchCapture);
+  if (!listItems.length) {
     return {
       imported: false,
-      loginRequired: true,
-      kind: "login_required",
-      message: "buyin 需要登录，请在打开的页面完成登录后再采集。",
-      capture,
+      kind: "search_and_detail",
+      message: "已搜索关键词，但没有抓到同行达人列表。",
+      capture: searchCapture,
+      summary: {
+        profileCount: 0,
+        sessionCount: 0,
+        detailProfileCount: 0,
+        failedDetailCount: 0,
+      },
+      captureEngine: "cdp-debugger",
+      backgroundCapture: true,
     };
   }
-  return importCompetitorCapture(capture);
+
+  const listImport = await importCompetitorCapture(searchCapture);
+  const details = [];
+  const failures = [];
+  let sessionCount = 0;
+  let detailProfileCount = 0;
+  let currentTab = tab;
+
+  for (const item of listItems) {
+    const profileUrl = item.profileUrl || item.profile_url || "";
+    if (!profileUrl) {
+      failures.push({
+        uid: item.uid || "",
+        name: item.name || "",
+        error: "缺少达人详情页 URL",
+      });
+      continue;
+    }
+    try {
+      currentTab = await navigateBuyinTabWithCdp(currentTab, profileUrl);
+      const detailCapture = await captureBuyinTab(currentTab, {
+        keyword,
+        limit: 1,
+      });
+      if (detailCapture.loginRequired) {
+        return {
+          imported: Boolean(listImport.imported),
+          loginRequired: true,
+          kind: "search_and_detail",
+          message: "buyin 需要登录，请在打开的页面完成登录后再采集。",
+          capture: searchCapture,
+          details,
+          failures,
+          summary: {
+            profileCount: listItems.length,
+            sessionCount,
+            detailProfileCount,
+            failedDetailCount: failures.length,
+          },
+          captureEngine: "cdp-debugger",
+          backgroundCapture: true,
+        };
+      }
+      const detailImport = await importCompetitorCapture(detailCapture);
+      const detailSessionCount = competitorSummaryCount(
+        detailImport.summary,
+        "sessionCount"
+      );
+      sessionCount += detailSessionCount;
+      detailProfileCount += detailImport.imported ? 1 : 0;
+      details.push({
+        uid: item.uid || detailCapture.payload?.opened?.uid || "",
+        name: item.name || detailCapture.payload?.opened?.name || "",
+        profileUrl,
+        imported: detailImport.imported,
+        sessionCount: detailSessionCount,
+      });
+    } catch (error) {
+      failures.push({
+        uid: item.uid || "",
+        name: item.name || "",
+        profileUrl,
+        error: error.message || "达人详情采集失败",
+      });
+    }
+  }
+
+  return {
+    imported: Boolean(listImport.imported || detailProfileCount),
+    kind: "search_and_detail",
+    capture: searchCapture,
+    details,
+    failures,
+    summary: {
+      profileCount: listItems.length,
+      sessionCount,
+      detailProfileCount,
+      failedDetailCount: failures.length,
+    },
+    captureEngine: "cdp-debugger",
+    backgroundCapture: true,
+  };
+}
+
+async function captureActiveBuyinCompetitor(input = {}) {
+  const captureTab = await createCompetitorCdpTab(BUYIN_COMPETITOR_DEFAULT_PAGE);
+  try {
+    const capture = await captureBuyinTab(captureTab, {
+      ...input,
+      backgroundCapture: true,
+      captureEngine: "cdp-debugger",
+    });
+    if (capture.loginRequired) {
+      return {
+        imported: false,
+        loginRequired: true,
+        kind: "login_required",
+        message: "buyin 需要登录，请先点“打开 buyin”完成登录，再回到系统后台采集。",
+        capture,
+        captureEngine: "cdp-debugger",
+        backgroundCapture: true,
+      };
+    }
+    if (capture.kind === "search_list") {
+      return captureCompetitorSearchAndDetails(captureTab, input, capture);
+    }
+    return {
+      ...(await importCompetitorCapture(capture)),
+      captureEngine: "cdp-debugger",
+      backgroundCapture: true,
+    };
+  } finally {
+    await closeCompetitorCdpTab(captureTab);
+  }
 }
 
 alarmApi()?.onAlarm?.addListener((alarm) => {

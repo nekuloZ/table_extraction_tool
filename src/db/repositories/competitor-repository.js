@@ -183,6 +183,40 @@ function createCompetitorRepository(pool) {
     },
 
     async upsertProfile(profile) {
+      const duplicate = await pool.query(
+        `
+          SELECT uid
+          FROM competitor_profiles
+          WHERE
+            uid = $1
+            OR ($1 <> '' AND substring(profile_url from '[?&]uid=([^&#]+)') = $1)
+            OR ($3 <> '' AND profile_url = $3)
+            OR (
+              $2 <> ''
+              AND $4 <> ''
+              AND LOWER(name) = LOWER($2)
+              AND source_keyword = $4
+              AND (profile_url = '' OR $3 = '')
+            )
+          ORDER BY
+            CASE
+              WHEN uid = $1 THEN 0
+              WHEN $3 <> '' AND profile_url = $3 THEN 1
+              ELSE 2
+            END,
+            updated_at DESC
+          LIMIT 1
+        `,
+        [
+          profile.uid,
+          profile.name,
+          profile.profileUrl,
+          profile.sourceKeyword,
+        ]
+      );
+      const uid = profile.profileUrl
+        ? profile.uid
+        : duplicate.rows[0]?.uid || profile.uid;
       const result = await pool.query(
         `
           INSERT INTO competitor_profiles (
@@ -204,7 +238,7 @@ function createCompetitorRepository(pool) {
           RETURNING *
         `,
         [
-          profile.uid,
+          uid,
           profile.name,
           profile.avatar,
           profile.summary,
@@ -214,7 +248,54 @@ function createCompetitorRepository(pool) {
           JSON.stringify(profile.rawPayload || {}),
         ]
       );
-      return result.rows[0] || null;
+      const row = result.rows[0] || null;
+      if (!row) return null;
+
+      const duplicates = await pool.query(
+        `
+          SELECT uid
+          FROM competitor_profiles
+          WHERE
+            uid <> $1
+            AND (
+              ($2 <> '' AND substring(profile_url from '[?&]uid=([^&#]+)') = $2)
+              OR ($3 <> '' AND profile_url = $3)
+            )
+        `,
+        [row.uid, profile.uid, profile.profileUrl]
+      );
+      const duplicateUids = duplicates.rows
+        .map((item) => item.uid)
+        .filter(Boolean);
+      if (!duplicateUids.length) return row;
+
+      await pool.query(
+        `
+          DELETE FROM competitor_live_sessions duplicate_session
+          USING competitor_live_sessions kept_session
+          WHERE
+            duplicate_session.profile_uid = ANY($2::text[])
+            AND kept_session.profile_uid = $1
+            AND kept_session.live_key = duplicate_session.live_key
+        `,
+        [row.uid, duplicateUids]
+      );
+      await pool.query(
+        `
+          UPDATE competitor_live_sessions
+          SET profile_uid = $1
+          WHERE profile_uid = ANY($2::text[])
+        `,
+        [row.uid, duplicateUids]
+      );
+      await pool.query(
+        `
+          DELETE FROM competitor_profiles
+          WHERE uid = ANY($1::text[])
+        `,
+        [duplicateUids]
+      );
+      return row;
     },
 
     async deleteProfile(uid) {

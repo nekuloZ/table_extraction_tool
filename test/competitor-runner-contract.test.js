@@ -23,7 +23,9 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /COMPETITOR_OPEN_BUYIN/);
   assert.match(view, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
   assert.match(view, /检测插件/);
-  assert.match(view, /采集当前页/);
+  assert.match(view, /后台采集/);
+  assert.match(view, /CDP 临时页/);
+  assert.match(view, /search_and_detail/);
   assert.match(view, /系统负责流程和结果/);
   assert.match(view, /当前 buyin/);
   assert.match(view, /workflowSteps/);
@@ -70,12 +72,25 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.ok(
     manifest.content_scripts[0].matches.includes("https://buyin.jinritemai.com/*")
   );
+  assert.ok(manifest.permissions.includes("debugger"));
   assert.match(background, /BUYIN_COMPETITOR_DEFAULT_PAGE/);
   assert.match(background, /COMPETITOR_OPEN_BUYIN/);
   assert.match(background, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
   assert.match(background, /\/api\/competitors\/import/);
+  assert.match(background, /createCompetitorCdpTab/);
+  assert.match(background, /captureCompetitorSearchAndDetails/);
+  assert.match(background, /navigateBuyinTabWithCdp/);
+  assert.match(background, /Page\.navigate/);
+  assert.match(background, /captureEngine:\s*"cdp-debugger"/);
+  assert.match(background, /backgroundCapture:\s*true/);
+  assert.match(background, /chrome\.tabs\.create\(\{\s*url: "about:blank",\s*active: false/s);
+  assert.match(background, /detailProfileCount/);
   assert.match(contentScript, /BUYIN_COMPETITOR_CAPTURE/);
   assert.match(contentScript, /captureBuyinCompetitor/);
+  assert.match(contentScript, /collectBuyinProfileDetail/);
+  assert.match(contentScript, /clickBuyinSceneAnalysis/);
+  assert.match(contentScript, /selectBuyinTargetMetrics/);
+  assert.match(contentScript, /collectBuyinSceneTable/);
   assert.match(contentScript, /runBuyinSearch\(keyword\)/);
   assert.match(contentScript, /findBuyinSearchInput/);
   assert.match(contentScript, /findBuyinSearchButton/);

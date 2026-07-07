@@ -18,6 +18,18 @@ function normalizeText(value) {
   return String(value || "").trim();
 }
 
+function uniqueProfilesByUid(profiles = []) {
+  const seen = new Set();
+  const result = [];
+  for (const profile of profiles) {
+    const uid = normalizeText(profile.uid);
+    if (!uid || seen.has(uid)) continue;
+    seen.add(uid);
+    result.push(profile);
+  }
+  return result;
+}
+
 function createCompetitorService({ repository }) {
   return {
     async listProfiles(query = {}) {
@@ -41,7 +53,7 @@ function createCompetitorService({ repository }) {
       if (Array.isArray(payload.items)) {
         const normalized = normalizeCompetitorSearchList(payload);
         const profiles = [];
-        for (const profile of normalized.profiles) {
+        for (const profile of uniqueProfilesByUid(normalized.profiles)) {
           profiles.push(serializeProfile(await repository.upsertProfile(profile)));
         }
         return {
@@ -56,7 +68,13 @@ function createCompetitorService({ repository }) {
       }
       const normalized = normalizeCompetitorPayload(payload);
       const profile = await repository.upsertProfile(normalized.profile);
-      const sessions = await repository.upsertSessions(normalized.sessions);
+      const profileUid = profile?.uid || normalized.profile.uid;
+      const sessions = await repository.upsertSessions(
+        normalized.sessions.map((session) => ({
+          ...session,
+          profileUid,
+        }))
+      );
       return {
         keyword: normalized.keyword,
         profile: serializeProfile(profile),

@@ -3,7 +3,9 @@ const test = require("node:test");
 const request = require("supertest");
 
 const {
+  canonicalProfileUrl,
   normalizeCompetitorPayload,
+  normalizeCompetitorSearchList,
   parseDurationSeconds,
   parseInteger,
   parseLiveInfo,
@@ -67,6 +69,36 @@ function sampleSearchListPayload() {
   };
 }
 
+function repeatedBuyinSearchPayload() {
+  return {
+    keyword: "无线水泵厂商",
+    items: [
+      {
+        uid: "temp-row-1",
+        profileUrl:
+          "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=real-daren-1&enter_from=1&scene=1&author_type=1",
+        name: "同一个达人",
+        summary: "2.21万",
+        avatar: "https://example.com/same.png",
+      },
+    ],
+  };
+}
+
+function repeatedBuyinDetailPayload() {
+  return {
+    ...samplePayload(),
+    opened: {
+      uid: "real-daren-1",
+      profileUrl:
+        "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=real-daren-1&enter_from=2",
+      name: "同一个达人",
+      summary: "2.21万",
+      avatar: "https://example.com/same.png",
+    },
+  };
+}
+
 function createMemoryRepository() {
   let nextSessionId = 1;
   const profiles = new Map();
@@ -88,8 +120,19 @@ function createMemoryRepository() {
       }));
     },
     async upsertProfile(profile) {
+      const duplicate = Array.from(profiles.values()).find(
+        (item) =>
+          item.uid === profile.uid ||
+          (item.profile_url && item.profile_url === profile.profileUrl) ||
+          (item.name &&
+            profile.name &&
+            item.name.toLowerCase() === profile.name.toLowerCase() &&
+            item.source_keyword === profile.sourceKeyword &&
+            (!item.profile_url || !profile.profileUrl))
+      );
+      const uid = duplicate?.uid || profile.uid;
       const row = {
-        uid: profile.uid,
+        uid,
         name: profile.name,
         avatar: profile.avatar,
         summary: profile.summary,
@@ -100,7 +143,7 @@ function createMemoryRepository() {
         last_scraped_at: new Date("2026-07-06T12:00:00.000Z"),
         updated_at: new Date("2026-07-06T12:00:00.000Z"),
       };
-      profiles.set(profile.uid, row);
+      profiles.set(uid, row);
       return row;
     },
     async deleteProfile(uid) {
@@ -155,6 +198,35 @@ test("同行详情 payload 归一化为达人和场次", () => {
   assert.equal(normalized.sessions[0].transactionUsers, 748);
   assert.equal(normalized.sessions[0].viewerPeak, 12000);
   assert.equal(normalized.sessions[0].averageOnlineUsers, 538);
+});
+
+test("同行达人身份优先使用规范化详情页 URL，重复采集不重复入库", async () => {
+  assert.equal(
+    canonicalProfileUrl(
+      "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=real-daren-1&enter_from=1&scene=1"
+    ),
+    "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=real-daren-1"
+  );
+
+  const normalizedList = normalizeCompetitorSearchList(repeatedBuyinSearchPayload());
+  const normalizedDetail = normalizeCompetitorPayload(repeatedBuyinDetailPayload());
+  assert.equal(normalizedList.profiles[0].uid, "real-daren-1");
+  assert.equal(normalizedDetail.profile.uid, "real-daren-1");
+
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  await service.importPayload(repeatedBuyinSearchPayload());
+  await service.importPayload(repeatedBuyinSearchPayload());
+  await service.importPayload(repeatedBuyinDetailPayload());
+  await service.importPayload(repeatedBuyinDetailPayload());
+
+  const profiles = await service.listProfiles();
+  const sessions = await service.listSessions();
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].uid, "real-daren-1");
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].profileUid, "real-daren-1");
 });
 
 test("同行服务支持列表导入、详情导入和删除达人", async () => {
