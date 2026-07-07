@@ -491,8 +491,12 @@ test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
   assert.match(summarySource, /summary\.netRevenueRoi/);
   assert.match(summarySource, /累计观看 \/ 下播人数/);
   assert.match(summarySource, /summary\.onlineViewers/);
+  assert.match(summarySource, /客单价 \/ 千展消耗/);
+  assert.match(summarySource, /summary\.costPerThousandExposure/);
   assert.match(combinedSource, /metricValue\(s\.metrics, "netRevenue"\)/);
   assert.match(combinedSource, /latestMetricValue\(sheets, "onlineViewers"\)/);
+  assert.match(combinedSource, /firstSheetMetricValue\(s, "qianchuanExposureCount", "exposureCount"\)/);
+  assert.match(combinedSource, /costPerThousandExposure:\s*\n\s*spend > 0 && exposureCount > 0 \? \(spend \/ exposureCount\) \* 1000 : null/);
   assert.doesNotMatch(combinedSource, /qianchuanNetRevenue/);
   assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
 });

@@ -113,10 +113,12 @@ export default function AccountSummary({ account, summary, variant = "account" }
             </div>
           </MetricTile>
 
-          <MetricTile label="客单价" className="col-span-2">
-            <span className="mt-1 font-mono text-sm font-medium text-ed-ink">
-              {formatMetric(summary.gmvAverageOrderValue, "currency")}
-            </span>
+          <MetricTile label="客单价 / 千展消耗" className="col-span-2">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
+              <span>{formatMetric(summary.gmvAverageOrderValue, "currency")}</span>
+              <span className="text-ed-muted">/</span>
+              <span>{formatMetric(summary.costPerThousandExposure, "currency")}</span>
+            </div>
           </MetricTile>
         </div>
       </div>

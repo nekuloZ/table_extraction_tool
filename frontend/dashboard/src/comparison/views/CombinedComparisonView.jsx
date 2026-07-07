@@ -24,6 +24,14 @@ function latestMetricValue(sheets, metricKey) {
     .at(-1) ?? null;
 }
 
+function firstSheetMetricValue(sheet, ...metricKeys) {
+  for (const metricKey of metricKeys) {
+    const value = metricValue(sheet.metrics, metricKey);
+    if (Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
 const ACCOUNT_SUMMARY_ORDER = ["大号", "小号"];
 
 function buildAccountSummary(account, sheets = []) {
@@ -46,6 +54,11 @@ function buildAccountSummary(account, sheets = []) {
   const viewers = safeSum(
     sheets.map((s) => metricValue(s.metrics, "cumulativeViewers"))
   );
+  const exposureCount = safeSum(
+    sheets.map((s) =>
+      firstSheetMetricValue(s, "qianchuanExposureCount", "exposureCount")
+    )
+  );
   const onlineViewers = latestMetricValue(sheets, "onlineViewers");
   const accountCount = new Set(
     sheets.map((sheet) => sheet.accountName?.trim()).filter(Boolean)
@@ -67,8 +80,11 @@ function buildAccountSummary(account, sheets = []) {
     dealPeople,
     dealItems,
     viewers,
+    exposureCount,
     onlineViewers,
     gmvAverageOrderValue: dealPeople > 0 ? gmv / dealPeople : null,
+    costPerThousandExposure:
+      spend > 0 && exposureCount > 0 ? (spend / exposureCount) * 1000 : null,
   };
 }
 
