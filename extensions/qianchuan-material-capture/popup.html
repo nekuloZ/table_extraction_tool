@@ -776,8 +776,8 @@
     <div class="card">
       <div class="card-head">
         <div>
-          <h2>素材 / 大屏执行器</h2>
-          <p>查看运行状态；需要新增或调整时再展开。</p>
+          <h2>页面采集执行器</h2>
+          <p>自然刻度定时采集；注册当前页面并绑定网页。</p>
         </div>
       </div>
       <div class="executor-summary" id="captureLabSchedule">正在读取执行器状态...</div>
@@ -815,10 +815,10 @@
           </div>
           <label for="labScheduleMode">频率</label>
           <select id="labScheduleMode">
-            <option value="hourly">每小时 · 整点</option>
-            <option value="half_hourly">每半小时</option>
+            <option value="hourly">每小时 · 整点 00 分</option>
+            <option value="half_hourly">每半小时 · 00/30 分</option>
           </select>
-          <button id="labRegisterButton">注册当前页</button>
+          <button id="labRegisterButton">注册当前页执行器</button>
         </div>
       </details>
     </div>
