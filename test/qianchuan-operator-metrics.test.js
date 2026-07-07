@@ -72,14 +72,16 @@ test("千川分组只聚合千川净成交金额", () => {
         qianchuanSpend: 1834.58,
         netRevenue: 5501,
         qianchuanNetRevenue: 5303,
+        qianchuanOnlineViewers: 6,
       }
     ),
     sheet(
-      { id: 2 },
+      { id: 2, start_minute: 720, end_minute: 840 },
       {
         qianchuanGmv: 7307,
         qianchuanSpend: 1831.23,
         netRevenue: 6846,
+        qianchuanOnlineViewers: 9,
       }
     ),
   ]);
@@ -92,6 +94,7 @@ test("千川分组只聚合千川净成交金额", () => {
     Math.round(aggregate.metrics.qianchuanNetRevenueRoi.value * 100) / 100,
     1.45
   );
+  assert.equal(aggregate.metrics.qianchuanOnlineViewers.value, 9);
 });
 
 test("千川日报趋势使用千川成交和千川净成交", () => {

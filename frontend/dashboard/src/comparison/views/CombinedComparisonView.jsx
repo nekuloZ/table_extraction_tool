@@ -10,6 +10,20 @@ function safeSum(values) {
   return values.filter(Number.isFinite).reduce((a, b) => a + b, 0);
 }
 
+function latestMetricValue(sheets, metricKey) {
+  return [...sheets]
+    .sort((a, b) => {
+      const dateCompare = String(a.businessDate || "").localeCompare(
+        String(b.businessDate || "")
+      );
+      if (dateCompare !== 0) return dateCompare;
+      return Number(a.endMinute || 0) - Number(b.endMinute || 0);
+    })
+    .map((sheet) => metricValue(sheet.metrics, metricKey))
+    .filter(Number.isFinite)
+    .at(-1) ?? null;
+}
+
 const ACCOUNT_SUMMARY_ORDER = ["大号", "小号"];
 
 function buildAccountSummary(account, sheets = []) {
@@ -32,6 +46,7 @@ function buildAccountSummary(account, sheets = []) {
   const viewers = safeSum(
     sheets.map((s) => metricValue(s.metrics, "cumulativeViewers"))
   );
+  const onlineViewers = latestMetricValue(sheets, "onlineViewers");
   const accountCount = new Set(
     sheets.map((sheet) => sheet.accountName?.trim()).filter(Boolean)
   ).size;
@@ -52,6 +67,7 @@ function buildAccountSummary(account, sheets = []) {
     dealPeople,
     dealItems,
     viewers,
+    onlineViewers,
     gmvAverageOrderValue: dealPeople > 0 ? gmv / dealPeople : null,
   };
 }

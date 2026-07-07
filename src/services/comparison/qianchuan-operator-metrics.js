@@ -61,6 +61,34 @@ function addFinite(target, key, value) {
   return true;
 }
 
+function sheetSortKey(sheet) {
+  const dateTime = Date.parse(
+    `${normalizeSheetDate(getField(sheet, "business_date", "businessDate"))}T00:00:00Z`
+  );
+  const endMinute = Number(getField(sheet, "end_minute", "endMinute"));
+  return (
+    (Number.isFinite(dateTime) ? Math.floor(dateTime / 60_000) : 0) +
+    (Number.isFinite(endMinute) ? endMinute : 0)
+  );
+}
+
+function latestSheetMetric(sheets, key) {
+  let latestValue = null;
+  let latestSortKey = -Infinity;
+
+  for (const sheet of sheets || []) {
+    const metrics = sheet.combinedMetrics || {};
+    const value = metricValue(metrics, key);
+    const sortKey = sheetSortKey(sheet);
+    if (Number.isFinite(value) && sortKey >= latestSortKey) {
+      latestValue = value;
+      latestSortKey = sortKey;
+    }
+  }
+
+  return latestValue;
+}
+
 function toMetricMap(values) {
   return Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, { value }])
@@ -149,6 +177,10 @@ function aggregateQianchuanGroup(sheets) {
         addFinite(sums, key, numericValue(metric.value));
       }
     }
+  }
+  const onlineViewers = latestSheetMetric(sheets, "qianchuanOnlineViewers");
+  if (Number.isFinite(onlineViewers)) {
+    sums.qianchuanOnlineViewers = onlineViewers;
   }
 
   const base = toMetricMap(sums);
@@ -251,6 +283,32 @@ function groupHasMetric(groups, key) {
   );
 }
 
+function latestGroupSheetMetric(groups, key) {
+  let latestValue = null;
+  let latestSortKey = -Infinity;
+
+  for (const group of groups || []) {
+    for (const sheet of group.sheets || []) {
+      const value = numericValue(sheet.metrics?.[key]?.value);
+      const dateTime = Date.parse(`${sheet.businessDate || ""}T00:00:00Z`);
+      const endMinute = Number(sheet.endMinute);
+      const sortKey =
+        (Number.isFinite(dateTime) ? Math.floor(dateTime / 60_000) : 0) +
+        (Number.isFinite(endMinute) ? endMinute : 0);
+      if (Number.isFinite(value) && sortKey >= latestSortKey) {
+        latestValue = value;
+        latestSortKey = sortKey;
+      }
+    }
+  }
+
+  if (latestValue !== null) return latestValue;
+  const groupValues = groups
+    .map((group) => metricValue(group.metrics, key))
+    .filter(Number.isFinite);
+  return groupValues.length ? groupValues[groupValues.length - 1] : null;
+}
+
 function sumGroupMetric(groups, key) {
   return groups.reduce((sum, group) => {
     const value = numericValue(group.metrics[key]?.value);
@@ -313,6 +371,10 @@ function buildQianchuanSummary(groups) {
   if (productExposure > 0) {
     summary.qianchuanProductClickRate = Math.round((productClicks / productExposure) * 10000) / 100;
   }
+  summary.qianchuanOnlineViewers = latestGroupSheetMetric(
+    groups,
+    "qianchuanOnlineViewers"
+  );
 
   return summary;
 }

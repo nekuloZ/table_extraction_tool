@@ -3,6 +3,7 @@ export const metricMeta = {
   dealPeople: { label: "成交人数", kind: "counter", group: "basic" },
   dealItems: { label: "成交件数", kind: "counter", group: "basic" },
   cumulativeViewers: { label: "累计观看人数", kind: "counter", group: "basic" },
+  onlineViewers: { label: "下播/接播前在线人数", kind: "counter", group: "basic" },
   exposureCount: { label: "曝光次数", kind: "counter", group: "basic" },
   refundAmount: { label: "退款金额", kind: "currency", group: "basic" },
   qianchuanSpend: { label: "千川消耗", kind: "currency", group: "basic" },

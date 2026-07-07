@@ -8,6 +8,7 @@ const BASE_METRIC_KEYS = [
   "qianchuanSpend",
   "cumulativeViewers",
   "exposureCount",
+  "onlineViewers",
   "netRevenue",
 ];
 

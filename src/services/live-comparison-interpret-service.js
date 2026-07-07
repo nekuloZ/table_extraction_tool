@@ -176,6 +176,8 @@ function filterSheets(sheets, template, params) {
 function aggregateGroup(sheets, template) {
   const sums = {};
   let totalDurationMinutes = 0;
+  let latestOnlineViewers = null;
+  let latestOnlineSortKey = -Infinity;
 
   for (const sheet of sheets) {
     totalDurationMinutes += durationMinutes(sheet);
@@ -185,12 +187,27 @@ function aggregateGroup(sheets, template) {
         sums[key] = (sums[key] || 0) + numericValue(metric.value);
       }
     }
+    const onlineViewers = numericValue(metrics.onlineViewers?.value);
+    const endMinute = Number(getField(sheet, "end_minute", "endMinute"));
+    const dateTime = Date.parse(
+      `${normalizeSheetDate(getField(sheet, "business_date", "businessDate"))}T00:00:00Z`
+    );
+    const sortKey =
+      (Number.isFinite(dateTime) ? Math.floor(dateTime / 60_000) : 0) +
+      (Number.isFinite(endMinute) ? endMinute : 0);
+    if (Number.isFinite(onlineViewers) && sortKey >= latestOnlineSortKey) {
+      latestOnlineViewers = onlineViewers;
+      latestOnlineSortKey = sortKey;
+    }
   }
 
   // Re-derive metrics from aggregated base values
   const base = Object.fromEntries(
     Object.entries(sums).map(([key, value]) => [key, { value }])
   );
+  if (Number.isFinite(latestOnlineViewers)) {
+    base.onlineViewers = { value: latestOnlineViewers };
+  }
   const derived = deriveMetrics(base, { durationMinutes: totalDurationMinutes });
 
   return {
@@ -201,6 +218,27 @@ function aggregateGroup(sheets, template) {
     totalDurationMinutes,
     continuationCount: sheets.filter(isContinuation).length,
   };
+}
+
+function latestOutputSheetMetric(groups, key) {
+  let latestValue = null;
+  let latestSortKey = -Infinity;
+
+  for (const group of groups || []) {
+    for (const sheet of group.sheets || []) {
+      const value = numericValue(sheet.metrics?.[key]?.value);
+      const dateTime = Date.parse(`${sheet.businessDate || ""}T00:00:00Z`);
+      const sortKey =
+        (Number.isFinite(dateTime) ? Math.floor(dateTime / 60_000) : 0) +
+        (Number.isFinite(Number(sheet.endMinute)) ? Number(sheet.endMinute) : 0);
+      if (Number.isFinite(value) && sortKey >= latestSortKey) {
+        latestValue = value;
+        latestSortKey = sortKey;
+      }
+    }
+  }
+
+  return latestValue;
 }
 
 function formatMetricValue(value, unit) {
@@ -301,6 +339,7 @@ function buildSummary(groups, template) {
     summary.gmvAverageOrderValue =
       Math.round((summary.liveRevenue / summary.dealPeople) * 100) / 100;
   }
+  summary.onlineViewers = latestOutputSheetMetric(groups, "onlineViewers");
 
   return summary;
 }

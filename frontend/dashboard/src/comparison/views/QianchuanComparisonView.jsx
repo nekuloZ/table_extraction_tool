@@ -156,6 +156,13 @@ function QianchuanAccountSummary({ summary, variant = "account" }) {
             )}`}
           />
           <SummaryTile
+            label="观看 / 下播人数"
+            value={`${formatMetric(summary.viewers, "counter")} / ${formatMetric(
+              summary.onlineViewers,
+              "counter"
+            )}`}
+          />
+          <SummaryTile
             label="GPM / 商品点击率"
             value={`${formatMetric(summary.gpm, "currency")} / ${formatMetric(
               summary.productClickRate,

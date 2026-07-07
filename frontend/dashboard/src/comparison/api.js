@@ -145,7 +145,7 @@ function deriveCanonicalMetrics(m, durationHours) {
     shareRate: firstFinite(m, "qianchuanShareRate"),
     tips: firstFinite(m, "qianchuanTips"),
     likesRate: firstFinite(m, "qianchuanLikesRate"),
-    onlineViewers: firstFinite(m, "qianchuanOnlineViewers"),
+    onlineViewers: firstFinite(m, "onlineViewers", "qianchuanOnlineViewers"),
     avgStayDuration: firstFinite(m, "qianchuanAvgStayDuration"),
     couponAmount: firstFinite(m, "qianchuanCouponAmount"),
     platformSubsidy: firstFinite(m, "qianchuanPlatformSubsidy"),

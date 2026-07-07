@@ -282,6 +282,7 @@ export default function HostComparisonView({
     }),
     metricColumn("dealPeople", "成交人数", "counter"),
     metricColumn("cumulativeViewers", "累计观看人数", "counter", { width: 136 }),
+    metricColumn("onlineViewers", "下播在线人数", "counter", { width: 124 }),
     metricColumn("exposureCount", "曝光次数", "counter"),
     metricColumn("refundAmount", "退款金额", "currency"),
     metricColumn("returnRate", "退款率（退款/GMV）", "ratio", { width: 148 }),

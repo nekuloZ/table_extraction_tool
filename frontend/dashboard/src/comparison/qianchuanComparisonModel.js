@@ -58,6 +58,10 @@ export const QIANCHUAN_COMPARISON_FIELD_GROUPS = [
     fields: [
       qianchuanMetricField("qianchuanExposureCount", { label: "曝光次数", width: 120 }),
       qianchuanMetricField("qianchuanViewers", { label: "观看人数", width: 120 }),
+      qianchuanMetricField("qianchuanOnlineViewers", {
+        label: "下播在线人数",
+        width: 124,
+      }),
       qianchuanMetricField("qianchuanExposureViewRate", { label: "曝光进入率", width: 120 }),
       qianchuanMetricField("qianchuanViewConversionRate", { label: "观看成交率", width: 120 }),
       qianchuanMetricField("qianchuanGpm", { label: "GPM", width: 112 }),
@@ -171,6 +175,20 @@ function safeSum(rows, key) {
     return sum + value;
   }, 0);
   return hasValue ? value : null;
+}
+
+function latestRowMetric(rows, key) {
+  return [...(rows || [])]
+    .sort((a, b) => {
+      const dateCompare = String(a.businessDate || "").localeCompare(
+        String(b.businessDate || "")
+      );
+      if (dateCompare !== 0) return dateCompare;
+      return Number(a.endMinute || 0) - Number(b.endMinute || 0);
+    })
+    .map((row) => numericValue(row[key]))
+    .filter(Number.isFinite)
+    .at(-1) ?? null;
 }
 
 function sumPairRatio(rows, numeratorKey, denominatorKey) {
@@ -310,6 +328,7 @@ export function buildQianchuanComparisonSummary(rows) {
   const netOrders = safeSum(rows, "qianchuanNetDealOrders");
   const exposure = safeSum(rows, "qianchuanExposureCount");
   const viewers = safeSum(rows, "qianchuanViewers");
+  const onlineViewers = latestRowMetric(rows, "qianchuanOnlineViewers");
   const productExposure = safeSum(rows, "qianchuanProductExposure");
   const productClicks = safeSum(rows, "qianchuanProductClicks");
   const refundAmount1h = safeSum(rows, "qianchuanRefundAmount1h");
@@ -324,6 +343,7 @@ export function buildQianchuanComparisonSummary(rows) {
     netOrders,
     exposure,
     viewers,
+    onlineViewers,
     productExposure,
     productClicks,
     paymentRoi: divide(grossAmount, spend),

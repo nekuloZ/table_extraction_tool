@@ -225,6 +225,7 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
           liveRevenue: 5000,
           qianchuanSpend: 1000,
           dealPeople: 50,
+          onlineViewers: 12,
         }),
       }),
       sheet({
@@ -237,6 +238,7 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
           liveRevenue: 3000,
           qianchuanSpend: 1000,
           dealPeople: 30,
+          onlineViewers: 8,
         }),
       }),
     ],
@@ -254,9 +256,12 @@ test("同主播多场次累加并重新计算衍生指标", async () => {
   assert.equal(liu.metrics.paymentRoi.value, 4);
   // Aggregate-level average order value uses aggregated liveRevenue / dealPeople
   assert.equal(liu.metrics.gmvAverageOrderValue.value, 100);
+  // 下播人数是实时快照字段，按最后一场有效值展示，不做求和。
+  assert.equal(liu.metrics.onlineViewers.value, 8);
   // 每个分组携带原始 sheet 快照，供前端图表使用
   assert.equal(liu.sheets.length, 2);
   assert.ok(liu.sheets.every((s) => Number.isInteger(s.id)));
+  assert.equal(liu.sheets[0].metrics.onlineViewers.value, 12);
 });
 
 test("接播场次只读最终值，不做二次扣减", async () => {
@@ -530,11 +535,13 @@ test("comparison-metric-schema 正确定义可加指标和元数据", () => {
   assert.ok(isAdditiveMetric("liveRevenue"));
   assert.ok(isAdditiveMetric("dealPeople"));
   assert.ok(!isAdditiveMetric("paymentRoi"));
+  assert.ok(!isAdditiveMetric("onlineViewers"));
 
-  const schema = buildMetricsSchema(["paymentRoi", "returnRate"]);
+  const schema = buildMetricsSchema(["paymentRoi", "returnRate", "onlineViewers"]);
   assert.equal(schema.paymentRoi.higherIsBetter, true);
   assert.equal(schema.returnRate.higherIsBetter, false);
   assert.equal(schema.paymentRoi.additive, false);
+  assert.equal(schema.onlineViewers.unit, "counter");
 });
 
 test("TEMPLATE_CONFIG 包含五种模板", () => {
@@ -580,6 +587,7 @@ test("qianchuanOperator 模板只用千川数据单指标并按主播聚合", as
           qianchuanNetRevenue: 8000,
           qianchuanRefundAmount1h: 500,
           qianchuanViewers: 2000,
+          qianchuanOnlineViewers: 6,
           qianchuanTotalDealOrders: 100,
         }),
       }),
@@ -595,6 +603,7 @@ test("qianchuanOperator 模板只用千川数据单指标并按主播聚合", as
           qianchuanNetRevenue: 3500,
           qianchuanRefundAmount1h: 200,
           qianchuanViewers: 1000,
+          qianchuanOnlineViewers: 9,
           qianchuanTotalDealOrders: 50,
         }),
       }),
@@ -622,11 +631,13 @@ test("qianchuanOperator 模板只用千川数据单指标并按主播聚合", as
   assert.equal(liu.metrics.qianchuanGpm.value, 5000);
   assert.equal(liu.metrics.qianchuanRefundRate1h.value, 5);
   assert.equal(liu.metrics.qianchuanViewConversionRate.value, 5);
+  assert.equal(liu.metrics.qianchuanOnlineViewers.value, 6);
 
   assert.equal(result.summary.liveRevenue, undefined);
   assert.equal(result.summary.qianchuanGmv, 15000);
   assert.equal(result.summary.qianchuanSpend, 3000);
   assert.equal(result.summary.qianchuanPaymentRoi, 5);
+  assert.equal(result.summary.qianchuanOnlineViewers, 9);
 
   assert.ok(Array.isArray(result.dailyTrends));
   assert.equal(result.dailyTrends.length, 1);

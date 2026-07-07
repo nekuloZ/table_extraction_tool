@@ -319,7 +319,10 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanModelSource, /qianchuanNetAmount/);
   assert.match(qianchuanModelSource, /qianchuanSpend/);
   assert.match(qianchuanModelSource, /qianchuanExposureCount/);
+  assert.match(qianchuanModelSource, /qianchuanOnlineViewers/);
   assert.match(qianchuanModelSource, /qianchuanProductClickRate/);
+  assert.match(qianchuanViewSource, /观看 \/ 下播人数/);
+  assert.match(qianchuanViewSource, /summary\.onlineViewers/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-comparison"/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-hourly-comparison"/);
   assert.match(combinedSource, /直播数据对比/);
@@ -342,6 +345,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
     qianchuanNetDealOrders: 3,
     qianchuanExposureCount: 500,
     qianchuanViewers: 50,
+    qianchuanOnlineViewers: 9,
     qianchuanProductExposure: 100,
     qianchuanProductClicks: 10,
     qianchuanNewFans: 5,
@@ -356,6 +360,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.equal(row.qianchuanAverageOrderValue, 400);
   assert.equal(row.qianchuanNetAverageOrderValue, 260);
   assert.equal(row.qianchuanExposureViewRate, 10);
+  assert.equal(row.qianchuanOnlineViewers, 9);
   assert.equal(row.qianchuanViewConversionRate, 10);
   assert.equal(row.qianchuanProductClickRate, 10);
   assert.equal(row.qianchuanFanConversionRate, 10);
@@ -384,6 +389,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
       qianchuanNetDealOrders: 5,
       qianchuanExposureCount: 1000,
       qianchuanViewers: 100,
+      qianchuanOnlineViewers: 7,
       qianchuanProductExposure: 200,
       qianchuanProductClicks: 20,
       qianchuanRefundAmount1h: 0,
@@ -395,6 +401,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.equal(summary.netAmount, 1180);
   assert.equal(Math.round(summary.paymentRoi * 100) / 100, 16.67);
   assert.equal(summary.exposureViewRate, 10);
+  assert.equal(summary.onlineViewers, 7);
   assert.equal(Math.round(summary.viewConversionRate * 100) / 100, 6.67);
   assert.equal(Math.round(summary.gpm * 100) / 100, 16666.67);
   assert.equal(summary.productClickRate, 10);
@@ -453,6 +460,11 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   assert.ok(model.QIANCHUAN_COMPARISON_FIELD_GROUPS.length >= 4);
   assert.ok(
     model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
+      (field) => field.key === "qianchuanOnlineViewers" && field.kind === "counter"
+    )
+  );
+  assert.ok(
+    model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
       (field) => field.key === "qianchuanProductClickRate" && field.kind === "ratio"
     )
   );
@@ -477,7 +489,10 @@ test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
 
   assert.match(summarySource, /退款率 \/ 净成交ROI/);
   assert.match(summarySource, /summary\.netRevenueRoi/);
+  assert.match(summarySource, /累计观看 \/ 下播人数/);
+  assert.match(summarySource, /summary\.onlineViewers/);
   assert.match(combinedSource, /metricValue\(s\.metrics, "netRevenue"\)/);
+  assert.match(combinedSource, /latestMetricValue\(sheets, "onlineViewers"\)/);
   assert.doesNotMatch(combinedSource, /qianchuanNetRevenue/);
   assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
 });
@@ -597,6 +612,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostSource, /主播汇总 \/ 单场详情/);
   assert.match(hostSource, /GMV（成交金额）/);
   assert.match(hostSource, /净成交ROI（净成交\/消耗）/);
+  assert.match(hostSource, /下播在线人数/);
   assert.match(hostSource, /exposureEntryRate/);
   assert.match(hostSource, /refundAmount/);
   assert.match(hostSource, /SessionDetailLink/);
