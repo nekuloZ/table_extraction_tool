@@ -52,8 +52,16 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /清空同行数据/);
   assert.match(view, /api\.delete\("\/api\/competitors"\)/);
   assert.match(view, /同行场景分析/);
-  assert.match(view, /table-fixed/);
-  assert.match(view, /MetricCell/);
+  assert.match(view, /import DataTable/);
+  assert.match(view, /sceneColumns/);
+  assert.match(view, /sceneRows/);
+  assert.match(view, /sceneMetricColumn/);
+  assert.match(view, /CompetitorSceneCell/);
+  assert.match(view, /tableId="competitor-scene-analysis"/);
+  assert.match(view, /getSubRows/);
+  assert.match(view, /expandedRowKeys/);
+  assert.match(view, /onExpandedRowKeysChange/);
+  assert.match(view, /truncate: false/);
   assert.match(view, /达人 \/ 单场/);
   assert.match(view, /场次 \/ 时长/);
   assert.match(view, /曝光人数/);
@@ -66,6 +74,7 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /名称待修/);
   assert.match(view, /缺字段/);
   assert.match(view, /api\.delete\(`\/api\/competitors\/profiles/);
+  assert.doesNotMatch(view, /MetricCell/);
   assert.doesNotMatch(view, /CompactMetricPair/);
   assert.doesNotMatch(view, /商品数/);
   assert.doesNotMatch(view, /formatProductsSummary/);
@@ -85,6 +94,18 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.doesNotMatch(view, /Kimi WebBridge/);
   assert.doesNotMatch(view, /LOCAL_EXECUTOR_BASE/);
   assert.doesNotMatch(view, /buyin-competitor-runner\.py --server/);
+
+  const dataTable = readRepoFile(
+    "frontend",
+    "dashboard",
+    "src",
+    "comparison",
+    "components",
+    "DataTable.jsx"
+  );
+  assert.match(dataTable, /expandedRowKeys/);
+  assert.match(dataTable, /onExpandedRowKeysChange/);
+  assert.match(dataTable, /truncate === false/);
 });
 
 test("同行对比后端不再暴露旧版采集任务入口", () => {

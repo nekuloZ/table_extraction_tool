@@ -211,18 +211,31 @@ export default function DataTable({
   getSubRows,
   getRowClassName,
   maxHeight = "",
+  expandedRowKeys,
+  onExpandedRowKeysChange,
 }) {
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
   const columnsSignature = columns.map((col) => col.key).join("|");
+  const expandedControlled = expandedRowKeys !== undefined;
   const dragKeyRef = useRef("");
   const ignoreSortClickRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragOverKey, setDragOverKey] = useState("");
-  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+  const [internalExpandedKeys, setInternalExpandedKeys] = useState(() => new Set());
   const [columnState, setColumnState] = useState(() =>
     readColumnState(storageKey, columns)
   );
+  const expandedKeys = useMemo(() => {
+    if (!expandedControlled) return internalExpandedKeys;
+    if (expandedRowKeys instanceof Set) {
+      return new Set([...expandedRowKeys].map(String));
+    }
+    if (Array.isArray(expandedRowKeys)) {
+      return new Set(expandedRowKeys.map(String));
+    }
+    return new Set();
+  }, [expandedControlled, expandedRowKeys, internalExpandedKeys]);
 
   useEffect(() => {
     setColumnState((prev) => mergeColumnState(prev, columns));
@@ -330,13 +343,15 @@ export default function DataTable({
   }
 
   function toggleExpanded(rowKey) {
-    setExpandedKeys((prev) => {
-      const next = new Set(prev);
+    const next = new Set(expandedKeys);
       const key = String(rowKey);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      return next;
-    });
+    if (expandedControlled) {
+      onExpandedRowKeysChange?.(next);
+      return;
+    }
+    setInternalExpandedKeys(next);
   }
 
   function handleDragStart(event, key) {
@@ -542,6 +557,7 @@ export default function DataTable({
                       fixedCellClass(col, true),
                     ].join(" ")}
                     style={cellStyle(col, isFixed)}
+                    title={col.title || col.label}
                   >
                     <span className="inline-flex items-center gap-1">
                       {canDrag ? (
@@ -637,7 +653,10 @@ export default function DataTable({
                             {anomalyAnchorLabel(entry)}
                           </span>
                         ) : null}
-                        <span className="min-w-0 truncate" title={title}>
+                        <span
+                          className={col.truncate === false ? "min-w-0" : "min-w-0 truncate"}
+                          title={title}
+                        >
                           {formatted}
                         </span>
                       </span>
