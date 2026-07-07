@@ -86,22 +86,25 @@ function repeatedBuyinSearchPayload() {
   };
 }
 
-function duplicatedSearchListPayload() {
+function duplicatedSearchListPayload(
+  keyword = "无线水泵厂商",
+  uidPrefix = "temp-duplicate"
+) {
   return {
-    keyword: "无线水泵厂商",
+    keyword,
     items: [
       {
-        uid: "temp-duplicate-1",
+        uid: `${uidPrefix}-1`,
         profileUrl:
-          "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=temp-duplicate-1&enter_from=1",
+          `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${uidPrefix}-1&enter_from=1`,
         name: "无线水泵厂商",
         summary: "2.67万",
         avatar: "https://example.com/duplicate.png",
       },
       {
-        uid: "temp-duplicate-2",
+        uid: `${uidPrefix}-2`,
         profileUrl:
-          "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=temp-duplicate-2&enter_from=1",
+          `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${uidPrefix}-2&enter_from=1`,
         name: "无线水泵厂商",
         summary: "2.67万",
         avatar: "https://example.com/duplicate.png",
@@ -128,6 +131,21 @@ function createMemoryRepository() {
   let nextSessionId = 1;
   const profiles = new Map();
   const sessions = new Map();
+  const mergeSourceKeywords = (...values) => {
+    const seen = new Set();
+    const items = [];
+    values
+      .flatMap((value) => String(value || "").split(/[、,，]/))
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .forEach((value) => {
+        const key = value.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        items.push(value);
+      });
+    return items.join("、");
+  };
 
   return {
     async listProfiles() {
@@ -153,10 +171,9 @@ function createMemoryRepository() {
           (item.name &&
             profile.name &&
             item.name.toLowerCase() === profile.name.toLowerCase() &&
-            item.source_keyword === profile.sourceKeyword &&
-            ((item.summary && profile.summary && item.summary === profile.summary) ||
-              !item.profile_url ||
-              !profile.profileUrl))
+            item.summary &&
+            profile.summary &&
+            item.summary === profile.summary)
       );
       const uid = duplicate?.uid || profile.uid;
       const row = {
@@ -165,7 +182,10 @@ function createMemoryRepository() {
         avatar: profile.avatar,
         summary: profile.summary,
         profile_url: profile.profileUrl,
-        source_keyword: profile.sourceKeyword,
+        source_keyword: mergeSourceKeywords(
+          duplicate?.source_keyword,
+          profile.sourceKeyword
+        ),
         overview: profile.overview,
         raw_payload: profile.rawPayload,
         last_scraped_at: new Date("2026-07-06T12:00:00.000Z"),
@@ -284,7 +304,7 @@ test("同行达人身份优先使用规范化详情页 URL，重复采集不重�
   assert.equal(sessions[0].profileUid, "real-daren-1");
 });
 
-test("同行列表按关键词、昵称和粉丝摘要去重，避免临时 uid 造成重复入库", async () => {
+test("同行列表按昵称和粉丝摘要跨关键词去重，避免临时 uid 造成重复入库", async () => {
   const normalized = normalizeCompetitorSearchList(duplicatedSearchListPayload());
   assert.equal(normalized.profiles.length, 1);
   assert.equal(normalized.summary.profileCount, 1);
@@ -292,13 +312,14 @@ test("同行列表按关键词、昵称和粉丝摘要去重，避免临时 uid 
   const service = createCompetitorService({
     repository: createMemoryRepository(),
   });
-  await service.importPayload(duplicatedSearchListPayload());
-  await service.importPayload(duplicatedSearchListPayload());
+  await service.importPayload(duplicatedSearchListPayload("无线水泵厂商", "temp-a"));
+  await service.importPayload(duplicatedSearchListPayload("潜水泵厂家", "temp-b"));
 
   const profiles = await service.listProfiles();
   assert.equal(profiles.length, 1);
   assert.equal(profiles[0].name, "无线水泵厂商");
   assert.equal(profiles[0].summary, "2.67万");
+  assert.equal(profiles[0].sourceKeyword, "无线水泵厂商、潜水泵厂家");
 });
 
 test("同行服务支持列表导入、详情导入和删除达人", async () => {

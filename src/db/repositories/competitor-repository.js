@@ -4,6 +4,22 @@ function dateText(value) {
   return value.toISOString().slice(0, 10);
 }
 
+function mergeSourceKeywords(...values) {
+  const seen = new Set();
+  const items = [];
+  values
+    .flatMap((value) => String(value || "").split(/[、,，]/))
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .forEach((value) => {
+      const key = value.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push(value);
+    });
+  return items.join("、");
+}
+
 function createCompetitorRepository(pool) {
   return {
     async listProfiles({ keyword = "", limit = 50 } = {}) {
@@ -186,7 +202,7 @@ function createCompetitorRepository(pool) {
     async upsertProfile(profile) {
       const duplicate = await pool.query(
         `
-          SELECT uid
+          SELECT uid, source_keyword
           FROM competitor_profiles
           WHERE
             uid = $1
@@ -196,11 +212,7 @@ function createCompetitorRepository(pool) {
               $2 <> ''
               AND $4 <> ''
               AND LOWER(name) = LOWER($2)
-              AND source_keyword = $4
-              AND (
-                ($5 <> '' AND summary = $5)
-                OR (profile_url = '' OR $3 = '')
-              )
+              AND summary = $4
             )
           ORDER BY
             CASE
@@ -215,11 +227,15 @@ function createCompetitorRepository(pool) {
           profile.uid,
           profile.name,
           profile.profileUrl,
-          profile.sourceKeyword,
           profile.summary,
         ]
       );
-      const uid = duplicate.rows[0]?.uid || profile.uid;
+      const existingProfile = duplicate.rows[0] || null;
+      const uid = existingProfile?.uid || profile.uid;
+      const sourceKeyword = mergeSourceKeywords(
+        existingProfile?.source_keyword,
+        profile.sourceKeyword
+      );
       const result = await pool.query(
         `
           INSERT INTO competitor_profiles (
@@ -246,7 +262,7 @@ function createCompetitorRepository(pool) {
           profile.avatar,
           profile.summary,
           profile.profileUrl,
-          profile.sourceKeyword,
+          sourceKeyword,
           JSON.stringify(profile.overview || {}),
           JSON.stringify(profile.rawPayload || {}),
         ]
@@ -256,7 +272,7 @@ function createCompetitorRepository(pool) {
 
       const duplicates = await pool.query(
         `
-          SELECT uid
+          SELECT uid, source_keyword
           FROM competitor_profiles
           WHERE
             uid <> $1
@@ -266,10 +282,8 @@ function createCompetitorRepository(pool) {
               OR (
                 $4 <> ''
                 AND $5 <> ''
-                AND $6 <> ''
                 AND LOWER(name) = LOWER($4)
-                AND source_keyword = $5
-                AND summary = $6
+                AND summary = $5
               )
             )
         `,
@@ -278,7 +292,6 @@ function createCompetitorRepository(pool) {
           profile.uid,
           profile.profileUrl,
           profile.name,
-          profile.sourceKeyword,
           profile.summary,
         ]
       );
@@ -286,6 +299,22 @@ function createCompetitorRepository(pool) {
         .map((item) => item.uid)
         .filter(Boolean);
       if (!duplicateUids.length) return row;
+
+      const mergedSourceKeyword = mergeSourceKeywords(
+        row.source_keyword,
+        ...duplicates.rows.map((item) => item.source_keyword)
+      );
+      if (mergedSourceKeyword && mergedSourceKeyword !== row.source_keyword) {
+        await pool.query(
+          `
+            UPDATE competitor_profiles
+            SET source_keyword = $2, updated_at = NOW()
+            WHERE uid = $1
+          `,
+          [row.uid, mergedSourceKeyword]
+        );
+        row.source_keyword = mergedSourceKeyword;
+      }
 
       await pool.query(
         `

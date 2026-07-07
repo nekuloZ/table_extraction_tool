@@ -82,14 +82,11 @@ function profileDedupKeys(profile = {}) {
   const profileUrl = canonicalProfileUrl(profile.profileUrl || profile.profile_url);
   const name = normalizeProfileName(profile.name).toLowerCase();
   const summary = normalizeText(profile.summary).toLowerCase();
-  const keyword = normalizeText(profile.sourceKeyword || profile.keyword).toLowerCase();
 
   if (uid) keys.push(`uid:${uid}`);
   if (profileUrl) keys.push(`url:${profileUrl}`);
-  if (keyword && name && summary) {
-    keys.push(`name-summary:${keyword}|${name}|${summary}`);
-  } else if (keyword && name) {
-    keys.push(`name:${keyword}|${name}`);
+  if (name && summary) {
+    keys.push(`name-summary:${name}|${summary}`);
   }
   return keys;
 }
