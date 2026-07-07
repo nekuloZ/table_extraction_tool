@@ -193,6 +193,7 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /buyinAuthorRecordFromRow/);
   assert.match(contentScript, /buyinAuthorRecordFromPage/);
   assert.match(contentScript, /collectBuyinProfileAvatar/);
+  assert.match(contentScript, /record\?\.author_base/);
   assert.match(contentScript, /author_base/);
   assert.match(contentScript, /avatar_big/);
   assert.match(contentScript, /og:image/);

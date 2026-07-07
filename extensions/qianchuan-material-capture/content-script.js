@@ -524,7 +524,7 @@ function buyinAuthorRecordFromPage(uid = "") {
 }
 
 function buyinAuthorAvatarFromRecord(record = {}) {
-  const base = record.author_base || {};
+  const base = record?.author_base || {};
   return normalizeImageUrl(base.avatar) || normalizeImageUrl(base.avatar_big) || "";
 }
 
