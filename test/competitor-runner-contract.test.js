@@ -93,6 +93,8 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /collectBuyinSceneTable/);
   assert.match(contentScript, /runBuyinSearch\(keyword\)/);
   assert.match(contentScript, /findBuyinSearchInput/);
+  assert.match(contentScript, /waitForBuyinSearchInput/);
+  assert.match(contentScript, /buyinSearchDebugText/);
   assert.match(contentScript, /findBuyinSearchButton/);
   assert.match(contentScript, /KeyboardEvent/);
   assert.match(contentScript, /buyinListSignature/);

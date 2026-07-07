@@ -209,6 +209,12 @@ function isBuyinLoginPage() {
 }
 
 function setNativeInputValue(input, value) {
+  if (input?.isContentEditable) {
+    input.textContent = value;
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, data: value }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return;
+  }
   const proto = Object.getPrototypeOf(input);
   const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
   if (descriptor?.set) descriptor.set.call(input, value);
@@ -244,23 +250,79 @@ function findTextAction(text) {
   return null;
 }
 
+function buyinSearchCandidateText(element) {
+  const wrapper = element.closest?.(
+    ".auxo-input-affix-wrapper, .auxo-select, .auxo-form-item, .auxo-space, td, div"
+  );
+  return normalizeInlineText(
+    [
+      element.placeholder,
+      element.getAttribute("aria-label"),
+      element.getAttribute("title"),
+      element.getAttribute("data-placeholder"),
+      wrapper?.textContent,
+    ].join(" ")
+  );
+}
+
 function findBuyinSearchInput() {
-  const visibleInputs = Array.from(document.querySelectorAll("input")).filter(isVisible);
-  const idInput = document.querySelector("#rc_select_0");
+  const selectors = [
+    'input[placeholder*="搜索"]',
+    'input[placeholder*="达人"]',
+    'input[placeholder*="昵称"]',
+    'input[placeholder*="关键词"]',
+    'input[aria-label*="搜索"]',
+    'input[role="combobox"]',
+    "textarea",
+    '[contenteditable="true"]',
+    ".auxo-select-selection-search-input",
+    ".auxo-input",
+    "input",
+  ];
+  const elements = selectors.flatMap((selector) =>
+    Array.from(document.querySelectorAll(selector))
+  );
+  const visibleCandidates = Array.from(new Set(elements)).filter((element) => {
+    const tagName = element.tagName?.toLowerCase();
+    if (tagName === "input" && element.type === "hidden") return false;
+    return isVisible(element) || element.id === "rc_select_0";
+  });
+  const idInput = document.querySelector("#rc_select_0, [id^='rc_select_']");
   const candidates =
-    idInput && isVisible(idInput)
-      ? [idInput, ...visibleInputs.filter((input) => input !== idInput)]
-      : visibleInputs;
+    idInput && !visibleCandidates.includes(idInput)
+      ? [idInput, ...visibleCandidates.filter((input) => input !== idInput)]
+      : visibleCandidates;
   return (
     candidates.find((element) =>
       /搜索|达人|请输入|昵称|关键词|厂商/.test(
-        `${element.placeholder || ""} ${element.getAttribute("aria-label") || ""} ${
-          element.title || ""
-        }`
+        buyinSearchCandidateText(element)
       )
     ) ||
     candidates[0] ||
     null
+  );
+}
+
+async function waitForBuyinSearchInput(timeoutMs = 20000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const input = findBuyinSearchInput();
+    if (input) return input;
+    await wait(500);
+  }
+  return null;
+}
+
+function buyinSearchDebugText() {
+  return normalizeInlineText(
+    [
+      `url=${location.href}`,
+      `title=${document.title}`,
+      `ready=${document.readyState}`,
+      `inputs=${document.querySelectorAll("input").length}`,
+      `rows=${document.querySelectorAll("tr[data-row-key]").length}`,
+      normalizeInlineText(document.body?.innerText || "").slice(0, 160),
+    ].join(" | ")
   );
 }
 
@@ -312,8 +374,10 @@ async function waitForBuyinSearchResult(previousSignature, timeoutMs = 12000) {
 async function runBuyinSearch(keyword) {
   const safeKeyword = normalizeInlineText(keyword);
   if (!safeKeyword) return { searched: false, keyword: "" };
-  const input = findBuyinSearchInput();
-  if (!input) throw new Error("未找到达人广场搜索输入框");
+  const input = await waitForBuyinSearchInput();
+  if (!input) {
+    throw new Error(`未找到达人广场搜索输入框：${buyinSearchDebugText()}`);
+  }
 
   const previousSignature = buyinListSignature();
   input.scrollIntoView({ block: "center", inline: "center" });

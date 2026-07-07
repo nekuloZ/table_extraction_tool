@@ -173,6 +173,11 @@ export function CompetitorsView() {
     return message || "插件调用失败";
   }
 
+  function isPluginConnectionError(err) {
+    const message = err?.message || "";
+    return message.includes("没有收到插件响应") || message.includes("Extension context invalidated");
+  }
+
   function pluginCaptureMessage(data = {}) {
     if (data.loginRequired) return "buyin 需要登录，请在打开的页面完成登录后再采集。";
     if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
@@ -221,7 +226,7 @@ export function CompetitorsView() {
       setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“后台采集”。");
     } catch (err) {
       const message = pluginErrorMessage(err);
-      setPluginStatus("offline");
+      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
       setPluginMessage(message);
       setError(message);
     } finally {
@@ -252,7 +257,7 @@ export function CompetitorsView() {
       }
     } catch (err) {
       const message = pluginErrorMessage(err);
-      setPluginStatus("offline");
+      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
       setPluginMessage(message);
       setError(message);
     } finally {
