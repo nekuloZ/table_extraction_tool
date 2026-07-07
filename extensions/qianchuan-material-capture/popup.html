@@ -5,7 +5,7 @@
     <title>采集执行器</title>
     <style>
       body {
-        width: 360px;
+        width: 420px;
         margin: 0;
         padding: 14px;
         color: #14213d;
@@ -21,7 +21,12 @@
 
       h1 {
         margin: 0 0 4px;
-        font-size: 16px;
+        font-size: 18px;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 14px;
       }
 
       p {
@@ -93,6 +98,30 @@
         opacity: 0.55;
       }
 
+      .app-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      .kicker {
+        color: #667085;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      .header-badge {
+        border-radius: 999px;
+        background: #eef4ff;
+        color: #1d4ed8;
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 800;
+        white-space: nowrap;
+      }
+
       .grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -105,6 +134,37 @@
         border-radius: 12px;
         padding: 10px;
         background: #fff;
+      }
+
+      .primary-card {
+        border-color: #b8c7ef;
+      }
+
+      .card-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+
+      .button-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .button-row button {
+        width: auto;
+        flex: 1 1 0;
+        margin-top: 0;
+        white-space: nowrap;
+      }
+
+      .field-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 96px;
+        gap: 8px;
       }
 
       .state-card {
@@ -359,61 +419,417 @@
       .error {
         color: #b42318;
       }
+
+      :root {
+        color-scheme: light;
+        --mac-bg: #f5f5f7;
+        --mac-card: rgba(255, 255, 255, 0.88);
+        --mac-border: rgba(60, 60, 67, 0.16);
+        --mac-text: #1d1d1f;
+        --mac-muted: rgba(60, 60, 67, 0.68);
+        --mac-soft: rgba(118, 118, 128, 0.12);
+        --mac-blue: #007aff;
+        --mac-red: #ff3b30;
+        --mac-green: #34c759;
+        --mac-amber: #ff9f0a;
+        --mac-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+      }
+
+      body {
+        width: 380px;
+        padding: 12px;
+        color: var(--mac-text);
+        background: var(--mac-bg);
+        font-family:
+          -apple-system,
+          BlinkMacSystemFont,
+          "SF Pro Text",
+          "Segoe UI",
+          sans-serif;
+      }
+
+      body::-webkit-scrollbar {
+        width: 8px;
+      }
+
+      body::-webkit-scrollbar-thumb {
+        border: 2px solid var(--mac-bg);
+        border-radius: 999px;
+        background: rgba(60, 60, 67, 0.28);
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 760;
+        letter-spacing: 0;
+      }
+
+      h2 {
+        font-size: 14px;
+        font-weight: 760;
+      }
+
+      p {
+        margin: 2px 0 0;
+        color: var(--mac-muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      label {
+        margin: 0;
+        color: var(--mac-muted);
+        font-size: 11px;
+        font-weight: 650;
+      }
+
+      input,
+      select {
+        margin-top: 5px;
+        border: 1px solid transparent;
+        border-radius: 11px;
+        padding: 9px 10px;
+        background: var(--mac-soft);
+        color: var(--mac-text);
+        font-size: 13px;
+        box-shadow: inset 0 0 0 1px rgba(60, 60, 67, 0.08);
+      }
+
+      input:focus,
+      select:focus {
+        border-color: rgba(0, 122, 255, 0.36);
+        background: #fff;
+      }
+
+      input[readonly] {
+        background: var(--mac-soft);
+        color: var(--mac-muted);
+      }
+
+      button {
+        min-height: 34px;
+        margin-top: 0;
+        border-radius: 11px;
+        padding: 8px 12px;
+        background: var(--mac-blue);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 720;
+        box-shadow: 0 6px 14px rgba(0, 122, 255, 0.22);
+      }
+
+      button.secondary,
+      button.ghost {
+        border: 1px solid transparent;
+        background: var(--mac-soft);
+        color: var(--mac-text);
+        box-shadow: none;
+      }
+
+      button.danger,
+      .mini-button.danger {
+        border: 1px solid transparent;
+        background: rgba(255, 59, 48, 0.1);
+        color: var(--mac-red);
+      }
+
+      .app-header {
+        align-items: center;
+        margin-bottom: 10px;
+        padding: 2px 2px 0;
+      }
+
+      .kicker {
+        color: var(--mac-muted);
+        font-size: 11px;
+        font-weight: 650;
+      }
+
+      .header-badge {
+        display: none;
+      }
+
+      .card {
+        margin: 10px 0;
+        border: 1px solid var(--mac-border);
+        border-radius: 18px;
+        padding: 14px;
+        background: var(--mac-card);
+        box-shadow: var(--mac-shadow);
+      }
+
+      .primary-card {
+        border-color: rgba(0, 122, 255, 0.2);
+      }
+
+      .card-head {
+        align-items: center;
+        margin-bottom: 12px;
+      }
+
+      .field-row {
+        grid-template-columns: minmax(0, 1fr) 76px;
+        gap: 8px;
+      }
+
+      .button-row {
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .inline-status,
+      .executor-summary {
+        margin-top: 10px;
+        border-radius: 14px;
+        padding: 10px;
+        background: var(--mac-soft);
+      }
+
+      .state-row {
+        margin-top: 4px;
+        font-size: 12px;
+      }
+
+      .state-label,
+      .muted {
+        color: var(--mac-muted);
+      }
+
+      .state-value {
+        color: var(--mac-text);
+        font-weight: 680;
+      }
+
+      .badge {
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 720;
+      }
+
+      .badge.good {
+        background: rgba(52, 199, 89, 0.13);
+        color: #168a3a;
+      }
+
+      .badge.warn {
+        background: rgba(255, 159, 10, 0.14);
+        color: #a45b00;
+      }
+
+      .badge.bad {
+        background: rgba(255, 59, 48, 0.12);
+        color: #c4231b;
+      }
+
+      .instance-list {
+        max-height: 220px;
+        overflow: auto;
+        gap: 8px;
+      }
+
+      .instance-item {
+        border: 1px solid rgba(60, 60, 67, 0.1);
+        border-radius: 14px;
+        padding: 10px;
+        background: rgba(255, 255, 255, 0.72);
+      }
+
+      .instance-title {
+        color: var(--mac-text);
+        font-size: 12px;
+        font-weight: 760;
+      }
+
+      .instance-meta,
+      .instance-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 6px;
+        color: var(--mac-muted);
+        font-size: 11px;
+      }
+
+      .instance-meta span,
+      .instance-foot span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .item-actions {
+        gap: 6px;
+        margin-top: 9px;
+      }
+
+      .mini-button {
+        flex: 1;
+        min-height: 28px;
+        border: 1px solid transparent;
+        border-radius: 9px;
+        padding: 5px 7px;
+        background: var(--mac-soft);
+        color: var(--mac-blue);
+        font-size: 11px;
+        box-shadow: none;
+      }
+
+      .switch-state {
+        color: var(--mac-muted);
+        font-size: 11px;
+        font-weight: 650;
+      }
+
+      .switch-control {
+        width: 34px;
+        height: 20px;
+        min-height: 20px;
+        min-width: 34px;
+        background: rgba(120, 120, 128, 0.28);
+        box-shadow: none;
+      }
+
+      .switch-control.is-on {
+        background: var(--mac-green);
+      }
+
+      details {
+        margin-top: 10px;
+      }
+
+      details.card {
+        padding: 0;
+        overflow: hidden;
+      }
+
+      details.card > summary {
+        padding: 13px 14px;
+      }
+
+      .advanced-panel,
+      .settings-panel {
+        border: 1px solid var(--mac-border);
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.62);
+      }
+
+      .advanced-panel > summary,
+      .settings-panel > summary {
+        padding: 12px 14px;
+      }
+
+      .details-body {
+        display: grid;
+        gap: 10px;
+        padding: 0 14px 14px;
+      }
+
+      summary {
+        color: var(--mac-text);
+        font-size: 13px;
+        font-weight: 720;
+        list-style-position: outside;
+      }
+
+      .material-options {
+        margin-top: 0;
+        border-radius: 14px;
+        background: var(--mac-soft);
+        padding: 9px 10px;
+      }
+
+      .status {
+        min-height: 16px;
+        margin-top: 8px;
+        padding: 0 2px;
+        font-size: 12px;
+      }
     </style>
   </head>
   <body>
-    <h1>页面采集执行器</h1>
-    <p>管理已注册网页执行器，支持手动采集和自然刻度定时采集。</p>
-    <div class="card">
-      <h1>采集执行器</h1>
-      <p>注册当前页面并绑定网页，再用开关控制该执行器是否参与定时采集。</p>
-      <div class="card state-card" id="captureLabSchedule">正在读取执行器状态...</div>
-      <label for="labExecutorName">执行器实例名称</label>
-      <input id="labExecutorName" placeholder="选择直播间、账号和页面类型后自动生成" readonly />
-      <div class="grid">
+    <header class="app-header">
+      <div>
+        <div class="kicker">直播工作台插件</div>
+        <h1>页面采集</h1>
+        <p>当前页面能直接采集；定时执行器放在下方维护。</p>
+      </div>
+    </header>
+
+    <div class="card primary-card">
+      <div class="card-head">
         <div>
-          <label for="labRoomName">直播间</label>
-          <select id="labRoomName">
-            <option value="">正在读取系统直播间...</option>
-          </select>
+          <h2>同行采集状态</h2>
+          <p>采集流程放在系统页；插件只负责打开和读取 buyin 页面。</p>
         </div>
-        <div>
-          <label for="labAccountName">账号</label>
-          <select id="labAccountName">
-            <option value="大号">大号</option>
-            <option value="小号">小号</option>
-          </select>
-        </div>
+        <span class="badge warn" id="competitorStatusBadge">未检测</span>
       </div>
-      <label for="labProfile">页面类型</label>
-      <select id="labProfile">
-        <option value="qianchuan_material">千川素材页</option>
-        <option value="qianchuan_dashboard">千川大屏</option>
-        <option value="compass_live_dashboard">直播大屏</option>
-      </select>
-      <div class="material-options" id="labMaterialOptions">
-        <label class="checkbox-row" for="labIncludeAigc">
-          <input id="labIncludeAigc" type="checkbox" checked disabled />
-          默认采集直播间画面、视频素材、AIGC
-        </label>
-        <div class="muted">AIGC 无数据会记为空，标签不存在会记为跳过，不影响其他素材层。</div>
+      <div class="button-row">
+        <button id="competitorDashboardButton">打开系统</button>
+        <button id="competitorOpenButton" class="secondary">打开 buyin</button>
       </div>
-      <label for="labScheduleMode">触发频率</label>
-      <select id="labScheduleMode">
-        <option value="hourly">每小时 · 整点 00 分</option>
-        <option value="half_hourly">每半小时 · 00/30 分</option>
-      </select>
-      <div class="lab-controls">
-        <button id="labRegisterButton">注册当前页执行器</button>
-      </div>
+      <div class="inline-status" id="competitorStatus">正在检测 buyin 页面...</div>
     </div>
 
-    <details>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>素材 / 大屏执行器</h2>
+          <p>查看运行状态；需要新增或调整时再展开。</p>
+        </div>
+      </div>
+      <div class="executor-summary" id="captureLabSchedule">正在读取执行器状态...</div>
+      <details class="advanced-panel">
+        <summary>注册或调整当前页</summary>
+        <div class="details-body">
+          <label for="labExecutorName">名称</label>
+          <input id="labExecutorName" placeholder="选择直播间、账号和页面类型后自动生成" readonly />
+          <div class="grid">
+            <div>
+              <label for="labRoomName">直播间</label>
+              <select id="labRoomName">
+                <option value="">正在读取系统直播间...</option>
+              </select>
+            </div>
+            <div>
+              <label for="labAccountName">账号</label>
+              <select id="labAccountName">
+                <option value="大号">大号</option>
+                <option value="小号">小号</option>
+              </select>
+            </div>
+          </div>
+          <label for="labProfile">页面类型</label>
+          <select id="labProfile">
+            <option value="qianchuan_material">千川素材页</option>
+            <option value="qianchuan_dashboard">千川大屏</option>
+            <option value="compass_live_dashboard">直播大屏</option>
+          </select>
+          <div class="material-options" id="labMaterialOptions">
+            <label class="checkbox-row" for="labIncludeAigc">
+              <input id="labIncludeAigc" type="checkbox" checked disabled />
+              默认采集直播间画面、视频素材、AIGC
+            </label>
+          </div>
+          <label for="labScheduleMode">频率</label>
+          <select id="labScheduleMode">
+            <option value="hourly">每小时 · 整点</option>
+            <option value="half_hourly">每半小时</option>
+          </select>
+          <button id="labRegisterButton">注册当前页</button>
+        </div>
+      </details>
+    </div>
+
+    <details class="settings-panel">
       <summary>工作台设置</summary>
-      <p>工作台地址用于上传采集结果和读取执行器状态。</p>
-      <label for="baseUrl">工作台地址</label>
-      <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
-      <button id="saveSettingsButton" class="secondary">保存工作台地址</button>
+      <div class="details-body">
+        <label for="baseUrl">工作台地址</label>
+        <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
+        <button id="saveSettingsButton" class="secondary">保存</button>
+      </div>
     </details>
 
     <div id="status" class="status"></div>

@@ -17,6 +17,10 @@ const labMaterialOptionsBox = document.getElementById("labMaterialOptions");
 const labIncludeAigcInput = document.getElementById("labIncludeAigc");
 const statusBox = document.getElementById("status");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
+const competitorDashboardButton = document.getElementById("competitorDashboardButton");
+const competitorOpenButton = document.getElementById("competitorOpenButton");
+const competitorStatusBox = document.getElementById("competitorStatus");
+const competitorStatusBadge = document.getElementById("competitorStatusBadge");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
@@ -518,6 +522,35 @@ function queueStatusTone(queue = currentCaptureExecutorQueue) {
   return (Number(queue?.pending) || 0) > 0 ? "warn" : "good";
 }
 
+function renderCompetitorStatus(status = {}) {
+  const tone = status.tone || (status.connected ? "good" : "warn");
+  const label = status.label || (status.connected ? "buyin 已打开" : "未打开 buyin");
+  competitorStatusBadge.className = `badge ${tone}`;
+  competitorStatusBadge.textContent = label;
+  competitorStatusBox.innerHTML = [
+    '<div class="instance-foot">',
+    `<span class="badge ${tone}">${escapeHtml(label)}</span>`,
+    `<span title="${escapeHtml(status.pageUrl || "")}">${escapeHtml(
+      status.pageTitle || "未检测到 buyin 页面"
+    )}</span>`,
+    "</div>",
+    status.error ? `<div class="muted">${escapeHtml(status.error)}</div>` : "",
+  ].join("");
+}
+
+async function loadCompetitorStatus() {
+  try {
+    const response = await sendRuntimeMessage({ type: "COMPETITOR_STATUS" });
+    renderCompetitorStatus(response.data || {});
+  } catch (error) {
+    renderCompetitorStatus({
+      tone: "bad",
+      label: "检测失败",
+      error: error.message || "无法检测 buyin 页面",
+    });
+  }
+}
+
 function renderCaptureLabSchedule(executors = []) {
   const safeExecutors = (Array.isArray(executors) ? executors : []).sort((left, right) => {
     if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
@@ -526,13 +559,13 @@ function renderCaptureLabSchedule(executors = []) {
   renderLabControls();
   if (!safeExecutors.length) {
     captureLabScheduleBox.innerHTML = [
-      '<div class="state-row"><span class="state-label">注册状态</span><span class="badge warn">未注册</span></div>',
-      `<div class="state-row"><span class="state-label">队列</span><span class="badge ${queueStatusTone()}">${escapeHtml(
+      '<div class="instance-foot">',
+      '<span class="badge warn">未注册</span>',
+      `<span>${escapeHtml(
         queueStatusLabel()
-      )}</span></div>`,
-      '<div class="state-row"><span class="state-label">执行器</span><span class="state-value">0 个</span></div>',
-      '<div class="state-row"><span class="state-label">规则</span><span class="state-value">自然刻度</span></div>',
-      '<div class="muted">打开目标页面后，先注册当前页执行器；注册会保存该页面网址。</div>',
+      )}</span>`,
+      "</div>",
+      '<div class="muted">展开下方“注册或调整当前页”即可新增执行器。</div>',
     ].join("");
     return;
   }
@@ -552,6 +585,10 @@ function renderCaptureLabSchedule(executors = []) {
           : executor.lastStatus === "failed"
             ? "上次失败"
             : "暂无结果";
+      const bindingText = hasScope
+        ? `${executor.roomName} · ${executor.accountName}`
+        : "缺直播间/账号";
+      const nextRun = executor.enabled ? formatScheduleNextRun(executor) : "已停止";
       return [
         '<div class="instance-item">',
         '<div class="instance-head">',
@@ -569,52 +606,37 @@ function renderCaptureLabSchedule(executors = []) {
         }"><span class="switch-thumb"></span></button>`,
         "</div>",
         "</div>",
-        `<div class="state-row"><span class="state-label">类型</span><span class="state-value">${escapeHtml(
-          executor.profileLabel || profileLabel(executor.profileId)
-        )}</span></div>`,
-        `<div class="state-row"><span class="state-label">绑定</span><span class="state-value">${
-          hasScope
-            ? `${escapeHtml(executor.roomName)} · ${escapeHtml(executor.accountName)}`
-            : '<span class="badge bad">缺直播间/账号</span>'
-        }</span></div>`,
-        `<div class="state-row"><span class="state-label">网页</span><span class="state-value"><button class="link-button" type="button" title="${escapeHtml(
-          executor.pageUrl || ""
-        )}" aria-label="${escapeHtml(`打开绑定网页：${pageTitle}`)}" data-open-instance="${escapeHtml(
-          executor.id
-        )}" ${canOpenPage ? "" : "disabled"}>${escapeHtml(pageTitle)}</button></span></div>`,
-        `<div class="state-row"><span class="state-label">脚本</span><span class="badge ${pageTone}">${escapeHtml(
-          pageLabel
-        )}</span></div>`,
-        `<div class="state-row"><span class="state-label">下次</span><span class="state-value">${
-          executor.enabled ? formatScheduleNextRun(executor) : "已停止"
-        }</span></div>`,
-        `<div class="state-row"><span class="state-label">规则</span><span class="state-value">${escapeHtml(
-          naturalScheduleRule(executor.scheduleMode)
-        )}</span></div>`,
-        `<div class="state-row"><span class="state-label">结果</span><span class="state-value">${escapeHtml(
-          lastStatus
-        )}</span></div>`,
+        '<div class="instance-meta">',
+        `<span title="${escapeHtml(bindingText)}">${escapeHtml(bindingText)}</span>`,
+        `<span>${escapeHtml(executor.profileLabel || profileLabel(executor.profileId))}</span>`,
+        "</div>",
+        '<div class="instance-foot">',
+        `<span class="badge ${pageTone}">${escapeHtml(pageLabel)}</span>`,
+        `<span>${escapeHtml(nextRun)}</span>`,
+        `<span>${escapeHtml(lastStatus)}</span>`,
+        "</div>",
         executor.lastError
           ? `<div class="muted">${escapeHtml(executor.lastError)}</div>`
           : "",
         '<div class="item-actions">',
+        `<button class="mini-button" data-open-instance="${escapeHtml(executor.id)}" title="${escapeHtml(
+          pageTitle
+        )}" ${canOpenPage ? "" : "disabled"}>打开</button>`,
         `<button class="mini-button" data-update-instance="${escapeHtml(executor.id)}">更新</button>`,
-        `<button class="mini-button" data-run-instance="${escapeHtml(executor.id)}">采集一次</button>`,
-        `<button class="mini-button danger" data-remove-instance="${escapeHtml(executor.id)}">移除注册</button>`,
+        `<button class="mini-button" data-run-instance="${escapeHtml(executor.id)}">采集</button>`,
+        `<button class="mini-button danger" data-remove-instance="${escapeHtml(executor.id)}">移除</button>`,
         "</div>",
         "</div>",
       ].join("");
     })
     .join("");
   captureLabScheduleBox.innerHTML = [
-    `<div class="state-row"><span class="state-label">执行器</span><span class="state-value">${enabledCount} 个运行中 / 共 ${safeExecutors.length} 个</span></div>`,
-    `<div class="state-row"><span class="state-label">队列</span><span class="badge ${queueStatusTone()}">${escapeHtml(
+    '<div class="instance-foot">',
+    `<span>${enabledCount} 个运行中 / 共 ${safeExecutors.length} 个</span>`,
+    `<span class="badge ${queueStatusTone()}">${escapeHtml(
       queueStatusLabel()
-    )}</span></div>`,
-    `<div class="state-row"><span class="state-label">规则</span><span class="state-value">${naturalScheduleRule(
-      labScheduleMode()
-    )}</span></div>`,
-    '<div class="muted">同一目标页重复注册会更新旧实例；关闭开关只暂停，不会删除网页绑定。</div>',
+    )}</span>`,
+    "</div>",
     `<div class="instance-list">${items}</div>`,
   ].join("");
 }
@@ -734,6 +756,7 @@ async function loadStatus() {
     updateExecutorNamePreview(matching);
   }
   renderCaptureLabSchedule(currentCaptureLabExecutors);
+  await loadCompetitorStatus();
 }
 
 async function initializeActiveTabProfile() {
@@ -756,6 +779,36 @@ saveSettingsButton.addEventListener("click", async () => {
     setStatus(error.message || "保存工作台地址失败", "error");
   } finally {
     saveSettingsButton.disabled = false;
+  }
+});
+
+competitorDashboardButton.addEventListener("click", async () => {
+  competitorDashboardButton.disabled = true;
+  setStatus("正在打开系统同行对比页...");
+  try {
+    await chrome.tabs.create({
+      url: `${normalizeBaseUrl(baseUrlInput.value)}/competitors`,
+    });
+    setStatus("已打开系统同行对比页。", "success");
+  } catch (error) {
+    setStatus(error.message || "打开系统页失败", "error");
+  } finally {
+    competitorDashboardButton.disabled = false;
+  }
+});
+
+competitorOpenButton.addEventListener("click", async () => {
+  competitorOpenButton.disabled = true;
+  setStatus("正在打开 buyin 达人广场...");
+  try {
+    await sendRuntimeMessage({ type: "COMPETITOR_OPEN_BUYIN" });
+    setStatus("已打开 buyin；登录后可采集当前列表或详情。", "success");
+    await wait(800);
+    await loadCompetitorStatus();
+  } catch (error) {
+    setStatus(error.message || "打开 buyin 失败", "error");
+  } finally {
+    competitorOpenButton.disabled = false;
   }
 });
 

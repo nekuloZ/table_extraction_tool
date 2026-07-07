@@ -4,38 +4,58 @@ import { api } from "@/api";
 import {
   AlertCircle,
   CheckCircle2,
-  Globe2,
-  KeyRound,
   Loader2,
   MonitorPlay,
   MousePointerClick,
   Play,
   RefreshCcw,
   Search,
-  Terminal,
   Users,
 } from "lucide-react";
 
-const LOCAL_EXECUTOR_BASE = "http://127.0.0.1:27891";
+const DASHBOARD_BRIDGE_SOURCE = "table-extraction-dashboard";
+const EXTENSION_BRIDGE_SOURCE = "page-capture-extension";
 
-async function requestLocalExecutor(path, options = {}) {
-  const init = {
-    method: options.method || "GET",
-    headers: {
-      Accept: "application/json",
-      ...(options.headers || {}),
-    },
-  };
-  if (options.body) {
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(options.body);
+function requestCapturePlugin(type, payload = {}, timeoutMs = 120000) {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("当前环境不能调用浏览器插件"));
   }
-  const response = await fetch(`${LOCAL_EXECUTOR_BASE}${path}`, init);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data?.error || `HTTP ${response.status}`);
-  }
-  return data;
+  const requestId = `competitor-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2)}`;
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      window.removeEventListener("message", onMessage);
+      reject(new Error("没有收到插件响应，请确认已安装并刷新页面。"));
+    }, timeoutMs);
+    function onMessage(event) {
+      const data = event.data || {};
+      if (
+        event.source !== window ||
+        data.source !== EXTENSION_BRIDGE_SOURCE ||
+        data.requestId !== requestId
+      ) {
+        return;
+      }
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+      if (!data.ok) {
+        reject(new Error(data.error || "插件调用失败"));
+        return;
+      }
+      resolve(data);
+    }
+    window.addEventListener("message", onMessage);
+    window.postMessage(
+      {
+        source: DASHBOARD_BRIDGE_SOURCE,
+        requestId,
+        type,
+        payload,
+      },
+      "*"
+    );
+  });
 }
 
 function formatNumber(value) {
@@ -85,6 +105,27 @@ function statusClassName(status) {
   return "bg-ed-surface-soft text-ed-ink-soft";
 }
 
+function pluginToneClass(status) {
+  if (status === "online") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (status === "offline") return "border-red-200 bg-red-50 text-red-700";
+  if (status === "warn") return "border-amber-200 bg-amber-50 text-amber-800";
+  return "border-ed-border bg-ed-surface-soft text-ed-muted";
+}
+
+function workflowStepClass(step) {
+  if (step.done) return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (step.active) return "border-blue-200 bg-blue-50 text-blue-700";
+  if (step.warn) return "border-amber-200 bg-amber-50 text-amber-800";
+  return "border-ed-border bg-ed-surface-soft text-ed-muted";
+}
+
+function pluginContextMessage(data = {}) {
+  if (data.error) return data.error;
+  if (!data.connected) return "插件已响应，但还没有打开 buyin 页面。";
+  const title = data.pageTitle || data.pageUrl || "";
+  return `${data.label || "buyin 已打开"}${title ? `：${title}` : ""}`;
+}
+
 function EmptyState({ children }) {
   return (
     <div className="rounded-lg border border-dashed border-ed-border bg-ed-surface/70 px-4 py-8 text-center text-sm text-ed-muted">
@@ -96,25 +137,16 @@ function EmptyState({ children }) {
 export function CompetitorsView() {
   const [keyword, setKeyword] = useState("无线水泵厂商");
   const [limit, setLimit] = useState(3);
-  const [mode, setMode] = useState("search_and_detail");
   const [runs, setRuns] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [executorBusy, setExecutorBusy] = useState("");
-  const [executorStatus, setExecutorStatus] = useState("unknown");
-  const [executorMessage, setExecutorMessage] = useState("");
-  const [webbridgeBusy, setWebbridgeBusy] = useState("");
-  const [webbridgeStatus, setWebbridgeStatus] = useState("unknown");
-  const [webbridgeMessage, setWebbridgeMessage] = useState("");
+  const [pluginBusy, setPluginBusy] = useState("");
+  const [pluginStatus, setPluginStatus] = useState("unknown");
+  const [pluginMessage, setPluginMessage] = useState("");
+  const [pluginContext, setPluginContext] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-
-  const helperCommand = useMemo(() => {
-    const server = window.location.origin;
-    return `python scripts\\buyin-competitor-runner.py --server ${server} --serve`;
-  }, []);
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
@@ -153,138 +185,134 @@ export function CompetitorsView() {
     refresh();
   }, [refresh]);
 
-  async function createRun() {
-    setCreating(true);
-    setError("");
-    setNotice("");
-    try {
-      const result = await api.post("/api/competitors/scrape-runs", {
-        keyword,
-        limit: Number(limit),
-        mode,
-      });
-      setNotice(`已创建采集任务 #${result.data.id}，等待本机执行器领取。`);
-      await refresh();
-    } catch (err) {
-      setError(err.message || "创建采集任务失败");
-    } finally {
-      setCreating(false);
-    }
-  }
+  useEffect(() => {
+    checkPlugin();
+  }, []);
 
-  function localBridgeErrorMessage(err) {
+  function pluginErrorMessage(err) {
     const message = err?.message || "";
-    if (message === "Failed to fetch" || message.includes("NetworkError")) {
-      return "本机助手未启动，先运行下方命令。";
+    if (message.includes("没有收到插件响应")) {
+      return "没有检测到浏览器插件，请确认插件已安装并刷新当前页面。";
     }
-    return message || "本机连接失败";
+    return message || "插件调用失败";
   }
 
-  async function checkWebBridge() {
-    setWebbridgeBusy("check");
-    setWebbridgeMessage("");
+  function pluginCaptureMessage(data = {}) {
+    if (data.loginRequired) return "buyin 需要登录，请在打开的页面完成登录后再采集。";
+    if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
+    const summary = data.summary || {};
+    const profileCount = Number(summary.profileCount) || 0;
+    const sessionCount = Number(summary.sessionCount) || 0;
+    if (data.kind === "search_list") return `已导入 ${profileCount} 个同行达人。`;
+    return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
+  }
+
+  async function checkPlugin() {
+    setPluginBusy("check");
+    setPluginMessage("");
     try {
-      const result = await requestLocalExecutor("/webbridge/health");
-      setWebbridgeStatus("online");
-      setWebbridgeMessage(`Kimi WebBridge 已连接，当前浏览器 ${result.tabCount} 个标签。`);
+      const result = await requestCapturePlugin("COMPETITOR_STATUS", {}, 5000);
+      const data = result.data || {};
+      setPluginContext(data);
+      setPluginStatus(data.connected && !data.isLoginPage ? "online" : "warn");
+      setPluginMessage(pluginContextMessage(data));
     } catch (err) {
-      setWebbridgeStatus("offline");
-      setWebbridgeMessage(localBridgeErrorMessage(err));
+      setPluginStatus("offline");
+      setPluginMessage(pluginErrorMessage(err));
+      setPluginContext(null);
     } finally {
-      setWebbridgeBusy("");
+      setPluginBusy("");
     }
   }
 
-  async function openBuyinByWebBridge() {
-    setWebbridgeBusy("open");
-    setWebbridgeMessage("");
-    try {
-      const result = await requestLocalExecutor("/webbridge/open", {
-        method: "POST",
-      });
-      setWebbridgeStatus("online");
-      setWebbridgeMessage(result.message || "已在当前浏览器打开 buyin 达人广场。");
-    } catch (err) {
-      setWebbridgeStatus("offline");
-      setWebbridgeMessage(localBridgeErrorMessage(err));
-    } finally {
-      setWebbridgeBusy("");
-    }
-  }
-
-  async function captureWithWebBridge() {
-    setWebbridgeBusy("capture");
-    setWebbridgeMessage("");
+  async function openBuyinWithPlugin() {
+    setPluginBusy("open");
+    setPluginMessage("");
     setError("");
-    setNotice("");
     try {
-      const result = await requestLocalExecutor("/webbridge/scrape", {
-        method: "POST",
-        body: {
-          keyword,
-          limit: Number(limit),
-          mode,
-        },
+      await requestCapturePlugin("COMPETITOR_OPEN_BUYIN", {}, 8000);
+      setPluginStatus("online");
+      setPluginContext({
+        connected: true,
+        label: "达人广场",
+        pageTitle: "buyin 达人广场",
       });
-      setWebbridgeStatus("online");
-      setWebbridgeMessage(result.message || "当前浏览器采集完成。");
-      setNotice(result.message || "当前浏览器采集完成。");
-      await refresh();
+      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“采集当前页”。");
     } catch (err) {
-      const message = localBridgeErrorMessage(err);
-      setWebbridgeStatus(err?.message?.includes("未登录") ? "login" : "offline");
-      setWebbridgeMessage(message);
+      const message = pluginErrorMessage(err);
+      setPluginStatus("offline");
+      setPluginMessage(message);
       setError(message);
     } finally {
-      setWebbridgeBusy("");
+      setPluginBusy("");
     }
   }
 
-  async function checkLocalExecutor() {
-    setExecutorBusy("check");
-    setExecutorMessage("");
+  async function captureWithPlugin() {
+    setPluginBusy("capture");
+    setPluginMessage("");
+    setError("");
+    setNotice("");
     try {
-      const result = await requestLocalExecutor("/health");
-      setExecutorStatus("online");
-      setExecutorMessage(`本机助手在线，任务服务：${result.server}`);
+      const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
+        keyword,
+        limit: Number(limit),
+      });
+      const message = pluginCaptureMessage(result.data || {});
+      setPluginStatus(result.data?.imported ? "online" : "warn");
+      setPluginMessage(message);
+      if (result.data?.imported) {
+        setNotice(message);
+        await refresh();
+        await checkPlugin();
+      } else {
+        setError(message);
+      }
     } catch (err) {
-      setExecutorStatus("offline");
-      setExecutorMessage("本机助手未启动，先在 PowerShell 运行下方命令。");
+      const message = pluginErrorMessage(err);
+      setPluginStatus("offline");
+      setPluginMessage(message);
+      setError(message);
     } finally {
-      setExecutorBusy("");
+      setPluginBusy("");
     }
   }
 
-  async function openBuyinLogin() {
-    setExecutorBusy("login");
-    setExecutorMessage("");
-    try {
-      const result = await requestLocalExecutor("/login", { method: "POST" });
-      setExecutorStatus("online");
-      setExecutorMessage(result.message || "buyin 登录窗口已打开。");
-    } catch (err) {
-      setExecutorStatus("offline");
-      setExecutorMessage("无法打开登录窗口：本机助手未启动。");
-    } finally {
-      setExecutorBusy("");
-    }
-  }
-
-  async function runLocalOnce() {
-    setExecutorBusy("run");
-    setExecutorMessage("");
-    try {
-      const result = await requestLocalExecutor("/run-once", { method: "POST" });
-      setExecutorStatus("online");
-      setExecutorMessage(result.message || "已启动一次采集，稍后刷新查看进度。");
-      window.setTimeout(refresh, 1200);
-    } catch (err) {
-      setExecutorStatus("offline");
-      setExecutorMessage("无法启动采集：本机助手未启动。");
-    } finally {
-      setExecutorBusy("");
-    }
-  }
+  const pluginAvailable = pluginStatus === "online" || pluginStatus === "warn";
+  const buyinOpened = pluginAvailable && Boolean(pluginContext?.connected);
+  const buyinLoggedIn = buyinOpened && !pluginContext?.isLoginPage;
+  const buyinCollectable =
+    buyinLoggedIn &&
+    (pluginContext?.isBuyinDarenSquarePage || pluginContext?.isBuyinDarenProfilePage);
+  const workflowSteps = [
+    {
+      label: "插件",
+      value: pluginAvailable ? "已响应" : pluginStatus === "offline" ? "未检测" : "待检测",
+      done: pluginAvailable,
+      active: pluginBusy === "check",
+      warn: pluginStatus === "offline",
+    },
+    {
+      label: "buyin 登录",
+      value: buyinLoggedIn ? "可用" : pluginContext?.isLoginPage ? "需登录" : "待打开",
+      done: buyinLoggedIn,
+      active: pluginBusy === "open",
+      warn: Boolean(pluginContext?.isLoginPage),
+    },
+    {
+      label: "当前页采集",
+      value: buyinCollectable ? pluginContext.label || "可采集" : "列表或详情",
+      done: buyinCollectable,
+      active: pluginBusy === "capture",
+      warn: buyinLoggedIn && !buyinCollectable,
+    },
+    {
+      label: "系统入库",
+      value: notice ? "已导入" : `${profileCount} 达人 / ${sessionCount} 场`,
+      done: Boolean(notice || profileCount || sessionCount),
+      active: loading,
+    },
+  ];
 
   return (
     <Layout>
@@ -296,7 +324,7 @@ export function CompetitorsView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              优先用 Kimi WebBridge 采集当前浏览器里的 buyin 达人广场；Playwright 本机执行器保留为后台兜底。
+              系统负责流程和结果，插件只负责打开和读取 buyin 页面；系统只保存达人和场次数据，不保存 buyin cookie。
             </p>
           </div>
           <button
@@ -311,7 +339,7 @@ export function CompetitorsView() {
         </header>
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_140px_190px_auto] lg:items-end">
+          <div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_140px_auto] lg:items-end">
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-ed-ink-soft">关键词</span>
               <div className="flex items-center gap-2 rounded-lg border border-ed-border bg-white px-3 py-2">
@@ -335,30 +363,78 @@ export function CompetitorsView() {
                 className="rounded-lg border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
               />
             </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-ed-ink-soft">采集模式</span>
-              <select
-                value={mode}
-                onChange={(event) => setMode(event.target.value)}
-                className="rounded-lg border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={checkPlugin}
+                disabled={Boolean(pluginBusy)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
               >
-                <option value="search_and_detail">列表 + 达人详情</option>
-                <option value="search_only">只抓搜索列表</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={createRun}
-              disabled={creating || !keyword.trim()}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
-            >
-              {creating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
-              创建采集任务
-            </button>
+                {pluginBusy === "check" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MonitorPlay className="h-4 w-4" />
+                )}
+                检测插件
+              </button>
+              <button
+                type="button"
+                onClick={openBuyinWithPlugin}
+                disabled={Boolean(pluginBusy)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {pluginBusy === "open" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MousePointerClick className="h-4 w-4" />
+                )}
+                打开 buyin
+              </button>
+              <button
+                type="button"
+                onClick={captureWithPlugin}
+                disabled={Boolean(pluginBusy) || !keyword.trim()}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
+              >
+                {pluginBusy === "capture" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                采集当前页
+              </button>
+            </div>
+          </div>
+
+          <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${pluginToneClass(pluginStatus)}`}>
+            <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+              <span>
+                {pluginMessage ||
+                  "先点“打开 buyin”，登录后可采集当前达人列表；打开某个达人详情后可采集场次明细。"}
+              </span>
+              <span className="shrink-0 text-xs">
+                当前 buyin：{pluginContext?.label || "未检测"}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 grid gap-2 md:grid-cols-4">
+            {workflowSteps.map((step, index) => (
+              <div
+                key={step.label}
+                className={`rounded-lg border px-3 py-2 text-sm ${workflowStepClass(step)}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">
+                    {String(index + 1).padStart(2, "0")} · {step.label}
+                  </span>
+                  {step.active ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                </div>
+                <div className="mt-1 truncate font-semibold" title={step.value}>
+                  {step.value}
+                </div>
+              </div>
+            ))}
           </div>
 
           <div className="mt-4 grid gap-3 md:grid-cols-4">
@@ -401,159 +477,11 @@ export function CompetitorsView() {
         )}
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Globe2 className="h-4 w-4 text-ed-primary" />
-                <h2 className="text-base font-semibold text-ed-ink">
-                  当前浏览器采集
-                </h2>
-                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-                  Kimi WebBridge
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-ed-muted">
-                使用你当前浏览器的 buyin 登录态；本机助手只做代理，不保存 cookie。
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={checkWebBridge}
-                disabled={Boolean(webbridgeBusy)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {webbridgeBusy === "check" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <MonitorPlay className="h-4 w-4" />
-                )}
-                检测 WebBridge
-              </button>
-              <button
-                type="button"
-                onClick={openBuyinByWebBridge}
-                disabled={Boolean(webbridgeBusy)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {webbridgeBusy === "open" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <MousePointerClick className="h-4 w-4" />
-                )}
-                打开 buyin
-              </button>
-              <button
-                type="button"
-                onClick={captureWithWebBridge}
-                disabled={Boolean(webbridgeBusy) || !keyword.trim()}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-ed-primary px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
-              >
-                {webbridgeBusy === "capture" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                当前浏览器采集
-              </button>
-            </div>
-          </div>
-          <div
-            className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
-              webbridgeStatus === "online"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                : webbridgeStatus === "login"
-                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                  : webbridgeStatus === "offline"
-                    ? "border-amber-200 bg-amber-50 text-amber-800"
-                    : "border-ed-border bg-ed-surface-soft text-ed-muted"
-            }`}
-          >
-            {webbridgeMessage || "先检测 WebBridge；未登录时点“打开 buyin”后在当前浏览器完成登录。"}
-          </div>
-          {webbridgeStatus !== "online" && (
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-xs text-ed-ink-soft">
-              <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-ed-muted" />
-              <code className="break-all">{helperCommand}</code>
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-ed-ink">后台执行器</h2>
-              <p className="text-xs text-ed-muted">
-                Playwright 独立浏览器用于后台领取 pending 任务；当前浏览器采集不可用时再用它。
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={checkLocalExecutor}
-                disabled={Boolean(executorBusy)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {executorBusy === "check" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <MonitorPlay className="h-4 w-4" />
-                )}
-                检测助手
-              </button>
-              <button
-                type="button"
-                onClick={openBuyinLogin}
-                disabled={Boolean(executorBusy)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {executorBusy === "login" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <KeyRound className="h-4 w-4" />
-                )}
-                登录 buyin
-              </button>
-              <button
-                type="button"
-                onClick={runLocalOnce}
-                disabled={Boolean(executorBusy)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-ed-primary px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
-              >
-                {executorBusy === "run" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                执行一次采集
-              </button>
-            </div>
-          </div>
-          <div
-            className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
-              executorStatus === "online"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                : executorStatus === "offline"
-                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                  : "border-ed-border bg-ed-surface-soft text-ed-muted"
-            }`}
-          >
-            {executorMessage || "第一次使用先启动本机助手，然后点“登录 buyin”。"}
-          </div>
-          {executorStatus !== "online" && (
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-xs text-ed-ink-soft">
-              <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-ed-muted" />
-              <code className="break-all">{helperCommand}</code>
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-ed-ink">采集任务</h2>
               <p className="text-xs text-ed-muted">
-                本机执行器领取 pending 任务后采集；登录失效时会标记为需登录。
+                兼容旧任务记录；新的采集优先使用上方浏览器插件入口。
               </p>
             </div>
           </div>
@@ -652,7 +580,7 @@ export function CompetitorsView() {
             </div>
           ) : (
             <EmptyState>
-              {loading ? "正在读取同行达人..." : "暂无同行达人，先创建采集任务。"}
+              {loading ? "正在读取同行达人..." : "暂无同行达人，先用插件采集当前 buyin 页面。"}
             </EmptyState>
           )}
         </section>

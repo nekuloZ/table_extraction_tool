@@ -10,6 +10,8 @@ const DEFAULT_CAPTURE_SCHEDULE_MODE = "hourly";
 const DEFAULT_CAPTURE_PROFILE_ID = "qianchuan_material";
 const CONTENT_SCRIPT_FILE = "content-script.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
+const BUYIN_COMPETITOR_DEFAULT_PAGE =
+  "https://buyin.jinritemai.com/dashboard/servicehall/daren-square?previous_page_name=3&previous_page_type=4";
 const PAGE_STATE_TIMEOUT_MS = 1500;
 const PAGE_INJECT_TIMEOUT_MS = 3000;
 const CAPTURE_TAB_SETTLE_MS = 900;
@@ -539,6 +541,14 @@ function isCompassLiveDashboardUrl(value) {
   }
 }
 
+function isBuyinUrl(value) {
+  try {
+    return new URL(value).hostname === "buyin.jinritemai.com";
+  } catch {
+    return false;
+  }
+}
+
 function captureProfile(profileId) {
   return (
     CAPTURE_PAGE_PROFILES[profileId] ||
@@ -617,6 +627,47 @@ async function queryTabs(query) {
 async function activeTab() {
   const [tab] = await queryTabs({ active: true, currentWindow: true });
   return tab || null;
+}
+
+async function focusTab(tab) {
+  if (!tab?.id) return null;
+  const updated = await chrome.tabs.update(tab.id, { active: true }).catch(() => tab);
+  if (tab.windowId && chrome.windows?.update) {
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  }
+  return updated || tab;
+}
+
+async function findBuyinTab() {
+  const current = await activeTab();
+  if (isBuyinUrl(current?.url)) return current;
+  const tabs = await queryTabs({ url: "https://buyin.jinritemai.com/*" });
+  return tabs[0] || null;
+}
+
+async function openBuyinCompetitorPage(input = {}) {
+  const targetUrl = input.url || BUYIN_COMPETITOR_DEFAULT_PAGE;
+  const current = await findBuyinTab();
+  if (current?.id) {
+    const updated = await chrome.tabs.update(current.id, {
+      url: targetUrl,
+      active: true,
+    });
+    if (current.windowId && chrome.windows?.update) {
+      await chrome.windows.update(current.windowId, { focused: true }).catch(() => {});
+    }
+    return {
+      pageUrl: updated?.url || targetUrl,
+      pageTitle: updated?.title || "buyin 达人广场",
+      reused: true,
+    };
+  }
+  const created = await chrome.tabs.create({ url: targetUrl, active: true });
+  return {
+    pageUrl: created?.url || targetUrl,
+    pageTitle: created?.title || "buyin 达人广场",
+    reused: false,
+  };
 }
 
 async function findCaptureLabTab(config = {}) {
@@ -1427,6 +1478,40 @@ async function injectContentScript(tab, config = {}) {
   await wait(500);
 }
 
+async function injectBuyinContentScript(tab) {
+  if (!tab?.id) {
+    throw new Error("没有找到可注入的 buyin 页面");
+  }
+  const current = await waitForTabComplete(tab.id);
+  const pageUrl = current?.url || tab.url || "";
+  if (!isBuyinUrl(pageUrl)) {
+    throw new Error("当前页面不是 buyin，无法注入同行采集脚本");
+  }
+  if (!chrome.scripting?.executeScript) {
+    throw new Error("当前插件没有 scripting 权限，请在 chrome://extensions 重新加载扩展。");
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+  await wait(500);
+}
+
+async function ensureBuyinContentScript(tab) {
+  try {
+    const response = await sendTabMessage(tab.id, {
+      type: "BUYIN_COMPETITOR_PING",
+    });
+    if (response?.ok) return response;
+  } catch (error) {
+    if (!isReceiverMissingError(error)) throw error;
+  }
+  await injectBuyinContentScript(tab);
+  return sendTabMessage(tab.id, {
+    type: "BUYIN_COMPETITOR_PING",
+  });
+}
+
 async function ensureContentScript(tab, config = {}) {
   try {
     const response = await sendTabMessage(tab.id, {
@@ -1918,6 +2003,97 @@ async function captureLabExecutorsWithPageState(executors = []) {
   return states;
 }
 
+async function competitorStatus() {
+  const tab = await findBuyinTab();
+  if (!tab?.id) {
+    return {
+      connected: false,
+      pageUrl: "",
+      pageTitle: "",
+      label: "未打开 buyin",
+      tone: "warn",
+    };
+  }
+  const current = await waitForTabComplete(tab.id, 3000);
+  try {
+    const page = await ensureBuyinContentScript(current || tab);
+    return {
+      connected: true,
+      pageUrl: page?.pageUrl || current?.url || tab.url || "",
+      pageTitle: page?.pageTitle || current?.title || tab.title || "",
+      isLoginPage: Boolean(page?.isLoginPage),
+      isBuyinDarenSquarePage: Boolean(page?.isBuyinDarenSquarePage),
+      isBuyinDarenProfilePage: Boolean(page?.isBuyinDarenProfilePage),
+      label: page?.isLoginPage
+        ? "buyin 需要登录"
+        : page?.isBuyinDarenSquarePage
+          ? "达人广场"
+          : page?.isBuyinDarenProfilePage
+            ? "达人详情"
+            : "buyin 页面",
+      tone: page?.isLoginPage ? "warn" : "good",
+    };
+  } catch (error) {
+    return {
+      connected: false,
+      pageUrl: current?.url || tab.url || "",
+      pageTitle: current?.title || tab.title || "",
+      label: "脚本未就绪",
+      tone: "bad",
+      error: error.message || "无法检测 buyin 页面",
+    };
+  }
+}
+
+async function importCompetitorCapture(capture) {
+  if (!capture?.payload) {
+    return {
+      imported: false,
+      message: capture?.message || "当前页面没有可导入的同行数据。",
+      capture,
+    };
+  }
+  const imported = await requestJson("/api/competitors/import", {
+    method: "POST",
+    body: capture.payload,
+  });
+  return {
+    imported: true,
+    kind: capture.kind,
+    capture,
+    imported,
+    summary: imported?.summary || {},
+  };
+}
+
+async function captureActiveBuyinCompetitor(input = {}) {
+  const tab = await findBuyinTab();
+  if (!tab?.id) {
+    throw new Error("没有找到 buyin 页面。请先打开 buyin 达人广场。");
+  }
+  const focused = await focusTab(tab);
+  const current = await waitForTabComplete(focused?.id || tab.id, 5000);
+  await ensureBuyinContentScript(current || focused || tab);
+  const response = await sendTabMessage((current || focused || tab).id, {
+    type: "BUYIN_COMPETITOR_CAPTURE",
+    payload: input,
+  });
+  if (!response?.ok) {
+    throw new Error(response?.error || "同行采集失败");
+  }
+  const capture = response.data || {};
+  if (capture.loginRequired) {
+    return {
+      imported: false,
+      loginRequired: true,
+      kind: "login_required",
+      message: "buyin 需要登录，请在打开的页面完成登录后再采集。",
+      capture,
+    };
+  }
+  return importCompetitorCapture(capture);
+}
+
 alarmApi()?.onAlarm?.addListener((alarm) => {
   if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
   enqueueCaptureExecutorJob("scheduled-capture", () => runScheduledCaptureLab(), {
@@ -2059,6 +2235,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         ok: true,
         data: await stopCaptureLabSchedule(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_STATUS") {
+      sendResponse({
+        ok: true,
+        data: await competitorStatus(),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_OPEN_BUYIN") {
+      sendResponse({
+        ok: true,
+        data: await openBuyinCompetitorPage(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_CAPTURE_ACTIVE_TAB") {
+      sendResponse({
+        ok: true,
+        data: await captureActiveBuyinCompetitor(message.payload || {}),
       });
       return;
     }

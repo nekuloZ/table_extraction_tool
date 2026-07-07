@@ -4,6 +4,31 @@ const TAB_LABELS = {
   aigc: ["AIGC"],
 };
 
+const BUYIN_COMPETITOR_DEFAULT_PAGE =
+  "https://buyin.jinritemai.com/dashboard/servicehall/daren-square?previous_page_name=3&previous_page_type=4";
+const BUYIN_TARGET_METRICS = [
+  "viewer",
+  "viewer_peak",
+  "exposed_num",
+  "average_online_number",
+  "transaction_num",
+];
+const BUYIN_METRIC_VALUES = [
+  "viewer",
+  "viewer_peak",
+  "exposed_num",
+  "average_online_number",
+  "transaction_num",
+  "goods_main_cate",
+  "main_price",
+  "live_sale_settle",
+  "average_watching_time",
+  "live_gpm_settle",
+  "engagement_sum",
+];
+const DASHBOARD_BRIDGE_SOURCE = "table-extraction-dashboard";
+const EXTENSION_BRIDGE_SOURCE = "page-capture-extension";
+
 const HEARTBEAT_INTERVAL_MS = 60 * 1000;
 const AUTO_CAPTURE_INTERVAL_MS = 60 * 60 * 1000;
 const OPTIONAL_MATERIAL_TABS = new Set(["aigc"]);
@@ -148,6 +173,272 @@ function isCompassLiveDashboardPage() {
     location.hostname === "compass.jinritemai.com" &&
     location.pathname.startsWith("/screen/live/talent")
   );
+}
+
+function isBuyinPage() {
+  return location.hostname === "buyin.jinritemai.com";
+}
+
+function isBuyinDarenSquarePage() {
+  return (
+    isBuyinPage() &&
+    location.pathname.startsWith("/dashboard/servicehall/daren-square")
+  );
+}
+
+function isBuyinDarenProfilePage() {
+  return (
+    isBuyinPage() &&
+    location.pathname.startsWith("/dashboard/servicehall/daren-profile")
+  );
+}
+
+function isWorkbenchCompetitorPage() {
+  return (
+    ["127.0.0.1", "localhost", "159.75.92.235"].includes(location.hostname) &&
+    location.pathname.startsWith("/competitors")
+  );
+}
+
+function normalizeInlineText(value) {
+  return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+function isBuyinLoginPage() {
+  return /login|passport/i.test(location.href) || document.title.includes("登录");
+}
+
+function setNativeInputValue(input, value) {
+  const proto = Object.getPrototypeOf(input);
+  const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+  if (descriptor?.set) descriptor.set.call(input, value);
+  else input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function findTextAction(text) {
+  return Array.from(document.querySelectorAll("button, div, span, a")).find(
+    (element) =>
+      element.children.length === 0 && normalizeInlineText(element.textContent) === text
+  );
+}
+
+async function runBuyinSearch(keyword) {
+  const safeKeyword = normalizeInlineText(keyword);
+  if (!safeKeyword) return false;
+  const inputs = Array.from(document.querySelectorAll("input"));
+  const input =
+    document.querySelector("#rc_select_0") ||
+    inputs.find((element) =>
+      /搜索|达人|请输入|昵称|关键词/.test(element.placeholder || "")
+    ) ||
+    inputs[0];
+  if (!input) throw new Error("未找到达人广场搜索输入框");
+  input.focus();
+  setNativeInputValue(input, safeKeyword);
+  await wait(800);
+  const searchElement = findTextAction("搜索");
+  if (!searchElement) throw new Error("未找到达人广场搜索按钮");
+  searchElement.click();
+  await wait(5000);
+  return true;
+}
+
+function buyinProfileUrl(uid) {
+  return `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${encodeURIComponent(
+    uid
+  )}&enter_from=1&scene=1&author_type=1`;
+}
+
+function collectBuyinDarenList(limit = 20) {
+  const rows = Array.from(document.querySelectorAll("tr.auxo-table-row, tr")).filter(
+    (row) => row.getAttribute("data-row-key")
+  );
+  return rows.slice(0, Math.max(1, Number(limit) || 20)).map((row, index) => {
+    const uid = row.getAttribute("data-row-key") || "";
+    const nameElement =
+      row.querySelector(".index-module__title___MZNea") ||
+      row.querySelector(".auxo-dorami-info-card-title-content span");
+    const avatarElement = row.querySelector('img[alt="达人头像"], img');
+    const cells = Array.from(row.querySelectorAll("td"))
+      .map((cell) => normalizeInlineText(cell.textContent))
+      .filter(Boolean);
+    return {
+      index,
+      uid,
+      name: normalizeInlineText(nameElement?.textContent),
+      summary: cells[1] || "",
+      avatar: avatarElement?.src || "",
+      profileUrl: uid ? buyinProfileUrl(uid) : "",
+    };
+  });
+}
+
+function buyinUidFromLocation() {
+  try {
+    return new URL(location.href).searchParams.get("uid") || "";
+  } catch {
+    return "";
+  }
+}
+
+function inferBuyinProfileName() {
+  const titleElement =
+    document.querySelector(".index-module__title___MZNea") ||
+    document.querySelector(".auxo-dorami-info-card-title-content span") ||
+    document.querySelector("h1, h2");
+  const title = normalizeInlineText(titleElement?.textContent);
+  if (title) return title;
+  return normalizeInlineText(document.title).replace(/[-_].*$/, "");
+}
+
+function collectBuyinOverview() {
+  const overview = {};
+  const matchItems = Array.from(
+    document.querySelectorAll(
+      '[class*="index-module__match-data-item"], [class*="index-module__match-data-highlight"]'
+    )
+  );
+  overview.match = matchItems.map((element) => normalizeInlineText(element.textContent)).filter(Boolean);
+  const cards = Array.from(
+    document.querySelectorAll('[class*="index-module__detail-data-container"]')
+  );
+  overview.cards = cards.map((card) => {
+    const title = card.querySelector(".card-title");
+    const num = card.querySelector('[class*="index-module__detail-data-num"]');
+    const desc = card.querySelector('[class*="index-module__detail-data-desc"]');
+    return {
+      title: normalizeInlineText(title?.textContent),
+      num: normalizeInlineText(num?.textContent),
+      desc: normalizeInlineText(desc?.textContent),
+    };
+  });
+  overview.baseInfo = Array.from(
+    document.querySelectorAll('[class*="auxo-dorami-info-card"]')
+  )
+    .map((element) => normalizeInlineText(element.textContent))
+    .filter((text) => text.length > 0 && text.length < 300);
+  return overview;
+}
+
+async function clickBuyinSceneAnalysis() {
+  const tab = Array.from(document.querySelectorAll('[role="tab"], button, div, span')).find(
+    (element) => normalizeInlineText(element.textContent) === "场景分析"
+  );
+  if (!tab) throw new Error("未找到场景分析 tab");
+  tab.click();
+  await wait(3500);
+}
+
+async function selectBuyinTargetMetrics() {
+  const checkboxList = () =>
+    Array.from(document.querySelectorAll('input[type="checkbox"]')).filter((checkbox) =>
+      BUYIN_METRIC_VALUES.includes(checkbox.value)
+    );
+  const clickBox = (checkbox) => {
+    const label = checkbox.closest("label");
+    const inner =
+      checkbox.parentElement &&
+      checkbox.parentElement.querySelector(".auxo-checkbox-inner");
+    (label || inner || checkbox).click();
+  };
+  for (let round = 0; round < 4; round += 1) {
+    const checkboxes = checkboxList();
+    let changed = 0;
+    for (const value of BUYIN_METRIC_VALUES) {
+      const checkbox = checkboxes.find((item) => item.value === value);
+      if (!checkbox) continue;
+      const want = BUYIN_TARGET_METRICS.includes(value);
+      if (checkbox.checked !== want) {
+        clickBox(checkbox);
+        changed += 1;
+        await wait(500);
+      }
+    }
+    if (changed === 0) break;
+    await wait(300);
+  }
+  await wait(1500);
+}
+
+function collectBuyinSceneTable() {
+  const tables = Array.from(document.querySelectorAll("table"));
+  const dataTable = tables.reduce((best, table) => {
+    const rows = table.querySelectorAll("tbody tr").length;
+    return rows > (best ? best.rows : 0) ? { element: table, rows } : best;
+  }, null);
+  if (!dataTable) return { headers: [], rowCount: 0, rows: [] };
+  const table = dataTable.element;
+  const headers = Array.from(table.querySelectorAll("thead th, th")).map((header) =>
+    normalizeInlineText(header.textContent)
+  );
+  const rows = Array.from(table.querySelectorAll("tbody tr")).map((row) =>
+    Array.from(row.querySelectorAll("td")).map((cell) =>
+      normalizeInlineText(cell.textContent)
+    )
+  );
+  return { headers, rowCount: rows.length, rows };
+}
+
+async function collectBuyinProfileDetail(keyword = "") {
+  const uid = buyinUidFromLocation();
+  if (!uid) throw new Error("当前达人详情页缺少 uid");
+  const opened = {
+    uid,
+    profileUrl: location.href,
+    name: inferBuyinProfileName(),
+    summary: "",
+    avatar: document.querySelector('img[alt="达人头像"], img')?.src || "",
+  };
+  const overview = collectBuyinOverview();
+  await clickBuyinSceneAnalysis();
+  await selectBuyinTargetMetrics();
+  const sceneTable = collectBuyinSceneTable();
+  return {
+    kind: "profile_detail",
+    payload: {
+      keyword: normalizeInlineText(keyword),
+      opened,
+      overview,
+      sceneTable,
+    },
+  };
+}
+
+async function captureBuyinCompetitor(payload = {}) {
+  if (!isBuyinPage()) throw new Error("当前页面不是 buyin 页面");
+  if (isBuyinLoginPage()) {
+    return {
+      kind: "login_required",
+      loginRequired: true,
+      pageUrl: location.href,
+      pageTitle: document.title,
+    };
+  }
+  const keyword = normalizeInlineText(payload.keyword);
+  const limit = Math.max(1, Number(payload.limit) || 20);
+  if (isBuyinDarenProfilePage()) {
+    return collectBuyinProfileDetail(keyword);
+  }
+  if (!isBuyinDarenSquarePage()) {
+    return {
+      kind: "unsupported",
+      pageUrl: location.href,
+      pageTitle: document.title,
+      message: "请打开 buyin 达人广场或达人详情页后再采集。",
+    };
+  }
+  if (keyword) await runBuyinSearch(keyword);
+  const items = collectBuyinDarenList(limit);
+  return {
+    kind: "search_list",
+    payload: {
+      keyword,
+      count: items.length,
+      items,
+    },
+  };
 }
 
 function pageMatchesTask(task = {}) {
@@ -1953,6 +2244,41 @@ async function runCaptureLab({
   });
 }
 
+function postDashboardBridgeResponse(requestId, response) {
+  window.postMessage(
+    {
+      source: EXTENSION_BRIDGE_SOURCE,
+      requestId,
+      ...response,
+    },
+    "*"
+  );
+}
+
+function setupDashboardBridge() {
+  if (!isWorkbenchCompetitorPage()) return;
+  window.addEventListener("message", (event) => {
+    if (event.source !== window) return;
+    const data = event.data || {};
+    if (data.source !== DASHBOARD_BRIDGE_SOURCE || !data.type || !data.requestId) {
+      return;
+    }
+    sendRuntimeMessage({
+      type: data.type,
+      payload: data.payload || {},
+    })
+      .then((response) => postDashboardBridgeResponse(data.requestId, response))
+      .catch((error) =>
+        postDashboardBridgeResponse(data.requestId, {
+          ok: false,
+          error: error.message || "插件调用失败",
+        })
+      );
+  });
+}
+
+setupDashboardBridge();
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "QIANCHUAN_CAPTURE_SCRIPT_PING") {
     sendResponse({
@@ -1960,7 +2286,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       pageUrl: location.href,
       pageTitle: document.title,
       isCapturePage: isQianchuanCapturePage(),
+      isBuyinPage: isBuyinPage(),
     });
+    return true;
+  }
+
+  if (message?.type === "BUYIN_COMPETITOR_PING") {
+    sendResponse({
+      ok: true,
+      pageUrl: location.href,
+      pageTitle: document.title,
+      isBuyinPage: isBuyinPage(),
+      isBuyinDarenSquarePage: isBuyinDarenSquarePage(),
+      isBuyinDarenProfilePage: isBuyinDarenProfilePage(),
+      isLoginPage: isBuyinPage() && isBuyinLoginPage(),
+    });
+    return true;
+  }
+
+  if (message?.type === "BUYIN_COMPETITOR_CAPTURE") {
+    captureBuyinCompetitor(message.payload || {})
+      .then((result) => sendResponse({ ok: true, data: result }))
+      .catch((error) =>
+        sendResponse({ ok: false, error: error.message || "同行采集失败" })
+      );
     return true;
   }
 
@@ -1983,7 +2332,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       intervalMs: message.payload?.intervalMs || null,
       scheduleMode: message.payload?.scheduleMode || null,
       scheduleMinute: message.payload?.scheduleMinute ?? null,
-        tabs: message.payload?.tabs || ["live_room", "video", "aigc"],
+      tabs: message.payload?.tabs || ["live_room", "video", "aigc"],
     })
       .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>
@@ -2002,7 +2351,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       intervalMs: message.payload?.intervalMs || AUTO_CAPTURE_INTERVAL_MS,
       scheduleMode: message.payload?.scheduleMode || null,
       scheduleMinute: message.payload?.scheduleMinute ?? null,
-        tabs: message.payload?.tabs || ["live_room", "video", "aigc"],
+      tabs: message.payload?.tabs || ["live_room", "video", "aigc"],
     })
       .then((result) => sendResponse({ ok: true, data: result }))
       .catch((error) =>

@@ -9,7 +9,7 @@ function readRepoFile(...parts) {
   return fs.readFileSync(path.join(repoRoot, ...parts), "utf8");
 }
 
-test("同行对比页提供本机登录和执行入口", () => {
+test("同行对比页使用浏览器插件作为主采集入口", () => {
   const view = readRepoFile(
     "frontend",
     "dashboard",
@@ -18,30 +18,51 @@ test("同行对比页提供本机登录和执行入口", () => {
     "CompetitorsView.jsx"
   );
 
-  assert.match(view, /LOCAL_EXECUTOR_BASE = "http:\/\/127\.0\.0\.1:27891"/);
-  assert.match(view, /当前浏览器采集/);
-  assert.match(view, /Kimi WebBridge/);
-  assert.match(view, /\/webbridge\/health/);
-  assert.match(view, /\/webbridge\/open/);
-  assert.match(view, /\/webbridge\/scrape/);
-  assert.match(view, /登录 buyin/);
-  assert.match(view, /执行一次采集/);
-  assert.match(view, /buyin-competitor-runner\.py --server/);
+  assert.match(view, /requestCapturePlugin/);
+  assert.match(view, /COMPETITOR_STATUS/);
+  assert.match(view, /COMPETITOR_OPEN_BUYIN/);
+  assert.match(view, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
+  assert.match(view, /检测插件/);
+  assert.match(view, /采集当前页/);
+  assert.match(view, /系统负责流程和结果/);
+  assert.match(view, /当前 buyin/);
+  assert.match(view, /workflowSteps/);
+  assert.doesNotMatch(view, /Kimi WebBridge/);
+  assert.doesNotMatch(view, /LOCAL_EXECUTOR_BASE/);
+  assert.doesNotMatch(view, /buyin-competitor-runner\.py --server/);
 });
 
-test("buyin 执行器暴露本机助手服务", () => {
-  const runner = readRepoFile("scripts", "buyin-competitor-runner.py");
+test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
+  const manifest = JSON.parse(
+    readRepoFile("extensions", "qianchuan-material-capture", "manifest.json")
+  );
+  const background = readRepoFile(
+    "extensions",
+    "qianchuan-material-capture",
+    "background.js"
+  );
+  const contentScript = readRepoFile(
+    "extensions",
+    "qianchuan-material-capture",
+    "content-script.js"
+  );
+  const popup = readRepoFile("extensions", "qianchuan-material-capture", "popup.html");
 
-  assert.match(runner, /KIMI_WEBBRIDGE_BASE = "http:\/\/127\.0\.0\.1:10086"/);
-  assert.match(runner, /DEFAULT_ASSISTANT_PORT = 27891/);
-  assert.match(runner, /ThreadingHTTPServer/);
-  assert.match(runner, /Access-Control-Allow-Origin/);
-  assert.match(runner, /Access-Control-Allow-Private-Network/);
-  assert.match(runner, /path == "\/webbridge\/health"/);
-  assert.match(runner, /path == "\/webbridge\/open"/);
-  assert.match(runner, /path == "\/webbridge\/scrape"/);
-  assert.match(runner, /run_webbridge_capture/);
-  assert.match(runner, /path == "\/login"/);
-  assert.match(runner, /path == "\/run-once"/);
-  assert.match(runner, /parser\.add_argument\("--serve"/);
+  assert.ok(
+    manifest.host_permissions.includes("https://buyin.jinritemai.com/*")
+  );
+  assert.ok(
+    manifest.content_scripts[0].matches.includes("https://buyin.jinritemai.com/*")
+  );
+  assert.match(background, /BUYIN_COMPETITOR_DEFAULT_PAGE/);
+  assert.match(background, /COMPETITOR_OPEN_BUYIN/);
+  assert.match(background, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
+  assert.match(background, /\/api\/competitors\/import/);
+  assert.match(contentScript, /BUYIN_COMPETITOR_CAPTURE/);
+  assert.match(contentScript, /captureBuyinCompetitor/);
+  assert.match(contentScript, /table-extraction-dashboard/);
+  assert.match(popup, /同行采集状态/);
+  assert.match(popup, /打开系统/);
+  assert.match(popup, /打开 buyin/);
+  assert.doesNotMatch(popup, /competitorCaptureButton/);
 });
