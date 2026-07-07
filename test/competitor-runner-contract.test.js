@@ -29,6 +29,11 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /profile_detail/);
   assert.match(view, /search_and_detail/);
   assert.match(view, /输入关键词搜索同行/);
+  assert.match(view, /const \[keyword, setKeyword\] = useState\(""\)/);
+  assert.match(view, /api\.get\("\/api\/competitors\/profiles"\)/);
+  assert.match(view, /api\.get\("\/api\/competitors\/sessions"\)/);
+  assert.doesNotMatch(view, /api\.get\(`\/api\/competitors\/profiles\$\{suffix\}`\)/);
+  assert.doesNotMatch(view, /api\.get\(`\/api\/competitors\/sessions\$\{suffix\}`\)/);
   assert.match(view, /当前 buyin/);
   assert.match(view, /workflowSteps/);
   assert.match(view, /待采集详情/);

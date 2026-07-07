@@ -421,7 +421,7 @@ function EmptyState({ children }) {
 }
 
 export function CompetitorsView() {
-  const [keyword, setKeyword] = useState("无线水泵厂商");
+  const [keyword, setKeyword] = useState("");
   const [limit, setLimit] = useState(3);
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -663,20 +663,13 @@ export function CompetitorsView() {
     []
   );
 
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams();
-    if (keyword.trim()) params.set("keyword", keyword.trim());
-    return params.toString();
-  }, [keyword]);
-
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const suffix = queryString ? `?${queryString}` : "";
       const [profileRes, sessionRes] = await Promise.all([
-        api.get(`/api/competitors/profiles${suffix}`),
-        api.get(`/api/competitors/sessions${suffix}`),
+        api.get("/api/competitors/profiles"),
+        api.get("/api/competitors/sessions"),
       ]);
       setProfiles(profileRes.data || []);
       setSessions(sessionRes.data || []);
@@ -685,7 +678,7 @@ export function CompetitorsView() {
     } finally {
       setLoading(false);
     }
-  }, [queryString]);
+  }, []);
 
   useEffect(() => {
     refresh();
