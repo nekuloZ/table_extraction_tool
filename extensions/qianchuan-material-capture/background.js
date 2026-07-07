@@ -23,7 +23,7 @@ const SCREENSHOT_FOCUS_SETTLE_MS = 600;
 const COMPETITOR_CDP_SETTLE_MS = 1500;
 const DEBUGGER_PROTOCOL_VERSION = "1.3";
 const RECEIVER_MISSING_RE =
-  /Receiving end does not exist|Could not establish connection|No tab with id/i;
+  /Receiving end does not exist|Could not establish connection|No tab with id|Extension context invalidated/i;
 const SCREENSHOT_PROFILE_IDS = new Set([
   "qianchuan_dashboard",
   "compass_live_dashboard",

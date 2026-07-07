@@ -134,7 +134,14 @@ function sendRuntimeMessage(message) {
   return new Promise((resolve, reject) => {
     chrome.runtime.sendMessage(message, (response) => {
       if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
+        const message = chrome.runtime.lastError.message || "";
+        reject(
+          new Error(
+            message.includes("Extension context invalidated")
+              ? "浏览器插件刚重载，请刷新当前系统页面后重试。"
+              : message
+          )
+        );
         return;
       }
       if (!response?.ok) {

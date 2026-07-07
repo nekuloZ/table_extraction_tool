@@ -22,6 +22,7 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /COMPETITOR_STATUS/);
   assert.match(view, /COMPETITOR_OPEN_BUYIN/);
   assert.match(view, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
+  assert.match(view, /浏览器插件刚重载/);
   assert.match(view, /检测插件/);
   assert.match(view, /搜索并导入达人/);
   assert.match(view, /采集详情/);
@@ -141,6 +142,11 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
     "content-script.js"
   );
   const popup = readRepoFile("extensions", "qianchuan-material-capture", "popup.html");
+  const popupScript = readRepoFile(
+    "extensions",
+    "qianchuan-material-capture",
+    "popup.js"
+  );
 
   assert.ok(
     manifest.host_permissions.includes("https://buyin.jinritemai.com/*")
@@ -152,6 +158,7 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(background, /BUYIN_COMPETITOR_DEFAULT_PAGE/);
   assert.match(background, /COMPETITOR_OPEN_BUYIN/);
   assert.match(background, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
+  assert.match(background, /Extension context invalidated/);
   assert.match(background, /\/api\/competitors\/import/);
   assert.match(background, /createCompetitorCdpTab/);
   assert.match(background, /captureCompetitorProfileDetail/);
@@ -197,8 +204,10 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /buyinListSignature/);
   assert.match(contentScript, /search:\s*searchResult/);
   assert.match(contentScript, /table-extraction-dashboard/);
+  assert.match(contentScript, /浏览器插件刚重载/);
   assert.match(popup, /同行采集状态/);
   assert.match(popup, /打开系统/);
   assert.match(popup, /打开 buyin/);
+  assert.match(popupScript, /Extension context invalidated/);
   assert.doesNotMatch(popup, /competitorCaptureButton/);
 });

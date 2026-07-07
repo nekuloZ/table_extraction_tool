@@ -701,6 +701,9 @@ export function CompetitorsView() {
 
   function pluginErrorMessage(err) {
     const message = err?.message || "";
+    if (message.includes("Extension context invalidated")) {
+      return "浏览器插件刚重载，当前系统页里的旧脚本已失效。请刷新本系统页面后再检测 buyin。";
+    }
     if (message.includes("没有收到插件响应")) {
       return "没有检测到浏览器插件，请确认插件已安装并刷新当前页面。";
     }

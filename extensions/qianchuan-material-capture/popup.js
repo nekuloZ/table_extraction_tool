@@ -3,7 +3,7 @@ const CONTENT_SCRIPT_FILE = "content-script.js";
 const RUNTIME_MESSAGE_TIMEOUT_MS = 4000;
 const CAPTURE_RUN_MESSAGE_TIMEOUT_MS = 120000;
 const RECEIVER_MISSING_RE =
-  /Receiving end does not exist|Could not establish connection|No tab with id/i;
+  /Receiving end does not exist|Could not establish connection|No tab with id|Extension context invalidated/i;
 
 const baseUrlInput = document.getElementById("baseUrl");
 const saveSettingsButton = document.getElementById("saveSettingsButton");
