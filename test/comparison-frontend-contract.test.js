@@ -419,7 +419,20 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
       qianchuanExposureCount: 1000,
     },
   ]);
-  assert.equal(partialTrafficSummary.exposureViewRate, null);
+  assert.equal(partialTrafficSummary.exposureViewRate, 5);
+
+  const partialConversionSummary = model.buildQianchuanComparisonSummary([
+    {
+      qianchuanGrossAmount: 1000,
+      qianchuanTotalDealOrders: 13,
+    },
+    {
+      qianchuanGrossAmount: 500,
+      qianchuanTotalDealOrders: 4,
+      qianchuanViewers: 1000,
+    },
+  ]);
+  assert.equal(partialConversionSummary.viewConversionRate, 0.4);
 
   const accountSummaries = model.buildQianchuanAccountSummaries([
     { ...row, accountName: "大号" },

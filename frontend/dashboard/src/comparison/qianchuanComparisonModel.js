@@ -195,16 +195,18 @@ function sumPairRatio(rows, numeratorKey, denominatorKey) {
   if (!rows.length) return null;
   let numerator = 0;
   let denominator = 0;
+  let hasPair = false;
 
   for (const row of rows) {
     const n = numericValue(row[numeratorKey]);
     const d = numericValue(row[denominatorKey]);
-    if (!Number.isFinite(n) || !Number.isFinite(d)) return null;
+    if (!Number.isFinite(n) || !Number.isFinite(d)) continue;
+    hasPair = true;
     numerator += n;
     denominator += d;
   }
 
-  return percentRatio(numerator, denominator);
+  return hasPair ? percentRatio(numerator, denominator) : null;
 }
 
 function divide(numerator, denominator) {
