@@ -48,6 +48,11 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /sceneSortKey/);
   assert.match(view, /sceneGroupSortValue/);
   assert.match(view, /sceneSessionSortValue/);
+  assert.match(view, /sceneSortDirection/);
+  assert.match(view, /sortKey === "profileLabel"/);
+  assert.match(view, /按最近开播时间 \/ 单场开播时间排序/);
+  assert.match(view, /sortValue:\s*\(row\) => timestampValue\(row\.latestLiveStartedAt\)/);
+  assert.match(view, /timestampValue\(session\.liveStartedAt\) > timestampValue\(latest\)/);
   assert.doesNotMatch(view, />\s*排序\s*<select/);
   assert.match(view, /观看成交率/);
   assert.match(view, /点击率/);
@@ -112,6 +117,7 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(dataTable, /expandedRowKeys/);
   assert.match(dataTable, /onExpandedRowKeysChange/);
   assert.match(dataTable, /truncate === false/);
+  assert.match(dataTable, /sortValue/);
 });
 
 test("同行对比后端不再暴露旧版采集任务入口", () => {

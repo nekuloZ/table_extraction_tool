@@ -25,11 +25,16 @@ function toSortableValue(value) {
   return { type: "text", value: String(value).toLowerCase() };
 }
 
-function sortRows(rows, sortKey, sortDirection) {
+function sortRows(rows, columns, sortKey, sortDirection) {
   if (!sortKey) return rows;
+  const sortColumn = columns.find((col) => col.key === sortKey);
+  const getSortValue =
+    typeof sortColumn?.sortValue === "function"
+      ? (row) => sortColumn.sortValue(row)
+      : (row) => row[sortKey];
   return [...rows].sort((a, b) => {
-    const av = toSortableValue(a[sortKey]);
-    const bv = toSortableValue(b[sortKey]);
+    const av = toSortableValue(getSortValue(a));
+    const bv = toSortableValue(getSortValue(b));
     if (av.type === "empty" && bv.type === "empty") return 0;
     if (av.type === "empty") return 1;
     if (bv.type === "empty") return -1;
@@ -247,8 +252,8 @@ export default function DataTable({
   }, [storageKey, columnState]);
 
   const sortedRows = useMemo(
-    () => sortRows(rows, sortKey, sortDirection),
-    [rows, sortKey, sortDirection]
+    () => sortRows(rows, columns, sortKey, sortDirection),
+    [rows, columns, sortKey, sortDirection]
   );
   const renderRows = useMemo(() => {
     if (!getSubRows) {

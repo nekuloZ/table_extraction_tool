@@ -170,6 +170,7 @@ function timestampValue(value) {
 }
 
 function sceneGroupSortValue(group, sortKey) {
+  if (sortKey === "profileLabel") return timestampValue(group.latestLiveStartedAt);
   if (sortKey === "conversionRate") return numberValue(group.conversionRate) || 0;
   if (sortKey === "clickRate") return numberValue(group.clickRate) || 0;
   if (sortKey === "totalExposedViewers") return numberValue(group.totalExposedViewers) || 0;
@@ -181,6 +182,7 @@ function sceneGroupSortValue(group, sortKey) {
 }
 
 function sceneSessionSortValue(session, sortKey) {
+  if (sortKey === "profileLabel") return timestampValue(session.liveStartedAt);
   if (sortKey === "conversionRate") {
     const viewers = numberValue(session.viewers);
     const transactions = numberValue(session.transactionUsers);
@@ -443,6 +445,7 @@ export function CompetitorsView() {
     direction: "desc",
   });
   const sceneSortKey = sceneSort.key;
+  const sceneSortDirection = sceneSort.direction;
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
@@ -488,13 +491,19 @@ export function CompetitorsView() {
         const issueSessions = group.sessions.filter(
           (session) => sessionIssueLabels(session).length > 0
         );
-        const latestSession = group.sessions.find((session) => session.liveStartedAt);
-        const latestLiveStartedAt = latestSession?.liveStartedAt || null;
-        const sortedSessions = [...group.sessions].sort(
-          (a, b) =>
-            sceneSessionSortValue(b, sceneSortKey) -
-            sceneSessionSortValue(a, sceneSortKey)
-        );
+        const latestLiveStartedAt =
+          group.sessions.reduce((latest, session) => {
+            if (!session.liveStartedAt) return latest;
+            return timestampValue(session.liveStartedAt) > timestampValue(latest)
+              ? session.liveStartedAt
+              : latest;
+          }, null) || null;
+        const sortedSessions = [...group.sessions].sort((a, b) => {
+          const diff =
+            sceneSessionSortValue(a, sceneSortKey) -
+            sceneSessionSortValue(b, sceneSortKey);
+          return sceneSortDirection === "asc" ? diff : -diff;
+        });
         const sortValue = sceneGroupSortValue(
           {
             totalTransactions,
@@ -527,11 +536,11 @@ export function CompetitorsView() {
         };
       })
       .sort((a, b) => {
-        const sortDiff = (b.sortValue || 0) - (a.sortValue || 0);
-        if (sortDiff) return sortDiff;
+        const sortDiff = (a.sortValue || 0) - (b.sortValue || 0);
+        if (sortDiff) return sceneSortDirection === "asc" ? sortDiff : -sortDiff;
         return (b.totalViewers || 0) - (a.totalViewers || 0);
       });
-  }, [sessions, sceneSortKey]);
+  }, [sessions, sceneSortDirection, sceneSortKey]);
 
   const dirtyProfileCount = competitorGroups.filter((group) => group.dirtyName).length;
   const issueSessionCount = competitorGroups.reduce(
@@ -602,8 +611,9 @@ export function CompetitorsView() {
         fixed: true,
         hideable: false,
         mono: false,
-        sortable: false,
         truncate: false,
+        title: "按最近开播时间 / 单场开播时间排序",
+        sortValue: (row) => timestampValue(row.latestLiveStartedAt),
         width: 300,
         format: (_value, row) => <CompetitorSceneCell row={row} />,
       },
