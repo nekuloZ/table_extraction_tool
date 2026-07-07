@@ -22,6 +22,7 @@ const EXTENSION_BRIDGE_SOURCE = "page-capture-extension";
 const SCENE_SORT_OPTIONS = [
   { value: "transactions", label: "成交人数" },
   { value: "conversion", label: "观看成交率" },
+  { value: "clickRate", label: "点击率" },
   { value: "exposure", label: "曝光人数" },
   { value: "viewers", label: "观看人数" },
   { value: "peak", label: "峰值在线" },
@@ -116,14 +117,6 @@ function formatShortDateTime(value) {
   });
 }
 
-function formatProductsSummary(value) {
-  const text = String(value || "").trim();
-  if (!text) return "-";
-  const moreProducts = text.match(/^\+(\d+)$/);
-  if (moreProducts) return moreProducts[1];
-  return text;
-}
-
 const INVALID_COMPETITOR_NAMES = new Set([
   "达人主页",
   "达人昵称",
@@ -189,6 +182,7 @@ function timestampValue(value) {
 
 function sceneGroupSortValue(group, sortKey) {
   if (sortKey === "conversion") return numberValue(group.conversionRate) || 0;
+  if (sortKey === "clickRate") return numberValue(group.clickRate) || 0;
   if (sortKey === "exposure") return numberValue(group.totalExposedViewers) || 0;
   if (sortKey === "viewers") return numberValue(group.totalViewers) || 0;
   if (sortKey === "peak") return numberValue(group.maxViewerPeak) || 0;
@@ -202,6 +196,11 @@ function sceneSessionSortValue(session, sortKey) {
     const viewers = numberValue(session.viewers);
     const transactions = numberValue(session.transactionUsers);
     return viewers && transactions !== null ? transactions / viewers : 0;
+  }
+  if (sortKey === "clickRate") {
+    const exposure = numberValue(session.exposedViewers);
+    const viewers = numberValue(session.viewers);
+    return exposure && viewers !== null ? viewers / exposure : 0;
   }
   if (sortKey === "exposure") return numberValue(session.exposedViewers) || 0;
   if (sortKey === "viewers") return numberValue(session.viewers) || 0;
@@ -232,6 +231,35 @@ function metricClass(isIssue) {
   return isIssue ? "font-semibold text-red-600" : "";
 }
 
+function ProfileAvatar({ src, name, size = "sm" }) {
+  const [failed, setFailed] = useState(false);
+  const sizeClass =
+    size === "md"
+      ? "h-10 w-10 text-sm"
+      : size === "lg"
+        ? "h-11 w-11 text-base"
+        : "h-8 w-8 text-xs";
+  const initial = String(name || "?").trim().slice(0, 1) || "?";
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${sizeClass} shrink-0 rounded-full object-cover ring-1 ring-ed-border`}
+      />
+    );
+  }
+  return (
+    <div
+      className={`${sizeClass} flex shrink-0 items-center justify-center rounded-full bg-ed-surface-soft font-semibold text-ed-muted ring-1 ring-ed-border`}
+    >
+      {initial}
+    </div>
+  );
+}
+
 function MetricValue({ value, issue = false, suffix = "" }) {
   if (issue) {
     return <span className="font-semibold text-red-600">缺</span>;
@@ -239,24 +267,13 @@ function MetricValue({ value, issue = false, suffix = "" }) {
   return <span className={metricClass(false)}>{value}{suffix}</span>;
 }
 
-function CompactMetricPair({
-  primary,
-  primaryIssue = false,
-  secondary,
-  secondaryIssue = false,
-  title,
-}) {
+function MetricCell({ value, issue = false, title = "" }) {
   return (
     <div
-      className="space-y-0.5 whitespace-nowrap text-right leading-tight tabular-nums"
+      className="whitespace-nowrap text-right font-semibold leading-tight tabular-nums text-ed-ink"
       title={title}
     >
-      <div className="font-semibold text-ed-ink">
-        <MetricValue issue={primaryIssue} value={primary} />
-      </div>
-      <div className="text-xs text-ed-ink-soft">
-        <MetricValue issue={secondaryIssue} value={secondary} />
-      </div>
+      <MetricValue issue={issue} value={value} />
     </div>
   );
 }
@@ -345,6 +362,10 @@ export function CompetitorsView() {
           totalViewers && totalTransactions !== null
             ? totalTransactions / totalViewers
             : null;
+        const clickRate =
+          totalExposedViewers && totalViewers !== null
+            ? totalViewers / totalExposedViewers
+            : null;
         const maxViewerPeak = maxMetric(group.sessions, "viewerPeak");
         const averageOnlineUsers = averageMetric(group.sessions, "averageOnlineUsers");
         const issueSessions = group.sessions.filter(
@@ -363,6 +384,7 @@ export function CompetitorsView() {
             totalViewers,
             totalExposedViewers,
             conversionRate,
+            clickRate,
             maxViewerPeak,
             averageOnlineUsers,
             latestLiveStartedAt,
@@ -377,6 +399,7 @@ export function CompetitorsView() {
           totalViewers,
           totalTransactions,
           conversionRate,
+          clickRate,
           maxViewerPeak,
           averageOnlineUsers,
           latestLiveStartedAt,
@@ -1102,17 +1125,7 @@ export function CompetitorsView() {
                       <tr key={profile.uid} className="bg-white">
                         <td className="px-3 py-2 align-middle">
                           <div className="flex min-w-0 items-center gap-2">
-                            {profile.avatar ? (
-                              <img
-                                src={profile.avatar}
-                                alt=""
-                                className="h-8 w-8 shrink-0 rounded-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ed-surface-soft text-xs font-semibold text-ed-muted">
-                                {profileName.slice(0, 1)}
-                              </div>
-                            )}
+                            <ProfileAvatar src={profile.avatar} name={profileName} />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate font-semibold text-ed-ink" title={profileName}>
@@ -1207,17 +1220,7 @@ export function CompetitorsView() {
                     className="rounded-lg border border-ed-border bg-white p-3"
                   >
                     <div className="flex items-start gap-3">
-                      {profile.avatar ? (
-                        <img
-                          src={profile.avatar}
-                          alt=""
-                          className="h-10 w-10 rounded-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ed-surface-soft text-sm font-semibold text-ed-muted">
-                          {profileName.slice(0, 1)}
-                        </div>
-                      )}
+                      <ProfileAvatar src={profile.avatar} name={profileName} size="md" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <h3 className="min-w-0 flex-1 truncate font-semibold text-ed-ink">
@@ -1377,28 +1380,43 @@ export function CompetitorsView() {
           </div>
           {competitorGroups.length ? (
             <div className="overflow-x-auto rounded-lg border border-ed-border">
-              <table className="w-full min-w-[920px] table-fixed text-left text-sm">
+              <table className="w-full min-w-[1180px] table-fixed text-left text-sm">
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr className="border-b border-ed-border">
-                    <th className="w-[250px] px-3 py-2 font-semibold">
+                    <th className="sticky left-0 z-10 w-[270px] bg-ed-surface-soft px-3 py-2 font-semibold">
                       达人 / 单场
                     </th>
                     <th className="w-[100px] border-l border-ed-border px-3 py-2 text-right font-semibold">
                       场次 / 时长
                     </th>
-                    <th className="w-[150px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      曝光 / 观看
+                    <th className="w-[120px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      曝光人数
                     </th>
-                    <th className="w-[130px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      成交 / 转化
+                    <th className="w-[120px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      观看人数
                     </th>
-                    <th className="w-[130px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      峰值 / 均值
+                    <th
+                      className="w-[105px] border-l border-ed-border px-3 py-2 text-right font-semibold"
+                      title="点击率：观看人数 / 曝光人数"
+                    >
+                      点击率
                     </th>
-                    <th className="w-[80px] border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      商品数
+                    <th className="w-[110px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      成交人数
                     </th>
-                    <th className="w-[80px] border-l border-ed-border px-3 py-2 font-semibold">
+                    <th
+                      className="w-[120px] border-l border-ed-border px-3 py-2 text-right font-semibold"
+                      title="观看成交率：成交人数 / 观看人数"
+                    >
+                      观看成交率
+                    </th>
+                    <th className="w-[105px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      峰值在线
+                    </th>
+                    <th className="w-[105px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      平均在线
+                    </th>
+                    <th className="w-[110px] border-l border-ed-border px-3 py-2 font-semibold">
                       状态
                     </th>
                   </tr>
@@ -1412,7 +1430,11 @@ export function CompetitorsView() {
                         <tr
                           className={groupIssue ? "bg-amber-50/50" : "bg-white"}
                         >
-                          <td className="px-3 py-2 align-middle">
+                          <td
+                            className={`sticky left-0 z-[1] px-3 py-2 align-middle ${
+                              groupIssue ? "bg-amber-50" : "bg-white"
+                            }`}
+                          >
                             <div className="flex items-start gap-2">
                               <button
                                 type="button"
@@ -1426,17 +1448,10 @@ export function CompetitorsView() {
                                   <ChevronRight className="h-4 w-4" />
                                 )}
                               </button>
-                              {group.profileAvatar ? (
-                                <img
-                                  src={group.profileAvatar}
-                                  alt=""
-                                  className="h-8 w-8 rounded-full object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ed-surface-soft text-xs font-semibold text-ed-muted">
-                                  {group.displayName.slice(0, 1)}
-                                </div>
-                              )}
+                              <ProfileAvatar
+                                src={group.profileAvatar}
+                                name={group.displayName}
+                              />
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-semibold text-ed-ink">
@@ -1480,28 +1495,46 @@ export function CompetitorsView() {
                             </div>
                           </td>
                           <td className="border-l border-ed-border px-3 py-2 align-middle">
-                            <CompactMetricPair
-                              primary={formatNumber(group.totalExposedViewers)}
-                              secondary={formatNumber(group.totalViewers)}
-                              title="曝光人数 / 观看人数"
+                            <MetricCell
+                              value={formatNumber(group.totalExposedViewers)}
+                              title="曝光人数"
                             />
                           </td>
                           <td className="border-l border-ed-border px-3 py-2 align-middle">
-                            <CompactMetricPair
-                              primary={formatNumber(group.totalTransactions)}
-                              secondary={formatPercent(group.conversionRate)}
-                              title="成交人数 / 观看成交率"
+                            <MetricCell
+                              value={formatNumber(group.totalViewers)}
+                              title="观看人数"
                             />
                           </td>
                           <td className="border-l border-ed-border px-3 py-2 align-middle">
-                            <CompactMetricPair
-                              primary={formatNumber(group.maxViewerPeak)}
-                              secondary={formatNumber(group.averageOnlineUsers)}
-                              title="峰值在线 / 平均在线"
+                            <MetricCell
+                              value={formatPercent(group.clickRate)}
+                              title="点击率：观看人数 / 曝光人数"
                             />
                           </td>
-                          <td className="border-l border-ed-border px-3 py-2 text-right align-middle text-xs text-ed-muted">
-                            汇总
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <MetricCell
+                              value={formatNumber(group.totalTransactions)}
+                              title="成交人数"
+                            />
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <MetricCell
+                              value={formatPercent(group.conversionRate)}
+                              title="观看成交率：成交人数 / 观看人数"
+                            />
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <MetricCell
+                              value={formatNumber(group.maxViewerPeak)}
+                              title="峰值在线"
+                            />
+                          </td>
+                          <td className="border-l border-ed-border px-3 py-2 align-middle">
+                            <MetricCell
+                              value={formatNumber(group.averageOnlineUsers)}
+                              title="平均在线"
+                            />
                           </td>
                           <td className="border-l border-ed-border px-3 py-2 align-middle">
                             {groupIssue ? (
@@ -1540,12 +1573,14 @@ export function CompetitorsView() {
                                 sessionViewers && sessionTransactions !== null
                                   ? sessionTransactions / sessionViewers
                                   : null;
-                              const productsSummary = formatProductsSummary(
-                                session.productsText
-                              );
+                              const sessionExposure = numberValue(session.exposedViewers);
+                              const clickRate =
+                                sessionExposure && sessionViewers !== null
+                                  ? sessionViewers / sessionExposure
+                                  : null;
                               return (
                                 <tr key={session.id} className="bg-ed-surface/60">
-                                  <td className="px-3 py-1.5 pl-11 align-middle">
+                                  <td className="sticky left-0 z-[1] bg-ed-surface px-3 py-1.5 pl-11 align-middle">
                                     <div className="flex items-center gap-2">
                                       {issues.length ? (
                                         <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
@@ -1577,36 +1612,59 @@ export function CompetitorsView() {
                                     />
                                   </td>
                                   <td className="border-l border-ed-border px-3 py-1.5 align-middle">
-                                    <CompactMetricPair
-                                      primary={formatNumber(session.exposedViewers)}
-                                      primaryIssue={issueSet.has("exposedViewers")}
-                                      secondary={formatNumber(session.viewers)}
-                                      secondaryIssue={issueSet.has("viewers")}
-                                      title="曝光人数 / 观看人数"
+                                    <MetricCell
+                                      value={formatNumber(session.exposedViewers)}
+                                      issue={issueSet.has("exposedViewers")}
+                                      title="曝光人数"
                                     />
                                   </td>
                                   <td className="border-l border-ed-border px-3 py-1.5 align-middle">
-                                    <CompactMetricPair
-                                      primary={formatNumber(session.transactionUsers)}
-                                      primaryIssue={issueSet.has("transactionUsers")}
-                                      secondary={formatPercent(conversionRate)}
-                                      title="成交人数 / 观看成交率"
+                                    <MetricCell
+                                      value={formatNumber(session.viewers)}
+                                      issue={issueSet.has("viewers")}
+                                      title="观看人数"
                                     />
                                   </td>
                                   <td className="border-l border-ed-border px-3 py-1.5 align-middle">
-                                    <CompactMetricPair
-                                      primary={formatNumber(session.viewerPeak)}
-                                      primaryIssue={issueSet.has("viewerPeak")}
-                                      secondary={formatNumber(session.averageOnlineUsers)}
-                                      secondaryIssue={issueSet.has("averageOnlineUsers")}
-                                      title="峰值在线 / 平均在线"
+                                    <MetricCell
+                                      value={formatPercent(clickRate)}
+                                      issue={
+                                        issueSet.has("exposedViewers") ||
+                                        issueSet.has("viewers")
+                                      }
+                                      title="点击率：观看人数 / 曝光人数"
                                     />
                                   </td>
-                                  <td
-                                    className="truncate border-l border-ed-border px-3 py-1.5 text-right align-middle text-xs text-ed-ink-soft"
-                                    title={session.productsText || ""}
-                                  >
-                                    {productsSummary}
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <MetricCell
+                                      value={formatNumber(session.transactionUsers)}
+                                      issue={issueSet.has("transactionUsers")}
+                                      title="成交人数"
+                                    />
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <MetricCell
+                                      value={formatPercent(conversionRate)}
+                                      issue={
+                                        issueSet.has("transactionUsers") ||
+                                        issueSet.has("viewers")
+                                      }
+                                      title="观看成交率：成交人数 / 观看人数"
+                                    />
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <MetricCell
+                                      value={formatNumber(session.viewerPeak)}
+                                      issue={issueSet.has("viewerPeak")}
+                                      title="峰值在线"
+                                    />
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-1.5 align-middle">
+                                    <MetricCell
+                                      value={formatNumber(session.averageOnlineUsers)}
+                                      issue={issueSet.has("averageOnlineUsers")}
+                                      title="平均在线"
+                                    />
                                   </td>
                                   <td className="border-l border-ed-border px-3 py-1.5 align-middle">
                                     {issues.length ? (

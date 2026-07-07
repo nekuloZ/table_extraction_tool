@@ -406,6 +406,19 @@ function buyinProfileUrl(uid) {
   )}&enter_from=1&scene=1&author_type=1`;
 }
 
+function imageUrlFromElement(element) {
+  if (!element) return "";
+  return (
+    element.currentSrc ||
+    element.src ||
+    element.getAttribute("src") ||
+    element.getAttribute("data-src") ||
+    element.getAttribute("data-original") ||
+    element.getAttribute("data-lazy-src") ||
+    ""
+  );
+}
+
 function collectBuyinDarenList(limit = 20) {
   const rows = Array.from(document.querySelectorAll("tr.auxo-table-row, tr")).filter(
     (row) => row.getAttribute("data-row-key")
@@ -424,7 +437,7 @@ function collectBuyinDarenList(limit = 20) {
       uid,
       name: normalizeInlineText(nameElement?.textContent),
       summary: cells[1] || "",
-      avatar: avatarElement?.src || "",
+      avatar: imageUrlFromElement(avatarElement),
       profileUrl: uid ? buyinProfileUrl(uid) : "",
     };
   });
@@ -688,7 +701,7 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
     summary: normalizeInlineText(sourceProfile.summary),
     avatar:
       sourceProfile.avatar ||
-      document.querySelector('img[alt="达人头像"], img')?.src ||
+      imageUrlFromElement(document.querySelector('img[alt="达人头像"], img')) ||
       "",
   };
   const overview = collectBuyinOverview();
