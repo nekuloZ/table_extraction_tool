@@ -107,6 +107,14 @@ function formatShortDateTime(value) {
   });
 }
 
+function formatProductsSummary(value) {
+  const text = String(value || "").trim();
+  if (!text) return "-";
+  const moreProducts = text.match(/^\+(\d+)$/);
+  if (moreProducts) return `${moreProducts[1]} 个商品`;
+  return text;
+}
+
 const INVALID_COMPETITOR_NAMES = new Set([
   "达人主页",
   "达人昵称",
@@ -190,6 +198,34 @@ function MetricValue({ value, issue = false, suffix = "" }) {
     return <span className="font-semibold text-red-600">缺</span>;
   }
   return <span className={metricClass(false)}>{value}{suffix}</span>;
+}
+
+function MetricStack({
+  primaryLabel,
+  primary,
+  primaryIssue = false,
+  secondaryLabel,
+  secondary,
+  secondaryIssue = false,
+  align = "right",
+}) {
+  const alignment = align === "left" ? "items-start text-left" : "items-end text-right";
+  return (
+    <div className={`flex flex-col gap-1 ${alignment}`}>
+      <div>
+        <div className="text-[11px] text-ed-muted">{primaryLabel}</div>
+        <div className="font-semibold text-ed-ink">
+          <MetricValue issue={primaryIssue} value={primary} />
+        </div>
+      </div>
+      <div>
+        <div className="text-[11px] text-ed-muted">{secondaryLabel}</div>
+        <div className="text-ed-ink-soft">
+          <MetricValue issue={secondaryIssue} value={secondary} />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function pluginToneClass(status) {
@@ -1128,28 +1164,29 @@ export function CompetitorsView() {
           </div>
           {competitorGroups.length ? (
             <div className="overflow-x-auto rounded-lg border border-ed-border">
-              <table className="min-w-[1080px] text-left text-sm">
+              <table className="min-w-[980px] text-left text-sm">
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr className="border-b border-ed-border">
-                    <th className="w-[240px] px-3 py-2 font-semibold">
-                      达人 / 证据
+                    <th className="w-[280px] px-3 py-2 font-semibold">
+                      达人 / 开播
                     </th>
-                    <th className="border-l border-ed-border px-3 py-2 font-semibold">直播</th>
-                    <th className="px-3 py-2 text-right font-semibold">时长</th>
-                    <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      曝光
+                    <th className="w-[120px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      场次 / 时长
                     </th>
-                    <th className="px-3 py-2 text-right font-semibold">观看</th>
-                    <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      成交
+                    <th className="w-[160px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      流量规模
                     </th>
-                    <th className="px-3 py-2 text-right font-semibold">成交率</th>
-                    <th className="border-l border-ed-border px-3 py-2 text-right font-semibold">
-                      峰值
+                    <th className="w-[150px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      成交效率
                     </th>
-                    <th className="px-3 py-2 text-right font-semibold">平均在线</th>
-                    <th className="border-l border-ed-border px-3 py-2 font-semibold">
-                      商品 / 备注
+                    <th className="w-[150px] border-l border-ed-border px-3 py-2 text-right font-semibold">
+                      在线承接
+                    </th>
+                    <th className="w-[170px] border-l border-ed-border px-3 py-2 font-semibold">
+                      商品
+                    </th>
+                    <th className="w-[120px] border-l border-ed-border px-3 py-2 font-semibold">
+                      数据状态
                     </th>
                   </tr>
                 </thead>
@@ -1162,7 +1199,7 @@ export function CompetitorsView() {
                         <tr
                           className={groupIssue ? "bg-amber-50/50" : "bg-white"}
                         >
-                          <td className="px-3 py-2.5 align-top">
+                          <td className="px-3 py-3 align-top">
                             <div className="flex items-start gap-2">
                               <button
                                 type="button"
@@ -1220,37 +1257,61 @@ export function CompetitorsView() {
                               </div>
                             </div>
                           </td>
-                          <td className="border-l border-ed-border px-3 py-2.5 align-top">
+                          <td className="border-l border-ed-border px-3 py-3 text-right align-top">
                             <div className="font-semibold text-ed-ink">
                               {group.sessionCount} 场
                             </div>
                             <div className="mt-1 text-xs text-ed-muted">
-                              最近 {formatShortDateTime(group.latestLiveStartedAt)}
+                              {formatDuration(group.totalDurationSeconds)}
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-right align-top">
-                            {formatDuration(group.totalDurationSeconds)}
+                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                            <MetricStack
+                              primaryLabel="曝光"
+                              primary={formatNumber(group.totalExposedViewers)}
+                              secondaryLabel="观看"
+                              secondary={formatNumber(group.totalViewers)}
+                            />
                           </td>
-                          <td className="border-l border-ed-border px-3 py-2.5 text-right align-top">
-                            {formatNumber(group.totalExposedViewers)}
+                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                            <MetricStack
+                              primaryLabel="成交人数"
+                              primary={formatNumber(group.totalTransactions)}
+                              secondaryLabel="观看成交率"
+                              secondary={formatPercent(group.conversionRate)}
+                            />
                           </td>
-                          <td className="px-3 py-2.5 text-right align-top">
-                            {formatNumber(group.totalViewers)}
+                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                            <MetricStack
+                              primaryLabel="峰值在线"
+                              primary={formatNumber(group.maxViewerPeak)}
+                              secondaryLabel="平均在线"
+                              secondary={formatNumber(group.averageOnlineUsers)}
+                            />
                           </td>
-                          <td className="border-l border-ed-border px-3 py-2.5 text-right align-top font-semibold text-ed-ink">
-                            {formatNumber(group.totalTransactions)}
+                          <td className="border-l border-ed-border px-3 py-3 align-top text-xs text-ed-muted">
+                            <div className="font-medium text-ed-ink-soft">场景分析汇总</div>
+                            <div className="mt-1">最近 {formatShortDateTime(group.latestLiveStartedAt)}</div>
                           </td>
-                          <td className="px-3 py-2.5 text-right align-top">
-                            {formatPercent(group.conversionRate)}
-                          </td>
-                          <td className="border-l border-ed-border px-3 py-2.5 text-right align-top">
-                            {formatNumber(group.maxViewerPeak)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right align-top">
-                            {formatNumber(group.averageOnlineUsers)}
-                          </td>
-                          <td className="border-l border-ed-border px-3 py-2.5 text-xs text-ed-muted">
-                            汇总行
+                          <td className="border-l border-ed-border px-3 py-3 align-top">
+                            {groupIssue ? (
+                              <div className="space-y-1">
+                                {group.dirtyName ? (
+                                  <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                                    名称待修
+                                  </span>
+                                ) : null}
+                                {group.issueSessionCount ? (
+                                  <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
+                                    {group.issueSessionCount} 场缺字段
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                                全部完整
+                              </span>
+                            )}
                           </td>
                         </tr>
                         {expanded
@@ -1269,6 +1330,9 @@ export function CompetitorsView() {
                                 sessionViewers && sessionTransactions !== null
                                   ? sessionTransactions / sessionViewers
                                   : null;
+                              const productsSummary = formatProductsSummary(
+                                session.productsText
+                              );
                               return (
                                 <tr key={session.id} className="bg-ed-surface/60">
                                   <td className="px-3 py-2 pl-11 align-top">
@@ -1279,8 +1343,10 @@ export function CompetitorsView() {
                                         <span className="h-4 w-4 shrink-0" />
                                       )}
                                       <div className="min-w-0">
-                                        <div className="text-xs font-semibold text-ed-ink">
-                                          单场证据
+                                        <div className="font-semibold text-ed-ink">
+                                          {issueSet.has("liveStartedAt")
+                                            ? "缺开播时间"
+                                            : formatDateTime(session.liveStartedAt)}
                                         </div>
                                         {issues.length ? (
                                           <div className="mt-0.5 truncate text-xs text-red-600" title={issues.join("、")}>
@@ -1288,63 +1354,66 @@ export function CompetitorsView() {
                                           </div>
                                         ) : (
                                           <div className="mt-0.5 text-xs text-ed-muted">
-                                            数据完整
+                                            单场证据 · 数据完整
                                           </div>
                                         )}
                                       </div>
                                     </div>
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 align-top">
-                                    <span className={metricClass(issueSet.has("liveStartedAt"))}>
-                                      {issueSet.has("liveStartedAt")
-                                        ? "缺"
-                                        : formatDateTime(session.liveStartedAt)}
-                                    </span>
-                                  </td>
-                                  <td className="px-3 py-2 text-right align-top">
+                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
                                     <MetricValue
                                       issue={issueSet.has("durationSeconds")}
                                       value={formatDuration(session.durationSeconds)}
                                     />
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
-                                    <MetricValue
-                                      issue={issueSet.has("exposedViewers")}
-                                      value={formatNumber(session.exposedViewers)}
+                                  <td className="border-l border-ed-border px-3 py-2 align-top">
+                                    <MetricStack
+                                      primaryLabel="曝光"
+                                      primary={formatNumber(session.exposedViewers)}
+                                      primaryIssue={issueSet.has("exposedViewers")}
+                                      secondaryLabel="观看"
+                                      secondary={formatNumber(session.viewers)}
+                                      secondaryIssue={issueSet.has("viewers")}
                                     />
                                   </td>
-                                  <td className="px-3 py-2 text-right align-top">
-                                    <MetricValue
-                                      issue={issueSet.has("viewers")}
-                                      value={formatNumber(session.viewers)}
+                                  <td className="border-l border-ed-border px-3 py-2 align-top">
+                                    <MetricStack
+                                      primaryLabel="成交人数"
+                                      primary={formatNumber(session.transactionUsers)}
+                                      primaryIssue={issueSet.has("transactionUsers")}
+                                      secondaryLabel="观看成交率"
+                                      secondary={formatPercent(conversionRate)}
                                     />
                                   </td>
-                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
-                                    <MetricValue
-                                      issue={issueSet.has("transactionUsers")}
-                                      value={formatNumber(session.transactionUsers)}
-                                    />
-                                  </td>
-                                  <td className="px-3 py-2 text-right align-top">
-                                    {formatPercent(conversionRate)}
-                                  </td>
-                                  <td className="border-l border-ed-border px-3 py-2 text-right align-top">
-                                    <MetricValue
-                                      issue={issueSet.has("viewerPeak")}
-                                      value={formatNumber(session.viewerPeak)}
-                                    />
-                                  </td>
-                                  <td className="px-3 py-2 text-right align-top">
-                                    <MetricValue
-                                      issue={issueSet.has("averageOnlineUsers")}
-                                      value={formatNumber(session.averageOnlineUsers)}
+                                  <td className="border-l border-ed-border px-3 py-2 align-top">
+                                    <MetricStack
+                                      primaryLabel="峰值在线"
+                                      primary={formatNumber(session.viewerPeak)}
+                                      primaryIssue={issueSet.has("viewerPeak")}
+                                      secondaryLabel="平均在线"
+                                      secondary={formatNumber(session.averageOnlineUsers)}
+                                      secondaryIssue={issueSet.has("averageOnlineUsers")}
                                     />
                                   </td>
                                   <td
-                                    className="max-w-[220px] truncate border-l border-ed-border px-3 py-2 align-top text-xs text-ed-muted"
+                                    className="max-w-[170px] truncate border-l border-ed-border px-3 py-2 align-top text-xs text-ed-ink-soft"
                                     title={session.productsText || ""}
                                   >
-                                    {session.productsText || "-"}
+                                    {productsSummary}
+                                  </td>
+                                  <td className="border-l border-ed-border px-3 py-2 align-top">
+                                    {issues.length ? (
+                                      <span
+                                        className="inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+                                        title={issues.join("、")}
+                                      >
+                                        缺 {issues.length} 项
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                                        完整
+                                      </span>
+                                    )}
                                   </td>
                                 </tr>
                               );
