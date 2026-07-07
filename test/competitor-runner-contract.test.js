@@ -39,10 +39,10 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /profileViewMode/);
   assert.match(view, /列表适合批量处理/);
   assert.match(view, /卡片适合查看头像和摘要/);
-  assert.match(view, /SCENE_SORT_OPTIONS/);
   assert.match(view, /sceneSortKey/);
   assert.match(view, /sceneGroupSortValue/);
   assert.match(view, /sceneSessionSortValue/);
+  assert.doesNotMatch(view, />\s*排序\s*<select/);
   assert.match(view, /观看成交率/);
   assert.match(view, /点击率/);
   assert.match(view, /观看人数 \/ 曝光人数/);

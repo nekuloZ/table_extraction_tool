@@ -18,16 +18,6 @@ import {
 
 const DASHBOARD_BRIDGE_SOURCE = "table-extraction-dashboard";
 const EXTENSION_BRIDGE_SOURCE = "page-capture-extension";
-const SCENE_SORT_OPTIONS = [
-  { value: "totalTransactions", label: "成交人数" },
-  { value: "conversionRate", label: "观看成交率" },
-  { value: "clickRate", label: "点击率" },
-  { value: "totalExposedViewers", label: "曝光人数" },
-  { value: "totalViewers", label: "观看人数" },
-  { value: "maxViewerPeak", label: "峰值在线" },
-  { value: "averageOnlineUsers", label: "平均在线" },
-  { value: "latestLiveStartedAt", label: "最近开播" },
-];
 
 function requestCapturePlugin(type, payload = {}, timeoutMs = 120000) {
   if (typeof window === "undefined") {
@@ -300,11 +290,11 @@ function CompetitorSceneCell({ row }) {
   }
 
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
+    <span className="flex min-w-0 items-start gap-2">
       <ProfileAvatar src={row.profileAvatar} name={row.displayName} />
-      <span className="inline-flex min-w-0 flex-col items-start leading-tight">
-        <span className="inline-flex max-w-full items-center gap-1.5">
-          <span className="truncate font-semibold text-ed-ink">
+      <span className="flex min-w-0 flex-1 flex-col items-start leading-tight">
+        <span className="flex max-w-full items-center gap-1.5">
+          <span className="min-w-0 truncate font-semibold text-ed-ink">
             {row.displayName}
           </span>
           {row.dirtyName ? (
@@ -318,11 +308,11 @@ function CompetitorSceneCell({ row }) {
             </span>
           ) : null}
         </span>
-        <span className="mt-0.5 inline-flex max-w-full items-center gap-2 text-xs text-ed-muted">
-          <span className="truncate">关键词：{row.sourceKeyword || "未记录"}</span>
-          <span className="shrink-0">
-            最近 {formatShortDateTime(row.latestLiveStartedAt)}
-          </span>
+        <span className="mt-0.5 block max-w-full truncate text-xs text-ed-muted">
+          关键词：{row.sourceKeyword || "未记录"}
+        </span>
+        <span className="mt-1 flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ed-muted">
+          <span>最近 {formatShortDateTime(row.latestLiveStartedAt)}</span>
           {row.profileUrl ? (
             <a
               href={row.profileUrl}
@@ -1031,13 +1021,6 @@ export function CompetitorsView() {
     );
   }
 
-  function handleSceneSortSelect(event) {
-    setSceneSort({
-      key: event.target.value,
-      direction: "desc",
-    });
-  }
-
   function expandAllProfiles() {
     setExpandedProfileKeys(new Set(competitorGroups.map((group) => group.key)));
   }
@@ -1604,20 +1587,6 @@ export function CompetitorsView() {
             </div>
             {competitorGroups.length ? (
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-xs font-semibold text-ed-muted">
-                  排序
-                  <select
-                    value={sceneSortKey}
-                    onChange={handleSceneSortSelect}
-                    className="h-9 rounded-lg border border-ed-border bg-white px-2 text-xs font-semibold text-ed-ink outline-none focus:border-ed-primary"
-                  >
-                    {SCENE_SORT_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <button
                   type="button"
                   onClick={expandAllProfiles}

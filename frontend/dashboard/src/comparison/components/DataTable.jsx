@@ -599,7 +599,10 @@ export default function DataTable({
                     <td
                       key={col.key}
                       className={[
-                        "whitespace-nowrap px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
+                        "px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
+                        col.truncate === false
+                          ? "whitespace-normal align-top"
+                          : "whitespace-nowrap",
                         col.mono === false ? "" : "font-mono",
                         alignmentClass(col),
                         isAnomalyAnchor ? "border-l-2 border-l-red-500" : "",
@@ -611,7 +614,8 @@ export default function DataTable({
                     >
                       <span
                         className={[
-                          "inline-flex min-w-0 items-center gap-1.5",
+                          "inline-flex min-w-0 gap-1.5",
+                          col.truncate === false ? "items-start" : "items-center",
                           alignmentClass(col) === "text-right"
                             ? "justify-end"
                             : alignmentClass(col) === "text-center"
@@ -654,7 +658,11 @@ export default function DataTable({
                           </span>
                         ) : null}
                         <span
-                          className={col.truncate === false ? "min-w-0" : "min-w-0 truncate"}
+                          className={
+                            col.truncate === false
+                              ? "min-w-0 flex-1"
+                              : "min-w-0 truncate"
+                          }
                           title={title}
                         >
                           {formatted}
