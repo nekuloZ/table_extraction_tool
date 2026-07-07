@@ -60,12 +60,12 @@ function hasMetric(row, field, key) {
   return Object.prototype.hasOwnProperty.call(metricMap(row, field), key);
 }
 
-function splitContinuationRawOverrides(sheet, overrides = {}) {
+function splitCumulativeRawOverrides(overrides = {}) {
   const rawOverrides = {};
   const finalOverrides = {};
-  const isContinuation = Boolean(readField(sheet, "predecessor_sheet_id"));
   for (const [key, value] of Object.entries(overrides || {})) {
-    if (isContinuation && CUMULATIVE_METRIC_KEYS.has(key)) {
+    // 千川累计字段的人工修正代表截图上的累计原值，后续接播要用它作为前序扣减基线。
+    if (CUMULATIVE_METRIC_KEYS.has(key)) {
       rawOverrides[key] = value;
     } else {
       finalOverrides[key] = value;
@@ -444,8 +444,7 @@ function createQianchuanDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const { rawOverrides, finalOverrides } = splitContinuationRawOverrides(
-        sheet,
+      const { rawOverrides, finalOverrides } = splitCumulativeRawOverrides(
         input.manualOverrides || {}
       );
       if (Object.keys(rawOverrides).length) {

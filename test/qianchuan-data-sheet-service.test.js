@@ -670,6 +670,74 @@ test("接播累计字段人工修正按截图累计值保存后再扣减", async
   assert.equal(updated.finalMetrics.qianchuanNetRevenue.value, 4615);
 });
 
+test("非接播前序累计字段人工修正写入原始累计并刷新后续扣减", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "刘洋",
+      account_name: "小号",
+      start_minute: 580,
+      end_minute: 660,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: {
+        qianchuanNetRevenue: { value: 0, kind: "currency" },
+      },
+      normalized_metrics: {
+        qianchuanNetRevenue: { value: 0, kind: "currency" },
+      },
+      final_metrics: {},
+      manual_overrides: {},
+    },
+    {
+      id: 2,
+      schedule_entry_id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "珍珠roro",
+      account_name: "小号",
+      start_minute: 660,
+      end_minute: 780,
+      status: "completed",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+      raw_metrics: {
+        qianchuanNetRevenue: { value: 3341, kind: "currency" },
+      },
+      normalized_metrics: {
+        qianchuanNetRevenue: { value: 3341, kind: "currency" },
+      },
+      final_metrics: {
+        qianchuanNetRevenue: { value: 3341, kind: "currency" },
+      },
+      manual_overrides: {},
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  await service.confirm(1, {
+    manualOverrides: {
+      qianchuanNetRevenue: 1051,
+    },
+  });
+
+  const predecessor = repository.rows.find((row) => row.id === 1);
+  const dependent = repository.rows.find((row) => row.id === 2);
+  assert.equal(predecessor.raw_metrics.qianchuanNetRevenue.value, 1051);
+  assert.equal(predecessor.normalized_metrics.qianchuanNetRevenue.value, 1051);
+  assert.equal(predecessor.final_metrics.qianchuanNetRevenue.value, 1051);
+  assert.deepEqual(predecessor.manual_overrides, {});
+  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 2290);
+  assert.equal(dependent.final_metrics.qianchuanNetRevenue.value, 2290);
+});
+
 test("手动设置接播关系后重新计算", async () => {
   const repository = createMemoryRepository([
     {
