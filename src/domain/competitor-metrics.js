@@ -165,16 +165,42 @@ function parseInteger(value) {
 function parseDurationSeconds(value) {
   const text = normalizeText(value);
   if (!text) return null;
-  const hour = Number(text.match(/(\d+(?:\.\d+)?)\s*小时/)?.[1] || 0);
-  const minute = Number(text.match(/(\d+(?:\.\d+)?)\s*分钟/)?.[1] || 0);
-  const second = Number(text.match(/(\d+(?:\.\d+)?)\s*秒/)?.[1] || 0);
+  const hour = Number(
+    text.match(/(\d+(?:\.\d+)?)\s*小时/)?.[1] ||
+      text.match(/(\d+(?:\.\d+)?)\s*h(?![a-z])/i)?.[1] ||
+      0
+  );
+  const minute = Number(
+    text.match(/(\d+(?:\.\d+)?)\s*分钟/)?.[1] ||
+      text.match(/(\d+(?:\.\d+)?)\s*m(?![a-z])/i)?.[1] ||
+      0
+  );
+  const second = Number(
+    text.match(/(\d+(?:\.\d+)?)\s*秒/)?.[1] ||
+      text.match(/(\d+(?:\.\d+)?)\s*s(?![a-z])/i)?.[1] ||
+      0
+  );
   const total = hour * 3600 + minute * 60 + second;
   return total > 0 ? Math.round(total) : null;
 }
 
 function parseLiveInfo(value) {
   const text = normalizeText(value);
-  const dateMatch = text.match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  let dateMatch = text.match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!dateMatch) {
+    const shortDateMatch = text.match(/(\d{1,2})[/-](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (shortDateMatch) {
+      dateMatch = [
+        shortDateMatch[0],
+        String(new Date().getFullYear()),
+        shortDateMatch[1],
+        shortDateMatch[2],
+        shortDateMatch[3],
+        shortDateMatch[4],
+        shortDateMatch[5] || "00",
+      ];
+    }
+  }
   const liveStartedAt = dateMatch
     ? `${dateMatch[1]}-${dateMatch[2].padStart(2, "0")}-${dateMatch[3].padStart(
         2,
@@ -209,6 +235,14 @@ function rowObjectFromTable(headers = [], row = []) {
 }
 
 function stableLiveKey({ profileUid, liveInfo, row, index }) {
+  if (profileUid && liveInfo.liveStartedAt) {
+    const stableBase = [
+      profileUid,
+      liveInfo.liveStartedAt,
+      liveInfo.durationSeconds || "",
+    ].join("|");
+    return crypto.createHash("sha1").update(stableBase).digest("hex").slice(0, 20);
+  }
   const base = [
     liveInfo.liveStartedAt || "",
     liveInfo.text || "",
@@ -249,7 +283,14 @@ function normalizeCompetitorPayload(payload = {}) {
       normalizeAvatar(openedAuthorBase.avatar) ||
       normalizeAvatar(openedAuthorBase.avatar_big) ||
       normalizeAvatar(payload.avatar),
-    summary: normalizeText(opened.summary || payload.summary),
+    summary: normalizeText(
+      opened.followerCount ||
+        opened.fansCount ||
+        opened.summary ||
+        payload.followerCount ||
+        payload.fansCount ||
+        payload.summary
+    ),
     profileUrl,
     sourceKeyword: keyword,
     overview: payload.overview || {},
@@ -257,22 +298,41 @@ function normalizeCompetitorPayload(payload = {}) {
   };
   const sessions = rows.map((row, index) => {
     const rowByHeader = rowObjectFromTable(headers, row);
-    const liveInfo = parseLiveInfo(metricValue(rowByHeader, ["直播信息"]));
+    const liveSource = metricValue(rowByHeader, [
+      "直播信息",
+      "开播时间",
+      "日期/场次",
+      "日期",
+      "开播",
+    ]);
+    const durationSource = metricValue(rowByHeader, ["直播时长", "时长", "直播信息"]);
+    const liveInfo = parseLiveInfo(
+      [liveSource, durationSource].filter(Boolean).join(" ")
+    );
     return {
       profileUid: uid,
       liveKey: stableLiveKey({ profileUid: uid, liveInfo, row, index }),
       liveStartedAt: liveInfo.liveStartedAt,
       durationSeconds: liveInfo.durationSeconds,
       exposedViewers: parseInteger(
-        metricValue(rowByHeader, ["直播间曝光人数", "曝光人数"])
+        metricValue(rowByHeader, ["直播间曝光人数", "曝光人数", "曝光"])
       ),
-      viewers: parseInteger(metricValue(rowByHeader, ["观看人数"])),
-      transactionUsers: parseInteger(metricValue(rowByHeader, ["成交人数"])),
-      viewerPeak: parseInteger(metricValue(rowByHeader, ["人数峰值"])),
+      viewers: parseInteger(metricValue(rowByHeader, ["观看人数", "观看"])),
+      transactionUsers: parseInteger(metricValue(rowByHeader, ["成交人数", "成交"])),
+      viewerPeak: parseInteger(
+        metricValue(rowByHeader, [
+          "峰值在线人数",
+          "峰值在线",
+          "人数峰值",
+          "峰值人数",
+        ])
+      ),
       averageOnlineUsers: parseInteger(
-        metricValue(rowByHeader, ["平均在线人数"])
+        metricValue(rowByHeader, ["平均在线人数", "平均在线"])
       ),
-      productsText: normalizeText(metricValue(rowByHeader, ["带货商品"])),
+      productsText: normalizeText(
+        metricValue(rowByHeader, ["带货商品", "商品/备注", "商品"])
+      ),
       rawRow: { headers, row, rowByHeader },
     };
   });
@@ -308,7 +368,14 @@ function normalizeCompetitorSearchList(payload = {}) {
           normalizeAvatar(item.avatar) ||
           normalizeAvatar(authorBase.avatar) ||
           normalizeAvatar(authorBase.avatar_big),
-        summary: normalizeText(item.summary),
+        summary: normalizeText(
+          item.followerCount ||
+            item.fansCount ||
+            item.summary ||
+            authorBase.follower_count ||
+            authorBase.fans_count ||
+            authorBase.fans_num
+        ),
         profileUrl,
         sourceKeyword: keyword,
         overview: {},

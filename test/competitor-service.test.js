@@ -242,10 +242,16 @@ test("同行字段清洗支持万单位和直播时长", () => {
   assert.equal(parseInteger("23.37万"), 233700);
   assert.equal(parseInteger("6.97万暂无流量结构数据"), 69700);
   assert.equal(parseDurationSeconds("时长：7小时56分钟31秒"), 28591);
+  assert.equal(parseDurationSeconds("13h 1m"), 46860);
   assert.deepEqual(parseLiveInfo("2026/07/04 16:04:18时长：7小时56分钟31秒"), {
     liveStartedAt: "2026-07-04T16:04:18+08:00",
     durationSeconds: 28591,
     text: "2026/07/04 16:04:18时长：7小时56分钟31秒",
+  });
+  assert.deepEqual(parseLiveInfo("07/06 10:28 13h 1m"), {
+    liveStartedAt: `${new Date().getFullYear()}-07-06T10:28:00+08:00`,
+    durationSeconds: 46860,
+    text: "07/06 10:28 13h 1m",
   });
 });
 
@@ -274,6 +280,45 @@ test("同行详情 payload 归一化为达人和场次", () => {
     }).profile.name,
     ""
   );
+});
+
+test("同行详情支持 buyin 场景分析短表头和粉丝数字段", () => {
+  const normalized = normalizeCompetitorPayload({
+    keyword: "gaosu1888",
+    opened: {
+      uid: "uid-short",
+      profileUrl: "https://buyin.example/profile?uid=uid-short",
+      name: "高速水泵工厂店",
+      followerCount: "11.03万",
+    },
+    sceneTable: {
+      headers: [
+        "日期/场次",
+        "时长",
+        "曝光人数",
+        "观看人数",
+        "点击率",
+        "成交人数",
+        "观看成交率",
+        "峰值在线",
+        "平均在线",
+      ],
+      rows: [["07/06 10:28", "13h 1m", "90,500", "18,300", "20.22%", "30", "0.16%", "74", "25"]],
+    },
+  });
+
+  assert.equal(normalized.profile.summary, "11.03万");
+  assert.equal(normalized.sessions.length, 1);
+  assert.equal(
+    normalized.sessions[0].liveStartedAt,
+    `${new Date().getFullYear()}-07-06T10:28:00+08:00`
+  );
+  assert.equal(normalized.sessions[0].durationSeconds, 46860);
+  assert.equal(normalized.sessions[0].exposedViewers, 90500);
+  assert.equal(normalized.sessions[0].viewers, 18300);
+  assert.equal(normalized.sessions[0].transactionUsers, 30);
+  assert.equal(normalized.sessions[0].viewerPeak, 74);
+  assert.equal(normalized.sessions[0].averageOnlineUsers, 25);
 });
 
 test("同行头像优先保留 buyin 接口头像并过滤页面占位图", () => {
@@ -337,7 +382,7 @@ test("同行达人身份优先使用规范化详情页 URL，重复采集不重�
   assert.equal(sessions[0].profileUid, "real-daren-1");
 });
 
-test("同行列表按昵称和粉丝摘要跨关键词去重，避免临时 uid 造成重复入库", async () => {
+test("同行列表按昵称和粉丝数跨抖音号去重，避免临时 uid 造成重复入库", async () => {
   const normalized = normalizeCompetitorSearchList(duplicatedSearchListPayload());
   assert.equal(normalized.profiles.length, 1);
   assert.equal(normalized.summary.profileCount, 1);

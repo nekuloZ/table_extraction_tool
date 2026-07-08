@@ -438,6 +438,7 @@ function serializeProfile(row) {
     name: row.name || "",
     avatar: row.avatar || "",
     summary: row.summary || "",
+    followerCount: row.summary || "",
     profileUrl: row.profile_url || "",
     sourceKeyword: row.source_keyword || "",
     overview: row.overview || {},

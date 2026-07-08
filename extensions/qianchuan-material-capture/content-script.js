@@ -34,6 +34,7 @@ const AUTO_CAPTURE_INTERVAL_MS = 60 * 60 * 1000;
 const OPTIONAL_MATERIAL_TABS = new Set(["aigc"]);
 const MATERIAL_TABLE_STABLE_ATTEMPTS = 18;
 const MATERIAL_TABLE_STABLE_INTERVAL_MS = 700;
+const BUYIN_SCENE_TABLE_MAX_PAGES = 20;
 
 const MATERIAL_COLUMNS = {
   video: {
@@ -599,7 +600,8 @@ function collectBuyinDarenList(limit = 20) {
       index,
       uid,
       name: normalizeInlineText(authorBase.nickname || nameElement?.textContent),
-      summary: cells[1] || "",
+      summary: buyinFollowerCountText(authorBase, cells),
+      followerCount: buyinFollowerCountText(authorBase, cells),
       avatar:
         [buyinAuthorAvatarFromRecord(record), imageUrlFromElement(avatarElement)]
           .map(normalizeImageUrl)
@@ -607,6 +609,38 @@ function collectBuyinDarenList(limit = 20) {
       profileUrl: uid ? buyinProfileUrl(uid) : "",
     };
   });
+}
+
+function formatBuyinFollowerNumber(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return "";
+  if (number >= 100000000) {
+    return `${Number((number / 100000000).toFixed(2))}亿`;
+  }
+  if (number >= 10000) {
+    return `${Number((number / 10000).toFixed(2))}万`;
+  }
+  return new Intl.NumberFormat("zh-CN").format(Math.round(number));
+}
+
+function buyinFollowerCountText(authorBase = {}, cells = []) {
+  const numeric = [
+    authorBase.follower_count,
+    authorBase.fans_count,
+    authorBase.fans_num,
+    authorBase.followers,
+    authorBase.followerNum,
+    authorBase.fansNum,
+  ]
+    .map(formatBuyinFollowerNumber)
+    .find(Boolean);
+  if (numeric) return numeric;
+  return (
+    cells.find((cell) => /粉丝/.test(cell))?.replace(/粉丝/g, "").trim() ||
+    cells.find((cell) => /^\d+(?:\.\d+)?[万亿]?$/.test(cell)) ||
+    cells[1] ||
+    ""
+  );
 }
 
 function buyinUidFromLocation() {
@@ -855,6 +889,114 @@ function collectBuyinSceneTable() {
   return { headers, rowCount: rows.length, rows };
 }
 
+function buyinSceneTableSignature(tableData = collectBuyinSceneTable()) {
+  return tableData.rows
+    .map((row) => row.join("\u0001"))
+    .join("\u0002");
+}
+
+function isDisabledBuyinPaginationElement(element) {
+  if (!element) return true;
+  return (
+    element.disabled ||
+    element.getAttribute("aria-disabled") === "true" ||
+    element.classList.contains("auxo-pagination-disabled") ||
+    /disabled/i.test(element.className || "")
+  );
+}
+
+function findBuyinSceneTableNextButton() {
+  const paginations = Array.from(
+    document.querySelectorAll(
+      ".auxo-pagination, .ant-pagination, [class*='pagination']"
+    )
+  ).filter(isVisible);
+  const scopes = paginations.length ? paginations : [document];
+  const selectors = [
+    ".auxo-pagination-next",
+    ".ant-pagination-next",
+    '[title="下一页"]',
+    '[aria-label="Next Page"]',
+    '[aria-label*="下一页"]',
+    "button",
+    "li",
+  ];
+
+  for (const scope of scopes) {
+    const candidates = selectors.flatMap((selector) =>
+      Array.from(scope.querySelectorAll(selector))
+    );
+    const next = Array.from(new Set(candidates)).find((element) => {
+      if (!isVisible(element)) return false;
+      const text = normalizeInlineText(element.textContent);
+      const label = normalizeInlineText(
+        [
+          element.getAttribute("aria-label"),
+          element.getAttribute("title"),
+          element.getAttribute("class"),
+        ].join(" ")
+      );
+      return (
+        text === "下一页" ||
+        text === ">" ||
+        text === "›" ||
+        /下一页|Next|pagination-next/.test(label)
+      );
+    });
+    if (next) return closestClickable(next);
+  }
+  return null;
+}
+
+async function waitForBuyinSceneTableChange(previousSignature, timeoutMs = 10000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    await wait(500);
+    const current = buyinSceneTableSignature();
+    if (current && current !== previousSignature) return true;
+  }
+  return false;
+}
+
+async function collectBuyinSceneTablePages(maxPages = BUYIN_SCENE_TABLE_MAX_PAGES) {
+  const pages = [];
+  const rows = [];
+  const rowKeys = new Set();
+  let headers = [];
+
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const current = collectBuyinSceneTable();
+    if (current.headers.length) headers = current.headers;
+    const newRows = current.rows.filter((row) => {
+      const key = row.join("\u0001");
+      if (!key || rowKeys.has(key)) return false;
+      rowKeys.add(key);
+      return true;
+    });
+    rows.push(...newRows);
+    pages.push({
+      pageIndex: pageIndex + 1,
+      rowCount: current.rows.length,
+      newRowCount: newRows.length,
+    });
+
+    const nextButton = findBuyinSceneTableNextButton();
+    if (!nextButton || isDisabledBuyinPaginationElement(nextButton)) break;
+    const previousSignature = buyinSceneTableSignature(current);
+    clickElement(nextButton);
+    const changed = await waitForBuyinSceneTableChange(previousSignature);
+    if (!changed) break;
+  }
+
+  return {
+    headers,
+    rowCount: rows.length,
+    rows,
+    pageCount: pages.length,
+    pages,
+  };
+}
+
 async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
   const uid = buyinUidFromLocation();
   if (!uid) throw new Error("当前达人详情页缺少 uid");
@@ -865,13 +1007,14 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
     profileUrl: sourceProfile.profileUrl || sourceProfile.profile_url || location.href,
     name: isInvalidBuyinProfileName(sourceName) ? inferredName : sourceName,
     summary: normalizeInlineText(sourceProfile.summary),
+    followerCount: normalizeInlineText(sourceProfile.followerCount || sourceProfile.summary),
     avatar: collectBuyinProfileAvatar(sourceProfile, uid),
   };
   const overview = collectBuyinOverview();
   await clickBuyinSceneAnalysis();
   await selectBuyinLiveSceneType();
   await selectBuyinTargetMetrics();
-  const sceneTable = collectBuyinSceneTable();
+  const sceneTable = await collectBuyinSceneTablePages();
   return {
     kind: "profile_detail",
     payload: {
@@ -894,7 +1037,7 @@ async function captureBuyinCompetitor(payload = {}) {
     };
   }
   const keyword = normalizeInlineText(payload.keyword);
-  const limit = Math.max(1, Number(payload.limit) || 20);
+  const limit = 1;
   if (isBuyinDarenProfilePage()) {
     return collectBuyinProfileDetail(keyword, payload.profile || {});
   }

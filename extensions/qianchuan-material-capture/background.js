@@ -2130,12 +2130,13 @@ async function navigateBuyinTabWithCdp(tab, url) {
 
 async function captureCompetitorSearchAndDetails(tab, input = {}, searchCapture) {
   const keyword = String(input.keyword || "").trim();
-  const listItems = competitorSearchItems(searchCapture);
+  const captureLimit = Math.max(1, Math.min(Number(input.limit) || 1, 1));
+  const listItems = competitorSearchItems(searchCapture).slice(0, captureLimit);
   if (!listItems.length) {
     return {
       imported: false,
       kind: "search_and_detail",
-      message: "已搜索关键词，但没有抓到同行达人列表。",
+      message: "已搜索抖音号，但没有抓到同行达人列表。",
       capture: searchCapture,
       summary: {
         profileCount: 0,

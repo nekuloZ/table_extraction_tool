@@ -131,6 +131,17 @@ function displayProfileName(profile = {}) {
   return profile.sourceKeyword || profile.uid || "未命名达人";
 }
 
+function profileFollowerText(profile = {}) {
+  return profile.followerCount || profile.summary || "";
+}
+
+function profileNeedsDetailBackfill(profile = {}) {
+  if (!profile.profileUrl) return false;
+  const sessionCount = Number(profile.sessionCount || 0);
+  // 旧版只抓当前页，20 场经常代表还有分页未补齐；重复补齐由后端 liveKey 幂等兜住。
+  return sessionCount === 0 || sessionCount === 20;
+}
+
 function numberValue(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
@@ -312,7 +323,7 @@ function CompetitorSceneCell({ row }) {
           ) : null}
         </span>
         <span className="mt-0.5 block max-w-full truncate text-xs text-ed-muted">
-          关键词：{row.sourceKeyword || "未记录"}
+          抖音号：{row.sourceKeyword || "未记录"}
         </span>
         <span className="mt-1 flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ed-muted">
           <span>最近 {formatShortDateTime(row.latestLiveStartedAt)}</span>
@@ -425,7 +436,6 @@ function EmptyState({ children }) {
 
 export function CompetitorsView() {
   const [keyword, setKeyword] = useState("");
-  const [limit, setLimit] = useState(3);
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -450,10 +460,7 @@ export function CompetitorsView() {
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
-  const detailProfiles = profiles.filter((profile) => profile.profileUrl);
-  const incompleteProfiles = profiles.filter(
-    (profile) => !profile.sessionCount && profile.profileUrl
-  );
+  const backfillProfiles = profiles.filter(profileNeedsDetailBackfill);
 
   const competitorGroups = useMemo(() => {
     const groups = new Map();
@@ -763,7 +770,7 @@ export function CompetitorsView() {
       return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
     }
     if (data.kind === "search_list") {
-      return `已导入 ${profileCount} 个同行达人；下一步可补采达人详情。`;
+      return `已导入 ${profileCount} 个同行达人；下一步可补齐达人详情。`;
     }
     if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
     return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
@@ -806,7 +813,7 @@ export function CompetitorsView() {
         label: "达人广场",
         pageTitle: "buyin 达人广场",
       });
-      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“搜索并导入达人”。");
+      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“按抖音号导入第一个达人”。");
     } catch (err) {
       const message = pluginErrorMessage(err);
       setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
@@ -824,12 +831,11 @@ export function CompetitorsView() {
     setNotice("");
     setLastCapture(null);
     try {
-      const captureLimit = Math.max(1, Number(limit) || 1);
       const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
         keyword,
-        limit: captureLimit,
-        mode: "search_list",
-      }, Math.max(120000, captureLimit * 15000));
+        limit: 1,
+        mode: "search_and_detail",
+      }, 180000);
       const data = result.data || {};
       const message = pluginCaptureMessage(data);
       setLastCapture(data);
@@ -984,18 +990,18 @@ export function CompetitorsView() {
     setPluginBusy("");
   }
 
-  async function captureIncompleteProfiles() {
-    await captureProfileDetails(incompleteProfiles, {
-      busyKey: "batchDetail",
-      emptyMessage: "当前筛选范围没有待采集详情的达人。",
+  async function backfillProfileDetails() {
+    await captureProfileDetails(backfillProfiles, {
+      busyKey: "batchBackfillDetails",
+      emptyMessage: "当前筛选范围没有需要补齐的达人。",
       limitCount: 20,
     });
   }
 
   async function updateAllProfileDetails() {
-    await captureProfileDetails(detailProfiles, {
-      busyKey: "batchUpdateDetails",
-      emptyMessage: "当前达人库没有可更新详情的达人。",
+    await captureProfileDetails(backfillProfiles, {
+      busyKey: "batchBackfillDetails",
+      emptyMessage: "当前达人库没有需要补齐的达人。",
       limitCount: MAX_PROFILE_DETAIL_BATCH,
     });
   }
@@ -1022,7 +1028,7 @@ export function CompetitorsView() {
   async function clearCompetitorData() {
     if (
       !window.confirm(
-        "确认清空同行对比数据？这会删除达人库、场景分析场次和历史采集记录，不能撤回。清空后需要重新搜索并导入达人，再采集详情。"
+        "确认清空同行对比数据？这会删除达人库、场景分析场次和历史采集记录，不能撤回。清空后需要重新按抖音号导入达人，再采集详情。"
       )
     ) {
       return;
@@ -1040,7 +1046,7 @@ export function CompetitorsView() {
       setNotice(
         `已清空同行数据：${summary.profileCount || 0} 个达人、${
           summary.sessionCount || 0
-        } 场场景分析。请重新搜索并导入达人，再采集详情。`
+        } 场场景分析。请重新按抖音号导入达人，再采集详情。`
       );
     } catch (err) {
       setError(err.message || "清空同行数据失败");
@@ -1088,9 +1094,17 @@ export function CompetitorsView() {
     },
     {
       label: "详情采集",
-      value: pluginBusy === "batchDetail" ? "逐个采集" : buyinLoggedIn ? "可逐个补齐" : "需先登录",
+      value:
+        pluginBusy === "batchDetail" || pluginBusy === "batchBackfillDetails"
+          ? "逐个补齐"
+          : buyinLoggedIn
+            ? "可逐个补齐"
+            : "需先登录",
       done: buyinLoggedIn,
-      active: pluginBusy === "batchDetail" || Boolean(detailBusyUid),
+      active:
+        pluginBusy === "batchDetail" ||
+        pluginBusy === "batchBackfillDetails" ||
+        Boolean(detailBusyUid),
       warn: pluginContext?.isLoginPage || (!buyinLoggedIn && buyinOpened),
     },
     {
@@ -1114,7 +1128,7 @@ export function CompetitorsView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              输入关键词搜索同行，导入达人后补采主页「场景分析」表格；系统只保存达人和场次数据，不保存 buyin cookie。
+              输入抖音号搜索同行，系统只导入搜索结果第一个达人；详情采集会补齐主页「场景分析」分页表格，不保存 buyin cookie。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1144,29 +1158,18 @@ export function CompetitorsView() {
         </header>
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_140px_auto] lg:items-end">
+          <div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_auto] lg:items-end">
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-ed-ink-soft">关键词</span>
+              <span className="font-medium text-ed-ink-soft">抖音号</span>
               <div className="flex items-center gap-2 rounded-lg border border-ed-border bg-white px-3 py-2">
                 <Search className="h-4 w-4 text-ed-muted" />
                 <input
                   value={keyword}
                   onChange={(event) => setKeyword(event.target.value)}
                   className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-                  placeholder="例如：无线水泵厂商"
+                  placeholder="例如：gaosu1888 / 73310033564"
                 />
               </div>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-ed-ink-soft">抓取数量</span>
-              <input
-                type="number"
-                min="1"
-                max="50"
-                value={limit}
-                onChange={(event) => setLimit(event.target.value)}
-                className="rounded-lg border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
-              />
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -1206,20 +1209,20 @@ export function CompetitorsView() {
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                搜索并导入达人
+                按抖音号导入第一个达人
               </button>
               <button
                 type="button"
-                onClick={captureIncompleteProfiles}
-                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !incompleteProfiles.length}
+                onClick={backfillProfileDetails}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !backfillProfiles.length}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
               >
-                {pluginBusy === "batchDetail" ? (
+                {pluginBusy === "batchBackfillDetails" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                补采待完成达人 {incompleteProfiles.length ? incompleteProfiles.length : ""}
+                补齐缺失场次 {backfillProfiles.length ? backfillProfiles.length : ""}
               </button>
             </div>
           </div>
@@ -1228,7 +1231,7 @@ export function CompetitorsView() {
             <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
               <span>
                 {pluginMessage ||
-                  "先搜索并导入达人列表，再补采达人详情和场景分析。"}
+                  "输入抖音号后只导入搜索结果第一个达人；已有达人用补齐按钮更新缺失场次。"}
               </span>
               <span className="shrink-0 text-xs">
                 当前 buyin：{pluginContext?.label || "未检测"}
@@ -1265,14 +1268,14 @@ export function CompetitorsView() {
               <p className="mt-1 text-xl font-bold text-ed-ink">{sessionCount}</p>
             </div>
             <div className="rounded-lg bg-ed-surface-soft p-3">
-              <p className="text-xs text-ed-muted">当前关键词</p>
+              <p className="text-xs text-ed-muted">当前抖音号</p>
               <p className="mt-1 truncate text-sm font-semibold text-ed-ink">
                 {keyword.trim() || "-"}
               </p>
             </div>
             <div className="rounded-lg bg-ed-surface-soft p-3">
-              <p className="text-xs text-ed-muted">待采集详情</p>
-              <p className="mt-1 text-xl font-bold text-ed-ink">{incompleteProfiles.length}</p>
+              <p className="text-xs text-ed-muted">待补齐详情</p>
+              <p className="mt-1 text-xl font-bold text-ed-ink">{backfillProfiles.length}</p>
             </div>
           </div>
         </section>
@@ -1353,7 +1356,7 @@ export function CompetitorsView() {
               <div>
                 <h2 className="text-base font-semibold text-ed-ink">同行达人库</h2>
                 <p className="text-xs text-ed-muted">
-                  达人按 uid 幂等更新；列表适合批量处理，卡片适合查看头像和摘要。
+                  达人按 uid 幂等更新；列表适合批量处理，卡片适合查看头像和粉丝数。
                 </p>
               </div>
             </div>
@@ -1361,15 +1364,15 @@ export function CompetitorsView() {
               <button
                 type="button"
                 onClick={updateAllProfileDetails}
-                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !detailProfiles.length}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !backfillProfiles.length}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
               >
-                {pluginBusy === "batchUpdateDetails" ? (
+                {pluginBusy === "batchBackfillDetails" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <RefreshCcw className="h-3.5 w-3.5" />
                 )}
-                批量更新
+                补齐缺失
               </button>
               <div className="inline-flex w-fit rounded-lg border border-ed-border bg-ed-surface-soft p-1 text-xs font-semibold">
                 <button
@@ -1403,10 +1406,10 @@ export function CompetitorsView() {
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
                   <tr className="border-b border-ed-border">
                     <th className="w-[260px] px-3 py-2 font-semibold">达人</th>
-                    <th className="w-[150px] border-l border-ed-border px-3 py-2 font-semibold">关键词</th>
+                    <th className="w-[150px] border-l border-ed-border px-3 py-2 font-semibold">抖音号</th>
                     <th className="w-[110px] border-l border-ed-border px-3 py-2 font-semibold">状态</th>
                     <th className="w-[110px] border-l border-ed-border px-3 py-2 text-right font-semibold">场景数</th>
-                    <th className="border-l border-ed-border px-3 py-2 font-semibold">摘要</th>
+                    <th className="border-l border-ed-border px-3 py-2 font-semibold">粉丝数</th>
                     <th className="w-[210px] border-l border-ed-border px-3 py-2 text-right font-semibold">操作</th>
                   </tr>
                 </thead>
@@ -1448,8 +1451,8 @@ export function CompetitorsView() {
                         <td className="border-l border-ed-border px-3 py-2 text-right align-middle tabular-nums">
                           {profile.sessionCount ? `${profile.sessionCount} 场` : "-"}
                         </td>
-                        <td className="truncate border-l border-ed-border px-3 py-2 align-middle text-xs text-ed-muted" title={profile.summary || ""}>
-                          {profile.summary || "暂无粉丝摘要"}
+                        <td className="truncate border-l border-ed-border px-3 py-2 align-middle text-xs text-ed-muted" title={profileFollowerText(profile)}>
+                          {profileFollowerText(profile) || "暂无粉丝数"}
                         </td>
                         <td className="border-l border-ed-border px-3 py-2 align-middle">
                           <div className="flex justify-end gap-2">
@@ -1532,16 +1535,16 @@ export function CompetitorsView() {
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-ed-muted">
-                          {profile.summary || "暂无粉丝摘要"}
+                          {profileFollowerText(profile) || "暂无粉丝数"}
                         </p>
                       </div>
                     </div>
                     <div className="mt-3 flex items-center justify-between border-t border-ed-border pt-3 text-xs text-ed-muted">
                       <span
                         className="truncate"
-                        title={profile.sourceKeyword ? `关键词：${profile.sourceKeyword}` : ""}
+                        title={profile.sourceKeyword ? `抖音号：${profile.sourceKeyword}` : ""}
                       >
-                        关键词：{profile.sourceKeyword || "未记录"}
+                        抖音号：{profile.sourceKeyword || "未记录"}
                       </span>
                       <span
                         className={
@@ -1608,7 +1611,7 @@ export function CompetitorsView() {
             </div>
           ) : (
             <EmptyState>
-              {loading ? "正在读取同行达人..." : "暂无同行达人，先用插件采集当前 buyin 页面。"}
+              {loading ? "正在读取同行达人..." : "暂无同行达人，先输入抖音号导入第一个搜索结果。"}
             </EmptyState>
           )}
         </section>
