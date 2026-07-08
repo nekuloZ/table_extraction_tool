@@ -71,6 +71,14 @@ test("数据对比页使用与直播数据单一致的指标元数据和格式�
   assert.equal(metrics.formatMetric(1024.6, "counter"), "1,025");
 });
 
+test("直播综合对比视图显式导入指标格式化函数", () => {
+  const source = fs.readFileSync(
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    "utf8"
+  );
+  assert.match(source, /import\s+\{\s*formatMetric[\s\S]*metricValue[\s\S]*\}\s+from\s+"..\/metrics"/);
+});
+
 test("数据对比页使用相同的 activeMetrics 回退链", async () => {
   const metrics = await import(pathToFileURL(path.join(srcDir, "metrics.js")).href);
   const result = metrics.activeMetrics({

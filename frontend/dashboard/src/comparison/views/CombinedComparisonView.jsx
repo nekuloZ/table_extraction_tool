@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Title, Text } from "@tremor/react";
 import { adaptInterpretGroup } from "../api";
-import { metricValue } from "../metrics";
+import { formatMetric, metricValue } from "../metrics";
 import AccountSummary from "../components/AccountSummary";
 import HostComparisonView from "./HostComparisonView";
 import HourlyComparisonView from "./HourlyComparisonView";
