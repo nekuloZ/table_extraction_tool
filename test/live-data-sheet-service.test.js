@@ -841,12 +841,15 @@ test("直播数据单重置清零保留截图并刷新后续接播", async () =>
   assert.deepEqual(repository.rows[1].final_metrics, {});
 });
 
-test("下游已有人工修正时，上游变化只标记复核不静默覆盖", async () => {
+test("下游已有人工修正时，上游变化仍重算并等待复核", async () => {
   const repository = createLifecycleRepository([
     {
       id: 1,
       business_date: "2026-06-22",
       status: "needs_review",
+      normalized_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+      },
       calculated_metrics: {
         liveRevenue: { value: 1000, kind: "currency" },
       },
@@ -878,7 +881,10 @@ test("下游已有人工修正时，上游变化只标记复核不静默覆盖",
   });
 
   assert.equal(repository.rows[1].upstream_changed, true);
-  assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 480);
+  assert.equal(repository.rows[1].status, "needs_review");
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
+  assert.deepEqual(repository.rows[1].final_metrics, {});
+  assert.deepEqual(repository.rows[1].manual_overrides, { liveRevenue: 480 });
 });
 
 test("直播数据单按直播间账号列出截图，切换已有 OCR 截图时复用缓存", async () => {
