@@ -190,7 +190,7 @@ export function ScheduleView() {
         </div>
 
         {/* Timeline */}
-        <div className="min-h-[1080px]">
+        <div className="min-h-[420px] overflow-x-auto lg:min-h-[1080px]">
           {loading ? (
             <div className="flex min-h-[420px] items-center justify-center text-ed-muted">
               正在读取排班…

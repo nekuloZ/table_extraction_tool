@@ -1,0 +1,123 @@
+# 测试矩阵
+
+更新日期：2026-07-06
+
+本文档用于选择模块级验证命令。目标是每次改动都跑到足够覆盖，不靠全量测试硬扛，也不漏关键规则。
+
+## 1. 通用规则
+
+- 文档改动：不需要跑测试，但要检查链接和过时内容。
+- 数据公式改动：必须跑 domain/service 测试和对应前端契约测试。
+- 前端视觉或交互改动：除测试外，还要浏览器验证桌面和移动端。
+- API 改动：必须跑 route 测试。
+- 数据库结构改动：必须跑 migration/db-shape/repository 测试。
+- 部署前：必须跑 `npm test`，部署脚本也会再次运行。
+
+## 2. 模块测试
+
+### 直播数据单
+
+```powershell
+node --test test\live-data-sheet-metrics.test.js test\sheet-workflow.test.js test\live-data-sheet-service.test.js test\live-data-sheets-route.test.js
+node --test test\live-data-sheets-frontend-model.test.js test\metric-editor-model.test.js test\sheet-detail-model.test.js test\frontend-contract.test.js
+```
+
+### 千川数据单
+
+```powershell
+node --test test\qianchuan-sheet-metrics.test.js test\sheet-workflow.test.js test\qianchuan-data-sheet-service.test.js test\qianchuan-data-sheets-route.test.js
+node --test test\qianchuan-sheet-detail-model.test.js test\frontend-contract.test.js
+```
+
+### 千川素材
+
+```powershell
+node --test test\qianchuan-materials.test.js test\qianchuan-material-repository.test.js test\qianchuan-material-window.test.js
+node --test test\qianchuan-materials-frontend-contract.test.js
+```
+
+### 数据对比和主播详情
+
+```powershell
+node --test test\comparison-frontend-contract.test.js test\host-detail-model.test.js
+node --test test\live-comparison-interpret.test.js test\live-comparison-route.test.js
+node --test test\qianchuan-operator-metrics.test.js
+```
+
+### 排班
+
+```powershell
+node --test test\schedule-service.test.js test\schedule-repository.test.js test\schedules-route.test.js
+node --test test\schedule-parser.test.js test\schedule-export.test.js
+node --test test\schedule-frontend-contract.test.js test\schedule-keyboard.test.js
+node --test test\schedule-timeline.test.js test\schedule-timeline-interactions.test.js test\schedule-timeline-rendering.test.js test\schedule-pointer-session.test.js
+```
+
+### 主播管理
+
+```powershell
+node --test test\streamer-roster.test.js test\streamers-frontend-contract.test.js test\streamers-lib.test.js
+node --test test\schedule-service.test.js test\schedules-route.test.js
+```
+
+### 截图、OCR、R2、自动上传
+
+```powershell
+node --test test\snapshot-service.test.js test\snapshots-route.test.js test\r2.test.js
+node --test test\extract-snapshot.test.js test\ocr-normalization.test.js
+node --test test\capture-service.test.js test\capture-lab.test.js test\capture-repository.test.js
+node --test test\frontend-contract.test.js
+```
+
+### 数据库和迁移
+
+```powershell
+node --test test\db-shape.test.js test\migration-groups.test.js test\migrate.test.js
+```
+
+### 静态资源和部署契约
+
+```powershell
+node --test test\app-static.test.js test\deployment-contract.test.js test\config.test.js
+```
+
+## 3. 前端构建
+
+仪表盘改动：
+
+```powershell
+npm run build:dashboard
+```
+
+全量验证：
+
+```powershell
+npm test
+```
+
+## 4. 真实数据抽样
+
+涉及数据口径时，上线前至少抽样核对：
+
+- 一条有成交的正常场次或素材。
+- 一条有消耗但无成交的记录。
+- 一条接播或跨日记录。
+
+核对项：
+
+- 客单价是否等于成交金额 / 订单或人数。
+- ROI 是否等于成交金额 / 消耗。
+- 退款率是否等于退款金额 / 成交金额。
+- 累计值是否正确扣减为区间值。
+- 大号/小号、直播间、主播是否没有互相污染。
+
+## 5. 测试补充原则
+
+新增规则时至少补一个失败过或容易错的用例：
+
+- 来源字段错误但基础字段正确。
+- 分母为 0。
+- 跨日。
+- 接播。
+- 重复上传或重复确认。
+- 数据源隔离，例如直播数据存在但千川数据缺失。

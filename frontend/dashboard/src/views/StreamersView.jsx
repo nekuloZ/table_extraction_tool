@@ -79,7 +79,7 @@ export function StreamersView() {
       setRoomFilter((prev) =>
         prev && nextRooms.some((room) => room.name === prev) ? prev : ""
       );
-      setFeedback(null);
+      setFeedback({ message: "已刷新主播列表", mode: "success" });
     } catch (err) {
       setFeedback({ message: err.message || "读取失败", mode: "error" });
     } finally {

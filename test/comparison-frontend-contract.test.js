@@ -32,21 +32,26 @@ test("数据对比页包含构建后的 JS/CSS 资源", () => {
   assert.match(viewSource, /import\s+ComparisonApp/);
 });
 
-test("数据对比页源码支持三种角色视角", () => {
-  const constantsSource = fs.readFileSync(
-    path.join(srcDir, "constants.js"),
-    "utf8"
-  );
-  assert.match(constantsSource, /id:\s*"boss"/);
-  assert.match(constantsSource, /id:\s*"operator"/);
-  assert.match(constantsSource, /id:\s*"host"/);
+test("数据对比页使用直播/千川双数据源而非角色视角", () => {
+  const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  assert.match(appSource, /DATA_SOURCES/);
+  assert.match(appSource, /id:\s*"live"/);
+  assert.match(appSource, /id:\s*"qianchuan"/);
+  assert.match(appSource, /CombinedComparisonView/);
+  assert.match(appSource, /QianchuanComparisonView/);
 
-  const views = ["BossView.jsx", "OperatorView.jsx", "HostView.jsx"].map((f) =>
-    fs.readFileSync(path.join(srcDir, "views", f), "utf8")
+  assert.ok(
+    !fs.existsSync(path.join(srcDir, "views", "BossView.jsx")),
+    "BossView 应已清理"
   );
-  assert.ok(views.some((s) => s.includes("BossView")));
-  assert.ok(views.some((s) => s.includes("OperatorView")));
-  assert.ok(views.some((s) => s.includes("HostView")));
+  assert.ok(
+    !fs.existsSync(path.join(srcDir, "views", "OperatorView.jsx")),
+    "OperatorView 应已清理"
+  );
+  assert.ok(
+    !fs.existsSync(path.join(srcDir, "views", "HostView.jsx")),
+    "HostView 应已清理"
+  );
 });
 
 test("数据对比页包含图表组件入口", () => {
@@ -166,20 +171,30 @@ test("数据对比异常阈值基于历史分布标记高退款率", async () =>
   assert.ok(highRefundRow.anomalyFieldKeys.includes("returnRate"));
 });
 
-test("数据对比页包含合计卡片", () => {
-  const bossSource = fs.readFileSync(path.join(srcDir, "views", "BossView.jsx"), "utf8");
-  assert.match(bossSource, /KpiCards/);
-  assert.match(bossSource, /当日总 GMV/);
-  assert.match(bossSource, /当日消耗/);
-  assert.match(bossSource, /整体支付 ROI/);
-});
+test("数据对比页包含通用汇总卡组件", () => {
+  const summarySource = fs.readFileSync(
+    path.join(srcDir, "components", "AccountSummary.jsx"),
+    "utf8"
+  );
+  const combinedSource = fs.readFileSync(
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    "utf8"
+  );
+  const qianchuanSource = fs.readFileSync(
+    path.join(srcDir, "views", "QianchuanComparisonView.jsx"),
+    "utf8"
+  );
 
-test("数据对比页明确日报指标口径", () => {
-  const bossSource = fs.readFileSync(path.join(srcDir, "views", "BossView.jsx"), "utf8");
-  assert.doesNotMatch(bossSource, /昨日/);
-  assert.match(bossSource, /当日合计/);
-  assert.match(bossSource, /整体支付 ROI（GMV\/消耗）/);
-  assert.match(bossSource, /GMV 客单价（GMV\/人数）/);
+  assert.match(summarySource, /export default function AccountSummary/);
+  assert.match(summarySource, /metrics = \[\]/);
+  assert.match(summarySource, /primaryLabel/);
+  assert.match(summarySource, /primaryValue/);
+  assert.match(summarySource, /variant/);
+
+  assert.match(combinedSource, /AccountSummary/);
+  assert.match(combinedSource, /buildLiveMetrics/);
+  assert.match(qianchuanSource, /AccountSummary/);
+  assert.match(qianchuanSource, /buildQianchuanMetrics/);
 });
 
 test("数据对比页支持表格视图", () => {
@@ -298,20 +313,13 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.doesNotMatch(qianchuanModelSource, /grossAmount:\s*\[\s*"liveRevenue"/);
   assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_TABLE_FIELDS/);
   assert.match(qianchuanViewSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
-  assert.match(qianchuanViewSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
   assert.match(qianchuanViewSource, /GPM \/ 商品点击率/);
   assert.match(qianchuanViewSource, /1小时退款率 \/ 异常/);
   assert.match(qianchuanViewSource, /buildQianchuanAccountSummaries/);
-  assert.match(qianchuanViewSource, /QianchuanAccountSummary/);
   assert.match(qianchuanViewSource, /getCellClassName/);
   assert.match(qianchuanViewSource, /anomalyFieldKeys/);
   assert.doesNotMatch(qianchuanViewSource, /bg-red-50\/35|bg-red-50\/80|hover:bg-red-50\/60/);
   assert.doesNotMatch(qianchuanViewSource, /shrink-0 rounded bg-red-50 px-1\.5 py-0\.5 text-\[11px\] font-medium text-red-700/);
-  assert.match(qianchuanModelSource, /QIANCHUAN_COMPARISON_FIELD_GROUPS/);
-  assert.match(qianchuanModelSource, /label:\s*"投放成交"/);
-  assert.match(qianchuanModelSource, /label:\s*"订单售后"/);
-  assert.match(qianchuanModelSource, /label:\s*"流量转化"/);
-  assert.match(qianchuanModelSource, /label:\s*"商品互动"/);
   assert.match(qianchuanModelSource, /QIANCHUAN_HOURLY_TABLE_FIELDS/);
   assert.match(qianchuanModelSource, /buildQianchuanAccountSummaries/);
   assert.match(qianchuanModelSource, /buildQianchuanAnomalyReasons/);
@@ -470,27 +478,20 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
     false
   );
 
-  assert.ok(model.QIANCHUAN_COMPARISON_FIELD_GROUPS.length >= 4);
-  assert.ok(
-    model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
-      (field) => field.key === "qianchuanOnlineViewers" && field.kind === "counter"
-    )
-  );
-  assert.ok(
-    model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
-      (field) => field.key === "qianchuanProductClickRate" && field.kind === "ratio"
-    )
-  );
-  assert.ok(
-    model.QIANCHUAN_HOURLY_TABLE_FIELDS.some(
-      (field) =>
-        field.key === "qianchuanHourlySpend" &&
-        field.anomalyKeys.includes("qianchuanSpend")
-    )
-  );
+  assert.ok(model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
+    (field) => field.key === "qianchuanOnlineViewers" && field.kind === "counter"
+  ));
+  assert.ok(model.QIANCHUAN_COMPARISON_TABLE_FIELDS.some(
+    (field) => field.key === "qianchuanProductClickRate" && field.kind === "ratio"
+  ));
+  assert.ok(model.QIANCHUAN_HOURLY_TABLE_FIELDS.some(
+    (field) =>
+      field.key === "qianchuanHourlySpend" &&
+      field.anomalyKeys.includes("qianchuanSpend")
+  ));
 });
 
-test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
+test("账号汇总卡使用通用 AccountSummary 组件并展示关键指标", () => {
   const summarySource = fs.readFileSync(
     path.join(srcDir, "components", "AccountSummary.jsx"),
     "utf8"
@@ -500,12 +501,14 @@ test("账号汇总卡在退款率旁边展示净成交 ROI", () => {
     "utf8"
   );
 
-  assert.match(summarySource, /退款率 \/ 净成交ROI/);
-  assert.match(summarySource, /summary\.netRevenueRoi/);
-  assert.match(summarySource, /累计观看 \/ 下播人数/);
-  assert.match(summarySource, /summary\.onlineViewers/);
-  assert.match(summarySource, /客单价 \/ 千展消耗/);
-  assert.match(summarySource, /summary\.costPerThousandExposure/);
+  assert.match(summarySource, /export default function AccountSummary/);
+  assert.match(summarySource, /metrics/);
+  assert.match(summarySource, /primaryLabel/);
+  assert.match(summarySource, /primaryValue/);
+
+  assert.match(combinedSource, /buildLiveMetrics/);
+  assert.match(combinedSource, /AccountSummary/);
+  assert.match(combinedSource, /整体支付金额 \/ 净成交金额/);
   assert.match(combinedSource, /metricValue\(s\.metrics, "netRevenue"\)/);
   assert.match(combinedSource, /latestMetricValue\(sheets, "onlineViewers"\)/);
   assert.match(combinedSource, /firstSheetMetricValue\(s, "qianchuanExposureCount", "exposureCount"\)/);
@@ -530,7 +533,7 @@ test("整体汇总先展示直播间整体再展示大小号", () => {
   assert.match(combinedSource, /overallSummary/);
   assert.match(combinedSource, /variant="overall"/);
   assert.match(combinedSource, /lg:grid-cols-2/);
-  assert.match(summarySource, /summary\.caption/);
+  assert.match(summarySource, /caption/);
 });
 
 test("主播综合能力表压缩展示覆盖时段", () => {

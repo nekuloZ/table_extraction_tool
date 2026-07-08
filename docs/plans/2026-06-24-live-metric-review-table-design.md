@@ -1,4 +1,11 @@
 ---
+
+> ⚠️ **本计划已过时（superseded）**
+>
+> 直播数据单模块当前实现已覆盖本文档内容。最新模块文档见：[docs/modules/live-data.md](../modules/live-data.md)。
+>
+> 本文档保留仅作历史参考，不应作为实现依据。
+>
 title: 直播真实指标核对表设计
 date: 2026-06-24
 tags:

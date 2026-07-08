@@ -1,9 +1,14 @@
 # 运营视角日报模板化重构设计
 
-> 版本：v3.0
+> ⚠️ **本计划已过时（superseded）**
+>
+> 当前 `/live-comparison` 已不再使用「老板 / 运营 / 主播」角色切换，运营视角日报设计已被废弃。当前架构见 `docs/modules/live-comparison.md` 和 `docs/modules/qianchuan-comparison.md`。
+>
+> 本文档保留仅作历史参考，不应作为实现依据。
+
+> 版本：v3.0（已废弃）
 > 日期：2026-06-27
-> 状态：实施中
-> 参考模板：`C:\Users\nekulo\Downloads\直播团队日报_2026-06-21.html`
+> 状态：已过时，被当前数据源切换架构取代
 
 ---
 

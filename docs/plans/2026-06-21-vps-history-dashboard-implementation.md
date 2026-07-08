@@ -1,8 +1,18 @@
 # VPS OCR History Dashboard Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+> ⚠️ **This plan is superseded and no longer reflects the current product.**
+>
+> The product has evolved from a single OCR snapshot dashboard into the "直播运营工作台" (live streaming operations workspace): schedule → live data sheets → qianchuan data sheets → comparison → materials.
+>
+> See `docs/README.md` and `docs/modules/*.md` for the current architecture.
+>
+> Kept for historical reference only. Do not use as an implementation guide.
+
+> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. ⚠️ **NO LONGER APPLIES.**
 
 **Goal:** 将旧版 OCR 代理重构为支持 PostgreSQL、私有 R2、整图 OCR、模块化结果和当天历史比较的共享工作台，并部署到腾讯云 VPS。
+
+> ⚠️ **The original goal above is obsolete.** The current system no longer uses a standalone OCR snapshot dashboard. Snapshot/OCR capabilities now live inside the data-sheet modules (`live-data`, `qianchuan-data`).
 
 **Architecture:** Express 提供同源静态页面和 JSON API；业务逻辑拆分为 OCR、R2、数据库、指标解析、增长率五个独立模块。PostgreSQL 保存快照与 JSONB 结果，R2 保存原图，前端只消费标准化快照 API。
 

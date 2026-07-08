@@ -1,8 +1,14 @@
 # 数据对比页重构设计 v4
 
-> 版本：v4.0
+> ⚠️ **本计划已过时（superseded）**
+>
+> 当前 `/live-comparison` 已实现为「直播数据 / 千川数据（实验）」数据源切换 + `CombinedComparisonView` / `QianchuanComparisonView` 双视图，与本计划中的「模块一/二/三」分段布局不同。当前架构见 `docs/modules/live-comparison.md` 和 `docs/modules/qianchuan-comparison.md`。
+>
+> 本文档保留仅作历史参考，不应作为实现依据。
+
+> 版本：v4.0（已废弃）
 > 日期：2026-06-27
-> 状态：实施中
+> 状态：已过时，被当前数据源切换架构取代
 
 ---
 

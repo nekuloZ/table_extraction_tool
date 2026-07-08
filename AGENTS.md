@@ -14,9 +14,14 @@ E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor
 
 接入本项目后端 API 或继续开发前先读：
 
-1. `README.md`：业务规则和页面/API 总览。
-2. `docs/api-ports-and-agent-integration.md`：端口、API、预览隧道、外部 agent 接入方式。
-3. `docs/deployment.md`：正式部署与回滚流程。
+1. `README.md`：项目总览和快速启动。
+2. `docs/README.md`：长期开发文档入口。
+3. `docs/architecture.md`：模块边界、数据流和分层职责。
+4. `docs/data-contract.md`：直播、千川、素材、数据对比的字段和公式口径。
+5. `docs/api-contract.md`：后端 API 契约。
+6. `docs/api-ports-and-agent-integration.md`：端口、预览隧道、外部 agent 接入方式。
+7. `docs/testing.md`：模块测试矩阵。
+8. `docs/deployment.md`：正式部署与回滚流程。
 
 如果任务涉及前端、图表、布局或日报页，还要读：
 

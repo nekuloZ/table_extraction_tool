@@ -1,0 +1,183 @@
+# 排班模块
+
+更新日期：2026-07-08
+
+## 1. 模块职责
+
+排班模块负责维护直播间在某天或某周的时间块、主播、账号和中控安排。它是直播数据单和千川数据单的场次来源。
+
+只负责：
+
+- 创建、编辑、删除排班时间块。
+- 支持复制、粘贴、拖拽、resize、顺延冲突。
+- 支持 Excel/CSV/文本导入和预览。
+- 支持按直播间发送当天排班飞书卡片。
+- 维护直播间名称、主播候选、中控候选。
+
+不负责：
+
+- 计算经营指标。
+- 上传数据截图。
+- 管理主播录用状态之外的复杂人事流程。
+
+## 2. 用户与入口
+
+| 项 | 内容 |
+| --- | --- |
+| 主要用户 | 运营 |
+| 页面入口 | `/schedule` |
+| API 前缀 | `/api/schedules` |
+| Primary action | 快速创建和调整时间块，发送当天排班 |
+
+## 3. 数据来源
+
+| 数据 | 来源 | 说明 |
+| --- | --- | --- |
+| 直播间 | 固定槽位，可改名 | 当前五个直播间槽位 |
+| 主播 | 主播管理模块 | 只显示录用且可排班主播 |
+| 中控 | 排班服务配置 | 飞书卡片中显示为“中控” |
+| 排班导入 | 文本、CSV、XLSX | 导入前预览 |
+| 飞书群 | 每个直播间单独配置 | 手动发送当前直播间或当天排班 |
+
+## 4. 核心规则
+
+### 时间块
+
+- 最小单位 30 分钟。
+- 支持跨日，例如 `21:30-次日00:00`。
+- 一条排班只能有一位主播，并必须填写账号。
+- 同直播间时间块不能重叠。
+- 拉长时间块碰到后续时间块时，后续块保持总时长顺延。
+- 粘贴到已有同直播间时间块位置时禁止复制。
+- 多选复制粘贴时，从鼠标位置开始按相对时间顺延。
+
+### 交互
+
+- 长按或拖拽时间块移动。
+- 上下边缘拉伸调整时长。
+- 框选可多选时间块。
+- 多选后可一起拖动。
+- 复制粘贴尽量少依赖按钮，优先使用键盘和鼠标位置。
+
+### 飞书
+
+- 发送当天排班使用飞书卡片。
+- 只展示有直播排班的直播间。
+- 运营角色文案使用“中控”。
+- 吹风机和水泵等不同直播间可配置不同群 ID。
+- 手动发送时优先使用当前直播间群配置。
+
+## 5. 模块边界
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 页面 | `frontend/dashboard/src/views/ScheduleView.jsx` | 页面状态和周视图编排 |
+| 时间轴组件 | `frontend/dashboard/src/schedule/components/*` | 时间块、预览、弹窗、工具栏 |
+| 前端交互 | `frontend/dashboard/src/schedule/lib/*.js` | 拖拽、resize、复制粘贴、快捷键纯规则 |
+| 前端 hooks | `frontend/dashboard/src/schedule/hooks/*.js` | 请求、副作用、导出、分享 |
+| route | `src/routes/schedules.js` | 排班 API |
+| service | `src/services/schedule-service.js` | 排班主流程 |
+| core | `src/services/schedule-core.js` | 排班校验和基础规则 |
+| parser | `src/domain/schedule-parser.js` | 文本、CSV、XLSX 解析 |
+| share | `src/services/schedule-share.js` | 飞书卡片和分组 |
+| export | `src/services/schedule-export.js` | Excel 导出 |
+| repository | `src/db/repositories/schedule-repository.js` | SQL 和事务 |
+
+## 6. API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/schedules?date=YYYY-MM-DD` | 获取当天排班 |
+| GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
+| GET | `/api/schedules/rooms` | 获取直播间槽位 |
+| PUT | `/api/schedules/rooms/:slot` | 改名直播间 |
+| GET | `/api/schedules/streamers` | 获取主播候选 |
+| GET | `/api/schedules/operators` | 获取中控候选 |
+| POST | `/api/schedules/streamers` | 新增主播 |
+| PUT | `/api/schedules/streamers/:id` | 更新主播 |
+| DELETE | `/api/schedules/streamers/:id` | 删除主播 |
+| GET | `/api/schedules/export` | 导出 Excel |
+| POST | `/api/schedules/preview-text` | 预览文本排班 |
+| POST | `/api/schedules/preview-file` | 预览文件排班 |
+| POST | `/api/schedules/import` | 导入排班 |
+| POST | `/api/schedules/copy-day` | 复制一天 |
+| POST | `/api/schedules/copy-week` | 复制上一周 |
+| POST | `/api/schedules/share-day` | 发送当天排班到飞书 |
+| POST | `/api/schedules` | 新增排班 |
+| PUT | `/api/schedules/:id` | 更新排班 |
+| DELETE | `/api/schedules/:id` | 删除排班 |
+
+## 7. 前端展示
+
+- 以单个直播间为当前工作视角。
+- 周视图横向展示日期，纵向展示 24 小时。
+- 时间块文字要醒目、可读，不能被卡片挤压。
+- 工具栏保留高频操作，避免过多按钮。
+- 冲突和不可粘贴位置要即时提示。
+- 飞书发送和群配置使用明确弹窗。
+
+## 8. 测试
+
+修改排班模块后优先运行：
+
+```powershell
+node --test test\schedule-service.test.js test\schedule-repository.test.js test\schedules-route.test.js
+node --test test\schedule-parser.test.js test\schedule-export.test.js
+node --test test\schedule-frontend-contract.test.js test\schedule-keyboard.test.js
+node --test test\schedule-timeline.test.js test\schedule-timeline-interactions.test.js test\schedule-timeline-rendering.test.js test\schedule-pointer-session.test.js
+```
+
+涉及主播候选时加跑：
+
+```powershell
+node --test test\streamers-lib.test.js test\streamer-roster.test.js
+```
+
+## 9. 新功能添加指南
+
+新增时间块交互：
+
+1. 纯计算先放到 `frontend/dashboard/src/schedule/lib`。
+2. UI 组件只消费计算结果。
+3. 补交互纯函数测试，再补前端契约测试。
+
+新增排班字段：
+
+1. 更新 schedule repository 和 service。
+2. 更新导入解析、Excel 导出、飞书卡片。
+3. 更新数据单生成逻辑是否需要读取该字段。
+
+## 10. 已知风险
+
+- 排班是数据单源头，时间、账号、主播错误会污染后续数据。
+- 复制、粘贴、顺延容易产生边界问题，必须用测试覆盖冲突链。
+- 飞书发送失败不能影响排班保存。
+
+## 11. 设计评审纪要（2026-07-08）
+
+### 当前前端实现
+
+`ScheduleView.jsx` 采用单直播间周视图：横向周一到周日，纵向 24 小时时间轴。顶部有工具栏（周切换、导入、导出、分享、帮助、飞书设置），直播间标签可双击改名。时间块支持拖拽移动、边缘拉伸、右键菜单（编辑/复制/删除）、框选多选、复制粘贴。
+
+### 优点
+
+- 信息密度高但结构清晰，符合排班高频操作场景。
+- 操作反馈到位：复制时间块后底部有悬浮提示，操作成功/失败有 toast。
+- 右键菜单和双击改名符合桌面端效率工具预期。
+- 直播间标签显示当前选中，避免迷失。
+- 导入、导出、飞书分享都有独立弹窗，不堆在主界面。
+
+### 待补齐的设计缺口
+
+| 缺口 | 当前表现 | 建议 |
+| --- | --- | --- |
+| 移动端交互 | ✅ 时间轴容器改为 `min-h-[420px] overflow-x-auto lg:min-h-[1080px]`，小屏可横向滚动；拖拽/resize 仍主要面向桌面端 |
+| 空状态 | 当前周无排班时时间轴空白 | 增加「本周暂无排班」引导 + 复制上周入口 |
+| 冲突提示 | 冲突依赖时间轴即时反馈 | 确认是否有明确的文字/弹窗冲突说明 |
+| 撤销能力 | 复制粘贴/拖拽后没有撤销入口 | 考虑增加撤销或重置本周操作 |
+| 直播间改名错误 | 改名失败使用 `alert(err.message)` | 替换为应用内错误提示 |
+| 键盘快捷键发现性 | 帮助入口在工具栏，但不明显 | 可考虑首次使用时展示快捷键提示 |
+
+### 结论
+
+`schedule` 前端设计成熟，交互复杂但符合专业工具预期。主要缺口在移动端体验和错误提示的优雅程度。

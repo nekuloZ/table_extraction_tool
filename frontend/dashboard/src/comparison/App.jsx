@@ -13,6 +13,15 @@ import CombinedComparisonView from "./views/CombinedComparisonView";
 import QianchuanComparisonView from "./views/QianchuanComparisonView";
 import SessionDetailView from "./views/SessionDetailView";
 
+function formatTime(date) {
+  if (!date) return "";
+  return date.toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 const DATA_SOURCES = [
   {
     id: "live",
@@ -44,6 +53,7 @@ export default function App() {
     qianchuanComparison: null,
     session: null,
   });
+  const [lastUpdated, setLastUpdated] = useState(null);
   useEffect(() => {
     cacheRef.current = cache;
   }, [cache]);
@@ -92,6 +102,7 @@ export default function App() {
           }));
         }
         setError("");
+        setLastUpdated(new Date());
       } catch (err) {
         console.error(err);
         setError(err.message || "读取数据失败");
@@ -164,24 +175,31 @@ export default function App() {
               </p>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
-            {isSessionDetail ? (
+          <div className="flex flex-col items-stretch sm:items-end gap-2">
+            <div className="flex items-center gap-2">
+              {isSessionDetail ? (
+                <Button
+                  variant="secondary"
+                  onClick={handleBack}
+                  className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft w-full sm:w-auto"
+                >
+                  返回
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
-                onClick={handleBack}
+                loading={loading}
+                onClick={handleRefresh}
                 className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft w-full sm:w-auto"
               >
-                返回
+                刷新数据
               </Button>
+            </div>
+            {lastUpdated ? (
+              <span className="text-[11px] text-ed-muted text-right">
+                更新于 {formatTime(lastUpdated)}
+              </span>
             ) : null}
-            <Button
-              variant="secondary"
-              loading={loading}
-              onClick={handleRefresh}
-              className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft w-full sm:w-auto"
-            >
-              刷新数据
-            </Button>
           </div>
         </div>
 
@@ -199,6 +217,7 @@ export default function App() {
                   <button
                     key={source.id}
                     type="button"
+                    aria-pressed={dataSource === source.id}
                     onClick={() => handleDataSourceChange(source.id)}
                     className={[
                       "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",

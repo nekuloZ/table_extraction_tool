@@ -12,7 +12,7 @@
 - OCR 中的观看成交率、商品点击成交率和千次观看成交金额不作为最终值。
 - 观看成交率、曝光进入率、千次观看成交金额、客单价、退货率和 ROI 使用真实基础数据重新计算。
 - 每小时数据是当前数据单、当前主播整场数据除以实际直播时长所得的小时均值。
-- 净成交金额由运营人工填写，并计算净成交 ROI 与每小时净成交。
+- 净成交金额由 `直播间成交金额 - 退款金额` 自动计算；退款金额可人工修正，修正后净成交、退款率、净成交 ROI 与每小时净成交自动重算。
 - 每个有排班的场次都要完成数据单；未实际开播可标记“未开播”。
 - OCR 结果保存为原始值、标准化值、计算值和最终值，最终值可人工修正。
 - 重新上传会替换当前截图，但历史快照仍保留用于审计。
@@ -20,6 +20,8 @@
 - 上传来源只记录客户端 IP。
 - 原图使用 `AES-256-GCM` 加密后保存到 Cloudflare R2，由应用解密查看。
 - OCR 与结构化结果保存到 PostgreSQL。
+
+长期开发文档见 [docs/README.md](docs/README.md)。涉及数据公式、汇总、图表或字段展示时，以 [数据口径契约](docs/data-contract.md) 为准；涉及接口时，以 [API 契约](docs/api-contract.md) 为准。
 
 ## 本地运行
 
@@ -47,6 +49,8 @@ docker compose ps
 生产环境必须使用发布目录、共享 `.env`、部署前数据库备份及固定 Compose 项目名。完整步骤见 [部署与回滚文档](docs/deployment.md)。
 
 ## API
+
+完整接口契约见 [docs/api-contract.md](docs/api-contract.md)。README 只保留常用入口。
 
 - `POST /api/snapshots`：上传 `multipart/form-data` 图片字段 `image`
 - `GET /api/snapshots?date=YYYY-MM-DD`：查询上海时区某天的全局记录

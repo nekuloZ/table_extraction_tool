@@ -80,6 +80,11 @@ export function useSheets(selectedDate) {
     [loadDay]
   );
 
+  const refreshWithFeedback = useCallback(async () => {
+    await loadDay({ preserveSelection: true });
+    return true;
+  }, [loadDay]);
+
   const uploadFile = useCallback(
     async (file) => {
       if (!selectedSheet || !file || uploading) return;
@@ -162,6 +167,7 @@ export function useSheets(selectedDate) {
     selectedSheet,
     uploading,
     refresh,
+    refreshWithFeedback,
     uploadFile,
     confirmSheet,
     markNotStarted,

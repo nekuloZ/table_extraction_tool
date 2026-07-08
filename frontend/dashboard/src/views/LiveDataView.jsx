@@ -15,6 +15,15 @@ import {
 import { Button } from "@tremor/react";
 import { ChevronLeft, ChevronRight, Calendar, RotateCw } from "lucide-react";
 
+function formatTime(date) {
+  if (!date) return "";
+  return date.toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 export function LiveDataView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
   const [hostFilter, setHostFilter] = useState("");
@@ -22,6 +31,8 @@ export function LiveDataView() {
   const [contextOpen, setContextOpen] = useState(false);
   const [notStartedOpen, setNotStartedOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
 
   const {
     day,
@@ -35,7 +46,7 @@ export function LiveDataView() {
     setSelectedId,
     selectedSheet,
     uploading,
-    refresh,
+    refreshWithFeedback,
     uploadFile,
     confirmSheet,
     markNotStarted,
@@ -56,6 +67,16 @@ export function LiveDataView() {
     await setContinuation(continuation);
   };
 
+  const handleRefresh = async () => {
+    try {
+      await refreshWithFeedback();
+      setLastUpdated(new Date());
+      setFeedback({ message: "已刷新直播数据", mode: "success" });
+    } catch (err) {
+      setFeedback({ message: err.message || "刷新失败", mode: "error" });
+    }
+  };
+
   return (
     <Layout>
       <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
@@ -67,6 +88,11 @@ export function LiveDataView() {
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播数据</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {dayProgress.headerText}
+              {lastUpdated ? (
+                <span className="ml-2 text-xs text-ed-muted">
+                  更新于 {formatTime(lastUpdated)}
+                </span>
+              ) : null}
             </p>
           </div>
 
@@ -107,13 +133,25 @@ export function LiveDataView() {
             <Button
               variant="secondary"
               icon={RotateCw}
-              onClick={refresh}
+              onClick={handleRefresh}
               loading={loading}
             >
               刷新
             </Button>
           </div>
         </header>
+
+        {feedback && (
+          <div
+            className={`mb-3 md:mb-4 rounded-lg border px-4 py-2.5 text-sm ${
+              feedback.mode === "error"
+                ? "border-red-100 bg-red-50 text-red-700"
+                : "border-emerald-100 bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            {feedback.message}
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -128,6 +166,7 @@ export function LiveDataView() {
               <button
                 key={roomName}
                 type="button"
+                aria-pressed={selectedRoom === roomName}
                 onClick={() => {
                   setSelectedRoom(roomName);
                   setHostFilter("");
@@ -135,15 +174,13 @@ export function LiveDataView() {
                 className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
                   selectedRoom === roomName
                     ? "bg-ed-primary text-white border-ed-primary"
-                    : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
-                }`}
+                    : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"                }`}
               >
                 <span>{roomName}</span>
                 <span
                   className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
                     selectedRoom === roomName
-                      ? "bg-white/20 text-white"
-                      : "bg-ed-border text-ed-muted"
+                      ? "bg-white/20 text-white"                      : "bg-ed-border text-ed-muted"
                   }`}
                 >
                   {count}
@@ -163,8 +200,7 @@ export function LiveDataView() {
             hostFilter={hostFilter}
             setHostFilter={setHostFilter}
             statusFilter={statusFilter}
-            setStatusFilter={setStatusFilter}
-            loading={loading}
+            setStatusFilter={setStatusFilter}            loading={loading}
           />
           <SheetDetail
             sheet={selectedSheet}
@@ -176,7 +212,7 @@ export function LiveDataView() {
             onNotStartedOpen={() => setNotStartedOpen(true)}
             onContextOpen={() => setContextOpen(true)}
             onImageOpen={() => setImageOpen(true)}
-            onRefresh={refresh}
+            onRefresh={handleRefresh}
           />
         </div>
       </div>
@@ -189,8 +225,7 @@ export function LiveDataView() {
         streamers={streamers}
         candidates={continuationCandidates}
         onSave={handleContextSave}
-      />
-      <NotStartedDialog
+      />      <NotStartedDialog
         isOpen={notStartedOpen}
         onClose={() => setNotStartedOpen(false)}
         onSave={markNotStarted}

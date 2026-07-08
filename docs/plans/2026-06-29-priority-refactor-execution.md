@@ -1,5 +1,12 @@
 # 优先三项重构执行计划
 
+> ⚠️ **本计划已过时（superseded）**
+>
+> 本文档所列三项优先重构（共享 workflow、拆分 repositories、拆分 comparison pipeline）已实施完成。当前架构见 `docs/modules/` 下各模块文档与 `docs/architecture.md`。
+>
+> 本文档保留仅作历史参考，不应作为实现依据。
+>
+
 更新日期：2026-06-29
 
 ## 目标

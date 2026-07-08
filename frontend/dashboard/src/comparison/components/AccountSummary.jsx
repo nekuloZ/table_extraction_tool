@@ -1,5 +1,3 @@
-import { formatMetric } from "../metrics";
-
 function MetricTile({ label, children, className = "" }) {
   return (
     <div
@@ -14,7 +12,14 @@ function MetricTile({ label, children, className = "" }) {
   );
 }
 
-export default function AccountSummary({ account, summary, variant = "account" }) {
+export default function AccountSummary({
+  account,
+  caption,
+  variant = "account",
+  primaryLabel,
+  primaryValue,
+  metrics = [],
+}) {
   const isOverall = variant === "overall";
 
   return (
@@ -33,14 +38,14 @@ export default function AccountSummary({ account, summary, variant = "account" }
         >
           {account}
         </span>
-        {summary.caption && (
+        {caption ? (
           <span
             className="truncate rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs text-ed-muted"
-            title={summary.caption}
+            title={caption}
           >
-            {summary.caption}
+            {caption}
           </span>
-        )}
+        ) : null}
       </div>
       <div
         className={[
@@ -56,20 +61,14 @@ export default function AccountSummary({ account, summary, variant = "account" }
             isOverall ? "min-h-[118px] md:p-4" : "min-h-[92px]",
           ].join(" ")}
         >
-          <span className="text-xs text-ed-muted">整体支付金额 / 净成交金额</span>
+          <span className="text-xs text-ed-muted">{primaryLabel}</span>
           <div
             className={[
               "mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif font-semibold leading-none text-ed-ink md:flex-nowrap",
               isOverall ? "text-3xl md:text-4xl" : "text-2xl md:text-3xl",
             ].join(" ")}
           >
-            <span className="whitespace-nowrap">
-              {formatMetric(summary.totalPaidAmount, "currency")}
-            </span>
-            <span className="text-ed-muted">/</span>
-            <span className="whitespace-nowrap">
-              {formatMetric(summary.netRevenue, "currency")}
-            </span>
+            {primaryValue}
           </div>
         </div>
 
@@ -79,47 +78,22 @@ export default function AccountSummary({ account, summary, variant = "account" }
             isOverall ? "grid-cols-2 md:grid-cols-3" : "grid-cols-2 xl:grid-cols-3",
           ].join(" ")}
         >
-          <MetricTile label="消耗 / ROI">
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-              <span>{formatMetric(summary.spend, "currency")}</span>
-              <span className="text-ed-muted">/</span>
-              <span>{formatMetric(summary.paymentRoi, "multiple")}</span>
-            </div>
-          </MetricTile>
-
-          <MetricTile label="退款率 / 净成交ROI">
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-              <span>{formatMetric(summary.returnRate, "ratio")}</span>
-              <span className="text-ed-muted">/</span>
-              <span>{formatMetric(summary.netRevenueRoi, "multiple")}</span>
-            </div>
-          </MetricTile>
-
-          <MetricTile label="成交">
-            <div className="mt-1 flex items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-              <span>{formatMetric(summary.dealPeople, "counter")}</span>
-              <span className="text-ed-muted">人</span>
-              <span className="text-ed-muted">/</span>
-              <span>{formatMetric(summary.dealItems, "counter")}</span>
-              <span className="text-ed-muted">件</span>
-            </div>
-          </MetricTile>
-
-          <MetricTile label="累计观看 / 下播人数">
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-              <span>{formatMetric(summary.viewers, "counter")}</span>
-              <span className="text-ed-muted">/</span>
-              <span>{formatMetric(summary.onlineViewers, "counter")}</span>
-            </div>
-          </MetricTile>
-
-          <MetricTile label="客单价 / 千展消耗" className="col-span-2">
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium text-ed-ink">
-              <span>{formatMetric(summary.gmvAverageOrderValue, "currency")}</span>
-              <span className="text-ed-muted">/</span>
-              <span>{formatMetric(summary.costPerThousandExposure, "currency")}</span>
-            </div>
-          </MetricTile>
+          {metrics.map((metric, index) => (
+            <MetricTile
+              key={index}
+              label={metric.label}
+              className={metric.className || ""}
+            >
+              <div
+                className={[
+                  "mt-1 flex flex-wrap items-baseline gap-x-1.5 text-sm font-mono font-medium",
+                  metric.tone === "danger" ? "text-red-700" : "text-ed-ink",
+                ].join(" ")}
+              >
+                {metric.value}
+              </div>
+            </MetricTile>
+          ))}
         </div>
       </div>
     </div>

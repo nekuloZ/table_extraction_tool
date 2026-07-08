@@ -1,8 +1,16 @@
 # /live-comparison 数据分析页重设计
 
-> 版本：v1.0
+> ⚠️ **本计划已过时（superseded）**
+>
+> 本计划提出的「老板 / 运营 / 主播」角色切换视图已被废弃。当前 `/live-comparison` 使用「直播数据 / 千川数据（实验）」数据源切换，由 `CombinedComparisonView` 和 `QianchuanComparisonView` 承载。
+>
+> 当前架构见 `docs/modules/live-comparison.md` 和 `docs/modules/qianchuan-comparison.md`。
+>
+> 本文档保留仅作历史参考，不应作为实现依据。
+
+> 版本：v1.0（已废弃）
 > 日期：2026-06-26
-> 状态：设计稿待确认
+> 状态：已过时，角色视图设计被当前数据源切换架构取代
 
 ---
 

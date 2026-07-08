@@ -88,11 +88,69 @@ function buildAccountSummary(account, sheets = []) {
   };
 }
 
+function buildLiveMetrics(summary) {
+  return [
+    {
+      label: "消耗 / ROI",
+      value: (
+        <>
+          <span>{formatMetric(summary.spend, "currency")}</span>
+          <span className="text-ed-muted">/</span>
+          <span>{formatMetric(summary.paymentRoi, "multiple")}</span>
+        </>
+      ),
+    },
+    {
+      label: "退款率 / 净成交ROI",
+      value: (
+        <>
+          <span>{formatMetric(summary.returnRate, "ratio")}</span>
+          <span className="text-ed-muted">/</span>
+          <span>{formatMetric(summary.netRevenueRoi, "multiple")}</span>
+        </>
+      ),
+    },
+    {
+      label: "成交",
+      value: (
+        <>
+          <span>{formatMetric(summary.dealPeople, "counter")}</span>
+          <span className="text-ed-muted">人</span>
+          <span className="text-ed-muted">/</span>
+          <span>{formatMetric(summary.dealItems, "counter")}</span>
+          <span className="text-ed-muted">件</span>
+        </>
+      ),
+    },
+    {
+      label: "累计观看 / 下播人数",
+      value: (
+        <>
+          <span>{formatMetric(summary.viewers, "counter")}</span>
+          <span className="text-ed-muted">/</span>
+          <span>{formatMetric(summary.onlineViewers, "counter")}</span>
+        </>
+      ),
+    },
+    {
+      label: "客单价 / 千展消耗",
+      className: "col-span-2",
+      value: (
+        <>
+          <span>{formatMetric(summary.gmvAverageOrderValue, "currency")}</span>
+          <span className="text-ed-muted">/</span>
+          <span>{formatMetric(summary.costPerThousandExposure, "currency")}</span>
+        </>
+      ),
+    },
+  ];
+}
+
 export default function CombinedComparisonView({
   data,
   onOpenSession,
 }) {
-  const [activeRoom, setActiveRoom] = useState("吹风机直播间");
+  const [activeRoom, setActiveRoom] = useState("");
 
   const hostGroups = useMemo(
     () => (data?.groups || []).map(adaptInterpretGroup),
@@ -213,15 +271,41 @@ export default function CombinedComparisonView({
           <div className="space-y-3">
             <AccountSummary
               account={overallSummary.account}
-              summary={overallSummary}
+              caption={overallSummary.caption}
               variant="overall"
+              primaryLabel="整体支付金额 / 净成交金额"
+              primaryValue={
+                <>
+                  <span className="whitespace-nowrap">
+                    {formatMetric(overallSummary.totalPaidAmount, "currency")}
+                  </span>
+                  <span className="text-ed-muted">/</span>
+                  <span className="whitespace-nowrap">
+                    {formatMetric(overallSummary.netRevenue, "currency")}
+                  </span>
+                </>
+              }
+              metrics={buildLiveMetrics(overallSummary)}
             />
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {accountSummaryCards.map((summary) => (
                 <AccountSummary
                   key={summary.account}
                   account={summary.account}
-                  summary={summary}
+                  caption={summary.caption}
+                  primaryLabel="整体支付金额 / 净成交金额"
+                  primaryValue={
+                    <>
+                      <span className="whitespace-nowrap">
+                        {formatMetric(summary.totalPaidAmount, "currency")}
+                      </span>
+                      <span className="text-ed-muted">/</span>
+                      <span className="whitespace-nowrap">
+                        {formatMetric(summary.netRevenue, "currency")}
+                      </span>
+                    </>
+                  }
+                  metrics={buildLiveMetrics(summary)}
                 />
               ))}
             </div>

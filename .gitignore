@@ -31,6 +31,8 @@ dist/
 build/
 .runtime/
 .npm-cache/
+.npm-cache-playwright/
+.playwright-cli/
 
 # Debug artifacts
 debug-screenshot.png
@@ -40,3 +42,10 @@ scripts/check-size.js
 # Auto-generated comparison images
 public/comparison-generated/
 .gstack/
+
+# Local working artifacts
+backups/
+exports/
+findings.md
+progress.md
+task_plan.md

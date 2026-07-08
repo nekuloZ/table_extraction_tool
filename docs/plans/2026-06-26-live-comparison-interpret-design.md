@@ -1,7 +1,15 @@
 # /live-comparison/interpret 后端服务设计
 
-> 最后更新：2026-06-26
-> 目标：为 `/live-comparison` 页面和外部 AI 提供一个独立、结构化、口径一致的数据解释层。
+> ⚠️ **本计划已过时（superseded）**
+>
+> `POST /api/live-comparison/interpret` 接口仍然存在，但「老板 / 运营 / 主播」角色视图设计已被废弃。当前 `/live-comparison` 使用「直播数据 / 千川数据（实验）」数据源切换，由 `CombinedComparisonView` 和 `QianchuanComparisonView` 消费 interpret 数据。
+>
+> 当前架构见 `docs/modules/live-comparison.md` 和 `docs/modules/qianchuan-comparison.md`。
+>
+> 本文档保留仅作历史参考，不应作为实现依据。
+
+> 最后更新：2026-06-26（已废弃）
+> 状态：已过时，角色视图设计被当前数据源切换架构取代
 
 ## 1. 背景与目标
 
