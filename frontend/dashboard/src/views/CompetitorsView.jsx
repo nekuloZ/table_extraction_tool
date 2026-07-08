@@ -112,6 +112,7 @@ const INVALID_COMPETITOR_NAMES = new Set([
   "达人名称",
   "达人名",
 ]);
+const MAX_PROFILE_DETAIL_BATCH = 50;
 
 function isDirtyCompetitorName(value) {
   const name = String(value || "").trim();
@@ -449,6 +450,7 @@ export function CompetitorsView() {
 
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
+  const detailProfiles = profiles.filter((profile) => profile.profileUrl);
   const incompleteProfiles = profiles.filter(
     (profile) => !profile.sessionCount && profile.profileUrl
   );
@@ -903,13 +905,21 @@ export function CompetitorsView() {
     }
   }
 
-  async function captureIncompleteProfiles() {
-    const targets = incompleteProfiles.slice(0, 20);
+  async function captureProfileDetails(
+    profilesToCapture,
+    {
+      busyKey = "batchDetail",
+      emptyMessage = "当前没有可采集详情的达人。",
+      limitCount = MAX_PROFILE_DETAIL_BATCH,
+    } = {}
+  ) {
+    const availableTargets = profilesToCapture.filter((profile) => profile.profileUrl);
+    const targets = availableTargets.slice(0, limitCount);
     if (!targets.length) {
-      setNotice("当前筛选范围没有待采集详情的达人。");
+      setNotice(emptyMessage);
       return;
     }
-    setPluginBusy("batchDetail");
+    setPluginBusy(busyKey);
     setPluginMessage("");
     setError("");
     setNotice("");
@@ -917,8 +927,11 @@ export function CompetitorsView() {
     const details = [];
     const failures = [];
     let sessionCount = 0;
-    for (const profile of targets) {
+    for (const [index, profile] of targets.entries()) {
       setDetailBusyUid(profile.uid);
+      setPluginMessage(
+        `正在采集 ${index + 1}/${targets.length}：${displayProfileName(profile)}`
+      );
       try {
         const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
           mode: "profile_detail",
@@ -957,14 +970,34 @@ export function CompetitorsView() {
     const message = pluginCaptureMessage(data);
     setLastCapture(data);
     setPluginStatus(details.length ? "online" : "warn");
-    setPluginMessage(message);
+    const finalMessage =
+      targets.length < availableTargets.length
+        ? `${message} 单次最多处理 ${limitCount} 个达人，剩余可再次点击继续。`
+        : message;
+    setPluginMessage(finalMessage);
     if (details.length) {
-      setNotice(message);
+      setNotice(finalMessage);
       await refresh();
     }
     if (!details.length && failures.length) setError(message);
     setDetailBusyUid("");
     setPluginBusy("");
+  }
+
+  async function captureIncompleteProfiles() {
+    await captureProfileDetails(incompleteProfiles, {
+      busyKey: "batchDetail",
+      emptyMessage: "当前筛选范围没有待采集详情的达人。",
+      limitCount: 20,
+    });
+  }
+
+  async function updateAllProfileDetails() {
+    await captureProfileDetails(detailProfiles, {
+      busyKey: "batchUpdateDetails",
+      emptyMessage: "当前达人库没有可更新详情的达人。",
+      limitCount: MAX_PROFILE_DETAIL_BATCH,
+    });
   }
 
   async function deleteProfile(profile) {
@@ -1324,29 +1357,44 @@ export function CompetitorsView() {
                 </p>
               </div>
             </div>
-            <div className="inline-flex w-fit rounded-lg border border-ed-border bg-ed-surface-soft p-1 text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setProfileViewMode("list")}
-                className={`rounded-md px-3 py-1.5 ${
-                  profileViewMode === "list"
-                    ? "bg-ed-ink text-white shadow-sm"
-                    : "text-ed-ink-soft hover:bg-white"
-                }`}
+                onClick={updateAllProfileDetails}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !detailProfiles.length}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
               >
-                列表
+                {pluginBusy === "batchUpdateDetails" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCcw className="h-3.5 w-3.5" />
+                )}
+                批量更新
               </button>
-              <button
-                type="button"
-                onClick={() => setProfileViewMode("card")}
-                className={`rounded-md px-3 py-1.5 ${
-                  profileViewMode === "card"
-                    ? "bg-ed-ink text-white shadow-sm"
-                    : "text-ed-ink-soft hover:bg-white"
-                }`}
-              >
-                卡片
-              </button>
+              <div className="inline-flex w-fit rounded-lg border border-ed-border bg-ed-surface-soft p-1 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setProfileViewMode("list")}
+                  className={`rounded-md px-3 py-1.5 ${
+                    profileViewMode === "list"
+                      ? "bg-ed-ink text-white shadow-sm"
+                      : "text-ed-ink-soft hover:bg-white"
+                  }`}
+                >
+                  列表
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfileViewMode("card")}
+                  className={`rounded-md px-3 py-1.5 ${
+                    profileViewMode === "card"
+                      ? "bg-ed-ink text-white shadow-sm"
+                      : "text-ed-ink-soft hover:bg-white"
+                  }`}
+                >
+                  卡片
+                </button>
+              </div>
             </div>
           </div>
           {profiles.length && profileViewMode === "list" ? (
