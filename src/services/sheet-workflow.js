@@ -582,10 +582,7 @@ async function recalculateDependents({
   for (const dependent of dependents) {
     const manualOverrides =
       dependent.manual_overrides || dependent.manualOverrides || {};
-    if (Object.keys(manualOverrides).length) {
-      await repository.markUpstreamChanged(dependent.id);
-      continue;
-    }
+    const needsManualReview = Object.keys(manualOverrides).length > 0;
     const predecessorCompleted =
       predecessor.status === "completed" ||
       predecessor.status === "not_started";
@@ -609,8 +606,12 @@ async function recalculateDependents({
           warnings: [],
           waitingPredecessor: true,
         };
-    const keepCompleted = dependent.status === "completed";
-    const status = statusAfterCalculation(result, keepCompleted);
+    const keepCompleted =
+      !needsManualReview && dependent.status === "completed";
+    let status = statusAfterCalculation(result, keepCompleted);
+    if (!result.waitingPredecessor && needsManualReview) {
+      status = "needs_review";
+    }
     const updated = await repository.saveRecalculation(dependent.id, {
       [saveMetricsField]: result.metrics,
       calculation_warnings: result.warnings,
@@ -621,7 +622,7 @@ async function recalculateDependents({
             sheet: dependent,
           })
         : {},
-      upstream_changed: false,
+      upstream_changed: needsManualReview && !result.waitingPredecessor,
       status,
     });
     if (updated?.status === "completed") {

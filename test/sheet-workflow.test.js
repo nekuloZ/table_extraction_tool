@@ -10,6 +10,7 @@ const {
   deleteUnsnapshottedOrphanSheets,
   metricsForConfirmation,
   normalizeSheetContextInput,
+  recalculateDependents,
   recalculateSheetMetrics,
   resetSheetMetrics,
   resolveContinuationSetting,
@@ -278,6 +279,47 @@ test("数据单确认保存统一刷新下游", async () => {
     ["confirm", 2, 100],
     ["dependents", 2, "completed"],
   ]);
+});
+
+test("下游有人工修正时仍重算指标并要求复核", async () => {
+  const predecessor = {
+    id: 1,
+    status: "completed",
+    raw_metrics: { revenue: { value: 1000 } },
+  };
+  const dependent = {
+    id: 2,
+    status: "needs_review",
+    predecessor_sheet_id: 1,
+    raw_metrics: { revenue: { value: 1600 } },
+    manual_overrides: { onlineViewers: { value: 41 } },
+    final_metrics: { stale: { value: 1 } },
+  };
+  const saves = [];
+
+  await recalculateDependents({
+    repository: {
+      async listDependents(id) {
+        return Number(id) === 1 ? [dependent] : [];
+      },
+      async saveRecalculation(id, input) {
+        saves.push({ id, input });
+        return { ...dependent, ...input };
+      },
+    },
+    predecessor,
+    calculateMetrics,
+    sourceMetricsField: "raw_metrics",
+    predecessorMetricsField: "raw_metrics",
+    saveMetricsField: "normalized_metrics",
+  });
+
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].id, 2);
+  assert.equal(saves[0].input.normalized_metrics.revenue.value, 600);
+  assert.equal(saves[0].input.status, "needs_review");
+  assert.equal(saves[0].input.upstream_changed, true);
+  assert.deepEqual(saves[0].input.final_metrics, {});
 });
 
 test("计算状态映射保持单一入口", () => {
