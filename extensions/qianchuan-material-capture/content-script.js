@@ -923,7 +923,7 @@ function paginationScoreFromTable(pagination, tableElement) {
   );
 }
 
-function findBuyinSceneTableNextButton(tableElement = null) {
+function buyinSceneTablePaginationScopes(tableElement = null) {
   const paginations = Array.from(
     document.querySelectorAll(
       ".auxo-pagination, .ant-pagination, [class*='pagination']"
@@ -935,7 +935,11 @@ function findBuyinSceneTableNextButton(tableElement = null) {
         paginationScoreFromTable(a, tableElement) -
         paginationScoreFromTable(b, tableElement)
     );
-  const scopes = paginations.length ? paginations : [document];
+  return paginations.length ? paginations : [document];
+}
+
+function findBuyinSceneTableNextButton(tableElement = null) {
+  const scopes = buyinSceneTablePaginationScopes(tableElement);
   const selectors = [
     ".auxo-pagination-next",
     ".ant-pagination-next",
@@ -974,6 +978,29 @@ function findBuyinSceneTableNextButton(tableElement = null) {
   return null;
 }
 
+function findBuyinSceneTablePageButton(tableElement = null, pageNumber = 1) {
+  const scopes = buyinSceneTablePaginationScopes(tableElement);
+  const itemSelectors = [
+    `.auxo-pagination-item-${pageNumber}`,
+    `.ant-pagination-item-${pageNumber}`,
+    `[title="${pageNumber}"]`,
+  ];
+
+  for (const scope of scopes) {
+    const candidates = itemSelectors.flatMap((selector) =>
+      Array.from(scope.querySelectorAll(selector))
+    );
+    const item = Array.from(new Set(candidates)).find((element) => {
+      if (!isVisible(element)) return false;
+      if (/active/i.test(element.className || "")) return false;
+      return normalizeInlineText(element.textContent) === String(pageNumber);
+    });
+    if (!item || isDisabledBuyinPaginationElement(item)) continue;
+    return closestClickable(item.querySelector("a,button") || item);
+  }
+  return null;
+}
+
 async function waitForBuyinSceneTableChange(previousSignature, timeoutMs = 10000) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
@@ -984,11 +1011,22 @@ async function waitForBuyinSceneTableChange(previousSignature, timeoutMs = 10000
   return false;
 }
 
+async function resetBuyinSceneTableToFirstPage() {
+  const current = collectBuyinSceneTable();
+  const firstButton = findBuyinSceneTablePageButton(current.element, 1);
+  if (!firstButton) return false;
+  const previousSignature = buyinSceneTableSignature(current);
+  clickElement(firstButton);
+  return waitForBuyinSceneTableChange(previousSignature, 8000);
+}
+
 async function collectBuyinSceneTablePages(maxPages = BUYIN_SCENE_TABLE_MAX_PAGES) {
   const pages = [];
   const rows = [];
   const rowKeys = new Set();
   let headers = [];
+
+  await resetBuyinSceneTableToFirstPage();
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
     const current = collectBuyinSceneTable();
