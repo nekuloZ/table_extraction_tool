@@ -15,6 +15,9 @@ const {
 const {
   createCompetitorService,
 } = require("../src/services/competitor-service");
+const {
+  createCompetitorRepository,
+} = require("../src/db/repositories/competitor-repository");
 const { createCompetitorsRouter } = require("../src/routes/competitors");
 const { createApp } = require("../src/app");
 
@@ -417,6 +420,23 @@ test("同行服务支持列表导入、详情导入和删除达人", async () =>
   assert.equal(sessions.length, 1);
   assert.deepEqual(deleted, { uid: "uid-1", deleted: true });
   assert.equal(remainingSessions.length, 0);
+});
+
+test("同行场景明细查询默认不截断，显式 limit 只作为保护上限", async () => {
+  const queries = [];
+  const repository = createCompetitorRepository({
+    async query(text, values = []) {
+      queries.push({ text, values });
+      return { rows: [] };
+    },
+  });
+
+  await repository.listSessions();
+  await repository.listSessions({ limit: 6000 });
+
+  assert.doesNotMatch(queries[0].text, /LIMIT \$/i);
+  assert.match(queries[1].text, /LIMIT \$/i);
+  assert.equal(queries[1].values.at(-1), 5000);
 });
 
 test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入口", async () => {

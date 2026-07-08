@@ -21,6 +21,66 @@ function mergeSourceKeywords(...values) {
 }
 
 function createCompetitorRepository(pool) {
+  async function existingLiveKeyForNaturalSession(session) {
+    if (!session.profileUid || !session.liveStartedAt) return "";
+    const result = await pool.query(
+      `
+        SELECT live_key
+        FROM competitor_live_sessions
+        WHERE
+          profile_uid = $1
+          AND live_started_at = $2::timestamptz
+          AND duration_seconds IS NOT DISTINCT FROM $3::integer
+        ORDER BY scraped_at DESC NULLS LAST, id DESC
+        LIMIT 1
+      `,
+      [session.profileUid, session.liveStartedAt, session.durationSeconds ?? null]
+    );
+    return result.rows[0]?.live_key || "";
+  }
+
+  async function dedupeNaturalSessions({
+    profileUid,
+    liveStartedAt = null,
+    durationSeconds = null,
+  } = {}) {
+    if (!profileUid) return 0;
+    const params = [profileUid];
+    const conditions = ["profile_uid = $1", "live_started_at IS NOT NULL"];
+    if (liveStartedAt) {
+      params.push(liveStartedAt);
+      conditions.push(`live_started_at = $${params.length}::timestamptz`);
+      params.push(durationSeconds);
+      conditions.push(
+        `duration_seconds IS NOT DISTINCT FROM $${params.length}::integer`
+      );
+    }
+    const result = await pool.query(
+      `
+        WITH ranked AS (
+          SELECT
+            id,
+            ROW_NUMBER() OVER (
+              PARTITION BY
+                profile_uid,
+                live_started_at,
+                COALESCE(duration_seconds, -1)
+              ORDER BY scraped_at DESC NULLS LAST, id DESC
+            ) AS row_rank
+          FROM competitor_live_sessions
+          WHERE ${conditions.join(" AND ")}
+        )
+        DELETE FROM competitor_live_sessions deleted_session
+        USING ranked
+        WHERE deleted_session.id = ranked.id
+          AND ranked.row_rank > 1
+        RETURNING deleted_session.id
+      `,
+      params
+    );
+    return result.rowCount;
+  }
+
   return {
     async listProfiles({ keyword = "", limit = 50 } = {}) {
       const params = [];
@@ -54,9 +114,10 @@ function createCompetitorRepository(pool) {
       return result.rows;
     },
 
-    async listSessions({ profileUid = "", keyword = "", limit = 100 } = {}) {
+    async listSessions({ profileUid = "", keyword = "", limit = null } = {}) {
       const params = [];
       const conditions = [];
+      let limitClause = "";
       if (profileUid) {
         params.push(profileUid);
         conditions.push(`session.profile_uid = $${params.length}`);
@@ -67,7 +128,11 @@ function createCompetitorRepository(pool) {
           `(profile.source_keyword ILIKE $${params.length} OR profile.name ILIKE $${params.length})`
         );
       }
-      params.push(Math.min(Math.max(Number(limit) || 100, 1), 500));
+      const requestedLimit = Number(limit);
+      if (Number.isFinite(requestedLimit) && requestedLimit > 0) {
+        params.push(Math.min(Math.max(requestedLimit, 1), 5000));
+        limitClause = `LIMIT $${params.length}`;
+      }
       const whereClause = conditions.length
         ? `WHERE ${conditions.join(" AND ")}`
         : "";
@@ -88,7 +153,7 @@ function createCompetitorRepository(pool) {
             session.live_started_at DESC NULLS LAST,
             session.scraped_at DESC,
             session.id DESC
-          LIMIT $${params.length}
+          ${limitClause}
         `,
         params
       );
@@ -335,6 +400,7 @@ function createCompetitorRepository(pool) {
         `,
         [row.uid, duplicateUids]
       );
+      await dedupeNaturalSessions({ profileUid: row.uid });
       await pool.query(
         `
           DELETE FROM competitor_profiles
@@ -385,7 +451,10 @@ function createCompetitorRepository(pool) {
 
     async upsertSessions(sessions = []) {
       const rows = [];
+      const returnedIds = new Set();
       for (const session of sessions) {
+        const liveKey =
+          (await existingLiveKeyForNaturalSession(session)) || session.liveKey;
         const result = await pool.query(
           `
             INSERT INTO competitor_live_sessions (
@@ -412,7 +481,7 @@ function createCompetitorRepository(pool) {
           `,
           [
             session.profileUid,
-            session.liveKey,
+            liveKey,
             session.liveStartedAt,
             session.durationSeconds,
             session.exposedViewers,
@@ -424,7 +493,18 @@ function createCompetitorRepository(pool) {
             JSON.stringify(session.rawRow || {}),
           ]
         );
-        if (result.rows[0]) rows.push(result.rows[0]);
+        if (session.liveStartedAt) {
+          await dedupeNaturalSessions({
+            profileUid: session.profileUid,
+            liveStartedAt: session.liveStartedAt,
+            durationSeconds: session.durationSeconds,
+          });
+        }
+        const row = result.rows[0];
+        if (row && !returnedIds.has(row.id)) {
+          returnedIds.add(row.id);
+          rows.push(row);
+        }
       }
       return rows;
     },

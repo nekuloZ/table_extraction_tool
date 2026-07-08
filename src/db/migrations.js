@@ -996,6 +996,25 @@ const COMPETITOR_MIGRATIONS = [
     )
   `,
   `
+    WITH ranked AS (
+      SELECT
+        id,
+        ROW_NUMBER() OVER (
+          PARTITION BY
+            profile_uid,
+            live_started_at,
+            COALESCE(duration_seconds, -1)
+          ORDER BY scraped_at DESC NULLS LAST, id DESC
+        ) AS row_rank
+      FROM competitor_live_sessions
+      WHERE live_started_at IS NOT NULL
+    )
+    DELETE FROM competitor_live_sessions deleted_session
+    USING ranked
+    WHERE deleted_session.id = ranked.id
+      AND ranked.row_rank > 1
+  `,
+  `
     CREATE TABLE IF NOT EXISTS competitor_scrape_runs (
       id BIGSERIAL PRIMARY KEY,
       keyword TEXT NOT NULL,

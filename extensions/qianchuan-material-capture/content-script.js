@@ -874,7 +874,7 @@ function collectBuyinSceneTable() {
     const rows = table.querySelectorAll("tbody tr").length;
     return rows > (best ? best.rows : 0) ? { element: table, rows } : best;
   }, null);
-  if (!dataTable) return { headers: [], rowCount: 0, rows: [] };
+  if (!dataTable) return { headers: [], rowCount: 0, rows: [], element: null };
   const table = dataTable.element;
   const headers = Array.from(table.querySelectorAll("thead th, th")).map((header) =>
     normalizeInlineText(header.textContent)
@@ -886,7 +886,7 @@ function collectBuyinSceneTable() {
       )
     )
     .filter((row) => row.length > 1 && !row.join("").includes("暂无数据"));
-  return { headers, rowCount: rows.length, rows };
+  return { headers, rowCount: rows.length, rows, element: table };
 }
 
 function buyinSceneTableSignature(tableData = collectBuyinSceneTable()) {
@@ -897,20 +897,44 @@ function buyinSceneTableSignature(tableData = collectBuyinSceneTable()) {
 
 function isDisabledBuyinPaginationElement(element) {
   if (!element) return true;
+  const disabledScope = element.closest?.(
+    '[aria-disabled="true"], .auxo-pagination-disabled, .ant-pagination-disabled, [class*="disabled"]'
+  );
   return (
     element.disabled ||
     element.getAttribute("aria-disabled") === "true" ||
     element.classList.contains("auxo-pagination-disabled") ||
-    /disabled/i.test(element.className || "")
+    /disabled/i.test(element.className || "") ||
+    Boolean(disabledScope)
   );
 }
 
-function findBuyinSceneTableNextButton() {
+function paginationScoreFromTable(pagination, tableElement) {
+  if (!tableElement) return 0;
+  const tableRect = tableElement.getBoundingClientRect();
+  const rect = pagination.getBoundingClientRect();
+  const tableCenter = (tableRect.left + tableRect.right) / 2;
+  const paginationCenter = (rect.left + rect.right) / 2;
+  const beforePenalty = rect.bottom < tableRect.top ? 100000 : 0;
+  return (
+    beforePenalty +
+    Math.abs(rect.top - tableRect.bottom) +
+    Math.abs(paginationCenter - tableCenter) / 10
+  );
+}
+
+function findBuyinSceneTableNextButton(tableElement = null) {
   const paginations = Array.from(
     document.querySelectorAll(
       ".auxo-pagination, .ant-pagination, [class*='pagination']"
     )
-  ).filter(isVisible);
+  )
+    .filter(isVisible)
+    .sort(
+      (a, b) =>
+        paginationScoreFromTable(a, tableElement) -
+        paginationScoreFromTable(b, tableElement)
+    );
   const scopes = paginations.length ? paginations : [document];
   const selectors = [
     ".auxo-pagination-next",
@@ -937,10 +961,12 @@ function findBuyinSceneTableNextButton() {
         ].join(" ")
       );
       return (
-        text === "下一页" ||
-        text === ">" ||
-        text === "›" ||
-        /下一页|Next|pagination-next/.test(label)
+        (text === "下一页" ||
+          text === ">" ||
+          text === "›" ||
+          /下一页|Next|pagination-next/.test(label)) &&
+        !isDisabledBuyinPaginationElement(element) &&
+        !isDisabledBuyinPaginationElement(closestClickable(element))
       );
     });
     if (next) return closestClickable(next);
@@ -980,7 +1006,7 @@ async function collectBuyinSceneTablePages(maxPages = BUYIN_SCENE_TABLE_MAX_PAGE
       newRowCount: newRows.length,
     });
 
-    const nextButton = findBuyinSceneTableNextButton();
+    const nextButton = findBuyinSceneTableNextButton(current.element);
     if (!nextButton || isDisabledBuyinPaginationElement(nextButton)) break;
     const previousSignature = buyinSceneTableSignature(current);
     clickElement(nextButton);
