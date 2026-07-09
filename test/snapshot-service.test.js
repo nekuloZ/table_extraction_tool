@@ -87,6 +87,60 @@ test("上传按 R2、OCR、解析、数据库顺序保存并比较上一条", as
   assert.equal(result.snapshot.sourceIp, "203.0.113.10");
 });
 
+test("初次上传 OCR 连接失败时保存失败快照并返回可读错误", async () => {
+  const inserts = [];
+  const service = createSnapshotService({
+    repository: {
+      async insertSnapshot(snapshot) {
+        inserts.push(snapshot);
+        return {
+          id: inserts.length,
+          uploaded_at: "2026-06-21T06:30:00.000Z",
+          business_date: "2026-06-21",
+          ...snapshot,
+        };
+      },
+    },
+    storage: {
+      async uploadBuffer() {
+        return "table-extraction/2026/06/21/image.png";
+      },
+    },
+    ocr: {
+      async recognize() {
+        const error = new Error("socket hang up");
+        error.code = "ECONNRESET";
+        throw error;
+      },
+    },
+    readImageSize: () => ({ width: 1334, height: 773, type: "png" }),
+    now: () => new Date("2026-06-21T06:30:00.000Z"),
+  });
+
+  await assert.rejects(
+    () =>
+      service.uploadSnapshot({
+        file: {
+          buffer: Buffer.from("image"),
+          originalname: "dashboard.png",
+          mimetype: "image/png",
+          size: 5,
+        },
+        sourceIp: "203.0.113.10",
+      }),
+    (error) => {
+      assert.equal(error.message, "OCR 服务连接失败，请稍后重试");
+      assert.equal(error.status, 502);
+      assert.equal(error.expose, true);
+      return true;
+    }
+  );
+
+  assert.equal(inserts.length, 1);
+  assert.equal(inserts[0].status, "failed");
+  assert.equal(inserts[0].errorMessage, "OCR 服务连接失败，请稍后重试");
+});
+
 test("数据单上传使用数据单日期并把快照关联到数据单", async () => {
   let inserted;
   const service = createSnapshotService({

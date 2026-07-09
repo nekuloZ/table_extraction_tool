@@ -45,3 +45,51 @@ test("OCR 客户端发送整图 Base64 并开启单词坐标", async () => {
   assert.equal(result.requestId, "request-2");
   assert.ok(result.elapsedMs >= 0);
 });
+
+test("OCR 客户端遇到连接重置时短重试", async () => {
+  let calls = 0;
+  const client = {
+    async GeneralAccurateOCR() {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error("socket hang up");
+        error.code = "ECONNRESET";
+        throw error;
+      }
+      return { TextDetections: [], RequestId: "request-retry" };
+    },
+  };
+  const ocr = createTencentOcr(
+    { retryDelayMs: 0 },
+    { client, sleep: async () => {} }
+  );
+
+  const result = await ocr.recognize(Buffer.from("image"));
+
+  assert.equal(calls, 2);
+  assert.equal(result.requestId, "request-retry");
+});
+
+test("OCR 客户端连接重试耗尽后返回可读错误", async () => {
+  const client = {
+    async GeneralAccurateOCR() {
+      const error = new Error("socket hang up");
+      error.code = "ECONNRESET";
+      throw error;
+    },
+  };
+  const ocr = createTencentOcr(
+    { maxAttempts: 1 },
+    { client, sleep: async () => {} }
+  );
+
+  await assert.rejects(
+    () => ocr.recognize(Buffer.from("image")),
+    (error) => {
+      assert.equal(error.message, "OCR 服务连接失败，请稍后重试");
+      assert.equal(error.status, 502);
+      assert.equal(error.expose, true);
+      return true;
+    }
+  );
+});

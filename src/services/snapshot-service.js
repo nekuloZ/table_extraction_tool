@@ -10,6 +10,13 @@ function publicError(message, status = 400) {
   return error;
 }
 
+function publicOcrError(error) {
+  if (error?.expose) return error;
+  const wrapped = publicError("OCR 服务连接失败，请稍后重试", 502);
+  wrapped.cause = error;
+  return wrapped;
+}
+
 function normalizeIp(value) {
   return String(value || "").replace(/^::ffff:/, "") || null;
 }
@@ -136,7 +143,12 @@ function createSnapshotService({
       });
 
       try {
-        const ocrResult = await ocr.recognize(file.buffer);
+        let ocrResult;
+        try {
+          ocrResult = await ocr.recognize(file.buffer);
+        } catch (error) {
+          throw publicOcrError(error);
+        }
         const extracted = extractSnapshot({
           detections: ocrResult.detections,
           width: dimensions.width,
