@@ -36,6 +36,10 @@ export function addDays(value, days) {
   return date.toISOString().slice(0, 10);
 }
 
+export function tomorrowShanghaiDate(date = new Date()) {
+  return addDays(shanghaiDate(date), 1);
+}
+
 export function daysBetween(startDate, endDate) {
   const start = new Date(`${startDate}T12:00:00Z`);
   const end = new Date(`${endDate}T12:00:00Z`);

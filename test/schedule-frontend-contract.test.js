@@ -425,7 +425,11 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(view, /shareConfirmOpen/);
   assert.match(view, /shareDate/);
   assert.match(view, /setShareDate/);
-  assert.match(scheduleShareHook, /setShareDate\(addDays\(selectedDate, 1\)\)/);
+  assert.match(scheduleShareHook, /tomorrowShanghaiDate/);
+  assert.match(scheduleShareHook, /resetShareDate/);
+  assert.match(scheduleShareHook, /shareDateTouched/);
+  assert.match(scheduleShareHook, /setInterval/);
+  assert.doesNotMatch(scheduleShareHook, /addDays\(selectedDate, 1\)/);
   assert.match(view, /onOpenShare=\{openShareConfirm\}/);
   assert.match(view, /ScheduleShareDialog/);
   assert.match(view, /ScheduleLarkSettingsDialog/);

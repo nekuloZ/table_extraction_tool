@@ -443,6 +443,9 @@ export function CompetitorsView() {
   const [pluginStatus, setPluginStatus] = useState("unknown");
   const [pluginMessage, setPluginMessage] = useState("");
   const [pluginContext, setPluginContext] = useState(null);
+  const [competitorSchedule, setCompetitorSchedule] = useState(null);
+  const [competitorScheduleDueCount, setCompetitorScheduleDueCount] = useState(0);
+  const [scheduleBusy, setScheduleBusy] = useState("");
   const [lastCapture, setLastCapture] = useState(null);
   const [detailBusyUid, setDetailBusyUid] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
@@ -776,10 +779,43 @@ export function CompetitorsView() {
     return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
   }
 
+  function competitorScheduleMessage(schedule = competitorSchedule) {
+    if (!schedule) return "定时补采未检测";
+    const lastResult = schedule.lastResult || {};
+    const lastText = schedule.lastRunAt
+      ? `上次 ${formatShortDateTime(schedule.lastRunAt)}：成功 ${
+          lastResult.successCount || 0
+        } 个，新增 ${lastResult.sessionCount || 0} 场`
+      : "尚未执行";
+    if (!schedule.enabled) {
+      return `定时补采未开启 · 待补 ${competitorScheduleDueCount} 个 · ${lastText}`;
+    }
+    return `每 ${schedule.intervalMinutes || 60} 分钟补采 · 待补 ${competitorScheduleDueCount} 个 · 下次 ${formatShortDateTime(
+      schedule.nextRunAt
+    )} · ${lastText}`;
+  }
+
   function profileStatus(profile) {
     if (profile.sessionCount) return { label: "已完成", className: "bg-emerald-50 text-emerald-700" };
     if (!profile.profileUrl) return { label: "缺详情页", className: "bg-red-50 text-red-700" };
     return { label: "待采集", className: "bg-amber-50 text-amber-700" };
+  }
+
+  async function refreshCompetitorSchedule({ silent = false } = {}) {
+    try {
+      const result = await requestCapturePlugin("COMPETITOR_SCHEDULE_STATUS", {}, 5000);
+      const data = result.data || {};
+      setCompetitorSchedule(data.schedule || null);
+      setCompetitorScheduleDueCount(Number(data.dueCount) || 0);
+      return data;
+    } catch (err) {
+      if (!silent) {
+        const message = pluginErrorMessage(err);
+        setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
+        setPluginMessage(message);
+      }
+      return null;
+    }
   }
 
   async function checkPlugin() {
@@ -791,10 +827,12 @@ export function CompetitorsView() {
       setPluginContext(data);
       setPluginStatus(data.connected && !data.isLoginPage ? "online" : "warn");
       setPluginMessage(pluginContextMessage(data));
+      await refreshCompetitorSchedule({ silent: true });
     } catch (err) {
       setPluginStatus("offline");
       setPluginMessage(pluginErrorMessage(err));
       setPluginContext(null);
+      setCompetitorSchedule(null);
     } finally {
       setPluginBusy("");
     }
@@ -879,6 +917,7 @@ export function CompetitorsView() {
       if (data.imported) {
         setNotice(message);
         await refresh();
+        await refreshCompetitorSchedule({ silent: true });
       } else {
         setError(message);
       }
@@ -984,6 +1023,7 @@ export function CompetitorsView() {
     if (details.length) {
       setNotice(finalMessage);
       await refresh();
+      await refreshCompetitorSchedule({ silent: true });
     }
     if (!details.length && failures.length) setError(message);
     setDetailBusyUid("");
@@ -1004,6 +1044,68 @@ export function CompetitorsView() {
       emptyMessage: "当前达人库没有需要补齐的达人。",
       limitCount: MAX_PROFILE_DETAIL_BATCH,
     });
+  }
+
+  async function toggleCompetitorSchedule() {
+    setScheduleBusy(competitorSchedule?.enabled ? "stop" : "start");
+    setError("");
+    setNotice("");
+    try {
+      const messageType = competitorSchedule?.enabled
+        ? "COMPETITOR_SCHEDULE_STOP"
+        : "COMPETITOR_SCHEDULE_START";
+      const result = await requestCapturePlugin(
+        messageType,
+        { intervalMinutes: 60 },
+        8000
+      );
+      const data = result.data || {};
+      setCompetitorSchedule(data.schedule || null);
+      setCompetitorScheduleDueCount(Number(data.dueCount) || 0);
+      setPluginStatus("online");
+      setPluginMessage(
+        data.schedule?.enabled
+          ? "已开启同行定时补采：插件会每 60 分钟后台补齐缺失详情。"
+          : "已关闭同行定时补采。"
+      );
+    } catch (err) {
+      const message = pluginErrorMessage(err);
+      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
+      setPluginMessage(message);
+      setError(message);
+    } finally {
+      setScheduleBusy("");
+    }
+  }
+
+  async function runCompetitorScheduleOnce() {
+    setScheduleBusy("runOnce");
+    setError("");
+    setNotice("");
+    setLastCapture(null);
+    try {
+      const result = await requestCapturePlugin(
+        "COMPETITOR_SCHEDULE_RUN_ONCE",
+        {},
+        180000
+      );
+      const data = result.data || {};
+      const message = pluginCaptureMessage(data);
+      setLastCapture(data);
+      setPluginStatus(data.imported ? "online" : "warn");
+      setPluginMessage(message);
+      await refresh();
+      await refreshCompetitorSchedule({ silent: true });
+      if (data.imported) setNotice(message);
+      if (!data.imported && data.failures?.length) setError(message);
+    } catch (err) {
+      const message = pluginErrorMessage(err);
+      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
+      setPluginMessage(message);
+      setError(message);
+    } finally {
+      setScheduleBusy("");
+    }
   }
 
   async function deleteProfile(profile) {
@@ -1042,6 +1144,7 @@ export function CompetitorsView() {
       const summary = response.data?.summary || {};
       setProfiles([]);
       setSessions([]);
+      setCompetitorScheduleDueCount(0);
       setExpandedProfileKeys(new Set());
       setNotice(
         `已清空同行数据：${summary.profileCount || 0} 个达人、${
@@ -1077,6 +1180,15 @@ export function CompetitorsView() {
   const pluginAvailable = pluginStatus === "online" || pluginStatus === "warn";
   const buyinOpened = pluginAvailable && Boolean(pluginContext?.connected);
   const buyinLoggedIn = buyinOpened && !pluginContext?.isLoginPage;
+  const detailStepValue = scheduleBusy
+    ? "定时处理中"
+    : competitorSchedule?.enabled
+      ? "后台定时补采"
+      : pluginBusy === "batchDetail" || pluginBusy === "batchBackfillDetails"
+        ? "逐个补齐"
+        : buyinLoggedIn
+          ? "可逐个补齐"
+          : "需先登录";
   const workflowSteps = [
     {
       label: "插件",
@@ -1094,16 +1206,12 @@ export function CompetitorsView() {
     },
     {
       label: "详情采集",
-      value:
-        pluginBusy === "batchDetail" || pluginBusy === "batchBackfillDetails"
-          ? "逐个补齐"
-          : buyinLoggedIn
-            ? "可逐个补齐"
-            : "需先登录",
+      value: detailStepValue,
       done: buyinLoggedIn,
       active:
         pluginBusy === "batchDetail" ||
         pluginBusy === "batchBackfillDetails" ||
+        Boolean(scheduleBusy) ||
         Boolean(detailBusyUid),
       warn: pluginContext?.isLoginPage || (!buyinLoggedIn && buyinOpened),
     },
@@ -1224,6 +1332,37 @@ export function CompetitorsView() {
                 )}
                 补齐缺失场次 {backfillProfiles.length ? backfillProfiles.length : ""}
               </button>
+              <button
+                type="button"
+                onClick={toggleCompetitorSchedule}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || Boolean(scheduleBusy)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {scheduleBusy === "start" || scheduleBusy === "stop" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCcw className="h-4 w-4" />
+                )}
+                {competitorSchedule?.enabled ? "关闭定时" : "定时补采"}
+              </button>
+              <button
+                type="button"
+                onClick={runCompetitorScheduleOnce}
+                disabled={
+                  Boolean(pluginBusy) ||
+                  Boolean(detailBusyUid) ||
+                  Boolean(scheduleBusy) ||
+                  (!competitorScheduleDueCount && !backfillProfiles.length)
+                }
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                {scheduleBusy === "runOnce" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                立即补采一批
+              </button>
             </div>
           </div>
 
@@ -1237,6 +1376,7 @@ export function CompetitorsView() {
                 当前 buyin：{pluginContext?.label || "未检测"}
               </span>
             </div>
+            <div className="mt-1 text-xs opacity-80">{competitorScheduleMessage()}</div>
           </div>
 
           <div className="mt-3 grid gap-2 md:grid-cols-4">

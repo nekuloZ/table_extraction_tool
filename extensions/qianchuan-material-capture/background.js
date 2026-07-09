@@ -4,7 +4,11 @@ const ACTIVE_TASK_KEY = "activeCaptureTask";
 const CAPTURE_LAB_CONFIG_KEY = "captureLabSchedule";
 const CAPTURE_LAB_EXECUTORS_KEY = "captureLabExecutors";
 const CAPTURE_LAB_ALARM_NAME = "capture-lab-scheduled-run";
+const COMPETITOR_SCHEDULE_KEY = "competitorSchedule";
+const COMPETITOR_ALARM_NAME = "competitor-scheduled-backfill";
 const DEFAULT_CAPTURE_LAB_INTERVAL_MS = 30 * 60 * 1000;
+const DEFAULT_COMPETITOR_INTERVAL_MINUTES = 60;
+const COMPETITOR_BACKFILL_BATCH_LIMIT = 5;
 const DEFAULT_CAPTURE_SCHEDULE_MINUTE = 30;
 const DEFAULT_CAPTURE_SCHEDULE_MODE = "half_hourly";
 const DEFAULT_CAPTURE_PROFILE_ID = "qianchuan_material";
@@ -60,10 +64,12 @@ chrome.runtime.onInstalled.addListener(() => {
     baseUrl: DEFAULT_BASE_URL,
   });
   restoreCaptureLabAlarm();
+  restoreCompetitorAlarm();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   restoreCaptureLabAlarm();
+  restoreCompetitorAlarm();
 });
 
 function normalizeBaseUrl(value) {
@@ -1993,6 +1999,83 @@ async function restoreCaptureLabAlarm() {
   return ensureCaptureLabAlarm();
 }
 
+function normalizeCompetitorIntervalMinutes(value) {
+  const minutes = Math.round(Number(value) || DEFAULT_COMPETITOR_INTERVAL_MINUTES);
+  return Math.max(15, Math.min(minutes, 24 * 60));
+}
+
+function nextCompetitorRunAt(enabled, intervalMinutes) {
+  if (!enabled) return "";
+  return new Date(
+    Date.now() + normalizeCompetitorIntervalMinutes(intervalMinutes) * 60 * 1000
+  ).toISOString();
+}
+
+function normalizeCompetitorSchedule(input = {}) {
+  const enabled = input.enabled === true;
+  const intervalMinutes = normalizeCompetitorIntervalMinutes(input.intervalMinutes);
+  return {
+    enabled,
+    intervalMinutes,
+    nextRunAt: input.nextRunAt || nextCompetitorRunAt(enabled, intervalMinutes),
+    lastRunAt: input.lastRunAt || "",
+    lastResult: input.lastResult || null,
+    lastError: input.lastError || "",
+  };
+}
+
+async function getCompetitorSchedule() {
+  const result = await chrome.storage.local.get([COMPETITOR_SCHEDULE_KEY]);
+  return normalizeCompetitorSchedule(result[COMPETITOR_SCHEDULE_KEY] || {});
+}
+
+async function saveCompetitorSchedule(schedule) {
+  const normalized = normalizeCompetitorSchedule(schedule);
+  await chrome.storage.local.set({ [COMPETITOR_SCHEDULE_KEY]: normalized });
+  return normalized;
+}
+
+async function createCompetitorAlarm(schedule, { clearExisting = false } = {}) {
+  const alarms = requireAlarmApi();
+  const normalized = normalizeCompetitorSchedule(schedule);
+  if (clearExisting) {
+    await alarms.clear(COMPETITOR_ALARM_NAME);
+  }
+  if (!normalized.enabled) {
+    await alarms.clear(COMPETITOR_ALARM_NAME);
+    return saveCompetitorSchedule({
+      ...normalized,
+      nextRunAt: "",
+    });
+  }
+  alarms.create(COMPETITOR_ALARM_NAME, {
+    delayInMinutes: normalized.intervalMinutes,
+    periodInMinutes: normalized.intervalMinutes,
+  });
+  return saveCompetitorSchedule({
+    ...normalized,
+    nextRunAt: nextCompetitorRunAt(true, normalized.intervalMinutes),
+    lastError: "",
+  });
+}
+
+async function ensureCompetitorAlarm() {
+  const schedule = await getCompetitorSchedule();
+  if (!schedule.enabled) {
+    await alarmApi()?.clear?.(COMPETITOR_ALARM_NAME);
+    return schedule;
+  }
+  const existing = await alarmApi()?.get?.(COMPETITOR_ALARM_NAME);
+  if (!existing) {
+    return createCompetitorAlarm(schedule, { clearExisting: true });
+  }
+  return schedule;
+}
+
+async function restoreCompetitorAlarm() {
+  return ensureCompetitorAlarm();
+}
+
 async function captureLabExecutorsWithPageState(executors = []) {
   const states = [];
   for (const executor of executors) {
@@ -2403,14 +2486,158 @@ async function captureActiveBuyinCompetitor(input = {}) {
   }
 }
 
+function competitorProfileUrl(profile = {}) {
+  return profile.profileUrl || profile.profile_url || "";
+}
+
+function competitorProfileNeedsBackfill(profile = {}) {
+  const sessionCount = Number(profile.sessionCount || profile.session_count || 0);
+  return Boolean(competitorProfileUrl(profile)) && (sessionCount === 0 || sessionCount === 20);
+}
+
+async function listCompetitorProfilesForBackfill() {
+  const profiles = await requestJson("/api/competitors/profiles");
+  return Array.isArray(profiles) ? profiles : [];
+}
+
+async function runScheduledCompetitorBackfill({ triggerType = "scheduled" } = {}) {
+  const schedule = await getCompetitorSchedule();
+  if (triggerType === "scheduled" && !schedule.enabled) {
+    return { skipped: true, reason: "disabled", schedule };
+  }
+
+  const startedAt = new Date().toISOString();
+  const profiles = await listCompetitorProfilesForBackfill();
+  const targets = profiles
+    .filter(competitorProfileNeedsBackfill)
+    .slice(0, COMPETITOR_BACKFILL_BATCH_LIMIT);
+  const details = [];
+  const failures = [];
+  let sessionCount = 0;
+  let loginRequired = false;
+
+  for (const [index, profile] of targets.entries()) {
+    updateActiveCaptureExecutorJob({
+      label: `同行补采 ${index + 1}/${targets.length}`,
+      triggerType,
+      competitorUid: profile.uid || "",
+      competitorName: profile.name || profile.sourceKeyword || "",
+      stepIndex: index + 1,
+      stepTotal: targets.length,
+      stepStartedAt: new Date().toISOString(),
+    });
+
+    const result = await captureCompetitorProfileDetail({
+      mode: "profile_detail",
+      keyword: profile.sourceKeyword || profile.source_keyword || "",
+      profileUrl: competitorProfileUrl(profile),
+      profile,
+    });
+    if (result.loginRequired) {
+      loginRequired = true;
+      failures.push({
+        uid: profile.uid || "",
+        name: profile.name || profile.sourceKeyword || "",
+        profileUrl: competitorProfileUrl(profile),
+        error: result.message || "buyin 需要登录",
+      });
+      break;
+    }
+    details.push(...(result.details || []));
+    failures.push(...(result.failures || []));
+    sessionCount += competitorSummaryCount(result.summary, "sessionCount");
+  }
+
+  const summary = {
+    profileCount: targets.length,
+    detailProfileCount: details.length,
+    failedDetailCount: failures.length,
+    targetCount: targets.length,
+    successCount: details.length,
+    failedCount: failures.length,
+    sessionCount,
+    remainingCount: Math.max(0, profiles.filter(competitorProfileNeedsBackfill).length - targets.length),
+    loginRequired,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+  };
+  const nextSchedule = await saveCompetitorSchedule({
+    ...schedule,
+    lastRunAt: summary.finishedAt,
+    nextRunAt: nextCompetitorRunAt(schedule.enabled, schedule.intervalMinutes),
+    lastResult: summary,
+    lastError: failures[0]?.error || "",
+  });
+  return {
+    imported: details.length > 0,
+    kind: "profile_details",
+    backgroundCapture: true,
+    captureEngine: "cdp-debugger",
+    details,
+    failures,
+    summary,
+    schedule: nextSchedule,
+  };
+}
+
+async function competitorScheduleStatus() {
+  const schedule = await ensureCompetitorAlarm();
+  const profiles = await listCompetitorProfilesForBackfill().catch(() => []);
+  return {
+    schedule,
+    dueCount: profiles.filter(competitorProfileNeedsBackfill).length,
+    queue: captureExecutorQueueState(),
+  };
+}
+
+async function startCompetitorSchedule(input = {}) {
+  const schedule = await createCompetitorAlarm(
+    {
+      ...(await getCompetitorSchedule()),
+      enabled: true,
+      intervalMinutes: input.intervalMinutes,
+    },
+    { clearExisting: true }
+  );
+  return competitorScheduleStatus().then((status) => ({
+    ...status,
+    schedule,
+  }));
+}
+
+async function stopCompetitorSchedule() {
+  const schedule = await createCompetitorAlarm(
+    {
+      ...(await getCompetitorSchedule()),
+      enabled: false,
+    },
+    { clearExisting: true }
+  );
+  return {
+    schedule,
+    dueCount: 0,
+    queue: captureExecutorQueueState(),
+  };
+}
+
 alarmApi()?.onAlarm?.addListener((alarm) => {
-  if (alarm?.name !== CAPTURE_LAB_ALARM_NAME) return;
-  enqueueCaptureExecutorJob("scheduled-capture", () => runScheduledCaptureLab(), {
-    triggerType: "scheduled",
-  }).catch(() => {});
+  if (alarm?.name === CAPTURE_LAB_ALARM_NAME) {
+    enqueueCaptureExecutorJob("scheduled-capture", () => runScheduledCaptureLab(), {
+      triggerType: "scheduled",
+    }).catch(() => {});
+    return;
+  }
+  if (alarm?.name === COMPETITOR_ALARM_NAME) {
+    enqueueCaptureExecutorJob(
+      "scheduled-competitor-backfill",
+      () => runScheduledCompetitorBackfill({ triggerType: "scheduled" }),
+      { triggerType: "scheduled", label: "同行定时补采" }
+    ).catch(() => {});
+  }
 });
 
 ensureCaptureLabAlarm().catch(() => {});
+ensureCompetitorAlarm().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
@@ -2552,6 +2779,42 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         ok: true,
         data: await competitorStatus(),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_SCHEDULE_STATUS") {
+      sendResponse({
+        ok: true,
+        data: await competitorScheduleStatus(),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_SCHEDULE_START") {
+      sendResponse({
+        ok: true,
+        data: await startCompetitorSchedule(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_SCHEDULE_STOP") {
+      sendResponse({
+        ok: true,
+        data: await stopCompetitorSchedule(),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_SCHEDULE_RUN_ONCE") {
+      sendResponse({
+        ok: true,
+        data: await enqueueCaptureExecutorJob(
+          "manual-competitor-backfill",
+          () => runScheduledCompetitorBackfill({ triggerType: "manual" }),
+          { triggerType: "manual", label: "同行手动补采" }
+        ),
       });
       return;
     }

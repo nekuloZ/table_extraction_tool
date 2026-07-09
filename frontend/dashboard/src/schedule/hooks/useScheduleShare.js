@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/api";
-import { addDays } from "@/lib/date";
+import { tomorrowShanghaiDate } from "@/lib/date";
 
 export function useScheduleShare({
-  selectedDate,
   activeRoom,
   activeRoomRecord,
   activeRoomChatId,
   refreshDictionaries,
 }) {
-  const [shareDate, setShareDate] = useState(addDays(selectedDate, 1));
+  const [shareDate, setShareDate] = useState(tomorrowShanghaiDate);
+  const [shareDateTouched, setShareDateTouched] = useState(false);
   const [sharingSchedule, setSharingSchedule] = useState(false);
   const [shareConfirmOpen, setShareConfirmOpen] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(null);
@@ -21,6 +21,24 @@ export function useScheduleShare({
     setLarkScheduleChatIdDraft(activeRoomChatId);
     setLarkSettingsOpen(true);
   };
+
+  const resetShareDate = () => {
+    setShareDate(tomorrowShanghaiDate());
+    setShareDateTouched(false);
+  };
+
+  const handleShareDateChange = (nextDate) => {
+    setShareDate(nextDate);
+    setShareDateTouched(true);
+  };
+
+  useEffect(() => {
+    if (!shareConfirmOpen || shareDateTouched) return undefined;
+    const timer = window.setInterval(() => {
+      setShareDate(tomorrowShanghaiDate());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [shareConfirmOpen, shareDateTouched]);
 
   const openShareConfirm = () => {
     if (sharingSchedule) return;
@@ -41,7 +59,7 @@ export function useScheduleShare({
       setLarkSettingsOpen(true);
       return;
     }
-    setShareDate(addDays(selectedDate, 1));
+    resetShareDate();
     setShareFeedback(null);
     setShareConfirmOpen(true);
   };
@@ -123,7 +141,6 @@ export function useScheduleShare({
 
   return {
     shareDate,
-    setShareDate,
     sharingSchedule,
     shareConfirmOpen,
     setShareConfirmOpen,
@@ -133,6 +150,7 @@ export function useScheduleShare({
     savingLarkSettings,
     larkScheduleChatIdDraft,
     setLarkScheduleChatIdDraft,
+    setShareDate: handleShareDateChange,
     openShareConfirm,
     handleShareDaySchedule,
     openLarkSettings,
