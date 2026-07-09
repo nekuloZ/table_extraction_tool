@@ -310,7 +310,8 @@ test("02 指标区三个模块并排，模块内部两列并保留展开核对",
   assert.match(metricEditorModel, /OCR 累计值/);
   assert.match(metricEditorModel, /前序确认值/);
   assert.match(metricEditorModel, /系统计算值/);
-  assert.match(metricEditor, /最终保存值/);
+  assert.match(metricEditor, /修正 OCR 识别值/);
+  assert.match(metricEditor, /修正 OCR 累计值/);
 });
 
 test("前端通过数据单 API 完成列表、上传与确认", () => {

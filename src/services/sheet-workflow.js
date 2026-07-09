@@ -140,9 +140,14 @@ function scheduleContextChanged(
   );
 }
 
-function predecessorMetricsForCalculation(predecessor, metricsField) {
+function predecessorMetricsForCalculation(
+  predecessor,
+  metricsField,
+  prepareMetrics = ({ metrics }) => metrics
+) {
   if (!predecessor || predecessor.status === "not_started") return null;
-  return readField(predecessor, metricsField) || {};
+  const metrics = readField(predecessor, metricsField) || {};
+  return prepareMetrics({ sheet: predecessor, metrics });
 }
 
 function sheetScheduleEntryId(row) {
@@ -248,6 +253,8 @@ async function calculateSheetResult({
   predecessorMetricsField,
   calculateMetrics,
   buildOptions = () => ({}),
+  prepareSourceMetrics = ({ metrics }) => metrics,
+  preparePredecessorMetrics = ({ metrics }) => metrics,
 }) {
   const predecessorId =
     sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
@@ -260,13 +267,18 @@ async function calculateSheetResult({
     (sheet.continuation_mode || sheet.continuationMode) === "manual_yes";
   const predecessorReady =
     !isContinuation || predecessor?.status === "completed";
+  const effectiveSourceMetrics = prepareSourceMetrics({
+    sheet,
+    metrics: sourceMetrics,
+  });
   return predecessorReady
     ? calculateMetrics(
-        sourceMetrics,
+        effectiveSourceMetrics,
         isContinuation
           ? predecessorMetricsForCalculation(
               predecessor,
-              predecessorMetricsField
+              predecessorMetricsField,
+              preparePredecessorMetrics
             )
           : null,
         buildOptions({ sheet, isContinuation, forceContinuation })
@@ -291,6 +303,8 @@ async function recalculateSheetMetrics({
   predecessorMetricsField,
   saveMetricsField,
   buildOptions = () => ({}),
+  prepareSourceMetrics = ({ metrics }) => metrics,
+  preparePredecessorMetrics = ({ metrics }) => metrics,
   preserveCompletion = false,
   buildFinalMetricsForCompleted = ({ metrics }) => metrics,
 }) {
@@ -304,6 +318,8 @@ async function recalculateSheetMetrics({
     predecessorMetricsField,
     calculateMetrics,
     buildOptions,
+    prepareSourceMetrics,
+    preparePredecessorMetrics,
   });
   const keepCompleted = preserveCompletion && sheet.status === "completed";
   return repository.saveRecalculation(sheet.id, {
@@ -328,6 +344,8 @@ async function applySheetRecognition({
   calculateMetrics,
   predecessorMetricsField,
   buildOptions = () => ({}),
+  prepareSourceMetrics = ({ metrics }) => metrics,
+  preparePredecessorMetrics = ({ metrics }) => metrics,
   buildSaveInput,
 }) {
   const calculation = await calculateSheetResult({
@@ -337,6 +355,8 @@ async function applySheetRecognition({
     predecessorMetricsField,
     calculateMetrics,
     buildOptions,
+    prepareSourceMetrics,
+    preparePredecessorMetrics,
   });
   return repository.saveRecognition(sheet.id, {
     ...buildSaveInput(calculation),
@@ -355,6 +375,8 @@ async function applySheetRecognitionUpdate({
   calculateMetrics,
   predecessorMetricsField,
   buildOptions = () => ({}),
+  prepareSourceMetrics = ({ metrics }) => metrics,
+  preparePredecessorMetrics = ({ metrics }) => metrics,
   buildSaveInput,
   recalculateDependents,
 }) {
@@ -365,6 +387,8 @@ async function applySheetRecognitionUpdate({
     calculateMetrics,
     predecessorMetricsField,
     buildOptions,
+    prepareSourceMetrics,
+    preparePredecessorMetrics,
     buildSaveInput,
   });
   await recalculateDependents(updated);
@@ -409,13 +433,14 @@ async function confirmSheetWithMetrics({
     ...(readField(sheet, "manual_overrides") || {}),
     ...(input.manualOverrides || {}),
   };
+  const finalMetrics = await buildFinalMetrics({
+    metrics,
+    manualOverrides,
+    sheet,
+  });
   return repository.confirmSheet(sheet.id, {
     manual_overrides: manualOverrides,
-    final_metrics: buildFinalMetrics({
-      metrics,
-      manualOverrides,
-      sheet,
-    }),
+    final_metrics: finalMetrics,
     notes: String(input.notes || readField(sheet, "notes") || ""),
     upstream_changed: false,
   });
@@ -571,6 +596,8 @@ async function recalculateDependents({
   predecessorMetricsField,
   saveMetricsField,
   buildOptions = () => ({}),
+  prepareSourceMetrics = ({ metrics }) => metrics,
+  preparePredecessorMetrics = ({ metrics }) => metrics,
   buildFinalMetricsForCompleted = ({ metrics }) => metrics,
   visited = new Set(),
 }) {
@@ -592,11 +619,15 @@ async function recalculateDependents({
       "manual_yes";
     const result = predecessorCompleted
       ? calculateMetrics(
-          readField(dependent, sourceMetricsField) || {},
+          prepareSourceMetrics({
+            sheet: dependent,
+            metrics: readField(dependent, sourceMetricsField) || {},
+          }),
           isContinuation
             ? predecessorMetricsForCalculation(
                 predecessor,
-                predecessorMetricsField
+                predecessorMetricsField,
+                preparePredecessorMetrics
               )
             : null,
           buildOptions({ sheet: dependent, isContinuation, forceContinuation })
@@ -634,6 +665,8 @@ async function recalculateDependents({
         predecessorMetricsField,
         saveMetricsField,
         buildOptions,
+        prepareSourceMetrics,
+        preparePredecessorMetrics,
         buildFinalMetricsForCompleted,
         visited,
       });

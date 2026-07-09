@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
 import { UploadZone } from "./UploadZone";
@@ -11,6 +11,7 @@ import {
   feedbackFromError,
   feedbackMessage,
 } from "@/live-data/lib/sheetDetailModel";
+import { buildDraftFinalMetrics } from "@/live-data/lib/metricEditorModel";
 import { Button } from "@tremor/react";
 import { Eye, Edit, RotateCcw, XCircle } from "lucide-react";
 
@@ -39,6 +40,10 @@ export function SheetDetail({
       }),
     [sheet, sheets, uploading]
   );
+
+  useEffect(() => {
+    setOverrides(sheet?.manualOverrides || {});
+  }, [sheet?.id, sheet?.manualOverrides]);
 
   if (!sheet) {
     return (
@@ -69,6 +74,15 @@ export function SheetDetail({
     notStartedDisabled,
     resetDisabled,
   } = detailState;
+
+  const previewSheet = {
+    ...sheet,
+    finalMetrics: buildDraftFinalMetrics(
+      sheet,
+      overrides,
+      predecessor
+    ),
+  };
 
   const handleUpload = async (file, errorMessage) => {
     if (errorMessage) {
@@ -261,7 +275,8 @@ export function SheetDetail({
                 </span>
               </div>
               <MetricEditor
-                sheet={sheet}
+                sheet={previewSheet}
+                predecessor={predecessor}
                 editable={editable}
                 onOverridesChange={setOverrides}
               />
@@ -274,7 +289,7 @@ export function SheetDetail({
                 </span>
               </div>
               <ReadonlyMetrics
-                sheet={sheet}
+                sheet={previewSheet}
                 group="performance"
                 emptyText="基础数据完整后自动计算"
               />
@@ -287,7 +302,7 @@ export function SheetDetail({
                 </span>
               </div>
               <ReadonlyMetrics
-                sheet={sheet}
+                sheet={previewSheet}
                 group="hourly"
                 emptyText="基础数据完整后自动计算"
               />

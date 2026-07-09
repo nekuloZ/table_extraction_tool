@@ -654,7 +654,8 @@ test("上传识别后先进入待确认，确认后解锁等待中的接播数�
   });
   assert.equal(confirmed.status, "completed");
   assert.equal(confirmed.finalMetrics.liveRevenue.value, 980);
-  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
+  assert.equal(confirmed.finalMetrics.netRevenue, undefined);
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 520);
   assert.equal(repository.rows[1].status, "needs_review");
 });
 
@@ -727,11 +728,74 @@ test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => 
   });
 
   await service.confirm(2, {
-    manualOverrides: { liveRevenue: 400, netRevenue: 380 },
+    manualOverrides: { liveRevenue: 1400, netRevenue: 380 },
   });
 
-  assert.equal(repository.rows[2].calculated_metrics.liveRevenue.value, 900);
+  assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 500);
+  assert.equal(repository.rows[2].calculated_metrics.liveRevenue.value, 800);
   assert.equal(repository.rows[2].status, "needs_review");
+});
+
+test("人工修正退款金额时按源累计值重算净成交", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "前序",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      predecessor_sheet_id: null,
+      normalized_metrics: {
+        liveRevenue: { value: 1223, kind: "currency" },
+        refundAmount: { value: 1223, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 1223, kind: "currency" },
+        refundAmount: { value: 1223, kind: "currency" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 1223, kind: "currency" },
+        refundAmount: { value: 1223, kind: "currency" },
+      },
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "当前",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 780,
+      status: "needs_review",
+      predecessor_sheet_id: 1,
+      continuation_mode: "auto",
+      normalized_metrics: {
+        liveRevenue: { value: 1223, kind: "currency" },
+        refundAmount: { value: 1289, kind: "currency" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 0, kind: "currency" },
+        refundAmount: { value: 66, kind: "currency" },
+        netRevenue: { value: -66, kind: "currency" },
+      },
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const confirmed = await service.confirm(2, {
+    manualOverrides: { refundAmount: 1223 },
+  });
+
+  assert.equal(confirmed.finalMetrics.liveRevenue.value, 0);
+  assert.equal(confirmed.finalMetrics.refundAmount.value, 0);
+  assert.equal(confirmed.finalMetrics.netRevenue.value, 0);
+  assert.equal(repository.rows[1].calculated_metrics.netRevenue.value, 0);
 });
 
 test("未开播场次计为已处理，后续场次不再扣减它", async () => {
@@ -868,7 +932,7 @@ test("下游已有人工修正时，上游变化仍重算并等待复核", async
       final_metrics: {
         liveRevenue: { value: 480, kind: "currency" },
       },
-      manual_overrides: { liveRevenue: 480 },
+      manual_overrides: { onlineViewers: 41 },
     },
   ]);
   const service = createLiveDataSheetService({
@@ -882,9 +946,9 @@ test("下游已有人工修正时，上游变化仍重算并等待复核", async
 
   assert.equal(repository.rows[1].upstream_changed, true);
   assert.equal(repository.rows[1].status, "needs_review");
-  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 510);
   assert.deepEqual(repository.rows[1].final_metrics, {});
-  assert.deepEqual(repository.rows[1].manual_overrides, { liveRevenue: 480 });
+  assert.deepEqual(repository.rows[1].manual_overrides, { onlineViewers: 41 });
 });
 
 test("直播数据单按直播间账号列出截图，切换已有 OCR 截图时复用缓存", async () => {

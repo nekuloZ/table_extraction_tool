@@ -192,6 +192,30 @@ test("净成交金额自动按整体成交金额减退款金额计算且忽略�
   assert.equal(finalMetrics.netRevenue.value, 25095);
 });
 
+test("人工修正作为 OCR 源值参与接播扣减和净成交重算", () => {
+  const result = calculateMetrics(
+    normalizeMetrics({
+      liveRevenue: { value: 1223, kind: "currency" },
+      refundAmount: { value: 1289, kind: "currency" },
+    }),
+    normalizeMetrics({
+      liveRevenue: { value: 1223, kind: "currency" },
+      refundAmount: { value: 1223, kind: "currency" },
+    }),
+    {
+      isContinuation: true,
+      manualOverrides: {
+        refundAmount: 1223,
+        netRevenue: 999,
+      },
+    }
+  );
+
+  assert.equal(result.metrics.liveRevenue.value, 0);
+  assert.equal(result.metrics.refundAmount.value, 0);
+  assert.equal(result.metrics.netRevenue.value, 0);
+});
+
 test("接播前序尚未完成时进入等待状态", () => {
   const result = calculateMetrics(
     normalizeMetrics({
@@ -205,8 +229,8 @@ test("接播前序尚未完成时进入等待状态", () => {
   assert.deepEqual(result.metrics, {});
 });
 
-test("人工修正只覆盖指定指标并保留指标元数据", () => {
-  const finalMetrics = applyManualOverrides(
+test("人工修正只覆盖可编辑源指标并保留指标元数据", () => {
+  const sourceMetrics = applyManualOverrides(
     {
       liveRevenue: {
         label: "直播间成交金额",
@@ -215,15 +239,16 @@ test("人工修正只覆盖指定指标并保留指标元数据", () => {
       },
       dealItems: { label: "成交件数", kind: "counter", value: 10 },
     },
-    { liveRevenue: 1188 }
+    { liveRevenue: 1188, netRevenue: 1 }
   );
 
-  assert.deepEqual(finalMetrics.liveRevenue, {
+  assert.deepEqual(sourceMetrics.liveRevenue, {
     label: "直播间成交金额",
     kind: "currency",
     value: 1188,
   });
-  assert.equal(finalMetrics.dealItems.value, 10);
+  assert.equal(sourceMetrics.dealItems.value, 10);
+  assert.equal(sourceMetrics.netRevenue, undefined);
 });
 
 test("公式分母为零时不生成无穷大指标", () => {

@@ -296,18 +296,20 @@ function createLiveDataSheetRepository(pool) {
           SET
             manual_overrides = $1,
             final_metrics = $2,
-            notes = $3,
-            upstream_changed = $4,
+            calculated_metrics = COALESCE($3::jsonb, calculated_metrics),
+            notes = $4,
+            upstream_changed = $5,
             status = 'completed',
             confirmed_at = NOW(),
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW()
-          WHERE id = $5
+          WHERE id = $6
           RETURNING *
         `,
         [
           input.manual_overrides || {},
           input.final_metrics || {},
+          input.calculated_metrics || null,
           input.notes || null,
           Boolean(input.upstream_changed),
           id,

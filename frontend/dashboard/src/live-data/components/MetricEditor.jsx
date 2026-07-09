@@ -10,7 +10,7 @@ import {
   buildNextDraftOverrides,
 } from "@/live-data/lib/metricEditorModel";
 
-export function MetricEditor({ sheet, editable, onOverridesChange }) {
+export function MetricEditor({ sheet, predecessor, editable, onOverridesChange }) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
     const manualKeys = Object.keys(sheet.manualOverrides || {});
     return new Set([...manualKeys]);
@@ -19,12 +19,14 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
   // 本地维护输入框草稿，刷新 sheet 时重置为已保存值
   const [draftOverrides, setDraftOverrides] = useState(sheet.manualOverrides || {});
   useEffect(() => {
+    const manualKeys = Object.keys(sheet.manualOverrides || {});
     setDraftOverrides(sheet.manualOverrides || {});
+    setExpandedKeys(new Set(manualKeys));
   }, [sheet.id, sheet.manualOverrides]);
 
   const mergedSheet = {
     ...sheet,
-    finalMetrics: buildDraftFinalMetrics(sheet, draftOverrides),
+    finalMetrics: buildDraftFinalMetrics(sheet, draftOverrides, predecessor),
   };
 
   const entries = metricEntries(mergedSheet, "basic");
@@ -64,6 +66,8 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
       {entries.map(([key, meta, metric]) => {
         const {
           calculatedValue,
+          correctedSourceValue,
+          normalizedValue,
           isContinuation,
           isAdjusted,
           sourceLabel,
@@ -73,10 +77,14 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
           key,
           meta,
           draftOverrides,
+          predecessor,
         });
         const expanded = expandedKeys.has(key);
 
-        const inputValue = formatMetricInputValue(metric?.value, meta.kind);
+        const inputValue = formatMetricInputValue(
+          meta.computed ? metric?.value : correctedSourceValue,
+          meta.kind
+        );
 
         return (
           <div
@@ -137,13 +145,13 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                         ? "该指标由整体成交金额 - 退款金额自动计算。"
                         : meta.manual
                         ? "该指标由运营人工录入。"
-                        : "当前没有可核对的识别值。"}
+                        : "这里修正截图识别到的源值，系统会再做接播扣减和派生计算。"}
                     </p>
                   )}
 
                   <label className="block">
                     <span className="text-xs text-ed-muted block mb-1">
-                      最终保存值
+                      {isContinuation ? "修正 OCR 累计值" : "修正 OCR 识别值"}
                     </span>
                     <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-white px-3 py-2">
                       {meta.kind === "currency" && (
@@ -163,7 +171,7 @@ export function MetricEditor({ sheet, editable, onOverridesChange }) {
                         }
                         value={inputValue}
                         onChange={(e) =>
-                          updateDraft(key, e.target.value, calculatedValue, meta)
+                          updateDraft(key, e.target.value, normalizedValue, meta)
                         }
                         className="w-32 outline-none text-sm"
                       />

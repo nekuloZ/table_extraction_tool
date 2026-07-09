@@ -87,6 +87,21 @@ function baseMetrics(metrics = {}) {
   );
 }
 
+function applyManualOverrides(sourceMetrics, overrides = {}) {
+  const result = baseMetrics(sourceMetrics);
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (!BASE_METRIC_KEYS.includes(key)) continue;
+    const normalized = numericValue(
+      value && typeof value === "object" ? value.value : value
+    );
+    result[key] = {
+      ...(result[key] || metric(key, null)),
+      value: normalized,
+    };
+  }
+  return result;
+}
+
 function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
   const derived = {};
   const sourceValue = (key) => numericValue(metrics[key]?.value);
@@ -203,7 +218,12 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
 function calculateMetrics(
   currentMetrics,
   predecessorMetrics,
-  { isContinuation = false, durationMinutes = 0, forceContinuation = false } = {}
+  {
+    isContinuation = false,
+    durationMinutes = 0,
+    forceContinuation = false,
+    manualOverrides = {},
+  } = {}
 ) {
   if (isContinuation && !predecessorMetrics) {
     return {
@@ -213,7 +233,7 @@ function calculateMetrics(
     };
   }
 
-  const base = baseMetrics(currentMetrics);
+  const base = applyManualOverrides(currentMetrics, manualOverrides);
   const warnings = applyContinuationDelta(
     base,
     predecessorMetrics,
@@ -231,33 +251,13 @@ function calculateMetrics(
   };
 }
 
-function applyManualOverrides(calculatedMetrics, overrides = {}) {
-  const result = Object.fromEntries(
-    Object.entries(calculatedMetrics || {}).map(([key, item]) => [
-      key,
-      { ...item },
-    ])
-  );
-  for (const [key, value] of Object.entries(overrides || {})) {
-    const normalized = numericValue(
-      value && typeof value === "object" ? value.value : value
-    );
-    result[key] = {
-      ...(result[key] || metric(key, null)),
-      value: normalized,
-    };
-  }
-  return result;
-}
-
 function buildFinalMetrics(
   calculatedMetrics,
   overrides = {},
   { durationMinutes = 0 } = {}
 ) {
-  const corrected = baseMetrics(
-    applyManualOverrides(calculatedMetrics, overrides)
-  );
+  // overrides 是 OCR/截图源值修正，不允许在最终层直接覆盖系统计算值。
+  const corrected = baseMetrics(calculatedMetrics);
   return {
     ...corrected,
     ...deriveMetrics(corrected, { durationMinutes }),

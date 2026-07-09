@@ -1,14 +1,15 @@
 const { toShanghaiDate } = require("../db");
 const {
+  applyManualOverrides,
   buildFinalMetrics,
   calculateMetrics,
   normalizeMetrics,
 } = require("../domain/live-data-sheet-metrics");
 const {
-  applySheetConfirmation,
   applySheetContextUpdate,
   applySheetContinuationSetting,
   applySheetRecognitionUpdate,
+  calculateSheetResult,
   dateText,
   deleteUnsnapshottedOrphanSheets,
   durationMinutes,
@@ -63,6 +64,13 @@ function serializeSheet(row) {
   };
 }
 
+function liveSourceMetricsForCalculation({ sheet, metrics }) {
+  return applyManualOverrides(
+    metrics,
+    readField(sheet, "manual_overrides") || {}
+  );
+}
+
 function createLiveDataSheetService({
   repository,
   scheduleRepository,
@@ -90,6 +98,8 @@ function createLiveDataSheetService({
         durationMinutes: durationMinutes(sheet),
         forceContinuation,
       }),
+      prepareSourceMetrics: liveSourceMetricsForCalculation,
+      preparePredecessorMetrics: liveSourceMetricsForCalculation,
       visited,
     });
   }
@@ -110,9 +120,11 @@ function createLiveDataSheetService({
         durationMinutes: durationMinutes(sheet),
         forceContinuation,
       }),
+      prepareSourceMetrics: liveSourceMetricsForCalculation,
+      preparePredecessorMetrics: liveSourceMetricsForCalculation,
       preserveCompletion,
-      buildFinalMetricsForCompleted: ({ metrics, manualOverrides, sheet }) =>
-        buildFinalMetrics(metrics, manualOverrides, {
+      buildFinalMetricsForCompleted: ({ metrics, sheet }) =>
+        buildFinalMetrics(metrics, {}, {
           durationMinutes: durationMinutes(sheet),
         }),
     });
@@ -131,6 +143,8 @@ function createLiveDataSheetService({
         durationMinutes: durationMinutes(sheet),
         forceContinuation,
       }),
+      prepareSourceMetrics: liveSourceMetricsForCalculation,
+      preparePredecessorMetrics: liveSourceMetricsForCalculation,
       buildSaveInput: (calculation) => ({
         current_snapshot_id: snapshotId,
         product_name: productName || null,
@@ -158,6 +172,34 @@ function createLiveDataSheetService({
     });
     await recalculateDependents(updated);
     return serializeSheet(updated);
+  }
+
+  async function calculateFinalMetricsForConfirmation(sheet, manualOverrides) {
+    const sourceMetrics = readField(sheet, "normalized_metrics") || {};
+    if (!Object.keys(sourceMetrics).length) {
+      throw sheetError("请先上传并完成截图识别");
+    }
+    const result = await calculateSheetResult({
+      repository,
+      sheet: {
+        ...sheet,
+        manual_overrides: manualOverrides,
+      },
+      sourceMetrics,
+      predecessorMetricsField: "normalized_metrics",
+      calculateMetrics,
+      buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
+        isContinuation,
+        durationMinutes: durationMinutes(sheet),
+        forceContinuation,
+      }),
+      prepareSourceMetrics: liveSourceMetricsForCalculation,
+      preparePredecessorMetrics: liveSourceMetricsForCalculation,
+    });
+    if (result.waitingPredecessor) {
+      throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
+    }
+    return result;
   }
 
   async function saveCurrentVersion(sheet) {
@@ -369,17 +411,24 @@ function createLiveDataSheetService({
 
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const updated = await applySheetConfirmation({
-        repository,
+      const manualOverrides = {
+        ...(readField(sheet, "manual_overrides") || {}),
+        ...(input.manualOverrides || {}),
+      };
+      const calculation = await calculateFinalMetricsForConfirmation(
         sheet,
-        input,
-        metricsField: "calculated_metrics",
-        buildFinalMetrics: ({ metrics, manualOverrides, sheet }) =>
-          buildFinalMetrics(metrics, manualOverrides, {
-            durationMinutes: durationMinutes(sheet),
-          }),
-        recalculateDependents,
+        manualOverrides
+      );
+      const updated = await repository.confirmSheet(sheet.id, {
+        manual_overrides: manualOverrides,
+        calculated_metrics: calculation.metrics,
+        final_metrics: buildFinalMetrics(calculation.metrics, {}, {
+          durationMinutes: durationMinutes(sheet),
+        }),
+        notes: String(input.notes || readField(sheet, "notes") || ""),
+        upstream_changed: false,
       });
+      await recalculateDependents(updated);
       await saveCurrentVersion(updated);
       return serializeSheet(await getRequiredSheet(sheet.id));
     },
