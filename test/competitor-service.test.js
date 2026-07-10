@@ -190,10 +190,22 @@ function createMemoryRepository() {
           duplicate?.source_keyword,
           profile.sourceKeyword
         ),
+        manual_tags: duplicate?.manual_tags || [],
         overview: profile.overview,
         raw_payload: profile.rawPayload,
         last_scraped_at: new Date("2026-07-06T12:00:00.000Z"),
         updated_at: new Date("2026-07-06T12:00:00.000Z"),
+      };
+      profiles.set(uid, row);
+      return row;
+    },
+    async updateProfileTags(uid, tags = []) {
+      const profile = profiles.get(uid);
+      if (!profile) return null;
+      const row = {
+        ...profile,
+        manual_tags: tags,
+        updated_at: new Date("2026-07-06T12:30:00.000Z"),
       };
       profiles.set(uid, row);
       return row;
@@ -403,6 +415,21 @@ test("同行列表按昵称和粉丝数跨抖音号去重，避免临时 uid 造
   assert.equal(profiles[0].sourceKeyword, "无线水泵厂商、潜水泵厂家");
 });
 
+test("同行达人商品标签由用户手动维护并去重保存", async () => {
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  await service.importPayload(sampleSearchListPayload());
+
+  const result = await service.updateProfileTags("uid-list-1", {
+    tags: [" 水泵 ", "水泵", "吹风机/高速泵"],
+  });
+  const profiles = await service.listProfiles();
+
+  assert.deepEqual(result.manualTags, ["水泵", "吹风机", "高速泵"]);
+  assert.deepEqual(profiles[0].manualTags, ["水泵", "吹风机", "高速泵"]);
+});
+
 test("同行服务支持列表导入、详情导入和删除达人", async () => {
   const service = createCompetitorService({
     repository: createMemoryRepository(),
@@ -453,6 +480,9 @@ test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入
     .send(samplePayload());
   const sessionResponse = await request(app).get("/api/competitors/sessions");
   const profileResponse = await request(app).get("/api/competitors/profiles");
+  const tagResponse = await request(app)
+    .put("/api/competitors/profiles/uid-1/tags")
+    .send({ tags: ["水泵", "水泵", "高速泵"] });
   const deleteResponse = await request(app).delete("/api/competitors/profiles/uid-1");
   const clearResponse = await request(app).delete("/api/competitors");
   const afterClearProfiles = await request(app).get("/api/competitors/profiles");
@@ -465,6 +495,7 @@ test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入
   assert.equal(sessionResponse.body.data[0].profileName, "同行A");
   assert.equal(sessionResponse.body.data[0].profileUrl, samplePayload().opened.profileUrl);
   assert.equal(profileResponse.body.data[0].profileUrl, samplePayload().opened.profileUrl);
+  assert.deepEqual(tagResponse.body.data.manualTags, ["水泵", "高速泵"]);
   assert.equal(deleteResponse.status, 200);
   assert.equal(clearResponse.status, 200);
   assert.equal(clearResponse.body.data.cleared, true);

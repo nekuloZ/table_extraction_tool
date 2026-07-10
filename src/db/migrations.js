@@ -958,12 +958,17 @@ const COMPETITOR_MIGRATIONS = [
       summary TEXT NOT NULL DEFAULT '',
       profile_url TEXT NOT NULL DEFAULT '',
       source_keyword TEXT NOT NULL DEFAULT '',
+      manual_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
       overview JSONB NOT NULL DEFAULT '{}'::jsonb,
       raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
       last_scraped_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `,
+  `
+    ALTER TABLE competitor_profiles
+      ADD COLUMN IF NOT EXISTS manual_tags JSONB NOT NULL DEFAULT '[]'::jsonb
   `,
   `
     CREATE INDEX IF NOT EXISTS competitor_profiles_keyword_updated_idx

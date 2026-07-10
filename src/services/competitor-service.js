@@ -30,6 +30,24 @@ function uniqueProfilesByUid(profiles = []) {
   return result;
 }
 
+function normalizeManualTags(value) {
+  const source = Array.isArray(value)
+    ? value.flatMap((item) => String(item || "").split(/[、,，/|]/))
+    : String(value || "").split(/[、,，/|]/);
+  const seen = new Set();
+  const tags = [];
+  source
+    .map((item) => normalizeText(item).replace(/\s+/g, " "))
+    .filter(Boolean)
+    .forEach((item) => {
+      const key = item.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      tags.push(item.slice(0, 40));
+    });
+  return tags.slice(0, 8);
+}
+
 function createCompetitorService({ repository }) {
   return {
     async listProfiles(query = {}) {
@@ -94,6 +112,18 @@ function createCompetitorService({ repository }) {
       return {
         uid: normalizedUid,
         deleted: true,
+      };
+    },
+
+    async updateProfileTags(uid, body = {}) {
+      const normalizedUid = normalizeText(uid);
+      if (!normalizedUid) throw competitorError("达人 uid 缺失");
+      const tags = normalizeManualTags(body.tags);
+      const profile = await repository.updateProfileTags(normalizedUid, tags);
+      if (!profile) throw competitorError("没有找到这个同行达人", 404);
+      return {
+        uid: normalizedUid,
+        manualTags: serializeProfile(profile).manualTags,
       };
     },
 

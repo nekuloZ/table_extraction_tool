@@ -20,6 +20,22 @@ function mergeSourceKeywords(...values) {
   return items.join("、");
 }
 
+function mergeManualTags(...values) {
+  const seen = new Set();
+  const tags = [];
+  values
+    .flatMap((value) => (Array.isArray(value) ? value : []))
+    .map((value) => String(value || "").trim())
+    .filter(Boolean)
+    .forEach((value) => {
+      const key = value.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      tags.push(value);
+    });
+  return tags;
+}
+
 function createCompetitorRepository(pool) {
   async function existingLiveKeyForNaturalSession(session) {
     if (!session.profileUid || !session.liveStartedAt) return "";
@@ -267,7 +283,7 @@ function createCompetitorRepository(pool) {
     async upsertProfile(profile) {
       const duplicate = await pool.query(
         `
-          SELECT uid, source_keyword
+          SELECT uid, source_keyword, manual_tags
           FROM competitor_profiles
           WHERE
             uid = $1
@@ -301,13 +317,14 @@ function createCompetitorRepository(pool) {
         existingProfile?.source_keyword,
         profile.sourceKeyword
       );
+      const manualTags = mergeManualTags(existingProfile?.manual_tags);
       const result = await pool.query(
         `
           INSERT INTO competitor_profiles (
             uid, name, avatar, summary, profile_url, source_keyword,
-            overview, raw_payload, last_scraped_at
+            manual_tags, overview, raw_payload, last_scraped_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, NOW())
           ON CONFLICT (uid)
           DO UPDATE SET
             name = COALESCE(NULLIF(EXCLUDED.name, ''), competitor_profiles.name),
@@ -315,6 +332,7 @@ function createCompetitorRepository(pool) {
             summary = COALESCE(NULLIF(EXCLUDED.summary, ''), competitor_profiles.summary),
             profile_url = COALESCE(NULLIF(EXCLUDED.profile_url, ''), competitor_profiles.profile_url),
             source_keyword = COALESCE(NULLIF(EXCLUDED.source_keyword, ''), competitor_profiles.source_keyword),
+            manual_tags = competitor_profiles.manual_tags,
             overview = EXCLUDED.overview,
             raw_payload = EXCLUDED.raw_payload,
             last_scraped_at = NOW(),
@@ -328,6 +346,7 @@ function createCompetitorRepository(pool) {
           profile.summary,
           profile.profileUrl,
           sourceKeyword,
+          JSON.stringify(manualTags),
           JSON.stringify(profile.overview || {}),
           JSON.stringify(profile.rawPayload || {}),
         ]
@@ -337,7 +356,7 @@ function createCompetitorRepository(pool) {
 
       const duplicates = await pool.query(
         `
-          SELECT uid, source_keyword
+          SELECT uid, source_keyword, manual_tags
           FROM competitor_profiles
           WHERE
             uid <> $1
@@ -369,6 +388,10 @@ function createCompetitorRepository(pool) {
         row.source_keyword,
         ...duplicates.rows.map((item) => item.source_keyword)
       );
+      const mergedManualTags = mergeManualTags(
+        row.manual_tags,
+        ...duplicates.rows.map((item) => item.manual_tags)
+      );
       if (mergedSourceKeyword && mergedSourceKeyword !== row.source_keyword) {
         await pool.query(
           `
@@ -379,6 +402,17 @@ function createCompetitorRepository(pool) {
           [row.uid, mergedSourceKeyword]
         );
         row.source_keyword = mergedSourceKeyword;
+      }
+      if (JSON.stringify(mergedManualTags) !== JSON.stringify(row.manual_tags || [])) {
+        await pool.query(
+          `
+            UPDATE competitor_profiles
+            SET manual_tags = $2::jsonb, updated_at = NOW()
+            WHERE uid = $1
+          `,
+          [row.uid, JSON.stringify(mergedManualTags)]
+        );
+        row.manual_tags = mergedManualTags;
       }
 
       await pool.query(
@@ -409,6 +443,19 @@ function createCompetitorRepository(pool) {
         [duplicateUids]
       );
       return row;
+    },
+
+    async updateProfileTags(uid, tags = []) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_profiles
+          SET manual_tags = $2::jsonb, updated_at = NOW()
+          WHERE uid = $1
+          RETURNING *
+        `,
+        [uid, JSON.stringify(tags)]
+      );
+      return result.rows[0] || null;
     },
 
     async deleteProfile(uid) {
@@ -521,6 +568,7 @@ function serializeProfile(row) {
     followerCount: row.summary || "",
     profileUrl: row.profile_url || "",
     sourceKeyword: row.source_keyword || "",
+    manualTags: Array.isArray(row.manual_tags) ? row.manual_tags : [],
     overview: row.overview || {},
     sessionCount: Number(row.session_count || 0),
     lastScrapedAt: row.last_scraped_at || null,

@@ -27,6 +27,16 @@ function createCompetitorsRouter({ service }) {
     }
   });
 
+  router.put("/profiles/:uid/tags", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.updateProfileTags(req.params.uid, req.body || {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.delete("/profiles/:uid", async (req, res, next) => {
     try {
       res.json({ data: await service.deleteProfile(req.params.uid) });
