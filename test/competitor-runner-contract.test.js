@@ -28,12 +28,16 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /COMPETITOR_SCHEDULE_RUN_ONCE/);
   assert.match(view, /浏览器插件刚重载/);
   assert.match(view, /检测插件/);
-  assert.match(view, /按抖音号导入第一个达人/);
-  assert.match(view, /定时补采/);
-  assert.match(view, /立即补采一批/);
-  assert.match(view, /每 60 分钟/);
+  assert.match(view, /导入第一个达人/);
+  assert.match(view, /每日采集时间/);
+  assert.match(view, /开启定时/);
+  assert.match(view, /立即批量采集/);
+  assert.match(view, /scheduleTimeOfDay/);
+  assert.match(view, /DEFAULT_COMPETITOR_SCHEDULE_TIME/);
+  assert.match(view, /type="time"/);
+  assert.match(view, /timeOfDay:\s*scheduleTimeOfDay/);
+  assert.match(view, /collectMode:\s*"all"/);
   assert.match(view, /采集详情/);
-  assert.match(view, /补齐缺失场次/);
   assert.match(view, /profile_detail/);
   assert.match(view, /search_and_detail/);
   assert.match(view, /输入抖音号搜索同行/);
@@ -46,7 +50,13 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.doesNotMatch(view, /api\.get\(`\/api\/competitors\/sessions\$\{suffix\}`\)/);
   assert.match(view, /当前 buyin/);
   assert.match(view, /workflowSteps/);
-  assert.match(view, /待补齐详情/);
+  assert.match(view, /待采详情/);
+  assert.match(view, /商品标签/);
+  assert.match(view, /activeProductTag/);
+  assert.match(view, /productTagOptions/);
+  assert.match(view, /filteredSessions/);
+  assert.match(view, /filteredProfiles/);
+  assert.match(view, /sessionProductTags/);
   assert.match(view, /达人详情失败明细/);
   assert.match(view, /captureFailures/);
   assert.match(view, /competitorGroups/);
@@ -114,6 +124,10 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.doesNotMatch(view, /Kimi WebBridge/);
   assert.doesNotMatch(view, /LOCAL_EXECUTOR_BASE/);
   assert.doesNotMatch(view, /buyin-competitor-runner\.py --server/);
+  assert.doesNotMatch(view, /补采/);
+  assert.doesNotMatch(view, /补齐缺失场次/);
+  assert.doesNotMatch(view, /scheduleIntervalMinutes/);
+  assert.doesNotMatch(view, /SCHEDULE_INTERVAL_OPTIONS/);
 
   const dataTable = readRepoFile(
     "frontend",
@@ -184,6 +198,13 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(background, /\/api\/competitors\/profiles/);
   assert.match(background, /runScheduledCompetitorBackfill/);
   assert.match(background, /competitorProfileNeedsBackfill/);
+  assert.match(background, /competitorProfileCanCollect/);
+  assert.match(background, /collectMode/);
+  assert.match(background, /同行立即批量采集/);
+  assert.match(background, /DEFAULT_COMPETITOR_SCHEDULE_TIME/);
+  assert.match(background, /normalizeCompetitorTimeOfDay/);
+  assert.match(background, /timeOfDay/);
+  assert.match(background, /periodInMinutes:\s*24 \* 60/);
   assert.match(background, /COMPETITOR_BACKFILL_BATCH_LIMIT/);
   assert.match(background, /createCompetitorCdpTab/);
   assert.match(background, /captureCompetitorProfileDetail/);

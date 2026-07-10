@@ -7,7 +7,7 @@ const CAPTURE_LAB_ALARM_NAME = "capture-lab-scheduled-run";
 const COMPETITOR_SCHEDULE_KEY = "competitorSchedule";
 const COMPETITOR_ALARM_NAME = "competitor-scheduled-backfill";
 const DEFAULT_CAPTURE_LAB_INTERVAL_MS = 30 * 60 * 1000;
-const DEFAULT_COMPETITOR_INTERVAL_MINUTES = 60;
+const DEFAULT_COMPETITOR_SCHEDULE_TIME = "03:00";
 const COMPETITOR_BACKFILL_BATCH_LIMIT = 5;
 const DEFAULT_CAPTURE_SCHEDULE_MINUTE = 30;
 const DEFAULT_CAPTURE_SCHEDULE_MODE = "half_hourly";
@@ -1999,25 +1999,35 @@ async function restoreCaptureLabAlarm() {
   return ensureCaptureLabAlarm();
 }
 
-function normalizeCompetitorIntervalMinutes(value) {
-  const minutes = Math.round(Number(value) || DEFAULT_COMPETITOR_INTERVAL_MINUTES);
-  return Math.max(15, Math.min(minutes, 24 * 60));
+function normalizeCompetitorTimeOfDay(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return DEFAULT_COMPETITOR_SCHEDULE_TIME;
+  const hour = Math.max(0, Math.min(23, Number(match[1]) || 0));
+  const minute = Math.max(0, Math.min(59, Number(match[2]) || 0));
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-function nextCompetitorRunAt(enabled, intervalMinutes) {
+function nextCompetitorRunAt(enabled, timeOfDay) {
   if (!enabled) return "";
-  return new Date(
-    Date.now() + normalizeCompetitorIntervalMinutes(intervalMinutes) * 60 * 1000
-  ).toISOString();
+  const [hour, minute] = normalizeCompetitorTimeOfDay(timeOfDay)
+    .split(":")
+    .map((value) => Number(value));
+  const nextRun = new Date();
+  nextRun.setHours(hour, minute, 0, 0);
+  if (nextRun.getTime() <= Date.now() + 1000) {
+    nextRun.setDate(nextRun.getDate() + 1);
+  }
+  return nextRun.toISOString();
 }
 
 function normalizeCompetitorSchedule(input = {}) {
   const enabled = input.enabled === true;
-  const intervalMinutes = normalizeCompetitorIntervalMinutes(input.intervalMinutes);
+  const timeOfDay = normalizeCompetitorTimeOfDay(input.timeOfDay);
   return {
     enabled,
-    intervalMinutes,
-    nextRunAt: input.nextRunAt || nextCompetitorRunAt(enabled, intervalMinutes),
+    timeOfDay,
+    nextRunAt: input.nextRunAt || nextCompetitorRunAt(enabled, timeOfDay),
     lastRunAt: input.lastRunAt || "",
     lastResult: input.lastResult || null,
     lastError: input.lastError || "",
@@ -2048,13 +2058,14 @@ async function createCompetitorAlarm(schedule, { clearExisting = false } = {}) {
       nextRunAt: "",
     });
   }
+  const nextRunAt = nextCompetitorRunAt(true, normalized.timeOfDay);
   alarms.create(COMPETITOR_ALARM_NAME, {
-    delayInMinutes: normalized.intervalMinutes,
-    periodInMinutes: normalized.intervalMinutes,
+    when: Date.parse(nextRunAt),
+    periodInMinutes: 24 * 60,
   });
   return saveCompetitorSchedule({
     ...normalized,
-    nextRunAt: nextCompetitorRunAt(true, normalized.intervalMinutes),
+    nextRunAt,
     lastError: "",
   });
 }
@@ -2066,7 +2077,7 @@ async function ensureCompetitorAlarm() {
     return schedule;
   }
   const existing = await alarmApi()?.get?.(COMPETITOR_ALARM_NAME);
-  if (!existing) {
+  if (!existing || Math.round(Number(existing.periodInMinutes) || 0) !== 24 * 60) {
     return createCompetitorAlarm(schedule, { clearExisting: true });
   }
   return schedule;
@@ -2495,12 +2506,25 @@ function competitorProfileNeedsBackfill(profile = {}) {
   return Boolean(competitorProfileUrl(profile)) && (sessionCount === 0 || sessionCount === 20);
 }
 
+function competitorProfileCanCollect(profile = {}) {
+  return Boolean(competitorProfileUrl(profile));
+}
+
+function competitorBatchLimit(value) {
+  const limit = Math.round(Number(value) || COMPETITOR_BACKFILL_BATCH_LIMIT);
+  return Math.max(1, Math.min(limit, 50));
+}
+
 async function listCompetitorProfilesForBackfill() {
   const profiles = await requestJson("/api/competitors/profiles");
   return Array.isArray(profiles) ? profiles : [];
 }
 
-async function runScheduledCompetitorBackfill({ triggerType = "scheduled" } = {}) {
+async function runScheduledCompetitorBackfill({
+  triggerType = "scheduled",
+  collectMode = "missing",
+  limit = COMPETITOR_BACKFILL_BATCH_LIMIT,
+} = {}) {
   const schedule = await getCompetitorSchedule();
   if (triggerType === "scheduled" && !schedule.enabled) {
     return { skipped: true, reason: "disabled", schedule };
@@ -2508,9 +2532,11 @@ async function runScheduledCompetitorBackfill({ triggerType = "scheduled" } = {}
 
   const startedAt = new Date().toISOString();
   const profiles = await listCompetitorProfilesForBackfill();
-  const targets = profiles
-    .filter(competitorProfileNeedsBackfill)
-    .slice(0, COMPETITOR_BACKFILL_BATCH_LIMIT);
+  const candidateProfiles =
+    collectMode === "all"
+      ? profiles.filter(competitorProfileCanCollect)
+      : profiles.filter(competitorProfileNeedsBackfill);
+  const targets = candidateProfiles.slice(0, competitorBatchLimit(limit));
   const details = [];
   const failures = [];
   let sessionCount = 0;
@@ -2518,7 +2544,7 @@ async function runScheduledCompetitorBackfill({ triggerType = "scheduled" } = {}
 
   for (const [index, profile] of targets.entries()) {
     updateActiveCaptureExecutorJob({
-      label: `同行补采 ${index + 1}/${targets.length}`,
+      label: `同行采集 ${index + 1}/${targets.length}`,
       triggerType,
       competitorUid: profile.uid || "",
       competitorName: profile.name || profile.sourceKeyword || "",
@@ -2556,15 +2582,16 @@ async function runScheduledCompetitorBackfill({ triggerType = "scheduled" } = {}
     successCount: details.length,
     failedCount: failures.length,
     sessionCount,
-    remainingCount: Math.max(0, profiles.filter(competitorProfileNeedsBackfill).length - targets.length),
+    remainingCount: Math.max(0, candidateProfiles.length - targets.length),
     loginRequired,
+    collectMode,
     startedAt,
     finishedAt: new Date().toISOString(),
   };
   const nextSchedule = await saveCompetitorSchedule({
     ...schedule,
     lastRunAt: summary.finishedAt,
-    nextRunAt: nextCompetitorRunAt(schedule.enabled, schedule.intervalMinutes),
+    nextRunAt: nextCompetitorRunAt(schedule.enabled, schedule.timeOfDay),
     lastResult: summary,
     lastError: failures[0]?.error || "",
   });
@@ -2595,7 +2622,7 @@ async function startCompetitorSchedule(input = {}) {
     {
       ...(await getCompetitorSchedule()),
       enabled: true,
-      intervalMinutes: input.intervalMinutes,
+      timeOfDay: input.timeOfDay,
     },
     { clearExisting: true }
   );
@@ -2631,7 +2658,7 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
     enqueueCaptureExecutorJob(
       "scheduled-competitor-backfill",
       () => runScheduledCompetitorBackfill({ triggerType: "scheduled" }),
-      { triggerType: "scheduled", label: "同行定时补采" }
+      { triggerType: "scheduled", label: "同行定时采集" }
     ).catch(() => {});
   }
 });
@@ -2808,12 +2835,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === "COMPETITOR_SCHEDULE_RUN_ONCE") {
+      const payload = message.payload || {};
       sendResponse({
         ok: true,
         data: await enqueueCaptureExecutorJob(
           "manual-competitor-backfill",
-          () => runScheduledCompetitorBackfill({ triggerType: "manual" }),
-          { triggerType: "manual", label: "同行手动补采" }
+          () =>
+            runScheduledCompetitorBackfill({
+              triggerType: "manual",
+              collectMode: payload.collectMode || "all",
+              limit: payload.limit,
+            }),
+          { triggerType: "manual", label: "同行立即批量采集" }
         ),
       });
       return;

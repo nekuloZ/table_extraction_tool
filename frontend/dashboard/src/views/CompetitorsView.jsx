@@ -113,6 +113,9 @@ const INVALID_COMPETITOR_NAMES = new Set([
   "达人名",
 ]);
 const MAX_PROFILE_DETAIL_BATCH = 50;
+const DEFAULT_COMPETITOR_SCHEDULE_TIME = "03:00";
+const PRODUCT_TAG_ALL = "__all__";
+const PRODUCT_TAG_UNKNOWN = "__unknown__";
 
 function isDirtyCompetitorName(value) {
   const name = String(value || "").trim();
@@ -138,8 +141,60 @@ function profileFollowerText(profile = {}) {
 function profileNeedsDetailBackfill(profile = {}) {
   if (!profile.profileUrl) return false;
   const sessionCount = Number(profile.sessionCount || 0);
-  // 旧版只抓当前页，20 场经常代表还有分页未补齐；重复补齐由后端 liveKey 幂等兜住。
+  // 旧版只抓当前页，20 场经常代表还有分页未抓全；重复采集由后端 liveKey 幂等兜住。
   return sessionCount === 0 || sessionCount === 20;
+}
+
+function normalizeProductTag(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  if (!text || text === "-" || text === "--") return "";
+  if (/^(\+?\d+\s*)?商品$/.test(text)) return "";
+  return text;
+}
+
+function splitProductTags(value) {
+  if (Array.isArray(value)) {
+    return value.flatMap(splitProductTags);
+  }
+  if (value && typeof value === "object") {
+    return splitProductTags(
+      value.name || value.title || value.productName || value.productsText || ""
+    );
+  }
+  const text = normalizeProductTag(value);
+  if (!text) return [];
+  return text
+    .split(/[、,，/|]/)
+    .map(normalizeProductTag)
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+function sessionProductTags(session = {}) {
+  const rawTags = [
+    ...splitProductTags(session.productTags),
+    ...splitProductTags(session.products),
+    ...splitProductTags(session.productNames),
+    ...splitProductTags(session.productName),
+    ...splitProductTags(session.productTitle),
+    ...splitProductTags(session.productsText),
+    ...splitProductTags(session.rawRow?.rowByHeader?.["商品"]),
+    ...splitProductTags(session.rawRow?.rowByHeader?.["带货商品"]),
+    ...splitProductTags(session.rawRow?.rowByHeader?.["商品/备注"]),
+  ];
+  const unique = Array.from(new Set(rawTags));
+  return unique.length ? unique : [PRODUCT_TAG_UNKNOWN];
+}
+
+function productTagLabel(tag) {
+  if (tag === PRODUCT_TAG_ALL) return "全部商品";
+  if (tag === PRODUCT_TAG_UNKNOWN) return "未标记商品";
+  return tag;
+}
+
+function normalizeScheduleTime(value) {
+  const text = String(value || "").trim();
+  return /^\d{2}:\d{2}$/.test(text) ? text : DEFAULT_COMPETITOR_SCHEDULE_TIME;
 }
 
 function numberValue(value) {
@@ -454,6 +509,10 @@ export function CompetitorsView() {
   const [notice, setNotice] = useState("");
   const [expandedProfileKeys, setExpandedProfileKeys] = useState(() => new Set());
   const [profileViewMode, setProfileViewMode] = useState("list");
+  const [activeProductTag, setActiveProductTag] = useState(PRODUCT_TAG_ALL);
+  const [scheduleTimeOfDay, setScheduleTimeOfDay] = useState(
+    DEFAULT_COMPETITOR_SCHEDULE_TIME
+  );
   const [sceneSort, setSceneSort] = useState({
     key: "totalTransactions",
     direction: "desc",
@@ -461,13 +520,78 @@ export function CompetitorsView() {
   const sceneSortKey = sceneSort.key;
   const sceneSortDirection = sceneSort.direction;
 
+  const productTagOptions = useMemo(() => {
+    const counts = new Map();
+    sessions.forEach((session) => {
+      sessionProductTags(session).forEach((tag) => {
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      });
+    });
+    return [
+      { tag: PRODUCT_TAG_ALL, label: productTagLabel(PRODUCT_TAG_ALL), count: sessions.length },
+      ...Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1] || productTagLabel(a[0]).localeCompare(productTagLabel(b[0]), "zh-CN"))
+        .map(([tag, count]) => ({
+          tag,
+          label: productTagLabel(tag),
+          count,
+        })),
+    ];
+  }, [sessions]);
+
+  const profileProductTags = useMemo(() => {
+    const tagMap = new Map();
+    sessions.forEach((session) => {
+      const key = session.profileUid || "";
+      if (!key) return;
+      if (!tagMap.has(key)) tagMap.set(key, new Set());
+      sessionProductTags(session).forEach((tag) => tagMap.get(key).add(tag));
+    });
+    return tagMap;
+  }, [sessions]);
+
+  const filteredSessions = useMemo(() => {
+    if (activeProductTag === PRODUCT_TAG_ALL) return sessions;
+    return sessions.filter((session) =>
+      sessionProductTags(session).includes(activeProductTag)
+    );
+  }, [activeProductTag, sessions]);
+
+  const filteredProfiles = useMemo(() => {
+    if (activeProductTag === PRODUCT_TAG_ALL) return profiles;
+    return profiles.filter((profile) => {
+      const tags = profileProductTags.get(profile.uid);
+      if (tags?.has(activeProductTag)) return true;
+      return activeProductTag === PRODUCT_TAG_UNKNOWN && !tags?.size;
+    });
+  }, [activeProductTag, profileProductTags, profiles]);
+
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
-  const backfillProfiles = profiles.filter(profileNeedsDetailBackfill);
+  const visibleProfileCount = filteredProfiles.length;
+  const visibleSessionCount = filteredSessions.length;
+  const backfillProfiles = filteredProfiles.filter(profileNeedsDetailBackfill);
+  const collectableProfiles = filteredProfiles.filter((profile) => profile.profileUrl);
+  const hasProductFilter = activeProductTag !== PRODUCT_TAG_ALL;
+
+  useEffect(() => {
+    if (
+      activeProductTag !== PRODUCT_TAG_ALL &&
+      !productTagOptions.some((option) => option.tag === activeProductTag)
+    ) {
+      setActiveProductTag(PRODUCT_TAG_ALL);
+    }
+  }, [activeProductTag, productTagOptions]);
+
+  useEffect(() => {
+    if (competitorSchedule?.timeOfDay) {
+      setScheduleTimeOfDay(normalizeScheduleTime(competitorSchedule.timeOfDay));
+    }
+  }, [competitorSchedule?.timeOfDay]);
 
   const competitorGroups = useMemo(() => {
     const groups = new Map();
-    sessions.forEach((session) => {
+    filteredSessions.forEach((session) => {
       const key =
         session.profileUid ||
         `${session.profileName || session.sourceKeyword || "unknown"}-${session.profileUrl || ""}`;
@@ -552,7 +676,7 @@ export function CompetitorsView() {
         if (sortDiff) return sceneSortDirection === "asc" ? sortDiff : -sortDiff;
         return (b.totalViewers || 0) - (a.totalViewers || 0);
       });
-  }, [sessions, sceneSortDirection, sceneSortKey]);
+  }, [filteredSessions, sceneSortDirection, sceneSortKey]);
 
   const dirtyProfileCount = competitorGroups.filter((group) => group.dirtyName).length;
   const issueSessionCount = competitorGroups.reduce(
@@ -773,14 +897,14 @@ export function CompetitorsView() {
       return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
     }
     if (data.kind === "search_list") {
-      return `已导入 ${profileCount} 个同行达人；下一步可补齐达人详情。`;
+      return `已导入 ${profileCount} 个同行达人；下一步可采集达人详情。`;
     }
     if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
     return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
   }
 
   function competitorScheduleMessage(schedule = competitorSchedule) {
-    if (!schedule) return "定时补采未检测";
+    if (!schedule) return "定时采集未检测";
     const lastResult = schedule.lastResult || {};
     const lastText = schedule.lastRunAt
       ? `上次 ${formatShortDateTime(schedule.lastRunAt)}：成功 ${
@@ -788,9 +912,9 @@ export function CompetitorsView() {
         } 个，新增 ${lastResult.sessionCount || 0} 场`
       : "尚未执行";
     if (!schedule.enabled) {
-      return `定时补采未开启 · 待补 ${competitorScheduleDueCount} 个 · ${lastText}`;
+      return `定时采集未开启 · 待采 ${competitorScheduleDueCount} 个 · ${lastText}`;
     }
-    return `每 ${schedule.intervalMinutes || 60} 分钟补采 · 待补 ${competitorScheduleDueCount} 个 · 下次 ${formatShortDateTime(
+    return `每天 ${normalizeScheduleTime(schedule.timeOfDay)} 采集 · 待采 ${competitorScheduleDueCount} 个 · 下次 ${formatShortDateTime(
       schedule.nextRunAt
     )} · ${lastText}`;
   }
@@ -1030,18 +1154,10 @@ export function CompetitorsView() {
     setPluginBusy("");
   }
 
-  async function backfillProfileDetails() {
-    await captureProfileDetails(backfillProfiles, {
-      busyKey: "batchBackfillDetails",
-      emptyMessage: "当前筛选范围没有需要补齐的达人。",
-      limitCount: 20,
-    });
-  }
-
   async function updateAllProfileDetails() {
-    await captureProfileDetails(backfillProfiles, {
-      busyKey: "batchBackfillDetails",
-      emptyMessage: "当前达人库没有需要补齐的达人。",
+    await captureProfileDetails(collectableProfiles, {
+      busyKey: "batchCollectDetails",
+      emptyMessage: "当前商品标签下没有可采集的达人。",
       limitCount: MAX_PROFILE_DETAIL_BATCH,
     });
   }
@@ -1056,7 +1172,7 @@ export function CompetitorsView() {
         : "COMPETITOR_SCHEDULE_START";
       const result = await requestCapturePlugin(
         messageType,
-        { intervalMinutes: 60 },
+        { timeOfDay: scheduleTimeOfDay },
         8000
       );
       const data = result.data || {};
@@ -1065,8 +1181,8 @@ export function CompetitorsView() {
       setPluginStatus("online");
       setPluginMessage(
         data.schedule?.enabled
-          ? "已开启同行定时补采：插件会每 60 分钟后台补齐缺失详情。"
-          : "已关闭同行定时补采。"
+          ? `已开启同行定时采集：插件会在每天 ${scheduleTimeOfDay} 后台采集一批达人详情。`
+          : "已关闭同行定时采集。"
       );
     } catch (err) {
       const message = pluginErrorMessage(err);
@@ -1086,7 +1202,7 @@ export function CompetitorsView() {
     try {
       const result = await requestCapturePlugin(
         "COMPETITOR_SCHEDULE_RUN_ONCE",
-        {},
+        { collectMode: "all", limit: MAX_PROFILE_DETAIL_BATCH },
         180000
       );
       const data = result.data || {};
@@ -1183,11 +1299,11 @@ export function CompetitorsView() {
   const detailStepValue = scheduleBusy
     ? "定时处理中"
     : competitorSchedule?.enabled
-      ? "后台定时补采"
-      : pluginBusy === "batchDetail" || pluginBusy === "batchBackfillDetails"
-        ? "逐个补齐"
+      ? "后台定时采集"
+      : pluginBusy === "batchDetail" || pluginBusy === "batchCollectDetails"
+        ? "逐个采集"
         : buyinLoggedIn
-          ? "可逐个补齐"
+          ? "可逐个采集"
           : "需先登录";
   const workflowSteps = [
     {
@@ -1210,7 +1326,7 @@ export function CompetitorsView() {
       done: buyinLoggedIn,
       active:
         pluginBusy === "batchDetail" ||
-        pluginBusy === "batchBackfillDetails" ||
+        pluginBusy === "batchCollectDetails" ||
         Boolean(scheduleBusy) ||
         Boolean(detailBusyUid),
       warn: pluginContext?.isLoginPage || (!buyinLoggedIn && buyinOpened),
@@ -1236,7 +1352,7 @@ export function CompetitorsView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              输入抖音号搜索同行，系统只导入搜索结果第一个达人；详情采集会补齐主页「场景分析」分页表格，不保存 buyin cookie。
+              输入抖音号搜索同行，只导入搜索结果第一个达人；插件负责后台采集达人主页「场景分析」分页表格，不保存 buyin cookie。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1266,111 +1382,128 @@ export function CompetitorsView() {
         </header>
 
         <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
-          <div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_auto] lg:items-end">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-ed-ink-soft">抖音号</span>
-              <div className="flex items-center gap-2 rounded-lg border border-ed-border bg-white px-3 py-2">
-                <Search className="h-4 w-4 text-ed-muted" />
-                <input
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-                  placeholder="例如：gaosu1888 / 73310033564"
-                />
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs font-semibold text-ed-muted">01 · 搜索导入</p>
+                <h2 className="mt-1 text-base font-semibold text-ed-ink">按抖音号导入达人</h2>
               </div>
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={checkPlugin}
-                disabled={Boolean(pluginBusy)}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {pluginBusy === "check" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <MonitorPlay className="h-4 w-4" />
-                )}
-                检测插件
-              </button>
-              <button
-                type="button"
-                onClick={openBuyinWithPlugin}
-                disabled={Boolean(pluginBusy)}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {pluginBusy === "open" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <MousePointerClick className="h-4 w-4" />
-                )}
-                打开 buyin
-              </button>
-              <button
-                type="button"
-                onClick={captureSearchList}
-                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !keyword.trim()}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
-              >
-                {pluginBusy === "searchList" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                按抖音号导入第一个达人
-              </button>
-              <button
-                type="button"
-                onClick={backfillProfileDetails}
-                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !backfillProfiles.length}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {pluginBusy === "batchBackfillDetails" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                补齐缺失场次 {backfillProfiles.length ? backfillProfiles.length : ""}
-              </button>
-              <button
-                type="button"
-                onClick={toggleCompetitorSchedule}
-                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || Boolean(scheduleBusy)}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {scheduleBusy === "start" || scheduleBusy === "stop" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCcw className="h-4 w-4" />
-                )}
-                {competitorSchedule?.enabled ? "关闭定时" : "定时补采"}
-              </button>
-              <button
-                type="button"
-                onClick={runCompetitorScheduleOnce}
-                disabled={
-                  Boolean(pluginBusy) ||
-                  Boolean(detailBusyUid) ||
-                  Boolean(scheduleBusy) ||
-                  (!competitorScheduleDueCount && !backfillProfiles.length)
-                }
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
-              >
-                {scheduleBusy === "runOnce" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                立即补采一批
-              </button>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-medium text-ed-ink-soft">抖音号</span>
+                <div className="flex items-center gap-2 rounded-lg border border-ed-border bg-white px-3 py-2">
+                  <Search className="h-4 w-4 text-ed-muted" />
+                  <input
+                    value={keyword}
+                    onChange={(event) => setKeyword(event.target.value)}
+                    className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                    placeholder="例如：gaosu1888 / 73310033564"
+                  />
+                </div>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={checkPlugin}
+                  disabled={Boolean(pluginBusy)}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+                >
+                  {pluginBusy === "check" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <MonitorPlay className="h-4 w-4" />
+                  )}
+                  检测插件
+                </button>
+                <button
+                  type="button"
+                  onClick={openBuyinWithPlugin}
+                  disabled={Boolean(pluginBusy)}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+                >
+                  {pluginBusy === "open" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <MousePointerClick className="h-4 w-4" />
+                  )}
+                  打开 buyin
+                </button>
+                <button
+                  type="button"
+                  onClick={captureSearchList}
+                  disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !keyword.trim()}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
+                >
+                  {pluginBusy === "searchList" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  导入第一个达人
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-ed-border bg-ed-surface-soft p-3">
+              <div>
+                <p className="text-xs font-semibold text-ed-muted">02 · 采集计划</p>
+                <h2 className="mt-1 text-base font-semibold text-ed-ink">定时和立即批量采集</h2>
+              </div>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-medium text-ed-ink-soft">每日采集时间</span>
+                <input
+                  type="time"
+                  value={scheduleTimeOfDay}
+                  onChange={(event) =>
+                    setScheduleTimeOfDay(normalizeScheduleTime(event.target.value))
+                  }
+                  disabled={competitorSchedule?.enabled || Boolean(scheduleBusy)}
+                  className="h-10 rounded-lg border border-ed-border bg-white px-3 text-sm font-semibold text-ed-ink outline-none disabled:bg-ed-surface-soft disabled:text-ed-muted"
+                />
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={toggleCompetitorSchedule}
+                  disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || Boolean(scheduleBusy)}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-white px-3 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface disabled:opacity-60"
+                >
+                  {scheduleBusy === "start" || scheduleBusy === "stop" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCcw className="h-4 w-4" />
+                  )}
+                  {competitorSchedule?.enabled ? "关闭定时" : "开启定时"}
+                </button>
+                <button
+                  type="button"
+                  onClick={runCompetitorScheduleOnce}
+                  disabled={
+                    Boolean(pluginBusy) ||
+                    Boolean(detailBusyUid) ||
+                    Boolean(scheduleBusy) ||
+                    !profileCount
+                  }
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-ink px-3 text-sm font-semibold text-white shadow-sm hover:bg-ed-ink/90 disabled:opacity-60"
+                >
+                  {scheduleBusy === "runOnce" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  立即批量采集
+                </button>
+              </div>
+              <p className="text-xs leading-5 text-ed-muted">
+                定时采集按每天固定时间触发；立即批量采集可随时手动执行。若 buyin 掉登录，系统会保留失败原因。
+              </p>
             </div>
           </div>
 
-          <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${pluginToneClass(pluginStatus)}`}>
+          <div className={`mt-4 rounded-lg border px-3 py-2 text-sm ${pluginToneClass(pluginStatus)}`}>
             <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
               <span>
                 {pluginMessage ||
-                  "输入抖音号后只导入搜索结果第一个达人；已有达人用补齐按钮更新缺失场次。"}
+                  "输入抖音号后只导入搜索结果第一个达人；已有达人可用定时或立即批量采集更新场景分析。"}
               </span>
               <span className="shrink-0 text-xs">
                 当前 buyin：{pluginContext?.label || "未检测"}
@@ -1414,9 +1547,51 @@ export function CompetitorsView() {
               </p>
             </div>
             <div className="rounded-lg bg-ed-surface-soft p-3">
-              <p className="text-xs text-ed-muted">待补齐详情</p>
+              <p className="text-xs text-ed-muted">待采详情</p>
               <p className="mt-1 text-xl font-bold text-ed-ink">{backfillProfiles.length}</p>
+              <p className="mt-1 truncate text-xs text-ed-muted">
+                {productTagLabel(activeProductTag)}
+              </p>
             </div>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-ed-ink">商品标签</h2>
+              <p className="text-xs text-ed-muted">
+                按场景分析里的商品字段筛选达人和直播场次，方便不同商品分开对比。
+              </p>
+            </div>
+            <div className="text-xs text-ed-muted">
+              当前 {visibleProfileCount} 位达人 · {visibleSessionCount} 场直播
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {productTagOptions.map((option) => (
+              <button
+                key={option.tag}
+                type="button"
+                onClick={() => setActiveProductTag(option.tag)}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${
+                  activeProductTag === option.tag
+                    ? "border-ed-ink bg-ed-ink text-white"
+                    : "border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft"
+                }`}
+              >
+                <span>{option.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-xs ${
+                    activeProductTag === option.tag
+                      ? "bg-white/15 text-white"
+                      : "bg-ed-surface-soft text-ed-muted"
+                  }`}
+                >
+                  {option.count}
+                </span>
+              </button>
+            ))}
           </div>
         </section>
 
@@ -1504,15 +1679,15 @@ export function CompetitorsView() {
               <button
                 type="button"
                 onClick={updateAllProfileDetails}
-                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !backfillProfiles.length}
+                disabled={Boolean(pluginBusy) || Boolean(detailBusyUid) || !collectableProfiles.length}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
               >
-                {pluginBusy === "batchBackfillDetails" ? (
+                {pluginBusy === "batchCollectDetails" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <RefreshCcw className="h-3.5 w-3.5" />
                 )}
-                补齐缺失
+                采集当前标签
               </button>
               <div className="inline-flex w-fit rounded-lg border border-ed-border bg-ed-surface-soft p-1 text-xs font-semibold">
                 <button
@@ -1540,7 +1715,7 @@ export function CompetitorsView() {
               </div>
             </div>
           </div>
-          {profiles.length && profileViewMode === "list" ? (
+          {filteredProfiles.length > 0 && profileViewMode === "list" ? (
             <div className="overflow-x-auto rounded-lg border border-ed-border">
               <table className="w-full min-w-[880px] table-fixed text-left text-sm">
                 <thead className="bg-ed-surface-soft text-xs text-ed-muted">
@@ -1554,7 +1729,7 @@ export function CompetitorsView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ed-border">
-                  {profiles.map((profile) => {
+                  {filteredProfiles.map((profile) => {
                     const profileName = displayProfileName(profile);
                     const dirtyName = isDirtyCompetitorName(profile.name);
                     const status = profileStatus(profile);
@@ -1645,9 +1820,9 @@ export function CompetitorsView() {
                 </tbody>
               </table>
             </div>
-          ) : profiles.length ? (
+          ) : filteredProfiles.length > 0 ? (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {profiles.map((profile) => {
+              {filteredProfiles.map((profile) => {
                 const profileName = displayProfileName(profile);
                 const dirtyName = isDirtyCompetitorName(profile.name);
                 const status = profileStatus(profile);
@@ -1751,7 +1926,11 @@ export function CompetitorsView() {
             </div>
           ) : (
             <EmptyState>
-              {loading ? "正在读取同行达人..." : "暂无同行达人，先输入抖音号导入第一个搜索结果。"}
+              {loading
+                ? "正在读取同行达人..."
+                : hasProductFilter
+                  ? "当前商品标签下暂无达人，切回全部商品或重新采集场景分析。"
+                  : "暂无同行达人，先输入抖音号导入第一个搜索结果。"}
             </EmptyState>
           )}
         </section>
@@ -1768,7 +1947,7 @@ export function CompetitorsView() {
                   {competitorGroups.length} 位达人
                 </span>
                 <span className="rounded-full bg-ed-surface-soft px-2 py-1 text-ed-muted">
-                  {sessionCount} 场直播
+                  {visibleSessionCount} 场直播
                 </span>
                 {dirtyProfileCount ? (
                   <span className="rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-700">
