@@ -150,9 +150,24 @@ function profileNeedsDetailBackfill(profile = {}) {
 
 function normalizeProductTag(value) {
   const text = String(value || "").replace(/\s+/g, " ").trim();
-  if (!text || text === "-" || text === "--") return "";
+  if (!text || text === "-" || text === "--" || text === "[object Object]") return "";
   if (/^(\+?\d+\s*)?商品$/.test(text)) return "";
   return text;
+}
+
+function manualTagText(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return (
+    value.tag ||
+    value.label ||
+    value.name ||
+    value.title ||
+    value.value ||
+    value.text ||
+    value.productName ||
+    value.productTitle ||
+    ""
+  );
 }
 
 function normalizeManualTags(value) {
@@ -169,7 +184,7 @@ function normalizeManualTags(value) {
       });
     return tags.slice(0, 8);
   }
-  const text = normalizeProductTag(value);
+  const text = normalizeProductTag(manualTagText(value));
   if (!text) return [];
   return text
     .split(/[、,，/|]/)

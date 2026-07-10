@@ -30,15 +30,30 @@ function uniqueProfilesByUid(profiles = []) {
   return result;
 }
 
+function manualTagText(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return (
+    value.tag ||
+    value.label ||
+    value.name ||
+    value.title ||
+    value.value ||
+    value.text ||
+    value.productName ||
+    value.productTitle ||
+    ""
+  );
+}
+
 function normalizeManualTags(value) {
   const source = Array.isArray(value)
-    ? value.flatMap((item) => String(item || "").split(/[、,，/|]/))
-    : String(value || "").split(/[、,，/|]/);
+    ? value.flatMap((item) => String(manualTagText(item) || "").split(/[、,，/|]/))
+    : String(manualTagText(value) || "").split(/[、,，/|]/);
   const seen = new Set();
   const tags = [];
   source
     .map((item) => normalizeText(item).replace(/\s+/g, " "))
-    .filter(Boolean)
+    .filter((item) => item && item !== "[object Object]")
     .forEach((item) => {
       const key = item.toLowerCase();
       if (seen.has(key)) return;

@@ -63,6 +63,8 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /filteredSessions/);
   assert.match(view, /filteredProfiles/);
   assert.match(view, /profileManualTags/);
+  assert.match(view, /manualTagText/);
+  assert.match(view, /\[object Object\]/);
   assert.doesNotMatch(view, /sessionProductTags/);
   assert.doesNotMatch(view, /按场景分析里的商品字段/);
   assert.match(view, /达人详情失败明细/);

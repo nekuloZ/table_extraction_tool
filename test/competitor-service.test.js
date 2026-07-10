@@ -422,12 +422,31 @@ test("同行达人商品标签由用户手动维护并去重保存", async () =>
   await service.importPayload(sampleSearchListPayload());
 
   const result = await service.updateProfileTags("uid-list-1", {
-    tags: [" 水泵 ", "水泵", "吹风机/高速泵"],
+    tags: [
+      " 水泵 ",
+      "水泵",
+      "吹风机/高速泵",
+      { label: "离心泵" },
+      { tag: "增压泵" },
+      { unexpected: "忽略" },
+    ],
   });
   const profiles = await service.listProfiles();
 
-  assert.deepEqual(result.manualTags, ["水泵", "吹风机", "高速泵"]);
-  assert.deepEqual(profiles[0].manualTags, ["水泵", "吹风机", "高速泵"]);
+  assert.deepEqual(result.manualTags, [
+    "水泵",
+    "吹风机",
+    "高速泵",
+    "离心泵",
+    "增压泵",
+  ]);
+  assert.deepEqual(profiles[0].manualTags, [
+    "水泵",
+    "吹风机",
+    "高速泵",
+    "离心泵",
+    "增压泵",
+  ]);
 });
 
 test("同行服务支持列表导入、详情导入和删除达人", async () => {
@@ -482,7 +501,7 @@ test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入
   const profileResponse = await request(app).get("/api/competitors/profiles");
   const tagResponse = await request(app)
     .put("/api/competitors/profiles/uid-1/tags")
-    .send({ tags: ["水泵", "水泵", "高速泵"] });
+    .send({ tags: ["水泵", "水泵", { tag: "高速泵" }, {}] });
   const deleteResponse = await request(app).delete("/api/competitors/profiles/uid-1");
   const clearResponse = await request(app).delete("/api/competitors");
   const afterClearProfiles = await request(app).get("/api/competitors/profiles");

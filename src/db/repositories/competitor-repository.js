@@ -20,20 +20,36 @@ function mergeSourceKeywords(...values) {
   return items.join("、");
 }
 
+function manualTagText(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return (
+    value.tag ||
+    value.label ||
+    value.name ||
+    value.title ||
+    value.value ||
+    value.text ||
+    value.productName ||
+    value.productTitle ||
+    ""
+  );
+}
+
 function mergeManualTags(...values) {
   const seen = new Set();
   const tags = [];
   values
-    .flatMap((value) => (Array.isArray(value) ? value : []))
-    .map((value) => String(value || "").trim())
-    .filter(Boolean)
+    .flatMap((value) => (Array.isArray(value) ? value : [value]))
+    .flatMap((value) => String(manualTagText(value) || "").split(/[、,，/|]/))
+    .map((value) => String(value || "").replace(/\s+/g, " ").trim())
+    .filter((value) => value && value !== "[object Object]")
     .forEach((value) => {
       const key = value.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      tags.push(value);
+      tags.push(value.slice(0, 40));
     });
-  return tags;
+  return tags.slice(0, 8);
 }
 
 function createCompetitorRepository(pool) {
@@ -568,7 +584,7 @@ function serializeProfile(row) {
     followerCount: row.summary || "",
     profileUrl: row.profile_url || "",
     sourceKeyword: row.source_keyword || "",
-    manualTags: Array.isArray(row.manual_tags) ? row.manual_tags : [],
+    manualTags: mergeManualTags(row.manual_tags),
     overview: row.overview || {},
     sessionCount: Number(row.session_count || 0),
     lastScrapedAt: row.last_scraped_at || null,
