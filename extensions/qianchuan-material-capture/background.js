@@ -95,6 +95,7 @@ chrome.runtime.onInstalled.addListener(() => {
   restoreCompetitorAlarm();
   restoreImageCleanupAlarm();
   restoreLiveDashboardFinalizeAlarm();
+  registerBrowserSessionInstallation().catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -4027,6 +4028,7 @@ ensureCompetitorAlarm().catch(() => {});
 restoreImageCleanupAlarm().catch(() => {});
 restoreLiveDashboardFinalizeAlarm().catch(() => {});
 ensureBrowserSessionHeartbeatAlarm().catch(() => {});
+registerBrowserSessionInstallation().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
@@ -4045,6 +4047,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.type === "BROWSER_SESSION_DEVICE_STATUS") {
       sendResponse({ ok: true, data: await getBrowserSessionDeviceStatus() });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_ENSURE_REGISTRATION") {
+      try {
+        await registerBrowserSessionInstallation();
+        sendResponse({ ok: true, data: await getBrowserSessionDeviceStatus() });
+      } catch (error) {
+        sendResponse({ ok: false, error: error.message || "设备登记失败" });
+      }
       return;
     }
 

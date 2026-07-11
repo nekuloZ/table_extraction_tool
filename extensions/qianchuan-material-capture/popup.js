@@ -206,7 +206,11 @@ async function loadBrowserSessionStatus() {
     : { available: false, errorCode: "browser_session_agent_offline" };
   renderBrowserSessionStatus(launcherData);
   if (deviceResult.status === "fulfilled") {
-    renderBrowserSessionDeviceStatus(deviceResult.value.data || {});
+    const status = deviceResult.value.data || {};
+    renderBrowserSessionDeviceStatus(status);
+    if (launcherData.available && (status.status === "unknown" || !status.device)) {
+      sendRuntimeMessage({ type: "BROWSER_SESSION_ENSURE_REGISTRATION" }).catch(() => {});
+    }
   } else {
     renderBrowserSessionDeviceStatus({ error: { message: "设备状态读取失败" } });
   }
