@@ -10,6 +10,7 @@ import { StreamersView } from "./views/StreamersView";
 import { StreamerDetailView } from "./views/StreamerDetailView";
 import { ComparisonView } from "./views/ComparisonView";
 import { CompetitorsView } from "./views/CompetitorsView";
+import { BrowserSessionsView } from "./views/BrowserSessionsView";
 
 export const router = createBrowserRouter([
   {
@@ -51,6 +52,10 @@ export const router = createBrowserRouter([
   {
     path: "/competitors",
     element: <CompetitorsView />,
+  },
+  {
+    path: "/browser-sessions",
+    element: <BrowserSessionsView />,
   },
   {
     path: "/live-comparison/session/:sheetId",

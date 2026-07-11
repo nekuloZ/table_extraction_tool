@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   Film,
   Telescope,
+  Monitor,
   X,
   PanelLeft,
   PanelRight,
@@ -32,6 +33,7 @@ const navSections = [
       { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
       { to: "/qianchuan-materials", label: "素材数据", icon: Film },
       { to: "/competitors", label: "同行对比", icon: Telescope },
+      { to: "/browser-sessions", label: "设备授权", icon: Monitor },
     ],
   },
   {
