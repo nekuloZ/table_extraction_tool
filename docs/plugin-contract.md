@@ -1,0 +1,454 @@
+---
+title: 页面采集插件契约
+date: 2026-07-11
+tags:
+  - table-extraction-tool
+  - plugin
+  - capture
+aliases:
+  - 插件契约
+  - 浏览器采集插件文档
+---
+
+# 页面采集插件契约
+
+更新日期：2026-07-11
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.23`
+
+> [!warning] 稳定入口
+> 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
+
+## 1. 产品定位
+
+插件是“用户本机已登录浏览器的页面执行器”，不是云端爬虫，也不是登录代理。
+
+- 用户在自己的 Chrome/Edge 中完成千川、罗盘或 buyin 登录。
+- 插件后台 service worker 负责调度、找页面、CDP 控制和上传结果。
+- `content-script.js` 负责读取当前页面 DOM 和页面可见数据。
+- 工作台后端负责校验、归属、幂等入库和正式业务数据转换。
+- 系统不保存或上传 Cookie、账号密码，也不在 VPS 直接访问用户浏览器 DOM。
+
+“后台采集”的准确含义是：插件在本机后台执行，不要求用户一直打开插件弹窗；不是服务器脱离浏览器独立采集。浏览器、目标页面和登录态仍必须在本机保持可用。
+
+## 2. 责任边界
+
+```text
+插件弹窗 popup
+  └─ 配置、注册、启停、手动触发、状态展示
+
+插件后台 background service worker
+  ├─ chrome.alarms 定时调度
+  ├─ executor instance 生命周期
+  ├─ 找到/创建目标 tab
+  ├─ CDP 导航、截图、重试、串行队列
+  └─ 调用工作台 API
+
+页面 content-script
+  ├─ 页面识别和登录状态判断
+  ├─ 读取 DOM、表格、分页和字段
+  └─ 生成结构化 payload
+
+工作台后端
+  ├─ payload 校验和版本兼容
+  ├─ 直播间/账号/数据单归属
+  ├─ profile、场次、素材幂等入库
+  └─ 正式数据口径和前端展示
+```
+
+| 部分 | 负责 | 不负责 |
+| --- | --- | --- |
+| `popup.html/js` | 配置工作台地址、页面类型、直播间/账号、定时和手动操作 | 解析页面 DOM、写数据库、保存 Cookie |
+| `background.js` | 调度、队列、CDP、tab 生命周期、上传和错误状态 | 依赖固定 CSS 选择器解析业务表格 |
+| `content-script.js` | 页面识别、点击页面控件、提取表格和分页数据 | 决定最终业务指标、决定归属、直接写数据库 |
+| 工作台 API | 校验 payload、归属、去重、保存和查询 | 直接操作用户浏览器 |
+| 页面前端 | 任务配置与结果展示 | 自己重新计算插件或后端已经确定的业务口径 |
+
+## 3. 当前能力矩阵
+
+| `profileId` | 页面 | 当前动作 | 输出 | 正式入口 |
+| --- | --- | --- | --- | --- |
+| `qianchuan_material` | 千川推广详情页 | 读取直播间画面、视频、AIGC tab 的累计表格 | 素材 rows、tab summary、分页元数据 | `POST /api/qianchuan-materials/import` |
+| `qianchuan_dashboard` | 千川大屏 | 页面截图 | `dashboard_screenshot` 图片 | `POST /api/qianchuan-data-sheets/auto-upload` |
+| `compass_live_dashboard` | 直播大屏 | DOM 结构化桥接 | 当前场次最新结构化快照 | `POST /api/live-data-sheets/:id/import` |
+| `buyin competitor` | buyin 达人广场/达人主页 | 抖音号搜索、达人主页、场景分析表格 | profile、场次、详情页 URL、分页信息 | `POST /api/competitors/import` |
+
+新增页面时，只新增 profile 和对应页面 adapter；不要复制一套定时器、上传器或执行器状态。
+
+## 4. 普通采集执行器
+
+### 4.1 执行器实例
+
+一个执行器实例绑定一个页面目标和一个业务范围：
+
+```json
+{
+  "id": "exec_...",
+  "profileId": "qianchuan_material",
+  "pageUrl": "https://qianchuan.jinritemai.com/uni-prom/detail?...",
+  "pageTitle": "千川推广详情",
+  "roomName": "水泵直播间",
+  "accountName": "小号",
+  "enabled": true,
+  "scheduleMode": "half_hourly",
+  "scheduleMinute": 30,
+  "nextRunAt": "2026-07-10T12:30:00.000Z",
+  "lastStatus": "succeeded",
+  "lastError": ""
+}
+```
+
+素材页按同一 profile + 目标 URL 去重；千川大屏和直播大屏按 profile + 直播间 + 账号去重，页面 URL 只作为当前运行页。较新的启用实例优先保留。直播间和账号是数据归属必填项，不能用时间猜归属。
+
+### 4.2 定时和手动
+
+- 千川素材、千川大屏默认每 30 分钟采集，可切换为每 1 小时；`half_hourly` 对齐每小时 `00/30` 分，`hourly` 对齐每小时 `00` 分。
+- 普通“采集一次”和定时采集走同一个执行队列和页面 adapter；同一时刻多个执行器串行执行，避免抢占 tab、debugger 或页面资源。
+- 截图采集使用 CDP `Page.captureScreenshot`，失败按固定延迟重试。
+- 直播大屏不参与普通截图调度：插件每分钟核对一次已绑定排班，在排班结束后的 5 分钟窗口内提交最新结构化快照；临时下播仍可由抽屉的“提交本场数据”手动触发。
+- 若罗盘 `live_base_info` 已返回 `live_end_time`，且系统当前时间仍处于该账号的当前排班内，插件以 `live_ended` 触发一次自动提交；“当前排班”始终由系统 `Date.now()` 与排班起止时间决定，不使用页面开播时间推断。
+
+当前定时只依赖浏览器 `chrome.alarms`。浏览器完全退出时不会执行；浏览器恢复后会恢复 alarm，但错过的时间点不会补发历史采集。
+
+### 4.3 大屏自动跟随
+
+- `qianchuan_dashboard` 和 `compass_live_dashboard` 默认使用 `followMode = auto`。
+- 执行前扫描同 profile 的已打开标签页，通过 content script 返回的直播间/账号语义判断当前页面。
+- 找到唯一语义匹配时更新 `runtimeTarget`，不改业务绑定。只有一个同类标签页时允许 `single-tab-fallback`。
+- 多个页面都可能匹配、或没有匹配时停止本次采集并显示原因，不能随机抓错页面。
+- `qianchuan_material` 继续使用严格页面目标匹配，避免不同推广任务串数据。
+- 直播大屏右侧抽屉以“连接”而非固定来源 tab 组织：一个连接唯一对应 `sourceType + roomName + accountName`，例如“罗盘 · 水泵直播间 · 大号”和“罗盘 · 水泵直播间 · 小号”。
+- 添加或编辑连接时才选择直播间和账号；罗盘连接保存后绑定当前页面。新一轮直播选择已有连接后点“连接当前页”，仅更新该连接的运行 URL，绝不自动修改直播间或账号。
+- 当前页面与选中连接不匹配时，抽屉显示“未连接”并禁止手动提交；连接成功后才显示当前排班和提交操作。
+- 抖音罗盘抽屉会只读工作台当天及前一天排班，并按已绑定的“直播间 + 账号”只显示当前场次；没有当前场时明确显示“当前无排班”，下一场仅以小字提示。排班仍只在工作台维护，插件不保存第二份排班。
+
+### 4.4 直播大屏结构化桥接
+
+- `live-dashboard-network-bridge.js` 在页面主世界 `document_start` 监听页面自己的 `live_base_info` 响应，只转存 `live_start_time`、`live_end_time`、`live_status` 和直播间 ID；不读取或上传 Cookie、页面 token、完整接口响应。罗盘会在启动后覆盖 `fetch` / `XMLHttpRequest`，插件以可配置的 getter/setter 持续包裹后续赋值，避免结束时间钩子失效。页面已在插件更新前打开时，刷新页面以触发新的原生请求。
+- `live-dashboard-bridge.js` 读取页面 DOM 和上述最小状态；首次打开页面立即读取，状态变化时防抖读取，每 30 秒发送一次心跳。
+- 状态按 `live_room_id + live_start_time + pageUrl` 保存，避免新一轮直播覆盖旧场次。
+- 只有快照发生变化且距离上次上传至少 30 秒时，才写入 `/api/capture-lab/runs`；重复心跳只更新本机状态，不重复制造系统记录。
+- 结构化记录保留直播间、账号、开播时间、结束时间、核心指标和商品表格；账号优先继承当前直播大屏执行器绑定的大号/小号。
+- `平均在线人数` 是大屏的过程指标，不等同于直播数据单里的“下播/接播前在线人数”；两者不能互相替代。
+- 数值解析仅在真实缩写形式（如 `2.98万`）换算单位；带千分位的完整金额旁出现的视觉单位提示（如 `¥13,632` 与独立 `万`）不参与换算。
+- 排班结束、手动提交或提前下播时，插件按 `scheduleEntryId` 定位唯一直播数据单，调用 `POST /api/live-data-sheets/:id/import` 写入原始结构化指标；接播扣减、派生计算和人工确认继续由工作台既有流程负责。
+- 同一“排班 + liveRoomId + 开播时间”只允许成功提交一次；最近快照超过 5 分钟不会提交，避免把过期页面数据写入数据单。
+- 直播大屏不再提供截图/OCR 兜底。`live_end_time` 是实际结束时间来源，当前仅随插件提交状态保存；“实际结束时间提醒中控调整排班”仍属于后续工作台能力。
+- 超过 90 秒没有新状态时，直播大屏右侧抽屉显示“数据过期”；同步失败会保留在本机状态中并显示原因。
+
+### 4.5 浏览器会话容器与连接归属（P0）
+
+- 每个 Chrome Profile 的插件在 `chrome.storage.local` 创建稳定的 `installationId` 与默认 `shared` `containerId`，并只保存容器标签、模式和插件版本。
+- 保存“罗盘/千川 + 直播间 + 账号”连接前，插件会先向工作台登记安装实例，再认领该连接。相同容器重复认领成功；已被其他容器认领时返回冲突，本地不会覆盖原连接。
+- 旧版本地连接首次读取时会补上当前 `sessionContainerId`；首次保存或罗盘提交时才认领服务端归属，避免升级时批量写入。
+- 罗盘提交只携带 `installationId`、`containerId`、`sourceType`、`roomName` 和 `accountName`。工作台会校验它们与目标直播数据单一致；冲突时插件提示“请打开已分配浏览器”，不写入数据单。
+- 手工导入没有 `captureContext` 时继续兼容既有流程。系统不保存 Cookie、token、密码、浏览器 profile 路径或 `user-data-dir`。
+- P0 只提供默认 `shared` 容器和归属保护；独立 `user-data-dir`、容器管理 UI、释放/迁移连接和本机启动器属于 P1，不能假定已经可用。
+
+### 4.5.1 浏览器会话代理原型（P1）
+
+- 独立容器由项目根目录的 `node scripts/browser-session-launcher.js` 启动；这是浏览器会话代理的开发原型，仅监听 `127.0.0.1:17891`，只创建受控 `user-data-dir`，只可打开工作台、罗盘、千川、buyin 和本机配对页。
+- 插件“浏览器会话”设置中填写容器名称并点“新建窗口”。启动器会生成新 Chrome Profile，并打开一次性配对页。
+- 在新窗口加载插件后刷新配对页，插件使用一次性配对码将该 Chrome Profile 的安装实例绑定到新容器；工作台只接收 `installationId`、`containerId`、容器名称和模式。
+- `user-data-dir`、本机路径、Cookie、账号密码和 token 只保留在本机浏览器/启动器，不返回插件 UI 或工作台 API。
+- 默认浏览器仍是 `shared` 容器，千川、buyin 等无冲突账号可继续共用。只有会相互顶号的站点才新建 `isolated` 容器。
+- P1 不支持删除、迁移、复制 Profile 或登录态；连接调度和“一键按连接打开指定容器”属于 P2。
+### 4.5.2 浏览器会话代理分发（P2.1）
+
+- `npm run package:browser-session-agent` 生成可分发目录，目录内包含内置 `node.exe`、代理脚本和 `install-browser-session-agent.cmd`。
+- 安装脚本将代理复制至当前用户 `%LOCALAPPDATA%\BrowserSessionAgent`，创建名为 `BrowserSessionAgent` 的登录启动项，并立即启动；同事不需要全局安装 Node。
+- 代理的 P2.1 健康状态返回“浏览器会话代理”身份；插件必须将代理离线、代理版本过旧和工作台浏览器会话接口缺失分别呈现。
+- P2.1 只解决本机安装与启动，不授予设备跨人抢占连接的能力。
+
+### 4.5.3 设备授权与采集租约（P2.2）
+
+- 每个插件安装实例在 `chrome.storage.local` 生成一次本机 `deviceCredential`；它只用于登记、认领、续租和结构化提交，不能显示在插件 UI 或工作台响应中。
+- 工作台只保存该凭据的哈希。设备首次登记为 `pending`，运营授权后才可认领连接和申请租约；`revoked` 设备立即不能续租或提交。
+- 租约范围固定为“数据来源 + 直播间 + 账号”，默认两分钟。当前设备可续租；另一已授权设备只能等租约过期或由运营先迁移连接，不能静默抢占。
+- 直播大屏的结构化导入会先续租，再带同一 `captureContext` 提交。租约无效时数据单不写入。
+- P2.2 是运营并发控制，不替代工作台的用户认证。当前服务未强制 HTTPS 时，不应把设备凭据当作网络安全边界；正式分发必须部署 HTTPS，并在后续工作台授权 UI 中限制授权/撤销操作。
+
+### 4.5.4 连接调度（P2）
+
+- 连接定义、归属容器和最后一次已确认的运行 URL 统一由工作台保存；插件不再把来源列表作为各 Chrome Profile 的本地副本。
+- 新一轮直播在原连接上点“连接当前页”时，仅允许该连接归属容器更新 pageUrl；页面 URL 必须匹配罗盘或千川的可信域名和路径。
+- 插件弹窗的“浏览器会话”列出系统连接，可一键在其所属 shared 或 isolated 容器打开已保存的运行页。
+- 迁移连接必须在原归属容器中手动选择目标容器并确认。其他 Profile 只能打开、不能抢占或静默改写归属。
+- shared 容器打开默认 Chrome，不传 --user-data-dir；isolated 容器只由本机启动器使用受控目录启动。两种模式均受 URL 白名单限制。
+- 连接的在线、登录失效和页面身份匹配仍需要对应站点真实 DOM 核查与心跳状态，未在 P2 MVP 中推断或伪报。
+
+### 4.6 真实 DOM 核查门槛
+
+修改或新增直播大屏、千川大屏、罗盘或 buyin 采集能力前，必须先使用 Kimi WebBridge 在真实登录页面完成一次 DOM 核查，再确定解析逻辑。
+
+固定流程：
+
+1. 使用 WebBridge 打开或复用真实页面，确认页面登录态、当前业务场景和目标 tab。
+2. 使用 WebBridge 的 `snapshot` 获取可读结构，使用 `evaluate` 检查目标标签、数值节点、父子/兄弟关系、分页器和加载状态。
+3. 记录真实 DOM 中的稳定关系和文本形态，特别关注金额拆分、换行、重复标签、隐藏占位节点和动态更新节点。
+4. 优先按语义或 DOM 结构关系读取；不得仅凭截图、整页文本顺序或猜测的 CSS hash 编写解析器。
+5. 用真实 DOM 形态补一条最小 fixture 和回归测试，覆盖至少一个空值、重复标签或文本分段场景。
+6. WebBridge 不可用时只能做探索性代码，不能把未经真实 DOM 核查的采集修改标记为完成或部署。
+
+核查结果不得保存 Cookie、账号密码、token 或完整敏感页面内容；只保留实现所需的标签关系、字段名和最小脱敏样例。
+
+### 4.7 本机截图保留与清理
+
+- 截图下载登记在插件本地 storage，清理只处理插件登记过的文件。
+- 默认每天 `03:30` 执行一次，默认保留最近 7 天；可选 3 天、7 天、30 天。
+- 每个执行器和页面范围至少保留最近一张；清理失败的文件保留到下一轮重试。
+- popup 提供“立即清理过期截图”，并显示登记数量、上次清理时间和删除数量。
+- 只清理 `Downloads/qianchuan-captures` 产生的插件截图，不扫描或删除用户其他下载。服务器原图/R2 不由插件清理。
+
+### 4.8 旧任务接口
+
+`EXECUTOR_CLAIM_TASK`、`EXECUTOR_UPLOAD_TASK`、`EXECUTOR_FAIL_TASK` 以及旧的 capture task API 仅为历史兼容保留。新功能不得继续依赖旧任务系统；新页面应使用 executor instance、`CAPTURE_LAB_*` 和正式上传入口。
+
+## 5. 同行对比采集流程
+
+当前同行采集固定为：
+
+```text
+设置抖音号
+  ↓
+后台打开 buyin 达人广场
+  ↓
+搜索并只取第一个达人
+  ↓
+读取 uid、昵称、粉丝数、头像、达人主页 URL
+  ↓
+CDP 打开达人主页
+  ↓
+打开「场景分析」tab
+  ↓
+切换「直播」场景
+  ↓
+选择 5 个指标
+  ↓
+读取场景分析表格全部分页
+  ↓
+按 uid / 场次幂等导入工作台
+```
+
+同行采集不是关键词采集：输入框字段名是“抖音号”，抓取数量不参与业务逻辑，固定只抓第一个搜索结果。
+
+### 5.1 登录态
+
+- 点击“打开 buyin”在当前浏览器中打开页面并由用户完成登录。
+- 后台 CDP 使用本机浏览器的现有登录态创建或导航目标 tab。
+- 插件不读取、不复制、不上传 Cookie。
+- 收到 `login_required` 时停止当前批次，先登录再重试；不能把登录页当成成功结果入库。
+
+### 5.2 场景分析字段
+
+当前固定选择 5 个核心指标：
+
+| 内部值 | 业务名称 |
+| --- | --- |
+| `viewer` | 观看人数 |
+| `viewer_peak` | 峰值人数 |
+| `exposed_num` | 曝光人数 |
+| `average_online_number` | 平均在线人数 |
+| `transaction_num` | 成交人数 |
+
+`transaction_num` 是成交人数，不是成交金额。产品字段、商品数等非当前核心指标不作为同行场次主表字段。
+
+## 6. 分页、增量和去重
+
+### 6.1 场景分析分页
+
+content script 会：
+
+1. 识别场景分析区域中行数最多的 `table`。
+2. 尝试回到第 1 页，避免从上次停留页开始漏数据。
+3. 读取当前页表头和 `tbody tr`。
+4. 找到与该表位置最接近的分页器，点击“下一页”。
+5. 等待表格行签名变化后继续。
+6. 记录 `pageCount` 和每页的 `rowCount/newRowCount`。
+
+当前单次最多读取 `20` 页。没有下一页、按钮禁用、表格签名不变化或超过上限都会停止。超过 20 页必须在结果里视为“可能不完整”，不能静默显示为完整数据。
+
+### 6.2 profile 去重
+
+达人唯一身份优先级：
+
+1. `uid`
+2. 详情页 URL 中的 `uid`
+3. 完整 `profileUrl`
+4. 只有在缺少身份字段时，才使用“昵称 + 粉丝数”作为兼容兜底
+
+不同关键词搜到同一个达人，必须合并到同一个 profile，并合并来源关键词和手工标签。昵称不是唯一键。
+
+### 6.3 场次去重和更新
+
+- 主键优先使用 `profile_uid + live_key`。
+- 同一达人、同一开播时间、同一时长的自然重复记录会合并。
+- 已存在场次执行 upsert，更新最新字段，不新增重复行。
+- 定时同行采集默认只处理缺失或疑似不完整的 profile：`sessionCount = 0` 或 `sessionCount = 20`。
+- `sessionCount = 20` 是分页上限命中信号，意味着应优先补采，不代表真实只有 20 场。
+- 立即批量采集必须显式传 `collectMode`；为了符合“只补最新缺失”的运营规则，页面应传 `missing`，不能依赖后台默认值。
+
+## 7. 字段归属和 payload
+
+### 7.1 搜索列表 payload
+
+```json
+{
+  "keyword": "抖音号",
+  "search": { "searched": true, "changed": true },
+  "count": 1,
+  "items": [
+    {
+      "uid": "v2_...",
+      "name": "达人昵称",
+      "followerCount": "2.67万",
+      "summary": "2.67万",
+      "avatar": "https://...",
+      "profileUrl": "https://buyin.jinritemai.com/...uid=..."
+    }
+  ]
+}
+```
+
+`followerCount` 才是粉丝数；`summary` 仅作兼容字段，前端不得把它标成“摘要”。
+
+### 7.2 达人详情 payload
+
+```json
+{
+  "keyword": "抖音号",
+  "opened": {
+    "uid": "v2_...",
+    "profileUrl": "https://buyin.jinritemai.com/...uid=...",
+    "name": "达人昵称",
+    "followerCount": "2.67万",
+    "avatar": "https://..."
+  },
+  "overview": {},
+  "sceneTable": {
+    "headers": ["达人", "开播时间", "时长", "曝光人数", "观看人数", "成交人数"],
+    "rows": [],
+    "rowCount": 0,
+    "pageCount": 1,
+    "pages": [
+      { "pageIndex": 1, "rowCount": 0, "newRowCount": 0 }
+    ]
+  }
+}
+```
+
+插件只负责把页面原始表格和页面元数据交给后端。后端负责把表头、行数据归一化为 profile/session；前端负责按同行表格组件展示，不在 JSX 中临时猜字段。
+
+### 7.3 正式素材上传 payload
+
+正式素材入口为 `POST /api/qianchuan-materials/import`，至少必须带：
+
+- `profileId = qianchuan_material`
+- `roomName`
+- `accountName`
+- `uploadedAt/capturedAt`
+- `tabs[]`，每个 tab 带 `tabType`、`items`、`summary`、`rawPayload`
+- `rawPayload.pageCount/rowCount/pages/stopReason` 等采集元数据
+
+素材页的累计值由后端按批次、账号和时间窗口处理；插件不负责把累计值改成增量，也不负责计算最终 ROI。
+
+## 8. 工作台接口和消息协议
+
+### 插件到工作台
+
+| 场景 | 方法和路径 |
+| --- | --- |
+| 素材正式入库 | `POST /api/qianchuan-materials/import` |
+| 直播截图正式上传（历史/手工流程） | `POST /api/live-data-sheets/auto-upload` |
+| 直播大屏结构化提交 | `POST /api/live-data-sheets/:id/import` |
+| 千川截图正式上传 | `POST /api/qianchuan-data-sheets/auto-upload` |
+| 采集实验日志 | `POST /api/capture-lab/runs` |
+| 同行搜索/详情入库 | `POST /api/competitors/import` |
+| 同行待补采 profile | `GET /api/competitors/profiles` |
+
+### popup/background 消息
+
+| 消息 | 作用 |
+| --- | --- |
+| `CAPTURE_LAB_REGISTER` | 注册或更新普通执行器 |
+| `CAPTURE_LAB_TOGGLE` | 启停普通执行器定时 |
+| `CAPTURE_LAB_RUN_EXECUTOR_ONCE` | 立即采集一个执行器 |
+| `CAPTURE_LAB_STOP` | 移除执行器注册 |
+| `CAPTURE_LAB_REIDENTIFY` | 重新识别大屏当前运行页，不修改业务绑定 |
+| `OPEN_BUSINESS_PAGE` | 打开或聚焦千川、抖音罗盘网页 |
+| `CAPTURE_IMAGE_CLEANUP_STATUS` | 查询本机截图清理状态 |
+| `CAPTURE_IMAGE_CLEANUP_SAVE` | 保存截图保留天数 |
+| `CAPTURE_IMAGE_CLEANUP_RUN` | 立即执行本机过期截图清理 |
+| `FORMAL_CAPTURE_UPLOAD` | 上传正式截图或素材结果 |
+| `LIVE_DASHBOARD_STATE_SYNC` | 接收直播大屏结构化快照并按变化节流同步 |
+| `LIVE_DASHBOARD_SCHEDULES_GET` | 读取工作台当日及前一日排班，供罗盘抽屉展示当前和下一场 |
+| `LIVE_DASHBOARD_STATE_GET` | 查询当前标签页对应的直播大屏最新状态 |
+| `LIVE_DASHBOARD_SUBMISSION_GET` | 查询本场排班的结构化提交状态 |
+| `LIVE_DASHBOARD_SUBMIT_NOW` | 手动把当前新鲜 DOM 快照提交到对应直播数据单 |
+| `COMPETITOR_SCHEDULE_START` | 开启同行每日定时补采 |
+| `COMPETITOR_SCHEDULE_RUN_ONCE` | 立即执行同行批量补采 |
+| `COMPETITOR_CAPTURE_ACTIVE_TAB` | 采集当前 buyin 页面 |
+| `COMPETITOR_OPEN_BUYIN` | 打开 buyin 登录/达人广场 |
+
+## 9. 失败状态和排障
+
+| 状态/错误 | 含义 | 处理 |
+| --- | --- | --- |
+| 未检测到插件 | popup 与 content script 未建立连接 | 重新加载插件，刷新目标页面 |
+| `login_required` | buyin 登录态失效 | 点击“打开 buyin”并完成登录，再重试 |
+| `capture_lab_no_tab` | 绑定页面没有打开 | 打开对应页面，确认 URL 和 profile 一致 |
+| `capture_lab_tab_failed` | 页面脚本执行失败 | 刷新页面，检查页面是否仍停在目标 tab |
+| `capture_lab_tab_unreachable` | 后台无法向页面发送消息 | 重新加载扩展和页面，避免多个 debugger 同时占用 |
+| 场景分析 tab 未找到 | 页面结构未加载或 DOM 变更 | 保留 page URL、title、tabs 和 body 预览，更新 adapter |
+| 表格分页不完整 | 超过 20 页、下一页未识别或签名不变 | 查看 `pageCount/pages/stopReason`，不要标记为完整 |
+| 入库数量为 0 | payload 没有有效 rows 或 profile/session 被去重 | 检查 `uid`、`profileUrl`、`sceneTable.rows` 和后端导入响应 |
+| 上传失败 | 工作台不可达、请求超时或 payload 不合法 | 先检查 `/health`，再看插件最近错误，不自动伪报成功 |
+
+排查顺序固定为：插件连接 → buyin 登录 → 页面 URL/profile → 页面 DOM/分页 → payload → API 响应 → 数据库去重结果。
+
+## 10. 安装、开发和发布
+
+### 本地安装
+
+1. 打开 `chrome://extensions` 或 `edge://extensions`。
+2. 开启开发者模式。
+3. 选择“加载已解压的扩展程序”。
+4. 选择 `extensions/qianchuan-material-capture`。
+5. 打开目标页面并登录，再在插件弹窗注册执行器。
+6. 先手动采集一次，确认工作台有结果后再开启定时。
+
+### 修改顺序
+
+1. 修改页面 profile 或 adapter。
+2. 更新 payload/字段契约和 `rawPayload` 调试元数据。
+3. 更新后端归一化、去重或导入测试。
+4. 更新插件 README 和本文。
+5. 重新加载扩展，手动执行一次，再验证定时执行。
+
+### 发布边界
+
+- 普通工作台部署不会自动更新浏览器插件。
+- 修改 `extensions/` 后必须单独打包或把目录发给使用者，并在浏览器扩展页重新加载。
+- 插件版本号只改 `manifest.json`，发布记录要写明对应工作台版本和兼容的 payload 版本。
+- 插件发布前至少验证：素材一页、素材多页、buyin 搜索、buyin 详情多页、登录失败、API 不可达、重复采集。
+
+## 11. 新增页面/字段验收清单
+
+- [ ] 明确 `profileId`、URL 规则和页面 adapter 责任。
+- [ ] 明确登录态、权限和是否需要 CDP。
+- [ ] 明确手动、定时、失败重试和浏览器重启行为。
+- [ ] 明确数据归属字段，不能靠时间或页面标题猜测。
+- [ ] 明确分页、累计/增量和停止条件。
+- [ ] 明确 profile/session/item 的幂等键和重复导入结果。
+- [ ] 明确原始 payload、版本和排障字段。
+- [ ] 后端关键规则有单测，插件至少有契约测试或可重复的手动验收记录。
+- [ ] 更新 `docs/README.md`、模块文档、插件 README 和发布清单。
+
+## 12. 相关文档
+
+- [文档入口](README.md)
+- [项目架构](architecture.md)
+- [API 契约](api-contract.md)
+- [截图、OCR 与采集执行器](modules/capture-and-snapshots.md)
+- [千川素材数据](modules/qianchuan-materials.md)
+- [部署与回滚](deployment.md)
+- [插件快速安装说明](../extensions/qianchuan-material-capture/README.md)

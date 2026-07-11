@@ -1,6 +1,6 @@
 # API 契约
 
-更新日期：2026-07-06
+更新日期：2026-07-11
 
 本文档汇总当前后端 API。新增或修改接口时，必须同步更新本文件和对应模块文档。
 
@@ -63,6 +63,42 @@
 | POST | `/api/live-data-sheets/:id/reset` | 重置清零 |
 | PATCH | `/api/live-data-sheets/:id/context` | 调整实际信息 |
 | PATCH | `/api/live-data-sheets/:id/continuation` | 覆盖接播判断 |
+
+### 4.1 罗盘结构化导入
+
+`POST /api/live-data-sheets/:id/import` 保留手工导入兼容性。罗盘插件提交时可额外携带：
+
+```json
+{
+  "captureContext": {
+    "installationId": "install_uuid",
+    "containerId": "container_uuid",
+    "sourceType": "compass",
+    "roomName": "水泵直播间",
+    "accountName": "大号"
+  }
+}
+```
+
+后端会校验插件安装实例、连接归属和目标数据单的直播间/账号范围；不匹配返回 `409`，不会写入数据单。
+
+### 4.2 浏览器会话代理、设备与采集租约
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/browser-sessions/register` | 幂等登记插件安装实例、非敏感容器信息与本机设备凭据哈希 |
+| GET | `/api/browser-sessions/devices` | 运营侧查看设备状态 |
+| POST | `/api/browser-sessions/devices/:deviceId/authorize` | 运营侧授权待处理设备 |
+| POST | `/api/browser-sessions/devices/:deviceId/revoke` | 撤销设备，后续不能续租或提交 |
+| POST | `/api/browser-sessions/connections` | 已授权设备认领 `sourceType + roomName + accountName` 连接；其他容器已认领时返回 `409` |
+| POST | `/api/browser-sessions/connections/lease` | 已授权设备申请或续租连接，默认两分钟；活跃租约不可被另一设备静默覆盖 |
+| GET | `/api/browser-sessions/connections` | 列出已登记连接、所属容器和已确认的运行 URL |
+| POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
+| POST | `/api/browser-sessions/connections/migrate` | 当前归属容器显式迁移连接到已登记目标容器 |
+
+接口不接受 Cookie、密码或本机 profile 路径。`deviceCredential` 只来自插件本机存储，服务端仅保存 `credential_hash`，响应不会回显原始凭据。新设备默认 `pending`，授权后才能认领、续租和提交；带设备上下文的罗盘数据单导入还会校验有效租约。
+
+当前工作台尚未具备用户登录和 HTTPS 强制策略，因此 P2.2 是运营层面的设备归属与并发保护，不可视为网络级身份认证；正式多同事分发前必须部署 HTTPS，并将设备授权入口纳入工作台权限边界。
 
 ## 5. 千川数据单
 
@@ -154,3 +190,11 @@
 5. 是否需要前端契约测试。
 
 route 文件只做 HTTP 适配，不写关键业务规则。
+
+## 浏览器会话代理原型（P1）
+
+这不是工作台服务器 API，而是浏览器会话代理的 P1 开发原型，运行在用户本机 `127.0.0.1:17891`。插件仅调用：`GET /health`、`GET/POST /v1/containers`、`POST /v1/containers/:id/pair`、`POST /v1/pairings/verify` 和 `POST /v1/containers/:id/open`。所有响应只包含容器 ID、名称和模式；不允许返回 `user-data-dir`、Cookie、密码或 token。
+
+本机启动器另支持 POST /v1/containers/register-shared：登记默认共享 Chrome 的公开容器元数据，以便按连接打开。shared 打开不带 --user-data-dir；isolated 仍只使用受控目录。
+
+P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返回代理名称和启动时间，用于插件区分“代理离线 / 版本过旧”与“工作台接口缺失”；这些状态不得混为普通 HTTP 错误。

@@ -1,6 +1,6 @@
 # 项目架构
 
-更新日期：2026-07-07
+更新日期：2026-07-11
 
 本文档说明“直播运营工作台”的长期模块边界。目标是让后续新增功能或新增模块时，先知道数据从哪里来、规则放在哪里、页面该依赖什么。
 
@@ -104,6 +104,20 @@ finalMetrics
 confirmed
 ```
 
+罗盘结构化导入在写入上述链路前增加来源校验：
+
+```text
+Chrome Profile 中的插件安装
+  ↓ installationId + shared containerId
+浏览器容器登记
+  ↓ sourceType + 直播间 + 账号认领
+罗盘结构化 captureContext
+  ↓ 与直播数据单范围一起校验
+rawMetrics
+```
+
+容器归属只阻止错误浏览器环境写入错误数据单，不参与接播扣减或派生指标计算。手工导入没有 `captureContext` 时保持原有流程。
+
 ### 4.2 千川数据单
 
 ```text
@@ -179,3 +193,13 @@ finalMetrics
 | 前端共享组件 | `frontend/dashboard/src/comparison/components/*` / `docs/frontend-component-reuse.md` |
 | API 边界 | `src/routes/*.js` |
 | 数据库事务 | `src/db/repositories/transaction.js` |
+
+## 浏览器会话代理与容器（P1/P2）
+
+`BrowserSessionContainer` 是本机浏览器登录状态边界，`DataSourceConnection` 是“来源 + 直播间 + 账号”的业务归属。正式产品名称为“浏览器会话代理”；P1 的本机启动器是它的开发原型，只在本机 `127.0.0.1:17891` 接收受控容器操作：创建隔离 Profile、启动 Chrome、发起一次性插件配对。代理私有保存 `user-data-dir`，工作台只保存容器 ID、安装实例和业务连接归属。
+
+这使罗盘大号/小号可并行登录，同时不改变直播数据单、排班或指标归属。默认共享浏览器继续可用于不存在冲突的来源。详见 [页面采集插件契约](plugin-contract.md)。
+
+P2 将连接的运行 URL 与容器归属统一到工作台：插件只能由原容器更新 URL 或显式迁移连接；弹窗通过本机启动器按 shared 或 isolated Chrome。工作台不保存任何本机路径或凭据。
+
+P2.1 将原型封装为可分发的 Windows 浏览器会话代理包：包内含运行时和双击安装入口，安装后在当前用户登录时自动启动。P2.2 增加设备凭据哈希、运营授权状态和两分钟连接租约：插件本机保留凭据，工作台只保存哈希；同一连接的有效租约不能被另一台设备静默覆盖。它仍只负责本机 Chrome 容器；工作台 404、代理离线、设备待授权和账号未登录是独立状态。
