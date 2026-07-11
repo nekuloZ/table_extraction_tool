@@ -3610,6 +3610,11 @@ async function saveLiveDashboardSourceConfig() {
     refs.sourceConfigStatus.textContent = "请选择直播间和账号后再保存。";
     return;
   }
+  const snapshot = captureContextSnapshot({ roomName, accountName });
+  if (!snapshot.scope.accountMatched) {
+    refs.sourceConfigStatus.textContent = `当前页面未检测到账号「${accountName}」，请确认已登录正确账号后再保存连接。`;
+    return;
+  }
   refs.sourceSave.disabled = true;
   try {
     const sourceType = liveDashboardSourceDraft.sourceType;
@@ -3653,6 +3658,10 @@ async function reconnectLiveDashboardBinding() {
   const executor = liveDashboardExecutorForSource(source);
   refs.reconnect.disabled = true;
   try {
+    const snapshot = captureContextSnapshot({ accountName: source.accountName });
+    if (!snapshot.scope.accountMatched) {
+      throw new Error(`当前页面未检测到账号「${source.accountName}」，请确认已登录正确账号后再连接当前页。`);
+    }
     await sendRuntimeMessage({
       type: "LIVE_DASHBOARD_CONNECTION_PAGE_SYNC",
       payload: { source, pageUrl: location.href },

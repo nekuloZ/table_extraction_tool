@@ -192,6 +192,16 @@ test("P2.3 插件定时向服务端发送设备心跳", () => {
   assert.match(background, /alarm\?\.name === BROWSER_SESSION_HEARTBEAT_ALARM_NAME/);
 });
 
+test("P2.3 页面保存/连接前校验当前页面账号与系统连接一致", () => {
+  const contentScript = read("content-script.js");
+  assert.match(contentScript, /saveLiveDashboardSourceConfig/);
+  assert.match(contentScript, /reconnectLiveDashboardBinding/);
+  assert.match(contentScript, /captureContextSnapshot\(\{ roomName, accountName \}\)/);
+  assert.match(contentScript, /captureContextSnapshot\(\{ accountName: source\.accountName \}\)/);
+  assert.match(contentScript, /snapshot\.scope\.accountMatched/);
+  assert.match(contentScript, /当前页面未检测到账号/);
+});
+
 test("P2.3 插件弹窗显示设备授权与租约冲突等可操作状态", () => {
   const background = read("background.js");
   const popupHtml = read("popup.html");
