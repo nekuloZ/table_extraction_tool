@@ -992,6 +992,49 @@ const CAPTURE_MIGRATIONS = [
   `,
 ];
 
+const BROWSER_SESSION_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS browser_session_containers (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('shared', 'isolated')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS browser_plugin_installations (
+      id TEXT PRIMARY KEY,
+      container_id TEXT NOT NULL
+        REFERENCES browser_session_containers(id) ON DELETE RESTRICT,
+      extension_version TEXT NOT NULL DEFAULT '',
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_plugin_installations_container_idx
+    ON browser_plugin_installations (container_id, last_seen_at DESC)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS browser_session_connections (
+      source_type TEXT NOT NULL
+        CHECK (source_type IN ('compass', 'qianchuan', 'buyin')),
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      container_id TEXT NOT NULL
+        REFERENCES browser_session_containers(id) ON DELETE RESTRICT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (source_type, room_name, account_name)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connections_container_idx
+    ON browser_session_connections (container_id, updated_at DESC)
+  `,
+];
 const COMPETITOR_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS competitor_profiles (
@@ -1102,6 +1145,7 @@ const MIGRATION_GROUPS = [
   { name: "qianchuan_data", migrations: QIANCHUAN_DATA_MIGRATIONS },
   { name: "qianchuan_materials", migrations: QIANCHUAN_MATERIAL_MIGRATIONS },
   { name: "capture", migrations: CAPTURE_MIGRATIONS },
+  { name: "browser_sessions", migrations: BROWSER_SESSION_MIGRATIONS },
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
 ];

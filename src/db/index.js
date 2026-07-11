@@ -21,6 +21,9 @@ const {
   createCaptureLabRepository,
 } = require("./repositories/capture-lab-repository");
 const {
+  createBrowserSessionContainerRepository,
+} = require("./repositories/browser-session-container-repository");
+const {
   createScheduleRepository,
 } = require("./repositories/schedule-repository");
 const {
@@ -49,6 +52,8 @@ function createDatabase({ connectionString, pool } = {}) {
       createQianchuanMaterialRepository(databasePool),
     captureRepository: createCaptureRepository(databasePool),
     captureLabRepository: createCaptureLabRepository(databasePool),
+    browserSessionContainerRepository:
+      createBrowserSessionContainerRepository(databasePool),
     competitorRepository: createCompetitorRepository(databasePool),
     collaborationAuditRepository:
       createCollaborationAuditRepository(databasePool),
@@ -62,6 +67,7 @@ module.exports = {
   createDatabase,
   createCaptureRepository,
   createCaptureLabRepository,
+  createBrowserSessionContainerRepository,
   createCollaborationAuditRepository,
   createCompetitorRepository,
   createLiveDataSheetRepository,
