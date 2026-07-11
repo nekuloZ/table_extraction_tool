@@ -2,12 +2,23 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
+const isDemo = process.env.VITE_DEMO_MODE === "true";
+
 export default defineConfig({
   base: "/",
   plugins: [react()],
+  define: {
+    "import.meta.env.VITE_DEMO_MODE": JSON.stringify(isDemo ? "true" : ""),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      ...(isDemo
+        ? {
+            "@/api": path.resolve(__dirname, "./src/demo/api.js"),
+            "/src/main.jsx": path.resolve(__dirname, "./src/demo/main.jsx"),
+          }
+        : {}),
     },
   },
   server: {

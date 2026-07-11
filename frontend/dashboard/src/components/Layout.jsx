@@ -40,6 +40,12 @@ export function Layout({ children }) {
           </button>
         </div>
 
+        {import.meta.env.VITE_DEMO_MODE ? (
+          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+            演示环境 · 数据为模拟 · 不连接真实后端
+          </div>
+        ) : null}
+
         {children}
       </main>
     </div>
