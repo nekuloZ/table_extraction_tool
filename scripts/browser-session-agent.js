@@ -45,10 +45,13 @@ function buildBrowserSessionAgentInstallPlan({
       source: name === "node.exe" ? nodeExecutable : path.join(packageRoot, name),
       destination: path.join(agentRoot, name),
     })),
-    task: {
+    startup: {
       name: BROWSER_SESSION_AGENT_TASK_NAME,
-      trigger: "ONLOGON",
-      command: `cmd.exe /d /c ""${startScriptPath}""`,
+      registry: {
+        hive: "HKCU",
+        key: "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        value: startScriptPath,
+      },
     },
   };
 }
@@ -83,12 +86,22 @@ async function installBrowserSessionAgent({
   await fileSystem.writeFile(plan.startScriptPath, browserSessionAgentStartScript(), "utf8");
   try {
     await runFile(
-      "schtasks.exe",
-      ["/Create", "/TN", plan.task.name, "/TR", plan.task.command, "/SC", plan.task.trigger, "/RL", "LIMITED", "/F"],
+      "reg.exe",
+      [
+        "add",
+        `${plan.startup.registry.hive}\\${plan.startup.registry.key}`,
+        "/v",
+        plan.startup.name,
+        "/t",
+        "REG_SZ",
+        "/d",
+        plan.startScriptPath,
+        "/f",
+      ],
       { execFile }
     );
   } catch (error) {
-    throw new Error(`浏览器会话代理安装失败，无法创建登录启动项：${error.message || "schtasks.exe 执行失败"}`);
+    throw new Error(`浏览器会话代理安装失败，无法创建登录启动项：${error.message || "reg.exe 执行失败"}`);
   }
   const processHandle = spawnProcess("cmd.exe", ["/d", "/c", plan.startScriptPath], {
     detached: true,
@@ -99,7 +112,7 @@ async function installBrowserSessionAgent({
   return {
     name: BROWSER_SESSION_AGENT_NAME,
     agentRoot: plan.agentRoot,
-    taskName: plan.task.name,
+    startupName: plan.startup.name,
   };
 }
 
