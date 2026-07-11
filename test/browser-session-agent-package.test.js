@@ -30,8 +30,9 @@ test("浏览器会话代理发布包内含自带运行时、代理脚本和一�
     assert.match(await fs.readFile(path.join(outputRoot, "install-browser-session-agent.cmd"), "utf8"), /--install/);
     const vbs = await fs.readFile(path.join(outputRoot, "install-browser-session-agent.vbs"), "utf8");
     assert.match(vbs, /WScript\.Shell/);
-    assert.match(vbs, /install-browser-session-agent\.cmd/);
-    assert.match(vbs, /0, False/);
+    assert.match(vbs, /browser-session-agent\.js/);
+    assert.match(vbs, /--install/);
+    assert.match(vbs, /0, True/);
     const stopCmd = await fs.readFile(path.join(outputRoot, "stop-browser-session-agent.cmd"), "utf8");
     assert.match(stopCmd, /netstat/);
     assert.match(stopCmd, /taskkill/);

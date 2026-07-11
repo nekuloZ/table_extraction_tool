@@ -35,7 +35,7 @@ test("浏览器会话代理安装计划将运行时和脚本放入当前用户�
   assert.equal(plan.startup.name, "BrowserSessionAgent");
   assert.equal(plan.startup.registry.hive, "HKCU");
   assert.equal(plan.startup.registry.key, "Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-  assert.match(plan.startScriptPath, /start-browser-session-agent\.cmd/);
+  assert.match(plan.startScriptPath, /start-browser-session-agent\.vbs/);
 });
 
 test("浏览器会话代理启动时为容器服务提供代理身份和受控本机目录", async () => {
@@ -104,5 +104,9 @@ test("安装浏览器会话代理只写固定文件、创建登录启动项并�
   assert.match(writes[0].value, /node\.exe/);
   assert.equal(commands[0].file, "reg.exe");
   assert.deepEqual(commands[0].args.slice(0, 4), ["add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "BrowserSessionAgent"]);
-  assert.deepEqual(spawned[0].args.slice(0, 2), ["/d", "/c"]);
+  assert.match(spawned[0].file, /node\.exe$/);
+  assert.deepEqual(spawned[0].args, ["C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent\\browser-session-agent.js", "--run"]);
+  assert.equal(spawned[0].options.cwd, "C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent");
+  assert.equal(spawned[0].options.windowsHide, true);
+  assert.equal(spawned[0].options.detached, true);
 });

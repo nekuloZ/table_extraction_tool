@@ -31,13 +31,27 @@ function browserSessionAgentStartScript() {
   ].join("\r\n");
 }
 
+function browserSessionAgentStartVbsScript() {
+  return [
+    "Set fso = CreateObject(\"Scripting.FileSystemObject\")",
+    "Set shell = CreateObject(\"WScript.Shell\")",
+    "scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)",
+    "nodePath = fso.BuildPath(scriptDir, \"node.exe\")",
+    "agentPath = fso.BuildPath(scriptDir, \"browser-session-agent.js\")",
+    "shell.Run chr(34) & nodePath & chr(34) & \" \" & chr(34) & agentPath & chr(34) & \" --run\", 0, False",
+    "Set shell = Nothing",
+    "Set fso = Nothing",
+    "",
+  ].join("\r\n");
+}
+
 function buildBrowserSessionAgentInstallPlan({
   localAppData,
   packageRoot = __dirname,
   nodeExecutable = process.execPath,
 } = {}) {
   const agentRoot = defaultBrowserSessionAgentRoot({ localAppData });
-  const startScriptPath = path.join(agentRoot, "start-browser-session-agent.cmd");
+  const startScriptPath = path.join(agentRoot, "start-browser-session-agent.vbs");
   return {
     agentRoot,
     startScriptPath,
@@ -83,7 +97,12 @@ async function installBrowserSessionAgent({
   for (const file of plan.files) {
     await fileSystem.copyFile(file.source, file.destination);
   }
-  await fileSystem.writeFile(plan.startScriptPath, browserSessionAgentStartScript(), "utf8");
+  await fileSystem.writeFile(plan.startScriptPath, browserSessionAgentStartVbsScript(), "utf8");
+  await fileSystem.writeFile(
+    path.join(plan.agentRoot, "start-browser-session-agent.cmd"),
+    browserSessionAgentStartScript(),
+    "utf8"
+  );
   try {
     await runFile(
       "reg.exe",
@@ -103,11 +122,16 @@ async function installBrowserSessionAgent({
   } catch (error) {
     throw new Error(`浏览器会话代理安装失败，无法创建登录启动项：${error.message || "reg.exe 执行失败"}`);
   }
-  const processHandle = spawnProcess("cmd.exe", ["/d", "/c", plan.startScriptPath], {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-  });
+  const processHandle = spawnProcess(
+    path.join(plan.agentRoot, "node.exe"),
+    [path.join(plan.agentRoot, "browser-session-agent.js"), "--run"],
+    {
+      cwd: plan.agentRoot,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    }
+  );
   processHandle?.unref?.();
   return {
     name: BROWSER_SESSION_AGENT_NAME,
@@ -163,6 +187,7 @@ module.exports = {
   BROWSER_SESSION_AGENT_NAME,
   BROWSER_SESSION_AGENT_TASK_NAME,
   browserSessionAgentStartScript,
+  browserSessionAgentStartVbsScript,
   buildBrowserSessionAgentInstallPlan,
   defaultBrowserSessionAgentRoot,
   installBrowserSessionAgent,
