@@ -79,6 +79,7 @@ export function TimelineGrid({
   clipboardTemplate = null,
   onPasteAnchorChange,
   onSegmentContextMenu,
+  onDayContextMenu,
 }) {
   const gridRef = useRef(null);
   const {
@@ -179,6 +180,15 @@ export function TimelineGrid({
     setHoverAnchor((current) =>
       current?.dayIndex === dayIndex ? null : current
     );
+  };
+
+  const handleDayContextMenu = (e, dayIndex) => {
+    if (!clipboardTemplate || !onDayContextMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const anchor = anchorFromPointer(e.clientY, e.currentTarget, dayIndex);
+    setHoverAnchor(anchor);
+    onDayContextMenu(e, anchor);
   };
 
   const handleDayDoubleClick = (e, dayIndex) => {
@@ -573,6 +583,7 @@ export function TimelineGrid({
               onPointerDown={(e) => handleDayPointerDown(e, dayIndex)}
               onPointerMove={(e) => handleDayPointerMove(e, dayIndex)}
               onPointerLeave={() => handleDayPointerLeave(dayIndex)}
+              onContextMenu={(e) => handleDayContextMenu(e, dayIndex)}
             >
               {/* Hour grid lines */}
               {HOUR_MARKS.map((hour) => (
@@ -606,7 +617,7 @@ export function TimelineGrid({
                     tone="hover"
                     label={`粘贴到 ${minuteLabel(
                       hoverAnchor.minute
-                    )} · 已吸附 · Ctrl+V`}
+                    )} · 右键粘贴 / Ctrl+V`}
                   />
                 )}
               {hoverAnchor?.dayIndex === dayIndex &&

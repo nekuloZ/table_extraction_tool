@@ -157,13 +157,14 @@ export function useScheduleActions({
     copyEntriesByIds(selectedIds);
   };
 
-  const handlePaste = async () => {
+  const handlePaste = async (anchorOverride = null) => {
     if (!clipboardTemplate) return;
-    if (!pasteAnchor) {
+    const targetAnchor = anchorOverride || pasteAnchor;
+    if (!targetAnchor) {
       alert("请先把鼠标移到要粘贴的空白时间点");
       return;
     }
-    const plan = reflowCopiedEntries(clipboardTemplate, pasteAnchor, entries, {
+    const plan = reflowCopiedEntries(clipboardTemplate, targetAnchor, entries, {
       roomName: activeRoom,
     });
     if (plan.blockedReason === "target_occupied") {
@@ -297,9 +298,25 @@ export function useScheduleActions({
       setSelectedIds(new Set([original.id]));
     }
     setContextMenu({
+      type: "entry",
       x: Math.max(8, x),
       y: Math.max(8, y),
       entryId: original.id,
+    });
+  };
+
+  const handleDayContextMenu = (event, anchor) => {
+    if (!clipboardTemplate || !anchor) return;
+    const width = 176;
+    const height = 52;
+    const x = Math.min(event.clientX, window.innerWidth - width - 8);
+    const y = Math.min(event.clientY, window.innerHeight - height - 8);
+    setPasteAnchor(anchor);
+    setContextMenu({
+      type: "paste",
+      x: Math.max(8, x),
+      y: Math.max(8, y),
+      anchor,
     });
   };
 
@@ -317,6 +334,13 @@ export function useScheduleActions({
   const handleContextDelete = async () => {
     await deleteEntriesByIds(contextMenuIds);
     setContextMenu(null);
+  };
+
+  const handleContextPaste = async () => {
+    if (!contextMenu?.anchor) return;
+    const anchor = contextMenu.anchor;
+    setContextMenu(null);
+    await handlePaste(anchor);
   };
 
   useEffect(() => {
@@ -357,8 +381,10 @@ export function useScheduleActions({
     selectedIds,
     setSelectedIds,
     clipboardTemplate,
+    setClipboardTemplate,
     pasteAnchor,
     setPasteAnchor,
+    savingPaste,
     operationFeedback,
     showOperationFeedback,
     contextMenu,
@@ -369,8 +395,10 @@ export function useScheduleActions({
     handleMove,
     handleResize,
     handleSegmentContextMenu,
+    handleDayContextMenu,
     handleContextEdit,
     handleContextCopy,
     handleContextDelete,
+    handleContextPaste,
   };
 }

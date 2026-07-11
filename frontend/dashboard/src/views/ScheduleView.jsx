@@ -17,7 +17,7 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import { api } from "@/api";
-import { Copy, Pencil, Trash2 } from "lucide-react";
+import { ClipboardPaste, Copy, Pencil, Trash2 } from "lucide-react";
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
@@ -52,8 +52,10 @@ export function ScheduleView() {
     selectedIds,
     setSelectedIds,
     clipboardTemplate,
+    setClipboardTemplate,
     pasteAnchor,
     setPasteAnchor,
+    savingPaste,
     operationFeedback,
     showOperationFeedback,
     contextMenu,
@@ -64,9 +66,11 @@ export function ScheduleView() {
     handleMove,
     handleResize,
     handleSegmentContextMenu,
+    handleDayContextMenu,
     handleContextEdit,
     handleContextCopy,
     handleContextDelete,
+    handleContextPaste,
   } = useScheduleActions({
     entries,
     activeRoom,
@@ -210,6 +214,7 @@ export function ScheduleView() {
               clipboardTemplate={clipboardTemplate}
               onPasteAnchorChange={setPasteAnchor}
               onSegmentContextMenu={handleSegmentContextMenu}
+              onDayContextMenu={handleDayContextMenu}
             />
           )}
         </div>
@@ -227,37 +232,57 @@ export function ScheduleView() {
         </div>
       )}
 
-      {contextMenu && contextMenuEntry && (
+      {contextMenu && (contextMenu.type === "paste" || contextMenuEntry) && (
         <div
           className="fixed z-50 w-44 overflow-hidden rounded-lg border border-ed-border bg-ed-surface py-1 text-sm text-ed-ink shadow-xl"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={handleContextEdit}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
-          >
-            <Pencil className="h-4 w-4 text-ed-muted" />
-            编辑
-          </button>
-          <button
-            type="button"
-            onClick={handleContextCopy}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
-          >
-            <Copy className="h-4 w-4 text-ed-muted" />
-            复制{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
-          </button>
-          <button
-            type="button"
-            onClick={handleContextDelete}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-danger hover:bg-red-50"
-          >
-            <Trash2 className="h-4 w-4" />
-            删除{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
-          </button>
+          {contextMenu.type === "paste" ? (
+            <button
+              type="button"
+              onClick={handleContextPaste}
+              disabled={savingPaste}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft disabled:opacity-50"
+            >
+              <ClipboardPaste className="h-4 w-4 text-ed-muted" />
+              {savingPaste
+                ? "粘贴中…"
+                : `粘贴${
+                    clipboardTemplate?.count > 1
+                      ? ` ${clipboardTemplate.count} 条`
+                      : ""
+                  }`}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={handleContextEdit}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
+              >
+                <Pencil className="h-4 w-4 text-ed-muted" />
+                编辑
+              </button>
+              <button
+                type="button"
+                onClick={handleContextCopy}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
+              >
+                <Copy className="h-4 w-4 text-ed-muted" />
+                复制{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
+              </button>
+              <button
+                type="button"
+                onClick={handleContextDelete}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-danger hover:bg-red-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                删除{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -269,7 +294,7 @@ export function ScheduleView() {
               ? ` · 当前吸附 ${pasteAnchor.date.slice(5)} ${minuteLabel(
                   pasteAnchor.minute
                 )}`
-              : " · 移到空白时间点后按 Ctrl/Cmd + V"}
+              : " · 移到空白时间点后右键粘贴或按 Ctrl/Cmd + V"}
           </span>
           <button
             type="button"

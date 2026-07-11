@@ -404,6 +404,11 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(timelineGrid, /TimeGuideLine/);
   assert.match(timelineGrid, /PreviewCard/);
   assert.match(timelineGrid, /onPasteAnchorChange/);
+  assert.match(timelineGrid, /onDayContextMenu/);
+  assert.match(timelineGrid, /右键粘贴/);
+  assert.match(scheduleActionsHook, /handleContextPaste/);
+  assert.match(view, /ClipboardPaste/);
+  assert.match(view, /handleContextPaste/);
   assert.match(timelineCards, /顺延/);
   assert.match(timelineGrid, /dragGuideLabel/);
   assert.match(timelineGrid, /resizeGuideLabel/);
@@ -526,10 +531,14 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
   assert.match(view, /handleContextEdit/);
   assert.match(view, /handleContextCopy/);
   assert.match(view, /handleContextDelete/);
+  assert.match(view, /handleContextPaste/);
   assert.match(scheduleActionsHook, /handleSegmentContextMenu/);
+  assert.match(scheduleActionsHook, /handleDayContextMenu/);
+  assert.match(scheduleActionsHook, /type: "paste"/);
   assert.match(scheduleActionsHook, /window\.innerWidth/);
   assert.match(scheduleActionsHook, /window\.addEventListener\("click"/);
   assert.match(scheduleHelpDialog, /右键班次：编辑、复制或删除/);
+  assert.match(scheduleHelpDialog, /右键空白：粘贴复制的时间块/);
 });
 
 test("班次卡片显示直播时长、账号和中控字段", () => {

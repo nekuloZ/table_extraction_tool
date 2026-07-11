@@ -9,6 +9,7 @@ const HELP_ITEMS = [
   "Ctrl/Cmd + 单击班次：追加或取消选择单个时间块",
   "↑ / ↓：上下移动 30 分钟，Shift + ↑ / ↓：移动 60 分钟",
   "Ctrl/Cmd + C：复制选中时间块",
+  "右键空白：粘贴复制的时间块",
   "Ctrl/Cmd + V：粘贴到当前鼠标位置，后续时间块自动顺延",
   "Delete / Backspace：删除选中班次",
   "Ctrl/Cmd + Z：撤销上一次移动或粘贴",
