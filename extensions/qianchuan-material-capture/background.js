@@ -304,7 +304,7 @@ async function registerBrowserSessionInstallation() {
       ...(context.deviceCredential
         ? {
             device: {
-              label: "浏览器会话代理",
+              label: context.label || "浏览器会话代理",
               credential: context.deviceCredential,
             },
           }
