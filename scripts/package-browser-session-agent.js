@@ -29,6 +29,30 @@ function browserSessionAgentSilentInstallerScript() {
   ].join("\r\n");
 }
 
+function browserSessionAgentStopScript() {
+  return [
+    "@echo off",
+    "setlocal",
+    "for /f \"tokens=5\" %%a in ('netstat -ano ^| findstr :17891') do taskkill /PID %%a /F",
+    "echo 浏览器会话代理已停止（如正在运行）。",
+    "pause",
+    "",
+  ].join("\r\n");
+}
+
+function browserSessionAgentUninstallScript() {
+  return [
+    "@echo off",
+    "setlocal",
+    "for /f \"tokens=5\" %%a in ('netstat -ano ^| findstr :17891') do taskkill /PID %%a /F",
+    "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v BrowserSessionAgent /f >nul 2>&1",
+    "echo 浏览器会话代理已停止并取消开机自启。",
+    "echo 如需完全删除，请手动移除 %LOCALAPPDATA%\\BrowserSessionAgent 目录。",
+    "pause",
+    "",
+  ].join("\r\n");
+}
+
 async function createBrowserSessionAgentBundle({
   outputRoot = path.join(__dirname, "..", "dist", "browser-session-agent"),
   sourceRoot = __dirname,
@@ -55,6 +79,16 @@ async function createBrowserSessionAgentBundle({
     browserSessionAgentSilentInstallerScript(),
     "utf8"
   );
+  await fileSystem.writeFile(
+    path.join(outputRoot, "stop-browser-session-agent.cmd"),
+    browserSessionAgentStopScript(),
+    "utf8"
+  );
+  await fileSystem.writeFile(
+    path.join(outputRoot, "uninstall-browser-session-agent.cmd"),
+    browserSessionAgentUninstallScript(),
+    "utf8"
+  );
   return { outputRoot };
 }
 
@@ -73,6 +107,8 @@ async function runCli(argv = process.argv.slice(2)) {
 module.exports = {
   browserSessionAgentInstallerScript,
   browserSessionAgentSilentInstallerScript,
+  browserSessionAgentStopScript,
+  browserSessionAgentUninstallScript,
   createBrowserSessionAgentBundle,
   runCli,
 };
