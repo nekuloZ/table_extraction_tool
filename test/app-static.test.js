@@ -58,6 +58,7 @@ test("只公开页面和前端静态资源", async () => {
     .get("/live-comparison/session/8")
     .expect(200)
     .expect("Content-Type", /html/);
+  await request(app).get("/browser-sessions").expect(200).expect("Content-Type", /html/);
   if (hasDashboard) {
     const res = await request(app).get("/");
     assert.match(res.text, /<div id="root"><\/div>/);
@@ -80,6 +81,7 @@ test("直播模块提供排班、主播和直播数据子路由", async () => {
   await request(app).get("/qianchuan-materials").expect(200);
   await request(app).get("/qianchuan-materials/live-room").expect(200);
   await request(app).get("/qianchuan-materials/material").expect(200);
+  await request(app).get("/browser-sessions").expect(200);
   await request(app).get("/capture-executors").expect(404);
   await request(app).get("/capture-lab").expect(404);
 });
