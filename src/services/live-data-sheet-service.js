@@ -467,6 +467,22 @@ function createLiveDataSheetService({
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
+    async saveActualInfo(id, input = {}) {
+      const sheet = await getRequiredSheet(id);
+      const updated = await applySheetActualInfoUpdate({
+        repository,
+        sheet,
+        input,
+        includeProductName: true,
+        listContinuationCandidates: async (businessDate) =>
+          repository.listContinuationCandidates
+            ? repository.listContinuationCandidates(businessDate)
+            : [],
+        recalculateSheet,
+        recalculateDependents,
+      });
+      return serializeSheet(await getRequiredSheet(updated.id));
+    },
     async setContinuation(id, input = {}) {
       const sheet = await getRequiredSheet(id);
       await applySheetContinuationSetting({

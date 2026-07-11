@@ -13,10 +13,26 @@ function cloneEntries(entries) {
   return JSON.parse(JSON.stringify(entries));
 }
 
+async function saveScheduleOperation(payload) {
+  const result = await api.post("/api/schedules/operations", payload);
+  return result.data;
+}
+
 async function saveChangedEntries(plan) {
-  for (const entry of plan.entries) {
-    await api.put(`/api/schedules/${entry.id}`, entry);
-  }
+  return saveScheduleOperation({ updates: plan.entries || [] });
+}
+
+function beforeWithSavedRevisions(before, updated) {
+  const revisions = new Map((updated || []).map((entry) => [entry.id, entry.revision]));
+  return before.map((entry) => ({
+    ...entry,
+    revision: revisions.get(entry.id) ?? entry.revision,
+  }));
+}
+
+function stripPreviewFields(entry) {
+  const { previewKey, previewKind, conflicts, hasConflict, ...payload } = entry;
+  return payload;
 }
 
 export function useScheduleActions({
@@ -72,8 +88,14 @@ export function useScheduleActions({
       entries.filter((entry) => affectedIds.has(entry.id))
     );
     try {
-      await saveChangedEntries(plan);
-      setUndoStack((prev) => [...prev, { type: "move", before }]);
+      const result = await saveChangedEntries(plan);
+      setUndoStack((prev) => [
+        ...prev,
+        {
+          type: "move",
+          before: beforeWithSavedRevisions(before, result.updated),
+        },
+      ]);
       showOperationFeedback(
         plan.shiftedEntries.length
           ? `已移动 ${ids.length} 条排班，顺延 ${plan.shiftedEntries.length} 条后续排班。`
@@ -99,8 +121,14 @@ export function useScheduleActions({
       entries.filter((entry) => affectedIds.has(entry.id))
     );
     try {
-      await saveChangedEntries(plan);
-      setUndoStack((prev) => [...prev, { type: "move", before }]);
+      const result = await saveChangedEntries(plan);
+      setUndoStack((prev) => [
+        ...prev,
+        {
+          type: "resize",
+          before: beforeWithSavedRevisions(before, result.updated),
+        },
+      ]);
       showOperationFeedback(
         plan.shiftedEntries.length
           ? `已调整时间，顺延 ${plan.shiftedEntries.length} 条后续排班。`
@@ -113,7 +141,6 @@ export function useScheduleActions({
       refresh();
     }
   };
-
   const copyEntriesByIds = (idsInput) => {
     const ids = new Set(Array.from(idsInput || []));
     if (ids.size === 0) return;
@@ -144,7 +171,6 @@ export function useScheduleActions({
       return;
     }
     if (plan.blockedReason || savingPaste) return;
-    const created = [];
     setSavingPaste(true);
     const before = cloneEntries(
       entries.filter((entry) =>
@@ -154,19 +180,16 @@ export function useScheduleActions({
       )
     );
     try {
-      await saveChangedEntries({ entries: plan.updateEntries });
-      for (const entry of plan.createdEntries) {
-        const { previewKey, previewKind, conflicts, hasConflict, ...payload } =
-          entry;
-        const result = await api.post("/api/schedules", payload);
-        created.push(result);
-      }
+      const result = await saveScheduleOperation({
+        updates: plan.updateEntries,
+        creates: plan.createdEntries.map(stripPreviewFields),
+      });
       setUndoStack((prev) => [
         ...prev,
         {
           type: "paste",
-          ids: created.map((item) => item.data.id),
-          before,
+          created: result.created,
+          before: beforeWithSavedRevisions(before, result.updated),
         },
       ]);
       await refresh();
@@ -179,12 +202,6 @@ export function useScheduleActions({
           : `已粘贴 ${plan.createdEntries.length} 个时间块。`
       );
     } catch (err) {
-      await Promise.allSettled(
-        created.map((item) => api.delete(`/api/schedules/${item.data.id}`))
-      );
-      await Promise.allSettled(
-        before.map((entry) => api.put(`/api/schedules/${entry.id}`, entry))
-      );
       alert(err.message);
     } finally {
       setSavingPaste(false);
@@ -194,26 +211,16 @@ export function useScheduleActions({
   const handleUndo = async () => {
     if (undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1];
-    setUndoStack((prev) => prev.slice(0, -1));
     try {
       if (last.type === "paste") {
-        await Promise.all(
-          last.ids.map((id) => api.delete(`/api/schedules/${id}`))
-        );
-        if (last.before) {
-          await Promise.all(
-            last.before.map((entry) =>
-              api.put(`/api/schedules/${entry.id}`, entry)
-            )
-          );
-        }
-      } else if (last.type === "move" && last.before) {
-        await Promise.all(
-          last.before.map((entry) =>
-            api.put(`/api/schedules/${entry.id}`, entry)
-          )
-        );
+        await saveScheduleOperation({
+          deletes: (last.created || []).map(({ id, revision }) => ({ id, revision })),
+          updates: last.before || [],
+        });
+      } else if (["move", "resize"].includes(last.type) && last.before) {
+        await saveScheduleOperation({ updates: last.before });
       }
+      setUndoStack((prev) => prev.slice(0, -1));
       showOperationFeedback("已撤销上一次操作。");
       refresh();
     } catch (err) {
@@ -232,7 +239,11 @@ export function useScheduleActions({
     }
     if (!window.confirm(`确定删除选中的 ${ids.length} 条排班？`)) return;
     try {
-      await Promise.all(ids.map((id) => api.delete(`/api/schedules/${id}`)));
+      await saveScheduleOperation({
+        deletes: entries
+          .filter((entry) => ids.includes(entry.id))
+          .map(({ id, revision }) => ({ id, revision })),
+      });
       refresh();
       setSelectedIds(new Set());
       showOperationFeedback(`已删除 ${ids.length} 条排班。`);

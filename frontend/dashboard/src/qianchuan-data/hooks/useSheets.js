@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { shanghaiDate } from "@/lib/date";
 
 export function useQianchuanSheets(selectedDate) {
@@ -33,7 +34,7 @@ export function useQianchuanSheets(selectedDate) {
   }, []);
 
   const loadDay = useCallback(
-    async ({ preserveSelection = true } = {}) => {
+    async ({ preserveSelection = true, silent = false } = {}) => {
       setLoading(true);
       setError(null);
       try {
@@ -62,9 +63,11 @@ export function useQianchuanSheets(selectedDate) {
         });
       } catch (err) {
         setError(err.message || "加载失败");
-        setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+        if (!silent) {
+          setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+        }
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [selectedDate]
@@ -88,6 +91,17 @@ export function useQianchuanSheets(selectedDate) {
     () => loadDay({ preserveSelection: true }),
     [loadDay]
   );
+
+  const refreshFromRealtime = useCallback(async () => {
+    await Promise.all([
+      loadDay({ preserveSelection: true, silent: true }),
+      loadDictionaries(),
+    ]);
+  }, [loadDay, loadDictionaries]);
+  const realtime = useRealtimeRefresh({
+    topics: ["qianchuan-data", "schedule", "streamers"],
+    refresh: refreshFromRealtime,
+  });
 
   const uploadFile = useCallback(
     async (file) => {
@@ -113,12 +127,12 @@ export function useQianchuanSheets(selectedDate) {
       if (!selectedSheet) return;
       await api.post(`/api/qianchuan-data-sheets/${selectedSheet.id}/confirm`, {
         manualOverrides,
+        expectedRevision: selectedSheet.revision,
       });
       await refresh();
     },
     [selectedSheet, refresh]
   );
-
   const resetSheet = useCallback(async () => {
     if (!selectedSheet) return;
     await api.post(`/api/qianchuan-data-sheets/${selectedSheet.id}/reset`, {});
@@ -130,13 +144,12 @@ export function useQianchuanSheets(selectedDate) {
       if (!selectedSheet) return;
       await api.patch(
         `/api/qianchuan-data-sheets/${selectedSheet.id}/context`,
-        context
+        { ...context, expectedRevision: selectedSheet.revision }
       );
       await refresh();
     },
     [selectedSheet, refresh]
   );
-
   return {
     selectedDate,
     day,
@@ -151,6 +164,7 @@ export function useQianchuanSheets(selectedDate) {
     selectedSheet,
     uploading,
     refresh,
+    ...realtime,
     uploadFile,
     confirmSheet,
     resetSheet,

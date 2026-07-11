@@ -1,6 +1,7 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const multer = require("multer");
+const { notifyMutation } = require("../collaboration/route-mutation");
 
 function uploadError(message) {
   const error = new Error(message);
@@ -18,7 +19,7 @@ function parseAutoUploadPayload(body = {}) {
   }
 }
 
-function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
+function createLiveDataSheetsRouter({ service, autoUploadService, config, collaboration = null }) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -42,6 +43,17 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
     message: { error: "上传过于频繁，请稍后再试" },
   });
 
+  async function notify(req, data, operation, changedFields = []) {
+    await notifyMutation({
+      collaboration,
+      request: req,
+      data,
+      resourceType: "live_data_sheet",
+      operation,
+      topics: ["live-data", "comparison"],
+      changedFields,
+    });
+  }
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });
@@ -74,9 +86,9 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
 
   router.patch("/:id/current-snapshot", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.setCurrentSnapshot(req.params.id, req.body),
-      });
+      const data = await service.setCurrentSnapshot(req.params.id, req.body);
+      await notify(req, data, "set_snapshot", ["currentSnapshotId"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -84,12 +96,12 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
 
   router.post("/:id/snapshots/:snapshotId/ocr", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.rerunSnapshotOcr(
-          req.params.id,
-          req.params.snapshotId
-        ),
-      });
+      const data = await service.rerunSnapshotOcr(
+        req.params.id,
+        req.params.snapshotId
+      );
+      await notify(req, data, "rerun_ocr", ["rawMetrics"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -111,6 +123,7 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
           file: req.file,
           sourceIp: req.ip,
         });
+        await notify(req, data, "auto_upload", ["rawMetrics"]);
         res.status(data.status === "attached" ? 201 : 202).json({ data });
       } catch (error) {
         next(error);
@@ -128,7 +141,8 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
           file: req.file,
           sourceIp: req.ip,
         });
-        res.status(201).json({ data });
+        await notify(req, data, "upload", ["rawMetrics"]);
+      res.status(201).json({ data });
       } catch (error) {
         next(error);
       }
@@ -141,6 +155,7 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
         metrics: req.body.metrics,
         productName: req.body.productName,
       });
+      await notify(req, data, "import_metrics", ["rawMetrics"]);
       res.status(201).json({ data });
     } catch (error) {
       next(error);
@@ -149,9 +164,9 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
 
   router.post("/:id/confirm", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.confirm(req.params.id, req.body),
-      });
+      const data = await service.confirm(req.params.id, req.body);
+      await notify(req, data, "confirm", ["manualOverrides", "finalMetrics"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -159,9 +174,9 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
 
   router.post("/:id/not-started", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.markNotStarted(req.params.id, req.body),
-      });
+      const data = await service.markNotStarted(req.params.id, req.body);
+      await notify(req, data, "mark_not_started", ["status"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -169,19 +184,28 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
 
   router.post("/:id/reset", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.reset(req.params.id),
-      });
+      const data = await service.reset(req.params.id);
+      await notify(req, data, "reset", ["status", "rawMetrics"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
   });
 
+  router.patch("/:id/actual-info", async (req, res, next) => {
+    try {
+      const data = await service.saveActualInfo(req.params.id, req.body);
+      await notify(req, data, "save_actual_info", ["context", "continuation"]);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
   router.patch("/:id/context", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.updateContext(req.params.id, req.body),
-      });
+      const data = await service.updateContext(req.params.id, req.body);
+      await notify(req, data, "update_context", ["context"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -189,9 +213,9 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config }) {
 
   router.patch("/:id/continuation", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.setContinuation(req.params.id, req.body),
-      });
+      const data = await service.setContinuation(req.params.id, req.body);
+      await notify(req, data, "set_continuation", ["continuation"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }

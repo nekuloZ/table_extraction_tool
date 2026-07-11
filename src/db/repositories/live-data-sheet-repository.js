@@ -148,7 +148,7 @@ function createLiveDataSheetRepository(pool) {
             start_minute = $6,
             end_minute = $7,
             schedule_notes = $8,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $9
             AND context_overridden = FALSE
           RETURNING *
@@ -172,7 +172,7 @@ function createLiveDataSheetRepository(pool) {
       const result = await pool.query(
         `
           UPDATE live_data_sheets
-          SET predecessor_sheet_id = $1, updated_at = NOW()
+          SET predecessor_sheet_id = $1, updated_at = NOW(), revision = revision + 1
           WHERE id = $2 AND continuation_mode = 'auto'
           RETURNING *
         `,
@@ -189,7 +189,7 @@ function createLiveDataSheetRepository(pool) {
             status = 'processing',
             locked_at = COALESCE(locked_at, NOW()),
             error_message = NULL,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -214,7 +214,7 @@ function createLiveDataSheetRepository(pool) {
             upstream_changed = $9,
             status = $10,
             error_message = NULL,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $11
           RETURNING *
         `,
@@ -240,7 +240,7 @@ function createLiveDataSheetRepository(pool) {
         `
           UPDATE live_data_sheets
           SET snapshot_versions = $1::jsonb,
-              updated_at = NOW()
+              updated_at = NOW(), revision = revision + 1
           WHERE id = $2
           RETURNING *
         `,
@@ -253,7 +253,7 @@ function createLiveDataSheetRepository(pool) {
       const result = await pool.query(
         `
           UPDATE live_data_sheets
-          SET status = 'failed', error_message = $1, updated_at = NOW()
+          SET status = 'failed', error_message = $1, updated_at = NOW(), revision = revision + 1
           WHERE id = $2
           RETURNING *
         `,
@@ -280,7 +280,7 @@ function createLiveDataSheetRepository(pool) {
             not_started_reason = NULL,
             confirmed_at = NULL,
             locked_at = NULL,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -302,8 +302,8 @@ function createLiveDataSheetRepository(pool) {
             status = 'completed',
             confirmed_at = NOW(),
             locked_at = COALESCE(locked_at, NOW()),
-            updated_at = NOW()
-          WHERE id = $6
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $6 AND ($7::bigint IS NULL OR revision = $7)
           RETURNING *
         `,
         [
@@ -313,11 +313,11 @@ function createLiveDataSheetRepository(pool) {
           input.notes || null,
           Boolean(input.upstream_changed),
           id,
+          input.expected_revision ?? null,
         ]
       );
       return result.rows[0] || null;
     },
-
     async markNotStarted(id, input) {
       const result = await pool.query(
         `
@@ -329,7 +329,7 @@ function createLiveDataSheetRepository(pool) {
             final_metrics = '{}'::jsonb,
             locked_at = COALESCE(locked_at, NOW()),
             confirmed_at = NOW(),
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $3
           RETURNING *
         `,
@@ -361,7 +361,7 @@ function createLiveDataSheetRepository(pool) {
             final_metrics = $3,
             upstream_changed = $4,
             status = $5,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $6
           RETURNING *
         `,
@@ -384,7 +384,7 @@ function createLiveDataSheetRepository(pool) {
           SET
             upstream_changed = TRUE,
             status = 'needs_review',
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -393,6 +393,44 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async updateActualInfo(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            room_name = $1,
+            host_name = $2,
+            account_name = $3,
+            operator_name = $4,
+            product_name = $5,
+            start_minute = $6,
+            end_minute = $7,
+            notes = $8,
+            continuation_mode = $9,
+            predecessor_sheet_id = $10,
+            context_overridden = TRUE,
+            locked_at = COALESCE(locked_at, NOW()),
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $11 AND ($12::bigint IS NULL OR revision = $12)
+          RETURNING *
+        `,
+        [
+          input.room_name,
+          input.host_name,
+          input.account_name,
+          input.operator_name || null,
+          input.product_name || null,
+          input.start_minute,
+          input.end_minute,
+          input.notes || null,
+          input.continuation_mode,
+          input.predecessor_sheet_id,
+          id,
+          input.expected_revision ?? null,
+        ]
+      );
+      return result.rows[0] || null;
+    },
     async updateContext(id, input) {
       const result = await pool.query(
         `
@@ -408,8 +446,8 @@ function createLiveDataSheetRepository(pool) {
             notes = $8,
             context_overridden = TRUE,
             locked_at = COALESCE(locked_at, NOW()),
-            updated_at = NOW()
-          WHERE id = $9
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $9 AND ($10::bigint IS NULL OR revision = $10)
           RETURNING *
         `,
         [
@@ -422,23 +460,24 @@ function createLiveDataSheetRepository(pool) {
           input.end_minute,
           input.notes || null,
           id,
+          input.expected_revision ?? null,
         ]
       );
       return result.rows[0] || null;
     },
 
-    async setContinuation(id, mode, predecessorSheetId) {
+    async setContinuation(id, mode, predecessorSheetId, expectedRevision = null) {
       const result = await pool.query(
         `
           UPDATE live_data_sheets
           SET
             continuation_mode = $1,
             predecessor_sheet_id = $2,
-            updated_at = NOW()
-          WHERE id = $3
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $3 AND ($4::bigint IS NULL OR revision = $4)
           RETURNING *
         `,
-        [mode, predecessorSheetId, id]
+        [mode, predecessorSheetId, id, expectedRevision]
       );
       return result.rows[0] || null;
     },

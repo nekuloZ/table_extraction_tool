@@ -393,9 +393,9 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.match(view, /pasteAnchor/);
   assert.match(scheduleHelpDialog, /鼠标位置/);
   assert.match(scheduleHelpDialog, /后续时间块自动顺延/);
-  assert.match(scheduleActionsHook, /api\.post\("\/api\/schedules"/);
-  assert.match(scheduleActionsHook, /api\.delete\(`\/api\/schedules\/\$\{item\.data\.id\}`\)/);
-  assert.match(scheduleActionsHook, /api\.put\(`\/api\/schedules\/\$\{entry\.id\}`/);
+  assert.match(scheduleActionsHook, /api\.post\("\/api\/schedules\/operations"/);
+  assert.match(scheduleActionsHook, /deletes: \(last\.created \|\| \[\]\)\.map/);
+  assert.match(scheduleActionsHook, /updates: last\.before/);
   assert.doesNotMatch(view, /lockedAnchor/);
   assert.doesNotMatch(view, /pastePreview/);
   assert.doesNotMatch(view, /确认粘贴/);

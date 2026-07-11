@@ -97,6 +97,8 @@ function loadConfig(env = process.env) {
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     maxUploadBytes: maxUploadMb * 1024 * 1024,
     uploadRateLimit: parsePositiveInteger(env.UPLOAD_RATE_LIMIT, 30),
+    collaborationAuditSecret:
+      env.COLLABORATION_AUDIT_SECRET || env.R2_ENCRYPTION_KEY || "",
     disableQianchuanData: env.DISABLE_QIANCHUAN_DATA === "true",
     tencent: {
       secretId: env.TENCENT_SECRET_ID || "",

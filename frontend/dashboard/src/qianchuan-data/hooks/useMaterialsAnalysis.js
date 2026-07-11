@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { EMPTY_ANALYSIS, uniqueText } from "@/qianchuan-data/lib/materials";
 
 export function useQianchuanMaterialsAnalysis({ fromDate, toDate, tabType }) {
@@ -55,6 +56,15 @@ export function useQianchuanMaterialsAnalysis({ fromDate, toDate, tabType }) {
     refresh({ silent: true });
   }, [refresh]);
 
+  const refreshFromRealtime = useCallback(
+    () => refresh({ silent: true }),
+    [refresh]
+  );
+  const realtime = useRealtimeRefresh({
+    topics: ["qianchuan-materials", "qianchuan-data"],
+    refresh: refreshFromRealtime,
+  });
+
   const roomOptions = useMemo(
     () => uniqueText(optionAssets.map((asset) => asset.roomName)),
     [optionAssets]
@@ -99,5 +109,6 @@ export function useQianchuanMaterialsAnalysis({ fromDate, toDate, tabType }) {
     setSelectedRoom,
     selectedAccount,
     setSelectedAccount,
+    ...realtime,
   };
 }

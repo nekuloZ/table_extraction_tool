@@ -1,8 +1,21 @@
 const express = require("express");
+const { notifyMutation } = require("../collaboration/route-mutation");
 
-function createQianchuanMaterialsRouter({ service, captureService = null }) {
+function createQianchuanMaterialsRouter({ service, captureService = null, collaboration = null }) {
   const router = express.Router();
 
+  async function notify(req, data, operation, resourceId) {
+    await notifyMutation({
+      collaboration,
+      request: req,
+      data,
+      resourceType: "qianchuan_material",
+      operation,
+      topics: ["qianchuan-materials", "comparison"],
+      changedFields: ["materials"],
+      resourceId,
+    });
+  }
   router.get("/assets", async (req, res, next) => {
     try {
       res.json({
@@ -38,9 +51,9 @@ function createQianchuanMaterialsRouter({ service, captureService = null }) {
 
   router.put("/links", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.saveMaterialLink(req.body || {}),
-      });
+      const data = await service.saveMaterialLink(req.body || {});
+      await notify(req, data, "save_link", req.body?.qianchuanDataSheetId);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -49,6 +62,7 @@ function createQianchuanMaterialsRouter({ service, captureService = null }) {
   router.post("/tasks", async (req, res, next) => {
     try {
       const task = await service.createCaptureTask(req.body || {});
+      await notify(req, task, "create_task", task.id);
       res.status(201).json({ data: task });
     } catch (error) {
       next(error);
@@ -58,6 +72,7 @@ function createQianchuanMaterialsRouter({ service, captureService = null }) {
   router.post("/import", async (req, res, next) => {
     try {
       const result = await service.importMaterials(req.body || {});
+      await notify(req, result, "import", req.body?.qianchuanDataSheetId);
       res.status(201).json({ data: result });
     } catch (error) {
       next(error);
@@ -67,6 +82,7 @@ function createQianchuanMaterialsRouter({ service, captureService = null }) {
   router.post("/tasks/:token/upload", async (req, res, next) => {
     try {
       const result = await service.uploadByToken(req.params.token, req.body || {});
+      await notify(req, result, "upload", req.params.token);
       res.status(201).json({ data: result });
     } catch (error) {
       next(error);

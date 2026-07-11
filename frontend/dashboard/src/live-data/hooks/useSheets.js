@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import {
   chooseSelectedRoom,
   chooseSelectedSheetId,
@@ -36,7 +37,7 @@ export function useSheets(selectedDate) {
   }, []);
 
   const loadDay = useCallback(
-    async ({ preserveSelection = true } = {}) => {
+    async ({ preserveSelection = true, silent = false } = {}) => {
       setLoading(true);
       setError(null);
       try {
@@ -53,9 +54,11 @@ export function useSheets(selectedDate) {
         );
       } catch (err) {
         setError(err.message || "加载失败");
-        setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+        if (!silent) {
+          setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+        }
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [selectedDate]
@@ -85,6 +88,17 @@ export function useSheets(selectedDate) {
     return true;
   }, [loadDay]);
 
+  const refreshFromRealtime = useCallback(async () => {
+    await Promise.all([
+      loadDay({ preserveSelection: true, silent: true }),
+      loadDictionaries(),
+    ]);
+  }, [loadDay, loadDictionaries]);
+  const realtime = useRealtimeRefresh({
+    topics: ["live-data", "schedule", "streamers"],
+    refresh: refreshFromRealtime,
+  });
+
   const uploadFile = useCallback(
     async (file) => {
       if (!selectedSheet || !file || uploading) return;
@@ -106,12 +120,12 @@ export function useSheets(selectedDate) {
       if (!selectedSheet) return;
       await api.post(`/api/live-data-sheets/${selectedSheet.id}/confirm`, {
         manualOverrides,
+        expectedRevision: selectedSheet.revision,
       });
       await refresh();
     },
     [selectedSheet, refresh]
   );
-
   const markNotStarted = useCallback(
     async ({ reason, notes }) => {
       if (!selectedSheet) return;
@@ -130,30 +144,40 @@ export function useSheets(selectedDate) {
     await refresh();
   }, [selectedSheet, refresh]);
 
+  const saveActualInfo = useCallback(
+    async ({ context, continuation }) => {
+      if (!selectedSheet) return;
+      await api.patch(`/api/live-data-sheets/${selectedSheet.id}/actual-info`, {
+        context,
+        continuation,
+        expectedRevision: selectedSheet.revision,
+      });
+      await refresh();
+    },
+    [selectedSheet, refresh]
+  );
   const updateContext = useCallback(
     async (context) => {
       if (!selectedSheet) return;
       await api.patch(
         `/api/live-data-sheets/${selectedSheet.id}/context`,
-        context
+        { ...context, expectedRevision: selectedSheet.revision }
       );
       await refresh();
     },
     [selectedSheet, refresh]
   );
-
   const setContinuation = useCallback(
     async (continuation) => {
       if (!selectedSheet) return;
       await api.patch(
         `/api/live-data-sheets/${selectedSheet.id}/continuation`,
-        continuation
+        { ...continuation, expectedRevision: selectedSheet.revision }
       );
       await refresh();
     },
     [selectedSheet, refresh]
   );
-
   return {
     day,
     loading,
@@ -168,10 +192,12 @@ export function useSheets(selectedDate) {
     uploading,
     refresh,
     refreshWithFeedback,
+    ...realtime,
     uploadFile,
     confirmSheet,
     markNotStarted,
     resetSheet,
+    saveActualInfo,
     updateContext,
     setContinuation,
   };

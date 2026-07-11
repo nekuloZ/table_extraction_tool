@@ -1,5 +1,9 @@
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
+export function eventStreamUrl() {
+  return `${API_BASE}/api/events`;
+}
+
 async function request(method, path, body, options = {}) {
   const url = `${API_BASE}${path}`;
   const init = {

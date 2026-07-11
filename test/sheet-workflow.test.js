@@ -3,6 +3,7 @@ const test = require("node:test");
 const {
   applySheetConfirmation,
   applySheetContextUpdate,
+  applySheetActualInfoUpdate,
   applySheetContinuationSetting,
   applySheetRecognition,
   applySheetRecognitionUpdate,
@@ -353,6 +354,7 @@ test("数据单基础序列化统一输出 API 契约字段", () => {
 
   assert.deepEqual(result, {
     id: 7,
+    revision: 1,
     scheduleEntryId: 101,
     businessDate: "2026-06-30",
     roomName: "水泵直播间",
@@ -546,7 +548,69 @@ test("数据单上下文保存统一更新上下文并刷新下游", async () =>
   ]);
 });
 
-test("数据单重置统一清空指标并刷新下游", async () => {
+
+test("实际信息和接播设置使用单次版本化写入", async () => {
+  const calls = [];
+  const sheet = {
+    id: 3,
+    revision: 8,
+    business_date: "2026-07-10",
+    room_name: "水泵直播间",
+    host_name: "kimi",
+    account_name: "小号",
+    operator_name: "中控A",
+    product_name: "旧商品",
+    start_minute: 600,
+    end_minute: 720,
+    notes: "旧备注",
+  };
+
+  const result = await applySheetActualInfoUpdate({
+    repository: {
+      async updateActualInfo(id, input) {
+        calls.push(["write", id, input]);
+        return { ...sheet, ...input };
+      },
+    },
+    sheet,
+    input: {
+      context: { hostName: "樊冰", productName: "新商品", notes: "" },
+      continuation: { mode: "manual_no" },
+      expectedRevision: 8,
+    },
+    includeProductName: true,
+    recalculateSheet: async (updated) => {
+      calls.push(["recalculate", updated.id]);
+      return updated;
+    },
+    recalculateDependents: async (updated) => {
+      calls.push(["dependents", updated.id]);
+    },
+  });
+
+  assert.equal(result.host_name, "樊冰");
+  assert.deepEqual(calls, [
+    [
+      "write",
+      3,
+      {
+        room_name: "水泵直播间",
+        host_name: "樊冰",
+        account_name: "小号",
+        operator_name: "中控A",
+        product_name: "新商品",
+        start_minute: 600,
+        end_minute: 720,
+        notes: "",
+        continuation_mode: "manual_no",
+        predecessor_sheet_id: null,
+        expected_revision: 8,
+      },
+    ],
+    ["recalculate", 3],
+    ["dependents", 3],
+  ]);
+});test("数据单重置统一清空指标并刷新下游", async () => {
   const calls = [];
   const sheet = {
     id: 3,

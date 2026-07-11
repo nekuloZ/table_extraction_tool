@@ -51,8 +51,9 @@ export function LiveDataView() {
     confirmSheet,
     markNotStarted,
     resetSheet,
-    updateContext,
-    setContinuation,
+    saveActualInfo,
+    remotePending,
+    applyPending,
   } = useSheets(selectedDate);
 
   const dayProgress = buildDayProgress(day.sheets);
@@ -63,10 +64,8 @@ export function LiveDataView() {
   );
 
   const handleContextSave = async ({ context, continuation }) => {
-    await updateContext(context);
-    await setContinuation(continuation);
+    await saveActualInfo({ context, continuation });
   };
-
   const handleRefresh = async () => {
     try {
       await refreshWithFeedback();
@@ -141,6 +140,14 @@ export function LiveDataView() {
           </div>
         </header>
 
+        {remotePending ? (
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+            <span>有其他人的更新待同步，当前输入不会被覆盖。</span>
+            <button type="button" onClick={applyPending} className="font-medium underline">
+              立即同步
+            </button>
+          </div>
+        ) : null}
         {feedback && (
           <div
             className={`mb-3 md:mb-4 rounded-lg border px-4 py-2.5 text-sm ${

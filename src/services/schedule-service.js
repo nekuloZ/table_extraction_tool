@@ -158,6 +158,7 @@ function shanghaiDateTimeText(date = new Date()) {
 function serializeEntry(row) {
   return {
     id: Number(row.id),
+    revision: Number(row.revision ?? 1),
     scheduleDate: normalizeBusinessDate(
       row.schedule_date || row.scheduleDate
     ),
@@ -181,6 +182,7 @@ function serializeEntry(row) {
 function serializeRoom(row) {
   return {
     slotIndex: Number(row.slot_index ?? row.slotIndex),
+
     name: String(row.name || ""),
     larkChatId: String(row.lark_chat_id || row.larkChatId || ""),
   };
@@ -238,6 +240,7 @@ function serializeStreamer(row) {
   const cooperationStatus = normalizeCooperationStatus(rawCooperationStatus);
   return {
     id: Number(row.id),
+
     name: String(row.name || ""),
     roomNames: normalizeRoomNames(row.room_names || row.roomNames),
     cooperationStatus: cooperationStatus || "full_time",
@@ -653,6 +656,49 @@ function createScheduleService({
       return imported;
     },
 
+    async applyOperations(input = {}) {
+      const updates = Array.isArray(input.updates) ? input.updates : [];
+      const creates = Array.isArray(input.creates) ? input.creates : [];
+      const deletes = Array.isArray(input.deletes) ? input.deletes : [];
+      if (!updates.length && !creates.length && !deletes.length) {
+        throw scheduleError("没有需要保存的排班操作");
+      }
+
+      const normalizedUpdates = [];
+      for (const item of updates) {
+        if (!Number.isInteger(Number(item?.id)) || !Number.isInteger(Number(item?.revision))) {
+          throw scheduleError("排班版本信息缺失，请刷新后重试", 409);
+        }
+        const entry = normalizeEntry(item, { source: item.source || "manual" });
+        await validateReferences(entry);
+        normalizedUpdates.push({ ...entry, id: Number(item.id), revision: Number(item.revision) });
+      }
+
+      const normalizedCreates = [];
+      for (const item of creates) {
+        const entry = normalizeEntry(item, { source: item.source || "manual" });
+        await validateReferences(entry);
+        normalizedCreates.push(entry);
+      }
+
+      const normalizedDeletes = deletes.map((item) => {
+        if (!Number.isInteger(Number(item?.id)) || !Number.isInteger(Number(item?.revision))) {
+          throw scheduleError("排班版本信息缺失，请刷新后重试", 409);
+        }
+        return { id: Number(item.id), revision: Number(item.revision) };
+      });
+
+      const result = await repository.applyOperations({
+        updates: normalizedUpdates,
+        creates: normalizedCreates,
+        deletes: normalizedDeletes,
+      });
+      return {
+        updated: result.updated.map(serializeEntry),
+        created: result.created.map(serializeEntry),
+        deleted: result.deleted.map(serializeEntry),
+      };
+    },
     async create(input) {
       const entry = normalizeEntry(input);
       await validateReferences(entry);

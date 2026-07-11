@@ -139,7 +139,7 @@ function createQianchuanDataSheetRepository(pool) {
             start_minute = $6,
             end_minute = $7,
             live_data_sheet_id = COALESCE($8, live_data_sheet_id),
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $9
           RETURNING *
         `,
@@ -162,7 +162,7 @@ function createQianchuanDataSheetRepository(pool) {
       const result = await pool.query(
         `
           UPDATE qianchuan_data_sheets
-          SET status = 'processing', error_message = NULL, updated_at = NOW()
+          SET status = 'processing', error_message = NULL, updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -184,7 +184,7 @@ function createQianchuanDataSheetRepository(pool) {
             calculation_warnings = $6::jsonb,
             error_message = NULL,
             status = $7,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $8
           RETURNING *
         `,
@@ -207,7 +207,7 @@ function createQianchuanDataSheetRepository(pool) {
         `
           UPDATE qianchuan_data_sheets
           SET snapshot_versions = $1::jsonb,
-              updated_at = NOW()
+              updated_at = NOW(), revision = revision + 1
           WHERE id = $2
           RETURNING *
         `,
@@ -226,8 +226,8 @@ function createQianchuanDataSheetRepository(pool) {
             notes = $3,
             status = 'completed',
             confirmed_at = NOW(),
-            updated_at = NOW()
-          WHERE id = $4
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $4 AND ($5::bigint IS NULL OR revision = $5)
           RETURNING *
         `,
         [
@@ -235,16 +235,46 @@ function createQianchuanDataSheetRepository(pool) {
           input.final_metrics || {},
           input.notes || null,
           id,
+          input.expected_revision ?? null,
         ]
       );
       return result.rows[0] || null;
     },
 
+    async confirmWithRawMetrics(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET
+            raw_metrics = $1,
+            normalized_metrics = $2,
+            final_metrics = $3,
+            manual_overrides = $4,
+            calculation_warnings = $5::jsonb,
+            upstream_changed = FALSE,
+            status = 'completed',
+            confirmed_at = NOW(),
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $6 AND ($7::bigint IS NULL OR revision = $7)
+          RETURNING *
+        `,
+        [
+          input.raw_metrics || {},
+          input.normalized_metrics || {},
+          input.final_metrics || {},
+          input.manual_overrides || {},
+          JSON.stringify(input.calculation_warnings || []),
+          id,
+          input.expected_revision ?? null,
+        ]
+      );
+      return result.rows[0] || null;
+    },
     async markFailed(id, message) {
       const result = await pool.query(
         `
           UPDATE qianchuan_data_sheets
-          SET status = 'failed', error_message = $1, updated_at = NOW()
+          SET status = 'failed', error_message = $1, updated_at = NOW(), revision = revision + 1
           WHERE id = $2
           RETURNING *
         `,
@@ -268,7 +298,7 @@ function createQianchuanDataSheetRepository(pool) {
             error_message = NULL,
             not_started_reason = NULL,
             confirmed_at = NULL,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -287,7 +317,7 @@ function createQianchuanDataSheetRepository(pool) {
             notes = $2,
             final_metrics = '{}'::jsonb,
             confirmed_at = NOW(),
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $3
           RETURNING *
         `,
@@ -295,7 +325,6 @@ function createQianchuanDataSheetRepository(pool) {
       );
       return result.rows[0] || null;
     },
-
     async updateContext(id, input) {
       const result = await pool.query(
         `
@@ -309,7 +338,7 @@ function createQianchuanDataSheetRepository(pool) {
             end_minute = $6,
             notes = $7,
             context_overridden = TRUE,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $8
           RETURNING *
         `,
@@ -322,6 +351,7 @@ function createQianchuanDataSheetRepository(pool) {
           input.end_minute,
           input.notes || null,
           id,
+          input.expected_revision ?? null,
         ]
       );
       return result.rows[0] || null;
@@ -331,7 +361,7 @@ function createQianchuanDataSheetRepository(pool) {
       const result = await pool.query(
         `
           UPDATE qianchuan_data_sheets
-          SET predecessor_sheet_id = $1, updated_at = NOW()
+          SET predecessor_sheet_id = $1, updated_at = NOW(), revision = revision + 1
           WHERE id = $2 AND continuation_mode = 'auto'
           RETURNING *
         `,
@@ -363,7 +393,7 @@ function createQianchuanDataSheetRepository(pool) {
             calculation_warnings = $3::jsonb,
             upstream_changed = $4,
             status = $5,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $6
           RETURNING *
         `,
@@ -386,7 +416,7 @@ function createQianchuanDataSheetRepository(pool) {
           SET
             upstream_changed = TRUE,
             status = 'needs_review',
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -395,18 +425,18 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async setContinuation(id, mode, predecessorSheetId) {
+    async setContinuation(id, mode, predecessorSheetId, expectedRevision = null) {
       const result = await pool.query(
         `
           UPDATE qianchuan_data_sheets
           SET
             continuation_mode = $1,
             predecessor_sheet_id = $2,
-            updated_at = NOW()
-          WHERE id = $3
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $3 AND ($4::bigint IS NULL OR revision = $4)
           RETURNING *
         `,
-        [mode, predecessorSheetId, id]
+        [mode, predecessorSheetId, id, expectedRevision]
       );
       return result.rows[0] || null;
     },

@@ -39,6 +39,13 @@ async function replaceScheduleGroup(client, group) {
   return rows;
 }
 
+
+function staleScheduleError() {
+  const error = new Error("排班已被其他人更新，请刷新后重试");
+  error.status = 409;
+  error.expose = true;
+  return error;
+}
 function createScheduleRepository(pool) {
   return {
     async listRooms() {
@@ -90,7 +97,7 @@ function createScheduleRepository(pool) {
           await client.query(
             `
               UPDATE schedule_entries
-              SET room_name = $1, updated_at = NOW()
+              SET room_name = $1, updated_at = NOW(), revision = revision + 1
               WHERE room_name = $2
             `,
             [nextName, currentRoom.name]
@@ -115,7 +122,7 @@ function createScheduleRepository(pool) {
                   FROM jsonb_array_elements_text(room_names)
                     WITH ORDINALITY AS room(value, position)
                 ),
-                updated_at = NOW()
+                updated_at = NOW(), revision = revision + 1
               WHERE EXISTS (
                 SELECT 1
                 FROM jsonb_array_elements_text(room_names) AS used(value)
@@ -131,7 +138,7 @@ function createScheduleRepository(pool) {
             SET
               name = $1,
               lark_chat_id = $2,
-              updated_at = NOW()
+              updated_at = NOW(), revision = revision + 1
             WHERE slot_index = $3
             RETURNING slot_index, name, lark_chat_id
           `,
@@ -251,7 +258,7 @@ function createScheduleRepository(pool) {
                   FROM jsonb_array_elements_text(host_names)
                     WITH ORDINALITY AS host(value, position)
                 ),
-                updated_at = NOW()
+                updated_at = NOW(), revision = revision + 1
               WHERE EXISTS (
                 SELECT 1
                 FROM jsonb_array_elements_text(host_names) AS used(value)
@@ -272,7 +279,7 @@ function createScheduleRepository(pool) {
               trial_started_on = $5,
               notes = $6,
               is_active = $7,
-              updated_at = NOW()
+              updated_at = NOW(), revision = revision + 1
             WHERE id = $8
             RETURNING
               id, name, room_names, cooperation_status,
@@ -472,7 +479,7 @@ function createScheduleRepository(pool) {
             operator_handoff_minute = $8,
             handoff_operator_name = $9,
             notes = $10,
-            updated_at = NOW()
+            updated_at = NOW(), revision = revision + 1
           WHERE id = $11
           RETURNING *
         `,
@@ -501,6 +508,96 @@ function createScheduleRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async applyOperations({ updates = [], creates = [], deletes = [] } = {}) {
+      return withTransaction(pool, async (client) => {
+        const updated = [];
+        const created = [];
+        const deleted = [];
+
+        for (const entry of updates) {
+          const result = await client.query(
+            `
+              UPDATE schedule_entries
+              SET
+                schedule_date = $1,
+                room_name = $2,
+                start_minute = $3,
+                end_minute = $4,
+                host_names = $5,
+                account_name = $6,
+                operator_name = $7,
+                operator_handoff_minute = $8,
+                handoff_operator_name = $9,
+                notes = $10,
+                updated_at = NOW(),
+                revision = revision + 1
+              WHERE id = $11 AND revision = $12
+              RETURNING *
+            `,
+            [
+              entry.scheduleDate,
+              entry.roomName,
+              entry.startMinute,
+              entry.endMinute,
+              JSON.stringify(entry.hostNames || []),
+              entry.accountName || null,
+              entry.operatorName || null,
+              entry.operatorHandoffMinute ?? null,
+              entry.handoffOperatorName || null,
+              entry.notes || null,
+              entry.id,
+              entry.revision,
+            ]
+          );
+          if (!result.rows[0]) throw staleScheduleError();
+          updated.push(result.rows[0]);
+        }
+
+        for (const entry of deletes) {
+          const result = await client.query(
+            `
+              DELETE FROM schedule_entries
+              WHERE id = $1 AND revision = $2
+              RETURNING *
+            `,
+            [entry.id, entry.revision]
+          );
+          if (!result.rows[0]) throw staleScheduleError();
+          deleted.push(result.rows[0]);
+        }
+
+        for (const entry of creates) {
+          const result = await client.query(
+            `
+              INSERT INTO schedule_entries (
+                schedule_date, room_name, start_minute, end_minute,
+                host_names, account_name, operator_name,
+                operator_handoff_minute, handoff_operator_name,
+                notes, source
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+              RETURNING *
+            `,
+            [
+              entry.scheduleDate,
+              entry.roomName,
+              entry.startMinute,
+              entry.endMinute,
+              JSON.stringify(entry.hostNames || []),
+              entry.accountName || null,
+              entry.operatorName || null,
+              entry.operatorHandoffMinute ?? null,
+              entry.handoffOperatorName || null,
+              entry.notes || null,
+              entry.source || "manual",
+            ]
+          );
+          created.push(result.rows[0]);
+        }
+
+        return { updated, created, deleted };
+      });
+    },
     async replaceGroup(group) {
       return withTransaction(pool, async (client) => {
         return replaceScheduleGroup(client, group);

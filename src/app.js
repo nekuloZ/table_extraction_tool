@@ -1,6 +1,7 @@
 const path = require("node:path");
 const express = require("express");
 const helmet = require("helmet");
+const { createAuditContext } = require("./collaboration/audit-context");
 
 function createApp({
   config,
@@ -13,6 +14,7 @@ function createApp({
   captureLabRouter,
   liveComparisonRouter,
   competitorsRouter,
+  collaborationEventsRouter,
   healthCheck,
 } = {}) {
   const app = express();
@@ -28,6 +30,13 @@ function createApp({
     })
   );
   app.use(express.json({ limit: "1mb" }));
+  app.use((req, res, next) => {
+    req.collaborationAudit = createAuditContext(
+      req,
+      config?.collaborationAuditSecret
+    );
+    next();
+  });
 
   app.get("/health", async (req, res, next) => {
     try {
@@ -38,6 +47,9 @@ function createApp({
     }
   });
 
+  if (collaborationEventsRouter) {
+    app.use("/api/events", collaborationEventsRouter);
+  }
   if (snapshotRouter) {
     app.use("/api/snapshots", snapshotRouter);
   }

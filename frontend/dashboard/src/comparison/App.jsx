@@ -6,6 +6,7 @@ import {
   loadQianchuanComparisonData,
   loadSessionDetailData,
 } from "./dataLoaders";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import DateRangeFilter, {
   buildDateRangeParams,
 } from "./components/DateRangeFilter";
@@ -135,6 +136,24 @@ export default function App() {
     setCache(emptyCache);
     runAnalysis(params, sheetId);
   }, [params, sheetId, runAnalysis]);
+
+  const refreshFromRealtime = useCallback(() => {
+    const emptyCache = new Map();
+    cacheRef.current = emptyCache;
+    setCache(emptyCache);
+    return runAnalysis(params, sheetId);
+  }, [params, sheetId, runAnalysis]);
+  useRealtimeRefresh({
+    topics: [
+      "live-data",
+      "qianchuan-data",
+      "qianchuan-materials",
+      "schedule",
+      "streamers",
+      "comparison",
+    ],
+    refresh: refreshFromRealtime,
+  });
 
   const handleOpenSession = useCallback(
     (nextSheetId) => {

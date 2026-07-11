@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/api";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { weekStart as calcWeekStart, addDays } from "@/lib/date";
 
 const FALLBACK_OPERATORS = ["陈豪", "陈欣怡"];
@@ -48,7 +49,7 @@ export function useSchedules(selectedDate) {
     };
   }, [loadDictionaries]);
 
-  const loadWeek = useCallback(async () => {
+  const loadWeek = useCallback(async ({ silent = false } = {}) => {
     if (!activeRoom) return;
     setLoading(true);
     setError(null);
@@ -70,6 +71,14 @@ export function useSchedules(selectedDate) {
     loadWeek();
   }, [loadWeek]);
 
+  const refreshFromRealtime = useCallback(async () => {
+    await Promise.all([loadWeek({ silent: true }), loadDictionaries()]);
+  }, [loadDictionaries, loadWeek]);
+  const realtime = useRealtimeRefresh({
+    topics: ["schedule", "streamers"],
+    refresh: refreshFromRealtime,
+  });
+
   const weekDays = Array.from({ length: 7 }, (_, i) =>
     addDays(currentWeekStart, i)
   );
@@ -88,5 +97,6 @@ export function useSchedules(selectedDate) {
     weekDays,
     refresh: loadWeek,
     refreshDictionaries: loadDictionaries,
+    ...realtime,
   };
 }

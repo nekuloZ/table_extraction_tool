@@ -1,18 +1,31 @@
 const express = require("express");
 const multer = require("multer");
+const { notifyMutation } = require("../collaboration/route-mutation");
 
 function contentDisposition(filename) {
   const asciiFallback = String(filename || "schedule.xlsx").replace(/[^\x20-\x7E]/g, "_");
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-function createSchedulesRouter({ service }) {
+function createSchedulesRouter({ service, collaboration = null }) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { files: 1, fileSize: 5 * 1024 * 1024 },
   });
 
+  async function notify(req, data, resourceType, operation, changedFields = [], resourceId) {
+    await notifyMutation({
+      collaboration,
+      request: req,
+      data,
+      resourceType,
+      operation,
+      topics: ["schedule", "live-data", "qianchuan-data", "comparison"],
+      changedFields,
+      resourceId,
+    });
+  }
   router.get("/rooms", async (req, res, next) => {
     try {
       res.json({ data: await service.listRooms() });
@@ -23,9 +36,9 @@ function createSchedulesRouter({ service }) {
 
   router.put("/rooms/:slot", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.renameRoom(req.params.slot, req.body),
-      });
+      const data = await service.renameRoom(req.params.slot, req.body);
+      await notify(req, data, "schedule_room", "rename", ["name"], req.params.slot);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -49,9 +62,9 @@ function createSchedulesRouter({ service }) {
 
   router.post("/streamers", async (req, res, next) => {
     try {
-      res.status(201).json({
-        data: await service.createStreamer(req.body),
-      });
+      const data = await service.createStreamer(req.body);
+      await notify(req, data, "schedule_streamer", "create", ["streamer"]);
+      res.status(201).json({ data });
     } catch (error) {
       next(error);
     }
@@ -59,9 +72,9 @@ function createSchedulesRouter({ service }) {
 
   router.put("/streamers/:id", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.updateStreamer(req.params.id, req.body),
-      });
+      const data = await service.updateStreamer(req.params.id, req.body);
+      await notify(req, data, "schedule_streamer", "update", ["streamer"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -69,9 +82,9 @@ function createSchedulesRouter({ service }) {
 
   router.delete("/streamers/:id", async (req, res, next) => {
     try {
-      res.json({
-        data: await service.removeStreamer(req.params.id),
-      });
+      const data = await service.removeStreamer(req.params.id);
+      await notify(req, data, "schedule_streamer", "remove", ["streamer"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -132,9 +145,9 @@ function createSchedulesRouter({ service }) {
 
   router.post("/import", async (req, res, next) => {
     try {
-      res.status(201).json({
-        data: await service.importGroups(req.body.groups),
-      });
+      const data = await service.importGroups(req.body.groups);
+      await notify(req, data, "schedule_batch", "import", ["entries"], req.body?.groups?.[0]?.scheduleDate || "import");
+      res.status(201).json({ data });
     } catch (error) {
       next(error);
     }
@@ -142,9 +155,9 @@ function createSchedulesRouter({ service }) {
 
   router.post("/copy-day", async (req, res, next) => {
     try {
-      res.status(201).json({
-        data: await service.copyDay(req.body),
-      });
+      const data = await service.copyDay(req.body);
+      await notify(req, data, "schedule_batch", "copy_day", ["entries"], data.targetDate);
+      res.status(201).json({ data });
     } catch (error) {
       next(error);
     }
@@ -152,9 +165,9 @@ function createSchedulesRouter({ service }) {
 
   router.post("/copy-week", async (req, res, next) => {
     try {
-      res.status(201).json({
-        data: await service.copyWeek(req.body),
-      });
+      const data = await service.copyWeek(req.body);
+      await notify(req, data, "schedule_batch", "copy_week", ["entries"], data.targetStart);
+      res.status(201).json({ data });
     } catch (error) {
       next(error);
     }
@@ -170,9 +183,20 @@ function createSchedulesRouter({ service }) {
     }
   });
 
+  router.post("/operations", async (req, res, next) => {
+    try {
+      const data = await service.applyOperations(req.body || {});
+      await notify(req, data, "schedule_batch", "apply_operations", ["entries"], "batch");
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
   router.post("/", async (req, res, next) => {
     try {
-      res.status(201).json({ data: await service.create(req.body) });
+      const data = await service.create(req.body);
+      await notify(req, data, "schedule_entry", "create", ["entry"]);
+      res.status(201).json({ data });
     } catch (error) {
       next(error);
     }
@@ -180,7 +204,9 @@ function createSchedulesRouter({ service }) {
 
   router.put("/:id", async (req, res, next) => {
     try {
-      res.json({ data: await service.update(req.params.id, req.body) });
+      const data = await service.update(req.params.id, req.body);
+      await notify(req, data, "schedule_entry", "update", ["entry"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -188,7 +214,9 @@ function createSchedulesRouter({ service }) {
 
   router.delete("/:id", async (req, res, next) => {
     try {
-      res.json({ data: await service.remove(req.params.id) });
+      const data = await service.remove(req.params.id);
+      await notify(req, data, "schedule_entry", "remove", ["entry"]);
+      res.json({ data });
     } catch (error) {
       next(error);
     }

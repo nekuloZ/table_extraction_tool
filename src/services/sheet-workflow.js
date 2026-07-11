@@ -48,6 +48,7 @@ function serializeSheetBase(row) {
   const calculationWarnings = readField(row, "calculation_warnings");
   return {
     id: Number(row.id),
+    revision: Number(readField(row, "revision") || 1),
     scheduleEntryId: nullableNumberField(row, "schedule_entry_id"),
     businessDate: dateText(readField(row, "business_date")),
     roomName: String(readField(row, "room_name") || ""),
@@ -438,12 +439,19 @@ async function confirmSheetWithMetrics({
     manualOverrides,
     sheet,
   });
-  return repository.confirmSheet(sheet.id, {
+  const updated = await repository.confirmSheet(sheet.id, {
     manual_overrides: manualOverrides,
     final_metrics: finalMetrics,
     notes: String(input.notes || readField(sheet, "notes") || ""),
     upstream_changed: false,
+    ...(Number.isInteger(input.expectedRevision)
+      ? { expected_revision: input.expectedRevision }
+      : {}),
   });
+  if (!updated) {
+    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+  }
+  return updated;
 }
 
 async function applySheetConfirmation({
@@ -477,11 +485,52 @@ async function applySheetContextUpdate({
   const context = normalizeSheetContextInput(sheet, input, {
     includeProductName,
   });
+  if (Number.isInteger(input.expectedRevision)) {
+    context.expected_revision = input.expectedRevision;
+  }
   const updated = await repository.updateContext(sheet.id, context);
+  if (!updated) {
+    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+  }
   await recalculateDependents(updated);
   return updated;
 }
 
+async function applySheetActualInfoUpdate({
+  repository,
+  sheet,
+  input = {},
+  includeProductName = false,
+  listContinuationCandidates = async () => [],
+  recalculateSheet,
+  recalculateDependents,
+}) {
+  if (!repository?.updateActualInfo) {
+    throw sheetError("实际信息保存能力不可用", 503);
+  }
+  const context = normalizeSheetContextInput(sheet, input.context || {}, {
+    includeProductName,
+  });
+  const { mode, predecessorSheetId } = await resolveContinuationSetting({
+    sheet: { ...sheet, ...context },
+    input: input.continuation || {},
+    listContinuationCandidates,
+  });
+  const updated = await repository.updateActualInfo(sheet.id, {
+    ...context,
+    continuation_mode: mode,
+    predecessor_sheet_id: predecessorSheetId,
+    ...(Number.isInteger(input.expectedRevision)
+      ? { expected_revision: input.expectedRevision }
+      : {}),
+  });
+  if (!updated) {
+    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+  }
+  const recalculated = await recalculateSheet(updated);
+  await recalculateDependents(recalculated);
+  return recalculated;
+}
 async function resetSheetMetrics({
   repository,
   sheet,
@@ -581,13 +630,16 @@ async function applySheetContinuationSetting({
   const updated = await repository.setContinuation(
     sheet.id,
     mode,
-    predecessorSheetId
+    predecessorSheetId,
+    input.expectedRevision
   );
+  if (!updated) {
+    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+  }
   const recalculated = await recalculateSheet(updated);
   await recalculateDependents(recalculated);
   return recalculated;
 }
-
 async function recalculateDependents({
   repository,
   predecessor,
@@ -678,6 +730,7 @@ module.exports = {
   absoluteMinute,
   applySheetConfirmation,
   applySheetContextUpdate,
+  applySheetActualInfoUpdate,
   applySheetContinuationSetting,
   applySheetRecognition,
   applySheetRecognitionUpdate,

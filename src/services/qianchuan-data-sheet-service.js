@@ -281,21 +281,36 @@ function createQianchuanDataSheetService({
     if (!hasMetricValues(calculation.metrics)) {
       throw sheetError("请先上传并完成截图识别");
     }
-    await repository.saveRecognition(sheet.id, {
-      current_snapshot_id: readField(sheet, "current_snapshot_id"),
-      raw_metrics: rawMetrics,
-      normalized_metrics: calculation.metrics,
-      final_metrics: {},
-      manual_overrides: finalOverrides,
-      calculation_warnings: calculation.warnings,
-      status: statusAfterCalculation(calculation),
-    });
-    const confirmed = await repository.confirmSheet(sheet.id, {
-      manual_overrides: finalOverrides,
-      final_metrics: buildFinalMetrics(calculation.metrics, finalOverrides),
-      notes: String(input.notes || readField(sheet, "notes") || ""),
-      upstream_changed: false,
-    });
+    let confirmed;
+    if (typeof repository.confirmWithRawMetrics === "function") {
+      confirmed = await repository.confirmWithRawMetrics(sheet.id, {
+        raw_metrics: rawMetrics,
+        normalized_metrics: calculation.metrics,
+        final_metrics: buildFinalMetrics(calculation.metrics, finalOverrides),
+        manual_overrides: finalOverrides,
+        calculation_warnings: calculation.warnings,
+        expected_revision: input.expectedRevision,
+      });
+    } else {
+      // 保持旧仓库适配，正式 PostgreSQL 仓库会走上方的一次性版本化写入。
+      await repository.saveRecognition(sheet.id, {
+        current_snapshot_id: readField(sheet, "current_snapshot_id"),
+        raw_metrics: rawMetrics,
+        normalized_metrics: calculation.metrics,
+        final_metrics: {},
+        manual_overrides: finalOverrides,
+        calculation_warnings: calculation.warnings,
+        status: statusAfterCalculation(calculation),
+      });
+      confirmed = await repository.confirmSheet(sheet.id, {
+        manual_overrides: finalOverrides,
+        final_metrics: buildFinalMetrics(calculation.metrics, finalOverrides),
+        notes: String(input.notes || readField(sheet, "notes") || ""),
+        upstream_changed: false,
+      });
+    }    if (!confirmed) {
+      throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+    }
     await recalculateDependents(confirmed);
     return confirmed;
   }

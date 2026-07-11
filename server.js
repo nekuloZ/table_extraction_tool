@@ -49,6 +49,13 @@ const {
   createCompetitorService,
 } = require("./src/services/competitor-service");
 const { createR2Storage } = require("./src/storage/r2");
+const {
+  createCollaborationEventHub,
+} = require("./src/realtime/collaboration-events");
+const {
+  createCollaborationEventsRouter,
+} = require("./src/routes/collaboration-events");
+const { createCollaborationNotifier } = require("./src/collaboration/notifier");
 
 function addDays(value, days) {
   const date = new Date(`${value}T12:00:00Z`);
@@ -61,8 +68,17 @@ async function start() {
   const database = createDatabase({ connectionString: config.databaseUrl });
   const storage = createR2Storage(config.r2);
   const ocr = createTencentOcr(config.tencent);
+  const collaborationEventHub = createCollaborationEventHub();
+  const collaborationEventsRouter = createCollaborationEventsRouter({
+    eventHub: collaborationEventHub,
+  });
+  const collaborationNotifier = createCollaborationNotifier({
+    eventHub: collaborationEventHub,
+    auditRepository: database.collaborationAuditRepository,
+  });
 
   await database.migrate();
+  await database.collaborationAuditRepository.cleanupExpired();
   await storage.assertBucket();
 
   const service = createSnapshotService({
@@ -74,6 +90,7 @@ async function start() {
   const scheduleService = createScheduleService({
     repository: database.scheduleRepository,
     scheduleRoomTargets: config.lark.scheduleRoomTargets,
+    collaboration: collaborationNotifier,
     larkMessenger: createLarkOpenApiService({
       appId: config.lark.scheduleAppId,
       appSecret: config.lark.scheduleAppSecret,
@@ -83,11 +100,13 @@ async function start() {
   });
   const scheduleRouter = createSchedulesRouter({
     service: scheduleService,
+    collaboration: collaborationNotifier,
   });
   const liveDataSheetService = createLiveDataSheetService({
     repository: database.liveDataSheetRepository,
     scheduleRepository: database.scheduleRepository,
     snapshotService: service,
+    collaboration: collaborationNotifier
   });
   const liveDataSheetAutoUploadService = createSheetAutoUploadService({
     sheetService: liveDataSheetService,
@@ -98,12 +117,14 @@ async function start() {
     service: liveDataSheetService,
     autoUploadService: liveDataSheetAutoUploadService,
     config,
+    collaboration: collaborationNotifier,
   });
   const qianchuanDataSheetService = createQianchuanDataSheetService({
     repository: database.qianchuanDataSheetRepository,
     scheduleRepository: database.scheduleRepository,
     liveDataSheetRepository: database.liveDataSheetRepository,
     snapshotService: service,
+    collaboration: collaborationNotifier
   });
   const qianchuanDataSheetAutoUploadService = createSheetAutoUploadService({
     sheetService: qianchuanDataSheetService,
@@ -114,10 +135,12 @@ async function start() {
     service: qianchuanDataSheetService,
     autoUploadService: qianchuanDataSheetAutoUploadService,
     config,
+    collaboration: collaborationNotifier,
   });
   const qianchuanMaterialService = createQianchuanMaterialService({
     repository: database.qianchuanMaterialRepository,
     ensureDataSheets: (date) => qianchuanDataSheetService.ensureDay(date),
+    collaboration: collaborationNotifier,
   });
   const captureService = createCaptureService({
     repository: database.captureRepository,
@@ -131,6 +154,7 @@ async function start() {
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,
     captureService,
+    collaboration: collaborationNotifier,
   });
   const captureRouter = createCaptureRouter({ service: captureService });
   const captureLabRouter = createCaptureLabRouter({
@@ -168,6 +192,7 @@ async function start() {
     captureLabRouter,
     liveComparisonRouter,
     competitorsRouter,
+    collaborationEventsRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");
       return { database: "ok", r2: "ok" };
@@ -191,10 +216,18 @@ async function start() {
   await preGenerate();
   const preGenerationTimer = setInterval(preGenerate, 60 * 60 * 1000);
   preGenerationTimer.unref();
+  const auditCleanupTimer = setInterval(() => {
+    database.collaborationAuditRepository.cleanupExpired().catch((error) => {
+      console.error("Collaboration audit cleanup failed", error);
+    });
+  }, 24 * 60 * 60 * 1000);
+  auditCleanupTimer.unref();
 
   async function shutdown(signal) {
     console.log(`Received ${signal}, shutting down`);
     clearInterval(preGenerationTimer);
+    clearInterval(auditCleanupTimer);
+    collaborationEventHub.close();
     server.close(async () => {
       await database.close();
       process.exit(0);

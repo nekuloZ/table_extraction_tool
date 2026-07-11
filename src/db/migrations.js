@@ -554,6 +554,49 @@ const QIANCHUAN_DATA_MIGRATIONS = [
   `,
 ];
 
+const COLLABORATION_MIGRATIONS = [
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 1
+  `,
+  `
+    ALTER TABLE schedule_rooms
+      ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 1
+  `,
+  `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 1
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 1
+  `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 1
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS collaboration_audit (
+      id BIGSERIAL PRIMARY KEY,
+      resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      topics JSONB NOT NULL DEFAULT '[]'::jsonb,
+      changed_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
+      ip_fingerprint TEXT,
+      ip_mask TEXT NOT NULL DEFAULT 'unknown',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS collaboration_audit_resource_idx
+    ON collaboration_audit (resource_type, resource_id, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS collaboration_audit_created_at_idx
+    ON collaboration_audit (created_at)
+  `,
+];
 const QIANCHUAN_MATERIAL_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS qianchuan_material_capture_tasks (
@@ -1060,6 +1103,7 @@ const MIGRATION_GROUPS = [
   { name: "qianchuan_materials", migrations: QIANCHUAN_MATERIAL_MIGRATIONS },
   { name: "capture", migrations: CAPTURE_MIGRATIONS },
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
+  { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);
