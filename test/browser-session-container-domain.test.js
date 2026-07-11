@@ -113,3 +113,31 @@ test("连接范围必须匹配直播数据单的直播间和账号", () => {
     false
   );
 });
+
+
+const { normalizeRuntimePageUrl } = require("../src/domain/browser-session-container");
+
+test("运行页面地址必须匹配数据来源的可信站点", () => {
+  assert.equal(
+    normalizeRuntimePageUrl(
+      "compass",
+      "https://compass.jinritemai.com/screen/live/talent?live_room_id=1"
+    ),
+    "https://compass.jinritemai.com/screen/live/talent?live_room_id=1"
+  );
+  assert.equal(
+    normalizeRuntimePageUrl(
+      "qianchuan",
+      "https://qianchuan.jinritemai.com/board-next?live_room_id=1"
+    ),
+    "https://qianchuan.jinritemai.com/board-next?live_room_id=1"
+  );
+  assert.throws(
+    () => normalizeRuntimePageUrl("compass", "https://example.com/compass"),
+    /页面地址/
+  );
+  assert.throws(
+    () => normalizeRuntimePageUrl("compass", "https://qianchuan.jinritemai.com/board-next"),
+    /页面地址/
+  );
+});

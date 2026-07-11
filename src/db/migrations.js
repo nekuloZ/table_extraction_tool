@@ -1003,6 +1003,19 @@ const BROWSER_SESSION_MIGRATIONS = [
     )
   `,
   `
+    CREATE TABLE IF NOT EXISTS browser_session_devices (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      credential_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'authorized', 'revoked')),
+      authorized_at TIMESTAMPTZ,
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
     CREATE TABLE IF NOT EXISTS browser_plugin_installations (
       id TEXT PRIMARY KEY,
       container_id TEXT NOT NULL
@@ -1014,8 +1027,17 @@ const BROWSER_SESSION_MIGRATIONS = [
     )
   `,
   `
+    ALTER TABLE browser_plugin_installations
+      ADD COLUMN IF NOT EXISTS device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE SET NULL
+  `,
+  `
     CREATE INDEX IF NOT EXISTS browser_plugin_installations_container_idx
     ON browser_plugin_installations (container_id, last_seen_at DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_plugin_installations_device_idx
+    ON browser_plugin_installations (device_id, last_seen_at DESC)
   `,
   `
     CREATE TABLE IF NOT EXISTS browser_session_connections (
@@ -1031,11 +1053,38 @@ const BROWSER_SESSION_MIGRATIONS = [
     )
   `,
   `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS page_url TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS page_updated_at TIMESTAMPTZ
+  `,
+  `
     CREATE INDEX IF NOT EXISTS browser_session_connections_container_idx
     ON browser_session_connections (container_id, updated_at DESC)
   `,
-];
-const COMPETITOR_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS browser_session_connection_leases (
+      source_type TEXT NOT NULL,
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      device_id TEXT NOT NULL
+        REFERENCES browser_session_devices(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (source_type, room_name, account_name),
+      FOREIGN KEY (source_type, room_name, account_name)
+        REFERENCES browser_session_connections(source_type, room_name, account_name)
+        ON DELETE CASCADE
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connection_leases_active_idx
+    ON browser_session_connection_leases (expires_at, device_id)
+  `,
+];const COMPETITOR_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS competitor_profiles (
       uid TEXT PRIMARY KEY,

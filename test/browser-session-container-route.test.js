@@ -70,3 +70,50 @@ test("浏览器会话 API 透传连接归属冲突", async () => {
     .expect(409)
     .expect(({ body }) => assert.match(body.error, /已归属/));
 });
+
+
+test("浏览器会话 API 支持读取连接、更新地址与显式迁移", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({
+      service: {
+        async listConnections() {
+          calls.push("list");
+          return [{ sourceType: "compass", roomName: "水泵直播间", accountName: "大号" }];
+        },
+        async updateConnectionPage(input) {
+          calls.push(["page", input]);
+          return { ...input, pageUrl: input.pageUrl };
+        },
+        async migrateConnection(input) {
+          calls.push(["migrate", input]);
+          return { ...input, containerId: input.targetContainerId };
+        },
+      },
+    }),
+  });
+  const scope = {
+    installationId: "install-big",
+    containerId: "container-big",
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+
+  await request(app).get("/api/browser-sessions/connections").expect(200).expect(({ body }) => {
+    assert.equal(body.data[0].roomName, "水泵直播间");
+  });
+  await request(app)
+    .post("/api/browser-sessions/connections/page")
+    .send({ ...scope, pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1" })
+    .expect(200);
+  await request(app)
+    .post("/api/browser-sessions/connections/migrate")
+    .send({ ...scope, targetContainerId: "container-small" })
+    .expect(200);
+
+  assert.equal(calls[0], "list");
+  assert.equal(calls[1][0], "page");
+  assert.equal(calls[2][0], "migrate");
+});

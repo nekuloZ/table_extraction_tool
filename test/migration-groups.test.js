@@ -15,6 +15,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "qianchuan_data",
     "qianchuan_materials",
     "capture",
+    "browser_sessions",
     "competitors",
     "collaboration",
   ]);

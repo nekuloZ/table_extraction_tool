@@ -12,10 +12,73 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.get("/devices", async (req, res, next) => {
+    try {
+      const data = await service.listDevices();
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/devices/:deviceId/authorize", async (req, res, next) => {
+    try {
+      const data = await service.authorizeDevice({ deviceId: req.params.deviceId });
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/devices/:deviceId/revoke", async (req, res, next) => {
+    try {
+      const data = await service.revokeDevice({ deviceId: req.params.deviceId });
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/connections", async (req, res, next) => {
+    try {
+      const data = await service.listConnections();
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/connections", async (req, res, next) => {
     try {
       const data = await service.claimConnection(req.body || {});
       res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/connections/lease", async (req, res, next) => {
+    try {
+      const data = await service.acquireConnectionLease(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/connections/page", async (req, res, next) => {
+    try {
+      const data = await service.updateConnectionPage(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/connections/migrate", async (req, res, next) => {
+    try {
+      const data = await service.migrateConnection(req.body || {});
+      res.json({ data });
     } catch (error) {
       next(error);
     }

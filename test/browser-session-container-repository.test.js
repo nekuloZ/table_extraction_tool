@@ -18,7 +18,7 @@ test("登记安装实例时会幂等写入容器和实例", async () => {
       };
     }
     if (statement.startsWith("INSERT INTO browser_plugin_installations")) {
-      assert.deepEqual(params, ["install-compass-big", "container-compass-big", "0.1.22"]);
+      assert.deepEqual(params, ["install-compass-big", "container-compass-big", "", "0.1.22"]);
       return {
         rows: [
           {
@@ -124,5 +124,89 @@ test("另一容器认领已有连接时保留既有归属", async () => {
 
   assert.equal(result.status, "conflict");
   assert.equal(result.connection.container_id, "container-compass-big");
+  assert.equal(fake.released, true);
+});
+
+
+test("连接仓储读取连接、只允许原容器更新地址和显式迁移", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT connection.*, container.label AS container_label")) {
+      assert.deepEqual(params, []);
+      return {
+        rows: [
+          {
+            source_type: "compass",
+            room_name: "水泵直播间",
+            account_name: "大号",
+            container_id: "container-big",
+            page_url: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
+            container_label: "罗盘大号",
+            container_mode: "isolated",
+          },
+        ],
+      };
+    }
+    if (statement.startsWith("UPDATE browser_session_connections SET page_url")) {
+      assert.deepEqual(params, [
+        "compass",
+        "水泵直播间",
+        "大号",
+        "container-big",
+        "https://compass.jinritemai.com/screen/live/talent?live_room_id=2",
+      ]);
+      return {
+        rows: [{
+          source_type: "compass",
+          room_name: "水泵直播间",
+          account_name: "大号",
+          container_id: "container-big",
+          page_url: "https://compass.jinritemai.com/screen/live/talent?live_room_id=2",
+        }],
+      };
+    }
+    if (statement.startsWith("UPDATE browser_session_connections SET container_id")) {
+      assert.deepEqual(params, [
+        "compass",
+        "水泵直播间",
+        "大号",
+        "container-big",
+        "container-small",
+      ]);
+      return {
+        rows: [{
+          source_type: "compass",
+          room_name: "水泵直播间",
+          account_name: "大号",
+          container_id: "container-small",
+        }],
+      };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  fake.pool.query = async (sql, params = []) => {
+    const client = await fake.pool.connect();
+    return client.query(sql, params);
+  };
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const connections = await repository.listConnections();
+  assert.equal(connections[0].container_label, "罗盘大号");
+  const updated = await repository.updateConnectionPage({
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    containerId: "container-big",
+    pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=2",
+  });
+  assert.equal(updated.page_url.endsWith("=2"), true);
+  const migrated = await repository.migrateConnection({
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    containerId: "container-big",
+    targetContainerId: "container-small",
+  });
+  assert.equal(migrated.container_id, "container-small");
   assert.equal(fake.released, true);
 });

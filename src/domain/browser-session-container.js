@@ -1,5 +1,19 @@
 const CONTAINER_MODES = new Set(["shared", "isolated"]);
 const SOURCE_TYPES = new Set(["compass", "qianchuan", "buyin"]);
+const RUNTIME_PAGE_RULES = {
+  compass: {
+    host: "compass.jinritemai.com",
+    pathnamePrefix: "/screen/live/talent",
+  },
+  qianchuan: {
+    host: "qianchuan.jinritemai.com",
+    pathnamePrefix: "/board-next",
+  },
+  buyin: {
+    host: "buyin.jinritemai.com",
+    pathnamePrefix: "/",
+  },
+};
 
 function sessionContainerError(message) {
   const error = new Error(message);
@@ -49,6 +63,27 @@ function normalizeConnection(input = {}) {
   };
 }
 
+function normalizeRuntimePageUrl(sourceType, value) {
+  const type = requireText(sourceType, "数据来源");
+  const rule = RUNTIME_PAGE_RULES[type];
+  if (!rule) throw sessionContainerError("数据来源不正确");
+  const rawUrl = requireText(value, "运行页面地址");
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch (_error) {
+    throw sessionContainerError("运行页面地址不正确");
+  }
+  const matches =
+    url.protocol === "https:" &&
+    url.hostname.toLowerCase() === rule.host &&
+    url.pathname.startsWith(rule.pathnamePrefix);
+  if (!matches) {
+    throw sessionContainerError("运行页面地址不匹配当前数据来源");
+  }
+  return url.toString();
+}
+
 function connectionScopeMatchesSheet(connection = {}, sheet = {}) {
   return (
     normalizeText(connection.roomName) ===
@@ -60,10 +95,12 @@ function connectionScopeMatchesSheet(connection = {}, sheet = {}) {
 
 module.exports = {
   CONTAINER_MODES,
+  RUNTIME_PAGE_RULES,
   SOURCE_TYPES,
   connectionScopeMatchesSheet,
   normalizeConnection,
   normalizeContainer,
   normalizeInstallation,
+  normalizeRuntimePageUrl,
   sessionContainerError,
 };

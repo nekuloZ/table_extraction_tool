@@ -1,7 +1,83 @@
+const { decideConnectionLease } = require("../../domain/browser-session-device");
 const { withTransaction } = require("./transaction");
 
 function createBrowserSessionContainerRepository(pool) {
   return {
+    async registerDevice({ id, label, credentialHash }) {
+      const result = await pool.query(
+        `
+          INSERT INTO browser_session_devices (
+            id, label, credential_hash, last_seen_at
+          )
+          VALUES ($1, $2, $3, NOW())
+          ON CONFLICT (id)
+          DO UPDATE SET
+            label = EXCLUDED.label,
+            last_seen_at = NOW(),
+            updated_at = NOW()
+          WHERE browser_session_devices.credential_hash = EXCLUDED.credential_hash
+          RETURNING *
+        `,
+        [id, label, credentialHash]
+      );
+      return result.rows[0]
+        ? { status: "registered", device: result.rows[0] }
+        : { status: "credential_conflict", device: null };
+    },
+
+    async getDevice(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_devices
+          WHERE id = $1
+          LIMIT 1
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listDevices() {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_devices
+          ORDER BY status, updated_at DESC, id
+        `
+      );
+      return result.rows;
+    },
+
+    async authorizeDevice(id) {
+      const result = await pool.query(
+        `
+          UPDATE browser_session_devices
+          SET status = 'authorized',
+              authorized_at = COALESCE(authorized_at, NOW()),
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async revokeDevice(id) {
+      const result = await pool.query(
+        `
+          UPDATE browser_session_devices
+          SET status = 'revoked',
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
     async registerInstallation({ container, installation }) {
       const savedContainer = await pool.query(
         `
@@ -19,12 +95,13 @@ function createBrowserSessionContainerRepository(pool) {
       const savedInstallation = await pool.query(
         `
           INSERT INTO browser_plugin_installations (
-            id, container_id, extension_version, last_seen_at
+            id, container_id, device_id, extension_version, last_seen_at
           )
-          VALUES ($1, $2, $3, NOW())
+          VALUES ($1, $2, NULLIF($3, ''), $4, NOW())
           ON CONFLICT (id)
           DO UPDATE SET
             container_id = EXCLUDED.container_id,
+            device_id = COALESCE(EXCLUDED.device_id, browser_plugin_installations.device_id),
             extension_version = EXCLUDED.extension_version,
             last_seen_at = NOW(),
             updated_at = NOW()
@@ -33,6 +110,7 @@ function createBrowserSessionContainerRepository(pool) {
         [
           installation.id,
           installation.containerId,
+          installation.deviceId || "",
           installation.extensionVersion,
         ]
       );
@@ -40,6 +118,19 @@ function createBrowserSessionContainerRepository(pool) {
         container: savedContainer.rows[0] || null,
         installation: savedInstallation.rows[0] || null,
       };
+    },
+
+    async getContainer(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_containers
+          WHERE id = $1
+          LIMIT 1
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
     },
 
     async getInstallation(id) {
@@ -68,6 +159,19 @@ function createBrowserSessionContainerRepository(pool) {
         [sourceType, roomName, accountName]
       );
       return result.rows[0] || null;
+    },
+
+    async listConnections() {
+      const result = await pool.query(
+        `
+          SELECT connection.*, container.label AS container_label, container.mode AS container_mode
+          FROM browser_session_connections AS connection
+          JOIN browser_session_containers AS container
+            ON container.id = connection.container_id
+          ORDER BY connection.updated_at DESC, connection.source_type, connection.room_name, connection.account_name
+        `
+      );
+      return result.rows;
     },
 
     async claimConnection({ sourceType, roomName, accountName, containerId }) {
@@ -114,6 +218,114 @@ function createBrowserSessionContainerRepository(pool) {
           [sourceType, roomName, accountName, containerId]
         );
         return { status: "claimed", connection: inserted.rows[0] || null };
+      });
+    },
+
+    async getConnectionLease({ sourceType, roomName, accountName }) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_connection_leases
+          WHERE source_type = $1
+            AND room_name = $2
+            AND account_name = $3
+          LIMIT 1
+        `,
+        [sourceType, roomName, accountName]
+      );
+      return result.rows[0] || null;
+    },
+
+    async acquireConnectionLease({ connection, deviceId, now, ttlMs }) {
+      const { sourceType, roomName, accountName } = connection;
+      return withTransaction(pool, async (client) => {
+        const existingResult = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connection_leases
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+            FOR UPDATE
+          `,
+          [sourceType, roomName, accountName]
+        );
+        const decision = decideConnectionLease({
+          existing: existingResult.rows[0] || null,
+          deviceId,
+          now,
+          ttlMs,
+        });
+        if (decision.status === "conflict") {
+          return { status: "conflict", expiresAt: decision.expiresAt };
+        }
+        const result = await client.query(
+          `
+            INSERT INTO browser_session_connection_leases (
+              source_type, room_name, account_name, device_id, expires_at
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (source_type, room_name, account_name)
+            DO UPDATE SET
+              device_id = EXCLUDED.device_id,
+              expires_at = EXCLUDED.expires_at,
+              updated_at = NOW()
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName, deviceId, decision.expiresAt]
+        );
+        return { status: decision.status, lease: result.rows[0] || null };
+      });
+    },
+
+    async updateConnectionPage({
+      sourceType,
+      roomName,
+      accountName,
+      containerId,
+      pageUrl,
+    }) {
+      return withTransaction(pool, async (client) => {
+        const result = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET page_url = $5,
+                page_updated_at = NOW(),
+                updated_at = NOW()
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+              AND container_id = $4
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName, containerId, pageUrl]
+        );
+        return result.rows[0] || null;
+      });
+    },
+
+    async migrateConnection({
+      sourceType,
+      roomName,
+      accountName,
+      containerId,
+      targetContainerId,
+    }) {
+      return withTransaction(pool, async (client) => {
+        const result = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET container_id = $5,
+                updated_at = NOW()
+            WHERE source_type = $1
+              AND room_name = $2
+                AND account_name = $3
+                AND container_id = $4
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName, containerId, targetContainerId]
+        );
+        return result.rows[0] || null;
       });
     },
   };
