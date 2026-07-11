@@ -75,6 +75,7 @@ function createLiveDataSheetService({
   repository,
   scheduleRepository,
   snapshotService,
+  browserSessionContainerService,
   now = () => new Date(),
 }) {
   const snapshotProfileType = "compass_live_dashboard";
@@ -395,8 +396,17 @@ function createLiveDataSheetService({
       });
     },
 
-    async importMetrics(id, { metrics = {}, productName = "" } = {}) {
+    async importMetrics(
+      id,
+      { metrics = {}, productName = "", captureContext = null } = {}
+    ) {
       const sheet = await getRequiredSheet(id);
+      if (captureContext && browserSessionContainerService) {
+        await browserSessionContainerService.assertCompassSubmission({
+          captureContext,
+          sheet,
+        });
+      }
       return runSheetProcessing({
         repository,
         sheet,

@@ -108,10 +108,14 @@ async function start() {
     service: scheduleService,
     collaboration: collaborationNotifier,
   });
+  const browserSessionContainerService = createBrowserSessionContainerService({
+    repository: database.browserSessionContainerRepository,
+  });
   const liveDataSheetService = createLiveDataSheetService({
     repository: database.liveDataSheetRepository,
     scheduleRepository: database.scheduleRepository,
     snapshotService: service,
+    browserSessionContainerService,
     collaboration: collaborationNotifier
   });
   const liveDataSheetAutoUploadService = createSheetAutoUploadService({
@@ -156,9 +160,6 @@ async function start() {
   });
   const captureLabService = createCaptureLabService({
     repository: database.captureLabRepository,
-  });
-  const browserSessionContainerService = createBrowserSessionContainerService({
-    repository: database.browserSessionContainerRepository,
   });
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,

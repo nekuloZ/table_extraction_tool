@@ -154,6 +154,7 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config, collab
       const data = await service.importMetrics(req.params.id, {
         metrics: req.body.metrics,
         productName: req.body.productName,
+        captureContext: req.body.captureContext,
       });
       await notify(req, data, "import_metrics", ["rawMetrics"]);
       res.status(201).json({ data });

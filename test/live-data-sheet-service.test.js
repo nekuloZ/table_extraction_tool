@@ -1159,3 +1159,63 @@ test("直播数据单切回旧截图时恢复该截图对应的人工修正版�
   assert.equal(restored.finalMetrics.liveRevenue.value, 980);
   assert.deepEqual(restored.manualOverrides, { liveRevenue: 980 });
 });
+
+test("罗盘结构化导入先校验浏览器容器，人工导入保持兼容", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 998,
+      business_date: "2026-06-22",
+      room_name: "水泵直播间",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      schedule_entry_id: 998,
+    },
+  ]);
+  const checks = [];
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    browserSessionContainerService: {
+      async assertCompassSubmission(input) {
+        checks.push(input);
+        if (input.captureContext?.containerId === "container-wrong") {
+          const error = new Error("当前浏览器容器不属于此数据连接");
+          error.status = 409;
+          error.expose = true;
+          throw error;
+        }
+      },
+    },
+  });
+  const captureContext = {
+    installationId: "install-big",
+    containerId: "container-big",
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+
+  await service.importMetrics(998, {
+    metrics: { liveRevenue: { value: 100, kind: "currency" } },
+    captureContext,
+  });
+  assert.equal(checks.length, 1);
+  assert.equal(checks[0].sheet.id, 998);
+
+  await assert.rejects(
+    () =>
+      service.importMetrics(998, {
+        metrics: { liveRevenue: { value: 101, kind: "currency" } },
+        captureContext: { ...captureContext, containerId: "container-wrong" },
+      }),
+    (error) => error.status === 409
+  );
+
+  await service.importMetrics(998, {
+    metrics: { liveRevenue: { value: 102, kind: "currency" } },
+  });
+  assert.equal(checks.length, 2);
+});
