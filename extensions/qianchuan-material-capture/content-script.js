@@ -214,6 +214,29 @@ function captureContextText(value) {
     .replace(/[|·•:：/\\()[\]{}]/g, "");
 }
 
+function sameNonEmptySearchParam(current, target, key) {
+  const currentValue = current.searchParams.get(key);
+  const targetValue = target.searchParams.get(key);
+  return Boolean(currentValue) && currentValue === targetValue;
+}
+
+function sameCompassAccountScope(currentUrl, boundUrl) {
+  try {
+    const current = new URL(currentUrl);
+    const target = new URL(boundUrl);
+    if (current.hostname !== target.hostname) return false;
+    const sameAnchor =
+      sameNonEmptySearchParam(current, target, "anchorId") ||
+      sameNonEmptySearchParam(current, target, "anchor_id");
+    const sameAccount =
+      sameNonEmptySearchParam(current, target, "aavid") ||
+      sameNonEmptySearchParam(current, target, "account_id");
+    return sameAnchor || sameAccount;
+  } catch {
+    return false;
+  }
+}
+
 function captureContextSnapshot(expected = {}) {
   const url = new URL(location.href);
   const bodyText = captureContextText(document.body?.innerText || "");
@@ -221,6 +244,7 @@ function captureContextSnapshot(expected = {}) {
   const visibleText = bodyText + titleText;
   const roomName = String(expected.roomName || "").trim();
   const accountName = String(expected.accountName || "").trim();
+  const boundPageUrl = String(expected.pageUrl || "").trim();
   const liveRoomId =
     url.searchParams.get("live_room_id") ||
     url.searchParams.get("liveRoomId") ||
@@ -231,10 +255,12 @@ function captureContextSnapshot(expected = {}) {
   const accountId = url.searchParams.get("aavid") || url.searchParams.get("account_id") || "";
   const roomMatched = !roomName || visibleText.includes(captureContextText(roomName));
   const isGenericAccountLabel = ["大号", "小号"].includes(accountName);
+  const hasAccountParams = Boolean(anchorId || accountId);
   const accountMatched =
     !accountName ||
     visibleText.includes(captureContextText(accountName)) ||
-    (isGenericAccountLabel && (anchorId || accountId));
+    (isGenericAccountLabel && boundPageUrl && sameCompassAccountScope(url.href, boundPageUrl)) ||
+    (isGenericAccountLabel && !boundPageUrl && hasAccountParams);
   const profileId = isQianchuanDashboardPage()
     ? "qianchuan_dashboard"
     : isCompassLiveDashboardPage()
@@ -3553,6 +3579,7 @@ function openLiveDashboardSourceConfig({ source = null, isNew = false } = {}) {
     sourceType: selected?.sourceType || "compass",
     roomName: selected?.roomName || "",
     accountName: selected?.accountName || "",
+    pageUrl: selected?.pageUrl || "",
     executorInstanceId: executor?.id || "",
   };
   liveDashboardDrawer?.setView("config");
@@ -3614,7 +3641,7 @@ async function saveLiveDashboardSourceConfig() {
     refs.sourceConfigStatus.textContent = "请选择直播间和账号后再保存。";
     return;
   }
-  const snapshot = captureContextSnapshot({ roomName, accountName });
+  const snapshot = captureContextSnapshot({ roomName, accountName, pageUrl: liveDashboardSourceDraft.pageUrl });
   if (!snapshot.scope.accountMatched) {
     refs.sourceConfigStatus.textContent = `当前页面未检测到账号「${accountName}」，请确认已登录正确账号后再保存连接。`;
     return;
@@ -3662,7 +3689,7 @@ async function reconnectLiveDashboardBinding() {
   const executor = liveDashboardExecutorForSource(source);
   refs.reconnect.disabled = true;
   try {
-    const snapshot = captureContextSnapshot({ accountName: source.accountName });
+    const snapshot = captureContextSnapshot({ accountName: source.accountName, pageUrl: source.pageUrl });
     if (!snapshot.scope.accountMatched) {
       throw new Error(`当前页面未检测到账号「${source.accountName}」，请确认已登录正确账号后再连接当前页。`);
     }

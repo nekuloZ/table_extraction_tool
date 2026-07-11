@@ -323,11 +323,13 @@ function sameCompassLiveDashboardUrl(left, right) {
   try {
     const current = new URL(left);
     const target = new URL(right);
-    return (
-      current.hostname === target.hostname &&
-      current.pathname === target.pathname &&
-      sameNonEmptySearchParam(current, target, "live_room_id")
-    );
+    if (current.hostname !== target.hostname || current.pathname !== target.pathname) {
+      return false;
+    }
+    const roomMatched = sameNonEmptySearchParam(current, target, "live_room_id");
+    const anchorMatched = sameNonEmptySearchParam(current, target, "anchorId");
+    const accountMatched = sameNonEmptySearchParam(current, target, "aavid");
+    return roomMatched || (anchorMatched && accountMatched);
   } catch {
     return false;
   }

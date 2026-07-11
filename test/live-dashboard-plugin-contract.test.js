@@ -196,8 +196,8 @@ test("P2.3 页面保存/连接前校验当前页面账号与系统连接一致",
   const contentScript = read("content-script.js");
   assert.match(contentScript, /saveLiveDashboardSourceConfig/);
   assert.match(contentScript, /reconnectLiveDashboardBinding/);
-  assert.match(contentScript, /captureContextSnapshot\(\{ roomName, accountName \}\)/);
-  assert.match(contentScript, /captureContextSnapshot\(\{ accountName: source\.accountName \}\)/);
+  assert.match(contentScript, /captureContextSnapshot\(\{ roomName, accountName, pageUrl: liveDashboardSourceDraft\.pageUrl \}\)/);
+  assert.match(contentScript, /captureContextSnapshot\(\{ accountName: source\.accountName, pageUrl: source\.pageUrl \}\)/);
   assert.match(contentScript, /snapshot\.scope\.accountMatched/);
   assert.match(contentScript, /当前页面未检测到账号/);
 });
