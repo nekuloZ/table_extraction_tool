@@ -120,6 +120,34 @@ function createBrowserSessionContainerRepository(pool) {
       };
     },
 
+    async touchInstallation(id) {
+      const result = await pool.query(
+        `
+          UPDATE browser_plugin_installations
+          SET last_seen_at = NOW(),
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async touchDevice(id) {
+      const result = await pool.query(
+        `
+          UPDATE browser_session_devices
+          SET last_seen_at = NOW(),
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
     async getContainer(id) {
       const result = await pool.query(
         `

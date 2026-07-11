@@ -280,6 +280,127 @@ test("连接地址只能由当前归属容器更新，列表返回容器和最�
   );
 });
 
+function createHeartbeatRepository({ now = () => new Date() } = {}) {
+  const installations = new Map();
+  const devices = new Map();
+
+  return {
+    async registerInstallation({ container, installation }) {
+      const installationRow = {
+        id: installation.id,
+        container_id: installation.containerId,
+        device_id: installation.deviceId || null,
+        extension_version: installation.extensionVersion,
+        last_seen_at: now().toISOString(),
+      };
+      installations.set(installation.id, installationRow);
+      return { container, installation: installationRow };
+    },
+    async touchInstallation(id) {
+      const row = installations.get(id);
+      if (!row) return null;
+      const touched = { ...row, last_seen_at: now().toISOString() };
+      installations.set(id, touched);
+      return touched;
+    },
+    async touchDevice(id) {
+      const row = devices.get(id);
+      if (!row) return null;
+      const touched = { ...row, last_seen_at: now().toISOString() };
+      devices.set(id, touched);
+      return touched;
+    },
+    async registerDevice({ id }) {
+      const row = { id, status: "pending", last_seen_at: now().toISOString() };
+      devices.set(id, row);
+      return { status: "registered", device: row };
+    },
+    async getDevice(id) {
+      return devices.get(id) || null;
+    },
+  };
+}
+
+test("心跳更新插件安装实例最后活跃时间并返回序列化结果", async () => {
+  const repository = createHeartbeatRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "big");
+
+  const result = await service.heartbeat({ installationId: "install-big" });
+
+  assert.equal(result.installation.id, "install-big");
+  assert.equal(result.installation.containerId, "container-big");
+});
+
+test("心跳同时更新关联设备最后活跃时间", async () => {
+  const repository = createHeartbeatRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await service.registerInstallation({
+    container: { id: "container-big", label: "罗盘big", mode: "isolated" },
+    installation: {
+      id: "install-big",
+      containerId: "container-big",
+      extensionVersion: "0.1.22",
+    },
+    device: { id: "install-big", label: "浏览器会话代理", credential: "secret" },
+  });
+
+  const result = await service.heartbeat({ installationId: "install-big" });
+
+  assert.equal(result.installation.id, "install-big");
+  const device = await repository.getDevice("install-big");
+  assert.ok(device);
+});
+
+test("心跳拒绝未登记的安装实例", async () => {
+  const repository = createHeartbeatRepository();
+  const service = createBrowserSessionContainerService({ repository });
+
+  await assert.rejects(
+    () => service.heartbeat({ installationId: "install-missing" }),
+    (error) => error.status === 404 && /不存在/.test(error.message)
+  );
+});
+
+test("设备序列化包含在线状态", async () => {
+  const repository = createHeartbeatRepository();
+  const fixedNow = new Date("2026-07-11T12:00:00.000Z");
+  const service = createBrowserSessionContainerService({
+    repository,
+    now: () => fixedNow,
+  });
+  const registered = await service.registerInstallation({
+    container: { id: "container-big", label: "罗盘big", mode: "isolated" },
+    installation: {
+      id: "install-big",
+      containerId: "container-big",
+      extensionVersion: "0.1.22",
+    },
+    device: { id: "install-big", label: "浏览器会话代理", credential: "secret" },
+  });
+
+  assert.equal(registered.device.isOnline, true);
+
+  const staleService = createBrowserSessionContainerService({
+    repository: {
+      ...repository,
+      async listDevices() {
+        return [
+          {
+            id: "device-big",
+            label: "浏览器会话代理",
+            status: "authorized",
+            last_seen_at: "2026-07-11T11:57:59.000Z",
+          },
+        ];
+      },
+    },
+    now: () => fixedNow,
+  });
+  const devices = await staleService.listDevices();
+  assert.equal(devices[0].isOnline, false);
+});
+
 test("连接迁移必须由原归属容器显式发起，不能自动改写", async () => {
   const repository = createP2MemoryRepository();
   const service = createBrowserSessionContainerService({ repository });

@@ -54,14 +54,22 @@ function serializeInstallation(row) {
   };
 }
 
-function serializeDevice(row) {
+function serializeDevice(row, { now = () => new Date() } = {}) {
   if (!row) return null;
+  const lastSeenAt = row.last_seen_at || row.lastSeenAt || null;
+  const lastSeenMs = lastSeenAt ? new Date(lastSeenAt).getTime() : NaN;
+  const nowMs = now().getTime();
+  const isOnline =
+    Number.isFinite(lastSeenMs) &&
+    Number.isFinite(nowMs) &&
+    nowMs - lastSeenMs <= 2 * 60 * 1000;
   return {
     id: String(row.id || ""),
     label: String(row.label || ""),
     status: String(row.status || "pending"),
     authorizedAt: row.authorized_at || row.authorizedAt || null,
-    lastSeenAt: row.last_seen_at || row.lastSeenAt || null,
+    lastSeenAt,
+    isOnline,
   };
 }
 
@@ -189,25 +197,40 @@ function createBrowserSessionContainerService({
       return {
         container: serializeContainer(saved.container),
         installation: serializeInstallation(saved.installation),
-        device: serializeDevice(device),
+        device: serializeDevice(device, { now }),
+      };
+    },
+
+    async heartbeat({ installationId } = {}) {
+      const id = normalizeInstallationId(installationId);
+      const installation = await repository.touchInstallation(id);
+      if (!installation) {
+        throw browserSessionError("浏览器会话插件安装实例不存在", 404);
+      }
+      const deviceId = String(installation.device_id || installation.deviceId || "").trim();
+      if (deviceId) {
+        await repository.touchDevice(deviceId);
+      }
+      return {
+        installation: serializeInstallation(installation),
       };
     },
 
     async listDevices() {
       const rows = await repository.listDevices();
-      return rows.map(serializeDevice);
+      return rows.map((row) => serializeDevice(row, { now }));
     },
 
     async authorizeDevice({ deviceId } = {}) {
       const saved = await repository.authorizeDevice(normalizeDeviceId(deviceId));
       if (!saved) throw browserSessionError("浏览器会话设备不存在", 404);
-      return serializeDevice(saved);
+      return serializeDevice(saved, { now });
     },
 
     async revokeDevice({ deviceId } = {}) {
       const saved = await repository.revokeDevice(normalizeDeviceId(deviceId));
       if (!saved) throw browserSessionError("浏览器会话设备不存在", 404);
-      return serializeDevice(saved);
+      return serializeDevice(saved, { now });
     },
 
     async listConnections() {
@@ -310,7 +333,7 @@ function createBrowserSessionContainerService({
       const lease = await requireActiveLease(connection, device);
       return {
         installation: serializeInstallation(installation),
-        device: serializeDevice(device),
+        device: serializeDevice(device, { now }),
         lease: serializeLease(lease, "active"),
         connection: serializeConnection(saved),
       };

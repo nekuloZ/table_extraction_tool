@@ -30,6 +30,8 @@ const IMAGE_RETENTION_OPTIONS = new Set([3, 7, 30]);
 const LIVE_DASHBOARD_BRIDGE_STATE_KEY = "liveDashboardBridgeStates";
 const BROWSER_SESSION_CONTEXT_KEY = "browserSessionContext";
 const BROWSER_SESSION_DEVICE_STATUS_KEY = "browserSessionDeviceStatus";
+const BROWSER_SESSION_HEARTBEAT_ALARM_NAME = "browser-session-heartbeat";
+const BROWSER_SESSION_HEARTBEAT_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_SUBMISSIONS_KEY = "liveDashboardSubmissions";
 const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
@@ -314,7 +316,31 @@ async function registerBrowserSessionInstallation() {
     error: null,
     updatedAt: new Date().toISOString(),
   });
+  await ensureBrowserSessionHeartbeatAlarm();
   return context;
+}
+
+async function sendBrowserSessionHeartbeat() {
+  const context = await getBrowserSessionContext();
+  if (!context.installationId) return null;
+  try {
+    return await requestBrowserSessionJson("/api/browser-sessions/heartbeat", {
+      method: "POST",
+      body: { installationId: context.installationId },
+    });
+  } catch (error) {
+    // Heartbeat failures are non-fatal; the next beat or user action will retry.
+    return null;
+  }
+}
+
+async function ensureBrowserSessionHeartbeatAlarm() {
+  const alarms = alarmApi();
+  if (!alarms?.create) return null;
+  await alarms.clear(BROWSER_SESSION_HEARTBEAT_ALARM_NAME);
+  return alarms.create(BROWSER_SESSION_HEARTBEAT_ALARM_NAME, {
+    periodInMinutes: BROWSER_SESSION_HEARTBEAT_PERIOD_MINUTES,
+  });
 }
 
 async function saveBrowserSessionDeviceStatus(status = {}) {
@@ -3989,6 +4015,10 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
       () => runScheduledCompetitorBackfill({ triggerType: "scheduled" }),
       { triggerType: "scheduled", label: "同行定时采集" }
     ).catch(() => {});
+    return;
+  }
+  if (alarm?.name === BROWSER_SESSION_HEARTBEAT_ALARM_NAME) {
+    sendBrowserSessionHeartbeat().catch(() => {});
   }
 });
 
@@ -3996,6 +4026,7 @@ ensureCaptureLabAlarm().catch(() => {});
 ensureCompetitorAlarm().catch(() => {});
 restoreImageCleanupAlarm().catch(() => {});
 restoreLiveDashboardFinalizeAlarm().catch(() => {});
+ensureBrowserSessionHeartbeatAlarm().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;

@@ -128,6 +128,58 @@ test("另一容器认领已有连接时保留既有归属", async () => {
 });
 
 
+test("心跳只更新安装实例和设备的最后活跃时间", async () => {
+  const calls = [];
+  const handler = (statement, params) => {
+    if (statement.startsWith("UPDATE browser_plugin_installations")) {
+      assert.deepEqual(params, ["install-compass-big"]);
+      return {
+        rows: [{
+          id: "install-compass-big",
+          container_id: "container-compass-big",
+          device_id: "device-big",
+          extension_version: "0.1.22",
+        }],
+      };
+    }
+    if (statement.startsWith("UPDATE browser_session_devices")) {
+      assert.deepEqual(params, ["device-big"]);
+      return { rows: [{ id: "device-big", status: "authorized" }] };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  };
+  const pool = {
+    async query(sql, params = []) {
+      const statement = String(sql).replace(/\s+/g, " ").trim();
+      calls.push({ statement, params });
+      return handler(statement, params);
+    },
+  };
+  const repository = createBrowserSessionContainerRepository(pool);
+
+  const installation = await repository.touchInstallation("install-compass-big");
+  assert.equal(installation.id, "install-compass-big");
+  const device = await repository.touchDevice("device-big");
+  assert.equal(device.id, "device-big");
+});
+
+test("心跳返回 null 当安装实例不存在", async () => {
+  const pool = {
+    async query(sql, params = []) {
+      const statement = String(sql).replace(/\s+/g, " ").trim();
+      if (statement.startsWith("UPDATE browser_plugin_installations")) {
+        assert.deepEqual(params, ["install-missing"]);
+        return { rows: [] };
+      }
+      throw new Error(`unexpected sql: ${statement}`);
+    },
+  };
+  const repository = createBrowserSessionContainerRepository(pool);
+
+  const installation = await repository.touchInstallation("install-missing");
+  assert.equal(installation, null);
+});
+
 test("连接仓储读取连接、只允许原容器更新地址和显式迁移", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

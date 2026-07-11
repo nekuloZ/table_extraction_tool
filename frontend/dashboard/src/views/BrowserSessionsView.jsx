@@ -52,6 +52,23 @@ function statusBadge(status) {
   );
 }
 
+function onlineBadge(isOnline) {
+  if (isOnline) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">
+        <span className="h-2 w-2 rounded-full bg-green-500" />
+        在线
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600">
+      <span className="h-2 w-2 rounded-full bg-gray-400" />
+      离线
+    </span>
+  );
+}
+
 function leaseBadge(connection) {
   const expiresAt = connection.leaseExpiresAt || connection.lease_expires_at;
   if (!expiresAt) return <span className="text-ed-ink-soft">—</span>;
@@ -176,6 +193,12 @@ export function BrowserSessionsView() {
         label: "状态",
         width: 120,
         format: (_value, row) => statusBadge(row.status),
+      },
+      {
+        key: "isOnline",
+        label: "在线状态",
+        width: 120,
+        format: (_value, row) => onlineBadge(row.isOnline),
       },
       {
         key: "authorizedAt",
@@ -319,7 +342,7 @@ export function BrowserSessionsView() {
           </StatusBanner>
         )}
 
-        <section className="grid grid-cols-1 gap-3 md:grid-cols-4">
+        <section className="grid grid-cols-1 gap-3 md:grid-cols-5">
           <SummaryCell label="设备" value={devices.length} />
           <SummaryCell
             label="已授权"
@@ -328,6 +351,10 @@ export function BrowserSessionsView() {
           <SummaryCell
             label="待授权"
             value={devices.filter((item) => item.status === "pending").length}
+          />
+          <SummaryCell
+            label="在线"
+            value={devices.filter((item) => item.isOnline).length}
           />
           <SummaryCell label="连接" value={connections.length} />
         </section>

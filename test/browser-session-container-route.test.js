@@ -72,6 +72,29 @@ test("浏览器会话 API 透传连接归属冲突", async () => {
 });
 
 
+test("浏览器会话 API 支持心跳并透传安装实例 ID", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({
+      service: {
+        async heartbeat(input) {
+          calls.push(["heartbeat", input]);
+          return { installation: { id: input.installationId, containerId: "container-big" } };
+        },
+      },
+    }),
+  });
+
+  await request(app)
+    .post("/api/browser-sessions/heartbeat")
+    .send({ installationId: "install-big" })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.installation.id, "install-big"));
+
+  assert.deepEqual(calls[0], ["heartbeat", { installationId: "install-big" }]);
+});
+
 test("浏览器会话 API 支持读取连接、更新地址与显式迁移", async () => {
   const calls = [];
   const app = createApp({

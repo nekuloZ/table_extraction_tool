@@ -183,6 +183,15 @@ test("P2.2 插件用本机设备凭据登记、续租并提交结构化数据", 
   assert.match(background, /label: "浏览器会话代理"/);
 });
 
+test("P2.3 插件定时向服务端发送设备心跳", () => {
+  const background = read("background.js");
+  assert.match(background, /BROWSER_SESSION_HEARTBEAT_ALARM_NAME/);
+  assert.match(background, /sendBrowserSessionHeartbeat/);
+  assert.match(background, /ensureBrowserSessionHeartbeatAlarm/);
+  assert.match(background, /\/api\/browser-sessions\/heartbeat/);
+  assert.match(background, /alarm\?\.name === BROWSER_SESSION_HEARTBEAT_ALARM_NAME/);
+});
+
 test("P2.3 插件弹窗显示设备授权与租约冲突等可操作状态", () => {
   const background = read("background.js");
   const popupHtml = read("popup.html");

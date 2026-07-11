@@ -12,6 +12,15 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.post("/heartbeat", async (req, res, next) => {
+    try {
+      const data = await service.heartbeat(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/devices", async (req, res, next) => {
     try {
       const data = await service.listDevices();
