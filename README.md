@@ -123,3 +123,15 @@ docker compose ps
 - `POST /api/schedules`
 - `PUT /api/schedules/:id`
 - `DELETE /api/schedules/:id`
+
+## 浏览器会话代理
+
+罗盘/千川大屏的数据连接由插件 + 本机浏览器会话代理共同管理，完整安装与使用说明见 [插件 README](extensions/qianchuan-material-capture/README.md#浏览器会话代理p2p23windows)。
+
+面向同事分发时，不需要同事预装 Node：
+
+```powershell
+npm run package:browser-session-agent
+```
+
+生成的 `dist/browser-session-agent/` 可直接交给同事，双击 `install-browser-session-agent.cmd` 完成安装并立即启动。代理只在 `127.0.0.1:17891` 监听，登录态保留在本机 Chrome 容器中，工作台不保存 Cookie、密码或 profile 路径。
