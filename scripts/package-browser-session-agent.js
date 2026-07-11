@@ -16,6 +16,19 @@ function browserSessionAgentInstallerScript() {
   ].join("\r\n");
 }
 
+function browserSessionAgentSilentInstallerScript() {
+  return [
+    "Set fso = CreateObject(\"Scripting.FileSystemObject\")",
+    "Set shell = CreateObject(\"WScript.Shell\")",
+    "scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)",
+    "cmdPath = fso.BuildPath(scriptDir, \"install-browser-session-agent.cmd\")",
+    "shell.Run chr(34) & cmdPath & chr(34), 0, False",
+    "Set shell = Nothing",
+    "Set fso = Nothing",
+    "",
+  ].join("\r\n");
+}
+
 async function createBrowserSessionAgentBundle({
   outputRoot = path.join(__dirname, "..", "dist", "browser-session-agent"),
   sourceRoot = __dirname,
@@ -37,6 +50,11 @@ async function createBrowserSessionAgentBundle({
     browserSessionAgentStartScript(),
     "utf8"
   );
+  await fileSystem.writeFile(
+    path.join(outputRoot, "install-browser-session-agent.vbs"),
+    browserSessionAgentSilentInstallerScript(),
+    "utf8"
+  );
   return { outputRoot };
 }
 
@@ -54,6 +72,7 @@ async function runCli(argv = process.argv.slice(2)) {
 
 module.exports = {
   browserSessionAgentInstallerScript,
+  browserSessionAgentSilentInstallerScript,
   createBrowserSessionAgentBundle,
   runCli,
 };
