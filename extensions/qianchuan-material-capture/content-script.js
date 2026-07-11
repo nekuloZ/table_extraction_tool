@@ -221,8 +221,6 @@ function captureContextSnapshot(expected = {}) {
   const visibleText = bodyText + titleText;
   const roomName = String(expected.roomName || "").trim();
   const accountName = String(expected.accountName || "").trim();
-  const roomMatched = !roomName || visibleText.includes(captureContextText(roomName));
-  const accountMatched = !accountName || visibleText.includes(captureContextText(accountName));
   const liveRoomId =
     url.searchParams.get("live_room_id") ||
     url.searchParams.get("liveRoomId") ||
@@ -231,6 +229,12 @@ function captureContextSnapshot(expected = {}) {
     "";
   const anchorId = url.searchParams.get("anchorId") || url.searchParams.get("anchor_id") || "";
   const accountId = url.searchParams.get("aavid") || url.searchParams.get("account_id") || "";
+  const roomMatched = !roomName || visibleText.includes(captureContextText(roomName));
+  const isGenericAccountLabel = ["大号", "小号"].includes(accountName);
+  const accountMatched =
+    !accountName ||
+    visibleText.includes(captureContextText(accountName)) ||
+    (isGenericAccountLabel && (anchorId || accountId));
   const profileId = isQianchuanDashboardPage()
     ? "qianchuan_dashboard"
     : isCompassLiveDashboardPage()

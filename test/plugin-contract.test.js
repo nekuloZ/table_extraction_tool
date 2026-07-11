@@ -9,7 +9,7 @@ const read = (name) => fs.readFileSync(path.join(extension, name), 'utf8');
 
 test('插件 manifest 保留后台采集和截图清理所需权限', () => {
   const manifest = JSON.parse(read('manifest.json'));
-  assert.equal(manifest.version, '0.1.26');
+  assert.equal(manifest.version, '0.1.27');
   assert.ok(manifest.permissions.includes('alarms'));
   assert.ok(manifest.permissions.includes('downloads'));
   assert.ok(manifest.permissions.includes('debugger'));

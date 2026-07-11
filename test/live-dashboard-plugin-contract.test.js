@@ -180,7 +180,7 @@ test("P2.2 插件用本机设备凭据登记、续租并提交结构化数据", 
   assert.match(context, /deviceCredential/);
   assert.match(background, /credentialFactory: BrowserSessionContext\.createBrowserSessionCredential/);
   assert.match(background, /\/api\/browser-sessions\/connections\/lease/);
-  assert.match(background, /label: "浏览器会话代理"/);
+  assert.match(background, /label: context\.label \|\| "浏览器会话代理"/);
 });
 
 test("P2.3 插件定时向服务端发送设备心跳", () => {
