@@ -612,7 +612,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /capture_lab_tab_unreachable/);
   assert.match(popupScript, /intervalMs:\s*labIntervalMs\(\)/);
   assert.match(background, /FORMAL_CAPTURE_UPLOAD/);
-  assert.match(background, /\/api\/live-data-sheets\/auto-upload/);
+  assert.doesNotMatch(background, /\/api\/live-data-sheets\/auto-upload/);
+  assert.match(background, /\/api\/live-data-sheets\//);
+  assert.match(background, /LIVE_DASHBOARD_FINALIZE_ALARM_NAME/);
   assert.match(background, /\/api\/qianchuan-data-sheets\/auto-upload/);
   assert.match(background, /\/api\/qianchuan-materials\/import/);
   assert.match(popup, /页面采集执行器/);

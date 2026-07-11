@@ -191,7 +191,7 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
     manifest.host_permissions.includes("https://buyin.jinritemai.com/*")
   );
   assert.ok(
-    manifest.content_scripts[0].matches.includes("https://buyin.jinritemai.com/*")
+    manifest.content_scripts.some((entry) => entry.matches.includes("https://buyin.jinritemai.com/*"))
   );
   assert.ok(manifest.permissions.includes("debugger"));
   assert.match(background, /BUYIN_COMPETITOR_DEFAULT_PAGE/);
