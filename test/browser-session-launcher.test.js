@@ -1,0 +1,243 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const test = require("node:test");
+const path = require("node:path");
+
+const {
+  buildChromeLaunchArgs,
+  createBrowserSessionLauncher,
+  createBrowserSessionContainerConfig,
+  isAllowedBrowserSessionUrl,
+} = require("../scripts/browser-session-launcher");
+
+test("独立容器只由容器 ID 派生受控 user-data-dir", () => {
+  const container = createBrowserSessionContainerConfig(
+    {
+      id: "container-compass-big",
+      label: " 罗盘大号 ",
+      mode: "isolated",
+      userDataDir: "C:\\unsafe\\profile",
+    },
+    { profileRoot: "C:\\jarvis\\browser-sessions" }
+  );
+
+  assert.deepEqual(container, {
+    id: "container-compass-big",
+    label: "罗盘大号",
+    mode: "isolated",
+    userDataDir: path.join("C:\\jarvis\\browser-sessions", "container-compass-big"),
+  });
+});
+
+test("本机启动器只允许打开工作台、罗盘、千川与 buyin 页面", () => {
+  assert.equal(
+    isAllowedBrowserSessionUrl("https://compass.jinritemai.com/screen/live/talent?live_room_id=1"),
+    true
+  );
+  assert.equal(isAllowedBrowserSessionUrl("https://qianchuan.jinritemai.com/board-next"), true);
+  assert.equal(isAllowedBrowserSessionUrl("https://buyin.jinritemai.com/dashboard/servicehall"), true);
+  assert.equal(isAllowedBrowserSessionUrl("http://159.75.92.235:27890/live-data"), true);
+  assert.equal(isAllowedBrowserSessionUrl("https://example.com/?next=compass.jinritemai.com"), false);
+  assert.equal(isAllowedBrowserSessionUrl("file:///C:/Users/nekulo/private.txt"), false);
+});
+
+test("启动参数只携带受控 profile 与白名单地址", () => {
+  const args = buildChromeLaunchArgs({
+    userDataDir: "C:\\jarvis\\browser-sessions\\container-compass-big",
+    url: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
+  });
+
+  assert.deepEqual(args, [
+    "--new-window",
+    "--user-data-dir=C:\\jarvis\\browser-sessions\\container-compass-big",
+    "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
+  ]);
+  assert.throws(
+    () =>
+      buildChromeLaunchArgs({
+        userDataDir: "C:\\jarvis\\browser-sessions\\container-compass-big",
+        url: "https://example.com/",
+      }),
+    /白名单/
+  );
+});
+
+test("本机启动器登记容器并用独立 profile 打开白名单页面", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-"));
+  const launches = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    chromePath: "C:\\Chrome\\chrome.exe",
+    spawnProcess(executable, args) {
+      launches.push({ executable, args });
+      return { unref() {} };
+    },
+  });
+
+  try {
+    const created = await launcher.createContainer({
+      id: "container-compass-small",
+      label: "罗盘小号",
+    });
+    assert.deepEqual(created, {
+      id: "container-compass-small",
+      label: "罗盘小号",
+      mode: "isolated",
+    });
+    assert.deepEqual(await launcher.listContainers(), [created]);
+
+    const result = await launcher.openContainer({
+      containerId: "container-compass-small",
+      url: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
+    });
+    assert.deepEqual(result.container, created);
+    assert.deepEqual(launches, [
+      {
+        executable: "C:\\Chrome\\chrome.exe",
+        args: [
+          "--new-window",
+          `--user-data-dir=${path.join(temporaryRoot, "profiles", "container-compass-small")}`,
+          "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
+        ],
+      },
+    ]);
+    assert.equal(JSON.stringify(result).includes("userDataDir"), false);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("本机启动器 HTTP 接口不暴露 profile 路径且拒绝未知容器", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-http-"));
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    chromePath: "C:\\Chrome\\chrome.exe",
+    spawnProcess() {
+      return { unref() {} };
+    },
+  });
+
+  try {
+    const server = await launcher.listen(0);
+    const baseUrl = `http://127.0.0.1:${server.port}`;
+    const created = await fetch(`${baseUrl}/v1/containers`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "container-buyin", label: "Buyin 工作窗" }),
+    });
+    assert.equal(created.status, 201);
+    assert.deepEqual(await created.json(), {
+      data: { id: "container-buyin", label: "Buyin 工作窗", mode: "isolated" },
+    });
+
+    const list = await fetch(`${baseUrl}/v1/containers`);
+    const listBody = await list.json();
+    assert.equal(JSON.stringify(listBody).includes("userDataDir"), false);
+
+    const missing = await fetch(`${baseUrl}/v1/containers/missing/open`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://buyin.jinritemai.com/dashboard/servicehall" }),
+    });
+    assert.equal(missing.status, 404);
+    assert.match((await missing.json()).error, /未登记/);
+    await launcher.close();
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+test("独立容器使用一次性配对页绑定新浏览器插件", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-pair-"));
+  const launches = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    chromePath: "C:\\Chrome\\chrome.exe",
+    spawnProcess(executable, args) {
+      launches.push({ executable, args });
+      return { unref() {} };
+    },
+  });
+
+  try {
+    await launcher.createContainer({ id: "container-compass-big", label: "罗盘大号" });
+    const pairing = await launcher.beginPairing({
+      containerId: "container-compass-big",
+      port: 17891,
+    });
+    assert.equal(pairing.container.id, "container-compass-big");
+    assert.match(pairing.pairingUrl, /^http:\/\/127\.0\.0\.1:17891\/pair\?containerId=container-compass-big&code=/);
+    assert.equal(launches.length, 1);
+
+    const pairingUrl = new URL(pairing.pairingUrl);
+    const verified = await launcher.verifyPairing({
+      containerId: pairingUrl.searchParams.get("containerId"),
+      code: pairingUrl.searchParams.get("code"),
+    });
+    assert.deepEqual(verified, { id: "container-compass-big", label: "罗盘大号", mode: "isolated" });
+    await assert.rejects(
+      () => launcher.verifyPairing({
+        containerId: "container-compass-big",
+        code: pairingUrl.searchParams.get("code"),
+      }),
+      /无效或已过期/
+    );
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("共享容器不保存 user-data-dir，但可以通过白名单地址打开默认 Chrome", async () => {
+  const shared = createBrowserSessionContainerConfig(
+    {
+      id: "container-default",
+      label: "默认浏览器",
+      mode: "shared",
+    },
+    { profileRoot: "C:\\jarvis\\browser-sessions" }
+  );
+  assert.deepEqual(shared, {
+    id: "container-default",
+    label: "默认浏览器",
+    mode: "shared",
+  });
+  assert.deepEqual(
+    buildChromeLaunchArgs({
+      mode: "shared",
+      url: "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
+    }),
+    [
+      "--new-window",
+      "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
+    ]
+  );
+
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-shared-"));
+  const launches = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    chromePath: "C:\\Chrome\\chrome.exe",
+    spawnProcess(executable, args) {
+      launches.push({ executable, args });
+      return { unref() {} };
+    },
+  });
+  try {
+    await launcher.registerSharedContainer(shared);
+    const opened = await launcher.openContainer({
+      containerId: "container-default",
+      url: "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
+    });
+    assert.deepEqual(opened.container, shared);
+    assert.deepEqual(launches[0].args, [
+      "--new-window",
+      "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
+    ]);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
