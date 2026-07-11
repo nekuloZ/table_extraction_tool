@@ -15,6 +15,9 @@ const {
 } = require("./src/routes/qianchuan-materials");
 const { createCaptureRouter } = require("./src/routes/capture");
 const { createCaptureLabRouter } = require("./src/routes/capture-lab");
+const {
+  createBrowserSessionContainersRouter,
+} = require("./src/routes/browser-session-containers");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
 const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
 const { createCompetitorsRouter } = require("./src/routes/competitors");
@@ -34,6 +37,9 @@ const { createCaptureService } = require("./src/services/capture-service");
 const {
   createCaptureLabService,
 } = require("./src/services/capture-lab-service");
+const {
+  createBrowserSessionContainerService,
+} = require("./src/services/browser-session-container-service");
 const {
   createScheduleService,
 } = require("./src/services/schedule-service");
@@ -151,6 +157,9 @@ async function start() {
   const captureLabService = createCaptureLabService({
     repository: database.captureLabRepository,
   });
+  const browserSessionContainerService = createBrowserSessionContainerService({
+    repository: database.browserSessionContainerRepository,
+  });
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,
     captureService,
@@ -160,6 +169,9 @@ async function start() {
   const captureLabRouter = createCaptureLabRouter({
     service: captureLabService,
     config,
+  });
+  const browserSessionContainerRouter = createBrowserSessionContainersRouter({
+    service: browserSessionContainerService,
   });
   const liveComparisonService = createLiveComparisonService({
     port: config.port,
@@ -190,6 +202,7 @@ async function start() {
     qianchuanMaterialsRouter,
     captureRouter,
     captureLabRouter,
+    browserSessionContainerRouter,
     liveComparisonRouter,
     competitorsRouter,
     collaborationEventsRouter,
