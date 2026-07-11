@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "页面采集执行器",
-  "version": "0.1.10",
-  "description": "管理网页采集执行器，支持手动采集、定时执行、素材读取和大屏截图。",
+  "version": "0.1.26",
+  "description": "管理网页采集执行器，支持手动采集、自动跟随大屏、定时执行、截图清理和业务网页快捷入口。",
   "permissions": [
     "activeTab",
     "scripting",
@@ -30,6 +30,25 @@
   "content_scripts": [
     {
       "matches": [
+        "https://compass.jinritemai.com/screen/live/talent*"
+      ],
+      "js": [
+        "live-dashboard-network-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "browser-session-pairing-bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://qianchuan.jinritemai.com/*",
         "https://compass.jinritemai.com/*",
         "https://buyin.jinritemai.com/*",
@@ -38,6 +57,8 @@
         "http://159.75.92.235/*"
       ],
       "js": [
+        "live-dashboard-submission.js",
+        "live-dashboard-bridge.js",
         "content-script.js"
       ],
       "run_at": "document_idle"

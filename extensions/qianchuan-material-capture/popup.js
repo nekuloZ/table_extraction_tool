@@ -14,6 +14,7 @@ const labProfileSelect = document.getElementById("labProfile");
 const labScheduleModeSelect = document.getElementById("labScheduleMode");
 const labRegisterButton = document.getElementById("labRegisterButton");
 const labMaterialOptionsBox = document.getElementById("labMaterialOptions");
+const labLiveDashboardNotice = document.getElementById("labLiveDashboardNotice");
 const labIncludeAigcInput = document.getElementById("labIncludeAigc");
 const statusBox = document.getElementById("status");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
@@ -21,14 +22,29 @@ const competitorDashboardButton = document.getElementById("competitorDashboardBu
 const competitorOpenButton = document.getElementById("competitorOpenButton");
 const competitorStatusBox = document.getElementById("competitorStatus");
 const competitorStatusBadge = document.getElementById("competitorStatusBadge");
+const openQianchuanButton = document.getElementById("openQianchuanButton");
+const openCompassButton = document.getElementById("openCompassButton");
+const imageRetentionDays = document.getElementById("imageRetentionDays");
+const imageCleanupStatus = document.getElementById("imageCleanupStatus");
+const saveImageCleanupButton = document.getElementById("saveImageCleanupButton");
+const runImageCleanupButton = document.getElementById("runImageCleanupButton");
+const browserSessionStatusBadge = document.getElementById("browserSessionStatusBadge");
+const browserSessionContextBox = document.getElementById("browserSessionContext");
+const browserSessionLauncherStatusBox = document.getElementById("browserSessionLauncherStatus");
+const browserSessionContainerLabelInput = document.getElementById("browserSessionContainerLabel");
+const createBrowserSessionContainerButton = document.getElementById("createBrowserSessionContainerButton");
+const browserSessionContainerList = document.getElementById("browserSessionContainerList");
+const browserSessionConnectionList = document.getElementById("browserSessionConnectionList");
+const refreshBrowserSessionButton = document.getElementById("refreshBrowserSessionButton");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
+let browserSessionContext = {};
+let browserSessionContainers = [];
 let scheduleRooms = [];
 let captureProfiles = [
   { id: "qianchuan_material", label: "千川素材页" },
   { id: "qianchuan_dashboard", label: "千川大屏" },
-  { id: "compass_live_dashboard", label: "直播大屏" },
 ];
 
 function setStatus(message, tone = "") {
@@ -36,6 +52,131 @@ function setStatus(message, tone = "") {
   statusBox.className = `status ${tone}`.trim();
 }
 
+function renderBrowserSessionStatus(data = {}) {
+  const context = data.context || {};
+  const containers = Array.isArray(data.containers) ? data.containers : [];
+  browserSessionContext = context;
+  browserSessionContainers = containers;
+  const available = Boolean(data.available);
+  const contextLabel = context.label || "默认浏览器";
+  const contextMode = context.mode === "isolated" ? "独立" : "共享";
+  browserSessionStatusBadge.className = `badge ${available ? "good" : "warn"}`;
+  browserSessionStatusBadge.textContent = available ? "本机可用" : "未启动";
+  browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}容器`;
+  browserSessionLauncherStatusBox.textContent = available
+    ? "浏览器会话代理仅保存在本机的浏览器登录态；工作台不会接收路径或 Cookie。"
+    : data.errorCode === "browser_session_agent_outdated"
+      ? "浏览器会话代理版本过旧，请重新安装当前版本。"
+      : "浏览器会话代理未启动，请安装或启动浏览器会话代理。";
+  createBrowserSessionContainerButton.disabled = !available;
+  if (!containers.length) {
+    browserSessionContainerList.innerHTML = available
+      ? '<div class="muted">尚未创建独立浏览器容器。</div>'
+      : "";
+    return;
+  }
+  browserSessionContainerList.innerHTML = containers
+    .map((container) => {
+      const current = container.id === context.containerId;
+      return [
+        '<div class="instance-item">',
+        '<div class="instance-head">',
+        `<span class="instance-title">${escapeHtml(container.label || "未命名容器")}</span>`,
+        `<span class="badge ${current ? "good" : "warn"}">${current ? "当前" : "独立"}</span>`,
+        "</div>",
+        `<div class="instance-meta"><span>${escapeHtml(container.mode === "isolated" ? "独立登录环境" : "共享浏览器")}</span></div>`,
+        "</div>",
+      ].join("");
+    })
+    .join("");
+}
+
+function renderBrowserSessionConnections(connections = []) {
+  if (!browserSessionConnectionList) return;
+  if (!connections.length) {
+    browserSessionConnectionList.innerHTML = '<div class="muted">尚未分配直播大屏连接。</div>';
+    return;
+  }
+  browserSessionConnectionList.innerHTML = connections
+    .map((connection) => {
+      const label = [
+        connection.sourceType === "qianchuan" ? "千川" : "罗盘",
+        connection.roomName,
+        connection.accountName,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const container = connection.sessionContainer || {};
+      const isOwner = container.id === browserSessionContext.containerId;
+      const canOpen = Boolean(connection.pageUrl && container.id);
+      const migrationTargets = browserSessionContainers.filter(
+        (candidate) => candidate.id && candidate.id !== container.id
+      );
+      const migrationControl = isOwner && migrationTargets.length
+        ? [
+            '<div class="field-row">',
+            '<select aria-label="迁移目标浏览器容器" data-browser-session-target-id="' + escapeHtml(connection.id || "") + '">',
+            migrationTargets
+              .map((candidate) =>
+                '<option value="' + escapeHtml(candidate.id) + '">' +
+                escapeHtml(candidate.label || candidate.id) +
+                "</option>"
+              )
+              .join(""),
+            "</select>",
+            '<button class="secondary" type="button" data-browser-session-migrate-id="' +
+              escapeHtml(connection.id || "") + '">迁移</button>',
+            "</div>",
+          ].join("")
+        : '<div class="instance-meta"><span>' +
+          escapeHtml(
+            isOwner
+              ? "没有可迁移的已登记容器"
+              : "迁移需在当前归属浏览器中执行"
+          ) +
+          "</span></div>";
+      return [
+        '<div class="instance-item">',
+        '<div class="instance-head">',
+        '<span class="instance-title">' + escapeHtml(label) + '</span>',
+        '<span class="badge ' + (canOpen ? "good" : "warn") + '">' +
+          (canOpen ? escapeHtml(container.label || "已分配") : "待连接") +
+          "</span>",
+        "</div>",
+        '<div class="instance-meta"><span>' +
+          escapeHtml(canOpen ? "打开已分配浏览器" : "先在目标页面连接当前页") +
+          "</span></div>",
+        '<button class="secondary" type="button" data-browser-session-connection-id="' +
+          escapeHtml(connection.id || "") +
+          '"' + (canOpen ? "" : " disabled") + ">打开</button>",
+        migrationControl,
+        "</div>",
+      ].join("");
+    })
+    .join("");
+}
+
+
+function renderBrowserSessionConnectionError(error) {
+  if (!browserSessionConnectionList) return;
+  browserSessionConnectionList.innerHTML = `<div class="muted">${escapeHtml(error?.message || "工作台浏览器会话连接读取失败。")}</div>`;
+}
+
+async function loadBrowserSessionStatus() {
+  const [launcherResult, connectionsResult] = await Promise.allSettled([
+    sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" }),
+    sendRuntimeMessage({ type: "BROWSER_SESSION_CONNECTIONS_GET" }),
+  ]);
+  const launcherData = launcherResult.status === "fulfilled"
+    ? launcherResult.value.data || {}
+    : { available: false, errorCode: "browser_session_agent_offline" };
+  renderBrowserSessionStatus(launcherData);
+  if (connectionsResult.status === "fulfilled") {
+    renderBrowserSessionConnections(connectionsResult.value.data || []);
+  } else {
+    renderBrowserSessionConnectionError(connectionsResult.reason);
+  }
+}
 function normalizeBaseUrl(value) {
   return String(value || DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
@@ -163,6 +304,16 @@ function profileLabel(profileId) {
 
 function isScreenshotProfile(profileId = selectedProfileId()) {
   return profileId === "qianchuan_dashboard" || profileId === "compass_live_dashboard";
+}
+
+function isAutoFollowProfile(profileId = selectedProfileId()) {
+  return isScreenshotProfile(profileId);
+}
+
+function profileDefaultUrl(profileId) {
+  if (profileId === "qianchuan_dashboard") return "https://qianchuan.jinritemai.com/board-next";
+  if (profileId === "compass_live_dashboard") return "https://compass.jinritemai.com/screen/live/talent";
+  return "https://qianchuan.jinritemai.com/uni-prom/detail";
 }
 
 function selectedProfileId() {
@@ -474,16 +625,16 @@ function canOpenPageUrl(value) {
 }
 
 async function openExecutorPage(executor) {
-  if (!canOpenPageUrl(executor?.pageUrl)) {
+  const autoFollow = isAutoFollowProfile(executor?.profileId) && executor.followMode !== "strict";
+  const targetUrl = autoFollow ? profileDefaultUrl(executor.profileId) : executor?.pageUrl;
+  if (!canOpenPageUrl(targetUrl)) {
     throw new Error("这个执行器没有可打开的网页绑定。");
   }
   const tabs = await chrome.tabs.query({});
   const existingTab = tabs.find((tab) => {
     if (!tab?.url) return false;
-    return (
-      tab.url === executor.pageUrl ||
-      sameCaptureTargetUrl(executor.profileId, tab.url, executor.pageUrl)
-    );
+    if (autoFollow) return isSupportedCaptureUrl(tab.url, executor.profileId);
+    return tab.url === executor.pageUrl || sameCaptureTargetUrl(executor.profileId, tab.url, executor.pageUrl);
   });
   if (existingTab?.id) {
     await chrome.tabs.update(existingTab.id, { active: true });
@@ -492,7 +643,7 @@ async function openExecutorPage(executor) {
     }
     return;
   }
-  await chrome.tabs.create({ url: executor.pageUrl });
+  await chrome.tabs.create({ url: targetUrl });
 }
 
 function naturalScheduleRule(scheduleMode = labScheduleMode()) {
@@ -520,6 +671,17 @@ function queueStatusLabel(queue = currentCaptureExecutorQueue) {
 function queueStatusTone(queue = currentCaptureExecutorQueue) {
   if (queue?.running) return "warn";
   return (Number(queue?.pending) || 0) > 0 ? "warn" : "good";
+}
+
+function renderImageCleanupStatus(status = {}) {
+  if (!imageCleanupStatus) return;
+  const retentionDays = Number(status.retentionDays) || 7;
+  if (imageRetentionDays) imageRetentionDays.value = String(retentionDays);
+  const lastResult = status.lastResult || {};
+  const resultText = status.lastRunAt
+    ? "上次清理 " + new Date(status.lastRunAt).toLocaleString() + "，删除 " + (Number(lastResult.removed) || 0) + " 张"
+    : "尚未执行过清理";
+  imageCleanupStatus.textContent = "已登记 " + (Number(status.registeredCount) || 0) + " 张本机截图；" + resultText + "。仅清理插件自己的截图目录。";
 }
 
 function renderCompetitorStatus(status = {}) {
@@ -589,6 +751,12 @@ function renderCaptureLabSchedule(executors = []) {
         ? `${executor.roomName} · ${executor.accountName}`
         : "缺直播间/账号";
       const nextRun = executor.enabled ? formatScheduleNextRun(executor) : "已停止";
+      const autoFollow = isAutoFollowProfile(executor.profileId) && executor.followMode !== "strict";
+      const followText = autoFollow ? "自动跟随新一轮直播" : "严格匹配当前页面";
+      const reidentifyAction = autoFollow
+        ? `<button class="mini-button" data-reidentify-instance="${escapeHtml(executor.id)}">重新识别</button>`
+        : "";
+      const updateLabel = autoFollow ? "修改绑定" : "更新绑定";
       return [
         '<div class="instance-item">',
         '<div class="instance-head">',
@@ -609,6 +777,7 @@ function renderCaptureLabSchedule(executors = []) {
         '<div class="instance-meta">',
         `<span title="${escapeHtml(bindingText)}">${escapeHtml(bindingText)}</span>`,
         `<span>${escapeHtml(executor.profileLabel || profileLabel(executor.profileId))}</span>`,
+        `<span>${escapeHtml(followText)}</span>`,
         "</div>",
         '<div class="instance-foot">',
         `<span class="badge ${pageTone}">${escapeHtml(pageLabel)}</span>`,
@@ -622,7 +791,8 @@ function renderCaptureLabSchedule(executors = []) {
         `<button class="mini-button" data-open-instance="${escapeHtml(executor.id)}" title="${escapeHtml(
           pageTitle
         )}" ${canOpenPage ? "" : "disabled"}>打开</button>`,
-        `<button class="mini-button" data-update-instance="${escapeHtml(executor.id)}">更新</button>`,
+        reidentifyAction,
+        `<button class="mini-button" data-update-instance="${escapeHtml(executor.id)}">${updateLabel}</button>`,
         `<button class="mini-button" data-run-instance="${escapeHtml(executor.id)}">采集</button>`,
         `<button class="mini-button danger" data-remove-instance="${escapeHtml(executor.id)}">移除</button>`,
         "</div>",
@@ -657,7 +827,9 @@ function renderCaptureLabScheduleError(error) {
 
 function renderProfileOptions(profiles = [], preferredProfileId = "") {
   const selected = preferredProfileId || labProfileSelect.value || "qianchuan_material";
-  captureProfiles = profiles.length ? profiles : captureProfiles;
+  captureProfiles = (profiles.length ? profiles : captureProfiles).filter(
+    (profile) => profile.id !== "compass_live_dashboard"
+  );
   labProfileSelect.innerHTML = captureProfiles
     .map(
       (profile) =>
@@ -710,11 +882,14 @@ function renderScheduleRoomOptions(rooms = []) {
 
 function renderLabControls() {
   const matching = currentMatchingLabExecutor();
+  const liveDashboardPage = detectProfileIdForUrl(currentActiveTab?.url || "") === "compass_live_dashboard";
   const materialProfileSelected = selectedProfileId() === "qianchuan_material";
   if (labMaterialOptionsBox) {
     labMaterialOptionsBox.style.display = materialProfileSelected ? "block" : "none";
   }
-  labProfileSelect.disabled = false;
+  labProfileSelect.disabled = liveDashboardPage;
+  labRegisterButton.disabled = liveDashboardPage;
+  if (labLiveDashboardNotice) labLiveDashboardNotice.hidden = !liveDashboardPage;
   if (matching) {
     syncScopeInputs(matching);
     if (labIncludeAigcInput) {
@@ -744,6 +919,7 @@ async function loadStatus() {
     pending: 0,
     active: null,
   };
+  renderImageCleanupStatus(response.imageCleanup || {});
   const matching = currentMatchingLabExecutor();
   if (matching?.profileId) {
     labProfileSelect.value = matching.profileId;
@@ -757,6 +933,7 @@ async function loadStatus() {
   }
   renderCaptureLabSchedule(currentCaptureLabExecutors);
   await loadCompetitorStatus();
+  await loadBrowserSessionStatus().catch(() => {});
 }
 
 async function initializeActiveTabProfile() {
@@ -779,6 +956,128 @@ saveSettingsButton.addEventListener("click", async () => {
     setStatus(error.message || "保存工作台地址失败", "error");
   } finally {
     saveSettingsButton.disabled = false;
+  }
+});
+
+async function openBusinessSite(site, button, label) {
+  if (!button) return;
+  button.disabled = true;
+  setStatus("正在打开" + label + "...");
+  try {
+    await sendRuntimeMessage({ type: "OPEN_BUSINESS_PAGE", payload: { site } });
+    setStatus("已打开" + label + "。", "success");
+  } catch (error) {
+    setStatus(error.message || "打开" + label + "失败", "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+refreshBrowserSessionButton?.addEventListener("click", async () => {
+  refreshBrowserSessionButton.disabled = true;
+  try {
+    await loadBrowserSessionStatus();
+    setStatus("浏览器会话状态已刷新。", "success");
+  } catch (error) {
+    setStatus(error.message || "读取浏览器会话失败", "error");
+  } finally {
+    refreshBrowserSessionButton.disabled = false;
+  }
+});
+
+browserSessionConnectionList?.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-browser-session-migrate-id]");
+  const sourceId = String(button?.dataset.browserSessionMigrateId || "").trim();
+  if (!button || !sourceId || button.disabled) return;
+  const parent = button.closest(".instance-item");
+  const target = parent?.querySelector("[data-browser-session-target-id]");
+  const targetContainerId = String(target?.value || "").trim();
+  if (!targetContainerId) return;
+  button.disabled = true;
+  try {
+    await sendRuntimeMessage({
+      type: "BROWSER_SESSION_CONNECTION_MIGRATE",
+      payload: { sourceId, targetContainerId },
+    });
+    await loadBrowserSessionStatus();
+    setStatus("连接已迁移到所选浏览器容器。", "success");
+  } catch (error) {
+    setStatus(error.message || "迁移浏览器连接失败", "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+browserSessionConnectionList?.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-browser-session-connection-id]");
+  const sourceId = String(button?.dataset.browserSessionConnectionId || "").trim();
+  if (!button || !sourceId || button.disabled) return;
+  button.disabled = true;
+  try {
+    await sendRuntimeMessage({
+      type: "BROWSER_SESSION_CONNECTION_OPEN",
+      payload: { sourceId },
+    });
+    setStatus("已打开连接所属浏览器窗口。", "success");
+  } catch (error) {
+    setStatus(error.message || "打开已分配浏览器失败", "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+createBrowserSessionContainerButton?.addEventListener("click", async () => {
+  const label = String(browserSessionContainerLabelInput.value || "").trim();
+  if (!label) {
+    setStatus("请填写独立浏览器容器名称。", "error");
+    browserSessionContainerLabelInput.focus();
+    return;
+  }
+  createBrowserSessionContainerButton.disabled = true;
+  setStatus("正在创建独立 Chrome 窗口...");
+  try {
+    await sendRuntimeMessage({
+      type: "BROWSER_SESSION_CONTAINER_CREATE",
+      payload: { label },
+    });
+    browserSessionContainerLabelInput.value = "";
+    setStatus("独立窗口已打开。请在新窗口安装插件并刷新配对页。", "success");
+    await loadBrowserSessionStatus();
+  } catch (error) {
+    setStatus(error.message || "创建独立浏览器容器失败", "error");
+  } finally {
+    createBrowserSessionContainerButton.disabled = false;
+  }
+});
+openQianchuanButton?.addEventListener("click", () => openBusinessSite("qianchuan", openQianchuanButton, "千川"));
+openCompassButton?.addEventListener("click", () => openBusinessSite("compass", openCompassButton, "抖音罗盘"));
+saveImageCleanupButton?.addEventListener("click", async () => {
+  saveImageCleanupButton.disabled = true;
+  try {
+    const response = await sendRuntimeMessage({
+      type: "CAPTURE_IMAGE_CLEANUP_SAVE",
+      payload: { retentionDays: Number(imageRetentionDays?.value) || 7 },
+    });
+    await loadStatus();
+    setStatus("截图清理规则已保存。", "success");
+  } catch (error) {
+    setStatus(error.message || "保存截图清理规则失败", "error");
+  } finally {
+    saveImageCleanupButton.disabled = false;
+  }
+});
+
+runImageCleanupButton?.addEventListener("click", async () => {
+  runImageCleanupButton.disabled = true;
+  setStatus("正在清理过期截图...");
+  try {
+    const response = await sendRuntimeMessage({ type: "CAPTURE_IMAGE_CLEANUP_RUN" });
+    await loadStatus();
+    setStatus("截图清理完成，删除 " + (Number(response.data?.removed) || 0) + " 张。", "success");
+  } catch (error) {
+    setStatus(error.message || "清理截图失败", "error");
+  } finally {
+    runImageCleanupButton.disabled = false;
   }
 });
 
@@ -805,6 +1104,7 @@ competitorOpenButton.addEventListener("click", async () => {
     setStatus("已打开 buyin；登录后可采集当前列表或详情。", "success");
     await wait(800);
     await loadCompetitorStatus();
+  await loadBrowserSessionStatus().catch(() => {});
   } catch (error) {
     setStatus(error.message || "打开 buyin 失败", "error");
   } finally {
@@ -883,10 +1183,30 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
     return;
   }
 
+  const reidentifyButton = event.target.closest("[data-reidentify-instance]");
+  if (reidentifyButton) {
+    reidentifyButton.disabled = true;
+    setStatus("正在重新识别当前大屏...");
+    try {
+      const response = await sendRuntimeMessage({
+        type: "CAPTURE_LAB_REIDENTIFY",
+        payload: { instanceId: reidentifyButton.dataset.reidentifyInstance },
+      });
+      const mode = response.data?.pageState?.matchMode || "semantic";
+      setStatus("已重新识别大屏（" + mode + "）。", "success");
+      await loadStatus();
+    } catch (error) {
+      setStatus(error.message || "重新识别大屏失败", "error");
+    } finally {
+      reidentifyButton.disabled = false;
+    }
+    return;
+  }
+
   const updateButton = event.target.closest("[data-update-instance]");
   if (updateButton) {
     updateButton.disabled = true;
-    setStatus("正在更新执行器网页和触发频率...");
+    setStatus("正在修改执行器绑定...");
     try {
       const executor = captureLabExecutorById(updateButton.dataset.updateInstance);
       if (!executor) {
@@ -914,7 +1234,7 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
           pageTitle: tab.title,
         },
       });
-      setStatus("执行器已更新：网页绑定和触发频率已同步。", "success");
+      setStatus("执行器绑定已修改，自动跟随规则仍保留。", "success");
       await loadStatus();
     } catch (error) {
       setStatus(error.message || "更新执行器失败", "error");

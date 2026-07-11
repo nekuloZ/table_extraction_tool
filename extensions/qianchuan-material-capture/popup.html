@@ -758,6 +758,19 @@
       </div>
     </header>
 
+    <div class="card quick-launch-card">
+      <div class="card-head">
+        <div>
+          <h2>业务网页</h2>
+          <p>快速打开千川和抖音罗盘；打开后可继续绑定大屏执行器。</p>
+        </div>
+      </div>
+      <div class="button-row">
+        <button id="openQianchuanButton">打开千川</button>
+        <button id="openCompassButton" class="secondary">打开抖音罗盘</button>
+      </div>
+    </div>
+
     <div class="card primary-card">
       <div class="card-head">
         <div>
@@ -783,6 +796,7 @@
       <div class="executor-summary" id="captureLabSchedule">正在读取执行器状态...</div>
       <details class="advanced-panel">
         <summary>注册或调整当前页</summary>
+        <div id="labLiveDashboardNotice" class="inline-status" hidden>直播大屏的连接和系统归属，请在直播大屏右侧抽屉的「抖音罗盘」中完成。</div>
         <div class="details-body">
           <label for="labExecutorName">名称</label>
           <input id="labExecutorName" placeholder="选择直播间、账号和页面类型后自动生成" readonly />
@@ -805,7 +819,6 @@
           <select id="labProfile">
             <option value="qianchuan_material">千川素材页</option>
             <option value="qianchuan_dashboard">千川大屏</option>
-            <option value="compass_live_dashboard">直播大屏</option>
           </select>
           <div class="material-options" id="labMaterialOptions">
             <label class="checkbox-row" for="labIncludeAigc">
@@ -822,6 +835,41 @@
         </div>
       </details>
     </div>
+
+    <details class="settings-panel">
+      <summary>浏览器会话</summary>
+      <div class="details-body">
+        <div class="state-row">
+          <span class="state-label">当前容器</span>
+          <span class="badge warn" id="browserSessionStatusBadge">检测中</span>
+        </div>
+        <div class="muted" id="browserSessionContext">正在读取本机浏览器会话...</div>
+        <div class="muted" id="browserSessionLauncherStatus"></div>
+        <div class="field-row">
+          <input id="browserSessionContainerLabel" aria-label="独立浏览器容器名称" placeholder="例如：罗盘大号" />
+          <button id="createBrowserSessionContainerButton" class="secondary">新建窗口</button>
+        </div>
+        <div class="instance-list" id="browserSessionContainerList"></div>
+        <div class="instance-list" id="browserSessionConnectionList"></div>
+        <button id="refreshBrowserSessionButton" class="ghost">刷新会话状态</button>
+      </div>
+    </details>
+    <details class="settings-panel">
+      <summary>截图存储与清理</summary>
+      <div class="details-body">
+        <label for="imageRetentionDays">本机截图保留</label>
+        <select id="imageRetentionDays">
+          <option value="3">3 天</option>
+          <option value="7" selected>7 天</option>
+          <option value="30">30 天</option>
+        </select>
+        <div class="muted" id="imageCleanupStatus">正在读取截图存储状态...</div>
+        <div class="button-row">
+          <button id="saveImageCleanupButton" class="secondary">保存规则</button>
+          <button id="runImageCleanupButton" class="danger">立即清理过期截图</button>
+        </div>
+      </div>
+    </details>
 
     <details class="settings-panel">
       <summary>工作台设置</summary>

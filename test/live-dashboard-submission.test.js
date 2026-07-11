@@ -1,0 +1,134 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const submission = require("../extensions/qianchuan-material-capture/live-dashboard-submission.js");
+
+const scope = { roomName: "水泵直播间", accountName: "大号" };
+
+test("直播大屏提交规则精确匹配跨日排班", () => {
+  const entries = [
+    {
+      id: 41,
+      scheduleDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 21 * 60,
+      endMinute: 24 * 60 + 60,
+    },
+    {
+      id: 42,
+      scheduleDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      startMinute: 21 * 60,
+      endMinute: 23 * 60,
+    },
+  ];
+
+  const now = new Date("2026-07-10T22:30:00+08:00");
+  const current = submission.currentSchedule(entries, scope, now);
+  assert.equal(current.id, 41);
+  assert.equal(current.endAt.toISOString(), "2026-07-10T17:00:00.000Z");
+
+  const due = submission.dueSchedules(entries, scope, new Date("2026-07-11T01:01:00+08:00"));
+  assert.deepEqual(due.map((entry) => entry.id), [41]);
+});
+
+
+test("当前无排班时只把下一场作为辅助信息", () => {
+  const entries = [
+    {
+      id: 51,
+      scheduleDate: "2026-07-11",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 16 * 60,
+      endMinute: 20 * 60,
+    },
+  ];
+  const now = new Date("2026-07-11T01:36:00+08:00");
+  assert.equal(submission.currentSchedule(entries, scope, now), null);
+  const next = submission.nextSchedule(entries, scope, now);
+  assert.equal(next.id, 51);
+  assert.equal(next.startAt.toISOString(), "2026-07-11T08:00:00.000Z");
+});test("直播大屏只提交刚同步的结构化快照", () => {
+  const now = new Date("2026-07-10T22:00:00+08:00");
+  assert.equal(
+    submission.isSnapshotFresh({ lastSeenAt: "2026-07-10T21:56:00+08:00" }, now),
+    true
+  );
+  assert.equal(
+    submission.isSnapshotFresh({ lastSeenAt: "2026-07-10T21:54:59+08:00" }, now),
+    false
+  );
+});
+
+test("平台结束时间可独立标记下播，不参与当前排班时间计算", () => {
+  const endedAt = submission.sessionEndedAt({
+    liveEndTime: "2026/07/11 00:00:44",
+    status: "ended",
+  });
+  assert.equal(endedAt, "2026-07-10T16:00:44.000Z");
+  assert.equal(
+    submission.hasSessionEnded({ liveEndTime: "2026/07/11 00:00:44" }),
+    true
+  );
+  assert.equal(submission.hasSessionEnded({ liveEndTime: "" }), false);
+});
+
+test("直播大屏指标映射保持原始值，在线人数使用实时在线字段", () => {
+  const metrics = submission.mapLiveDashboardMetrics({
+    liveRevenue: { value: 1680 },
+    dealPeople: { value: 12 },
+    averageOnlineUsers: { value: 86 },
+    exposureCount: { value: "not-a-number" },
+  });
+
+  assert.deepEqual(metrics.liveRevenue, { value: 1680, source: "compass_dom" });
+  assert.deepEqual(metrics.dealPeople, { value: 12, source: "compass_dom" });
+  assert.deepEqual(metrics.onlineViewers, { value: 86, source: "compass_dom" });
+  assert.equal(metrics.exposureCount, undefined);
+});
+
+test("同一排班、房间和开播时间生成稳定的提交防重键", () => {
+  const input = {
+    scheduleEntryId: 41,
+    liveRoomId: "7660867778835958571",
+    liveStartTime: "2026/7/10 19:59:00",
+  };
+  assert.equal(
+    submission.submissionKey(input),
+    submission.submissionKey({ ...input })
+  );
+  assert.notEqual(
+    submission.submissionKey(input),
+    submission.submissionKey({ ...input, scheduleEntryId: 42 })
+  );
+});
+
+test("结构化导入只携带可校验的浏览器容器上下文", () => {
+  const payload = submission.buildStructuredImportPayload({
+    metrics: { liveRevenue: { value: 1680, source: "compass_dom" } },
+    captureContext: {
+      installationId: "install-a",
+      containerId: "container-a",
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      cookie: "must-not-leak",
+      profilePath: "C:\\private-profile",
+    },
+  });
+
+  assert.deepEqual(payload, {
+    metrics: { liveRevenue: { value: 1680, source: "compass_dom" } },
+    productName: "",
+    captureContext: {
+      installationId: "install-a",
+      containerId: "container-a",
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+    },
+  });
+});

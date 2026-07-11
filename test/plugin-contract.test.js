@@ -1,0 +1,58 @@
+const fs = require('fs');
+const path = require('path');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const root = path.join(__dirname, '..');
+const extension = path.join(root, 'extensions', 'qianchuan-material-capture');
+const read = (name) => fs.readFileSync(path.join(extension, name), 'utf8');
+
+test('插件 manifest 保留后台采集和截图清理所需权限', () => {
+  const manifest = JSON.parse(read('manifest.json'));
+  assert.equal(manifest.version, '0.1.26');
+  assert.ok(manifest.permissions.includes('alarms'));
+  assert.ok(manifest.permissions.includes('downloads'));
+  assert.ok(manifest.permissions.includes('debugger'));
+  assert.ok(manifest.host_permissions.includes('https://qianchuan.jinritemai.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://compass.jinritemai.com/*'));
+});
+
+test('大屏自动跟随和素材严格匹配职责没有混淆', () => {
+  const background = read('background.js');
+  assert.match(background, /normalizeFollowMode/);
+  assert.match(background, /single-tab-fallback/);
+  assert.match(background, /scope-not-found/);
+  assert.match(background, /qianchuan_material/);
+  assert.match(background, /CAPTURE_LAB_REIDENTIFY/);
+  assert.match(read('content-script.js'), /QIANCHUAN_CAPTURE_CONTEXT_PING/);
+});
+
+test('截图清理只围绕插件登记的下载记录', () => {
+  const background = read('background.js');
+  assert.match(background, /CAPTURE_DOWNLOAD_REGISTRY_KEY/);
+  assert.match(background, /IMAGE_CLEANUP_ALARM_NAME/);
+  assert.match(background, /removeDownloadedFile/);
+  assert.match(background, /CAPTURE_IMAGE_CLEANUP_RUN/);
+  assert.match(read('popup.html'), /imageRetentionDays/);
+});
+
+test('插件提供千川和抖音罗盘快捷入口', () => {
+  const background = read('background.js');
+  const popup = read('popup.html');
+  assert.match(background, /OPEN_BUSINESS_PAGE/);
+  assert.match(background, /qianchuan\.jinritemai\.com/);
+  assert.match(background, /compass\.jinritemai\.com/);
+  assert.match(popup, /openQianchuanButton/);
+  assert.match(popup, /openCompassButton/);
+});
+
+test("插件设置提供独立浏览器容器的状态和创建入口", () => {
+  const popup = read('popup.html');
+  const script = read('popup.js');
+  assert.match(popup, /browserSessionStatusBadge/);
+  assert.match(popup, /browserSessionContainerLabel/);
+  assert.match(popup, /createBrowserSessionContainerButton/);
+  assert.match(popup, /browserSessionContainerList/);
+  assert.match(script, /BROWSER_SESSION_LAUNCHER_STATUS/);
+  assert.match(script, /BROWSER_SESSION_CONTAINER_CREATE/);
+});

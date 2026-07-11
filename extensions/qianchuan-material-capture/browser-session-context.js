@@ -1,0 +1,128 @@
+(function initBrowserSessionContext(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.BrowserSessionContext = api;
+})(typeof globalThis === "object" ? globalThis : self, function createBrowserSessionContextApi() {
+  const DEFAULT_CONTAINER_LABEL = "默认浏览器";
+  const SUPPORTED_SOURCE_TYPES = new Set(["compass", "qianchuan", "buyin"]);
+
+  function normalizeText(value) {
+    return String(value || "").trim();
+  }
+
+  function normalizeMode(value) {
+    return normalizeText(value) === "isolated" ? "isolated" : "shared";
+  }
+
+  function createBrowserSessionCredential() {
+    const bytes = new Uint8Array(24);
+    if (!globalThis.crypto?.getRandomValues) {
+      throw new Error("当前浏览器不支持安全设备凭据生成");
+    }
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  function normalizeBrowserSessionContext(input = {}) {
+    const installationId = normalizeText(input.installationId);
+    const containerId = normalizeText(input.containerId);
+    if (!installationId || !containerId) return null;
+    const deviceCredential = normalizeText(input.deviceCredential);
+    return {
+      installationId,
+      containerId,
+      label: normalizeText(input.label) || DEFAULT_CONTAINER_LABEL,
+      mode: normalizeMode(input.mode),
+      ...(deviceCredential ? { deviceCredential } : {}),
+    };
+  }
+
+  function createBrowserSessionContext(input = {}, { idFactory, credentialFactory } = {}) {
+    const existing = normalizeBrowserSessionContext(input);
+    if (existing) {
+      if (existing.deviceCredential || typeof credentialFactory !== "function") return existing;
+      return { ...existing, deviceCredential: normalizeText(credentialFactory()) };
+    }
+    if (typeof idFactory !== "function") {
+      throw new Error("浏览器容器缺少本机 ID 生成器");
+    }
+    const installationId = normalizeText(input.installationId) || normalizeText(idFactory());
+    const containerId = normalizeText(input.containerId) || normalizeText(idFactory());
+    if (!installationId || !containerId) {
+      throw new Error("无法生成浏览器容器本机身份");
+    }
+    const deviceCredential = typeof credentialFactory === "function"
+      ? normalizeText(credentialFactory())
+      : "";
+    if (typeof credentialFactory === "function" && !deviceCredential) {
+      throw new Error("无法生成浏览器会话设备凭据");
+    }
+    return {
+      installationId,
+      containerId,
+      label: normalizeText(input.label) || DEFAULT_CONTAINER_LABEL,
+      mode: normalizeMode(input.mode),
+      ...(deviceCredential ? { deviceCredential } : {}),
+    };
+  }
+
+  function assignBrowserSessionContainer(context = {}, container = {}) {
+    const current = normalizeBrowserSessionContext(context);
+    if (!current) throw new Error("浏览器容器上下文无效");
+    const containerId = normalizeText(container.id || container.containerId);
+    const label = normalizeText(container.label);
+    const mode = normalizeMode(container.mode);
+    if (!containerId || !label) {
+      throw new Error("浏览器容器配对信息不完整");
+    }
+    return {
+      installationId: current.installationId,
+      containerId,
+      label,
+      mode,
+      ...(current.deviceCredential ? { deviceCredential: current.deviceCredential } : {}),
+    };
+  }
+
+  function attachCurrentContainer(source = {}, context = {}) {
+    const current = normalizeBrowserSessionContext(context);
+    if (!current) throw new Error("浏览器容器上下文无效");
+    return {
+      ...source,
+      sessionContainerId: current.containerId,
+    };
+  }
+
+  function buildCaptureContext(source = {}, context = {}) {
+    const current = normalizeBrowserSessionContext(context);
+    if (!current) throw new Error("浏览器容器上下文无效");
+    const sourceType = normalizeText(source.sourceType);
+    const roomName = normalizeText(source.roomName);
+    const accountName = normalizeText(source.accountName);
+    if (!SUPPORTED_SOURCE_TYPES.has(sourceType)) {
+      throw new Error("不支持的数据来源");
+    }
+    if (!roomName || !accountName) {
+      throw new Error("连接必须包含直播间和账号");
+    }
+    return {
+      installationId: current.installationId,
+      containerId: current.containerId,
+      sourceType,
+      roomName,
+      accountName,
+      ...(current.deviceCredential ? { deviceCredential: current.deviceCredential } : {}),
+    };
+  }
+
+  return {
+    DEFAULT_CONTAINER_LABEL,
+    SUPPORTED_SOURCE_TYPES,
+    assignBrowserSessionContainer,
+    attachCurrentContainer,
+    buildCaptureContext,
+    createBrowserSessionContext,
+    createBrowserSessionCredential,
+    normalizeBrowserSessionContext,
+  };
+});

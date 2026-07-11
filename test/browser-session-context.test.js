@@ -1,0 +1,123 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const sessionContext = require("../extensions/qianchuan-material-capture/browser-session-context.js");
+
+test("浏览器容器上下文仅保存本机实例和非敏感容器信息", () => {
+  const context = sessionContext.createBrowserSessionContext(
+    {
+      installationId: "install-default",
+      containerId: "container-default",
+      label: "运营浏览器",
+      mode: "isolated",
+      cookie: "must-not-leak",
+      profilePath: "C:\\private-profile",
+    },
+    { idFactory: () => "unused" }
+  );
+
+  assert.deepEqual(context, {
+    installationId: "install-default",
+    containerId: "container-default",
+    label: "运营浏览器",
+    mode: "isolated",
+  });
+});
+
+test("缺失本机身份时生成稳定的默认共享容器", () => {
+  const generated = ["install-generated", "container-generated"];
+  const context = sessionContext.createBrowserSessionContext({}, {
+    idFactory: () => generated.shift(),
+  });
+
+  assert.deepEqual(context, {
+    installationId: "install-generated",
+    containerId: "container-generated",
+    label: "默认浏览器",
+    mode: "shared",
+  });
+});
+
+test("连接始终跟随当前容器，提交上下文只包含可校验业务范围", () => {
+  const context = {
+    installationId: "install-a",
+    containerId: "container-a",
+    label: "默认浏览器",
+    mode: "shared",
+  };
+  const source = sessionContext.attachCurrentContainer(
+    {
+      id: "source-water-pump-large",
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      sessionContainerId: "container-other",
+      cookie: "must-not-leak",
+    },
+    context
+  );
+
+  assert.equal(source.sessionContainerId, "container-a");
+  const captureContext = sessionContext.buildCaptureContext(source, context);
+  assert.deepEqual(captureContext, {
+    installationId: "install-a",
+    containerId: "container-a",
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  });
+  assert.equal("cookie" in captureContext, false);
+});
+
+test("提交上下文拒绝不完整或未支持的数据连接", () => {
+  const context = {
+    installationId: "install-a",
+    containerId: "container-a",
+  };
+  assert.throws(
+    () => sessionContext.buildCaptureContext({ sourceType: "compass", roomName: "水泵直播间" }, context),
+    /直播间和账号/
+  );
+  assert.throws(
+    () => sessionContext.buildCaptureContext({ sourceType: "unknown", roomName: "水泵直播间", accountName: "大号" }, context),
+    /不支持/
+  );
+});
+
+test("新浏览器插件配对时保留安装实例并只切换公开容器身份", () => {
+  const paired = sessionContext.assignBrowserSessionContainer(
+    {
+      installationId: "install-isolated",
+      containerId: "container-default",
+      label: "默认浏览器",
+      mode: "shared",
+    },
+    {
+      id: "container-compass-big",
+      label: "罗盘大号",
+      mode: "isolated",
+      userDataDir: "C:\\must-not-leak",
+    }
+  );
+
+  assert.deepEqual(paired, {
+    installationId: "install-isolated",
+    containerId: "container-compass-big",
+    label: "罗盘大号",
+    mode: "isolated",
+  });
+});
+test("浏览器上下文为安装实例保存本机设备凭据，提交时才携带该凭据", () => {
+  const context = sessionContext.createBrowserSessionContext(
+    { installationId: "install-a", containerId: "container-a" },
+    { idFactory: () => "unused", credentialFactory: () => "local-device-secret" }
+  );
+  const captureContext = sessionContext.buildCaptureContext(
+    { sourceType: "compass", roomName: "水泵直播间", accountName: "大号" },
+    context
+  );
+
+  assert.equal(context.deviceCredential, "local-device-secret");
+  assert.equal(captureContext.deviceCredential, "local-device-secret");
+  assert.equal("cookie" in context, false);
+});
