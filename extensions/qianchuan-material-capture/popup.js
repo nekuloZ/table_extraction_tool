@@ -30,6 +30,8 @@ const saveImageCleanupButton = document.getElementById("saveImageCleanupButton")
 const runImageCleanupButton = document.getElementById("runImageCleanupButton");
 const browserSessionStatusBadge = document.getElementById("browserSessionStatusBadge");
 const browserSessionContextBox = document.getElementById("browserSessionContext");
+const browserSessionDeviceStatusBadge = document.getElementById("browserSessionDeviceStatusBadge");
+const browserSessionDeviceStatusBox = document.getElementById("browserSessionDeviceStatus");
 const browserSessionLauncherStatusBox = document.getElementById("browserSessionLauncherStatus");
 const browserSessionContainerLabelInput = document.getElementById("browserSessionContainerLabel");
 const createBrowserSessionContainerButton = document.getElementById("createBrowserSessionContainerButton");
@@ -89,6 +91,37 @@ function renderBrowserSessionStatus(data = {}) {
       ].join("");
     })
     .join("");
+}
+
+function renderBrowserSessionDeviceStatus(data = {}) {
+  const device = data.device || {};
+  const error = data.error || null;
+  const status = device.status || "pending";
+  const statusLabels = {
+    pending: "待授权",
+    authorized: "已授权",
+    revoked: "已撤销",
+  };
+  const statusTone = {
+    pending: "warn",
+    authorized: "good",
+    revoked: "danger",
+  };
+  browserSessionDeviceStatusBadge.className = `badge ${statusTone[status] || "warn"}`;
+  browserSessionDeviceStatusBadge.textContent = statusLabels[status] || "待授权";
+  if (error?.message) {
+    browserSessionDeviceStatusBox.textContent = error.message;
+    browserSessionDeviceStatusBox.className = "status error";
+  } else if (status === "authorized") {
+    browserSessionDeviceStatusBox.textContent = "当前设备已授权，可以正常提交数据。";
+    browserSessionDeviceStatusBox.className = "muted";
+  } else if (status === "revoked") {
+    browserSessionDeviceStatusBox.textContent = "当前设备已被撤销，无法继续提交数据。请联系运营。";
+    browserSessionDeviceStatusBox.className = "status error";
+  } else {
+    browserSessionDeviceStatusBox.textContent = "当前设备等待运营授权，授权后才能提交数据。";
+    browserSessionDeviceStatusBox.className = "status error";
+  }
 }
 
 function renderBrowserSessionConnections(connections = []) {
@@ -163,14 +196,20 @@ function renderBrowserSessionConnectionError(error) {
 }
 
 async function loadBrowserSessionStatus() {
-  const [launcherResult, connectionsResult] = await Promise.allSettled([
+  const [launcherResult, connectionsResult, deviceResult] = await Promise.allSettled([
     sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" }),
     sendRuntimeMessage({ type: "BROWSER_SESSION_CONNECTIONS_GET" }),
+    sendRuntimeMessage({ type: "BROWSER_SESSION_DEVICE_STATUS" }),
   ]);
   const launcherData = launcherResult.status === "fulfilled"
     ? launcherResult.value.data || {}
     : { available: false, errorCode: "browser_session_agent_offline" };
   renderBrowserSessionStatus(launcherData);
+  if (deviceResult.status === "fulfilled") {
+    renderBrowserSessionDeviceStatus(deviceResult.value.data || {});
+  } else {
+    renderBrowserSessionDeviceStatus({ error: { message: "设备状态读取失败" } });
+  }
   if (connectionsResult.status === "fulfilled") {
     renderBrowserSessionConnections(connectionsResult.value.data || []);
   } else {

@@ -182,3 +182,22 @@ test("P2.2 插件用本机设备凭据登记、续租并提交结构化数据", 
   assert.match(background, /\/api\/browser-sessions\/connections\/lease/);
   assert.match(background, /label: "浏览器会话代理"/);
 });
+
+test("P2.3 插件弹窗显示设备授权与租约冲突等可操作状态", () => {
+  const background = read("background.js");
+  const popupHtml = read("popup.html");
+  const popup = read("popup.js");
+  assert.match(background, /BROWSER_SESSION_DEVICE_STATUS_KEY/);
+  assert.match(background, /saveBrowserSessionDeviceStatus/);
+  assert.match(background, /getBrowserSessionDeviceStatus/);
+  assert.match(background, /classifyBrowserSessionError/);
+  assert.match(background, /browserSessionErrorMessage/);
+  assert.match(background, /等待运营授权/);
+  assert.match(background, /已被撤销/);
+  assert.match(background, /没有有效采集租约/);
+  assert.match(background, /正由另一台已授权设备采集/);
+  assert.match(popupHtml, /browserSessionDeviceStatusBadge/);
+  assert.match(popupHtml, /browserSessionDeviceStatus/);
+  assert.match(popup, /renderBrowserSessionDeviceStatus/);
+  assert.match(popup, /BROWSER_SESSION_DEVICE_STATUS/);
+});

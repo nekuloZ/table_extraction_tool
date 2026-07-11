@@ -29,6 +29,7 @@ const DEFAULT_IMAGE_CLEANUP_TIME = "03:30";
 const IMAGE_RETENTION_OPTIONS = new Set([3, 7, 30]);
 const LIVE_DASHBOARD_BRIDGE_STATE_KEY = "liveDashboardBridgeStates";
 const BROWSER_SESSION_CONTEXT_KEY = "browserSessionContext";
+const BROWSER_SESSION_DEVICE_STATUS_KEY = "browserSessionDeviceStatus";
 const LIVE_DASHBOARD_SUBMISSIONS_KEY = "liveDashboardSubmissions";
 const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
@@ -284,7 +285,7 @@ async function getBrowserSessionContext() {
 
 async function registerBrowserSessionInstallation() {
   const context = await getBrowserSessionContext();
-  await requestBrowserSessionJson("/api/browser-sessions/register", {
+  const result = await requestBrowserSessionJson("/api/browser-sessions/register", {
     method: "POST",
     body: {
       container: {
@@ -307,7 +308,27 @@ async function registerBrowserSessionInstallation() {
         : {}),
     },
   });
+  await saveBrowserSessionDeviceStatus({
+    status: "registered",
+    device: result?.device || null,
+    error: null,
+    updatedAt: new Date().toISOString(),
+  });
   return context;
+}
+
+async function saveBrowserSessionDeviceStatus(status = {}) {
+  await chrome.storage.local.set({
+    [BROWSER_SESSION_DEVICE_STATUS_KEY]: {
+      ...status,
+      updatedAt: new Date().toISOString(),
+    },
+  });
+}
+
+async function getBrowserSessionDeviceStatus() {
+  const result = await chrome.storage.local.get([BROWSER_SESSION_DEVICE_STATUS_KEY]);
+  return result[BROWSER_SESSION_DEVICE_STATUS_KEY] || { status: "unknown" };
 }
 
 function getBrowserSessionLauncherClient() {
@@ -385,15 +406,34 @@ async function claimLiveDashboardConnection(source = {}) {
   const context = await registerBrowserSessionInstallation();
   const boundSource = BrowserSessionContext.attachCurrentContainer(source, context);
   const captureContext = BrowserSessionContext.buildCaptureContext(boundSource, context);
-  const connection = await requestBrowserSessionJson("/api/browser-sessions/connections", {
-    method: "POST",
-    body: captureContext,
-  });
-  const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
-    method: "POST",
-    body: captureContext,
-  });
-  return { source: boundSource, captureContext, connection, lease };
+  try {
+    const connection = await requestBrowserSessionJson("/api/browser-sessions/connections", {
+      method: "POST",
+      body: captureContext,
+    });
+    const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
+      method: "POST",
+      body: captureContext,
+    });
+    await saveBrowserSessionDeviceStatus({
+      status: "claimed",
+      device: (await getBrowserSessionDeviceStatus()).device,
+      error: null,
+    });
+    return { source: boundSource, captureContext, connection, lease };
+  } catch (error) {
+    const deviceStatus = await getBrowserSessionDeviceStatus();
+    await saveBrowserSessionDeviceStatus({
+      status: "error",
+      device: deviceStatus.device,
+      error: {
+        code: classifyBrowserSessionError(error),
+        message: browserSessionErrorMessage(error),
+        rawMessage: String(error?.message || error || ""),
+      },
+    });
+    throw error;
+  }
 }
 async function openLiveDashboardConnection(input = {}) {
   const sourceId = String(input.sourceId || "").trim();
@@ -1884,6 +1924,32 @@ function browserSessionWorkbenchError(error) {
   return error;
 }
 
+function classifyBrowserSessionError(error) {
+  const message = String(error?.message || error || "");
+  if (/等待运营授权/.test(message)) return "device_pending";
+  if (/已被撤销/.test(message)) return "device_revoked";
+  if (/没有有效采集租约/.test(message)) return "lease_missing";
+  if (/正由另一台已授权设备采集/.test(message)) return "lease_conflict";
+  if (/该数据连接已归属另一个浏览器容器|当前浏览器容器不属于此数据连接|当前浏览器容器不属于此连接/.test(message)) {
+    return "container_mismatch";
+  }
+  if (/工作台尚未部署浏览器会话代理接口/.test(message)) return "workbench_api_unavailable";
+  return "unknown";
+}
+
+function browserSessionErrorMessage(error) {
+  const code = classifyBrowserSessionError(error);
+  const messages = {
+    device_pending: "当前设备等待运营授权，请联系运营在「设备授权」页面授权。",
+    device_revoked: "当前设备已被运营撤销，无法继续提交数据。",
+    lease_missing: "当前设备没有有效采集租约，请在目标页面点击「连接当前页」后重试。",
+    lease_conflict: "该连接正被另一台已授权设备采集，请等待对方租约过期或联系运营迁移连接。",
+    container_mismatch: "当前浏览器容器不属于此连接，请打开已分配浏览器。",
+    workbench_api_unavailable: "工作台尚未部署浏览器会话代理接口，请更新工作台后重试。",
+  };
+  return messages[code] || String(error?.message || error || "浏览器会话请求失败");
+}
+
 async function requestBrowserSessionJson(path, options) {
   try {
     return await requestJson(path, options);
@@ -2189,11 +2255,11 @@ async function liveDashboardSourceForExecutor(executor = {}) {
 }
 
 function liveDashboardSubmissionErrorMessage(error) {
-  const message = String(error?.message || error || "直播大屏提交失败");
-  if (/该数据连接已归属另一个浏览器容器|当前浏览器容器不属于此数据连接/.test(message)) {
-    return "当前浏览器容器不属于此连接，请打开已分配浏览器。";
+  const code = classifyBrowserSessionError(error);
+  if (code !== "unknown") {
+    return browserSessionErrorMessage(error);
   }
-  return message;
+  return String(error?.message || error || "直播大屏提交失败");
 }
 function dashboardSubmissionKey(schedule = {}, state = {}) {
   const snapshot = state.snapshot || {};
@@ -3943,6 +4009,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.type === "BROWSER_SESSION_LAUNCHER_STATUS") {
       sendResponse({ ok: true, data: await getBrowserSessionLauncherStatus() });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_DEVICE_STATUS") {
+      sendResponse({ ok: true, data: await getBrowserSessionDeviceStatus() });
       return;
     }
 
