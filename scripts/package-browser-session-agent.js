@@ -10,7 +10,7 @@ function browserSessionAgentInstallerScript() {
   return [
     "@echo off",
     "setlocal",
-    "\"%~dp0node.exe\" \"%~dp0browser-session-agent.js\" --install --package-root \"%~dp0\"",
+    "\"%~dp0node.exe\" \"%~dp0browser-session-agent.js\" --install --package-root \"%~dp0.\"",
     "if errorlevel 1 pause",
     "",
   ].join("\r\n");
