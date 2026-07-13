@@ -19,12 +19,19 @@ function cn(...inputs) {
   return twMerge(clsx(inputs));
 }
 
+const hiddenInDemo = new Set(["/competitors", "/browser-sessions"]);
+const isDemo = !!import.meta.env.VITE_DEMO_MODE;
+
+function filterNavItem(item) {
+  return !(isDemo && hiddenInDemo.has(item.to));
+}
+
 const navSections = [
   {
     items: [
       { to: "/schedule", label: "直播排班", icon: CalendarDays },
       { to: "/streamers", label: "主播管理", icon: Users },
-    ],
+    ].filter(filterNavItem),
   },
   {
     label: "数据中心",
@@ -34,10 +41,10 @@ const navSections = [
       { to: "/qianchuan-materials", label: "素材数据", icon: Film },
       { to: "/competitors", label: "同行对比", icon: Telescope },
       { to: "/browser-sessions", label: "设备授权", icon: Monitor },
-    ],
+    ].filter(filterNavItem),
   },
   {
-    items: [{ to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight }],
+    items: [{ to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight }].filter(filterNavItem),
   },
 ];
 

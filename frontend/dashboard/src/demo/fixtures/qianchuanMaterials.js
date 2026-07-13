@@ -44,12 +44,13 @@ export function buildMaterialsAnalysis() {
     const accounts = ["大号", "小号"];
     accounts.forEach((account) => {
       assets.push(buildAsset(id++, "live_room", room.name, account));
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 6; i++) {
         assets.push(buildAsset(id++, "video", room.name, account));
       }
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 4; i++) {
         assets.push(buildAsset(id++, "aigc", room.name, account));
       }
+
     });
   });
 

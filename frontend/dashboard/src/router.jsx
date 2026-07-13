@@ -1,4 +1,8 @@
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import {
+  createBrowserRouter,
+  createHashRouter,
+  Navigate,
+} from "react-router-dom";
 import { ScheduleView } from "./views/ScheduleView";
 import { LiveDataView } from "./views/LiveDataView";
 import { QianchuanDataView } from "./views/QianchuanDataView";
@@ -12,7 +16,9 @@ import { ComparisonView } from "./views/ComparisonView";
 import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
 
-export const router = createBrowserRouter([
+const createRouter = import.meta.env.VITE_DEMO_MODE ? createHashRouter : createBrowserRouter;
+
+export const router = createRouter([
   {
     path: "/",
     element: <Navigate to="/live-data" replace />,

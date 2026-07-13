@@ -1,8 +1,10 @@
-import { ROOMS, OPERATORS, getActiveStreamers } from "./common";
+import { ROOMS, OPERATORS, ACCOUNTS, getActiveStreamers } from "./common";
 
-function pickHost(roomName) {
+function pickHost(roomName, exclude = []) {
   const hosts = getActiveStreamers().filter(
-    (s) => !s.roomNames.length || s.roomNames.includes(roomName)
+    (s) =>
+      !exclude.includes(s.name) &&
+      (!s.roomNames.length || s.roomNames.includes(roomName))
   );
   return hosts.length ? hosts[Math.floor(Math.random() * hosts.length)].name : "林小夕";
 }
@@ -11,7 +13,12 @@ function pickOperator() {
   return OPERATORS[Math.floor(Math.random() * OPERATORS.length)];
 }
 
-function shiftForDay(date, roomName, startHour, durationHours, idSeed) {
+function pickAccount(roomName) {
+  const accounts = ACCOUNTS[roomName] || ["大号"];
+  return accounts[Math.floor(Math.random() * accounts.length)];
+}
+
+function shiftForDay(date, roomName, startHour, durationHours, idSeed, options = {}) {
   const startMinute = startHour * 60;
   const endMinute = startMinute + durationHours * 60;
   return {
@@ -20,8 +27,8 @@ function shiftForDay(date, roomName, startHour, durationHours, idSeed) {
     roomName,
     startMinute,
     endMinute,
-    hostNames: [pickHost(roomName)],
-    accountName: "大号",
+    hostNames: [options.hostName || pickHost(roomName)],
+    accountName: options.accountName || pickAccount(roomName),
     operatorName: pickOperator(),
     operatorHandoffEnabled: false,
     operatorHandoffMinute: null,
@@ -41,14 +48,20 @@ export function buildWeekEntries(weekStart) {
     const dateStr = date.toISOString().slice(0, 10);
 
     rooms.forEach((room) => {
-      // 每个直播间每天 1-2 场
-      const count = 1 + Math.floor(Math.random() * 2);
-      let startHour = 8 + Math.floor(Math.random() * 4);
+      // 每个直播间每天 3-5 场，覆盖早中晚
+      const count = 3 + Math.floor(Math.random() * 3);
+      let startHour = 6 + Math.floor(Math.random() * 3);
       for (let i = 0; i < count; i++) {
         const duration = 2 + Math.floor(Math.random() * 3);
-        entries.push(shiftForDay(dateStr, room, startHour, duration, id++));
-        startHour += duration + 1;
-        if (startHour > 21) break;
+        const usedHosts = entries
+          .filter((e) => e.scheduleDate === dateStr && e.roomName === room)
+          .flatMap((e) => e.hostNames);
+        entries.push(shiftForDay(dateStr, room, startHour, duration, id++, {
+          hostName: pickHost(room, usedHosts),
+          accountName: pickAccount(room),
+        }));
+        startHour += duration + Math.max(0, Math.floor(Math.random() * 2));
+        if (startHour >= 23) break;
       }
     });
   }
