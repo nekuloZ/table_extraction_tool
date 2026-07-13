@@ -326,3 +326,18 @@ test("前端通过数据单 API 完成列表、上传与确认", () => {
   assert.match(hook, /\/not-started/);
   assert.match(hook, /\/context/);
 });
+
+test("SSE 静默刷新不应显示数据单生成中", () => {
+  const hookPaths = [
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "live-data", "hooks", "useSheets.js"),
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "qianchuan-data", "hooks", "useSheets.js"),
+  ];
+
+  for (const hookPath of hookPaths) {
+    const source = fs.readFileSync(hookPath, "utf8");
+    assert.match(
+      source,
+      /if \(!silent\) \{\s*setLoading\(true\);\s*setError\(null\);\s*\}/
+    );
+  }
+});

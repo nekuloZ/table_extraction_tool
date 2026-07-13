@@ -38,8 +38,10 @@ export function useSheets(selectedDate) {
 
   const loadDay = useCallback(
     async ({ preserveSelection = true, silent = false } = {}) => {
-      setLoading(true);
-      setError(null);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const result = await api.get(
           `/api/live-data-sheets?date=${encodeURIComponent(selectedDate)}`
