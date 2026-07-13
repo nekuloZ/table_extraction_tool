@@ -66,3 +66,140 @@ test("R2 中只保存 AES-GCM 密文，读取时恢复原图", async () => {
   assert.equal(calls[0].metadata["Content-Type"], "application/octet-stream");
   assert.equal(decryptBuffer(storedBuffer, encryptionKey).toString(), "image");
 });
+
+test("R2 上传遇到瞬时网络中断时重试并复用同一个对象键", async () => {
+  const delays = [];
+  let attempts = 0;
+  const client = {
+    async putObject() {
+      attempts += 1;
+      if (attempts < 3) {
+        const error = new Error("socket hang up");
+        error.code = "ECONNRESET";
+        throw error;
+      }
+    },
+  };
+  const storage = createR2Storage(
+    {
+      bucket: "private-bucket",
+      prefix: "table-extraction",
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+    },
+    {
+      client,
+      randomId: () => "stable-id",
+      randomBytes: () => Buffer.alloc(12, 3),
+      sleep: async (delay) => delays.push(delay),
+    }
+  );
+
+  const objectKey = await storage.uploadBuffer({
+    buffer: Buffer.from("image"),
+    filename: "dashboard.png",
+    contentType: "image/png",
+  });
+
+  assert.equal(attempts, 3);
+  assert.deepEqual(delays, [300, 600]);
+  assert.match(objectKey, /stable-id-dashboard.png$/);
+});
+
+test("R2 下载流中断时重新下载并恢复原图", async () => {
+  const encryptionKey = Buffer.alloc(32, 7);
+  let encrypted;
+  const uploadClient = {
+    async putObject(bucket, objectKey, buffer) {
+      encrypted = buffer;
+    },
+  };
+  const uploadStorage = createR2Storage(
+    {
+      bucket: "private-bucket",
+      prefix: "table-extraction",
+      encryptionKey: encryptionKey.toString("base64"),
+    },
+    {
+      client: uploadClient,
+      randomId: () => "download-id",
+      randomBytes: () => Buffer.alloc(12, 3),
+    }
+  );
+  const objectKey = await uploadStorage.uploadBuffer({
+    buffer: Buffer.from("image"),
+    filename: "dashboard.png",
+    contentType: "image/png",
+  });
+  let attempts = 0;
+  const downloadStorage = createR2Storage(
+    {
+      bucket: "private-bucket",
+      prefix: "table-extraction",
+      encryptionKey: encryptionKey.toString("base64"),
+    },
+    {
+      client: {
+        async getObject() {
+          attempts += 1;
+          if (attempts === 1) {
+            return Readable.from(
+              (async function* interruptedStream() {
+                yield encrypted.subarray(0, 8);
+                const error = new Error("read ECONNRESET");
+                error.code = "ECONNRESET";
+                throw error;
+              })()
+            );
+          }
+          return Readable.from([encrypted]);
+        },
+      },
+      sleep: async () => {},
+    }
+  );
+
+  const restored = await downloadStorage.downloadBuffer(objectKey);
+
+  assert.equal(attempts, 2);
+  assert.equal(restored.toString(), "image");
+});
+
+test("R2 网络重试耗尽后返回可展示的 502 错误", async () => {
+  let attempts = 0;
+  const storage = createR2Storage(
+    {
+      bucket: "private-bucket",
+      prefix: "table-extraction",
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+    },
+    {
+      client: {
+        async putObject() {
+          attempts += 1;
+          const error = new Error("socket hang up");
+          error.code = "ECONNRESET";
+          throw error;
+        },
+      },
+      randomId: () => "failed-id",
+      randomBytes: () => Buffer.alloc(12, 3),
+      sleep: async () => {},
+    }
+  );
+
+  await assert.rejects(
+    storage.uploadBuffer({
+      buffer: Buffer.from("image"),
+      filename: "dashboard.png",
+      contentType: "image/png",
+    }),
+    (error) => {
+      assert.equal(error.status, 502);
+      assert.equal(error.expose, true);
+      assert.equal(error.message, "图片存储服务连接失败，请稍后重试");
+      assert.equal(error.cause.code, "ECONNRESET");
+      return true;
+    }
+  );
+  assert.equal(attempts, 3);
+});

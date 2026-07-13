@@ -106,6 +106,52 @@ async function streamToBuffer(stream) {
   }
   return Buffer.concat(chunks);
 }
+const RETRYABLE_STORAGE_CODES = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ESOCKETTIMEDOUT",
+  "EAI_AGAIN",
+  "EPIPE",
+]);
+
+function isRetryableStorageError(error) {
+  const code = String(error?.code || error?.cause?.code || "");
+  const message = String(error?.message || "").toLowerCase();
+  return (
+    RETRYABLE_STORAGE_CODES.has(code) ||
+    message.includes("socket hang up") ||
+    message.includes("timeout") ||
+    message.includes("disconnected before secure tls connection")
+  );
+}
+
+function publicStorageError(error) {
+  const wrapped = new Error("图片存储服务连接失败，请稍后重试");
+  wrapped.status = 502;
+  wrapped.expose = true;
+  wrapped.cause = error;
+  return wrapped;
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withStorageRetry(
+  operation,
+  { sleep = wait, maxAttempts = 3, retryDelayMs = 300 } = {}
+) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isRetryableStorageError(error)) throw error;
+      if (attempt === maxAttempts) throw publicStorageError(error);
+      await sleep(retryDelayMs * 2 ** (attempt - 1));
+    }
+  }
+}
+
 
 function createR2Storage(config, dependencies = {}) {
   const client = dependencies.client || createMinioClient(config);
@@ -114,6 +160,7 @@ function createR2Storage(config, dependencies = {}) {
     dependencies.randomId ||
     (() => crypto.randomUUID().replaceAll("-", ""));
   const randomBytes = dependencies.randomBytes || crypto.randomBytes;
+  const sleep = dependencies.sleep || wait;
 
   return {
     async assertBucket() {
@@ -135,24 +182,34 @@ function createR2Storage(config, dependencies = {}) {
         encryptionKey,
         randomBytes
       );
-      await client.putObject(
-        config.bucket,
-        objectKey,
-        encrypted,
-        encrypted.length,
-        {
-          "Content-Type": "application/octet-stream",
-          "X-Amz-Meta-Original-Content-Type": contentType,
-        }
+      await withStorageRetry(
+        async () => {
+          await client.putObject(
+            config.bucket,
+            objectKey,
+            encrypted,
+            encrypted.length,
+            {
+              "Content-Type": "application/octet-stream",
+              "X-Amz-Meta-Original-Content-Type": contentType,
+            }
+          );
+        },
+        { sleep }
       );
       return objectKey;
     },
 
     async downloadBuffer(objectKey) {
-      const stream = await client.getObject(config.bucket, objectKey);
-      return decryptBuffer(
-        await streamToBuffer(stream),
-        encryptionKey
+      return withStorageRetry(
+        async () => {
+          const stream = await client.getObject(config.bucket, objectKey);
+          return decryptBuffer(
+            await streamToBuffer(stream),
+            encryptionKey
+          );
+        },
+        { sleep }
       );
     },
   };
