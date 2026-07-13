@@ -9,10 +9,12 @@ const read = (name) => fs.readFileSync(path.join(extension, name), 'utf8');
 
 test('插件 manifest 保留后台采集和截图清理所需权限', () => {
   const manifest = JSON.parse(read('manifest.json'));
-  assert.equal(manifest.version, '0.1.27');
+  assert.equal(manifest.version, '0.1.30');
   assert.ok(manifest.permissions.includes('alarms'));
   assert.ok(manifest.permissions.includes('downloads'));
   assert.ok(manifest.permissions.includes('debugger'));
+  assert.ok(manifest.permissions.includes('nativeMessaging'));
+  assert.equal(manifest.host_permissions.includes('http://127.0.0.1/*'), false);
   assert.ok(manifest.host_permissions.includes('https://qianchuan.jinritemai.com/*'));
   assert.ok(manifest.host_permissions.includes('https://compass.jinritemai.com/*'));
 });

@@ -103,7 +103,7 @@ test("插件本机容器登记并在保存连接时认领服务端归属", () =>
   assert.match(background, /attachCurrentContainer/);
   assert.ok(manifest.permissions.includes("storage"));
   assert.equal(manifest.permissions.includes("cookies"), false);
-  assert.equal(manifest.permissions.includes("nativeMessaging"), false);
+  assert.equal(manifest.permissions.includes("nativeMessaging"), true);
 });
 test("罗盘结构化提交按当前连接携带容器上下文，并把归属冲突转为可行动提示", () => {
   const background = read("background.js");
@@ -112,23 +112,28 @@ test("罗盘结构化提交按当前连接携带容器上下文，并把归属�
   assert.match(background, /buildStructuredImportPayload/);
   assert.match(background, /当前浏览器容器不属于此连接，请打开已分配浏览器。/);
 });
-test("独立浏览器容器通过本机配对页接入新 Profile 的插件", () => {
+test("独立账号会话通过 Native Messaging 接入新 Chrome Profile", () => {
   const manifest = JSON.parse(read("manifest.json"));
   const background = read("background.js");
-  const pairingBridge = read("browser-session-pairing-bridge.js");
-  const pairingScript = manifest.content_scripts.find((entry) =>
-    entry.js.includes("browser-session-pairing-bridge.js")
+  const popupHtml = read("popup.html");
+  const popup = read("popup.js");
+
+  assert.ok(manifest.permissions.includes("nativeMessaging"));
+  assert.equal(manifest.host_permissions.includes("http://127.0.0.1/*"), false);
+  assert.equal(
+    manifest.content_scripts.some((entry) =>
+      entry.js.includes("browser-session-pairing-bridge.js")
+    ),
+    false
   );
-
-  assert.match(background, /browser-session-launcher-client\.js/);
-  assert.match(background, /BROWSER_SESSION_PAIRING_PAGE_DETECTED/);
-  assert.match(background, /assignBrowserSessionContainer/);
+  assert.match(background, /createBrowserSessionAgentClient/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_CREATE/);
-  assert.ok(pairingScript);
-  assert.match(pairingBridge, /BROWSER_SESSION_PAIRING_PAGE_DETECTED/);
-  assert.match(pairingBridge, /containerId/);
+  assert.match(background, /BROWSER_SESSION_CONTAINER_USE/);
+  assert.match(background, /BROWSER_SESSION_CONTAINER_OPEN/);
+  assert.match(popupHtml, /账号会话/);
+  assert.match(popup, /data-browser-session-use-id/);
+  assert.match(popup, /data-browser-session-open-id/);
 });
-
 test("P2 连接列表和运行网址由系统登记，不能随当前 Profile 重新归属", () => {
   const background = read("background.js");
   const contentScript = read("content-script.js");
@@ -141,46 +146,45 @@ test("P2 连接列表和运行网址由系统登记，不能随当前 Profile �
 });
 
 
-test("P2 可按系统连接打开所属浏览器容器，插件弹窗提供连接入口", () => {
+test("P2 系统连接仍由直播大屏管理，并可在所属账号会话中打开", () => {
   const background = read("background.js");
   const popupHtml = read("popup.html");
-  const popup = read("popup.js");
+  const contentScript = read("content-script.js");
   assert.match(background, /BROWSER_SESSION_CONNECTIONS_GET/);
   assert.match(background, /BROWSER_SESSION_CONNECTION_OPEN/);
   assert.match(background, /registerSharedContainer/);
   assert.match(background, /openContainer/);
-  assert.match(popupHtml, /browserSessionConnectionList/);
-  assert.match(popup, /BROWSER_SESSION_CONNECTION_OPEN/);
+  assert.match(contentScript, /liveDashboardDrawerConnectionList/);
+  assert.doesNotMatch(popupHtml, /browserSessionConnectionList/);
 });
-
-
-test("P2 迁移连接只能从原归属容器手动发起", () => {
+test("P2 连接迁移仍要求原归属容器显式发起，账号会话面板不承担该操作", () => {
   const background = read("background.js");
   const popup = read("popup.js");
   assert.match(background, /BROWSER_SESSION_CONNECTION_MIGRATE/);
   assert.match(background, /targetContainerId/);
   assert.match(background, /\/api\/browser-sessions\/connections\/migrate/);
-  assert.match(popup, /data-browser-session-migrate-id/);
-  assert.match(popup, /BROWSER_SESSION_CONNECTION_MIGRATE/);
+  assert.doesNotMatch(popup, /data-browser-session-migrate-id/);
 });
-
-test("P2.1 将代理离线和工作台浏览器会话接口不可用分开呈现", () => {
+test("P2.1 账号会话代理使用 Native Messaging，不依赖本机 HTTP 端口", () => {
+  const manifest = JSON.parse(read("manifest.json"));
   const background = read("background.js");
+  const client = read("browser-session-launcher-client.js");
   const popup = read("popup.js");
-  assert.match(background, /browserSessionWorkbenchError/);
-  assert.match(background, /workbench_browser_session_api_unavailable/);
-  assert.match(popup, /Promise\.allSettled/);
-  assert.match(popup, /renderBrowserSessionConnectionError/);
-  assert.match(popup, /浏览器会话代理未启动/);
+  assert.ok(manifest.permissions.includes("nativeMessaging"));
+  assert.equal(manifest.host_permissions.includes("http://127.0.0.1/*"), false);
+  assert.match(background, /createBrowserSessionAgentClient/);
+  assert.match(client, /browser_session_agent_not_installed/);
+  assert.match(popup, /安装浏览器会话代理/);
 });
-test("P2.2 插件用本机设备凭据登记、续租并提交结构化数据", () => {
+test("P2.2 MVP 提交只使用连接归属，不登记设备凭据或申请租约", () => {
   const background = read("background.js");
   const context = read("browser-session-context.js");
   assert.match(context, /createBrowserSessionCredential/);
   assert.match(context, /deviceCredential/);
-  assert.match(background, /credentialFactory: BrowserSessionContext\.createBrowserSessionCredential/);
-  assert.match(background, /\/api\/browser-sessions\/connections\/lease/);
-  assert.match(background, /label: context\.label \|\| "浏览器会话代理"/);
+  assert.match(context, /includeDeviceCredential = false/);
+  assert.doesNotMatch(background, /credentialFactory: BrowserSessionContext\.createBrowserSessionCredential/);
+  assert.doesNotMatch(background, /\/api\/browser-sessions\/connections\/lease/);
+  assert.doesNotMatch(background, /device:\s*\{/);
 });
 
 test("P2.3 插件定时向服务端发送设备心跳", () => {
@@ -192,31 +196,38 @@ test("P2.3 插件定时向服务端发送设备心跳", () => {
   assert.match(background, /alarm\?\.name === BROWSER_SESSION_HEARTBEAT_ALARM_NAME/);
 });
 
-test("P2.3 页面保存/连接前校验当前页面账号与系统连接一致", () => {
+test("P2.3 页面账号识别仅作辅助提示，不阻断手动保存或更新网址", () => {
   const contentScript = read("content-script.js");
   assert.match(contentScript, /saveLiveDashboardSourceConfig/);
   assert.match(contentScript, /reconnectLiveDashboardBinding/);
   assert.match(contentScript, /captureContextSnapshot\(\{ roomName, accountName, pageUrl: liveDashboardSourceDraft\.pageUrl \}\)/);
   assert.match(contentScript, /captureContextSnapshot\(\{ accountName: source\.accountName, pageUrl: source\.pageUrl \}\)/);
-  assert.match(contentScript, /snapshot\.scope\.accountMatched/);
-  assert.match(contentScript, /当前页面未检测到账号/);
+  assert.match(contentScript, /const accountUnverified = !snapshot\.scope\.accountMatched/);
+  assert.match(contentScript, /页面账号仅作辅助校验/);
+  assert.match(contentScript, /将按你选择的账号保存并绑定当前页/);
+  assert.match(contentScript, /网址已更新；页面账号未读取/);
+  assert.doesNotMatch(contentScript, /请确认已登录正确账号后再保存连接/);
+  assert.doesNotMatch(contentScript, /请确认已登录正确账号后再连接当前页/);
 });
 
-test("P2.3 插件弹窗显示设备授权与租约冲突等可操作状态", () => {
+test("P2.3 设备授权和采集租约仍保留在后台，不与账号会话 UI 混用", () => {
   const background = read("background.js");
   const popupHtml = read("popup.html");
-  const popup = read("popup.js");
   assert.match(background, /BROWSER_SESSION_DEVICE_STATUS_KEY/);
   assert.match(background, /saveBrowserSessionDeviceStatus/);
-  assert.match(background, /getBrowserSessionDeviceStatus/);
   assert.match(background, /classifyBrowserSessionError/);
-  assert.match(background, /browserSessionErrorMessage/);
   assert.match(background, /等待运营授权/);
   assert.match(background, /已被撤销/);
-  assert.match(background, /没有有效采集租约/);
-  assert.match(background, /正由另一台已授权设备采集/);
-  assert.match(popupHtml, /browserSessionDeviceStatusBadge/);
-  assert.match(popupHtml, /browserSessionDeviceStatus/);
-  assert.match(popup, /renderBrowserSessionDeviceStatus/);
-  assert.match(popup, /BROWSER_SESSION_DEVICE_STATUS/);
+  assert.doesNotMatch(popupHtml, /browserSessionDeviceStatusBadge/);
+});
+
+
+test("选择本机账号会话不会触发服务端设备登记", () => {
+  const background = read("background.js");
+  const start = background.indexOf("async function saveBrowserSessionContainerContext");
+  const end = background.indexOf("async function useBrowserSessionContainer", start);
+  const block = background.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(block, /registered: false/);
+  assert.doesNotMatch(block, /registerBrowserSessionInstallation/);
 });

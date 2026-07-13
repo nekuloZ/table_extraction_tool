@@ -747,7 +747,16 @@
         padding: 0 2px;
         font-size: 12px;
       }
-    </style>
+          .field-row.session-actions {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .field-row.session-actions button {
+        min-width: 0;
+        padding: 7px 4px;
+        font-size: 11px;
+      }
+</style>
   </head>
   <body>
     <header class="app-header">
@@ -836,27 +845,22 @@
       </details>
     </div>
 
-    <details class="settings-panel">
-      <summary>浏览器会话</summary>
+    <details class="settings-panel" open>
+      <summary>账号会话</summary>
       <div class="details-body">
         <div class="state-row">
-          <span class="state-label">当前容器</span>
+          <span class="state-label">本机代理</span>
           <span class="badge warn" id="browserSessionStatusBadge">检测中</span>
         </div>
-        <div class="state-row">
-          <span class="state-label">设备授权</span>
-          <span class="badge warn" id="browserSessionDeviceStatusBadge">检测中</span>
-        </div>
-        <div class="muted" id="browserSessionContext">正在读取本机浏览器会话...</div>
-        <div class="muted" id="browserSessionDeviceStatus">正在读取设备授权状态...</div>
+        <div class="muted" id="browserSessionContext">正在读取当前账号会话...</div>
         <div class="muted" id="browserSessionLauncherStatus"></div>
         <div class="field-row">
-          <input id="browserSessionContainerLabel" aria-label="独立浏览器容器名称" placeholder="例如：罗盘大号" />
-          <button id="createBrowserSessionContainerButton" class="secondary">新建窗口</button>
+          <input id="browserSessionContainerLabel" aria-label="账号会话名称" placeholder="例如：水泵大号" />
+          <button id="createBrowserSessionContainerButton" class="secondary">新建会话</button>
         </div>
+        <div class="muted">每个会话独立保存网页登录态。新窗口首次加载插件后，在其中选择对应会话。</div>
         <div class="instance-list" id="browserSessionContainerList"></div>
-        <div class="instance-list" id="browserSessionConnectionList"></div>
-        <button id="refreshBrowserSessionButton" class="ghost">刷新会话状态</button>
+        <button id="refreshBrowserSessionButton" class="ghost">刷新账号会话</button>
       </div>
     </details>
     <details class="settings-panel">

@@ -4,6 +4,7 @@
   root.BrowserSessionLauncherClient = api;
 })(typeof globalThis === "object" ? globalThis : self, function createBrowserSessionLauncherClientApi() {
   const DEFAULT_BROWSER_SESSION_LAUNCHER_URL = "http://127.0.0.1:17891";
+  const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
 
   function normalizeBaseUrl(value) {
     return String(value || DEFAULT_BROWSER_SESSION_LAUNCHER_URL).replace(/\/+$/, "");
@@ -113,8 +114,92 @@
     };
   }
 
+  function createBrowserSessionAgentClient({ chromeApi = globalThis.chrome } = {}) {
+    const runtime = chromeApi?.runtime;
+    let nextRequestId = 0;
+
+    function nativeRequestError(message, code = "browser_session_agent_unavailable") {
+      return launcherClientError(message, code);
+    }
+
+    function request(action, payload = {}) {
+      if (typeof runtime?.sendNativeMessage !== "function") {
+        return Promise.reject(
+          nativeRequestError("浏览器会话代理未安装，请先安装浏览器会话代理。", "browser_session_agent_not_installed")
+        );
+      }
+      const id = `browser-session-${Date.now().toString(36)}-${++nextRequestId}`;
+      return new Promise((resolve, reject) => {
+        runtime.sendNativeMessage(
+          BROWSER_SESSION_NATIVE_HOST_NAME,
+          { id, action, payload },
+          (response) => {
+            const runtimeError = runtime.lastError;
+            if (runtimeError) {
+              const message = String(runtimeError.message || "");
+              const missingHost = /native messaging host.*not found|host.*not found|not registered/i.test(message);
+              reject(
+                nativeRequestError(
+                  missingHost
+                    ? "浏览器会话代理未安装，请先安装浏览器会话代理。"
+                    : "浏览器会话代理不可用，请重新安装后重试。",
+                  missingHost ? "browser_session_agent_not_installed" : "browser_session_agent_unavailable"
+                )
+              );
+              return;
+            }
+            if (!response || response.id !== id) {
+              reject(nativeRequestError("浏览器会话代理返回内容无效"));
+              return;
+            }
+            if (!response.ok) {
+              reject(nativeRequestError(response.error || "浏览器会话代理请求失败"));
+              return;
+            }
+            resolve(response.data);
+          }
+        );
+      });
+    }
+
+    return {
+      transport: "native_messaging",
+      health() {
+        return request("health");
+      },
+      async listContainers() {
+        const containers = await request("listContainers");
+        return Array.isArray(containers) ? containers.map(serializeContainer) : [];
+      },
+      async createContainer(input = {}) {
+        return serializeContainer(
+          await request("createContainer", {
+            id: String(input.id || "").trim(),
+            label: String(input.label || "").trim(),
+          })
+        );
+      },
+      async registerSharedContainer(input = {}) {
+        return serializeContainer(
+          await request("registerSharedContainer", {
+            id: String(input.id || "").trim(),
+            label: String(input.label || "").trim(),
+          })
+        );
+      },
+      openContainer(input = {}) {
+        return request("openContainer", {
+          containerId: String(input.containerId || "").trim(),
+          url: String(input.url || "").trim(),
+        });
+      },
+    };
+  }
+
   return {
+    BROWSER_SESSION_NATIVE_HOST_NAME,
     DEFAULT_BROWSER_SESSION_LAUNCHER_URL,
+    createBrowserSessionAgentClient,
     createBrowserSessionLauncherClient,
     launcherClientError,
     normalizeBaseUrl,

@@ -278,7 +278,6 @@ async function getBrowserSessionContext() {
   const stored = result[BROWSER_SESSION_CONTEXT_KEY] || {};
   const context = BrowserSessionContext.createBrowserSessionContext(stored, {
     idFactory: createBrowserSessionId,
-    credentialFactory: BrowserSessionContext.createBrowserSessionCredential,
   });
   if (JSON.stringify(stored) !== JSON.stringify(context)) {
     await chrome.storage.local.set({ [BROWSER_SESSION_CONTEXT_KEY]: context });
@@ -301,14 +300,6 @@ async function registerBrowserSessionInstallation() {
         containerId: context.containerId,
         extensionVersion: browserExtensionVersion(),
       },
-      ...(context.deviceCredential
-        ? {
-            device: {
-              label: context.label || "浏览器会话代理",
-              credential: context.deviceCredential,
-            },
-          }
-        : {}),
     },
   });
   await saveBrowserSessionDeviceStatus({
@@ -362,7 +353,7 @@ function getBrowserSessionLauncherClient() {
   if (!BrowserSessionLauncherClient) {
     throw new Error("浏览器会话代理模块未加载，请重新安装插件");
   }
-  return BrowserSessionLauncherClient.createBrowserSessionLauncherClient();
+  return BrowserSessionLauncherClient.createBrowserSessionAgentClient({ chromeApi: chrome });
 }
 
 async function getBrowserSessionLauncherStatus() {
@@ -398,36 +389,55 @@ async function getBrowserSessionLauncherStatus() {
 
 async function createIsolatedBrowserSessionContainer(input = {}) {
   const label = String(input.label || "").trim();
-  if (!label) throw new Error("请填写独立浏览器容器名称");
+  if (!label) throw new Error("请填写账号会话名称");
   const client = getBrowserSessionLauncherClient();
   const container = await client.createContainer({
     id: `container-${createBrowserSessionId()}`,
     label,
   });
-  const pairing = await client.beginPairing(container.id);
-  return {
-    container,
-    pairingStarted: true,
-    pairingUrl: pairing.pairingUrl || "",
-  };
+  await client.openContainer({
+    containerId: container.id,
+    url: "https://compass.jinritemai.com/",
+  });
+  return { container, opened: true };
 }
 
-async function pairBrowserSessionContainer(input = {}) {
+const BROWSER_SESSION_START_URLS = {
+  compass: "https://compass.jinritemai.com/",
+  qianchuan: "https://qianchuan.jinritemai.com/",
+  buyin: "https://buyin.jinritemai.com/dashboard/servicehall",
+};
+
+async function openBrowserSessionContainer(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  const site = String(input.site || "compass").trim();
+  const url = BROWSER_SESSION_START_URLS[site];
+  if (!containerId || !url) throw new Error("账号会话或平台类型无效");
   const client = getBrowserSessionLauncherClient();
-  const container = await client.verifyPairing(input);
+  return client.openContainer({ containerId, url });
+}
+
+async function saveBrowserSessionContainerContext(container = {}) {
   const current = await getBrowserSessionContext();
   const context = BrowserSessionContext.assignBrowserSessionContainer(current, container);
   await chrome.storage.local.set({ [BROWSER_SESSION_CONTEXT_KEY]: context });
-  try {
-    await registerBrowserSessionInstallation(context);
-    return { context, registered: true, warning: "" };
-  } catch (error) {
-    return {
-      context,
-      registered: false,
-      warning: error.message || "容器已配对，等待工作台连接恢复后登记",
-    };
-  }
+  return { context, registered: false, warning: "" };
+}
+
+async function useBrowserSessionContainer(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  if (!containerId) throw new Error("请选择账号会话");
+  const client = getBrowserSessionLauncherClient();
+  const containers = await client.listContainers();
+  const container = containers.find((item) => item.id === containerId);
+  if (!container) throw new Error("账号会话不存在或已删除");
+  return saveBrowserSessionContainerContext(container);
+}
+
+async function pairBrowserSessionContainer(input = {}) {
+  const legacyClient = BrowserSessionLauncherClient.createBrowserSessionLauncherClient();
+  const container = await legacyClient.verifyPairing(input);
+  return saveBrowserSessionContainerContext(container);
 }
 async function claimLiveDashboardConnection(source = {}) {
   const context = await registerBrowserSessionInstallation();
@@ -438,16 +448,12 @@ async function claimLiveDashboardConnection(source = {}) {
       method: "POST",
       body: captureContext,
     });
-    const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
-      method: "POST",
-      body: captureContext,
-    });
     await saveBrowserSessionDeviceStatus({
       status: "claimed",
       device: (await getBrowserSessionDeviceStatus()).device,
       error: null,
     });
-    return { source: boundSource, captureContext, connection, lease };
+    return { source: boundSource, captureContext, connection };
   } catch (error) {
     const deviceStatus = await getBrowserSessionDeviceStatus();
     await saveBrowserSessionDeviceStatus({
@@ -4029,8 +4035,6 @@ ensureCaptureLabAlarm().catch(() => {});
 ensureCompetitorAlarm().catch(() => {});
 restoreImageCleanupAlarm().catch(() => {});
 restoreLiveDashboardFinalizeAlarm().catch(() => {});
-ensureBrowserSessionHeartbeatAlarm().catch(() => {});
-registerBrowserSessionInstallation().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
@@ -4066,6 +4070,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         ok: true,
         data: await createIsolatedBrowserSessionContainer(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_CONTAINER_OPEN") {
+      sendResponse({
+        ok: true,
+        data: await openBrowserSessionContainer(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_CONTAINER_USE") {
+      sendResponse({
+        ok: true,
+        data: await useBrowserSessionContainer(message.payload || {}),
       });
       return;
     }

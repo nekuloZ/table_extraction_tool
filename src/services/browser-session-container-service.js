@@ -118,6 +118,7 @@ function createBrowserSessionContainerService({
   }
 
   async function requireAuthorizedDevice(installation, deviceCredential) {
+    if (!String(deviceCredential || "").trim()) return null;
     const deviceId = String(installation.device_id || installation.deviceId || "").trim();
     if (!deviceId) return null;
     const device = await repository.getDevice(deviceId);

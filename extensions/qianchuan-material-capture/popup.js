@@ -30,13 +30,10 @@ const saveImageCleanupButton = document.getElementById("saveImageCleanupButton")
 const runImageCleanupButton = document.getElementById("runImageCleanupButton");
 const browserSessionStatusBadge = document.getElementById("browserSessionStatusBadge");
 const browserSessionContextBox = document.getElementById("browserSessionContext");
-const browserSessionDeviceStatusBadge = document.getElementById("browserSessionDeviceStatusBadge");
-const browserSessionDeviceStatusBox = document.getElementById("browserSessionDeviceStatus");
 const browserSessionLauncherStatusBox = document.getElementById("browserSessionLauncherStatus");
 const browserSessionContainerLabelInput = document.getElementById("browserSessionContainerLabel");
 const createBrowserSessionContainerButton = document.getElementById("createBrowserSessionContainerButton");
 const browserSessionContainerList = document.getElementById("browserSessionContainerList");
-const browserSessionConnectionList = document.getElementById("browserSessionConnectionList");
 const refreshBrowserSessionButton = document.getElementById("refreshBrowserSessionButton");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
@@ -63,161 +60,51 @@ function renderBrowserSessionStatus(data = {}) {
   const contextLabel = context.label || "默认浏览器";
   const contextMode = context.mode === "isolated" ? "独立" : "共享";
   browserSessionStatusBadge.className = `badge ${available ? "good" : "warn"}`;
-  browserSessionStatusBadge.textContent = available ? "本机可用" : "未启动";
-  browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}容器`;
+  browserSessionStatusBadge.textContent = available ? "已连接" : "需安装";
+  browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}会话`;
   browserSessionLauncherStatusBox.textContent = available
-    ? "浏览器会话代理仅保存在本机的浏览器登录态；工作台不会接收路径或 Cookie。"
-    : data.errorCode === "browser_session_agent_outdated"
-      ? "浏览器会话代理版本过旧，请重新安装当前版本。"
-      : "浏览器会话代理未启动，请安装或启动浏览器会话代理。";
+    ? "登录态只留在这台电脑的 Chrome 会话中，不会同步到工作台或其他同事电脑。"
+    : data.errorCode === "browser_session_agent_not_installed"
+      ? "请先安装浏览器会话代理，然后刷新此处。"
+      : "浏览器会话代理暂不可用，请重新安装后重试。";
   createBrowserSessionContainerButton.disabled = !available;
   if (!containers.length) {
     browserSessionContainerList.innerHTML = available
-      ? '<div class="muted">尚未创建独立浏览器容器。</div>'
+      ? '<div class="muted">尚未创建账号会话。</div>'
       : "";
     return;
   }
   browserSessionContainerList.innerHTML = containers
     .map((container) => {
       const current = container.id === context.containerId;
+      const id = escapeHtml(container.id || "");
       return [
         '<div class="instance-item">',
         '<div class="instance-head">',
-        `<span class="instance-title">${escapeHtml(container.label || "未命名容器")}</span>`,
-        `<span class="badge ${current ? "good" : "warn"}">${current ? "当前" : "独立"}</span>`,
+        `<span class="instance-title">${escapeHtml(container.label || "未命名会话")}</span>`,
+        `<span class="badge ${current ? "good" : "warn"}">${current ? "当前" : "可切换"}</span>`,
         "</div>",
-        `<div class="instance-meta"><span>${escapeHtml(container.mode === "isolated" ? "独立登录环境" : "共享浏览器")}</span></div>`,
+        `<div class="instance-meta"><span>${escapeHtml(container.mode === "isolated" ? "独立登录环境" : "共享浏览器会话")}</span></div>`,
+        '<div class="field-row session-actions">',
+        `<button class="secondary" type="button" data-browser-session-use-id="${id}"${current ? " disabled" : ""}>在此使用</button>`,
+        `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="compass">罗盘</button>`,
+        `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="qianchuan">千川</button>`,
+        `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="buyin">buyin</button>`,
+        "</div>",
         "</div>",
       ].join("");
     })
     .join("");
 }
-
-function renderBrowserSessionDeviceStatus(data = {}) {
-  const device = data.device || {};
-  const error = data.error || null;
-  const status = device.status || "pending";
-  const statusLabels = {
-    pending: "待授权",
-    authorized: "已授权",
-    revoked: "已撤销",
-  };
-  const statusTone = {
-    pending: "warn",
-    authorized: "good",
-    revoked: "danger",
-  };
-  browserSessionDeviceStatusBadge.className = `badge ${statusTone[status] || "warn"}`;
-  browserSessionDeviceStatusBadge.textContent = statusLabels[status] || "待授权";
-  if (error?.message) {
-    browserSessionDeviceStatusBox.textContent = error.message;
-    browserSessionDeviceStatusBox.className = "status error";
-  } else if (status === "authorized") {
-    browserSessionDeviceStatusBox.textContent = "当前设备已授权，可以正常提交数据。";
-    browserSessionDeviceStatusBox.className = "muted";
-  } else if (status === "revoked") {
-    browserSessionDeviceStatusBox.textContent = "当前设备已被撤销，无法继续提交数据。请联系运营。";
-    browserSessionDeviceStatusBox.className = "status error";
-  } else {
-    browserSessionDeviceStatusBox.textContent = "当前设备等待运营授权，授权后才能提交数据。";
-    browserSessionDeviceStatusBox.className = "status error";
-  }
-}
-
-function renderBrowserSessionConnections(connections = []) {
-  if (!browserSessionConnectionList) return;
-  if (!connections.length) {
-    browserSessionConnectionList.innerHTML = '<div class="muted">尚未分配直播大屏连接。</div>';
-    return;
-  }
-  browserSessionConnectionList.innerHTML = connections
-    .map((connection) => {
-      const label = [
-        connection.sourceType === "qianchuan" ? "千川" : "罗盘",
-        connection.roomName,
-        connection.accountName,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const container = connection.sessionContainer || {};
-      const isOwner = container.id === browserSessionContext.containerId;
-      const canOpen = Boolean(connection.pageUrl && container.id);
-      const migrationTargets = browserSessionContainers.filter(
-        (candidate) => candidate.id && candidate.id !== container.id
-      );
-      const migrationControl = isOwner && migrationTargets.length
-        ? [
-            '<div class="field-row">',
-            '<select aria-label="迁移目标浏览器容器" data-browser-session-target-id="' + escapeHtml(connection.id || "") + '">',
-            migrationTargets
-              .map((candidate) =>
-                '<option value="' + escapeHtml(candidate.id) + '">' +
-                escapeHtml(candidate.label || candidate.id) +
-                "</option>"
-              )
-              .join(""),
-            "</select>",
-            '<button class="secondary" type="button" data-browser-session-migrate-id="' +
-              escapeHtml(connection.id || "") + '">迁移</button>',
-            "</div>",
-          ].join("")
-        : '<div class="instance-meta"><span>' +
-          escapeHtml(
-            isOwner
-              ? "没有可迁移的已登记容器"
-              : "迁移需在当前归属浏览器中执行"
-          ) +
-          "</span></div>";
-      return [
-        '<div class="instance-item">',
-        '<div class="instance-head">',
-        '<span class="instance-title">' + escapeHtml(label) + '</span>',
-        '<span class="badge ' + (canOpen ? "good" : "warn") + '">' +
-          (canOpen ? escapeHtml(container.label || "已分配") : "待连接") +
-          "</span>",
-        "</div>",
-        '<div class="instance-meta"><span>' +
-          escapeHtml(canOpen ? "打开已分配浏览器" : "先在目标页面连接当前页") +
-          "</span></div>",
-        '<button class="secondary" type="button" data-browser-session-connection-id="' +
-          escapeHtml(connection.id || "") +
-          '"' + (canOpen ? "" : " disabled") + ">打开</button>",
-        migrationControl,
-        "</div>",
-      ].join("");
-    })
-    .join("");
-}
-
-
-function renderBrowserSessionConnectionError(error) {
-  if (!browserSessionConnectionList) return;
-  browserSessionConnectionList.innerHTML = `<div class="muted">${escapeHtml(error?.message || "工作台浏览器会话连接读取失败。")}</div>`;
-}
-
 async function loadBrowserSessionStatus() {
-  const [launcherResult, connectionsResult, deviceResult] = await Promise.allSettled([
-    sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" }),
-    sendRuntimeMessage({ type: "BROWSER_SESSION_CONNECTIONS_GET" }),
-    sendRuntimeMessage({ type: "BROWSER_SESSION_DEVICE_STATUS" }),
-  ]);
-  const launcherData = launcherResult.status === "fulfilled"
-    ? launcherResult.value.data || {}
-    : { available: false, errorCode: "browser_session_agent_offline" };
-  renderBrowserSessionStatus(launcherData);
-  if (deviceResult.status === "fulfilled") {
-    const status = deviceResult.value.data || {};
-    renderBrowserSessionDeviceStatus(status);
-    if (launcherData.available && (status.status === "unknown" || !status.device)) {
-      sendRuntimeMessage({ type: "BROWSER_SESSION_ENSURE_REGISTRATION" }).catch(() => {});
-    }
-  } else {
-    renderBrowserSessionDeviceStatus({ error: { message: "设备状态读取失败" } });
-  }
-  if (connectionsResult.status === "fulfilled") {
-    renderBrowserSessionConnections(connectionsResult.value.data || []);
-  } else {
-    renderBrowserSessionConnectionError(connectionsResult.reason);
+  try {
+    const result = await sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" });
+    renderBrowserSessionStatus(result.data || {});
+  } catch (error) {
+    renderBrowserSessionStatus({
+      available: false,
+      errorCode: error?.code || "browser_session_agent_unavailable",
+    });
   }
 }
 function normalizeBaseUrl(value) {
@@ -1030,47 +917,36 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
   }
 });
 
-browserSessionConnectionList?.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-browser-session-migrate-id]");
-  const sourceId = String(button?.dataset.browserSessionMigrateId || "").trim();
-  if (!button || !sourceId || button.disabled) return;
-  const parent = button.closest(".instance-item");
-  const target = parent?.querySelector("[data-browser-session-target-id]");
-  const targetContainerId = String(target?.value || "").trim();
-  if (!targetContainerId) return;
+browserSessionContainerList?.addEventListener("click", async (event) => {
+  const openButton = event.target.closest("[data-browser-session-open-id]");
+  const useButton = event.target.closest("[data-browser-session-use-id]");
+  const button = openButton || useButton;
+  if (!button || button.disabled) return;
   button.disabled = true;
   try {
+    if (useButton) {
+      await sendRuntimeMessage({
+        type: "BROWSER_SESSION_CONTAINER_USE",
+        payload: { containerId: String(useButton.dataset.browserSessionUseId || "").trim() },
+      });
+      await loadBrowserSessionStatus();
+      setStatus("当前浏览器已切换到所选账号会话。", "success");
+      return;
+    }
     await sendRuntimeMessage({
-      type: "BROWSER_SESSION_CONNECTION_MIGRATE",
-      payload: { sourceId, targetContainerId },
+      type: "BROWSER_SESSION_CONTAINER_OPEN",
+      payload: {
+        containerId: String(openButton.dataset.browserSessionOpenId || "").trim(),
+        site: String(openButton.dataset.browserSessionSite || "compass").trim(),
+      },
     });
-    await loadBrowserSessionStatus();
-    setStatus("连接已迁移到所选浏览器容器。", "success");
+    setStatus("已在所选账号会话中打开页面。", "success");
   } catch (error) {
-    setStatus(error.message || "迁移浏览器连接失败", "error");
+    setStatus(error.message || "账号会话操作失败", "error");
   } finally {
     button.disabled = false;
   }
 });
-
-browserSessionConnectionList?.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-browser-session-connection-id]");
-  const sourceId = String(button?.dataset.browserSessionConnectionId || "").trim();
-  if (!button || !sourceId || button.disabled) return;
-  button.disabled = true;
-  try {
-    await sendRuntimeMessage({
-      type: "BROWSER_SESSION_CONNECTION_OPEN",
-      payload: { sourceId },
-    });
-    setStatus("已打开连接所属浏览器窗口。", "success");
-  } catch (error) {
-    setStatus(error.message || "打开已分配浏览器失败", "error");
-  } finally {
-    button.disabled = false;
-  }
-});
-
 createBrowserSessionContainerButton?.addEventListener("click", async () => {
   const label = String(browserSessionContainerLabelInput.value || "").trim();
   if (!label) {
@@ -1086,7 +962,7 @@ createBrowserSessionContainerButton?.addEventListener("click", async () => {
       payload: { label },
     });
     browserSessionContainerLabelInput.value = "";
-    setStatus("独立窗口已打开。请在新窗口安装插件并刷新配对页。", "success");
+    setStatus("新账号会话窗口已打开。请在新窗口加载插件后选择对应账号会话。", "success");
     await loadBrowserSessionStatus();
   } catch (error) {
     setStatus(error.message || "创建独立浏览器容器失败", "error");

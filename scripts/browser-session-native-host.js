@@ -1,0 +1,141 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { createBrowserSessionLauncher } = require("./browser-session-launcher");
+
+const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
+const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
+const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
+
+function nativeHostError(message) {
+  const error = new Error(message);
+  error.expose = true;
+  return error;
+}
+
+function encodeNativeMessage(value) {
+  const body = Buffer.from(JSON.stringify(value), "utf8");
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32LE(body.length, 0);
+  return Buffer.concat([prefix, body]);
+}
+
+function decodeNativeMessage(body) {
+  try {
+    const value = JSON.parse(Buffer.from(body).toString("utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw nativeHostError("Native Messaging 请求格式无效");
+    }
+    return value;
+  } catch (error) {
+    if (error.expose) throw error;
+    throw nativeHostError("Native Messaging 请求不是有效 JSON");
+  }
+}
+
+function createBrowserSessionNativeHost({
+  agentRoot = __dirname,
+  createLauncher = createBrowserSessionLauncher,
+} = {}) {
+  const launcher = createLauncher({
+    configPath: path.join(agentRoot, "browser-session-containers.json"),
+    profileRoot: path.join(agentRoot, "profiles"),
+  });
+
+  async function dispatch(request = {}) {
+    const action = String(request.action || "").trim();
+    const payload = request.payload && typeof request.payload === "object" ? request.payload : {};
+    if (action === "health") {
+      return {
+        status: "ok",
+        agent: { name: BROWSER_SESSION_AGENT_NAME, transport: "native_messaging" },
+      };
+    }
+    if (action === "listContainers") return launcher.listContainers();
+    if (action === "createContainer") return launcher.createContainer(payload);
+    if (action === "registerSharedContainer") return launcher.registerSharedContainer(payload);
+    if (action === "openContainer") return launcher.openContainer(payload);
+    throw nativeHostError("不支持的浏览器会话代理动作");
+  }
+
+  async function handle(request = {}) {
+    try {
+      return { id: request.id || null, ok: true, data: await dispatch(request) };
+    } catch (error) {
+      return {
+        id: request.id || null,
+        ok: false,
+        error: error?.expose ? error.message : "浏览器会话代理执行失败",
+      };
+    }
+  }
+
+  return { dispatch, handle };
+}
+
+function attachNativeMessageProtocol({ input = process.stdin, output = process.stdout, host } = {}) {
+  if (!host || typeof host.handle !== "function") {
+    throw nativeHostError("Native Messaging 宿主未初始化");
+  }
+  let pending = Buffer.alloc(0);
+  let processing = Promise.resolve();
+
+  function write(value) {
+    output.write(encodeNativeMessage(value));
+  }
+
+  async function drain() {
+    while (pending.length >= 4) {
+      const length = pending.readUInt32LE(0);
+      if (!length || length > MAX_NATIVE_MESSAGE_BYTES) {
+        pending = Buffer.alloc(0);
+        write({ id: null, ok: false, error: "Native Messaging 请求长度无效" });
+        return;
+      }
+      if (pending.length < length + 4) return;
+      const body = pending.subarray(4, length + 4);
+      pending = pending.subarray(length + 4);
+      let request;
+      try {
+        request = decodeNativeMessage(body);
+      } catch (error) {
+        write({ id: null, ok: false, error: error.message });
+        continue;
+      }
+      write(await host.handle(request));
+    }
+  }
+
+  input.on("data", (chunk) => {
+    pending = Buffer.concat([pending, Buffer.from(chunk)]);
+    processing = processing.then(drain).catch((error) => {
+      write({ id: null, ok: false, error: error?.message || "浏览器会话代理执行失败" });
+    });
+  });
+  input.resume();
+}
+
+function runNativeHost() {
+  attachNativeMessageProtocol({ host: createBrowserSessionNativeHost() });
+}
+
+module.exports = {
+  BROWSER_SESSION_AGENT_NAME,
+  BROWSER_SESSION_NATIVE_HOST_NAME,
+  MAX_NATIVE_MESSAGE_BYTES,
+  attachNativeMessageProtocol,
+  createBrowserSessionNativeHost,
+  decodeNativeMessage,
+  encodeNativeMessage,
+  nativeHostError,
+  runNativeHost,
+};
+
+if (require.main === module) {
+  try {
+    runNativeHost();
+  } catch (error) {
+    process.stderr.write(`${error.message || "浏览器会话代理启动失败"}\n`);
+    process.exitCode = 1;
+  }
+}

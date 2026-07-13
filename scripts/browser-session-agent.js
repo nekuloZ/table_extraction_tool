@@ -3,18 +3,19 @@ const fsPromises = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
+const { createBrowserSessionLauncher, parseCliPort } = require("./browser-session-launcher");
 const {
-  createBrowserSessionLauncher,
-  parseCliPort,
-} = require("./browser-session-launcher");
+  BROWSER_SESSION_NATIVE_HOST_NAME,
+} = require("./browser-session-native-host");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
-const BROWSER_SESSION_AGENT_TASK_NAME = "BrowserSessionAgent";
 const BROWSER_SESSION_AGENT_FILES = [
   "node.exe",
   "browser-session-agent.js",
   "browser-session-launcher.js",
+  "browser-session-native-host.js",
 ];
+const BROWSER_SESSION_EXTENSION_ID = "oikdmngndeilgcoajemmdhandikajcoo";
 
 function defaultBrowserSessionAgentRoot({
   localAppData = process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(),
@@ -22,27 +23,23 @@ function defaultBrowserSessionAgentRoot({
   return path.join(localAppData, "BrowserSessionAgent");
 }
 
-function browserSessionAgentStartScript() {
+function browserSessionNativeHostCommandScript() {
   return [
     "@echo off",
     "setlocal",
-    "\"%~dp0node.exe\" \"%~dp0browser-session-agent.js\" --run",
+    "\"%~dp0node.exe\" \"%~dp0browser-session-native-host.js\"",
     "",
   ].join("\r\n");
 }
 
-function browserSessionAgentStartVbsScript() {
-  return [
-    "Set fso = CreateObject(\"Scripting.FileSystemObject\")",
-    "Set shell = CreateObject(\"WScript.Shell\")",
-    "scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)",
-    "nodePath = fso.BuildPath(scriptDir, \"node.exe\")",
-    "agentPath = fso.BuildPath(scriptDir, \"browser-session-agent.js\")",
-    "shell.Run chr(34) & nodePath & chr(34) & \" \" & chr(34) & agentPath & chr(34) & \" --run\", 0, False",
-    "Set shell = Nothing",
-    "Set fso = Nothing",
-    "",
-  ].join("\r\n");
+function browserSessionNativeHostManifest({ commandPath }) {
+  return {
+    name: BROWSER_SESSION_NATIVE_HOST_NAME,
+    description: BROWSER_SESSION_AGENT_NAME,
+    path: commandPath,
+    type: "stdio",
+    allowed_origins: ["chrome-extension://" + BROWSER_SESSION_EXTENSION_ID + "/"],
+  };
 }
 
 function buildBrowserSessionAgentInstallPlan({
@@ -51,22 +48,25 @@ function buildBrowserSessionAgentInstallPlan({
   nodeExecutable = process.execPath,
 } = {}) {
   const agentRoot = defaultBrowserSessionAgentRoot({ localAppData });
-  const startScriptPath = path.join(agentRoot, "start-browser-session-agent.vbs");
+  const hostCommandPath = path.join(agentRoot, "browser-session-native-host.cmd");
+  const nativeHostManifestPath = path.join(agentRoot, "browser-session-native-host.json");
   return {
     agentRoot,
-    startScriptPath,
+    nativeHost: {
+      name: BROWSER_SESSION_NATIVE_HOST_NAME,
+      commandPath: hostCommandPath,
+      manifestPath: nativeHostManifestPath,
+      registry: {
+        hive: "HKCU",
+        key: "Software\\Google\\Chrome\\NativeMessagingHosts\\" + BROWSER_SESSION_NATIVE_HOST_NAME,
+        value: nativeHostManifestPath,
+      },
+    },
     files: BROWSER_SESSION_AGENT_FILES.map((name) => ({
+      name,
       source: name === "node.exe" ? nodeExecutable : path.join(packageRoot, name),
       destination: path.join(agentRoot, name),
     })),
-    startup: {
-      name: BROWSER_SESSION_AGENT_TASK_NAME,
-      registry: {
-        hive: "HKCU",
-        key: "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-        value: startScriptPath,
-      },
-    },
   };
 }
 
@@ -84,23 +84,48 @@ function runFile(file, args, { execFile = childProcess.execFile } = {}) {
   });
 }
 
+function isLockedRuntimeCopyError(error) {
+  return error?.code === "EBUSY" || error?.code === "EPERM";
+}
+
+async function copyBrowserSessionAgentFile(file, fileSystem) {
+  try {
+    await fileSystem.copyFile(file.source, file.destination);
+    return { name: file.name, reused: false };
+  } catch (error) {
+    if (file.name !== "node.exe" || !isLockedRuntimeCopyError(error) || typeof fileSystem.access !== "function") {
+      throw error;
+    }
+    try {
+      await fileSystem.access(file.destination);
+    } catch {
+      throw error;
+    }
+    return { name: file.name, reused: true };
+  }
+}
+
 async function installBrowserSessionAgent({
   packageRoot = __dirname,
   localAppData,
   nodeExecutable = process.execPath,
   fileSystem = fsPromises,
   execFile = childProcess.execFile,
-  spawnProcess = childProcess.spawn,
 } = {}) {
   const plan = buildBrowserSessionAgentInstallPlan({ localAppData, packageRoot, nodeExecutable });
   await fileSystem.mkdir(plan.agentRoot, { recursive: true });
+  const copiedFiles = [];
   for (const file of plan.files) {
-    await fileSystem.copyFile(file.source, file.destination);
+    copiedFiles.push(await copyBrowserSessionAgentFile(file, fileSystem));
   }
-  await fileSystem.writeFile(plan.startScriptPath, browserSessionAgentStartVbsScript(), "utf8");
   await fileSystem.writeFile(
-    path.join(plan.agentRoot, "start-browser-session-agent.cmd"),
-    browserSessionAgentStartScript(),
+    plan.nativeHost.commandPath,
+    browserSessionNativeHostCommandScript(),
+    "utf8"
+  );
+  await fileSystem.writeFile(
+    plan.nativeHost.manifestPath,
+    JSON.stringify(browserSessionNativeHostManifest({ commandPath: plan.nativeHost.commandPath }), null, 2) + "\n",
     "utf8"
   );
   try {
@@ -108,39 +133,29 @@ async function installBrowserSessionAgent({
       "reg.exe",
       [
         "add",
-        `${plan.startup.registry.hive}\\${plan.startup.registry.key}`,
-        "/v",
-        plan.startup.name,
+        plan.nativeHost.registry.hive + "\\" + plan.nativeHost.registry.key,
+        "/ve",
         "/t",
         "REG_SZ",
         "/d",
-        plan.startScriptPath,
+        plan.nativeHost.registry.value,
         "/f",
       ],
       { execFile }
     );
   } catch (error) {
-    throw new Error(`浏览器会话代理安装失败，无法创建登录启动项：${error.message || "reg.exe 执行失败"}`);
+    throw new Error("浏览器会话代理安装失败，无法注册 Chrome Native Host：" + (error.message || "reg.exe 执行失败"));
   }
-  const processHandle = spawnProcess(
-    path.join(plan.agentRoot, "node.exe"),
-    [path.join(plan.agentRoot, "browser-session-agent.js"), "--run"],
-    {
-      cwd: plan.agentRoot,
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    }
-  );
-  processHandle?.unref?.();
   return {
     name: BROWSER_SESSION_AGENT_NAME,
     agentRoot: plan.agentRoot,
-    startupName: plan.startup.name,
+    hostName: plan.nativeHost.name,
+    extensionId: BROWSER_SESSION_EXTENSION_ID,
+    runtimeReused: copiedFiles.some((file) => file.name === "node.exe" && file.reused),
   };
 }
 
-async function startBrowserSessionAgent({
+async function startLegacyBrowserSessionAgent({
   agentRoot = defaultBrowserSessionAgentRoot(),
   port = 17891,
   now = () => new Date(),
@@ -152,7 +167,7 @@ async function startBrowserSessionAgent({
     profileRoot: path.join(agentRoot, "profiles"),
     healthData: () => ({
       status: "ok",
-      agent: { name: BROWSER_SESSION_AGENT_NAME },
+      agent: { name: BROWSER_SESSION_AGENT_NAME, transport: "legacy_http" },
       startedAt,
     }),
   });
@@ -174,25 +189,30 @@ async function runCli(argv = process.argv.slice(2)) {
     const result = await installBrowserSessionAgent({
       packageRoot: readOption(argv, "--package-root") || __dirname,
     });
-    console.log(`${BROWSER_SESSION_AGENT_NAME}已安装，登录后会自动启动。`);
+    console.log(BROWSER_SESSION_AGENT_NAME + "已安装，插件会按需启动本机账号会话。");
     return result;
   }
-  const agent = await startBrowserSessionAgent({ port: parseCliPort(argv) });
-  console.log(`${BROWSER_SESSION_AGENT_NAME}正在运行：http://${agent.endpoint.host}:${agent.endpoint.port}`);
-  return agent;
+  if (argv.includes("--legacy-http")) {
+    const agent = await startLegacyBrowserSessionAgent({ port: parseCliPort(argv) });
+    console.log(BROWSER_SESSION_AGENT_NAME + "旧版开发服务正在运行：http://" + agent.endpoint.host + ":" + agent.endpoint.port);
+    return agent;
+  }
+  throw new Error("请通过插件使用浏览器会话代理，或使用 --install 安装。");
 }
 
 module.exports = {
   BROWSER_SESSION_AGENT_FILES,
   BROWSER_SESSION_AGENT_NAME,
-  BROWSER_SESSION_AGENT_TASK_NAME,
-  browserSessionAgentStartScript,
-  browserSessionAgentStartVbsScript,
+  BROWSER_SESSION_EXTENSION_ID,
+  BROWSER_SESSION_NATIVE_HOST_NAME,
+  browserSessionNativeHostCommandScript,
+  browserSessionNativeHostManifest,
   buildBrowserSessionAgentInstallPlan,
+  copyBrowserSessionAgentFile,
   defaultBrowserSessionAgentRoot,
   installBrowserSessionAgent,
   runCli,
-  startBrowserSessionAgent,
+  startLegacyBrowserSessionAgent,
 };
 
 if (require.main === module) {

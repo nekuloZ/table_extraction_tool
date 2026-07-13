@@ -93,7 +93,7 @@
     };
   }
 
-  function buildCaptureContext(source = {}, context = {}) {
+  function buildCaptureContext(source = {}, context = {}, { includeDeviceCredential = false } = {}) {
     const current = normalizeBrowserSessionContext(context);
     if (!current) throw new Error("浏览器容器上下文无效");
     const sourceType = normalizeText(source.sourceType);
@@ -111,7 +111,10 @@
       sourceType,
       roomName,
       accountName,
-      ...(current.deviceCredential ? { deviceCredential: current.deviceCredential } : {}),
+      // MVP submission relies on the selected connection scope, not a local device credential.
+      ...(includeDeviceCredential && current.deviceCredential
+        ? { deviceCredential: current.deviceCredential }
+        : {}),
     };
   }
 

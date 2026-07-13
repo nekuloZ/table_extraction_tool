@@ -3565,9 +3565,9 @@ function renderLiveDashboardSourceConfig() {
     liveDashboardBindingState.rooms.length ? "请选择直播间" : "未读取到系统直播间"
   );
   refs.sourceAccount.value = liveDashboardSourceDraft.accountName || "大号";
-  refs.sourceSave.textContent = isCompass ? "保存并连接当前页" : "保存连接";
+  refs.sourceSave.textContent = isCompass ? "保存并绑定当前页" : "保存连接";
   refs.sourceConfigStatus.textContent = isCompass
-    ? "当前页面只会连接到这里选择的账号。"
+    ? "选择的直播间和账号就是本连接归属；页面账号仅作辅助校验，未识别时仍可保存。"
     : "保存后显示为待接入的千川连接。";
 }
 
@@ -3642,9 +3642,9 @@ async function saveLiveDashboardSourceConfig() {
     return;
   }
   const snapshot = captureContextSnapshot({ roomName, accountName, pageUrl: liveDashboardSourceDraft.pageUrl });
-  if (!snapshot.scope.accountMatched) {
-    refs.sourceConfigStatus.textContent = `当前页面未检测到账号「${accountName}」，请确认已登录正确账号后再保存连接。`;
-    return;
+  const accountUnverified = !snapshot.scope.accountMatched;
+  if (accountUnverified) {
+    refs.sourceConfigStatus.textContent = `页面未读取到账号「${accountName}」，将按你选择的账号保存并绑定当前页。`;
   }
   refs.sourceSave.disabled = true;
   try {
@@ -3690,9 +3690,7 @@ async function reconnectLiveDashboardBinding() {
   refs.reconnect.disabled = true;
   try {
     const snapshot = captureContextSnapshot({ accountName: source.accountName, pageUrl: source.pageUrl });
-    if (!snapshot.scope.accountMatched) {
-      throw new Error(`当前页面未检测到账号「${source.accountName}」，请确认已登录正确账号后再连接当前页。`);
-    }
+    const accountUnverified = !snapshot.scope.accountMatched;
     await sendRuntimeMessage({
       type: "LIVE_DASHBOARD_CONNECTION_PAGE_SYNC",
       payload: { source, pageUrl: location.href },
@@ -3713,6 +3711,9 @@ async function reconnectLiveDashboardBinding() {
       },
     });
     await loadLiveDashboardBinding();
+    if (accountUnverified) {
+      refs.sync.textContent = `网址已更新；页面账号未读取，按已选账号「${source.accountName}」归属。`;
+    }
   } catch (error) {
     refs.status.textContent = "失败";
     refs.status.className = "status bad";
