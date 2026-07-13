@@ -164,7 +164,10 @@ function createR2Storage(config, dependencies = {}) {
 
   return {
     async assertBucket() {
-      const exists = await client.bucketExists(config.bucket);
+      const exists = await withStorageRetry(
+        () => client.bucketExists(config.bucket),
+        { sleep }
+      );
       if (!exists) {
         throw new Error(`R2 bucket "${config.bucket}" does not exist`);
       }

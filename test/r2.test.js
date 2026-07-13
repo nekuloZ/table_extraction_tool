@@ -67,6 +67,39 @@ test("R2 中只保存 AES-GCM 密文，读取时恢复原图", async () => {
   assert.equal(decryptBuffer(storedBuffer, encryptionKey).toString(), "image");
 });
 
+test("R2 启动校验遇到瞬时网络中断时重试", async () => {
+  const delays = [];
+  let attempts = 0;
+  const storage = createR2Storage(
+    {
+      bucket: "private-bucket",
+      prefix: "table-extraction",
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+    },
+    {
+      client: {
+        async bucketExists() {
+          attempts += 1;
+          if (attempts < 3) {
+            const error = new Error(
+              "Client network socket disconnected before secure TLS connection was established"
+            );
+            error.code = "ECONNRESET";
+            throw error;
+          }
+          return true;
+        },
+      },
+      sleep: async (delay) => delays.push(delay),
+    }
+  );
+
+  await storage.assertBucket();
+
+  assert.equal(attempts, 3);
+  assert.deepEqual(delays, [300, 600]);
+});
+
 test("R2 上传遇到瞬时网络中断时重试并复用同一个对象键", async () => {
   const delays = [];
   let attempts = 0;
