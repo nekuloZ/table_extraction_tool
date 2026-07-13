@@ -528,12 +528,12 @@ export function TimelineGrid({
   return (
     <div
       ref={gridRef}
-      className="flex flex-col border border-ed-border rounded-xl bg-ed-surface overflow-x-auto overflow-y-visible overscroll-x-contain select-none [touch-action:none]"
+      className="flex min-w-[960px] flex-col border border-ed-border rounded-xl bg-ed-surface overflow-visible select-none [touch-action:pan-y]"
       role="region"
       aria-label="周排班时间轴"
     >
       {/* Header */}
-      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft min-w-[960px]">
+      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
         {weekDays.map((date, idx) => (
             <div
@@ -549,7 +549,7 @@ export function TimelineGrid({
       </div>
 
       {/* Timeline body */}
-      <div className="flex-1 relative min-w-[960px]">
+      <div className="flex-1 relative">
         {entries.length === 0 && (
           <div className="pointer-events-none absolute left-20 right-6 top-10 z-20 rounded-lg border border-dashed border-ed-border bg-ed-surface/85 px-4 py-3 text-sm text-ed-muted shadow-sm">
             本周暂无排班，双击空白时间点可新增默认 2 小时班次。
