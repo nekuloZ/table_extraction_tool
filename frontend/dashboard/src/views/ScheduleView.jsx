@@ -17,7 +17,13 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import { api } from "@/api";
-import { ClipboardPaste, Copy, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, ClipboardPaste, Copy, Pencil, RefreshCw, Trash2 } from "lucide-react";
+
+function formatRefreshTime(value) {
+  return value
+    ? value.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+    : "";
+}
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
@@ -29,12 +35,20 @@ export function ScheduleView() {
     setActiveRoom,
     entries,
     loading,
+    refreshing,
     error,
+    dictionaryLoading,
+    dictionaryError,
+    lastSuccessfulAt,
+    hasLoadedCurrentScope,
     currentWeekStart,
     weekDays,
     refresh,
     refreshDictionaries,
   } = useSchedules(selectedDate);
+  const dictionaryInitialLoading = dictionaryLoading && rooms.length === 0;
+  const dictionaryUnavailable = !dictionaryLoading && rooms.length === 0;
+
   const activeRoomRecord =
     rooms.find((room) => room.name === activeRoom) || null;
   const activeRoomChatId = activeRoomRecord?.larkChatId || "";
@@ -131,7 +145,7 @@ export function ScheduleView() {
       <div className="flex min-h-[calc(100vh-7rem)] flex-col md:min-h-[calc(100vh-3.5rem)]">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
-            <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
+            <p className="text-xs font-semibold text-ed-muted">
               直播模块 · 周排班
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
@@ -161,19 +175,61 @@ export function ScheduleView() {
 
         {shareFeedback && (
           <div
+            role={shareFeedback.mode === "success" ? "status" : "alert"}
             className={`mb-3 md:mb-4 rounded-lg border px-4 py-3 text-sm ${
               shareFeedback.mode === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                : "border-red-200 bg-red-50 text-red-700"
+                ? "border-ed-success/35 bg-ed-success-soft text-ed-success"
+                : "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
             }`}
           >
             {shareFeedback.message}
           </div>
         )}
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+        {error && hasLoadedCurrentScope && (
+          <div
+            role="alert"
+            className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-3 text-sm text-ed-danger"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => refresh()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              重试
+            </button>
+          </div>
+        )}
+
+        {refreshing && (
+          <div
+            role="status"
+            className="mb-3 flex items-center gap-2 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info"
+          >
+            <RefreshCw className="h-4 w-4 animate-spin" />
+            <span>
+              正在刷新当前范围
+              {lastSuccessfulAt ? ` · 上次成功 ${formatRefreshTime(lastSuccessfulAt)}` : ""}
+            </span>
+          </div>
+        )}
+
+        {dictionaryError && rooms.length > 0 && (
+          <div
+            role="alert"
+            className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-warning"
+          >
+            <span>直播间与主播信息刷新失败，已保留当前排班。</span>
+            <button
+              type="button"
+              onClick={() => refreshDictionaries()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-warning/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              重试字典
+            </button>
           </div>
         )}
 
@@ -194,10 +250,57 @@ export function ScheduleView() {
         </div>
 
         {/* Timeline */}
-        <div className="min-h-[420px] overflow-x-auto overflow-y-clip lg:min-h-[1080px]">
-          {loading ? (
+        <div
+          aria-busy={loading || dictionaryLoading}
+          className="min-h-[420px] overflow-x-auto overflow-y-clip lg:min-h-[1080px]"
+        >
+          {dictionaryInitialLoading ? (
+            <div className="flex min-h-[420px] items-center justify-center text-ed-muted">
+              正在读取直播间…
+            </div>
+          ) : dictionaryUnavailable ? (
+            <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 border border-dashed border-ed-danger/35 bg-ed-danger-soft px-6 text-center">
+              <AlertTriangle className="h-5 w-5 text-ed-danger" />
+              <div>
+                <strong className="block text-sm text-ed-danger">
+                  直播间信息暂不可用
+                </strong>
+                <span className="mt-1 block text-xs text-ed-ink-soft">
+                  {dictionaryError || "当前没有可用直播间。"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => refreshDictionaries()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ed-danger/35 bg-ed-surface px-3 text-sm font-semibold text-ed-danger hover:bg-ed-surface-soft"
+              >
+                <RefreshCw className="h-4 w-4" />
+                重新读取
+              </button>
+            </div>
+          ) : !hasLoadedCurrentScope && !error ? (
             <div className="flex min-h-[420px] items-center justify-center text-ed-muted">
               正在读取排班…
+            </div>
+          ) : error && !hasLoadedCurrentScope ? (
+            <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 border border-dashed border-ed-danger/35 bg-ed-danger-soft px-6 text-center">
+              <AlertTriangle className="h-5 w-5 text-ed-danger" />
+              <div>
+                <strong className="block text-sm text-ed-danger">
+                  排班数据暂不可用
+                </strong>
+                <span className="mt-1 block text-xs text-ed-ink-soft">
+                  未确认当前范围前不会开放创建和编辑。
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => refresh()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ed-danger/35 bg-ed-surface px-3 text-sm font-semibold text-ed-danger hover:bg-ed-surface-soft"
+              >
+                <RefreshCw className="h-4 w-4" />
+                重试
+              </button>
             </div>
           ) : (
             <TimelineGrid
@@ -222,10 +325,12 @@ export function ScheduleView() {
 
       {operationFeedback && (
         <div
+          role="status"
+          aria-live="polite"
           className={`fixed right-5 bottom-5 z-40 rounded-lg border px-4 py-2 text-sm shadow-lg ${
             operationFeedback.mode === "error"
-              ? "border-red-200 bg-red-50 text-red-700"
-              : "border-emerald-200 bg-emerald-50 text-emerald-700"
+              ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
+              : "border-ed-success/35 bg-ed-success-soft text-ed-success"
           }`}
         >
           {operationFeedback.message}
@@ -276,7 +381,7 @@ export function ScheduleView() {
               <button
                 type="button"
                 onClick={handleContextDelete}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-danger hover:bg-red-50"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-danger hover:bg-ed-danger-soft"
               >
                 <Trash2 className="h-4 w-4" />
                 删除{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
@@ -409,11 +514,13 @@ function RoomTab({ room, isActive, onClick, onRename }) {
 
   return (
     <button
+      type="button"
+      aria-pressed={isActive}
       onClick={onClick}
       onDoubleClick={() => setEditing(true)}
       className={`px-4 py-2 rounded-md text-sm font-medium transition-colors border ${
         isActive
-          ? "bg-ed-primary text-white border-ed-primary"
+          ? "border-ed-primary bg-ed-primary text-ed-surface"
           : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
       }`}
       title="双击改名"

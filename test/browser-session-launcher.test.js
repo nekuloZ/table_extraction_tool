@@ -227,16 +227,78 @@ test("共享容器不保存 user-data-dir，但可以通过白名单地址打开
     },
   });
   try {
-    await launcher.registerSharedContainer(shared);
+    const registered = await launcher.registerSharedContainer(shared);
+    assert.deepEqual(registered, {
+      id: "shared-default-browser",
+      label: "默认浏览器",
+      mode: "shared",
+    });
     const opened = await launcher.openContainer({
-      containerId: "container-default",
+      containerId: registered.id,
       url: "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
     });
-    assert.deepEqual(opened.container, shared);
+    assert.deepEqual(opened.container, registered);
     assert.deepEqual(launches[0].args, [
       "--new-window",
       "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
     ]);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+
+test("登记默认共享会话会合并旧版本留下的重复共享容器", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-shared-dedupe-"));
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+  });
+
+  try {
+    await fs.writeFile(
+      path.join(temporaryRoot, "containers.json"),
+      JSON.stringify({
+        containers: [
+          { id: "shared-old-a", label: "默认浏览器", mode: "shared" },
+          { id: "shared-old-b", label: "默认会话", mode: "shared" },
+          { id: "container-pump-small", label: "水泵小号", mode: "isolated", userDataDir: "C:\\profiles\\container-pump-small" },
+        ],
+        pairings: { "shared-old-a": { code: "old" }, "shared-old-b": { code: "old" } },
+      }),
+      "utf8"
+    );
+
+    await launcher.registerSharedContainer({ id: "another-shared-id", label: "任意标签", mode: "shared" });
+    assert.deepEqual(await launcher.listContainers(), [
+      { id: "shared-default-browser", label: "默认浏览器", mode: "shared" },
+      { id: "container-pump-small", label: "水泵小号", mode: "isolated" },
+    ]);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("删除独立账号会话会同步清理配置和本机登录 Profile，默认浏览器不能删除", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-delete-"));
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+  });
+
+  try {
+    await launcher.registerSharedContainer({ id: "container-default", label: "默认浏览器", mode: "shared" });
+    await launcher.createContainer({ id: "container-pump-small", label: "水泵小号" });
+    const profilePath = path.join(temporaryRoot, "profiles", "container-pump-small");
+    assert.equal(await fs.stat(profilePath).then(() => true), true);
+
+    const deleted = await launcher.deleteContainer("container-pump-small");
+    assert.deepEqual(deleted, { id: "container-pump-small", label: "水泵小号", mode: "isolated" });
+    assert.deepEqual(await launcher.listContainers(), [
+      { id: "shared-default-browser", label: "默认浏览器", mode: "shared" },
+    ]);
+    await assert.rejects(() => fs.stat(profilePath), /ENOENT/);
+    await assert.rejects(() => launcher.deleteContainer("shared-default-browser"), /默认共享会话不能删除/);
   } finally {
     await fs.rm(temporaryRoot, { recursive: true, force: true });
   }

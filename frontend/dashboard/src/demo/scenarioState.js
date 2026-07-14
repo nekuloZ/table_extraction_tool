@@ -1,0 +1,259 @@
+export const DEMO_SCENARIO_GLOBAL = "__LIVE_WORKBENCH_DEMO__";
+
+export const DEMO_SCENARIO_MODES = Object.freeze([
+  "success",
+  "loading",
+  "system-empty",
+  "filter-empty",
+  "first-error",
+  "stale-refresh-error",
+  "partial",
+]);
+
+export const DEMO_SCENARIO_TARGETS = Object.freeze([
+  "all",
+  "schedule",
+  "streamers",
+  "live-data",
+  "qianchuan-data",
+  "qianchuan-materials",
+  "comparison",
+  "competitors",
+  "browser-sessions",
+  "capture",
+]);
+
+const DEFAULT_SCENARIO = Object.freeze({
+  target: "all",
+  mode: "success",
+  delay: null,
+});
+
+const MODE_ALIASES = Object.freeze({
+  empty: "system-empty",
+  error: "first-error",
+  stale: "stale-refresh-error",
+  "stale-error": "stale-refresh-error",
+});
+
+function asAllowed(value, allowed, fallback) {
+  return allowed.includes(value) ? value : fallback;
+}
+
+function asDelay(value, fallback = null) {
+  if (value === null || value === undefined || value === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(Math.round(parsed), 0), 30_000);
+}
+
+function scenarioFromSearch(search = "") {
+  const params = new URLSearchParams(search);
+  const requestedMode = params.get("demoState") || params.get("demoMode");
+  return {
+    target: params.get("demoTarget") || DEFAULT_SCENARIO.target,
+    mode: MODE_ALIASES[requestedMode] || requestedMode || DEFAULT_SCENARIO.mode,
+    delay: asDelay(params.get("demoDelay")),
+  };
+}
+
+function normalizeScenario(candidate = {}) {
+  const requestedMode = MODE_ALIASES[candidate.mode] || candidate.mode;
+  return {
+    target: asAllowed(
+      candidate.target,
+      DEMO_SCENARIO_TARGETS,
+      DEFAULT_SCENARIO.target
+    ),
+    mode: asAllowed(
+      requestedMode,
+      DEMO_SCENARIO_MODES,
+      DEFAULT_SCENARIO.mode
+    ),
+    delay: asDelay(candidate.delay),
+  };
+}
+
+export function resolveDemoTarget(path) {
+  const pathname = new URL(path, "http://localhost").pathname;
+  if (pathname.startsWith("/api/schedules/streamers")) return "streamers";
+  if (pathname.startsWith("/api/schedules")) return "schedule";
+  if (pathname.startsWith("/api/live-data-sheets")) return "live-data";
+  if (pathname.startsWith("/api/qianchuan-data-sheets")) {
+    return "qianchuan-data";
+  }
+  if (pathname.startsWith("/api/qianchuan-materials")) {
+    return "qianchuan-materials";
+  }
+  if (pathname.startsWith("/api/live-comparison")) return "comparison";
+  if (pathname.startsWith("/api/competitors")) return "competitors";
+  if (pathname.startsWith("/api/browser-sessions")) {
+    return "browser-sessions";
+  }
+  if (pathname.startsWith("/api/capture")) return "capture";
+  return "all";
+}
+
+function requestKey({ method = "GET", path }) {
+  const pathname = new URL(path, "http://localhost").pathname;
+  return `${method.toUpperCase()} ${pathname}`;
+}
+
+function zeroSummary(summary) {
+  return Object.fromEntries(
+    Object.entries(summary).map(([key, value]) => [
+      key,
+      typeof value === "number" ? 0 : value,
+    ])
+  );
+}
+
+function mapResultData(result, transformArray) {
+  if (!result || result instanceof Error || typeof result !== "object") {
+    return result;
+  }
+  if (!("data" in result)) return result;
+  if (Array.isArray(result.data)) {
+    return { ...result, data: transformArray(result.data) };
+  }
+  if (!result.data || typeof result.data !== "object") return result;
+
+  const data = { ...result.data };
+  for (const [key, value] of Object.entries(data)) {
+    if (Array.isArray(value)) data[key] = transformArray(value);
+  }
+  if (data.summary && typeof data.summary === "object") {
+    data.summary = zeroSummary(data.summary);
+  }
+  return { ...result, data };
+}
+
+function applyScenarioResult(result, effect) {
+  if (effect.isEmpty) return mapResultData(result, () => []);
+  if (!effect.isPartial) return result;
+
+  const partial = mapResultData(result, (items) =>
+    items.slice(0, Math.max(1, Math.ceil(items.length / 2)))
+  );
+  if (partial?.data && !Array.isArray(partial.data)) {
+    const issues = Array.isArray(partial.data.issues) ? partial.data.issues : [];
+    return {
+      ...partial,
+      data: {
+        ...partial.data,
+        issues: [
+          ...issues,
+          {
+            code: "DEMO_PARTIAL_DATA",
+            message: "Demo: 部分数据源暂不可用，当前结果可继续查看。",
+          },
+        ],
+      },
+    };
+  }
+  return partial;
+}
+
+function createScenarioError(effect) {
+  const error = new Error(
+    effect.mode === "stale-refresh-error"
+      ? "Demo: 刷新失败，保留最近一次成功数据。"
+      : "Demo: 首次请求失败，请重试。"
+  );
+  error.status = 503;
+  error.data = {
+    code: "DEMO_SCENARIO_ERROR",
+    mode: effect.mode,
+    target: effect.target,
+  };
+  return error;
+}
+
+export function createDemoScenarioController({ search = "" } = {}) {
+  const initialState = normalizeScenario(scenarioFromSearch(search));
+  let state = initialState;
+  const attempts = new Map();
+
+  return {
+    getState() {
+      return { ...state };
+    },
+
+    setScenario(next = {}) {
+      state = normalizeScenario({ ...state, ...next });
+      attempts.clear();
+      return this.getState();
+    },
+
+    resetScenario() {
+      state = initialState;
+      attempts.clear();
+      return this.getState();
+    },
+
+    prepareRequest({ method = "GET", path, delay = 250 }) {
+      const target = resolveDemoTarget(path);
+      const applies = state.target === "all" || state.target === target;
+      if (!applies) {
+        return {
+          target,
+          mode: "success",
+          delay: asDelay(delay, 250),
+          attempt: 0,
+          shouldError: false,
+          isEmpty: false,
+          isPartial: false,
+        };
+      }
+
+      const key = requestKey({ method, path });
+      const attempt = (attempts.get(key) || 0) + 1;
+      attempts.set(key, attempt);
+      const fallbackDelay =
+        state.mode === "loading" ? Math.max(asDelay(delay, 250), 5_000) : delay;
+
+      return {
+        target,
+        mode: state.mode,
+        delay: asDelay(state.delay, asDelay(fallbackDelay, 250)),
+        attempt,
+        shouldError:
+          state.mode === "first-error" ||
+          (state.mode === "stale-refresh-error" && attempt > 1),
+        isEmpty:
+          state.mode === "system-empty" || state.mode === "filter-empty",
+        isPartial: state.mode === "partial",
+      };
+    },
+
+    applyResult(result, effect) {
+      return applyScenarioResult(result, effect);
+    },
+
+    createError(effect) {
+      return createScenarioError(effect);
+    },
+  };
+}
+
+let fallbackController;
+
+export function installDemoScenarioController(windowObject = globalThis.window) {
+  if (!windowObject) {
+    fallbackController ||= createDemoScenarioController();
+    return fallbackController;
+  }
+  if (windowObject[DEMO_SCENARIO_GLOBAL]?.prepareRequest) {
+    return windowObject[DEMO_SCENARIO_GLOBAL];
+  }
+
+  const controller = createDemoScenarioController({
+    search: windowObject.location?.search || "",
+  });
+  windowObject[DEMO_SCENARIO_GLOBAL] = controller;
+  return controller;
+}
+
+export function getDemoScenarioController() {
+  return installDemoScenarioController(globalThis.window);
+}

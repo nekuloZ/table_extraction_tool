@@ -116,3 +116,32 @@ test("指针会话缺少 target 时安全降级", async () => {
   assert.equal(control.session, session);
   assert.doesNotThrow(() => control.stop());
 });
+
+test("指针会话在 pointercancel 时取消并清理，不提交 pointerup", async () => {
+  const { startPointerSession } = await import(moduleUrl);
+  const target = createTarget();
+  const events = [];
+  const session = { type: "create", id: 2 };
+
+  startPointerSession({
+    target,
+    session,
+    onMove: () => events.push("move"),
+    onUp: () => events.push("up"),
+    onCancel: (event, activeSession) =>
+      events.push(["cancel", event.reason, activeSession]),
+  });
+
+  target.listeners.get("pointercancel")({ reason: "scroll" });
+
+  assert.deepEqual(events, [["cancel", "scroll", session]]);
+  assert.equal(target.listeners.has("pointermove"), false);
+  assert.equal(target.listeners.has("pointerup"), false);
+  assert.equal(target.listeners.has("pointercancel"), false);
+  assert.equal(
+    target.calls.filter(
+      (call) => call.method === "remove" && call.type === "pointercancel"
+    ).length,
+    1
+  );
+});

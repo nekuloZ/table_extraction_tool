@@ -1,0 +1,902 @@
+const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const { spawn, spawnSync } = require("node:child_process");
+const puppeteer = require("puppeteer-core");
+
+const ROOT = path.join(__dirname, "..");
+const DASHBOARD_DIR = path.join(ROOT, "frontend", "dashboard");
+const VITE_CLI = path.join(DASHBOARD_DIR, "node_modules", "vite", "bin", "vite.js");
+const OUTPUT_ROOT = path.join(ROOT, "output", "frontend-design");
+const THEME_STORAGE_KEY = "live-workbench.theme";
+
+const THEMES = ["light", "dark"];
+const VIEWPORTS = {
+  desktop: { width: 1440, height: 1000 },
+  mobile: { width: 390, height: 844 },
+};
+const ZOOMS = [1, 2];
+const STATE_MODES = [
+  "loading",
+  "system-empty",
+  "filter-empty",
+  "first-error",
+  "stale-refresh-error",
+  "partial",
+];
+
+const MODULE_CASES = [
+  { id: "schedule", route: "/schedule", target: "schedule" },
+  { id: "streamers", route: "/streamers", target: "streamers" },
+  { id: "live-data", route: "/live-data", target: "live-data" },
+  {
+    id: "qianchuan-data",
+    route: "/qianchuan-data",
+    target: "qianchuan-data",
+  },
+  {
+    id: "qianchuan-materials",
+    route: "/qianchuan-materials",
+    target: "qianchuan-materials",
+  },
+  {
+    id: "live-comparison",
+    route: "/live-comparison",
+    target: "comparison",
+  },
+  {
+    id: "live-comparison-session",
+    route: "/live-comparison/session/1",
+    target: "comparison",
+  },
+  { id: "competitors", route: "/competitors", target: "competitors" },
+  {
+    id: "browser-sessions",
+    route: "/browser-sessions",
+    target: "browser-sessions",
+  },
+];
+
+const DETAIL_CASES = [
+  {
+    id: "streamer-detail",
+    route: `/streamers/${encodeURIComponent("林小夕")}`,
+    target: "streamers",
+  },
+  {
+    id: "material-live-room-detail",
+    route:
+      "/qianchuan-materials/live-room?assetKey=live_room-1&tabType=live_room&roomName=" +
+      encodeURIComponent("吹风机直播间") +
+      "&accountName=" +
+      encodeURIComponent("大号"),
+    target: "qianchuan-materials",
+  },
+  {
+    id: "material-video-detail",
+    route:
+      "/qianchuan-materials/material?assetKey=video-2&tabType=video&roomName=" +
+      encodeURIComponent("吹风机直播间") +
+      "&accountName=" +
+      encodeURIComponent("大号"),
+    target: "qianchuan-materials",
+  },
+];
+
+const CORRECTION_CASES = [
+  MODULE_CASES.find((item) => item.id === "streamers"),
+  MODULE_CASES.find((item) => item.id === "qianchuan-materials"),
+  MODULE_CASES.find((item) => item.id === "live-comparison"),
+  MODULE_CASES.find((item) => item.id === "live-comparison-session"),
+  MODULE_CASES.find((item) => item.id === "competitors"),
+  MODULE_CASES.find((item) => item.id === "browser-sessions"),
+];
+
+function caseId(parts) {
+  return parts.filter(Boolean).join("--").replace(/[^a-z0-9-]+/gi, "-");
+}
+
+function visualCase(routeCase, options) {
+  const zoomLabel = options.zoom === 2 ? "zoom-200" : "zoom-100";
+  return {
+    ...routeCase,
+    ...options,
+    id: caseId([
+      routeCase.id,
+      options.mode,
+      options.theme,
+      options.viewport,
+      zoomLabel,
+    ]),
+  };
+}
+
+function buildSuccessCases() {
+  return MODULE_CASES.flatMap((routeCase) =>
+    THEMES.flatMap((theme) =>
+      Object.keys(VIEWPORTS).flatMap((viewport) =>
+        ZOOMS.map((zoom) =>
+          visualCase(routeCase, {
+            kind: "success-matrix",
+            mode: "success",
+            theme,
+            viewport,
+            zoom,
+          })
+        )
+      )
+    )
+  );
+}
+
+function buildDetailCases() {
+  return DETAIL_CASES.flatMap((routeCase) =>
+    THEMES.flatMap((theme) =>
+      Object.keys(VIEWPORTS).map((viewport) =>
+        visualCase(routeCase, {
+          kind: "detail-smoke",
+          mode: "success",
+          theme,
+          viewport,
+          zoom: 1,
+        })
+      )
+    )
+  );
+}
+
+function buildStateCases() {
+  return CORRECTION_CASES.flatMap((routeCase, routeIndex) =>
+    STATE_MODES.map((mode, modeIndex) =>
+      visualCase(routeCase, {
+        kind: "state-scenario",
+        mode,
+        theme: modeIndex % 2 === 0 ? "light" : "dark",
+        viewport: routeIndex % 2 === 0 ? "desktop" : "mobile",
+        zoom: 1,
+      })
+    )
+  );
+}
+
+function buildSmokeCases() {
+  const variants = [
+    { theme: "light", viewport: "desktop" },
+    { theme: "dark", viewport: "mobile" },
+  ];
+  return [...MODULE_CASES, ...DETAIL_CASES].flatMap((routeCase) =>
+    variants.map((variant) =>
+      visualCase(routeCase, {
+        kind: "daily-smoke",
+        mode: "success",
+        ...variant,
+        zoom: 1,
+      })
+    )
+  );
+}
+
+function parseMode(argv = process.argv.slice(2)) {
+  if (argv.includes("--full")) return "full";
+  if (argv.includes("--smoke")) return "smoke";
+  return "smoke";
+}
+
+function buildCases(mode) {
+  if (mode === "full") {
+    return [
+      ...buildSuccessCases(),
+      ...buildDetailCases(),
+      ...buildStateCases(),
+    ];
+  }
+  return buildSmokeCases();
+}
+
+function resolveAuditViewport(viewport, zoom = 1) {
+  const scale = zoom === 2 ? 2 : 1;
+  return {
+    width: Math.max(320, Math.floor(viewport.width / scale)),
+    height: Math.max(320, Math.floor(viewport.height / scale)),
+    deviceScaleFactor: scale,
+  };
+}
+
+function npmExecutable() {
+  return process.platform === "win32" ? "npm.cmd" : "npm";
+}
+
+function childProcessOptions(options = {}) {
+  return {
+    cwd: options.cwd || ROOT,
+    env: process.env,
+    stdio: options.stdio || "inherit",
+    shell: options.shell ?? process.platform === "win32",
+    windowsHide: true,
+  };
+}
+
+function runCommand(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, childProcessOptions(options));
+    child.once("error", reject);
+    child.once("exit", (code, signal) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(
+        new Error(
+          `${command} ${args.join(" ")} failed with ${
+            signal ? `signal ${signal}` : `code ${code}`
+          }`
+        )
+      );
+    });
+  });
+}
+
+function getAvailablePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => resolve(address.port));
+    });
+  });
+}
+
+function requestStatus(url) {
+  return new Promise((resolve, reject) => {
+    const request = http.get(url, (response) => {
+      response.resume();
+      resolve(response.statusCode || 0);
+    });
+    request.setTimeout(2_000, () => request.destroy(new Error("timeout")));
+    request.once("error", reject);
+  });
+}
+
+async function waitForPreview(url, timeoutMs = 20_000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    try {
+      if ((await requestStatus(url)) === 200) return;
+    } catch {
+      // Preview startup is expected to refuse connections briefly.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`Preview did not become ready within ${timeoutMs}ms`);
+}
+
+async function startPreview(outDir) {
+  const port = await getAvailablePort();
+  const logs = [];
+  const child = spawn(
+    process.execPath,
+    [
+      VITE_CLI,
+      "preview",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--strictPort",
+      "--outDir",
+      outDir,
+    ],
+    childProcessOptions({
+      cwd: DASHBOARD_DIR,
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: false,
+    })
+  );
+  child.stdout.on("data", (chunk) => logs.push(String(chunk)));
+  child.stderr.on("data", (chunk) => logs.push(String(chunk)));
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitForPreview(baseUrl);
+    return { child, baseUrl, logs };
+  } catch (error) {
+    await stopPreview(child);
+    error.message += `\n${logs.join("")}`;
+    throw error;
+  }
+}
+
+function waitForExit(child, timeoutMs) {
+  if (!child || child.exitCode !== null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), timeoutMs);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+}
+
+function removeBundleDirectory(bundleDir) {
+  const relative = path.relative(OUTPUT_ROOT, bundleDir);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`Refusing to remove bundle outside output root: ${bundleDir}`);
+  }
+  fs.rmSync(bundleDir, { recursive: true, force: true });
+}
+
+async function stopPreview(child) {
+  if (!child || child.exitCode !== null) return;
+
+  child.kill("SIGTERM");
+  if (await waitForExit(child, 2_000)) return;
+
+  if (process.platform === "win32" && Number.isInteger(child.pid)) {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+  } else {
+    child.kill("SIGKILL");
+  }
+  await waitForExit(child, 2_000);
+}
+
+function browserCandidates() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    process.env.PUPPETEER_EXECUTABLE_PATH,
+    path.join(
+      process.env.PROGRAMFILES || "C:\\Program Files",
+      "Google",
+      "Chrome",
+      "Application",
+      "chrome.exe"
+    ),
+    path.join(
+      process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)",
+      "Google",
+      "Chrome",
+      "Application",
+      "chrome.exe"
+    ),
+    path.join(
+      process.env.LOCALAPPDATA || "",
+      "Google",
+      "Chrome",
+      "Application",
+      "chrome.exe"
+    ),
+    path.join(
+      process.env.PROGRAMFILES || "C:\\Program Files",
+      "Microsoft",
+      "Edge",
+      "Application",
+      "msedge.exe"
+    ),
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  ].filter(Boolean);
+
+  if (process.platform === "win32") {
+    const playwrightRoot = path.join(
+      process.env.LOCALAPPDATA || "",
+      "ms-playwright"
+    );
+    if (fs.existsSync(playwrightRoot)) {
+      for (const directory of fs.readdirSync(playwrightRoot).sort().reverse()) {
+        candidates.push(
+          path.join(
+            playwrightRoot,
+            directory,
+            "chrome-win64",
+            "chrome.exe"
+          ),
+          path.join(
+            playwrightRoot,
+            directory,
+            "chrome-headless-shell-win64",
+            "chrome-headless-shell.exe"
+          )
+        );
+      }
+    }
+  }
+  return [...new Set(candidates)];
+}
+
+function findBrowserExecutable() {
+  const executable = browserCandidates().find((candidate) =>
+    fs.existsSync(candidate)
+  );
+  if (!executable) {
+    throw new Error(
+      "Chrome/Edge executable not found. Set CHROME_PATH before running the visual gate."
+    );
+  }
+  return executable;
+}
+
+async function closeBrowser(browser) {
+  if (!browser) return;
+  try {
+    await browser.close();
+  } catch {
+    // Cleanup must continue even if Chromium already exited.
+  }
+}
+
+function safeTimestamp(date = new Date()) {
+  return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function makeOutputDirectory(mode) {
+  const directory = path.join(
+    OUTPUT_ROOT,
+    `${mode}-${safeTimestamp()}`
+  );
+  fs.mkdirSync(path.join(directory, "screens"), { recursive: true });
+  return directory;
+}
+
+function buildCaseUrl(baseUrl, item) {
+  const query = new URLSearchParams({
+    demoTarget: item.target || "all",
+    demoState: item.mode || "success",
+  });
+  if (item.mode === "loading") query.set("demoDelay", "5000");
+  return `${baseUrl}/?${query.toString()}#${item.route}`;
+}
+
+function allowHttpFailure(url) {
+  try {
+    const pathname = new URL(url).pathname;
+    return (
+      pathname === "/api/events" ||
+      /^\/api\/snapshots\/[^/]+\/image$/.test(pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function waitForPageState(page, item) {
+  await page.waitForSelector("main h1", { timeout: 15_000 });
+  if (item.mode === "loading") {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    return;
+  }
+  const waitMs = item.id.startsWith("qianchuan-materials") ? 1_800 : 1_100;
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+
+  if (item.mode === "stale-refresh-error") {
+    const clicked = await page.evaluate(() => {
+      const button = [...document.querySelectorAll("button")].find((node) =>
+        node.textContent?.trim().startsWith("刷新")
+      );
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    });
+    if (!clicked) throw new Error("stale scenario could not find refresh button");
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+  }
+}
+
+async function collectPageAudit(page) {
+  return page.evaluate(() => {
+    const visible = (element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity || 1) > 0 &&
+        rect.width > 0 &&
+        rect.height > 0
+      );
+    };
+    const main = document.querySelector("main");
+    const heading = main?.querySelector("h1");
+    const headingRect = heading?.getBoundingClientRect();
+    const surfaces = main
+      ? [...main.querySelectorAll("*")]
+          .filter(visible)
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            const hasContent =
+              Boolean(element.textContent?.trim()) ||
+              element.matches(
+                "img, canvas, svg, table, [role='region'], [aria-busy='true'], [role='progressbar'], .animate-pulse"
+              );
+            return (
+              hasContent &&
+              rect.width >= Math.min(240, window.innerWidth * 0.55) &&
+              rect.height >= 48 &&
+              rect.top >= (headingRect?.bottom || 0) - 2
+            );
+          })
+          .sort(
+            (left, right) =>
+              left.getBoundingClientRect().top - right.getBoundingClientRect().top
+          )
+      : [];
+    const firstSurfaceRect = surfaces[0]?.getBoundingClientRect();
+    const bannedColors = new Set([
+      "rgb(59, 130, 246)",
+      "rgb(37, 99, 235)",
+      "rgb(29, 78, 216)",
+      "rgb(96, 165, 250)",
+    ]);
+    const interactive = [
+      ...document.querySelectorAll(
+        "button, a, input, select, textarea, [role='button'], [role='tab']"
+      ),
+    ].filter(visible);
+    const blueLeaks = interactive.flatMap((element) => {
+      const style = getComputedStyle(element);
+      const colors = [
+        style.color,
+        style.backgroundColor,
+        style.borderTopColor,
+        style.outlineColor,
+      ];
+      if (!colors.some((color) => bannedColors.has(color))) return [];
+      return [
+        {
+          tag: element.tagName.toLowerCase(),
+          text: element.textContent?.trim().slice(0, 60) || "",
+          colors,
+        },
+      ];
+    });
+    const clippedControls = [
+      ...document.querySelectorAll("button, label, legend, h1, h2, h3"),
+    ]
+      .filter(visible)
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        if (["auto", "scroll", "hidden", "clip"].includes(style.overflowX)) {
+          return false;
+        }
+        return element.scrollWidth > element.clientWidth + 2;
+      })
+      .slice(0, 10)
+      .map((element) => ({
+        tag: element.tagName.toLowerCase(),
+        text: element.textContent?.trim().slice(0, 80) || "",
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+      }));
+
+    return {
+      title: document.title,
+      heading: heading?.textContent?.trim() || "",
+      headingY: Math.round(headingRect?.top ?? -1),
+      firstSurfaceY: Math.round(firstSurfaceRect?.top ?? -1),
+      theme: document.documentElement.dataset.theme || "",
+      bodyScrollWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      blueLeaks,
+      clippedControls,
+    };
+  });
+}
+
+async function collectZoomAudit(page) {
+  return page.evaluate(() => ({
+    bodyScrollWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+  }));
+}
+
+function auditFailures(item, audit, zoomAudit, runtime) {
+  const failures = [];
+  if (!audit.heading) failures.push("missing page h1");
+  if (audit.theme !== item.theme) {
+    failures.push(`theme mismatch: expected ${item.theme}, received ${audit.theme}`);
+  }
+  if (audit.firstSurfaceY < 0) failures.push("missing primary surface");
+  if (item.zoom === 1 && audit.firstSurfaceY > 360) {
+    failures.push(`primary surface starts at y=${audit.firstSurfaceY}px`);
+  }
+  if (
+    item.zoom === 1 &&
+    audit.bodyScrollWidth > audit.viewportWidth + 2
+  ) {
+    failures.push(
+      `page overflow ${audit.bodyScrollWidth}px > ${audit.viewportWidth}px`
+    );
+  }
+  if (
+    item.zoom === 2 &&
+    zoomAudit.bodyScrollWidth > zoomAudit.viewportWidth + 2
+  ) {
+    failures.push(
+      `zoom overflow ${zoomAudit.bodyScrollWidth}px > ${zoomAudit.viewportWidth}px`
+    );
+  }
+  if (audit.blueLeaks.length) {
+    failures.push(`default blue leak on ${audit.blueLeaks.length} controls`);
+  }
+  if (audit.clippedControls.length) {
+    failures.push(`clipped text on ${audit.clippedControls.length} controls`);
+  }
+  if (!runtime.keyboardFocus) failures.push("keyboard focus did not enter page");
+  if (runtime.pageErrors.length) {
+    failures.push(`page errors: ${runtime.pageErrors.join(" | ")}`);
+  }
+  if (runtime.consoleErrors.length) {
+    failures.push(`console errors: ${runtime.consoleErrors.join(" | ")}`);
+  }
+  if (runtime.httpFailures.length) {
+    failures.push(`HTTP failures: ${runtime.httpFailures.join(" | ")}`);
+  }
+  return failures;
+}
+
+async function runVisualCase(browser, baseUrl, outputDir, item) {
+  const page = await browser.newPage();
+  const viewport = resolveAuditViewport(VIEWPORTS[item.viewport], item.zoom);
+  const runtime = {
+    consoleErrors: [],
+    pageErrors: [],
+    httpFailures: [],
+    keyboardFocus: false,
+  };
+  page.setDefaultTimeout(15_000);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument((themeKey, theme) => {
+    try {
+      localStorage.clear();
+      localStorage.setItem(themeKey, theme);
+    } catch {
+      // The app has its own storage fallback; the audit checks applied theme.
+    }
+  }, THEME_STORAGE_KEY, item.theme);
+
+  page.on("pageerror", (error) => runtime.pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    if (text.includes("Failed to load resource")) return;
+    runtime.consoleErrors.push(text);
+  });
+  page.on("response", (response) => {
+    if (response.status() < 400 || allowHttpFailure(response.url())) return;
+    runtime.httpFailures.push(`${response.status()} ${response.url()}`);
+  });
+
+  const startedAt = Date.now();
+  let audit;
+  let zoomAudit;
+  let screenshot = "";
+  try {
+    await page.goto(buildCaseUrl(baseUrl, item), {
+      waitUntil: "domcontentloaded",
+      timeout: 20_000,
+    });
+    await waitForPageState(page, item);
+    audit = await collectPageAudit(page);
+
+    zoomAudit = await collectZoomAudit(page);
+
+    screenshot = path.join("screens", `${item.id}.png`);
+    await page.screenshot({
+      path: path.join(outputDir, screenshot),
+      type: "png",
+      fullPage: false,
+    });
+
+    await page.keyboard.press("Tab");
+    runtime.keyboardFocus = await page.evaluate(
+      () => document.activeElement && document.activeElement !== document.body
+    );
+  } finally {
+    await page.close();
+  }
+
+  const failures = auditFailures(item, audit, zoomAudit, runtime);
+  return {
+    ...item,
+    status: failures.length ? "failed" : "passed",
+    failures,
+    audit,
+    zoomAudit,
+    runtime,
+    screenshot: screenshot.replace(/\\/g, "/"),
+    durationMs: Date.now() - startedAt,
+  };
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function writeContactSheet(outputDir, report) {
+  const figures = report.results
+    .map(
+      (result) => `
+        <figure class="${result.status}">
+          <a href="${escapeHtml(result.screenshot)}"><img loading="lazy" src="${escapeHtml(
+            result.screenshot
+          )}" alt="${escapeHtml(result.id)}"></a>
+          <figcaption>
+            <strong>${escapeHtml(result.id)}</strong>
+            <span>${escapeHtml(result.kind)} · ${escapeHtml(result.status)}</span>
+            ${result.failures.length ? `<ul>${result.failures
+              .map((failure) => `<li>${escapeHtml(failure)}</li>`)
+              .join("")}</ul>` : ""}
+          </figcaption>
+        </figure>`
+    )
+    .join("");
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Frontend Design ${escapeHtml(report.mode)} Contact Sheet</title>
+  <style>
+    body{margin:0;background:#f6f4ef;color:#1f1e1b;font:14px/1.5 system-ui,sans-serif}
+    header{position:sticky;top:0;z-index:2;padding:16px 20px;border-bottom:1px solid #d8d2c6;background:#fffdf9}
+    h1{margin:0;font-size:20px}p{margin:4px 0 0;color:#6b675f}
+    main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;padding:16px}
+    figure{margin:0;border:1px solid #d8d2c6;background:#fffdf9}figure.failed{border-color:#b64b45}
+    img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border-bottom:1px solid #d8d2c6}
+    figcaption{display:grid;gap:2px;padding:10px}figcaption span{color:#6b675f;font-size:12px}
+    ul{margin:6px 0 0;padding-left:18px;color:#9e3832}
+  </style>
+</head>
+<body>
+  <header><h1>Frontend Design ${escapeHtml(report.mode)} Contact Sheet</h1><p>${report.passed}/${report.total} passed · ${escapeHtml(report.startedAt)}</p></header>
+  <main>${figures}</main>
+</body>
+</html>`;
+  fs.writeFileSync(path.join(outputDir, "contact-sheet.html"), html, "utf8");
+}
+
+function writeReport(outputDir, report) {
+  fs.writeFileSync(
+    path.join(outputDir, "report.json"),
+    `${JSON.stringify(report, null, 2)}${os.EOL}`,
+    "utf8"
+  );
+  const failed = report.results.filter((result) => result.status === "failed");
+  const summary = [
+    `# Frontend Design ${report.mode} Report`,
+    "",
+    `- Started: ${report.startedAt}`,
+    `- Duration: ${report.durationMs}ms`,
+    `- Passed: ${report.passed}/${report.total}`,
+    `- Browser: ${report.browserExecutable}`,
+    "",
+    failed.length ? "## Failures" : "All visual cases passed.",
+    "",
+    ...failed.flatMap((result) => [
+      `### ${result.id}`,
+      ...result.failures.map((failure) => `- ${failure}`),
+      "",
+    ]),
+  ].join(os.EOL);
+  fs.writeFileSync(path.join(outputDir, "summary.md"), summary, "utf8");
+  writeContactSheet(outputDir, report);
+}
+
+async function runVerification(mode = parseMode()) {
+  const cases = buildCases(mode);
+  const outputDir = makeOutputDirectory(mode);
+  const bundleDir = path.join(outputDir, "_bundle");
+  const startedAt = new Date();
+  const results = [];
+  let preview;
+  let browser;
+  let browserExecutable = "";
+
+  try {
+    console.log(`[frontend-design] Building demo bundle for ${mode} gate...`);
+    await runCommand(
+      npmExecutable(),
+      [
+        "--prefix",
+        DASHBOARD_DIR,
+        "run",
+        "demo:build",
+        "--",
+        "--outDir",
+        bundleDir,
+        "--emptyOutDir",
+      ],
+      { cwd: ROOT }
+    );
+    preview = await startPreview(bundleDir);
+    browserExecutable = findBrowserExecutable();
+    browser = await puppeteer.launch({
+      executablePath: browserExecutable,
+      headless: true,
+      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    });
+
+    for (let index = 0; index < cases.length; index += 1) {
+      const item = cases[index];
+      try {
+        const result = await runVisualCase(
+          browser,
+          preview.baseUrl,
+          outputDir,
+          item
+        );
+        results.push(result);
+        console.log(
+          `[frontend-design] ${index + 1}/${cases.length} ${
+            result.status === "passed" ? "PASS" : "FAIL"
+          } ${item.id} (${result.durationMs}ms)`
+        );
+      } catch (error) {
+        results.push({
+          ...item,
+          status: "failed",
+          failures: [error.stack || error.message],
+          screenshot: "",
+          durationMs: 0,
+        });
+        console.error(
+          `[frontend-design] ${index + 1}/${cases.length} ERROR ${item.id}: ${error.message}`
+        );
+      }
+    }
+  } finally {
+    await closeBrowser(browser);
+    await stopPreview(preview?.child);
+    removeBundleDirectory(bundleDir);
+  }
+
+  const passed = results.filter((result) => result.status === "passed").length;
+  const report = {
+    mode,
+    startedAt: startedAt.toISOString(),
+    durationMs: Date.now() - startedAt.getTime(),
+    total: results.length,
+    passed,
+    failed: results.length - passed,
+    browserExecutable,
+    results,
+  };
+  writeReport(outputDir, report);
+  console.log(`[frontend-design] Report: ${path.join(outputDir, "summary.md")}`);
+  if (report.failed) {
+    throw new Error(`${report.failed}/${report.total} visual cases failed`);
+  }
+  return { outputDir, report };
+}
+
+module.exports = {
+  MODULE_CASES,
+  DETAIL_CASES,
+  CORRECTION_CASES,
+  STATE_MODES,
+  buildSuccessCases,
+  buildDetailCases,
+  buildStateCases,
+  buildSmokeCases,
+  parseMode,
+  resolveAuditViewport,
+  allowHttpFailure,
+  runVerification,
+};
+
+if (require.main === module) {
+  runVerification().catch((error) => {
+    console.error(error.stack || error.message);
+    process.exitCode = 1;
+  });
+}

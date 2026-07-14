@@ -1,7 +1,8 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/api";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { weekStart as calcWeekStart, addDays } from "@/lib/date";
+import { createLatestRequestGuard } from "@/schedule/lib/requestSequence";
 
 const FALLBACK_OPERATORS = ["陈豪", "陈欣怡"];
 
@@ -13,66 +14,118 @@ export function useSchedules(selectedDate) {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [errorScope, setErrorScope] = useState("");
+  const [dictionaryLoading, setDictionaryLoading] = useState(true);
+  const [dictionaryError, setDictionaryError] = useState(null);
+  const [lastSuccessfulAt, setLastSuccessfulAt] = useState(null);
+  const [loadedScope, setLoadedScope] = useState("");
+  const loadedScopeRef = useRef("");
+  const requestGuardRef = useRef(createLatestRequestGuard());
 
   const currentWeekStart = calcWeekStart(selectedDate);
+  const currentScopeKey = activeRoom
+    ? `${currentWeekStart}::${activeRoom}`
+    : "";
 
-  const loadDictionaries = useCallback(async () => {
-    const [
-      { data: roomsData },
-      { data: streamersData },
-      operatorsResult,
-    ] = await Promise.all([
-      api.get("/api/schedules/rooms"),
-      api.get("/api/schedules/streamers"),
-      api.get("/api/schedules/operators").catch(() => ({
-        data: FALLBACK_OPERATORS,
-      })),
-    ]);
-    setRooms(roomsData);
-    setStreamers(streamersData);
-    setOperators(
-      Array.isArray(operatorsResult.data) && operatorsResult.data.length
-        ? operatorsResult.data
-        : FALLBACK_OPERATORS
-    );
-    setActiveRoom((prev) => {
-      if (prev && roomsData.some((r) => r.name === prev)) return prev;
-      return roomsData[0]?.name ?? "";
-    });
+  const loadDictionaries = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setDictionaryLoading(true);
+      setDictionaryError(null);
+    }
+    try {
+      const [
+        { data: roomsData },
+        { data: streamersData },
+        operatorsResult,
+      ] = await Promise.all([
+        api.get("/api/schedules/rooms"),
+        api.get("/api/schedules/streamers"),
+        api.get("/api/schedules/operators").catch(() => ({
+          data: FALLBACK_OPERATORS,
+        })),
+      ]);
+      const nextRooms = Array.isArray(roomsData) ? roomsData : [];
+      setRooms(nextRooms);
+      setStreamers(Array.isArray(streamersData) ? streamersData : []);
+      setOperators(
+        Array.isArray(operatorsResult.data) && operatorsResult.data.length
+          ? operatorsResult.data
+          : FALLBACK_OPERATORS
+      );
+      setActiveRoom((prev) => {
+        if (prev && nextRooms.some((room) => room.name === prev)) return prev;
+        return nextRooms[0]?.name ?? "";
+      });
+      if (!nextRooms.length) {
+        setDictionaryError("暂无可用直播间，请先创建直播间后重试。");
+        return { ok: false, empty: true };
+      }
+      setDictionaryError(null);
+      return { ok: true };
+    } catch (err) {
+      setDictionaryError(err.message || "直播间与主播字典读取失败");
+      return { ok: false, error: err };
+    } finally {
+      if (!silent) setDictionaryLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    loadDictionaries().catch(() => {});
+    const requestGuard = requestGuardRef.current;
+    loadDictionaries();
     return () => {
-      cancelled = true;
+      requestGuard.invalidate();
     };
   }, [loadDictionaries]);
 
   const loadWeek = useCallback(async ({ silent = false } = {}) => {
-    if (!activeRoom) return;
+    if (!activeRoom) return { ok: false, skipped: true };
+    void silent;
+    const requestId = requestGuardRef.current.begin();
+
+    if (loadedScopeRef.current !== currentScopeKey) {
+      loadedScopeRef.current = "";
+      setLoadedScope("");
+      setEntries([]);
+    }
     setLoading(true);
     setError(null);
+
+    setErrorScope("");
     try {
       const { data } = await api.get(
         `/api/schedules/week?start=${encodeURIComponent(
           currentWeekStart
         )}&room=${encodeURIComponent(activeRoom)}`
       );
+      if (!requestGuardRef.current.isCurrent(requestId)) {
+        return { ok: false, superseded: true };
+      }
       setEntries(data);
+      loadedScopeRef.current = currentScopeKey;
+      setLoadedScope(currentScopeKey);
+      setLastSuccessfulAt(new Date());
+      return { ok: true };
     } catch (err) {
-      setError(err.message);
+      if (!requestGuardRef.current.isCurrent(requestId)) {
+        return { ok: false, superseded: true };
+      }
+      setError(err.message || "排班读取失败");
+      setErrorScope(currentScopeKey);
+      return { ok: false };
     } finally {
-      setLoading(false);
+      if (requestGuardRef.current.isCurrent(requestId)) {
+        setLoading(false);
+      }
     }
-  }, [activeRoom, currentWeekStart]);
+  }, [activeRoom, currentScopeKey, currentWeekStart]);
 
   useEffect(() => {
     loadWeek();
   }, [loadWeek]);
 
   const refreshFromRealtime = useCallback(async () => {
-    await Promise.all([loadWeek({ silent: true }), loadDictionaries()]);
+    await Promise.all([loadWeek({ silent: true }), loadDictionaries({ silent: true })]);
   }, [loadDictionaries, loadWeek]);
   const realtime = useRealtimeRefresh({
     topics: ["schedule", "streamers"],
@@ -82,6 +135,10 @@ export function useSchedules(selectedDate) {
   const weekDays = Array.from({ length: 7 }, (_, i) =>
     addDays(currentWeekStart, i)
   );
+  const hasLoadedCurrentScope =
+    Boolean(currentScopeKey) && loadedScope === currentScopeKey;
+  const currentError = errorScope === currentScopeKey ? error : null;
+  const refreshing = loading && hasLoadedCurrentScope;
 
   return {
     rooms,
@@ -92,7 +149,12 @@ export function useSchedules(selectedDate) {
     entries,
     setEntries,
     loading,
-    error,
+    refreshing,
+    error: currentError,
+    dictionaryLoading,
+    dictionaryError,
+    lastSuccessfulAt,
+    hasLoadedCurrentScope,
     currentWeekStart,
     weekDays,
     refresh: loadWeek,

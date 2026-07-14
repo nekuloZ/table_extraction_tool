@@ -34,17 +34,17 @@ export function TrendComparisonChart({
           data={chartData}
           margin={{ top: 12, right: 8, left: 0, bottom: 0 }}
         >
-          <CartesianGrid stroke="#e5e1d8" vertical={false} />
+          <CartesianGrid stroke="rgb(var(--ed-border))" vertical={false} />
           <XAxis
             dataKey="time"
-            tick={{ fontSize: 12, fill: "#667085" }}
+            tick={{ fontSize: 12, fill: "rgb(var(--ed-muted))" }}
             tickLine={false}
-            axisLine={{ stroke: "#d8d2c7" }}
+            axisLine={{ stroke: "rgb(var(--ed-border))" }}
             minTickGap={24}
           />
           <YAxis
             yAxisId="left"
-            tick={{ fontSize: 12, fill: "#667085" }}
+            tick={{ fontSize: 12, fill: "rgb(var(--ed-muted))" }}
             tickFormatter={(value) => compactAxisValue(value)}
             axisLine={false}
             tickLine={false}
@@ -54,7 +54,7 @@ export function TrendComparisonChart({
             <YAxis
               yAxisId="right"
               orientation="right"
-              tick={{ fontSize: 12, fill: "#667085" }}
+              tick={{ fontSize: 12, fill: "rgb(var(--ed-muted))" }}
               tickFormatter={(value) => compactAxisValue(value)}
               axisLine={false}
               tickLine={false}
@@ -77,7 +77,7 @@ export function TrendComparisonChart({
             type="monotone"
             dataKey="leftValue"
             name={leftMetric.label}
-            stroke="#2563eb"
+            stroke="rgb(var(--ed-info))"
             strokeWidth={2}
             dot={false}
             activeDot={{ r: 4 }}
@@ -88,7 +88,7 @@ export function TrendComparisonChart({
               type="monotone"
               dataKey="rightValue"
               name={rightMetric.label}
-              stroke="#14b8a6"
+              stroke="rgb(var(--ed-success))"
               strokeWidth={2}
               dot={false}
               activeDot={{ r: 4 }}
@@ -112,18 +112,18 @@ function TrendTooltip({
   if (!active || !payload?.length) return null;
   const row = payload[0]?.payload || {};
   return (
-    <div className="min-w-56 rounded-lg border border-ed-border bg-white px-3 py-2 text-xs shadow-lg">
+    <div className="min-w-56 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs shadow-lg">
       <div className="font-semibold text-ed-ink">{label}</div>
       <div className="mt-0.5 text-[11px] text-ed-muted">{granularityLabel}</div>
       <div className="mt-2 space-y-1">
         <TooltipLine
-          color="bg-blue-500"
+          color="bg-ed-info"
           label={leftMetric.label}
           value={leftMetric.formatter(row[leftMetric.value])}
         />
         {leftMetric.value !== rightMetric.value && (
           <TooltipLine
-            color="bg-teal-500"
+            color="bg-ed-success"
             label={rightMetric.label}
             value={rightMetric.formatter(row[rightMetric.value])}
           />

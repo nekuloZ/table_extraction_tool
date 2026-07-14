@@ -44,3 +44,30 @@ test("Native Host 未安装时插件明确提示安装浏览器会话代理", as
     (error) => error.code === "browser_session_agent_not_installed" && /安装浏览器会话代理/.test(error.message)
   );
 });
+
+
+test("插件通过 Native Messaging 删除独立账号会话", async () => {
+  const requests = [];
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          requests.push(message);
+          callback({
+            id: message.id,
+            ok: true,
+            data: { id: "session-pump-small", label: "水泵小号", mode: "isolated" },
+          });
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(await client.deleteContainer({ containerId: "session-pump-small" }), {
+    id: "session-pump-small",
+    label: "水泵小号",
+    mode: "isolated",
+  });
+  assert.equal(requests[0].action, "deleteContainer");
+  assert.deepEqual(requests[0].payload, { containerId: "session-pump-small" });
+});

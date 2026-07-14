@@ -16,7 +16,7 @@ export function StreamerCreateForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-xl border border-ed-border bg-white p-3 shadow-sm md:p-4"
+      className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-3">
         <div>
@@ -45,7 +45,7 @@ export function StreamerCreateForm({
             autoComplete="off"
             placeholder="输入主播姓名"
             required
-            className="h-10 w-full rounded-lg border border-ed-border bg-white px-3 text-sm outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+            className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           />
         </label>
         <label className="text-sm">
@@ -54,7 +54,7 @@ export function StreamerCreateForm({
             value={roomName}
             onChange={(event) => onRoomNameChange(event.target.value)}
             required
-            className="h-10 w-full rounded-lg border border-ed-border bg-white px-3 text-sm outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+            className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           >
             {rooms.map((room) => (
               <option key={room.slotIndex} value={room.name}>
@@ -71,7 +71,7 @@ export function StreamerCreateForm({
         <button
           type="submit"
           disabled={creating}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-white transition hover:bg-ed-primary/90 disabled:cursor-not-allowed disabled:bg-ed-muted"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
         >
           <Plus className="h-4 w-4" />
           {creating ? "新增中" : "新增主播"}

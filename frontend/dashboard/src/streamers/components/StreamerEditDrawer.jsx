@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Save, Trash2, X } from "lucide-react";
 import { attentionReasons } from "@/streamers/lib/roster";
 import { useStreamerDraft } from "@/streamers/hooks/useStreamerDraft";
@@ -9,9 +9,25 @@ import {
   StatusBadge,
 } from "@/streamers/components/StreamerStatusBadges";
 
-export function StreamerEditDrawer({ streamer, rooms, onClose, onUpdate, onDelete }) {
+export function StreamerEditDrawer({
+  streamer,
+  rooms,
+  onClose,
+  onUpdate,
+  onDelete,
+  fallbackFocusRef,
+}) {
   const [saving, setSaving] = useState(false);
   const draft = useStreamerDraft(streamer, rooms);
+  const drawerRef = useRef(null);
+  const initialFocusRef = useRef(null);
+  const mutationRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   const draftStreamer = {
     ...streamer,
     roomNames: draft.roomNames,
@@ -19,25 +35,80 @@ export function StreamerEditDrawer({ streamer, rooms, onClose, onUpdate, onDelet
     isActive: draft.isActive,
   };
   const reasons = attentionReasons(draftStreamer);
+  useEffect(() => {
+    const previousActiveElement = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    const focusFrame = window.requestAnimationFrame(() => {
+      initialFocusRef.current?.focus();
+    });
+
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      const focusableElements = Array.from(
+        drawerRef.current.querySelectorAll(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements.at(-1);
+
+      if (!firstElement) {
+        event.preventDefault();
+        drawerRef.current.focus();
+      } else if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      const focusTarget =
+        previousActiveElement?.isConnected &&
+        previousActiveElement !== document.body
+          ? previousActiveElement
+          : fallbackFocusRef?.current;
+      focusTarget?.focus?.();
+    };
+  }, []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!draft.roomNames.length) return;
+    if (!draft.roomNames.length || mutationRef.current) return;
+    mutationRef.current = true;
     setSaving(true);
     try {
       await onUpdate(streamer.id, draft.payload());
       onClose();
     } finally {
+      mutationRef.current = false;
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
+    if (mutationRef.current) return;
+    mutationRef.current = true;
     setSaving(true);
     try {
       const deleted = await onDelete(streamer);
       if (deleted) onClose();
     } finally {
+      mutationRef.current = false;
       setSaving(false);
     }
   };
@@ -50,12 +121,23 @@ export function StreamerEditDrawer({ streamer, rooms, onClose, onUpdate, onDelet
         aria-label="关闭主播编辑"
         onClick={onClose}
       />
-      <aside className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-ed-border bg-white shadow-xl">
+      <aside
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="streamer-edit-title"
+        tabIndex={-1}
+        className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-ed-border bg-ed-surface shadow-xl"
+      >
         <header className="border-b border-ed-border px-4 py-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-ed-muted">主播档案</p>
-              <h2 className="mt-1 truncate text-xl font-bold text-ed-ink">
+              <h2
+                id="streamer-edit-title"
+                className="mt-1 truncate text-xl font-bold text-ed-ink"
+                title={streamer.name}
+              >
                 {streamer.name}
               </h2>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -79,6 +161,7 @@ export function StreamerEditDrawer({ streamer, rooms, onClose, onUpdate, onDelet
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <StreamerEditorForm
             draft={draft}
+            nameInputRef={initialFocusRef}
             rooms={rooms}
             saving={saving}
             onSubmit={handleSubmit}
@@ -94,6 +177,7 @@ export function StreamerEditDrawer({ streamer, rooms, onClose, onUpdate, onDelet
 
 function StreamerEditorForm({
   draft,
+  nameInputRef,
   rooms,
   saving,
   onSubmit,
@@ -123,12 +207,13 @@ function StreamerEditorForm({
         <label className="text-sm">
           <span className="mb-1 block text-xs text-ed-muted">主播姓名</span>
           <input
+            ref={nameInputRef}
             type="text"
             value={draft.name}
             onChange={(e) => draft.setName(e.target.value)}
             maxLength={40}
             required
-            className="h-10 w-full rounded-lg border border-ed-border bg-white px-3 text-sm outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+            className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           />
         </label>
 
@@ -145,7 +230,7 @@ function StreamerEditorForm({
                   onClick={() => draft.toggleRoom(room.name)}
                   className={`h-9 rounded-full border px-3 text-sm transition ${
                     selected
-                      ? "border-ed-primary bg-ed-primary text-white"
+                      ? "border-ed-primary bg-ed-primary text-ed-surface"
                       : "border-ed-border bg-ed-surface text-ed-ink-soft hover:text-ed-ink"
                   }`}
                 >
@@ -155,7 +240,7 @@ function StreamerEditorForm({
             })}
           </div>
           {!draft.roomNames.length && (
-            <p className="mt-1 text-xs text-red-600">至少选择一个直播间。</p>
+            <p className="mt-1 text-xs text-ed-danger">至少选择一个直播间。</p>
           )}
         </div>
 
@@ -176,8 +261,8 @@ function StreamerEditorForm({
                 onClick={() => draft.setIsActive(true)}
                 className={`h-10 rounded-lg border text-sm font-medium transition ${
                   draft.isActive
-                    ? "border-ed-primary bg-ed-primary text-white"
-                    : "border-ed-border bg-white text-ed-ink-soft hover:text-ed-ink"
+                    ? "border-ed-primary bg-ed-primary text-ed-surface"
+                    : "border-ed-border bg-ed-surface text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
                 }`}
               >
                 录用池
@@ -188,8 +273,8 @@ function StreamerEditorForm({
                 onClick={() => draft.setIsActive(false)}
                 className={`h-10 rounded-lg border text-sm font-medium transition ${
                   !draft.isActive
-                    ? "border-red-200 bg-red-50 text-red-700"
-                    : "border-ed-border bg-white text-ed-ink-soft hover:text-ed-ink"
+                    ? "border-ed-danger bg-ed-danger-soft text-ed-danger"
+                    : "border-ed-border bg-ed-surface text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
                 }`}
               >
                 归档
@@ -204,7 +289,7 @@ function StreamerEditorForm({
               onChange={(e) => draft.setNotes(e.target.value)}
               maxLength={200}
               placeholder="可记录来源、试播结论或跟进事项"
-              className="h-10 w-full rounded-lg border border-ed-border bg-white px-3 text-sm outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+              className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
             />
           </label>
         </div>
@@ -219,7 +304,7 @@ function StreamerEditorForm({
           <button
             type="button"
             onClick={onCancel}
-            className="inline-flex h-10 items-center gap-1 rounded-lg border border-ed-border bg-white px-3 text-sm font-medium text-ed-ink-soft transition hover:text-ed-ink"
+            className="inline-flex h-10 items-center gap-1 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
           >
             <X className="h-4 w-4" />
             取消
@@ -227,7 +312,7 @@ function StreamerEditorForm({
           <button
             type="submit"
             disabled={!draft.roomNames.length || saving}
-            className="inline-flex h-10 items-center gap-1 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-white transition hover:bg-ed-primary/90 disabled:cursor-not-allowed disabled:bg-ed-muted"
+            className="inline-flex h-10 items-center gap-1 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
           >
             <Save className="h-4 w-4" />
             {saving ? "保存中" : "保存"}
@@ -236,7 +321,8 @@ function StreamerEditorForm({
             <button
               type="button"
               onClick={onDelete}
-              className="inline-flex h-10 items-center gap-1 rounded-lg px-3 text-sm font-medium text-ed-danger transition hover:bg-red-50"
+              disabled={saving}
+              className="inline-flex h-10 items-center gap-1 rounded-lg px-3 text-sm font-medium text-ed-danger transition hover:bg-ed-danger-soft"
             >
               <Trash2 className="h-4 w-4" />
               删除

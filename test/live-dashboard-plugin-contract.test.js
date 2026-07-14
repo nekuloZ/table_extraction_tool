@@ -119,13 +119,15 @@ test("独立账号会话通过 Native Messaging 接入新 Chrome Profile", () =>
   const popup = read("popup.js");
 
   assert.ok(manifest.permissions.includes("nativeMessaging"));
-  assert.equal(manifest.host_permissions.includes("http://127.0.0.1/*"), false);
+  assert.equal(manifest.host_permissions.includes("http://127.0.0.1:17891/*"), false);
   assert.equal(
     manifest.content_scripts.some((entry) =>
       entry.js.includes("browser-session-pairing-bridge.js")
     ),
     false
   );
+  assert.match(background, /createIsolatedBrowserSessionContainer/);
+  assert.match(background, /openContainer/);
   assert.match(background, /createBrowserSessionAgentClient/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_CREATE/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_USE/);
@@ -230,4 +232,16 @@ test("选择本机账号会话不会触发服务端设备登记", () => {
   assert.ok(start >= 0 && end > start);
   assert.match(block, /registered: false/);
   assert.doesNotMatch(block, /registerBrowserSessionInstallation/);
+});
+
+
+test("账号会话将共享默认浏览器与可删除的独立登录环境分组展示", () => {
+  const background = read("background.js");
+  const popupHtml = read("popup.html");
+  const popup = read("popup.js");
+  assert.match(background, /BROWSER_SESSION_CONTAINER_DELETE/);
+  assert.match(popup, /data-browser-session-delete-id/);
+  assert.match(popup, /共享浏览器/);
+  assert.match(popup, /独立账号会话/);
+  assert.match(popupHtml, /独立会话用于分开保存登录态/);
 });

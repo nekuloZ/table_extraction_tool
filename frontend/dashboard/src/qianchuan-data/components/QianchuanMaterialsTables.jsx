@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import DataTable from "@/comparison/components/DataTable";
+import { RefreshCw } from "lucide-react";
 import {
   STATUS_META,
   assetTypeLabel,
@@ -17,6 +18,8 @@ export function AssetTable({
   emptyText,
   onOpen,
   showMaterialId = false,
+  onEmptyAction,
+  emptyActionLabel = "刷新导入结果",
 }) {
   const [sortKey, setSortKey] = useState("spend");
   const [sortDirection, setSortDirection] = useState("desc");
@@ -65,11 +68,28 @@ export function AssetTable({
           entry.depth > 0 ? "text-ed-ink-soft" : ""
         }
       />
+      {!assets.length && onEmptyAction ? (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={onEmptyAction}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {emptyActionLabel}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
 
-export function AssetDetailTable({ assetType, detailRows, granularityLabel }) {
+export function AssetDetailTable({
+  assetType,
+  detailRows,
+  granularityLabel,
+  onEmptyAction,
+}) {
   const [sortKey, setSortKey] = useState("capturedAt");
   const [sortDirection, setSortDirection] = useState("desc");
   const columns = useMemo(() => buildDetailTableColumns(), []);
@@ -104,6 +124,18 @@ export function AssetDetailTable({ assetType, detailRows, granularityLabel }) {
         emptyText="当前粒度下没有明细数据。"
         maxHeight="560px"
       />
+      {!detailRows.length && onEmptyAction ? (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={onEmptyAction}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"
+          >
+            <RefreshCw className="h-4 w-4" />
+            刷新导入结果
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -115,6 +147,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
       label: showMaterialId ? "素材 / 素材ID" : "资产",
       width: 360,
       fixed: true,
+      fixedLocked: true,
       mono: false,
       hideable: false,
       format: (_value, row) =>
@@ -157,14 +190,22 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
     {
       key: "status",
       label: "状态",
-      width: 86,
+      width: 156,
+      truncate: false,
       align: "center",
       mono: false,
       format: (value, row) =>
         row.rowType === "interval" ? (
           <span className="text-xs text-ed-muted">区间</span>
         ) : (
-          <StatusPill status={value} />
+          <span className="flex flex-col items-center gap-1">
+            <StatusPill status={value} />
+            {row.missingHalfHourIntervalCount > 0 ? (
+              <span className="text-[11px] text-ed-warning">
+                缺 {row.missingHalfHourIntervalCount} 个30分钟明细
+              </span>
+            ) : null}
+          </span>
         ),
     },
     {
@@ -297,7 +338,7 @@ function buildAssetTableColumns({ showMaterialId, onOpen }) {
         ) : (
           <button
             type="button"
-            className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-blue-50"
+            className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-ed-info-soft"
             onClick={() => onOpen(row.asset)}
           >
             查看
@@ -314,6 +355,7 @@ function buildDetailTableColumns() {
       label: "时间",
       width: 150,
       fixed: true,
+      fixedLocked: true,
       mono: false,
       hideable: false,
       format: (_value, row) => row.time || "-",
@@ -400,11 +442,13 @@ function buildDetailTableColumns() {
 
 function assetToTableRow(asset) {
   const latest = asset.latest || {};
+  const historyRows = assetHistoryToTableRows(asset);
   return {
     key: asset.assetKey,
     rowType: "asset",
     asset,
-    historyRows: assetHistoryToTableRows(asset),
+    historyRows,
+    missingHalfHourIntervalCount: missingHalfHourIntervalCount(asset.history),
     assetName:
       asset.assetType === "live_room"
         ? "直播间画面"
@@ -431,6 +475,22 @@ function assetToTableRow(asset) {
     capturedAt: latest.capturedAt,
     detail: "查看",
   };
+}
+
+function missingHalfHourIntervalCount(history = []) {
+  const halfHourMs = 30 * 60 * 1000;
+  const buckets = [...new Set(
+    history
+      .map((item) => new Date(item.capturedAt).getTime())
+      .filter(Number.isFinite)
+      .map((timestamp) => Math.floor(timestamp / halfHourMs))
+  )].sort((left, right) => left - right);
+
+  return buckets.slice(1).reduce(
+    (missing, bucket, index) =>
+      missing + Math.max(0, bucket - buckets[index] - 1),
+    0
+  );
 }
 
 function assetHistoryToTableRows(asset) {

@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect, useCallback } from "react";
+import { Plus } from "lucide-react";
 import {
   splitEntryForWeek,
   DAY_MINUTES,
@@ -223,6 +224,7 @@ export function TimelineGrid({
         {
           onMove: handleWindowPointerMove,
           onUp: handleWindowPointerUp,
+          onCancel: clearInteraction,
         }
       );
       onSelect(new Set());
@@ -247,6 +249,7 @@ export function TimelineGrid({
       {
         onMove: handleWindowPointerMove,
         onUp: handleWindowPointerUp,
+        onCancel: clearInteraction,
       }
     );
     setCreatePreviewSynced({
@@ -279,6 +282,7 @@ export function TimelineGrid({
       {
         onMove: handleWindowPointerMove,
         onUp: handleWindowPointerUp,
+        onCancel: clearInteraction,
       }
     );
   };
@@ -304,6 +308,7 @@ export function TimelineGrid({
       {
         onMove: handleWindowPointerMove,
         onUp: handleWindowPointerUp,
+        onCancel: clearInteraction,
       }
     );
   };
@@ -528,7 +533,7 @@ export function TimelineGrid({
   return (
     <div
       ref={gridRef}
-      className="flex min-w-[960px] flex-col border border-ed-border rounded-xl bg-ed-surface overflow-visible select-none [touch-action:pan-y]"
+      className="flex min-w-[960px] flex-col border border-ed-border rounded-xl bg-ed-surface overflow-visible select-none [touch-action:pan-x_pan-y]"
       role="region"
       aria-label="周排班时间轴"
     >
@@ -551,8 +556,25 @@ export function TimelineGrid({
       {/* Timeline body */}
       <div className="flex-1 relative">
         {entries.length === 0 && (
-          <div className="pointer-events-none absolute left-20 right-6 top-10 z-20 rounded-lg border border-dashed border-ed-border bg-ed-surface/85 px-4 py-3 text-sm text-ed-muted shadow-sm">
-            本周暂无排班，双击空白时间点可新增默认 2 小时班次。
+          <div className="pointer-events-none absolute left-20 right-6 top-10 z-20 flex items-center justify-between gap-4 rounded-lg border border-dashed border-ed-border bg-ed-surface/90 px-4 py-3 text-sm shadow-sm">
+            <span className="text-ed-muted">
+              本周还没有班次，也可以双击空白时间点新增默认 2 小时班次。
+            </span>
+            <button
+              type="button"
+              className="pointer-events-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-ed-primary px-3 font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
+              onClick={() =>
+                onCreate({
+                  scheduleDate: weekStart,
+                  startMinute: 720,
+                  endMinute: 840,
+                  roomName: activeRoom,
+                })
+              }
+            >
+              <Plus className="h-4 w-4" />
+              创建班次
+            </button>
           </div>
         )}
         <div className="flex min-h-[1080px]">
@@ -688,6 +710,9 @@ export function TimelineGrid({
                     onPointerDown={handleSegmentPointerDown}
                     onResizePointerDown={handleResizePointerDown}
                     onDoubleClick={onEdit}
+                    onKeyboardSelect={(nextSegment) =>
+                      onSelect(new Set([nextSegment.id]))
+                    }
                     onContextMenu={(event, nextSegment) =>
                       onSegmentContextMenu?.(event, nextSegment)
                     }

@@ -50,7 +50,7 @@ export function ScheduleExportDialog({
         </div>
 
         {exportError && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div className="mt-4 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
             {exportError}
           </div>
         )}
@@ -61,7 +61,7 @@ export function ScheduleExportDialog({
             onClick={() => onExportModeChange("month")}
             className={`rounded-md px-3 py-2 text-sm font-medium ${
               exportMode === "month"
-                ? "bg-ed-primary text-white"
+                ? "bg-ed-primary text-ed-surface"
                 : "text-ed-ink-soft hover:bg-ed-surface hover:text-ed-ink"
             }`}
           >
@@ -72,7 +72,7 @@ export function ScheduleExportDialog({
             onClick={() => onExportModeChange("range")}
             className={`rounded-md px-3 py-2 text-sm font-medium ${
               exportMode === "range"
-                ? "bg-ed-primary text-white"
+                ? "bg-ed-primary text-ed-surface"
                 : "text-ed-ink-soft hover:bg-ed-surface hover:text-ed-ink"
             }`}
           >
@@ -163,7 +163,7 @@ export function ScheduleExportDialog({
           <button
             type="submit"
             disabled={exportingSchedule}
-            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90 disabled:opacity-60"
+            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
           >
             {exportingSchedule ? "导出中…" : "下载 Excel"}
           </button>

@@ -24,6 +24,7 @@ export function ShiftCard({
   onPointerDown,
   onResizePointerDown,
   onDoubleClick,
+  onKeyboardSelect,
   onContextMenu,
   ...rest
 }) {
@@ -48,10 +49,16 @@ export function ShiftCard({
   const metaText = [segment.accountName, formatOperatorSummary(segment)]
     .filter(Boolean)
     .join(" · ");
+  const cardLabel = `${hostText}，${displayTimeText}${
+    metaText ? `，${metaText}` : ""
+  }`;
 
   return (
     <div
       {...rest}
+      role="button"
+      tabIndex={0}
+      aria-pressed={isSelected}
       className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden cursor-pointer transition-colors select-none shadow-sm ${
         isSelected
           ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
@@ -61,10 +68,22 @@ export function ShiftCard({
         top: `${topPercent}%`,
         height: `${Math.max(heightPercent, 1.8)}%`,
       }}
-      title={`${hostText} ${displayTimeText} · ${formatDuration(
-        segment.continuation ? originalDurationMinutes : durationMinutes
-      )}${metaText ? ` · ${metaText}` : ""}`}
+      title={cardLabel}
+      aria-label={cardLabel}
       onPointerDown={(e) => onPointerDown(e, segment)}
+      onKeyDown={(event) => {
+        if (event.key === " ") {
+          event.preventDefault();
+          event.stopPropagation();
+          onKeyboardSelect?.(segment);
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          onDoubleClick?.(segment);
+        }
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -132,7 +151,7 @@ export function TimeGuideLine({ minute, tone = "anchor", label }) {
     <div
       className={`absolute left-0 right-0 z-30 pointer-events-none border-t-2 border-dashed ${
         isNow
-          ? "border-red-500"
+          ? "border-ed-info"
           : isHover
             ? "border-ed-accent/50"
             : "border-ed-accent"
@@ -143,10 +162,10 @@ export function TimeGuideLine({ minute, tone = "anchor", label }) {
         <span
           className={`absolute left-2 -translate-y-1/2 rounded-full px-2 py-0.5 text-[10px] font-medium shadow-sm ${
             isNow
-              ? "bg-red-500 text-white"
+              ? "bg-ed-info text-ed-surface"
               : isHover
-                ? "bg-ed-accent/80 text-white"
-                : "bg-ed-accent text-white"
+                ? "bg-ed-accent/80 text-ed-surface"
+                : "bg-ed-accent text-ed-surface"
           }`}
         >
           {label}
@@ -166,9 +185,9 @@ export function PreviewCard({ segment }) {
     <div
       className={`absolute inset-x-1 z-20 rounded-md border border-dashed px-1 py-0.5 text-xs pointer-events-none ${
         segment.hasConflict || segment.previewKind === "blocked"
-          ? "border-red-500 bg-red-500/15 text-red-700"
+          ? "border-ed-danger bg-ed-danger-soft text-ed-danger"
           : isShifted
-            ? "border-amber-500 bg-amber-500/15 text-amber-800"
+            ? "border-ed-warning bg-ed-warning-soft text-ed-warning"
             : "border-ed-accent bg-ed-accent/15 text-ed-ink"
       }`}
       style={{

@@ -72,7 +72,7 @@ export function UploadZone({
   })();
 
   return (
-    <section className="rounded-lg border border-ed-border bg-white p-3">
+    <section className="rounded-lg border border-ed-border bg-ed-surface p-3">
       <div
         ref={dropRef}
         role="button"
@@ -115,7 +115,7 @@ export function UploadZone({
           }}
         />
         <div className="flex min-w-0 items-start gap-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ed-border bg-white text-ed-primary">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ed-border bg-ed-surface text-ed-primary">
             <Upload className="w-4 h-4" />
           </span>
           <div className="min-w-0">
@@ -137,7 +137,7 @@ export function UploadZone({
               fileRef.current?.click();
             }}
             disabled={uploading}
-            className="inline-flex h-8 items-center rounded-md bg-ed-primary px-3 text-sm font-medium text-white hover:bg-ed-primary/90 disabled:opacity-50"
+            className="inline-flex h-8 items-center rounded-md bg-ed-primary px-3 text-sm font-medium text-ed-surface hover:bg-ed-primary/90 disabled:opacity-50"
           >
             选择单张截图
           </button>
@@ -148,7 +148,7 @@ export function UploadZone({
               handlePaste();
             }}
             disabled={uploading}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
           >
             <ClipboardPaste className="w-4 h-4" />
             粘贴截图 <kbd className="hidden sm:inline text-xs">Ctrl+V</kbd>
@@ -160,12 +160,12 @@ export function UploadZone({
         <span
           className={`w-2 h-2 rounded-full ${
             status.mode === "error"
-              ? "bg-red-500"
+              ? "bg-ed-danger"
               : status.mode === "busy"
-                ? "bg-blue-500 animate-pulse"
+                ? "bg-ed-info animate-pulse"
                 : status.mode === "success"
-                  ? "bg-green-500"
-                  : "bg-gray-300"
+                  ? "bg-ed-success"
+                  : "bg-ed-border"
           }`}
         />
         <span className="font-medium text-ed-ink">{status.text}</span>

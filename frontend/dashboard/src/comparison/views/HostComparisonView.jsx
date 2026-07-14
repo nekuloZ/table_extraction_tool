@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Card, Title, Text } from "@tremor/react";
 import { adaptInterpretGroup, adaptSheetToComparisonRow } from "../api";
 import { formatMetric } from "../metrics";
@@ -8,9 +8,14 @@ import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 import CoverageText from "../components/CoverageText";
 import { buildDateCoverage } from "../utils";
+import {
+  buildComparisonNavigationContext,
+  getComparisonTableNavigationState,
+  restoreComparisonTableSort,
+} from "../comparisonState";
 
-function useSort(initialKey) {
-  const [sort, setSort] = useState({ key: initialKey, direction: "desc" });
+function useSort(initial) {
+  const [sort, setSort] = useState(initial);
   const handleSort = (key) => {
     setSort((prev) =>
       prev.key === key
@@ -28,7 +33,7 @@ function metricColumn(key, label, kind, options = {}) {
     label,
     align: "right",
     width: 132,
-    format: (v) => formatMetric(v, kind),
+    format: (value) => formatMetric(value, kind),
     getCellClassName: (_value, row) =>
       anomalyKeys.some((fieldKey) => row?.anomalyFieldKeys?.includes(fieldKey))
         ? ANOMALY_CELL_CLASS_NAME
@@ -50,22 +55,19 @@ function formatMinutes(minutes) {
 
 function uniqueTimeRanges(sheets) {
   const rangeMap = new Map();
-  sheets
-    .map((s) => ({
-      start: Number(s.startMinute ?? s.start_minute),
-      end: Number(s.endMinute ?? s.end_minute),
+  (sheets || [])
+    .map((sheet) => ({
+      start: Number(sheet.startMinute ?? sheet.start_minute),
+      end: Number(sheet.endMinute ?? sheet.end_minute),
     }))
     .filter(
-      (r) =>
-        Number.isFinite(r.start) &&
-        Number.isFinite(r.end) &&
-        r.end > r.start
+      (range) =>
+        Number.isFinite(range.start) &&
+        Number.isFinite(range.end) &&
+        range.end > range.start
     )
-    .forEach((range) => {
-      rangeMap.set(`${range.start}-${range.end}`, range);
-    });
-  return [...rangeMap.values()]
-    .sort((a, b) => a.start - b.start);
+    .forEach((range) => rangeMap.set(`${range.start}-${range.end}`, range));
+  return [...rangeMap.values()].sort((a, b) => a.start - b.start);
 }
 
 function formatTimeRange(range) {
@@ -77,16 +79,10 @@ function buildTimeCoverage(sheets) {
   if (!ranges.length) return "—";
   const labels = ranges.map(formatTimeRange);
   if (ranges.length <= 2) {
-    return {
-      summary: labels.join("、"),
-      detail: labels.join("、"),
-      count: ranges.length,
-    };
+    return { summary: labels.join("、"), detail: labels.join("、"), count: ranges.length };
   }
   return {
-    summary: `${formatMinutes(ranges[0].start)}-${formatMinutes(
-      ranges[ranges.length - 1].end
-    )} · ${ranges.length}段`,
+    summary: `${formatMinutes(ranges[0].start)}-${formatMinutes(ranges[ranges.length - 1].end)} · ${ranges.length}段`,
     detail: labels.join("、"),
     count: ranges.length,
   };
@@ -99,7 +95,7 @@ function TimeCoverage({ coverage }) {
 function buildAccountCoverage(sheets) {
   const accounts = [
     ...new Set(
-      sheets
+      (sheets || [])
         .map((sheet) => sheet.accountName || sheet.account_name)
         .filter(Boolean)
     ),
@@ -118,9 +114,7 @@ function buildAccountStructure(sheets) {
     .sort((a, b) => {
       const ai = preferred.indexOf(a[0]);
       const bi = preferred.indexOf(b[0]);
-      if (ai !== -1 || bi !== -1) {
-        return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
-      }
+      if (ai !== -1 || bi !== -1) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
       return a[0].localeCompare(b[0], "zh-CN");
     })
     .map(([account, count]) => `${account} ${count}场`)
@@ -135,22 +129,18 @@ function buildSimpleCoverage(values) {
 }
 
 function compareDetailRows(a, b) {
-  const dateCompare = String(b.businessDate || "").localeCompare(
-    String(a.businessDate || "")
-  );
+  const dateCompare = String(b.businessDate || "").localeCompare(String(a.businessDate || ""));
   if (dateCompare !== 0) return dateCompare;
   return Number(a.startMinute || 0) - Number(b.startMinute || 0);
 }
 
 function buildDetailRows(group) {
   return (group.sheets || [])
-    .map((sheet) =>
-      enrichAnomalyFields(adaptSheetToComparisonRow(sheet, group.key))
-    )
+    .map((sheet) => enrichAnomalyFields(adaptSheetToComparisonRow(sheet, group.key)))
     .sort(compareDetailRows);
 }
 
-function HostNameCell({ row, value, onOpenSession }) {
+function HostNameCell({ row, value, onOpenSession, navigationContext }) {
   if (row?.isDetailRow) {
     return (
       <span className="inline-flex min-w-0 items-center gap-2">
@@ -158,46 +148,69 @@ function HostNameCell({ row, value, onOpenSession }) {
           row={row}
           value={value}
           onOpenSession={onOpenSession}
+          navigationContext={navigationContext}
         />
       </span>
     );
   }
-
-  const hostName = row?.hostName || value || "—";
-  return <span className="font-semibold text-ed-ink">{hostName}</span>;
+  return <span className="font-semibold text-ed-ink">{row?.hostName || value || "—"}</span>;
 }
 
 export default function HostComparisonView({
   data,
   onOpenSession,
+  onNavigationStateChange,
   roomFilter,
+  source = "live",
+  navigationState,
 }) {
   const groups = useMemo(() => {
     let all = (data.groups || [])
       .map(adaptInterpretGroup)
       .sort((a, b) => (a.hostName || "").localeCompare(b.hostName || ""));
-    if (roomFilter && roomFilter !== "全部") {
-      all = all.filter((g) => g.roomName === roomFilter);
-    }
+    if (roomFilter && roomFilter !== "全部") all = all.filter((group) => group.roomName === roomFilter);
     return all;
   }, [data, roomFilter]);
 
-  const rows = useMemo(() => {
-    return groups.map((g) => ({
-      ...g,
-      key: g.key,
-      accountCoverage: buildAccountCoverage(g.sheets || []),
-      accountStructure: buildAccountStructure(g.sheets || []),
-      businessDate: buildDateCoverage(g.sheets || []),
-      roomName: buildSimpleCoverage(
-        (g.sheets || []).map((sheet) => sheet.roomName || sheet.room_name)
-      ),
-      timeRange: buildTimeCoverage(g.sheets || []),
-      detailRows: buildDetailRows(g),
-    }));
-  }, [groups]);
+  const rows = useMemo(
+    () =>
+      groups.map((group) => ({
+        ...group,
+        key: group.key,
+        accountCoverage: buildAccountCoverage(group.sheets || []),
+        accountStructure: buildAccountStructure(group.sheets || []),
+        businessDate: buildDateCoverage(group.sheets || []),
+        roomName: buildSimpleCoverage((group.sheets || []).map((sheet) => sheet.roomName || sheet.room_name)),
+        timeRange: buildTimeCoverage(group.sheets || []),
+        detailRows: buildDetailRows(group),
+      })),
+    [groups]
+  );
 
-  const [sort, handleSort] = useSort("qianchuanPaymentRoi");
+  const tableNavigationState = getComparisonTableNavigationState(navigationState, "host-comparison");
+  const [sort, handleSort] = useSort(
+    restoreComparisonTableSort(tableNavigationState, "host-comparison", "qianchuanPaymentRoi")
+  );
+  const [expandedKeys, setExpandedKeys] = useState(
+    () => new Set(tableNavigationState?.sort?.key?.startsWith("host-comparison::") ? tableNavigationState.expandedKeys || [] : [])
+  );
+  const navigationContext = buildComparisonNavigationContext({
+    source,
+    room: roomFilter === "全部" ? "" : roomFilter || "",
+    sort,
+    expandedKeys,
+    tableId: "host-comparison",
+  });
+  const navigationInitializedRef = useRef(false);
+  useEffect(() => {
+    if (!navigationInitializedRef.current) {
+      navigationInitializedRef.current = true;
+      return;
+    }
+    onNavigationStateChange?.(navigationContext);
+  }, [source, roomFilter, sort, expandedKeys, onNavigationStateChange]);
+
+
 
   const columns = [
     {
@@ -207,79 +220,29 @@ export default function HostComparisonView({
       hideable: false,
       mono: false,
       width: 144,
-      format: (v, row) =>
+      format: (value, row) => (
         <HostNameCell
           row={row}
-          value={v}
+          value={value}
           onOpenSession={onOpenSession}
-        />,
+          navigationContext={navigationContext}
+        />
+      ),
     },
-    {
-      key: "accountStructure",
-      label: "账号结构 / 直播账号",
-      fixed: true,
-      mono: false,
-      sortable: false,
-      width: 152,
-    },
-    {
-      key: "businessDate",
-      label: "日期范围 / 开播日期",
-      mono: false,
-      width: 164,
-      sortable: false,
-      format: (v) => <CoverageText coverage={v} maxWidth="13rem" />,
-    },
-    {
-      key: "roomName",
-      label: "直播间范围 / 直播间",
-      mono: false,
-      width: 144,
-      sortable: false,
-    },
-    {
-      key: "timeRange",
-      label: "覆盖时段 / 开播时段",
-      mono: false,
-      width: 168,
-      sortable: false,
-      format: (v) => <TimeCoverage coverage={v} />,
-    },
-    {
-      key: "sheetCount",
-      label: "直播场次",
-      align: "right",
-      width: 84,
-      format: (v) => formatMetric(v, "counter"),
-    },
-    {
-      key: "durationHours",
-      label: "直播时长",
-      align: "right",
-      width: 96,
-      format: (v) => `${Number(v || 0).toFixed(1)}h`,
-    },
+    { key: "accountStructure", label: "账号结构 / 直播账号", fixed: true, mono: false, sortable: false, width: 152 },
+    { key: "businessDate", label: "日期范围 / 开播日期", mono: false, width: 164, sortable: false, format: (value) => <CoverageText coverage={value} maxWidth="13rem" /> },
+    { key: "roomName", label: "直播间范围 / 直播间", mono: false, width: 144, sortable: false },
+    { key: "timeRange", label: "覆盖时段 / 开播时段", mono: false, width: 168, sortable: false, format: (value) => <TimeCoverage coverage={value} /> },
+    { key: "sheetCount", label: "直播场次", align: "right", width: 84, format: (value) => formatMetric(value, "counter") },
+    { key: "durationHours", label: "直播时长", align: "right", width: 96, format: (value) => `${Number(value || 0).toFixed(1)}h` },
     metricColumn("gmv", "GMV（成交金额）", "currency", { width: 136 }),
     metricColumn("netRevenue", "净成交金额", "currency", { width: 132 }),
     metricColumn("qianchuanSpend", "千川消耗金额", "currency", { width: 140 }),
-    metricColumn("qianchuanPaymentRoi", "支付ROI（GMV/消耗）", "multiple", {
-      width: 152,
-    }),
-    metricColumn(
-      "qianchuanNetRevenueRoi",
-      "净成交ROI（净成交/消耗）",
-      "multiple",
-      { width: 172 }
-    ),
-    metricColumn("exposureEntryRate", "曝光进入率（观看/曝光）", "ratio", {
-      width: 168,
-    }),
-    metricColumn("viewConversionRate", "观看成交率（人数）", "ratio", {
-      width: 148,
-    }),
-    metricColumn("gmvAverageOrderValue", "客单价（GMV/人数）", "currency", {
-      width: 156,
-    }),
+    metricColumn("qianchuanPaymentRoi", "支付ROI（GMV/消耗）", "multiple", { width: 152 }),
+    metricColumn("qianchuanNetRevenueRoi", "净成交ROI（净成交/消耗）", "multiple", { width: 172 }),
+    metricColumn("exposureEntryRate", "曝光进入率（观看/曝光）", "ratio", { width: 168 }),
+    metricColumn("viewConversionRate", "观看成交率（人数）", "ratio", { width: 148 }),
+    metricColumn("gmvAverageOrderValue", "客单价（GMV/人数）", "currency", { width: 156 }),
     metricColumn("dealPeople", "成交人数", "counter"),
     metricColumn("cumulativeViewers", "累计观看人数", "counter", { width: 136 }),
     metricColumn("onlineViewers", "下播在线人数", "counter", { width: 124 }),
@@ -296,12 +259,8 @@ export default function HostComparisonView({
       <Card className="border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <Title className="font-serif text-sm md:text-base text-ed-ink">
-              主播对比 · 人效判断
-            </Title>
-            <Text className="text-xs text-ed-muted mt-0.5">
-              父行看主播综合人效，展开查看单场账号、时段和直播间明细
-            </Text>
+            <Title className="font-serif text-sm md:text-base text-ed-ink">主播对比 · 人效判断</Title>
+            <Text className="text-xs text-ed-muted mt-0.5">父行看主播综合人效，展开查看单场账号、时段和直播间明细</Text>
           </div>
           <Text className="text-xs text-ed-muted">{rows.length} 位主播</Text>
         </div>
@@ -313,9 +272,9 @@ export default function HostComparisonView({
           sortDirection={sort.direction}
           onSort={handleSort}
           getSubRows={(row) => row.detailRows || []}
-          getRowClassName={(row) =>
-            row.isDetailRow ? "text-ed-ink-soft" : ""
-          }
+          getRowClassName={(row) => (row.isDetailRow ? "text-ed-ink-soft" : "")}
+          expandedRowKeys={expandedKeys}
+          onExpandedRowKeysChange={setExpandedKeys}
           maxHeight="min(52vh, 460px)"
         />
       </Card>

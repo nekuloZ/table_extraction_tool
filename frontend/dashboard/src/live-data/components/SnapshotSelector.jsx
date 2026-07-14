@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { Button } from "@tremor/react";
 import { Eye, RefreshCw } from "lucide-react";
@@ -61,6 +61,19 @@ export function SnapshotSelector({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [ocrRunning, setOcrRunning] = useState(false);
+  const requestSequenceRef = useRef(0);
+  const mutationSequenceRef = useRef(0);
+  const activeContextRef = useRef({ apiBase, sheetId: sheet?.id });
+  activeContextRef.current = { apiBase, sheetId: sheet?.id };
+
+  const isActiveContext = useCallback((requestedApiBase, requestedSheetId) => {
+    const active = activeContextRef.current;
+    return (
+      active.apiBase === requestedApiBase &&
+      Number(active.sheetId) === Number(requestedSheetId)
+    );
+  }, []);
+
 
   const currentSnapshotId = sheet?.currentSnapshotId
     ? Number(sheet.currentSnapshotId)
@@ -71,81 +84,127 @@ export function SnapshotSelector({
   );
 
   const loadSnapshots = useCallback(async () => {
-    if (!sheet?.id) return;
+    const requestedSheetId = sheet?.id;
+    const requestedApiBase = apiBase;
+    if (!requestedSheetId || !isActiveContext(requestedApiBase, requestedSheetId)) {
+      return;
+    }
+    const requestSequence = ++requestSequenceRef.current;
     setLoading(true);
     try {
       const suffix = includeAdjacentDays ? "?includeAdjacentDays=1" : "";
-      const result = await api.get(`${apiBase}/${sheet.id}/snapshots${suffix}`);
+      const result = await api.get(
+        `${requestedApiBase}/${requestedSheetId}/snapshots${suffix}`
+      );
+      if (
+        requestSequence !== requestSequenceRef.current ||
+        !isActiveContext(requestedApiBase, requestedSheetId)
+      ) return;
       setSnapshots(result.data?.snapshots || []);
     } catch (error) {
+      if (
+        requestSequence !== requestSequenceRef.current ||
+        !isActiveContext(requestedApiBase, requestedSheetId)
+      ) return;
       onFeedback?.({
         mode: "error",
         message: error.message || "截图列表读取失败",
       });
     } finally {
-      setLoading(false);
+      if (
+        requestSequence === requestSequenceRef.current &&
+        isActiveContext(requestedApiBase, requestedSheetId)
+      ) {
+        setLoading(false);
+      }
     }
-  }, [apiBase, includeAdjacentDays, onFeedback, sheet?.id]);
+  }, [apiBase, includeAdjacentDays, isActiveContext, onFeedback, sheet?.id]);
 
   useEffect(() => {
+    setSnapshots([]);
+    setSaving(false);
+    setOcrRunning(false);
     loadSnapshots();
+    return () => {
+      requestSequenceRef.current += 1;
+      mutationSequenceRef.current += 1;
+    };
   }, [loadSnapshots]);
 
   const handleSelect = async (event) => {
     const snapshotId = Number(event.target.value);
-    if (!snapshotId || !sheet?.id || saving) return;
+    const requestedSheetId = sheet?.id;
+    const requestedApiBase = apiBase;
+    if (!snapshotId || !requestedSheetId || saving) return;
+    const mutationSequence = ++mutationSequenceRef.current;
+    const isCurrentOperation = () =>
+      mutationSequence === mutationSequenceRef.current &&
+      isActiveContext(requestedApiBase, requestedSheetId);
     setSaving(true);
     try {
-      await api.patch(`${apiBase}/${sheet.id}/current-snapshot`, {
+      await api.patch(`${requestedApiBase}/${requestedSheetId}/current-snapshot`, {
         snapshotId,
       });
+      if (!isCurrentOperation()) return;
       onFeedback?.({
         mode: "success",
         message: "已切换当前截图，指标已按该截图缓存刷新",
       });
       await onChanged?.();
+      if (!isCurrentOperation()) return;
       await loadSnapshots();
     } catch (error) {
+      if (!isCurrentOperation()) return;
       onFeedback?.({
         mode: "error",
         message: error.message || "切换截图失败",
       });
     } finally {
-      setSaving(false);
+      if (isCurrentOperation()) setSaving(false);
     }
   };
 
   const handleOcr = async () => {
-    if (!selectedSnapshot || !sheet?.id || ocrRunning) return;
+    const requestedSheetId = sheet?.id;
+    const requestedApiBase = apiBase;
+    const requestedSnapshotId = selectedSnapshot?.id;
+    if (!requestedSnapshotId || !requestedSheetId || ocrRunning) return;
+    const mutationSequence = ++mutationSequenceRef.current;
+    const isCurrentOperation = () =>
+      mutationSequence === mutationSequenceRef.current &&
+      isActiveContext(requestedApiBase, requestedSheetId);
     setOcrRunning(true);
     try {
       await api.post(
-        `${apiBase}/${sheet.id}/snapshots/${selectedSnapshot.id}/ocr`,
+        `${requestedApiBase}/${requestedSheetId}/snapshots/${requestedSnapshotId}/ocr`,
         {}
       );
+      if (!isCurrentOperation()) return;
       onFeedback?.({
         mode: "success",
         message: "这张截图已完成识别并应用到当前数据单",
       });
       await onChanged?.();
+      if (!isCurrentOperation()) return;
       await loadSnapshots();
     } catch (error) {
+      if (!isCurrentOperation()) return;
       onFeedback?.({
         mode: "error",
         message: error.message || "截图识别失败",
       });
     } finally {
-      setOcrRunning(false);
+      if (isCurrentOperation()) setOcrRunning(false);
     }
   };
 
   return (
-    <section className="rounded-lg border border-ed-border bg-white p-2">
+    <section className="rounded-lg border border-ed-border bg-ed-surface p-2">
       <div className="flex flex-col gap-1.5 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0 flex items-center gap-2">
           <h3 className="text-sm font-bold text-ed-ink shrink-0">{title}</h3>
           {selectedSnapshot?.ocrStatus && (
-            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
+            <span className="rounded bg-ed-surface-soft px-1.5 py-0.5 text-xs text-ed-muted">
               {OCR_LABELS[selectedSnapshot.ocrStatus] ||
                 selectedSnapshot.ocrStatus}
             </span>
@@ -166,7 +225,7 @@ export function SnapshotSelector({
 
       <div className="mt-1.5 grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
         <select
-          className="h-8 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink disabled:bg-gray-50"
+          className="h-8 rounded-md border border-ed-border bg-ed-surface px-2.5 text-sm text-ed-ink disabled:bg-ed-surface-soft"
           value={currentSnapshotId || ""}
           onChange={handleSelect}
           disabled={loading || saving || !snapshots.length}

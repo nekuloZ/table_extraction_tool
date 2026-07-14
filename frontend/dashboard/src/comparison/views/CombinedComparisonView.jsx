@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
-import { Title, Text } from "@tremor/react";
 import { adaptInterpretGroup } from "../api";
 import { formatMetric, metricValue } from "../metrics";
 import AccountSummary from "../components/AccountSummary";
+import { buildComparisonNavigationContext, getComparisonTableNavigationState, resolveComparisonRoom } from "../comparisonState";
+import SummaryBoard from "../components/SummaryBoard";
 import HostComparisonView from "./HostComparisonView";
 import HourlyComparisonView from "./HourlyComparisonView";
 
 function safeSum(values) {
-  return values.filter(Number.isFinite).reduce((a, b) => a + b, 0);
+  return values
+    .filter(Number.isFinite)
+    .reduce((total, value) => total + value, 0);
 }
 
 function latestMetricValue(sheets, metricKey) {
@@ -35,24 +38,26 @@ function firstSheetMetricValue(sheet, ...metricKeys) {
 const ACCOUNT_SUMMARY_ORDER = ["大号", "小号"];
 
 function buildAccountSummary(account, sheets = []) {
-  const gmv = safeSum(sheets.map((s) => metricValue(s.metrics, "liveRevenue")));
+  const gmv = safeSum(
+    sheets.map((sheet) => metricValue(sheet.metrics, "liveRevenue"))
+  );
   const spend = safeSum(
-    sheets.map((s) => metricValue(s.metrics, "qianchuanSpend"))
+    sheets.map((sheet) => metricValue(sheet.metrics, "qianchuanSpend"))
   );
   const netRevenue = safeSum(
     sheets.map((s) => metricValue(s.metrics, "netRevenue"))
   );
   const refundAmount = safeSum(
-    sheets.map((s) => metricValue(s.metrics, "refundAmount"))
+    sheets.map((sheet) => metricValue(sheet.metrics, "refundAmount"))
   );
   const dealPeople = safeSum(
-    sheets.map((s) => metricValue(s.metrics, "dealPeople"))
+    sheets.map((sheet) => metricValue(sheet.metrics, "dealPeople"))
   );
   const dealItems = safeSum(
-    sheets.map((s) => metricValue(s.metrics, "dealItems"))
+    sheets.map((sheet) => metricValue(sheet.metrics, "dealItems"))
   );
   const viewers = safeSum(
-    sheets.map((s) => metricValue(s.metrics, "cumulativeViewers"))
+    sheets.map((sheet) => metricValue(sheet.metrics, "cumulativeViewers"))
   );
   const exposureCount = safeSum(
     sheets.map((s) =>
@@ -115,8 +120,7 @@ function buildLiveMetrics(summary) {
       value: (
         <>
           <span>{formatMetric(summary.dealPeople, "counter")}</span>
-          <span className="text-ed-muted">人</span>
-          <span className="text-ed-muted">/</span>
+          <span className="text-ed-muted">人 / </span>
           <span>{formatMetric(summary.dealItems, "counter")}</span>
           <span className="text-ed-muted">件</span>
         </>
@@ -137,43 +141,82 @@ function buildLiveMetrics(summary) {
       className: "col-span-2",
       value: (
         <>
-          <span>{formatMetric(summary.gmvAverageOrderValue, "currency")}</span>
+          <span>
+            {formatMetric(summary.gmvAverageOrderValue, "currency")}
+          </span>
           <span className="text-ed-muted">/</span>
-          <span>{formatMetric(summary.costPerThousandExposure, "currency")}</span>
+          <span>
+            {formatMetric(summary.costPerThousandExposure, "currency")}
+          </span>
         </>
       ),
     },
   ];
 }
 
+function renderSummary(summary, variant = "segment") {
+  return (
+    <AccountSummary
+      account={summary.account}
+      caption={summary.caption}
+      variant={variant}
+      primaryLabel="整体支付金额 / 净成交金额"
+      primaryValue={
+        <>
+          <span className="whitespace-nowrap">
+            {formatMetric(summary.totalPaidAmount, "currency")}
+          </span>
+          <span className="text-ed-muted">/</span>
+          <span className="whitespace-nowrap">
+            {formatMetric(summary.netRevenue, "currency")}
+          </span>
+        </>
+      }
+      metrics={buildLiveMetrics(summary)}
+    />
+  );
+}
+
 export default function CombinedComparisonView({
   data,
   onOpenSession,
+  onNavigationStateChange,
+  source = "live",
+  navigationState,
 }) {
-  const [activeRoom, setActiveRoom] = useState("");
+  const [activeRoom, setActiveRoom] = useState(() =>
+    navigationState?.room || ""
+  );
 
   const hostGroups = useMemo(
     () => (data?.groups || []).map(adaptInterpretGroup),
     [data]
   );
-
-  const rooms = useMemo(() => {
-    const names = new Set(hostGroups.map((g) => g.roomName).filter(Boolean));
-    return [...names].sort();
-  }, [hostGroups]);
-
-  const safeActiveRoom = rooms.includes(activeRoom)
-    ? activeRoom
-    : rooms[0] || "";
-
-  const filteredHostGroups = useMemo(() => {
-    if (!safeActiveRoom) return hostGroups;
-    return hostGroups.filter((g) => g.roomName === safeActiveRoom);
-  }, [hostGroups, safeActiveRoom]);
+  const rooms = useMemo(
+    () =>
+      [...new Set(hostGroups.map((group) => group.roomName).filter(Boolean))]
+        .sort(),
+    [hostGroups]
+  );
+  const safeActiveRoom = resolveComparisonRoom(activeRoom, rooms);
+  const hostNavigationState = getComparisonTableNavigationState(navigationState, "host-comparison");
+  const hourlyNavigationState = getComparisonTableNavigationState(navigationState, "hourly-comparison");
+  const handleRoomChange = (nextRoom) => {
+    setActiveRoom(nextRoom);
+    onNavigationStateChange?.(buildComparisonNavigationContext({ source, room: nextRoom }));
+  };
+  const filteredHostGroups = useMemo(
+    () =>
+      safeActiveRoom
+        ? hostGroups.filter((group) => group.roomName === safeActiveRoom)
+        : hostGroups,
+    [hostGroups, safeActiveRoom]
+  );
 
   const summaryCards = useMemo(() => {
     const sheets = filteredHostGroups.flatMap((group) => group.sheets || []);
     if (sheets.length === 0) return [];
+
     return [
       buildAccountSummary("整个直播间", sheets),
       ...ACCOUNT_SUMMARY_ORDER.map((account) =>
@@ -190,152 +233,98 @@ export default function CombinedComparisonView({
     0
   );
   const overallSummary = summaryCards[0] || null;
-  const accountSummaryCards = summaryCards.slice(1);
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <section className="rounded-xl border border-emerald-100 bg-emerald-50/45 p-3 md:p-4">
-        <div className="flex flex-col gap-1 md:flex-row md:items-end md:justify-between">
-          <div>
-            <Title className="font-serif text-sm md:text-base text-ed-ink">
-              直播数据对比
-            </Title>
-            <Text className="mt-0.5 text-xs text-ed-muted">
-              只读取已完成直播数据单；千川数据缺失不会影响本页场次展示。
-            </Text>
-          </div>
-          <Text className="text-xs text-ed-muted">
-            {safeActiveRoom || "暂无直播间"} · {totalSessions} 场
-          </Text>
-        </div>
-      </section>
-
-      {rooms.length > 0 && (
-        <div className="rounded-xl border border-ed-border bg-ed-surface p-2 shadow-sm">
+      {rooms.length > 0 ? (
+        <section
+          className="rounded-lg border border-ed-border bg-ed-surface p-2"
+          aria-label="直播间范围"
+        >
           <div className="mb-2 flex items-center justify-between px-1">
-            <div className="text-xs font-medium text-ed-muted">直播间</div>
+            <div className="text-xs font-medium text-ed-muted">
+              直播间范围
+            </div>
             <div className="text-xs text-ed-muted">
-              当前 {filteredHostGroups.length} 位主播 · {totalSessions} 场
+              {safeActiveRoom || "全部直播间"} · {totalSessions} 场
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              aria-pressed={!safeActiveRoom}
+              onClick={() => handleRoomChange("")}
+              className={[
+                "inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                !safeActiveRoom
+                  ? "bg-ed-ink text-ed-background shadow-sm"
+                  : "text-ed-ink-soft hover:bg-ed-surface-soft",
+              ].join(" ")}
+            >
+              全部直播间
+            </button>
             {rooms.map((room) => {
               const roomSessionCount = hostGroups
                 .filter((group) => group.roomName === room)
                 .reduce((sum, group) => sum + (group.sheets || []).length, 0);
+              const isActive = safeActiveRoom === room;
+
               return (
                 <button
                   key={room}
                   type="button"
-                  onClick={() => setActiveRoom(room)}
+                  aria-pressed={isActive}
+                  onClick={() => handleRoomChange(room)}
                   className={[
                     "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                    safeActiveRoom === room
-                      ? "bg-ed-ink text-white shadow-sm"
+                    isActive
+                      ? "bg-ed-ink text-ed-background shadow-sm"
                       : "text-ed-ink-soft hover:bg-ed-surface-soft",
                   ].join(" ")}
                 >
                   <span>{room}</span>
-                  <span
-                    className={[
-                      "rounded-full px-1.5 py-0.5 text-[10px]",
-                      safeActiveRoom === room
-                        ? "bg-white/15 text-white"
-                        : "bg-ed-surface-soft text-ed-muted",
-                    ].join(" ")}
-                  >
+                  <span className={isActive ? "text-ed-background/80" : "text-ed-muted"}>
                     {roomSessionCount}
                   </span>
                 </button>
               );
             })}
           </div>
-        </div>
-      )}
+        </section>
+      ) : null}
 
-      <section className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
-        <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-          <div>
-            <Title className="font-serif text-sm md:text-base text-ed-ink">
-              整体汇总
-            </Title>
-            <Text className="text-xs text-ed-muted mt-0.5">
-              当前时间范围 + 直播间筛选下，先看整个直播间，再看大号/小号账号拆分
-            </Text>
-          </div>
-          <Text className="text-xs text-ed-muted">
-            {safeActiveRoom || "全部直播间"} · {totalSessions} 场 · 整体 / 大号 / 小号
-          </Text>
-        </div>
-        {overallSummary ? (
-          <div className="space-y-3">
-            <AccountSummary
-              account={overallSummary.account}
-              caption={overallSummary.caption}
-              variant="overall"
-              primaryLabel="整体支付金额 / 净成交金额"
-              primaryValue={
-                <>
-                  <span className="whitespace-nowrap">
-                    {formatMetric(overallSummary.totalPaidAmount, "currency")}
-                  </span>
-                  <span className="text-ed-muted">/</span>
-                  <span className="whitespace-nowrap">
-                    {formatMetric(overallSummary.netRevenue, "currency")}
-                  </span>
-                </>
-              }
-              metrics={buildLiveMetrics(overallSummary)}
-            />
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {accountSummaryCards.map((summary) => (
-                <AccountSummary
-                  key={summary.account}
-                  account={summary.account}
-                  caption={summary.caption}
-                  primaryLabel="整体支付金额 / 净成交金额"
-                  primaryValue={
-                    <>
-                      <span className="whitespace-nowrap">
-                        {formatMetric(summary.totalPaidAmount, "currency")}
-                      </span>
-                      <span className="text-ed-muted">/</span>
-                      <span className="whitespace-nowrap">
-                        {formatMetric(summary.netRevenue, "currency")}
-                      </span>
-                    </>
-                  }
-                  metrics={buildLiveMetrics(summary)}
-                />
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="text-sm text-ed-muted">暂无汇总数据</div>
-        )}
-      </section>
+      <SummaryBoard
+        title="整体汇总"
+        description="当前时间范围与直播间范围下，先看整个直播间，再看大号 / 小号账号拆分。"
+        context={`${safeActiveRoom || "全部直播间"} · ${totalSessions} 场 · 整体 / 大号 / 小号`}
+        overall={
+          overallSummary ? (
+            renderSummary(overallSummary, "overall")
+          ) : (
+            <div className="text-sm text-ed-muted">暂无汇总数据</div>
+          )
+        }
+        segments={summaryCards
+          .slice(1)
+          .map((summary) => renderSummary(summary))}
+      />
 
-      <section className="space-y-3">
-        <div className="rounded-xl border border-ed-border bg-ed-surface p-3 md:p-4 shadow-sm">
-          <Title className="font-serif text-sm md:text-base text-ed-ink">
-            分析表
-          </Title>
-          <Text className="text-xs text-ed-muted mt-0.5">
-            主播表看综合人效并展开单场证据；每小时表看单位时间产出。账号、时段和直播间影响在单场明细中保留。
-          </Text>
-        </div>
-
-        <HostComparisonView
-          data={data}
-          roomFilter={safeActiveRoom}
-          onOpenSession={onOpenSession}
-        />
-        <HourlyComparisonView
-          data={data}
-          roomFilter={safeActiveRoom}
-          onOpenSession={onOpenSession}
-        />
-      </section>
+      <HostComparisonView
+        data={data}
+        roomFilter={safeActiveRoom || "全部"}
+        source={source}
+        navigationState={hostNavigationState}
+        onNavigationStateChange={onNavigationStateChange}
+        onOpenSession={onOpenSession}
+      />
+      <HourlyComparisonView
+        data={data}
+        roomFilter={safeActiveRoom || "全部"}
+        source={source}
+        navigationState={hourlyNavigationState}
+        onNavigationStateChange={onNavigationStateChange}
+        onOpenSession={onOpenSession}
+      />
     </div>
   );
 }

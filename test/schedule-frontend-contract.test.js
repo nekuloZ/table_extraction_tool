@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const viewFile = path.join(
   __dirname,
@@ -250,6 +251,19 @@ const timelineInteractions = fs.readFileSync(timelineInteractionsFile, "utf8");
 const timelineRendering = fs.readFileSync(timelineRenderingFile, "utf8");
 const pointerSession = fs.readFileSync(pointerSessionFile, "utf8");
 const apiClient = fs.readFileSync(apiFile, "utf8");
+const scheduleVisualUi = [
+  view,
+  timelineGrid,
+  timelineCards,
+  shiftEditor,
+  shiftEditorSections,
+  scheduleToolbar,
+  scheduleExportDialog,
+  scheduleHelpDialog,
+  scheduleShareDialog,
+  scheduleLarkSettingsDialog,
+].join("\n");
+
 
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
   assert.doesNotMatch(view, /复制上周/);
@@ -519,7 +533,7 @@ test("短按班次选中，移动后拖动", () => {
 test("排班时间轴提供右键菜单、空状态和移动端横向滚动", () => {
   assert.match(timelineGrid, /onContextMenu/);
   assert.match(timelineGrid, /onSegmentContextMenu/);
-  assert.match(timelineGrid, /本周暂无排班/);
+  assert.match(timelineGrid, /本周还没有班次/);
   assert.match(timelineGrid, /min-w-\[960px\]/);
   assert.match(timelineGrid, /overflow-visible/);
   assert.match(view, /overflow-x-auto/);
@@ -529,7 +543,7 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
   assert.doesNotMatch(timelineGrid, /overflow-x-auto/);
   assert.doesNotMatch(timelineGrid, /overflow-y-visible/);
   assert.doesNotMatch(timelineGrid, /overflow-auto|overflow-scroll/);
-  assert.match(timelineGrid, /\[touch-action:pan-y\]/);
+  assert.match(timelineGrid, /\[touch-action:pan-x_pan-y\]/);
   assert.doesNotMatch(timelineGrid, /\[touch-action:none\]/);
   assert.match(timelineGrid, /aria-label="周排班时间轴"/);
   assert.match(view, /contextMenu/);
@@ -648,4 +662,63 @@ test("直播工作台使用左侧导航并提供三个子路由", () => {
   assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data"[\s\S]*\/qianchuan-data"[\s\S]*\/qianchuan-materials"/);
   assert.doesNotMatch(sidebar, /to: "\/data-center"/);
   assert.match(sidebar, /素材数据/);
+});
+
+test("排班视觉统一保留时间轴、可操作空态和移动端横向浏览", () => {
+  assert.match(view, /!hasLoadedCurrentScope && !error/);
+  assert.match(view, /role="alert"/);
+  assert.match(view, /role="status"/);
+  assert.match(timelineGrid, /本周还没有班次/);
+  assert.match(timelineGrid, /创建班次/);
+  assert.match(timelineGrid, /onCreate\(\{/);
+  assert.match(timelineGrid, /min-w-\[960px\]/);
+  assert.match(view, /overflow-x-auto/);
+  assert.doesNotMatch(
+    scheduleVisualUi,
+    /tracking-|bg-white|text-white|(?:bg|text|border)-(?:red|emerald|green|amber)-\d+/
+  );
+  assert.match(useSchedules, /requestGuardRef/);
+  assert.match(useSchedules, /hasLoadedCurrentScope/);
+  assert.match(view, /error && !hasLoadedCurrentScope/);
+  assert.match(useSchedules, /dictionaryLoading/);
+  assert.match(useSchedules, /dictionaryError/);
+  assert.match(useSchedules, /lastSuccessfulAt/);
+  assert.match(useSchedules, /loadDictionaries\(\{ silent: true \}\)/);
+  assert.match(view, /dictionaryInitialLoading/);
+  assert.match(view, /dictionaryUnavailable/);
+  assert.match(view, /dictionaryError && rooms\.length > 0/);
+  assert.match(pointerSession, /pointercancel/);
+  assert.match(view, /aria-busy=\{loading \|\| dictionaryLoading\}/);
+  assert.match(view, /refreshing &&/);
+  assert.match(view, /aria-pressed=\{isActive\}/);
+  assert.match(timelineCards, /tabIndex=\{0\}/);
+  assert.match(timelineCards, /aria-pressed=\{isSelected\}/);
+  assert.match(timelineCards, /onKeyDown/);
+  assert.match(timelineCards, /onKeyboardSelect/);
+  assert.match(timelineGrid, /onKeyboardSelect/);
+
+});
+
+test("排班请求序列只接受最新范围响应", async () => {
+  const requestSequenceFile = path.join(
+    __dirname,
+    "..",
+    "frontend",
+    "dashboard",
+    "src",
+    "schedule",
+    "lib",
+    "requestSequence.js"
+  );
+  assert.ok(fs.existsSync(requestSequenceFile));
+  const { createLatestRequestGuard } = await import(
+    pathToFileURL(requestSequenceFile).href
+  );
+  const guard = createLatestRequestGuard();
+  const first = guard.begin();
+  const second = guard.begin();
+  assert.equal(guard.isCurrent(first), false);
+  assert.equal(guard.isCurrent(second), true);
+  guard.invalidate();
+  assert.equal(guard.isCurrent(second), false);
 });

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus } from "lucide-react";
 import {
   localScreenshotKey,
@@ -13,6 +13,7 @@ export function LocalScreenshotLibrary({
   localPoolKeywords = [],
 }) {
   const folderRef = useRef(null);
+  const localFilesRef = useRef([]);
   const [localCandidates, setLocalCandidates] = useState([]);
   const [selectedLocalKey, setSelectedLocalKey] = useState("");
   const [localTotal, setLocalTotal] = useState(0);
@@ -29,9 +30,31 @@ export function LocalScreenshotLibrary({
     node.webkitdirectory = true;
   }, []);
 
+  useEffect(() => {
+    if (!hasReadFolder) {
+      setLocalCandidates([]);
+      setSelectedLocalKey("");
+      return;
+    }
+
+    const candidates = matchLocalScreenshots(
+      localFilesRef.current,
+      sheet,
+      localPoolKeywords
+    );
+    setLocalCandidates(candidates);
+    setSelectedLocalKey((currentKey) => {
+      const currentStillMatches = candidates.some(
+        (file) => localScreenshotKey(file) === currentKey
+      );
+      return currentStillMatches ? currentKey : candidates[0] ? localScreenshotKey(candidates[0]) : "";
+    });
+  }, [hasReadFolder, localPoolKeywords, sheet]);
+
   const handleFolder = useCallback(
     (files) => {
       const list = [...(files || [])];
+      localFilesRef.current = list;
       const candidates = matchLocalScreenshots(list, sheet, localPoolKeywords);
       setHasReadFolder(true);
       setLocalTotal(list.length);
@@ -52,7 +75,7 @@ export function LocalScreenshotLibrary({
   );
 
   return (
-    <section className="rounded-lg border border-ed-border bg-white p-3">
+    <section className="rounded-lg border border-ed-border bg-ed-surface p-3">
       <input
         ref={bindFolderInput}
         type="file"
@@ -79,7 +102,7 @@ export function LocalScreenshotLibrary({
             type="button"
             onClick={() => folderRef.current?.click()}
             disabled={uploading}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-ed-border bg-white px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
           >
             <FolderOpen className="w-4 h-4" />
             选择根目录
@@ -94,7 +117,7 @@ export function LocalScreenshotLibrary({
                 : "尚未选择本地截图根目录"}
             </span>
             {hasReadFolder && (
-              <span className="rounded bg-white px-1.5 py-0.5 text-ed-muted">
+              <span className="rounded bg-ed-surface px-1.5 py-0.5 text-ed-muted">
                 匹配当前场次 {localCandidates.length} 张
               </span>
             )}
@@ -107,7 +130,7 @@ export function LocalScreenshotLibrary({
         {localCandidates.length > 0 ? (
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
             <select
-              className="h-8 min-w-0 rounded-md border border-ed-border bg-white px-2 text-xs text-ed-ink"
+              className="h-8 min-w-0 rounded-md border border-ed-border bg-ed-surface px-2 text-xs text-ed-ink"
               value={selectedLocalKey}
               onChange={(event) => setSelectedLocalKey(event.target.value)}
               aria-label="选择本地截图"

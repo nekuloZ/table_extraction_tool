@@ -55,6 +55,7 @@ function createBrowserSessionNativeHost({
     if (action === "createContainer") return launcher.createContainer(payload);
     if (action === "registerSharedContainer") return launcher.registerSharedContainer(payload);
     if (action === "openContainer") return launcher.openContainer(payload);
+if (action === "deleteContainer") return launcher.deleteContainer(String(payload.containerId || "").trim());
     throw nativeHostError("不支持的浏览器会话代理动作");
   }
 

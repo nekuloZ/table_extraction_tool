@@ -53,15 +53,15 @@ export const METRIC_OPTIONS = [
 export const STATUS_META = {
   effective: {
     label: "有效",
-    className: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+    className: "bg-ed-success-soft text-ed-success ring-ed-success/30",
   },
   waste: {
     label: "空耗",
-    className: "bg-red-50 text-red-700 ring-red-200",
+    className: "bg-ed-danger-soft text-ed-danger ring-ed-danger/30",
   },
   watch: {
     label: "观察",
-    className: "bg-slate-50 text-slate-600 ring-slate-200",
+    className: "bg-ed-surface-soft text-ed-muted ring-ed-border",
   },
 };
 

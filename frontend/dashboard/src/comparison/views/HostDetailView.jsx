@@ -82,7 +82,7 @@ function AccountSummaryCard({ item }) {
           <span className="text-xs text-ed-muted">
             整体支付金额 / 净成交金额
           </span>
-          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-serif text-2xl font-semibold leading-none text-ed-ink md:text-3xl">
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-display text-2xl font-semibold leading-none text-ed-ink md:text-3xl">
             <span>{formatMetric(item.gmv, "currency")}</span>
             <span className="text-ed-muted">/</span>
             <span>{formatMetric(item.netRevenue, "currency")}</span>
@@ -206,7 +206,7 @@ export default function HostDetailView({ data, onOpenSession }) {
           className={[
             "inline-flex max-w-full items-center truncate rounded-md px-2 py-0.5 text-xs",
             row.isAnomaly
-              ? "bg-red-50 text-red-700"
+              ? "bg-ed-danger-soft text-ed-danger"
               : "bg-emerald-50 text-emerald-700",
           ].join(" ")}
           title={value}
@@ -287,7 +287,7 @@ export default function HostDetailView({ data, onOpenSession }) {
               className={[
                 "rounded-md px-2 py-1",
                 abnormalRows.length
-                  ? "bg-red-50 text-red-700"
+                  ? "bg-ed-danger-soft text-ed-danger"
                   : "bg-emerald-50 text-emerald-700",
               ].join(" ")}
             >
@@ -311,7 +311,7 @@ export default function HostDetailView({ data, onOpenSession }) {
             <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">
               纳入 {summary.includedCount} 场
             </span>
-            <span className="rounded-md bg-red-50 px-2 py-1 text-red-700">
+            <span className="rounded-md bg-ed-danger-soft px-2 py-1 text-ed-danger">
               排除 {summary.excludedCount} 场
             </span>
           </div>

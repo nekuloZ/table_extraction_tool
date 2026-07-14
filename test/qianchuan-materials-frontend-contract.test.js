@@ -176,6 +176,19 @@ test("千川素材数据页按直播间、账号和数据层展示素材分析�
   const materialsTables = fs.readFileSync(materialsTablesFile, "utf8");
   const materialsAnalysisHook = fs.readFileSync(materialsAnalysisHookFile, "utf8");
   const materialDetailHook = fs.readFileSync(materialDetailHookFile, "utf8");
+  const dataTable = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "frontend",
+      "dashboard",
+      "src",
+      "comparison",
+      "components",
+      "DataTable.jsx"
+    ),
+    "utf8"
+  );
 
   assert.match(view, /from "@\/qianchuan-data\/lib\/materials"/);
   assert.match(view, /from "@\/qianchuan-data\/components\/QianchuanMaterialsChart"/);
@@ -294,6 +307,41 @@ test("千川素材数据页按直播间、账号和数据层展示素材分析�
   assert.doesNotMatch(view, /复制 token/);
   assert.doesNotMatch(view, /sendTaskToExtension/);
   assert.doesNotMatch(view, /window\.open/);
+  const visualUi = [view, materialsChart, materialsControls, materialsTables, materialsLib, dataTable].join("\n");
+  assert.match(materialsTables, /missingHalfHourIntervalCount/);
+  assert.match(materialsTables, /缺.*30分钟明细/);
+  assert.match(materialsTables, /fixed: true/);
+  assert.match(materialsTables, /hideable: false/);
+  assert.match(materialsTables, /fixedLocked: true/);
+  assert.match(materialsTables, /width: 156,[\s\S]*truncate: false/);
+  assert.match(dataTable, /lockedFixed/);
+  assert.match(dataTable, /disabled=\{fixedLocked\}/);
+  assert.match(materialsAnalysisHook, /useState\(true\)/);
+  assert.match(materialDetailHook, /useState\(true\)/);
+  assert.doesNotMatch(
+    materialsAnalysisHook,
+    /catch \(err\) \{[\s\S]{0,180}set(?:Analysis|OptionAssets)/
+  );
+  assert.match(
+    materialsAnalysisHook,
+    /setLoading\(true\);\s*setNotice\(""\);/
+  );
+  assert.doesNotMatch(materialDetailHook, /catch \(err\) \{[\s\S]{0,120}setAsset/);
+  assert.match(materialsTables, /getSubRows/);
+  assert.match(materialsTables, /onEmptyAction/);
+  assert.match(view, /刷新导入结果/);
+  assert.match(view, /loading && hasAnalysisData/);
+  assert.match(materialsChart, /rgb\(var\(--ed-/);
+  assert.doesNotMatch(materialsChart, /#[0-9a-f]{3,8}/i);
+  assert.doesNotMatch(
+    visualUi,
+    /rgba|tracking-|rounded-xl|bg-white|text-white|(?:bg|text|border|ring)-(?:red|emerald|green|yellow|amber|orange|blue|teal|gray|slate)-\d+/
+  );
+  assert.match(materialsTables, /tableId=/);
+  assert.match(materialsTables, /historyRows/);
+  assert.match(materialsTables, /30分钟数据/);
+  assert.match(view, /aria-busy/);
+  assert.match(view, /role="status"/);
 });
 
 test("千川素材前端数据工具按粒度聚合趋势和明细", async () => {

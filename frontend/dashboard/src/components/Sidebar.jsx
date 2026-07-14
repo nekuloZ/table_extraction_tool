@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   CalendarDays,
@@ -11,19 +12,63 @@ import {
   X,
   PanelLeft,
   PanelRight,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import {
+  createDrawerInteractionController,
+  focusMainAfterNavigation,
+  shouldHandleNavigationClick,
+  getInitialSidebarCollapsed,
+  getViewport,
+  getSidebarStorage,
+  readSidebarCollapsed,
+  saveSidebarCollapsed,
+} from "./sidebarState";
 
 function cn(...inputs) {
   return twMerge(clsx(inputs));
 }
 
-const hiddenInDemo = new Set(["/competitors", "/browser-sessions"]);
-const isDemo = !!import.meta.env.VITE_DEMO_MODE;
+export function useSidebarCollapse() {
+  const [collapsed, setCollapsed] = useState(() =>
+    getInitialSidebarCollapsed({
+      width: window.innerWidth,
+      storage: getSidebarStorage(window),
+    })
+  );
+  const viewportRef = useRef(getViewport(window.innerWidth));
 
-function filterNavItem(item) {
-  return !(isDemo && hiddenInDemo.has(item.to));
+  useEffect(() => {
+    const handleResize = () => {
+      const nextViewport = getViewport(window.innerWidth);
+      if (nextViewport === viewportRef.current) return;
+
+      viewportRef.current = nextViewport;
+      setCollapsed(
+        nextViewport === "tablet"
+          ? true
+          : nextViewport === "desktop"
+            ? readSidebarCollapsed(getSidebarStorage(window))
+            : false
+      );
+    };
+
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((current) => {
+      const nextCollapsed = !current;
+      saveSidebarCollapsed(getSidebarStorage(window), nextCollapsed);
+      return nextCollapsed;
+    });
+  }, []);
+
+  return { collapsed, toggleCollapsed };
 }
 
 const navSections = [
@@ -31,7 +76,7 @@ const navSections = [
     items: [
       { to: "/schedule", label: "直播排班", icon: CalendarDays },
       { to: "/streamers", label: "主播管理", icon: Users },
-    ].filter(filterNavItem),
+    ],
   },
   {
     label: "数据中心",
@@ -41,32 +86,72 @@ const navSections = [
       { to: "/qianchuan-materials", label: "素材数据", icon: Film },
       { to: "/competitors", label: "同行对比", icon: Telescope },
       { to: "/browser-sessions", label: "设备授权", icon: Monitor },
-    ].filter(filterNavItem),
+    ],
   },
   {
-    items: [{ to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight }].filter(filterNavItem),
+    items: [{ to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight }],
   },
 ];
 
-export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
+export function Sidebar({
+  open,
+  onClose,
+  collapsed,
+  onToggleCollapse,
+  theme,
+  toggleTheme,
+  menuButtonRef,
+}) {
+  const drawerRef = useRef(null);
+  const returnFocus = useCallback(
+    () => menuButtonRef.current?.focus(),
+    [menuButtonRef]
+  );
+  const handleClose = useCallback(() => {
+    onClose();
+    if (open) returnFocus();
+  }, [onClose, open, returnFocus]);
+
+  const handleNavigate = useCallback((event) => {
+    if (!shouldHandleNavigationClick(event)) return;
+    onClose();
+    focusMainAfterNavigation({ window, document });
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open || !drawerRef.current) return undefined;
+
+    const controller = createDrawerInteractionController({
+      window,
+      document,
+      drawer: drawerRef.current,
+      onClose,
+      returnFocus,
+    });
+    controller.setup();
+    return controller.cleanup;
+  }, [onClose, open, returnFocus]);
+
   return (
     <>
       {/* Mobile overlay */}
       {open && (
         <div
           className="fixed inset-0 z-40 bg-black/30 md:hidden"
-          onClick={onClose}
+          onClick={handleClose}
           aria-hidden="true"
         />
       )}
 
       <aside
+        ref={drawerRef} id="workbench-sidebar" role={open ? "dialog" : undefined} aria-modal={open ? "true" : undefined} aria-label="导航菜单"
         className={cn(
-          "fixed left-0 top-0 z-50 h-screen shrink-0 border-r border-ed-border bg-ed-surface flex flex-col",
+          "fixed left-0 top-0 z-50 h-[100dvh] shrink-0 border-r border-ed-border bg-ed-surface flex flex-col",
           "transition-all duration-200 ease-out",
           collapsed ? "w-60 md:w-16" : "w-60",
-          open ? "translate-x-0" : "-translate-x-full",
-          "md:sticky md:top-0 md:translate-x-0 md:block"
+          open ? "visible pointer-events-auto translate-x-0" : "invisible pointer-events-none -translate-x-full",
+          "md:visible md:pointer-events-auto md:translate-x-0 md:flex",
+          "md:sticky md:top-0"
         )}
       >
         <div
@@ -78,15 +163,14 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
           )}
         >
           <a
-            href="/live-data"
+            href="/live-data" aria-label="直播工作台"
             className={cn(
-              "flex items-center no-underline text-ed-ink",
+              "flex items-center no-underline text-ed-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface",
               collapsed ? "justify-center" : "gap-3"
             )}
           >
             <span
-              className="flex shrink-0 items-center justify-center w-10 h-10 rounded-lg text-white font-bold text-xl"
-              style={{ background: "linear-gradient(135deg, #c45c26, #1f4e79)" }}
+              className="flex shrink-0 items-center justify-center w-10 h-10 rounded-lg bg-ed-primary text-ed-background font-bold text-xl"
               aria-hidden="true"
             >
               播
@@ -103,7 +187,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
             <button
               type="button"
               onClick={onToggleCollapse}
-              className="hidden md:flex mt-2 p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft"
+              className="hidden md:flex mt-2 p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface"
               aria-label="展开导航"
             >
               <PanelRight className="w-5 h-5" />
@@ -112,7 +196,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
             <button
               type="button"
               onClick={onToggleCollapse}
-              className="hidden md:block p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft"
+              className="hidden md:block p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface"
               aria-label="收起导航"
             >
               <PanelLeft className="w-5 h-5" />
@@ -121,8 +205,8 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
 
           <button
             type="button"
-            onClick={onClose}
-            className="md:hidden p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft"
+            onClick={handleClose}
+            className="md:hidden p-1.5 rounded-md text-ed-muted hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface"
             aria-label="关闭导航"
           >
             <X className="w-5 h-5" />
@@ -161,16 +245,16 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
                     <li key={item.to}>
                       <NavLink
                         to={item.to}
-                        onClick={onClose}
+                        onClick={handleNavigate}
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            "flex items-center rounded-md text-sm font-medium transition-colors",
+                            "flex items-center rounded-md border border-transparent text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface",
                             collapsed
                               ? "justify-center px-2 py-2.5"
                               : cn("gap-3 px-3 py-2.5", section.label && "text-[13px]"),
                             isActive
-                              ? "bg-ed-primary/10 text-ed-primary"
+                              ? "border border-ed-primary/15 bg-ed-primary/10 text-ed-primary"
                               : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
                           )
                         }
@@ -193,6 +277,27 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }) {
           )}
         >
           直播数据对比 v1.0
+        </div>
+
+        <div
+          className={cn(
+            "border-t border-ed-border p-3",
+            collapsed ? "flex justify-center" : "flex justify-end"
+          )}
+        >
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface"
+            aria-label={theme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
+            title={theme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
+          >
+            {theme === "dark" ? (
+              <Sun className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Moon className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
         </div>
       </aside>
     </>

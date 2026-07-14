@@ -35,6 +35,12 @@ function pickProduct(roomName) {
 function randomMetric(max) {
   return Math.round(Math.random() * max);
 }
+function metricValues(values) {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { value }])
+  );
+}
+
 
 function buildMetrics() {
   const viewers = randomMetric(80000) + 8000;
@@ -45,7 +51,7 @@ function buildMetrics() {
   const refundAmount = Math.round(liveRevenue * (0.05 + Math.random() * 0.15));
   const netRevenue = liveRevenue - refundAmount;
   const qianchuanSpend = Math.round(liveRevenue * (0.1 + Math.random() * 0.35));
-  return {
+  return metricValues({
     viewers,
     exposureCount: exposure,
     dealPeople,
@@ -58,7 +64,11 @@ function buildMetrics() {
     paymentRoi: qianchuanSpend > 0 ? liveRevenue / qianchuanSpend : 0,
     netRevenueRoi: qianchuanSpend > 0 ? netRevenue / qianchuanSpend : 0,
     qianchuanSpend,
-  };
+    cumulativeViewers: viewers,
+    exposureEntryRate: exposure ? viewers / exposure : 0,
+    returnRate: liveRevenue ? refundAmount / liveRevenue : 0,
+    gmvAverageOrderValue: dealPeople ? liveRevenue / dealPeople : 0,
+  });
 }
 
 let liveDataSheets = [];
@@ -78,7 +88,10 @@ export function buildLiveDataSheets(date) {
         "needs_review", "needs_review",
         "pending", "waiting_predecessor",
       ];
-      const status = statusPool[Math.floor(Math.random() * statusPool.length)];
+      const status =
+        room === ROOMS[0] && i === 0
+          ? "needs_review"
+          : statusPool[Math.floor(Math.random() * statusPool.length)];
       const usedHosts = sheets
         .filter((s) => s.roomName === room.name)
         .map((s) => s.hostName);

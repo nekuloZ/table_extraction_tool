@@ -11,7 +11,9 @@
     "install:dashboard": "node scripts/dashboard-npm.js install",
     "build:dashboard": "node scripts/dashboard-npm.js run build",
     "dev:dashboard": "node scripts/dashboard-npm.js run dev",
-    "package:browser-session-agent": "node scripts/package-browser-session-agent.js"
+    "package:browser-session-agent": "node scripts/package-browser-session-agent.js",
+    "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
+    "verify:frontend-design": "node scripts/verify-frontend-design.js --full"
   },
   "dependencies": {
     "dotenv": "^17.2.2",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import {
@@ -12,12 +12,21 @@ export function useSheets(selectedDate) {
     sheets: [],
     issues: [],
   });
-  const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [lastSuccessfulAt, setLastSuccessfulAt] = useState(null);
+  const [loadedDate, setLoadedDate] = useState("");
+  const loadedDateRef = useRef("");
+  const requestSequenceRef = useRef(0);
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
+  const [dictionaryError, setDictionaryError] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState("");
   const [selectedId, setSelectedId] = useState(null);
+  const activeSheetContextRef = useRef({ date: selectedDate, sheetId: selectedId });
+  activeSheetContextRef.current = { date: selectedDate, sheetId: selectedId };
+
   const [uploading, setUploading] = useState(false);
 
   const loadDictionaries = useCallback(async () => {
@@ -30,22 +39,38 @@ export function useSheets(selectedDate) {
       setStreamers(
         (streamersData.data || []).filter((streamer) => streamer.isActive)
       );
-    } catch {
-      setRooms([]);
-      setStreamers([]);
+      setDictionaryError(null);
+    } catch (err) {
+      setDictionaryError(err.message || "直播间和主播字典加载失败");
     }
   }, []);
 
   const loadDay = useCallback(
     async ({ preserveSelection = true, silent = false } = {}) => {
+      const requestId = ++requestSequenceRef.current;
+      const requestDate = selectedDate;
+      const isInitial = loadedDateRef.current !== selectedDate;
       if (!silent) {
-        setLoading(true);
+        if (isInitial) {
+          setInitialLoading(true);
+          setRefreshing(false);
+          setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+          setSelectedId(null);
+        } else {
+          setRefreshing(true);
+        }
         setError(null);
       }
       try {
         const result = await api.get(
           `/api/live-data-sheets?date=${encodeURIComponent(selectedDate)}`
         );
+        if (
+          requestId !== requestSequenceRef.current ||
+          activeSheetContextRef.current.date !== requestDate
+        ) {
+          return { ok: false, superseded: true };
+        }
         const sheets = result.data.sheets || [];
         const issues = result.data.issues || [];
         const businessDate = result.data.businessDate || selectedDate;
@@ -54,13 +79,27 @@ export function useSheets(selectedDate) {
         setSelectedId((prev) =>
           chooseSelectedSheetId(sheets, prev, { preserveSelection })
         );
+        loadedDateRef.current = selectedDate;
+        setLoadedDate(selectedDate);
+        setLastSuccessfulAt(new Date());
+        return { ok: true };
       } catch (err) {
-        setError(err.message || "加载失败");
-        if (!silent) {
-          setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+        if (
+          requestId !== requestSequenceRef.current ||
+          activeSheetContextRef.current.date !== requestDate
+        ) {
+          return { ok: false, superseded: true };
         }
+        setError(err.message || "加载失败");
+        return { ok: false, error: err };
       } finally {
-        if (!silent) setLoading(false);
+        if (
+          requestId === requestSequenceRef.current &&
+          activeSheetContextRef.current.date === requestDate
+        ) {
+          if (isInitial) setInitialLoading(false);
+          else setRefreshing(false);
+        }
       }
     },
     [selectedDate]
@@ -86,9 +125,24 @@ export function useSheets(selectedDate) {
   );
 
   const refreshWithFeedback = useCallback(async () => {
-    await loadDay({ preserveSelection: true });
-    return true;
+    const result = await loadDay({ preserveSelection: true });
+    if (!result.ok && !result.superseded) {
+      throw result.error || new Error("刷新失败");
+    }
+    return result.ok;
   }, [loadDay]);
+  const refreshMutationIfCurrent = useCallback(
+    async (mutationDate, sheetId) => {
+      const active = activeSheetContextRef.current;
+      if (
+        active.date !== mutationDate ||
+        Number(active.sheetId) !== Number(sheetId)
+      ) return false;
+      return refreshWithFeedback();
+    },
+    [refreshWithFeedback]
+  );
+
 
   const refreshFromRealtime = useCallback(async () => {
     await Promise.all([
@@ -109,12 +163,12 @@ export function useSheets(selectedDate) {
         const formData = new FormData();
         formData.append("image", file, file.name || "clipboard.png");
         await api.post(`/api/live-data-sheets/${selectedSheet.id}/upload`, formData);
-        await refresh();
+        await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
       } finally {
         setUploading(false);
       }
     },
-    [selectedSheet, uploading, refresh]
+    [refreshMutationIfCurrent, selectedDate, selectedSheet, uploading]
   );
 
   const confirmSheet = useCallback(
@@ -124,9 +178,9 @@ export function useSheets(selectedDate) {
         manualOverrides,
         expectedRevision: selectedSheet.revision,
       });
-      await refresh();
+      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
-    [selectedSheet, refresh]
+    [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
   const markNotStarted = useCallback(
     async ({ reason, notes }) => {
@@ -135,16 +189,16 @@ export function useSheets(selectedDate) {
         reason,
         notes,
       });
-      await refresh();
+      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
-    [selectedSheet, refresh]
+    [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
 
   const resetSheet = useCallback(async () => {
     if (!selectedSheet) return;
     await api.post(`/api/live-data-sheets/${selectedSheet.id}/reset`, {});
-    await refresh();
-  }, [selectedSheet, refresh]);
+    await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
+  }, [refreshMutationIfCurrent, selectedDate, selectedSheet]);
 
   const saveActualInfo = useCallback(
     async ({ context, continuation }) => {
@@ -154,9 +208,9 @@ export function useSheets(selectedDate) {
         continuation,
         expectedRevision: selectedSheet.revision,
       });
-      await refresh();
+      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
-    [selectedSheet, refresh]
+    [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
   const updateContext = useCallback(
     async (context) => {
@@ -165,9 +219,9 @@ export function useSheets(selectedDate) {
         `/api/live-data-sheets/${selectedSheet.id}/context`,
         { ...context, expectedRevision: selectedSheet.revision }
       );
-      await refresh();
+      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
-    [selectedSheet, refresh]
+    [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
   const setContinuation = useCallback(
     async (continuation) => {
@@ -176,14 +230,19 @@ export function useSheets(selectedDate) {
         `/api/live-data-sheets/${selectedSheet.id}/continuation`,
         { ...continuation, expectedRevision: selectedSheet.revision }
       );
-      await refresh();
+      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
-    [selectedSheet, refresh]
+    [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
   return {
     day,
-    loading,
+    initialLoading,
+    refreshing,
+    loading: initialLoading || refreshing,
+    hasLoadedCurrentDate: loadedDate === selectedDate,
+    lastSuccessfulAt,
     error,
+    dictionaryError,
     rooms,
     streamers,
     selectedRoom,
@@ -194,6 +253,7 @@ export function useSheets(selectedDate) {
     uploading,
     refresh,
     refreshWithFeedback,
+    refreshDictionaries: loadDictionaries,
     ...realtime,
     uploadFile,
     confirmSheet,

@@ -2,20 +2,86 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ed-background: 251 250 246;
+  --ed-surface-soft: 242 240 234;
+  --ed-surface: 255 254 250;
+  --ed-metric-surface: 244 242 237;
+  --ed-ink: 22 21 17;
+  --ed-ink-soft: 79 75 67;
+  --ed-muted: 128 121 110;
+  --ed-border: 226 220 204;
+  --ed-primary: 43 41 35;
+  --ed-accent: 154 106 59;
+  --ed-success: 63 113 86;
+  --ed-success-soft: 235 243 238;
+  --ed-warning: 161 119 37;
+  --ed-warning-soft: 248 241 224;
+  --ed-danger: 159 76 67;
+  --ed-danger-soft: 248 235 232;
+  --ed-info: 95 111 114;
+  --ed-info-soft: 235 241 242;
+  --ed-focus: 154 106 59;
+}
+
+.dark {
+  --ed-background: 18 17 15;
+  --ed-surface-soft: 27 25 22;
+  --ed-surface: 31 29 25;
+  --ed-metric-surface: 36 34 29;
+  --ed-ink: 246 241 232;
+  --ed-ink-soft: 214 206 192;
+  --ed-muted: 166 155 140;
+  --ed-border: 57 52 43;
+  --ed-primary: 246 241 232;
+  --ed-accent: 199 154 104;
+  --ed-success: 107 196 154;
+  --ed-success-soft: 31 56 45;
+  --ed-warning: 221 182 80;
+  --ed-warning-soft: 60 50 27;
+  --ed-danger: 226 123 123;
+  --ed-danger-soft: 61 33 31;
+  --ed-info: 123 183 199;
+  --ed-info-soft: 29 49 54;
+  --ed-focus: 199 154 104;
+}
+
 html {
   color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  color: #1a1a1a;
-  background:
-    radial-gradient(circle at 6% 0%, rgba(196, 92, 38, 0.035), transparent 32%),
-    radial-gradient(circle at 94% 4%, rgba(31, 78, 121, 0.03), transparent 28%),
-    #f7f5ef;
+  color: rgb(var(--ed-ink));
+  background: rgb(var(--ed-background));
   font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 16px;
+  font-size: 15px;
+}
+
+.skip-link {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  z-index: 100;
+  transform: translateY(-200%);
+  border: 1px solid rgb(var(--ed-border));
+  border-radius: 6px;
+  background: rgb(var(--ed-surface));
+  color: rgb(var(--ed-ink));
+  padding: 8px 12px;
+  text-decoration: none;
+  transition: transform 160ms ease-out;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid rgb(var(--ed-focus));
+  outline-offset: 2px;
 }
 
 button,
@@ -30,7 +96,12 @@ textarea {
 }
 
 .font-serif {
-  font-family: "Noto Serif SC", "Playfair Display", serif;
+  /* Legacy class kept for existing markup; the workbench uses one sans family. */
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.font-display {
+  font-family: Georgia, "Times New Roman", "Noto Serif SC", serif;
 }
 
 /* DataTable sortable headers */
@@ -40,7 +111,7 @@ textarea {
 }
 
 .sortable:hover {
-  background: rgba(0, 0, 0, 0.04);
+  background: rgb(var(--ed-ink) / 0.04);
 }
 
 .sortable::after {
@@ -54,13 +125,13 @@ textarea {
 .sort-asc::after {
   content: "↑";
   opacity: 1;
-  color: #c45c26;
+  color: rgb(var(--ed-accent));
 }
 
 .sort-desc::after {
   content: "↓";
   opacity: 1;
-  color: #c45c26;
+  color: rgb(var(--ed-accent));
 }
 
 /* Tremor chart font override */

@@ -29,6 +29,10 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
           calls.push(["open", input]);
           return { container: { id: input.containerId }, launchedAt: "2026-07-12T00:00:00.000Z" };
         },
+        async deleteContainer(containerId) {
+          calls.push(["delete", containerId]);
+          return { id: containerId, label: "水泵大号", mode: "isolated" };
+        },
       };
     },
   });
@@ -45,11 +49,16 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
   assert.deepEqual(await host.dispatch({ action: "listContainers" }), [
     { id: "session-pump-main", label: "水泵大号", mode: "isolated" },
   ]);
+  assert.deepEqual(
+    await host.dispatch({ action: "deleteContainer", payload: { containerId: "session-pump-main" } }),
+    { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
+  );
   await assert.rejects(() => host.dispatch({ action: "deleteProfile" }), /不支持/);
   assert.deepEqual(calls, [
     ["create", { id: "session-pump-main", label: "水泵大号" }],
     ["open", { containerId: "session-pump-main", url: "https://compass.jinritemai.com/" }],
     "list",
+    ["delete", "session-pump-main"],
   ]);
 });
 

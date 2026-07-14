@@ -17,6 +17,14 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
     "views",
     "CompetitorsView.jsx"
   );
+  const tableModel = readRepoFile(
+    "frontend",
+    "dashboard",
+    "src",
+    "competitors",
+    "competitorTableModel.js"
+  );
+
 
   assert.match(view, /requestCapturePlugin/);
   assert.match(view, /COMPETITOR_STATUS/);
@@ -69,19 +77,19 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.doesNotMatch(view, /按场景分析里的商品字段/);
   assert.match(view, /达人详情失败明细/);
   assert.match(view, /captureFailures/);
-  assert.match(view, /competitorGroups/);
+  assert.match(view, /buildCompetitorTableRows/);
+  assert.match(view, /tableId="competitor-analysis"/);
   assert.match(view, /expandedProfileKeys/);
-  assert.match(view, /profileViewMode/);
-  assert.match(view, /列表适合批量处理/);
-  assert.match(view, /卡片适合查看头像和粉丝数/);
+  assert.doesNotMatch(view, /profileViewMode/);
+  assert.doesNotMatch(view, /<table\b/);
   assert.match(view, /sceneSortKey/);
-  assert.match(view, /sceneGroupSortValue/);
-  assert.match(view, /sceneSessionSortValue/);
+  assert.match(tableModel, /groupSortValue/);
+  assert.match(tableModel, /sessionSortValue/);
   assert.match(view, /sceneSortDirection/);
-  assert.match(view, /sortKey === "profileLabel"/);
-  assert.match(view, /按最近开播时间 \/ 单场开播时间排序/);
+  assert.match(tableModel, /sortKey === "profileLabel"/);
+  assert.match(view, /达人档案父行；展开后为单场场景证据/);
   assert.match(view, /sortValue:\s*\(row\) => timestampValue\(row\.latestLiveStartedAt\)/);
-  assert.match(view, /timestampValue\(session\.liveStartedAt\) > timestampValue\(latest\)/);
+  assert.match(tableModel, /timestampValue\(session\.liveStartedAt\) > timestampValue\(latest\)/);
   assert.doesNotMatch(view, />\s*排序\s*<select/);
   assert.match(view, /观看成交率/);
   assert.match(view, /点击率/);
@@ -91,25 +99,24 @@ test("同行对比页使用浏览器插件作为主采集入口", () => {
   assert.match(view, /clearCompetitorData/);
   assert.match(view, /清空同行数据/);
   assert.match(view, /api\.delete\("\/api\/competitors"\)/);
-  assert.match(view, /同行场景分析/);
   assert.match(view, /import DataTable/);
-  assert.match(view, /sceneColumns/);
-  assert.match(view, /sceneRows/);
+  assert.doesNotMatch(view, /sceneColumns/);
+  assert.doesNotMatch(view, /sceneRows/);
   assert.match(view, /sceneMetricColumn/);
   assert.match(view, /CompetitorSceneCell/);
-  assert.match(view, /tableId="competitor-scene-analysis"/);
+  assert.doesNotMatch(view, /tableId="competitor-scene-analysis"/);
   assert.match(view, /getSubRows/);
   assert.match(view, /expandedRowKeys/);
   assert.match(view, /onExpandedRowKeysChange/);
   assert.match(view, /truncate: false/);
   assert.match(view, /达人 \/ 单场/);
-  assert.match(view, /场次 \/ 时长/);
+  assert.match(view, /场景 \/ 成交/);
   assert.match(view, /曝光人数/);
   assert.match(view, /观看人数/);
   assert.match(view, /成交人数/);
   assert.match(view, /峰值在线/);
   assert.match(view, /平均在线/);
-  assert.match(view, /抖音号：/);
+  assert.match(view, /label:\s*"抖音号"/);
   assert.match(view, /INVALID_COMPETITOR_NAMES/);
   assert.match(view, /名称待修/);
   assert.match(view, /缺字段/);

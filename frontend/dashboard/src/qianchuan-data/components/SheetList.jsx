@@ -1,5 +1,6 @@
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
+import { StatusPill } from "@/components/StatusPill";
 
 export function SheetList({
   sheets,
@@ -12,7 +13,12 @@ export function SheetList({
   setHostFilter,
   statusFilter,
   setStatusFilter,
-  loading,
+  initialLoading,
+  refreshing,
+  loadError,
+  onRetry,
+  mobileActive,
+  selectedItemRef,
 }) {
   const rooms = [
     ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
@@ -37,11 +43,14 @@ export function SheetList({
   const percent = total ? Math.round((processed / total) * 100) : 0;
 
   return (
-    <aside className="flex flex-col h-full border-r border-ed-border bg-ed-surface w-full lg:min-w-[320px] lg:w-[360px]">
+    <aside
+      aria-busy={initialLoading || refreshing}
+      className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[320px] lg:w-[360px]`}
+    >
       <div className="p-3 md:p-4 border-b border-ed-border">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
+            <p className="text-xs font-semibold text-ed-muted">
               按时段排序
             </p>
             <h2 className="text-lg font-bold text-ed-ink">当天千川单</h2>
@@ -80,7 +89,7 @@ export function SheetList({
           <select
             value={hostFilter}
             onChange={(e) => setHostFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-white px-2.5 py-2 text-sm outline-none focus:border-ed-primary"
+            className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           >
             <option value="">全部主播</option>
             {hosts.map((host) => (
@@ -95,7 +104,7 @@ export function SheetList({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-white px-2.5 py-2 text-sm outline-none focus:border-ed-primary"
+            className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           >
             <option value="">全部状态</option>
             <option value="pending">待上传</option>
@@ -107,12 +116,12 @@ export function SheetList({
       </div>
 
       {issues.length > 0 && (
-        <div className="p-3 md:p-4 border-b border-ed-border bg-orange-50 text-sm">
-          <strong className="block text-orange-800 mb-1">
+        <div className="border-b border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning md:p-4">
+          <strong className="mb-1 block">
             {issues.length} 条排班未生成千川数据单
           </strong>
           {issues.map((issue, idx) => (
-            <p key={idx} className="text-orange-700">
+            <p key={idx}>
               {issue.message}
             </p>
           ))}
@@ -120,9 +129,21 @@ export function SheetList({
       )}
 
       <div className="flex-1 overflow-auto p-2">
-        {loading ? (
+        {initialLoading ? (
           <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
             正在生成当天千川数据单…
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="p-6 text-center text-sm md:p-8">
+            <strong className="mb-1 block text-ed-danger">千川数据单读取失败</strong>
+            <p className="text-ed-muted">读取成功前不会把服务异常显示成当天无千川数据。</p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 rounded-md border border-ed-danger/35 bg-ed-surface px-3 py-2 font-semibold text-ed-danger"
+            >
+              重新读取
+            </button>
           </div>
         ) : sheets.length === 0 ? (
           <div className="p-4 md:p-6 text-center text-sm">
@@ -140,8 +161,18 @@ export function SheetList({
             </a>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
-            没有符合当前筛选条件的数据单
+          <div className="p-6 text-center text-sm text-ed-muted md:p-8">
+            <p>没有符合当前筛选条件的千川数据单</p>
+            <button
+              type="button"
+              onClick={() => {
+                setHostFilter("");
+                setStatusFilter("");
+              }}
+              className="mt-3 rounded-md border border-ed-border bg-ed-surface px-3 py-2 font-medium text-ed-ink"
+            >
+              清除筛选
+            </button>
           </div>
         ) : (
           <div className="space-y-1">
@@ -153,32 +184,22 @@ export function SheetList({
                 <button
                   key={sheet.id}
                   type="button"
+                  ref={selected ? selectedItemRef : null}
+                  aria-current={selected ? "true" : undefined}
                   onClick={() => setSelectedId(sheet.id)}
                   className={`w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
                     selected
                       ? "bg-ed-primary/5 border-ed-primary"
-                      : "bg-white border-ed-border hover:bg-ed-surface-soft"
+                      : "bg-ed-surface border-ed-border hover:bg-ed-surface-soft"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-medium text-ed-primary">
                       {timeRange(sheet)}
                     </span>
-                    <span
-                      className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                        status.tone === "success"
-                          ? "bg-green-100 text-green-800"
-                          : status.tone === "warning"
-                            ? "bg-yellow-100 text-yellow-800"
-                          : status.tone === "danger"
-                            ? "bg-red-100 text-red-800"
-                          : status.tone === "muted"
-                            ? "bg-gray-100 text-gray-600"
-                            : "bg-gray-100 text-gray-700"
-                      }`}
-                    >
+                    <StatusPill tone={status.tone}>
                       {status.label}
-                    </span>
+                    </StatusPill>
                   </div>
                   <div className="mt-1">
                     <strong className="block text-sm text-ed-ink">

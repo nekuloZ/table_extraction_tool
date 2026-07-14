@@ -104,7 +104,7 @@ export function ShiftTimeSection({
             value={minuteToInput(form.startMinute)}
             onChange={(e) => onStartChange(e.target.value)}
             className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
-              validationError ? "border-red-300" : "border-ed-border"
+              validationError ? "border-ed-danger" : "border-ed-border"
             }`}
           />
         </div>
@@ -118,7 +118,7 @@ export function ShiftTimeSection({
             value={minuteToInput(form.endMinute)}
             onChange={(e) => onEndChange(e.target.value)}
             className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
-              validationError ? "border-red-300" : "border-ed-border"
+              validationError ? "border-ed-danger" : "border-ed-border"
             }`}
           />
         </div>
@@ -146,7 +146,7 @@ export function ShiftTimeSection({
             onClick={() => onApplyDurationTemplate(template.minutes)}
             className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
               selectedDurationTemplate?.minutes === template.minutes
-                ? "border-ed-primary bg-ed-primary text-white"
+                ? "border-ed-primary bg-ed-primary text-ed-surface"
                 : "border-ed-border bg-ed-surface text-ed-ink-soft hover:border-ed-primary hover:text-ed-primary"
             }`}
           >
@@ -160,7 +160,7 @@ export function ShiftTimeSection({
         )}
       </div>
       {validationError && (
-        <p className="mt-2 text-xs text-red-600">{validationError}</p>
+        <p className="mt-2 text-xs text-ed-danger">{validationError}</p>
       )}
     </div>
   );
@@ -190,7 +190,7 @@ export function ShiftStreamerSection({
             onClick={() => onSelectHost(streamer.name)}
             className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
               selectedHostNames.includes(streamer.name)
-                ? "bg-ed-primary text-white border-ed-primary"
+                ? "border-ed-primary bg-ed-primary text-ed-surface"
                 : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
             }`}
           >
@@ -199,7 +199,7 @@ export function ShiftStreamerSection({
         ))}
       </div>
       {validationError && (
-        <p className="mt-2 text-xs text-red-600">{validationError}</p>
+        <p className="mt-2 text-xs text-ed-danger">{validationError}</p>
       )}
     </div>
   );
@@ -248,7 +248,7 @@ export function ShiftAccountOperatorSection({
           </div>
         )}
         {validationErrors.accountName && (
-          <p className="mt-2 text-xs text-red-600">
+          <p className="mt-2 text-xs text-ed-danger">
             {validationErrors.accountName}
           </p>
         )}
@@ -292,7 +292,7 @@ export function ShiftAccountOperatorSection({
                   onChange={(e) => onHandoffTimeChange(e.target.value)}
                   className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
                     validationErrors.handoff
-                      ? "border-red-300"
+                      ? "border-ed-danger"
                       : "border-ed-border"
                   }`}
                 />
@@ -308,7 +308,7 @@ export function ShiftAccountOperatorSection({
                   }
                   className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
                     validationErrors.handoff
-                      ? "border-red-300"
+                      ? "border-ed-danger"
                       : "border-ed-border"
                   }`}
                 >
@@ -327,7 +327,7 @@ export function ShiftAccountOperatorSection({
               </p>
             )}
             {validationErrors.handoff && (
-              <p className="mt-2 text-xs text-red-600">
+              <p className="mt-2 text-xs text-ed-danger">
                 {validationErrors.handoff}
               </p>
             )}

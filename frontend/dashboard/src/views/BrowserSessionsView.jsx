@@ -1,14 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { Layout } from "@/components/Layout";
 import DataTable from "@/comparison/components/DataTable";
-import { Button, Card, Title, Text } from "@tremor/react";
+import AccountSummary from "@/comparison/components/AccountSummary";
+import SummaryBoard from "@/comparison/components/SummaryBoard";
+import {
+  browserSessionConnectionKey,
+  browserSessionSourceUnavailable,
+  loadBrowserSessionSources,
+  browserSessionLeaseState,
+  mergeBrowserSessionDevice,
+  summarizeBrowserSessions,
+  updateBrowserSessionActionIds,
+} from "@/browser-sessions/browserSessionViewModel";
+import { Card, Title, Text } from "@tremor/react";
 import {
   AlertTriangle,
   CheckCircle2,
   CheckCircleIcon,
   Loader2,
-  Monitor,
   RefreshCw,
   ShieldAlert,
   XCircleIcon,
@@ -30,7 +40,7 @@ function formatDateTime(value) {
 function statusBadge(status) {
   if (status === "authorized") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-ed-success-soft px-2 py-1 text-xs font-medium text-ed-success">
         <CheckCircleIcon className="h-3.5 w-3.5" />
         已授权
       </span>
@@ -38,14 +48,14 @@ function statusBadge(status) {
   }
   if (status === "revoked") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2 py-1 text-xs font-medium text-red-700">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-ed-danger-soft px-2 py-1 text-xs font-medium text-ed-danger">
         <XCircleIcon className="h-3.5 w-3.5" />
         已撤销
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-ed-warning-soft px-2 py-1 text-xs font-medium text-ed-warning">
       <ShieldAlert className="h-3.5 w-3.5" />
       待授权
     </span>
@@ -55,31 +65,29 @@ function statusBadge(status) {
 function onlineBadge(isOnline) {
   if (isOnline) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">
-        <span className="h-2 w-2 rounded-full bg-green-500" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-ed-success-soft px-2 py-1 text-xs font-medium text-ed-success">
+        <span className="h-2 w-2 rounded-full bg-ed-success" />
         在线
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600">
-      <span className="h-2 w-2 rounded-full bg-gray-400" />
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-ed-surface-soft px-2 py-1 text-xs font-medium text-ed-muted">
+      <span className="h-2 w-2 rounded-full bg-ed-muted" />
       离线
     </span>
   );
 }
 
-function leaseBadge(connection) {
+function leaseBadge(connection, now) {
   const expiresAt = connection.leaseExpiresAt || connection.lease_expires_at;
-  if (!expiresAt) return <span className="text-ed-ink-soft">—</span>;
-  const expires = new Date(expiresAt);
-  const isActive = expires.getTime() > Date.now();
+  const leaseState = browserSessionLeaseState(connection, now);
+  if (leaseState === "unknown") {
+    return <span className="text-ed-muted">未上报租约</span>;
+  }
+  const isActive = leaseState === "active";
   return (
-    <span
-      className={`text-xs ${
-        isActive ? "text-green-600" : "text-ed-ink-soft"
-      }`}
-    >
+    <span className={`text-xs ${isActive ? "text-ed-success" : "text-ed-danger"}`}>
       {isActive ? "活跃至 " : "已过期 "}
       {formatDateTime(expiresAt)}
     </span>
@@ -89,11 +97,12 @@ function leaseBadge(connection) {
 function StatusBanner({ tone, icon: Icon, children }) {
   const toneClass =
     tone === "error"
-      ? "border-red-200 bg-red-50 text-red-800"
-      : "border-green-200 bg-green-50 text-green-800";
+      ? "border-ed-danger/30 bg-ed-danger-soft text-ed-danger"
+      : "border-ed-success/30 bg-ed-success-soft text-ed-success";
   return (
     <div
       className={`flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${toneClass}`}
+      role={tone === "error" ? "alert" : "status"}
     >
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <div>{children}</div>
@@ -101,84 +110,204 @@ function StatusBanner({ tone, icon: Icon, children }) {
   );
 }
 
-function SummaryCell({ label, value }) {
+function MetricPair({
+  left,
+  right,
+  loading = false,
+  leftLoading = false,
+  rightLoading = false,
+}) {
   return (
-    <div className="rounded-lg border border-ed-border bg-ed-surface p-3">
-      <p className="text-xs text-ed-muted">{label}</p>
-      <p className="mt-1 text-lg font-semibold text-ed-ink">{value}</p>
-    </div>
+    <>
+      <span>{loading || leftLoading ? "—" : left}</span>
+      <span className="text-ed-muted">/</span>
+      <span>{loading || rightLoading ? "—" : right}</span>
+    </>
   );
+}
+
+function timedApiGet(path, label, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return api
+    .get(path, { signal: controller.signal })
+    .catch((error) => {
+      if (controller.signal.aborted) {
+        throw new Error(`${label}读取超时，请重试。`);
+      }
+      throw error;
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 export function BrowserSessionsView() {
   const [devices, setDevices] = useState([]);
   const [connections, setConnections] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [actionLoading, setActionLoading] = useState("");
-  const [error, setError] = useState("");
+  const [deviceLoading, setDeviceLoading] = useState(true);
+  const [connectionLoading, setConnectionLoading] = useState(true);
+  const loading = deviceLoading || connectionLoading;
+  const [actionLoadingIds, setActionLoadingIds] = useState(() => new Set());
+  const [authorizeError, setAuthorizeError] = useState("");
+  const [revokeError, setRevokeError] = useState("");
+  const [deviceLoadError, setDeviceLoadError] = useState("");
+  const [connectionLoadError, setConnectionLoadError] = useState("");
   const [notice, setNotice] = useState("");
+  const [deviceSuccessfulAt, setDeviceSuccessfulAt] = useState(null);
+  const [connectionSuccessfulAt, setConnectionSuccessfulAt] = useState(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const loadSequenceRef = useRef(0);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [devicesResult, connectionsResult] = await Promise.all([
-        api.get("/api/browser-sessions/devices"),
-        api.get("/api/browser-sessions/connections"),
-      ]);
-      setDevices(devicesResult.data || []);
-      setConnections(connectionsResult.data || []);
-    } catch (err) {
-      setError(err.message || "加载浏览器会话数据失败");
-    } finally {
-      setLoading(false);
-    }
+    const requestId = loadSequenceRef.current + 1;
+    loadSequenceRef.current = requestId;
+    setDeviceLoading(true);
+    setConnectionLoading(true);
+    setDeviceLoadError("");
+    setConnectionLoadError("");
+
+    const devicesRequest = timedApiGet(
+      "/api/browser-sessions/devices",
+      "设备"
+    );
+    const connectionsRequest = timedApiGet(
+      "/api/browser-sessions/connections",
+      "连接"
+    );
+    return loadBrowserSessionSources({
+      devicesRequest,
+      connectionsRequest,
+      isCurrent: () => loadSequenceRef.current === requestId,
+      onDevices: (result) => {
+        setDevices(result.data || []);
+        setDeviceSuccessfulAt(new Date().toISOString());
+      },
+      onConnections: (result) => {
+        setConnections(result.data || []);
+        setConnectionSuccessfulAt(new Date().toISOString());
+      },
+      onDeviceError: (requestError) => {
+        setDeviceLoadError(
+          requestError.message || "设备读取失败，请稍后重试。"
+        );
+      },
+      onConnectionError: (requestError) => {
+        setConnectionLoadError(
+          requestError.message || "连接读取失败，请稍后重试。"
+        );
+      },
+      onDeviceSettled: () => setDeviceLoading(false),
+      onConnectionSettled: () => setConnectionLoading(false),
+    });
   }, []);
 
   useEffect(() => {
     load();
+    return () => {
+      loadSequenceRef.current += 1;
+    };
   }, [load]);
 
-  async function handleAuthorize(deviceId) {
-    setActionLoading(deviceId);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const setDeviceActionLoading = useCallback((deviceId, isLoading) => {
+    setActionLoadingIds((current) =>
+      updateBrowserSessionActionIds(current, deviceId, isLoading)
+    );
+  }, []);
+
+  async function handleAuthorize(device) {
+    if (actionLoadingIds.has(device.id)) return;
+    setDeviceActionLoading(device.id, true);
     setNotice("");
+    setAuthorizeError("");
     try {
-      await api.post(`/api/browser-sessions/devices/${encodeURIComponent(deviceId)}/authorize`);
-      setNotice("设备已授权");
-      await load();
+      const response = await api.post(
+        `/api/browser-sessions/devices/${encodeURIComponent(device.id)}/authorize`
+      );
+      const updatedDevice = response.data || { ...device, status: "authorized" };
+      setDevices((current) => mergeBrowserSessionDevice(current, updatedDevice));
+      const result = await load();
+      if (result.superseded) return;
+      setNotice(
+        result.ok
+          ? `设备「${device.label || device.id}」已授权。`
+          : "授权成功，设备状态已更新；其他读取失败的数据保持上次值。"
+      );
     } catch (err) {
-      setError(err.message || "授权失败");
+      setAuthorizeError(`授权失败：${err.message || "请稍后重试"}`);
     } finally {
-      setActionLoading("");
+      setDeviceActionLoading(device.id, false);
     }
   }
 
-  async function handleRevoke(deviceId) {
-    setActionLoading(deviceId);
+  async function handleRevoke(device) {
+    if (actionLoadingIds.has(device.id)) return;
+    const confirmed = window.confirm(
+      `确定撤销设备「${device.label || device.id}」？撤销后该设备将不能提交结构化数据。`
+    );
+    if (!confirmed) return;
+
+    setDeviceActionLoading(device.id, true);
     setNotice("");
+    setRevokeError("");
     try {
-      await api.post(`/api/browser-sessions/devices/${encodeURIComponent(deviceId)}/revoke`);
-      setNotice("设备已撤销");
-      await load();
+      const response = await api.post(
+        `/api/browser-sessions/devices/${encodeURIComponent(device.id)}/revoke`
+      );
+      const updatedDevice = response.data || { ...device, status: "revoked" };
+      setDevices((current) => mergeBrowserSessionDevice(current, updatedDevice));
+      const result = await load();
+      if (result.superseded) return;
+      setNotice(
+        result.ok
+          ? `设备「${device.label || device.id}」已撤销。`
+          : "撤销成功，设备状态已更新；其他读取失败的数据保持上次值。"
+      );
     } catch (err) {
-      setError(err.message || "撤销失败");
+      setRevokeError(`撤销失败：${err.message || "请稍后重试"}`);
     } finally {
-      setActionLoading("");
+      setDeviceActionLoading(device.id, false);
     }
   }
 
   async function refresh() {
     setNotice("");
-    await load();
-    setNotice("浏览器会话状态已刷新。");
+    setAuthorizeError("");
+    setRevokeError("");
+    const result = await load();
+    if (result.superseded) return;
+    if (result.ok) {
+      setNotice("浏览器会话状态已刷新。");
+    } else if (result.anySucceeded) {
+      setNotice("部分状态已刷新；读取失败的表格继续显示上次成功数据。");
+    }
   }
 
-  const deviceRows = useMemo(() => {
-    return devices.map((device) => ({
-      ...device,
-      key: device.id,
-    }));
-  }, [devices]);
+  const deviceRows = useMemo(
+    () =>
+      devices.map((device) => ({
+        ...device,
+        key: device.id,
+      })),
+    [devices]
+  );
+
+  const connectionRows = useMemo(
+    () =>
+      connections.map((connection) => ({
+        ...connection,
+        key: browserSessionConnectionKey(connection),
+      })),
+    [connections]
+  );
+
+  const summary = useMemo(
+    () => summarizeBrowserSessions(devices, connections, clockNow),
+    [clockNow, connections, devices]
+  );
 
   const deviceColumns = useMemo(
     () => [
@@ -218,42 +347,47 @@ export function BrowserSessionsView() {
         width: 140,
         sortable: false,
         format: (_value, row) => {
-          const isLoading = actionLoading === row.id;
+          const isLoading = actionLoadingIds.has(row.id);
+          const deviceName = row.label || row.id;
           if (row.status === "authorized") {
             return (
-              <Button
-                size="xs"
-                variant="secondary"
-                color="red"
-                loading={isLoading}
-                onClick={() => handleRevoke(row.id)}
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleRevoke(row)}
+                aria-label={`撤销设备 ${deviceName}`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-danger-soft px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft/70 disabled:opacity-60"
               >
+                {isLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <XCircleIcon className="h-3.5 w-3.5" />
+                )}
                 撤销
-              </Button>
+              </button>
             );
           }
           return (
-            <Button
-              size="xs"
-              variant="secondary"
-              loading={isLoading}
-              onClick={() => handleAuthorize(row.id)}
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => handleAuthorize(row)}
+              aria-label={`授权设备 ${deviceName}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:opacity-60"
             >
+              {isLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircleIcon className="h-3.5 w-3.5" />
+              )}
               授权
-            </Button>
+            </button>
           );
         },
       },
     ],
-    [actionLoading]
+    [actionLoadingIds]
   );
-
-  const connectionRows = useMemo(() => {
-    return connections.map((connection) => ({
-      ...connection,
-      key: `${connection.sourceType}:${connection.roomName}:${connection.accountName}`,
-    }));
-  }, [connections]);
 
   const connectionColumns = useMemo(
     () => [
@@ -263,7 +397,8 @@ export function BrowserSessionsView() {
         fixed: true,
         width: 100,
         format: (value) =>
-          ({ compass: "罗盘", qianchuan: "千川", buyin: "buyin" }[value] || value),
+          ({ compass: "罗盘", qianchuan: "千川", buyin: "buyin" }[value] ||
+            value),
       },
       {
         key: "roomName",
@@ -280,7 +415,9 @@ export function BrowserSessionsView() {
         label: "归属容器",
         width: 160,
         format: (_value, row) =>
-          row.container?.label ? `${row.container.label} (${row.container.mode})` : "—",
+          row.container?.label
+            ? `${row.container.label} (${row.container.mode})`
+            : "—",
       },
       {
         key: "pageUrl",
@@ -305,18 +442,42 @@ export function BrowserSessionsView() {
         key: "lease",
         label: "租约状态",
         width: 160,
-        format: (_value, row) => leaseBadge(row),
+        format: (_value, row) => leaseBadge(row, clockNow),
       },
     ],
-    []
+    [clockNow]
   );
+
+  const lastSuccessfulAt =
+    [deviceSuccessfulAt, connectionSuccessfulAt].filter(Boolean).sort().at(-1) ||
+    null;
+  const deviceInitialLoading =
+    deviceLoading && !deviceRows.length && !deviceSuccessfulAt;
+  const connectionInitialLoading =
+    connectionLoading && !connectionRows.length && !connectionSuccessfulAt;
+  const initialLoading = deviceInitialLoading || connectionInitialLoading;
+  const deviceUnavailable = browserSessionSourceUnavailable(
+    deviceSuccessfulAt,
+    deviceLoadError
+  );
+  const connectionUnavailable = browserSessionSourceUnavailable(
+    connectionSuccessfulAt,
+    connectionLoadError
+  );
+  const deviceRefreshText = deviceSuccessfulAt
+    ? formatDateTime(deviceSuccessfulAt)
+    : "尚无成功记录";
+  const connectionRefreshText = connectionSuccessfulAt
+    ? formatDateTime(connectionSuccessfulAt)
+    : "尚无成功记录";
+  const lastRefreshText = `设备 ${deviceRefreshText} · 连接 ${connectionRefreshText}`;
 
   return (
     <Layout>
       <div className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5">
         <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-ed-muted">
+            <p className="text-xs font-semibold text-ed-muted">
               直播模块 · 浏览器会话代理
             </p>
             <h1 className="mt-1 text-xl font-bold text-ed-ink md:text-2xl">
@@ -326,77 +487,198 @@ export function BrowserSessionsView() {
               管理同事的浏览器会话代理设备、数据连接归属和采集租约。只有已授权设备才能提交结构化数据。
             </p>
           </div>
-          <Button icon={RefreshCw} loading={loading} onClick={refresh}>
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={loading}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-background shadow-sm hover:bg-ed-primary/90 disabled:opacity-60"
+          >
+            <RefreshCw
+              className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"}
+            />
             刷新状态
-          </Button>
+          </button>
         </header>
 
-        {error && (
+        {authorizeError ? (
           <StatusBanner tone="error" icon={AlertTriangle}>
-            {error}
+            {authorizeError}
           </StatusBanner>
-        )}
-        {notice && (
+        ) : null}
+        {revokeError ? (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            {revokeError}
+          </StatusBanner>
+        ) : null}
+        {deviceLoadError ? (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            设备读取失败：{deviceLoadError}。设备最近成功刷新：{deviceRefreshText}。
+          </StatusBanner>
+        ) : null}
+        {connectionLoadError ? (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            连接读取失败：{connectionLoadError}。连接最近成功刷新：{connectionRefreshText}。
+          </StatusBanner>
+        ) : null}
+        {notice ? (
           <StatusBanner tone="success" icon={CheckCircle2}>
             {notice}
           </StatusBanner>
-        )}
+        ) : null}
 
-        <section className="grid grid-cols-1 gap-3 md:grid-cols-5">
-          <SummaryCell label="设备" value={devices.length} />
-          <SummaryCell
-            label="已授权"
-            value={devices.filter((item) => item.status === "authorized").length}
-          />
-          <SummaryCell
-            label="待授权"
-            value={devices.filter((item) => item.status === "pending").length}
-          />
-          <SummaryCell
-            label="在线"
-            value={devices.filter((item) => item.isOnline).length}
-          />
-          <SummaryCell label="连接" value={connections.length} />
-        </section>
+        <SummaryBoard
+          title="设备汇总"
+          description="先看授权覆盖和在线状态，再进入设备列表与数据连接。"
+          context={
+            loading && lastSuccessfulAt && !initialLoading
+              ? `后台刷新中 · 最近成功 ${lastRefreshText}`
+              : `最近成功 ${lastRefreshText}`
+          }
+          overall={
+            <AccountSummary
+              account="当前代理状态"
+              caption={
+                deviceInitialLoading
+                  ? "正在读取设备"
+                  : deviceUnavailable ? "设备数据不可用" : `${devices.length} 台设备`
+              }
+              variant="device"
+              primaryLabel="设备 / 连接"
+              primaryValue={
+                <MetricPair
+                  left={devices.length}
+                  right={connections.length}
+                  leftLoading={deviceInitialLoading || deviceUnavailable}
+                  rightLoading={connectionInitialLoading || connectionUnavailable}
+                />
+              }
+              metrics={[
+                {
+                  key: "authorization",
+                  label: "已授权 / 待授权",
+                  value: (
+                    <MetricPair
+                      left={summary.authorized}
+                      right={summary.pending}
+                      loading={deviceInitialLoading || deviceUnavailable}
+                    />
+                  ),
+                },
+                {
+                  key: "online",
+                  label: "在线 / 离线",
+                  value: (
+                    <MetricPair
+                      left={summary.online}
+                      right={summary.offline}
+                      loading={deviceInitialLoading || deviceUnavailable}
+                    />
+                  ),
+                },
+                {
+                  key: "lease",
+                  label: "活跃 / 过期租约",
+                  value: (
+                    <span className="inline-flex flex-wrap items-baseline gap-1">
+                      <MetricPair
+                        left={summary.activeLeases}
+                        right={summary.expiredLeases}
+                        loading={
+                          connectionInitialLoading || connectionUnavailable || !summary.hasLeaseData
+                        }
+                      />
+                      {!connectionInitialLoading && !connectionUnavailable && summary.unknownLeases > 0 ? (
+                        <span className="text-xs font-normal text-ed-muted">
+                          · {summary.unknownLeases} 未上报
+                        </span>
+                      ) : null}
+                    </span>
+                  ),
+                },
+                {
+                  key: "refresh",
+                  label: "最近刷新",
+                  value: lastRefreshText,
+                },
+              ]}
+            />
+          }
+        />
 
-        <Card className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm">
+        <Card
+          className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm"
+          aria-busy={deviceLoading}
+        >
           <div className="flex items-center justify-between border-b border-ed-border px-4 py-3">
             <div>
-              <Title className="font-serif text-sm md:text-base text-ed-ink">
+              <Title className="text-sm font-semibold text-ed-ink md:text-base">
                 设备列表
               </Title>
               <Text className="mt-0.5 text-xs text-ed-muted">
                 插件安装后自动登记，运营授权后设备才能提交数据。
               </Text>
             </div>
-            {loading && <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />}
+            {deviceLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />
+            ) : null}
           </div>
+          {!deviceLoading && !deviceRows.length && !deviceLoadError ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ed-border bg-ed-surface-soft px-4 py-3 text-sm text-ed-muted">
+              <span>暂无设备登记，可刷新状态检查新安装的插件。</span>
+              <button
+                type="button"
+                onClick={refresh}
+                className="inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                刷新状态
+              </button>
+            </div>
+          ) : null}
           <DataTable
             tableId="browser-session-devices"
             columns={deviceColumns}
             rows={deviceRows}
-            emptyText="暂无设备登记"
+            emptyText={
+              deviceInitialLoading
+                ? "正在读取设备…"
+                : deviceLoadError ? "设备读取失败，请重试" : "暂无设备登记"
+            }
             maxHeight="min(40vh, 360px)"
           />
         </Card>
 
-        <Card className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm">
+        <Card
+          className="overflow-hidden border border-ed-border bg-ed-surface p-0 shadow-sm"
+          aria-busy={connectionLoading}
+        >
           <div className="flex items-center justify-between border-b border-ed-border px-4 py-3">
             <div>
-              <Title className="font-serif text-sm md:text-base text-ed-ink">
+              <Title className="text-sm font-semibold text-ed-ink md:text-base">
                 数据连接
               </Title>
               <Text className="mt-0.5 text-xs text-ed-muted">
                 每个数据来源 + 直播间 + 账号的组合只能归属一个浏览器容器。
               </Text>
             </div>
-            {loading && <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />}
+            {connectionLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />
+            ) : null}
           </div>
+          {!connectionLoading && !connectionRows.length && !connectionLoadError ? (
+            <div className="border-b border-ed-border bg-ed-surface-soft px-4 py-3 text-sm text-ed-muted">
+              尚未建立数据连接，设备列表和授权操作仍可继续使用。
+            </div>
+          ) : null}
           <DataTable
             tableId="browser-session-connections"
             columns={connectionColumns}
             rows={connectionRows}
-            emptyText="暂无数据连接"
+            emptyText={
+              connectionInitialLoading
+                ? "正在读取连接…"
+                : connectionLoadError ? "连接读取失败，请重试" : "尚未建立数据连接"
+            }
             maxHeight="min(40vh, 360px)"
           />
         </Card>

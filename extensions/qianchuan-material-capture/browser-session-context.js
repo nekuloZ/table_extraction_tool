@@ -4,6 +4,7 @@
   root.BrowserSessionContext = api;
 })(typeof globalThis === "object" ? globalThis : self, function createBrowserSessionContextApi() {
   const DEFAULT_CONTAINER_LABEL = "默认浏览器";
+  const DEFAULT_SHARED_CONTAINER_ID = "shared-default-browser";
   const SUPPORTED_SOURCE_TYPES = new Set(["compass", "qianchuan", "buyin"]);
 
   function normalizeText(value) {
@@ -28,11 +29,14 @@
     const containerId = normalizeText(input.containerId);
     if (!installationId || !containerId) return null;
     const deviceCredential = normalizeText(input.deviceCredential);
+    const mode = normalizeMode(input.mode);
     return {
       installationId,
-      containerId,
-      label: normalizeText(input.label) || DEFAULT_CONTAINER_LABEL,
-      mode: normalizeMode(input.mode),
+      // The shared Chrome profile is a single local login state. Older plugin
+      // versions generated a new ID after reinstall, which created duplicates.
+      containerId: mode === "shared" ? DEFAULT_SHARED_CONTAINER_ID : containerId,
+      label: mode === "shared" ? DEFAULT_CONTAINER_LABEL : normalizeText(input.label) || DEFAULT_CONTAINER_LABEL,
+      mode,
       ...(deviceCredential ? { deviceCredential } : {}),
     };
   }
@@ -47,7 +51,10 @@
       throw new Error("浏览器容器缺少本机 ID 生成器");
     }
     const installationId = normalizeText(input.installationId) || normalizeText(idFactory());
-    const containerId = normalizeText(input.containerId) || normalizeText(idFactory());
+    const mode = normalizeMode(input.mode);
+    const containerId = mode === "shared"
+      ? DEFAULT_SHARED_CONTAINER_ID
+      : normalizeText(input.containerId) || normalizeText(idFactory());
     if (!installationId || !containerId) {
       throw new Error("无法生成浏览器容器本机身份");
     }
@@ -60,8 +67,8 @@
     return {
       installationId,
       containerId,
-      label: normalizeText(input.label) || DEFAULT_CONTAINER_LABEL,
-      mode: normalizeMode(input.mode),
+      label: mode === "shared" ? DEFAULT_CONTAINER_LABEL : normalizeText(input.label) || DEFAULT_CONTAINER_LABEL,
+      mode,
       ...(deviceCredential ? { deviceCredential } : {}),
     };
   }
@@ -69,12 +76,14 @@
   function assignBrowserSessionContainer(context = {}, container = {}) {
     const current = normalizeBrowserSessionContext(context);
     if (!current) throw new Error("浏览器容器上下文无效");
-    const containerId = normalizeText(container.id || container.containerId);
-    const label = normalizeText(container.label);
+    const requestedContainerId = normalizeText(container.id || container.containerId);
+    const requestedLabel = normalizeText(container.label);
     const mode = normalizeMode(container.mode);
-    if (!containerId || !label) {
+    if (!requestedContainerId || !requestedLabel) {
       throw new Error("浏览器容器配对信息不完整");
     }
+    const containerId = mode === "shared" ? DEFAULT_SHARED_CONTAINER_ID : requestedContainerId;
+    const label = mode === "shared" ? DEFAULT_CONTAINER_LABEL : requestedLabel;
     return {
       installationId: current.installationId,
       containerId,
@@ -120,6 +129,7 @@
 
   return {
     DEFAULT_CONTAINER_LABEL,
+    DEFAULT_SHARED_CONTAINER_ID,
     SUPPORTED_SOURCE_TYPES,
     assignBrowserSessionContainer,
     attachCurrentContainer,

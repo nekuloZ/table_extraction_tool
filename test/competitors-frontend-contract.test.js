@@ -1,0 +1,285 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const test = require("node:test");
+
+const root = path.join(__dirname, "..");
+const viewFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "views",
+  "CompetitorsView.jsx"
+);
+const modelFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "competitorTableModel.js"
+);
+
+test("同行达人和场景证据只使用一个父子 DataTable", () => {
+  const view = fs.readFileSync(viewFile, "utf8");
+  const dataTableCount = (view.match(/<DataTable\b/g) || []).length;
+
+  assert.equal(dataTableCount, 1);
+  assert.match(view, /tableId="competitor-analysis"/);
+  assert.match(view, /getSubRows/);
+  assert.match(view, /商品标签/);
+  for (const label of [
+    "抖音号",
+    "商品标签",
+    "完整状态",
+    "场景 / 成交",
+    "曝光",
+    "观看",
+    "转化率",
+    "粉丝",
+    "操作",
+  ]) {
+    assert.match(view, new RegExp(label));
+  }
+  assert.match(view, /单场证据/);
+  assert.match(view, /buildCompetitorTableRows/);
+  assert.doesNotMatch(view, /tableId="competitor-scene-analysis"/);
+  assert.doesNotMatch(view, /profileViewMode/);
+  assert.doesNotMatch(view, /<table\b/);
+});
+
+test("合并表保留原达人操作和明确的空筛选动作", () => {
+  const view = fs.readFileSync(viewFile, "utf8");
+
+  assert.match(view, /profileTagEditor/);
+  assert.match(view, /captureProfileDetail/);
+  assert.match(view, /deleteProfile/);
+  assert.match(view, /采集当前筛选/);
+  assert.match(view, /打开达人页|达人主页|打开/);
+  assert.match(view, /UID：/);
+  assert.match(view, /retryCaptureFailure/);
+  assert.match(view, /点击率|峰值在线|平均在线/);
+  assert.match(view, /清空筛选/);
+  assert.match(view, /aria-busy=\{loading\}/);
+  assert.match(view, /重采该达人/);
+  assert.match(view, /部分缺失/);
+  assert.match(view, /seconds === null/);
+  assert.match(view, /expansionInitializedRef/);
+  assert.match(view, /row\.hasPersistedProfile/);
+  assert.match(view, /aria-label=\{`删除/);
+});
+
+test("合并模型保留无场次达人并把场次作为证据子行", async () => {
+  assert.ok(fs.existsSync(modelFile), "缺少 competitorTableModel.js");
+  const { buildCompetitorTableRows } = await import(
+    pathToFileURL(modelFile).href
+  );
+  const rows = buildCompetitorTableRows({
+    profiles: [
+      {
+        uid: "u-1",
+        name: "小周测评",
+        sourceKeyword: "douyin-1001",
+        manualTags: ["水泵"],
+        followerCount: "12.3万",
+        profileUrl: "https://example.com/u-1",
+        sessionCount: 2,
+      },
+      {
+        uid: "u-2",
+        name: "仅档案达人",
+        sourceKeyword: "douyin-1002",
+        manualTags: [],
+        followerCount: "8600",
+        profileUrl: "https://example.com/u-2",
+        sessionCount: 0,
+      },
+    ],
+    sessions: [
+      {
+        id: 7,
+        profileUid: "u-1",
+        profileName: "小周测评",
+        liveStartedAt: "2026-07-13T12:00:00.000Z",
+        durationSeconds: 3600,
+        exposedViewers: 1000,
+        viewers: 500,
+        transactionUsers: 25,
+        viewerPeak: 80,
+        averageOnlineUsers: 42,
+      },
+    ],
+  });
+
+  assert.equal(rows.length, 2);
+  const parent = rows.find((row) => row.uid === "u-1");
+  const profileOnly = rows.find((row) => row.uid === "u-2");
+  assert.equal(parent.douyinId, "douyin-1001");
+  assert.deepEqual(parent.productTags, ["水泵"]);
+  assert.equal(parent.followerText, "12.3万");
+  assert.equal(parent.totalTransactions, 25);
+  assert.equal(parent.detailRows.length, 1);
+  assert.equal(profileOnly.detailRows.length, 0);
+
+  const child = parent.detailRows[0];
+  assert.equal(child.isSessionRow, true);
+  assert.equal(child.liveStartedAt, "2026-07-13T12:00:00.000Z");
+  assert.equal(child.totalExposedViewers, 1000);
+  assert.equal(child.totalViewers, 500);
+  assert.equal(child.totalTransactions, 25);
+  assert.equal(child.conversionRate, 0.05);
+  assert.strictEqual(child.recaptureProfile, parent.profile);
+});
+
+test("合并模型保留缺字段和会话孤儿，不伪造零值", async () => {
+  const { buildCompetitorTableRows } = await import(
+    pathToFileURL(modelFile).href
+  );
+  const rows = buildCompetitorTableRows({
+    profiles: [],
+    sessions: [
+      {
+        id: 9,
+        profileUid: "orphan",
+        profileName: "孤立场次",
+        sourceKeyword: "douyin-9",
+        liveStartedAt: null,
+        exposedViewers: null,
+        viewers: 0,
+        transactionUsers: 0,
+      },
+    ],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].uid, "orphan");
+  assert.equal(rows[0].totalViewers, 0);
+  assert.equal(rows[0].conversionRate, null);
+  assert.equal(rows[0].issueSessionCount, 1);
+  assert.ok(rows[0].detailRows[0].issueFieldKeys.includes("liveStartedAt"));
+  assert.ok(rows[0].detailRows[0].issueFieldKeys.includes("exposedViewers"));
+  assert.equal(rows[0].totalExposedViewers, null);
+  assert.equal(rows[0].detailRows[0].totalExposedViewers, null);
+  assert.equal(rows[0].hasPersistedProfile, false);
+});
+
+test("零粉丝和未打标签孤儿保留真实语义", async () => {
+  const { buildCompetitorTableRows, matchesCompetitorProductTag } = await import(
+    pathToFileURL(modelFile).href
+  );
+  const rows = buildCompetitorTableRows({
+    profiles: [
+      {
+        uid: "zero-followers",
+        name: "新达人",
+        followerCount: 0,
+        summary: "错误回退值",
+      },
+    ],
+    sessions: [],
+  });
+
+  assert.equal(rows[0].followerText, 0);
+  assert.equal(
+    matchesCompetitorProductTag(new Map(), "orphan", "__unknown__", "__unknown__"),
+    true
+  );
+  assert.equal(matchesCompetitorProductTag(new Map(), "orphan", "水泵", "__unknown__"), false);
+});
+
+test("桥接别名合并且无 id 子行 key 稳定并全局唯一", async () => {
+  const { buildCompetitorTableRows } = await import(pathToFileURL(modelFile).href);
+  const input = {
+    profiles: [{ uid: "canonical-uid", name: "同一达人" }],
+    sessions: [
+      {
+        profileUrl: "https://example.com/shared-profile",
+        profileName: "同一达人",
+        liveStartedAt: "2026-07-13T12:00:00.000Z",
+        durationSeconds: 0,
+        exposedViewers: 100,
+        viewers: 0,
+        transactionUsers: 0,
+        viewerPeak: 0,
+        averageOnlineUsers: 0,
+      },
+      {
+        profileUid: "canonical-uid",
+        profileUrl: "https://example.com/shared-profile",
+        profileName: "同一达人",
+        liveStartedAt: "2026-07-13T13:00:00.000Z",
+        durationSeconds: 0,
+        exposedViewers: 120,
+        viewers: 0,
+        transactionUsers: 0,
+        viewerPeak: 0,
+        averageOnlineUsers: 0,
+      },
+    ],
+  };
+
+  const descRows = buildCompetitorTableRows({ ...input, sortDirection: "desc" });
+  const ascRows = buildCompetitorTableRows({ ...input, sortDirection: "asc" });
+  assert.equal(descRows.length, 1);
+  assert.equal(descRows[0].uid, "canonical-uid");
+  assert.equal(descRows[0].hasPersistedProfile, true);
+  assert.equal(descRows[0].detailRows.length, 2);
+  const descKeys = descRows[0].detailRows.map((row) => row.key).sort();
+  const ascKeys = ascRows[0].detailRows.map((row) => row.key).sort();
+  assert.deepEqual(descKeys, ascKeys);
+  assert.equal(new Set(descKeys).size, 2);
+
+  const crossParentRows = buildCompetitorTableRows({
+    profiles: [],
+    sessions: [
+      { profileUrl: "https://example.com/a", liveStartedAt: "2026-07-13T12:00:00.000Z" },
+      { profileUrl: "https://example.com/b", liveStartedAt: "2026-07-13T12:00:00.000Z" },
+    ],
+  });
+  const crossParentKeys = crossParentRows.flatMap((row) =>
+    row.detailRows.map((detail) => detail.key)
+  );
+  assert.equal(new Set(crossParentKeys).size, crossParentKeys.length);
+});
+
+test("空白和非数字场次指标标记为缺字段", async () => {
+  const { buildCompetitorTableRows } = await import(pathToFileURL(modelFile).href);
+  const rows = buildCompetitorTableRows({
+    profiles: [],
+    sessions: [
+      {
+        profileUid: "invalid-metrics",
+        liveStartedAt: " ",
+        durationSeconds: " ",
+        exposedViewers: "NaN",
+        viewers: 0,
+        transactionUsers: 0,
+        viewerPeak: "oops",
+        averageOnlineUsers: " ",
+      },
+      {
+        profileUid: "invalid-metrics",
+        liveStartedAt: " ",
+        durationSeconds: " ",
+        exposedViewers: "NaN",
+        viewers: 0,
+        transactionUsers: 0,
+        viewerPeak: "oops",
+        averageOnlineUsers: " ",
+      },
+    ],
+  });
+  const issues = rows[0].detailRows[0].issueFieldKeys;
+  assert.ok(issues.includes("liveStartedAt"));
+  assert.ok(issues.includes("durationSeconds"));
+  assert.ok(issues.includes("exposedViewers"));
+  assert.ok(issues.includes("viewerPeak"));
+  assert.ok(issues.includes("averageOnlineUsers"));
+  assert.ok(!issues.includes("viewers"));
+  assert.ok(!issues.includes("transactionUsers"));
+  const keys = rows[0].detailRows.map((row) => row.key);
+  assert.equal(keys.length, 2);
+  assert.equal(new Set(keys).size, 2);
+});

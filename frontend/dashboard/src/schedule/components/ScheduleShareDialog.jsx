@@ -81,7 +81,7 @@ export function ScheduleShareDialog({
           <button
             type="submit"
             disabled={sharingSchedule}
-            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90 disabled:opacity-60"
+            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
           >
             {sharingSchedule ? "发送中…" : "确认发送"}
           </button>

@@ -1,19 +1,14 @@
-export default function SessionDetailLink({ row, value, onOpenSession }) {
+import { readComparisonScrollTop } from "../comparisonState";
+
+export default function SessionDetailLink({ row, value, onOpenSession, navigationContext }) {
   if (!row?.isDetailRow) {
     return <span className="font-semibold text-ed-ink">{value || "—"}</span>;
   }
 
   const sheetId = row.sheetId;
-  if (!sheetId) {
-    return <span className="text-ed-muted">单场详情缺少数据单 ID</span>;
-  }
+  if (!sheetId) return <span className="text-ed-muted">单场详情缺少数据单 ID</span>;
 
-  const title = [
-    row.businessDate,
-    row.timeRange,
-    row.hostName,
-    row.accountName,
-  ]
+  const title = [row.businessDate, row.timeRange, row.hostName, row.accountName]
     .filter(Boolean)
     .join(" · ");
 
@@ -22,7 +17,13 @@ export default function SessionDetailLink({ row, value, onOpenSession }) {
       type="button"
       onClick={(event) => {
         event.stopPropagation();
-        onOpenSession?.(sheetId);
+        const container = event.currentTarget?.closest?.(
+          "[data-comparison-scroll-container]"
+        );
+        onOpenSession?.(sheetId, {
+          ...navigationContext,
+          scrollTop: readComparisonScrollTop(container),
+        });
       }}
       className="font-medium text-ed-primary hover:underline"
       title={title || `数据单 ${sheetId}`}

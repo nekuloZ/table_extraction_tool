@@ -89,6 +89,13 @@
           })
         );
       },
+      async deleteContainer(input = {}) {
+        return serializeContainer(
+          await request(`/v1/containers/${encodeURIComponent(String(input.containerId || "").trim())}`, {
+            method: "DELETE",
+          })
+        );
+      },
       beginPairing(containerId) {
         return request(`/v1/containers/${encodeURIComponent(String(containerId || "").trim())}/pair`, {
           method: "POST",
@@ -192,6 +199,13 @@
           containerId: String(input.containerId || "").trim(),
           url: String(input.url || "").trim(),
         });
+      },
+async deleteContainer(input = {}) {
+        return serializeContainer(
+          await request("deleteContainer", {
+            containerId: String(input.containerId || "").trim(),
+          })
+        );
       },
     };
   }

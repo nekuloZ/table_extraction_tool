@@ -31,6 +31,11 @@ import {
   buildCaptureExecutors,
   buildCaptureTasks,
 } from "./fixtures/capture";
+import {
+  getBrowserSessionConnections,
+  getBrowserSessionDevices,
+  updateBrowserSessionDevice,
+} from "./fixtures/browserSessions";
 
 function parseUrl(path) {
   const url = new URL(path, "http://localhost");
@@ -47,9 +52,9 @@ function notFound(message = "Not found") {
   return err;
 }
 
-function buildSnapshots(sheetId, roomName, accountName) {
+function buildSnapshots(sheetId, roomName, accountName, firstSnapshotId) {
   return Array.from({ length: 3 }, (_, i) => ({
-    id: 10000 + sheetId + i,
+    id: firstSnapshotId ? Number(firstSnapshotId) + i : 10000 + sheetId + i,
     sheetId,
     roomName,
     accountName,
@@ -140,7 +145,9 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
   }
   if (method === "GET" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
     const id = pathname.split("/").pop();
-    const sheet = findLiveDataSheet(id);
+    const sheet =
+      findLiveDataSheet(id) ||
+      getLiveDataSheets(getToday()).find((item) => String(item.id) === id);
     if (!sheet) return notFound();
     return ok(sheet);
   }
@@ -214,9 +221,37 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
     const date = searchParams.get("date") || getToday();
     return ok({ businessDate: date, sheets: getQianchuanDataSheets(date), issues: [] });
   }
+  if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/dashboard-captures$/.test(pathname)) {
+    return ok([]);
+  }
+  if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/snapshots$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    const sheet =
+      findQianchuanDataSheet(id) ||
+      getQianchuanDataSheets(getToday()).find((item) => Number(item.id) === id);
+    if (!sheet) return notFound();
+    return ok({
+      snapshots: buildSnapshots(
+        id,
+        sheet.roomName,
+        sheet.accountName,
+        sheet.currentSnapshotId
+      ),
+    });
+  }
+  if (method === "PATCH" && /^\/api\/qianchuan-data-sheets\/\d+\/current-snapshot$/.test(pathname)) {
+    const id = pathname.split("/")[3];
+    updateQianchuanDataSheet(id, { currentSnapshotId: body.snapshotId });
+    return ok({ success: true });
+  }
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/snapshots\/\d+\/ocr$/.test(pathname)) {
+    return ok({ success: true });
+  }
   if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+$/.test(pathname)) {
     const id = pathname.split("/").pop();
-    const sheet = findQianchuanDataSheet(id);
+    const sheet =
+      findQianchuanDataSheet(id) ||
+      getQianchuanDataSheets(getToday()).find((item) => String(item.id) === id);
     if (!sheet) return notFound();
     return ok(sheet);
   }
@@ -303,6 +338,26 @@ function handleCapture(method, pathname, searchParams) {
   return null;
 }
 
+function handleBrowserSessions(method, pathname) {
+  if (method === "GET" && pathname === "/api/browser-sessions/devices") {
+    return ok(getBrowserSessionDevices());
+  }
+  if (method === "GET" && pathname === "/api/browser-sessions/connections") {
+    return ok(getBrowserSessionConnections());
+  }
+  const actionMatch = pathname.match(
+    /^\/api\/browser-sessions\/devices\/([^/]+)\/(authorize|revoke)$/
+  );
+  if (method === "POST" && actionMatch) {
+    const device = updateBrowserSessionDevice(
+      decodeURIComponent(actionMatch[1]),
+      actionMatch[2] === "authorize" ? "authorized" : "revoked"
+    );
+    return device ? ok(device) : notFound("浏览器会话设备不存在");
+  }
+  return null;
+}
+
 export function handleRequest(method, path, body) {
   const { pathname, searchParams } = parseUrl(path);
 
@@ -315,6 +370,7 @@ export function handleRequest(method, path, body) {
     handleComparison,
     handleCompetitors,
     handleCapture,
+    handleBrowserSessions,
   ];
 
   for (const handler of handlers) {

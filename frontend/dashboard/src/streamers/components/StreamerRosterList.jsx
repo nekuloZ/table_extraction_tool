@@ -18,7 +18,7 @@ export function StreamerRosterCard({ streamer, rooms, onEdit }) {
   const reasons = attentionReasons(streamer);
 
   return (
-    <article className="rounded-xl border border-ed-border bg-white p-3 shadow-sm transition hover:border-ed-primary/30">
+    <article className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm transition hover:border-ed-primary/30">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -81,8 +81,13 @@ export function StreamerRosterCard({ streamer, rooms, onEdit }) {
 
 export function StreamersTable({ streamers, rooms, onEdit }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-ed-border bg-white shadow-sm">
-      <div className="overflow-x-auto">
+    <div className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-sm">
+      <div
+        className="overflow-x-auto"
+        role="region"
+        aria-label="主播表格"
+        tabIndex={0}
+      >
         <table className="min-w-[780px] w-full text-left text-sm">
           <thead className="bg-ed-surface-soft text-xs text-ed-muted">
             <tr>
@@ -117,7 +122,7 @@ function StreamerTableRow({ streamer, rooms, onEdit }) {
   const reasons = attentionReasons(streamer);
 
   return (
-    <tr className="bg-white hover:bg-ed-surface">
+    <tr className="bg-ed-surface hover:bg-ed-surface-soft">
       <td className="px-3 py-2 align-top">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <strong className="text-ed-ink" title={streamer.name}>

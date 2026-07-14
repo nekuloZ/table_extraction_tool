@@ -1,6 +1,6 @@
 # 测试矩阵
 
-更新日期：2026-07-06
+更新日期：2026-07-13
 
 本文档用于选择模块级验证命令。目标是每次改动都跑到足够覆盖，不靠全量测试硬扛，也不漏关键规则。
 
@@ -95,7 +95,32 @@ npm run build:dashboard
 npm test
 ```
 
-## 4. 真实数据抽样
+## 4. 双主题视觉与状态回归
+
+统一设计改动必须在 Demo 环境验证，不以静态契约代替浏览器检查：
+
+```powershell
+npm --prefix frontend/dashboard run demo:dev -- --host 127.0.0.1 --port 27920
+```
+
+成功态固定覆盖 9 个路由：
+
+- `/schedule`
+- `/streamers`
+- `/live-data`
+- `/qianchuan-data`
+- `/qianchuan-materials`
+- `/live-comparison`
+- `/live-comparison/session/1`
+- `/competitors`
+- `/browser-sessions`
+
+每个路由检查 `1440 x 1000`、`900 x 1000`、`390 x 844` 三档视口，以及 Light / Dark 两套主题，共 54 个组合。检查首屏业务面、文字和控件重叠、表格固定列与横向滚动、弹窗边界、主操作可达性和 Dark tooltip 对比度。
+
+状态抽查至少覆盖：首次 loading、empty、保留旧数据的 refresh error、partial 缺证据、授权失败、OCR 失败后草稿保留。键盘抽查覆盖 skip link、筛选、排序、展开、列设置、抽屉与弹窗关闭后的焦点返回，并核对 `aria-sort`、`aria-expanded`、`aria-busy` 和 live region。
+
+截图只输出到临时目录，不提交 `dist`、截图或浏览器缓存。
+## 5. 真实数据抽样
 
 涉及数据口径时，上线前至少抽样核对：
 
@@ -111,7 +136,7 @@ npm test
 - 累计值是否正确扣减为区间值。
 - 大号/小号、直播间、主播是否没有互相污染。
 
-## 5. 测试补充原则
+## 6. 测试补充原则
 
 新增规则时至少补一个失败过或容易错的用例：
 

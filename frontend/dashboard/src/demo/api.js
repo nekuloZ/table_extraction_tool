@@ -1,38 +1,50 @@
 import { handleRequest } from "./handlers";
 import { mockDelay } from "./delay";
+import { getDemoScenarioController } from "./scenarioState";
 
-async function request(method, path, body, options = {}) {
-  await mockDelay(options.delay ?? 250);
-  const result = handleRequest(method, path, body, options);
-  if (result instanceof Error) {
-    const error = new Error(result.message);
-    error.status = result.status || 500;
-    error.data = result.data;
-    throw error;
-  }
-  return result;
+function throwRequestError(result) {
+  if (!(result instanceof Error)) return;
+  const error = new Error(result.message);
+  error.status = result.status || 500;
+  error.data = result.data;
+  throw error;
 }
 
-async function download(path, fallbackFilename = "download") {
-  await mockDelay(400);
+async function request(method, path, body, options = {}) {
+  const scenario = getDemoScenarioController();
+  const effect = scenario.prepareRequest({
+    method,
+    path,
+    delay: options.delay ?? 250,
+  });
+  await mockDelay(effect.delay, { signal: options.signal });
+  if (effect.shouldError) throw scenario.createError(effect);
+
+  const result = handleRequest(method, path, body, options);
+  throwRequestError(result);
+  return scenario.applyResult(result, effect);
+}
+
+async function download(path, fallbackFilename = "download", options = {}) {
+  const scenario = getDemoScenarioController();
+  const effect = scenario.prepareRequest({ method: "GET", path, delay: 400 });
+  await mockDelay(effect.delay, { signal: options.signal });
+  if (effect.shouldError) throw scenario.createError(effect);
+
   const result = handleRequest("GET", path, null, {
     headers: { Accept: "application/octet-stream" },
   });
-  if (result instanceof Error) {
-    const error = new Error(result.message);
-    error.status = result.status || 500;
-    error.data = result.data;
-    throw error;
-  }
+  throwRequestError(result);
+  const scenarioResult = scenario.applyResult(result, effect);
   const blob =
-    result instanceof Blob
-      ? result
-      : new Blob([JSON.stringify(result, null, 2)], {
+    scenarioResult instanceof Blob
+      ? scenarioResult
+      : new Blob([JSON.stringify(scenarioResult, null, 2)], {
           type: "application/octet-stream",
         });
   return {
     blob,
-    filename: result.filename || fallbackFilename,
+    filename: scenarioResult.filename || fallbackFilename,
   };
 }
 

@@ -1,10 +1,54 @@
 import { Fragment, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 
-export function ImageDialog({ isOpen, onClose, snapshotId }) {
+function SnapshotImage({ snapshotId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  if (!snapshotId) {
+    return <div className="text-sm text-ed-muted">没有可查看的截图</div>;
+  }
+
+  return (
+    <>
+      {loading && !error ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 flex items-center justify-center text-sm text-ed-muted"
+        >
+          正在读取私有图片…
+        </div>
+      ) : null}
+      {error ? (
+        <div
+          role="alert"
+          className="absolute inset-0 flex items-center justify-center text-sm text-ed-danger"
+        >
+          图片读取失败，请稍后重试
+        </div>
+      ) : null}
+      <img
+        src={`/api/snapshots/${snapshotId}/image`}
+        alt="当前数据单的中控截图"
+        className={`max-h-full max-w-full object-contain ${
+          loading || error ? "opacity-0" : "opacity-100"
+        }`}
+        aria-hidden={loading || error}
+        onLoad={() => {
+          setLoading(false);
+          setError(false);
+        }}
+        onError={() => {
+          setLoading(false);
+          setError(true);
+        }}
+      />
+    </>
+  );
+}
+
+export function ImageDialog({ isOpen, onClose, snapshotId }) {
   return (
     <Transition show={isOpen} as={Fragment}>
       <Dialog onClose={onClose} className="relative z-50">
@@ -29,7 +73,7 @@ export function ImageDialog({ isOpen, onClose, snapshotId }) {
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <Dialog.Panel className="w-full max-w-5xl rounded-xl bg-white p-4 shadow-xl flex flex-col max-h-[90vh]">
+            <Dialog.Panel className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-xl border border-ed-border bg-ed-surface p-4 text-ed-ink shadow-xl">
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <Dialog.Title className="text-lg font-bold text-ed-ink">
@@ -42,44 +86,14 @@ export function ImageDialog({ isOpen, onClose, snapshotId }) {
                 <button
                   type="button"
                   onClick={onClose}
-                  className="text-2xl text-ed-muted hover:text-ed-ink"
+                  className="text-2xl text-ed-muted hover:text-ed-ink focus:outline-none focus:ring-2 focus:ring-ed-accent"
                   aria-label="关闭"
                 >
                   ×
                 </button>
               </div>
-              <div className="flex-1 min-h-0 flex items-center justify-center bg-ed-surface-soft rounded-lg overflow-hidden">
-                {snapshotId ? (
-                  <>
-                    {loading && !error && (
-                      <div className="absolute text-sm text-ed-muted">
-                        正在读取私有图片…
-                      </div>
-                    )}
-                    {error && (
-                      <div className="text-sm text-red-600">
-                        图片读取失败，请稍后重试
-                      </div>
-                    )}
-                    <img
-                      src={`/api/snapshots/${snapshotId}/image`}
-                      alt="当前数据单的中控截图"
-                      className={`max-w-full max-h-full object-contain ${
-                        loading ? "opacity-0" : "opacity-100"
-                      }`}
-                      onLoad={() => {
-                        setLoading(false);
-                        setError(false);
-                      }}
-                      onError={() => {
-                        setLoading(false);
-                        setError(true);
-                      }}
-                    />
-                  </>
-                ) : (
-                  <div className="text-sm text-ed-muted">没有可查看的截图</div>
-                )}
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-ed-surface-soft">
+                <SnapshotImage key={snapshotId || "empty"} snapshotId={snapshotId} />
               </div>
             </Dialog.Panel>
           </Transition.Child>

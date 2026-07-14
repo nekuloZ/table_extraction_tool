@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ed-ink: #1a1a1a;
+  --ed-ink-soft: #4a4a4a;
+  --ed-muted: #77736c;
+  --ed-background: #f7f5ef;
+  --ed-surface: #fffdf9;
+  --ed-surface-soft: #f1eee6;
+  --ed-border: #ded9cc;
+  --ed-primary: #1f4e79;
+  --ed-accent: #c45c26;
+}
+
 html {
   color-scheme: light;
 }
@@ -9,13 +21,10 @@ html {
 body {
   margin: 0;
   min-width: 320px;
-  color: #1a1a1a;
-  background:
-    radial-gradient(circle at 6% 0%, rgba(196, 92, 38, 0.035), transparent 32%),
-    radial-gradient(circle at 94% 4%, rgba(31, 78, 121, 0.03), transparent 28%),
-    #f7f5ef;
+  color: var(--ed-ink);
+  background: var(--ed-background);
   font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 button,
@@ -30,7 +39,8 @@ textarea {
 }
 
 .font-serif {
-  font-family: "Noto Serif SC", "Playfair Display", serif;
+  /* Legacy class kept for existing markup; the workbench uses one sans family. */
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
 /* DataTable sortable headers */
@@ -63,7 +73,7 @@ textarea {
   color: #c45c26;
 }
 
-/* Tremor overrides for a warmer dashboard feel */
+/* Tremor chart font override */
 .tremor-BarChart,
 .tremor-LineChart,
 .tremor-ScatterChart,

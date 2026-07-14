@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
 import { SheetList } from "@/qianchuan-data/components/SheetList";
@@ -13,16 +13,31 @@ import {
   RotateCw,
 } from "lucide-react";
 
+function formatTime(date) {
+  if (!date) return "";
+  return date.toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function QianchuanDataView() {
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [hostFilter, setHostFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState("list");
+  const detailFocusRef = useRef(null);
+  const selectedItemRef = useRef(null);
 
   const {
     day,
-    loading,
+    initialLoading,
+    refreshing,
+    hasLoadedCurrentDate,
+    lastSuccessfulAt,
     error,
+    dictionaryError,
     rooms,
     streamers,
     selectedRoom,
@@ -31,26 +46,50 @@ export function QianchuanDataView() {
     setSelectedId,
     selectedSheet,
     uploading,
+    dashboardEvidence,
+    dashboardEvidenceLoading,
+    dashboardEvidenceError,
     refresh,
+    refreshDictionaries,
+    refreshDashboardEvidence,
     uploadFile,
     confirmSheet,
     resetSheet,
     updateContext,
+    remotePending,
+    applyPending,
   } = useQianchuanSheets(selectedDate);
+  const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
 
   useEffect(() => {
+    setMobilePane("list");
     const url = new URL(window.location.href);
     if (url.searchParams.get("date") === selectedDate) return;
     url.searchParams.set("date", selectedDate);
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [selectedDate]);
 
+  const handleSheetSelect = (sheetId) => {
+    setSelectedId(sheetId);
+    setMobilePane("detail");
+    window.requestAnimationFrame(() => {
+      detailFocusRef.current?.focus();
+    });
+  };
+
+  const handleMobileBack = () => {
+    setMobilePane("list");
+    window.requestAnimationFrame(() => {
+      selectedItemRef.current?.focus();
+    });
+  };
+
   return (
     <Layout>
-      <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
+      <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:h-[calc(100vh-3.5rem)] md:min-h-0">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
-            <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
+            <p className="text-xs font-semibold text-ed-muted">
               运营模块 · 每日千川数据单
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">
@@ -63,6 +102,11 @@ export function QianchuanDataView() {
                       .length
                   } 场已处理`
                 : "按排班顺序补齐每一场千川后台数据。"}
+              {lastSuccessfulAt ? (
+                <span className="ml-2 text-xs text-ed-muted">
+                  更新于 {formatTime(lastSuccessfulAt)}
+                </span>
+              ) : null}
             </p>
           </div>
 
@@ -104,18 +148,44 @@ export function QianchuanDataView() {
               variant="secondary"
               icon={RotateCw}
               onClick={refresh}
-              loading={loading}
+              loading={initialLoading || refreshing}
             >
               刷新
             </Button>
           </div>
         </header>
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+        {remotePending ? (
+          <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-2.5 text-sm text-ed-warning">
+            <span>有其他人的千川更新待同步，当前输入不会被覆盖。</span>
+            <button type="button" onClick={applyPending} className="font-medium underline">立即同步</button>
           </div>
-        )}
+        ) : null}
+        {dictionaryError ? (
+          <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-2.5 text-sm text-ed-warning">
+            <span>
+              {dictionaryError}，当前数据单仍可继续处理，已保留上一次成功读取的选项。
+            </span>
+            <button type="button" onClick={refreshDictionaries} className="shrink-0 font-medium underline">
+              重试字典
+            </button>
+          </div>
+        ) : null}
+        {error && hasLoadedCurrentDate ? (
+          <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-2.5 text-sm text-ed-danger">
+            <span>{error}</span>
+            <button type="button" onClick={refresh} className="rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 py-1.5 font-semibold">
+              重试
+            </button>
+          </div>
+        ) : null}
+        {refreshing ? (
+          <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info">
+            <RotateCw className="h-4 w-4 animate-spin" />
+            正在后台刷新，当前千川数据和输入保持可用
+            {lastSuccessfulAt ? ` · 上次成功 ${formatTime(lastSuccessfulAt)}` : ""}
+          </div>
+        ) : null}
 
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -125,13 +195,14 @@ export function QianchuanDataView() {
                 <button
                   key={room}
                   type="button"
+                  aria-pressed={selectedRoom === room}
                   onClick={() => {
                     setSelectedRoom(room);
                     setHostFilter("");
                   }}
                   className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
                     selectedRoom === room
-                      ? "bg-ed-primary text-white border-ed-primary"
+                      ? "bg-ed-primary text-ed-surface border-ed-primary"
                       : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
                   }`}
                 >
@@ -139,7 +210,7 @@ export function QianchuanDataView() {
                   <span
                     className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
                       selectedRoom === room
-                        ? "bg-white/20 text-white"
+                        ? "bg-ed-surface/20 text-ed-surface"
                         : "bg-ed-border text-ed-muted"
                     }`}
                   >
@@ -150,19 +221,24 @@ export function QianchuanDataView() {
           )}
         </div>
 
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row border border-ed-border rounded-xl overflow-hidden bg-ed-surface">
+        <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
           <SheetList
             sheets={day.sheets}
             issues={day.issues}
             selectedRoom={selectedRoom}
             setSelectedRoom={setSelectedRoom}
             selectedId={selectedId}
-            setSelectedId={setSelectedId}
+            setSelectedId={handleSheetSelect}
             hostFilter={hostFilter}
             setHostFilter={setHostFilter}
             statusFilter={statusFilter}
             setStatusFilter={setStatusFilter}
-            loading={loading}
+            initialLoading={currentInitialLoading}
+            refreshing={refreshing}
+            loadError={!hasLoadedCurrentDate ? error : null}
+            onRetry={refresh}
+            mobileActive={mobilePane === "list"}
+            selectedItemRef={selectedItemRef}
           />
           <SheetDetail
             sheet={selectedSheet}
@@ -171,7 +247,14 @@ export function QianchuanDataView() {
             onConfirm={confirmSheet}
             onReset={resetSheet}
             onContextOpen={() => setContextOpen(true)}
+            dashboardEvidence={dashboardEvidence}
+            dashboardEvidenceLoading={dashboardEvidenceLoading}
+            dashboardEvidenceError={dashboardEvidenceError}
+            onEvidenceRefresh={refreshDashboardEvidence}
             onRefresh={refresh}
+            mobileActive={mobilePane === "detail"}
+            onMobileBack={handleMobileBack}
+            mobileBackRef={detailFocusRef}
           />
         </div>
       </div>

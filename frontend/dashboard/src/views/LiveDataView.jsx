@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useSheets } from "@/live-data/hooks/useSheets";
 import { SheetList } from "@/live-data/components/SheetList";
@@ -32,12 +32,18 @@ export function LiveDataView() {
   const [notStartedOpen, setNotStartedOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
+  const [mobilePane, setMobilePane] = useState("list");
+  const detailFocusRef = useRef(null);
+  const selectedItemRef = useRef(null);
 
   const {
     day,
-    loading,
+    initialLoading,
+    refreshing,
+    hasLoadedCurrentDate,
+    lastSuccessfulAt,
     error,
+    dictionaryError,
     rooms,
     streamers,
     selectedRoom,
@@ -47,6 +53,7 @@ export function LiveDataView() {
     selectedSheet,
     uploading,
     refreshWithFeedback,
+    refreshDictionaries,
     uploadFile,
     confirmSheet,
     markNotStarted,
@@ -55,6 +62,26 @@ export function LiveDataView() {
     remotePending,
     applyPending,
   } = useSheets(selectedDate);
+  const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
+
+  useEffect(() => {
+    setMobilePane("list");
+  }, [selectedDate]);
+
+  const handleSheetSelect = (sheetId) => {
+    setSelectedId(sheetId);
+    setMobilePane("detail");
+    window.requestAnimationFrame(() => {
+      detailFocusRef.current?.focus();
+    });
+  };
+
+  const handleMobileBack = () => {
+    setMobilePane("list");
+    window.requestAnimationFrame(() => {
+      selectedItemRef.current?.focus();
+    });
+  };
 
   const dayProgress = buildDayProgress(day.sheets);
   const roomTabs = buildRoomTabs(day.sheets);
@@ -69,7 +96,6 @@ export function LiveDataView() {
   const handleRefresh = async () => {
     try {
       await refreshWithFeedback();
-      setLastUpdated(new Date());
       setFeedback({ message: "已刷新直播数据", mode: "success" });
     } catch (err) {
       setFeedback({ message: err.message || "刷新失败", mode: "error" });
@@ -78,18 +104,18 @@ export function LiveDataView() {
 
   return (
     <Layout>
-      <div className="h-[calc(100vh-7rem)] md:h-[calc(100vh-3.5rem)] flex flex-col">
+      <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:h-[calc(100vh-3.5rem)] md:min-h-0">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
-            <p className="text-xs font-semibold tracking-wide text-ed-muted uppercase">
+            <p className="text-xs font-semibold text-ed-muted">
               直播模块 · 每日数据单
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播数据</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {dayProgress.headerText}
-              {lastUpdated ? (
+              {lastSuccessfulAt ? (
                 <span className="ml-2 text-xs text-ed-muted">
-                  更新于 {formatTime(lastUpdated)}
+                  更新于 {formatTime(lastSuccessfulAt)}
                 </span>
               ) : null}
             </p>
@@ -133,7 +159,7 @@ export function LiveDataView() {
               variant="secondary"
               icon={RotateCw}
               onClick={handleRefresh}
-              loading={loading}
+              loading={initialLoading || refreshing}
             >
               刷新
             </Button>
@@ -141,30 +167,54 @@ export function LiveDataView() {
         </header>
 
         {remotePending ? (
-          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+          <div
+            role="status"
+            className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-2.5 text-sm text-ed-warning"
+          >
             <span>有其他人的更新待同步，当前输入不会被覆盖。</span>
             <button type="button" onClick={applyPending} className="font-medium underline">
               立即同步
             </button>
           </div>
         ) : null}
+        {dictionaryError ? (
+          <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-2.5 text-sm text-ed-warning">
+            <span>
+              {dictionaryError}，当前数据单仍可继续处理，已保留上一次成功读取的选项。
+            </span>
+            <button type="button" onClick={refreshDictionaries} className="shrink-0 font-medium underline">
+              重试字典
+            </button>
+          </div>
+        ) : null}
         {feedback && (
           <div
-            className={`mb-3 md:mb-4 rounded-lg border px-4 py-2.5 text-sm ${
+            role={feedback.mode === "error" ? "alert" : "status"}
+            className={`mb-3 rounded-lg border px-4 py-2.5 text-sm ${
               feedback.mode === "error"
-                ? "border-red-100 bg-red-50 text-red-700"
-                : "border-emerald-100 bg-emerald-50 text-emerald-700"
+                ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
+                : "border-ed-success/35 bg-ed-success-soft text-ed-success"
             }`}
           >
             {feedback.message}
           </div>
         )}
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+        {error && hasLoadedCurrentDate ? (
+          <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-2.5 text-sm text-ed-danger">
+            <span>{error}</span>
+            <button type="button" onClick={handleRefresh} className="rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 py-1.5 font-semibold">
+              重试
+            </button>
           </div>
-        )}
+        ) : null}
+        {refreshing ? (
+          <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info">
+            <RotateCw className="h-4 w-4 animate-spin" />
+            正在后台刷新，当前数据和输入保持可用
+            {lastSuccessfulAt ? ` · 上次成功 ${formatTime(lastSuccessfulAt)}` : ""}
+          </div>
+        ) : null}
 
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -180,14 +230,16 @@ export function LiveDataView() {
                 }}
                 className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
                   selectedRoom === roomName
-                    ? "bg-ed-primary text-white border-ed-primary"
-                    : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"                }`}
+                    ? "bg-ed-primary text-ed-surface border-ed-primary"
+                    : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+                }`}
               >
                 <span>{roomName}</span>
                 <span
                   className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
                     selectedRoom === roomName
-                      ? "bg-white/20 text-white"                      : "bg-ed-border text-ed-muted"
+                      ? "bg-ed-surface/20 text-ed-surface"
+                      : "bg-ed-border text-ed-muted"
                   }`}
                 >
                   {count}
@@ -196,18 +248,24 @@ export function LiveDataView() {
             ))}
         </div>
 
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row border border-ed-border rounded-xl overflow-hidden bg-ed-surface">
+        <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
           <SheetList
             sheets={day.sheets}
             issues={day.issues}
             selectedRoom={selectedRoom}
             setSelectedRoom={setSelectedRoom}
             selectedId={selectedId}
-            setSelectedId={setSelectedId}
+            setSelectedId={handleSheetSelect}
             hostFilter={hostFilter}
             setHostFilter={setHostFilter}
             statusFilter={statusFilter}
-            setStatusFilter={setStatusFilter}            loading={loading}
+            setStatusFilter={setStatusFilter}
+            initialLoading={currentInitialLoading}
+            refreshing={refreshing}
+            loadError={!hasLoadedCurrentDate ? error : null}
+            onRetry={handleRefresh}
+            mobileActive={mobilePane === "list"}
+            selectedItemRef={selectedItemRef}
           />
           <SheetDetail
             sheet={selectedSheet}
@@ -220,6 +278,9 @@ export function LiveDataView() {
             onContextOpen={() => setContextOpen(true)}
             onImageOpen={() => setImageOpen(true)}
             onRefresh={handleRefresh}
+            mobileActive={mobilePane === "detail"}
+            onMobileBack={handleMobileBack}
+            mobileBackRef={detailFocusRef}
           />
         </div>
       </div>
@@ -232,7 +293,8 @@ export function LiveDataView() {
         streamers={streamers}
         candidates={continuationCandidates}
         onSave={handleContextSave}
-      />      <NotStartedDialog
+      />
+      <NotStartedDialog
         isOpen={notStartedOpen}
         onClose={() => setNotStartedOpen(false)}
         onSave={markNotStarted}

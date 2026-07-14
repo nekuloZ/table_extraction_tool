@@ -10,19 +10,22 @@ import {
   buildNextDraftOverrides,
 } from "@/live-data/lib/metricEditorModel";
 
-export function MetricEditor({ sheet, predecessor, editable, onOverridesChange }) {
+export function MetricEditor({
+  sheet,
+  predecessor,
+  editable,
+  draftOverrides = {},
+  onOverridesChange,
+}) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
     const manualKeys = Object.keys(sheet.manualOverrides || {});
     return new Set([...manualKeys]);
   });
 
-  // 本地维护输入框草稿，刷新 sheet 时重置为已保存值
-  const [draftOverrides, setDraftOverrides] = useState(sheet.manualOverrides || {});
   useEffect(() => {
     const manualKeys = Object.keys(sheet.manualOverrides || {});
-    setDraftOverrides(sheet.manualOverrides || {});
     setExpandedKeys(new Set(manualKeys));
-  }, [sheet.id, sheet.manualOverrides]);
+  }, [sheet.id]);
 
   const mergedSheet = {
     ...sheet,
@@ -49,20 +52,19 @@ export function MetricEditor({ sheet, predecessor, editable, onOverridesChange }
       value,
       calculatedValue
     );
-    setDraftOverrides(next);
     onOverridesChange(next);
   };
 
   if (!hasRecognition) {
     return (
-      <div className="p-6 text-center text-sm text-ed-muted bg-white rounded-lg border border-ed-border">
+      <div className="p-6 text-center text-sm text-ed-muted bg-ed-surface rounded-lg border border-ed-border">
         上传截图后显示基础数据
       </div>
     );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-ed-border overflow-hidden">
+    <div className="bg-ed-surface rounded-lg border border-ed-border overflow-hidden">
       {entries.map(([key, meta, metric]) => {
         const {
           calculatedValue,
@@ -94,8 +96,9 @@ export function MetricEditor({ sheet, predecessor, editable, onOverridesChange }
             <button
               type="button"
               onClick={() => toggle(key)}
+              aria-expanded={expanded}
               className={`w-full flex items-center justify-between p-3 text-left transition-colors ${
-                isAdjusted ? "bg-orange-50/50" : "hover:bg-ed-surface-soft"
+                isAdjusted ? "bg-ed-warning-soft" : "hover:bg-ed-surface-soft"
               }`}
             >
               <div className="flex items-center gap-2">
@@ -103,12 +106,12 @@ export function MetricEditor({ sheet, predecessor, editable, onOverridesChange }
                 <span
                   className={`text-xs px-1.5 py-0.5 rounded ${
                     isAdjusted
-                      ? "bg-orange-100 text-orange-700"
+                      ? "bg-ed-warning-soft text-ed-warning"
                       : meta.manual
-                        ? "bg-blue-100 text-blue-700"
+                        ? "bg-ed-info-soft text-ed-info"
                         : isContinuation
-                          ? "bg-purple-100 text-purple-700"
-                          : "bg-gray-100 text-gray-600"
+                          ? "bg-ed-primary/10 text-ed-primary"
+                          : "bg-ed-surface-soft text-ed-muted"
                   }`}
                 >
                   {sourceLabel}
@@ -153,7 +156,7 @@ export function MetricEditor({ sheet, predecessor, editable, onOverridesChange }
                     <span className="text-xs text-ed-muted block mb-1">
                       {isContinuation ? "修正 OCR 累计值" : "修正 OCR 识别值"}
                     </span>
-                    <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-white px-3 py-2">
+                    <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3 py-2 focus-within:border-ed-primary">
                       {meta.kind === "currency" && (
                         <i className="text-ed-muted">¥</i>
                       )}

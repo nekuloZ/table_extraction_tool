@@ -1,5 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, GripVertical, Pin, RotateCcw, Settings2 } from "lucide-react";
+import {
+  assertUniqueComparisonRowKeys,
+  comparisonAriaSort,
+  comparisonDomToken,
+  comparisonRowDomId,
+  comparisonRowGroupId,
+  createComparisonRowKeyResolver,
+  completeComparisonAnomalyActivation,
+  focusComparisonSettingsDialog,
+  handleComparisonSettingsKeyDown,
+  handleComparisonSortKeyDown,
+  resolveComparisonAnomalyActivation,
+} from "../navigationState";
 
 const DEFAULT_COLUMN_WIDTH = 124;
 const STORAGE_PREFIX = "live-comparison.table";
@@ -73,6 +86,10 @@ function mergeColumnState(rawState, columns) {
   const rawOrder = Array.isArray(rawState?.order) ? rawState.order : defaults.order;
   const rawHidden = Array.isArray(rawState?.hidden) ? rawState.hidden : defaults.hidden;
   const rawFixed = Array.isArray(rawState?.fixed) ? rawState.fixed : defaults.fixed;
+  const lockedFixed = columns
+    .filter((col) => col.fixedLocked === true)
+    .map((col) => col.key);
+  const mergedFixed = rawFixed.filter((key) => keys.has(key));
   const ordered = rawOrder.filter((key) => keys.has(key));
   for (const key of defaults.order) {
     if (!ordered.includes(key)) ordered.push(key);
@@ -80,7 +97,7 @@ function mergeColumnState(rawState, columns) {
   return {
     order: ordered,
     hidden: rawHidden.filter((key) => keys.has(key)),
-    fixed: rawFixed.filter((key) => keys.has(key)),
+    fixed: [...new Set([...lockedFixed, ...mergedFixed])],
   };
 }
 
@@ -113,7 +130,8 @@ function buildDisplayColumns(columns, columnState) {
     .map((key) => map.get(key))
     .filter((col) => col && !hidden.has(col.key));
   return [
-    ...ordered.filter((col) => fixed.has(col.key)),
+    ...ordered.filter((col) => fixed.has(col.key) && col.fixedLocked === true),
+    ...ordered.filter((col) => fixed.has(col.key) && col.fixedLocked !== true),
     ...ordered.filter((col) => !fixed.has(col.key)),
   ];
 }
@@ -215,18 +233,32 @@ export default function DataTable({
   enableColumnSettings,
   getSubRows,
   getRowClassName,
+  getRowKey,
   maxHeight = "",
   expandedRowKeys,
   onExpandedRowKeysChange,
+  onAnomalyActivate,
 }) {
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
+  const settingsDialogId =
+    "comparison-column-settings-" + comparisonDomToken(tableId || "table");
   const columnsSignature = columns.map((col) => col.key).join("|");
   const expandedControlled = expandedRowKeys !== undefined;
+  const rowKeyResolverRef = useRef(null);
+  if (rowKeyResolverRef.current === null) {
+    rowKeyResolverRef.current = createComparisonRowKeyResolver();
+  }
+  const anomalyFocusRequestCounterRef = useRef(0);
   const dragKeyRef = useRef("");
   const ignoreSortClickRef = useRef(false);
+  const settingsButtonRef = useRef(null);
+  const settingsDialogRef = useRef(null);
+  const rowRefs = useRef(new Map());
+  const pendingAnomalyFocusRef = useRef(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragOverKey, setDragOverKey] = useState("");
+  const [anomalyFocusRequest, setAnomalyFocusRequest] = useState(null);
   const [internalExpandedKeys, setInternalExpandedKeys] = useState(() => new Set());
   const [columnState, setColumnState] = useState(() =>
     readColumnState(storageKey, columns)
@@ -251,51 +283,116 @@ export default function DataTable({
     window.localStorage.setItem(storageKey, JSON.stringify(columnState));
   }, [storageKey, columnState]);
 
+  useEffect(() => {
+    if (settingsOpen) focusComparisonSettingsDialog(settingsDialogRef);
+  }, [settingsOpen]);
+
+  function resolveRowKey(row, context) {
+    return rowKeyResolverRef.current(row, {
+      ...context,
+      rowKey: getRowKey?.(row, context),
+    });
+  }
+
   const sortedRows = useMemo(
     () => sortRows(rows, columns, sortKey, sortDirection),
     [rows, columns, sortKey, sortDirection]
   );
   const renderRows = useMemo(() => {
-    if (!getSubRows) {
-      return sortedRows.map((row, rowIndex) => ({
-        row,
-        rowIndex,
-        depth: 0,
-        hasSubRows: false,
-        expanded: false,
-        rowKey: row.key ?? row.id ?? rowIndex,
-        ...buildAnomalyMeta(row),
-      }));
-    }
-
-    return sortedRows.flatMap((row, rowIndex) => {
-      const rowKey = row.key ?? row.id ?? rowIndex;
-      const subRows = getSubRows(row) || [];
-      const expanded = expandedKeys.has(String(rowKey));
-      const parent = {
-        row,
-        rowIndex,
-        depth: 0,
-        hasSubRows: subRows.length > 0,
-        expanded,
-        rowKey,
-        ...buildAnomalyMeta(row, subRows),
-      };
-      if (!expanded) return [parent];
-      return [
-        parent,
-        ...subRows.map((subRow, subIndex) => ({
-          row: subRow,
-          rowIndex: `${rowIndex}-${subIndex}`,
-          depth: 1,
+    const entries = !getSubRows
+      ? sortedRows.map((row, rowIndex) => ({
+          row,
+          rowIndex,
+          depth: 0,
           hasSubRows: false,
           expanded: false,
-          rowKey: subRow.key ?? subRow.id ?? `${rowKey}-${subIndex}`,
-          ...buildAnomalyMeta(subRow),
-        })),
-      ];
-    });
-  }, [expandedKeys, getSubRows, sortedRows]);
+          subRows: [],
+          rowKey: resolveRowKey(row, {
+            depth: 0,
+            rowIndex,
+            subIndex: null,
+            parentRow: null,
+            parentKey: null,
+          }),
+          ...buildAnomalyMeta(row),
+        }))
+      : sortedRows.flatMap((row, rowIndex) => {
+          const rowKey = resolveRowKey(row, {
+            depth: 0,
+            rowIndex,
+            subIndex: null,
+            parentRow: null,
+            parentKey: null,
+          });
+          const subRows = getSubRows(row) || [];
+          const expanded = expandedKeys.has(String(rowKey));
+          const parent = {
+            row,
+            rowIndex,
+            depth: 0,
+            hasSubRows: subRows.length > 0,
+            expanded,
+            subRows,
+            rowKey,
+            ...buildAnomalyMeta(row, subRows),
+          };
+          if (!expanded) return [parent];
+          return [
+            parent,
+            ...subRows.map((subRow, subIndex) => ({
+              row: subRow,
+              rowIndex: `${rowIndex}-${subIndex}`,
+              depth: 1,
+              hasSubRows: false,
+              expanded: false,
+              subRows: [],
+              rowKey: resolveRowKey(subRow, {
+                depth: 1,
+                rowIndex,
+                subIndex,
+                parentRow: row,
+                parentKey: rowKey,
+              }),
+              ...buildAnomalyMeta(subRow),
+            })),
+          ];
+        });
+
+    return assertUniqueComparisonRowKeys(entries);
+  }, [expandedKeys, getRowKey, getSubRows, sortedRows]);
+
+  const renderGroups = useMemo(() => {
+    const groups = [];
+    let currentGroup = null;
+    for (const entry of renderRows) {
+      if (entry.depth === 0) {
+        currentGroup = {
+          groupId: comparisonRowGroupId(entry.rowKey),
+          parentEntry: entry,
+          childEntries: [],
+        };
+        groups.push(currentGroup);
+      } else if (currentGroup) {
+        currentGroup.childEntries.push(entry);
+      }
+    }
+    return groups;
+  }, [renderRows]);
+
+  useEffect(() => {
+    const request = pendingAnomalyFocusRef.current;
+    if (!request) return;
+    if (
+      !completeComparisonAnomalyActivation(
+        request,
+        rowRefs.current,
+        onAnomalyActivate
+      )
+    ) {
+      return;
+    }
+    pendingAnomalyFocusRef.current = null;
+  }, [anomalyFocusRequest, expandedKeys, onAnomalyActivate, renderRows]);
 
   const orderedColumns = useMemo(() => {
     const map = new Map(columns.map((col) => [col.key, col]));
@@ -339,6 +436,8 @@ export default function DataTable({
   }
 
   function toggleFixed(key) {
+    const column = columns.find((col) => col.key === key);
+    if (column?.fixedLocked) return;
     setColumnState((prev) => {
       const fixed = new Set(prev.fixed);
       if (fixed.has(key)) fixed.delete(key);
@@ -347,11 +446,34 @@ export default function DataTable({
     });
   }
 
+  function closeSettings() {
+    setSettingsOpen(false);
+    settingsButtonRef.current?.focus();
+  }
+
+  function handleSettingsKeyDown(event) {
+    handleComparisonSettingsKeyDown(event, closeSettings);
+  }
+
+  function handleAnomalyClick(event, entry) {
+    event.stopPropagation();
+    const subRows = entry.depth === 0 ? entry.subRows || [] : [];
+    const request = resolveComparisonAnomalyActivation({
+      entry,
+      subRows,
+      getRowKey: resolveRowKey,
+    });
+    if (!request) return;
+    pendingAnomalyFocusRef.current = request;
+    setAnomalyFocusRequest(++anomalyFocusRequestCounterRef.current);
+    if (request.requiresExpansion) toggleExpanded(entry.rowKey);
+  }
+
   function toggleExpanded(rowKey) {
     const next = new Set(expandedKeys);
-      const key = String(rowKey);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+    const key = String(rowKey);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
     if (expandedControlled) {
       onExpandedRowKeysChange?.(next);
       return;
@@ -413,20 +535,133 @@ export default function DataTable({
         : depth > 0
         ? "z-10 bg-ed-surface-soft"
         : "z-10 bg-ed-surface",
-      col.key === lastFixedKey ? "shadow-[8px_0_12px_-12px_rgba(15,23,42,0.55)]" : "",
+      col.key === lastFixedKey ? "shadow-[8px_0_12px_-12px_rgb(var(--ed-ink)/0.45)]" : "",
     ].join(" ");
+  }
+
+  function renderTableRow(entry) {
+    const row = entry.row;
+    const rowClassName =
+      typeof getRowClassName === "function" ? getRowClassName(row, entry) : "";
+    return (
+      <tr
+        key={entry.rowKey}
+        ref={(node) => {
+          const key = String(entry.rowKey);
+          if (node) rowRefs.current.set(key, node);
+          else rowRefs.current.delete(key);
+        }}
+        id={comparisonRowDomId(entry.rowKey)}
+        data-row-key={String(entry.rowKey)}
+        data-row-target={entry.depth > 0 ? "child" : "parent"}
+        tabIndex={-1}
+        className={[
+          "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
+          entry.depth > 0 ? "bg-ed-surface-soft/35 text-sm" : "",
+          rowClassName,
+        ].join(" ")}
+      >
+        {displayColumns.map((col, colIndex) => {
+          const value = row[col.key];
+          const formatted = col.format ? col.format(value, row) : value ?? "—";
+          const isFixed = fixedKeys.has(col.key);
+          const isFirstColumn = colIndex === 0;
+          const isAnomalyAnchor = isFirstColumn && entry.hasAnomaly;
+          const title = cellTitle(value, formatted);
+          const customCellClassName = cellClassName(col, value, row, entry);
+          return (
+            <td
+              key={col.key}
+              className={[
+                "px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
+                col.truncate === false
+                  ? "whitespace-normal align-top"
+                  : "whitespace-nowrap",
+                col.mono === false ? "" : "font-mono",
+                alignmentClass(col),
+                isAnomalyAnchor ? "border-l-2 border-l-ed-danger" : "",
+                isFixed ? "group-hover:bg-ed-surface-soft" : "",
+                fixedCellClass(col, false, entry.depth),
+                customCellClassName,
+              ].join(" ")}
+              style={cellStyle(col, isFixed)}
+            >
+              <span
+                className={[
+                  "inline-flex min-w-0 gap-1.5",
+                  col.truncate === false ? "items-start" : "items-center",
+                  alignmentClass(col) === "text-right"
+                    ? "justify-end"
+                    : alignmentClass(col) === "text-center"
+                    ? "justify-center"
+                    : "justify-start",
+                  isFirstColumn ? "w-full" : "",
+                ].join(" ")}
+              >
+                {isFirstColumn && entry.hasSubRows ? (
+                  <button
+                    type="button"
+                    aria-expanded={entry.expanded}
+                    aria-controls={comparisonRowGroupId(entry.rowKey)}
+                    aria-label={entry.expanded ? "收起单场明细" : "展开单场明细"}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggleExpanded(entry.rowKey);
+                    }}
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-ed-muted hover:bg-ed-surface hover:text-ed-ink"
+                    title={entry.expanded ? "收起单场明细" : "展开单场明细"}
+                  >
+                    <ChevronRight
+                      className={[
+                        "h-3.5 w-3.5 transition-transform",
+                        entry.expanded ? "rotate-90" : "",
+                      ].join(" ")}
+                    />
+                  </button>
+                ) : null}
+                {isFirstColumn && entry.depth > 0 ? (
+                  <span className="inline-block h-px w-5 shrink-0 bg-ed-border" />
+                ) : null}
+                {isAnomalyAnchor ? (
+                  <button
+                    type="button"
+                    aria-label={anomalyTitle(entry)}
+                    onClick={(event) => handleAnomalyClick(event, entry)}
+                    className={[
+                      "inline-flex h-5 shrink-0 items-center justify-center rounded-full border border-ed-danger bg-ed-danger-soft px-1.5 text-[11px] font-bold leading-none text-ed-danger shadow-sm",
+                      entry.hasSubRows ? "min-w-8" : "w-5",
+                    ].join(" ")}
+                    title={anomalyTitle(entry)}
+                  >
+                    {anomalyAnchorLabel(entry)}
+                  </button>
+                ) : null}
+                <span
+                  className={
+                    col.truncate === false ? "min-w-0 flex-1" : "min-w-0 truncate"
+                  }
+                  title={title}
+                >
+                  {formatted}
+                </span>
+              </span>
+            </td>
+          );
+        })}
+      </tr>
+    );
   }
 
   if (!rows.length) {
     return (
-      <div className="rounded-xl border border-ed-border bg-ed-surface p-8 text-center text-sm text-ed-muted">
+      <div className="rounded-lg border border-ed-border bg-ed-surface p-8 text-center text-sm text-ed-muted">
         {emptyText}
       </div>
     );
   }
 
   return (
-    <div className="relative rounded-xl border border-ed-border bg-ed-surface shadow-sm">
+    <div className="relative rounded-lg border border-ed-border bg-ed-surface shadow-sm">
       {settingsEnabled ? (
         <div className="relative flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2">
           <div className="text-xs text-ed-muted">
@@ -434,17 +669,37 @@ export default function DataTable({
           </div>
           <button
             type="button"
-            onClick={() => setSettingsOpen((prev) => !prev)}
+            ref={settingsButtonRef}
+            aria-expanded={settingsOpen}
+            aria-controls={settingsDialogId}
+            onClick={() => {
+              if (settingsOpen) closeSettings();
+              else setSettingsOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-medium text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
           >
             <Settings2 className="h-3.5 w-3.5" />
             列设置
           </button>
           {settingsOpen ? (
-            <div className="absolute right-3 top-10 z-30 w-80 overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+            <div
+              id={settingsDialogId}
+              ref={settingsDialogRef}
+              role="dialog"
+              aria-modal="false"
+              aria-labelledby={settingsDialogId + "-title"}
+              tabIndex={-1}
+              onKeyDown={handleSettingsKeyDown}
+              className="absolute right-3 top-10 z-30 w-80 overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-xl"
+            >
               <div className="flex items-center justify-between border-b border-ed-border px-3 py-2">
                 <div>
-                  <div className="text-sm font-semibold text-ed-ink">列设置</div>
+                  <div
+                    id={settingsDialogId + "-title"}
+                    className="text-sm font-semibold text-ed-ink"
+                  >
+                    列设置
+                  </div>
                   <div className="text-xs text-ed-muted">拖拽字段调整顺序，图钉可固定左侧</div>
                 </div>
                 <button
@@ -461,6 +716,7 @@ export default function DataTable({
                   const hidden = columnState.hidden.includes(col.key);
                   const fixed = columnState.fixed.includes(col.key);
                   const hideable = col.hideable !== false;
+                  const fixedLocked = col.fixedLocked === true;
                   return (
                     <div
                       key={col.key}
@@ -473,7 +729,7 @@ export default function DataTable({
                       className={[
                         "flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
                         dragOverKey === col.key
-                          ? "bg-blue-50 text-blue-700"
+                          ? "bg-ed-info-soft text-ed-info"
                           : "hover:bg-ed-surface-soft",
                       ].join(" ")}
                     >
@@ -498,13 +754,16 @@ export default function DataTable({
                       <button
                         type="button"
                         onClick={() => toggleFixed(col.key)}
+                        disabled={fixedLocked}
                         className={[
                           "rounded-md p-1 transition-colors",
                           fixed
-                            ? "bg-ed-ink text-white"
+                            ? "bg-ed-ink text-ed-background"
                             : "text-ed-muted hover:bg-ed-surface hover:text-ed-ink",
+                          fixedLocked ? "cursor-not-allowed opacity-60" : "",
                         ].join(" ")}
-                        title={fixed ? "取消固定" : "固定在左侧"}
+                        title={fixedLocked ? "此列固定在左侧" : fixed ? "取消固定" : "固定在左侧"}
+                        aria-label={fixedLocked ? `${col.label}固定在左侧` : undefined}
                       >
                         <Pin className="h-3.5 w-3.5" />
                       </button>
@@ -518,6 +777,8 @@ export default function DataTable({
       ) : null}
 
       <div
+        tabIndex={0}
+        aria-label="数据对比表横向滚动区域"
         className="overflow-auto"
         style={maxHeight ? { maxHeight } : undefined}
       >
@@ -539,9 +800,12 @@ export default function DataTable({
                 const canSort = Boolean(onSort) && col.sortable !== false;
                 const canDrag = settingsEnabled && col.draggable !== false;
                 const isFixed = fixedKeys.has(col.key);
+                const ariaSort = comparisonAriaSort(canSort, isSorted, sortDirection);
                 return (
                   <th
                     key={col.key}
+                    aria-sort={ariaSort}
+                    tabIndex={canSort ? 0 : undefined}
                     draggable={canDrag}
                     onDragStart={(event) => handleDragStart(event, col.key)}
                     onDragOver={(event) => handleDragOver(event, col.key)}
@@ -552,13 +816,16 @@ export default function DataTable({
                       if (ignoreSortClickRef.current) return;
                       if (canSort) onSort(col.key);
                     }}
+                    onKeyDown={(event) =>
+                      handleComparisonSortKeyDown(event, canSort, onSort, col.key)
+                    }
                     className={[
                       "whitespace-nowrap border-b border-ed-border px-2 py-2 text-[11px] font-semibold leading-tight text-ed-ink-soft",
                       alignmentClass(col),
                       canSort ? "sortable cursor-pointer select-none" : "",
                       canDrag ? "cursor-grab" : "",
                       sortClass,
-                      dragOverKey === col.key ? "bg-blue-50 text-blue-700" : "",
+                      dragOverKey === col.key ? "bg-ed-info-soft text-ed-info" : "",
                       fixedCellClass(col, true),
                     ].join(" ")}
                     style={cellStyle(col, isFixed)}
@@ -575,111 +842,16 @@ export default function DataTable({
               })}
             </tr>
           </thead>
-          <tbody>
-            {renderRows.map((entry) => {
-              const row = entry.row;
-              const rowIndex = entry.rowIndex;
-              const rowClassName =
-                typeof getRowClassName === "function"
-                  ? getRowClassName(row, entry)
-                  : "";
-              return (
-              <tr
-                key={entry.rowKey}
-                className={[
-                  "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
-                  entry.depth > 0 ? "bg-ed-surface-soft/35 text-sm" : "",
-                  rowClassName,
-                ].join(" ")}
-              >
-                {displayColumns.map((col, colIndex) => {
-                  const value = row[col.key];
-                  const formatted = col.format ? col.format(value, row) : value ?? "—";
-                  const isFixed = fixedKeys.has(col.key);
-                  const isFirstColumn = colIndex === 0;
-                  const isAnomalyAnchor = isFirstColumn && entry.hasAnomaly;
-                  const title = cellTitle(value, formatted);
-                  const customCellClassName = cellClassName(col, value, row, entry);
-                  return (
-                    <td
-                      key={col.key}
-                      className={[
-                        "px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
-                        col.truncate === false
-                          ? "whitespace-normal align-top"
-                          : "whitespace-nowrap",
-                        col.mono === false ? "" : "font-mono",
-                        alignmentClass(col),
-                        isAnomalyAnchor ? "border-l-2 border-l-red-500" : "",
-                        isFixed ? "group-hover:bg-ed-surface-soft" : "",
-                        fixedCellClass(col, false, entry.depth),
-                        customCellClassName,
-                      ].join(" ")}
-                      style={cellStyle(col, isFixed)}
-                    >
-                      <span
-                        className={[
-                          "inline-flex min-w-0 gap-1.5",
-                          col.truncate === false ? "items-start" : "items-center",
-                          alignmentClass(col) === "text-right"
-                            ? "justify-end"
-                            : alignmentClass(col) === "text-center"
-                            ? "justify-center"
-                            : "justify-start",
-                          isFirstColumn ? "w-full" : "",
-                        ].join(" ")}
-                      >
-                        {isFirstColumn && entry.hasSubRows ? (
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              toggleExpanded(entry.rowKey);
-                            }}
-                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-ed-muted hover:bg-ed-surface hover:text-ed-ink"
-                            title={entry.expanded ? "收起单场明细" : "展开单场明细"}
-                          >
-                            <ChevronRight
-                              className={[
-                                "h-3.5 w-3.5 transition-transform",
-                                entry.expanded ? "rotate-90" : "",
-                              ].join(" ")}
-                            />
-                          </button>
-                        ) : null}
-                        {isFirstColumn && entry.depth > 0 ? (
-                          <span className="inline-block h-px w-5 shrink-0 bg-ed-border" />
-                        ) : null}
-                        {isAnomalyAnchor ? (
-                          <span
-                            aria-label={anomalyTitle(entry)}
-                            className={[
-                              "inline-flex h-5 shrink-0 items-center justify-center rounded-full border border-red-300 bg-red-50 px-1.5 text-[11px] font-bold leading-none text-red-700 shadow-sm",
-                              entry.hasSubRows ? "min-w-8" : "w-5",
-                            ].join(" ")}
-                            title={anomalyTitle(entry)}
-                          >
-                            {anomalyAnchorLabel(entry)}
-                          </span>
-                        ) : null}
-                        <span
-                          className={
-                            col.truncate === false
-                              ? "min-w-0 flex-1"
-                              : "min-w-0 truncate"
-                          }
-                          title={title}
-                        >
-                          {formatted}
-                        </span>
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-              );
-            })}
-          </tbody>
+          {renderGroups.map((group) => (
+            <Fragment key={group.groupId}>
+              <tbody>{renderTableRow(group.parentEntry)}</tbody>
+              <tbody id={group.groupId}>
+                {group.childEntries.length
+                  ? group.childEntries.map(renderTableRow)
+                  : null}
+              </tbody>
+            </Fragment>
+          ))}
         </table>
       </div>
     </div>

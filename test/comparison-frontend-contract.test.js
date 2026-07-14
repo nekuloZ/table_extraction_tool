@@ -250,7 +250,9 @@ test("数据对比页表格支持固定列、列设置和拖拽调序", () => {
   assert.match(dataTableSource, /entry\.hasAnomaly/);
   assert.match(dataTableSource, /anomalyAnchorLabel/);
   assert.match(dataTableSource, /`异\$\{entry\.anomalyCount\}`/);
-  assert.match(dataTableSource, /border-l-red-500/);
+  assert.match(dataTableSource, /border-l-ed-danger/);
+  assert.match(dataTableSource, /bg-ed-danger-soft/);
+  assert.match(dataTableSource, /text-ed-danger/);
   assert.match(dataTableSource, /aria-label=\{anomalyTitle\(entry\)\}/);
 });
 
@@ -285,13 +287,13 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(appSource, /千川数据（实验）/);
   assert.match(appSource, /loadLiveComparisonData/);
   assert.match(appSource, /loadQianchuanComparisonData/);
-  assert.match(appSource, /liveComparison/);
-  assert.match(appSource, /qianchuanComparison/);
+  assert.match(appSource, /comparisonEntries/);
+  assert.match(appSource, /createComparisonCacheKey/);
   assert.match(appSource, /QianchuanComparisonView/);
-  assert.match(appSource, /source:\s*dataSource/);
+  assert.match(appSource, /source:\s*navigationContext\.source \|\| dataSource/);
   assert.match(appSource, /dataSource === "live"/);
-  assert.match(appSource, /dataSource === "qianchuan"/);
-  assert.match(appSource, /两个来源独立读取、独立展示/);
+  assert.match(appSource, /dataSource === "live"[\s\S]*QianchuanComparisonView/);
+  assert.match(appSource, /来源独立读取、独立缓存和独立报错/);
 
   assert.match(dataLoaderSource, /loadHostComparisonData/);
   assert.match(dataLoaderSource, /loadLiveComparisonData/);
@@ -310,8 +312,8 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(apiSource, /dataSource:\s*"qianchuanDataSheets"/);
   assert.match(apiSource, /requireQianchuanData:\s*true/);
   assert.match(apiSource, /includeRawSheets:\s*true,\s*...options/);
-  assert.match(qianchuanViewSource, /千川数据对比（实验）/);
-  assert.match(qianchuanViewSource, /只显示已匹配千川数据单的场次/);
+  assert.match(qianchuanViewSource, /千川主播表现/);
+  assert.match(qianchuanViewSource, /千川数据单/);
   assert.match(qianchuanModelSource, /QIANCHUAN_METRIC_META/);
   assert.match(qianchuanModelSource, /qianchuanMetricField/);
   assert.match(
@@ -341,8 +343,8 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanViewSource, /summary\.onlineViewers/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-comparison"/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-hourly-comparison"/);
-  assert.match(combinedSource, /直播数据对比/);
-  assert.match(combinedSource, /千川数据缺失不会影响本页场次展示/);
+  assert.match(combinedSource, /<SummaryBoard/);
+  assert.match(combinedSource, /roomFilter=\{safeActiveRoom \|\| "全部"\}/);
   assert.match(combinedSource, /<HostComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
 });
@@ -517,10 +519,10 @@ test("账号汇总卡使用通用 AccountSummary 组件并展示关键指标", (
   assert.match(combinedSource, /buildLiveMetrics/);
   assert.match(combinedSource, /AccountSummary/);
   assert.match(combinedSource, /整体支付金额 \/ 净成交金额/);
-  assert.match(combinedSource, /metricValue\(s\.metrics, "netRevenue"\)/);
+  assert.match(combinedSource, /metricValue\(\w+\.metrics, "netRevenue"\)/);
   assert.match(combinedSource, /latestMetricValue\(sheets, "onlineViewers"\)/);
-  assert.match(combinedSource, /firstSheetMetricValue\(s, "qianchuanExposureCount", "exposureCount"\)/);
-  assert.match(combinedSource, /costPerThousandExposure:\s*\n\s*spend > 0 && exposureCount > 0 \? \(spend \/ exposureCount\) \* 1000 : null/);
+  assert.match(combinedSource, /firstSheetMetricValue\((?:s|sheet), "qianchuanExposureCount", "exposureCount"\)/);
+  assert.match(combinedSource, /costPerThousandExposure:\s*spend > 0 && exposureCount > 0 \? \(spend \/ exposureCount\) \* 1000 : null/);
   assert.doesNotMatch(combinedSource, /qianchuanNetRevenue/);
   assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
 });
@@ -536,11 +538,11 @@ test("整体汇总先展示直播间整体再展示大小号", () => {
   );
 
   assert.match(combinedSource, /ACCOUNT_SUMMARY_ORDER = \["大号", "小号"\]/);
-  assert.match(combinedSource, /buildAccountSummary\("整个直播间", sheets\)/);
+  assert.match(combinedSource, /buildAccountSummary\("整个直播间",\s*sheets\)/);
   assert.match(combinedSource, /整体 \/ 大号 \/ 小号/);
   assert.match(combinedSource, /overallSummary/);
-  assert.match(combinedSource, /variant="overall"/);
-  assert.match(combinedSource, /lg:grid-cols-2/);
+  assert.match(combinedSource, /<SummaryBoard/);
+  assert.match(combinedSource, /segments=\{summaryCards/);
   assert.match(summarySource, /caption/);
 });
 
@@ -780,7 +782,7 @@ test("数据对比页聚焦两个可展开分析表且不承载核对明细", ()
   assert.doesNotMatch(combinedSource, /SlotComparisonView/);
   assert.match(combinedSource, /<HostComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
-  assert.match(combinedSource, /主播表看综合人效并展开单场证据/);
+  assert.match(combinedSource, /roomFilter=\{safeActiveRoom \|\| "全部"\}/);
   assert.ok(!fs.existsSync(sessionFile), "核对明细组件不应留在数据对比页");
   assert.ok(
     !fs.existsSync(path.join(srcDir, "views", "SlotComparisonView.jsx")),
@@ -832,4 +834,451 @@ test("直播工作台侧栏桌面端固定在视口避免长表格滚动错位",
   assert.match(sidebarSource, /md:sticky/);
   assert.match(sidebarSource, /md:top-0/);
   assert.doesNotMatch(sidebarSource, /md:static/);
+});
+
+
+test("Workbench shell keeps every module visible in Demo and preserves route order", () => {
+  const dashboardRoot = path.join(__dirname, "..", "frontend", "dashboard");
+  const sidebarSource = fs.readFileSync(
+    path.join(dashboardRoot, "src", "components", "Sidebar.jsx"),
+    "utf8"
+  );
+  const layoutSource = fs.readFileSync(
+    path.join(dashboardRoot, "src", "components", "Layout.jsx"),
+    "utf8"
+  );
+  const routerSource = fs.readFileSync(
+    path.join(dashboardRoot, "src", "router.jsx"),
+    "utf8"
+  );
+
+  assert.doesNotMatch(sidebarSource, /hiddenInDemo|filterNavItem/);
+  assert.match(sidebarSource, /to: "\/competitors", label: "同行对比"/);
+  assert.match(sidebarSource, /to: "\/browser-sessions", label: "设备授权"/);
+  assert.match(layoutSource, /import\.meta\.env\.VITE_DEMO_MODE/);
+
+  const navRoutes = [
+    "/schedule",
+    "/streamers",
+    "/live-data",
+    "/qianchuan-data",
+    "/qianchuan-materials",
+    "/competitors",
+    "/browser-sessions",
+    "/live-comparison",
+  ];
+  let previousIndex = -1;
+  for (const route of navRoutes) {
+    const index = sidebarSource.indexOf("to: \"" + route + "\"");
+    assert.ok(index > previousIndex, "nav route order changed: " + route);
+    previousIndex = index;
+  }
+
+  for (const route of [
+    "/schedule",
+    "/streamers",
+    "/live-data",
+    "/qianchuan-data",
+    "/qianchuan-materials",
+    "/competitors",
+    "/browser-sessions",
+    "/live-comparison",
+  ]) {
+    assert.match(
+      routerSource,
+      new RegExp("path:\\s*[\"']" + route.replace("/", "\\/") + "[\"']")
+    );
+  }
+});
+
+test("SummaryBoard 只编排汇总内容并承载 AccountSummary", () => {
+  const componentsDir = path.join(srcDir, "components");
+  const summaryBoardFile = path.join(componentsDir, "SummaryBoard.jsx");
+  assert.ok(fs.existsSync(summaryBoardFile), "SummaryBoard.jsx 不存在");
+
+  const summaryBoardSource = fs.readFileSync(summaryBoardFile, "utf8");
+  assert.match(summaryBoardSource, /export default function SummaryBoard/);
+  assert.match(
+    summaryBoardSource,
+    /title,\s*description,\s*context,\s*overall,\s*segments\s*=\s*\[\]/s
+  );
+  assert.match(summaryBoardSource, /<section/);
+  assert.match(summaryBoardSource, /<header/);
+  assert.match(summaryBoardSource, /\{title\}/);
+  assert.match(summaryBoardSource, /\{description\}/);
+  assert.match(summaryBoardSource, /\{context\}/);
+  assert.match(summaryBoardSource, /\{overall\}/);
+  assert.match(summaryBoardSource, /normalizeSummarySegments\(segments\)/);
+  assert.match(summaryBoardSource, /\{safeSegments\}/);
+  assert.doesNotMatch(summaryBoardSource, /cloneElement/);
+  assert.doesNotMatch(
+    summaryBoardSource,
+    /formatMetric|metricValue|safeSum|buildLiveMetrics|buildQianchuanMetrics|reduce\(/
+  );
+});
+
+test("AccountSummary 保持兼容并覆盖汇总布局契约", () => {
+  const summarySource = fs.readFileSync(
+    path.join(srcDir, "components", "AccountSummary.jsx"),
+    "utf8"
+  );
+  const layoutSource = fs.readFileSync(
+    path.join(srcDir, "components", "summaryLayout.js"),
+    "utf8"
+  );
+  const componentSource = summarySource + layoutSource;
+  const metricTileSource = summarySource.slice(
+    summarySource.indexOf("function MetricTile"),
+    summarySource.indexOf("export default function AccountSummary")
+  );
+
+  assert.match(summarySource, /account/);
+  assert.match(summarySource, /caption/);
+  assert.match(summarySource, /primaryLabel/);
+  assert.match(summarySource, /primaryValue/);
+  assert.match(summarySource, /metrics\s*=\s*\[\]/);
+  for (const variant of ["overall", "segment", "session", "device", "account"]) {
+    assert.match(componentSource, new RegExp("\\b" + variant + "\\b"));
+  }
+
+  assert.match(summarySource, /font-display/);
+  assert.match(summarySource, /font-sans/);
+  assert.match(summarySource, /text-ed-muted/);
+  assert.match(summarySource, /\{primaryValue\}/);
+  assert.match(metricTileSource, /bg-ed-metric-surface/);
+  assert.doesNotMatch(metricTileSource, /shadow|border/);
+  assert.match(summarySource, /font-mono/);
+  assert.match(summarySource, /tone\s*===\s*["']danger["'][\s\S]*text-ed-danger/);
+  assert.match(summarySource, /safeMetrics\.map\(\(metric, index\)/);
+  assert.match(summarySource, /\{metric\?\.value\}/);
+  assert.doesNotMatch(summarySource, /metrics\.(sort|filter)\(/);
+});
+
+test("三个汇总页面不再引用 KpiCards，组件文件保留", () => {
+  const kpiCardsFile = path.join(srcDir, "components", "KpiCards.jsx");
+  assert.ok(fs.existsSync(kpiCardsFile), "KpiCards.jsx 应保留");
+
+  const pageFiles = [
+    path.join(srcDir, "views", "CombinedComparisonView.jsx"),
+    path.join(srcDir, "views", "SessionDetailView.jsx"),
+    path.join(__dirname, "..", "frontend", "dashboard", "src", "views", "BrowserSessionsView.jsx"),
+  ];
+  for (const pageFile of pageFiles) {
+    assert.doesNotMatch(
+      fs.readFileSync(pageFile, "utf8"),
+      /KpiCards/,
+      path.basename(pageFile) + " 不应引用 KpiCards"
+    );
+  }
+});
+
+test("前端组件复用文档定义 SummaryBoard、AccountSummary 与 DataTable 边界", () => {
+  const docsSource = fs.readFileSync(
+    path.join(__dirname, "..", "docs", "frontend-component-reuse.md"),
+    "utf8"
+  );
+  assert.match(docsSource, /SummaryBoard/);
+  assert.match(docsSource, /AccountSummary/);
+  assert.match(docsSource, /DataTable/);
+  assert.match(docsSource, /KpiCards/);
+  assert.match(docsSource, /安全省略分组 grid，不抛错/);
+  assert.doesNotMatch(docsSource, /保留稳定的空状态结构/);
+  assert.match(docsSource, /React\.Children\.toArray.*保留稳定 key 语义/);
+  assert.match(docsSource, /variant.*overall.*segment.*session.*device.*account/);
+  assert.match(docsSource, /不再.*KpiCards|KpiCards.*不再/);
+});
+
+test("summaryLayout runtime boundaries normalize segments and variants", async () => {
+  const layout = await import(
+    pathToFileURL(path.join(srcDir, "components", "summaryLayout.js")).href
+  );
+
+  for (const value of [null, undefined, "not-an-array", { 0: "value" }]) {
+    assert.deepEqual(layout.normalizeSummarySegments(value), []);
+  }
+
+  const segments = [{ key: "large" }, { key: "small" }];
+  assert.strictEqual(layout.normalizeSummarySegments(segments), segments);
+  assert.deepEqual(layout.normalizeSummarySegments(segments), segments);
+
+  for (const variant of ["overall", "segment", "session", "device", "account"]) {
+    assert.equal(layout.normalizeSummaryVariant(variant), variant);
+  }
+  for (const variant of ["toString", "constructor", "__proto__", "random"]) {
+    assert.equal(layout.normalizeSummaryVariant(variant), "account");
+  }
+});
+
+test("SummaryBoard 与 AccountSummary 实际复用 summaryLayout 生产 helper", () => {
+  const summaryBoardSource = fs.readFileSync(
+    path.join(srcDir, "components", "SummaryBoard.jsx"),
+    "utf8"
+  );
+  const accountSummarySource = fs.readFileSync(
+    path.join(srcDir, "components", "AccountSummary.jsx"),
+    "utf8"
+  );
+
+  assert.match(
+    summaryBoardSource,
+    /import\s+\{[^}]*normalizeSummarySegments[^}]*\}\s+from\s+["']\.\/summaryLayout["']/s
+  );
+  assert.match(summaryBoardSource, /normalizeSummarySegments\(segments\)/);
+  assert.match(
+    accountSummarySource,
+    /import\s+\{[^}]*normalizeSummaryVariant[^}]*\}\s+from\s+["']\.\/summaryLayout["']/s
+  );
+  assert.match(accountSummarySource, /normalizeSummaryVariant\(variant\)/);
+  assert.match(accountSummarySource, /SUMMARY_VARIANT_STYLES/);
+});
+
+test("SummaryBoard 对 overall=null 保持 React 空值直通", () => {
+  const summaryBoardSource = fs.readFileSync(
+    path.join(srcDir, "components", "SummaryBoard.jsx"),
+    "utf8"
+  );
+
+  assert.match(summaryBoardSource, /\{overall\}/);
+  assert.doesNotMatch(summaryBoardSource, /overall\.[A-Za-z_$]/);
+});
+
+test("SummaryBoard 保留调用方 key 且直接渲染 segment nodes", () => {
+  const summaryBoardSource = fs.readFileSync(
+    path.join(srcDir, "components", "SummaryBoard.jsx"),
+    "utf8"
+  );
+
+  assert.match(
+    summaryBoardSource,
+    /React\.Children\.toArray\(\s*normalizeSummarySegments\(segments\)\s*\)/s
+  );
+  assert.match(summaryBoardSource, /\{safeSegments\}/);
+  assert.doesNotMatch(summaryBoardSource, /key=\{index\}/);
+  assert.doesNotMatch(summaryBoardSource, /safeSegments\.map/);
+  assert.doesNotMatch(summaryBoardSource, /<div\s+key=\{index\}>\{segment\}<\/div>/);
+});
+
+test("summaryLayout runtime normalizes metrics/caption and freezes compact styles", async () => {
+  const layout = await import(
+    pathToFileURL(path.join(srcDir, "components", "summaryLayout.js")).href
+  );
+
+  for (const value of [null, undefined, "not-an-array", { 0: "value" }]) {
+    assert.deepEqual(layout.normalizeSummaryMetrics(value), []);
+  }
+  const metrics = [{ key: "gmv" }, { label: "ROI" }, { value: 0 }];
+  assert.strictEqual(layout.normalizeSummaryMetrics(metrics), metrics);
+
+  assert.equal(layout.normalizeSummaryMetricKey({ key: "metric-key", label: "label" }, 0), "metric-key");
+  assert.equal(layout.normalizeSummaryMetricKey({ label: "stable label" }, 1), "stable label");
+  assert.equal(layout.normalizeSummaryMetricKey({ value: 0 }, 2), 2);
+
+  const zeroCaption = layout.normalizeSummaryCaption(0);
+  assert.equal(zeroCaption.visible, true);
+  assert.equal(zeroCaption.value, 0);
+  assert.equal(zeroCaption.title, "0");
+
+  const nodeCaption = { type: "span", props: { children: "范围" } };
+  const normalizedNodeCaption = layout.normalizeSummaryCaption(nodeCaption);
+  assert.equal(normalizedNodeCaption.visible, true);
+  assert.strictEqual(normalizedNodeCaption.value, nodeCaption);
+  assert.equal(normalizedNodeCaption.title, undefined);
+
+  const styles = layout.SUMMARY_VARIANT_STYLES;
+  assert.strictEqual(styles.segment, styles.session);
+  assert.strictEqual(styles.segment, styles.account);
+  assert.notStrictEqual(styles.overall, styles.segment);
+  assert.notStrictEqual(styles.device, styles.segment);
+  assert.ok(Object.isFrozen(layout.COMPACT_SUMMARY_STYLE));
+  assert.ok(Object.isFrozen(styles));
+  assert.ok(Object.isFrozen(styles.overall));
+  assert.ok(Object.isFrozen(styles.device));
+});
+
+test("AccountSummary 实际使用 metrics/caption/key production helpers", () => {
+  const summarySource = fs.readFileSync(
+    path.join(srcDir, "components", "AccountSummary.jsx"),
+    "utf8"
+  );
+
+  assert.match(summarySource, /normalizeSummaryMetrics\(metrics\)/);
+  assert.match(summarySource, /normalizeSummaryMetricKey\(metric, index\)/);
+  assert.match(summarySource, /normalizeSummaryCaption\(caption\)/);
+  assert.match(summarySource, /captionInfo\.title/);
+  assert.doesNotMatch(summarySource, /key=\{index\}/);
+});
+
+test("DataTable provides keyboard navigation semantics for sorting, expansion, and anomalies", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /const ariaSort[\s\S]*sortDirection/);
+
+  assert.match(dataTableSource, /comparisonAriaSort\(canSort, isSorted, sortDirection\)/);
+  assert.match(dataTableSource, /aria-sort=\{ariaSort\}/);
+  assert.match(dataTableSource, /tabIndex=\{canSort \? 0 : undefined\}/);
+  assert.match(
+    dataTableSource,
+    /onKeyDown=\{\(event\) =>\s*handleComparisonSortKeyDown\(event,\s*canSort,\s*onSort,\s*col\.key\)/
+  );
+  assert.match(dataTableSource, /aria-label=.*横向滚动/);
+  assert.match(dataTableSource, /aria-expanded=\{entry\.expanded\}/);
+  assert.match(dataTableSource, /aria-controls=\{.*rowKey/);
+  assert.match(dataTableSource, /data-row-key=\{.*rowKey/);
+  assert.match(dataTableSource, /data-row-target/);
+  assert.match(dataTableSource, /<button[\s\S]*aria-label=\{anomalyTitle\(entry\)\}/);
+  assert.match(dataTableSource, /onAnomalyActivate/);
+  assert.match(dataTableSource, /resolveComparisonAnomalyActivation/);
+  assert.match(dataTableSource, /pendingAnomalyFocusRef/);
+  assert.match(dataTableSource, /useEffect\(\(\) => \{[\s\S]*pendingAnomalyFocusRef/s);
+});
+
+test("DataTable column settings behaves as a dialog and returns focus on Escape", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /settingsButtonRef/);
+  assert.match(dataTableSource, /role="dialog"/);
+  assert.match(dataTableSource, /aria-modal="false"/);
+  assert.match(dataTableSource, /settingsDialogRef/);
+  assert.match(dataTableSource, /focusComparisonSettingsDialog/);
+  assert.match(
+    dataTableSource,
+    /useEffect\(\(\) => \{[\s\S]*settingsOpen[\s\S]*focusComparisonSettingsDialog/
+  );
+  assert.match(dataTableSource, /onKeyDown=\{handleSettingsKeyDown\}/);
+  assert.match(dataTableSource, /handleComparisonSettingsKeyDown/);
+  assert.match(dataTableSource, /settingsButtonRef\.current\?\.focus\(\)/);
+});
+test("DataTable controls a real grouped tbody rather than its parent row", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /comparisonRowGroupId/);
+  assert.match(
+    dataTableSource,
+    /<tbody id=\{group\.groupId\}>\s*\{group\.childEntries\.length\s*\?\s*group\.childEntries\.map/
+  );
+  assert.doesNotMatch(
+    dataTableSource,
+    /\{group\.childEntries\.length \? \(\s*<tbody id=\{group\.groupId\}>/
+  );
+  assert.match(
+    dataTableSource,
+    /aria-controls=\{comparisonRowGroupId\(entry\.rowKey\)\}/
+  );
+  assert.match(dataTableSource, /id=\{comparisonRowDomId\(entry\.rowKey\)\}/);
+  assert.doesNotMatch(
+    dataTableSource,
+    /aria-controls=\{rowGroupDomId\(entry\.rowKey\)\}/
+  );
+});
+
+test("DataTable shares injective DOM token encoding and reuses stored subrows", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /comparisonDomToken\(tableId \|\| "table"\)/);
+  assert.doesNotMatch(dataTableSource, /function domSafeToken\(/);
+  assert.match(
+    dataTableSource,
+    /const subRows = entry\.depth === 0 \? entry\.subRows \|\| \[\] : \[\]/
+  );
+  assert.doesNotMatch(
+    dataTableSource,
+    /entry\.depth === 0 && getSubRows \? getSubRows\(entry\.row\)/
+  );
+});
+
+test("DataTable validates visible row key uniqueness before rendering", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /assertUniqueComparisonRowKeys/);
+  assert.match(dataTableSource, /return assertUniqueComparisonRowKeys\(entries\)/);
+});
+
+test("DataTable uses lifecycle-stable row keys and deterministic anomaly requests", () => {
+  const dataTableSource = fs.readFileSync(
+    path.join(srcDir, "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.match(dataTableSource, /getRowKey/);
+  assert.match(dataTableSource, /createComparisonRowKeyResolver/);
+  assert.match(dataTableSource, /resolveComparisonAnomalyActivation/);
+  assert.match(dataTableSource, /completeComparisonAnomalyActivation/);
+  assert.doesNotMatch(dataTableSource, /Date\.now\(\)/);
+});
+
+test("Task 6 单场详情复用汇总板并逐项呈现已有证据", () => {
+  const sessionDetailSource = fs.readFileSync(
+    path.join(srcDir, "views", "SessionDetailView.jsx"),
+    "utf8"
+  );
+  const loaderSource = fs.readFileSync(path.join(srcDir, "dataLoaders.js"), "utf8");
+  const appSource = fs.readFileSync(path.join(srcDir, "App.jsx"), "utf8");
+  const sessionStateSource = fs.readFileSync(
+    path.join(srcDir, "sessionDetailState.js"),
+    "utf8"
+  );
+  const imageDialogSource = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "frontend",
+      "dashboard",
+      "src",
+      "live-data",
+      "components",
+      "ImageDialog.jsx"
+    ),
+    "utf8"
+  );
+
+  assert.match(sessionDetailSource, /SummaryBoard/);
+  assert.match(sessionDetailSource, /AccountSummary/);
+  assert.match(sessionDetailSource, /variant="session"/);
+  assert.match(sessionDetailSource, /buildSessionEvidenceState/);
+  assert.match(sessionStateSource, /currentSnapshotId/);
+  assert.match(sessionDetailSource, /ImageDialog/);
+  assert.match(sessionDetailSource, /\/api\/snapshots\/\$\{snapshotId\}\/image/);
+  assert.match(sessionDetailSource, /素材数据未接入本 loader/);
+  assert.match(sessionDetailSource, /to="\/qianchuan-materials"/);
+  assert.match(sessionDetailSource, /关联直播数据单/);
+  assert.match(sessionDetailSource, /关联千川数据单/);
+  assert.doesNotMatch(sessionDetailSource, /KpiCards/);
+  assert.match(sessionDetailSource, /buildSessionSummaryValues/);
+  assert.doesNotMatch(
+    sessionDetailSource,
+    /readSessionMetric\(liveSheet,\s*"qianchuanSpend"/
+  );
+
+  assert.match(loaderSource, /return loadSessionEvidenceData/);
+  assert.match(sessionStateSource, /evidenceErrors/);
+  assert.match(sessionStateSource, /materialLoaderConnected:\s*false/);
+  assert.match(sessionStateSource, /Array\.isArray\(qianchuanResult\)/);
+  assert.match(sessionStateSource, /if \(!liveSheet\) return null/);
+  assert.match(appSource, /buildSessionReturnTarget/);
+  assert.match(appSource, /resolveSessionDetailBranch/);
+  assert.match(appSource, /场次不存在或无权限/);
+  assert.match(imageDialogSource, /bg-ed-surface/);
+  assert.doesNotMatch(imageDialogSource, /bg-white/);
+  assert.match(imageDialogSource, /className="relative flex/);
+  assert.match(imageDialogSource, /key=\{snapshotId \|\| "empty"\}/);
+  assert.match(imageDialogSource, /loading \|\| error/);
+  assert.doesNotMatch(imageDialogSource, /useEffect/);
+  assert.match(imageDialogSource, /role="status"/);
+  assert.match(imageDialogSource, /role="alert"/);
+  assert.match(imageDialogSource, /aria-hidden=\{loading \|\| error\}/);
 });

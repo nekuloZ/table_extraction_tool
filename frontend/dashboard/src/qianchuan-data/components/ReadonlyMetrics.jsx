@@ -9,13 +9,13 @@ export function ReadonlyMetrics({ sheet, group, emptyText }) {
   const isContinuation = Boolean(sheet?.predecessorSheetId);
   if (!entries.length) {
     return (
-      <div className="p-6 text-center text-sm text-ed-muted bg-white rounded-lg border border-ed-border">
+      <div className="p-6 text-center text-sm text-ed-muted bg-ed-surface rounded-lg border border-ed-border">
         {emptyText}
       </div>
     );
   }
   return (
-    <div className="bg-white rounded-lg border border-ed-border overflow-hidden">
+    <div className="bg-ed-surface rounded-lg border border-ed-border overflow-hidden">
       {entries.map(([key, meta, metric]) => {
         const isCumulative = QIANCHUAN_CUMULATIVE_METRIC_KEYS.has(key);
         return (
@@ -26,7 +26,7 @@ export function ReadonlyMetrics({ sheet, group, emptyText }) {
             <span className="flex items-center gap-2 text-sm text-ed-ink-soft">
               {meta.label}
               {isContinuation && isCumulative && (
-                <span className="text-[10px] px-1 py-0.5 rounded bg-purple-100 text-purple-700">
+                <span className="text-[10px] px-1 py-0.5 rounded bg-ed-primary/10 text-ed-primary">
                   接播扣减
                 </span>
               )}

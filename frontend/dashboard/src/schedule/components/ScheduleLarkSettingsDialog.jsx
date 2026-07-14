@@ -58,7 +58,7 @@ export function ScheduleLarkSettingsDialog({
           <button
             type="submit"
             disabled={saving}
-            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-white hover:bg-ed-primary/90"
+            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90"
           >
             {saving ? "保存中…" : "保存设置"}
           </button>

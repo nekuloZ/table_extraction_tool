@@ -1,5 +1,6 @@
 import { handleRequest } from "./handlers";
 import { mockDelay } from "./delay";
+import { getDemoScenarioController } from "./scenarioState";
 
 const originalFetch = window.fetch;
 
@@ -29,7 +30,23 @@ export function installFetchInterceptor() {
 
     const method = (init?.method || "GET").toUpperCase();
     const body = parseBody(init);
-    await mockDelay(init?.__demoDelay ?? 250);
+    const signal =
+      init?.signal || (typeof input === "object" ? input.signal : undefined);
+    const scenario = getDemoScenarioController();
+    const effect = scenario.prepareRequest({
+      method,
+      path: url,
+      delay: init?.__demoDelay ?? 250,
+    });
+    await mockDelay(effect.delay, { signal });
+
+    if (effect.shouldError) {
+      const error = scenario.createError(effect);
+      return new Response(JSON.stringify({ error: error.message, ...error.data }), {
+        status: error.status,
+        headers: { "content-type": "application/json" },
+      });
+    }
 
     const result = handleRequest(method, url, body);
     if (result instanceof Error) {
@@ -39,7 +56,7 @@ export function installFetchInterceptor() {
       });
     }
 
-    const responseBody = result;
+    const responseBody = scenario.applyResult(result, effect);
     return new Response(JSON.stringify(responseBody), {
       status: 200,
       headers: { "content-type": "application/json" },

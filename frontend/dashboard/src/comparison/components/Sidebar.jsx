@@ -19,7 +19,7 @@ export default function Sidebar() {
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-[220px] flex-col border-r border-ed-border bg-ed-surface">
       <div className="flex h-16 items-center border-b border-ed-border px-5">
         <div className="flex flex-col">
-          <span className="font-serif text-lg font-semibold leading-tight text-ed-ink">
+          <span className="text-lg font-semibold leading-tight text-ed-ink">
             直播工作台
           </span>
           <span className="text-xs text-ed-muted">运营与数据</span>
@@ -37,9 +37,9 @@ export default function Sidebar() {
               key={link.href}
               href={link.href}
               className={cn(
-                "block rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "block rounded-lg border border-transparent px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
-                  ? "bg-ed-primary/10 text-ed-primary"
+                  ? "border-ed-primary/15 bg-ed-primary/10 text-ed-primary"
                   : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
               )}
             >

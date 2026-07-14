@@ -10,12 +10,13 @@ export function useQianchuanMaterialDetail({
   toDate,
 }) {
   const [asset, setAsset] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     if (!assetKey) {
       setAsset(null);
+      setLoading(false);
       return;
     }
     const params = new URLSearchParams({
@@ -34,7 +35,6 @@ export function useQianchuanMaterialDetail({
       setAsset(assets.find((item) => item.assetKey === assetKey) || null);
     } catch (err) {
       setError(err.message || "加载详情失败");
-      setAsset(null);
     } finally {
       setLoading(false);
     }

@@ -14,7 +14,7 @@ export function RosterStatePill({ streamer }) {
   return (
     <span
       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-        hired ? "bg-emerald-50 text-emerald-700" : "bg-ed-surface-soft text-ed-muted"
+        hired ? "bg-ed-success-soft text-ed-success" : "bg-ed-surface-soft text-ed-muted"
       }`}
     >
       {rosterStateLabel(streamer)}
@@ -27,7 +27,7 @@ export function AttentionBadges({ reasons, compact = false }) {
     return compact ? (
       <span className="text-xs text-ed-muted">-</span>
     ) : (
-      <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+      <span className="inline-flex rounded-full bg-ed-success-soft px-2 py-0.5 text-xs font-medium text-ed-success">
         无待处理
       </span>
     );
@@ -38,7 +38,7 @@ export function AttentionBadges({ reasons, compact = false }) {
       {reasons.map((reason) => (
         <span
           key={reason}
-          className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800"
+          className="inline-flex rounded-full bg-ed-warning-soft px-2 py-0.5 text-xs font-medium text-ed-warning"
         >
           {reason}
         </span>
@@ -79,7 +79,7 @@ export function CooperationStatusSelect({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
-        className="h-10 w-full rounded-lg border border-ed-border bg-white px-3 text-sm font-medium text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10 disabled:cursor-not-allowed disabled:bg-ed-surface-soft disabled:text-ed-muted"
+        className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10 disabled:cursor-not-allowed disabled:bg-ed-surface-soft disabled:text-ed-muted"
       >
         {emptyLabel ? <option value="">{emptyLabel}</option> : null}
         {STREAMER_STATUS_OPTIONS.map((option) => (

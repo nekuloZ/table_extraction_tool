@@ -8,6 +8,7 @@ import { Layout } from "@/components/Layout";
 import {
   FilterSelect,
   GranularitySelect,
+  MaterialsLedgerStrip,
   MetricCell,
   MetricSelect,
   SegmentedControl,
@@ -109,6 +110,53 @@ export function QianchuanMaterialsView() {
       ].join(" · "),
     [selectedRoom, selectedAccount, tabType]
   );
+  const ledgerMetrics = useMemo(
+    () => [
+      {
+        key: "spend",
+        label: "最新累计消耗",
+        value: formatCurrency(analysis.summary.totalSpend),
+      },
+      {
+        key: "revenue",
+        label: "最新累计成交",
+        value: formatCurrency(analysis.summary.totalRevenue),
+      },
+      {
+        key: "roi",
+        label: "支付 ROI",
+        value: formatRatio(analysis.summary.payRoi),
+      },
+      {
+        key: "assets",
+        label: "资产总数",
+        value: `${analysis.summary.totalAssets || 0} 个`,
+        subValue: `画面 ${analysis.summary.liveRoomAssets || 0} · 素材 ${
+          (analysis.summary.videoAssets || 0) +
+          (analysis.summary.aigcAssets || 0)
+        }`,
+      },
+      {
+        key: "effective",
+        label: "有效资产",
+        value: `${analysis.summary.effectiveAssets || 0} 个`,
+        subValue: "区间有成交或订单",
+      },
+      {
+        key: "waste",
+        label: "空耗资产",
+        value: `${analysis.summary.wasteAssets || 0} 个`,
+        subValue: "区间有消耗无成交",
+      },
+      {
+        key: "captured",
+        label: "最近抓取",
+        value: formatDateTime(analysis.summary.lastCapturedAt),
+        subValue: scopeLabel,
+      },
+    ],
+    [analysis.summary, scopeLabel]
+  );
   const layerRows = useMemo(
     () => [
       {
@@ -156,6 +204,13 @@ export function QianchuanMaterialsView() {
     activeAssetLayer === "aigc" ? analysis.aigcAssets : analysis.videoAssets;
   const activeAssetLabel =
     activeAssetLayer === "aigc" ? "AIGC素材" : "视频素材";
+  const hasAnalysisData = Boolean(
+    analysis.liveRoomAssets.length ||
+      analysis.videoAssets.length ||
+      analysis.aigcAssets.length ||
+      analysis.trendPoints.length
+  );
+
 
   useEffect(() => {
     if (
@@ -194,10 +249,13 @@ export function QianchuanMaterialsView() {
 
   return (
     <Layout>
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5">
+      <div
+        aria-busy={loading}
+        className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5"
+      >
         <header className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-ed-muted">
+            <p className="text-xs font-semibold uppercase text-ed-muted">
               直播模块 · 素材数据
             </p>
             <h1 className="mt-1 text-xl font-bold text-ed-ink md:text-2xl">
@@ -260,48 +318,29 @@ export function QianchuanMaterialsView() {
             {notice}
           </StatusBanner>
         )}
+        {loading && hasAnalysisData ? (
+          <StatusBanner tone="info" icon={RefreshCcw} role="status">
+            正在刷新导入结果，当前宽表和 30 分钟明细保持可用。
+          </StatusBanner>
+        ) : null}
 
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-7">
-          <MetricCell
-            label="最新累计消耗"
-            value={formatCurrency(analysis.summary.totalSpend)}
-            accent="blue"
-          />
-          <MetricCell
-            label="最新累计成交"
-            value={formatCurrency(analysis.summary.totalRevenue)}
-          />
-          <MetricCell
-            label="支付 ROI"
-            value={formatRatio(analysis.summary.payRoi)}
-          />
-          <MetricCell
-            label="资产总数"
-            value={`${analysis.summary.totalAssets || 0} 个`}
-            subValue={`直播间画面 ${analysis.summary.liveRoomAssets || 0} · 素材 ${
-              (analysis.summary.videoAssets || 0) + (analysis.summary.aigcAssets || 0)
-            }`}
-          />
-          <MetricCell
-            label="有效资产"
-            value={`${analysis.summary.effectiveAssets || 0} 个`}
-            subValue="区间有成交或订单"
-          />
-          <MetricCell
-            label="空耗资产"
-            value={`${analysis.summary.wasteAssets || 0} 个`}
-            subValue="区间有消耗无成交"
-          />
-          <MetricCell
-            label="最近抓取"
-            value={formatDateTime(analysis.summary.lastCapturedAt)}
-            subValue={scopeLabel}
-          />
-        </section>
+        <MaterialsLedgerStrip metrics={ledgerMetrics} />
+
+        <MaterialAssetSection
+          tabType={tabType}
+          assetLayer={activeAssetLayer}
+          assetLayerOptions={assetLayerOptions}
+          onAssetLayerChange={setAssetLayer}
+          activeAssetLabel={activeAssetLabel}
+          assets={activeAssetList}
+          loading={loading && !hasAnalysisData}
+          onOpen={openAssetDetail}
+          onEmptyAction={refresh}
+        />
 
         <LayerSummaryTable
           rows={layerRows}
-          loading={loading}
+          loading={loading && !hasAnalysisData}
           onFocusLayer={setTabType}
         />
 
@@ -329,19 +368,19 @@ export function QianchuanMaterialsView() {
                   value={leftMetric}
                   onChange={setLeftMetric}
                   options={METRIC_OPTIONS}
-                  colorClass="bg-blue-500"
+                  colorClass="bg-ed-info"
                   ariaLabel="左轴趋势指标"
                 />
                 <MetricSelect
                   value={rightMetric}
                   onChange={setRightMetric}
                   options={METRIC_OPTIONS}
-                  colorClass="bg-teal-500"
+                  colorClass="bg-ed-success"
                   ariaLabel="右轴趋势指标"
                 />
               </div>
             </div>
-            {loading ? (
+            {loading && !hasAnalysisData ? (
               <LoadingBlock label="正在读取素材趋势..." />
             ) : chartData.length ? (
               <TrendComparisonChart
@@ -354,6 +393,8 @@ export function QianchuanMaterialsView() {
               <EmptyBlock
                 title="暂无素材趋势"
                 description="请保持对应千川素材页执行器在线，等下一次整点/半点抓取后再查看。"
+                actionLabel="刷新导入结果"
+                onAction={refresh}
               />
             )}
           </Card>
@@ -368,16 +409,6 @@ export function QianchuanMaterialsView() {
           </Card>
         </section>
 
-        <MaterialAssetSection
-          tabType={tabType}
-          assetLayer={activeAssetLayer}
-          assetLayerOptions={assetLayerOptions}
-          onAssetLayerChange={setAssetLayer}
-          activeAssetLabel={activeAssetLabel}
-          assets={activeAssetList}
-          loading={loading}
-          onOpen={openAssetDetail}
-        />
       </div>
     </Layout>
   );
@@ -450,10 +481,13 @@ export function QianchuanMaterialDetailView() {
 
   return (
     <Layout>
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5">
+      <div
+        aria-busy={loading}
+        className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5"
+      >
         <header className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-ed-muted">
+            <p className="text-xs font-semibold uppercase text-ed-muted">
               直播模块 · 素材数据 · {title}
             </p>
             <h1 className="mt-1 text-xl font-bold text-ed-ink md:text-2xl">
@@ -491,8 +525,13 @@ export function QianchuanMaterialDetailView() {
             {error}
           </StatusBanner>
         )}
+        {loading && asset ? (
+          <StatusBanner tone="info" icon={RefreshCcw} role="status">
+            正在刷新导入结果，当前资产明细保持可用。
+          </StatusBanner>
+        ) : null}
 
-        {loading ? (
+        {loading && !asset ? (
           <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
             <LoadingBlock label="正在读取千川详情..." />
           </Card>
@@ -500,6 +539,8 @@ export function QianchuanMaterialDetailView() {
           <EmptyBlock
             title="未找到对应详情"
             description="请从素材数据列表进入详情，或检查当前日期范围内是否已经抓取过这条资产。"
+            actionLabel="刷新导入结果"
+            onAction={refreshAsset}
           />
         ) : (
           <>
@@ -539,14 +580,14 @@ export function QianchuanMaterialDetailView() {
                     value={leftMetric}
                     onChange={setLeftMetric}
                     options={METRIC_OPTIONS}
-                    colorClass="bg-blue-500"
+                    colorClass="bg-ed-info"
                     ariaLabel="左轴详情趋势指标"
                   />
                   <MetricSelect
                     value={rightMetric}
                     onChange={setRightMetric}
                     options={METRIC_OPTIONS}
-                    colorClass="bg-teal-500"
+                    colorClass="bg-ed-success"
                     ariaLabel="右轴详情趋势指标"
                   />
                 </div>
@@ -564,6 +605,8 @@ export function QianchuanMaterialDetailView() {
                   title="暂无趋势数据"
                   description="当前资产还没有可汇总的抓取区间。"
                   compact
+                  actionLabel="刷新导入结果"
+                  onAction={refreshAsset}
                 />
               )}
             </Card>
@@ -572,6 +615,7 @@ export function QianchuanMaterialDetailView() {
               assetType={assetType}
               detailRows={detailRows}
               granularityLabel={granularityOption.label}
+              onEmptyAction={refreshAsset}
             />
           </>
         )}
@@ -638,7 +682,7 @@ function LayerSummaryTable({ rows, loading, onFocusLayer }) {
                   <tr key={row.key} className="hover:bg-ed-surface-soft/70">
                     <td className="px-4 py-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-ed-primary">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ed-info-soft text-ed-primary">
                           <Icon className="h-4 w-4" />
                         </span>
                         <span className="min-w-0">
@@ -687,7 +731,7 @@ function LayerSummaryTable({ rows, loading, onFocusLayer }) {
                     <td className="px-4 py-3 text-center">
                       <button
                         type="button"
-                        className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-blue-50"
+                        className="rounded-md px-2 py-1 text-xs font-medium text-ed-primary hover:bg-ed-info-soft"
                         onClick={() => onFocusLayer(row.key)}
                       >
                         聚焦
@@ -742,7 +786,7 @@ function AnalysisFocusPanel({ scopeLabel, summary, videoSummary, aigcSummary }) 
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <AlertTriangle className="h-4 w-4 text-amber-500" />
+        <AlertTriangle className="h-4 w-4 text-ed-warning" />
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">当前判断</h2>
           <p className="mt-0.5 text-xs text-ed-ink-soft">
@@ -787,6 +831,7 @@ function MaterialAssetSection({
   assets,
   loading,
   onOpen,
+  onEmptyAction,
 }) {
   if (tabType === "live_room") {
     return (
@@ -832,6 +877,8 @@ function MaterialAssetSection({
           assets={assets}
           emptyText={`当前范围还没有${activeAssetLabel}数据。`}
           onOpen={onOpen}
+          onEmptyAction={onEmptyAction}
+          emptyActionLabel="刷新导入结果"
           showMaterialId
         />
       )}
@@ -842,7 +889,7 @@ function MaterialAssetSection({
 function LoadingBlock({ label, compact = false }) {
   return (
     <div
-      className={`flex items-center justify-center gap-2 rounded-xl border border-dashed border-ed-border bg-ed-surface-soft text-sm text-ed-muted ${
+      className={`flex items-center justify-center gap-2 rounded-lg border border-dashed border-ed-border bg-ed-surface-soft text-sm text-ed-muted ${
         compact ? "h-28" : "h-72"
       }`}
     >
@@ -852,10 +899,16 @@ function LoadingBlock({ label, compact = false }) {
   );
 }
 
-function EmptyBlock({ title, description, compact = false }) {
+function EmptyBlock({
+  title,
+  description,
+  compact = false,
+  actionLabel,
+  onAction,
+}) {
   return (
     <div
-      className={`flex flex-col items-center justify-center rounded-xl border border-dashed border-ed-border bg-ed-surface-soft px-6 text-center ${
+      className={`flex flex-col items-center justify-center rounded-lg border border-dashed border-ed-border bg-ed-surface-soft px-6 text-center ${
         compact ? "min-h-28 py-6" : "h-72"
       }`}
     >
@@ -864,6 +917,16 @@ function EmptyBlock({ title, description, compact = false }) {
       <div className="mt-1 max-w-md text-sm leading-6 text-ed-ink-soft">
         {description}
       </div>
+      {actionLabel && onAction ? (
+        <button
+          type="button"
+          onClick={onAction}
+          className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"
+        >
+          <RefreshCcw className="h-4 w-4" />
+          {actionLabel}
+        </button>
+      ) : null}
     </div>
   );
 }

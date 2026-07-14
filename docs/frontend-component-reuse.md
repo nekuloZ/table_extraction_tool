@@ -1,6 +1,6 @@
 # 前端组件复用清单
 
-更新日期：2026-07-07
+更新日期：2026-07-14
 
 本文档记录“直播运营工作台”里已经验证过、后续应优先复用的前端组件。目标是避免每个模块重新手写表格、筛选器、指标卡和状态展示。
 
@@ -50,6 +50,50 @@
 - 表单型列表，例如排班时间轴、截图池、工具面板。
 - 高度定制的可视化编辑器。
 
+### `SummaryBoard`
+
+路径：`frontend/dashboard/src/comparison/components/SummaryBoard.jsx`
+
+适用场景：
+
+- 汇总页面的语义分区，承载一个 `overall` 汇总节点和可选的 `segments` 分组。
+
+已有能力：
+
+- 只负责渲染 `section`、标题说明、范围 `context`、`overall` 和分组网格。
+- `overall` 与 `segments` 接收调用方已经构造好的 `AccountSummary` React node，不计算指标、不 clone 注入 props。
+- `segments` 为空或非数组时安全省略分组 grid，不抛错。
+- `segments` 使用 `React.Children.toArray` 保留稳定 key 语义；分组节点直接成为 grid 子项。
+
+边界：
+
+- 页面负责数据加载、指标公式和 `AccountSummary` props；`SummaryBoard` 不复制 metrics formula。
+- `SummaryBoard` 是页面分区，不再套一层卡片；卡片视觉由承载的汇总组件负责。
+- 不用于排班、截图池、表单编辑器和普通列表；这些工作面保持各自的紧凑布局。
+
+### `AccountSummary`
+
+路径：`frontend/dashboard/src/comparison/components/AccountSummary.jsx`
+
+适用场景：
+
+- 整体、账号拆分、单场和设备等单个汇总分组。
+
+已有能力：
+
+- 兼容 `account`、`caption`、`primaryLabel`、`primaryValue`、`metrics` props。
+- `variant` 支持 `overall`、`segment`、`session`、`device`、`account`，未知值回退 `account`。
+- 一级金额使用 `font-display`，调用方传入的 React node 原样承载；次级数字使用 `font-mono`。
+- 指标 tile 使用 `bg-ed-metric-surface`，不增加独立 border 或 shadow；指标顺序和 0 值由调用方数据原样决定。
+
+边界：
+
+- 组件只负责单个汇总分组的布局与展示，不计算或排序指标。
+- 复杂对比、排序、固定列、展开证据和异常定位交给 `DataTable`。
+- 不把多账号对比或明细宽表压成指标卡；需要逐列比较时直接使用 `DataTable`。
+
+补充：`KpiCards` 文件保留，但不再用于 `CombinedComparisonView`、`SessionDetailView` 和 `BrowserSessionsView` 三个汇总页面。
+
 ### `DateRangeFilter`
 
 路径：`frontend/dashboard/src/comparison/components/DateRangeFilter.jsx`
@@ -78,6 +122,46 @@
 
 - 卡片只展示关键值，不在卡片里解释复杂规则。
 - 指标来源不一致时必须在页面或字段配置里标清，不要混在同一组卡片里。
+
+### `MaterialsLedgerStrip`
+
+路径：`frontend/dashboard/src/qianchuan-data/components/QianchuanMaterialsControls.jsx`
+
+适用场景：
+
+- 素材主页面需要在筛选后快速扫描同一口径的累计消耗、成交、ROI 和资产完整度。
+- 需要保持一条平面经营账本，而不是新增一排独立指标卡。
+
+使用要求：
+
+- 主页面七个关键指标使用 ledger；素材详情仍复用 `MetricCell`。
+- ledger 只负责展示，指标计算、顺序和文案由页面传入。
+- 不在每个指标上增加独立 border、shadow 或交互。
+
+### `CompetitorTaskDrawer`
+
+路径：`frontend/dashboard/src/competitors/CompetitorTaskDrawer.jsx`
+
+适用场景：
+
+- 同行导入、插件状态、定时计划和批量采集等低频任务配置。
+- 主页面需要保持父子 `DataTable` 为首屏核心工作面。
+
+使用要求：
+
+- 抽屉只负责 Dialog、overlay、响应式宽度和焦点生命周期。
+- profiles、sessions、插件状态、采集进度和错误仍由 `CompetitorsView` 持有。
+- 内容通过 `children` 复用原操作区；不要在抽屉内复制请求或业务状态。
+
+### 主播 desktop / mobile 视图偏好
+
+路径：`frontend/dashboard/src/streamers/lib/viewPreference.js`
+
+使用要求：
+
+- desktop 默认表格，mobile 默认花名册卡片，使用两个独立偏好 key。
+- resize 只读取目标视口偏好，只有用户点击视图切换时才写入当前 key。
+- storage 读取和写入失败时使用默认值，不能阻断页面切换。
 
 ### `CoverageText`
 

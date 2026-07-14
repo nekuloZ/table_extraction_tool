@@ -2,7 +2,7 @@ import { LayoutGrid, Table2 } from "lucide-react";
 
 export function SummaryTile({ icon: Icon, label, value, detail }) {
   return (
-    <div className="rounded-xl border border-ed-border bg-white p-3 shadow-sm">
+    <div className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-ed-muted">{label}</p>
@@ -35,10 +35,11 @@ export function FilterButton({ active, label, onClick }) {
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={`h-8 rounded-full border px-3 text-sm transition ${
         active
-          ? "border-ed-ink bg-ed-ink text-white"
-          : "border-ed-border bg-white text-ed-ink-soft hover:text-ed-ink"
+          ? "border-ed-primary bg-ed-primary text-ed-surface"
+          : "border-ed-border bg-ed-surface text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
       }`}
     >
       {label}
@@ -52,7 +53,7 @@ export function FilterSelect({ value, onChange, options, ariaLabel }) {
       value={value}
       onChange={(event) => onChange(event.target.value)}
       aria-label={ariaLabel}
-      className="h-8 min-w-36 rounded-full border border-ed-border bg-white px-3 text-sm text-ed-ink-soft outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+      className="h-8 min-w-36 rounded-full border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink-soft outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
     >
       {options.map((option) => (
         <option key={option.value} value={option.value}>
@@ -65,7 +66,7 @@ export function FilterSelect({ value, onChange, options, ariaLabel }) {
 
 export function ViewModeToggle({ viewMode, onChange }) {
   return (
-    <div className="flex w-full items-center gap-1 rounded-lg border border-ed-border bg-white p-1 2xl:w-auto">
+    <div className="flex w-full items-center gap-1 rounded-lg border border-ed-border bg-ed-surface p-1 2xl:w-auto">
       <ViewModeButton
         active={viewMode === "gallery"}
         icon={LayoutGrid}
@@ -87,9 +88,10 @@ function ViewModeButton({ active, icon: Icon, label, onClick }) {
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition 2xl:flex-none ${
         active
-          ? "bg-ed-ink text-white shadow-sm"
+          ? "bg-ed-primary text-ed-surface shadow-sm"
           : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
       }`}
     >

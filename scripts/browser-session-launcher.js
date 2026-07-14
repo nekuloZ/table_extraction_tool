@@ -12,6 +12,8 @@ const ALLOWED_BROWSER_SESSION_HOSTS = new Set([
   "buyin.jinritemai.com",
 ]);
 const DEFAULT_WORKBENCH_HOST = "159.75.92.235";
+const DEFAULT_SHARED_CONTAINER_ID = "shared-default-browser";
+const DEFAULT_SHARED_CONTAINER_LABEL = "默认浏览器";
 
 function launcherError(message, status = 400) {
   const error = new Error(message);
@@ -158,7 +160,7 @@ function sendJson(response, status, body) {
   response.writeHead(status, {
     "access-control-allow-origin": "*",
     "access-control-allow-headers": "content-type",
-    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
     "content-type": "application/json; charset=utf-8",
   });
   response.end(JSON.stringify(body));
@@ -178,7 +180,7 @@ function createBrowserSessionLauncher({
     try {
       return normalizeLauncherConfig(JSON.parse(await fileSystem.readFile(configPath, "utf8")));
     } catch (error) {
-      if (error?.code === "ENOENT") return { containers: [] };
+      if (error?.code === "ENOENT") return normalizeLauncherConfig({});
       throw launcherError("浏览器容器本机配置无法读取");
     }
   }
@@ -215,20 +217,25 @@ function createBrowserSessionLauncher({
 
   async function registerSharedContainer(input = {}) {
     const container = createBrowserSessionContainerConfig(
-      { ...input, mode: "shared" },
+      {
+        ...input,
+        id: DEFAULT_SHARED_CONTAINER_ID,
+        label: DEFAULT_SHARED_CONTAINER_LABEL,
+        mode: "shared",
+      },
       { profileRoot }
     );
     const config = await readConfig();
-    const existing = config.containers.find((item) => item.id === container.id);
-    if (existing) {
-      existing.label = container.label;
-      existing.mode = container.mode;
-      delete existing.userDataDir;
-    } else {
-      config.containers.push(container);
-    }
+    const previousSharedIds = config.containers
+      .filter((item) => item.mode === "shared")
+      .map((item) => item.id);
+    config.containers = [
+      container,
+      ...config.containers.filter((item) => item.mode !== "shared"),
+    ];
+    previousSharedIds.forEach((id) => delete config.pairings[id]);
     await writeConfig(config);
-    return serializeContainer(existing || container);
+    return serializeContainer(container);
   }
 
   async function listContainers() {
@@ -254,6 +261,34 @@ function createBrowserSessionLauncher({
       container: serializeContainer(container),
       launchedAt: new Date().toISOString(),
     };
+  }
+
+  async function deleteContainer(containerId) {
+    const id = normalizeContainerId(containerId);
+    const config = await readConfig();
+    const index = config.containers.findIndex((container) => container.id === id);
+    if (index < 0) throw launcherError("账号会话不存在或已删除", 404);
+    const container = config.containers[index];
+    if (container.mode !== "isolated") {
+      throw launcherError("默认共享会话不能删除");
+    }
+    try {
+      await fileSystem.rm(container.userDataDir, {
+        recursive: true,
+        force: false,
+        maxRetries: 3,
+        retryDelay: 150,
+      });
+    } catch (error) {
+      if (["EBUSY", "EPERM", "ENOTEMPTY"].includes(error?.code)) {
+        throw launcherError("请先关闭该账号会话的 Chrome 窗口，再删除会话", 409);
+      }
+      throw launcherError("删除账号会话的本机登录状态失败", 500);
+    }
+    config.containers.splice(index, 1);
+    delete config.pairings[id];
+    await writeConfig(config);
+    return serializeContainer(container);
   }
 
   async function beginPairing({ containerId, port = 17891 } = {}) {
@@ -311,6 +346,11 @@ function createBrowserSessionLauncher({
       sendJson(response, 201, { data: await registerSharedContainer(await readJsonBody(request)) });
       return;
     }
+    const deleteMatch = pathname.match(/^\/v1\/containers\/([^/]+)$/);
+    if (request.method === "DELETE" && deleteMatch) {
+      sendJson(response, 200, { data: await deleteContainer(decodeURIComponent(deleteMatch[1])) });
+      return;
+    }
     const pairMatch = pathname.match(/^\/v1\/containers\/([^/]+)\/pair$/);
     if (request.method === "POST" && pairMatch) {
       const address = server?.address();
@@ -347,6 +387,7 @@ function createBrowserSessionLauncher({
   return {
     beginPairing,
     createContainer,
+    deleteContainer,
     getStoredContainer,
     registerSharedContainer,
     listContainers,
@@ -400,6 +441,8 @@ async function runCli() {
 module.exports = {
   ALLOWED_BROWSER_SESSION_HOSTS,
   DEFAULT_WORKBENCH_HOST,
+  DEFAULT_SHARED_CONTAINER_ID,
+  DEFAULT_SHARED_CONTAINER_LABEL,
   buildChromeLaunchArgs,
   createBrowserSessionContainerConfig,
   createBrowserSessionLauncher,

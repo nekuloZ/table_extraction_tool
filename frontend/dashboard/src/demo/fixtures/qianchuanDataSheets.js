@@ -11,6 +11,12 @@ function pickHost(roomName) {
 function randomMetric(max) {
   return Math.round(Math.random() * max);
 }
+function metricValues(values) {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { value }])
+  );
+}
+
 
 function buildQianchuanMetrics() {
   const spend = randomMetric(50000) + 2000;
@@ -20,7 +26,7 @@ function buildQianchuanMetrics() {
   const qianchuanPaidAmount = Math.round(dealOrders * (100 + Math.random() * 400));
   const refundAmount = Math.round(qianchuanPaidAmount * (0.05 + Math.random() * 0.15));
   const netPaidAmount = qianchuanPaidAmount - refundAmount;
-  return {
+  return metricValues({
     qianchuanSpend: spend,
     qianchuanExposureCount: exposure,
     qianchuanViewers: viewers,
@@ -33,7 +39,12 @@ function buildQianchuanMetrics() {
     qianchuanNetRevenueRoi: spend ? netPaidAmount / spend : 0,
     qianchuanCpm: exposure ? (spend / exposure) * 1000 : 0,
     qianchuanGpm: viewers ? (qianchuanPaidAmount / viewers) * 1000 : 0,
-  };
+    qianchuanGmv: qianchuanPaidAmount,
+    qianchuanNetRevenue: netPaidAmount,
+    qianchuanTotalOrderCost: dealOrders ? spend / dealOrders : 0,
+    qianchuanNetOrderCost: dealOrders ? spend / Math.max(1, dealOrders - Math.round(dealOrders * 0.1)) : 0,
+    qianchuanAverageOrderValue: dealOrders ? qianchuanPaidAmount / dealOrders : 0,
+  });
 }
 
 let qianchuanDataSheets = [];
@@ -42,7 +53,10 @@ export function buildQianchuanDataSheets(date) {
   const liveSheets = getLiveDataSheets(date);
   return liveSheets.map((liveSheet, index) => {
     const statusPool = ["pending", "pending", "needs_review", "completed", "completed"];
-    const status = statusPool[Math.floor(Math.random() * statusPool.length)];
+    const status =
+      index === 0
+        ? "completed"
+        : statusPool[Math.floor(Math.random() * statusPool.length)];
     const metrics = status !== "pending" ? buildQianchuanMetrics() : {};
     return {
       id: liveSheet.id,

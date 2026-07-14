@@ -7,9 +7,10 @@ const {
   createQianchuanDataSheetsRouter,
 } = require("../src/routes/qianchuan-data-sheets");
 
-function createRouter(service = {}) {
+function createRouter(service = {}, structuredImportService = null) {
   return createQianchuanDataSheetsRouter({
     service,
+    structuredImportService,
     config: { maxUploadBytes: 8 * 1024 * 1024, uploadRateLimit: 30 },
   });
 }
@@ -42,4 +43,38 @@ test("千川数据单 API 支持确认和重置清零", async () => {
   assert.equal(resetResponse.status, 200);
   assert.equal(calls[0][0], "confirm");
   assert.deepEqual(calls[1], ["reset", "8"]);
+});
+
+
+test("structured dashboard import routes by schedule entry and keeps idempotent status", async () => {
+  const calls = [];
+  const router = createRouter({}, {
+    async importSchedule(id, input) {
+      calls.push([id, input]);
+      return { idempotent: true, sheet: { id: 12, status: "needs_review" } };
+    },
+  });
+  const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
+  const response = await request(app)
+    .post("/api/qianchuan-data-sheets/schedule/9/structured-import")
+    .send({ fingerprint: "f-1", metrics: {} });
+
+  assert.equal(response.status, 200);
+  assert.equal(calls[0][0], "9");
+  assert.equal(response.body.data.sheet.id, 12);
+});
+
+
+test("千川数据单 API 返回结构化采集证据", async () => {
+  const router = createRouter({}, {
+    async listSheetEvidence(sheetId) {
+      assert.equal(sheetId, "12");
+      return [{ id: 4, status: "imported", metricsCount: 36 }];
+    },
+  });
+  const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
+  const response = await request(app).get("/api/qianchuan-data-sheets/12/dashboard-captures");
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data[0].metricsCount, 36);
 });

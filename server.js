@@ -28,6 +28,9 @@ const {
   createQianchuanDataSheetService,
 } = require("./src/services/qianchuan-data-sheet-service");
 const {
+  createQianchuanDashboardImportService,
+} = require("./src/services/qianchuan-dashboard-import-service");
+const {
   createQianchuanMaterialService,
 } = require("./src/services/qianchuan-material-service");
 const {
@@ -136,6 +139,11 @@ async function start() {
     snapshotService: service,
     collaboration: collaborationNotifier
   });
+  const qianchuanDashboardImportService = createQianchuanDashboardImportService({
+    qianchuanDataSheetService,
+    qianchuanDataSheetRepository: database.qianchuanDataSheetRepository,
+    captureRepository: database.qianchuanDashboardCaptureRepository,
+  });
   const qianchuanDataSheetAutoUploadService = createSheetAutoUploadService({
     sheetService: qianchuanDataSheetService,
     targetType: "qianchuan_data_sheet",
@@ -144,6 +152,7 @@ async function start() {
   const qianchuanDataSheetRouter = createQianchuanDataSheetsRouter({
     service: qianchuanDataSheetService,
     autoUploadService: qianchuanDataSheetAutoUploadService,
+    structuredImportService: qianchuanDashboardImportService,
     config,
     collaboration: collaborationNotifier,
   });

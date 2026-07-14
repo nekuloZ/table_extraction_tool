@@ -747,14 +747,79 @@
         padding: 0 2px;
         font-size: 12px;
       }
-          .field-row.session-actions {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+          .session-group {
+        display: grid;
+        gap: 7px;
       }
 
-      .field-row.session-actions button {
+      .session-group + .session-group {
+        margin-top: 2px;
+      }
+
+      .session-group-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        color: var(--mac-text);
+        font-size: 12px;
+        font-weight: 760;
+      }
+
+      .session-group-head small {
+        color: var(--mac-muted);
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      .session-item.is-shared {
+        background: rgba(120, 120, 128, 0.06);
+      }
+
+      .session-item.is-isolated {
+        border-left: 3px solid rgba(0, 122, 255, 0.62);
+      }
+
+      .session-item.is-current {
+        border-color: rgba(52, 199, 89, 0.48);
+        box-shadow: 0 0 0 1px rgba(52, 199, 89, 0.08);
+      }
+
+      .session-actions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 9px;
+      }
+
+      .session-actions button {
         min-width: 0;
-        padding: 7px 4px;
+        min-height: 28px;
+        padding: 5px 4px;
         font-size: 11px;
+      }
+
+      .session-actions .session-use {
+        grid-column: span 3;
+        color: var(--mac-blue);
+      }
+
+      .session-delete {
+        color: #d92d20;
+        border-color: rgba(255, 59, 48, 0.25);
+        background: rgba(255, 59, 48, 0.06);
+      }
+
+      .session-fixed {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 28px;
+        border-radius: 8px;
+        background: var(--mac-soft);
+        color: var(--mac-muted);
+        font-size: 10px;
+        font-weight: 650;
       }
 </style>
   </head>
@@ -855,12 +920,12 @@
         <div class="muted" id="browserSessionContext">正在读取当前账号会话...</div>
         <div class="muted" id="browserSessionLauncherStatus"></div>
         <div class="field-row">
-          <input id="browserSessionContainerLabel" aria-label="账号会话名称" placeholder="例如：水泵大号" />
-          <button id="createBrowserSessionContainerButton" class="secondary">新建会话</button>
+          <input id="browserSessionContainerLabel" aria-label="独立账号会话名称" placeholder="例如：水泵 · 小号" />
+          <button id="createBrowserSessionContainerButton" class="secondary">新建独立会话</button>
         </div>
-        <div class="muted">每个会话独立保存网页登录态。新窗口首次加载插件后，在其中选择对应会话。</div>
+        <div class="muted">独立会话用于分开保存登录态；默认共享浏览器固定保留。</div>
         <div class="instance-list" id="browserSessionContainerList"></div>
-        <button id="refreshBrowserSessionButton" class="ghost">刷新账号会话</button>
+        <button id="refreshBrowserSessionButton" class="ghost">刷新</button>
       </div>
     </details>
     <details class="settings-panel">

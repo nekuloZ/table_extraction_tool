@@ -58,44 +58,70 @@ function renderBrowserSessionStatus(data = {}) {
   browserSessionContainers = containers;
   const available = Boolean(data.available);
   const contextLabel = context.label || "默认浏览器";
-  const contextMode = context.mode === "isolated" ? "独立" : "共享";
+  const contextMode = context.mode === "isolated" ? "独立账号会话" : "共享浏览器";
   browserSessionStatusBadge.className = `badge ${available ? "good" : "warn"}`;
   browserSessionStatusBadge.textContent = available ? "已连接" : "需安装";
-  browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}会话`;
+  browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}`;
   browserSessionLauncherStatusBox.textContent = available
-    ? "登录态只留在这台电脑的 Chrome 会话中，不会同步到工作台或其他同事电脑。"
+    ? "独立会话只保存在这台电脑；默认浏览器不复制第二份登录态。"
     : data.errorCode === "browser_session_agent_not_installed"
       ? "请先安装浏览器会话代理，然后刷新此处。"
       : "浏览器会话代理暂不可用，请重新安装后重试。";
   createBrowserSessionContainerButton.disabled = !available;
   if (!containers.length) {
     browserSessionContainerList.innerHTML = available
-      ? '<div class="muted">尚未创建账号会话。</div>'
+      ? '<div class="muted">尚未创建独立账号会话。</div>'
       : "";
     return;
   }
-  browserSessionContainerList.innerHTML = containers
-    .map((container) => {
-      const current = container.id === context.containerId;
-      const id = escapeHtml(container.id || "");
-      return [
-        '<div class="instance-item">',
-        '<div class="instance-head">',
-        `<span class="instance-title">${escapeHtml(container.label || "未命名会话")}</span>`,
-        `<span class="badge ${current ? "good" : "warn"}">${current ? "当前" : "可切换"}</span>`,
-        "</div>",
-        `<div class="instance-meta"><span>${escapeHtml(container.mode === "isolated" ? "独立登录环境" : "共享浏览器会话")}</span></div>`,
-        '<div class="field-row session-actions">',
-        `<button class="secondary" type="button" data-browser-session-use-id="${id}"${current ? " disabled" : ""}>在此使用</button>`,
-        `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="compass">罗盘</button>`,
-        `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="qianchuan">千川</button>`,
-        `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="buyin">buyin</button>`,
-        "</div>",
-        "</div>",
-      ].join("");
-    })
-    .join("");
+
+  const renderContainer = (container) => {
+    const current = container.id === context.containerId;
+    const isolated = container.mode === "isolated";
+    const id = escapeHtml(container.id || "");
+    const label = escapeHtml(container.label || "未命名会话");
+    const modeLabel = isolated ? "独立登录态" : "当前 Chrome 登录态";
+    const stateLabel = current ? "当前使用" : isolated ? "可切换" : "默认会话";
+    const deleteControl = isolated
+      ? current
+        ? '<button class="session-delete" type="button" disabled title="请先切换到默认浏览器">当前使用中</button>'
+        : `<button class="session-delete" type="button" data-browser-session-delete-id="${id}" data-browser-session-label="${label}">删除会话</button>`
+      : '<span class="session-fixed">固定保留</span>';
+    return [
+      `<div class="instance-item session-item ${isolated ? "is-isolated" : "is-shared"}${current ? " is-current" : ""}">`,
+      '<div class="instance-head">',
+      `<span class="instance-title">${label}</span>`,
+      `<span class="badge ${current ? "good" : isolated ? "warn" : ""}">${stateLabel}</span>`,
+      "</div>",
+      `<div class="instance-meta"><span>${modeLabel}</span><span>${isolated ? "可独立切换" : "不可删除"}</span></div>`,
+      '<div class="session-actions">',
+      `<button class="secondary session-use" type="button" data-browser-session-use-id="${id}"${current ? " disabled" : ""}>${current ? "正在使用" : "切换到此会话"}</button>`,
+      `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="compass">罗盘</button>`,
+      `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="qianchuan">千川</button>`,
+      `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="buyin">buyin</button>`,
+      deleteControl,
+      "</div>",
+      "</div>",
+    ].join("");
+  };
+
+  const sharedContainers = containers.filter((container) => container.mode !== "isolated");
+  const isolatedContainers = containers.filter((container) => container.mode === "isolated");
+  const renderGroup = (title, description, items) =>
+    items.length
+      ? [
+          '<section class="session-group">',
+          `<div class="session-group-head"><span>${title}</span><small>${description}</small></div>`,
+          items.map(renderContainer).join(""),
+          "</section>",
+        ].join("")
+      : "";
+  browserSessionContainerList.innerHTML = [
+    renderGroup("默认共享浏览器", "固定保留", sharedContainers),
+    renderGroup("独立账号会话", "可删除并清理本机登录态", isolatedContainers),
+  ].join("");
 }
+
 async function loadBrowserSessionStatus() {
   try {
     const result = await sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" });
@@ -920,8 +946,13 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
 browserSessionContainerList?.addEventListener("click", async (event) => {
   const openButton = event.target.closest("[data-browser-session-open-id]");
   const useButton = event.target.closest("[data-browser-session-use-id]");
-  const button = openButton || useButton;
+  const deleteButton = event.target.closest("[data-browser-session-delete-id]");
+  const button = openButton || useButton || deleteButton;
   if (!button || button.disabled) return;
+  if (deleteButton) {
+    const label = String(deleteButton.dataset.browserSessionLabel || "该账号会话").trim();
+    if (!window.confirm(`删除“${label}”账号会话？这会清理本机该会话的登录状态。`)) return;
+  }
   button.disabled = true;
   try {
     if (useButton) {
@@ -931,6 +962,15 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
       });
       await loadBrowserSessionStatus();
       setStatus("当前浏览器已切换到所选账号会话。", "success");
+      return;
+    }
+    if (deleteButton) {
+      await sendRuntimeMessage({
+        type: "BROWSER_SESSION_CONTAINER_DELETE",
+        payload: { containerId: String(deleteButton.dataset.browserSessionDeleteId || "").trim() },
+      });
+      await loadBrowserSessionStatus();
+      setStatus("账号会话及本机登录状态已删除。", "success");
       return;
     }
     await sendRuntimeMessage({
@@ -947,6 +987,7 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
     button.disabled = false;
   }
 });
+
 createBrowserSessionContainerButton?.addEventListener("click", async () => {
   const label = String(browserSessionContainerLabelInput.value || "").trim();
   if (!label) {

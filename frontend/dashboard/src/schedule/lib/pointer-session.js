@@ -1,4 +1,4 @@
-export function startPointerSession({ target, session, onMove, onUp }) {
+export function startPointerSession({ target, session, onMove, onUp, onCancel }) {
   if (
     !target ||
     typeof target.addEventListener !== "function" ||
@@ -21,6 +21,7 @@ export function startPointerSession({ target, session, onMove, onUp }) {
     if (!active) return;
     active = false;
     target.removeEventListener("pointermove", handlePointerMove);
+    target.removeEventListener("pointercancel", handlePointerCancel);
     target.removeEventListener("pointerup", handlePointerUp);
   };
 
@@ -29,8 +30,15 @@ export function startPointerSession({ target, session, onMove, onUp }) {
     stop();
     onUp?.(event, session);
   };
+  const handlePointerCancel = (event) => {
+    if (!active) return;
+    stop();
+    onCancel?.(event, session);
+  };
+
 
   target.addEventListener("pointermove", handlePointerMove);
+  target.addEventListener("pointercancel", handlePointerCancel, { once: true });
   target.addEventListener("pointerup", handlePointerUp, { once: true });
 
   return {

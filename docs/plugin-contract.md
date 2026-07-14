@@ -12,8 +12,8 @@ aliases:
 
 # 页面采集插件契约
 
-更新日期：2026-07-11
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.30`
+更新日期：2026-07-13
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.31`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -135,16 +135,16 @@ aliases:
 - 直播大屏不再提供截图/OCR 兜底。`live_end_time` 是实际结束时间来源，当前仅随插件提交状态保存；“实际结束时间提醒中控调整排班”仍属于后续工作台能力。
 - 超过 90 秒没有新状态时，直播大屏右侧抽屉显示“数据过期”；同步失败会保留在本机状态中并显示原因。
 
-### 4.5 浏览器会话容器与连接归属（P0）
+### 4.5 浏览器会话容器与连接归属
 
 - 每个 Chrome Profile 的插件在 `chrome.storage.local` 创建稳定的 `installationId` 与默认 `shared` `containerId`，并只保存容器标签、模式和插件版本。
 - 保存“罗盘/千川 + 直播间 + 账号”连接前，插件会先向工作台登记安装实例，再认领该连接。相同容器重复认领成功；已被其他容器认领时返回冲突，本地不会覆盖原连接。
 - 旧版本地连接首次读取时会补上当前 `sessionContainerId`；首次保存或罗盘提交时才认领服务端归属，避免升级时批量写入。
 - 罗盘提交只携带 `installationId`、`containerId`、`sourceType`、`roomName` 和 `accountName`。工作台会校验它们与目标直播数据单一致；冲突时插件提示“请打开已分配浏览器”，不写入数据单。
 - 手工导入没有 `captureContext` 时继续兼容既有流程。系统不保存 Cookie、token、密码、浏览器 profile 路径或 `user-data-dir`。
-- P0 只提供默认 `shared` 容器和归属保护；独立 `user-data-dir`、容器管理 UI、释放/迁移连接和本机启动器属于 P1，不能假定已经可用。
+- 连接可解除绑定：解除后保留“数据来源 + 直播间 + 账号”这条业务连接，但清空其浏览器会话、运行 URL 和采集租约；它会继续出现在抽屉左侧，可重新绑定到正确会话。
 
-### 4.5.1 本机账号会话（P2.1，当前）
+### 4.5.1 本机账号会话（当前）
 
 浏览器会话代理的首要目标是管理本机 Chrome 登录态，而不是建立远程登录或设备权限系统。
 
@@ -153,10 +153,20 @@ aliases:
 - Windows 安装包运行后只在当前用户下注册 Chrome Native Host com.jarvis.browser_session_agent；插件按需调用，不创建开机自启任务，也不监听 127.0.0.1 HTTP 端口。
 - Native Host 只允许稳定的页面采集插件 ID 调用。
 - 每个账号会话是本机容器：shared 使用当前 Chrome，isolated 使用受控 user-data-dir。容器名称只作人工识别，例如“水泵大号”。
+- 插件账号会话列表固定分为“默认共享浏览器”和“独立账号会话”：默认共享浏览器使用当前 Chrome 登录态、固定保留且不可删除；独立账号会话使用受控 `user-data-dir`，可独立切换。
 - 插件可以新建会话、在当前 Profile 选择会话、以及用该会话打开罗盘、千川、buyin。账号会话不自动改写工作台连接归属。
+- 独立账号会话可从插件删除；删除会先移除本机配置，再清理该会话的本机登录 Profile。当前正在使用的会话不可删除；若 Chrome 仍占用该独立 Profile，先关闭对应窗口再删除。
 - 新建独立会话后，需要在新 Chrome Profile 中加载页面采集插件一次，再在插件弹窗选择该账号会话。
 - Cookie、密码、token、浏览器 Profile 路径不会传给插件 UI、工作台或其他同事电脑。
 - 本机会话隔离不能绕过平台的同账号多设备登录限制；遇到平台侧顶号，必须使用平台允许的账号权限或重新登录。
+
+#### 会话与连接约束
+
+- 一个业务连接唯一由 `sourceType + roomName + accountName` 标识，同时只能绑定一个浏览器会话。
+- 一个浏览器会话最多绑定一个抖音罗盘连接；一个会话可以绑定多个巨量千川连接。
+- 抖店会话与罗盘、千川互斥；罗盘或千川已绑定的会话不可再绑定抖店，反之亦然。
+- 抽屉“添加”可先预留一条未绑定连接，再新建独立会话并打开对应平台。首次在新窗口加载插件后，选择这个新会话并点击“绑定当前页”完成最后绑定。
+- 对已绑定连接，“打开所属会话”必须用该连接绑定的独立 Profile 打开已保存 URL；重新开播时仅在同一会话里更新 URL，不重新选择直播间或账号。
 
 ### 4.5.2 数据提交归属（当前 MVP）
 
@@ -376,6 +386,9 @@ content script 会：
 | BROWSER_SESSION_CONTAINER_CREATE | 本机新建独立账号会话并打开登录窗口 |
 | BROWSER_SESSION_CONTAINER_USE | 当前 Chrome Profile 选择一个本机账号会话 |
 | BROWSER_SESSION_CONTAINER_OPEN | 用指定账号会话打开罗盘、千川或 buyin |
+| BROWSER_SESSION_CONNECTION_OPEN | 在已绑定连接所属会话中打开已保存的平台 URL |
+| BROWSER_SESSION_CONNECTION_UNBIND | 解除当前连接与浏览器会话的绑定，保留业务连接供后续重新绑定 |
+| LIVE_DASHBOARD_SOURCE_RESERVE | 预留未绑定的“来源 + 直播间 + 账号”连接，供新建独立会话后完成绑定 |
 | `CAPTURE_IMAGE_CLEANUP_STATUS` | 查询本机截图清理状态 |
 | `CAPTURE_IMAGE_CLEANUP_SAVE` | 保存截图保留天数 |
 | `CAPTURE_IMAGE_CLEANUP_RUN` | 立即执行本机过期截图清理 |

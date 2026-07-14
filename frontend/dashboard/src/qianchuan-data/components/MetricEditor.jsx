@@ -12,6 +12,7 @@ export function MetricEditor({
   sheet,
   group = "commerce",
   editable,
+  draftOverrides = {},
   onOverridesChange,
 }) {
   const [expandedKeys, setExpandedKeys] = useState(() => {
@@ -19,12 +20,9 @@ export function MetricEditor({
     return new Set([...manualKeys]);
   });
 
-  const [draftOverrides, setDraftOverrides] = useState(
-    sheet.manualOverrides || {}
-  );
   useEffect(() => {
-    setDraftOverrides(sheet.manualOverrides || {});
-  }, [sheet.id, sheet.manualOverrides]);
+    setExpandedKeys(new Set(Object.keys(sheet.manualOverrides || {})));
+  }, [sheet.id]);
 
   const isRawContinuationKey = (key) =>
     Boolean(sheet.predecessorSheetId) &&
@@ -79,20 +77,19 @@ export function MetricEditor({
     } else {
       next[key] = num;
     }
-    setDraftOverrides(next);
     onOverridesChange(next);
   };
 
   if (!hasRecognition) {
     return (
-      <div className="p-6 text-center text-sm text-ed-muted bg-white rounded-lg border border-ed-border">
+      <div className="p-6 text-center text-sm text-ed-muted bg-ed-surface rounded-lg border border-ed-border">
         上传截图后显示核心指标
       </div>
     );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-ed-border overflow-hidden">
+    <div className="bg-ed-surface rounded-lg border border-ed-border overflow-hidden">
       {entries.map(([key, meta, metric]) => {
         const rawMetric = sheet.rawMetrics?.[key];
         const rawValue = rawMetric?.value;
@@ -164,8 +161,9 @@ export function MetricEditor({
             <button
               type="button"
               onClick={() => toggle(key)}
+              aria-expanded={expanded}
               className={`w-full flex items-center justify-between p-3 text-left transition-colors ${
-                isAdjusted ? "bg-orange-50/50" : "hover:bg-ed-surface-soft"
+                isAdjusted ? "bg-ed-warning-soft" : "hover:bg-ed-surface-soft"
               }`}
             >
               <div className="flex items-center gap-2">
@@ -173,12 +171,12 @@ export function MetricEditor({
                 <span
                   className={`text-xs px-1.5 py-0.5 rounded ${
                     isAdjusted
-                      ? "bg-orange-100 text-orange-700"
+                      ? "bg-ed-warning-soft text-ed-warning"
                       : meta.manual
-                        ? "bg-blue-100 text-blue-700"
+                        ? "bg-ed-info-soft text-ed-info"
                         : isContinuation && isCumulative
-                          ? "bg-purple-100 text-purple-700"
-                          : "bg-gray-100 text-gray-600"
+                          ? "bg-ed-primary/10 text-ed-primary"
+                          : "bg-ed-surface-soft text-ed-muted"
                   }`}
                 >
                   {sourceLabel}
@@ -221,7 +219,7 @@ export function MetricEditor({
                     <span className="text-xs text-ed-muted block mb-1">
                       {editsRawContinuationValue ? "截图累计值" : "最终保存值"}
                     </span>
-                    <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-white px-3 py-2">
+                    <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3 py-2 focus-within:border-ed-primary">
                       {meta.kind === "currency" && (
                         <i className="text-ed-muted">¥</i>
                       )}

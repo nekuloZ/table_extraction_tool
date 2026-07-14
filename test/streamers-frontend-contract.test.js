@@ -219,3 +219,36 @@ test("主播管理支持花名册和表格视图，暂不提供批量操作", ()
   assert.doesNotMatch(streamerUi, /批量录用|批量归档|批量启用|批量停用|批量操作/);
   assert.doesNotMatch(streamerUi, /type="checkbox"|启用主播|已停用/);
 });
+
+test("主播视觉统一保留双视图并完善空态和抽屉键盘路径", () => {
+  assert.match(view, /loading && !hasLoaded/);
+  assert.match(view, /还没有主播档案/);
+  assert.match(view, /暂无匹配主播/);
+  assert.match(view, /新建主播/);
+  assert.match(view, /清除筛选/);
+  assert.match(editDrawer, /role="dialog"/);
+  assert.match(editDrawer, /aria-modal="true"/);
+  assert.match(editDrawer, /event\.key === "Escape"/);
+  assert.match(editDrawer, /initialFocusRef/);
+  assert.match(editDrawer, /previousActiveElement/);
+  assert.match(editDrawer, /document\.body\.style\.overflow/);
+  assert.match(rosterList, /tabIndex=\{0\}/);
+  assert.match(rosterList, /aria-label="主播表格"/);
+  assert.match(rosterList, /title=\{streamer\.name\}/);
+  assert.doesNotMatch(
+    streamerUi,
+    /tracking-|bg-white|text-white|(?:bg|text|border)-(?:red|emerald|green|amber)-\d+/
+  );
+  assert.match(view, /const \[hasLoaded, setHasLoaded\]/);
+  assert.match(view, /!hasLoaded && feedback\?\.mode === "error"/);
+  assert.match(view, /disabled=\{loading \|\| Boolean\(editingStreamer\)\}/);
+  assert.match(view, /rosterHeadingRef/);
+  assert.match(editDrawer, /fallbackFocusRef/);
+  assert.match(editDrawer, /previousActiveElement\?\.isConnected/);
+  assert.match(controls, /aria-pressed=\{active\}/);
+  assert.match(view, /fallbackFocusRef=\{rosterHeadingRef\}/);
+
+});
+  assert.match(editDrawer, /mutationRef\.current/);
+  assert.match(editDrawer, /if \(mutationRef\.current\) return/);
+  assert.match(editDrawer, /disabled=\{saving\}/);

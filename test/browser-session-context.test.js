@@ -25,14 +25,33 @@ test("浏览器容器上下文仅保存本机实例和非敏感容器信息", ()
 });
 
 test("缺失本机身份时生成稳定的默认共享容器", () => {
-  const generated = ["install-generated", "container-generated"];
+  const generated = ["install-generated"];
   const context = sessionContext.createBrowserSessionContext({}, {
     idFactory: () => generated.shift(),
   });
 
   assert.deepEqual(context, {
     installationId: "install-generated",
-    containerId: "container-generated",
+    containerId: "shared-default-browser",
+    label: "默认浏览器",
+    mode: "shared",
+  });
+});
+
+test("历史默认共享容器会迁移为唯一默认浏览器", () => {
+  const context = sessionContext.createBrowserSessionContext(
+    {
+      installationId: "install-existing",
+      containerId: "legacy-shared-container",
+      label: "默认会话",
+      mode: "shared",
+    },
+    { idFactory: () => "unused" }
+  );
+
+  assert.deepEqual(context, {
+    installationId: "install-existing",
+    containerId: "shared-default-browser",
     label: "默认浏览器",
     mode: "shared",
   });
@@ -57,11 +76,11 @@ test("连接始终跟随当前容器，提交上下文只包含可校验业务�
     context
   );
 
-  assert.equal(source.sessionContainerId, "container-a");
+  assert.equal(source.sessionContainerId, "shared-default-browser");
   const captureContext = sessionContext.buildCaptureContext(source, context);
   assert.deepEqual(captureContext, {
     installationId: "install-a",
-    containerId: "container-a",
+    containerId: "shared-default-browser",
     sourceType: "compass",
     roomName: "水泵直播间",
     accountName: "大号",

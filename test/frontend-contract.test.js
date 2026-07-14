@@ -335,9 +335,186 @@ test("SSE 静默刷新不应显示数据单生成中", () => {
 
   for (const hookPath of hookPaths) {
     const source = fs.readFileSync(hookPath, "utf8");
+    assert.match(source, /if \(!silent\) \{[\s\S]*?setError\(null\);\s*\}/);
+    assert.match(source, /loadDay\(\{ preserveSelection: true, silent: true \}\)/);
+    assert.doesNotMatch(source, /setInitialLoading\(true\)[\s\S]{0,100}silent: true/);
+  }
+});
+
+test("直播与千川数据单统一状态、移动端路径和 Dark 语义", () => {
+  const root = path.join(__dirname, "..", "frontend", "dashboard", "src");
+  const liveView = readComponent(path.join(root, "views", "LiveDataView.jsx"));
+  const qianchuanView = readComponent(
+    path.join(root, "views", "QianchuanDataView.jsx")
+  );
+  const liveHook = readComponent(
+    path.join(root, "live-data", "hooks", "useSheets.js")
+  );
+  const qianchuanHook = readComponent(
+    path.join(root, "qianchuan-data", "hooks", "useSheets.js")
+  );
+  const liveList = readComponent(sheetListFile);
+  const qianchuanList = readComponent(
+    path.join(root, "qianchuan-data", "components", "SheetList.jsx")
+  );
+  const liveDetail = readComponent(sheetDetailFile);
+  const qianchuanDetail = readComponent(qianchuanSheetDetailFile);
+  const qianchuanMetricEditor = readComponent(
+    path.join(root, "qianchuan-data", "components", "MetricEditor.jsx")
+  );
+  const visualUi = [
+    liveView,
+    qianchuanView,
+    liveList,
+    qianchuanList,
+    liveDetail,
+    qianchuanDetail,
+    readComponent(metricEditorFile),
+    qianchuanMetricEditor,
+  ].join("\n");
+
+  for (const hook of [liveHook, qianchuanHook]) {
+    assert.match(hook, /initialLoading/);
+    assert.match(hook, /refreshing/);
+    assert.match(hook, /loadedDateRef/);
+    assert.match(hook, /requestSequenceRef/);
+  }
+  for (const view of [liveView, qianchuanView]) {
+    assert.match(view, /mobilePane/);
+    assert.match(view, /role="status"/);
+    assert.match(view, /role="alert"/);
+    assert.match(view, /initialLoading/);
+    assert.match(view, /refreshing/);
+  }
+  for (const list of [liveList, qianchuanList]) {
+    assert.match(list, /loadError/);
+    assert.match(list, /onRetry/);
+    assert.match(list, /mobileActive/);
+    assert.match(list, /aria-busy/);
+  }
+  for (const detail of [liveDetail, qianchuanDetail]) {
+    assert.match(detail, /onMobileBack/);
+    assert.match(detail, /mobileActive/);
+    assert.match(detail, /SnapshotSelector/);
+    assert.match(detail, /MetricEditor/);
+    assert.match(detail, /确认/);
+  }
+  assert.match(liveDetail, /核对直播指标|核对指标/);
+  assert.match(qianchuanDetail, /核对千川指标/);
+  assert.doesNotMatch(
+    visualUi,
+    /tracking-|bg-white|text-white|(?:bg|text|border)-(?:red|emerald|green|yellow|amber|orange|blue|gray)-\d+/
+  );
+});
+
+test("数据单失败可重试、草稿不被刷新覆盖且移动端焦点连续", () => {
+  const root = path.join(__dirname, "..", "frontend", "dashboard", "src");
+  const liveView = readComponent(path.join(root, "views", "LiveDataView.jsx"));
+  const qianchuanView = readComponent(path.join(root, "views", "QianchuanDataView.jsx"));
+  const liveDetail = readComponent(path.join(root, "live-data", "components", "SheetDetail.jsx"));
+  const qianchuanDetail = readComponent(path.join(root, "qianchuan-data", "components", "SheetDetail.jsx"));
+  const liveEditor = readComponent(path.join(root, "live-data", "components", "MetricEditor.jsx"));
+  const qianchuanEditor = readComponent(path.join(root, "qianchuan-data", "components", "MetricEditor.jsx"));
+  const liveList = readComponent(path.join(root, "live-data", "components", "SheetList.jsx"));
+  const qianchuanList = readComponent(path.join(root, "qianchuan-data", "components", "SheetList.jsx"));
+  const liveHook = readComponent(path.join(root, "live-data", "hooks", "useSheets.js"));
+  const qianchuanHook = readComponent(path.join(root, "qianchuan-data", "hooks", "useSheets.js"));
+  const evidence = readComponent(path.join(root, "qianchuan-data", "components", "QianchuanDashboardEvidence.jsx"));
+
+  for (const view of [liveView, qianchuanView]) {
     assert.match(
-      source,
-      /if \(!silent\) \{\s*setLoading\(true\);\s*setError\(null\);\s*\}/
+      view,
+      /initialLoading \|\| \(!hasLoadedCurrentDate && !error\)/
+    );
+    assert.match(view, /detailFocusRef/);
+    assert.match(view, /selectedItemRef/);
+    assert.match(view, /requestAnimationFrame/);
+  }
+
+  for (const detail of [liveDetail, qianchuanDetail]) {
+    assert.match(detail, /overridesDirtyRef/);
+    assert.match(detail, /activeSheetIdRef/);
+    assert.match(detail, /operationSequenceRef/);
+    assert.match(detail, /beginSheetOperation/);
+    assert.match(detail, /beginDraftRevision\(draftRevisionRef\)/);
+    assert.match(detail, /invalidateDraftRevision\(draftRevisionRef\)/);
+    assert.match(
+      detail,
+      /await onConfirm\(overrides\);\s*if \(!isCurrentOperation\(\)\) return;\s*if \(isCurrentDraftRevision\(\)\) \{\s*overridesDirtyRef\.current = false;/
+    );
+    assert.match(
+      detail,
+      /await onReset\(\);\s*if \(!isCurrentOperation\(\)\) return;\s*if \(isCurrentDraftRevision\(\)\) \{\s*overridesDirtyRef\.current = false;/
+    );
+    assert.match(detail, /draftOverrides=\{overrides\}/);
+    assert.match(detail, /mobileBackRef/);
+  }
+
+  for (const editor of [liveEditor, qianchuanEditor]) {
+    assert.match(editor, /draftOverrides/);
+    assert.doesNotMatch(editor, /setDraftOverrides/);
+  }
+
+  for (const list of [liveList, qianchuanList]) {
+    assert.match(list, /selectedItemRef/);
+    assert.match(list, /aria-current=\{selected/);
+  }
+
+  for (const hook of [liveHook, qianchuanHook]) {
+    assert.match(hook, /refreshWithFeedback/);
+    assert.match(hook, /refreshMutationIfCurrent/);
+    assert.match(hook, /await refreshMutationIfCurrent\(selectedDate, selectedSheet\.id\)/);
+    assert.match(hook, /activeSheetContextRef\.current\.date !== requestDate/);
+    assert.match(hook, /setInitialLoading\(true\);\s*setRefreshing\(false\)/);
+  }
+
+  assert.doesNotMatch(
+    evidence,
+    /#[0-9a-f]{3,8}/i,
+  );
+});
+test("数据单移动端保留可用高度并隔离截图与字典异步状态", () => {
+  const root = path.join(__dirname, "..", "frontend", "dashboard", "src");
+  const liveView = readComponent(path.join(root, "views", "LiveDataView.jsx"));
+  const qianchuanView = readComponent(path.join(root, "views", "QianchuanDataView.jsx"));
+  const liveHook = readComponent(path.join(root, "live-data", "hooks", "useSheets.js"));
+  const qianchuanHook = readComponent(path.join(root, "qianchuan-data", "hooks", "useSheets.js"));
+  const localLibrary = readComponent(path.join(root, "live-data", "components", "LocalScreenshotLibrary.jsx"));
+  const snapshotSelector = readComponent(path.join(root, "live-data", "components", "SnapshotSelector.jsx"));
+
+  for (const view of [liveView, qianchuanView]) {
+    assert.match(view, /min-h-\[calc\(100dvh-7rem\)\]/);
+    assert.match(view, /min-h-\[40rem\]/);
+    assert.match(view, /dictionaryError/);
+    assert.match(view, /refreshDictionaries/);
+  }
+
+  assert.match(qianchuanView, /remotePending/);
+  assert.match(qianchuanView, /applyPending/);
+
+  for (const hook of [liveHook, qianchuanHook]) {
+    assert.match(hook, /dictionaryError/);
+    assert.match(hook, /refreshDictionaries: loadDictionaries/);
+    assert.doesNotMatch(
+      hook,
+      /catch \(err\) \{[\s\S]{0,180}set(?:Rooms|Streamers)\(\[\]\)/
     );
   }
+
+  assert.match(localLibrary, /localFilesRef/);
+  assert.match(localLibrary, /useEffect\(\(\) => \{[\s\S]*matchLocalScreenshots/);
+  assert.match(snapshotSelector, /requestSequenceRef/);
+  assert.match(localLibrary, /currentStillMatches/);
+  assert.match(localLibrary, /currentStillMatches \? currentKey/);
+  assert.match(
+    snapshotSelector,
+    /requestSequence !== requestSequenceRef\.current/
+  );
+  assert.match(snapshotSelector, /mutationSequenceRef/);
+  assert.match(snapshotSelector, /activeContextRef/);
+  assert.match(snapshotSelector, /isActiveContext\(requestedApiBase, requestedSheetId\)/);
+  assert.match(
+    snapshotSelector,
+    /if \(!isCurrentOperation\(\)\) return;[\s\S]*await loadSnapshots\(\)/
+  );
 });

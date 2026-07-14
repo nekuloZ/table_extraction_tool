@@ -1,0 +1,31 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const extensionRoot = path.join(
+  __dirname,
+  "..",
+  "extensions",
+  "qianchuan-material-capture"
+);
+
+const readExtensionFile = (name) =>
+  fs.readFileSync(path.join(extensionRoot, name), "utf8");
+
+test("数据连接抽屉支持预留、解绑、打开所属会话和新建独立会话", () => {
+  const background = readExtensionFile("background.js");
+  const contentScript = readExtensionFile("content-script.js");
+
+  assert.match(background, /LIVE_DASHBOARD_SOURCE_RESERVE/);
+  assert.match(background, /BROWSER_SESSION_CONNECTION_UNBIND/);
+  assert.match(background, /BROWSER_SESSION_CONNECTION_OPEN/);
+  assert.match(background, /BROWSER_SESSION_CONTAINER_CREATE/);
+  assert.match(background, /openContainer/);
+  assert.match(contentScript, /liveDashboardSourceCreateSession/);
+  assert.match(contentScript, /liveDashboardSourceUnbind/);
+  assert.match(contentScript, /liveDashboardDrawerOpenSession/);
+  assert.match(contentScript, /\.drawer-header>div:first-child\{min-width:0;flex:1 1 auto\}/);
+  assert.match(contentScript, /\.actions\{display:flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap\}/);
+  assert.match(contentScript, /\.compact-button\{min-width:52px;padding:0 9px\}/);
+});

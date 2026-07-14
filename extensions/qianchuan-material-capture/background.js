@@ -73,7 +73,7 @@ const CAPTURE_PAGE_PROFILES = {
     tabUrlPatterns: ["https://qianchuan.jinritemai.com/board-next*"],
     isValidUrl: isQianchuanDashboardUrl,
     sameTargetUrl: sameQianchuanDashboardUrl,
-    defaultTabs: ["dashboard_screenshot"],
+    defaultTabs: ["qianchuan_dashboard_structured"],
     defaultUrl: "https://qianchuan.jinritemai.com/board-next",
   },
   compass_live_dashboard: {
@@ -387,26 +387,27 @@ async function getBrowserSessionLauncherStatus() {
   }
 }
 
+const BROWSER_SESSION_START_URLS = {
+  compass: "https://compass.jinritemai.com/",
+  qianchuan: "https://qianchuan.jinritemai.com/",
+  buyin: "https://buyin.jinritemai.com/dashboard/servicehall",
+  shop: "https://fxg.jinritemai.com/",
+};
+
 async function createIsolatedBrowserSessionContainer(input = {}) {
   const label = String(input.label || "").trim();
+  const site = String(input.site || "compass").trim();
+  const targetUrl = BROWSER_SESSION_START_URLS[site];
   if (!label) throw new Error("请填写账号会话名称");
+  if (!targetUrl) throw new Error("不支持的会话平台类型");
   const client = getBrowserSessionLauncherClient();
   const container = await client.createContainer({
     id: `container-${createBrowserSessionId()}`,
     label,
   });
-  await client.openContainer({
-    containerId: container.id,
-    url: "https://compass.jinritemai.com/",
-  });
-  return { container, opened: true };
+  await client.openContainer({ containerId: container.id, url: targetUrl });
+  return { container, targetUrl, opened: true };
 }
-
-const BROWSER_SESSION_START_URLS = {
-  compass: "https://compass.jinritemai.com/",
-  qianchuan: "https://qianchuan.jinritemai.com/",
-  buyin: "https://buyin.jinritemai.com/dashboard/servicehall",
-};
 
 async function openBrowserSessionContainer(input = {}) {
   const containerId = String(input.containerId || "").trim();
@@ -432,6 +433,21 @@ async function useBrowserSessionContainer(input = {}) {
   const container = containers.find((item) => item.id === containerId);
   if (!container) throw new Error("账号会话不存在或已删除");
   return saveBrowserSessionContainerContext(container);
+}
+
+async function deleteBrowserSessionContainer(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  if (!containerId) throw new Error("请选择要删除的账号会话");
+  const context = await getBrowserSessionContext();
+  if (context.containerId === containerId) {
+    throw new Error("当前账号会话正在使用，请先切换到默认浏览器后再删除");
+  }
+  const client = getBrowserSessionLauncherClient();
+  const containers = await client.listContainers();
+  const container = containers.find((item) => item.id === containerId);
+  if (!container) throw new Error("账号会话不存在或已删除");
+  if (container.mode !== "isolated") throw new Error("默认共享会话不能删除");
+  return client.deleteContainer({ containerId });
 }
 
 async function pairBrowserSessionContainer(input = {}) {
@@ -473,6 +489,9 @@ async function openLiveDashboardConnection(input = {}) {
   const sources = await getLiveDashboardConnectionSources();
   const source = sources.find((item) => item.id === sourceId) || null;
   if (!source) throw new Error("数据连接不存在或已更新");
+  if (source.bindingStatus === "unbound" || !source.sessionContainerId) {
+    throw new Error("该连接尚未绑定浏览器会话，请在对应账号会话中连接当前页");
+  }
   if (!source.pageUrl) {
     throw new Error("该连接尚未保存直播大屏网址，请先在对应页面连接当前页");
   }
@@ -481,14 +500,16 @@ async function openLiveDashboardConnection(input = {}) {
     throw new Error("该连接缺少浏览器容器信息");
   }
   const client = getBrowserSessionLauncherClient();
+  let containerId = container.id;
   if (container.mode === "shared") {
-    await client.registerSharedContainer({
+    const sharedContainer = await client.registerSharedContainer({
       id: container.id,
       label: container.label || "默认浏览器",
     });
+    containerId = sharedContainer.id;
   }
   return client.openContainer({
-    containerId: container.id,
+    containerId,
     url: source.pageUrl,
   });
 }
@@ -1898,6 +1919,7 @@ function normalizeLiveDashboardDataSource(input = {}) {
     id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName })),
     sourceType,
     tags: normalizeLiveDashboardSourceTags(input.tags),
+    bindingStatus: input.bindingStatus === "unbound" || !(input.sessionContainerId || input.containerId || container.id) ? "unbound" : "bound",
     roomName,
     accountName,
     sessionContainerId: String(input.sessionContainerId || input.containerId || "").trim(),
@@ -1942,6 +1964,7 @@ function liveDashboardSourceFromConnection(connection = {}) {
     roomName: connection.roomName,
     accountName: connection.accountName,
     containerId: connection.containerId,
+    bindingStatus: connection.bindingStatus,
     container: connection.container,
     pageUrl: connection.pageUrl,
     pageUpdatedAt: connection.pageUpdatedAt,
@@ -2007,6 +2030,46 @@ async function getLiveDashboardConnectionSources() {
 
 async function getLiveDashboardDataSources() {
   return getLiveDashboardConnectionSources();
+}
+
+async function reserveLiveDashboardConnection(input = {}) {
+  const source = normalizeLiveDashboardDataSource(input);
+  if (!source.roomName || !source.accountName) {
+    throw new Error("请选择系统直播间和账号后再创建独立会话");
+  }
+  const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/reserve", {
+    method: "POST",
+    body: {
+      sourceType: source.sourceType,
+      roomName: source.roomName,
+      accountName: source.accountName,
+    },
+  });
+  return {
+    source: liveDashboardSourceFromConnection(connection),
+    sources: await getLiveDashboardConnectionSources(),
+  };
+}
+
+async function unbindLiveDashboardConnection(input = {}) {
+  const sourceId = String(input.sourceId || "").trim();
+  const sources = await getLiveDashboardConnectionSources();
+  const source = sources.find((item) => item.id === sourceId) || null;
+  if (!source) throw new Error("数据连接不存在或已更新");
+  if (source.bindingStatus === "unbound") return { source, sources };
+  const context = await registerBrowserSessionInstallation();
+  if (source.sessionContainerId !== context.containerId) {
+    throw new Error("请先打开该连接所属的浏览器会话，再解除绑定");
+  }
+  const captureContext = BrowserSessionContext.buildCaptureContext(source, context);
+  const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/unbind", {
+    method: "POST",
+    body: captureContext,
+  });
+  return {
+    source: liveDashboardSourceFromConnection(connection),
+    sources: await getLiveDashboardConnectionSources(),
+  };
 }
 
 async function syncLiveDashboardConnectionPage(source = {}, pageUrl) {
@@ -2136,16 +2199,33 @@ function liveDashboardBridgeUploadPayload(snapshot, contextKey, sender) {
       source: "dom",
       contextKey,
       liveRoomId: snapshot.context?.liveRoomId || "",
-      liveStartTime: snapshot.session?.liveStartTime || "",
+      liveStartTime: snapshot.session?.liveStartTime || snapshot.contentFingerprint || "",
       snapshot,
     },
   };
 }
 
+function liveDashboardProfileIdForSnapshot(snapshot = {}) {
+  if (snapshot.source === "qianchuan_dashboard") return "qianchuan_dashboard";
+  if (snapshot.source === "compass_live_dashboard") return "compass_live_dashboard";
+  return "";
+}
+
+function liveDashboardSourceTypeForProfile(profileId) {
+  return profileId === "qianchuan_dashboard" ? "qianchuan" : "compass";
+}
+
+function liveDashboardExecutorMatchesPage(executor = {}, pageUrl = "") {
+  const profile = captureProfile(executor.profileId);
+  return profile?.sameTargetUrl?.(
+    executor.runtimeTarget?.pageUrl || executor.pageUrl || "",
+    pageUrl
+  );
+}
+
 async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
-  if (input.source !== "compass_live_dashboard") {
-    throw new Error("直播大屏桥接数据源不正确");
-  }
+  const profileId = liveDashboardProfileIdForSnapshot(input);
+  if (!profileId) throw new Error("直播大屏桥接数据源不正确");
   if (!input.context?.liveRoomId) {
     throw new Error("直播大屏桥接缺少 live_room_id，未保存本次数据");
   }
@@ -2153,19 +2233,16 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
   const tabId = Number(sender.tab?.id);
   const pageUrl = String(input.page?.url || sender.tab?.url || "").split("#")[0];
   const boundExecutor = executors
-    .filter((executor) => executor.profileId === "compass_live_dashboard")
+    .filter((executor) => executor.profileId === profileId)
     .find((executor) => Number(executor.runtimeTarget?.tabId) === tabId)
     || executors
-      .filter((executor) => executor.profileId === "compass_live_dashboard")
-      .find((executor) => sameCompassLiveDashboardUrl(executor.runtimeTarget?.pageUrl || executor.pageUrl || "", pageUrl));
+      .filter((executor) => executor.profileId === profileId)
+      .find((executor) => liveDashboardExecutorMatchesPage(executor, pageUrl));
   const scopedInput = boundExecutor?.accountName && !input.accountName
     ? {
         ...input,
         accountName: boundExecutor.accountName,
-        session: {
-          ...(input.session || {}),
-          accountName: boundExecutor.accountName,
-        },
+        session: { ...(input.session || {}), accountName: boundExecutor.accountName },
       }
     : input;
   const contextKey = liveDashboardBridgeContextKey(scopedInput, sender);
@@ -2177,7 +2254,7 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
     contextKey,
     snapshot: scopedInput,
     lastSeenAt: now,
-    lastChangedAt: changed ? now : previous.lastChangedAt || now,
+    lastChangedAt: changed ? now : previous?.lastChangedAt || now,
     lastUploadedAt: previous?.lastUploadedAt || null,
     pendingUpload: Boolean(previous?.pendingUpload || changed),
     lastUploadStatus: previous?.lastUploadStatus || "not_attempted",
@@ -2203,16 +2280,12 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
   await saveLiveDashboardBridgeState(contextKey, next);
   const wasEnded = LiveDashboardSubmission.hasSessionEnded(previous?.snapshot?.session || {});
   const isEnded = LiveDashboardSubmission.hasSessionEnded(scopedInput.session || {});
-  if (boundExecutor && isEnded && !wasEnded) {
-    enqueueCaptureExecutorJob(
-      "live-dashboard-ended",
-      () => runScheduledLiveDashboardSubmissions(),
-      {
-        triggerType: "live_ended",
-        executorInstanceId: boundExecutor.id || "",
-        label: "直播大屏提前下播提交",
-      }
-    ).catch(() => {});
+  if (profileId === "compass_live_dashboard" && boundExecutor && isEnded && !wasEnded) {
+    enqueueCaptureExecutorJob("live-dashboard-ended", () => runScheduledLiveDashboardSubmissions(), {
+      triggerType: "live_ended",
+      executorInstanceId: boundExecutor.id || "",
+      label: "直播大屏提前下播提交",
+    }).catch(() => {});
   }
   return next;
 }
@@ -2277,14 +2350,19 @@ function liveDashboardSubmissionScope(executor = {}) {
 
 async function liveDashboardSourceForExecutor(executor = {}) {
   const scope = liveDashboardSubmissionScope(executor);
+  const sourceType = liveDashboardSourceTypeForProfile(executor.profileId);
   const source = (await getLiveDashboardDataSources()).find(
     (item) =>
-      item.sourceType === "compass" &&
+      item.sourceType === sourceType &&
       item.roomName === scope.roomName &&
       item.accountName === scope.accountName
   );
   if (!source) {
-    throw new Error("当前直播大屏还没有可提交的罗盘连接");
+    throw new Error(
+      sourceType === "qianchuan"
+        ? "当前巨量千川还没有可提交的数据连接"
+        : "当前直播大屏还没有可提交的罗盘连接"
+    );
   }
   return source;
 }
@@ -2301,7 +2379,8 @@ function dashboardSubmissionKey(schedule = {}, state = {}) {
   return LiveDashboardSubmission.submissionKey({
     scheduleEntryId: schedule.id,
     liveRoomId: snapshot.context?.liveRoomId || "",
-    liveStartTime: snapshot.session?.liveStartTime || "",
+    // 千川大屏没有稳定的开播时间字段时，用完整快照指纹保持本场幂等。
+    liveStartTime: snapshot.session?.liveStartTime || snapshot.contentFingerprint || "",
   });
 }
 
@@ -2321,14 +2400,33 @@ async function findLiveDataSheetForSchedule(schedule = {}) {
   return sheet;
 }
 
+async function findQianchuanDataSheetForSchedule(schedule = {}) {
+  const businessDate = String(schedule.scheduleDate || schedule.schedule_date || "").slice(0, 10);
+  if (!businessDate) throw new Error("排班缺少业务日期，无法定位千川数据单");
+  const day = await requestJson("/api/qianchuan-data-sheets?date=" + encodeURIComponent(businessDate));
+  const sheets = Array.isArray(day?.sheets) ? day.sheets : [];
+  const sheet = sheets.find(
+    (item) => Number(item.scheduleEntryId || item.schedule_entry_id) === Number(schedule.id)
+  );
+  if (!sheet?.id) throw new Error("当前排班尚未生成千川数据单");
+  return sheet;
+}
+
 async function submitLiveDashboardSchedule({ executor, schedule, state, triggerType, now = new Date() }) {
   if (!LiveDashboardSubmission.isSnapshotFresh(state, now)) {
     throw new Error("直播大屏最近数据已过期，未提交到数据单");
   }
   const snapshot = state.snapshot || {};
-  const metrics = LiveDashboardSubmission.mapLiveDashboardMetrics(snapshot.metrics || {});
+  const profileId = executor.profileId;
+  const isQianchuan = profileId === "qianchuan_dashboard";
+  const metrics = isQianchuan
+    ? snapshot.metrics || {}
+    : LiveDashboardSubmission.mapLiveDashboardMetrics(snapshot.metrics || {});
   if (!Object.keys(metrics).length) {
     throw new Error("当前直播大屏没有可提交的核心指标");
+  }
+  if (isQianchuan && snapshot.completeness?.readyForStructuredImport !== true) {
+    throw new Error("请先在巨量千川点击业务全屏，读取完整 36 个字段后再提交");
   }
   const key = dashboardSubmissionKey(schedule, state);
   const submissions = await getLiveDashboardSubmissions();
@@ -2353,18 +2451,47 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
   try {
     const source = await liveDashboardSourceForExecutor(executor);
     const { captureContext } = await claimLiveDashboardConnection(source);
-    const sheet = await findLiveDataSheetForSchedule(schedule);
-    const savedSheet = await requestJson("/api/live-data-sheets/" + encodeURIComponent(sheet.id) + "/import", {
-      method: "POST",
-      body: LiveDashboardSubmission.buildStructuredImportPayload({
-        metrics,
-        captureContext,
-      }),
-    });
+    let savedSheet;
+    let sheetId;
+    if (isQianchuan) {
+      const sheet = await findQianchuanDataSheetForSchedule(schedule);
+      sheetId = Number(sheet.id);
+      savedSheet = await requestJson(
+        "/api/qianchuan-data-sheets/schedule/" + encodeURIComponent(schedule.id) + "/structured-import",
+        {
+          method: "POST",
+          body: {
+            fingerprint: snapshot.contentFingerprint || "",
+            metrics,
+            capture: {
+              source: "qianchuan_dashboard",
+              capturedAt: snapshot.capturedAt || submittedAt,
+              page: snapshot.page || {},
+              pageUrl: snapshot.page?.url || "",
+              context: snapshot.context || {},
+              scope: liveDashboardSubmissionScope(executor),
+              captureContext,
+              trend: snapshot.network?.totalTrend || { availability: "not_captured" },
+              actionLog: snapshot.network?.actionLog || { availability: "not_captured" },
+            },
+          },
+        }
+      );
+    } else {
+      const sheet = await findLiveDataSheetForSchedule(schedule);
+      sheetId = Number(sheet.id);
+      savedSheet = await requestJson("/api/live-data-sheets/" + encodeURIComponent(sheet.id) + "/import", {
+        method: "POST",
+        body: LiveDashboardSubmission.buildStructuredImportPayload({ metrics, captureContext }),
+      });
+    }
+    const savedStatus = isQianchuan
+      ? String(savedSheet?.sheet?.status || "needs_review")
+      : String(savedSheet?.status || "needs_review");
     return await saveLiveDashboardSubmission(key, {
       key,
       status: "submitted",
-      sheetId: Number(sheet.id),
+      sheetId,
       scheduleEntryId: Number(schedule.id),
       triggerType,
       scheduledEndAt: scheduledEndAt?.toISOString() || "",
@@ -2372,7 +2499,7 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       snapshotCapturedAt: String(snapshot.capturedAt || ""),
       submittedAt,
       updatedAt: new Date().toISOString(),
-      sheetStatus: String(savedSheet?.status || "needs_review"),
+      sheetStatus: savedStatus,
     });
   } catch (error) {
     const errorMessage = liveDashboardSubmissionErrorMessage(error);
@@ -2403,7 +2530,7 @@ async function currentLiveDashboardSchedule(executor, { allowEnded = false, now 
 async function getLiveDashboardSubmissionStatus(input = {}) {
   const executors = await getCaptureLabExecutors();
   const executor = executors.find((item) => item.id === input.executorInstanceId) || null;
-  if (!executor || executor.profileId !== "compass_live_dashboard") {
+  if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
     return { status: "unbound" };
   }
   const schedule = await currentLiveDashboardSchedule(executor, { allowEnded: true });
@@ -2429,8 +2556,8 @@ async function getLiveDashboardSubmissionStatus(input = {}) {
 async function submitCurrentLiveDashboard(input = {}) {
   const executors = await getCaptureLabExecutors();
   const executor = executors.find((item) => item.id === input.executorInstanceId);
-  if (!executor || executor.profileId !== "compass_live_dashboard") {
-    throw new Error("当前页面没有已绑定的直播大屏账号");
+  if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
+    throw new Error("当前页面没有已绑定的数据大屏账号");
   }
   const schedule = await currentLiveDashboardSchedule(executor, { allowEnded: true });
   if (!schedule) throw new Error("当前账号没有可提交的系统排班");
@@ -2453,7 +2580,7 @@ async function runScheduledLiveDashboardSubmissions() {
     getLiveDashboardBridgeStates(),
   ]);
   const results = [];
-  for (const executor of executors.filter((item) => item.profileId === "compass_live_dashboard")) {
+  for (const executor of executors.filter((item) => AUTO_FOLLOW_PROFILE_IDS.has(item.profileId))) {
     const scope = liveDashboardSubmissionScope(executor);
     const due = LiveDashboardSubmission.dueSchedules(schedules, scope, now);
     const state = liveDashboardStateForExecutor(states, executor);
@@ -2462,7 +2589,12 @@ async function runScheduledLiveDashboardSubmissions() {
     );
     // 当前排班仅由系统当前时间判断；开播时间只用于本场数据的防重键。
     const current = LiveDashboardSubmission.currentSchedule(schedules, scope, now);
-    if (current && LiveDashboardSubmission.hasSessionEnded(state?.snapshot?.session || {})) {
+    // 罗盘已有可验证的结束状态；千川结束判断尚未稳定，先只按排班结束提交。
+    if (
+      executor.profileId === "compass_live_dashboard" &&
+      current &&
+      LiveDashboardSubmission.hasSessionEnded(state?.snapshot?.session || {})
+    ) {
       submissions.set(Number(current.id), { schedule: current, triggerType: "live_ended" });
     }
     for (const { schedule, triggerType } of submissions.values()) {
@@ -3030,8 +3162,8 @@ async function runCaptureLabExecutorOnce(input = {}) {
   if (!config) {
     throw new Error("没有找到这个执行器实例。");
   }
-  if (config.profileId === "compass_live_dashboard") {
-    return { ok: false, error: "直播大屏不再走截图采集，请在页面抽屉提交本场结构化数据。" };
+  if (AUTO_FOLLOW_PROFILE_IDS.has(config.profileId)) {
+    return { ok: false, error: "数据大屏不再走截图采集，请在页面抽屉提交本场结构化数据。" };
   }
   setActiveCaptureExecutorStep(config, 0, 1, "manual");
   const profile = captureProfile(config.profileId);
@@ -3104,7 +3236,7 @@ async function runScheduledCaptureLab() {
   const nowMs = Date.now();
   const executors = await getCaptureLabExecutors();
   const dueExecutors = executors.filter((executor) => {
-    if (executor.profileId === "compass_live_dashboard") return false;
+    if (AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) return false;
     if (!executor.enabled) return false;
     const nextRunMs = new Date(executor.nextRunAt).getTime();
     return !Number.isFinite(nextRunMs) || nextRunMs <= nowMs + 5000;
@@ -4090,6 +4222,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === "BROWSER_SESSION_CONTAINER_DELETE") {
+      sendResponse({
+        ok: true,
+        data: await deleteBrowserSessionContainer(message.payload || {}),
+      });
+      return;
+    }
+
     if (message.type === "BROWSER_SESSION_PAIRING_PAGE_DETECTED") {
       sendResponse({
         ok: true,
@@ -4115,6 +4255,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         ok: true,
         data: await migrateLiveDashboardConnection(message.payload || {}),
+      });
+      return;
+    }
+    if (message.type === "BROWSER_SESSION_CONNECTION_UNBIND") {
+      sendResponse({
+        ok: true,
+        data: await unbindLiveDashboardConnection(message.payload || {}),
       });
       return;
     }
@@ -4169,6 +4316,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === "LIVE_DASHBOARD_SOURCE_RESERVE") {
+      sendResponse({
+        ok: true,
+        data: await reserveLiveDashboardConnection(message.payload || {}),
+      });
+      return;
+    }
     if (message.type === "LIVE_DASHBOARD_SOURCE_SAVE") {
       sendResponse({
         ok: true,
@@ -4431,7 +4585,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
-    sendResponse({ ok: false, error: "未知消息类型" });
+    sendResponse({ ok: false, error: `未知消息类型: ${String(message.type || "未提供")}` });
   })().catch((error) => {
     sendResponse({ ok: false, error: error.message || "插件后台处理失败" });
   });

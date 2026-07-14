@@ -19,7 +19,13 @@ function parseAutoUploadPayload(body = {}) {
   }
 }
 
-function createQianchuanDataSheetsRouter({ service, autoUploadService, config, collaboration = null }) {
+function createQianchuanDataSheetsRouter({
+  service,
+  autoUploadService,
+  structuredImportService = null,
+  config,
+  collaboration = null,
+}) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -57,6 +63,39 @@ function createQianchuanDataSheetsRouter({ service, autoUploadService, config, c
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/schedule/:scheduleEntryId/structured-import", async (req, res, next) => {
+    try {
+      if (!structuredImportService) {
+        const error = new Error("Structured Qianchuan dashboard import is unavailable");
+        error.status = 503;
+        error.expose = true;
+        throw error;
+      }
+      const data = await structuredImportService.importSchedule(
+        req.params.scheduleEntryId,
+        req.body || {}
+      );
+      await notify(req, data.sheet, "structured_import", ["rawMetrics"]);
+      res.status(data.idempotent ? 200 : 201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:id/dashboard-captures", async (req, res, next) => {
+    try {
+      if (!structuredImportService?.listSheetEvidence) {
+        const error = new Error("Structured Qianchuan dashboard evidence is unavailable");
+        error.status = 503;
+        error.expose = true;
+        throw error;
+      }
+      res.json({ data: await structuredImportService.listSheetEvidence(req.params.id) });
     } catch (error) {
       next(error);
     }

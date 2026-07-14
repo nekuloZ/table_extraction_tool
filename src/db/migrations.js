@@ -552,6 +552,32 @@ const QIANCHUAN_DATA_MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS calculation_warnings JSONB
       NOT NULL DEFAULT '[]'::jsonb
   `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_dashboard_captures (
+      id BIGSERIAL PRIMARY KEY,
+      qianchuan_data_sheet_id BIGINT NOT NULL
+        REFERENCES qianchuan_data_sheets(id) ON DELETE CASCADE,
+      fingerprint TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'qianchuan_dashboard',
+      captured_at TIMESTAMPTZ NOT NULL,
+      page_url TEXT,
+      capture_context JSONB NOT NULL DEFAULT '{}'::jsonb,
+      metrics JSONB NOT NULL,
+      trend JSONB NOT NULL DEFAULT '{}'::jsonb,
+      action_log JSONB NOT NULL DEFAULT '{}'::jsonb,
+      status TEXT NOT NULL DEFAULT 'processing'
+        CHECK (status IN ('processing', 'imported', 'failed')),
+      error_message TEXT,
+      imported_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (qianchuan_data_sheet_id, fingerprint)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_dashboard_captures_sheet_idx
+    ON qianchuan_dashboard_captures (qianchuan_data_sheet_id, created_at DESC)
+  `,
 ];
 
 const COLLABORATION_MIGRATIONS = [

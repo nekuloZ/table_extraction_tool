@@ -10,6 +10,7 @@ import {
 } from "./api";
 import { addDays, dateRange } from "./utils";
 import { activeMetrics, metricValue } from "./metrics";
+import { loadSessionEvidenceData } from "./sessionDetailState";
 
 function getYesterday(date) {
   return addDays(date, -1);
@@ -119,22 +120,10 @@ export function loadQianchuanComparisonData(params) {
 }
 
 export async function loadSessionDetailData(sheetId) {
-  const liveSheet = await fetchLiveDataSheet(sheetId);
-  let qianchuanSheet = null;
-
-  if (liveSheet?.businessDate) {
-    const qianchuanSheets = await fetchQianchuanSheetsByDate(liveSheet.businessDate);
-    qianchuanSheet =
-      qianchuanSheets.find(
-        (sheet) => Number(sheet.liveDataSheetId) === Number(liveSheet.id)
-      ) || null;
-  }
-
-  return {
-    liveSheet,
-    qianchuanSheet,
-    materialSheets: [],
-  };
+  return loadSessionEvidenceData(sheetId, {
+    fetchLiveSheet: fetchLiveDataSheet,
+    fetchQianchuanSheets: fetchQianchuanSheetsByDate,
+  });
 }
 
 export async function loadHostDetailData(hostName, params) {

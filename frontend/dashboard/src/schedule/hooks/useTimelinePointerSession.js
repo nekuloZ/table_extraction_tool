@@ -27,6 +27,15 @@ export function useTimelinePointerSession() {
             interactionRef.current = null;
           }
         },
+        onCancel: (event, activeSession) => {
+          try {
+            handlers.onCancel?.(event, activeSession);
+          } finally {
+            sessionControlRef.current = null;
+            interactionRef.current = null;
+          }
+        },
+
       });
     },
     [clearPointerSession]

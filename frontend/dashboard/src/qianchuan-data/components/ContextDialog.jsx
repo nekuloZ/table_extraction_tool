@@ -105,7 +105,7 @@ export function ContextDialog({
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <Dialog.Panel className="w-full max-w-xl rounded-xl bg-white p-6 shadow-xl">
+            <Dialog.Panel className="w-full max-w-xl rounded-xl bg-ed-surface p-6 shadow-xl">
               <Dialog.Title className="text-lg font-bold text-ed-ink">
                 调整千川数据单信息
               </Dialog.Title>
@@ -123,7 +123,7 @@ export function ContextDialog({
                       value={roomName}
                       onChange={(e) => handleRoomChange(e.target.value)}
                       required
-                      className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
                       {rooms.map((room) => (
                         <option key={room.slotIndex} value={room.name}>
@@ -140,7 +140,7 @@ export function ContextDialog({
                       value={hostName}
                       onChange={(e) => setHostName(e.target.value)}
                       required
-                      className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
                       {hostOptions.map((streamer) => (
                         <option key={streamer.id} value={streamer.name}>
@@ -157,7 +157,7 @@ export function ContextDialog({
                       value={accountName}
                       onChange={(e) => setAccountName(e.target.value)}
                       required
-                      className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
                       <option value="大号">大号</option>
                       <option value="小号">小号</option>
@@ -171,7 +171,7 @@ export function ContextDialog({
                       type="text"
                       value={operatorName}
                       onChange={(e) => setOperatorName(e.target.value)}
-                      className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     />
                   </label>
                   <label className="block text-sm">
@@ -184,7 +184,7 @@ export function ContextDialog({
                       value={start}
                       onChange={(e) => setStart(e.target.value)}
                       required
-                      className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     />
                   </label>
                   <label className="block text-sm">
@@ -197,7 +197,7 @@ export function ContextDialog({
                       value={end}
                       onChange={(e) => setEnd(e.target.value)}
                       required
-                      className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     />
                   </label>
                 </div>
@@ -209,7 +209,7 @@ export function ContextDialog({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     rows={3}
-                    className="w-full rounded-md border border-ed-border bg-white px-3 py-2 text-sm outline-none focus:border-ed-primary"
+                    className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                   />
                 </label>
                 <div className="flex justify-end gap-2 pt-2">
@@ -217,14 +217,14 @@ export function ContextDialog({
                     type="button"
                     onClick={onClose}
                     disabled={saving}
-                    className="px-4 py-2 rounded-md border border-ed-border bg-white text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
+                    className="px-4 py-2 rounded-md border border-ed-border bg-ed-surface text-sm text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
                   >
                     取消
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-4 py-2 rounded-md bg-ed-primary text-white text-sm font-medium hover:bg-ed-primary/90 disabled:opacity-50"
+                    className="px-4 py-2 rounded-md bg-ed-primary text-ed-surface text-sm font-medium hover:bg-ed-primary/90 disabled:opacity-50"
                   >
                     {saving ? "正在保存…" : "保存调整"}
                   </button>

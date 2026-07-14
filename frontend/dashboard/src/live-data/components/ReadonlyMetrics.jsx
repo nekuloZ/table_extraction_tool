@@ -4,13 +4,13 @@ export function ReadonlyMetrics({ sheet, group, emptyText }) {
   const entries = metricEntries(sheet, group);
   if (!entries.length) {
     return (
-      <div className="p-6 text-center text-sm text-ed-muted bg-white rounded-lg border border-ed-border">
+      <div className="p-6 text-center text-sm text-ed-muted bg-ed-surface rounded-lg border border-ed-border">
         {emptyText}
       </div>
     );
   }
   return (
-    <div className="bg-white rounded-lg border border-ed-border overflow-hidden">
+    <div className="bg-ed-surface rounded-lg border border-ed-border overflow-hidden">
       {entries.map(([key, meta, metric]) => (
         <div
           key={key}
