@@ -1061,7 +1061,7 @@ const BROWSER_SESSION_MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS page_updated_at TIMESTAMPTZ
   `,
   `
-    DO $
+    DO $migration$
     BEGIN
       IF EXISTS (
         SELECT 1
@@ -1076,10 +1076,10 @@ const BROWSER_SESSION_MIGRATIONS = [
           ADD CONSTRAINT browser_session_connections_source_type_check
           CHECK (source_type IN ('compass', 'qianchuan', 'shop', 'buyin'));
       END IF;
-    END $
+    END $migration$
   `,
   `
-    DO $
+    DO $migration$
     BEGIN
       IF EXISTS (
         SELECT 1
@@ -1091,7 +1091,7 @@ const BROWSER_SESSION_MIGRATIONS = [
         ALTER TABLE browser_session_connections
           ALTER COLUMN container_id DROP NOT NULL;
       END IF;
-    END $
+    END $migration$
   `,
   `
     CREATE INDEX IF NOT EXISTS browser_session_connections_container_idx
