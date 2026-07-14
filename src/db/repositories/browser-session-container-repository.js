@@ -194,12 +194,58 @@ function createBrowserSessionContainerRepository(pool) {
         `
           SELECT connection.*, container.label AS container_label, container.mode AS container_mode
           FROM browser_session_connections AS connection
-          JOIN browser_session_containers AS container
+          LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
           ORDER BY connection.updated_at DESC, connection.source_type, connection.room_name, connection.account_name
         `
       );
       return result.rows;
+    },
+
+    async listConnectionsByContainer(containerId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_connections
+          WHERE container_id = $1
+          ORDER BY updated_at DESC, source_type, room_name, account_name
+        `,
+        [containerId]
+      );
+      return result.rows;
+    },
+
+    async reserveConnection({ sourceType, roomName, accountName }) {
+      return withTransaction(pool, async (client) => {
+        const existingResult = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connections
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+            FOR UPDATE
+          `,
+          [sourceType, roomName, accountName]
+        );
+        const existing = existingResult.rows[0] || null;
+        if (existing?.container_id) {
+          return { status: "conflict", connection: existing };
+        }
+        if (existing) return { status: "reserved", connection: existing };
+
+        const inserted = await client.query(
+          `
+            INSERT INTO browser_session_connections (
+              source_type, room_name, account_name, container_id
+            )
+            VALUES ($1, $2, $3, NULL)
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName]
+        );
+        return { status: "reserved", connection: inserted.rows[0] || null };
+      });
     },
 
     async claimConnection({ sourceType, roomName, accountName, containerId }) {
@@ -216,7 +262,7 @@ function createBrowserSessionContainerRepository(pool) {
           [sourceType, roomName, accountName]
         );
         const existing = existingResult.rows[0] || null;
-        if (existing && existing.container_id !== containerId) {
+        if (existing && existing.container_id && existing.container_id !== containerId) {
           return { status: "conflict", connection: existing };
         }
 
@@ -224,13 +270,16 @@ function createBrowserSessionContainerRepository(pool) {
           const refreshed = await client.query(
             `
               UPDATE browser_session_connections
-              SET updated_at = NOW()
+              SET container_id = $4,
+                page_url = CASE WHEN container_id IS NULL THEN '' ELSE page_url END,
+                page_updated_at = CASE WHEN container_id IS NULL THEN NULL ELSE page_updated_at END,
+                updated_at = NOW()
               WHERE source_type = $1
                 AND room_name = $2
                 AND account_name = $3
               RETURNING *
             `,
-            [sourceType, roomName, accountName]
+            [sourceType, roomName, accountName, containerId]
           );
           return { status: "claimed", connection: refreshed.rows[0] || existing };
         }
@@ -352,6 +401,35 @@ function createBrowserSessionContainerRepository(pool) {
             RETURNING *
           `,
           [sourceType, roomName, accountName, containerId, targetContainerId]
+        );
+        return result.rows[0] || null;
+      });
+    },
+    async unbindConnection({ sourceType, roomName, accountName, containerId }) {
+      return withTransaction(pool, async (client) => {
+        await client.query(
+          `
+            DELETE FROM browser_session_connection_leases
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+          `,
+          [sourceType, roomName, accountName]
+        );
+        const result = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET container_id = NULL,
+                page_url = '',
+                page_updated_at = NULL,
+                updated_at = NOW()
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+              AND container_id = $4
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName, containerId]
         );
         return result.rows[0] || null;
       });

@@ -1,6 +1,7 @@
 const {
   connectionScopeMatchesSheet,
   normalizeConnection,
+  normalizeConnectionScope,
   normalizeContainer,
   normalizeInstallation,
   normalizeRuntimePageUrl,
@@ -10,13 +11,17 @@ const {
   hashBrowserSessionCredential,
   normalizeBrowserSessionDevice,
 } = require("../domain/browser-session-device");
+const {
+  validateSessionConnectionBinding,
+} = require("./browser-session-connection-policy");
 
 const DEFAULT_CONNECTION_LEASE_TTL_MS = 2 * 60 * 1000;
 
-function browserSessionError(message, status = 400) {
+function browserSessionError(message, status = 400, code = "") {
   const error = new Error(message);
   error.status = status;
   error.expose = true;
+  if (code) error.code = code;
   return error;
 }
 
@@ -89,13 +94,16 @@ function serializeConnection(row) {
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
     containerId,
+    bindingStatus: containerId ? "bound" : "unbound",
     pageUrl: String(row.page_url || row.pageUrl || ""),
     pageUpdatedAt: row.page_updated_at || row.pageUpdatedAt || null,
-    container: {
-      id: containerId,
-      label: String(row.container_label || row.containerLabel || ""),
-      mode: String(row.container_mode || row.containerMode || ""),
-    },
+    container: containerId
+      ? {
+          id: containerId,
+          label: String(row.container_label || row.containerLabel || ""),
+          mode: String(row.container_mode || row.containerMode || ""),
+        }
+      : null,
   };
 }
 
@@ -105,6 +113,29 @@ function createBrowserSessionContainerService({
   connectionLeaseTtlMs = DEFAULT_CONNECTION_LEASE_TTL_MS,
 }) {
   if (!repository) throw new Error("browser session repository is required");
+
+  async function getContainerConnections(containerId) {
+    if (typeof repository.listConnectionsByContainer === "function") {
+      return repository.listConnectionsByContainer(containerId);
+    }
+    if (typeof repository.listConnections !== "function") return [];
+    const connections = await repository.listConnections();
+    return connections.filter(
+      (connection) => String(connection.container_id || connection.containerId || "") === containerId
+    );
+  }
+
+  async function assertConnectionBindingAllowed(containerId, candidate) {
+    const existingConnections = await getContainerConnections(containerId);
+    const decision = validateSessionConnectionBinding({ existingConnections, candidate });
+    if (decision.ok) return;
+    const messages = {
+      compass_session_limit: "\u4e00\u4e2a\u6d4f\u89c8\u5668\u4f1a\u8bdd\u53ea\u80fd\u7ed1\u5b9a\u4e00\u4e2a\u6296\u97f3\u7f57\u76d8\u8fde\u63a5",
+      shop_session_exclusive: "\u6296\u5e97\u5fc5\u987b\u4f7f\u7528\u72ec\u7acb\u6d4f\u89c8\u5668\u4f1a\u8bdd",
+      unsupported_source_type: "\u4e0d\u652f\u6301\u7684\u6570\u636e\u6765\u6e90",
+    };
+    throw browserSessionError(messages[decision.code] || "\u8fde\u63a5\u7ed1\u5b9a\u4e0d\u7b26\u5408\u4f1a\u8bdd\u89c4\u5219", 409, decision.code);
+  }
 
   async function requireInstallationForContainer(installationId, containerId) {
     const installation = await repository.getInstallation(installationId);
@@ -239,11 +270,28 @@ function createBrowserSessionContainerService({
       return rows.map(serializeConnection);
     },
 
+    async reserveConnection(input = {}) {
+      const connection = normalizeConnectionScope(input);
+      const result = await repository.reserveConnection(connection);
+      if (result.status === "conflict") {
+        throw browserSessionError(
+          "该数据连接已绑定浏览器会话，请先解绑后再创建独立会话",
+          409,
+          "connection_already_bound"
+        );
+      }
+      return {
+        ...serializeConnection(result.connection),
+        status: "reserved",
+      };
+    },
+
     async claimConnection(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
       const connection = normalizeConnection(input);
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       await requireAuthorizedDevice(installation, input.deviceCredential);
+      await assertConnectionBindingAllowed(connection.containerId, connection);
       const result = await repository.claimConnection(connection);
       if (result.status === "conflict") {
         throw browserSessionError("该数据连接已归属另一个浏览器容器", 409);
@@ -304,6 +352,7 @@ function createBrowserSessionContainerService({
       if (!targetContainer) {
         throw browserSessionError("目标浏览器容器不存在", 404);
       }
+      await assertConnectionBindingAllowed(targetContainerId, connection);
       const saved = await repository.migrateConnection({
         ...connection,
         targetContainerId,
@@ -316,6 +365,18 @@ function createBrowserSessionContainerService({
         container_label: targetContainer.label,
         container_mode: targetContainer.mode,
       });
+    },
+
+    async unbindConnection(input = {}) {
+      const installationId = normalizeInstallationId(input.installationId);
+      const connection = normalizeConnection(input);
+      const installation = await requireInstallationForContainer(installationId, connection.containerId);
+      await requireAuthorizedDevice(installation, input.deviceCredential);
+      const saved = await repository.unbindConnection(connection);
+      if (!saved) {
+        throw browserSessionError("\u5f53\u524d\u6d4f\u89c8\u5668\u4f1a\u8bdd\u4e0d\u5c5e\u4e8e\u6b64\u6570\u636e\u8fde\u63a5", 409);
+      }
+      return serializeConnection(saved);
     },
 
     async assertCompassSubmission({ captureContext, sheet } = {}) {

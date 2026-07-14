@@ -1,5 +1,5 @@
 const CONTAINER_MODES = new Set(["shared", "isolated"]);
-const SOURCE_TYPES = new Set(["compass", "qianchuan", "buyin"]);
+const SOURCE_TYPES = new Set(["compass", "qianchuan", "shop", "buyin"]);
 const RUNTIME_PAGE_RULES = {
   compass: {
     host: "compass.jinritemai.com",
@@ -11,6 +11,10 @@ const RUNTIME_PAGE_RULES = {
   },
   buyin: {
     host: "buyin.jinritemai.com",
+    pathnamePrefix: "/",
+  },
+  shop: {
+    host: "fxg.jinritemai.com",
     pathnamePrefix: "/",
   },
 };
@@ -50,7 +54,7 @@ function normalizeInstallation(input = {}) {
   };
 }
 
-function normalizeConnection(input = {}) {
+function normalizeConnectionScope(input = {}) {
   const sourceType = requireText(input.sourceType, "数据来源");
   if (!SOURCE_TYPES.has(sourceType)) {
     throw sessionContainerError("数据来源不正确");
@@ -59,6 +63,12 @@ function normalizeConnection(input = {}) {
     sourceType,
     roomName: requireText(input.roomName, "直播间"),
     accountName: requireText(input.accountName, "账号"),
+  };
+}
+
+function normalizeConnection(input = {}) {
+  return {
+    ...normalizeConnectionScope(input),
     containerId: requireText(input.containerId, "浏览器容器 ID"),
   };
 }
@@ -99,6 +109,7 @@ module.exports = {
   SOURCE_TYPES,
   connectionScopeMatchesSheet,
   normalizeConnection,
+  normalizeConnectionScope,
   normalizeContainer,
   normalizeInstallation,
   normalizeRuntimePageUrl,

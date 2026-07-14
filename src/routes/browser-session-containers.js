@@ -57,6 +57,15 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.post("/connections/reserve", async (req, res, next) => {
+    try {
+      const data = await service.reserveConnection(req.body || {});
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/connections", async (req, res, next) => {
     try {
       const data = await service.claimConnection(req.body || {});
@@ -87,6 +96,15 @@ function createBrowserSessionContainersRouter({ service }) {
   router.post("/connections/migrate", async (req, res, next) => {
     try {
       const data = await service.migrateConnection(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/connections/unbind", async (req, res, next) => {
+    try {
+      const data = await service.unbindConnection(req.body || {});
       res.json({ data });
     } catch (error) {
       next(error);

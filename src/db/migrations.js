@@ -1018,7 +1018,7 @@ const BROWSER_SESSION_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS browser_plugin_installations (
       id TEXT PRIMARY KEY,
-      container_id TEXT NOT NULL
+      container_id TEXT
         REFERENCES browser_session_containers(id) ON DELETE RESTRICT,
       extension_version TEXT NOT NULL DEFAULT '',
       last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -1042,7 +1042,7 @@ const BROWSER_SESSION_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS browser_session_connections (
       source_type TEXT NOT NULL
-        CHECK (source_type IN ('compass', 'qianchuan', 'buyin')),
+        CHECK (source_type IN ('compass', 'qianchuan', 'shop', 'buyin')),
       room_name TEXT NOT NULL,
       account_name TEXT NOT NULL,
       container_id TEXT NOT NULL
@@ -1059,6 +1059,39 @@ const BROWSER_SESSION_MIGRATIONS = [
   `
     ALTER TABLE browser_session_connections
       ADD COLUMN IF NOT EXISTS page_updated_at TIMESTAMPTZ
+  `,
+  `
+    DO $
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'browser_session_connections_source_type_check'
+          AND conrelid = 'browser_session_connections'::regclass
+          AND pg_get_constraintdef(oid) NOT LIKE '%shop%'
+      ) THEN
+        ALTER TABLE browser_session_connections
+          DROP CONSTRAINT browser_session_connections_source_type_check;
+        ALTER TABLE browser_session_connections
+          ADD CONSTRAINT browser_session_connections_source_type_check
+          CHECK (source_type IN ('compass', 'qianchuan', 'shop', 'buyin'));
+      END IF;
+    END $
+  `,
+  `
+    DO $
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_name = 'browser_session_connections'
+          AND column_name = 'container_id'
+          AND is_nullable = 'NO'
+      ) THEN
+        ALTER TABLE browser_session_connections
+          ALTER COLUMN container_id DROP NOT NULL;
+      END IF;
+    END $
   `,
   `
     CREATE INDEX IF NOT EXISTS browser_session_connections_container_idx
