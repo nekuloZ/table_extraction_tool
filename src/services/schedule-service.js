@@ -334,8 +334,27 @@ function createScheduleService({
   now = () => new Date(),
   larkMessenger = null,
   scheduleRoomTargets = {},
+  syncDataSheets = null,
 }) {
   const roomTargetMap = normalizeRoomTargetMap(scheduleRoomTargets);
+
+  async function synchronizeDataSheets(values = []) {
+    if (typeof syncDataSheets !== "function") return;
+    const dates = [
+      ...new Set(
+        values
+          .map((value) =>
+            normalizeBusinessDate(
+              typeof value === "string"
+                ? value
+                : value?.schedule_date || value?.scheduleDate
+            )
+          )
+          .filter(Boolean)
+      ),
+    ].sort();
+    if (dates.length) await syncDataSheets(dates);
+  }
 
   async function prepareStreamer(input, options = {}) {
     const streamer = normalizeStreamer(input, options);
@@ -640,19 +659,23 @@ function createScheduleService({
           await validateReferences(entry);
         }
       }
+
+      let imported;
       if (repository.replaceGroups) {
         const replacedGroups = await repository.replaceGroups(validatedGroups);
-        return validatedGroups.map((group, index) => {
+        imported = validatedGroups.map((group, index) => {
           const replaced = replacedGroups[index] || {};
           return importGroupSummary(group, replaced.rows || []);
         });
+      } else {
+        imported = [];
+        for (const group of validatedGroups) {
+          const rows = await repository.replaceGroup(group);
+          imported.push(importGroupSummary(group, rows));
+        }
       }
 
-      const imported = [];
-      for (const group of validatedGroups) {
-        const rows = await repository.replaceGroup(group);
-        imported.push(importGroupSummary(group, rows));
-      }
+      await synchronizeDataSheets(validatedGroups);
       return imported;
     },
 
@@ -688,16 +711,37 @@ function createScheduleService({
         return { id: Number(item.id), revision: Number(item.revision) };
       });
 
+      const previousRows = [];
+      if (repository.getEntry) {
+        const affectedIds = [
+          ...new Set([
+            ...normalizedUpdates.map((item) => item.id),
+            ...normalizedDeletes.map((item) => item.id),
+          ]),
+        ];
+        for (const affectedId of affectedIds) {
+          const previous = await repository.getEntry(affectedId);
+          if (previous) previousRows.push(previous);
+        }
+      }
+
       const result = await repository.applyOperations({
         updates: normalizedUpdates,
         creates: normalizedCreates,
         deletes: normalizedDeletes,
       });
-      return {
+      const serialized = {
         updated: result.updated.map(serializeEntry),
         created: result.created.map(serializeEntry),
         deleted: result.deleted.map(serializeEntry),
       };
+      await synchronizeDataSheets([
+        ...previousRows,
+        ...serialized.updated,
+        ...serialized.created,
+        ...serialized.deleted,
+      ]);
+      return serialized;
     },
     async create(input) {
       const entry = normalizeEntry(input);
@@ -706,7 +750,9 @@ function createScheduleService({
       if (overlap) {
         throw scheduleError("该直播间已有重叠排班");
       }
-      return serializeEntry(await repository.createEntry(entry));
+      const created = serializeEntry(await repository.createEntry(entry));
+      await synchronizeDataSheets([created]);
+      return created;
     },
 
     async update(id, input) {
@@ -720,12 +766,18 @@ function createScheduleService({
       if (overlap) {
         throw scheduleError("该直播间已有重叠排班");
       }
-      return serializeEntry(await repository.updateEntry(id, entry));
+      const updated = serializeEntry(await repository.updateEntry(id, entry));
+      await synchronizeDataSheets([existing, updated]);
+      return updated;
     },
 
     async remove(id) {
+      const existing = repository.getEntry
+        ? await repository.getEntry(id)
+        : null;
       const removed = await repository.deleteEntry(id);
       if (!removed) throw scheduleError("排班记录不存在", 404);
+      await synchronizeDataSheets([existing, removed]);
       return { id: Number(removed.id) };
     },
 
@@ -740,6 +792,7 @@ function createScheduleService({
         throw scheduleError("来源日期没有可复制的排班");
       }
       const entries = rows.map(serializeEntry);
+      await synchronizeDataSheets([targetDate]);
       return {
         sourceDate,
         targetDate,
@@ -761,11 +814,13 @@ function createScheduleService({
       if (!rows.length) {
         throw scheduleError("上一周没有可复制的排班");
       }
+      const entries = rows.map(serializeEntry);
+      await synchronizeDataSheets(entries);
       return {
         sourceStart,
         targetStart,
         count: rows.length,
-        entries: rows.map(serializeEntry),
+        entries,
       };
     },
   };

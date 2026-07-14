@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const ExcelJS = require("exceljs");
 
@@ -136,6 +138,73 @@ test("手工新增排班并拒绝同直播间重叠时段", async () => {
     }),
     /重叠排班/
   );
+});
+
+test("更新排班账号后立即同步原日期和新日期的数据单", async () => {
+  const syncedDates = [];
+  const existing = {
+    id: 479,
+    schedule_date: "2026-07-13",
+    room_name: "吹风机直播间",
+    start_minute: 660,
+    end_minute: 900,
+    host_names: ["龚健浩"],
+    account_name: "小号",
+    operator_name: "陈豪",
+    notes: "",
+    source: "manual",
+  };
+  const repository = {
+    async getEntry() {
+      return existing;
+    },
+    async findOverlap() {
+      return null;
+    },
+    async updateEntry(id, entry) {
+      return {
+        ...existing,
+        id,
+        schedule_date: entry.scheduleDate,
+        room_name: entry.roomName,
+        start_minute: entry.startMinute,
+        end_minute: entry.endMinute,
+        host_names: entry.hostNames,
+        account_name: entry.accountName,
+        operator_name: entry.operatorName,
+        notes: entry.notes,
+        source: entry.source,
+      };
+    },
+  };
+  const service = createScheduleService({
+    repository,
+    syncDataSheets: async (dates) => syncedDates.push(dates),
+  });
+
+  const updated = await service.update(479, {
+    scheduleDate: "2026-07-14",
+    roomName: "吹风机直播间",
+    startMinute: 660,
+    endMinute: 900,
+    hostNames: ["龚健浩"],
+    accountName: "小小号",
+    operatorName: "陈豪",
+  });
+
+  assert.equal(updated.accountName, "小小号");
+  assert.deepEqual(syncedDates, [["2026-07-13", "2026-07-14"]]);
+});
+
+test("服务启动时把直播和千川数据单同步接入排班服务", () => {
+  const serverSource = fs.readFileSync(
+    path.join(__dirname, "..", "server.js"),
+    "utf8"
+  );
+
+  assert.match(serverSource, /syncDataSheets:\s*async/);
+  assert.match(serverSource, /await liveDataSheetService\.ensureDay\(date\)/);
+  assert.match(serverSource, /await qianchuanDataSheetService\.ensureDay\(date\)/);
 });
 
 test("一条排班只能有一位主播且必须填写账号", async () => {

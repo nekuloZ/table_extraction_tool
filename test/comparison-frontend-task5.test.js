@@ -43,7 +43,9 @@ test("Task 5 App separates initial loading from refreshing and preserves cached 
 test("Task 5 comparison views use SummaryBoard before existing DataTable views", () => {
   const combined = fs.readFileSync(path.join(srcDir, "views", "CombinedComparisonView.jsx"), "utf8");
   const qianchuan = fs.readFileSync(path.join(srcDir, "views", "QianchuanComparisonView.jsx"), "utf8");
-  assert.match(combined, /roomFilter=\{safeActiveRoom \|\| "全部"\}/);
+  assert.match(combined, /roomFilter=\{safeActiveRoom\}/);
+  assert.doesNotMatch(combined, />全部直播间</);
+  assert.doesNotMatch(qianchuan, />全部直播间</);
   assert.match(combined, /import SummaryBoard/);
   assert.match(combined, /<SummaryBoard/);
   assert.match(combined, /<HostComparisonView/);
@@ -115,15 +117,16 @@ test("Task 5 runtime entry transitions preserve scoped cache state", async () =>
   assert.deepEqual(succeeded, { value: { groups: [{ sheets: [{ id: "live-2" }] }] }, updatedAt: 22, status: "ready", error: "" });
 });
 
-test("Task 5 runtime helpers distinguish zero sessions and resolve all rooms", async () => {
+test("Task 5 runtime helpers distinguish zero sessions and resolve one room", async () => {
   const helper = await import(pathToFileURL(path.join(srcDir, "comparisonState.js")).href);
   assert.equal(helper.hasComparisonSessions({ groups: [{ sheets: [] }], sheetCount: 0 }), false);
   assert.equal(helper.hasComparisonSessions({ groups: [{ sheets: [], sheetCount: 0 }] }), false);
   assert.equal(helper.hasComparisonSessions({ groups: [{ sheets: [{ id: "sheet-1" }] }] }), true);
   assert.equal(helper.hasComparisonSessions({ groups: [{ sheetCount: 2 }] }), true);
-  assert.equal(helper.resolveComparisonRoom("", ["A"]), "");
+  assert.equal(helper.resolveComparisonRoom("", ["A"]), "A");
   assert.equal(helper.resolveComparisonRoom("A", ["A", "B"]), "A");
-  assert.equal(helper.resolveComparisonRoom("missing", ["A", "B"]), "");
+  assert.equal(helper.resolveComparisonRoom("missing", ["A", "B"]), "A");
+  assert.equal(helper.resolveComparisonRoom("missing", []), "");
   assert.equal(helper.isComparisonInitialLoading(undefined), true);
   assert.equal(helper.isComparisonInitialLoading({ status: "error" }), false);
 });

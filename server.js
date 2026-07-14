@@ -96,21 +96,6 @@ async function start() {
     ocr,
   });
   const snapshotRouter = createSnapshotsRouter({ service, config });
-  const scheduleService = createScheduleService({
-    repository: database.scheduleRepository,
-    scheduleRoomTargets: config.lark.scheduleRoomTargets,
-    collaboration: collaborationNotifier,
-    larkMessenger: createLarkOpenApiService({
-      appId: config.lark.scheduleAppId,
-      appSecret: config.lark.scheduleAppSecret,
-      defaultChatId: config.lark.scheduleChatId,
-      defaultReceiveIdType: config.lark.scheduleReceiveIdType,
-    }),
-  });
-  const scheduleRouter = createSchedulesRouter({
-    service: scheduleService,
-    collaboration: collaborationNotifier,
-  });
   const browserSessionContainerService = createBrowserSessionContainerService({
     repository: database.browserSessionContainerRepository,
   });
@@ -138,6 +123,27 @@ async function start() {
     liveDataSheetRepository: database.liveDataSheetRepository,
     snapshotService: service,
     collaboration: collaborationNotifier
+  });
+  const scheduleService = createScheduleService({
+    repository: database.scheduleRepository,
+    scheduleRoomTargets: config.lark.scheduleRoomTargets,
+    collaboration: collaborationNotifier,
+    syncDataSheets: async (dates) => {
+      for (const date of dates) {
+        await liveDataSheetService.ensureDay(date);
+        await qianchuanDataSheetService.ensureDay(date);
+      }
+    },
+    larkMessenger: createLarkOpenApiService({
+      appId: config.lark.scheduleAppId,
+      appSecret: config.lark.scheduleAppSecret,
+      defaultChatId: config.lark.scheduleChatId,
+      defaultReceiveIdType: config.lark.scheduleReceiveIdType,
+    }),
+  });
+  const scheduleRouter = createSchedulesRouter({
+    service: scheduleService,
+    collaboration: collaborationNotifier,
   });
   const qianchuanDashboardImportService = createQianchuanDashboardImportService({
     qianchuanDataSheetService,

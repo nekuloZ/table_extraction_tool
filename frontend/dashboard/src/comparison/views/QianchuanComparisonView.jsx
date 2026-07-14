@@ -251,7 +251,7 @@ export default function QianchuanComparisonView({
   const rooms = useMemo(() => [...new Set(groups.map((group) => group.roomName).filter(Boolean))].sort(), [groups]);
   const safeActiveRoom = resolveComparisonRoom(activeRoom, rooms);
   const filteredGroups = useMemo(
-    () => (safeActiveRoom ? groups.filter((group) => group.roomName === safeActiveRoom) : groups),
+    () => groups.filter((group) => safeActiveRoom && group.roomName === safeActiveRoom),
     [groups, safeActiveRoom]
   );
   const rows = useMemo(
@@ -351,10 +351,9 @@ export default function QianchuanComparisonView({
         <section className="rounded-xl border border-ed-border bg-ed-surface p-2" aria-label="直播间范围">
           <div className="mb-2 flex items-center justify-between px-1">
             <div className="text-xs font-medium text-ed-muted">直播间范围</div>
-            <div className="text-xs text-ed-muted">{safeActiveRoom || "全部直播间"} · {totalSessions} 场</div>
+            <div className="text-xs text-ed-muted">{safeActiveRoom} · {totalSessions} 场</div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" aria-pressed={!safeActiveRoom} onClick={() => { setActiveRoom(""); onNavigationStateChange?.(buildComparisonNavigationContext({ source, room: "" })); }} className={["inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", !safeActiveRoom ? "bg-ed-ink text-white" : "text-ed-ink-soft hover:bg-ed-surface-soft"].join(" ")}>全部直播间</button>
             {rooms.map((room) => {
               const roomSessionCount = groups.filter((group) => group.roomName === room).reduce((sum, group) => sum + (group.sheets || []).length, 0);
               return <button key={room} type="button" aria-pressed={safeActiveRoom === room} onClick={() => { setActiveRoom(room); onNavigationStateChange?.(buildComparisonNavigationContext({ source, room })); }} className={["inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", safeActiveRoom === room ? "bg-ed-ink text-white shadow-sm" : "text-ed-ink-soft hover:bg-ed-surface-soft"].join(" ")}><span>{room}</span><span className={safeActiveRoom === room ? "text-white/80" : "text-ed-muted"}>{roomSessionCount}</span></button>;
@@ -365,8 +364,8 @@ export default function QianchuanComparisonView({
 
       <SummaryBoard
         title="整体汇总"
-        description="当前时间范围与直播间范围下，先看整个直播间，再按当前范围内的账号拆分。"
-        context={`${safeActiveRoom || "全部直播间"} · ${totalSessions} 场 · 异常 ${formatMetric(detailRows.filter((row) => row.isAnomaly).length, "counter")} 场`}
+        description="当前时间范围与单个直播间下，先看整个直播间，再按当前范围内的账号拆分。"
+        context={`${safeActiveRoom} · ${totalSessions} 场 · 异常 ${formatMetric(detailRows.filter((row) => row.isAnomaly).length, "counter")} 场`}
         overall={overallSummary ? renderSummary(overallSummary, "overall") : <div className="text-sm text-ed-muted">暂无汇总数据</div>}
         segments={accountSummaryCards.map((summary) => renderSummary(summary))}
       />

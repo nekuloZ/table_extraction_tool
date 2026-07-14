@@ -209,9 +209,9 @@ export default function CombinedComparisonView({
   };
   const filteredHostGroups = useMemo(
     () =>
-      safeActiveRoom
-        ? hostGroups.filter((group) => group.roomName === safeActiveRoom)
-        : hostGroups,
+      hostGroups.filter(
+        (group) => safeActiveRoom && group.roomName === safeActiveRoom
+      ),
     [hostGroups, safeActiveRoom]
   );
 
@@ -259,23 +259,10 @@ export default function CombinedComparisonView({
               直播间范围
             </div>
             <div className="text-xs text-ed-muted">
-              {safeActiveRoom || "全部直播间"} · {totalSessions} 场
+              {safeActiveRoom} · {totalSessions} 场
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              aria-pressed={!safeActiveRoom}
-              onClick={() => handleRoomChange("")}
-              className={[
-                "inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                !safeActiveRoom
-                  ? "bg-ed-ink text-ed-background shadow-sm"
-                  : "text-ed-ink-soft hover:bg-ed-surface-soft",
-              ].join(" ")}
-            >
-              全部直播间
-            </button>
             {rooms.map((room) => {
               const roomSessionCount = hostGroups
                 .filter((group) => group.roomName === room)
@@ -308,8 +295,8 @@ export default function CombinedComparisonView({
 
       <SummaryBoard
         title="整体汇总"
-        description="当前时间范围与直播间范围下，先看整个直播间，再按当前范围内的排班账号拆分。"
-        context={`${safeActiveRoom || "全部直播间"} · ${totalSessions} 场 · 整体${accountSummaryLabel ? ` / ${accountSummaryLabel}` : ""}`}
+        description="当前时间范围与单个直播间下，先看整个直播间，再按当前范围内的排班账号拆分。"
+        context={`${safeActiveRoom} · ${totalSessions} 场 · 整体${accountSummaryLabel ? ` / ${accountSummaryLabel}` : ""}`}
         overall={
           overallSummary ? (
             renderSummary(overallSummary, "overall")
@@ -324,7 +311,7 @@ export default function CombinedComparisonView({
 
       <HostComparisonView
         data={data}
-        roomFilter={safeActiveRoom || "全部"}
+        roomFilter={safeActiveRoom}
         source={source}
         navigationState={hostNavigationState}
         onNavigationStateChange={onNavigationStateChange}
@@ -332,7 +319,7 @@ export default function CombinedComparisonView({
       />
       <HourlyComparisonView
         data={data}
-        roomFilter={safeActiveRoom || "全部"}
+        roomFilter={safeActiveRoom}
         source={source}
         navigationState={hourlyNavigationState}
         onNavigationStateChange={onNavigationStateChange}

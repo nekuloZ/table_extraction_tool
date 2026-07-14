@@ -84,9 +84,14 @@ export function isCurrentComparisonRequest(tokens, key, token) {
 }
 
 export function resolveComparisonRoom(activeRoom, rooms = []) {
-  return typeof activeRoom === "string" && activeRoom && rooms.includes(activeRoom)
-    ? activeRoom
-    : "";
+  if (
+    typeof activeRoom === "string" &&
+    activeRoom &&
+    rooms.includes(activeRoom)
+  ) {
+    return activeRoom;
+  }
+  return rooms.find((room) => typeof room === "string" && room) || "";
 }
 
 export function shouldForceComparisonRefresh(force) {

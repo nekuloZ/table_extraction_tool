@@ -343,8 +343,10 @@ test("数据对比页支持临时切换到千川数据实验视图且不替换�
   assert.match(qianchuanViewSource, /summary\.onlineViewers/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-comparison"/);
   assert.match(qianchuanViewSource, /tableId="qianchuan-hourly-comparison"/);
+  assert.doesNotMatch(combinedSource, />全部直播间</);
+  assert.doesNotMatch(qianchuanViewSource, />全部直播间</);
   assert.match(combinedSource, /<SummaryBoard/);
-  assert.match(combinedSource, /roomFilter=\{safeActiveRoom \|\| "全部"\}/);
+  assert.match(combinedSource, /roomFilter=\{safeActiveRoom\}/);
   assert.match(combinedSource, /<HostComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
 });
@@ -800,7 +802,7 @@ test("数据对比页聚焦两个可展开分析表且不承载核对明细", ()
   assert.doesNotMatch(combinedSource, /SlotComparisonView/);
   assert.match(combinedSource, /<HostComparisonView/);
   assert.match(combinedSource, /<HourlyComparisonView/);
-  assert.match(combinedSource, /roomFilter=\{safeActiveRoom \|\| "全部"\}/);
+  assert.match(combinedSource, /roomFilter=\{safeActiveRoom\}/);
   assert.ok(!fs.existsSync(sessionFile), "核对明细组件不应留在数据对比页");
   assert.ok(
     !fs.existsSync(path.join(srcDir, "views", "SlotComparisonView.jsx")),
