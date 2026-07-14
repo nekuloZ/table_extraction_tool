@@ -1,8 +1,7 @@
 import { numericValue } from "./metrics.js";
 import { QIANCHUAN_METRIC_META } from "../qianchuan-data/lib/metrics.js";
 import { DATA_COMPARISON_ANOMALY_THRESHOLDS } from "./anomalyThresholds.js";
-
-export const QIANCHUAN_ACCOUNT_ORDER = ["大号", "小号"];
+import { orderComparisonAccountNames } from "./accountScope.js";
 
 export const QIANCHUAN_AMOUNT_SOURCE_PRIORITY = {
   grossAmount: ["qianchuanGmv", "qianchuanTotalPaidAmount"],
@@ -381,17 +380,18 @@ export function buildQianchuanComparisonSummary(rows) {
   };
 }
 
-export function buildQianchuanAccountSummaries(rows) {
-  if (!rows.length) return [];
+export function buildQianchuanAccountSummaries(rows, availableAccountNames = []) {
+  if (!rows.length && !availableAccountNames.length) return [];
 
-  const accountNames = new Set(
-    rows.map((row) => row.accountName?.trim()).filter(Boolean)
-  );
+  const accountNames = orderComparisonAccountNames([
+    ...availableAccountNames,
+    ...rows.map((row) => row.accountName),
+  ]);
   return [
     buildQianchuanAccountSummary("整个直播间", rows, {
-      caption: `${accountNames.size} 个账号 · ${rows.length} 场`,
+      caption: `${accountNames.length} 个账号 · ${rows.length} 场`,
     }),
-    ...QIANCHUAN_ACCOUNT_ORDER.map((accountName) =>
+    ...accountNames.map((accountName) =>
       buildQianchuanAccountSummary(
         accountName,
         rows.filter((row) => row.accountName?.trim() === accountName),

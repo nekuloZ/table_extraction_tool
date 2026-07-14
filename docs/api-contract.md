@@ -179,6 +179,12 @@
 - `accountRace`
 - `weekOverWeek`
 
+`interpret` 响应的账号范围元数据：
+
+- `metadata.accountNames`：当前日期与请求筛选范围内的数据单账号集合；直播数据单由排班生成，因此包含尚未完成的排班账号。
+- `metadata.accountNamesByRoom`：按直播间拆分的账号集合，供整体汇总在切换直播间时生成 0 场账号分组。
+- 上述字段只决定账号分组；经营指标和场次数仍只读取 `completed` 数据单的 `final_metrics`。
+
 ## 9. 接口新增规则
 
 新增接口前先判断：

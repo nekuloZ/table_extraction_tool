@@ -196,6 +196,7 @@ test("只使用 completed 状态的数据单", async () => {
       sheet({
         id: 2,
         host_name: "张三",
+        account_name: "小小号",
         status: "needs_review",
         calculated_metrics: metrics({ liveRevenue: 4000 }),
       }),
@@ -210,6 +211,10 @@ test("只使用 completed 状态的数据单", async () => {
   assert.equal(result.groups.length, 1);
   assert.equal(result.groups[0].label, "刘洋");
   assert.equal(result.metadata.excludedSheets.needsReview, 1);
+  assert.deepEqual(result.metadata.accountNames, ["大号", "小小号"]);
+  assert.deepEqual(result.metadata.accountNamesByRoom, {
+    "吹风机直播间": ["大号", "小小号"],
+  });
 });
 
 test("同主播多场次累加并重新计算衍生指标", async () => {

@@ -173,6 +173,40 @@ function filterSheets(sheets, template, params) {
   });
 }
 
+function buildAvailableAccountScope(sheets) {
+  const accountNames = [];
+  const accountNamesByRoom = new Map();
+  const seenAccounts = new Set();
+
+  for (const sheet of sheets) {
+    const accountName = String(
+      getField(sheet, "account_name", "accountName") || ""
+    ).trim();
+    const roomName = String(
+      getField(sheet, "room_name", "roomName") || ""
+    ).trim();
+    if (!accountName) continue;
+
+    if (!seenAccounts.has(accountName)) {
+      seenAccounts.add(accountName);
+      accountNames.push(accountName);
+    }
+    if (!roomName) continue;
+    if (!accountNamesByRoom.has(roomName)) {
+      accountNamesByRoom.set(roomName, []);
+    }
+    const roomAccounts = accountNamesByRoom.get(roomName);
+    if (!roomAccounts.includes(accountName)) {
+      roomAccounts.push(accountName);
+    }
+  }
+
+  return {
+    accountNames,
+    accountNamesByRoom: Object.fromEntries(accountNamesByRoom),
+  };
+}
+
 function aggregateGroup(sheets, template) {
   const sums = {};
   let totalDurationMinutes = 0;
@@ -390,6 +424,9 @@ function createLiveComparisonInterpretService({
       if (requireQianchuanData) {
         allSheets = allSheets.filter((sheet) => sheet.hasQianchuanData === true);
       }
+      const availableAccountScope = buildAvailableAccountScope(
+        filterSheets(allSheets, template, params)
+      );
       const excludedSheets = {
         pending: 0,
         needsReview: 0,
@@ -497,6 +534,7 @@ function createLiveComparisonInterpretService({
               ? "千川数据源：只展示 completed 千川数据单；指标只来自千川数据单 final_metrics"
               : "直播数据源：只使用 completed 直播数据单的 final_metrics；不要求存在千川数据单",
           requireQianchuanData,
+          ...availableAccountScope,
           groupCount: groups.length,
           totalSheets: allSheets.length,
           interpretableSheets: interpretableSheets.length,

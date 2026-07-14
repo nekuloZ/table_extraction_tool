@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { adaptInterpretGroup } from "../api";
 import { formatMetric, metricValue } from "../metrics";
+import { resolveComparisonAccountNames } from "../accountScope";
 import AccountSummary from "../components/AccountSummary";
 import { buildComparisonNavigationContext, getComparisonTableNavigationState, resolveComparisonRoom } from "../comparisonState";
 import SummaryBoard from "../components/SummaryBoard";
@@ -35,9 +36,7 @@ function firstSheetMetricValue(sheet, ...metricKeys) {
   return null;
 }
 
-const ACCOUNT_SUMMARY_ORDER = ["大号", "小号"];
-
-function buildAccountSummary(account, sheets = []) {
+function buildAccountSummary(account, sheets = [], options = {}) {
   const gmv = safeSum(
     sheets.map((sheet) => metricValue(sheet.metrics, "liveRevenue"))
   );
@@ -65,9 +64,12 @@ function buildAccountSummary(account, sheets = []) {
     )
   );
   const onlineViewers = latestMetricValue(sheets, "onlineViewers");
-  const accountCount = new Set(
+  const observedAccountCount = new Set(
     sheets.map((sheet) => sheet.accountName?.trim()).filter(Boolean)
   ).size;
+  const accountCount = Number.isFinite(options.accountCount)
+    ? options.accountCount
+    : observedAccountCount;
 
   return {
     account,
@@ -216,23 +218,34 @@ export default function CombinedComparisonView({
   const summaryCards = useMemo(() => {
     const sheets = filteredHostGroups.flatMap((group) => group.sheets || []);
     if (sheets.length === 0) return [];
+    const accountNames = resolveComparisonAccountNames(
+      data?.metadata,
+      safeActiveRoom,
+      sheets
+    );
 
     return [
-      buildAccountSummary("整个直播间", sheets),
-      ...ACCOUNT_SUMMARY_ORDER.map((account) =>
+      buildAccountSummary("整个直播间", sheets, {
+        accountCount: accountNames.length,
+      }),
+      ...accountNames.map((account) =>
         buildAccountSummary(
           account,
           sheets.filter((sheet) => sheet.accountName?.trim() === account)
         )
       ),
     ];
-  }, [filteredHostGroups]);
+  }, [data?.metadata, filteredHostGroups, safeActiveRoom]);
 
   const totalSessions = filteredHostGroups.reduce(
     (sum, group) => sum + (group.sheets || []).length,
     0
   );
   const overallSummary = summaryCards[0] || null;
+  const accountSummaryLabel = summaryCards
+    .slice(1)
+    .map((summary) => summary.account)
+    .join(" / ");
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -295,8 +308,8 @@ export default function CombinedComparisonView({
 
       <SummaryBoard
         title="整体汇总"
-        description="当前时间范围与直播间范围下，先看整个直播间，再看大号 / 小号账号拆分。"
-        context={`${safeActiveRoom || "全部直播间"} · ${totalSessions} 场 · 整体 / 大号 / 小号`}
+        description="当前时间范围与直播间范围下，先看整个直播间，再按当前范围内的排班账号拆分。"
+        context={`${safeActiveRoom || "全部直播间"} · ${totalSessions} 场 · 整体${accountSummaryLabel ? ` / ${accountSummaryLabel}` : ""}`}
         overall={
           overallSummary ? (
             renderSummary(overallSummary, "overall")

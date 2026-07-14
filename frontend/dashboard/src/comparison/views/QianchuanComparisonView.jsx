@@ -7,6 +7,7 @@ import CoverageText from "../components/CoverageText";
 import DataTable from "../components/DataTable";
 import SessionDetailLink from "../components/SessionDetailLink";
 import { formatMetric } from "../metrics";
+import { resolveComparisonAccountNames } from "../accountScope";
 import { ANOMALY_CELL_CLASS_NAME } from "../anomalyThresholds";
 import {
   buildQianchuanAccountSummaries,
@@ -266,7 +267,14 @@ export default function QianchuanComparisonView({
     [filteredGroups]
   );
   const detailRows = useMemo(() => rows.flatMap((row) => row.detailRows || []), [rows]);
-  const accountSummaries = useMemo(() => buildQianchuanAccountSummaries(detailRows), [detailRows]);
+  const accountNames = useMemo(
+    () => resolveComparisonAccountNames(data?.metadata, safeActiveRoom, detailRows),
+    [data?.metadata, detailRows, safeActiveRoom]
+  );
+  const accountSummaries = useMemo(
+    () => buildQianchuanAccountSummaries(detailRows, accountNames),
+    [accountNames, detailRows]
+  );
   const overallSummary = accountSummaries[0] || null;
   const accountSummaryCards = accountSummaries.slice(1);
   const totalSessions = filteredGroups.reduce((sum, group) => sum + (group.sheets || []).length, 0);
@@ -357,7 +365,7 @@ export default function QianchuanComparisonView({
 
       <SummaryBoard
         title="整体汇总"
-        description="当前时间范围与直播间范围下，先看整个直播间，再看大号 / 小号账号拆分。"
+        description="当前时间范围与直播间范围下，先看整个直播间，再按当前范围内的账号拆分。"
         context={`${safeActiveRoom || "全部直播间"} · ${totalSessions} 场 · 异常 ${formatMetric(detailRows.filter((row) => row.isAnomaly).length, "counter")} 场`}
         overall={overallSummary ? renderSummary(overallSummary, "overall") : <div className="text-sm text-ed-muted">暂无汇总数据</div>}
         segments={accountSummaryCards.map((summary) => renderSummary(summary))}

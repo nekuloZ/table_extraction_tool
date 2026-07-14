@@ -353,6 +353,9 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   const model = await import(
     pathToFileURL(path.join(srcDir, "qianchuanComparisonModel.js")).href
   );
+  const accountScope = await import(
+    pathToFileURL(path.join(srcDir, "accountScope.js")).href
+  );
 
   const row = model.normalizeQianchuanComparisonRow({
     qianchuanGmv: 2000,
@@ -455,12 +458,26 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
   const accountSummaries = model.buildQianchuanAccountSummaries([
     { ...row, accountName: "大号" },
     { ...fallbackRow, accountName: "小号" },
+    { ...row, accountName: "小小号" },
   ]);
   assert.deepEqual(
     accountSummaries.map((item) => item.accountName),
-    ["整个直播间", "大号", "小号"]
+    ["整个直播间", "大号", "小号", "小小号"]
   );
   assert.deepEqual(model.buildQianchuanAccountSummaries([]), []);
+  assert.deepEqual(
+    accountScope.resolveComparisonAccountNames(
+      {
+        accountNames: ["小小号", "小号", "大号"],
+        accountNamesByRoom: {
+          "吹风机直播间": ["小小号", "大号"],
+          "水泵直播间": ["小号"],
+        },
+      },
+      "吹风机直播间"
+    ),
+    ["大号", "小小号"]
+  );
 
   const anomalyRow = model.normalizeQianchuanComparisonRow({
     qianchuanSpend: 100,
@@ -527,7 +544,7 @@ test("账号汇总卡使用通用 AccountSummary 组件并展示关键指标", (
   assert.match(combinedSource, /netRevenueRoi:\s*spend > 0 \? netRevenue \/ spend : null/);
 });
 
-test("整体汇总先展示直播间整体再展示大小号", () => {
+test("整体汇总先展示直播间整体再按当前范围账号动态拆分", () => {
   const summarySource = fs.readFileSync(
     path.join(srcDir, "components", "AccountSummary.jsx"),
     "utf8"
@@ -537,9 +554,10 @@ test("整体汇总先展示直播间整体再展示大小号", () => {
     "utf8"
   );
 
-  assert.match(combinedSource, /ACCOUNT_SUMMARY_ORDER = \["大号", "小号"\]/);
-  assert.match(combinedSource, /buildAccountSummary\("整个直播间",\s*sheets\)/);
-  assert.match(combinedSource, /整体 \/ 大号 \/ 小号/);
+  assert.match(combinedSource, /resolveComparisonAccountNames/);
+  assert.match(combinedSource, /buildAccountSummary\("整个直播间",\s*sheets/);
+  assert.match(combinedSource, /再按当前范围内的排班账号拆分/);
+  assert.doesNotMatch(combinedSource, /ACCOUNT_SUMMARY_ORDER/);
   assert.match(combinedSource, /overallSummary/);
   assert.match(combinedSource, /<SummaryBoard/);
   assert.match(combinedSource, /segments=\{summaryCards/);
