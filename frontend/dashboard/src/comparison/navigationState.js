@@ -194,6 +194,13 @@ export function focusComparisonSettingsDialog(dialogRef) {
   return true;
 }
 
+export function isComparisonSettingsOutsidePointer(container, target) {
+  if (!container || !target || typeof container.contains !== "function") {
+    return false;
+  }
+  return !container.contains(target);
+}
+
 export function handleComparisonSettingsKeyDown(event, closeSettings) {
   if (event?.key !== "Escape") return false;
   event.stopPropagation?.();

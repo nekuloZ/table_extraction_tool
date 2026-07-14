@@ -1153,6 +1153,10 @@ test("DataTable column settings behaves as a dialog and returns focus on Escape"
   assert.match(dataTableSource, /onKeyDown=\{handleSettingsKeyDown\}/);
   assert.match(dataTableSource, /handleComparisonSettingsKeyDown/);
   assert.match(dataTableSource, /settingsButtonRef\.current\?\.focus\(\)/);
+  assert.match(dataTableSource, /settingsContainerRef/);
+  assert.match(dataTableSource, /document\.addEventListener\("pointerdown"/);
+  assert.match(dataTableSource, /document\.removeEventListener\("pointerdown"/);
+  assert.match(dataTableSource, /aria-label="关闭列设置"/);
 });
 test("DataTable controls a real grouped tbody rather than its parent row", () => {
   const dataTableSource = fs.readFileSync(

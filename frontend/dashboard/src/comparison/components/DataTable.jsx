@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, GripVertical, Pin, RotateCcw, Settings2 } from "lucide-react";
+import { ChevronRight, GripVertical, Pin, RotateCcw, Settings2, X } from "lucide-react";
 import {
   assertUniqueComparisonRowKeys,
   comparisonAriaSort,
@@ -11,6 +11,7 @@ import {
   focusComparisonSettingsDialog,
   handleComparisonSettingsKeyDown,
   handleComparisonSortKeyDown,
+  isComparisonSettingsOutsidePointer,
   resolveComparisonAnomalyActivation,
 } from "../navigationState";
 
@@ -253,6 +254,7 @@ export default function DataTable({
   const dragKeyRef = useRef("");
   const ignoreSortClickRef = useRef(false);
   const settingsButtonRef = useRef(null);
+  const settingsContainerRef = useRef(null);
   const settingsDialogRef = useRef(null);
   const rowRefs = useRef(new Map());
   const pendingAnomalyFocusRef = useRef(null);
@@ -285,6 +287,22 @@ export default function DataTable({
 
   useEffect(() => {
     if (settingsOpen) focusComparisonSettingsDialog(settingsDialogRef);
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    if (!settingsOpen || typeof document === "undefined") return undefined;
+    function handlePointerDown(event) {
+      if (
+        isComparisonSettingsOutsidePointer(
+          settingsContainerRef.current,
+          event.target
+        )
+      ) {
+        setSettingsOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [settingsOpen]);
 
   function resolveRowKey(row, context) {
@@ -663,7 +681,10 @@ export default function DataTable({
   return (
     <div className="relative rounded-lg border border-ed-border bg-ed-surface shadow-sm">
       {settingsEnabled ? (
-        <div className="relative flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2">
+        <div
+          ref={settingsContainerRef}
+          className="relative flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2"
+        >
           <div className="text-xs text-ed-muted">
             已显示 {displayColumns.length} / {columns.length} 列
           </div>
@@ -690,7 +711,7 @@ export default function DataTable({
               aria-labelledby={settingsDialogId + "-title"}
               tabIndex={-1}
               onKeyDown={handleSettingsKeyDown}
-              className="absolute right-3 top-10 z-30 w-80 overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-xl"
+              className="absolute right-3 top-10 z-30 w-80 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-xl"
             >
               <div className="flex items-center justify-between border-b border-ed-border px-3 py-2">
                 <div>
@@ -702,14 +723,25 @@ export default function DataTable({
                   </div>
                   <div className="text-xs text-ed-muted">拖拽字段调整顺序，图钉可固定左侧</div>
                 </div>
-                <button
-                  type="button"
-                  onClick={resetColumns}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  默认
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={resetColumns}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    默认
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeSettings}
+                    aria-label="关闭列设置"
+                    title="关闭列设置"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
               <div className="max-h-80 overflow-y-auto p-2">
                 {orderedColumns.map((col) => {

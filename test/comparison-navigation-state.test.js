@@ -303,3 +303,27 @@ test("settings Escape helper closes and returns focus through the supplied callb
   assert.equal(stopped, true);
   assert.equal(closed, true);
 });
+
+test("settings outside-pointer helper only dismisses interactions outside its table", async () => {
+  const { isComparisonSettingsOutsidePointer } = await import(
+    pathToFileURL(navigationStateFile).href
+  );
+  const insideTarget = {};
+  const outsideTarget = {};
+  const container = {
+    contains(target) {
+      return target === insideTarget;
+    },
+  };
+
+  assert.equal(
+    isComparisonSettingsOutsidePointer(container, insideTarget),
+    false
+  );
+  assert.equal(
+    isComparisonSettingsOutsidePointer(container, outsideTarget),
+    true
+  );
+  assert.equal(isComparisonSettingsOutsidePointer(null, outsideTarget), false);
+  assert.equal(isComparisonSettingsOutsidePointer(container, null), false);
+});
