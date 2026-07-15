@@ -151,18 +151,26 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config, collab
 
   router.post("/:id/import", async (req, res, next) => {
     try {
-      const data = await service.importMetrics(req.params.id, {
-        metrics: req.body.metrics,
-        productName: req.body.productName,
-        captureContext: req.body.captureContext,
-      });
-      await notify(req, data, "import_metrics", ["rawMetrics"]);
-      res.status(201).json({ data });
+      const isDashboardImport = req.body?.source === "compass_dashboard";
+      const data = isDashboardImport
+        ? await service.importDashboardMetrics(req.params.id, {
+            metrics: req.body.metrics,
+            productName: req.body.productName,
+            captureContext: req.body.captureContext,
+            submissionKey: req.body.submissionKey,
+          })
+        : await service.importMetrics(req.params.id, {
+            metrics: req.body.metrics,
+            productName: req.body.productName,
+            captureContext: req.body.captureContext,
+          });
+      const sheet = isDashboardImport ? data.sheet : data;
+      await notify(req, sheet, "import_metrics", ["rawMetrics"]);
+      res.status(data.pending ? 202 : isDashboardImport && data.idempotent ? 200 : 201).json({ data });
     } catch (error) {
       next(error);
     }
   });
-
   router.post("/:id/confirm", async (req, res, next) => {
     try {
       const data = await service.confirm(req.params.id, req.body);

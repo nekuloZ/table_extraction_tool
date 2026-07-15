@@ -5,7 +5,18 @@ const { createBrowserSessionLauncher } = require("./browser-session-launcher");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "2";
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
+const BROWSER_SESSION_AGENT_ACTIONS = [
+  "health",
+  "listContainers",
+  "createContainer",
+  "registerSharedContainer",
+  "openContainer",
+  "deleteContainer",
+  "beginPairing",
+  "verifyPairing",
+];
 
 function nativeHostError(message) {
   const error = new Error(message);
@@ -48,14 +59,31 @@ function createBrowserSessionNativeHost({
     if (action === "health") {
       return {
         status: "ok",
-        agent: { name: BROWSER_SESSION_AGENT_NAME, transport: "native_messaging" },
+        agent: {
+          name: BROWSER_SESSION_AGENT_NAME,
+          transport: "native_messaging",
+          protocolVersion: BROWSER_SESSION_AGENT_PROTOCOL_VERSION,
+          actions: BROWSER_SESSION_AGENT_ACTIONS,
+        },
       };
     }
     if (action === "listContainers") return launcher.listContainers();
     if (action === "createContainer") return launcher.createContainer(payload);
     if (action === "registerSharedContainer") return launcher.registerSharedContainer(payload);
     if (action === "openContainer") return launcher.openContainer(payload);
-if (action === "deleteContainer") return launcher.deleteContainer(String(payload.containerId || "").trim());
+    if (action === "deleteContainer") return launcher.deleteContainer(String(payload.containerId || "").trim());
+    if (action === "beginPairing") {
+      return launcher.beginPairing({
+        containerId: String(payload.containerId || "").trim(),
+        pairingBaseUrl: String(payload.pairingBaseUrl || "").trim(),
+      });
+    }
+    if (action === "verifyPairing") {
+      return launcher.verifyPairing({
+        containerId: String(payload.containerId || "").trim(),
+        code: String(payload.code || "").trim(),
+      });
+    }
     throw nativeHostError("不支持的浏览器会话代理动作");
   }
 
@@ -121,6 +149,8 @@ function runNativeHost() {
 }
 
 module.exports = {
+  BROWSER_SESSION_AGENT_ACTIONS,
+  BROWSER_SESSION_AGENT_PROTOCOL_VERSION,
   BROWSER_SESSION_AGENT_NAME,
   BROWSER_SESSION_NATIVE_HOST_NAME,
   MAX_NATIVE_MESSAGE_BYTES,

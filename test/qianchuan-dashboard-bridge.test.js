@@ -57,6 +57,15 @@ test("全屏千川大盘读取 36 个原始字段并保留实际金额", () => {
   assert.equal(snapshot.completeness.readyForStructuredImport, true);
 });
 
+test("全屏百分比无论 DOM 是否带百分号都保留百分数口径", () => {
+  const snapshot = readQianchuanDashboardSnapshot(
+    fixture(["净成交订单结算率", "100.00", "净成交金额结算率", "95.74%"]),
+    { pageUrl: "https://qianchuan.jinritemai.com/board-next?live_room_id=766&aavid=2" }
+  );
+
+  assert.equal(snapshot.metrics.qianchuanNetOrderSettlementRate.value, 100);
+  assert.equal(snapshot.metrics.qianchuanNetRevenueSettlementRate.value, 95.74);
+});
 test("未展示的全屏字段保留缺失而不是伪造零", () => {
   const snapshot = readQianchuanDashboardSnapshot(
     fixture(["净成交订单数", "0", "整体成交金额", "¥13,632"]),
@@ -69,7 +78,7 @@ test("未展示的全屏字段保留缺失而不是伪造零", () => {
   assert.equal(snapshot.completeness.readyForStructuredImport, false);
 });
 
-test("直播评论模块明确提示未开播时只记录观察状态，不作为自动提交条件", () => {
+test("直播评论模块明确提示未开播时保留可用于提前提交的状态", () => {
   const snapshot = readQianchuanDashboardSnapshot(
     fixtureWithLiveCommentStatus(["开播时间：2026/07/13 16:09:34"], "主播暂不在播"),
     { pageUrl: "https://qianchuan.jinritemai.com/board-next?live_room_id=766" }

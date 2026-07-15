@@ -15,15 +15,12 @@ const labScheduleModeSelect = document.getElementById("labScheduleMode");
 const labRegisterButton = document.getElementById("labRegisterButton");
 const labMaterialOptionsBox = document.getElementById("labMaterialOptions");
 const labLiveDashboardNotice = document.getElementById("labLiveDashboardNotice");
+const labSetupPanel = document.getElementById("labSetupPanel");
+const currentPageDescription = document.getElementById("currentPageDescription");
+const currentPageBadge = document.getElementById("currentPageBadge");
 const labIncludeAigcInput = document.getElementById("labIncludeAigc");
 const statusBox = document.getElementById("status");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
-const competitorDashboardButton = document.getElementById("competitorDashboardButton");
-const competitorOpenButton = document.getElementById("competitorOpenButton");
-const competitorStatusBox = document.getElementById("competitorStatus");
-const competitorStatusBadge = document.getElementById("competitorStatusBadge");
-const openQianchuanButton = document.getElementById("openQianchuanButton");
-const openCompassButton = document.getElementById("openCompassButton");
 const imageRetentionDays = document.getElementById("imageRetentionDays");
 const imageCleanupStatus = document.getElementById("imageCleanupStatus");
 const saveImageCleanupButton = document.getElementById("saveImageCleanupButton");
@@ -46,6 +43,20 @@ let captureProfiles = [
   { id: "qianchuan_dashboard", label: "千川大屏" },
 ];
 
+function renderCurrentPageContext(tab = currentActiveTab) {
+  const profileId = detectProfileIdForUrl(tab?.url || "");
+  const pageMeta = {
+    qianchuan_material: { label: "千川素材页", badge: "可采集", tone: "good", copy: "可设置每 30 分钟或每小时的素材采集。" },
+    qianchuan_dashboard: { label: "巨量千川大屏", badge: "侧栏维护", tone: "warn", copy: "连接、36 项字段和本场提交都在右侧抽屉维护。" },
+    compass_live_dashboard: { label: "抖音罗盘直播大屏", badge: "侧栏维护", tone: "warn", copy: "连接、排班匹配和本场提交都在右侧抽屉维护。" },
+  }[profileId] || { label: "未支持的页面", badge: "仅设置", tone: "", copy: "打开千川素材页后，可在这里设置页面采集。" };
+  if (currentPageDescription) currentPageDescription.textContent = `${pageMeta.label} · ${pageMeta.copy}`;
+  if (currentPageBadge) {
+    currentPageBadge.className = `badge ${pageMeta.tone}`.trim();
+    currentPageBadge.textContent = pageMeta.badge;
+  }
+}
+
 function setStatus(message, tone = "") {
   statusBox.textContent = message;
   statusBox.className = `status ${tone}`.trim();
@@ -58,7 +69,7 @@ function renderBrowserSessionStatus(data = {}) {
   browserSessionContainers = containers;
   const available = Boolean(data.available);
   const contextLabel = context.label || "默认浏览器";
-  const contextMode = context.mode === "isolated" ? "独立账号会话" : "共享浏览器";
+  const contextMode = context.mode === "isolated" ? "独立登录环境" : "默认共享浏览器";
   browserSessionStatusBadge.className = `badge ${available ? "good" : "warn"}`;
   browserSessionStatusBadge.textContent = available ? "已连接" : "需安装";
   browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}`;
@@ -80,25 +91,21 @@ function renderBrowserSessionStatus(data = {}) {
     const isolated = container.mode === "isolated";
     const id = escapeHtml(container.id || "");
     const label = escapeHtml(container.label || "未命名会话");
-    const modeLabel = isolated ? "独立登录态" : "当前 Chrome 登录态";
-    const stateLabel = current ? "当前使用" : isolated ? "可切换" : "默认会话";
+    const modeLabel = isolated ? "独立登录环境" : "系统默认 Chrome";
+    const stateLabel = current ? "当前浏览器" : isolated ? "可打开" : "固定";
     const deleteControl = isolated
-      ? current
-        ? '<button class="session-delete" type="button" disabled title="请先切换到默认浏览器">当前使用中</button>'
-        : `<button class="session-delete" type="button" data-browser-session-delete-id="${id}" data-browser-session-label="${label}">删除会话</button>`
-      : '<span class="session-fixed">固定保留</span>';
+      ? `<button class="session-delete" type="button" data-browser-session-delete-id="${id}" data-browser-session-label="${label}">删除会话</button>`
+      : '<span class="session-fixed">默认会话不可删除</span>';
     return [
       `<div class="instance-item session-item ${isolated ? "is-isolated" : "is-shared"}${current ? " is-current" : ""}">`,
       '<div class="instance-head">',
       `<span class="instance-title">${label}</span>`,
       `<span class="badge ${current ? "good" : isolated ? "warn" : ""}">${stateLabel}</span>`,
       "</div>",
-      `<div class="instance-meta"><span>${modeLabel}</span><span>${isolated ? "可独立切换" : "不可删除"}</span></div>`,
-      '<div class="session-actions">',
-      `<button class="secondary session-use" type="button" data-browser-session-use-id="${id}"${current ? " disabled" : ""}>${current ? "正在使用" : "切换到此会话"}</button>`,
-      `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="compass">罗盘</button>`,
-      `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="qianchuan">千川</button>`,
-      `<button class="secondary" type="button" data-browser-session-open-id="${id}" data-browser-session-site="buyin">buyin</button>`,
+      `<div class="instance-meta"><span>${modeLabel}</span><span>${isolated ? "登录态仅保存在本机" : "连接绑定在页面侧栏"}</span></div>`,
+      isolated ? '<div class="session-actions">' : '<div class="session-actions session-actions-fixed">',
+      isolated ? `<button class="secondary" type="button" data-browser-session-open-id="${id}">打开会话</button>` : "",
+      isolated ? `<button class="secondary" type="button" data-browser-session-rename-id="${id}" data-browser-session-label="${label}">重命名</button>` : "",
       deleteControl,
       "</div>",
       "</div>",
@@ -117,8 +124,8 @@ function renderBrowserSessionStatus(data = {}) {
         ].join("")
       : "";
   browserSessionContainerList.innerHTML = [
-    renderGroup("默认共享浏览器", "固定保留", sharedContainers),
-    renderGroup("独立账号会话", "可删除并清理本机登录态", isolatedContainers),
+    renderGroup("默认浏览器", "固定使用当前 Chrome 登录态", sharedContainers),
+    renderGroup("独立会话", "仅管理本机登录态", isolatedContainers),
   ].join("");
 }
 
@@ -217,19 +224,7 @@ function sameNonEmptySearchParam(current, target, key) {
 }
 
 function sameQianchuanDashboardUrl(left, right) {
-  try {
-    const current = new URL(left);
-    const target = new URL(right);
-    if (current.hostname !== target.hostname || current.pathname !== target.pathname) {
-      return false;
-    }
-    const roomMatched = sameNonEmptySearchParam(current, target, "live_room_id");
-    const anchorMatched = sameNonEmptySearchParam(current, target, "anchorId");
-    const accountMatched = sameNonEmptySearchParam(current, target, "aavid");
-    return roomMatched || (anchorMatched && accountMatched);
-  } catch {
-    return false;
-  }
+  return Boolean(globalThis.LiveDashboardPageScope?.sameQianchuanDashboardUrl?.(left, right));
 }
 
 function sameCompassLiveDashboardUrl(left, right) {
@@ -642,50 +637,38 @@ function renderImageCleanupStatus(status = {}) {
   imageCleanupStatus.textContent = "已登记 " + (Number(status.registeredCount) || 0) + " 张本机截图；" + resultText + "。仅清理插件自己的截图目录。";
 }
 
-function renderCompetitorStatus(status = {}) {
-  const tone = status.tone || (status.connected ? "good" : "warn");
-  const label = status.label || (status.connected ? "buyin 已打开" : "未打开 buyin");
-  competitorStatusBadge.className = `badge ${tone}`;
-  competitorStatusBadge.textContent = label;
-  competitorStatusBox.innerHTML = [
-    '<div class="instance-foot">',
-    `<span class="badge ${tone}">${escapeHtml(label)}</span>`,
-    `<span title="${escapeHtml(status.pageUrl || "")}">${escapeHtml(
-      status.pageTitle || "未检测到 buyin 页面"
-    )}</span>`,
-    "</div>",
-    status.error ? `<div class="muted">${escapeHtml(status.error)}</div>` : "",
-  ].join("");
-}
-
-async function loadCompetitorStatus() {
-  try {
-    const response = await sendRuntimeMessage({ type: "COMPETITOR_STATUS" });
-    renderCompetitorStatus(response.data || {});
-  } catch (error) {
-    renderCompetitorStatus({
-      tone: "bad",
-      label: "检测失败",
-      error: error.message || "无法检测 buyin 页面",
-    });
-  }
+function isMaterialCapturePage(tab = currentActiveTab) {
+  return detectProfileIdForUrl(tab?.url || "") === "qianchuan_material";
 }
 
 function renderCaptureLabSchedule(executors = []) {
-  const safeExecutors = (Array.isArray(executors) ? executors : []).sort((left, right) => {
-    if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
-    return new Date(right.updatedAt || 0).getTime() - new Date(left.updatedAt || 0).getTime();
-  });
+  const materialPage = isMaterialCapturePage();
   renderLabControls();
+
+  if (!materialPage) {
+    captureLabScheduleBox.innerHTML = [
+      '<div class="instance-foot">',
+      '<span class="badge warn">侧栏维护</span>',
+      `<span>${escapeHtml(profileLabel(detectProfileIdForUrl(currentActiveTab?.url || "")))}</span>`,
+      "</div>",
+      '<div class="muted">当前不是素材页。数据连接、实时字段和本场提交都在页面右侧抽屉维护。</div>',
+    ].join("");
+    return;
+  }
+
+  const safeExecutors = (Array.isArray(executors) ? executors : [])
+    .filter((executor) => executor?.profileId === "qianchuan_material")
+    .sort((left, right) => {
+      if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
+      return new Date(right.updatedAt || 0).getTime() - new Date(left.updatedAt || 0).getTime();
+    });
   if (!safeExecutors.length) {
     captureLabScheduleBox.innerHTML = [
       '<div class="instance-foot">',
-      '<span class="badge warn">未注册</span>',
-      `<span>${escapeHtml(
-        queueStatusLabel()
-      )}</span>`,
+      '<span class="badge warn">未设置</span>',
+      `<span>${escapeHtml(queueStatusLabel())}</span>`,
       "</div>",
-      '<div class="muted">展开下方“注册或调整当前页”即可新增执行器。</div>',
+      '<div class="muted">展开“添加或调整素材采集”，可为当前素材页设置采集频率。</div>',
     ].join("");
     return;
   }
@@ -699,59 +682,32 @@ function renderCaptureLabSchedule(executors = []) {
       const pageTitle = executor.pageTitle || executor.pageUrl || "未记录";
       const canOpenPage = canOpenPageUrl(executor.pageUrl);
       const hasScope = Boolean(executor.roomName && executor.accountName);
-      const lastStatus =
-        executor.lastStatus === "succeeded"
-          ? "上次成功"
-          : executor.lastStatus === "failed"
-            ? "上次失败"
-            : "暂无结果";
-      const bindingText = hasScope
-        ? `${executor.roomName} · ${executor.accountName}`
-        : "缺直播间/账号";
+      const lastStatus = executor.lastStatus === "succeeded"
+        ? "上次成功"
+        : executor.lastStatus === "failed"
+          ? "上次失败"
+          : "暂无结果";
+      const bindingText = hasScope ? `${executor.roomName} · ${executor.accountName}` : "缺直播间/账号";
       const nextRun = executor.enabled ? formatScheduleNextRun(executor) : "已停止";
-      const autoFollow = isAutoFollowProfile(executor.profileId) && executor.followMode !== "strict";
-      const followText = autoFollow ? "自动跟随新一轮直播" : "严格匹配当前页面";
-      const reidentifyAction = autoFollow
-        ? `<button class="mini-button" data-reidentify-instance="${escapeHtml(executor.id)}">重新识别</button>`
-        : "";
-      const updateLabel = autoFollow ? "修改绑定" : "更新绑定";
       return [
         '<div class="instance-item">',
         '<div class="instance-head">',
-        `<span class="instance-title" title="${escapeHtml(executor.name || "")}">${escapeHtml(
-          executor.name || executor.profileLabel || "采集执行器"
-        )}</span>`,
+        `<span class="instance-title" title="${escapeHtml(executor.name || "")}">${escapeHtml(executor.name || "素材采集")}</span>`,
         '<div class="instance-actions">',
         `<span class="switch-state">${executor.enabled ? "已开启" : "已停止"}</span>`,
-        `<button class="switch-control ${executor.enabled ? "is-on" : ""}" type="button" role="switch" aria-checked="${
-          executor.enabled ? "true" : "false"
-        }" aria-label="${escapeHtml(
-          `${executor.enabled ? "关闭" : "开启"}${executor.name || executor.profileLabel || "采集执行器"}定时`
-        )}" data-toggle-instance="${escapeHtml(executor.id)}" data-enabled="${
-          executor.enabled ? "true" : "false"
-        }"><span class="switch-thumb"></span></button>`,
+        `<button class="switch-control ${executor.enabled ? "is-on" : ""}" type="button" role="switch" aria-checked="${executor.enabled ? "true" : "false"}" aria-label="${escapeHtml(`${executor.enabled ? "关闭" : "开启"}${executor.name || "素材采集"}定时`)}" data-toggle-instance="${escapeHtml(executor.id)}" data-enabled="${executor.enabled ? "true" : "false"}"><span class="switch-thumb"></span></button>`,
         "</div>",
         "</div>",
         '<div class="instance-meta">',
         `<span title="${escapeHtml(bindingText)}">${escapeHtml(bindingText)}</span>`,
-        `<span>${escapeHtml(executor.profileLabel || profileLabel(executor.profileId))}</span>`,
-        `<span>${escapeHtml(followText)}</span>`,
-        "</div>",
-        '<div class="instance-foot">',
-        `<span class="badge ${pageTone}">${escapeHtml(pageLabel)}</span>`,
         `<span>${escapeHtml(nextRun)}</span>`,
         `<span>${escapeHtml(lastStatus)}</span>`,
         "</div>",
-        executor.lastError
-          ? `<div class="muted">${escapeHtml(executor.lastError)}</div>`
-          : "",
+        executor.lastError ? `<div class="muted">${escapeHtml(executor.lastError)}</div>` : "",
         '<div class="item-actions">',
-        `<button class="mini-button" data-open-instance="${escapeHtml(executor.id)}" title="${escapeHtml(
-          pageTitle
-        )}" ${canOpenPage ? "" : "disabled"}>打开</button>`,
-        reidentifyAction,
-        `<button class="mini-button" data-update-instance="${escapeHtml(executor.id)}">${updateLabel}</button>`,
-        `<button class="mini-button" data-run-instance="${escapeHtml(executor.id)}">采集</button>`,
+        `<button class="mini-button" data-open-instance="${escapeHtml(executor.id)}" title="${escapeHtml(pageTitle)}" ${canOpenPage ? "" : "disabled"}>打开</button>`,
+        `<button class="mini-button" data-update-instance="${escapeHtml(executor.id)}">调整</button>`,
+        `<button class="mini-button" data-run-instance="${escapeHtml(executor.id)}">采集一次</button>`,
         `<button class="mini-button danger" data-remove-instance="${escapeHtml(executor.id)}">移除</button>`,
         "</div>",
         "</div>",
@@ -761,9 +717,7 @@ function renderCaptureLabSchedule(executors = []) {
   captureLabScheduleBox.innerHTML = [
     '<div class="instance-foot">',
     `<span>${enabledCount} 个运行中 / 共 ${safeExecutors.length} 个</span>`,
-    `<span class="badge ${queueStatusTone()}">${escapeHtml(
-      queueStatusLabel()
-    )}</span>`,
+    `<span class="badge ${queueStatusTone()}">${escapeHtml(queueStatusLabel())}</span>`,
     "</div>",
     `<div class="instance-list">${items}</div>`,
   ].join("");
@@ -784,19 +738,15 @@ function renderCaptureLabScheduleError(error) {
 }
 
 function renderProfileOptions(profiles = [], preferredProfileId = "") {
-  const selected = preferredProfileId || labProfileSelect.value || "qianchuan_material";
-  captureProfiles = (profiles.length ? profiles : captureProfiles).filter(
-    (profile) => profile.id !== "compass_live_dashboard"
-  );
+  const requestedProfiles = profiles.length ? profiles : captureProfiles;
+  captureProfiles = requestedProfiles.filter((profile) => profile.id === "qianchuan_material");
+  if (!captureProfiles.length) {
+    captureProfiles = [{ id: "qianchuan_material", label: "千川素材页" }];
+  }
   labProfileSelect.innerHTML = captureProfiles
-    .map(
-      (profile) =>
-        `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.label)}</option>`
-    )
+    .map((profile) => `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.label)}</option>`)
     .join("");
-  labProfileSelect.value = captureProfiles.some((profile) => profile.id === selected)
-    ? selected
-    : captureProfiles[0]?.id || "qianchuan_material";
+  labProfileSelect.value = "qianchuan_material";
 }
 
 function renderScheduleRoomOptions(rooms = []) {
@@ -840,27 +790,31 @@ function renderScheduleRoomOptions(rooms = []) {
 
 function renderLabControls() {
   const matching = currentMatchingLabExecutor();
-  const liveDashboardPage = detectProfileIdForUrl(currentActiveTab?.url || "") === "compass_live_dashboard";
-  const materialProfileSelected = selectedProfileId() === "qianchuan_material";
-  if (labMaterialOptionsBox) {
-    labMaterialOptionsBox.style.display = materialProfileSelected ? "block" : "none";
+  const currentProfileId = detectProfileIdForUrl(currentActiveTab?.url || "");
+  const materialPage = currentProfileId === "qianchuan_material";
+  const dashboardPage = currentProfileId === "qianchuan_dashboard" || currentProfileId === "compass_live_dashboard";
+
+  if (labMaterialOptionsBox) labMaterialOptionsBox.style.display = materialPage ? "block" : "none";
+  if (labSetupPanel) labSetupPanel.hidden = !materialPage;
+  labProfileSelect.disabled = true;
+  labRegisterButton.disabled = !materialPage;
+  if (labLiveDashboardNotice) {
+    labLiveDashboardNotice.hidden = !dashboardPage;
+    labLiveDashboardNotice.textContent = dashboardPage
+      ? "数据连接和提交在页面右侧抽屉维护；这里不会创建普通截图或定时任务。"
+      : "";
   }
-  labProfileSelect.disabled = liveDashboardPage;
-  labRegisterButton.disabled = liveDashboardPage;
-  if (labLiveDashboardNotice) labLiveDashboardNotice.hidden = !liveDashboardPage;
-  if (matching) {
+
+  if (materialPage && matching) {
     syncScopeInputs(matching);
-    if (labIncludeAigcInput) {
-      labIncludeAigcInput.checked = true;
-    }
-  } else if (labIncludeAigcInput) {
-    labIncludeAigcInput.checked = true;
   }
-  updateExecutorNamePreview(matching || {});
+  if (labIncludeAigcInput) labIncludeAigcInput.checked = true;
+  updateExecutorNamePreview(materialPage ? matching || {} : {});
 }
 
 async function loadStatus() {
   currentActiveTab = await getActiveTab().catch(() => currentActiveTab);
+  renderCurrentPageContext(currentActiveTab);
   const detectedProfileId = detectProfileIdForUrl(currentActiveTab?.url || "");
   const response = await sendRuntimeMessage({ type: "EXECUTOR_STATUS" });
   baseUrlInput.value = response.baseUrl || DEFAULT_BASE_URL;
@@ -890,12 +844,12 @@ async function loadStatus() {
     updateExecutorNamePreview(matching);
   }
   renderCaptureLabSchedule(currentCaptureLabExecutors);
-  await loadCompetitorStatus();
   await loadBrowserSessionStatus().catch(() => {});
 }
 
 async function initializeActiveTabProfile() {
   currentActiveTab = await getActiveTab().catch(() => null);
+  renderCurrentPageContext(currentActiveTab);
   syncProfileFromCurrentTab();
   renderLabControls();
 }
@@ -917,19 +871,6 @@ saveSettingsButton.addEventListener("click", async () => {
   }
 });
 
-async function openBusinessSite(site, button, label) {
-  if (!button) return;
-  button.disabled = true;
-  setStatus("正在打开" + label + "...");
-  try {
-    await sendRuntimeMessage({ type: "OPEN_BUSINESS_PAGE", payload: { site } });
-    setStatus("已打开" + label + "。", "success");
-  } catch (error) {
-    setStatus(error.message || "打开" + label + "失败", "error");
-  } finally {
-    button.disabled = false;
-  }
-}
 
 refreshBrowserSessionButton?.addEventListener("click", async () => {
   refreshBrowserSessionButton.disabled = true;
@@ -945,25 +886,44 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
 
 browserSessionContainerList?.addEventListener("click", async (event) => {
   const openButton = event.target.closest("[data-browser-session-open-id]");
-  const useButton = event.target.closest("[data-browser-session-use-id]");
+  const renameButton = event.target.closest("[data-browser-session-rename-id]");
   const deleteButton = event.target.closest("[data-browser-session-delete-id]");
-  const button = openButton || useButton || deleteButton;
+  const button = openButton || renameButton || deleteButton;
   if (!button || button.disabled) return;
   if (deleteButton) {
     const label = String(deleteButton.dataset.browserSessionLabel || "该账号会话").trim();
     if (!window.confirm(`删除“${label}”账号会话？这会清理本机该会话的登录状态。`)) return;
   }
-  button.disabled = true;
-  try {
-    if (useButton) {
-      await sendRuntimeMessage({
-        type: "BROWSER_SESSION_CONTAINER_USE",
-        payload: { containerId: String(useButton.dataset.browserSessionUseId || "").trim() },
-      });
-      await loadBrowserSessionStatus();
-      setStatus("当前浏览器已切换到所选账号会话。", "success");
+  if (renameButton) {
+    const currentLabel = String(renameButton.dataset.browserSessionLabel || "").trim();
+    const label = window.prompt("会话名称", currentLabel);
+    if (label === null) return;
+    const normalizedLabel = String(label).trim();
+    if (!normalizedLabel) {
+      setStatus("请填写账号会话名称。", "error");
       return;
     }
+    renameButton.disabled = true;
+    try {
+      await sendRuntimeMessage({
+        type: "BROWSER_SESSION_CONTAINER_RENAME",
+        payload: {
+          containerId: String(renameButton.dataset.browserSessionRenameId || "").trim(),
+          label: normalizedLabel,
+        },
+      });
+      await loadBrowserSessionStatus();
+      setStatus("账号会话名称已更新。", "success");
+    } catch (error) {
+      setStatus(error.message || "重命名账号会话失败", "error");
+    } finally {
+      renameButton.disabled = false;
+    }
+    return;
+  }
+  button.disabled = true;
+  try {
+
     if (deleteButton) {
       await sendRuntimeMessage({
         type: "BROWSER_SESSION_CONTAINER_DELETE",
@@ -977,10 +937,9 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
       type: "BROWSER_SESSION_CONTAINER_OPEN",
       payload: {
         containerId: String(openButton.dataset.browserSessionOpenId || "").trim(),
-        site: String(openButton.dataset.browserSessionSite || "compass").trim(),
       },
     });
-    setStatus("已在所选账号会话中打开页面。", "success");
+    setStatus("已打开所选账号会话窗口。", "success");
   } catch (error) {
     setStatus(error.message || "账号会话操作失败", "error");
   } finally {
@@ -996,14 +955,14 @@ createBrowserSessionContainerButton?.addEventListener("click", async () => {
     return;
   }
   createBrowserSessionContainerButton.disabled = true;
-  setStatus("正在创建独立 Chrome 窗口...");
+  setStatus("正在创建独立 Chrome 会话...");
   try {
     await sendRuntimeMessage({
       type: "BROWSER_SESSION_CONTAINER_CREATE",
       payload: { label },
     });
     browserSessionContainerLabelInput.value = "";
-    setStatus("新账号会话窗口已打开。请在新窗口加载插件后选择对应账号会话。", "success");
+    setStatus("新账号会话已打开。登录后在目标页面侧栏创建或绑定数据连接。", "success");
     await loadBrowserSessionStatus();
   } catch (error) {
     setStatus(error.message || "创建独立浏览器容器失败", "error");
@@ -1011,8 +970,6 @@ createBrowserSessionContainerButton?.addEventListener("click", async () => {
     createBrowserSessionContainerButton.disabled = false;
   }
 });
-openQianchuanButton?.addEventListener("click", () => openBusinessSite("qianchuan", openQianchuanButton, "千川"));
-openCompassButton?.addEventListener("click", () => openBusinessSite("compass", openCompassButton, "抖音罗盘"));
 saveImageCleanupButton?.addEventListener("click", async () => {
   saveImageCleanupButton.disabled = true;
   try {
@@ -1040,37 +997,6 @@ runImageCleanupButton?.addEventListener("click", async () => {
     setStatus(error.message || "清理截图失败", "error");
   } finally {
     runImageCleanupButton.disabled = false;
-  }
-});
-
-competitorDashboardButton.addEventListener("click", async () => {
-  competitorDashboardButton.disabled = true;
-  setStatus("正在打开系统同行对比页...");
-  try {
-    await chrome.tabs.create({
-      url: `${normalizeBaseUrl(baseUrlInput.value)}/competitors`,
-    });
-    setStatus("已打开系统同行对比页。", "success");
-  } catch (error) {
-    setStatus(error.message || "打开系统页失败", "error");
-  } finally {
-    competitorDashboardButton.disabled = false;
-  }
-});
-
-competitorOpenButton.addEventListener("click", async () => {
-  competitorOpenButton.disabled = true;
-  setStatus("正在打开 buyin 达人广场...");
-  try {
-    await sendRuntimeMessage({ type: "COMPETITOR_OPEN_BUYIN" });
-    setStatus("已打开 buyin；登录后可采集当前列表或详情。", "success");
-    await wait(800);
-    await loadCompetitorStatus();
-  await loadBrowserSessionStatus().catch(() => {});
-  } catch (error) {
-    setStatus(error.message || "打开 buyin 失败", "error");
-  } finally {
-    competitorOpenButton.disabled = false;
   }
 });
 

@@ -4,6 +4,7 @@
   root.LiveDashboardSubmission = api;
 })(typeof globalThis === "object" ? globalThis : self, function createLiveDashboardSubmission() {
   const FINAL_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
+  const SCHEDULE_FINALIZE_RECOVERY_MS = 2 * 60 * 60 * 1000;
 
   function normalizeText(value) {
     return String(value || "").trim();
@@ -58,6 +59,19 @@
     });
   }
 
+  function recoverableSchedules(
+    entries = [],
+    scope = {},
+    now = new Date(),
+    recoveryMs = SCHEDULE_FINALIZE_RECOVERY_MS
+  ) {
+    const nowMs = now instanceof Date ? now.getTime() : Number(now);
+    return matchingSchedules(entries, scope).filter((entry) => {
+      const delta = nowMs - entry.endAt.getTime();
+      return delta >= 0 && delta <= recoveryMs;
+    });
+  }
+
   function submissionKey({ scheduleEntryId, liveRoomId = "", liveStartTime = "" } = {}) {
     return [Number(scheduleEntryId) || "", normalizeText(liveRoomId), normalizeText(liveStartTime)].join("|");
   }
@@ -99,6 +113,14 @@
     return Boolean(sessionEndedAt(session));
   }
 
+  function hasDashboardSessionEnded(profileId, session = {}) {
+    if (hasSessionEnded(session)) return true;
+    return (
+      normalizeText(profileId) === "qianchuan_dashboard" &&
+      normalizeText(session.status) === "not_live_observed"
+    );
+  }
+
   function mapLiveDashboardMetrics(metrics = {}) {
     const sourceByTarget = {
       liveRevenue: "liveRevenue",
@@ -122,8 +144,14 @@
     metrics = {},
     productName = "",
     captureContext = null,
+    source = "",
+    submissionKey: structuredSubmissionKey = "",
   } = {}) {
     const payload = { metrics, productName: normalizeText(productName) };
+    if (normalizeText(source)) payload.source = normalizeText(source);
+    if (normalizeText(structuredSubmissionKey)) {
+      payload.submissionKey = normalizeText(structuredSubmissionKey);
+    }
     if (!captureContext) return payload;
     payload.captureContext = {
       installationId: normalizeText(captureContext.installationId),
@@ -131,18 +159,24 @@
       sourceType: normalizeText(captureContext.sourceType),
       roomName: normalizeText(captureContext.roomName),
       accountName: normalizeText(captureContext.accountName),
+      ...(normalizeText(captureContext.deviceCredential)
+        ? { deviceCredential: normalizeText(captureContext.deviceCredential) }
+        : {}),
     };
     return payload;
   }
   return {
     FINAL_SNAPSHOT_MAX_AGE_MS,
+    SCHEDULE_FINALIZE_RECOVERY_MS,
     buildStructuredImportPayload,
     currentSchedule,
     dueSchedules,
+    hasDashboardSessionEnded,
     hasSessionEnded,
     isSnapshotFresh,
     mapLiveDashboardMetrics,
     nextSchedule,
+    recoverableSchedules,
     parseShanghaiDateTime,
     sessionEndedAt,
     matchingSchedules,

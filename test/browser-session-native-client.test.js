@@ -71,3 +71,49 @@ test("插件通过 Native Messaging 删除独立账号会话", async () => {
   assert.equal(requests[0].action, "deleteContainer");
   assert.deepEqual(requests[0].payload, { containerId: "session-pump-small" });
 });
+
+test("插件通过 Native Messaging 发起并确认独立账号会话配对", async () => {
+  const requests = [];
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          requests.push(message);
+          callback({
+            id: message.id,
+            ok: true,
+            data: { id: "session-pump-small", label: "水泵小号", mode: "isolated" },
+          });
+        },
+      },
+    },
+  });
+
+  await client.beginPairing({
+    containerId: "session-pump-small",
+    pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+  });
+  assert.deepEqual(await client.verifyPairing({ containerId: "session-pump-small", code: "once-code" }), {
+    id: "session-pump-small",
+    label: "水泵小号",
+    mode: "isolated",
+  });
+  assert.deepEqual(requests.map((item) => item.action), ["beginPairing", "verifyPairing"]);
+  assert.equal(requests[0].payload.pairingBaseUrl.includes("browser-session-pair"), true);
+});
+test("旧版 Native Host 返回不支持动作时提示升级本机代理", async () => {
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          callback({ id: message.id, ok: false, error: "不支持的浏览器会话代理动作" });
+        },
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => client.beginPairing({ containerId: "session-pump-small" }),
+    (error) => error.code === "browser_session_agent_outdated" && /install-browser-session-agent\.cmd/.test(error.message)
+  );
+});

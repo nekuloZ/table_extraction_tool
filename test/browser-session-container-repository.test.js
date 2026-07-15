@@ -65,7 +65,13 @@ test("认领未占用连接时写入当前容器", async () => {
       return { rows: [] };
     }
     if (statement.startsWith("INSERT INTO browser_session_connections")) {
-      assert.deepEqual(params, ["compass", "水泵直播间", "大号", "container-compass-big"]);
+      assert.deepEqual(params, [
+        "compass",
+        "水泵直播间",
+        "大号",
+        "container-compass-big",
+        "device-compass-big",
+      ]);
       return {
         rows: [
           {
@@ -86,6 +92,7 @@ test("认领未占用连接时写入当前容器", async () => {
     roomName: "水泵直播间",
     accountName: "大号",
     containerId: "container-compass-big",
+    deviceId: "device-compass-big",
   });
 
   assert.equal(result.status, "claimed");
@@ -206,6 +213,7 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
         "大号",
         "container-big",
         "https://compass.jinritemai.com/screen/live/talent?live_room_id=2",
+        "device-big",
       ]);
       return {
         rows: [{
@@ -224,6 +232,7 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
         "大号",
         "container-big",
         "container-small",
+        "device-big",
       ]);
       return {
         rows: [{
@@ -250,6 +259,7 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
     accountName: "大号",
     containerId: "container-big",
     pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=2",
+    deviceId: "device-big",
   });
   assert.equal(updated.page_url.endsWith("=2"), true);
   const migrated = await repository.migrateConnection({
@@ -258,6 +268,7 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
     accountName: "大号",
     containerId: "container-big",
     targetContainerId: "container-small",
+    deviceId: "device-big",
   });
   assert.equal(migrated.container_id, "container-small");
   assert.equal(fake.released, true);

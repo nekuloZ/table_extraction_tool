@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
+  buildFinalMetrics,
   calculateMetrics,
   normalizeMetrics,
 } = require("../src/domain/qianchuan-sheet-metrics");
@@ -76,4 +77,23 @@ test("千川手动强制接播允许负数并给出复核 warning", () => {
       "qianchuanTotalDealOrders",
     ]
   );
+});
+
+
+test("千川结算率和转化率统一使用百分数口径", () => {
+  const result = calculateMetrics({
+    qianchuanGmv: { value: 1000, kind: "currency" },
+    qianchuanNetRevenue: { value: 950, kind: "currency" },
+    qianchuanTotalDealOrders: { value: 10, kind: "counter" },
+    qianchuanNetDealOrders: { value: 9, kind: "counter" },
+    qianchuanViewers: { value: 1000, kind: "counter" },
+  });
+
+  const finalMetrics = buildFinalMetrics(result.metrics, {
+    qianchuanNetOrderSettlementRate: 10000,
+  });
+
+  assert.equal(finalMetrics.qianchuanNetRevenueSettlementRate.value, 95);
+  assert.equal(finalMetrics.qianchuanNetOrderSettlementRate.value, 90);
+  assert.equal(finalMetrics.qianchuanViewConversionRate.value, 1);
 });

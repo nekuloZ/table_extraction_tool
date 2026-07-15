@@ -2,14 +2,13 @@ const { toShanghaiDate } = require("../db");
 const {
   buildFinalMetrics,
   calculateMetrics,
-  CUMULATIVE_METRIC_KEYS,
+  RAW_METRIC_KEYS,
   normalizeMetrics,
 } = require("../domain/qianchuan-sheet-metrics");
 const {
   QIANCHUAN_METRIC_DEFINITIONS,
 } = require("../domain/qianchuan-metric-definitions");
 const {
-  applySheetConfirmation,
   applySheetContextUpdate,
   applySheetContinuationSetting,
   applySheetRecognitionUpdate,
@@ -60,29 +59,15 @@ function hasMetric(row, field, key) {
   return Object.prototype.hasOwnProperty.call(metricMap(row, field), key);
 }
 
-function splitCumulativeRawOverrides(overrides = {}) {
+function splitRawMetricOverrides(overrides = {}) {
   const rawOverrides = {};
-  const finalOverrides = {};
+  const unsupportedKeys = [];
   for (const [key, value] of Object.entries(overrides || {})) {
-    // 千川累计字段的人工修正代表截图上的累计原值，后续接播要用它作为前序扣减基线。
-    if (CUMULATIVE_METRIC_KEYS.has(key)) {
-      rawOverrides[key] = value;
-    } else {
-      finalOverrides[key] = value;
-    }
+    // 人工修正只代表 OCR 读到的原始值；最终指标始终由扣减和派生规则统一计算。
+    if (RAW_METRIC_KEYS.has(key)) rawOverrides[key] = value;
+    else unsupportedKeys.push(key);
   }
-  return { rawOverrides, finalOverrides };
-}
-
-function mergeFinalOverrides(sheet, finalOverrides, rawOverrides) {
-  const merged = { ...metricMap(sheet, "manual_overrides") };
-  for (const key of Object.keys(rawOverrides || {})) {
-    delete merged[key];
-  }
-  return {
-    ...merged,
-    ...(finalOverrides || {}),
-  };
+  return { rawOverrides, unsupportedKeys };
 }
 
 function createQianchuanDataSheetService({
@@ -90,6 +75,7 @@ function createQianchuanDataSheetService({
   scheduleRepository,
   liveDataSheetRepository,
   snapshotService,
+  dashboardCaptureRepository,
   now = () => new Date(),
 }) {
   const snapshotProfileType = "qianchuan_dashboard";
@@ -112,8 +98,7 @@ function createQianchuanDataSheetService({
         isContinuation,
         forceContinuation,
       }),
-      buildFinalMetricsForCompleted: ({ metrics, manualOverrides }) =>
-        buildFinalMetrics(metrics, manualOverrides),
+      buildFinalMetricsForCompleted: ({ metrics }) => buildFinalMetrics(metrics),
       visited,
     });
   }
@@ -134,8 +119,7 @@ function createQianchuanDataSheetService({
         forceContinuation,
       }),
       preserveCompletion,
-      buildFinalMetricsForCompleted: ({ metrics, manualOverrides }) =>
-        buildFinalMetrics(metrics, manualOverrides),
+      buildFinalMetricsForCompleted: ({ metrics }) => buildFinalMetrics(metrics),
     });
   }
 
@@ -207,9 +191,18 @@ function createQianchuanDataSheetService({
       String(readField(row, "continuation_mode") || "auto") === "manual_yes";
     const predecessorReady =
       !isContinuation || predecessor?.status === "completed";
+    const { rawOverrides } = splitRawMetricOverrides(
+      metricMap(row, "manual_overrides")
+    );
+    // 补齐旧 OCR 缓存时保留已人工修正的原始字段，派生值始终重新计算。
+    const refreshedRawMetrics = {
+      ...(snapshot.metrics || {}),
+      ...rawMetrics,
+      ...normalizeMetrics(rawOverrides),
+    };
     const calculation = predecessorReady
       ? calculateMetrics(
-          snapshot.metrics || {},
+          refreshedRawMetrics,
           isContinuation ? metricMap(predecessor, "raw_metrics") : null,
           { isContinuation, forceContinuation }
         )
@@ -221,15 +214,12 @@ function createQianchuanDataSheetService({
     const keepCompleted = String(readField(row, "status")) === "completed";
     const updated = await repository.saveRecognition(row.id, {
       current_snapshot_id: Number(snapshotId),
-      raw_metrics: snapshot.metrics || {},
+      raw_metrics: refreshedRawMetrics,
       normalized_metrics: calculation.metrics,
       final_metrics: keepCompleted
-        ? buildFinalMetrics(
-            calculation.metrics,
-            metricMap(row, "manual_overrides")
-          )
+        ? buildFinalMetrics(calculation.metrics)
         : {},
-      manual_overrides: metricMap(row, "manual_overrides"),
+      manual_overrides: {},
       calculation_warnings: calculation.warnings,
       upstream_changed: false,
       status: statusAfterCalculation(calculation, keepCompleted),
@@ -259,7 +249,7 @@ function createQianchuanDataSheetService({
     return snapshot;
   }
 
-  async function confirmWithRawOverrides(sheet, input, rawOverrides, finalOverrides) {
+  async function confirmWithRawOverrides(sheet, input, rawOverrides) {
     const rawMetrics = {
       ...metricMap(sheet, "raw_metrics"),
       ...normalizeMetrics(rawOverrides),
@@ -286,8 +276,8 @@ function createQianchuanDataSheetService({
       confirmed = await repository.confirmWithRawMetrics(sheet.id, {
         raw_metrics: rawMetrics,
         normalized_metrics: calculation.metrics,
-        final_metrics: buildFinalMetrics(calculation.metrics, finalOverrides),
-        manual_overrides: finalOverrides,
+        final_metrics: buildFinalMetrics(calculation.metrics),
+        manual_overrides: {},
         calculation_warnings: calculation.warnings,
         expected_revision: input.expectedRevision,
       });
@@ -298,28 +288,28 @@ function createQianchuanDataSheetService({
         raw_metrics: rawMetrics,
         normalized_metrics: calculation.metrics,
         final_metrics: {},
-        manual_overrides: finalOverrides,
+        manual_overrides: {},
         calculation_warnings: calculation.warnings,
         status: statusAfterCalculation(calculation),
       });
       confirmed = await repository.confirmSheet(sheet.id, {
-        manual_overrides: finalOverrides,
-        final_metrics: buildFinalMetrics(calculation.metrics, finalOverrides),
+        manual_overrides: {},
+        final_metrics: buildFinalMetrics(calculation.metrics),
         notes: String(input.notes || readField(sheet, "notes") || ""),
         upstream_changed: false,
       });
-    }    if (!confirmed) {
+    }
+    if (!confirmed) {
       throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
     }
     await recalculateDependents(confirmed);
     return confirmed;
   }
 
-  async function migrateLegacyCumulativeOverrides(sheet) {
-    const { rawOverrides, finalOverrides } = splitCumulativeRawOverrides(
-      metricMap(sheet, "manual_overrides")
-    );
-    if (!Object.keys(rawOverrides).length) return sheet;
+  async function migrateLegacyRawOverrides(sheet) {
+    const manualOverrides = metricMap(sheet, "manual_overrides");
+    const { rawOverrides } = splitRawMetricOverrides(manualOverrides);
+    if (!Object.keys(manualOverrides).length) return sheet;
 
     const rawMetrics = {
       ...metricMap(sheet, "raw_metrics"),
@@ -343,9 +333,9 @@ function createQianchuanDataSheetService({
       normalized_metrics: calculation.metrics,
       final_metrics:
         keepCompleted && !calculation.waitingPredecessor
-          ? buildFinalMetrics(calculation.metrics, finalOverrides)
+          ? buildFinalMetrics(calculation.metrics)
           : {},
-      manual_overrides: finalOverrides,
+      manual_overrides: {},
       calculation_warnings: calculation.warnings,
       upstream_changed: false,
       status: statusAfterCalculation(calculation, keepCompleted),
@@ -446,7 +436,7 @@ function createQianchuanDataSheetService({
       for (const sheet of sheets) {
         const withOnlineViewers = await refreshLegacyCurrentSnapshotMetrics(sheet);
         refreshedSheets.push(
-          await migrateLegacyCumulativeOverrides(withOnlineViewers)
+          await migrateLegacyRawOverrides(withOnlineViewers)
         );
       }
       sortSheetsByStartAndRoom(refreshedSheets);
@@ -486,8 +476,11 @@ function createQianchuanDataSheetService({
       });
     },
 
-    async importMetrics(id, { metrics = {} } = {}) {
+    async importMetrics(id, { metrics = {}, rejectCompleted = false } = {}) {
       const sheet = await getRequiredSheet(id);
+      if (rejectCompleted && sheet.status === "completed") {
+        throw sheetError("数据单已确认，自动上传不会覆盖人工修正", 409);
+      }
       return runSheetProcessing({
         repository,
         sheet,
@@ -498,31 +491,15 @@ function createQianchuanDataSheetService({
           }),
       });
     },
-
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
-      const { rawOverrides, finalOverrides } = splitCumulativeRawOverrides(
+      const { rawOverrides, unsupportedKeys } = splitRawMetricOverrides(
         input.manualOverrides || {}
       );
-      if (Object.keys(rawOverrides).length) {
-        const updated = await confirmWithRawOverrides(
-          sheet,
-          input,
-          rawOverrides,
-          mergeFinalOverrides(sheet, finalOverrides, rawOverrides)
-        );
-        await saveCurrentVersion(updated);
-        return serializeSheet(await getRequiredSheet(updated.id));
+      if (unsupportedKeys.length) {
+        throw sheetError("派生指标不能人工修正，请修改对应的 OCR 原值");
       }
-      const updated = await applySheetConfirmation({
-        repository,
-        sheet,
-        input,
-        metricsField: "normalized_metrics",
-        buildFinalMetrics: ({ metrics, manualOverrides }) =>
-          buildFinalMetrics(metrics, manualOverrides),
-        recalculateDependents,
-      });
+      const updated = await confirmWithRawOverrides(sheet, input, rawOverrides);
       await saveCurrentVersion(updated);
       return serializeSheet(await getRequiredSheet(updated.id));
     },
@@ -534,6 +511,9 @@ function createQianchuanDataSheetService({
         sheet,
         recalculateDependents,
       });
+      if (dashboardCaptureRepository?.invalidateBySheetId) {
+        await dashboardCaptureRepository.invalidateBySheetId(updated.id);
+      }
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 

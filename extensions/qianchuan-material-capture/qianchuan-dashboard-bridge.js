@@ -101,7 +101,7 @@
       number *= 10000;
     }
     if (/亿/.test(compact)) number *= 100000000;
-    if (kind === "ratio" && /%/.test(compact)) number /= 100;
+    // 百分比统一保存为百分数口径：5.07 代表 5.07%，与数据单派生指标一致。
     return number;
   }
 

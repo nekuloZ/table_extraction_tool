@@ -24,35 +24,8 @@ export function MetricEditor({
     setExpandedKeys(new Set(Object.keys(sheet.manualOverrides || {})));
   }, [sheet.id]);
 
-  const isRawContinuationKey = (key) =>
-    Boolean(sheet.predecessorSheetId) &&
-    QIANCHUAN_CUMULATIVE_METRIC_KEYS.has(key);
-  const displayDraftOverrides = Object.fromEntries(
-    Object.entries(draftOverrides).filter(
-      ([key]) => !isRawContinuationKey(key)
-    )
-  );
-
-  const mergedSheet = {
-    ...sheet,
-    finalMetrics: {
-      ...(sheet.finalMetrics || {}),
-      ...(sheet.normalizedMetrics || {}),
-      ...Object.fromEntries(
-        Object.entries(displayDraftOverrides).map(([key, value]) => [
-          key,
-          {
-            ...(sheet.finalMetrics?.[key] ||
-              sheet.normalizedMetrics?.[key] ||
-              {}),
-            value,
-          },
-        ])
-      ),
-    },
-  };
-
-  const entries = qianchuanMetricEntries(mergedSheet, group);
+  // 草稿只代表待保存的 OCR 原值，主视图继续展示已计算的最终结果。
+  const entries = qianchuanMetricEntries(sheet, group);
   const hasRecognition = entries.length > 0;
 
   const toggle = (key) => {
@@ -64,13 +37,13 @@ export function MetricEditor({
     });
   };
 
-  const updateDraft = (key, value, calculatedValue) => {
+  const updateDraft = (key, value, rawValue) => {
     const num = value === "" ? null : Number(value);
-    const hasCalculated = Number.isFinite(Number(calculatedValue));
+    const hasRawValue = Number.isFinite(Number(rawValue));
     const next = { ...draftOverrides };
     if (
       value === "" ||
-      (hasCalculated && num === Number(calculatedValue)) ||
+      (hasRawValue && num === Number(rawValue)) ||
       !Number.isFinite(num)
     ) {
       delete next[key];
@@ -96,7 +69,6 @@ export function MetricEditor({
         const calculatedValue = metric?.value;
         const isContinuation = Boolean(sheet.predecessorSheetId);
         const isCumulative = QIANCHUAN_CUMULATIVE_METRIC_KEYS.has(key);
-        const editsRawContinuationValue = isContinuation && isCumulative;
         const predecessorValue =
           isContinuation &&
           isCumulative &&
@@ -117,38 +89,29 @@ export function MetricEditor({
               : "OCR";
         const expanded = expandedKeys.has(key);
         const canEditMetric = editable && meta.editable;
-        const inputReferenceValue = editsRawContinuationValue
-          ? rawValue
-          : calculatedValue;
+        const inputReferenceValue = rawValue;
         const inputValue = formatMetricInputValue(
           isAdjusted ? draftOverrides[key] : inputReferenceValue,
           meta.kind
         );
 
         const auditSteps = [];
-        if (
-          editsRawContinuationValue &&
-          isAdjusted &&
-          Number.isFinite(Number(draftOverrides[key]))
-        ) {
+        const auditRawValue = isAdjusted ? draftOverrides[key] : rawValue;
+        const hasRawValue = Number.isFinite(Number(auditRawValue));
+        const hasCalculatedValue = Number.isFinite(Number(calculatedValue));
+        if (hasRawValue) {
           auditSteps.push({
-            label: "修正累计值",
-            value: draftOverrides[key],
-          });
-        } else if (Number.isFinite(Number(rawValue))) {
-          auditSteps.push({
-            label: isContinuation && isCumulative ? "OCR 累计值" : "OCR 识别值",
-            value: rawValue,
+            label: isAdjusted ? "修正 OCR 原值" : "OCR 原值",
+            value: auditRawValue,
           });
         }
         if (predecessorValue !== null && Number.isFinite(predecessorValue)) {
-          auditSteps.push({ label: "前序确认值", value: predecessorValue });
+          auditSteps.push({ label: "前序累计值", value: predecessorValue });
         }
         if (
-          Number.isFinite(Number(calculatedValue)) &&
-          ((editsRawContinuationValue && !isAdjusted) ||
-            (!editsRawContinuationValue &&
-              ((isContinuation && isCumulative) || isAdjusted)))
+          hasCalculatedValue &&
+          (isAdjusted || predecessorValue !== null ||
+            (hasRawValue && Number(auditRawValue) !== Number(calculatedValue)))
         ) {
           auditSteps.push({ label: "系统计算值", value: calculatedValue });
         }
@@ -217,7 +180,7 @@ export function MetricEditor({
 
                   <label className="block">
                     <span className="text-xs text-ed-muted block mb-1">
-                      {editsRawContinuationValue ? "截图累计值" : "最终保存值"}
+                      修正 OCR 原值
                     </span>
                     <span className="inline-flex items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3 py-2 focus-within:border-ed-primary">
                       {meta.kind === "currency" && (
@@ -239,13 +202,6 @@ export function MetricEditor({
                         <i className="text-ed-muted">%</i>
                       )}
                     </span>
-                    {isAdjusted &&
-                      !editsRawContinuationValue &&
-                      calculatedValue !== undefined && (
-                      <span className="block text-xs text-ed-muted mt-1">
-                        系统计算值：{formatMetric(calculatedValue, meta.kind)}
-                      </span>
-                    )}
                   </label>
                 </div>
               </div>

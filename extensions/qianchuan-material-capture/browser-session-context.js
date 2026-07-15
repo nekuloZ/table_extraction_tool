@@ -5,7 +5,7 @@
 })(typeof globalThis === "object" ? globalThis : self, function createBrowserSessionContextApi() {
   const DEFAULT_CONTAINER_LABEL = "默认浏览器";
   const DEFAULT_SHARED_CONTAINER_ID = "shared-default-browser";
-  const SUPPORTED_SOURCE_TYPES = new Set(["compass", "qianchuan", "buyin"]);
+  const SUPPORTED_SOURCE_TYPES = new Set(["compass", "qianchuan", "shop", "buyin"]);
 
   function normalizeText(value) {
     return String(value || "").trim();
@@ -102,7 +102,7 @@
     };
   }
 
-  function buildCaptureContext(source = {}, context = {}, { includeDeviceCredential = false } = {}) {
+  function buildCaptureContext(source = {}, context = {}, { includeDeviceCredential = true } = {}) {
     const current = normalizeBrowserSessionContext(context);
     if (!current) throw new Error("浏览器容器上下文无效");
     const sourceType = normalizeText(source.sourceType);
@@ -120,7 +120,7 @@
       sourceType,
       roomName,
       accountName,
-      // MVP submission relies on the selected connection scope, not a local device credential.
+      // 设备凭据只用于工作台鉴权，绝不渲染到插件 UI 或持久化到业务数据。
       ...(includeDeviceCredential && current.deviceCredential
         ? { deviceCredential: current.deviceCredential }
         : {}),

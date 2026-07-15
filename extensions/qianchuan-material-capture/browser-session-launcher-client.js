@@ -160,7 +160,17 @@
               return;
             }
             if (!response.ok) {
-              reject(nativeRequestError(response.error || "浏览器会话代理请求失败"));
+              const unsupportedAction = /不支持的浏览器会话代理动作|unsupported.*action/i.test(
+                String(response.error || "")
+              );
+              reject(
+                nativeRequestError(
+                  unsupportedAction
+                    ? "浏览器会话代理版本过旧，无法打开已有会话。请运行最新安装包中的 install-browser-session-agent.cmd 更新后重试。"
+                    : response.error || "浏览器会话代理请求失败",
+                  unsupportedAction ? "browser_session_agent_outdated" : "browser_session_agent_request_failed"
+                )
+              );
               return;
             }
             resolve(response.data);
@@ -204,6 +214,20 @@ async deleteContainer(input = {}) {
         return serializeContainer(
           await request("deleteContainer", {
             containerId: String(input.containerId || "").trim(),
+          })
+        );
+      },
+      beginPairing(input = {}) {
+        return request("beginPairing", {
+          containerId: String(input.containerId || "").trim(),
+          pairingBaseUrl: String(input.pairingBaseUrl || "").trim(),
+        });
+      },
+      async verifyPairing(input = {}) {
+        return serializeContainer(
+          await request("verifyPairing", {
+            containerId: String(input.containerId || "").trim(),
+            code: String(input.code || "").trim(),
           })
         );
       },

@@ -91,6 +91,37 @@ function createLifecycleRepository(initial) {
     async getSheet(id) {
       return get(id) || null;
     },
+    async claimDashboardImport(id, submissionKey) {
+      const row = get(id);
+      if (
+        row.status === "completed" ||
+        !["pending", "failed"].includes(row.dashboard_import_status || "pending") ||
+        (row.dashboard_import_key && row.dashboard_import_key !== submissionKey)
+      ) {
+        return null;
+      }
+      Object.assign(row, {
+        dashboard_import_key: submissionKey,
+        dashboard_import_status: "processing",
+        dashboard_import_error: null,
+      });
+      return row;
+    },
+    async markDashboardImportImported(id) {
+      Object.assign(get(id), {
+        dashboard_import_status: "imported",
+        dashboard_import_error: null,
+        dashboard_imported_at: new Date(),
+      });
+      return get(id);
+    },
+    async markDashboardImportFailed(id, message) {
+      Object.assign(get(id), {
+        dashboard_import_status: "failed",
+        dashboard_import_error: message,
+      });
+      return get(id);
+    },
     async markProcessing(id) {
       Object.assign(get(id), { status: "processing", locked_at: new Date() });
       return get(id);
@@ -1218,4 +1249,53 @@ test("罗盘结构化导入先校验浏览器容器，人工导入保持兼容",
     metrics: { liveRevenue: { value: 102, kind: "currency" } },
   });
   assert.equal(checks.length, 2);
+});
+test("罗盘自动导入按场次键只写一次，并保护已确认的数据单", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 31,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      dashboard_import_status: "pending",
+    },
+    {
+      id: 32,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "卢家博",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "completed",
+      dashboard_import_status: "pending",
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    browserSessionContainerService: { async assertCompassSubmission() {} },
+  });
+  const input = {
+    submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
+    metrics: { liveRevenue: { value: 100, kind: "currency" } },
+    captureContext: { installationId: "install-1", containerId: "container-1", sourceType: "compass", roomName: "直播间 1", accountName: "大号", deviceCredential: "test" },
+  };
+
+  const first = await service.importDashboardMetrics(31, input);
+  const second = await service.importDashboardMetrics(31, {
+    ...input,
+    metrics: { liveRevenue: { value: 999, kind: "currency" } },
+  });
+  const protectedResult = await service.importDashboardMetrics(32, input);
+
+  assert.equal(first.idempotent, false);
+  assert.equal(second.idempotent, true);
+  assert.equal(repository.rows.find((row) => row.id === 31).raw_metrics.liveRevenue.value, 100);
+  assert.equal(protectedResult.protected, true);
+  assert.equal(repository.rows.find((row) => row.id === 32).raw_metrics.liveRevenue, undefined);
 });

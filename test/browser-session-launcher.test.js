@@ -30,13 +30,14 @@ test("独立容器只由容器 ID 派生受控 user-data-dir", () => {
   });
 });
 
-test("本机启动器只允许打开工作台、罗盘、千川与 buyin 页面", () => {
+test("本机启动器只允许打开工作台、罗盘、千川、抖店与 buyin 页面", () => {
   assert.equal(
     isAllowedBrowserSessionUrl("https://compass.jinritemai.com/screen/live/talent?live_room_id=1"),
     true
   );
   assert.equal(isAllowedBrowserSessionUrl("https://qianchuan.jinritemai.com/board-next"), true);
   assert.equal(isAllowedBrowserSessionUrl("https://buyin.jinritemai.com/dashboard/servicehall"), true);
+  assert.equal(isAllowedBrowserSessionUrl("https://fxg.jinritemai.com/"), true);
   assert.equal(isAllowedBrowserSessionUrl("http://159.75.92.235:27890/live-data"), true);
   assert.equal(isAllowedBrowserSessionUrl("https://example.com/?next=compass.jinritemai.com"), false);
   assert.equal(isAllowedBrowserSessionUrl("file:///C:/Users/nekulo/private.txt"), false);
@@ -166,10 +167,10 @@ test("独立容器使用一次性配对页绑定新浏览器插件", async () =>
     await launcher.createContainer({ id: "container-compass-big", label: "罗盘大号" });
     const pairing = await launcher.beginPairing({
       containerId: "container-compass-big",
-      port: 17891,
+      pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
     });
     assert.equal(pairing.container.id, "container-compass-big");
-    assert.match(pairing.pairingUrl, /^http:\/\/127\.0\.0\.1:17891\/pair\?containerId=container-compass-big&code=/);
+    assert.match(pairing.pairingUrl, /^http:\/\/159\.75\.92\.235:27890\/browser-session-pair\?site=compass&containerId=container-compass-big&code=/);
     assert.equal(launches.length, 1);
 
     const pairingUrl = new URL(pairing.pairingUrl);

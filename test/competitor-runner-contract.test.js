@@ -275,9 +275,8 @@ test("页面采集插件支持 buyin 同行采集和工作台桥接", () => {
   assert.match(contentScript, /search:\s*searchResult/);
   assert.match(contentScript, /table-extraction-dashboard/);
   assert.match(contentScript, /浏览器插件刚重载/);
-  assert.match(popup, /同行采集状态/);
-  assert.match(popup, /打开系统/);
-  assert.match(popup, /打开 buyin/);
+  assert.doesNotMatch(popup, /同行采集状态/);
+  assert.doesNotMatch(popup, /打开 buyin/);
   assert.match(popupScript, /Extension context invalidated/);
   assert.doesNotMatch(popup, /competitorCaptureButton/);
 });

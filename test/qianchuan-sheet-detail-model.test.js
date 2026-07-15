@@ -124,11 +124,14 @@ test("千川数据单详情模型固定分组和可编辑组", async () => {
   assert.equal(state.groups[0].partialEditable, false);
   assert.equal(state.groups[2].editable, true);
   assert.equal(state.groups[2].partialEditable, true);
+  assert.equal(state.groups[3].editable, true);
+  assert.equal(state.groups[3].partialEditable, true);
   assert.equal(state.groups[4].editable, true);
+  assert.equal(state.groups[4].partialEditable, true);
   assert.match(state.groups[0].description, /核心成交/);
   assert.equal(
     state.groups.filter((group) => group.editable).length,
-    3
+    4
   );
 });
 
@@ -151,7 +154,11 @@ test("千川数据单字段元数据按业务分组输出", async () => {
   );
   assert.equal(QIANCHUAN_METRIC_META.qianchuanOnlineViewers.group, "audience");
   assert.equal(QIANCHUAN_METRIC_META.qianchuanOnlineViewers.editable, true);
-  assert.equal(QIANCHUAN_METRIC_META.qianchuanViewers.editable, false);
+  assert.equal(QIANCHUAN_METRIC_META.qianchuanViewers.editable, true);
+  assert.equal(
+    QIANCHUAN_METRIC_META.qianchuanNetOrderSettlementRate.editable,
+    false
+  );
   assert.equal(QIANCHUAN_METRIC_META.qianchuanProductClickRate.group, "product");
   assert.equal(QIANCHUAN_METRIC_META.qianchuanRefundAmount1h.group, "settlement");
 
@@ -202,7 +209,14 @@ test("千川数据单字段元数据按业务分组输出", async () => {
   );
   assert.deepEqual(
     audienceEntries.map(([key]) => key),
-    ["qianchuanViewers", "qianchuanOnlineViewers"]
+    [
+      "qianchuanExposureCount",
+      "qianchuanViewers",
+      "qianchuanExposureViewRate",
+      "qianchuanViewConversionRate",
+      "qianchuanOnlineViewers",
+      "qianchuanAvgStayDuration",
+    ]
   );
   assert.equal(
     audienceEntries.find(([key]) => key === "qianchuanOnlineViewers")?.[2],
@@ -242,9 +256,10 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.match(detail, /group=\{group\.key\}/);
   assert.match(detail, /重置清零/);
   assert.match(detail, /resetDisabled/);
-  assert.match(metricEditor, /截图累计值/);
-  assert.match(metricEditor, /最终保存值/);
+  assert.match(metricEditor, /修正 OCR 原值/);
+  assert.match(metricEditor, /OCR 原值/);
   assert.match(metricEditor, /meta\.editable/);
+  assert.doesNotMatch(metricEditor, /最终保存值/);
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);

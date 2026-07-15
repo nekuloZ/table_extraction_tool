@@ -29,9 +29,15 @@ test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数�
   assert.match(contentScript, /QianchuanDashboardBridge/);
   assert.match(contentScript, /qianchuan_dashboard/);
   assert.match(contentScript, /整体成交金额/);
+  assert.match(contentScript, /QianchuanDashboardBridge\?\.RAW_METRIC_DEFINITIONS/);
+  assert.match(contentScript, /definitions\.map\(\(\{ label, key, kind \}\)/);
+  assert.match(contentScript, /全屏原始字段/);
   assert.match(contentScript, /当前排班/);
+  assert.match(contentScript, /\["compass", "qianchuan"\]\.includes\(source\?\.sourceType\)/);
   assert.match(background, /qianchuan-data-sheets\/schedule/);
   assert.match(background, /readyForStructuredImport/);
+  assert.match(background, /hasDashboardSessionEnded/);
+  assert.match(background, /千川大屏提前下播提交/);
 });
 
 test("千川大屏不再进入截图定时或手动任务", () => {

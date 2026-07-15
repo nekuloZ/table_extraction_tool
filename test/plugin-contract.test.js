@@ -38,14 +38,15 @@ test('截图清理只围绕插件登记的下载记录', () => {
   assert.match(read('popup.html'), /imageRetentionDays/);
 });
 
-test('插件提供千川和抖音罗盘快捷入口', () => {
+test('插件保留千川和抖音罗盘的受控页面配置，连接操作由侧栏承接', () => {
   const background = read('background.js');
   const popup = read('popup.html');
-  assert.match(background, /OPEN_BUSINESS_PAGE/);
+  assert.match(background, /CAPTURE_PAGE_PROFILES/);
   assert.match(background, /qianchuan\.jinritemai\.com/);
   assert.match(background, /compass\.jinritemai\.com/);
-  assert.match(popup, /openQianchuanButton/);
-  assert.match(popup, /openCompassButton/);
+  assert.match(popup, /数据连接和提交在页面右侧抽屉维护/);
+  assert.doesNotMatch(popup, /openQianchuanButton/);
+  assert.doesNotMatch(popup, /openCompassButton/);
 });
 
 test("插件设置提供独立浏览器容器的状态和创建入口", () => {

@@ -44,12 +44,14 @@ let liveDashboardBridgeObserver = null;
 let liveDashboardBridgeDebounce = null;
 let liveDashboardBridgeSnapshot = null;
 let liveDashboardDrawer = null;
+let liveDashboardSessionRefreshTimer = null;
 let liveDashboardBindingState = {
   rooms: [],
   schedules: [],
   submission: null,
   executors: [],
   sources: [],
+  launcher: { available: false, context: {}, containers: [] },
   currentExecutor: null,
   selectedSourceId: "",
   error: "",
@@ -59,6 +61,9 @@ let liveDashboardSourceDraft = {
   sourceType: "compass",
   roomName: "",
   accountName: "",
+  sessionMode: "current",
+  sessionContainerId: "",
+  sessionLabel: "",
 };
 
 const MATERIAL_COLUMNS = {
@@ -208,6 +213,14 @@ function isCompassLiveDashboardPage() {
   );
 }
 
+function isShopBusinessPage() {
+  return location.hostname === "fxg.jinritemai.com";
+}
+
+function isManagedDataConnectionPage() {
+  return isCompassLiveDashboardPage() || isQianchuanDashboardPage() || isShopBusinessPage();
+}
+
 function captureContextText(value) {
   return String(value || "")
     .toLowerCase()
@@ -309,6 +322,54 @@ function isWorkbenchCompetitorPage() {
     ["127.0.0.1", "localhost", "159.75.92.235"].includes(location.hostname) &&
     location.pathname.startsWith("/competitors")
   );
+}
+
+function browserSessionPairingPayload() {
+  if (
+    !["127.0.0.1", "localhost", "159.75.92.235"].includes(location.hostname) ||
+    location.pathname !== "/browser-session-pair"
+  ) {
+    return null;
+  }
+  const url = new URL(location.href);
+  const containerId = String(url.searchParams.get("containerId") || "").trim();
+  const code = String(url.searchParams.get("code") || "").trim();
+  const site = String(url.searchParams.get("site") || "").trim();
+  if (!containerId || !code || !["compass", "qianchuan", "shop"].includes(site)) return null;
+  return { containerId, code, site };
+}
+
+async function setupBrowserSessionPairing() {
+  const payload = browserSessionPairingPayload();
+  if (!payload || !document.body) return false;
+  const status = document.createElement("div");
+  status.id = "browserSessionPairingStatus";
+  status.setAttribute("role", "status");
+  status.textContent = "正在确认账号会话…";
+  Object.assign(status.style, {
+    position: "fixed",
+    inset: "24px auto auto 24px",
+    zIndex: "2147483647",
+    maxWidth: "340px",
+    padding: "14px 16px",
+    border: "1px solid #bfdbfe",
+    borderRadius: "10px",
+    background: "#eff6ff",
+    color: "#1d4ed8",
+    font: "600 14px/1.5 system-ui, sans-serif",
+    boxShadow: "0 10px 30px rgb(15 23 42 / 18%)",
+  });
+  document.body.appendChild(status);
+  try {
+    await sendRuntimeMessage({ type: "BROWSER_SESSION_PAIRING_PAGE_DETECTED", payload });
+    status.textContent = "账号会话已确认，正在打开业务页面…";
+  } catch (error) {
+    status.textContent = "账号会话配对失败：" + (error.message || "请关闭此页面后重试");
+    status.style.borderColor = "#fecaca";
+    status.style.background = "#fef2f2";
+    status.style.color = "#b91c1c";
+  }
+  return true;
 }
 
 function normalizeInlineText(value) {
@@ -3057,12 +3118,12 @@ function setupDashboardBridge() {
 }
 
 
-function liveDashboardDrawerMetric(metric, kind = "number") {
+function liveDashboardDrawerMetric(metric, kind = "number", { ratioAsPercentagePoints = false } = {}) {
   if (!metric || metric.value === null || metric.value === undefined || metric.value === "") return "—";
   const value = Number(metric.value);
   if (!Number.isFinite(value)) return String(metric.displayValue || metric.value);
   if (kind === "currency") return "¥" + value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-  if (kind === "ratio") return (value * 100).toFixed(2) + "%";
+  if (kind === "ratio") return (ratioAsPercentagePoints ? value : value * 100).toFixed(2) + "%";
   if (kind === "multiple") return value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
   if (kind === "seconds") return value.toLocaleString("zh-CN", { maximumFractionDigits: 0 }) + " 秒";
   return value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
@@ -3079,44 +3140,49 @@ function ensureLiveDashboardDrawer() {
   document.getElementById("jarvis-live-dashboard-drawer")?.remove();
   const host = document.createElement("div");
   host.id = "jarvis-live-dashboard-drawer";
-  host.dataset.version = "0.1.22";
+  host.dataset.version = "0.1.38";
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
   const shadowRoot = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
   style.textContent = [
-    ":host{all:initial}*{box-sizing:border-box}#app{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;color:#172033}button,select,input{font:inherit}",
+    ":host{all:initial}*[hidden]{display:none!important}*{box-sizing:border-box}#app{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;color:#172033}button,select,input{font:inherit}",
     "#liveDashboardDrawerToggle{position:fixed;right:0;top:50%;transform:translateY(-50%);pointer-events:auto;border:1px solid #d7e3f5;border-right:0;border-radius:12px 0 0 12px;padding:12px 9px;background:#fff;color:#1d4ed8;font-size:12px;font-weight:800;writing-mode:vertical-rl;box-shadow:0 10px 32px rgba(15,23,42,.16);cursor:pointer}#app.is-open #liveDashboardDrawerToggle{opacity:0;pointer-events:none}",
     "#liveDashboardDrawerPanel{position:fixed;top:16px;right:16px;bottom:16px;width:min(500px,calc(100vw - 32px));display:flex;flex-direction:column;pointer-events:auto;border:1px solid #dfe5ee;border-radius:18px;background:rgba(255,255,255,.98);box-shadow:0 22px 70px rgba(15,23,42,.2);transform:translateX(calc(100% + 24px));transition:transform .2s ease;overflow:hidden}#app.is-open #liveDashboardDrawerPanel{transform:translateX(0)}",
-    ".drawer-shell{display:grid;grid-template-columns:104px minmax(0,1fr);min-height:0;flex:1;overflow:hidden}.drawer-sidebar{display:flex;flex-direction:column;min-height:0;padding:12px 8px;background:#f7f9fc;border-right:1px solid #edf0f5}.sidebar-label{padding:2px 4px 8px;color:#98a2b3;font-size:10px;font-weight:800;letter-spacing:.06em}.connection-list{display:grid;align-content:start;gap:6px;overflow:auto}.connection-group{padding:6px 4px 2px;color:#98a2b3;font-size:10px;font-weight:800}.connection-tab{display:grid;gap:3px;width:100%;min-height:54px;padding:8px 7px;border:1px solid transparent;border-radius:10px;background:transparent;color:#667085;text-align:left;cursor:pointer}.connection-tab:hover{background:#eef4ff;color:#1d4ed8}.connection-tab.active{border-color:#c9dcff;background:#eaf2ff;color:#1d4ed8;box-shadow:0 2px 8px rgba(29,78,216,.08)}.connection-tab-name{font-size:12px;font-weight:800;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.connection-tab-meta{display:flex;align-items:center;gap:4px;font-size:10px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.connection-dot{width:6px;height:6px;flex:0 0 auto;border-radius:999px;background:#cbd5e1}.connection-dot.live{background:#16a34a}.connection-dot.wait{background:#d97706}.connection-empty{padding:12px 5px;color:#98a2b3;font-size:11px;line-height:1.45}.sidebar-spacer{flex:1}.source-add{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;min-height:52px;padding:8px 6px;border:1px dashed #b8c7dd;border-radius:10px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer}.source-add:hover,.source-add.active{border-style:solid;border-color:#8db4ff;background:#eaf2ff}.source-add-mark{font-size:18px;line-height:14px}",
-    ".drawer-main{display:flex;min-width:0;min-height:0;flex-direction:column}.drawer-main .drawer-body{flex:1}.drawer-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 12px;border-bottom:1px solid #edf0f5}.drawer-header>div:first-child{min-width:0;flex:1 1 auto}.eyebrow{color:#718096;font-size:11px;font-weight:700;letter-spacing:.04em}.title{margin-top:3px;font-size:17px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.actions{display:flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap}.status{border-radius:999px;padding:4px 7px;background:#fff7e6;color:#a45b00;font-size:11px;font-weight:800;white-space:nowrap}.status.good{background:#ecfdf3;color:#047857}.status.bad{background:#fef3f2;color:#b42318}.compact-button,.icon-button{height:30px;border:1px solid #cfd9e8;border-radius:8px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex:0 0 auto}.compact-button{min-width:52px;padding:0 9px}.icon-button{width:30px;color:#475467;font-size:17px;line-height:1}.drawer-body{min-height:0;overflow:auto;padding:14px 16px}.source-view[hidden]{display:none}",
+    ".drawer-shell{display:grid;grid-template-columns:104px minmax(0,1fr);min-height:0;flex:1;overflow:hidden}.drawer-sidebar{display:flex;flex-direction:column;min-height:0;padding:12px 8px;background:#f7f9fc;border-right:1px solid #edf0f5}.sidebar-label{padding:2px 4px 8px;color:#98a2b3;font-size:10px;font-weight:800;letter-spacing:.06em}.connection-list{display:grid;align-content:start;gap:6px;overflow:auto}.connection-group{padding:6px 4px 2px;color:#98a2b3;font-size:10px;font-weight:800}.connection-tab{display:grid;gap:3px;width:100%;min-height:54px;padding:8px 7px;border:1px solid transparent;border-radius:10px;background:transparent;color:#667085;text-align:left;cursor:pointer}.connection-tab:hover{background:#eef4ff;color:#1d4ed8}.connection-tab.active{border-color:#c9dcff;background:#eaf2ff;color:#1d4ed8;box-shadow:0 2px 8px rgba(29,78,216,.08)}.connection-tab-name{font-size:12px;font-weight:800;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.connection-tab-meta{display:flex;align-items:center;gap:4px;font-size:10px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.connection-dot{width:6px;height:6px;flex:0 0 auto;border-radius:999px;background:#cbd5e1}.connection-dot.live{background:#16a34a}.connection-dot.bound{background:#2f80ed}.connection-dot.wait{background:#d97706}.connection-empty{padding:12px 5px;color:#98a2b3;font-size:11px;line-height:1.45}.sidebar-spacer{flex:1}.source-add{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;min-height:52px;padding:8px 6px;border:1px dashed #b8c7dd;border-radius:10px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer}.source-add:hover,.source-add.active{border-style:solid;border-color:#8db4ff;background:#eaf2ff}.source-add-mark{font-size:18px;line-height:14px}",
+    ".drawer-main{display:flex;min-width:0;min-height:0;flex-direction:column}.drawer-main .drawer-body{flex:1}.drawer-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 12px;border-bottom:1px solid #edf0f5}.drawer-header>div:first-child{min-width:0;flex:1 1 auto}.eyebrow{color:#718096;font-size:11px;font-weight:700;letter-spacing:.04em}.title{margin-top:3px;font-size:17px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.connection-meta,.browser-session-context{margin-top:4px;color:#667085;font-size:11px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.browser-session-context{color:#475467}.actions{display:flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap}.status{border-radius:999px;padding:4px 7px;background:#fff7e6;color:#a45b00;font-size:11px;font-weight:800;white-space:nowrap}.status.good{background:#ecfdf3;color:#047857}.status.bad{background:#fef3f2;color:#b42318}.compact-button,.icon-button{height:30px;border:1px solid #cfd9e8;border-radius:8px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex:0 0 auto}.compact-button{min-width:52px;padding:0 9px}.icon-button{width:30px;color:#475467;font-size:17px;line-height:1}.drawer-body{min-height:0;overflow:auto;padding:14px 16px}.source-view[hidden]{display:none}",
     ".session-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #e5eaf1;border-radius:10px;overflow:hidden}.session-field{min-height:58px;padding:9px;border-right:1px solid #edf0f5}.session-field:last-child{border-right:0}.session-label{display:block;color:#718096;font-size:10px}.session-value{display:block;margin-top:5px;color:#172033;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.work-area{margin-top:14px;padding:12px 0;border-top:1px solid #edf0f5;border-bottom:1px solid #edf0f5}.work-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.work-head h3,section h3{margin:0;color:#344054;font-size:12px;font-weight:800}.work-head button{height:28px;border:1px solid #cfd9e8;border-radius:8px;padding:0 8px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:750;cursor:pointer}.schedule-list{display:grid;gap:6px;margin-top:10px}.schedule-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;border-left:3px solid #16a34a;padding:2px 0 2px 9px}.schedule-kind{align-self:start;border-radius:999px;padding:3px 6px;background:#ecfdf3;color:#047857;font-size:10px;font-weight:800}.schedule-time{color:#172033;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}.schedule-meta{margin-top:3px;color:#667085;font-size:11px;overflow-wrap:anywhere}.schedule-current-empty{padding-left:9px;border-left:3px solid #cbd5e1;color:#475467;font-size:13px;font-weight:800}.schedule-next-hint{padding-left:12px;color:#98a2b3;font-size:11px;line-height:1.45}",
-    ".submission-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}.submission-copy{min-width:0;color:#667085;font-size:11px;line-height:1.45}.submission-copy.good{color:#047857}.submission-copy.bad{color:#b42318}.submission-button{height:34px;flex:0 0 auto;border:1px solid #1d4ed8;border-radius:8px;padding:0 10px;background:#1d4ed8;color:#fff;font-size:12px;font-weight:800;cursor:pointer}.submission-button:disabled{cursor:not-allowed;opacity:.55}section{margin-top:14px}.metrics{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #edf0f5;border-left:1px solid #edf0f5}.metric{min-height:60px;border-right:1px solid #edf0f5;border-bottom:1px solid #edf0f5;padding:9px}.metric-label{color:#718096;font-size:11px}.metric-value{margin-top:5px;color:#172033;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}",
-    ".source-empty{display:flex;min-height:220px;align-items:center;justify-content:center;flex-direction:column;gap:7px;border:1px dashed #d8dee8;border-radius:12px;color:#98a2b3;text-align:center}.source-empty strong{color:#344054;font-size:15px}.source-empty span{max-width:220px;font-size:12px;line-height:1.55}.source-config-panel{border:1px solid #e5eaf1;border-radius:12px;padding:14px;background:#fff}.source-config-title{font-size:15px;font-weight:800;color:#172033}.source-config-copy{margin-top:4px;color:#718096;font-size:12px;line-height:1.5}.source-type-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.source-type-switch button{min-height:50px;border:1px solid #d8dee8;border-radius:10px;background:#fff;color:#475467;text-align:left;padding:9px;font-size:12px;font-weight:800;cursor:pointer}.source-type-switch button.active{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.binding-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.binding-field{display:grid;gap:5px;color:#667085;font-size:11px;font-weight:700}.binding-field select,.binding-field input{width:100%;min-width:0;height:34px;border:1px solid #d8dee8;border-radius:8px;padding:0 8px;background:#fff;color:#172033;font:inherit}.binding-session-field{margin-top:10px}.source-config-status{min-height:18px;margin-top:10px;color:#667085;font-size:12px;line-height:1.5}.source-config-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.source-config-actions button{height:36px;border:1px solid #cfd9e8;border-radius:8px;padding:0 11px;background:#fff;color:#1d4ed8;font-size:12px;font-weight:800;cursor:pointer}.source-config-actions button.primary{border-color:#1d4ed8;background:#1d4ed8;color:#fff}.source-config-actions button:disabled{cursor:wait;opacity:.6}.drawer-footer{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid #edf0f5;color:#718096;font-size:11px}.drawer-footer strong{color:#344054}@media(max-width:720px){#liveDashboardDrawerPanel{top:8px;right:8px;bottom:8px;width:calc(100vw - 16px)}.drawer-shell{grid-template-columns:92px minmax(0,1fr)}}",
+    ".submission-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}.submission-copy{min-width:0;color:#667085;font-size:11px;line-height:1.45}.submission-copy.good{color:#047857}.submission-copy.bad{color:#b42318}.submission-button{height:34px;flex:0 0 auto;border:1px solid #1d4ed8;border-radius:8px;padding:0 10px;background:#1d4ed8;color:#fff;font-size:12px;font-weight:800;cursor:pointer}.submission-button:disabled{cursor:not-allowed;opacity:.55}section{margin-top:14px}.metrics-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.metrics-head h3{margin:0}.metrics-count{color:#718096;font-size:11px;font-variant-numeric:tabular-nums}.metrics{display:grid;grid-template-columns:1fr 1fr;margin-top:8px;border-top:1px solid #edf0f5;border-left:1px solid #edf0f5}.metric{min-height:60px;border-right:1px solid #edf0f5;border-bottom:1px solid #edf0f5;padding:9px}.metrics.full .metric{min-height:52px;padding:8px}.metrics.empty{display:flex;min-height:112px;align-items:center;justify-content:center;border:1px dashed #d8dee8;border-radius:10px;color:#667085;font-size:12px;line-height:1.5;text-align:center;padding:12px}.metrics.full .metric-label{font-size:10px;line-height:1.3}.metrics.full .metric-value{margin-top:4px;font-size:13px}.metric-label{color:#718096;font-size:11px}.metric-value{margin-top:5px;color:#172033;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}",
+    ".source-empty{display:flex;min-height:220px;align-items:center;justify-content:center;flex-direction:column;gap:7px;border:1px dashed #d8dee8;border-radius:12px;color:#98a2b3;text-align:center}.source-empty strong{color:#344054;font-size:15px}.source-empty span{max-width:220px;font-size:12px;line-height:1.55}.source-config-panel{border:1px solid #e5eaf1;border-radius:12px;padding:14px;background:#fff}.source-config-title{font-size:15px;font-weight:800;color:#172033}.source-config-copy{margin-top:4px;color:#718096;font-size:12px;line-height:1.5}.source-type-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.source-type-switch button{min-height:50px;border:1px solid #d8dee8;border-radius:10px;background:#fff;color:#475467;text-align:left;padding:9px;font-size:12px;font-weight:800;cursor:pointer}.source-type-switch button.active{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.binding-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.binding-field{display:grid;gap:5px;color:#667085;font-size:11px;font-weight:700}.binding-field select,.binding-field input{width:100%;min-width:0;height:34px;border:1px solid #d8dee8;border-radius:8px;padding:0 8px;background:#fff;color:#172033;font:inherit}.binding-session-field{margin-top:10px}.bound-session{display:grid;gap:4px;margin-top:12px;border:1px solid #bcd3ff;border-radius:10px;padding:10px;background:#f5f9ff}.bound-session-label{color:#667085;font-size:10px;font-weight:800}.bound-session strong{color:#1d4ed8;font-size:13px}.bound-session span:last-child{color:#667085;font-size:11px;line-height:1.4}.session-mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}.session-mode-grid button{min-height:48px;border:1px solid #d8dee8;border-radius:9px;padding:7px;background:#fff;color:#475467;font-size:11px;font-weight:800;text-align:left;cursor:pointer}.session-mode-grid button.active{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.session-mode-grid button:disabled{cursor:not-allowed;opacity:.45}.session-policy{min-height:18px;margin-top:8px;color:#667085;font-size:11px;line-height:1.45}.session-policy.warn{color:#b54708}.connection-overview{display:flex;min-height:220px;align-items:center;justify-content:center;flex-direction:column;gap:7px;border:1px dashed #d8dee8;border-radius:12px;color:#98a2b3;text-align:center}.connection-overview strong{color:#344054;font-size:15px}.connection-overview span{max-width:260px;font-size:12px;line-height:1.55}.source-config-status{min-height:18px;margin-top:10px;color:#667085;font-size:12px;line-height:1.5}.source-config-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.source-config-actions button{height:36px;border:1px solid #cfd9e8;border-radius:8px;padding:0 11px;background:#fff;color:#1d4ed8;font-size:12px;font-weight:800;cursor:pointer}.source-config-actions button.primary{border-color:#1d4ed8;background:#1d4ed8;color:#fff}.source-config-actions button:disabled{cursor:wait;opacity:.6}.drawer-footer{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid #edf0f5;color:#718096;font-size:11px}.drawer-footer strong{color:#344054}@media(max-width:720px){#liveDashboardDrawerPanel{top:8px;right:8px;bottom:8px;width:calc(100vw - 16px)}.drawer-shell{grid-template-columns:92px minmax(0,1fr)}}",
   ].join("");
   const app = document.createElement("div");
   app.id = "app";
   app.innerHTML = [
     "<button id=\"liveDashboardDrawerToggle\" type=\"button\" aria-label=\"打开直播大屏数据抽屉\">数据</button>",
     "<aside id=\"liveDashboardDrawerPanel\" aria-label=\"直播大屏数据\"><div class=\"drawer-shell\"><nav class=\"drawer-sidebar\" aria-label=\"已绑定数据连接\"><div class=\"sidebar-label\">数据连接</div><div id=\"liveDashboardDrawerConnectionList\" class=\"connection-list\"></div><div class=\"sidebar-spacer\"></div><button id=\"liveDashboardDrawerAddSource\" class=\"source-add\" type=\"button\" aria-label=\"添加数据连接\"><span class=\"source-add-mark\">＋</span><span>添加</span></button></nav>",
-    "<div class=\"drawer-main\"><header class=\"drawer-header\"><div><div id=\"liveDashboardDrawerSourceType\" class=\"eyebrow\">数据连接</div><div id=\"liveDashboardDrawerTitle\" class=\"title\">未选择连接</div></div><div class=\"actions\"><span id=\"liveDashboardDrawerStatus\" class=\"status\">读取中</span><button id=\"liveDashboardDrawerReconnect\" class=\"compact-button\" type=\"button\" hidden>连接当前页</button><button id=\"liveDashboardDrawerOpenSession\" class=\"compact-button\" type=\"button\" hidden>\u6253\u5f00\u4f1a\u8bdd</button><button id=\"liveDashboardDrawerEditSource\" class=\"icon-button\" type=\"button\" aria-label=\"编辑连接\" title=\"编辑连接\">⋯</button><button id=\"liveDashboardDrawerClose\" class=\"icon-button\" type=\"button\" aria-label=\"收起直播大屏数据\">×</button></div></header>",
-    "<div class=\"drawer-body\"><div id=\"liveDashboardDrawerCompass\" class=\"source-view\"><div class=\"session-grid\"><div class=\"session-field\"><span class=\"session-label\">开播</span><strong id=\"liveDashboardDrawerStart\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">结束</span><strong id=\"liveDashboardDrawerEnd\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">最近同步</span><strong id=\"liveDashboardDrawerUpdated\" class=\"session-value\">—</strong></div></div><section class=\"work-area\"><div class=\"work-head\"><h3>当前排班</h3><button id=\"liveDashboardDrawerScheduleRefresh\" type=\"button\" aria-label=\"刷新排班\">刷新</button></div><div id=\"liveDashboardDrawerScheduleList\" class=\"schedule-list\">正在读取排班…</div><div class=\"submission-bar\"><span id=\"liveDashboardDrawerSubmissionStatus\" class=\"submission-copy\">正在匹配本场排班…</span><button id=\"liveDashboardDrawerSubmit\" class=\"submission-button\" type=\"button\" disabled>提交本场数据</button></div></section><section><h3>核心指标</h3><div id=\"liveDashboardDrawerMetrics\" class=\"metrics\"></div></section></div>",
-    "<div id=\"liveDashboardDrawerQianchuan\" class=\"source-view source-empty\" hidden><strong id=\"liveDashboardDrawerQianchuanTitle\">巨量千川</strong><span id=\"liveDashboardDrawerQianchuanStatus\">该账号连接等待千川大屏接入。</span></div><div id=\"liveDashboardDrawerSourceConfig\" class=\"source-view\" hidden><section class=\"source-config-panel\"><div id=\"liveDashboardSourceConfigTitle\" class=\"source-config-title\">添加连接</div><div class=\"source-config-copy\">选择系统直播间和账号；罗盘连接保存后会绑定当前页面。</div><div class=\"source-type-switch\"><button id=\"liveDashboardSourceTypeCompass\" class=\"active\" type=\"button\" aria-pressed=\"true\">抖音罗盘</button><button id=\"liveDashboardSourceTypeQianchuan\" type=\"button\" aria-pressed=\"false\">巨量千川</button></div><div class=\"binding-grid\"><label class=\"binding-field\">直播间<select id=\"liveDashboardSourceRoom\"><option value=\"\">正在读取直播间…</option></select></label><label class=\"binding-field\">账号<select id=\"liveDashboardSourceAccount\"><option value=\"大号\">大号</option><option value=\"小号\">小号</option></select></label></div><label class=\"binding-field binding-session-field\">\u65b0\u5efa\u72ec\u7acb\u4f1a\u8bdd\u540d\uff08\u53ef\u9009\uff09<input id=\"liveDashboardSourceSessionLabel\" type=\"text\" maxlength=\"48\" placeholder=\"\u4f8b\u5982\uff1a\u6c34\u6cf5\u5c0f\u53f7 \u7f57\u76d8\"></label><div id=\"liveDashboardSourceConfigStatus\" class=\"source-config-status\">请选择直播间和账号。</div><div class=\"source-config-actions\"><button id=\"liveDashboardSourceUnbind\" type=\"button\" hidden>\u89e3\u9664\u7ed1\u5b9a</button><button id=\"liveDashboardSourceCreateSession\" type=\"button\">\u65b0\u5efa\u72ec\u7acb\u4f1a\u8bdd</button><button id=\"liveDashboardSourceCancel\" type=\"button\">\u53d6\u6d88</button><button id=\"liveDashboardSourceSave\" class=\"primary\" type=\"button\">保存连接</button></div></section></div></div>",
+    "<div class=\"drawer-main\"><header class=\"drawer-header\"><div><div id=\"liveDashboardDrawerSourceType\" class=\"eyebrow\">数据连接</div><div id=\"liveDashboardDrawerTitle\" class=\"title\">未选择连接</div><div id=\"liveDashboardDrawerConnectionMeta\" class=\"connection-meta\">平台 + 直播间 + 账号</div><div id=\"liveDashboardDrawerBrowserSession\" class=\"browser-session-context\">当前浏览器会话：正在识别…</div></div><div class=\"actions\"><span id=\"liveDashboardDrawerStatus\" class=\"status\">读取中</span><button id=\"liveDashboardDrawerReconnect\" class=\"compact-button\" type=\"button\" hidden>连接当前页</button><button id=\"liveDashboardDrawerOpenSession\" class=\"compact-button\" type=\"button\" hidden>\u6253\u5f00\u4f1a\u8bdd</button><button id=\"liveDashboardDrawerEditSource\" class=\"icon-button\" type=\"button\" aria-label=\"编辑连接\" title=\"编辑连接\">⋯</button><button id=\"liveDashboardDrawerClose\" class=\"icon-button\" type=\"button\" aria-label=\"收起直播大屏数据\">×</button></div></header>",
+    "<div class=\"drawer-body\"><div id=\"liveDashboardDrawerCompass\" class=\"source-view\"><div class=\"session-grid\"><div class=\"session-field\"><span class=\"session-label\">开播</span><strong id=\"liveDashboardDrawerStart\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">结束</span><strong id=\"liveDashboardDrawerEnd\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">最近同步</span><strong id=\"liveDashboardDrawerUpdated\" class=\"session-value\">—</strong></div></div><section class=\"work-area\"><div class=\"work-head\"><h3>当前排班</h3><button id=\"liveDashboardDrawerScheduleRefresh\" type=\"button\" aria-label=\"刷新排班\">刷新</button></div><div id=\"liveDashboardDrawerScheduleList\" class=\"schedule-list\">正在读取排班…</div><div class=\"submission-bar\"><span id=\"liveDashboardDrawerSubmissionStatus\" class=\"submission-copy\">正在匹配本场排班…</span><button id=\"liveDashboardDrawerSubmit\" class=\"submission-button\" type=\"button\" disabled>提交本场数据</button></div></section><section><div class='metrics-head'><h3 id='liveDashboardDrawerMetricsTitle'>核心指标</h3><span id='liveDashboardDrawerMetricsCount' class='metrics-count'></span></div><div id='liveDashboardDrawerMetrics' class='metrics'></div></section></div>",
+    "<div id=\"liveDashboardDrawerConnectionOverview\" class=\"source-view connection-overview\" hidden><strong id=\"liveDashboardDrawerConnectionOverviewTitle\">巨量千川</strong><span id=\"liveDashboardDrawerConnectionOverviewCopy\">选择连接后显示会话与页面状态。</span></div><div id=\"liveDashboardDrawerSourceConfig\" class=\"source-view\" hidden><section class=\"source-config-panel\"><div id=\"liveDashboardSourceConfigTitle\" class=\"source-config-title\">添加连接</div><div class=\"source-config-copy\">每个数据连接由“平台 + 直播间 + 账号”唯一确定；浏览器会话只保存登录态和负责打开页面。</div><div class=\"source-type-switch\"><button id=\"liveDashboardSourceTypeCompass\" class=\"active\" type=\"button\" aria-pressed=\"true\">抖音罗盘</button><button id=\"liveDashboardSourceTypeQianchuan\" type=\"button\" aria-pressed=\"false\">巨量千川</button><button id=\"liveDashboardSourceTypeShop\" type=\"button\" aria-pressed=\"false\">抖店</button></div><div class=\"binding-grid\"><label class=\"binding-field\">直播间<select id=\"liveDashboardSourceRoom\"><option value=\"\">正在读取直播间…</option></select></label><label class=\"binding-field\">账号<select id=\"liveDashboardSourceAccount\"><option value=\"大号\">大号</option><option value=\"小号\">小号</option></select></label></div><div id=\"liveDashboardSourceBoundSession\" class=\"bound-session\" hidden><span class=\"bound-session-label\">当前所属会话</span><strong id=\"liveDashboardSourceBoundSessionName\">—</strong><span id=\"liveDashboardSourceBoundSessionCopy\">连接页面只会在此会话中打开。</span></div><div id=\"liveDashboardSourceSessionModeField\" class=\"binding-field binding-session-field\"><span>选择登录会话</span><div class=\"session-mode-grid\"><button id=\"liveDashboardSourceUseCurrentSession\" class=\"active\" type=\"button\">默认浏览器</button><button id=\"liveDashboardSourceUseExistingSession\" type=\"button\">已有独立会话</button><button id=\"liveDashboardSourceUseNewSession\" type=\"button\">新建独立会话</button></div></div><label id=\"liveDashboardSourceExistingSessionField\" class=\"binding-field binding-session-field\" hidden>选择已有会话<select id=\"liveDashboardSourceSessionSelect\"><option value=\"\">正在读取会话…</option></select></label><label id=\"liveDashboardSourceNewSessionField\" class=\"binding-field binding-session-field\" hidden>新建独立会话名（可选）<input id=\"liveDashboardSourceSessionLabel\" type=\"text\" maxlength=\"48\" placeholder=\"例如：水泵小号 罗盘\"></label><div id=\"liveDashboardSourceSessionPolicy\" class=\"session-policy\">连接只能在所属浏览器会话中读写。</div><div id=\"liveDashboardSourceConfigStatus\" class=\"source-config-status\">请选择直播间和账号。</div><div class=\"source-config-actions\"><button id=\"liveDashboardSourceUnbind\" type=\"button\" hidden>\u89e3\u9664\u7ed1\u5b9a</button><button id=\"liveDashboardSourceCreateSession\" type=\"button\">\u65b0\u5efa\u72ec\u7acb\u4f1a\u8bdd</button><button id=\"liveDashboardSourceCancel\" type=\"button\">\u53d6\u6d88</button><button id=\"liveDashboardSourceSave\" class=\"primary\" type=\"button\">保存连接</button></div></section></div></div>",
     "<footer class=\"drawer-footer\"><span id=\"liveDashboardDrawerSync\">等待同步</span><strong>本场结构化数据</strong></footer></div></div></aside>",
   ].join("");
   shadowRoot.append(style, app);
   const refs = {
     app, host,
-    toggle: app.querySelector("#liveDashboardDrawerToggle"), close: app.querySelector("#liveDashboardDrawerClose"), status: app.querySelector("#liveDashboardDrawerStatus"), sourceType: app.querySelector("#liveDashboardDrawerSourceType"), title: app.querySelector("#liveDashboardDrawerTitle"), connectionList: app.querySelector("#liveDashboardDrawerConnectionList"), addSource: app.querySelector("#liveDashboardDrawerAddSource"), compassView: app.querySelector("#liveDashboardDrawerCompass"), qianchuanView: app.querySelector("#liveDashboardDrawerQianchuan"), qianchuanTitle: app.querySelector("#liveDashboardDrawerQianchuanTitle"), qianchuanStatus: app.querySelector("#liveDashboardDrawerQianchuanStatus"), configView: app.querySelector("#liveDashboardDrawerSourceConfig"), configTitle: app.querySelector("#liveDashboardSourceConfigTitle"), start: app.querySelector("#liveDashboardDrawerStart"), end: app.querySelector("#liveDashboardDrawerEnd"), updated: app.querySelector("#liveDashboardDrawerUpdated"), metrics: app.querySelector("#liveDashboardDrawerMetrics"), sync: app.querySelector("#liveDashboardDrawerSync"), reconnect: app.querySelector("#liveDashboardDrawerReconnect"), openSession: app.querySelector("#liveDashboardDrawerOpenSession"), editSource: app.querySelector("#liveDashboardDrawerEditSource"), submissionStatus: app.querySelector("#liveDashboardDrawerSubmissionStatus"), submit: app.querySelector("#liveDashboardDrawerSubmit"), scheduleRefresh: app.querySelector("#liveDashboardDrawerScheduleRefresh"), scheduleList: app.querySelector("#liveDashboardDrawerScheduleList"), sourceTypeCompass: app.querySelector("#liveDashboardSourceTypeCompass"), sourceTypeQianchuan: app.querySelector("#liveDashboardSourceTypeQianchuan"), sourceRoom: app.querySelector("#liveDashboardSourceRoom"), sourceAccount: app.querySelector("#liveDashboardSourceAccount"), sourceSessionLabel: app.querySelector("#liveDashboardSourceSessionLabel"), sourceUnbind: app.querySelector("#liveDashboardSourceUnbind"), sourceCreateSession: app.querySelector("#liveDashboardSourceCreateSession"), sourceConfigStatus: app.querySelector("#liveDashboardSourceConfigStatus"), sourceCancel: app.querySelector("#liveDashboardSourceCancel"), sourceSave: app.querySelector("#liveDashboardSourceSave"),
+    toggle: app.querySelector("#liveDashboardDrawerToggle"), close: app.querySelector("#liveDashboardDrawerClose"), status: app.querySelector("#liveDashboardDrawerStatus"), sourceType: app.querySelector("#liveDashboardDrawerSourceType"), title: app.querySelector("#liveDashboardDrawerTitle"), connectionMeta: app.querySelector("#liveDashboardDrawerConnectionMeta"), browserSession: app.querySelector("#liveDashboardDrawerBrowserSession"), connectionList: app.querySelector("#liveDashboardDrawerConnectionList"), addSource: app.querySelector("#liveDashboardDrawerAddSource"), compassView: app.querySelector("#liveDashboardDrawerCompass"), connectionOverview: app.querySelector("#liveDashboardDrawerConnectionOverview"), connectionOverviewTitle: app.querySelector("#liveDashboardDrawerConnectionOverviewTitle"), connectionOverviewCopy: app.querySelector("#liveDashboardDrawerConnectionOverviewCopy"), configView: app.querySelector("#liveDashboardDrawerSourceConfig"), configTitle: app.querySelector("#liveDashboardSourceConfigTitle"), start: app.querySelector("#liveDashboardDrawerStart"), end: app.querySelector("#liveDashboardDrawerEnd"), updated: app.querySelector("#liveDashboardDrawerUpdated"), metricsTitle: app.querySelector("#liveDashboardDrawerMetricsTitle"), metricsCount: app.querySelector("#liveDashboardDrawerMetricsCount"), metrics: app.querySelector("#liveDashboardDrawerMetrics"), sync: app.querySelector("#liveDashboardDrawerSync"), reconnect: app.querySelector("#liveDashboardDrawerReconnect"), openSession: app.querySelector("#liveDashboardDrawerOpenSession"), editSource: app.querySelector("#liveDashboardDrawerEditSource"), submissionStatus: app.querySelector("#liveDashboardDrawerSubmissionStatus"), submit: app.querySelector("#liveDashboardDrawerSubmit"), scheduleRefresh: app.querySelector("#liveDashboardDrawerScheduleRefresh"), scheduleList: app.querySelector("#liveDashboardDrawerScheduleList"), sourceTypeCompass: app.querySelector("#liveDashboardSourceTypeCompass"), sourceTypeQianchuan: app.querySelector("#liveDashboardSourceTypeQianchuan"), sourceTypeShop: app.querySelector("#liveDashboardSourceTypeShop"), sourceRoom: app.querySelector("#liveDashboardSourceRoom"), sourceAccount: app.querySelector("#liveDashboardSourceAccount"), sourceSessionLabel: app.querySelector("#liveDashboardSourceSessionLabel"), sourceBoundSession: app.querySelector("#liveDashboardSourceBoundSession"), sourceBoundSessionName: app.querySelector("#liveDashboardSourceBoundSessionName"), sourceBoundSessionCopy: app.querySelector("#liveDashboardSourceBoundSessionCopy"), sourceSessionModeField: app.querySelector("#liveDashboardSourceSessionModeField"), sourceUseCurrentSession: app.querySelector("#liveDashboardSourceUseCurrentSession"), sourceUseExistingSession: app.querySelector("#liveDashboardSourceUseExistingSession"), sourceUseNewSession: app.querySelector("#liveDashboardSourceUseNewSession"), sourceExistingSessionField: app.querySelector("#liveDashboardSourceExistingSessionField"), sourceNewSessionField: app.querySelector("#liveDashboardSourceNewSessionField"), sourceSessionSelect: app.querySelector("#liveDashboardSourceSessionSelect"), sourceSessionPolicy: app.querySelector("#liveDashboardSourceSessionPolicy"), sourceUnbind: app.querySelector("#liveDashboardSourceUnbind"), sourceCreateSession: app.querySelector("#liveDashboardSourceCreateSession"), sourceConfigStatus: app.querySelector("#liveDashboardSourceConfigStatus"), sourceCancel: app.querySelector("#liveDashboardSourceCancel"), sourceSave: app.querySelector("#liveDashboardSourceSave"),
   };
   let activeView = "data";
   const setView = (view = "data") => {
     activeView = view;
     const selected = selectedLiveDashboardDataSource();
     const isConfig = view === "config";
+    const showCurrentPageData = Boolean(
+      !isConfig &&
+        selected &&
+        selected.sourceType !== "shop" &&
+        selected.sourceType === liveDashboardPageSourceType()
+    );
     refs.addSource.classList.toggle("active", isConfig);
-    // 罗盘、千川共用排班和提交框架，指标由当前数据源决定。
-    refs.compassView.hidden = isConfig;
-    refs.qianchuanView.hidden = true;
+    refs.compassView.hidden = !showCurrentPageData;
+    refs.connectionOverview.hidden = isConfig || showCurrentPageData;
     refs.configView.hidden = !isConfig;
     if (isConfig) renderLiveDashboardSourceConfig();
   };
@@ -3129,15 +3195,30 @@ function ensureLiveDashboardDrawer() {
   refs.openSession.addEventListener("click", () => openLiveDashboardSourceSession());
   refs.submit.addEventListener("click", () => submitLiveDashboardNow());
   refs.scheduleRefresh.addEventListener("click", async () => { refs.scheduleRefresh.disabled = true; try { await loadLiveDashboardBinding(); } finally { refs.scheduleRefresh.disabled = false; } });
-  refs.sourceTypeCompass.addEventListener("click", () => { liveDashboardSourceDraft.sourceType = "compass"; renderLiveDashboardSourceConfig(); });
-  refs.sourceTypeQianchuan.addEventListener("click", () => { liveDashboardSourceDraft.sourceType = "qianchuan"; renderLiveDashboardSourceConfig(); });
-  refs.sourceRoom.addEventListener("change", () => { liveDashboardSourceDraft.roomName = refs.sourceRoom.value; });
-  refs.sourceAccount.addEventListener("change", () => { liveDashboardSourceDraft.accountName = refs.sourceAccount.value; });
+  const selectSourceType = (sourceType) => {
+    liveDashboardSourceDraft.sourceType = sourceType;
+    liveDashboardSourceDraft.sessionContainerId = "";
+    renderLiveDashboardSourceConfig();
+  };
+  const selectSessionMode = (sessionMode) => {
+    liveDashboardSourceDraft.sessionMode = sessionMode;
+    renderLiveDashboardSourceConfig();
+  };
+  refs.sourceTypeCompass.addEventListener("click", () => selectSourceType("compass"));
+  refs.sourceTypeQianchuan.addEventListener("click", () => selectSourceType("qianchuan"));
+  refs.sourceTypeShop.addEventListener("click", () => selectSourceType("shop"));
+  refs.sourceUseCurrentSession.addEventListener("click", () => selectSessionMode("current"));
+  refs.sourceUseExistingSession.addEventListener("click", () => selectSessionMode("existing"));
+  refs.sourceUseNewSession.addEventListener("click", () => selectSessionMode("new"));
+  refs.sourceRoom.addEventListener("change", () => { liveDashboardSourceDraft.roomName = refs.sourceRoom.value; renderLiveDashboardSourceConfig(); });
+  refs.sourceAccount.addEventListener("change", () => { liveDashboardSourceDraft.accountName = refs.sourceAccount.value; renderLiveDashboardSourceConfig(); });
+  refs.sourceSessionSelect.addEventListener("change", () => { liveDashboardSourceDraft.sessionContainerId = refs.sourceSessionSelect.value; renderLiveDashboardSourceConfig(); });
   refs.sourceSessionLabel.addEventListener("input", () => { liveDashboardSourceDraft.sessionLabel = refs.sourceSessionLabel.value; });
   refs.sourceUnbind.addEventListener("click", () => unbindLiveDashboardSource());
   refs.sourceCreateSession.addEventListener("click", () => createLiveDashboardSourceSession());
   refs.sourceCancel.addEventListener("click", () => setView("data"));
   refs.sourceSave.addEventListener("click", () => saveLiveDashboardSourceConfig());
+
   document.documentElement.appendChild(host);
   liveDashboardDrawer = { refs, host, setOpen, setView, get activeView() { return activeView; } };
   setOpen(true);
@@ -3170,22 +3251,33 @@ function currentLiveDashboardRoomId() {
 function liveDashboardPageSourceType() {
   if (isQianchuanDashboardPage()) return "qianchuan";
   if (isCompassLiveDashboardPage()) return "compass";
+  if (isShopBusinessPage()) return "shop";
   return "";
 }
 
 function liveDashboardProfileIdForSource(source = {}) {
-  return source.sourceType === "qianchuan" ? "qianchuan_dashboard" : "compass_live_dashboard";
+  if (source.sourceType === "qianchuan") return "qianchuan_dashboard";
+  if (source.sourceType === "compass") return "compass_live_dashboard";
+  return "";
+}
+
+function liveDashboardPageMatchesSource(source = {}, executor = liveDashboardExecutorForSource(source)) {
+  const sourceType = String(source.sourceType || "").trim();
+  if (!sourceType || sourceType !== liveDashboardPageSourceType() || sourceType === "shop") return false;
+  const boundUrl = executor?.runtimeTarget?.pageUrl || executor?.pageUrl || "";
+  return Boolean(
+    boundUrl &&
+      globalThis.LiveDashboardPageScope?.sameDashboardPageUrl?.(sourceType, location.href, boundUrl)
+  );
 }
 
 function isCurrentLiveDashboardExecutor(executor = {}) {
   const expectedSourceType = liveDashboardPageSourceType();
   if (!expectedSourceType || executor.profileId !== liveDashboardProfileIdForSource({ sourceType: expectedSourceType })) return false;
-  try {
-    const boundUrl = executor.runtimeTarget?.pageUrl || executor.pageUrl || "";
-    return new URL(boundUrl).searchParams.get("live_room_id") === currentLiveDashboardRoomId();
-  } catch {
-    return false;
-  }
+  const source = liveDashboardBindingState.sources.find(
+    (item) => item.sourceType === expectedSourceType && item.roomName === executor.roomName && item.accountName === executor.accountName
+  );
+  return liveDashboardPageMatchesSource(source || { sourceType: expectedSourceType }, executor);
 }
 
 function currentLiveDashboardDataSource() {
@@ -3202,10 +3294,108 @@ function currentLiveDashboardDataSource() {
   );
 }
 
+const LIVE_DASHBOARD_SOURCE_TYPES = [
+  ["compass", "抖音罗盘"],
+  ["qianchuan", "巨量千川"],
+  ["shop", "抖店"],
+];
+
+function liveDashboardSourceTypeLabel(sourceType = "") {
+  return LIVE_DASHBOARD_SOURCE_TYPES.find(([value]) => value === sourceType)?.[1] || "数据连接";
+}
+
 function liveDashboardSourceLabel(source = {}) {
   const roomName = String(source.roomName || "").trim();
   const accountName = String(source.accountName || "").trim();
   return [roomName || "未命名直播间", accountName || "未选账号"].join(" · ");
+}
+
+function liveDashboardSessionContext() {
+  return liveDashboardBindingState.launcher?.context || {};
+}
+
+function liveDashboardSessionLabel(source = {}) {
+  const container = source?.sessionContainer || {};
+  if (container.mode === "shared") return "默认浏览器";
+  return String(container.label || "独立浏览器会话").trim() || "独立浏览器会话";
+}
+
+function liveDashboardConnectionMeta(source = {}) {
+  if (!source?.id) return "平台 + 直播间 + 账号";
+  if (source.bindingStatus === "unbound") return "未绑定浏览器会话";
+  const sessionLabel = liveDashboardSessionLabel(source);
+  if (isSelectedLiveDashboardPageConnected(source)) return "会话：" + sessionLabel + " · 当前页已连接";
+  if (isCurrentLiveDashboardConnection(source)) return "会话：" + sessionLabel + " · 当前浏览器";
+  return "会话：" + sessionLabel;
+}
+
+function liveDashboardCurrentBrowserSessionMeta() {
+  const context = liveDashboardSessionContext();
+  const label = String(context.label || "").trim();
+  if (String(context.containerId || "").trim()) {
+    return "当前浏览器会话：" + (label || "独立账号会话");
+  }
+  return "当前浏览器会话：未识别";
+}
+
+function liveDashboardCurrentSessionContainerId() {
+  return String(liveDashboardSessionContext().containerId || "").trim();
+}
+
+function isCurrentLiveDashboardConnection(source = selectedLiveDashboardDataSource()) {
+  return Boolean(
+    source &&
+      source.sourceType === liveDashboardPageSourceType() &&
+      source.bindingStatus !== "unbound" &&
+      source.sessionContainerId &&
+      source.sessionContainerId === liveDashboardCurrentSessionContainerId()
+  );
+}
+
+function liveDashboardConnectionState(source = {}) {
+  if (!source || source.bindingStatus === "unbound") return { label: "待绑定", tone: "wait" };
+  if (isSelectedLiveDashboardPageConnected(source)) return { label: "当前页", tone: "live" };
+  if (isCurrentLiveDashboardConnection(source)) return { label: "当前会话", tone: "live" };
+  return { label: "已绑定", tone: "bound" };
+}
+
+function liveDashboardSessionPolicy(sourceType, existingSources = [], sourceId = "") {
+  const types = new Set(
+    existingSources
+      .filter((source) => source.id !== sourceId && source.bindingStatus !== "unbound")
+      .map((source) => source.sourceType)
+  );
+  if (sourceType === "compass" && types.has("compass")) {
+    return { ok: false, message: "该会话已绑定一个抖音罗盘账号。" };
+  }
+  if (sourceType === "shop" || types.has("shop")) {
+    return { ok: false, message: "抖店必须使用独立浏览器会话。" };
+  }
+  return { ok: true, message: sourceType === "qianchuan" ? "该会话可继续绑定多个巨量千川连接。" : "该会话可用于此连接。" };
+}
+
+function liveDashboardEligibleSessions(draft = liveDashboardSourceDraft) {
+  const containers = Array.isArray(liveDashboardBindingState.launcher?.containers)
+    ? liveDashboardBindingState.launcher.containers
+    : [];
+  return containers.map((container) => {
+    const containerId = String(container.id || "").trim();
+    const sources = liveDashboardBindingState.sources.filter(
+      (source) => source.sessionContainerId === containerId
+    );
+    return {
+      ...container,
+      policy: liveDashboardSessionPolicy(draft.sourceType, sources, draft.id),
+    };
+  });
+}
+
+function liveDashboardExistingIndependentSessions(draft = liveDashboardSourceDraft) {
+  return liveDashboardEligibleSessions(draft).filter((container) => container.mode === "isolated");
+}
+
+function liveDashboardPageMatchesDraft(sourceType = liveDashboardSourceDraft.sourceType) {
+  return sourceType === liveDashboardPageSourceType();
 }
 
 function selectedLiveDashboardDataSource() {
@@ -3234,9 +3424,29 @@ function liveDashboardExecutorForSource(source = {}) {
   );
 }
 
-function isSelectedLiveDashboardPageConnected(source = selectedLiveDashboardDataSource()) {
+function liveDashboardDataScope(source = selectedLiveDashboardDataSource()) {
+  if (!source) return { matched: false, message: "请先选择一个数据连接。" };
+  const sourceType = liveDashboardPageSourceType();
+  if (source.sourceType !== sourceType) {
+    return { matched: false, message: "当前页面不属于所选数据连接，未读取字段。" };
+  }
+  if (source.bindingStatus === "unbound") {
+    return { matched: false, message: "该数据连接尚未绑定浏览器会话，未读取字段。" };
+  }
+  if (sourceType === "shop") {
+    return isCurrentLiveDashboardConnection(source)
+      ? { matched: true, source }
+      : { matched: false, message: "当前浏览器不属于该数据连接的会话，未读取字段。" };
+  }
   const executor = liveDashboardExecutorForSource(source);
-  return Boolean(executor && isCurrentLiveDashboardExecutor(executor));
+  if (!executor || !liveDashboardPageMatchesSource(source, executor)) {
+    return { matched: false, message: "当前页面不属于所选数据连接，未读取字段。" };
+  }
+  return { matched: true, source, executor };
+}
+
+function isSelectedLiveDashboardPageConnected(source = selectedLiveDashboardDataSource()) {
+  return liveDashboardDataScope(source).matched;
 }
 function setLiveDashboardBindingOptions(select, options, selectedValue, placeholder) {
   const selected = String(selectedValue || "").trim();
@@ -3314,7 +3524,7 @@ function liveDashboardSubmissionMessage(schedule = null) {
   const source = selectedLiveDashboardDataSource();
   const connected = isSelectedLiveDashboardPageConnected(source);
   const submission = connected ? liveDashboardBindingState.submission || {} : {};
-  const canSubmit = Boolean(source?.sourceType === "compass" && connected && schedule);
+  const canSubmit = Boolean(["compass", "qianchuan"].includes(source?.sourceType) && connected && schedule);
   refs.submit.disabled = !canSubmit || submission.status === "submitting";
   refs.submissionStatus.className = "submission-copy";
   refs.submit.textContent = "提交本场数据";
@@ -3480,14 +3690,11 @@ function renderLiveDashboardConnectionList() {
   if (!sources.length) {
     const empty = document.createElement("div");
     empty.className = "connection-empty";
-    empty.textContent = "暂无连接";
+    empty.textContent = "暂无数据连接";
     refs.connectionList.appendChild(empty);
     return;
   }
-  [
-    ["compass", "罗盘"],
-    ["qianchuan", "千川"],
-  ].forEach(([sourceType, groupLabel]) => {
+  LIVE_DASHBOARD_SOURCE_TYPES.forEach(([sourceType, groupLabel]) => {
     const groupSources = sources.filter((source) => source.sourceType === sourceType);
     if (!groupSources.length) return;
     const group = document.createElement("div");
@@ -3495,22 +3702,21 @@ function renderLiveDashboardConnectionList() {
     group.textContent = groupLabel;
     refs.connectionList.appendChild(group);
     groupSources.forEach((source) => {
-      const connected = isSelectedLiveDashboardPageConnected(source);
-      const unbound = source.bindingStatus === "unbound";
+      const state = liveDashboardConnectionState(source);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "connection-tab" + (source.id === liveDashboardBindingState.selectedSourceId ? " active" : "");
       button.setAttribute("aria-current", String(source.id === liveDashboardBindingState.selectedSourceId));
-      button.title = liveDashboardSourceLabel(source);
+      button.title = liveDashboardSourceLabel(source) + " · " + state.label;
       const name = document.createElement("span");
       name.className = "connection-tab-name";
       name.textContent = source.roomName;
       const meta = document.createElement("span");
       meta.className = "connection-tab-meta";
       const dot = document.createElement("i");
-      dot.className = "connection-dot " + (connected ? "live" : unbound ? "" : "wait");
+      dot.className = "connection-dot " + state.tone;
       const label = document.createElement("span");
-      label.textContent = source.accountName + (unbound ? " · 未绑定" : "");
+      label.textContent = source.accountName + " · " + state.label;
       meta.append(dot, label);
       button.append(name, meta);
       button.addEventListener("click", () => {
@@ -3529,13 +3735,18 @@ function renderLiveDashboardBinding() {
   if (!drawer?.refs) return;
   const { refs } = drawer;
   const selected = selectedLiveDashboardDataSource();
-  const connected = isSelectedLiveDashboardPageConnected(selected);
   const unbound = selected?.bindingStatus === "unbound";
+  const isCurrentSession = isCurrentLiveDashboardConnection(selected);
+  refs.browserSession.textContent = liveDashboardCurrentBrowserSessionMeta();
+  const connected = isSelectedLiveDashboardPageConnected(selected);
+  const currentPageType = liveDashboardPageSourceType();
+  const samePlatform = Boolean(selected && selected.sourceType === currentPageType);
   renderLiveDashboardConnectionList();
   refs.editSource.hidden = !selected;
   if (liveDashboardBindingState.error) {
     refs.sourceType.textContent = "数据连接";
     refs.title.textContent = selected ? liveDashboardSourceLabel(selected) : "系统连接不可用";
+    refs.connectionMeta.textContent = selected ? liveDashboardConnectionMeta(selected) : "无法读取连接状态";
     refs.sync.textContent = liveDashboardBindingState.error;
     refs.status.textContent = "错误";
     refs.status.className = "status bad";
@@ -3546,22 +3757,40 @@ function renderLiveDashboardBinding() {
   if (!selected) {
     refs.sourceType.textContent = "数据连接";
     refs.title.textContent = "未选择连接";
+    refs.connectionMeta.textContent = "平台 + 直播间 + 账号";
     refs.status.textContent = "待绑定";
     refs.status.className = "status";
     refs.reconnect.hidden = true;
     refs.openSession.hidden = true;
+    refs.connectionOverviewTitle.textContent = "添加数据连接";
+    refs.connectionOverviewCopy.textContent = "从左下角添加平台、直播间和账号，再把当前页面连接到对应账号会话。";
     if (drawer.activeView !== "config") drawer.setView("data");
     renderLiveDashboardSchedule();
     return;
   }
-  const isQianchuan = selected.sourceType === "qianchuan";
-  refs.sourceType.textContent = isQianchuan ? "巨量千川" : "抖音罗盘";
+  const platformLabel = liveDashboardSourceTypeLabel(selected.sourceType);
+  const state = liveDashboardConnectionState(selected);
+  refs.sourceType.textContent = platformLabel;
   refs.title.textContent = liveDashboardSourceLabel(selected);
-  refs.reconnect.hidden = false;
-  refs.openSession.hidden = unbound || !selected.sessionContainerId;
-  refs.reconnect.textContent = connected ? "更新网址" : unbound ? "绑定当前页" : "连接当前页";
-  refs.status.textContent = connected ? "已连接" : unbound ? "未绑定" : "未连接";
-  refs.status.className = "status " + (connected ? "good" : "");
+  refs.connectionMeta.textContent = liveDashboardConnectionMeta(selected);
+  refs.status.textContent = state.label;
+  refs.status.className = "status " + (state.tone === "live" ? "good" : "");
+  refs.openSession.textContent = "打开会话";
+  refs.openSession.hidden = unbound || isCurrentSession || !selected.sessionContainerId;
+  refs.reconnect.hidden = !samePlatform || (!unbound && !isCurrentSession);
+  refs.reconnect.textContent = unbound ? "连接当前页" : "更新网址";
+
+  refs.connectionOverviewTitle.textContent = platformLabel + " · " + liveDashboardSourceLabel(selected);
+  if (unbound) {
+    refs.connectionOverviewCopy.textContent = "此连接尚未绑定。请在目标账号已经登录的" + platformLabel + "页面中，点击“连接当前页”。";
+  } else if (!isCurrentSession) {
+    const sessionLabel = selected.sessionContainer?.label || "所属账号会话";
+    refs.connectionOverviewCopy.textContent = "此连接归属“" + sessionLabel + "”。点击“打开会话”后，在该窗口查看或更新页面网址。";
+  } else if (!samePlatform) {
+    refs.connectionOverviewCopy.textContent = "当前账号会话已绑定此连接。请打开对应的" + platformLabel + "页面后更新网址。";
+  } else {
+    refs.connectionOverviewCopy.textContent = "当前页面与账号会话已连接。";
+  }
   if (drawer.activeView !== "config") drawer.setView("data");
   renderLiveDashboardSchedule();
 }
@@ -3586,28 +3815,68 @@ async function createLiveDashboardSourceSession() {
   if (!refs) return;
   const roomName = String(refs.sourceRoom.value || "").trim();
   const accountName = String(refs.sourceAccount.value || "").trim();
+  const sessionMode = liveDashboardSourceDraft.sessionMode;
   if (!roomName || !accountName) {
     refs.sourceConfigStatus.textContent = "请先选择直播间和账号。";
+    return;
+  }
+  if (sessionMode === "current") {
+    refs.sourceConfigStatus.textContent = "当前浏览器会话直接连接当前页，无需新建会话。";
     return;
   }
   refs.sourceCreateSession.disabled = true;
   try {
     const sourceType = liveDashboardSourceDraft.sourceType;
+    const eligibleSessions = liveDashboardEligibleSessions();
+    const selectedSession = eligibleSessions.find(
+      (container) => container.id === liveDashboardSourceDraft.sessionContainerId
+    );
+    if (sessionMode === "existing" && !selectedSession) {
+      throw new Error("请选择已有独立会话");
+    }
+    if (selectedSession && !selectedSession.policy.ok) {
+      throw new Error(selectedSession.policy.message);
+    }
     const reservation = await sendRuntimeMessage({
       type: "LIVE_DASHBOARD_SOURCE_RESERVE",
       payload: { sourceType, roomName, accountName },
     });
     const source = reservation.data?.source;
-    const defaultLabel = [roomName, accountName, sourceType === "qianchuan" ? "千川" : "罗盘"].join(" · ");
+    if (!source?.id) throw new Error("待绑定数据连接创建失败");
+    if (source.bindingStatus === "bound") {
+      throw new Error("该数据连接已绑定账号会话，请在所属会话中更新页面网址");
+    }
+    const sourceLabel = liveDashboardSourceLabel({ roomName, accountName });
+    const platformLabel = sourceType === "qianchuan" ? "千川" : sourceType === "shop" ? "抖店" : "罗盘";
+    let containerId = "";
+    let sessionLabel = "";
+    if (sessionMode === "existing") {
+      containerId = selectedSession.id;
+      sessionLabel = selectedSession.label || "所选账号会话";
+    } else {
+      const defaultLabel = [roomName, accountName, platformLabel].join(" · ");
+      const response = await sendRuntimeMessage({
+        type: "BROWSER_SESSION_CONTAINER_CREATE",
+        payload: {
+          site: sourceType,
+          open: false,
+          label: String(refs.sourceSessionLabel.value || "").trim() || defaultLabel,
+        },
+      });
+      containerId = response.data?.container?.id || "";
+      sessionLabel = response.data?.container?.label || defaultLabel;
+    }
+    if (!containerId) throw new Error("账号会话创建失败");
     await sendRuntimeMessage({
-      type: "BROWSER_SESSION_CONTAINER_CREATE",
-      payload: { site: sourceType, label: String(refs.sourceSessionLabel.value || "").trim() || defaultLabel },
+      type: "BROWSER_SESSION_CONTAINER_BEGIN_PAIRING",
+      payload: { containerId, site: sourceType },
     });
-    liveDashboardBindingState.selectedSourceId = source?.id || "";
+    liveDashboardBindingState.selectedSourceId = source.id;
     await loadLiveDashboardBinding();
-    refs.sourceConfigStatus.textContent = "已打开独立账号会话。在该窗口加载插件一次，然后在插件弹窗里选中本会话，再打开平台并绑定当前页。";
+    renderLiveDashboardSourceConfig();
+    refs.sourceConfigStatus.textContent = `已预留「${sourceLabel}」，并打开「${sessionLabel}」的配对页。该窗口确认后会打开${platformLabel}，登录正确账号后点击“连接当前页”。`;
   } catch (error) {
-    refs.sourceConfigStatus.textContent = error.message || "新建独立会话失败";
+    refs.sourceConfigStatus.textContent = error.message || "打开账号会话失败";
   } finally {
     refs.sourceCreateSession.disabled = false;
   }
@@ -3625,7 +3894,13 @@ async function unbindLiveDashboardSource() {
     });
     liveDashboardBindingState.selectedSourceId = response.data?.source?.id || source.id;
     await loadLiveDashboardBinding();
-    liveDashboardSourceDraft.bindingStatus = "unbound";
+    liveDashboardSourceDraft = {
+      ...liveDashboardSourceDraft,
+      bindingStatus: "unbound",
+      sessionMode: "current",
+      sessionContainerId: "",
+      sessionLabel: "",
+    };
     renderLiveDashboardSourceConfig();
   } catch (error) {
     refs.sourceConfigStatus.textContent = error.message || "解除绑定失败";
@@ -3637,13 +3912,22 @@ async function unbindLiveDashboardSource() {
 function renderLiveDashboardSourceConfig() {
   const refs = liveDashboardDrawer?.refs;
   if (!refs) return;
-  const isCompass = liveDashboardSourceDraft.sourceType === "compass";
+  const sourceType = liveDashboardSourceDraft.sourceType;
   const isBound = liveDashboardSourceDraft.bindingStatus === "bound";
-  refs.configTitle.textContent = liveDashboardSourceDraft.id ? "编辑连接" : "添加连接";
-  refs.sourceTypeCompass.classList.toggle("active", isCompass);
-  refs.sourceTypeQianchuan.classList.toggle("active", !isCompass);
-  refs.sourceTypeCompass.setAttribute("aria-pressed", String(isCompass));
-  refs.sourceTypeQianchuan.setAttribute("aria-pressed", String(!isCompass));
+  const sessionMode = liveDashboardSourceDraft.sessionMode || "current";
+  const platformLabel = liveDashboardSourceTypeLabel(sourceType);
+  const matchesCurrentPage = liveDashboardPageMatchesDraft(sourceType);
+  refs.configTitle.textContent = liveDashboardSourceDraft.id ? "编辑数据连接" : "添加数据连接";
+  [
+    [refs.sourceTypeCompass, "compass"],
+    [refs.sourceTypeQianchuan, "qianchuan"],
+    [refs.sourceTypeShop, "shop"],
+  ].forEach(([button, value]) => {
+    const active = sourceType === value;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = isBound;
+  });
   setLiveDashboardBindingOptions(
     refs.sourceRoom,
     liveDashboardBindingState.rooms.map((room) => ({
@@ -3653,14 +3937,74 @@ function renderLiveDashboardSourceConfig() {
     liveDashboardSourceDraft.roomName,
     liveDashboardBindingState.rooms.length ? "请选择直播间" : "未读取到系统直播间"
   );
+  refs.sourceRoom.disabled = isBound;
   refs.sourceAccount.value = liveDashboardSourceDraft.accountName || "大号";
-  refs.sourceSessionLabel.value = liveDashboardSourceDraft.sessionLabel || "";
-  refs.sourceUnbind.hidden = !liveDashboardSourceDraft.id || !isBound;
-  refs.sourceCreateSession.hidden = isBound;
-  refs.sourceSave.textContent = isBound ? "保存并更新当前页" : "绑定当前页";
+  refs.sourceAccount.disabled = isBound;
+  const selectedSource = selectedLiveDashboardDataSource();
+  const boundSessionLabel = String(
+    liveDashboardSourceDraft.sessionLabel ||
+      (selectedSource?.sessionContainer?.mode === "shared" ? "默认浏览器" : "")
+  ).trim() || "独立账号会话";
+  refs.sourceBoundSession.hidden = !isBound;
+  refs.sourceBoundSessionName.textContent = boundSessionLabel;
+  refs.sourceBoundSessionCopy.textContent = "此连接的页面只能在“" + boundSessionLabel + "”中打开、更新和提交。";
+  refs.sourceSessionModeField.hidden = isBound;
+  refs.sourceSessionLabel.value = sessionMode === "new" ? liveDashboardSourceDraft.sessionLabel || "" : "";
+
+  [
+    [refs.sourceUseCurrentSession, "current"],
+    [refs.sourceUseExistingSession, "existing"],
+    [refs.sourceUseNewSession, "new"],
+  ].forEach(([button, value]) => {
+    const active = sessionMode === value;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = isBound;
+  });
+
+  const sessions = liveDashboardExistingIndependentSessions();
+  const validSessions = sessions.filter((session) => session.policy.ok);
+  if (!isBound && !validSessions.some((session) => session.id === liveDashboardSourceDraft.sessionContainerId)) {
+    liveDashboardSourceDraft.sessionContainerId = "";
+  }
+  setLiveDashboardBindingOptions(
+    refs.sourceSessionSelect,
+    validSessions.map((session) => ({
+      value: session.id,
+      label: session.label + " · " + session.policy.message,
+    })),
+    isBound ? "" : liveDashboardSourceDraft.sessionContainerId,
+    validSessions.length ? "请选择独立会话" : "暂无可用独立会话"
+  );
+  refs.sourceExistingSessionField.hidden = isBound || sessionMode !== "existing";
+  refs.sourceNewSessionField.hidden = isBound || sessionMode !== "new";
+  refs.sourceCreateSession.hidden = isBound || sessionMode === "current" || sessionMode === "bound";
+  refs.sourceCreateSession.textContent = sessionMode === "existing" ? "打开已有会话" : "新建独立会话";
+  refs.sourceSave.hidden = isBound || sessionMode !== "current";
+  refs.sourceSave.textContent = "连接当前页";
+  refs.sourceSave.disabled = !matchesCurrentPage;
+  refs.sourceUnbind.hidden = !isBound || !isCurrentLiveDashboardConnection(selectedSource);
+  let policyText = "默认浏览器就是当前 Chrome，会直接保存本页网址与登录态。";
+  let policyWarn = false;
+  if (isBound) {
+    policyText = "当前所属会话：\"" + boundSessionLabel + "\"。解除绑定后才能改用其他会话。";
+  } else if (sessionMode === "existing") {
+    const selectedSession = validSessions.find((session) => session.id === liveDashboardSourceDraft.sessionContainerId);
+    policyText = selectedSession
+      ? selectedSession.policy.message + " 打开后请登录并在新窗口连接当前页。"
+      : "请选择一个兼容的独立会话。";
+    policyWarn = !selectedSession;
+  } else if (sessionMode === "new") {
+    policyText = "将创建独立 Chrome 会话。会话确认后会打开所选平台，登录正确账号后点击“连接当前页”。";
+  } else if (!matchesCurrentPage) {
+    policyText = "请先打开“" + platformLabel + "”页面，再用当前浏览器会话连接。";
+    policyWarn = true;
+  }
+  refs.sourceSessionPolicy.textContent = policyText;
+  refs.sourceSessionPolicy.classList.toggle("warn", policyWarn);
   refs.sourceConfigStatus.textContent = isBound
-    ? "该连接已绑定当前账号会话。可打开所属会话，或解除绑定后改到新的账号会话。"
-    : "未绑定会话：页面账号仅作辅助校验。可直接绑定当前账号页，或先新建独立会话再完成绑定。";
+    ? "当前已绑定到“" + boundSessionLabel + "”。要更换会话，请先在该会话窗口解除绑定。"
+    : "先定义数据连接，再选择保存登录态的浏览器会话。";
 }
 
 function openLiveDashboardSourceConfig({ source = null, isNew = false } = {}) {
@@ -3668,29 +4012,47 @@ function openLiveDashboardSourceConfig({ source = null, isNew = false } = {}) {
   const executor = liveDashboardExecutorForSource(selected);
   liveDashboardSourceDraft = {
     id: selected?.id || "",
-    sourceType: selected?.sourceType || "compass",
+    sourceType: selected?.sourceType || liveDashboardPageSourceType() || "compass",
     roomName: selected?.roomName || "",
     accountName: selected?.accountName || "",
     pageUrl: selected?.pageUrl || "",
     executorInstanceId: executor?.id || "",
     bindingStatus: selected?.bindingStatus || "unbound",
+    sessionMode: selected?.bindingStatus === "bound" ? "bound" : "current",
+    sessionContainerId: selected?.sessionContainerId || "",
     sessionLabel: selected?.sessionContainer?.label || "",
   };
   liveDashboardDrawer?.setView("config");
 }
 
+async function refreshLiveDashboardBrowserSession() {
+  try {
+    const response = await sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" });
+    liveDashboardBindingState = {
+      ...liveDashboardBindingState,
+      launcher: response?.data || liveDashboardBindingState.launcher,
+    };
+    renderLiveDashboardBinding();
+  } catch (_error) {
+    // 会话代理暂不可用时保留上一次已知身份，避免抽屉因瞬时失败跳变。
+  }
+}
+
 async function loadLiveDashboardBinding() {
   const selectedSourceId = liveDashboardBindingState.selectedSourceId;
   try {
-    const [response, sourceResponse, scheduleResponse] = await Promise.all([
+    const [response, sourceResponse, scheduleResponse, launcherResponse] = await Promise.all([
       sendRuntimeMessage({ type: "EXECUTOR_STATUS" }),
       sendRuntimeMessage({ type: "LIVE_DASHBOARD_SOURCES_GET" }),
       sendRuntimeMessage({ type: "LIVE_DASHBOARD_SCHEDULES_GET" }),
+      sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" }).catch(() => ({ data: { available: false, context: {}, containers: [] } })),
     ]);
     const executors = Array.isArray(response.captureLabExecutors) ? response.captureLabExecutors : [];
     const sources = Array.isArray(sourceResponse.data) ? sourceResponse.data : [];
+    const launcher = launcherResponse?.data || { available: false, context: {}, containers: [] };
     const currentExecutor = executors.find(isCurrentLiveDashboardExecutor) || null;
     const sourceType = liveDashboardPageSourceType();
+    const currentSessionId = String(launcher.context?.containerId || "").trim();
     const currentSource = currentExecutor
       ? sources.find(
           (source) =>
@@ -3698,7 +4060,12 @@ async function loadLiveDashboardBinding() {
             source.roomName === currentExecutor.roomName &&
             source.accountName === currentExecutor.accountName
         ) || null
-      : null;
+      : sources.find(
+          (source) =>
+            source.sourceType === sourceType &&
+            source.bindingStatus !== "unbound" &&
+            source.sessionContainerId === currentSessionId
+        ) || null;
     const nextSelectedSourceId = sources.some((source) => source.id === selectedSourceId)
       ? selectedSourceId
       : currentSource?.id || sources.find((source) => source.sourceType === sourceType)?.id || sources[0]?.id || "";
@@ -3714,6 +4081,7 @@ async function loadLiveDashboardBinding() {
       submission: submissionResponse?.data || null,
       executors,
       sources,
+      launcher,
       currentExecutor,
       selectedSourceId: nextSelectedSourceId,
       error: "",
@@ -3721,7 +4089,7 @@ async function loadLiveDashboardBinding() {
   } catch (error) {
     liveDashboardBindingState = {
       ...liveDashboardBindingState,
-      error: error.message || "无法读取直播大屏绑定状态",
+      error: error.message || "无法读取数据连接状态",
     };
   }
   renderLiveDashboardBinding();
@@ -3732,42 +4100,48 @@ async function saveLiveDashboardSourceConfig() {
   if (!refs) return;
   const roomName = String(refs.sourceRoom.value || "").trim();
   const accountName = String(refs.sourceAccount.value || "").trim();
+  const sourceType = liveDashboardSourceDraft.sourceType;
   if (!roomName || !accountName) {
     refs.sourceConfigStatus.textContent = "请选择直播间和账号后再保存。";
     return;
   }
-  const snapshot = captureContextSnapshot({ roomName, accountName, pageUrl: liveDashboardSourceDraft.pageUrl });
-  const accountUnverified = !snapshot.scope.accountMatched;
-  if (accountUnverified) {
-    refs.sourceConfigStatus.textContent = `页面未读取到账号「${accountName}」，将按你选择的账号保存并绑定当前页。`;
+  if (!liveDashboardPageMatchesDraft(sourceType)) {
+    refs.sourceConfigStatus.textContent = "请先打开“" + liveDashboardSourceTypeLabel(sourceType) + "”页面，再连接当前页。";
+    return;
   }
+  const snapshot = sourceType === "shop" ? null : captureContextSnapshot({ roomName, accountName, pageUrl: location.href });
+  const accountUnverified = Boolean(snapshot && !snapshot.scope.accountMatched);
   refs.sourceSave.disabled = true;
   try {
-    const sourceType = liveDashboardSourceDraft.sourceType;
     const sourceResponse = await sendRuntimeMessage({
       type: "LIVE_DASHBOARD_SOURCE_SAVE",
       payload: { id: liveDashboardSourceDraft.id, sourceType, tags: [], roomName, accountName, pageUrl: location.href },
     });
     const savedSource = sourceResponse.data?.source || { id: liveDashboardSourceDraft.id, sourceType, roomName, accountName };
-    const executor = liveDashboardExecutorForSource(savedSource);
-    await sendRuntimeMessage({
-      type: "CAPTURE_LAB_REGISTER",
-      payload: {
-        instanceId: liveDashboardSourceDraft.executorInstanceId || executor?.id || "",
-        profileId: liveDashboardProfileIdForSource(savedSource),
-        pageUrl: location.href,
-        pageTitle: document.title,
-        roomName,
-        accountName,
-        tabs: [sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
-        followMode: "auto",
-        scheduleMode: "half_hourly",
-        scheduleMinute: 30,
-      },
-    });
+    if (sourceType !== "shop") {
+      const executor = liveDashboardExecutorForSource(savedSource);
+      await sendRuntimeMessage({
+        type: "CAPTURE_LAB_REGISTER",
+        payload: {
+          instanceId: liveDashboardSourceDraft.executorInstanceId || executor?.id || "",
+          profileId: liveDashboardProfileIdForSource(savedSource),
+          pageUrl: location.href,
+          pageTitle: document.title,
+          roomName,
+          accountName,
+          tabs: [sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
+          followMode: "auto",
+          scheduleMode: "half_hourly",
+          scheduleMinute: 30,
+        },
+      });
+    }
     liveDashboardBindingState.selectedSourceId = savedSource.id || "";
     await loadLiveDashboardBinding();
     liveDashboardDrawer?.setView("data");
+    if (accountUnverified) {
+      refs.sync.textContent = "已按所选账号连接；页面未能读取账号，仅作为当前页绑定。";
+    }
   } catch (error) {
     refs.sourceConfigStatus.textContent = error.message || "保存连接失败";
   } finally {
@@ -3779,35 +4153,45 @@ async function reconnectLiveDashboardBinding() {
   const refs = liveDashboardDrawer?.refs;
   const source = selectedLiveDashboardDataSource();
   if (!refs || !source) return;
+  if (!liveDashboardPageMatchesDraft(source.sourceType)) {
+    refs.sync.textContent = "请先打开“" + liveDashboardSourceTypeLabel(source.sourceType) + "”页面。";
+    return;
+  }
+  if (source.bindingStatus !== "unbound" && !isCurrentLiveDashboardConnection(source)) {
+    refs.sync.textContent = "当前页面不属于该连接的账号会话，请先打开所属会话。";
+    return;
+  }
   const executor = liveDashboardExecutorForSource(source);
   refs.reconnect.disabled = true;
   try {
-    const snapshot = captureContextSnapshot({ accountName: source.accountName, pageUrl: source.pageUrl });
-    const accountUnverified = !snapshot.scope.accountMatched;
+    const snapshot = source.sourceType === "shop" ? null : captureContextSnapshot({ accountName: source.accountName, pageUrl: source.pageUrl });
+    const accountUnverified = Boolean(snapshot && !snapshot.scope.accountMatched);
     await sendRuntimeMessage({
       type: source.bindingStatus === "unbound" ? "LIVE_DASHBOARD_SOURCE_SAVE" : "LIVE_DASHBOARD_CONNECTION_PAGE_SYNC",
       payload: source.bindingStatus === "unbound"
         ? { id: source.id, sourceType: source.sourceType, tags: [], roomName: source.roomName, accountName: source.accountName, pageUrl: location.href }
         : { source, pageUrl: location.href },
     });
-    await sendRuntimeMessage({
-      type: "CAPTURE_LAB_REGISTER",
-      payload: {
-        instanceId: executor?.id || "",
-        profileId: liveDashboardProfileIdForSource(source),
-        pageUrl: location.href,
-        pageTitle: document.title,
-        roomName: source.roomName,
-        accountName: source.accountName,
-        tabs: [source.sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
-        followMode: "auto",
-        scheduleMode: "half_hourly",
-        scheduleMinute: 30,
-      },
-    });
+    if (source.sourceType !== "shop") {
+      await sendRuntimeMessage({
+        type: "CAPTURE_LAB_REGISTER",
+        payload: {
+          instanceId: executor?.id || "",
+          profileId: liveDashboardProfileIdForSource(source),
+          pageUrl: location.href,
+          pageTitle: document.title,
+          roomName: source.roomName,
+          accountName: source.accountName,
+          tabs: [source.sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
+          followMode: "auto",
+          scheduleMode: "half_hourly",
+          scheduleMinute: 30,
+        },
+      });
+    }
     await loadLiveDashboardBinding();
     if (accountUnverified) {
-      refs.sync.textContent = `网址已更新；页面账号未读取，按已选账号「${source.accountName}」归属。`;
+      refs.sync.textContent = "网址已更新；页面账号未读取，按已选账号归属。";
     }
   } catch (error) {
     refs.status.textContent = "失败";
@@ -3817,30 +4201,45 @@ async function reconnectLiveDashboardBinding() {
     refs.reconnect.disabled = false;
   }
 }
+function qianchuanDrawerMetricDefinitions(metrics = {}) {
+  const definitions = globalThis.QianchuanDashboardBridge?.RAW_METRIC_DEFINITIONS;
+  if (Array.isArray(definitions) && definitions.length > 0) {
+    return definitions.map(({ label, key, kind }) => [label, key, kind]);
+  }
+
+  return Object.entries(metrics).map(([key, metric]) => [
+    metric?.sourceLabel || key,
+    key,
+    metric?.kind || "counter",
+  ]);
+}
 function renderLiveDashboardDrawer(snapshot, { status = "reading", error = "" } = {}) {
   const drawer = ensureLiveDashboardDrawer();
   if (!drawer) return;
   const refs = drawer.refs;
   const metrics = snapshot?.metrics || {};
+  const dataScope = liveDashboardDataScope();
+  if (!snapshot || !dataScope.matched) {
+    refs.start.textContent = "—";
+    refs.end.textContent = "—";
+    refs.updated.textContent = "—";
+    refs.sync.textContent = error || dataScope.message || "当前页面未读取字段。";
+    refs.metricsTitle.textContent = "本页字段";
+    refs.metricsCount.textContent = "";
+    refs.metrics.classList.remove("full");
+    refs.metrics.classList.add("empty");
+    refs.metrics.textContent = error || dataScope.message || "当前页面不属于所选数据连接，未读取也不展示字段。";
+    renderLiveDashboardBinding();
+    return;
+  }
+  refs.metrics.classList.remove("empty");
   refs.start.textContent = liveDashboardDrawerTime(snapshot?.session?.liveStartTime);
   refs.end.textContent = liveDashboardDrawerTime(snapshot?.session?.liveEndTime);
   refs.updated.textContent = liveDashboardDrawerTime(snapshot?.capturedAt);
   refs.sync.textContent = error || (status === "success" ? "已同步" : status === "error" ? "同步失败" : "正在读取页面数据");
-  const metricDefinitions = snapshot?.source === "qianchuan_dashboard"
-    ? [
-        ["整体成交金额", "qianchuanGmv", "currency"],
-        ["净成交金额", "qianchuanNetRevenue", "currency"],
-        ["整体消耗", "qianchuanSpend", "currency"],
-        ["整体支付 ROI", "qianchuanPaymentRoi", "multiple"],
-        ["净成交 ROI", "qianchuanNetRevenueRoi", "multiple"],
-        ["整体成交订单数", "qianchuanTotalDealOrders", "number"],
-        ["净成交订单数", "qianchuanNetDealOrders", "number"],
-        ["观看成交转化率", "qianchuanViewConversionRate", "ratio"],
-        ["直播间整体观看人数", "qianchuanViewers", "number"],
-        ["直播间整体曝光次数", "qianchuanExposureCount", "number"],
-        ["直播间退款金额", "qianchuanLiveRefundAmount", "currency"],
-        ["实时在线人数", "qianchuanOnlineViewers", "number"],
-      ]
+  const isQianchuanDashboard = snapshot?.source === "qianchuan_dashboard";
+  const metricDefinitions = isQianchuanDashboard
+    ? qianchuanDrawerMetricDefinitions(metrics)
     : [
         ["直播间成交金额", "liveRevenue", "currency"],
         ["千次观看成交金额", "gpm", "currency"],
@@ -3855,6 +4254,13 @@ function renderLiveDashboardDrawer(snapshot, { status = "reading", error = "" } 
         ["千川消耗", "qianchuanSpend", "currency"],
         ["实时在线人数", "averageOnlineUsers", "number"],
       ];
+  const requiredTotal = Number(snapshot?.completeness?.requiredTotal) || metricDefinitions.length;
+  const requiredPresent = Number(snapshot?.completeness?.requiredPresent);
+  refs.metricsTitle.textContent = isQianchuanDashboard ? "全屏原始字段" : "核心指标";
+  refs.metricsCount.textContent = isQianchuanDashboard
+    ? `${Number.isFinite(requiredPresent) ? requiredPresent : 0}/${requiredTotal} 项`
+    : "";
+  refs.metrics.classList.toggle("full", isQianchuanDashboard);
   refs.metrics.textContent = "";
   const metricFragment = document.createDocumentFragment();
   metricDefinitions.forEach(([label, key, kind]) => {
@@ -3865,7 +4271,9 @@ function renderLiveDashboardDrawer(snapshot, { status = "reading", error = "" } 
     labelNode.textContent = label;
     const valueNode = document.createElement("div");
     valueNode.className = "metric-value";
-    valueNode.textContent = liveDashboardDrawerMetric(metrics[key], kind);
+    valueNode.textContent = liveDashboardDrawerMetric(metrics[key], kind, {
+      ratioAsPercentagePoints: isQianchuanDashboard,
+    });
     item.append(labelNode, valueNode);
     metricFragment.append(item);
   });
@@ -3892,6 +4300,12 @@ function renderLiveDashboardDrawer(snapshot, { status = "reading", error = "" } 
 async function syncLiveDashboardState() {
   const adapter = currentLiveDashboardBridge();
   if (!adapter?.bridge?.[adapter.read]) return null;
+  const dataScope = liveDashboardDataScope();
+  if (!dataScope.matched) {
+    liveDashboardBridgeSnapshot = null;
+    renderLiveDashboardDrawer(null, { status: "error", error: dataScope.message });
+    return { ok: true, data: { matched: false, matchStatus: "page_unmatched", lastUploadError: dataScope.message } };
+  }
   const snapshot = adapter.bridge[adapter.read](document, {
     pageUrl: location.href,
     capturedAt: new Date().toISOString(),
@@ -3912,6 +4326,11 @@ async function syncLiveDashboardState() {
       },
     });
     const bridgeState = response?.data || {};
+    if (bridgeState.matched === false) {
+      liveDashboardBridgeSnapshot = null;
+      renderLiveDashboardDrawer(null, { status: "error", error: bridgeState.lastUploadError || "当前页面未匹配数据连接，未读取字段。" });
+      return response;
+    }
     renderLiveDashboardDrawer(snapshot, {
       status: bridgeState.lastUploadStatus === "failed" ? "error" : "success",
       error: bridgeState.lastUploadError || "",
@@ -3935,12 +4354,18 @@ function scheduleLiveDashboardStateSync() {
 }
 
 function setupLiveDashboardStateSync() {
+  if (!isManagedDataConnectionPage()) return;
+  ensureLiveDashboardDrawer();
+  loadLiveDashboardBinding().catch(() => {});
   if (!currentLiveDashboardBridge()) return;
   syncLiveDashboardState().catch(() => {});
   document.addEventListener(LIVE_DASHBOARD_BASE_INFO_EVENT, scheduleLiveDashboardStateSync);
   document.addEventListener(QIANCHUAN_DASHBOARD_NETWORK_EVENT, scheduleLiveDashboardStateSync);
   liveDashboardBridgeTimer = setInterval(() => {
     syncLiveDashboardState().catch(() => {});
+  }, LIVE_DASHBOARD_BRIDGE_INTERVAL_MS);
+  liveDashboardSessionRefreshTimer = setInterval(() => {
+    refreshLiveDashboardBrowserSession().catch(() => {});
   }, LIVE_DASHBOARD_BRIDGE_INTERVAL_MS);
   if (document.body && globalThis.MutationObserver) {
     liveDashboardBridgeObserver = new MutationObserver(scheduleLiveDashboardStateSync);
@@ -3954,6 +4379,7 @@ function setupLiveDashboardStateSync() {
     "beforeunload",
     () => {
       if (liveDashboardBridgeTimer) clearInterval(liveDashboardBridgeTimer);
+      if (liveDashboardSessionRefreshTimer) clearInterval(liveDashboardSessionRefreshTimer);
       if (liveDashboardBridgeDebounce) clearTimeout(liveDashboardBridgeDebounce);
       liveDashboardBridgeObserver?.disconnect();
       document.removeEventListener(LIVE_DASHBOARD_BASE_INFO_EVENT, scheduleLiveDashboardStateSync);
@@ -3964,6 +4390,7 @@ function setupLiveDashboardStateSync() {
   );
 }
 
+setupBrowserSessionPairing();
 setupDashboardBridge();
 setupLiveDashboardStateSync();
 

@@ -2,20 +2,36 @@ function metric(key, label, kind, options = {}) {
   return { key, label, kind, ...options };
 }
 
-export const QIANCHUAN_EDITABLE_GROUP_KEYS = new Set([
-  "commerce",
-  "settlement",
-]);
-
-export const QIANCHUAN_EDITABLE_METRIC_KEYS = new Set([
+// 仅允许修正来自截图/OCR 的原始字段；ROI、结算率、成本等派生值由系统重算。
+export const QIANCHUAN_RAW_EDITABLE_METRIC_KEYS = new Set([
+  "qianchuanNetDealOrders",
+  "qianchuanNetPaidAmount",
+  "qianchuanRefundOrders1h",
+  "qianchuanRefundAmount1h",
+  "qianchuanTotalDealOrders",
+  "qianchuanTotalPaidAmount",
+  "qianchuanCouponAmount",
+  "qianchuanPlatformSubsidy",
+  "qianchuanPreSaleEstimate",
+  "qianchuanLiveRefundAmount",
   "qianchuanOnlineViewers",
+  "qianchuanExposureCount",
+  "qianchuanViewers",
+  "qianchuanAvgStayDuration",
+  "qianchuanNewFans",
+  "qianchuanComments",
+  "qianchuanProductExposure",
+  "qianchuanProductClicks",
+  "qianchuanShares",
+  "qianchuanTips",
+  "qianchuanLikesRate",
+  "qianchuanSpend",
+  "qianchuanGmv",
+  "qianchuanNetRevenue",
 ]);
 
-export function isQianchuanMetricEditable(groupKey, fieldKey) {
-  return (
-    QIANCHUAN_EDITABLE_GROUP_KEYS.has(groupKey) ||
-    QIANCHUAN_EDITABLE_METRIC_KEYS.has(fieldKey)
-  );
+export function isQianchuanMetricEditable(_groupKey, fieldKey) {
+  return QIANCHUAN_RAW_EDITABLE_METRIC_KEYS.has(fieldKey);
 }
 
 export const QIANCHUAN_FIELD_GROUPS = [
@@ -105,7 +121,9 @@ export const QIANCHUAN_FIELD_GROUPS = [
 
 export const QIANCHUAN_SHEET_DETAIL_GROUPS = QIANCHUAN_FIELD_GROUPS.map(
   ({ key, title, description, emptyText, fields }) => {
-    const groupEditable = QIANCHUAN_EDITABLE_GROUP_KEYS.has(key);
+    const groupEditable = fields.every((field) =>
+      isQianchuanMetricEditable(key, field.key)
+    );
     const hasEditableField = fields.some((field) =>
       isQianchuanMetricEditable(key, field.key)
     );
@@ -178,7 +196,9 @@ export function qianchuanMetricEntries(sheet, group) {
   const source = qianchuanActiveMetrics(sheet);
   const fieldGroup = QIANCHUAN_FIELD_GROUPS.find((item) => item.key === group);
   const keys = fieldGroup?.fields.map((field) => field.key) || [];
-  const includeMissing = QIANCHUAN_EDITABLE_GROUP_KEYS.has(group);
+  const includeMissing = keys.some((key) =>
+    isQianchuanMetricEditable(group, key)
+  );
   return keys
     .filter(
       (key) =>

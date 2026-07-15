@@ -599,7 +599,7 @@ test("waiting_predecessor 状态不能直接确认", async () => {
   );
 });
 
-test("千川在线人数人工修正保存为最终覆盖值", async () => {
+test("千川在线人数人工修正写回 OCR 原值并自动重算", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -630,6 +630,14 @@ test("千川在线人数人工修正保存为最终覆盖值", async () => {
     scheduleRepository: { async listEntries() { return []; } },
   });
 
+  await assert.rejects(
+    () =>
+      service.confirm(1, {
+        manualOverrides: { qianchuanNetOrderSettlementRate: 99 },
+      }),
+    /派生指标不能人工修正/
+  );
+
   const updated = await service.confirm(1, {
     manualOverrides: {
       qianchuanOnlineViewers: 20,
@@ -637,10 +645,10 @@ test("千川在线人数人工修正保存为最终覆盖值", async () => {
   });
 
   const row = repository.rows.find((item) => item.id === 1);
-  assert.equal(row.raw_metrics.qianchuanOnlineViewers.value, 0);
-  assert.equal(row.normalized_metrics.qianchuanOnlineViewers.value, 0);
+  assert.equal(row.raw_metrics.qianchuanOnlineViewers.value, 20);
+  assert.equal(row.normalized_metrics.qianchuanOnlineViewers.value, 20);
   assert.equal(row.final_metrics.qianchuanOnlineViewers.value, 20);
-  assert.deepEqual(row.manual_overrides, { qianchuanOnlineViewers: 20 });
+  assert.deepEqual(row.manual_overrides, {});
   assert.equal(updated.finalMetrics.qianchuanOnlineViewers.value, 20);
 });
 
@@ -884,8 +892,9 @@ test("未开播前序不扣减后续场次", async () => {
   assert.equal(sheet.status, "needs_review");
 });
 
-test("千川数据单重置清零保留截图并刷新后续接播", async () => {
+test("千川数据单重置清零会释放自动导入场次并刷新后续接播", async () => {
   let reprocessCalls = 0;
+  const invalidatedSheetIds = [];
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -947,6 +956,12 @@ test("千川数据单重置清零保留截图并刷新后续接播", async () =>
         };
       },
     },
+    dashboardCaptureRepository: {
+      async invalidateBySheetId(sheetId) {
+        invalidatedSheetIds.push(sheetId);
+        return [];
+      },
+    },
   });
 
   const result = await service.reset(1);
@@ -965,6 +980,7 @@ test("千川数据单重置清零保留截图并刷新后续接播", async () =>
   assert.equal(repository.rows[1].status, "waiting_predecessor");
   assert.deepEqual(repository.rows[1].normalized_metrics, {});
   assert.deepEqual(repository.rows[1].final_metrics, {});
+  assert.deepEqual(invalidatedSheetIds, [1]);
 });
 
 test("打开当天列表时迁移旧的累计字段人工修正并刷新接播扣减", async () => {

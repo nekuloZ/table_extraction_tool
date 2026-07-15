@@ -1,0 +1,72 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const extension = path.join(__dirname, "..", "extensions", "qianchuan-material-capture");
+const read = (name) => fs.readFileSync(path.join(extension, name), "utf8");
+
+test("数据连接抽屉按连接而非浏览器会话导航", () => {
+  const contentScript = read("content-script.js");
+  assert.match(contentScript, /\["compass", "抖音罗盘"\]/);
+  assert.match(contentScript, /\["qianchuan", "巨量千川"\]/);
+  assert.match(contentScript, /\["shop", "抖店"\]/);
+  assert.match(contentScript, /选择登录会话/);
+  assert.match(contentScript, /默认浏览器/);
+  assert.match(contentScript, /已有独立会话/);
+  assert.match(contentScript, /新建独立会话/);
+  assert.match(contentScript, /连接只能在所属浏览器会话中读写/);
+  assert.match(contentScript, /liveDashboardConnectionMeta/);
+  assert.match(contentScript, /liveDashboardCurrentBrowserSessionMeta/);
+  assert.match(contentScript, /当前浏览器会话：/);
+  assert.match(contentScript, /liveDashboardDrawerBrowserSession/);
+  assert.match(contentScript, /refreshLiveDashboardBrowserSession/);
+  assert.match(contentScript, /connectionMeta: app\.querySelector\("#liveDashboardDrawerConnectionMeta"\)/);
+  assert.match(contentScript, /liveDashboardSourceBoundSession/);
+  assert.match(contentScript, /当前所属会话/);
+  assert.match(contentScript, /\*\[hidden\]\{display:none!important\}/);
+  assert.doesNotMatch(contentScript, /sourceSessionPolicy\.parentElement\.insertBefore/);
+});
+
+test("账号会话只负责打开、重命名和删除本机 Chrome Profile，不提供假切换", () => {
+  const popup = read("popup.js");
+  const background = read("background.js");
+  assert.doesNotMatch(popup, /data-browser-session-use-id/);
+  assert.doesNotMatch(popup, /切换到此会话/);
+  assert.match(popup, /打开会话/);
+  assert.match(background, /不能在当前浏览器中切换账号会话，请打开目标会话窗口/);
+});
+
+test("罗盘、千川、抖店共享一个明确的连接与会话约束模型", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const context = read("browser-session-context.js");
+  const background = read("background.js");
+  const policy = fs.readFileSync(
+    path.join(__dirname, "..", "src", "services", "browser-session-connection-policy.js"),
+    "utf8"
+  );
+  assert.ok(manifest.host_permissions.includes("https://fxg.jinritemai.com/*"));
+  assert.ok(
+    manifest.content_scripts.some((entry) => entry.matches.includes("https://fxg.jinritemai.com/*"))
+  );
+  assert.match(context, /"shop"/);
+  assert.match(background, /sourceType === "shop"/);
+  assert.match(policy, /shop_session_exclusive/);
+  assert.match(policy, /compass_session_limit/);
+});
+
+test("未匹配当前页面的数据连接不会展示、缓存或上传字段", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const contentScript = read("content-script.js");
+  const background = read("background.js");
+
+  assert.ok(
+    manifest.content_scripts.some((entry) => entry.js.includes("live-dashboard-page-scope.js"))
+  );
+  assert.match(contentScript, /function liveDashboardDataScope/);
+  assert.match(contentScript, /当前页面不属于所选数据连接，未读取字段/);
+  assert.match(contentScript, /未读取也不展示字段/);
+  assert.match(contentScript, /sameDashboardPageUrl/);
+  assert.match(background, /matchStatus: "page_unmatched"/);
+  assert.match(background, /未保存或上传本页字段/);
+});

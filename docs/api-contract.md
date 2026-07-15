@@ -91,8 +91,9 @@
 | POST | `/api/browser-sessions/devices/:deviceId/authorize` | 运营侧授权待处理设备 |
 | POST | `/api/browser-sessions/devices/:deviceId/revoke` | 撤销设备，后续不能续租或提交 |
 | POST | `/api/browser-sessions/connections` | 已授权设备认领 `sourceType + roomName + accountName` 连接；其他容器已认领时返回 `409` |
+| POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权设备拥有的连接 |
 | POST | `/api/browser-sessions/connections/lease` | 已授权设备申请或续租连接，默认两分钟；活跃租约不可被另一设备静默覆盖 |
-| GET | `/api/browser-sessions/connections` | 列出已登记连接、所属容器和已确认的运行 URL |
+| GET | `/api/browser-sessions/connections` | 运营管理端列出全部已登记连接、所属设备/容器和已确认的运行 URL；插件禁止使用此全局接口 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
 | POST | `/api/browser-sessions/connections/migrate` | 当前归属容器显式迁移连接到已登记目标容器 |
 

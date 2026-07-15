@@ -34,6 +34,30 @@ test("直播大屏提交规则精确匹配跨日排班", () => {
   assert.deepEqual(due.map((entry) => entry.id), [41]);
 });
 
+test("结束后短暂离线恢复时仍可补交同一场排班", () => {
+  const entries = [{
+    id: 43,
+    scheduleDate: "2026-07-10",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    startMinute: 20 * 60,
+    endMinute: 22 * 60,
+  }];
+  const recovered = submission.recoverableSchedules(
+    entries,
+    scope,
+    new Date("2026-07-11T00:00:00+08:00")
+  );
+  assert.deepEqual(recovered.map((entry) => entry.id), [43]);
+  assert.equal(
+    submission.recoverableSchedules(
+      entries,
+      scope,
+      new Date("2026-07-11T00:01:00+08:00")
+    ).length,
+    0
+  );
+});
 
 test("当前无排班时只把下一场作为辅助信息", () => {
   const entries = [
@@ -74,6 +98,27 @@ test("平台结束时间可独立标记下播，不参与当前排班时间计�
     true
   );
   assert.equal(submission.hasSessionEnded({ liveEndTime: "" }), false);
+});
+
+test("千川明确提示主播未在播时可提前提交，罗盘仍只以结束时间为准", () => {
+  assert.equal(
+    submission.hasDashboardSessionEnded("qianchuan_dashboard", {
+      status: "not_live_observed",
+    }),
+    true
+  );
+  assert.equal(
+    submission.hasDashboardSessionEnded("compass_live_dashboard", {
+      status: "not_live_observed",
+    }),
+    false
+  );
+  assert.equal(
+    submission.hasDashboardSessionEnded("qianchuan_dashboard", {
+      liveEndTime: "2026/07/14 14:00:00",
+    }),
+    true
+  );
 });
 
 test("直播大屏指标映射保持原始值，在线人数使用实时在线字段", () => {
@@ -131,4 +176,14 @@ test("结构化导入只携带可校验的浏览器容器上下文", () => {
       accountName: "大号",
     },
   });
+});
+test("结构化导入可携带场次防重键而不影响旧调用", () => {
+  const payload = submission.buildStructuredImportPayload({
+    metrics: { liveRevenue: { value: 1680, source: "compass_dom" } },
+    source: "compass_dashboard",
+    submissionKey: "41|room-1|2026-07-10T12:00:00.000Z",
+  });
+
+  assert.equal(payload.source, "compass_dashboard");
+  assert.equal(payload.submissionKey, "41|room-1|2026-07-10T12:00:00.000Z");
 });

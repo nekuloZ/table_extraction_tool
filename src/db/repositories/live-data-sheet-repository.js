@@ -198,6 +198,59 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async claimDashboardImport(id, submissionKey) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            dashboard_import_key = $2,
+            dashboard_import_status = 'processing',
+            dashboard_import_error = NULL,
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $1
+            AND status <> 'completed'
+            AND COALESCE(dashboard_import_status, 'pending') IN ('pending', 'failed')
+            AND (dashboard_import_key IS NULL OR dashboard_import_key = $2)
+          RETURNING *
+        `,
+        [id, submissionKey]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markDashboardImportImported(id) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            dashboard_import_status = 'imported',
+            dashboard_import_error = NULL,
+            dashboard_imported_at = NOW(),
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async markDashboardImportFailed(id, errorMessage) {
+      const result = await pool.query(
+        `
+          UPDATE live_data_sheets
+          SET
+            dashboard_import_status = 'failed',
+            dashboard_import_error = $2,
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id, errorMessage]
+      );
+      return result.rows[0] || null;
+    },
+
     async saveRecognition(id, input) {
       const result = await pool.query(
         `
@@ -280,6 +333,10 @@ function createLiveDataSheetRepository(pool) {
             not_started_reason = NULL,
             confirmed_at = NULL,
             locked_at = NULL,
+            dashboard_import_key = NULL,
+            dashboard_import_status = 'pending',
+            dashboard_import_error = NULL,
+            dashboard_imported_at = NULL,
             updated_at = NOW(), revision = revision + 1
           WHERE id = $1
           RETURNING *

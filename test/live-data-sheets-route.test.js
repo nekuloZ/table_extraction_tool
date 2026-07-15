@@ -117,3 +117,34 @@ test("数据单 API 将浏览器容器上下文传给指标导入", async () => 
     { metrics: {}, productName: "水泵", captureContext },
   ]);
 });
+test("罗盘结构化导入走服务端场次防重入口", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    liveDataSheetRouter: createRouter({
+      async importDashboardMetrics(id, input) {
+        calls.push([id, input]);
+        return { sheet: { id: Number(id), status: "needs_review" }, idempotent: false };
+      },
+    }),
+  });
+
+  await request(app)
+    .post("/api/live-data-sheets/8/import")
+    .send({
+      source: "compass_dashboard",
+      submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
+      metrics: {},
+    })
+    .expect(201);
+
+  assert.deepEqual(calls[0], [
+    "8",
+    {
+      metrics: {},
+      productName: undefined,
+      captureContext: undefined,
+      submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
+    },
+  ]);
+});

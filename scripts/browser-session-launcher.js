@@ -10,6 +10,7 @@ const ALLOWED_BROWSER_SESSION_HOSTS = new Set([
   "compass.jinritemai.com",
   "qianchuan.jinritemai.com",
   "buyin.jinritemai.com",
+  "fxg.jinritemai.com",
 ]);
 const DEFAULT_WORKBENCH_HOST = "159.75.92.235";
 const DEFAULT_SHARED_CONTAINER_ID = "shared-default-browser";
@@ -291,7 +292,7 @@ function createBrowserSessionLauncher({
     return serializeContainer(container);
   }
 
-  async function beginPairing({ containerId, port = 17891 } = {}) {
+  async function beginPairing({ containerId, port = 17891, pairingBaseUrl = "" } = {}) {
     const id = normalizeContainerId(containerId);
     const container = await getStoredContainer(id);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
@@ -302,7 +303,18 @@ function createBrowserSessionLauncher({
       createdAt: new Date().toISOString(),
     };
     await writeConfig(config);
-    const pairingUrl = `http://127.0.0.1:${port}/pair?containerId=${encodeURIComponent(id)}&code=${encodeURIComponent(code)}`;
+    const legacyPairingUrl = `http://127.0.0.1:${port}/pair?containerId=${encodeURIComponent(id)}&code=${encodeURIComponent(code)}`;
+    const pairingUrl = normalizeText(pairingBaseUrl)
+      ? (() => {
+          if (!isAllowedBrowserSessionUrl(pairingBaseUrl)) {
+            throw launcherError("浏览器会话配对页面不在白名单内");
+          }
+          const url = new URL(pairingBaseUrl);
+          url.searchParams.set("containerId", id);
+          url.searchParams.set("code", code);
+          return url.toString();
+        })()
+      : legacyPairingUrl;
     await openContainer({ containerId: id, url: pairingUrl });
     return {
       container: serializeContainer(container),

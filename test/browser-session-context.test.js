@@ -126,7 +126,7 @@ test("新浏览器插件配对时保留安装实例并只切换公开容器身�
     mode: "isolated",
   });
 });
-test("浏览器上下文默认只携带连接归属，设备凭据仅在显式启用时携带", () => {
+test("结构化提交上下文默认携带设备凭据，并允许显式省略敏感字段", () => {
   const context = sessionContext.createBrowserSessionContext(
     { installationId: "install-a", containerId: "container-a" },
     { idFactory: () => "unused", credentialFactory: () => "local-device-secret" }
@@ -135,14 +135,14 @@ test("浏览器上下文默认只携带连接归属，设备凭据仅在显式�
     { sourceType: "compass", roomName: "水泵直播间", accountName: "大号" },
     context
   );
-  const securedCaptureContext = sessionContext.buildCaptureContext(
+  const publicCaptureContext = sessionContext.buildCaptureContext(
     { sourceType: "compass", roomName: "水泵直播间", accountName: "大号" },
     context,
-    { includeDeviceCredential: true }
+    { includeDeviceCredential: false }
   );
 
   assert.equal(context.deviceCredential, "local-device-secret");
-  assert.equal("deviceCredential" in captureContext, false);
-  assert.equal(securedCaptureContext.deviceCredential, "local-device-secret");
+  assert.equal(captureContext.deviceCredential, "local-device-secret");
+  assert.equal("deviceCredential" in publicCaptureContext, false);
   assert.equal("cookie" in context, false);
 });

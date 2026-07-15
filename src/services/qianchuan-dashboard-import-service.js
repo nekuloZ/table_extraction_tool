@@ -33,6 +33,16 @@ function stableMetrics(metrics = {}) {
     }, {});
 }
 
+function submissionKeyFor(scheduleEntryId, value = "") {
+  const provided = String(value || "").trim();
+  if (provided) return provided;
+  const id = Number(scheduleEntryId);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw importError("千川结构化导入缺少有效排班标识", 400);
+  }
+  return `schedule:${id}`;
+}
+
 function fingerprintFor(scheduleEntryId, metrics) {
   return crypto
     .createHash("sha256")
@@ -150,10 +160,10 @@ function assertSheetScope(sheet, capture) {
   const expectedAccount = String(sheet.account_name || "").trim();
   const receivedRoom = String(capture.scope.roomName || "").trim();
   const receivedAccount = String(capture.scope.accountName || "").trim();
-  if (receivedRoom && receivedRoom !== expectedRoom) {
+  if (!receivedRoom || receivedRoom !== expectedRoom) {
     throw importError("千川大屏直播间与目标数据单不一致", 409);
   }
-  if (receivedAccount && receivedAccount !== expectedAccount) {
+  if (!receivedAccount || receivedAccount !== expectedAccount) {
     throw importError("千川大屏账号与目标数据单不一致", 409);
   }
 }
@@ -163,6 +173,7 @@ function serializeCapture(row = {}) {
     id: Number(row.id),
     sheetId: Number(row.qianchuan_data_sheet_id),
     fingerprint: String(row.fingerprint || ""),
+    submissionKey: String(row.submission_key || ""),
     status: String(row.status || ""),
     capturedAt: row.captured_at || null,
     importedAt: row.imported_at || null,
@@ -174,6 +185,7 @@ function createQianchuanDashboardImportService({
   qianchuanDataSheetService,
   qianchuanDataSheetRepository,
   captureRepository,
+  browserSessionContainerService,
 }) {
   if (!qianchuanDataSheetService || !qianchuanDataSheetRepository || !captureRepository) {
     throw new Error("千川大屏结构化导入服务缺少依赖");
@@ -193,14 +205,31 @@ function createQianchuanDashboardImportService({
       if (!sheet) {
         throw importError("当前排班尚未生成千川数据单", 409);
       }
+      if (sheet.status === "completed") {
+        return {
+          capture: null,
+          sheet: await qianchuanDataSheetService.get(sheet.id),
+          idempotent: true,
+          protected: true,
+        };
+      }
       const metrics = normalizeMetrics(input.metrics);
       const capture = normalizeCapture(input.capture);
       assertSheetScope(sheet, capture);
+      if (!browserSessionContainerService) {
+        throw importError("千川结构化导入缺少浏览器会话校验服务", 503);
+      }
+      await browserSessionContainerService.assertQianchuanSubmission({
+        captureContext: capture.context.captureContext,
+        sheet,
+      });
       const fingerprint = String(input.fingerprint || "").trim() || fingerprintFor(scheduleEntryId, metrics);
+      const submissionKey = submissionKeyFor(scheduleEntryId, input.submissionKey);
 
       let record = await captureRepository.create({
         sheetId: sheet.id,
         fingerprint,
+        submissionKey,
         source: capture.source,
         capturedAt: capture.capturedAt,
         pageUrl: capture.pageUrl,
@@ -209,6 +238,10 @@ function createQianchuanDashboardImportService({
         trend: capture.trend,
         actionLog: capture.actionLog,
       });
+      let ownsImport = Boolean(record);
+      if (!record && captureRepository.findBySheetAndSubmissionKey) {
+        record = await captureRepository.findBySheetAndSubmissionKey(sheet.id, submissionKey);
+      }
       if (!record) {
         record = await captureRepository.findBySheetAndFingerprint(sheet.id, fingerprint);
       }
@@ -221,17 +254,31 @@ function createQianchuanDashboardImportService({
         };
       }
       if (record.status === "failed") {
-        record = await captureRepository.retry(record.id);
-        if (!record) {
-          throw importError("千川结构化采集记录重试失败，请稍后再试", 409);
+        const retried = await captureRepository.retry(record.id);
+        if (retried) {
+          record = retried;
+          ownsImport = true;
+        } else {
+          record = captureRepository.findBySheetAndSubmissionKey
+            ? await captureRepository.findBySheetAndSubmissionKey(sheet.id, submissionKey)
+            : await captureRepository.findBySheetAndFingerprint(sheet.id, fingerprint);
         }
       }
-      if (record.status !== "processing") {
-        throw importError("同一份千川数据正在导入，请稍后刷新", 409);
+      if (!record) throw new Error("无法读取千川结构化采集记录");
+      if (!ownsImport || record.status !== "processing") {
+        return {
+          capture: serializeCapture(record),
+          sheet: await qianchuanDataSheetService.get(sheet.id),
+          idempotent: record.status === "imported",
+          pending: record.status === "processing",
+        };
       }
 
       try {
-        const importedSheet = await qianchuanDataSheetService.importMetrics(sheet.id, { metrics });
+        const importedSheet = await qianchuanDataSheetService.importMetrics(sheet.id, {
+          metrics,
+          rejectCompleted: true,
+        });
         const importedCapture = await captureRepository.markImported(record.id);
         return {
           capture: serializeCapture(importedCapture),
@@ -255,5 +302,6 @@ module.exports = {
   normalizeMetrics,
   normalizeCapture,
   sanitizePageUrl,
+  submissionKeyFor,
   captureEvidence,
 };

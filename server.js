@@ -128,6 +128,7 @@ async function start() {
     scheduleRepository: database.scheduleRepository,
     liveDataSheetRepository: database.liveDataSheetRepository,
     snapshotService: service,
+    dashboardCaptureRepository: database.qianchuanDashboardCaptureRepository,
     collaboration: collaborationNotifier
   });
   const scheduleService = createScheduleService({
@@ -155,6 +156,7 @@ async function start() {
     qianchuanDataSheetService,
     qianchuanDataSheetRepository: database.qianchuanDataSheetRepository,
     captureRepository: database.qianchuanDashboardCaptureRepository,
+    browserSessionContainerService,
   });
   const qianchuanDataSheetAutoUploadService = createSheetAutoUploadService({
     sheetService: qianchuanDataSheetService,

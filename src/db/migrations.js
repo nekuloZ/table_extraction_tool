@@ -403,6 +403,37 @@ const LIVE_DATA_MIGRATIONS = [
         s.profile_type IS NULL
       )
   `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS dashboard_import_key TEXT
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS dashboard_import_status TEXT NOT NULL DEFAULT 'pending'
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS dashboard_import_error TEXT
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS dashboard_imported_at TIMESTAMPTZ
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'live_data_sheets'::regclass
+          AND conname = 'live_data_sheets_dashboard_import_status_check'
+      ) THEN
+        ALTER TABLE live_data_sheets
+          ADD CONSTRAINT live_data_sheets_dashboard_import_status_check
+          CHECK (dashboard_import_status IN ('pending', 'processing', 'imported', 'failed'));
+      END IF;
+    END
+    $migration$
+  `,
 ];
 
 const QIANCHUAN_DATA_MIGRATIONS = [
@@ -577,6 +608,34 @@ const QIANCHUAN_DATA_MIGRATIONS = [
   `
     CREATE INDEX IF NOT EXISTS qianchuan_dashboard_captures_sheet_idx
     ON qianchuan_dashboard_captures (qianchuan_data_sheet_id, created_at DESC)
+  `,
+  `
+    ALTER TABLE qianchuan_dashboard_captures
+      ADD COLUMN IF NOT EXISTS submission_key TEXT
+  `,
+  `
+    UPDATE qianchuan_dashboard_captures
+    SET submission_key = 'legacy:' || id::text
+    WHERE submission_key IS NULL OR submission_key = ''
+  `,
+  `
+    ALTER TABLE qianchuan_dashboard_captures
+      ALTER COLUMN submission_key SET NOT NULL
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'qianchuan_dashboard_captures'::regclass
+          AND conname = 'qianchuan_dashboard_captures_sheet_submission_key_unique'
+      ) THEN
+        ALTER TABLE qianchuan_dashboard_captures
+          ADD CONSTRAINT qianchuan_dashboard_captures_sheet_submission_key_unique
+          UNIQUE (qianchuan_data_sheet_id, submission_key);
+      END IF;
+    END
+    $migration$
   `,
 ];
 
@@ -1141,6 +1200,15 @@ const BROWSER_SESSION_MIGRATIONS = [
     ON browser_session_connections (container_id, updated_at DESC)
   `,
   `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS owner_device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE SET NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connections_owner_device_idx
+    ON browser_session_connections (owner_device_id, updated_at DESC)
+  `,
+  `
     CREATE TABLE IF NOT EXISTS browser_session_connection_leases (
       source_type TEXT NOT NULL,
       room_name TEXT NOT NULL,
@@ -1159,6 +1227,15 @@ const BROWSER_SESSION_MIGRATIONS = [
   `
     CREATE INDEX IF NOT EXISTS browser_session_connection_leases_active_idx
     ON browser_session_connection_leases (expires_at, device_id)
+  `,
+  `
+    UPDATE browser_session_connections AS connection
+    SET owner_device_id = lease.device_id
+    FROM browser_session_connection_leases AS lease
+    WHERE connection.owner_device_id IS NULL
+      AND lease.source_type = connection.source_type
+      AND lease.room_name = connection.room_name
+      AND lease.account_name = connection.account_name
   `,
 ];const COMPETITOR_MIGRATIONS = [
   `

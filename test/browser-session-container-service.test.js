@@ -9,6 +9,8 @@ function createMemoryRepository() {
   const containers = new Map();
   const installations = new Map();
   const connections = new Map();
+  const devices = new Map();
+  const leases = new Map();
   const connectionKey = ({ sourceType, roomName, accountName }) =>
     [sourceType, roomName, accountName].join("|");
 
@@ -23,10 +25,19 @@ function createMemoryRepository() {
         id: installation.id,
         container_id: installation.containerId,
         extension_version: installation.extensionVersion,
+        device_id: installation.deviceId || null,
       };
       containers.set(container.id, containerRow);
       installations.set(installation.id, installationRow);
       return { container: containerRow, installation: installationRow };
+    },
+    async registerDevice({ id, label, credentialHash }) {
+      const row = { id, label, credential_hash: credentialHash, status: "authorized" };
+      devices.set(id, row);
+      return { status: "registered", device: row };
+    },
+    async getDevice(id) {
+      return devices.get(id) || null;
     },
     async getInstallation(id) {
       return installations.get(id) || null;
@@ -34,25 +45,48 @@ function createMemoryRepository() {
     async getConnection(scope) {
       return connections.get(connectionKey(scope)) || null;
     },
+    async listConnectionsByDevice(deviceId) {
+      return Array.from(connections.values()).filter(
+        (connection) => String(connection.owner_device_id || "") === String(deviceId || "")
+      );
+    },
     async claimConnection(connection) {
       const key = connectionKey(connection);
       const existing = connections.get(key);
-      if (existing && existing.container_id !== connection.containerId) {
+      if (
+        existing &&
+        ((existing.container_id && existing.container_id !== connection.containerId) ||
+          (existing.owner_device_id &&
+            connection.deviceId &&
+            existing.owner_device_id !== connection.deviceId))
+      ) {
         return { status: "conflict", connection: existing };
       }
-      const row = existing || {
+      const row = {
+        ...(existing || {}),
         source_type: connection.sourceType,
         room_name: connection.roomName,
         account_name: connection.accountName,
         container_id: connection.containerId,
+        owner_device_id:
+          existing?.owner_device_id || String(connection.deviceId || "") || null,
       };
       connections.set(key, row);
       return { status: "claimed", connection: row };
     },
+    async acquireConnectionLease({ connection, deviceId, now, ttlMs }) {
+      const key = connectionKey(connection);
+      const lease = { device_id: deviceId, expires_at: new Date(now.getTime() + ttlMs).toISOString() };
+      leases.set(key, lease);
+      return { status: "acquire", lease };
+    },
+    async getConnectionLease(connection) {
+      return leases.get(connectionKey(connection)) || null;
+    },
   };
 }
 
-async function register(service, suffix = "big") {
+async function register(service, suffix = "big", { deviceCredential = "" } = {}) {
   return service.registerInstallation({
     container: {
       id: `container-${suffix}`,
@@ -64,6 +98,11 @@ async function register(service, suffix = "big") {
       containerId: `container-${suffix}`,
       extensionVersion: "0.1.22",
     },
+    ...(deviceCredential
+      ? {
+        device: { id: `install-${suffix}`, label: `浏览器${suffix}`, credential: deviceCredential },
+      }
+      : {}),
   });
 }
 
@@ -114,16 +153,67 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
   );
 });
 
-test("罗盘提交必须匹配安装实例、连接归属和直播数据单范围", async () => {
+test("插件连接列表只返回当前已授权设备拥有的连接", async () => {
   const repository = createMemoryRepository();
   const service = createBrowserSessionContainerService({ repository });
-  await register(service, "big");
+  await register(service, "big", { deviceCredential: "secret-big" });
+  await register(service, "small", { deviceCredential: "secret-small" });
+
   await service.claimConnection({
     installationId: "install-big",
     containerId: "container-big",
     sourceType: "compass",
     roomName: "水泵直播间",
     accountName: "大号",
+    deviceCredential: "secret-big",
+  });
+  await service.claimConnection({
+    installationId: "install-small",
+    containerId: "container-small",
+    sourceType: "qianchuan",
+    roomName: "水泵直播间",
+    accountName: "小号",
+    deviceCredential: "secret-small",
+  });
+
+  const bigConnections = await service.listConnectionsForDevice({
+    installationId: "install-big",
+    deviceCredential: "secret-big",
+  });
+  const smallConnections = await service.listConnectionsForDevice({
+    installationId: "install-small",
+    deviceCredential: "secret-small",
+  });
+
+  assert.deepEqual(
+    bigConnections.map(({ sourceType, accountName }) => [sourceType, accountName]),
+    [["compass", "大号"]]
+  );
+  assert.deepEqual(
+    smallConnections.map(({ sourceType, accountName }) => [sourceType, accountName]),
+    [["qianchuan", "小号"]]
+  );
+});
+
+test("罗盘提交必须匹配安装实例、连接归属和直播数据单范围", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "big", { deviceCredential: "secret-big" });
+  await service.claimConnection({
+    installationId: "install-big",
+    containerId: "container-big",
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    deviceCredential: "secret-big",
+  });
+  await service.acquireConnectionLease({
+    installationId: "install-big",
+    containerId: "container-big",
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    deviceCredential: "secret-big",
   });
   const captureContext = {
     installationId: "install-big",
@@ -131,6 +221,7 @@ test("罗盘提交必须匹配安装实例、连接归属和直播数据单范�
     sourceType: "compass",
     roomName: "水泵直播间",
     accountName: "大号",
+    deviceCredential: "secret-big",
   };
 
   await service.assertCompassSubmission({
@@ -155,6 +246,50 @@ test("罗盘提交必须匹配安装实例、连接归属和直播数据单范�
   );
 });
 
+
+test("自动结构化上传必须具备设备凭据、对应来源和有效租约", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "small", { deviceCredential: "secret-small" });
+  await service.claimConnection({
+    installationId: "install-small",
+    containerId: "container-small",
+    sourceType: "compass",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+    deviceCredential: "secret-small",
+  });
+  const captureContext = {
+    installationId: "install-small",
+    containerId: "container-small",
+    sourceType: "compass",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+    deviceCredential: "secret-small",
+  };
+
+  await assert.rejects(
+    () => service.assertCompassSubmission({
+      captureContext: { ...captureContext, deviceCredential: "" },
+      sheet: { room_name: "吹风机直播间", account_name: "小号" },
+    }),
+    (error) => error.status === 409 && /缺少设备凭据/.test(error.message)
+  );
+  await assert.rejects(
+    () => service.assertQianchuanSubmission({
+      captureContext,
+      sheet: { room_name: "吹风机直播间", account_name: "小号" },
+    }),
+    (error) => error.status === 409 && /只接受千川/.test(error.message)
+  );
+  await assert.rejects(
+    () => service.assertCompassSubmission({
+      captureContext,
+      sheet: { room_name: "吹风机直播间", account_name: "小号" },
+    }),
+    (error) => error.status === 409 && /有效采集租约/.test(error.message)
+  );
+});
 
 function createP2MemoryRepository() {
   const containers = new Map();

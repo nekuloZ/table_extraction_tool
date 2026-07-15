@@ -30,6 +30,32 @@ const CUMULATIVE_METRIC_KEYS = new Set([
   "qianchuanPreSaleEstimate",
 ]);
 
+// 这些字段完全由基础 OCR 原值和接播扣减结果派生，不能作为人工最终覆盖值保存。
+const DERIVED_METRIC_KEYS = new Set([
+  "qianchuanNetOrderCost",
+  "qianchuanNetRevenueSettlementRate",
+  "qianchuanNetOrderSettlementRate",
+  "qianchuanRefundRate1h",
+  "qianchuanGpm",
+  "qianchuanViewConversionRate",
+  "qianchuanTotalOrderCost",
+  "qianchuanLiveRefundRate",
+  "qianchuanExposureViewRate",
+  "qianchuanProductClickRate",
+  "qianchuanFanConversionRate",
+  "qianchuanShareRate",
+  "qianchuanPaymentRoi",
+  "qianchuanNetRevenueRoi",
+  "qianchuanAverageOrderValue",
+  "qianchuanNetAverageOrderValue",
+]);
+
+const RAW_METRIC_KEYS = new Set(
+  Object.keys(QIANCHUAN_METRIC_DEFINITION_MAP).filter(
+    (key) => !DERIVED_METRIC_KEYS.has(key)
+  )
+);
+
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "number") {
@@ -226,37 +252,23 @@ function calculateMetrics(
   };
 }
 
-function applyManualOverrides(calculatedMetrics, overrides = {}) {
-  const result = Object.fromEntries(
+function buildFinalMetrics(calculatedMetrics) {
+  // 最终指标只从扣减后的基础字段派生，人工修正必须在 raw_metrics 阶段完成。
+  const base = Object.fromEntries(
     Object.entries(calculatedMetrics || {}).map(([key, item]) => [
       key,
       { ...item },
     ])
   );
-  for (const [key, value] of Object.entries(overrides || {})) {
-    const definition = QIANCHUAN_METRIC_DEFINITION_MAP[key] || {};
-    const normalized =
-      definition.kind === "duration"
-        ? parseDurationSeconds(value && typeof value === "object" ? value.value : value)
-        : numericValue(value && typeof value === "object" ? value.value : value);
-    result[key] = {
-      ...(result[key] || metric(key, null)),
-      value: normalized,
-    };
-  }
-  return result;
-}
-
-function buildFinalMetrics(calculatedMetrics, overrides = {}) {
-  const corrected = applyManualOverrides(calculatedMetrics, overrides);
-  const recalculated = {
-    ...corrected,
-    ...deriveMetrics(corrected),
+  return {
+    ...base,
+    ...deriveMetrics(base),
   };
-  return applyManualOverrides(recalculated, overrides);
 }
 
 module.exports = {
+  DERIVED_METRIC_KEYS,
+  RAW_METRIC_KEYS,
   buildFinalMetrics,
   calculateMetrics,
   CUMULATIVE_METRIC_KEYS,

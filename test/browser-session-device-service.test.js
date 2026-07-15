@@ -138,7 +138,7 @@ test("待授权设备不能认领连接，授权后才能申请租约", async ()
   assert.equal(lease.expiresAt, "2026-07-11T03:02:00.000Z");
 });
 
-test("MVP 提交不携带设备凭据时，只校验连接归属和数据单范围", async () => {
+test("结构化提交缺少设备凭据时拒绝上传", async () => {
   const service = createBrowserSessionContainerService({
     repository: createMemoryRepository(),
   });
@@ -146,15 +146,13 @@ test("MVP 提交不携带设备凭据时，只校验连接归属和数据单范�
   const context = { ...captureContext() };
   delete context.deviceCredential;
 
-  await service.claimConnection(context);
-  const result = await service.assertCompassSubmission({
-    captureContext: context,
-    sheet: { room_name: "水泵直播间", account_name: "大号" },
-  });
-
-  assert.equal(result.connection.roomName, "水泵直播间");
-  assert.equal(result.device, null);
-  assert.equal(result.lease, null);
+  await assert.rejects(
+    () => service.assertCompassSubmission({
+      captureContext: context,
+      sheet: { room_name: "水泵直播间", account_name: "大号" },
+    }),
+    (error) => error.status === 409 && /缺少设备凭据/.test(error.message)
+  );
 });
 
 test("有效租约阻止另一台已授权设备提交同一连接", async () => {

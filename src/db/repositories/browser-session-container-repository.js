@@ -202,6 +202,21 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows;
     },
 
+    async listConnectionsByDevice(deviceId) {
+      const result = await pool.query(
+        `
+          SELECT connection.*, container.label AS container_label, container.mode AS container_mode
+          FROM browser_session_connections AS connection
+          LEFT JOIN browser_session_containers AS container
+            ON container.id = connection.container_id
+          WHERE connection.owner_device_id = $1
+          ORDER BY connection.updated_at DESC, connection.source_type, connection.room_name, connection.account_name
+        `,
+        [deviceId]
+      );
+      return result.rows;
+    },
+
     async listConnectionsByContainer(containerId) {
       const result = await pool.query(
         `
@@ -248,7 +263,7 @@ function createBrowserSessionContainerRepository(pool) {
       });
     },
 
-    async claimConnection({ sourceType, roomName, accountName, containerId }) {
+    async claimConnection({ sourceType, roomName, accountName, containerId, deviceId = "" }) {
       return withTransaction(pool, async (client) => {
         const existingResult = await client.query(
           `
@@ -262,7 +277,12 @@ function createBrowserSessionContainerRepository(pool) {
           [sourceType, roomName, accountName]
         );
         const existing = existingResult.rows[0] || null;
-        if (existing && existing.container_id && existing.container_id !== containerId) {
+        const ownedByAnotherDevice =
+          existing?.owner_device_id && deviceId && existing.owner_device_id !== deviceId;
+        if (
+          existing &&
+          ((existing.container_id && existing.container_id !== containerId) || ownedByAnotherDevice)
+        ) {
           return { status: "conflict", connection: existing };
         }
 
@@ -271,6 +291,7 @@ function createBrowserSessionContainerRepository(pool) {
             `
               UPDATE browser_session_connections
               SET container_id = $4,
+                owner_device_id = COALESCE(owner_device_id, NULLIF($5, '')),
                 page_url = CASE WHEN container_id IS NULL THEN '' ELSE page_url END,
                 page_updated_at = CASE WHEN container_id IS NULL THEN NULL ELSE page_updated_at END,
                 updated_at = NOW()
@@ -279,7 +300,7 @@ function createBrowserSessionContainerRepository(pool) {
                 AND account_name = $3
               RETURNING *
             `,
-            [sourceType, roomName, accountName, containerId]
+            [sourceType, roomName, accountName, containerId, deviceId]
           );
           return { status: "claimed", connection: refreshed.rows[0] || existing };
         }
@@ -287,12 +308,12 @@ function createBrowserSessionContainerRepository(pool) {
         const inserted = await client.query(
           `
             INSERT INTO browser_session_connections (
-              source_type, room_name, account_name, container_id
+              source_type, room_name, account_name, container_id, owner_device_id
             )
-            VALUES ($1, $2, $3, $4)
+            VALUES ($1, $2, $3, $4, NULLIF($5, ''))
             RETURNING *
           `,
-          [sourceType, roomName, accountName, containerId]
+          [sourceType, roomName, accountName, containerId, deviceId]
         );
         return { status: "claimed", connection: inserted.rows[0] || null };
       });
@@ -361,6 +382,7 @@ function createBrowserSessionContainerRepository(pool) {
       accountName,
       containerId,
       pageUrl,
+      deviceId = "",
     }) {
       return withTransaction(pool, async (client) => {
         const result = await client.query(
@@ -373,9 +395,10 @@ function createBrowserSessionContainerRepository(pool) {
               AND room_name = $2
               AND account_name = $3
               AND container_id = $4
+              AND (NULLIF($6, '') IS NULL OR owner_device_id = $6)
             RETURNING *
           `,
-          [sourceType, roomName, accountName, containerId, pageUrl]
+          [sourceType, roomName, accountName, containerId, pageUrl, deviceId]
         );
         return result.rows[0] || null;
       });
@@ -387,6 +410,7 @@ function createBrowserSessionContainerRepository(pool) {
       accountName,
       containerId,
       targetContainerId,
+      deviceId = "",
     }) {
       return withTransaction(pool, async (client) => {
         const result = await client.query(
@@ -398,14 +422,15 @@ function createBrowserSessionContainerRepository(pool) {
               AND room_name = $2
                 AND account_name = $3
                 AND container_id = $4
+                AND (NULLIF($6, '') IS NULL OR owner_device_id = $6)
             RETURNING *
           `,
-          [sourceType, roomName, accountName, containerId, targetContainerId]
+          [sourceType, roomName, accountName, containerId, targetContainerId, deviceId]
         );
         return result.rows[0] || null;
       });
     },
-    async unbindConnection({ sourceType, roomName, accountName, containerId }) {
+    async unbindConnection({ sourceType, roomName, accountName, containerId, deviceId = "" }) {
       return withTransaction(pool, async (client) => {
         await client.query(
           `
@@ -420,6 +445,7 @@ function createBrowserSessionContainerRepository(pool) {
           `
             UPDATE browser_session_connections
             SET container_id = NULL,
+                owner_device_id = NULL,
                 page_url = '',
                 page_updated_at = NULL,
                 updated_at = NOW()
@@ -427,9 +453,10 @@ function createBrowserSessionContainerRepository(pool) {
               AND room_name = $2
               AND account_name = $3
               AND container_id = $4
+              AND (NULLIF($5, '') IS NULL OR owner_device_id = $5)
             RETURNING *
           `,
-          [sourceType, roomName, accountName, containerId]
+          [sourceType, roomName, accountName, containerId, deviceId]
         );
         return result.rows[0] || null;
       });

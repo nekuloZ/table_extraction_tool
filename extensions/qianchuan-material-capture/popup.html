@@ -804,6 +804,14 @@
         color: var(--mac-blue);
       }
 
+      .session-actions-fixed {
+        grid-template-columns: 1fr;
+      }
+
+      .session-actions-fixed .session-fixed {
+        grid-column: 1 / -1;
+      }
+
       .session-delete {
         color: #d92d20;
         border-color: rgba(255, 59, 48, 0.25);
@@ -821,64 +829,56 @@
         font-size: 10px;
         font-weight: 650;
       }
-</style>
+      .current-page-card {
+        margin-top: 8px;
+      }
+
+      #labLiveDashboardNotice {
+        margin-top: 0;
+      }
+
+      #labSetupPanel[hidden] {
+        display: none;
+      }
+
+      .settings-section + .settings-section {
+        border-top: 1px solid var(--mac-border);
+        padding-top: 12px;
+      }
+
+      .workbench-field {
+        margin-top: 5px;
+      }</style>
   </head>
   <body>
     <header class="app-header">
       <div>
-        <div class="kicker">直播工作台插件</div>
-        <h1>页面采集</h1>
-        <p>当前页面能直接采集；定时执行器放在下方维护。</p>
+        <div class="kicker">页面采集</div>
+        <h1>当前页面</h1>
+        <p id="currentPageDescription">正在识别当前页面…</p>
       </div>
     </header>
 
-    <div class="card quick-launch-card">
+    <section class="card primary-card current-page-card">
       <div class="card-head">
         <div>
-          <h2>业务网页</h2>
-          <p>快速打开千川和抖音罗盘；打开后可继续绑定大屏执行器。</p>
+          <h2>当前页采集</h2>
+          <p>素材页在这里设置周期采集；数据连接和提交在页面右侧抽屉维护。</p>
         </div>
+        <span id="currentPageBadge" class="badge warn">识别中</span>
       </div>
-      <div class="button-row">
-        <button id="openQianchuanButton">打开千川</button>
-        <button id="openCompassButton" class="secondary">打开抖音罗盘</button>
-      </div>
-    </div>
-
-    <div class="card primary-card">
-      <div class="card-head">
-        <div>
-          <h2>同行采集状态</h2>
-          <p>采集流程放在系统页；插件只负责打开和读取 buyin 页面。</p>
-        </div>
-        <span class="badge warn" id="competitorStatusBadge">未检测</span>
-      </div>
-      <div class="button-row">
-        <button id="competitorDashboardButton">打开系统</button>
-        <button id="competitorOpenButton" class="secondary">打开 buyin</button>
-      </div>
-      <div class="inline-status" id="competitorStatus">正在检测 buyin 页面...</div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div>
-          <h2>页面采集执行器</h2>
-          <p>自然刻度定时采集；注册当前页面并绑定网页。</p>
-        </div>
-      </div>
-      <div class="executor-summary" id="captureLabSchedule">正在读取执行器状态...</div>
-      <details class="advanced-panel">
-        <summary>注册或调整当前页</summary>
-        <div id="labLiveDashboardNotice" class="inline-status" hidden>直播大屏的连接和系统归属，请在直播大屏右侧抽屉的「抖音罗盘」中完成。</div>
+      <div id="labLiveDashboardNotice" class="inline-status" hidden></div>
+      <div class="executor-summary" id="captureLabSchedule">正在读取当前页采集状态…</div>
+      <details id="labSetupPanel" class="advanced-panel">
+        <summary>添加或调整素材采集</summary>
         <div class="details-body">
-          <label for="labExecutorName">名称</label>
-          <input id="labExecutorName" placeholder="选择直播间、账号和页面类型后自动生成" readonly />
+          <label for="labExecutorName">采集名称</label>
+          <input id="labExecutorName" placeholder="选择直播间和账号后自动生成" readonly />
           <div class="grid">
             <div>
               <label for="labRoomName">直播间</label>
               <select id="labRoomName">
-                <option value="">正在读取系统直播间...</option>
+                <option value="">正在读取系统直播间…</option>
               </select>
             </div>
             <div>
@@ -889,73 +889,74 @@
               </select>
             </div>
           </div>
-          <label for="labProfile">页面类型</label>
-          <select id="labProfile">
+          <label for="labProfile">采集页面</label>
+          <select id="labProfile" disabled>
             <option value="qianchuan_material">千川素材页</option>
-            <option value="qianchuan_dashboard">千川大屏</option>
           </select>
           <div class="material-options" id="labMaterialOptions">
             <label class="checkbox-row" for="labIncludeAigc">
               <input id="labIncludeAigc" type="checkbox" checked disabled />
-              默认采集直播间画面、视频素材、AIGC
+              采集直播间画面、视频素材和 AIGC
             </label>
           </div>
-          <label for="labScheduleMode">频率</label>
+          <label for="labScheduleMode">触发频率</label>
           <select id="labScheduleMode">
             <option value="half_hourly">每半小时 · 00/30 分</option>
             <option value="hourly">每小时 · 整点 00 分</option>
           </select>
-          <button id="labRegisterButton">注册当前页执行器</button>
+          <button id="labRegisterButton">保存当前素材页</button>
         </div>
       </details>
-    </div>
+    </section>
 
-    <details class="settings-panel" open>
+    <details class="settings-panel">
       <summary>账号会话</summary>
       <div class="details-body">
         <div class="state-row">
-          <span class="state-label">本机代理</span>
+          <span class="state-label">浏览器会话代理</span>
           <span class="badge warn" id="browserSessionStatusBadge">检测中</span>
         </div>
-        <div class="muted" id="browserSessionContext">正在读取当前账号会话...</div>
+        <div class="muted" id="browserSessionContext">正在读取当前账号会话…</div>
         <div class="muted" id="browserSessionLauncherStatus"></div>
         <div class="field-row">
           <input id="browserSessionContainerLabel" aria-label="独立账号会话名称" placeholder="例如：水泵 · 小号" />
-          <button id="createBrowserSessionContainerButton" class="secondary">新建独立会话</button>
+          <button id="createBrowserSessionContainerButton" class="secondary">新建会话</button>
         </div>
-        <div class="muted">独立会话用于分开保存登录态；默认共享浏览器固定保留。</div>
+        <div class="muted">会话只用于保存登录态；数据连接、网址和本场提交仍在页面右侧抽屉维护。</div>
         <div class="instance-list" id="browserSessionContainerList"></div>
-        <button id="refreshBrowserSessionButton" class="ghost">刷新</button>
-      </div>
-    </details>
-    <details class="settings-panel">
-      <summary>截图存储与清理</summary>
-      <div class="details-body">
-        <label for="imageRetentionDays">本机截图保留</label>
-        <select id="imageRetentionDays">
-          <option value="3">3 天</option>
-          <option value="7" selected>7 天</option>
-          <option value="30">30 天</option>
-        </select>
-        <div class="muted" id="imageCleanupStatus">正在读取截图存储状态...</div>
-        <div class="button-row">
-          <button id="saveImageCleanupButton" class="secondary">保存规则</button>
-          <button id="runImageCleanupButton" class="danger">立即清理过期截图</button>
-        </div>
+        <button id="refreshBrowserSessionButton" class="ghost">刷新会话状态</button>
       </div>
     </details>
 
     <details class="settings-panel">
-      <summary>工作台设置</summary>
+      <summary>本机设置</summary>
       <div class="details-body">
-        <label for="baseUrl">工作台地址</label>
-        <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
-        <button id="saveSettingsButton" class="secondary">保存</button>
+        <div class="settings-section">
+          <label for="imageRetentionDays">截图保留</label>
+          <select id="imageRetentionDays">
+            <option value="3">3 天</option>
+            <option value="7" selected>7 天</option>
+            <option value="30">30 天</option>
+          </select>
+          <div class="muted" id="imageCleanupStatus">正在读取截图存储状态…</div>
+          <div class="button-row">
+            <button id="saveImageCleanupButton" class="secondary">保存规则</button>
+            <button id="runImageCleanupButton" class="danger">清理过期截图</button>
+          </div>
+        </div>
+        <div class="settings-section">
+          <label for="baseUrl">工作台地址</label>
+          <div class="field-row workbench-field">
+            <input id="baseUrl" placeholder="http://159.75.92.235:27890" />
+            <button id="saveSettingsButton" class="secondary">保存</button>
+          </div>
+        </div>
       </div>
     </details>
 
     <div id="status" class="status"></div>
 
+    <script src="live-dashboard-page-scope.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

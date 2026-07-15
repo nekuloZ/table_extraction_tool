@@ -33,11 +33,23 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
           calls.push(["delete", containerId]);
           return { id: containerId, label: "水泵大号", mode: "isolated" };
         },
+        async beginPairing(input) {
+          calls.push(["beginPairing", input]);
+          return { container: { id: input.containerId }, pairingUrl: input.pairingBaseUrl + "&code=once" };
+        },
+        async verifyPairing(input) {
+          calls.push(["verifyPairing", input]);
+          return { id: input.containerId, label: "水泵大号", mode: "isolated" };
+        },
       };
     },
   });
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
+  const health = await host.dispatch({ action: "health" });
+  assert.equal(health.agent.protocolVersion, "2");
+  assert.ok(health.agent.actions.includes("beginPairing"));
+
   assert.deepEqual(
     await host.dispatch({ action: "createContainer", payload: { id: "session-pump-main", label: "水泵大号" } }),
     { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
@@ -53,12 +65,31 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
     await host.dispatch({ action: "deleteContainer", payload: { containerId: "session-pump-main" } }),
     { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
   );
+  assert.equal(
+    (await host.dispatch({
+      action: "beginPairing",
+      payload: {
+        containerId: "session-pump-main",
+        pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+      },
+    })).container.id,
+    "session-pump-main"
+  );
+  assert.deepEqual(
+    await host.dispatch({ action: "verifyPairing", payload: { containerId: "session-pump-main", code: "once" } }),
+    { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
+  );
   await assert.rejects(() => host.dispatch({ action: "deleteProfile" }), /不支持/);
   assert.deepEqual(calls, [
     ["create", { id: "session-pump-main", label: "水泵大号" }],
     ["open", { containerId: "session-pump-main", url: "https://compass.jinritemai.com/" }],
     "list",
     ["delete", "session-pump-main"],
+    ["beginPairing", {
+      containerId: "session-pump-main",
+      pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+    }],
+    ["verifyPairing", { containerId: "session-pump-main", code: "once" }],
   ]);
 });
 

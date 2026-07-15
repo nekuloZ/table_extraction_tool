@@ -57,6 +57,15 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.post("/connections/owned", async (req, res, next) => {
+    try {
+      const data = await service.listConnectionsForDevice(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/connections/reserve", async (req, res, next) => {
     try {
       const data = await service.reserveConnection(req.body || {});

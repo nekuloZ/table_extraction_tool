@@ -140,3 +140,28 @@ test("浏览器会话 API 支持读取连接、更新地址与显式迁移", asy
   assert.equal(calls[1][0], "page");
   assert.equal(calls[2][0], "migrate");
 });
+
+test("浏览器插件通过设备范围接口读取自己的连接", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({
+      service: {
+        async listConnectionsForDevice(input) {
+          calls.push(input);
+          return [{ sourceType: "qianchuan", roomName: "水泵直播间", accountName: "小号" }];
+        },
+      },
+    }),
+  });
+
+  await request(app)
+    .post("/api/browser-sessions/connections/owned")
+    .send({ installationId: "install-colleague", deviceCredential: "secret-colleague" })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data[0].accountName, "小号"));
+
+  assert.deepEqual(calls, [
+    { installationId: "install-colleague", deviceCredential: "secret-colleague" },
+  ]);
+});

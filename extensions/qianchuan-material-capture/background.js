@@ -2,11 +2,13 @@ if (typeof importScripts === "function") {
   importScripts("browser-session-context.js");
   importScripts("browser-session-launcher-client.js");
   importScripts("live-dashboard-submission.js");
+  importScripts("live-dashboard-page-scope.js");
 }
 
 const BrowserSessionContext = globalThis.BrowserSessionContext;
 const BrowserSessionLauncherClient = globalThis.BrowserSessionLauncherClient;
 const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
+const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 const EXECUTOR_KEY = "captureExecutor";
 const ACTIVE_TASK_KEY = "activeCaptureTask";
@@ -103,6 +105,7 @@ chrome.runtime.onStartup.addListener(() => {
   restoreCompetitorAlarm();
   restoreImageCleanupAlarm();
   restoreLiveDashboardFinalizeAlarm();
+  registerBrowserSessionInstallation().catch(() => {});
 });
 
 function normalizeBaseUrl(value) {
@@ -278,6 +281,7 @@ async function getBrowserSessionContext() {
   const stored = result[BROWSER_SESSION_CONTEXT_KEY] || {};
   const context = BrowserSessionContext.createBrowserSessionContext(stored, {
     idFactory: createBrowserSessionId,
+    credentialFactory: BrowserSessionContext.createBrowserSessionCredential,
   });
   if (JSON.stringify(stored) !== JSON.stringify(context)) {
     await chrome.storage.local.set({ [BROWSER_SESSION_CONTEXT_KEY]: context });
@@ -299,6 +303,11 @@ async function registerBrowserSessionInstallation() {
         id: context.installationId,
         containerId: context.containerId,
         extensionVersion: browserExtensionVersion(),
+      },
+      device: {
+        id: context.installationId,
+        label: `${context.label} · ${context.installationId.slice(-6).toUpperCase()}`,
+        credential: context.deviceCredential,
       },
     },
   });
@@ -398,6 +407,7 @@ async function createIsolatedBrowserSessionContainer(input = {}) {
   const label = String(input.label || "").trim();
   const site = String(input.site || "compass").trim();
   const targetUrl = BROWSER_SESSION_START_URLS[site];
+  const shouldOpen = input.open !== false;
   if (!label) throw new Error("请填写账号会话名称");
   if (!targetUrl) throw new Error("不支持的会话平台类型");
   const client = getBrowserSessionLauncherClient();
@@ -405,8 +415,10 @@ async function createIsolatedBrowserSessionContainer(input = {}) {
     id: `container-${createBrowserSessionId()}`,
     label,
   });
-  await client.openContainer({ containerId: container.id, url: targetUrl });
-  return { container, targetUrl, opened: true };
+  if (shouldOpen) {
+    await client.openContainer({ containerId: container.id, url: targetUrl });
+  }
+  return { container, targetUrl, opened: shouldOpen };
 }
 
 async function openBrowserSessionContainer(input = {}) {
@@ -418,6 +430,19 @@ async function openBrowserSessionContainer(input = {}) {
   return client.openContainer({ containerId, url });
 }
 
+async function renameBrowserSessionContainer(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  const label = String(input.label || "").trim();
+  if (!containerId || !label) throw new Error("请填写账号会话名称");
+
+  const client = getBrowserSessionLauncherClient();
+  const containers = await client.listContainers();
+  const container = containers.find((item) => item.id === containerId);
+  if (!container) throw new Error("账号会话不存在或已删除");
+  if (container.mode !== "isolated") throw new Error("默认共享会话不能重命名");
+  return client.createContainer({ id: containerId, label });
+}
+
 async function saveBrowserSessionContainerContext(container = {}) {
   const current = await getBrowserSessionContext();
   const context = BrowserSessionContext.assignBrowserSessionContainer(current, container);
@@ -426,41 +451,73 @@ async function saveBrowserSessionContainerContext(container = {}) {
 }
 
 async function useBrowserSessionContainer(input = {}) {
-  const containerId = String(input.containerId || "").trim();
-  if (!containerId) throw new Error("请选择账号会话");
-  const client = getBrowserSessionLauncherClient();
-  const containers = await client.listContainers();
-  const container = containers.find((item) => item.id === containerId);
-  if (!container) throw new Error("账号会话不存在或已删除");
-  return saveBrowserSessionContainerContext(container);
+  void input;
+  throw new Error("不能在当前浏览器中切换账号会话，请打开目标会话窗口");
 }
 
 async function deleteBrowserSessionContainer(input = {}) {
   const containerId = String(input.containerId || "").trim();
   if (!containerId) throw new Error("请选择要删除的账号会话");
-  const context = await getBrowserSessionContext();
-  if (context.containerId === containerId) {
-    throw new Error("当前账号会话正在使用，请先切换到默认浏览器后再删除");
-  }
+
   const client = getBrowserSessionLauncherClient();
   const containers = await client.listContainers();
   const container = containers.find((item) => item.id === containerId);
   if (!container) throw new Error("账号会话不存在或已删除");
   if (container.mode !== "isolated") throw new Error("默认共享会话不能删除");
-  return client.deleteContainer({ containerId });
+  try {
+    return await client.deleteContainer({ containerId });
+  } catch (error) {
+    if (/EBUSY|resource busy|locked/i.test(String(error?.message || error))) {
+      throw new Error("该账号会话窗口仍在运行，请先关闭窗口后再删除");
+    }
+    throw error;
+  }
+}
+
+async function beginBrowserSessionContainerPairing(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  const site = String(input.site || "").trim();
+  const targetUrl = BROWSER_SESSION_START_URLS[site];
+  if (!containerId || !targetUrl) throw new Error("账号会话或平台类型无效");
+  const baseUrl = await getBaseUrl();
+  const pairingUrl = new URL("/browser-session-pair", baseUrl);
+  pairingUrl.searchParams.set("site", site);
+  const client = getBrowserSessionLauncherClient();
+  return client.beginPairing({
+    containerId,
+    pairingBaseUrl: pairingUrl.toString(),
+  });
 }
 
 async function pairBrowserSessionContainer(input = {}) {
-  const legacyClient = BrowserSessionLauncherClient.createBrowserSessionLauncherClient();
-  const container = await legacyClient.verifyPairing(input);
+  const client = getBrowserSessionLauncherClient();
+  const container = await client.verifyPairing(input);
   return saveBrowserSessionContainerContext(container);
+}
+
+async function completeBrowserSessionPairing(input = {}, sender = {}) {
+  const site = String(input.site || "").trim();
+  const targetUrl = BROWSER_SESSION_START_URLS[site];
+  const tabId = Number(sender.tab?.id);
+  if (!targetUrl || !Number.isInteger(tabId)) {
+    throw new Error("浏览器会话配对页面信息无效");
+  }
+  const pairing = await pairBrowserSessionContainer(input);
+  await chrome.tabs.update(tabId, { url: targetUrl });
+  return { ...pairing, targetUrl };
 }
 async function claimLiveDashboardConnection(source = {}) {
   const context = await registerBrowserSessionInstallation();
   const boundSource = BrowserSessionContext.attachCurrentContainer(source, context);
-  const captureContext = BrowserSessionContext.buildCaptureContext(boundSource, context);
+  const captureContext = BrowserSessionContext.buildCaptureContext(boundSource, context, {
+    includeDeviceCredential: true,
+  });
   try {
     const connection = await requestBrowserSessionJson("/api/browser-sessions/connections", {
+      method: "POST",
+      body: captureContext,
+    });
+    const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
       method: "POST",
       body: captureContext,
     });
@@ -469,7 +526,7 @@ async function claimLiveDashboardConnection(source = {}) {
       device: (await getBrowserSessionDeviceStatus()).device,
       error: null,
     });
-    return { source: boundSource, captureContext, connection };
+    return { source: boundSource, captureContext, connection, lease };
   } catch (error) {
     const deviceStatus = await getBrowserSessionDeviceStatus();
     await saveBrowserSessionDeviceStatus({
@@ -951,35 +1008,11 @@ function sameNonEmptySearchParam(current, target, key) {
 }
 
 function sameQianchuanDashboardUrl(left, right) {
-  try {
-    const current = new URL(left);
-    const target = new URL(right);
-    if (current.hostname !== target.hostname || current.pathname !== target.pathname) {
-      return false;
-    }
-    const roomMatched = sameNonEmptySearchParam(current, target, "live_room_id");
-    const anchorMatched = sameNonEmptySearchParam(current, target, "anchorId");
-    const accountMatched = sameNonEmptySearchParam(current, target, "aavid");
-    return roomMatched || (anchorMatched && accountMatched);
-  } catch {
-    return false;
-  }
+  return Boolean(LiveDashboardPageScope?.sameQianchuanDashboardUrl?.(left, right));
 }
 
 function sameCompassLiveDashboardUrl(left, right) {
-  try {
-    const current = new URL(left);
-    const target = new URL(right);
-    if (current.hostname !== target.hostname || current.pathname !== target.pathname) {
-      return false;
-    }
-    const roomMatched = sameNonEmptySearchParam(current, target, "live_room_id");
-    const anchorMatched = sameNonEmptySearchParam(current, target, "anchorId");
-    const accountMatched = sameNonEmptySearchParam(current, target, "aavid");
-    return roomMatched || (anchorMatched && accountMatched);
-  } catch {
-    return false;
-  }
+  return Boolean(LiveDashboardPageScope?.sameCompassLiveDashboardUrl?.(left, right));
 }
 
 async function queryTabs(query) {
@@ -1030,35 +1063,6 @@ async function openBuyinCompetitorPage(input = {}) {
     pageTitle: created?.title || "buyin 达人广场",
     reused: false,
   };
-}
-
-const BUSINESS_PAGE_URLS = {
-  qianchuan: "https://qianchuan.jinritemai.com/",
-  compass: "https://compass.jinritemai.com/",
-};
-
-async function openBusinessPage(input = {}) {
-  const site = String(input.site || "").trim();
-  const targetUrl = BUSINESS_PAGE_URLS[site];
-  if (!targetUrl) throw new Error("未知业务网页入口");
-  const hostname = new URL(targetUrl).hostname;
-  const tabs = await queryTabs({});
-  const existing = tabs.find((tab) => {
-    try {
-      return new URL(tab.url || "").hostname === hostname;
-    } catch {
-      return false;
-    }
-  });
-  if (existing?.id) {
-    const updated = await chrome.tabs.update(existing.id, { active: true });
-    if (existing.windowId && chrome.windows?.update) {
-      await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
-    }
-    return { site, pageUrl: updated?.url || existing.url || targetUrl, reused: true };
-  }
-  const created = await chrome.tabs.create({ url: targetUrl, active: true });
-  return { site, pageUrl: created?.url || targetUrl, reused: false };
 }
 
 async function captureTabContext(tab, config = {}) {
@@ -1909,7 +1913,10 @@ function liveDashboardSourceId(input = {}) {
 }
 
 function normalizeLiveDashboardDataSource(input = {}) {
-  const sourceType = input.sourceType === "qianchuan" ? "qianchuan" : "compass";
+  const requestedSourceType = String(input.sourceType || "").trim();
+  const sourceType = ["compass", "qianchuan", "shop"].includes(requestedSourceType)
+    ? requestedSourceType
+    : "compass";
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
   const container = input.container && typeof input.container === "object"
@@ -1945,12 +1952,14 @@ function isLiveDashboardRuntimePage(sourceType, pageUrl) {
         url.pathname.startsWith("/screen/live/talent")
       );
     }
-    return (
-      sourceType === "qianchuan" &&
-      url.protocol === "https:" &&
-      url.hostname === "qianchuan.jinritemai.com" &&
-      url.pathname.startsWith("/board-next")
-    );
+    if (sourceType === "qianchuan") {
+      return (
+        url.protocol === "https:" &&
+        url.hostname === "qianchuan.jinritemai.com" &&
+        url.pathname.startsWith("/board-next")
+      );
+    }
+    return sourceType === "shop" && url.protocol === "https:" && url.hostname === "fxg.jinritemai.com";
   } catch (_error) {
     return false;
   }
@@ -1958,7 +1967,7 @@ function isLiveDashboardRuntimePage(sourceType, pageUrl) {
 
 function liveDashboardSourceFromConnection(connection = {}) {
   const sourceType = String(connection.sourceType || "").trim();
-  if (sourceType !== "compass" && sourceType !== "qianchuan") return null;
+  if (!["compass", "qianchuan", "shop"].includes(sourceType)) return null;
   return normalizeLiveDashboardDataSource({
     sourceType,
     roomName: connection.roomName,
@@ -2017,7 +2026,14 @@ async function requestBrowserSessionJson(path, options) {
 }
 
 async function getLiveDashboardConnectionSources() {
-  const connections = await requestBrowserSessionJson("/api/browser-sessions/connections");
+  const context = await registerBrowserSessionInstallation();
+  const connections = await requestBrowserSessionJson("/api/browser-sessions/connections/owned", {
+    method: "POST",
+    body: {
+      installationId: context.installationId,
+      deviceCredential: context.deviceCredential,
+    },
+  });
   return (Array.isArray(connections) ? connections : [])
     .map(liveDashboardSourceFromConnection)
     .filter(Boolean)
@@ -2223,6 +2239,33 @@ function liveDashboardExecutorMatchesPage(executor = {}, pageUrl = "") {
   );
 }
 
+async function syncLiveDashboardExecutorRuntimeTarget(executor = {}, sender = {}, pageUrl = "") {
+  const tabId = Number(sender.tab?.id);
+  if (!executor.id || !Number.isInteger(tabId) || !pageUrl) return executor;
+  const currentTarget = executor.runtimeTarget || {};
+  if (Number(currentTarget.tabId) === tabId && String(currentTarget.pageUrl || "") === pageUrl) {
+    return executor;
+  }
+  const executors = await getCaptureLabExecutors();
+  const updated = normalizeCaptureLabExecutor({
+    ...executor,
+    runtimeTarget: {
+      ...currentTarget,
+      tabId,
+      windowId: Number.isInteger(sender.tab?.windowId) ? sender.tab.windowId : null,
+      pageUrl,
+      pageTitle: String(sender.tab?.title || executor.pageTitle || ""),
+      resolvedAt: new Date().toISOString(),
+      matchMode: "bridge_sync",
+    },
+    updatedAt: new Date().toISOString(),
+  });
+  await saveCaptureLabExecutors(
+    executors.map((item) => (item.id === executor.id ? updated : item))
+  );
+  return updated;
+}
+
 async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
   const profileId = liveDashboardProfileIdForSnapshot(input);
   if (!profileId) throw new Error("直播大屏桥接数据源不正确");
@@ -2232,13 +2275,28 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
   const executors = await getCaptureLabExecutors().catch(() => []);
   const tabId = Number(sender.tab?.id);
   const pageUrl = String(input.page?.url || sender.tab?.url || "").split("#")[0];
-  const boundExecutor = executors
-    .filter((executor) => executor.profileId === profileId)
-    .find((executor) => Number(executor.runtimeTarget?.tabId) === tabId)
-    || executors
-      .filter((executor) => executor.profileId === profileId)
-      .find((executor) => liveDashboardExecutorMatchesPage(executor, pageUrl));
-  const scopedInput = boundExecutor?.accountName && !input.accountName
+  const profileExecutors = executors.filter((executor) => executor.profileId === profileId);
+  const executorInCurrentTab = profileExecutors.find(
+    (executor) => Number(executor.runtimeTarget?.tabId) === tabId
+  );
+  let boundExecutor =
+    (executorInCurrentTab && liveDashboardExecutorMatchesPage(executorInCurrentTab, pageUrl)
+      ? executorInCurrentTab
+      : null) ||
+    profileExecutors.find((executor) => liveDashboardExecutorMatchesPage(executor, pageUrl));
+  if (boundExecutor) {
+    boundExecutor = await syncLiveDashboardExecutorRuntimeTarget(boundExecutor, sender, pageUrl);
+  }
+  if (!boundExecutor) {
+    return {
+      matched: false,
+      matchStatus: "page_unmatched",
+      tabId: sender.tab?.id || null,
+      lastUploadStatus: "not_attempted",
+      lastUploadError: "当前页面未匹配任何已连接的数据源，未保存或上传本页字段。",
+    };
+  }
+  const scopedInput = boundExecutor.accountName && !input.accountName
     ? {
         ...input,
         accountName: boundExecutor.accountName,
@@ -2278,13 +2336,19 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
     }
   }
   await saveLiveDashboardBridgeState(contextKey, next);
-  const wasEnded = LiveDashboardSubmission.hasSessionEnded(previous?.snapshot?.session || {});
-  const isEnded = LiveDashboardSubmission.hasSessionEnded(scopedInput.session || {});
-  if (profileId === "compass_live_dashboard" && boundExecutor && isEnded && !wasEnded) {
+  const wasEnded = LiveDashboardSubmission.hasDashboardSessionEnded(
+    profileId,
+    previous?.snapshot?.session || {}
+  );
+  const isEnded = LiveDashboardSubmission.hasDashboardSessionEnded(
+    profileId,
+    scopedInput.session || {}
+  );
+  if (boundExecutor && isEnded && !wasEnded) {
     enqueueCaptureExecutorJob("live-dashboard-ended", () => runScheduledLiveDashboardSubmissions(), {
       triggerType: "live_ended",
       executorInstanceId: boundExecutor.id || "",
-      label: "直播大屏提前下播提交",
+      label: profileId === "qianchuan_dashboard" ? "千川大屏提前下播提交" : "直播大屏提前下播提交",
     }).catch(() => {});
   }
   return next;
@@ -2329,14 +2393,15 @@ function liveDashboardExecutorRoomId(executor = {}) {
 }
 
 function liveDashboardStateForExecutor(states = {}, executor = {}) {
-  const expectedRoomId = liveDashboardExecutorRoomId(executor);
   const expectedTabId = Number(executor.runtimeTarget?.tabId || executor.tabId || 0);
+  const expectedPageUrl = String(executor.runtimeTarget?.pageUrl || executor.pageUrl || "");
   return Object.values(states)
     .filter((state) => {
-      const snapshot = state?.snapshot || {};
-      const roomId = String(snapshot.context?.liveRoomId || "");
-      return (expectedRoomId && roomId === expectedRoomId) ||
-        (expectedTabId && Number(state.tabId) === expectedTabId);
+      const snapshotPageUrl = String(state?.snapshot?.page?.url || "");
+      const tabMatches = expectedTabId > 0 && Number(state.tabId) === expectedTabId;
+      const pageMatches = expectedPageUrl && liveDashboardExecutorMatchesPage(executor, snapshotPageUrl);
+      // Keep a tab update from reusing a previous account's snapshot after its URL has changed.
+      return Boolean((expectedTabId ? tabMatches : true) && (expectedPageUrl ? pageMatches : true));
     })
     .sort((left, right) => String(right.lastSeenAt || "").localeCompare(String(left.lastSeenAt || "")))[0] || null;
 }
@@ -2374,13 +2439,16 @@ function liveDashboardSubmissionErrorMessage(error) {
   }
   return String(error?.message || error || "直播大屏提交失败");
 }
-function dashboardSubmissionKey(schedule = {}, state = {}) {
+function dashboardSubmissionKey(executor = {}, schedule = {}, state = {}) {
   const snapshot = state.snapshot || {};
+  const isQianchuan = executor.profileId === "qianchuan_dashboard";
   return LiveDashboardSubmission.submissionKey({
     scheduleEntryId: schedule.id,
     liveRoomId: snapshot.context?.liveRoomId || "",
-    // 千川大屏没有稳定的开播时间字段时，用完整快照指纹保持本场幂等。
-    liveStartTime: snapshot.session?.liveStartTime || snapshot.contentFingerprint || "",
+    // 千川的指标持续变化，没有稳定开播时间时仍必须按同一排班去重。
+    liveStartTime: snapshot.session?.liveStartTime || (
+      isQianchuan ? `schedule:${Number(schedule.id) || ""}` : snapshot.contentFingerprint || ""
+    ),
   });
 }
 
@@ -2428,10 +2496,10 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
   if (isQianchuan && snapshot.completeness?.readyForStructuredImport !== true) {
     throw new Error("请先在巨量千川点击业务全屏，读取完整 36 个字段后再提交");
   }
-  const key = dashboardSubmissionKey(schedule, state);
+  const key = dashboardSubmissionKey(executor, schedule, state);
   const submissions = await getLiveDashboardSubmissions();
   const existing = submissions[key];
-  if (existing?.status === "submitted") return existing;
+  if (existing?.status === "submitted" || existing?.status === "protected") return existing;
 
   const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(schedule);
   const submittedAt = now.toISOString();
@@ -2462,6 +2530,7 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
           method: "POST",
           body: {
             fingerprint: snapshot.contentFingerprint || "",
+            submissionKey: `schedule:${Number(schedule.id)}`,
             metrics,
             capture: {
               source: "qianchuan_dashboard",
@@ -2482,15 +2551,32 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       sheetId = Number(sheet.id);
       savedSheet = await requestJson("/api/live-data-sheets/" + encodeURIComponent(sheet.id) + "/import", {
         method: "POST",
-        body: LiveDashboardSubmission.buildStructuredImportPayload({ metrics, captureContext }),
+        body: LiveDashboardSubmission.buildStructuredImportPayload({
+          metrics,
+          captureContext,
+          source: "compass_dashboard",
+          submissionKey: key,
+        }),
       });
     }
-    const savedStatus = isQianchuan
-      ? String(savedSheet?.sheet?.status || "needs_review")
-      : String(savedSheet?.status || "needs_review");
+    const importResult = savedSheet || {};
+    const importedSheet = importResult.sheet || importResult;
+    if (importResult.pending) {
+      return await saveLiveDashboardSubmission(key, {
+        key,
+        status: "pending",
+        sheetId,
+        scheduleEntryId: Number(schedule.id),
+        triggerType,
+        scheduledEndAt: scheduledEndAt?.toISOString() || "",
+        actualEndAt,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    const savedStatus = String(importedSheet?.status || "needs_review");
     return await saveLiveDashboardSubmission(key, {
       key,
-      status: "submitted",
+      status: importResult.protected ? "protected" : "submitted",
       sheetId,
       scheduleEntryId: Number(schedule.id),
       triggerType,
@@ -2544,7 +2630,7 @@ async function getLiveDashboardSubmissionStatus(input = {}) {
       scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
     };
   }
-  const key = dashboardSubmissionKey(schedule, state);
+  const key = dashboardSubmissionKey(executor, schedule, state);
   const submissions = await getLiveDashboardSubmissions();
   return submissions[key] || {
     status: "scheduled",
@@ -2582,23 +2668,25 @@ async function runScheduledLiveDashboardSubmissions() {
   const results = [];
   for (const executor of executors.filter((item) => AUTO_FOLLOW_PROFILE_IDS.has(item.profileId))) {
     const scope = liveDashboardSubmissionScope(executor);
-    const due = LiveDashboardSubmission.dueSchedules(schedules, scope, now);
+    const due = LiveDashboardSubmission.recoverableSchedules(schedules, scope, now);
     const state = liveDashboardStateForExecutor(states, executor);
     const submissions = new Map(
       due.map((schedule) => [Number(schedule.id), { schedule, triggerType: "schedule_end" }])
     );
     // 当前排班仅由系统当前时间判断；开播时间只用于本场数据的防重键。
     const current = LiveDashboardSubmission.currentSchedule(schedules, scope, now);
-    // 罗盘已有可验证的结束状态；千川结束判断尚未稳定，先只按排班结束提交。
+    // 平台明确给出下播状态时提前提交；没有明确状态仍只在排班结束后提交。
     if (
-      executor.profileId === "compass_live_dashboard" &&
       current &&
-      LiveDashboardSubmission.hasSessionEnded(state?.snapshot?.session || {})
+      LiveDashboardSubmission.hasDashboardSessionEnded(
+        executor.profileId,
+        state?.snapshot?.session || {}
+      )
     ) {
       submissions.set(Number(current.id), { schedule: current, triggerType: "live_ended" });
     }
     for (const { schedule, triggerType } of submissions.values()) {
-      if (!state) {
+      if (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
         results.push({ scheduleEntryId: Number(schedule.id), status: "waiting_snapshot" });
         continue;
       }
@@ -4214,6 +4302,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === "BROWSER_SESSION_CONTAINER_RENAME") {
+      sendResponse({
+        ok: true,
+        data: await renameBrowserSessionContainer(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_CONTAINER_BEGIN_PAIRING") {
+      sendResponse({
+        ok: true,
+        data: await beginBrowserSessionContainerPairing(message.payload || {}),
+      });
+      return;
+    }
+
     if (message.type === "BROWSER_SESSION_CONTAINER_USE") {
       sendResponse({
         ok: true,
@@ -4233,7 +4337,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "BROWSER_SESSION_PAIRING_PAGE_DETECTED") {
       sendResponse({
         ok: true,
-        data: await pairBrowserSessionContainer(message.payload || {}),
+        data: await completeBrowserSessionPairing(message.payload || {}, sender),
       });
       return;
     }
@@ -4540,14 +4644,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }),
           { triggerType: "manual", label: "同行立即批量采集" }
         ),
-      });
-      return;
-    }
-
-    if (message.type === "OPEN_BUSINESS_PAGE") {
-      sendResponse({
-        ok: true,
-        data: await openBusinessPage(message.payload || {}),
       });
       return;
     }

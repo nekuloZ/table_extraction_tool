@@ -86,6 +86,31 @@ function createLiveDataSheetService({
     return row;
   }
 
+  async function importMetricsInternal(
+    id,
+    { metrics = {}, productName = "", captureContext = null, rejectCompleted = false } = {}
+  ) {
+    const sheet = await getRequiredSheet(id);
+    if (rejectCompleted && sheet.status === "completed") {
+      throw sheetError("数据单已确认，自动上传不会覆盖人工修正", 409);
+    }
+    if (captureContext && browserSessionContainerService) {
+      await browserSessionContainerService.assertCompassSubmission({
+        captureContext,
+        sheet,
+      });
+    }
+    return runSheetProcessing({
+      repository,
+      sheet,
+      action: async () =>
+        applyRawMetrics(sheet, {
+          rawMetrics: metrics,
+          productName,
+          snapshotId: null,
+        }),
+    });
+  }
   async function recalculateDependents(predecessor, visited = new Set()) {
     await recalculateDependentSheets({
       repository,
@@ -396,29 +421,58 @@ function createLiveDataSheetService({
       });
     },
 
-    async importMetrics(
-      id,
-      { metrics = {}, productName = "", captureContext = null } = {}
-    ) {
-      const sheet = await getRequiredSheet(id);
-      if (captureContext && browserSessionContainerService) {
-        await browserSessionContainerService.assertCompassSubmission({
-          captureContext,
-          sheet,
-        });
-      }
-      return runSheetProcessing({
-        repository,
-        sheet,
-        action: async () =>
-          applyRawMetrics(sheet, {
-            rawMetrics: metrics,
-            productName,
-            snapshotId: null,
-          }),
-      });
+    async importMetrics(id, input = {}) {
+      return importMetricsInternal(id, input);
     },
 
+    async importDashboardMetrics(id, input = {}) {
+      const submissionKey = String(input.submissionKey || "").trim();
+      if (!submissionKey) {
+        throw sheetError("直播大屏自动上传缺少场次防重键", 400);
+      }
+      if (!browserSessionContainerService) {
+        throw sheetError("直播大屏自动上传缺少浏览器会话校验服务", 503);
+      }
+      if (!input.captureContext || typeof input.captureContext !== "object") {
+        throw sheetError("直播大屏自动上传缺少浏览器会话上下文", 409);
+      }
+      if (!repository.claimDashboardImport) {
+        throw new Error("直播大屏导入状态存储未启用，请先完成数据库迁移");
+      }
+      const sheet = await getRequiredSheet(id);
+      if (sheet.status === "completed") {
+        return {
+          sheet: serializeSheet(sheet),
+          idempotent: true,
+          protected: true,
+        };
+      }
+      const claimed = await repository.claimDashboardImport(sheet.id, submissionKey);
+      if (!claimed) {
+        const latest = await getRequiredSheet(sheet.id);
+        return {
+          sheet: serializeSheet(latest),
+          idempotent:
+            latest.status === "completed" || latest.dashboard_import_status === "imported",
+          pending: latest.dashboard_import_status === "processing",
+          protected: latest.status === "completed",
+        };
+      }
+      try {
+        const importedSheet = await importMetricsInternal(sheet.id, {
+          ...input,
+          rejectCompleted: true,
+        });
+        await repository.markDashboardImportImported(sheet.id);
+        return { sheet: importedSheet, idempotent: false };
+      } catch (error) {
+        await repository.markDashboardImportFailed(
+          sheet.id,
+          error.message || "直播大屏自动上传失败"
+        );
+        throw error;
+      }
+    },
     async confirm(id, input = {}) {
       const sheet = await getRequiredSheet(id);
       const manualOverrides = {

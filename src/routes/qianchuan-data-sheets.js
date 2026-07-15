@@ -203,7 +203,7 @@ function createQianchuanDataSheetsRouter({
   router.post("/:id/confirm", async (req, res, next) => {
     try {
       const data = await service.confirm(req.params.id, req.body);
-      await notify(req, data, "confirm", ["manualOverrides", "finalMetrics"]);
+      await notify(req, data, "confirm", ["rawMetrics", "finalMetrics"]);
       res.json({ data });
     } catch (error) {
       next(error);
