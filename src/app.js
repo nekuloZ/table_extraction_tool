@@ -10,6 +10,7 @@ function createApp({
   liveDataSheetRouter,
   qianchuanDataSheetRouter,
   qianchuanMaterialsRouter,
+  qianchuanPlansRouter,
   captureRouter,
   captureLabRouter,
   browserSessionContainerRouter,
@@ -66,6 +67,9 @@ function createApp({
   if (qianchuanMaterialsRouter) {
     app.use("/api/qianchuan-materials", qianchuanMaterialsRouter);
   }
+  if (qianchuanPlansRouter) {
+    app.use("/api/qianchuan-plans", qianchuanPlansRouter);
+  }
   if (captureRouter) {
     app.use("/api/capture", captureRouter);
   }
@@ -106,6 +110,7 @@ function createApp({
     "/qianchuan-data",
     "/qianchuan-data.html",
     "/qianchuan-materials",
+    "/qianchuan-plans",
     "/qianchuan-materials/live-room",
     "/qianchuan-materials/material",
     "/competitors",

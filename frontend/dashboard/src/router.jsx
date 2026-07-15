@@ -15,6 +15,7 @@ import { StreamerDetailView } from "./views/StreamerDetailView";
 import { ComparisonView } from "./views/ComparisonView";
 import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
+import { QianchuanPlansView } from "./views/QianchuanPlansView";
 
 const createRouter = import.meta.env.VITE_DEMO_MODE ? createHashRouter : createBrowserRouter;
 
@@ -42,6 +43,10 @@ export const router = createRouter([
   {
     path: "/qianchuan-data",
     element: <QianchuanDataView />,
+  },
+  {
+    path: "/qianchuan-plans",
+    element: <QianchuanPlansView />,
   },
   {
     path: "/qianchuan-materials",

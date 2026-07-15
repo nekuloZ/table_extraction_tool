@@ -457,7 +457,7 @@ test("侧栏按运营、数据中心、分析和系统分组并保留全部入�
     "/streamers",
     "/live-data",
     "/qianchuan-data",
-    "/qianchuan-materials",
+    "/qianchuan-plans",
     "/live-comparison",
     "/competitors",
     "/browser-sessions",

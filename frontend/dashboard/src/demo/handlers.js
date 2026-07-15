@@ -19,6 +19,11 @@ import {
   updateQianchuanDataSheet,
 } from "./fixtures/qianchuanDataSheets";
 import { getMaterialsAnalysis } from "./fixtures/qianchuanMaterials";
+import {
+  addQianchuanPlan,
+  getQianchuanPlans,
+  removeQianchuanPlan,
+} from "./fixtures/qianchuanPlans";
 import { buildComparisonData, buildHostSessions } from "./fixtures/comparison";
 import {
   getCompetitorProfiles,
@@ -292,6 +297,21 @@ function handleQianchuanMaterials(method, pathname, searchParams) {
   return null;
 }
 
+function handleQianchuanPlans(method, pathname, searchParams, body) {
+  if (method === "GET" && pathname === "/api/qianchuan-plans") {
+    return ok(getQianchuanPlans());
+  }
+  if (method === "POST" && pathname === "/api/qianchuan-plans") {
+    return ok(addQianchuanPlan(body));
+  }
+  if (method === "DELETE" && pathname.startsWith("/api/qianchuan-plans/")) {
+    const id = pathname.split("/").pop();
+    const removed = removeQianchuanPlan(id);
+    return removed ? ok({ ...removed, deleted: true }) : notFound();
+  }
+  return null;
+}
+
 function handleComparison(method, pathname, searchParams, body) {
   if (method === "POST" && pathname === "/api/live-comparison/interpret") {
     const { template, params } = body || {};
@@ -367,6 +387,7 @@ export function handleRequest(method, path, body) {
     handleLiveDataSheet,
     handleQianchuanDataSheet,
     handleQianchuanMaterials,
+    handleQianchuanPlans,
     handleComparison,
     handleCompetitors,
     handleCapture,

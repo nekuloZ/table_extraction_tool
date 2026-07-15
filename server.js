@@ -13,6 +13,9 @@ const {
 const {
   createQianchuanMaterialsRouter,
 } = require("./src/routes/qianchuan-materials");
+const {
+  createQianchuanPlansRouter,
+} = require("./src/routes/qianchuan-plans");
 const { createCaptureRouter } = require("./src/routes/capture");
 const { createCaptureLabRouter } = require("./src/routes/capture-lab");
 const {
@@ -33,6 +36,9 @@ const {
 const {
   createQianchuanMaterialService,
 } = require("./src/services/qianchuan-material-service");
+const {
+  createQianchuanPlanService,
+} = require("./src/services/qianchuan-plan-service");
 const {
   createSheetAutoUploadService,
 } = require("./src/services/sheet-auto-upload-service");
@@ -167,6 +173,9 @@ async function start() {
     ensureDataSheets: (date) => qianchuanDataSheetService.ensureDay(date),
     collaboration: collaborationNotifier,
   });
+  const qianchuanPlanService = createQianchuanPlanService({
+    repository: database.qianchuanPlanRepository,
+  });
   const captureService = createCaptureService({
     repository: database.captureRepository,
     qianchuanMaterialRepository: database.qianchuanMaterialRepository,
@@ -179,6 +188,10 @@ async function start() {
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,
     captureService,
+    collaboration: collaborationNotifier,
+  });
+  const qianchuanPlansRouter = createQianchuanPlansRouter({
+    service: qianchuanPlanService,
     collaboration: collaborationNotifier,
   });
   const captureRouter = createCaptureRouter({ service: captureService });
@@ -216,6 +229,7 @@ async function start() {
     liveDataSheetRouter,
     qianchuanDataSheetRouter,
     qianchuanMaterialsRouter,
+    qianchuanPlansRouter,
     captureRouter,
     captureLabRouter,
     browserSessionContainerRouter,

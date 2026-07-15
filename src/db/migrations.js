@@ -883,6 +883,23 @@ const QIANCHUAN_MATERIAL_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS qianchuan_material_links_room_account_idx
     ON qianchuan_material_links (room_name, account_name)
   `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_plans (
+      id BIGSERIAL PRIMARY KEY,
+      plan_name TEXT NOT NULL,
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      qianchuan_account_name TEXT NOT NULL DEFAULT '',
+      ad_id TEXT NOT NULL UNIQUE,
+      canonical_url TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_plans_room_account_idx
+    ON qianchuan_plans (room_name, account_name, updated_at DESC, id DESC)
+  `,
 ];
 
 const CAPTURE_MIGRATIONS = [

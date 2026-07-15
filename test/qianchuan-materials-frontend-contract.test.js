@@ -141,7 +141,7 @@ const extensionReadmeFile = path.join(
   "qianchuan-material-capture",
   "README.md"
 );
-test("千川素材数据模块提供独立入口，采集调试工具不暴露在主工作台", () => {
+test("巨量数据模块以计划为入口并保留素材页，采集调试工具不暴露在主工作台", () => {
   const router = fs.readFileSync(routerFile, "utf8");
   const sidebar = fs.readFileSync(sidebarFile, "utf8");
 
@@ -152,9 +152,16 @@ test("千川素材数据模块提供独立入口，采集调试工具不暴露�
   assert.match(router, /\/qianchuan-materials\/material/);
   assert.match(sidebar, /数据中心/);
   assert.match(sidebar, /navSections/);
-  assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data", label: "直播数据"[\s\S]*\/qianchuan-data", label: "千川数据"[\s\S]*\/qianchuan-materials", label: "素材数据"/);
-  assert.match(sidebar, /素材数据/);
-  assert.match(sidebar, /\/qianchuan-materials", label: "素材数据", icon: Film/);
+  const dataCenterIndex = sidebar.indexOf('label: "数据中心"');
+  const liveDataIndex = sidebar.indexOf('to: "/live-data"', dataCenterIndex);
+  const qianchuanDataIndex = sidebar.indexOf('to: "/qianchuan-data"', liveDataIndex);
+  const plansIndex = sidebar.indexOf('to: "/qianchuan-plans"', qianchuanDataIndex);
+  assert.ok(dataCenterIndex >= 0 && liveDataIndex > dataCenterIndex);
+  assert.ok(qianchuanDataIndex > liveDataIndex && plansIndex > qianchuanDataIndex);
+  assert.match(sidebar, /巨量数据/);
+  assert.match(sidebar, /label: "巨量数据"/);
+  assert.match(sidebar, /icon: Megaphone/);
+  assert.match(router, /QianchuanPlansView/);
   assert.doesNotMatch(router, /\/data-center/);
   assert.doesNotMatch(sidebar, /to: "\/data-center"/);
   assert.doesNotMatch(router, /CaptureExecutorsView/);

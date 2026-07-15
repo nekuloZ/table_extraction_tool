@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   CalendarDays,
   Users,
   BarChart3,
   TrendingUp,
   ArrowLeftRight,
-  Film,
+  Megaphone,
   Telescope,
   Monitor,
   X,
@@ -84,7 +84,12 @@ const navSections = [
     items: [
       { to: "/live-data", label: "直播数据", icon: BarChart3, attentionKey: "live" },
       { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp, attentionKey: "qianchuan" },
-      { to: "/qianchuan-materials", label: "素材数据", icon: Film },
+      {
+        to: "/qianchuan-plans",
+        label: "巨量数据",
+        icon: Megaphone,
+        activePrefixes: ["/qianchuan-plans", "/qianchuan-materials"],
+      },
     ],
   },
   {
@@ -112,6 +117,7 @@ export function Sidebar({
   menuButtonRef,
   dailyDataAttention,
 }) {
+  const location = useLocation();
   const drawerRef = useRef(null);
   const returnFocus = useCallback(
     () => menuButtonRef.current?.focus(),
@@ -238,17 +244,22 @@ export function Sidebar({
                           onClick={handleNavigate}
                           aria-label={collapsed ? item.label : undefined}
                           title={collapsed ? item.label : undefined}
-                          className={({ isActive }) =>
-                            cn(
+                          className={({ isActive }) => {
+                            const active =
+                              isActive ||
+                              item.activePrefixes?.some((prefix) =>
+                                location.pathname.startsWith(prefix)
+                              );
+                            return cn(
                               "relative flex min-h-10 items-center rounded-md border border-transparent text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface",
                               collapsed
                                 ? "justify-center px-2"
                                 : "gap-3 px-2.5",
-                              isActive
+                              active
                                 ? "border-ed-primary/20 bg-ed-primary/10 text-ed-primary before:absolute before:bottom-2 before:left-0 before:top-2 before:w-0.5 before:rounded-full before:bg-ed-primary"
                                 : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
-                            )
-                          }
+                            );
+                          }}
                         >
                           <item.icon
                             className="h-[18px] w-[18px] shrink-0"

@@ -5,6 +5,7 @@ import DateRangeFilter, {
 } from "@/comparison/components/DateRangeFilter";
 import { resolveDateRange } from "@/comparison/dataLoaders";
 import { Layout } from "@/components/Layout";
+import { QianchuanModuleTabs } from "@/components/QianchuanModuleTabs";
 import {
   FilterSelect,
   GranularitySelect,
@@ -277,6 +278,8 @@ export function QianchuanMaterialsView() {
             </Button>
           </div>
         </header>
+
+        <QianchuanModuleTabs />
 
         <DateRangeFilter params={dateParams} onChange={setDateParams} />
 

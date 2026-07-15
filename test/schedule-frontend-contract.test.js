@@ -657,11 +657,11 @@ test("直播工作台使用左侧导航并提供三个子路由", () => {
   assert.match(sidebar, /\/streamers/);
   assert.match(sidebar, /\/live-data/);
   assert.match(sidebar, /\/qianchuan-data/);
-  assert.match(sidebar, /\/qianchuan-materials/);
+  assert.match(sidebar, /\/qianchuan-plans/);
   assert.match(sidebar, /数据中心/);
-  assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data"[\s\S]*\/qianchuan-data"[\s\S]*\/qianchuan-materials"/);
+  assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data"[\s\S]*\/qianchuan-data"[\s\S]*\/qianchuan-plans"/);
   assert.doesNotMatch(sidebar, /to: "\/data-center"/);
-  assert.match(sidebar, /素材数据/);
+  assert.match(sidebar, /巨量数据/);
 });
 
 test("排班视觉统一保留时间轴、可操作空态和移动端横向浏览", () => {

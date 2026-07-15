@@ -15,6 +15,9 @@ const {
   createQianchuanMaterialRepository,
 } = require("./repositories/qianchuan-material-repository");
 const {
+  createQianchuanPlanRepository,
+} = require("./repositories/qianchuan-plan-repository");
+const {
   createQianchuanDashboardCaptureRepository,
 } = require("./repositories/qianchuan-dashboard-capture-repository");
 const {
@@ -53,6 +56,7 @@ function createDatabase({ connectionString, pool } = {}) {
     qianchuanDataSheetRepository: createQianchuanDataSheetRepository(databasePool),
     qianchuanMaterialRepository:
       createQianchuanMaterialRepository(databasePool),
+    qianchuanPlanRepository: createQianchuanPlanRepository(databasePool),
     qianchuanDashboardCaptureRepository:
       createQianchuanDashboardCaptureRepository(databasePool),
     captureRepository: createCaptureRepository(databasePool),
@@ -79,6 +83,7 @@ module.exports = {
   createQianchuanDataSheetRepository,
   createQianchuanDashboardCaptureRepository,
   createQianchuanMaterialRepository,
+  createQianchuanPlanRepository,
   createScheduleRepository,
   createSnapshotRepository,
   migrate,
