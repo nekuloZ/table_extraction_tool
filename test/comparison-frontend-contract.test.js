@@ -883,9 +883,9 @@ test("Workbench shell keeps every module visible in Demo and preserves route ord
     "/live-data",
     "/qianchuan-data",
     "/qianchuan-materials",
+    "/live-comparison",
     "/competitors",
     "/browser-sessions",
-    "/live-comparison",
   ];
   let previousIndex = -1;
   for (const route of navRoutes) {

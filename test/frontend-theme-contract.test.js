@@ -442,6 +442,40 @@ test("导航 active 状态同时使用边框、背景和文字，并为 hover �
   assert.match(sidebar, /focus-visible:/);
 });
 
+test("侧栏按运营、数据中心、分析和系统分组并保留全部入口", () => {
+  const sectionLabels = ["运营", "数据中心", "分析", "系统"];
+  let previousSectionIndex = -1;
+  for (const label of sectionLabels) {
+    const index = sidebar.indexOf(`label: "${label}"`);
+    assert.ok(index > previousSectionIndex, `侧栏分组顺序错误: ${label}`);
+    previousSectionIndex = index;
+  }
+
+  for (const route of [
+    "/schedule",
+    "/streamers",
+    "/live-data",
+    "/qianchuan-data",
+    "/qianchuan-materials",
+    "/live-comparison",
+    "/competitors",
+    "/browser-sessions",
+  ]) {
+    assert.equal(
+      sidebar.split(`to: "${route}"`).length - 1,
+      1,
+      `侧栏入口应且仅应出现一次: ${route}`
+    );
+  }
+});
+
+test("侧栏折叠状态保留可访问名称、形状选中标记和低高度滚动", () => {
+  assert.match(sidebar, /aria-label=\{collapsed \? item\.label : undefined\}/);
+  assert.match(sidebar, /title=\{collapsed \? item\.label : undefined\}/);
+  assert.match(sidebar, /before:w-0\.5/);
+  assert.match(sidebar, /overflow-y-auto/);
+});
+
 
 function createFakeEventTarget() {
   const listeners = new Map();
@@ -827,7 +861,7 @@ test("drawer closed state and navigation semantics expose stable accessibility c
   assert.match(sidebar, /aria-modal=\{open \? ["']true["'] : undefined\}/);
   assert.match(sidebar, /const handleNavigate/);
   assert.match(sidebar, /onClick=\{handleNavigate\}/);
-  assert.doesNotMatch(sidebar, /<NavLink[\s\S]*onClick=\{handleClose\}/);
+  assert.doesNotMatch(sidebar, /<NavLink[^>]*onClick=\{handleClose\}/);
   assert.match(sidebar, /h-\[100dvh\]/);
   assert.match(layout, /aria-expanded=\{sidebarOpen\}/);
   assert.match(layout, /aria-controls="workbench-sidebar"/);
