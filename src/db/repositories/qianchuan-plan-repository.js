@@ -31,6 +31,33 @@ function createQianchuanPlanRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async updatePlan(id, input) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_plans
+          SET plan_name = $2,
+              room_name = $3,
+              account_name = $4,
+              qianchuan_account_name = $5,
+              ad_id = $6,
+              canonical_url = $7,
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING *
+        `,
+        [
+          id,
+          input.planName,
+          input.roomName,
+          input.accountName,
+          input.qianchuanAccountName,
+          input.adId,
+          input.canonicalUrl,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
     async deletePlan(id) {
       const result = await pool.query(
         `

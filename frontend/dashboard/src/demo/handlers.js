@@ -23,6 +23,7 @@ import {
   addQianchuanPlan,
   getQianchuanPlans,
   removeQianchuanPlan,
+  updateQianchuanPlan,
 } from "./fixtures/qianchuanPlans";
 import { buildComparisonData, buildHostSessions } from "./fixtures/comparison";
 import {
@@ -303,6 +304,11 @@ function handleQianchuanPlans(method, pathname, searchParams, body) {
   }
   if (method === "POST" && pathname === "/api/qianchuan-plans") {
     return ok(addQianchuanPlan(body));
+  }
+  if (method === "PATCH" && pathname.startsWith("/api/qianchuan-plans/")) {
+    const id = pathname.split("/").pop();
+    const updated = updateQianchuanPlan(id, body);
+    return updated ? ok(updated) : notFound();
   }
   if (method === "DELETE" && pathname.startsWith("/api/qianchuan-plans/")) {
     const id = pathname.split("/").pop();

@@ -34,14 +34,21 @@ function normalizeQianchuanPlanUrl(value) {
     );
   }
 
+  const advertiserId = String(url.searchParams.get("aavid") || "").trim();
+  if (!advertiserId) {
+    throw qianchuanPlanError("千川计划链接缺少 aavid（广告账户 ID）");
+  }
+
   const adId = String(url.searchParams.get("adId") || "").trim();
   if (!adId) throw qianchuanPlanError("千川计划链接缺少 adId");
 
   const canonicalUrl = new URL(
     `https://${QIANCHUAN_HOST}${QIANCHUAN_PLAN_PATH}`
   );
+  canonicalUrl.searchParams.set("aavid", advertiserId);
   canonicalUrl.searchParams.set("adId", adId);
   return {
+    advertiserId,
     adId,
     canonicalUrl: canonicalUrl.toString(),
   };

@@ -46,6 +46,23 @@ function createMemoryRepository() {
       rows.push(row);
       return row;
     },
+    async updatePlan(id, input) {
+      const index = rows.findIndex((row) => Number(row.id) === Number(id));
+      if (index === -1) return null;
+      const updated = {
+        ...rows[index],
+        plan_name: input.planName,
+        room_name: input.roomName,
+        account_name: input.accountName,
+        qianchuan_account_name: input.qianchuanAccountName,
+        ad_id: input.adId,
+        canonical_url: input.canonicalUrl,
+        updated_at: "2026-07-15T09:00:00.000Z",
+      };
+      rows[index] = updated;
+      return updated;
+    },
+
     async deletePlan(id) {
       const index = rows.findIndex((row) => Number(row.id) === Number(id));
       if (index === -1) return null;
@@ -54,15 +71,16 @@ function createMemoryRepository() {
   };
 }
 
-test("千川计划链接只保留 adId，去掉登录态和跟踪参数", () => {
+test("千川计划链接保留账户与计划 ID，去掉登录态和跟踪参数", () => {
   const normalized = normalizeQianchuanPlanUrl(
-    "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860&msToken=secret&a_bogus=trace"
+    "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223552&adId=1862258135453860&msToken=secret&a_bogus=trace"
   );
 
+  assert.equal(normalized.advertiserId, "1861262035223552");
   assert.equal(normalized.adId, "1862258135453860");
   assert.equal(
     normalized.canonicalUrl,
-    "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860"
+    "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223552&adId=1862258135453860"
   );
   assert.doesNotMatch(normalized.canonicalUrl, /msToken|a_bogus|secret/);
 });
@@ -82,6 +100,16 @@ test("千川计划输入要求计划、直播间、直播账号和官方详情�
       }),
     /巨量千川计划详情页链接/
   );
+  assert.throws(
+    () =>
+      normalizeQianchuanPlanInput({
+        planName: "日常计划",
+        roomName: "水泵直播间",
+        accountName: "小小号",
+        planUrl: "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1",
+      }),
+    /缺少 aavid/
+  );
 });
 
 test("千川计划 API 提供共享列表、添加、去重和移除登记", async () => {
@@ -97,7 +125,7 @@ test("千川计划 API 提供共享列表、添加、去重和移除登记", asy
     accountName: "小小号",
     qianchuanAccountName: "无线水泵工厂号",
     planUrl:
-      "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860&msToken=secret",
+      "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223552&adId=1862258135453860&msToken=secret",
   };
 
   const created = await request(app)
@@ -116,6 +144,16 @@ test("千川计划 API 提供共享列表、添加、去重和移除登记", asy
     .send(payload)
     .expect(409)
     .expect(({ body }) => assert.match(body.error, /已经添加过/));
+
+  const updated = await request(app)
+    .patch(`/api/qianchuan-plans/${created.body.data.id}`)
+    .send({ ...payload, qianchuanAccountName: "水泵1号" })
+    .expect(200);
+  assert.equal(updated.body.data.qianchuanAccountName, "水泵1号");
+  assert.equal(
+    updated.body.data.canonicalUrl,
+    "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223552&adId=1862258135453860"
+  );
 
   await request(app)
     .delete(`/api/qianchuan-plans/${created.body.data.id}`)

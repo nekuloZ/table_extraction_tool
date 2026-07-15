@@ -35,6 +35,16 @@ function createQianchuanPlansRouter({ service, collaboration = null }) {
     }
   });
 
+  router.patch("/:id", async (req, res, next) => {
+    try {
+      const data = await service.updatePlan(req.params.id, req.body || {});
+      await notify(req, data, "update");
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.delete("/:id", async (req, res, next) => {
     try {
       const data = await service.deletePlan(req.params.id);

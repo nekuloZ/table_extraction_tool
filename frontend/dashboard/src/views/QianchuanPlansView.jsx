@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
+  Pencil,
   Plus,
   RefreshCcw,
   Trash2,
@@ -38,6 +39,14 @@ function formatDateTime(value) {
   }).format(date);
 }
 
+function hasAdvertiserContext(value) {
+  try {
+    return Boolean(new URL(value).searchParams.get("aavid"));
+  } catch {
+    return false;
+  }
+}
+
 function StatusMessage({ tone, children }) {
   const error = tone === "error";
   const Icon = error ? AlertTriangle : CheckCircle2;
@@ -57,16 +66,25 @@ function StatusMessage({ tone, children }) {
   );
 }
 
-function PlanDialog({ open, rooms, onClose, onCreated }) {
+function PlanDialog({ open, rooms, plan, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setForm({ ...EMPTY_FORM, roomName: rooms[0]?.name || "" });
+    const initialForm = plan
+      ? {
+          planName: plan.planName,
+          roomName: plan.roomName,
+          accountName: plan.accountName,
+          qianchuanAccountName: plan.qianchuanAccountName || "",
+          planUrl: plan.canonicalUrl,
+        }
+      : { ...EMPTY_FORM, roomName: rooms[0]?.name || "" };
+    setForm(initialForm);
     setError("");
-  }, [open, rooms]);
+  }, [open, plan, rooms]);
 
   const update = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -78,11 +96,13 @@ function PlanDialog({ open, rooms, onClose, onCreated }) {
     setSaving(true);
     setError("");
     try {
-      const result = await api.post("/api/qianchuan-plans", form);
-      onCreated(result.data);
+      const result = plan
+        ? await api.patch(`/api/qianchuan-plans/${plan.id}`, form)
+        : await api.post("/api/qianchuan-plans", form);
+      onSaved(result.data, Boolean(plan));
       onClose();
     } catch (submitError) {
-      setError(submitError.message || "添加计划失败");
+      setError(submitError.message || (plan ? "更新计划失败" : "添加计划失败"));
     } finally {
       setSaving(false);
     }
@@ -119,10 +139,10 @@ function PlanDialog({ open, rooms, onClose, onCreated }) {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <Dialog.Title className="text-base font-bold text-ed-ink">
-                    添加千川计划
+                    {plan ? "修正计划链接" : "添加千川计划"}
                   </Dialog.Title>
                   <Dialog.Description className="mt-1 text-xs text-ed-muted">
-                    登记计划详情页链接
+                    {plan ? "重新粘贴包含 aavid 与 adId 的详情页链接" : "登记计划详情页链接"}
                   </Dialog.Description>
                 </div>
                 <button
@@ -201,7 +221,7 @@ function PlanDialog({ open, rooms, onClose, onCreated }) {
                     value={form.planUrl}
                     onChange={update("planUrl")}
                     className={inputClass}
-                    placeholder="https://qianchuan.jinritemai.com/uni-prom/detail?adId=..."
+                    placeholder="https://qianchuan.jinritemai.com/uni-prom/detail?aavid=...&adId=..."
                   />
                 </label>
 
@@ -211,8 +231,8 @@ function PlanDialog({ open, rooms, onClose, onCreated }) {
                   <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
                     取消
                   </Button>
-                  <Button type="submit" icon={Plus} loading={saving}>
-                    添加计划
+                  <Button type="submit" icon={plan ? Pencil : Plus} loading={saving}>
+                    {plan ? "保存链接" : "添加计划"}
                   </Button>
                 </div>
               </form>
@@ -232,6 +252,7 @@ export function QianchuanPlansView() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
   const loadPlans = useCallback(async ({ silent = false } = {}) => {
@@ -271,10 +292,20 @@ export function QianchuanPlansView() {
     [plans]
   );
 
-  const created = (plan) => {
+  const saved = (plan, updated) => {
     setPlans((current) => [plan, ...current.filter((item) => item.id !== plan.id)]);
-    setNotice(`已添加「${plan.planName}」`);
+    setNotice(`已${updated ? "更新" : "添加"}「${plan.planName}」`);
     setError("");
+  };
+
+  const openDialog = (plan = null) => {
+    setEditingPlan(plan);
+    setDialogOpen(true);
+  };
+
+  const closeDialog = () => {
+    setDialogOpen(false);
+    setEditingPlan(null);
   };
 
   const remove = async (plan) => {
@@ -321,7 +352,7 @@ export function QianchuanPlansView() {
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
               打开巨量千川
             </a>
-            <Button icon={Plus} onClick={() => setDialogOpen(true)}>
+            <Button icon={Plus} onClick={() => openDialog()}>
               添加计划
             </Button>
           </div>
@@ -385,15 +416,23 @@ export function QianchuanPlansView() {
                   plans.map((plan) => (
                     <tr key={plan.id} className="hover:bg-ed-surface-soft/70">
                       <td className="px-4 py-3">
-                        <a
-                          href={plan.canonicalUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="inline-flex items-center gap-1.5 font-semibold text-ed-primary no-underline hover:underline"
-                        >
-                          {plan.planName}
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={plan.canonicalUrl}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="inline-flex items-center gap-1.5 font-semibold text-ed-primary no-underline hover:underline"
+                          >
+                            {plan.planName}
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                          {!hasAdvertiserContext(plan.canonicalUrl) ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-ed-warning-soft px-2 py-0.5 text-xs font-medium text-ed-warning">
+                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                              需修正链接
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-ed-ink">{plan.roomName}</td>
                       <td className="px-4 py-3 text-ed-ink">{plan.accountName}</td>
@@ -403,20 +442,31 @@ export function QianchuanPlansView() {
                       <td className="px-4 py-3 font-mono text-xs text-ed-ink-soft">{plan.adId}</td>
                       <td className="px-4 py-3 text-ed-muted">{formatDateTime(plan.updatedAt)}</td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => remove(plan)}
-                          disabled={deletingId === plan.id}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ed-muted hover:bg-ed-danger-soft hover:text-ed-danger disabled:opacity-50"
-                          aria-label={`移除${plan.planName}`}
-                          title="移除登记"
-                        >
-                          {deletingId === plan.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          )}
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openDialog(plan)}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ed-muted hover:bg-ed-surface-soft hover:text-ed-ink"
+                            aria-label={`修正${plan.planName}链接`}
+                            title="修正链接"
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => remove(plan)}
+                            disabled={deletingId === plan.id}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ed-muted hover:bg-ed-danger-soft hover:text-ed-danger disabled:opacity-50"
+                            aria-label={`移除${plan.planName}`}
+                            title="移除登记"
+                          >
+                            {deletingId === plan.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -430,8 +480,9 @@ export function QianchuanPlansView() {
       <PlanDialog
         open={dialogOpen}
         rooms={rooms}
-        onClose={() => setDialogOpen(false)}
-        onCreated={created}
+        plan={editingPlan}
+        onClose={closeDialog}
+        onSaved={saved}
       />
     </Layout>
   );
