@@ -1,12 +1,14 @@
 import { useCallback, useRef, useState } from "react";
 import { Menu } from "lucide-react";
 import useTheme from "../hooks/useTheme";
+import useDailyDataAttention from "../hooks/useDailyDataAttention";
 import { Sidebar, useSidebarCollapse } from "./Sidebar";
 
 export function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { collapsed: sidebarCollapsed, toggleCollapsed } = useSidebarCollapse();
   const { theme, toggleTheme } = useTheme();
+  const dailyDataAttention = useDailyDataAttention();
   const menuButtonRef = useRef(null);
 
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
@@ -26,6 +28,7 @@ export function Layout({ children }) {
         theme={theme}
         toggleTheme={toggleTheme}
         menuButtonRef={menuButtonRef}
+        dailyDataAttention={dailyDataAttention}
       />
 
       <main
@@ -50,10 +53,21 @@ export function Layout({ children }) {
             type="button"
             ref={menuButtonRef}
             onClick={openSidebar}
-            className="p-2 rounded-md text-ed-ink-soft hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-background"
+            className="relative p-2 rounded-md text-ed-ink-soft hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-background"
             aria-label="打开导航" aria-expanded={sidebarOpen} aria-controls="workbench-sidebar"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-5 h-5" aria-hidden="true" />
+            {dailyDataAttention.needsAttention ? (
+              <>
+                <span
+                  className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-ed-danger ring-2 ring-ed-background"
+                  aria-hidden="true"
+                />
+                <span className="sr-only" role="status">
+                  {dailyDataAttention.label}
+                </span>
+              </>
+            ) : null}
           </button>
         </div>
 

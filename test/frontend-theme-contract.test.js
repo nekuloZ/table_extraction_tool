@@ -193,6 +193,7 @@ const styles = readSource("src", "styles.css");
 const layout = readSource("src", "components", "Layout.jsx");
 const sidebar = readSource("src", "components", "Sidebar.jsx");
 const sidebarStateSource = readSource("src", "components", "sidebarState.js");
+const dailyAttentionHook = readSource("src", "hooks", "useDailyDataAttention.js");
 const tailwind = readSource("tailwind.config.js");
 const accountSummary = readSource("src", "comparison", "components", "AccountSummary.jsx");
 const hostDetailView = readSource("src", "comparison", "views", "HostDetailView.jsx");
@@ -474,6 +475,18 @@ test("侧栏折叠状态保留可访问名称、形状选中标记和低高度�
   assert.match(sidebar, /title=\{collapsed \? item\.label : undefined\}/);
   assert.match(sidebar, /before:w-0\.5/);
   assert.match(sidebar, /overflow-y-auto/);
+});
+
+test("侧栏当天数据提醒读取两个数据单接口并提供非颜色提示", () => {
+  assert.match(layout, /useDailyDataAttention/);
+  assert.match(layout, /dailyDataAttention=\{dailyDataAttention\}/);
+  assert.match(dailyAttentionHook, /\/api\/live-data-sheets\?date=/);
+  assert.match(dailyAttentionHook, /\/api\/qianchuan-data-sheets\?date=/);
+  assert.match(dailyAttentionHook, /topics: DAILY_DATA_ATTENTION_TOPICS/);
+  assert.match(sidebar, /dailyDataAttention\?\.needsAttention/);
+  assert.match(sidebar, /aria-label=\{dailyDataAttention\.label\}/);
+  assert.match(sidebar, /title=\{dailyDataAttention\.label\}/);
+  assert.match(sidebar, /bg-ed-danger/);
 });
 
 

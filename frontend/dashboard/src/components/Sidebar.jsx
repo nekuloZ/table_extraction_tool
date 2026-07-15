@@ -110,6 +110,7 @@ export function Sidebar({
   theme,
   toggleTheme,
   menuButtonRef,
+  dailyDataAttention,
 }) {
   const drawerRef = useRef(null);
   const returnFocus = useCallback(
@@ -167,6 +168,15 @@ export function Sidebar({
           "md:sticky md:top-0"
         )}
       >
+        {dailyDataAttention?.needsAttention ? (
+          <span
+            role="status"
+            aria-label={dailyDataAttention.label}
+            title={dailyDataAttention.label}
+            className="absolute right-14 top-2 z-10 h-3 w-3 rounded-full bg-ed-danger ring-2 ring-ed-surface md:right-2"
+          />
+        ) : null}
+
         <div
           className={cn(
             "flex min-h-16 shrink-0 items-center border-b border-ed-border",
