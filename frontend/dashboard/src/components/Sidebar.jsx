@@ -82,18 +82,8 @@ const navSections = [
   {
     label: "数据中心",
     items: [
-      {
-        to: "/live-data",
-        label: "直播数据",
-        icon: BarChart3,
-        attentionKey: "live",
-      },
-      {
-        to: "/qianchuan-data",
-        label: "千川数据",
-        icon: TrendingUp,
-        attentionKey: "qianchuan",
-      },
+      { to: "/live-data", label: "直播数据", icon: BarChart3, attentionKey: "live" },
+      { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp, attentionKey: "qianchuan" },
       { to: "/qianchuan-materials", label: "素材数据", icon: Film },
     ],
   },
@@ -243,42 +233,42 @@ export function Sidebar({
 
                     return (
                       <li key={item.to}>
-                      <NavLink
-                        to={item.to}
-                        onClick={handleNavigate}
-                        aria-label={collapsed ? item.label : undefined}
-                        title={collapsed ? item.label : undefined}
-                        className={({ isActive }) =>
-                          cn(
-                            "relative flex min-h-10 items-center rounded-md border border-transparent text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface",
-                            collapsed
-                              ? "justify-center px-2"
-                              : "gap-3 px-2.5",
-                            isActive
-                              ? "border-ed-primary/20 bg-ed-primary/10 text-ed-primary before:absolute before:bottom-2 before:left-0 before:top-2 before:w-0.5 before:rounded-full before:bg-ed-primary"
-                              : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
-                          )
-                        }
-                      >
-                        <item.icon
-                          className="h-[18px] w-[18px] shrink-0"
-                          aria-hidden="true"
-                        />
-                        {!collapsed && <span>{item.label}</span>}
-                        {itemAttention?.needsAttention ? (
-                          <span
-                            role="status"
-                            aria-label={itemAttention.label}
-                            title={itemAttention.label}
-                            className={cn(
-                              "absolute rounded-full bg-ed-danger ring-2 ring-ed-surface",
+                        <NavLink
+                          to={item.to}
+                          onClick={handleNavigate}
+                          aria-label={collapsed ? item.label : undefined}
+                          title={collapsed ? item.label : undefined}
+                          className={({ isActive }) =>
+                            cn(
+                              "relative flex min-h-10 items-center rounded-md border border-transparent text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-surface",
                               collapsed
-                                ? "right-1 top-1 h-2.5 w-2.5"
-                                : "right-2 top-2 h-2.5 w-2.5"
-                            )}
+                                ? "justify-center px-2"
+                                : "gap-3 px-2.5",
+                              isActive
+                                ? "border-ed-primary/20 bg-ed-primary/10 text-ed-primary before:absolute before:bottom-2 before:left-0 before:top-2 before:w-0.5 before:rounded-full before:bg-ed-primary"
+                                : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+                            )
+                          }
+                        >
+                          <item.icon
+                            className="h-[18px] w-[18px] shrink-0"
+                            aria-hidden="true"
                           />
-                        ) : null}
-                      </NavLink>
+                          {!collapsed && <span>{item.label}</span>}
+                          {itemAttention?.needsAttention ? (
+                            <span
+                              role="status"
+                              aria-label={itemAttention.label}
+                              title={itemAttention.label}
+                              className={cn(
+                                "absolute rounded-full bg-ed-danger ring-2 ring-ed-surface",
+                                collapsed
+                                  ? "right-1 top-1 h-2.5 w-2.5"
+                                  : "right-2 top-2 h-2.5 w-2.5"
+                              )}
+                            />
+                          ) : null}
+                        </NavLink>
                       </li>
                     );
                   })}
