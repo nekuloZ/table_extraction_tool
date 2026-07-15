@@ -483,10 +483,14 @@ test("侧栏当天数据提醒读取两个数据单接口并提供非颜色提�
   assert.match(dailyAttentionHook, /\/api\/live-data-sheets\?date=/);
   assert.match(dailyAttentionHook, /\/api\/qianchuan-data-sheets\?date=/);
   assert.match(dailyAttentionHook, /topics: DAILY_DATA_ATTENTION_TOPICS/);
-  assert.match(sidebar, /dailyDataAttention\?\.needsAttention/);
-  assert.match(sidebar, /aria-label=\{dailyDataAttention\.label\}/);
-  assert.match(sidebar, /title=\{dailyDataAttention\.label\}/);
+  assert.match(sidebar, /attentionKey: "live"/);
+  assert.match(sidebar, /attentionKey: "qianchuan"/);
+  assert.match(sidebar, /dailyDataAttention\?\.\[item\.attentionKey\]/);
+  assert.match(sidebar, /aria-label=\{itemAttention\.label\}/);
+  assert.match(sidebar, /title=\{itemAttention\.label\}/);
   assert.match(sidebar, /bg-ed-danger/);
+  assert.doesNotMatch(sidebar, /dailyDataAttention\?\.needsAttention/);
+  assert.doesNotMatch(layout, /dailyDataAttention\.needsAttention/);
 });
 
 

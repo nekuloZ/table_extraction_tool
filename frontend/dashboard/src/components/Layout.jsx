@@ -53,21 +53,10 @@ export function Layout({ children }) {
             type="button"
             ref={menuButtonRef}
             onClick={openSidebar}
-            className="relative p-2 rounded-md text-ed-ink-soft hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-background"
+            className="p-2 rounded-md text-ed-ink-soft hover:text-ed-ink hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ed-background"
             aria-label="打开导航" aria-expanded={sidebarOpen} aria-controls="workbench-sidebar"
           >
             <Menu className="w-5 h-5" aria-hidden="true" />
-            {dailyDataAttention.needsAttention ? (
-              <>
-                <span
-                  className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-ed-danger ring-2 ring-ed-background"
-                  aria-hidden="true"
-                />
-                <span className="sr-only" role="status">
-                  {dailyDataAttention.label}
-                </span>
-              </>
-            ) : null}
           </button>
         </div>
 

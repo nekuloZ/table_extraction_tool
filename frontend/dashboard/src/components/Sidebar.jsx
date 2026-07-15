@@ -82,8 +82,18 @@ const navSections = [
   {
     label: "数据中心",
     items: [
-      { to: "/live-data", label: "直播数据", icon: BarChart3 },
-      { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp },
+      {
+        to: "/live-data",
+        label: "直播数据",
+        icon: BarChart3,
+        attentionKey: "live",
+      },
+      {
+        to: "/qianchuan-data",
+        label: "千川数据",
+        icon: TrendingUp,
+        attentionKey: "qianchuan",
+      },
       { to: "/qianchuan-materials", label: "素材数据", icon: Film },
     ],
   },
@@ -168,15 +178,6 @@ export function Sidebar({
           "md:sticky md:top-0"
         )}
       >
-        {dailyDataAttention?.needsAttention ? (
-          <span
-            role="status"
-            aria-label={dailyDataAttention.label}
-            title={dailyDataAttention.label}
-            className="absolute right-14 top-2 z-10 h-3 w-3 rounded-full bg-ed-danger ring-2 ring-ed-surface md:right-2"
-          />
-        ) : null}
-
         <div
           className={cn(
             "flex min-h-16 shrink-0 items-center border-b border-ed-border",
@@ -235,8 +236,13 @@ export function Sidebar({
                   className="space-y-1"
                   aria-label={collapsed ? section.label : undefined}
                 >
-                  {section.items.map((item) => (
-                    <li key={item.to}>
+                  {section.items.map((item) => {
+                    const itemAttention = item.attentionKey
+                      ? dailyDataAttention?.[item.attentionKey]
+                      : null;
+
+                    return (
+                      <li key={item.to}>
                       <NavLink
                         to={item.to}
                         onClick={handleNavigate}
@@ -259,9 +265,23 @@ export function Sidebar({
                           aria-hidden="true"
                         />
                         {!collapsed && <span>{item.label}</span>}
+                        {itemAttention?.needsAttention ? (
+                          <span
+                            role="status"
+                            aria-label={itemAttention.label}
+                            title={itemAttention.label}
+                            className={cn(
+                              "absolute rounded-full bg-ed-danger ring-2 ring-ed-surface",
+                              collapsed
+                                ? "right-1 top-1 h-2.5 w-2.5"
+                                : "right-2 top-2 h-2.5 w-2.5"
+                            )}
+                          />
+                        ) : null}
                       </NavLink>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               </li>
             ))}

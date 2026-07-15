@@ -29,27 +29,49 @@ test("当天数据提醒按直播与千川既有完成状态统计", async () =>
   });
 
   assert.deepEqual(attention, {
-    needsAttention: true,
-    liveIncompleteCount: 1,
-    qianchuanIncompleteCount: 2,
-    label: "今日数据待补：直播 1 场，千川 2 场",
+    live: {
+      needsAttention: true,
+      incompleteCount: 1,
+      label: "今日直播数据待补 1 场",
+    },
+    qianchuan: {
+      needsAttention: true,
+      incompleteCount: 2,
+      label: "今日千川数据待补 2 场",
+    },
   });
 });
 
 test("当天没有数据单或全部处理完时不显示提醒", async () => {
   const { buildDailyDataAttention } = await import(pathToFileURL(modelPath).href);
 
-  assert.equal(buildDailyDataAttention({}).needsAttention, false);
   assert.deepEqual(
     buildDailyDataAttention({
       liveSheets: [{ status: "completed" }, { status: "not_started" }],
       qianchuanSheets: [{ status: "completed" }],
     }),
     {
-      needsAttention: false,
-      liveIncompleteCount: 0,
-      qianchuanIncompleteCount: 0,
-      label: "今日直播与千川数据已填满",
+      live: {
+        needsAttention: false,
+        incompleteCount: 0,
+        label: "今日直播数据已填满",
+      },
+      qianchuan: {
+        needsAttention: false,
+        incompleteCount: 0,
+        label: "今日千川数据已填满",
+      },
     }
   );
+});
+
+test("直播与千川导航提醒互不影响", async () => {
+  const { buildDailyDataAttention } = await import(pathToFileURL(modelPath).href);
+  const attention = buildDailyDataAttention({
+    liveSheets: [{ status: "completed" }],
+    qianchuanSheets: [{ status: "pending" }],
+  });
+
+  assert.equal(attention.live.needsAttention, false);
+  assert.equal(attention.qianchuan.needsAttention, true);
 });
