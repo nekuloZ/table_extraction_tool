@@ -478,7 +478,7 @@ test("千川数据对比字段模型整理金额优先级和表格字段", async
       },
       "吹风机直播间"
     ),
-    ["大号", "小小号"]
+    ["小小号", "大号"]
   );
 
   const anomalyRow = model.normalizeQianchuanComparisonRow({

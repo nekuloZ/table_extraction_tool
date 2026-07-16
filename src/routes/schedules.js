@@ -37,7 +37,23 @@ function createSchedulesRouter({ service, collaboration = null }) {
   router.put("/rooms/:slot", async (req, res, next) => {
     try {
       const data = await service.renameRoom(req.params.slot, req.body);
-      await notify(req, data, "schedule_room", "rename", ["name"], req.params.slot);
+      const changedFields = [
+        ["name", "name"],
+        ["larkChatId", "larkChatId"],
+        ["lark_chat_id", "larkChatId"],
+        ["accountNames", "accountNames"],
+        ["account_names", "accountNames"],
+      ]
+        .filter(([input]) => Object.prototype.hasOwnProperty.call(req.body || {}, input))
+        .map(([, field]) => field);
+      await notify(
+        req,
+        data,
+        "schedule_room",
+        "update",
+        [...new Set(changedFields)],
+        req.params.slot
+      );
       res.json({ data });
     } catch (error) {
       next(error);

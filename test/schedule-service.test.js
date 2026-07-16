@@ -885,6 +885,7 @@ test("直播间固定返回五列并支持改名", async () => {
           slot_index: index + 1,
           name: `直播间 ${index + 1}`,
           lark_chat_id: index === 0 ? "oc_room_1" : "",
+          account_names: index === 0 ? ["大号", "小号", "小小号"] : [],
         }));
       },
       async findRoomByName(name) {
@@ -896,6 +897,7 @@ test("直播间固定返回五列并支持改名", async () => {
           slot_index: slotIndex,
           name: patch.name || `直播间 ${slotIndex}`,
           lark_chat_id: patch.larkChatId || "",
+          account_names: patch.accountNames || [],
         };
       },
     },
@@ -907,6 +909,7 @@ test("直播间固定返回五列并支持改名", async () => {
     slotIndex: 1,
     name: "直播间 1",
     larkChatId: "oc_room_1",
+    accountNames: ["大号", "小号", "小小号"],
   });
 
   const room = await service.renameRoom(3, "华强北3号直播间");
@@ -914,6 +917,7 @@ test("直播间固定返回五列并支持改名", async () => {
     slotIndex: 3,
     name: "华强北3号直播间",
     larkChatId: "",
+    accountNames: [],
   });
   assert.deepEqual(renamed[0], [3, { name: "华强北3号直播间" }]);
 
@@ -922,8 +926,23 @@ test("直播间固定返回五列并支持改名", async () => {
     slotIndex: 3,
     name: "直播间 3",
     larkChatId: "oc_room_3",
+    accountNames: [],
   });
   assert.deepEqual(renamed[1], [3, { larkChatId: "oc_room_3" }]);
+
+  const roomWithAccounts = await service.renameRoom(3, {
+    accountNames: [" 大号 ", "小号", "大号", "小小号"],
+  });
+  assert.deepEqual(roomWithAccounts, {
+    slotIndex: 3,
+    name: "直播间 3",
+    larkChatId: "",
+    accountNames: ["大号", "小号", "小小号"],
+  });
+  assert.deepEqual(renamed[2], [
+    3,
+    { accountNames: ["大号", "小号", "小小号"] },
+  ]);
 
   await assert.rejects(
     service.renameRoom(3, "已存在直播间"),

@@ -268,13 +268,12 @@ function captureContextSnapshot(expected = {}) {
   const anchorId = url.searchParams.get("anchorId") || url.searchParams.get("anchor_id") || "";
   const accountId = url.searchParams.get("aavid") || url.searchParams.get("account_id") || "";
   const roomMatched = !roomName || visibleText.includes(captureContextText(roomName));
-  const isGenericAccountLabel = ["大号", "小号"].includes(accountName);
   const hasAccountParams = Boolean(anchorId || accountId);
   const accountMatched =
     !accountName ||
     visibleText.includes(captureContextText(accountName)) ||
-    (isGenericAccountLabel && boundPageUrl && sameCompassAccountScope(url.href, boundPageUrl)) ||
-    (isGenericAccountLabel && !boundPageUrl && hasAccountParams);
+    (boundPageUrl && sameCompassAccountScope(url.href, boundPageUrl)) ||
+    (!boundPageUrl && hasAccountParams);
   const profileId = isQianchuanDashboardPage()
     ? "qianchuan_dashboard"
     : isCompassLiveDashboardPage()
@@ -3161,7 +3160,7 @@ function ensureLiveDashboardDrawer() {
     "<aside id=\"liveDashboardDrawerPanel\" aria-label=\"直播大屏数据\"><div class=\"drawer-shell\"><nav class=\"drawer-sidebar\" aria-label=\"已绑定数据连接\"><div class=\"sidebar-label\">数据连接</div><div id=\"liveDashboardDrawerConnectionList\" class=\"connection-list\"></div><div class=\"sidebar-spacer\"></div><button id=\"liveDashboardDrawerAddSource\" class=\"source-add\" type=\"button\" aria-label=\"添加数据连接\"><span class=\"source-add-mark\">＋</span><span>添加</span></button></nav>",
     "<div class=\"drawer-main\"><header class=\"drawer-header\"><div><div id=\"liveDashboardDrawerSourceType\" class=\"eyebrow\">数据连接</div><div id=\"liveDashboardDrawerTitle\" class=\"title\">未选择连接</div><div id=\"liveDashboardDrawerConnectionMeta\" class=\"connection-meta\">平台 + 直播间 + 账号</div><div id=\"liveDashboardDrawerBrowserSession\" class=\"browser-session-context\">当前浏览器会话：正在识别…</div></div><div class=\"actions\"><span id=\"liveDashboardDrawerStatus\" class=\"status\">读取中</span><button id=\"liveDashboardDrawerReconnect\" class=\"compact-button\" type=\"button\" hidden>连接当前页</button><button id=\"liveDashboardDrawerOpenSession\" class=\"compact-button\" type=\"button\" hidden>\u6253\u5f00\u4f1a\u8bdd</button><button id=\"liveDashboardDrawerEditSource\" class=\"icon-button\" type=\"button\" aria-label=\"编辑连接\" title=\"编辑连接\">⋯</button><button id=\"liveDashboardDrawerClose\" class=\"icon-button\" type=\"button\" aria-label=\"收起直播大屏数据\">×</button></div></header>",
     "<div class=\"drawer-body\"><div id=\"liveDashboardDrawerCompass\" class=\"source-view\"><div class=\"session-grid\"><div class=\"session-field\"><span class=\"session-label\">开播</span><strong id=\"liveDashboardDrawerStart\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">结束</span><strong id=\"liveDashboardDrawerEnd\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">最近同步</span><strong id=\"liveDashboardDrawerUpdated\" class=\"session-value\">—</strong></div></div><section class=\"work-area\"><div class=\"work-head\"><h3>当前排班</h3><button id=\"liveDashboardDrawerScheduleRefresh\" type=\"button\" aria-label=\"刷新排班\">刷新</button></div><div id=\"liveDashboardDrawerScheduleList\" class=\"schedule-list\">正在读取排班…</div><div class=\"submission-bar\"><span id=\"liveDashboardDrawerSubmissionStatus\" class=\"submission-copy\">正在匹配本场排班…</span><button id=\"liveDashboardDrawerSubmit\" class=\"submission-button\" type=\"button\" disabled>提交本场数据</button></div></section><section><div class='metrics-head'><h3 id='liveDashboardDrawerMetricsTitle'>核心指标</h3><span id='liveDashboardDrawerMetricsCount' class='metrics-count'></span></div><div id='liveDashboardDrawerMetrics' class='metrics'></div></section></div>",
-    "<div id=\"liveDashboardDrawerConnectionOverview\" class=\"source-view connection-overview\" hidden><strong id=\"liveDashboardDrawerConnectionOverviewTitle\">巨量千川</strong><span id=\"liveDashboardDrawerConnectionOverviewCopy\">选择连接后显示会话与页面状态。</span></div><div id=\"liveDashboardDrawerSourceConfig\" class=\"source-view\" hidden><section class=\"source-config-panel\"><div id=\"liveDashboardSourceConfigTitle\" class=\"source-config-title\">添加连接</div><div class=\"source-config-copy\">每个数据连接由“平台 + 直播间 + 账号”唯一确定；浏览器会话只保存登录态和负责打开页面。</div><div class=\"source-type-switch\"><button id=\"liveDashboardSourceTypeCompass\" class=\"active\" type=\"button\" aria-pressed=\"true\">抖音罗盘</button><button id=\"liveDashboardSourceTypeQianchuan\" type=\"button\" aria-pressed=\"false\">巨量千川</button><button id=\"liveDashboardSourceTypeShop\" type=\"button\" aria-pressed=\"false\">抖店</button></div><div class=\"binding-grid\"><label class=\"binding-field\">直播间<select id=\"liveDashboardSourceRoom\"><option value=\"\">正在读取直播间…</option></select></label><label class=\"binding-field\">账号<select id=\"liveDashboardSourceAccount\"><option value=\"大号\">大号</option><option value=\"小号\">小号</option></select></label></div><div id=\"liveDashboardSourceBoundSession\" class=\"bound-session\" hidden><span class=\"bound-session-label\">当前所属会话</span><strong id=\"liveDashboardSourceBoundSessionName\">—</strong><span id=\"liveDashboardSourceBoundSessionCopy\">连接页面只会在此会话中打开。</span></div><div id=\"liveDashboardSourceSessionModeField\" class=\"binding-field binding-session-field\"><span>选择登录会话</span><div class=\"session-mode-grid\"><button id=\"liveDashboardSourceUseCurrentSession\" class=\"active\" type=\"button\">默认浏览器</button><button id=\"liveDashboardSourceUseExistingSession\" type=\"button\">已有独立会话</button><button id=\"liveDashboardSourceUseNewSession\" type=\"button\">新建独立会话</button></div></div><label id=\"liveDashboardSourceExistingSessionField\" class=\"binding-field binding-session-field\" hidden>选择已有会话<select id=\"liveDashboardSourceSessionSelect\"><option value=\"\">正在读取会话…</option></select></label><label id=\"liveDashboardSourceNewSessionField\" class=\"binding-field binding-session-field\" hidden>新建独立会话名（可选）<input id=\"liveDashboardSourceSessionLabel\" type=\"text\" maxlength=\"48\" placeholder=\"例如：水泵小号 罗盘\"></label><div id=\"liveDashboardSourceSessionPolicy\" class=\"session-policy\">连接只能在所属浏览器会话中读写。</div><div id=\"liveDashboardSourceConfigStatus\" class=\"source-config-status\">请选择直播间和账号。</div><div class=\"source-config-actions\"><button id=\"liveDashboardSourceUnbind\" type=\"button\" hidden>\u89e3\u9664\u7ed1\u5b9a</button><button id=\"liveDashboardSourceCreateSession\" type=\"button\">\u65b0\u5efa\u72ec\u7acb\u4f1a\u8bdd</button><button id=\"liveDashboardSourceCancel\" type=\"button\">\u53d6\u6d88</button><button id=\"liveDashboardSourceSave\" class=\"primary\" type=\"button\">保存连接</button></div></section></div></div>",
+    "<div id=\"liveDashboardDrawerConnectionOverview\" class=\"source-view connection-overview\" hidden><strong id=\"liveDashboardDrawerConnectionOverviewTitle\">巨量千川</strong><span id=\"liveDashboardDrawerConnectionOverviewCopy\">选择连接后显示会话与页面状态。</span></div><div id=\"liveDashboardDrawerSourceConfig\" class=\"source-view\" hidden><section class=\"source-config-panel\"><div id=\"liveDashboardSourceConfigTitle\" class=\"source-config-title\">添加连接</div><div class=\"source-config-copy\">每个数据连接由“平台 + 直播间 + 账号”唯一确定；浏览器会话只保存登录态和负责打开页面。</div><div class=\"source-type-switch\"><button id=\"liveDashboardSourceTypeCompass\" class=\"active\" type=\"button\" aria-pressed=\"true\">抖音罗盘</button><button id=\"liveDashboardSourceTypeQianchuan\" type=\"button\" aria-pressed=\"false\">巨量千川</button><button id=\"liveDashboardSourceTypeShop\" type=\"button\" aria-pressed=\"false\">抖店</button></div><div class=\"binding-grid\"><label class=\"binding-field\">直播间<select id=\"liveDashboardSourceRoom\"><option value=\"\">正在读取直播间…</option></select></label><label class=\"binding-field\">账号<select id=\"liveDashboardSourceAccount\"><option value=\"\">请先选择直播间</option></select></label></div><div id=\"liveDashboardSourceBoundSession\" class=\"bound-session\" hidden><span class=\"bound-session-label\">当前所属会话</span><strong id=\"liveDashboardSourceBoundSessionName\">—</strong><span id=\"liveDashboardSourceBoundSessionCopy\">连接页面只会在此会话中打开。</span></div><div id=\"liveDashboardSourceSessionModeField\" class=\"binding-field binding-session-field\"><span>选择登录会话</span><div class=\"session-mode-grid\"><button id=\"liveDashboardSourceUseCurrentSession\" class=\"active\" type=\"button\">默认浏览器</button><button id=\"liveDashboardSourceUseExistingSession\" type=\"button\">已有独立会话</button><button id=\"liveDashboardSourceUseNewSession\" type=\"button\">新建独立会话</button></div></div><label id=\"liveDashboardSourceExistingSessionField\" class=\"binding-field binding-session-field\" hidden>选择已有会话<select id=\"liveDashboardSourceSessionSelect\"><option value=\"\">正在读取会话…</option></select></label><label id=\"liveDashboardSourceNewSessionField\" class=\"binding-field binding-session-field\" hidden>新建独立会话名（可选）<input id=\"liveDashboardSourceSessionLabel\" type=\"text\" maxlength=\"48\" placeholder=\"例如：水泵小号 罗盘\"></label><div id=\"liveDashboardSourceSessionPolicy\" class=\"session-policy\">连接只能在所属浏览器会话中读写。</div><div id=\"liveDashboardSourceConfigStatus\" class=\"source-config-status\">请选择直播间和账号。</div><div class=\"source-config-actions\"><button id=\"liveDashboardSourceUnbind\" type=\"button\" hidden>\u89e3\u9664\u7ed1\u5b9a</button><button id=\"liveDashboardSourceCreateSession\" type=\"button\">\u65b0\u5efa\u72ec\u7acb\u4f1a\u8bdd</button><button id=\"liveDashboardSourceCancel\" type=\"button\">\u53d6\u6d88</button><button id=\"liveDashboardSourceSave\" class=\"primary\" type=\"button\">保存连接</button></div></section></div></div>",
     "<footer class=\"drawer-footer\"><span id=\"liveDashboardDrawerSync\">等待同步</span><strong>本场结构化数据</strong></footer></div></div></aside>",
   ].join("");
   shadowRoot.append(style, app);
@@ -3210,7 +3209,11 @@ function ensureLiveDashboardDrawer() {
   refs.sourceUseCurrentSession.addEventListener("click", () => selectSessionMode("current"));
   refs.sourceUseExistingSession.addEventListener("click", () => selectSessionMode("existing"));
   refs.sourceUseNewSession.addEventListener("click", () => selectSessionMode("new"));
-  refs.sourceRoom.addEventListener("change", () => { liveDashboardSourceDraft.roomName = refs.sourceRoom.value; renderLiveDashboardSourceConfig(); });
+  refs.sourceRoom.addEventListener("change", () => {
+    liveDashboardSourceDraft.roomName = refs.sourceRoom.value;
+    liveDashboardSourceDraft.accountName = "";
+    renderLiveDashboardSourceConfig();
+  });
   refs.sourceAccount.addEventListener("change", () => { liveDashboardSourceDraft.accountName = refs.sourceAccount.value; renderLiveDashboardSourceConfig(); });
   refs.sourceSessionSelect.addEventListener("change", () => { liveDashboardSourceDraft.sessionContainerId = refs.sourceSessionSelect.value; renderLiveDashboardSourceConfig(); });
   refs.sourceSessionLabel.addEventListener("input", () => { liveDashboardSourceDraft.sessionLabel = refs.sourceSessionLabel.value; });
@@ -3231,6 +3234,17 @@ function normalizeLiveDashboardBindingRooms(rooms = []) {
     .map((room) => ({
       name: String(room?.name || room || "").trim(),
       slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
+      accountNames: [
+        ...new Set(
+          (Array.isArray(room?.accountNames)
+            ? room.accountNames
+            : Array.isArray(room?.account_names)
+              ? room.account_names
+              : [])
+            .map((accountName) => String(accountName || "").trim())
+            .filter(Boolean)
+        ),
+      ],
     }))
     .filter((room) => {
       if (!room.name || seen.has(room.name)) return false;
@@ -3238,6 +3252,19 @@ function normalizeLiveDashboardBindingRooms(rooms = []) {
       return true;
     })
     .sort((left, right) => left.slotIndex - right.slotIndex || left.name.localeCompare(right.name, "zh-Hans-CN"));
+}
+
+function liveDashboardAccountOptionsForRoom(roomName = "", historicalAccountName = "") {
+  const normalizedRoomName = String(roomName || "").trim();
+  const room = liveDashboardBindingState.rooms.find(
+    (candidate) => candidate.name === normalizedRoomName
+  );
+  const accountNames = Array.isArray(room?.accountNames)
+    ? [...room.accountNames]
+    : [];
+  const historical = String(historicalAccountName || "").trim();
+  if (historical && !accountNames.includes(historical)) accountNames.push(historical);
+  return accountNames;
 }
 
 function currentLiveDashboardRoomId() {
@@ -3917,6 +3944,7 @@ function renderLiveDashboardSourceConfig() {
   const sessionMode = liveDashboardSourceDraft.sessionMode || "current";
   const platformLabel = liveDashboardSourceTypeLabel(sourceType);
   const matchesCurrentPage = liveDashboardPageMatchesDraft(sourceType);
+  const selectedSource = selectedLiveDashboardDataSource();
   refs.configTitle.textContent = liveDashboardSourceDraft.id ? "编辑数据连接" : "添加数据连接";
   [
     [refs.sourceTypeCompass, "compass"],
@@ -3938,9 +3966,27 @@ function renderLiveDashboardSourceConfig() {
     liveDashboardBindingState.rooms.length ? "请选择直播间" : "未读取到系统直播间"
   );
   refs.sourceRoom.disabled = isBound;
-  refs.sourceAccount.value = liveDashboardSourceDraft.accountName || "大号";
-  refs.sourceAccount.disabled = isBound;
-  const selectedSource = selectedLiveDashboardDataSource();
+  const historicalAccountName =
+    selectedSource?.roomName === liveDashboardSourceDraft.roomName
+      ? selectedSource.accountName
+      : "";
+  const accountNames = liveDashboardAccountOptionsForRoom(
+    liveDashboardSourceDraft.roomName,
+    historicalAccountName
+  );
+  const selectedAccountName = accountNames.includes(liveDashboardSourceDraft.accountName)
+    ? liveDashboardSourceDraft.accountName
+    : accountNames[0] || "";
+  liveDashboardSourceDraft.accountName = selectedAccountName;
+  setLiveDashboardBindingOptions(
+    refs.sourceAccount,
+    accountNames.map((accountName) => ({ value: accountName, label: accountName })),
+    selectedAccountName,
+    liveDashboardSourceDraft.roomName
+      ? "该直播间尚未配置账号"
+      : "请先选择直播间"
+  );
+  refs.sourceAccount.disabled = isBound || !accountNames.length;
   const boundSessionLabel = String(
     liveDashboardSourceDraft.sessionLabel ||
       (selectedSource?.sessionContainer?.mode === "shared" ? "默认浏览器" : "")

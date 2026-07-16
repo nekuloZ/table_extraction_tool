@@ -16,7 +16,7 @@ export function ScheduleToolbar({
   onNextWeek,
   onCurrentWeek,
   onOpenHelp,
-  onOpenLarkSettings,
+  onOpenRoomSettings,
   onOpenExport,
   onOpenShare,
   exportingSchedule,
@@ -53,8 +53,8 @@ export function ScheduleToolbar({
       <Button variant="secondary" onClick={onOpenHelp} icon={HelpCircle}>
         快捷操作
       </Button>
-      <Button variant="secondary" onClick={onOpenLarkSettings} icon={Settings}>
-        飞书群
+      <Button variant="secondary" onClick={onOpenRoomSettings} icon={Settings}>
+        直播间设置
       </Button>
       <Button
         variant="secondary"

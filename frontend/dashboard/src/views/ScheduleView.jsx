@@ -4,6 +4,7 @@ import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { useScheduleActions } from "@/schedule/hooks/useScheduleActions";
 import { useScheduleExport } from "@/schedule/hooks/useScheduleExport";
 import { useScheduleShare } from "@/schedule/hooks/useScheduleShare";
+import { useScheduleRoomSettings } from "@/schedule/hooks/useScheduleRoomSettings";
 import { ScheduleExportDialog } from "@/schedule/components/ScheduleExportDialog";
 import { ScheduleHelpDialog } from "@/schedule/components/ScheduleHelpDialog";
 import { ScheduleLarkSettingsDialog } from "@/schedule/components/ScheduleLarkSettingsDialog";
@@ -123,20 +124,33 @@ export function ScheduleView() {
     shareConfirmOpen,
     setShareConfirmOpen,
     shareFeedback,
-    larkSettingsOpen,
-    setLarkSettingsOpen,
-    savingLarkSettings,
-    larkScheduleChatIdDraft,
-    setLarkScheduleChatIdDraft,
     openShareConfirm,
     handleShareDaySchedule,
-    openLarkSettings,
-    handleSaveLarkSettings,
   } = useScheduleShare({
-    selectedDate,
     activeRoom,
     activeRoomRecord,
     activeRoomChatId,
+  });
+
+  const {
+    isOpen: roomSettingsOpen,
+    saving: savingRoomSettings,
+    chatIdDraft: roomChatIdDraft,
+    setChatIdDraft: setRoomChatIdDraft,
+    accountNamesDraft,
+    newAccountName,
+    setNewAccountName,
+    error: roomSettingsError,
+    feedback: roomSettingsFeedback,
+    open: openRoomSettings,
+    close: closeRoomSettings,
+    addAccount,
+    removeAccount,
+    moveAccount,
+    save: handleSaveRoomSettings,
+  } = useScheduleRoomSettings({
+    activeRoom,
+    activeRoomRecord,
     refreshDictionaries,
   });
 
@@ -165,7 +179,7 @@ export function ScheduleView() {
             onNextWeek={goNextWeek}
             onCurrentWeek={goCurrentWeek}
             onOpenHelp={() => setHelpOpen(true)}
-            onOpenLarkSettings={openLarkSettings}
+            onOpenRoomSettings={openRoomSettings}
             onOpenExport={openExportDialog}
             onOpenShare={openShareConfirm}
             exportingSchedule={exportingSchedule}
@@ -183,6 +197,15 @@ export function ScheduleView() {
             }`}
           >
             {shareFeedback.message}
+          </div>
+        )}
+
+        {roomSettingsFeedback && (
+          <div
+            role="status"
+            className="mb-3 md:mb-4 rounded-lg border border-ed-success/35 bg-ed-success-soft px-4 py-3 text-sm text-ed-success"
+          >
+            {roomSettingsFeedback.message}
           </div>
         )}
 
@@ -458,13 +481,20 @@ export function ScheduleView() {
       />
 
       <ScheduleLarkSettingsDialog
-        isOpen={larkSettingsOpen}
+        isOpen={roomSettingsOpen}
         activeRoom={activeRoom}
-        chatIdDraft={larkScheduleChatIdDraft}
-        onChatIdDraftChange={setLarkScheduleChatIdDraft}
-        saving={savingLarkSettings}
-        onClose={() => setLarkSettingsOpen(false)}
-        onSubmit={handleSaveLarkSettings}
+        chatIdDraft={roomChatIdDraft}
+        onChatIdDraftChange={setRoomChatIdDraft}
+        accountNames={accountNamesDraft}
+        newAccountName={newAccountName}
+        onNewAccountNameChange={setNewAccountName}
+        onAddAccount={addAccount}
+        onRemoveAccount={removeAccount}
+        onMoveAccount={moveAccount}
+        error={roomSettingsError}
+        saving={savingRoomSettings}
+        onClose={closeRoomSettings}
+        onSubmit={handleSaveRoomSettings}
       />
 
       <ScheduleHelpDialog

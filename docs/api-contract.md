@@ -146,8 +146,8 @@
 | --- | --- | --- |
 | GET | `/api/schedules?date=YYYY-MM-DD` | 获取当天排班 |
 | GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
-| GET | `/api/schedules/rooms` | 获取直播间 |
-| PUT | `/api/schedules/rooms/:slot` | 改名直播间 |
+| GET | `/api/schedules/rooms` | 获取直播间、账号列表和飞书群配置 |
+| PUT | `/api/schedules/rooms/:slot` | 更新直播间名称、`accountNames` 和飞书群配置 |
 | GET | `/api/schedules/streamers` | 获取主播列表 |
 | POST | `/api/schedules/streamers` | 新增主播 |
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
@@ -185,6 +185,13 @@
 - `metadata.accountNames`：当前日期与请求筛选范围内的数据单账号集合；直播数据单由排班生成，因此包含尚未完成的排班账号。
 - `metadata.accountNamesByRoom`：按直播间拆分的账号集合，供整体汇总在切换直播间时生成 0 场账号分组。
 - 上述字段只决定账号分组；经营指标和场次数仍只读取 `completed` 数据单的 `final_metrics`。
+
+直播间账号配置规则：
+
+- `schedule_rooms.account_names` 是账号名称的唯一人工配置源，API 使用 `accountNames: string[]`。
+- 运营在排班页“直播间设置”中增删和排序账号；排班编辑器、插件连接和采集执行器都读取这份配置，不得硬编码“大号/小号”。
+- 账号名称按数组顺序展示，保存时去空白、去重；单个名称最长 30 个字符。
+- 删除账号只影响后续新建排班和连接选项，不改写历史排班、数据单或已有连接。编辑历史对象时可临时保留其旧账号值。
 
 ## 9. 接口新增规则
 

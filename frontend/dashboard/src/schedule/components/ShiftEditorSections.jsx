@@ -1,6 +1,5 @@
 import {
   Button,
-  TextInput,
   Textarea,
   Select,
   SelectItem,
@@ -207,14 +206,11 @@ export function ShiftStreamerSection({
 
 export function ShiftAccountOperatorSection({
   form,
-  accountMode,
-  accountSelectValue,
-  defaultAccountOptions,
+  accountOptions,
   operatorOptions,
   validationErrors,
   handoffPreview,
   timeInputStepSeconds,
-  onAccountModeChange,
   onFieldChange,
   onToggleOperatorHandoff,
   onHandoffTimeChange,
@@ -226,27 +222,19 @@ export function ShiftAccountOperatorSection({
           账号
         </label>
         <select
-          value={accountSelectValue}
-          onChange={(e) => onAccountModeChange(e.target.value)}
+          value={form.accountName}
+          onChange={(e) => onFieldChange("accountName", e.target.value)}
           className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
         >
-          <option value="">选择账号</option>
-          {defaultAccountOptions.map((account) => (
+          <option value="">
+            {accountOptions.length ? "选择账号" : "请先配置直播账号"}
+          </option>
+          {accountOptions.map((account) => (
             <option key={account} value={account}>
               {account}
             </option>
           ))}
-          <option value="__custom__">自定义</option>
         </select>
-        {accountMode === "custom" && (
-          <div className="mt-2">
-            <TextInput
-              value={form.accountName}
-              onChange={(e) => onFieldChange("accountName", e.target.value)}
-              placeholder="输入自定义账号"
-            />
-          </div>
-        )}
         {validationErrors.accountName && (
           <p className="mt-2 text-xs text-ed-danger">
             {validationErrors.accountName}

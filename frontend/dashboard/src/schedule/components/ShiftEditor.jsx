@@ -35,7 +35,6 @@ const emptyShift = {
   notes: "",
 };
 
-const DEFAULT_ACCOUNT_OPTIONS = ["大号", "小号"];
 const CONTROL_OPERATOR_OPTIONS = ["陈豪", "陈欣怡"];
 const DURATION_TEMPLATES = [
   { label: "2小时", minutes: 120 },
@@ -47,6 +46,18 @@ const TIME_INPUT_STEP_SECONDS = 60;
 function readTimeInputMinute(value) {
   const minute = inputToMinute(value);
   return Number.isFinite(minute) ? minute : null;
+}
+
+function accountOptionsForRoom(rooms, roomName, currentAccountName = "") {
+  const configured =
+    rooms.find((room) => room.name === roomName)?.accountNames || [];
+  return [
+    ...new Set(
+      [...configured, currentAccountName]
+        .map((name) => String(name || "").trim())
+        .filter(Boolean)
+    ),
+  ];
 }
 
 function validateShiftForm(form) {
@@ -114,7 +125,6 @@ export function ShiftEditor({
   onDeleted,
 }) {
   const [form, setForm] = useState(emptyShift);
-  const [accountMode, setAccountMode] = useState("preset");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const isNew = !form.id;
@@ -139,15 +149,13 @@ export function ShiftEditor({
           nextForm.operatorHandoffMinute !== "" &&
           nextForm.handoffOperatorName
       );
+      if (!nextForm.accountName) {
+        nextForm.accountName =
+          accountOptionsForRoom(rooms, nextForm.roomName)[0] || "";
+      }
       setForm(nextForm);
-      setAccountMode(
-        nextForm.accountName &&
-          !DEFAULT_ACCOUNT_OPTIONS.includes(nextForm.accountName)
-          ? "custom"
-          : "preset"
-      );
     }
-  }, [isOpen, shift, activeRoom, selectedDate]);
+  }, [isOpen, shift, activeRoom, selectedDate, rooms]);
 
   const updateField = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -230,23 +238,14 @@ export function ShiftEditor({
       ...prev,
       roomName: value,
       hostNames: prev.hostNames.filter((name) => eligibleHostNames.has(name)),
+      accountName: accountOptionsForRoom(rooms, value).includes(prev.accountName)
+        ? prev.accountName
+        : accountOptionsForRoom(rooms, value)[0] || "",
     }));
   };
 
   const selectHost = (name) => {
     setForm((prev) => ({ ...prev, hostNames: [name] }));
-  };
-
-  const handleAccountModeChange = (value) => {
-    if (value === "__custom__") {
-      setAccountMode("custom");
-      if (DEFAULT_ACCOUNT_OPTIONS.includes(form.accountName)) {
-        updateField("accountName", "");
-      }
-      return;
-    }
-    setAccountMode("preset");
-    updateField("accountName", value);
   };
 
   const handleSave = async () => {
@@ -295,8 +294,11 @@ export function ShiftEditor({
 
   const activeStreamers = filterStreamersForRoom(streamers, form.roomName);
   const endDayValue = form.endMinute >= 1440 ? "next" : "same";
-  const accountSelectValue =
-    accountMode === "custom" ? "__custom__" : form.accountName || "";
+  const activeRoomAccountOptions = accountOptionsForRoom(
+    rooms,
+    form.roomName,
+    form.id ? form.accountName : ""
+  );
   const durationMinutes = form.endMinute - form.startMinute;
   const selectedDurationTemplate = DURATION_TEMPLATES.find(
     (template) => template.minutes === durationMinutes
@@ -358,14 +360,11 @@ export function ShiftEditor({
 
           <ShiftAccountOperatorSection
             form={form}
-            accountMode={accountMode}
-            accountSelectValue={accountSelectValue}
-            defaultAccountOptions={DEFAULT_ACCOUNT_OPTIONS}
+            accountOptions={activeRoomAccountOptions}
             operatorOptions={operatorOptions}
             validationErrors={validationErrors}
             handoffPreview={handoffPreview}
             timeInputStepSeconds={TIME_INPUT_STEP_SECONDS}
-            onAccountModeChange={handleAccountModeChange}
             onFieldChange={updateField}
             onToggleOperatorHandoff={toggleOperatorHandoff}
             onHandoffTimeChange={handleHandoffTimeChange}

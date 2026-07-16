@@ -1228,13 +1228,28 @@ async function listScheduleRoomOptions() {
     }
   })();
   if (!Array.isArray(rooms)) return [];
-  return [
-    ...new Set(
-      rooms
-        .map((room) => String(room?.name || room || "").trim())
-        .filter(Boolean)
-    ),
-  ];
+  const seen = new Set();
+  return rooms
+    .map((room) => ({
+      name: String(room?.name || room || "").trim(),
+      slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
+      accountNames: [
+        ...new Set(
+          (Array.isArray(room?.accountNames)
+            ? room.accountNames
+            : Array.isArray(room?.account_names)
+              ? room.account_names
+              : [])
+            .map((accountName) => String(accountName || "").trim())
+            .filter(Boolean)
+        ),
+      ],
+    }))
+    .filter((room) => {
+      if (!room.name || seen.has(room.name)) return false;
+      seen.add(room.name);
+      return true;
+    });
 }
 
 function shanghaiBusinessDate(value = new Date()) {

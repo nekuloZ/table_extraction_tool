@@ -113,6 +113,16 @@ const useSchedulesFile = path.join(
   "hooks",
   "useSchedules.js"
 );
+const useScheduleRoomSettingsFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleRoomSettings.js"
+);
 const keyboardShortcutsHookFile = path.join(
   __dirname,
   "..",
@@ -241,6 +251,10 @@ const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
 const scheduleActionsHook = fs.readFileSync(scheduleActionsHookFile, "utf8");
 const scheduleShareHook = fs.readFileSync(scheduleShareHookFile, "utf8");
+const scheduleRoomSettingsHook = fs.readFileSync(
+  useScheduleRoomSettingsFile,
+  "utf8"
+);
 const timelinePointerSessionHook = fs.readFileSync(
   timelinePointerSessionHookFile,
   "utf8"
@@ -458,9 +472,14 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(scheduleShareDialog, /发送日期/);
   assert.match(scheduleShareDialog, /选择发送排班日期/);
   assert.match(scheduleShareDialog, /飞书群/);
-  assert.match(scheduleLarkSettingsDialog, /当前直播间.*飞书群/);
+  assert.match(scheduleLarkSettingsDialog, /直播间设置/);
+  assert.match(scheduleLarkSettingsDialog, /直播账号/);
+  assert.match(scheduleLarkSettingsDialog, /移除只影响后续排班/);
   assert.match(scheduleLarkSettingsDialog, /群 chat_id/);
   assert.match(scheduleLarkSettingsDialog, /保存设置/);
+  assert.match(scheduleToolbar, /直播间设置/);
+  assert.match(scheduleRoomSettingsHook, /accountNames/);
+  assert.match(scheduleRoomSettingsHook, /api.*schedules.*rooms/);
   assert.match(view, /larkChatId/);
   assert.match(view, /handleShareDaySchedule/);
   assert.match(view, /sharingSchedule/);
@@ -469,7 +488,7 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(scheduleShareHook, /date: shareDate/);
   assert.match(scheduleShareHook, /target: \{ chatId \}/);
   assert.match(scheduleShareHook, /\/api\/schedules\/share-day/);
-  assert.match(scheduleShareHook, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
+  assert.match(scheduleRoomSettingsHook, /activeRoomRecord\.slotIndex/);
   assert.match(scheduleShareDialog, /发送中…/);
   assert.match(scheduleShareHook, /已发送/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
@@ -602,7 +621,10 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
   assert.match(shiftEditor, /handleRoomChange/);
   assert.doesNotMatch(shiftEditorSections, /isStreamerInRoom/);
   assert.doesNotMatch(shiftEditorSections, /streamer\.isActive\s*&&/);
-  assert.match(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
+  assert.doesNotMatch(shiftEditor, /DEFAULT_ACCOUNT_OPTIONS/);
+  assert.match(shiftEditor, /activeRoomAccountOptions/);
+  assert.match(shiftEditorSections, /accountOptions\.map/);
+  assert.doesNotMatch(shiftEditorSections, /自定义/);
   assert.match(shiftEditorSections, /结束归属/);
   assert.match(shiftEditorSections, /跨日班次/);
   assert.match(scheduleActionsHook, /setEditingShift\(original\)/);

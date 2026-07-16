@@ -6,21 +6,12 @@ export function useScheduleShare({
   activeRoom,
   activeRoomRecord,
   activeRoomChatId,
-  refreshDictionaries,
 }) {
   const [shareDate, setShareDate] = useState(tomorrowShanghaiDate);
   const [shareDateTouched, setShareDateTouched] = useState(false);
   const [sharingSchedule, setSharingSchedule] = useState(false);
   const [shareConfirmOpen, setShareConfirmOpen] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(null);
-  const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
-  const [savingLarkSettings, setSavingLarkSettings] = useState(false);
-  const [larkScheduleChatIdDraft, setLarkScheduleChatIdDraft] = useState("");
-
-  const openLarkSettings = () => {
-    setLarkScheduleChatIdDraft(activeRoomChatId);
-    setLarkSettingsOpen(true);
-  };
 
   const resetShareDate = () => {
     setShareDate(tomorrowShanghaiDate());
@@ -55,8 +46,6 @@ export function useScheduleShare({
         mode: "error",
         message: `请先配置 ${activeRoom} 的飞书群 chat_id。`,
       });
-      setLarkScheduleChatIdDraft("");
-      setLarkSettingsOpen(true);
       return;
     }
     resetShareDate();
@@ -82,8 +71,6 @@ export function useScheduleShare({
         message: `请先配置 ${activeRoom} 的飞书群 chat_id。`,
       });
       setShareConfirmOpen(false);
-      setLarkScheduleChatIdDraft("");
-      setLarkSettingsOpen(true);
       return;
     }
     setSharingSchedule(true);
@@ -112,48 +99,14 @@ export function useScheduleShare({
     }
   };
 
-  const handleSaveLarkSettings = async (event) => {
-    event.preventDefault();
-    if (!activeRoomRecord || savingLarkSettings) return;
-    const nextChatId = larkScheduleChatIdDraft.trim();
-    setSavingLarkSettings(true);
-    try {
-      await api.put(`/api/schedules/rooms/${activeRoomRecord.slotIndex}`, {
-        larkChatId: nextChatId,
-      });
-      await refreshDictionaries();
-      setLarkSettingsOpen(false);
-      setShareFeedback({
-        mode: "success",
-        message: nextChatId
-          ? `${activeRoom} 的飞书群 chat_id 已保存。`
-          : `${activeRoom} 的飞书群 chat_id 已清空。`,
-      });
-    } catch (err) {
-      setShareFeedback({
-        mode: "error",
-        message: err.message || "保存飞书群 chat_id 失败。",
-      });
-    } finally {
-      setSavingLarkSettings(false);
-    }
-  };
-
   return {
     shareDate,
     sharingSchedule,
     shareConfirmOpen,
     setShareConfirmOpen,
     shareFeedback,
-    larkSettingsOpen,
-    setLarkSettingsOpen,
-    savingLarkSettings,
-    larkScheduleChatIdDraft,
-    setLarkScheduleChatIdDraft,
     setShareDate: handleShareDateChange,
     openShareConfirm,
     handleShareDaySchedule,
-    openLarkSettings,
-    handleSaveLarkSettings,
   };
 }

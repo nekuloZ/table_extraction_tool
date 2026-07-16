@@ -185,7 +185,24 @@ function serializeRoom(row) {
 
     name: String(row.name || ""),
     larkChatId: String(row.lark_chat_id || row.larkChatId || ""),
+    accountNames: normalizeAccountNames(row.account_names ?? row.accountNames),
   };
+}
+
+function normalizeAccountNames(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  return value.reduce((names, item) => {
+    const name = String(item || "").trim();
+    const key = name.toLocaleLowerCase("zh-CN");
+    if (!name || seen.has(key)) return names;
+    if (name.length > 30) {
+      throw scheduleError("账号名称不能超过 30 个字符");
+    }
+    seen.add(key);
+    names.push(name);
+    return names;
+  }, []);
 }
 
 function normalizeLarkChatId(value) {
@@ -203,9 +220,12 @@ function normalizeRoomPatch(input) {
       : { name: input };
   const hasName = hasOwn(patch, "name");
   const hasLarkChatId = hasOwn(patch, "larkChatId") || hasOwn(patch, "lark_chat_id");
+  const hasAccountNames =
+    hasOwn(patch, "accountNames") || hasOwn(patch, "account_names");
   const next = {
     hasName,
     hasLarkChatId,
+    hasAccountNames,
   };
   if (hasName) {
     next.name = String(patch.name || "").trim();
@@ -219,8 +239,17 @@ function normalizeRoomPatch(input) {
       hasOwn(patch, "larkChatId") ? patch.larkChatId : patch.lark_chat_id
     );
   }
-  if (!hasName && !hasLarkChatId) {
-    throw scheduleError("请填写直播间名称或飞书群 chat_id");
+  if (hasAccountNames) {
+    const accountNames = hasOwn(patch, "accountNames")
+      ? patch.accountNames
+      : patch.account_names;
+    if (!Array.isArray(accountNames)) {
+      throw scheduleError("直播间账号必须是数组");
+    }
+    next.accountNames = normalizeAccountNames(accountNames);
+  }
+  if (!hasName && !hasLarkChatId && !hasAccountNames) {
+    throw scheduleError("请填写直播间名称、账号或飞书群 chat_id");
   }
   return next;
 }
@@ -453,6 +482,7 @@ function createScheduleService({
       const update = {};
       if (patch.hasName) update.name = patch.name;
       if (patch.hasLarkChatId) update.larkChatId = patch.larkChatId;
+      if (patch.hasAccountNames) update.accountNames = patch.accountNames;
       const room = repository.updateRoom
         ? await repository.updateRoom(slotIndex, update)
         : await repository.renameRoom(slotIndex, patch.name);

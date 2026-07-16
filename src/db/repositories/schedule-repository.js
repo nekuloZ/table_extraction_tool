@@ -51,7 +51,7 @@ function createScheduleRepository(pool) {
     async listRooms() {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id
+          SELECT slot_index, name, lark_chat_id, account_names
           FROM schedule_rooms
           ORDER BY slot_index
         `
@@ -62,7 +62,7 @@ function createScheduleRepository(pool) {
     async findRoomByName(name) {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id
+          SELECT slot_index, name, lark_chat_id, account_names
           FROM schedule_rooms
           WHERE LOWER(name) = LOWER($1)
           LIMIT 1
@@ -76,7 +76,7 @@ function createScheduleRepository(pool) {
       return withTransaction(pool, async (client) => {
         const current = await client.query(
           `
-            SELECT slot_index, name, lark_chat_id
+            SELECT slot_index, name, lark_chat_id, account_names
             FROM schedule_rooms
             WHERE slot_index = $1
             FOR UPDATE
@@ -93,6 +93,10 @@ function createScheduleRepository(pool) {
           patch.larkChatId === undefined
             ? currentRoom.lark_chat_id || ""
             : patch.larkChatId;
+        const nextAccountNames =
+          patch.accountNames === undefined
+            ? currentRoom.account_names || []
+            : patch.accountNames;
         if (nextName !== currentRoom.name) {
           await client.query(
             `
@@ -138,11 +142,12 @@ function createScheduleRepository(pool) {
             SET
               name = $1,
               lark_chat_id = $2,
+              account_names = $3,
               updated_at = NOW(), revision = revision + 1
-            WHERE slot_index = $3
-            RETURNING slot_index, name, lark_chat_id
+            WHERE slot_index = $4
+            RETURNING slot_index, name, lark_chat_id, account_names
           `,
-          [nextName, nextLarkChatId, slotIndex]
+          [nextName, nextLarkChatId, JSON.stringify(nextAccountNames), slotIndex]
         );
         return updated.rows[0];
       });

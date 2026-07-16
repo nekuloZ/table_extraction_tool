@@ -46,13 +46,19 @@ test("排班 API 支持粘贴预览和手工新增", async () => {
 test("排班 API 支持读取五个直播间和行内改名", async () => {
   const service = {
     async listRooms() {
-      return [{ slotIndex: 1, name: "直播间 1", larkChatId: "" }];
+      return [{
+        slotIndex: 1,
+        name: "直播间 1",
+        larkChatId: "",
+        accountNames: ["大号", "小号", "小小号"],
+      }];
     },
     async renameRoom(slot, patch) {
       return {
         slotIndex: Number(slot),
         name: patch.name || "直播间 2",
         larkChatId: patch.larkChatId || "",
+        accountNames: patch.accountNames || [],
       };
     },
   };
@@ -66,6 +72,7 @@ test("排班 API 支持读取五个直播间和行内改名", async () => {
     .expect(200)
     .expect(({ body }) => {
       assert.equal(body.data[0].name, "直播间 1");
+      assert.deepEqual(body.data[0].accountNames, ["大号", "小号", "小小号"]);
     });
   await request(app)
     .put("/api/schedules/rooms/2")
@@ -82,6 +89,13 @@ test("排班 API 支持读取五个直播间和行内改名", async () => {
     .expect(({ body }) => {
       assert.equal(body.data.slotIndex, 2);
       assert.equal(body.data.larkChatId, "oc_room_2");
+    });
+  await request(app)
+    .put("/api/schedules/rooms/2")
+    .send({ accountNames: ["大号", "小号", "小小号"] })
+    .expect(200)
+    .expect(({ body }) => {
+      assert.deepEqual(body.data.accountNames, ["大号", "小号", "小小号"]);
     });
 });
 

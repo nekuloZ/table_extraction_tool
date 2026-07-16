@@ -649,6 +649,7 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /captureLabExecutors/);
   assert.match(background, /scheduleRooms/);
   assert.match(background, /\/api\/schedules\/rooms/);
+  assert.match(background, /accountNames/);
   assert.match(background, /executorInstanceId/);
   assert.match(background, /PAGE_STATE_TIMEOUT_MS/);
   assert.match(background, /页面脚本状态检测超时/);
@@ -684,6 +685,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.doesNotMatch(popup, /<datalist id="labRoomOptions">/);
   assert.match(popup, /id="labAccountName"/);
   assert.match(popup, /<select id="labAccountName">/);
+  assert.doesNotMatch(popup, /<option value="大号">/);
+  assert.doesNotMatch(popup, /<option value="小号">/);
   assert.match(popup, /id="labIncludeAigc"/);
   assert.match(popup, /采集直播间画面、视频素材和 AIGC/);
   assert.match(popup, /id="labScheduleMode"/);
@@ -699,10 +702,15 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /requireScopeInput/);
   assert.match(popupScript, /requireExecutorScope/);
   assert.match(popupScript, /scheduleRooms/);
+  assert.match(popupScript, /function renderScheduleAccountOptions/);
+  assert.match(popupScript, /accountNames/);
   assert.match(popupScript, /function autoExecutorName/);
   assert.match(popupScript, /updateExecutorNamePreview/);
   assert.match(popupScript, /直播间不在系统排班直播间中/);
   assert.match(popupScript, /currentCaptureLabExecutors/);
+  assert.match(contentScript, /function liveDashboardAccountOptionsForRoom/);
+  assert.match(contentScript, /accountNames/);
+  assert.doesNotMatch(contentScript, /liveDashboardSourceDraft\.accountName \|\| "大号"/);
   assert.match(popupScript, /data-remove-instance/);
   assert.match(popupScript, /detectProfileIdForUrl/);
   assert.match(popupScript, /syncProfileFromCurrentTab/);

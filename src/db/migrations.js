@@ -101,6 +101,7 @@ const SCHEDULE_MIGRATIONS = [
         CHECK (slot_index >= 1 AND slot_index <= 5),
       name TEXT NOT NULL,
       lark_chat_id TEXT NOT NULL DEFAULT '',
+      account_names JSONB NOT NULL DEFAULT '[]'::jsonb,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `,
@@ -108,6 +109,11 @@ const SCHEDULE_MIGRATIONS = [
     ALTER TABLE schedule_rooms
       ADD COLUMN IF NOT EXISTS lark_chat_id TEXT
       NOT NULL DEFAULT ''
+  `,
+  `
+    ALTER TABLE schedule_rooms
+      ADD COLUMN IF NOT EXISTS account_names JSONB
+      NOT NULL DEFAULT '[]'::jsonb
   `,
   `
     WITH existing_rooms AS (
@@ -133,6 +139,30 @@ const SCHEDULE_MIGRATIONS = [
       )
     FROM generate_series(1, 5) AS slot
     ON CONFLICT (slot_index) DO NOTHING
+  `,
+  `
+    WITH account_usage AS (
+      SELECT
+        room_name,
+        BTRIM(account_name) AS account_name,
+        MIN(created_at) AS first_seen
+      FROM schedule_entries
+      WHERE BTRIM(COALESCE(account_name, '')) <> ''
+      GROUP BY room_name, BTRIM(account_name)
+    ),
+    room_accounts AS (
+      SELECT
+        room_name,
+        jsonb_agg(account_name ORDER BY first_seen, account_name) AS account_names
+      FROM account_usage
+      GROUP BY room_name
+    )
+    UPDATE schedule_rooms AS room
+    SET account_names = room_accounts.account_names,
+        updated_at = NOW()
+    FROM room_accounts
+    WHERE room.name = room_accounts.room_name
+      AND room.account_names = '[]'::jsonb
   `,
   `
     CREATE TABLE IF NOT EXISTS schedule_streamers (

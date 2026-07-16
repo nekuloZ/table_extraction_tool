@@ -340,6 +340,40 @@ function accountOptions() {
     .filter(Boolean);
 }
 
+function scheduleRoomByName(roomName = labRoomNameInput.value) {
+  const normalizedRoomName = normalizeScopeText(roomName);
+  return scheduleRooms.find((room) => room.name === normalizedRoomName) || null;
+}
+
+function renderScheduleAccountOptions(
+  preferredAccountName = "",
+  { includeHistorical = false } = {}
+) {
+  const room = scheduleRoomByName();
+  const accountNames = Array.isArray(room?.accountNames)
+    ? [...room.accountNames]
+    : [];
+  const preferred = normalizeScopeText(preferredAccountName);
+  if (includeHistorical && preferred && !accountNames.includes(preferred)) {
+    accountNames.push(preferred);
+  }
+  const selectedAccountName = accountNames.includes(preferred)
+    ? preferred
+    : accountNames[0] || "";
+  const placeholder = room
+    ? "该直播间尚未配置账号"
+    : "请先选择直播间";
+  labAccountNameInput.innerHTML = [
+    `<option value="">${escapeHtml(placeholder)}</option>`,
+    ...accountNames.map(
+      (accountName) =>
+        `<option value="${escapeHtml(accountName)}">${escapeHtml(accountName)}</option>`
+    ),
+  ].join("");
+  labAccountNameInput.value = selectedAccountName;
+  labAccountNameInput.disabled = !accountNames.length;
+}
+
 function readScopeInput(fallback = {}) {
   return {
     roomName:
@@ -363,7 +397,7 @@ function requireScopeInput(fallback = {}) {
     throw new Error(`直播间不在系统排班直播间中：${scope.roomName}`);
   }
   if (!scope.accountName) {
-    throw new Error("请先选择账号（大号/小号）。执行器需要用账号匹配对应排班数据单。");
+    throw new Error("请先选择该直播间配置的账号。执行器需要用账号匹配对应排班数据单。");
   }
   if (!accountOptions().includes(scope.accountName)) {
     throw new Error(`账号不在可选项中：${scope.accountName}`);
@@ -385,14 +419,11 @@ function requireExecutorScope(executor = {}) {
 function syncScopeInputs(executor = {}) {
   if (
     executor.roomName &&
-    !labRoomNameInput.value.trim() &&
     (!scheduleRooms.length || selectedRoomIsKnown(executor.roomName))
   ) {
     labRoomNameInput.value = executor.roomName;
   }
-  if (executor.accountName && !labAccountNameInput.value.trim()) {
-    labAccountNameInput.value = executor.accountName;
-  }
+  renderScheduleAccountOptions(executor.accountName, { includeHistorical: true });
   updateExecutorNamePreview(executor);
 }
 
@@ -756,6 +787,17 @@ function renderScheduleRoomOptions(rooms = []) {
     .map((room) => ({
       slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
       name: normalizeScopeText(room?.name || room),
+      accountNames: [
+        ...new Set(
+          (Array.isArray(room?.accountNames)
+            ? room.accountNames
+            : Array.isArray(room?.account_names)
+              ? room.account_names
+              : [])
+            .map(normalizeScopeText)
+            .filter(Boolean)
+        ),
+      ],
     }))
     .filter((room) => {
       if (!room.name || seen.has(room.name)) return false;
@@ -772,6 +814,7 @@ function renderScheduleRoomOptions(rooms = []) {
   if (!scheduleRooms.length) {
     labRoomNameInput.innerHTML = '<option value="">未读取到系统直播间</option>';
     labRoomNameInput.value = "";
+    renderScheduleAccountOptions();
     updateExecutorNamePreview();
     return;
   }
@@ -785,6 +828,7 @@ function renderScheduleRoomOptions(rooms = []) {
   ].join("");
 
   labRoomNameInput.value = selectedRoomIsKnown(previousValue) ? previousValue : "";
+  renderScheduleAccountOptions();
   updateExecutorNamePreview();
 }
 
@@ -836,7 +880,7 @@ async function loadStatus() {
   if (matching?.profileId) {
     labProfileSelect.value = matching.profileId;
     labRoomNameInput.value = matching.roomName || "";
-    labAccountNameInput.value = matching.accountName || "";
+    renderScheduleAccountOptions(matching.accountName, { includeHistorical: true });
     labScheduleModeSelect.value =
       matching.scheduleMode === "half_hourly" || Number(matching.scheduleMinute) === 30
         ? "half_hourly"
@@ -1044,6 +1088,7 @@ labProfileSelect.addEventListener("change", () => {
 });
 
 labRoomNameInput.addEventListener("change", () => {
+  renderScheduleAccountOptions();
   updateExecutorNamePreview();
 });
 
