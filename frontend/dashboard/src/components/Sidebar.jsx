@@ -107,17 +107,7 @@ const navSections = [
   },
 ];
 
-const isDemo = import.meta.env.VITE_DEMO_MODE === "true";
-const visibleNavSections = isDemo
-  ? navSections
-      .map((section) => ({
-        ...section,
-        items: section.items.filter(
-          (item) => item.to !== "/competitors" && item.to !== "/browser-sessions"
-        ),
-      }))
-      .filter((section) => section.items.length > 0)
-  : navSections;
+const visibleNavSections = navSections;
 
 export function Sidebar({
   open,
