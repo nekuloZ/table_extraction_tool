@@ -273,3 +273,46 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
   assert.equal(migrated.container_id, "container-small");
   assert.equal(fake.released, true);
 });
+
+test("删除数据连接时按业务主键释放连接并依赖外键清理租约", async () => {
+  const pool = {
+    async query(sql, params = []) {
+      const statement = String(sql).replace(/\s+/g, " ").trim();
+      assert.match(statement, /^DELETE FROM browser_session_connections/);
+      assert.deepEqual(params, ["qianchuan", "水泵直播间", "小号"]);
+      return {
+        rows: [{
+          source_type: "qianchuan",
+          room_name: "水泵直播间",
+          account_name: "小号",
+          container_id: "default-browser",
+        }],
+      };
+    },
+  };
+  const repository = createBrowserSessionContainerRepository(pool);
+
+  const deleted = await repository.deleteConnection({
+    sourceType: "qianchuan",
+    roomName: "水泵直播间",
+    accountName: "小号",
+  });
+
+  assert.equal(deleted.account_name, "小号");
+});
+
+test("删除设备登记时保留由外键负责的安装与连接解绑语义", async () => {
+  const pool = {
+    async query(sql, params = []) {
+      const statement = String(sql).replace(/\s+/g, " ").trim();
+      assert.match(statement, /^DELETE FROM browser_session_devices/);
+      assert.deepEqual(params, ["device-stale"]);
+      return { rows: [{ id: "device-stale", label: "默认浏览器" }] };
+    },
+  };
+  const repository = createBrowserSessionContainerRepository(pool);
+
+  const deleted = await repository.deleteDevice("device-stale");
+
+  assert.equal(deleted.id, "device-stale");
+});

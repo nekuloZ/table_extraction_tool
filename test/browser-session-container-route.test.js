@@ -165,3 +165,44 @@ test("浏览器插件通过设备范围接口读取自己的连接", async () =>
     { installationId: "install-colleague", deviceCredential: "secret-colleague" },
   ]);
 });
+
+test("运营接口支持删除设备登记和数据连接", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({
+      service: {
+        async deleteDevice(input) {
+          calls.push(["device", input]);
+          return { id: input.deviceId };
+        },
+        async deleteConnection(input) {
+          calls.push(["connection", input]);
+          return input;
+        },
+      },
+    }),
+  });
+
+  await request(app)
+    .delete("/api/browser-sessions/devices/device-stale")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.id, "device-stale"));
+  await request(app)
+    .delete("/api/browser-sessions/connections")
+    .query({
+      sourceType: "qianchuan",
+      roomName: "水泵直播间",
+      accountName: "小号",
+    })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.accountName, "小号"));
+
+  assert.deepEqual(calls[0], ["device", { deviceId: "device-stale" }]);
+  assert.equal(calls[1][0], "connection");
+  assert.deepEqual({ ...calls[1][1] }, {
+    sourceType: "qianchuan",
+    roomName: "水泵直播间",
+    accountName: "小号",
+  });
+});

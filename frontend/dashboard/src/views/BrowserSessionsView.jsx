@@ -21,6 +21,7 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
+  Trash2,
   XCircleIcon,
 } from "lucide-react";
 
@@ -147,8 +148,12 @@ export function BrowserSessionsView() {
   const [connectionLoading, setConnectionLoading] = useState(true);
   const loading = deviceLoading || connectionLoading;
   const [actionLoadingIds, setActionLoadingIds] = useState(() => new Set());
+  const [connectionActionLoadingIds, setConnectionActionLoadingIds] = useState(
+    () => new Set()
+  );
   const [authorizeError, setAuthorizeError] = useState("");
   const [revokeError, setRevokeError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [deviceLoadError, setDeviceLoadError] = useState("");
   const [connectionLoadError, setConnectionLoadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -218,6 +223,12 @@ export function BrowserSessionsView() {
     );
   }, []);
 
+  const setConnectionActionLoading = useCallback((connectionKey, isLoading) => {
+    setConnectionActionLoadingIds((current) =>
+      updateBrowserSessionActionIds(current, connectionKey, isLoading)
+    );
+  }, []);
+
   async function handleAuthorize(device) {
     if (actionLoadingIds.has(device.id)) return;
     setDeviceActionLoading(device.id, true);
@@ -273,10 +284,85 @@ export function BrowserSessionsView() {
     }
   }
 
+  async function handleDeleteDevice(device) {
+    if (actionLoadingIds.has(device.id)) return;
+    const deviceName = device.label || device.id;
+    const onlineWarning = device.isOnline
+      ? "该设备当前在线，删除后插件可能重新登记为待授权设备。\n"
+      : "";
+    const confirmed = window.confirm(
+      `确定永久删除设备「${deviceName}」？\n${onlineWarning}删除设备只清除设备登记、凭据和租约，不会删除数据连接。`
+    );
+    if (!confirmed) return;
+
+    setDeviceActionLoading(device.id, true);
+    setNotice("");
+    setDeleteError("");
+    try {
+      await api.delete(
+        `/api/browser-sessions/devices/${encodeURIComponent(device.id)}`
+      );
+      setDevices((current) => current.filter((item) => item.id !== device.id));
+      const result = await load();
+      if (result.superseded) return;
+      setNotice(
+        result.ok
+          ? `设备「${deviceName}」已删除。`
+          : "设备已删除；其他读取失败的数据保持上次值。"
+      );
+    } catch (err) {
+      setDeleteError(`删除设备失败：${err.message || "请稍后重试"}`);
+    } finally {
+      setDeviceActionLoading(device.id, false);
+    }
+  }
+
+  async function handleDeleteConnection(connection) {
+    const connectionKey = browserSessionConnectionKey(connection);
+    if (connectionActionLoadingIds.has(connectionKey)) return;
+    const sourceLabel =
+      ({ compass: "罗盘", qianchuan: "千川", shop: "抖店", buyin: "buyin" }[
+        connection.sourceType
+      ] || connection.sourceType);
+    const confirmed = window.confirm(
+      `确定删除「${sourceLabel} · ${connection.roomName} · ${connection.accountName}」？\n删除后将释放该连接归属和采集租约；在线插件仍可能按当前配置重新建立连接。`
+    );
+    if (!confirmed) return;
+
+    setConnectionActionLoading(connectionKey, true);
+    setNotice("");
+    setDeleteError("");
+    try {
+      const query = new URLSearchParams({
+        sourceType: connection.sourceType,
+        roomName: connection.roomName,
+        accountName: connection.accountName,
+      });
+      await api.delete(`/api/browser-sessions/connections?${query.toString()}`);
+      setConnections((current) =>
+        current.filter(
+          (item) => browserSessionConnectionKey(item) !== connectionKey
+        )
+      );
+      const result = await load();
+      if (result.superseded) return;
+      setNotice(
+        result.ok
+          ? `数据连接「${sourceLabel} · ${connection.roomName} · ${connection.accountName}」已删除。`
+          : "数据连接已删除；其他读取失败的数据保持上次值。"
+      );
+    } catch (err) {
+      setDeleteError(`删除数据连接失败：${err.message || "请稍后重试"}`);
+    } finally {
+      setConnectionActionLoading(connectionKey, false);
+    }
+  }
+
   async function refresh() {
     setNotice("");
     setAuthorizeError("");
     setRevokeError("");
+    setDeleteError("");
     const result = await load();
     if (result.superseded) return;
     if (result.ok) {
@@ -344,13 +430,14 @@ export function BrowserSessionsView() {
       {
         key: "actions",
         label: "操作",
-        width: 140,
+        width: 220,
         sortable: false,
         format: (_value, row) => {
           const isLoading = actionLoadingIds.has(row.id);
           const deviceName = row.label || row.id;
-          if (row.status === "authorized") {
-            return (
+          return (
+            <div className="flex items-center gap-2">
+              {row.status === "authorized" ? (
               <button
                 type="button"
                 disabled={isLoading}
@@ -365,23 +452,33 @@ export function BrowserSessionsView() {
                 )}
                 撤销
               </button>
-            );
-          }
-          return (
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={() => handleAuthorize(row)}
-              aria-label={`授权设备 ${deviceName}`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:opacity-60"
-            >
-              {isLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <CheckCircleIcon className="h-3.5 w-3.5" />
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => handleAuthorize(row)}
+                  aria-label={`授权设备 ${deviceName}`}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:opacity-60"
+                >
+                  {isLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircleIcon className="h-3.5 w-3.5" />
+                  )}
+                  授权
+                </button>
               )}
-              授权
-            </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleDeleteDevice(row)}
+                aria-label={`删除设备 ${deviceName}`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:opacity-60"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                删除
+              </button>
+            </div>
           );
         },
       },
@@ -444,8 +541,34 @@ export function BrowserSessionsView() {
         width: 160,
         format: (_value, row) => leaseBadge(row, clockNow),
       },
+      {
+        key: "actions",
+        label: "操作",
+        width: 100,
+        sortable: false,
+        format: (_value, row) => {
+          const connectionKey = browserSessionConnectionKey(row);
+          const isLoading = connectionActionLoadingIds.has(connectionKey);
+          return (
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => handleDeleteConnection(row)}
+              aria-label={`删除数据连接 ${row.roomName} ${row.accountName}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:opacity-60"
+            >
+              {isLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              删除
+            </button>
+          );
+        },
+      },
     ],
-    [clockNow]
+    [clockNow, connectionActionLoadingIds]
   );
 
   const lastSuccessfulAt =
@@ -508,6 +631,11 @@ export function BrowserSessionsView() {
         {revokeError ? (
           <StatusBanner tone="error" icon={AlertTriangle}>
             {revokeError}
+          </StatusBanner>
+        ) : null}
+        {deleteError ? (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            {deleteError}
           </StatusBanner>
         ) : null}
         {deviceLoadError ? (
@@ -615,7 +743,7 @@ export function BrowserSessionsView() {
                 设备列表
               </Title>
               <Text className="mt-0.5 text-xs text-ed-muted">
-                插件安装后自动登记，运营授权后设备才能提交数据。
+                插件安装后自动登记；撤销只停用，删除会清除旧设备凭据。
               </Text>
             </div>
             {deviceLoading ? (
@@ -658,7 +786,7 @@ export function BrowserSessionsView() {
                 数据连接
               </Title>
               <Text className="mt-0.5 text-xs text-ed-muted">
-                每个数据来源 + 直播间 + 账号的组合只能归属一个浏览器容器。
+                每个数据来源 + 直播间 + 账号只能归属一个容器；删除可释放冲突占用。
               </Text>
             </div>
             {connectionLoading ? (

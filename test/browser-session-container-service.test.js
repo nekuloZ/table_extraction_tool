@@ -291,6 +291,79 @@ test("自动结构化上传必须具备设备凭据、对应来源和有效租�
   );
 });
 
+test("运营可以删除设备登记，但不会由服务层级联删除业务连接", async () => {
+  const calls = [];
+  const service = createBrowserSessionContainerService({
+    repository: {
+      async deleteDevice(deviceId) {
+        calls.push(["device", deviceId]);
+        return { id: deviceId, label: "旧浏览器", status: "revoked" };
+      },
+    },
+  });
+
+  const deleted = await service.deleteDevice({ deviceId: "device-stale" });
+
+  assert.equal(deleted.id, "device-stale");
+  assert.deepEqual(calls, [["device", "device-stale"]]);
+});
+
+test("运营删除数据连接时规范化复合主键并返回被删除范围", async () => {
+  const calls = [];
+  const service = createBrowserSessionContainerService({
+    repository: {
+      async deleteConnection(scope) {
+        calls.push(scope);
+        return {
+          source_type: scope.sourceType,
+          room_name: scope.roomName,
+          account_name: scope.accountName,
+          container_id: "default-browser",
+        };
+      },
+    },
+  });
+
+  const deleted = await service.deleteConnection({
+    sourceType: " qianchuan ",
+    roomName: " 水泵直播间 ",
+    accountName: " 小号 ",
+  });
+
+  assert.deepEqual(calls, [{
+    sourceType: "qianchuan",
+    roomName: "水泵直播间",
+    accountName: "小号",
+  }]);
+  assert.equal(deleted.bindingStatus, "bound");
+});
+
+test("删除不存在的设备或连接返回 404", async () => {
+  const service = createBrowserSessionContainerService({
+    repository: {
+      async deleteDevice() {
+        return null;
+      },
+      async deleteConnection() {
+        return null;
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => service.deleteDevice({ deviceId: "missing" }),
+    (error) => error.status === 404 && /设备不存在/.test(error.message)
+  );
+  await assert.rejects(
+    () => service.deleteConnection({
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+    }),
+    (error) => error.status === 404 && /数据连接不存在/.test(error.message)
+  );
+});
+
 function createP2MemoryRepository() {
   const containers = new Map();
   const installations = new Map();

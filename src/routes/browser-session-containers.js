@@ -48,9 +48,27 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.delete("/devices/:deviceId", async (req, res, next) => {
+    try {
+      const data = await service.deleteDevice({ deviceId: req.params.deviceId });
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/connections", async (req, res, next) => {
     try {
       const data = await service.listConnections();
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/connections", async (req, res, next) => {
+    try {
+      const data = await service.deleteConnection(req.query || {});
       res.json({ data });
     } catch (error) {
       next(error);

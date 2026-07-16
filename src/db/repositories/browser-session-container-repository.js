@@ -78,6 +78,18 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async deleteDevice(id) {
+      const result = await pool.query(
+        `
+          DELETE FROM browser_session_devices
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
     async registerInstallation({ container, installation }) {
       const savedContainer = await pool.query(
         `
@@ -228,6 +240,20 @@ function createBrowserSessionContainerRepository(pool) {
         [containerId]
       );
       return result.rows;
+    },
+
+    async deleteConnection({ sourceType, roomName, accountName }) {
+      const result = await pool.query(
+        `
+          DELETE FROM browser_session_connections
+          WHERE source_type = $1
+            AND room_name = $2
+            AND account_name = $3
+          RETURNING *
+        `,
+        [sourceType, roomName, accountName]
+      );
+      return result.rows[0] || null;
     },
 
     async reserveConnection({ sourceType, roomName, accountName }) {

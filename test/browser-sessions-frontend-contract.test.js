@@ -54,6 +54,8 @@ test("浏览器会话授权页面调用后端设备与连接接口", () => {
   assert.match(view, /timedApiGet\s*\(\s*["']\/api\/browser-sessions\/connections["']/);
   assert.match(view, /api\.post\s*\(\s*`\/api\/browser-sessions\/devices\/\$\{[^}]*\}\/authorize`/);
   assert.match(view, /api\.post\s*\(\s*`\/api\/browser-sessions\/devices\/\$\{[^}]*\}\/revoke`/);
+  assert.match(view, /api\.delete\s*\(\s*`\/api\/browser-sessions\/devices\/\$\{/);
+  assert.match(view, /api\.delete\s*\(\s*`\/api\/browser-sessions\/connections\?/);
 });
 
 test("路由配置包含浏览器会话授权页面", () => {
@@ -127,12 +129,16 @@ test("设备状态与危险操作支持 Dark 和可访问反馈", () => {
   assert.match(view, /window\.confirm/);
   assert.match(view, /aria-label=\{`撤销设备/);
   assert.match(view, /aria-label=\{`授权设备/);
+  assert.match(view, /aria-label=\{`删除设备/);
+  assert.match(view, /aria-label=\{`删除数据连接/);
+  assert.match(view, /删除设备只清除设备登记/);
+  assert.match(view, /删除后将释放该连接归属和采集租约/);
   assert.match(view, /authorizeError/);
   assert.match(view, /revokeError/);
   assert.match(view, /setAuthorizeError\(`授权失败：/);
   assert.match(view, /setRevokeError\(`撤销失败：/);
   assert.match(view, /const updatedDevice = response\.data/);
-  assert.equal((view.match(/setDevices\(\(current\)/g) || []).length, 2);
+  assert.equal((view.match(/setDevices\(\(current\)/g) || []).length, 3);
   assert.match(view, /设备状态已更新/);
   assert.match(view, /bg-ed-success-soft/);
   assert.match(view, /bg-ed-danger-soft/);
@@ -140,7 +146,7 @@ test("设备状态与危险操作支持 Dark 和可访问反馈", () => {
   assert.doesNotMatch(view, /(?:bg|text|border)-(?:green|red|amber|gray|slate|blue)-/);
   assert.equal(
     (view.match(/if \(result\.superseded\) return;/g) || []).length,
-    3
+    5
   );
 });
 

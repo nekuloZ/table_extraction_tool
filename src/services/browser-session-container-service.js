@@ -314,9 +314,22 @@ function createBrowserSessionContainerService({
       return serializeDevice(saved, { now });
     },
 
+    async deleteDevice({ deviceId } = {}) {
+      const deleted = await repository.deleteDevice(normalizeDeviceId(deviceId));
+      if (!deleted) throw browserSessionError("浏览器会话设备不存在", 404);
+      return serializeDevice(deleted, { now });
+    },
+
     async listConnections() {
       const rows = await repository.listConnections();
       return rows.map(serializeConnection);
+    },
+
+    async deleteConnection(input = {}) {
+      const connection = normalizeConnectionScope(input);
+      const deleted = await repository.deleteConnection(connection);
+      if (!deleted) throw browserSessionError("浏览器数据连接不存在", 404);
+      return serializeConnection(deleted);
     },
 
     async listConnectionsForDevice(input = {}) {
