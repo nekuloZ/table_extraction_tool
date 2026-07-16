@@ -874,7 +874,7 @@ test("Workbench shell keeps every module visible in Demo and preserves route ord
 
   assert.doesNotMatch(sidebarSource, /hiddenInDemo|filterNavItem/);
   assert.match(sidebarSource, /to: "\/competitors", label: "同行对比"/);
-  assert.match(sidebarSource, /to: "\/browser-sessions", label: "设备授权"/);
+  assert.match(sidebarSource, /to: "\/browser-sessions", label: "电脑授权"/);
   assert.match(layoutSource, /import\.meta\.env\.VITE_DEMO_MODE/);
 
   const navRoutes = [
