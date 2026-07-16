@@ -273,7 +273,7 @@ test("自动结构化上传必须具备设备凭据、对应来源和有效租�
       captureContext: { ...captureContext, deviceCredential: "" },
       sheet: { room_name: "吹风机直播间", account_name: "小号" },
     }),
-    (error) => error.status === 409 && /缺少设备凭据/.test(error.message)
+    (error) => error.status === 409 && /缺少授权凭据/.test(error.message)
   );
   await assert.rejects(
     () => service.assertQianchuanSubmission({
@@ -352,7 +352,7 @@ test("删除不存在的设备或连接返回 404", async () => {
 
   await assert.rejects(
     () => service.deleteDevice({ deviceId: "missing" }),
-    (error) => error.status === 404 && /设备不存在/.test(error.message)
+    (error) => error.status === 404 && /电脑不存在/.test(error.message)
   );
   await assert.rejects(
     () => service.deleteConnection({
@@ -599,6 +599,16 @@ test("设备序列化包含在线状态", async () => {
             label: "浏览器会话代理",
             status: "authorized",
             last_seen_at: "2026-07-11T11:57:59.000Z",
+            instances: [
+              {
+                id: "installation-browser-a",
+                container_id: "container-browser-a",
+                container_label: "默认浏览器",
+                container_mode: "shared",
+                extension_version: "0.1.26",
+                last_seen_at: "2026-07-11T11:59:30.000Z",
+              },
+            ],
           },
         ];
       },
@@ -607,6 +617,11 @@ test("设备序列化包含在线状态", async () => {
   });
   const devices = await staleService.listDevices();
   assert.equal(devices[0].isOnline, false);
+  assert.equal(devices[0].instanceCount, 1);
+  assert.equal(devices[0].instances[0].id, "installation-browser-a");
+  assert.equal(devices[0].instances[0].containerLabel, "默认浏览器");
+  assert.equal(devices[0].instances[0].extensionVersion, "0.1.26");
+  assert.equal(devices[0].instances[0].isOnline, true);
 });
 
 test("连接迁移必须由原归属容器显式发起，不能自动改写", async () => {

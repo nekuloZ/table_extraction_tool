@@ -46,14 +46,14 @@ const devices = [
 ];
 
 const connectionScopes = [
-  ["compass", "吹风机直播间", "大号", "罗盘大号", "isolated", 95_000],
-  ["qianchuan", "吹风机直播间", "小号", "千川小号", "isolated", 88_000],
-  ["compass", "护肤直播间", "大号", "护肤主机", "shared", 76_000],
-  ["qianchuan", "护肤直播间", "大号", "护肤主机", "shared", 64_000],
-  ["buyin", "家居直播间", "小号", "家居采集", "isolated", 52_000],
-  ["compass", "食品直播间", "大号", "食品采集", "isolated", 41_000],
-  ["qianchuan", "食品直播间", "大号", "食品采集", "isolated", -32_000],
-  ["compass", "家居直播间", "小号", "家居采集", "isolated", -18 * 60_000],
+  ["compass", "护肤直播间", "大号", "护肤罗盘大号", "isolated", 95_000],
+  ["qianchuan", "护肤直播间", "小号", "护肤千川小号", "isolated", 88_000],
+  ["compass", "家居直播间", "大号", "家居罗盘大号", "shared", 76_000],
+  ["qianchuan", "家居直播间", "大号", "家居千川大号", "shared", 64_000],
+  ["buyin", "美食直播间", "小号", "美食采集", "isolated", 52_000],
+  ["compass", "美食直播间", "大号", "美食罗盘采集", "isolated", 41_000],
+  ["qianchuan", "美食直播间", "大号", "美食千川采集", "isolated", -32_000],
+  ["compass", "综合直播间", "小号", "综合罗盘小号", "isolated", -18 * 60_000],
 ];
 
 export function getBrowserSessionDevices() {

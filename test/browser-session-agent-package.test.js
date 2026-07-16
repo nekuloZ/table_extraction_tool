@@ -18,6 +18,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
   await fs.writeFile(path.join(sourceRoot, "browser-session-agent.js"), "agent", "utf8");
   await fs.writeFile(path.join(sourceRoot, "browser-session-launcher.js"), "launcher", "utf8");
   await fs.writeFile(path.join(sourceRoot, "browser-session-native-host.js"), "native-host", "utf8");
+  await fs.writeFile(path.join(sourceRoot, "browser-session-workstation.js"), "workstation", "utf8");
   await fs.writeFile(path.join(root, "node.exe"), "runtime", "utf8");
 
   try {
@@ -32,6 +33,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
     assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-agent.js"), "utf8"), "agent");
     assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-launcher.js"), "utf8"), "launcher");
     assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-native-host.js"), "utf8"), "native-host");
+    assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-workstation.js"), "utf8"), "workstation");
     assert.match(await fs.readFile(path.join(outputRoot, "install-browser-session-agent.cmd"), "utf8"), /--install/);
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /NativeMessagingHosts/);
     assert.match(await fs.readFile(path.join(outputRoot, "README.txt"), "utf8"), /账号会话/);

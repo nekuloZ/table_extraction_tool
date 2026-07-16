@@ -22,7 +22,7 @@ test("浏览器会话代理安装计划注册 Chrome Native Host 并保留受控
   assert.equal(BROWSER_SESSION_AGENT_NAME, "浏览器会话代理");
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   assert.equal(plan.agentRoot, "C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent");
-  assert.equal(plan.files.length, 4);
+  assert.equal(plan.files.length, 5);
   assert.equal(
     plan.nativeHost.manifestPath,
     path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "browser-session-native-host.json")
@@ -65,7 +65,7 @@ test("安装浏览器会话代理只写固定文件并注册 Native Host，不�
   assert.equal(result.name, "浏览器会话代理");
   assert.equal(result.hostName, BROWSER_SESSION_NATIVE_HOST_NAME);
   assert.equal(result.extensionId, BROWSER_SESSION_EXTENSION_ID);
-  assert.equal(copied.length, 4);
+  assert.equal(copied.length, 5);
   assert.equal(writes.length, 2);
   assert.match(writes[0].value, /browser-session-native-host\.js/);
   assert.match(writes[1].value, /chrome-extension:\/\/oikdmngndeilgcoajemmdhandikajcoo/);
@@ -105,5 +105,5 @@ test("安装更新遇到被占用的内置 Node 时复用现有运行时", async
   });
 
   assert.equal(result.runtimeReused, true);
-  assert.equal(copied.length, 3);
+  assert.equal(copied.length, 4);
 });

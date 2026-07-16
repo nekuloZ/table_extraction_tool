@@ -150,7 +150,7 @@ test("本机启动器 HTTP 接口不暴露 profile 路径且拒绝未知容器",
     await fs.rm(temporaryRoot, { recursive: true, force: true });
   }
 });
-test("独立容器使用一次性配对页绑定新浏览器插件", async () => {
+test("独立容器直接打开所选平台官网并携带一次性配对参数", async () => {
   const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-pair-"));
   const launches = [];
   const launcher = createBrowserSessionLauncher({
@@ -167,22 +167,27 @@ test("独立容器使用一次性配对页绑定新浏览器插件", async () =>
     await launcher.createContainer({ id: "container-compass-big", label: "罗盘大号" });
     const pairing = await launcher.beginPairing({
       containerId: "container-compass-big",
-      pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+      targetUrl: "https://compass.jinritemai.com/",
+      site: "compass",
     });
     assert.equal(pairing.container.id, "container-compass-big");
-    assert.match(pairing.pairingUrl, /^http:\/\/159\.75\.92\.235:27890\/browser-session-pair\?site=compass&containerId=container-compass-big&code=/);
+    const pairingUrl = new URL(pairing.pairingUrl);
+    assert.equal(pairingUrl.hostname, "compass.jinritemai.com");
+    assert.equal(pairingUrl.pathname, "/");
+    assert.equal(pairingUrl.searchParams.get("__jarvis_container_id"), "container-compass-big");
+    assert.ok(pairingUrl.searchParams.get("__jarvis_pairing_code"));
+    assert.equal(pairingUrl.searchParams.get("__jarvis_platform"), "compass");
     assert.equal(launches.length, 1);
 
-    const pairingUrl = new URL(pairing.pairingUrl);
     const verified = await launcher.verifyPairing({
-      containerId: pairingUrl.searchParams.get("containerId"),
-      code: pairingUrl.searchParams.get("code"),
+      containerId: pairingUrl.searchParams.get("__jarvis_container_id"),
+      code: pairingUrl.searchParams.get("__jarvis_pairing_code"),
     });
     assert.deepEqual(verified, { id: "container-compass-big", label: "罗盘大号", mode: "isolated" });
     await assert.rejects(
       () => launcher.verifyPairing({
         containerId: "container-compass-big",
-        code: pairingUrl.searchParams.get("code"),
+        code: pairingUrl.searchParams.get("__jarvis_pairing_code"),
       }),
       /无效或已过期/
     );

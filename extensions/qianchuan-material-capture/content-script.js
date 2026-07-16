@@ -324,17 +324,30 @@ function isWorkbenchCompetitorPage() {
 }
 
 function browserSessionPairingPayload() {
-  if (
-    !["127.0.0.1", "localhost", "159.75.92.235"].includes(location.hostname) ||
-    location.pathname !== "/browser-session-pair"
-  ) {
-    return null;
-  }
   const url = new URL(location.href);
-  const containerId = String(url.searchParams.get("containerId") || "").trim();
-  const code = String(url.searchParams.get("code") || "").trim();
-  const site = String(url.searchParams.get("site") || "").trim();
+  const legacyPairingPage =
+    ["127.0.0.1", "localhost", "159.75.92.235"].includes(location.hostname) &&
+    location.pathname === "/browser-session-pair";
+  const platformByHost = {
+    "compass.jinritemai.com": "compass",
+    "qianchuan.jinritemai.com": "qianchuan",
+    "fxg.jinritemai.com": "shop",
+  };
+  const platformSite = platformByHost[location.hostname] || "";
+  const platformPairingPage = Boolean(platformSite && url.searchParams.get("__jarvis_pairing_code"));
+  if (!legacyPairingPage && !platformPairingPage) return null;
+
+  const containerId = String(
+    url.searchParams.get(legacyPairingPage ? "containerId" : "__jarvis_container_id") || ""
+  ).trim();
+  const code = String(
+    url.searchParams.get(legacyPairingPage ? "code" : "__jarvis_pairing_code") || ""
+  ).trim();
+  const site = String(
+    url.searchParams.get(legacyPairingPage ? "site" : "__jarvis_platform") || ""
+  ).trim();
   if (!containerId || !code || !["compass", "qianchuan", "shop"].includes(site)) return null;
+  if (platformSite && site !== platformSite) return null;
   return { containerId, code, site };
 }
 
@@ -3901,7 +3914,7 @@ async function createLiveDashboardSourceSession() {
     liveDashboardBindingState.selectedSourceId = source.id;
     await loadLiveDashboardBinding();
     renderLiveDashboardSourceConfig();
-    refs.sourceConfigStatus.textContent = `已预留「${sourceLabel}」，并打开「${sessionLabel}」的配对页。该窗口确认后会打开${platformLabel}，登录正确账号后点击“连接当前页”。`;
+    refs.sourceConfigStatus.textContent = `已预留「${sourceLabel}」，并打开「${sessionLabel}」的${platformLabel}官网。登录正确账号后点击“连接当前页”。`;
   } catch (error) {
     refs.sourceConfigStatus.textContent = error.message || "打开账号会话失败";
   } finally {
@@ -4041,7 +4054,7 @@ function renderLiveDashboardSourceConfig() {
       : "请选择一个兼容的独立会话。";
     policyWarn = !selectedSession;
   } else if (sessionMode === "new") {
-    policyText = "将创建独立 Chrome 会话。会话确认后会打开所选平台，登录正确账号后点击“连接当前页”。";
+    policyText = "将创建独立 Chrome 会话并直接打开所选平台官网。登录正确账号后点击“连接当前页”。";
   } else if (!matchesCurrentPage) {
     policyText = "请先打开“" + platformLabel + "”页面，再用当前浏览器会话连接。";
     policyWarn = true;

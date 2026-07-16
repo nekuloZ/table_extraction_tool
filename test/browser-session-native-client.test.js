@@ -27,6 +27,28 @@ test("插件优先通过 Native Messaging 管理本机账号会话", async () =>
   assert.equal(requests[0].message.action, "health");
 });
 
+test("插件通过 Native Messaging 读取整台电脑的稳定身份", async () => {
+  const requests = [];
+  const workstation = {
+    id: "workstation-office",
+    label: "OPS-PC",
+    credential: "workstation-secret",
+  };
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          requests.push(message);
+          callback({ id: message.id, ok: true, data: workstation });
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(await client.getWorkstationIdentity(), workstation);
+  assert.equal(requests[0].action, "getWorkstationIdentity");
+});
+
 test("Native Host 未安装时插件明确提示安装浏览器会话代理", async () => {
   const chromeApi = {
     runtime: {
@@ -91,7 +113,8 @@ test("插件通过 Native Messaging 发起并确认独立账号会话配对", as
 
   await client.beginPairing({
     containerId: "session-pump-small",
-    pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+    targetUrl: "https://compass.jinritemai.com/",
+    site: "compass",
   });
   assert.deepEqual(await client.verifyPairing({ containerId: "session-pump-small", code: "once-code" }), {
     id: "session-pump-small",
@@ -99,7 +122,8 @@ test("插件通过 Native Messaging 发起并确认独立账号会话配对", as
     mode: "isolated",
   });
   assert.deepEqual(requests.map((item) => item.action), ["beginPairing", "verifyPairing"]);
-  assert.equal(requests[0].payload.pairingBaseUrl.includes("browser-session-pair"), true);
+  assert.equal(requests[0].payload.targetUrl, "https://compass.jinritemai.com/");
+  assert.equal(requests[0].payload.site, "compass");
 });
 test("旧版 Native Host 返回不支持动作时提示升级本机代理", async () => {
   const client = createBrowserSessionAgentClient({

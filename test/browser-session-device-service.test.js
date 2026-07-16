@@ -40,6 +40,26 @@ function createMemoryRepository() {
       devices.set(id, authorized);
       return authorized;
     },
+    async mergeLegacyDeviceIntoWorkstation({ legacyDeviceId, workstationId }) {
+      const legacy = devices.get(legacyDeviceId);
+      const workstation = devices.get(workstationId);
+      if (!legacy || !workstation) return workstation || null;
+      const merged = {
+        ...workstation,
+        status:
+          legacy.status === "authorized" || workstation.status === "authorized"
+            ? "authorized"
+            : workstation.status,
+      };
+      devices.set(workstationId, merged);
+      devices.delete(legacyDeviceId);
+      for (const [id, installation] of installations.entries()) {
+        if (installation.device_id === legacyDeviceId) {
+          installations.set(id, { ...installation, device_id: workstationId });
+        }
+      }
+      return merged;
+    },
     async registerInstallation({ container, installation }) {
       const containerRow = { id: container.id, label: container.label, mode: container.mode };
       const installationRow = {
@@ -107,6 +127,22 @@ async function register(service, suffix = "a") {
   });
 }
 
+async function registerOnWorkstation(service, suffix, workstationId = "workstation-office") {
+  return service.registerInstallation({
+    container: { id: `container-${suffix}`, label: `浏览器${suffix}`, mode: "isolated" },
+    installation: {
+      id: `installation-${suffix}`,
+      containerId: `container-${suffix}`,
+      extensionVersion: "0.1.25",
+    },
+    device: {
+      id: workstationId,
+      label: "运营电脑",
+      credential: "workstation-secret",
+    },
+  });
+}
+
 function captureContext(suffix = "a") {
   return {
     installationId: `installation-${suffix}`,
@@ -138,6 +174,34 @@ test("待授权设备不能认领连接，授权后才能申请租约", async ()
   assert.equal(lease.expiresAt, "2026-07-11T03:02:00.000Z");
 });
 
+test("同一电脑上的多个插件实例继承一次授权", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+
+  const first = await registerOnWorkstation(service, "a");
+  assert.equal(first.device.id, "workstation-office");
+  assert.equal(first.device.status, "pending");
+
+  await service.authorizeDevice({ deviceId: "workstation-office" });
+  const second = await registerOnWorkstation(service, "b");
+
+  assert.equal(second.installation.deviceId, "workstation-office");
+  assert.equal(second.device.status, "authorized");
+});
+
+test("旧版浏览器实例授权在升级后自动并入电脑授权", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+
+  await register(service, "a");
+  await service.authorizeDevice({ deviceId: "installation-a" });
+  const upgraded = await registerOnWorkstation(service, "a");
+
+  assert.equal(upgraded.installation.deviceId, "workstation-office");
+  assert.equal(upgraded.device.status, "authorized");
+  assert.equal(await repository.getDevice("installation-a"), null);
+});
+
 test("结构化提交缺少设备凭据时拒绝上传", async () => {
   const service = createBrowserSessionContainerService({
     repository: createMemoryRepository(),
@@ -151,7 +215,7 @@ test("结构化提交缺少设备凭据时拒绝上传", async () => {
       captureContext: context,
       sheet: { room_name: "水泵直播间", account_name: "大号" },
     }),
-    (error) => error.status === 409 && /缺少设备凭据/.test(error.message)
+    (error) => error.status === 409 && /缺少授权凭据/.test(error.message)
   );
 });
 
@@ -182,7 +246,7 @@ test("有效租约阻止另一台已授权设备提交同一连接", async () =>
   };
   await assert.rejects(
     () => service.acquireConnectionLease(secondDevice),
-    (error) => error.status === 409 && /另一台已授权设备/.test(error.message)
+    (error) => error.status === 409 && /另一台已授权电脑/.test(error.message)
   );
   await assert.rejects(
     () => service.assertCompassSubmission({

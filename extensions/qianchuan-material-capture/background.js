@@ -289,8 +289,47 @@ async function getBrowserSessionContext() {
   return context;
 }
 
+function legacyBrowserSessionWorkstation(context) {
+  return {
+    id: context.installationId,
+    label: `${context.label} · ${context.installationId.slice(-6).toUpperCase()}`,
+    credential: context.deviceCredential,
+  };
+}
+
+function normalizeBrowserSessionWorkstation(input = {}) {
+  const workstation = {
+    id: String(input.id || "").trim(),
+    label: String(input.label || "").trim(),
+    credential: String(input.credential || "").trim(),
+  };
+  if (!workstation.id || !workstation.label || !workstation.credential) {
+    throw new Error("浏览器会话代理返回的电脑身份无效，请重新安装");
+  }
+  return workstation;
+}
+
+async function resolveBrowserSessionWorkstation(context) {
+  try {
+    const client = getBrowserSessionLauncherClient();
+    if (typeof client.getWorkstationIdentity !== "function") {
+      return legacyBrowserSessionWorkstation(context);
+    }
+    return normalizeBrowserSessionWorkstation(await client.getWorkstationIdentity());
+  } catch (error) {
+    const legacyFallbackCodes = [
+      "browser_session_agent_not_installed",
+      "browser_session_agent_outdated",
+      "browser_session_agent_unavailable",
+    ];
+    if (!legacyFallbackCodes.includes(String(error?.code || ""))) throw error;
+    return legacyBrowserSessionWorkstation(context);
+  }
+}
+
 async function registerBrowserSessionInstallation() {
   const context = await getBrowserSessionContext();
+  const workstation = await resolveBrowserSessionWorkstation(context);
   const result = await requestBrowserSessionJson("/api/browser-sessions/register", {
     method: "POST",
     body: {
@@ -305,9 +344,9 @@ async function registerBrowserSessionInstallation() {
         extensionVersion: browserExtensionVersion(),
       },
       device: {
-        id: context.installationId,
-        label: `${context.label} · ${context.installationId.slice(-6).toUpperCase()}`,
-        credential: context.deviceCredential,
+        id: workstation.id,
+        label: workstation.label,
+        credential: workstation.credential,
       },
     },
   });
@@ -318,7 +357,11 @@ async function registerBrowserSessionInstallation() {
     updatedAt: new Date().toISOString(),
   });
   await ensureBrowserSessionHeartbeatAlarm();
-  return context;
+  return {
+    ...context,
+    workstationId: workstation.id,
+    deviceCredential: workstation.credential,
+  };
 }
 
 async function sendBrowserSessionHeartbeat() {
@@ -486,6 +529,8 @@ async function beginBrowserSessionContainerPairing(input = {}) {
   return client.beginPairing({
     containerId,
     pairingBaseUrl: pairingUrl.toString(),
+    targetUrl,
+    site,
   });
 }
 

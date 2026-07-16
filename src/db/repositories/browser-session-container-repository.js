@@ -41,9 +41,30 @@ function createBrowserSessionContainerRepository(pool) {
     async listDevices() {
       const result = await pool.query(
         `
-          SELECT *
-          FROM browser_session_devices
-          ORDER BY status, updated_at DESC, id
+          SELECT
+            device.*,
+            COUNT(installation.id)::int AS instance_count,
+            COALESCE(
+              JSON_AGG(
+                JSON_BUILD_OBJECT(
+                  'id', installation.id,
+                  'container_id', installation.container_id,
+                  'container_label', container.label,
+                  'container_mode', container.mode,
+                  'extension_version', installation.extension_version,
+                  'last_seen_at', installation.last_seen_at
+                )
+                ORDER BY installation.last_seen_at DESC
+              ) FILTER (WHERE installation.id IS NOT NULL),
+              '[]'::json
+            ) AS instances
+          FROM browser_session_devices device
+          LEFT JOIN browser_plugin_installations installation
+            ON installation.device_id = device.id
+          LEFT JOIN browser_session_containers container
+            ON container.id = installation.container_id
+          GROUP BY device.id
+          ORDER BY device.status, device.updated_at DESC, device.id
         `
       );
       return result.rows;
@@ -88,6 +109,71 @@ function createBrowserSessionContainerRepository(pool) {
         [id]
       );
       return result.rows[0] || null;
+    },
+
+    async mergeLegacyDeviceIntoWorkstation({ legacyDeviceId, workstationId }) {
+      if (legacyDeviceId === workstationId) {
+        const current = await pool.query(
+          "SELECT * FROM browser_session_devices WHERE id = $1 LIMIT 1",
+          [workstationId]
+        );
+        return current.rows[0] || null;
+      }
+      return withTransaction(pool, async (client) => {
+        const legacyResult = await client.query(
+          `
+            SELECT *
+            FROM browser_session_devices
+            WHERE id = $1
+            FOR UPDATE
+          `,
+          [legacyDeviceId]
+        );
+        const legacy = legacyResult.rows[0];
+        if (!legacy) {
+          const current = await client.query(
+            "SELECT * FROM browser_session_devices WHERE id = $1 LIMIT 1",
+            [workstationId]
+          );
+          return current.rows[0] || null;
+        }
+
+        const workstationResult = await client.query(
+          `
+            UPDATE browser_session_devices
+            SET status = CASE
+                  WHEN status = 'authorized' OR $2 = 'authorized' THEN 'authorized'
+                  ELSE status
+                END,
+                authorized_at = CASE
+                  WHEN status = 'authorized' OR $2 = 'authorized'
+                    THEN COALESCE(authorized_at, $3::timestamptz, NOW())
+                  ELSE authorized_at
+                END,
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING *
+          `,
+          [workstationId, legacy.status, legacy.authorized_at || null]
+        );
+        await client.query(
+          "UPDATE browser_session_connections SET owner_device_id = $2 WHERE owner_device_id = $1",
+          [legacyDeviceId, workstationId]
+        );
+        await client.query(
+          "UPDATE browser_session_connection_leases SET device_id = $2 WHERE device_id = $1",
+          [legacyDeviceId, workstationId]
+        );
+        await client.query(
+          "UPDATE browser_plugin_installations SET device_id = $2 WHERE device_id = $1",
+          [legacyDeviceId, workstationId]
+        );
+        await client.query(
+          "DELETE FROM browser_session_devices WHERE id = $1",
+          [legacyDeviceId]
+        );
+        return workstationResult.rows[0] || null;
+      });
     },
 
     async registerInstallation({ container, installation }) {

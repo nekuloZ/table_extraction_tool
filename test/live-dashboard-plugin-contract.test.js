@@ -118,6 +118,7 @@ test("独立账号会话通过 Native Messaging 接入新 Chrome Profile", () =>
   const background = read("background.js");
   const popupHtml = read("popup.html");
   const popup = read("popup.js");
+  const contentScript = read("content-script.js");
 
   assert.ok(manifest.permissions.includes("nativeMessaging"));
   assert.equal(manifest.host_permissions.includes("http://127.0.0.1:17891/*"), false);
@@ -135,6 +136,9 @@ test("独立账号会话通过 Native Messaging 接入新 Chrome Profile", () =>
   assert.match(background, /BROWSER_SESSION_CONTAINER_OPEN/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_BEGIN_PAIRING/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_RENAME/);
+  assert.match(background, /targetUrl/);
+  assert.match(contentScript, /__jarvis_pairing_code/);
+  assert.match(contentScript, /直接打开所选平台官网/);
   assert.match(popupHtml, /账号会话/);
   const sessionRenderer = popup.slice(
     popup.indexOf("function renderBrowserSessionStatus"),
@@ -198,6 +202,8 @@ test("P2.2 结构化提交登记设备凭据并申请连接租约", () => {
   assert.match(background, /credentialFactory: BrowserSessionContext\.createBrowserSessionCredential/);
   assert.match(background, /\/api\/browser-sessions\/connections\/lease/);
   assert.match(background, /device:\s*\{/);
+  assert.match(background, /getWorkstationIdentity/);
+  assert.match(background, /workstation\.credential/);
 });
 
 test("P2.3 插件定时向服务端发送设备心跳", () => {

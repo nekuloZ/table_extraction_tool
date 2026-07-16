@@ -123,6 +123,21 @@ function buildChromeLaunchArgs({ mode = "isolated", userDataDir, url } = {}) {
   return ["--new-window", "--user-data-dir=" + profileDir, targetUrl];
 }
 
+function buildPlatformPairingUrl({ targetUrl, containerId, code, site } = {}) {
+  const normalizedSite = requireText(site, "平台类型");
+  if (!["compass", "qianchuan", "shop"].includes(normalizedSite)) {
+    throw launcherError("平台类型不正确");
+  }
+  const url = new URL(requireText(targetUrl, "平台官网地址"));
+  if (!isAllowedBrowserSessionUrl(url.toString())) {
+    throw launcherError("打开地址不在浏览器容器白名单内");
+  }
+  url.searchParams.set("__jarvis_container_id", requireText(containerId, "浏览器容器 ID"));
+  url.searchParams.set("__jarvis_pairing_code", requireText(code, "容器配对码"));
+  url.searchParams.set("__jarvis_platform", normalizedSite);
+  return url.toString();
+}
+
 function serializeContainer(container = {}) {
   return {
     id: String(container.id || ""),
@@ -292,7 +307,7 @@ function createBrowserSessionLauncher({
     return serializeContainer(container);
   }
 
-  async function beginPairing({ containerId, port = 17891, pairingBaseUrl = "" } = {}) {
+  async function beginPairing({ containerId, port = 17891, pairingBaseUrl = "", targetUrl = "", site = "" } = {}) {
     const id = normalizeContainerId(containerId);
     const container = await getStoredContainer(id);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
@@ -304,7 +319,9 @@ function createBrowserSessionLauncher({
     };
     await writeConfig(config);
     const legacyPairingUrl = `http://127.0.0.1:${port}/pair?containerId=${encodeURIComponent(id)}&code=${encodeURIComponent(code)}`;
-    const pairingUrl = normalizeText(pairingBaseUrl)
+    const pairingUrl = normalizeText(targetUrl)
+      ? buildPlatformPairingUrl({ targetUrl, containerId: id, code, site })
+      : normalizeText(pairingBaseUrl)
       ? (() => {
           if (!isAllowedBrowserSessionUrl(pairingBaseUrl)) {
             throw launcherError("浏览器会话配对页面不在白名单内");
@@ -456,6 +473,7 @@ module.exports = {
   DEFAULT_SHARED_CONTAINER_ID,
   DEFAULT_SHARED_CONTAINER_LABEL,
   buildChromeLaunchArgs,
+  buildPlatformPairingUrl,
   createBrowserSessionContainerConfig,
   createBrowserSessionLauncher,
   defaultChromeExecutable,

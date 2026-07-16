@@ -82,24 +82,24 @@
 
 后端会校验插件安装实例、连接归属和目标数据单的直播间/账号范围；不匹配返回 `409`，不会写入数据单。
 
-### 4.2 浏览器会话代理、设备与采集租约
+### 4.2 浏览器会话代理、电脑授权与采集租约
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/browser-sessions/register` | 幂等登记插件安装实例、非敏感容器信息与本机设备凭据哈希 |
-| GET | `/api/browser-sessions/devices` | 运营侧查看设备状态 |
-| POST | `/api/browser-sessions/devices/:deviceId/authorize` | 运营侧授权待处理设备 |
-| POST | `/api/browser-sessions/devices/:deviceId/revoke` | 撤销设备，后续不能续租或提交 |
-| POST | `/api/browser-sessions/connections` | 已授权设备认领 `sourceType + roomName + accountName` 连接；其他容器已认领时返回 `409` |
-| POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权设备拥有的连接 |
-| POST | `/api/browser-sessions/connections/lease` | 已授权设备申请或续租连接，默认两分钟；活跃租约不可被另一设备静默覆盖 |
-| GET | `/api/browser-sessions/connections` | 运营管理端列出全部已登记连接、所属设备/容器和已确认的运行 URL；插件禁止使用此全局接口 |
+| POST | `/api/browser-sessions/register` | 幂等登记浏览器安装实例、非敏感容器信息与电脑凭据哈希；旧实例授权会在此并入电脑 |
+| GET | `/api/browser-sessions/devices` | 运营侧查看电脑状态，并返回该电脑下的浏览器实例诊断信息 |
+| POST | `/api/browser-sessions/devices/:deviceId/authorize` | 运营侧授权待处理电脑；路径保留 `deviceId` 兼容名 |
+| POST | `/api/browser-sessions/devices/:deviceId/revoke` | 撤销电脑，全部浏览器实例后续不能续租或提交 |
+| POST | `/api/browser-sessions/connections` | 已授权电脑认领 `sourceType + roomName + accountName` 连接；其他容器已认领时返回 `409` |
+| POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权电脑拥有的连接 |
+| POST | `/api/browser-sessions/connections/lease` | 已授权电脑申请或续租连接，默认两分钟；活跃租约不可被另一电脑静默覆盖 |
+| GET | `/api/browser-sessions/connections` | 运营管理端列出全部已登记连接、所属电脑/容器和已确认的运行 URL；插件禁止使用此全局接口 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
 | POST | `/api/browser-sessions/connections/migrate` | 当前归属容器显式迁移连接到已登记目标容器 |
 
-接口不接受 Cookie、密码或本机 profile 路径。`deviceCredential` 只来自插件本机存储，服务端仅保存 `credential_hash`，响应不会回显原始凭据。新设备默认 `pending`，授权后才能认领、续租和提交；带设备上下文的罗盘数据单导入还会校验有效租约。
+接口不接受 Cookie、密码或本机 profile 路径。`deviceCredential` 来自浏览器会话代理的电脑身份文件，服务端仅保存 `credential_hash`，响应不会回显原始凭据。新电脑默认 `pending`，授权一次后该电脑的全部浏览器实例自动继承；带电脑上下文的结构化导入仍会校验有效租约。
 
-当前工作台尚未具备用户登录和 HTTPS 强制策略，因此 P2.2 是运营层面的设备归属与并发保护，不可视为网络级身份认证；正式多同事分发前必须部署 HTTPS，并将设备授权入口纳入工作台权限边界。
+当前工作台尚未具备用户登录和 HTTPS 强制策略，因此 P2.2 是运营层面的电脑归属与并发保护，不可视为网络级身份认证；正式多同事分发前必须部署 HTTPS，并将电脑授权入口纳入工作台权限边界。
 
 ## 5. 千川数据单
 

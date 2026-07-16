@@ -184,6 +184,9 @@
       health() {
         return request("health");
       },
+      getWorkstationIdentity() {
+        return request("getWorkstationIdentity");
+      },
       async listContainers() {
         const containers = await request("listContainers");
         return Array.isArray(containers) ? containers.map(serializeContainer) : [];
@@ -221,6 +224,8 @@ async deleteContainer(input = {}) {
         return request("beginPairing", {
           containerId: String(input.containerId || "").trim(),
           pairingBaseUrl: String(input.pairingBaseUrl || "").trim(),
+          targetUrl: String(input.targetUrl || "").trim(),
+          site: String(input.site || "").trim(),
         });
       },
       async verifyPairing(input = {}) {

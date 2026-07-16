@@ -35,7 +35,7 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
         },
         async beginPairing(input) {
           calls.push(["beginPairing", input]);
-          return { container: { id: input.containerId }, pairingUrl: input.pairingBaseUrl + "&code=once" };
+          return { container: { id: input.containerId }, pairingUrl: input.targetUrl + "?__jarvis_pairing_code=once" };
         },
         async verifyPairing(input) {
           calls.push(["verifyPairing", input]);
@@ -43,12 +43,19 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
         },
       };
     },
+    async loadWorkstationIdentity() {
+      return { id: "workstation-office", label: "OPS-PC", credential: "secret" };
+    },
   });
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "2");
+  assert.equal(health.agent.protocolVersion, "3");
   assert.ok(health.agent.actions.includes("beginPairing"));
+  assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
+  assert.deepEqual(await host.dispatch({ action: "getWorkstationIdentity" }), {
+    id: "workstation-office", label: "OPS-PC", credential: "secret",
+  });
 
   assert.deepEqual(
     await host.dispatch({ action: "createContainer", payload: { id: "session-pump-main", label: "水泵大号" } }),
@@ -70,7 +77,8 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
       action: "beginPairing",
       payload: {
         containerId: "session-pump-main",
-        pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+        targetUrl: "https://compass.jinritemai.com/",
+        site: "compass",
       },
     })).container.id,
     "session-pump-main"
@@ -87,7 +95,8 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
     ["delete", "session-pump-main"],
     ["beginPairing", {
       containerId: "session-pump-main",
-      pairingBaseUrl: "http://159.75.92.235:27890/browser-session-pair?site=compass",
+      targetUrl: "https://compass.jinritemai.com/",
+      site: "compass",
     }],
     ["verifyPairing", { containerId: "session-pump-main", code: "once" }],
   ]);

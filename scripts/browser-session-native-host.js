@@ -2,13 +2,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { createBrowserSessionLauncher } = require("./browser-session-launcher");
+const { loadOrCreateBrowserSessionWorkstationIdentity } = require("./browser-session-workstation");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "2";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "3";
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
 const BROWSER_SESSION_AGENT_ACTIONS = [
   "health",
+  "getWorkstationIdentity",
   "listContainers",
   "createContainer",
   "registerSharedContainer",
@@ -47,6 +49,7 @@ function decodeNativeMessage(body) {
 function createBrowserSessionNativeHost({
   agentRoot = __dirname,
   createLauncher = createBrowserSessionLauncher,
+  loadWorkstationIdentity = loadOrCreateBrowserSessionWorkstationIdentity,
 } = {}) {
   const launcher = createLauncher({
     configPath: path.join(agentRoot, "browser-session-containers.json"),
@@ -67,16 +70,29 @@ function createBrowserSessionNativeHost({
         },
       };
     }
+    if (action === "getWorkstationIdentity") {
+      try {
+        return await loadWorkstationIdentity({
+          identityPath: path.join(agentRoot, "workstation-identity.json"),
+        });
+      } catch (error) {
+        throw nativeHostError(error?.message || "无法读取电脑身份");
+      }
+    }
     if (action === "listContainers") return launcher.listContainers();
     if (action === "createContainer") return launcher.createContainer(payload);
     if (action === "registerSharedContainer") return launcher.registerSharedContainer(payload);
     if (action === "openContainer") return launcher.openContainer(payload);
     if (action === "deleteContainer") return launcher.deleteContainer(String(payload.containerId || "").trim());
     if (action === "beginPairing") {
-      return launcher.beginPairing({
+      const pairingInput = {
         containerId: String(payload.containerId || "").trim(),
-        pairingBaseUrl: String(payload.pairingBaseUrl || "").trim(),
-      });
+        targetUrl: String(payload.targetUrl || "").trim(),
+        site: String(payload.site || "").trim(),
+      };
+      const pairingBaseUrl = String(payload.pairingBaseUrl || "").trim();
+      if (pairingBaseUrl) pairingInput.pairingBaseUrl = pairingBaseUrl;
+      return launcher.beginPairing(pairingInput);
     }
     if (action === "verifyPairing") {
       return launcher.verifyPairing({

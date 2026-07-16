@@ -172,7 +172,7 @@ export function BrowserSessionsView() {
 
     const devicesRequest = timedApiGet(
       "/api/browser-sessions/devices",
-      "设备"
+      "电脑"
     );
     const connectionsRequest = timedApiGet(
       "/api/browser-sessions/connections",
@@ -192,7 +192,7 @@ export function BrowserSessionsView() {
       },
       onDeviceError: (requestError) => {
         setDeviceLoadError(
-          requestError.message || "设备读取失败，请稍后重试。"
+          requestError.message || "电脑读取失败，请稍后重试。"
         );
       },
       onConnectionError: (requestError) => {
@@ -244,8 +244,8 @@ export function BrowserSessionsView() {
       if (result.superseded) return;
       setNotice(
         result.ok
-          ? `设备「${device.label || device.id}」已授权。`
-          : "授权成功，设备状态已更新；其他读取失败的数据保持上次值。"
+          ? `电脑「${device.label || device.id}」已授权。`
+          : "授权成功，电脑状态已更新；其他读取失败的数据保持上次值。"
       );
     } catch (err) {
       setAuthorizeError(`授权失败：${err.message || "请稍后重试"}`);
@@ -257,7 +257,7 @@ export function BrowserSessionsView() {
   async function handleRevoke(device) {
     if (actionLoadingIds.has(device.id)) return;
     const confirmed = window.confirm(
-      `确定撤销设备「${device.label || device.id}」？撤销后该设备将不能提交结构化数据。`
+      `确定撤销电脑「${device.label || device.id}」？撤销后这台电脑上的全部浏览器实例都不能提交结构化数据。`
     );
     if (!confirmed) return;
 
@@ -274,8 +274,8 @@ export function BrowserSessionsView() {
       if (result.superseded) return;
       setNotice(
         result.ok
-          ? `设备「${device.label || device.id}」已撤销。`
-          : "撤销成功，设备状态已更新；其他读取失败的数据保持上次值。"
+          ? `电脑「${device.label || device.id}」已撤销。`
+          : "撤销成功，电脑状态已更新；其他读取失败的数据保持上次值。"
       );
     } catch (err) {
       setRevokeError(`撤销失败：${err.message || "请稍后重试"}`);
@@ -288,10 +288,10 @@ export function BrowserSessionsView() {
     if (actionLoadingIds.has(device.id)) return;
     const deviceName = device.label || device.id;
     const onlineWarning = device.isOnline
-      ? "该设备当前在线，删除后插件可能重新登记为待授权设备。\n"
+      ? "这台电脑当前在线，删除后代理可能重新登记为待授权电脑。\n"
       : "";
     const confirmed = window.confirm(
-      `确定永久删除设备「${deviceName}」？\n${onlineWarning}删除设备只清除设备登记、凭据和租约，不会删除数据连接。`
+      `确定永久删除电脑「${deviceName}」？\n${onlineWarning}删除电脑只清除电脑登记、凭据和租约，不会删除数据连接。`
     );
     if (!confirmed) return;
 
@@ -307,11 +307,11 @@ export function BrowserSessionsView() {
       if (result.superseded) return;
       setNotice(
         result.ok
-          ? `设备「${deviceName}」已删除。`
-          : "设备已删除；其他读取失败的数据保持上次值。"
+          ? `电脑「${deviceName}」已删除。`
+          : "电脑已删除；其他读取失败的数据保持上次值。"
       );
     } catch (err) {
-      setDeleteError(`删除设备失败：${err.message || "请稍后重试"}`);
+      setDeleteError(`删除电脑失败：${err.message || "请稍后重试"}`);
     } finally {
       setDeviceActionLoading(device.id, false);
     }
@@ -377,6 +377,14 @@ export function BrowserSessionsView() {
       devices.map((device) => ({
         ...device,
         key: device.id,
+        instances: (device.instances || []).map((instance) => ({
+          ...instance,
+          key: `${device.id}:${instance.id}`,
+          isInstanceRow: true,
+          label: instance.containerLabel || "未命名浏览器实例",
+          status: device.status,
+          authorizedAt: null,
+        })),
       })),
     [devices]
   );
@@ -399,15 +407,42 @@ export function BrowserSessionsView() {
     () => [
       {
         key: "label",
-        label: "设备名称",
+        label: "电脑 / 浏览器实例",
         fixed: true,
-        width: 200,
+        width: 260,
+        format: (value, row) =>
+          row.isInstanceRow ? (
+            <div className="min-w-0">
+              <div className="truncate font-medium text-ed-ink" title={value}>
+                {value}
+              </div>
+              <div className="mt-0.5 truncate text-xs text-ed-muted" title={row.id}>
+                浏览器实例 · {row.containerMode || "unknown"}
+              </div>
+            </div>
+          ) : (
+            <div className="min-w-0">
+              <div className="truncate font-semibold text-ed-ink" title={value}>
+                {value || row.id}
+              </div>
+              <div className="mt-0.5 text-xs text-ed-muted">
+                {row.instanceCount || 0} 个浏览器实例
+              </div>
+            </div>
+          ),
       },
       {
         key: "status",
-        label: "状态",
-        width: 120,
-        format: (_value, row) => statusBadge(row.status),
+        label: "授权 / 版本",
+        width: 140,
+        format: (_value, row) =>
+          row.isInstanceRow ? (
+            <span className="text-xs text-ed-ink-soft">
+              {row.extensionVersion ? `插件 v${row.extensionVersion}` : "插件实例"}
+            </span>
+          ) : (
+            statusBadge(row.status)
+          ),
       },
       {
         key: "isOnline",
@@ -419,7 +454,7 @@ export function BrowserSessionsView() {
         key: "authorizedAt",
         label: "授权时间",
         width: 160,
-        format: (value) => formatDateTime(value),
+        format: (value, row) => (row.isInstanceRow ? "—" : formatDateTime(value)),
       },
       {
         key: "lastSeenAt",
@@ -433,6 +468,7 @@ export function BrowserSessionsView() {
         width: 220,
         sortable: false,
         format: (_value, row) => {
+          if (row.isInstanceRow) return null;
           const isLoading = actionLoadingIds.has(row.id);
           const deviceName = row.label || row.id;
           return (
@@ -442,7 +478,7 @@ export function BrowserSessionsView() {
                 type="button"
                 disabled={isLoading}
                 onClick={() => handleRevoke(row)}
-                aria-label={`撤销设备 ${deviceName}`}
+                aria-label={`撤销电脑 ${deviceName}`}
                 className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-danger-soft px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft/70 disabled:opacity-60"
               >
                 {isLoading ? (
@@ -457,7 +493,7 @@ export function BrowserSessionsView() {
                   type="button"
                   disabled={isLoading}
                   onClick={() => handleAuthorize(row)}
-                  aria-label={`授权设备 ${deviceName}`}
+                  aria-label={`授权电脑 ${deviceName}`}
                   className="inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:opacity-60"
                 >
                   {isLoading ? (
@@ -472,7 +508,7 @@ export function BrowserSessionsView() {
                 type="button"
                 disabled={isLoading}
                 onClick={() => handleDeleteDevice(row)}
-                aria-label={`删除设备 ${deviceName}`}
+                aria-label={`删除电脑 ${deviceName}`}
                 className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:opacity-60"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -593,7 +629,7 @@ export function BrowserSessionsView() {
   const connectionRefreshText = connectionSuccessfulAt
     ? formatDateTime(connectionSuccessfulAt)
     : "尚无成功记录";
-  const lastRefreshText = `设备 ${deviceRefreshText} · 连接 ${connectionRefreshText}`;
+  const lastRefreshText = `电脑 ${deviceRefreshText} · 连接 ${connectionRefreshText}`;
 
   return (
     <Layout>
@@ -604,10 +640,10 @@ export function BrowserSessionsView() {
               直播模块 · 浏览器会话代理
             </p>
             <h1 className="mt-1 text-xl font-bold text-ed-ink md:text-2xl">
-              设备授权
+              电脑授权
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              管理同事的浏览器会话代理设备、数据连接归属和采集租约。只有已授权设备才能提交结构化数据。
+              每台电脑只授权一次；该电脑上的全部浏览器和 Profile 自动继承授权。
             </p>
           </div>
           <button
@@ -640,7 +676,7 @@ export function BrowserSessionsView() {
         ) : null}
         {deviceLoadError ? (
           <StatusBanner tone="error" icon={AlertTriangle}>
-            设备读取失败：{deviceLoadError}。设备最近成功刷新：{deviceRefreshText}。
+            电脑读取失败：{deviceLoadError}。电脑最近成功刷新：{deviceRefreshText}。
           </StatusBanner>
         ) : null}
         {connectionLoadError ? (
@@ -655,8 +691,8 @@ export function BrowserSessionsView() {
         ) : null}
 
         <SummaryBoard
-          title="设备汇总"
-          description="先看授权覆盖和在线状态，再进入设备列表与数据连接。"
+          title="电脑汇总"
+          description="先看电脑授权覆盖和在线状态，再检查浏览器实例与数据连接。"
           context={
             loading && lastSuccessfulAt && !initialLoading
               ? `后台刷新中 · 最近成功 ${lastRefreshText}`
@@ -667,11 +703,11 @@ export function BrowserSessionsView() {
               account="当前代理状态"
               caption={
                 deviceInitialLoading
-                  ? "正在读取设备"
-                  : deviceUnavailable ? "设备数据不可用" : `${devices.length} 台设备`
+                  ? "正在读取电脑"
+                  : deviceUnavailable ? "电脑数据不可用" : `${devices.length} 台电脑`
               }
               variant="device"
-              primaryLabel="设备 / 连接"
+              primaryLabel="电脑 / 连接"
               primaryValue={
                 <MetricPair
                   left={devices.length}
@@ -740,10 +776,10 @@ export function BrowserSessionsView() {
           <div className="flex items-center justify-between border-b border-ed-border px-4 py-3">
             <div>
               <Title className="text-sm font-semibold text-ed-ink md:text-base">
-                设备列表
+                电脑列表
               </Title>
               <Text className="mt-0.5 text-xs text-ed-muted">
-                插件安装后自动登记；撤销只停用，删除会清除旧设备凭据。
+                浏览器会话代理安装后自动登记；展开电脑可查看浏览器实例和插件版本。
               </Text>
             </div>
             {deviceLoading ? (
@@ -752,7 +788,7 @@ export function BrowserSessionsView() {
           </div>
           {!deviceLoading && !deviceRows.length && !deviceLoadError ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ed-border bg-ed-surface-soft px-4 py-3 text-sm text-ed-muted">
-              <span>暂无设备登记，可刷新状态检查新安装的插件。</span>
+              <span>暂无电脑登记，可刷新状态检查新安装的浏览器会话代理。</span>
               <button
                 type="button"
                 onClick={refresh}
@@ -767,10 +803,12 @@ export function BrowserSessionsView() {
             tableId="browser-session-devices"
             columns={deviceColumns}
             rows={deviceRows}
+            getSubRows={(row) => row.instances || []}
+            getRowKey={(row) => row.key}
             emptyText={
               deviceInitialLoading
-                ? "正在读取设备…"
-                : deviceLoadError ? "设备读取失败，请重试" : "暂无设备登记"
+                ? "正在读取电脑…"
+                : deviceLoadError ? "电脑读取失败，请重试" : "暂无电脑登记"
             }
             maxHeight="min(40vh, 360px)"
           />
@@ -795,7 +833,7 @@ export function BrowserSessionsView() {
           </div>
           {!connectionLoading && !connectionRows.length && !connectionLoadError ? (
             <div className="border-b border-ed-border bg-ed-surface-soft px-4 py-3 text-sm text-ed-muted">
-              尚未建立数据连接，设备列表和授权操作仍可继续使用。
+              尚未建立数据连接，电脑列表和授权操作仍可继续使用。
             </div>
           ) : null}
           <DataTable

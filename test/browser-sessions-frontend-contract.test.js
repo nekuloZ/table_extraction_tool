@@ -68,7 +68,7 @@ test("路由配置包含浏览器会话授权页面", () => {
 test("侧边栏包含设备授权导航入口", () => {
   const sidebar = fs.readFileSync(sidebarFile, "utf-8");
   assert.match(sidebar, /to:\s*["']\/browser-sessions["']/);
-  assert.match(sidebar, /label:\s*["']设备授权["']/);
+  assert.match(sidebar, /label:\s*["']电脑授权["']/);
 });
 
 test("设备授权使用统一汇总并保留设备与连接双表", () => {
@@ -81,7 +81,7 @@ test("设备授权使用统一汇总并保留设备与连接双表", () => {
   assert.match(view, /tableId="browser-session-devices"/);
   assert.match(view, /tableId="browser-session-connections"/);
   for (const label of [
-    "设备 / 连接",
+    "电脑 / 连接",
     "已授权 / 待授权",
     "在线 / 离线",
     "活跃 / 过期租约",
@@ -101,7 +101,7 @@ test("设备与连接读取独立反馈且后台刷新保留旧行", () => {
   assert.match(view, /connectionSuccessfulAt/);
   assert.match(view, /setClockNow/);
   assert.match(view, /browserSessionConnectionKey/);
-  assert.match(view, /设备读取失败，请重试/);
+  assert.match(view, /电脑读取失败，请重试/);
   assert.match(view, /连接读取失败，请重试/);
   assert.match(view, /deviceLoadError/);
   assert.match(view, /connectionLoadError/);
@@ -115,11 +115,11 @@ test("设备与连接读取独立反馈且后台刷新保留旧行", () => {
   assert.doesNotMatch(view, /const \[loading, setLoading\]/);
   assert.match(view, /deviceUnavailable/);
   assert.match(view, /connectionUnavailable/);
-  assert.match(view, /设备读取失败/);
+  assert.match(view, /电脑读取失败/);
   assert.match(view, /连接读取失败/);
   assert.doesNotMatch(view, /catch\s*\([^)]*\)\s*\{[^}]*setDevices\(\[\]\)/s);
   assert.doesNotMatch(view, /catch\s*\([^)]*\)\s*\{[^}]*setConnections\(\[\]\)/s);
-  assert.match(view, /暂无设备登记/);
+  assert.match(view, /暂无电脑登记/);
   assert.match(view, /尚未建立数据连接/);
 });
 
@@ -127,11 +127,11 @@ test("设备状态与危险操作支持 Dark 和可访问反馈", () => {
   const view = fs.readFileSync(viewFile, "utf-8");
 
   assert.match(view, /window\.confirm/);
-  assert.match(view, /aria-label=\{`撤销设备/);
-  assert.match(view, /aria-label=\{`授权设备/);
-  assert.match(view, /aria-label=\{`删除设备/);
+  assert.match(view, /aria-label=\{`撤销电脑/);
+  assert.match(view, /aria-label=\{`授权电脑/);
+  assert.match(view, /aria-label=\{`删除电脑/);
   assert.match(view, /aria-label=\{`删除数据连接/);
-  assert.match(view, /删除设备只清除设备登记/);
+  assert.match(view, /删除电脑只清除电脑登记/);
   assert.match(view, /删除后将释放该连接归属和采集租约/);
   assert.match(view, /authorizeError/);
   assert.match(view, /revokeError/);
@@ -139,7 +139,7 @@ test("设备状态与危险操作支持 Dark 和可访问反馈", () => {
   assert.match(view, /setRevokeError\(`撤销失败：/);
   assert.match(view, /const updatedDevice = response\.data/);
   assert.equal((view.match(/setDevices\(\(current\)/g) || []).length, 3);
-  assert.match(view, /设备状态已更新/);
+  assert.match(view, /电脑状态已更新/);
   assert.match(view, /bg-ed-success-soft/);
   assert.match(view, /bg-ed-danger-soft/);
   assert.match(view, /bg-ed-warning-soft/);
@@ -148,6 +148,8 @@ test("设备状态与危险操作支持 Dark 和可访问反馈", () => {
     (view.match(/if \(result\.superseded\) return;/g) || []).length,
     5
   );
+  assert.match(view, /getSubRows=\{\(row\) => row\.instances \|\| \[\]\}/);
+  assert.match(view, /浏览器实例/);
 });
 
 test("设备汇总模型保留未知租约、确认 mutation 结果和无碰撞连接 key", async () => {

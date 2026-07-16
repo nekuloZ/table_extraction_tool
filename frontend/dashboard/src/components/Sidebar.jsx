@@ -102,10 +102,22 @@ const navSections = [
   {
     label: "系统",
     items: [
-      { to: "/browser-sessions", label: "设备授权", icon: Monitor },
+      { to: "/browser-sessions", label: "电脑授权", icon: Monitor },
     ],
   },
 ];
+
+const isDemo = import.meta.env.VITE_DEMO_MODE === "true";
+const visibleNavSections = isDemo
+  ? navSections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter(
+          (item) => item.to !== "/competitors" && item.to !== "/browser-sessions"
+        ),
+      }))
+      .filter((section) => section.items.length > 0)
+  : navSections;
 
 export function Sidebar({
   open,
@@ -218,7 +230,7 @@ export function Sidebar({
           aria-label="直播模块导航"
         >
           <ul className="space-y-4">
-            {navSections.map((section) => (
+            {visibleNavSections.map((section) => (
               <li key={section.label}>
                 <span
                   className={cn(
