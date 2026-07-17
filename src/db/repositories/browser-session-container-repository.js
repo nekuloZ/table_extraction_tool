@@ -573,6 +573,56 @@ function createBrowserSessionContainerRepository(pool) {
         return result.rows[0] || null;
       });
     },
+
+    async recordUploadAttempt(input = {}) {
+      const result = await pool.query(
+        `
+          INSERT INTO browser_session_upload_attempts (
+            installation_id, device_id, executor_instance_id, profile_id,
+            room_name, account_name, schedule_entry_id, trigger_type,
+            status, failure_node, error_message, extension_version,
+            attempted_at, details
+          )
+          VALUES (
+            $1, $2, $3, $4,
+            $5, $6, $7, $8,
+            $9, $10, $11, $12,
+            $13, $14::jsonb
+          )
+          RETURNING *
+        `,
+        [
+          input.installationId,
+          input.deviceId,
+          input.executorInstanceId,
+          input.profileId,
+          input.roomName,
+          input.accountName,
+          input.scheduleEntryId,
+          input.triggerType,
+          input.status,
+          input.failureNode,
+          input.errorMessage,
+          input.extensionVersion,
+          input.attemptedAt,
+          JSON.stringify(input.details || {}),
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listUploadAttempts(limit = 100) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_upload_attempts
+          ORDER BY attempted_at DESC, id DESC
+          LIMIT $1
+        `,
+        [Math.max(1, Math.min(500, Number(limit) || 100))]
+      );
+      return result.rows;
+    },
   };
 }
 

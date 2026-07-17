@@ -11,6 +11,7 @@ function createMemoryRepository() {
   const connections = new Map();
   const devices = new Map();
   const leases = new Map();
+  const uploadAttempts = [];
   const connectionKey = ({ sourceType, roomName, accountName }) =>
     [sourceType, roomName, accountName].join("|");
 
@@ -82,6 +83,20 @@ function createMemoryRepository() {
     },
     async getConnectionLease(connection) {
       return leases.get(connectionKey(connection)) || null;
+    },
+    async recordUploadAttempt(input) {
+      const row = {
+        id: uploadAttempts.length + 1,
+        ...input,
+        installation_id: input.installationId,
+        device_id: input.deviceId,
+        attempted_at: input.attemptedAt,
+      };
+      uploadAttempts.push(row);
+      return row;
+    },
+    async listUploadAttempts() {
+      return [...uploadAttempts].reverse();
     },
   };
 }
@@ -658,4 +673,31 @@ test("连接迁移必须由原归属容器显式发起，不能自动改写", as
     }),
     (error) => error.status === 409 && /不属于/.test(error.message)
   );
+});
+
+test("上传尝试日志保存插件版本、结果和失败节点", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "log", { deviceCredential: "secret-log" });
+
+  const saved = await service.recordUploadAttempt({
+    installationId: "install-log",
+    deviceCredential: "secret-log",
+    executorInstanceId: "executor-log",
+    profileId: "qianchuan_dashboard",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    scheduleEntryId: 91,
+    triggerType: "schedule_end",
+    status: "failed",
+    failureNode: "read_final_snapshot",
+    errorMessage: "页面数据尚未稳定",
+    extensionVersion: "0.1.53",
+    attemptedAt: "2026-07-17T04:30:00.000Z",
+  });
+
+  assert.equal(saved.extensionVersion, "0.1.53");
+  assert.equal(saved.failureNode, "read_final_snapshot");
+  assert.equal(saved.scheduleEntryId, 91);
+  assert.equal((await service.listUploadAttempts({ limit: 10 }))[0].status, "failed");
 });

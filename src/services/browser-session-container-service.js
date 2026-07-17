@@ -148,6 +148,52 @@ function serializeConnection(row) {
   };
 }
 
+const UPLOAD_ATTEMPT_STATUSES = new Set([
+  "attempting",
+  "waiting_snapshot",
+  "pending",
+  "submitted",
+  "protected",
+  "succeeded",
+  "failed",
+]);
+
+function uploadAttemptText(value, maxLength = 500) {
+  return String(value || "").trim().slice(0, maxLength);
+}
+
+function serializeUploadAttempt(row) {
+  if (!row) return null;
+  const scheduleEntryId = Number(row.schedule_entry_id ?? row.scheduleEntryId);
+  return {
+    id: Number(row.id) || null,
+    installationId: String(row.installation_id || row.installationId || ""),
+    deviceId: String(row.device_id || row.deviceId || ""),
+    executorInstanceId: String(row.executor_instance_id || row.executorInstanceId || ""),
+    profileId: String(row.profile_id || row.profileId || ""),
+    roomName: String(row.room_name || row.roomName || ""),
+    accountName: String(row.account_name || row.accountName || ""),
+    scheduleEntryId: Number.isInteger(scheduleEntryId) && scheduleEntryId > 0
+      ? scheduleEntryId
+      : null,
+    triggerType: String(row.trigger_type || row.triggerType || ""),
+    status: String(row.status || ""),
+    failureNode: String(row.failure_node || row.failureNode || ""),
+    errorMessage: String(row.error_message || row.errorMessage || ""),
+    extensionVersion: String(row.extension_version || row.extensionVersion || ""),
+    attemptedAt: row.attempted_at || row.attemptedAt || null,
+    details: row.details && typeof row.details === "object" ? row.details : {},
+  };
+}
+
+function normalizedUploadAttemptStatus(value) {
+  const status = uploadAttemptText(value, 40);
+  if (!UPLOAD_ATTEMPT_STATUSES.has(status)) {
+    throw browserSessionError("上传日志状态不正确");
+  }
+  return status;
+}
+
 function createBrowserSessionContainerService({
   repository,
   now = () => new Date(),
@@ -350,6 +396,60 @@ function createBrowserSessionContainerService({
       };
     },
 
+    async recordUploadAttempt(input = {}) {
+      const installationId = normalizeInstallationId(input.installationId);
+      const installation = await repository.getInstallation(installationId);
+      if (!installation) {
+        throw browserSessionError("当前浏览器插件尚未登记会话容器", 409);
+      }
+      const device = await requireAuthorizedDevice(
+        installation,
+        input.deviceCredential,
+        { required: true }
+      );
+      if (typeof repository.recordUploadAttempt !== "function") {
+        throw browserSessionError("上传日志存储尚未启用", 503);
+      }
+      const requestedVersion = uploadAttemptText(input.extensionVersion, 40);
+      const registeredVersion = String(
+        installation.extension_version || installation.extensionVersion || ""
+      );
+      const attemptedDate = new Date(input.attemptedAt || now());
+      const scheduleEntryId = Number(input.scheduleEntryId);
+      const details = input.details && typeof input.details === "object"
+        ? { ...input.details }
+        : {};
+      if (requestedVersion && registeredVersion && requestedVersion !== registeredVersion) {
+        details.registeredExtensionVersion = registeredVersion;
+        details.versionMismatch = true;
+      }
+      const saved = await repository.recordUploadAttempt({
+        installationId,
+        deviceId: String(device.id),
+        executorInstanceId: uploadAttemptText(input.executorInstanceId, 160),
+        profileId: uploadAttemptText(input.profileId, 80),
+        roomName: uploadAttemptText(input.roomName, 120),
+        accountName: uploadAttemptText(input.accountName, 120),
+        scheduleEntryId: Number.isInteger(scheduleEntryId) && scheduleEntryId > 0
+          ? scheduleEntryId
+          : null,
+        triggerType: uploadAttemptText(input.triggerType, 60),
+        status: normalizedUploadAttemptStatus(input.status),
+        failureNode: uploadAttemptText(input.failureNode, 80),
+        errorMessage: uploadAttemptText(input.errorMessage, 1000),
+        extensionVersion: requestedVersion || registeredVersion,
+        attemptedAt: Number.isFinite(attemptedDate.getTime()) ? attemptedDate : now(),
+        details,
+      });
+      return serializeUploadAttempt(saved);
+    },
+
+    async listUploadAttempts(input = {}) {
+      if (typeof repository.listUploadAttempts !== "function") return [];
+      const rows = await repository.listUploadAttempts(input.limit);
+      return rows.map(serializeUploadAttempt);
+    },
+
     async listDevices() {
       const rows = await repository.listDevices();
       return rows.map((row) => serializeDevice(row, { now }));
@@ -538,4 +638,5 @@ module.exports = {
   serializeDevice,
   serializeInstallation,
   serializeLease,
+  serializeUploadAttempt,
 };

@@ -206,3 +206,37 @@ test("运营接口支持删除设备登记和数据连接", async () => {
     accountName: "小号",
   });
 });
+
+test("浏览器会话 API 接收并查询上传尝试日志", async () => {
+  const calls = [];
+  const service = {
+    async recordUploadAttempt(input) {
+      calls.push(input);
+      return { id: 1, ...input };
+    },
+    async listUploadAttempts(input) {
+      return [{ id: 1, status: "failed", extensionVersion: "0.1.53", limit: input.limit }];
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({ service }),
+  });
+
+  await request(app)
+    .post("/api/browser-sessions/upload-attempts")
+    .send({
+      installationId: "install-log",
+      deviceCredential: "secret-log",
+      status: "failed",
+      failureNode: "upload_data_sheet",
+      extensionVersion: "0.1.53",
+    })
+    .expect(201)
+    .expect(({ body }) => assert.equal(body.data.failureNode, "upload_data_sheet"));
+  await request(app)
+    .get("/api/browser-sessions/upload-attempts?limit=20")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data[0].extensionVersion, "0.1.53"));
+  assert.equal(calls[0].extensionVersion, "0.1.53");
+});

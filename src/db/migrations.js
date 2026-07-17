@@ -1259,6 +1259,38 @@ const BROWSER_SESSION_MIGRATIONS = [
     ON browser_session_connection_leases (expires_at, device_id)
   `,
   `
+    CREATE TABLE IF NOT EXISTS browser_session_upload_attempts (
+      id BIGSERIAL PRIMARY KEY,
+      installation_id TEXT
+        REFERENCES browser_plugin_installations(id) ON DELETE SET NULL,
+      device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE SET NULL,
+      executor_instance_id TEXT NOT NULL DEFAULT '',
+      profile_id TEXT NOT NULL DEFAULT '',
+      room_name TEXT NOT NULL DEFAULT '',
+      account_name TEXT NOT NULL DEFAULT '',
+      schedule_entry_id BIGINT,
+      trigger_type TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL,
+      failure_node TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      extension_version TEXT NOT NULL DEFAULT '',
+      attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      details JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_upload_attempts_scope_idx
+    ON browser_session_upload_attempts (
+      room_name, account_name, profile_id, attempted_at DESC
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_upload_attempts_installation_idx
+    ON browser_session_upload_attempts (installation_id, attempted_at DESC)
+  `,
+  `
     UPDATE browser_session_connections AS connection
     SET owner_device_id = lease.device_id
     FROM browser_session_connection_leases AS lease

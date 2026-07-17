@@ -21,6 +21,24 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.get("/upload-attempts", async (req, res, next) => {
+    try {
+      const data = await service.listUploadAttempts(req.query || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/upload-attempts", async (req, res, next) => {
+    try {
+      const data = await service.recordUploadAttempt(req.body || {});
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/devices", async (req, res, next) => {
     try {
       const data = await service.listDevices();
