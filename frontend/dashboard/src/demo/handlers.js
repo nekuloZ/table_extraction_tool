@@ -1,4 +1,15 @@
-import { ROOMS, STREAMERS, OPERATORS, getToday } from "./fixtures/common";
+import {
+  ROOMS,
+  STREAMERS,
+  OPERATORS,
+  getToday,
+  addRoom,
+  updateRoom,
+  removeRoom,
+  addStreamer,
+  updateStreamer,
+  removeStreamer,
+} from "./fixtures/common";
 import {
   getScheduleEntries,
   setScheduleEntries,
@@ -11,12 +22,16 @@ import {
   setLiveDataSheets,
   findLiveDataSheet,
   updateLiveDataSheet,
+  addLiveDataSheet,
+  removeLiveDataSheet,
 } from "./fixtures/liveDataSheets";
 import {
   getQianchuanDataSheets,
   setQianchuanDataSheets,
   findQianchuanDataSheet,
   updateQianchuanDataSheet,
+  addQianchuanDataSheet,
+  removeQianchuanDataSheet,
 } from "./fixtures/qianchuanDataSheets";
 import { getMaterialsAnalysis } from "./fixtures/qianchuanMaterials";
 import {
@@ -58,17 +73,30 @@ function notFound(message = "Not found") {
   return err;
 }
 
+function snapshotImageUrl(profileType) {
+  const map = {
+    compass_live_dashboard: "/demo-snapshots/live-dashboard.svg",
+    qianchuan_dashboard: "/demo-snapshots/qianchuan-dashboard.svg",
+    qianchuan_material: "/demo-snapshots/materials-page.svg",
+  };
+  return map[profileType] || "/demo-snapshots/live-dashboard.svg";
+}
+
 function buildSnapshots(sheetId, roomName, accountName, firstSnapshotId) {
-  return Array.from({ length: 3 }, (_, i) => ({
-    id: firstSnapshotId ? Number(firstSnapshotId) + i : 10000 + sheetId + i,
-    sheetId,
-    roomName,
-    accountName,
-    profileType: ["compass_live_dashboard", "qianchuan_dashboard", "qianchuan_material"][i % 3],
-    ocrStatus: ["recognized", "recognized", "pending"][i % 3],
-    capturedAt: new Date(Date.now() - i * 3600000).toISOString(),
-    imageUrl: "",
-  }));
+  const profiles = ["compass_live_dashboard", "qianchuan_dashboard", "qianchuan_material"];
+  return Array.from({ length: 3 }, (_, i) => {
+    const profileType = profiles[i % 3];
+    return {
+      id: firstSnapshotId ? Number(firstSnapshotId) + i : 10000 + sheetId + i,
+      sheetId,
+      roomName,
+      accountName,
+      profileType,
+      ocrStatus: ["recognized", "recognized", "pending"][i % 3],
+      capturedAt: new Date(Date.now() - i * 3600000).toISOString(),
+      imageUrl: snapshotImageUrl(profileType),
+    };
+  });
 }
 
 function handleSchedule(method, pathname, searchParams, body) {
@@ -87,13 +115,21 @@ function handleSchedule(method, pathname, searchParams, body) {
     const entries = getScheduleEntries(start, room);
     return ok(entries);
   }
+  if (method === "POST" && pathname === "/api/schedules/rooms") {
+    const room = addRoom(body);
+    return ok(room);
+  }
   if (method === "PUT" && pathname.startsWith("/api/schedules/rooms/")) {
     const slot = pathname.split("/").pop();
-    const room = ROOMS.find((r) => String(r.slotIndex) === slot);
+    const room = updateRoom(slot, body);
     if (!room) return notFound();
-    if (body.name) room.name = body.name;
-    if (body.larkChatId !== undefined) room.larkChatId = body.larkChatId;
     return ok(room);
+  }
+  if (method === "DELETE" && pathname.startsWith("/api/schedules/rooms/")) {
+    const slot = pathname.split("/").pop();
+    const removed = removeRoom(slot);
+    if (!removed) return notFound();
+    return ok(removed);
   }
   if (method === "POST" && pathname === "/api/schedules") {
     const created = addScheduleEntry(body);
@@ -120,7 +156,7 @@ function handleSchedule(method, pathname, searchParams, body) {
   return null;
 }
 
-function handleStreamer(method, pathname, body) {
+function handleStreamer(method, pathname, searchParams, body) {
   if (method === "POST" && pathname === "/api/schedules/streamers") {
     const id = Math.max(...STREAMERS.map((s) => s.id), 0) + 1;
     const created = { ...body, id, isActive: true };
@@ -149,6 +185,11 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
     const date = searchParams.get("date") || getToday();
     return ok({ businessDate: date, sheets: getLiveDataSheets(date), issues: [] });
   }
+  if (method === "POST" && pathname === "/api/live-data-sheets") {
+    const date = body.businessDate || getToday();
+    const sheet = addLiveDataSheet(date, body);
+    return ok(sheet);
+  }
   if (method === "GET" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
     const id = pathname.split("/").pop();
     const sheet =
@@ -157,19 +198,33 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
     if (!sheet) return notFound();
     return ok(sheet);
   }
+  if (method === "PUT" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
+    const id = pathname.split("/").pop();
+    const updated = updateLiveDataSheet(id, body);
+    if (!updated) return notFound();
+    return ok(updated);
+  }
+  if (method === "DELETE" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
+    const id = pathname.split("/").pop();
+    const removed = removeLiveDataSheet(id);
+    if (!removed) return notFound();
+    return ok({ ...removed, deleted: true });
+  }
   if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/upload$/.test(pathname)) {
     const id = pathname.split("/")[3];
+    const sheet = findLiveDataSheet(id);
     updateLiveDataSheet(id, {
       status: "processing",
       currentSnapshotId: Number(id) + 10000,
     });
     setTimeout(() => {
+      // demo 模式下保留原有成功指标，只把状态改为待确认
       updateLiveDataSheet(id, {
         status: "needs_review",
-        rawMetrics: { liveRevenue: 5000, dealPeople: 50, viewers: 5000 },
-        normalizedMetrics: { liveRevenue: 5000, dealPeople: 50, viewers: 5000 },
-        calculatedMetrics: { liveRevenue: 5000, dealPeople: 50, viewers: 5000 },
-        finalMetrics: { liveRevenue: 5000, dealPeople: 50, viewers: 5000 },
+        rawMetrics: sheet?.rawMetrics || {},
+        normalizedMetrics: sheet?.normalizedMetrics || {},
+        calculatedMetrics: sheet?.calculatedMetrics || {},
+        finalMetrics: sheet?.finalMetrics || {},
       });
     }, 1500);
     return ok({ success: true });
@@ -227,6 +282,11 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
     const date = searchParams.get("date") || getToday();
     return ok({ businessDate: date, sheets: getQianchuanDataSheets(date), issues: [] });
   }
+  if (method === "POST" && pathname === "/api/qianchuan-data-sheets") {
+    const date = body.businessDate || getToday();
+    const sheet = addQianchuanDataSheet(date, body);
+    return ok(sheet);
+  }
   if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/dashboard-captures$/.test(pathname)) {
     return ok([]);
   }
@@ -261,6 +321,18 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
     if (!sheet) return notFound();
     return ok(sheet);
   }
+  if (method === "PUT" && /^\/api\/qianchuan-data-sheets\/\d+$/.test(pathname)) {
+    const id = pathname.split("/").pop();
+    const updated = updateQianchuanDataSheet(id, body);
+    if (!updated) return notFound();
+    return ok(updated);
+  }
+  if (method === "DELETE" && /^\/api\/qianchuan-data-sheets\/\d+$/.test(pathname)) {
+    const id = pathname.split("/").pop();
+    const removed = removeQianchuanDataSheet(id);
+    if (!removed) return notFound();
+    return ok({ ...removed, deleted: true });
+  }
   if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/upload$/.test(pathname)) {
     const id = pathname.split("/")[3];
     updateQianchuanDataSheet(id, { status: "needs_review" });
@@ -284,10 +356,32 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
   return null;
 }
 
+function toShanghaiDateString(isoString) {
+  const date = new Date(isoString);
+  const shanghai = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+  return shanghai.toISOString().slice(0, 10);
+}
+
+function filterAnalysisByDateRange(analysis, fromDate, toDate) {
+  if (!fromDate && !toDate) return analysis;
+  const min = fromDate || "1970-01-01";
+  const max = toDate || "2099-12-31";
+  const trendPoints = analysis.trendPoints.filter((point) => {
+    const date = toShanghaiDateString(point.capturedAt);
+    return date >= min && date <= max;
+  });
+  return { ...analysis, trendPoints };
+}
+
 function handleQianchuanMaterials(method, pathname, searchParams) {
   if (method === "GET" && pathname === "/api/qianchuan-materials/assets") {
     const analysis = getMaterialsAnalysis();
-    return ok(analysis);
+    const filtered = filterAnalysisByDateRange(
+      analysis,
+      searchParams.get("fromDate"),
+      searchParams.get("toDate")
+    );
+    return ok(filtered);
   }
   if (method === "GET" && pathname === "/api/qianchuan-materials/sheets") {
     return ok([]);
@@ -364,7 +458,7 @@ function handleCapture(method, pathname, searchParams) {
   return null;
 }
 
-function handleBrowserSessions(method, pathname) {
+function handleBrowserSessions(method, pathname, searchParams) {
   if (method === "GET" && pathname === "/api/browser-sessions/devices") {
     return ok(getBrowserSessionDevices());
   }
@@ -381,6 +475,20 @@ function handleBrowserSessions(method, pathname) {
     );
     return device ? ok(device) : notFound("浏览器会话设备不存在");
   }
+  const deviceDeleteMatch = pathname.match(
+    /^\/api\/browser-sessions\/devices\/([^/]+)$/
+  );
+  if (method === "DELETE" && deviceDeleteMatch) {
+    return ok({ id: decodeURIComponent(deviceDeleteMatch[1]), deleted: true });
+  }
+  if (method === "DELETE" && pathname === "/api/browser-sessions/connections") {
+    return ok({
+      sourceType: searchParams.get("sourceType"),
+      roomName: searchParams.get("roomName"),
+      accountName: searchParams.get("accountName"),
+      deleted: true,
+    });
+  }
   return null;
 }
 
@@ -388,8 +496,8 @@ export function handleRequest(method, path, body) {
   const { pathname, searchParams } = parseUrl(path);
 
   const handlers = [
-    handleSchedule,
     handleStreamer,
+    handleSchedule,
     handleLiveDataSheet,
     handleQianchuanDataSheet,
     handleQianchuanMaterials,

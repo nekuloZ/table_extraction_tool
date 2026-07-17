@@ -417,6 +417,10 @@ content script 会：
 | BROWSER_SESSION_CONTAINER_USE | 旧兼容消息：拒绝在当前 Chrome 窗口假切换会话 |
 | BROWSER_SESSION_CONTAINER_OPEN | 用指定账号会话打开罗盘、千川或抖店 |
 | BROWSER_SESSION_CONTAINER_BEGIN_PAIRING | 打开独立会话的配对页，确认实际 Chrome Profile |
+| BROWSER_SESSION_BINDING_STATUS | 合并 Native Host 配对意图与服务端连接事实，返回七态向导视图 |
+| BROWSER_SESSION_BINDING_RETRY | 在同一个独立 Profile 中恢复过期配对或失败认领，不新建会话 |
+| BROWSER_SESSION_BINDING_OPEN | 打开当前配对页、待连接平台页或已连接实际页面 |
+| BROWSER_SESSION_BINDING_CANCEL | 终止当前本机绑定意图，不删除 Profile 或清除登录态 |
 | BROWSER_SESSION_PAIRING_PAGE_DETECTED | 配对页确认后记录该 Profile 的会话标识并跳转平台 |
 | BROWSER_SESSION_CONNECTION_OPEN | 在已绑定连接所属会话中打开已保存的平台 URL |
 | BROWSER_SESSION_CONNECTION_UNBIND | 解除当前连接与浏览器会话的绑定，保留业务连接供后续重新绑定 |

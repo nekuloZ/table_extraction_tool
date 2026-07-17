@@ -5,6 +5,17 @@ const submission = require("../extensions/qianchuan-material-capture/live-dashbo
 
 const scope = { roomName: "水泵直播间", accountName: "大号" };
 
+test("跨零点查询排班时使用上海业务日期的昨天和今天", () => {
+  assert.deepEqual(submission.scheduleLookupDates("2026-07-17"), [
+    "2026-07-16",
+    "2026-07-17",
+  ]);
+  assert.deepEqual(submission.scheduleLookupDates("2026-08-01"), [
+    "2026-07-31",
+    "2026-08-01",
+  ]);
+});
+
 test("直播大屏提交规则精确匹配跨日排班", () => {
   const entries = [
     {
@@ -30,8 +41,15 @@ test("直播大屏提交规则精确匹配跨日排班", () => {
   assert.equal(current.id, 41);
   assert.equal(current.endAt.toISOString(), "2026-07-10T17:00:00.000Z");
 
-  const due = submission.dueSchedules(entries, scope, new Date("2026-07-11T01:01:00+08:00"));
-  assert.deepEqual(due.map((entry) => entry.id), [41]);
+  assert.deepEqual(
+    submission.dueSchedules(entries, scope, new Date("2026-07-11T01:01:59+08:00")),
+    []
+  );
+  assert.deepEqual(
+    submission.dueSchedules(entries, scope, new Date("2026-07-11T01:02:00+08:00"))
+      .map((entry) => entry.id),
+    [41]
+  );
 });
 
 test("结束后短暂离线恢复时仍可补交同一场排班", () => {
@@ -43,20 +61,91 @@ test("结束后短暂离线恢复时仍可补交同一场排班", () => {
     startMinute: 20 * 60,
     endMinute: 22 * 60,
   }];
+  assert.equal(
+    submission.recoverableSchedules(
+      entries,
+      scope,
+      new Date("2026-07-10T22:01:59+08:00")
+    ).length,
+    0
+  );
   const recovered = submission.recoverableSchedules(
     entries,
     scope,
-    new Date("2026-07-11T00:00:00+08:00")
+    new Date("2026-07-10T22:02:00+08:00")
   );
   assert.deepEqual(recovered.map((entry) => entry.id), [43]);
   assert.equal(
     submission.recoverableSchedules(
       entries,
       scope,
-      new Date("2026-07-11T00:01:00+08:00")
+      new Date("2026-07-11T00:00:01+08:00")
     ).length,
     0
   );
+});
+
+test("手动提交按结束时间选择最近且已经开始的排班", () => {
+  const entries = [
+    {
+      id: 61,
+      scheduleDate: "2026-07-16",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 12 * 60,
+      endMinute: 14 * 60,
+    },
+    {
+      id: 62,
+      scheduleDate: "2026-07-16",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 14 * 60,
+      endMinute: 16 * 60,
+    },
+    {
+      id: 63,
+      scheduleDate: "2026-07-16",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 18 * 60,
+      endMinute: 20 * 60,
+    },
+  ];
+
+  assert.equal(
+    submission.closestEndSchedule(entries, scope, new Date("2026-07-16T14:01:00+08:00")).id,
+    61
+  );
+  assert.equal(
+    submission.closestEndSchedule(entries, scope, new Date("2026-07-16T15:40:00+08:00")).id,
+    62
+  );
+  assert.equal(
+    submission.closestEndSchedule(entries, scope, new Date("2026-07-16T10:00:00+08:00")),
+    null
+  );
+});
+
+test("零点后手动提交选择上一业务日刚结束的跨日排班", () => {
+  const entries = [
+    {
+      id: 70,
+      scheduleDate: "2026-07-16",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 20 * 60,
+      endMinute: 24 * 60,
+    },
+  ];
+
+  const target = submission.closestEndSchedule(
+    entries,
+    scope,
+    new Date("2026-07-17T00:03:30+08:00")
+  );
+  assert.equal(target.id, 70);
+  assert.equal(target.endAt.toISOString(), "2026-07-16T16:00:00.000Z");
 });
 
 test("当前无排班时只把下一场作为辅助信息", () => {
@@ -98,27 +187,6 @@ test("平台结束时间可独立标记下播，不参与当前排班时间计�
     true
   );
   assert.equal(submission.hasSessionEnded({ liveEndTime: "" }), false);
-});
-
-test("千川明确提示主播未在播时可提前提交，罗盘仍只以结束时间为准", () => {
-  assert.equal(
-    submission.hasDashboardSessionEnded("qianchuan_dashboard", {
-      status: "not_live_observed",
-    }),
-    true
-  );
-  assert.equal(
-    submission.hasDashboardSessionEnded("compass_live_dashboard", {
-      status: "not_live_observed",
-    }),
-    false
-  );
-  assert.equal(
-    submission.hasDashboardSessionEnded("qianchuan_dashboard", {
-      liveEndTime: "2026/07/14 14:00:00",
-    }),
-    true
-  );
 });
 
 test("直播大屏指标映射保持原始值，在线人数使用实时在线字段", () => {
@@ -182,8 +250,10 @@ test("结构化导入可携带场次防重键而不影响旧调用", () => {
     metrics: { liveRevenue: { value: 1680, source: "compass_dom" } },
     source: "compass_dashboard",
     submissionKey: "41|room-1|2026-07-10T12:00:00.000Z",
+    forceOverwrite: true,
   });
 
   assert.equal(payload.source, "compass_dashboard");
   assert.equal(payload.submissionKey, "41|room-1|2026-07-10T12:00:00.000Z");
+  assert.equal(payload.forceOverwrite, true);
 });

@@ -447,6 +447,18 @@ function createLiveDataSheetService({
           protected: true,
         };
       }
+      if (input.forceOverwrite === true) {
+        const importedSheet = await importMetricsInternal(sheet.id, {
+          ...input,
+          rejectCompleted: true,
+        });
+        await repository.markDashboardImportImported(sheet.id);
+        return {
+          sheet: importedSheet,
+          idempotent: false,
+          overwritten: true,
+        };
+      }
       const claimed = await repository.claimDashboardImport(sheet.id, submissionKey);
       if (!claimed) {
         const latest = await getRequiredSheet(sheet.id);

@@ -230,6 +230,48 @@ test("同一排班的千川指标变化后不会再次覆盖数据单", async ()
   assert.equal(captures.rows.length, 1);
 });
 
+test("中控手动提交可覆盖未确认千川数据单并保留新证据", async () => {
+  const captures = createCaptureRepository();
+  const calls = [];
+  const service = createQianchuanDashboardImportService({
+    qianchuanDataSheetRepository: {
+      async getByScheduleEntryId(id) {
+        return { id: 27, schedule_entry_id: Number(id), room_name: "水泵直播间", account_name: "大号", status: "needs_review" };
+      },
+    },
+    qianchuanDataSheetService: {
+      async importMetrics(id, input) {
+        calls.push([id, input]);
+        return { id, status: "needs_review" };
+      },
+      async get(id) { return { id, status: "needs_review" }; },
+    },
+    captureRepository: captures,
+  });
+  const firstMetrics = metrics();
+  const correctedMetrics = metrics();
+  correctedMetrics.qianchuanSpend = { ...correctedMetrics.qianchuanSpend, value: 2000, raw: "2000" };
+
+  await service.importSchedule(12, {
+    submissionKey: "schedule:12",
+    fingerprint: "snapshot",
+    metrics: firstMetrics,
+    capture: { source: "qianchuan_dashboard", scope: { roomName: "水泵直播间", accountName: "大号" } },
+  });
+  const result = await service.importSchedule(12, {
+    submissionKey: "schedule:12:manual:2026-07-16T14:02:00.000Z",
+    fingerprint: "snapshot",
+    forceOverwrite: true,
+    metrics: correctedMetrics,
+    capture: { source: "qianchuan_dashboard", scope: { roomName: "水泵直播间", accountName: "大号" } },
+  });
+
+  assert.equal(result.idempotent, false);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][1].metrics.qianchuanSpend.value, 2000);
+  assert.equal(captures.rows.length, 2);
+});
+
 test("已确认的千川数据单不接受自动结构化导入", async () => {
   let imported = false;
   const service = createQianchuanDashboardImportService({
@@ -246,7 +288,8 @@ test("已确认的千川数据单不接受自动结构化导入", async () => {
   });
 
   const result = await service.importSchedule(10, {
-    submissionKey: "schedule:10",
+    submissionKey: "schedule:10:manual",
+    forceOverwrite: true,
     metrics: metrics(),
     capture: { source: "qianchuan_dashboard", scope: { roomName: "水泵直播间", accountName: "大号" } },
   });

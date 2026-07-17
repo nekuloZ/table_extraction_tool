@@ -45,6 +45,7 @@ export function useRealtimeRefresh({ topics, refresh }) {
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return undefined;
+    if (import.meta.env.VITE_DEMO_MODE) return undefined;
     const stream = new EventSource(eventStreamUrl());
     const onChanged = (event) => {
       try {

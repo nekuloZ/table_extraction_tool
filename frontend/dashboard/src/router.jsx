@@ -17,9 +17,10 @@ import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
 import { QianchuanPlansView } from "./views/QianchuanPlansView";
 
-const createRouter = import.meta.env.VITE_DEMO_MODE ? createHashRouter : createBrowserRouter;
+const isDemo = import.meta.env.VITE_DEMO_MODE;
+const createRouter = isDemo ? createHashRouter : createBrowserRouter;
 
-export const router = createRouter([
+const routes = [
   {
     path: "/",
     element: <Navigate to="/live-data" replace />,
@@ -61,14 +62,6 @@ export const router = createRouter([
     element: <QianchuanMaterialDetailView />,
   },
   {
-    path: "/competitors",
-    element: <CompetitorsView />,
-  },
-  {
-    path: "/browser-sessions",
-    element: <BrowserSessionsView />,
-  },
-  {
     path: "/live-comparison/session/:sheetId",
     element: <ComparisonView />,
   },
@@ -76,4 +69,19 @@ export const router = createRouter([
     path: "/live-comparison",
     element: <ComparisonView />,
   },
-]);
+];
+
+if (!isDemo) {
+  routes.push(
+    {
+      path: "/competitors",
+      element: <CompetitorsView />,
+    },
+    {
+      path: "/browser-sessions",
+      element: <BrowserSessionsView />,
+    }
+  );
+}
+
+export const router = createRouter(routes);

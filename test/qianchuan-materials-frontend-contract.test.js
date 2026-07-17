@@ -258,8 +258,8 @@ test("千川素材数据页按直播间、账号和数据层展示素材分析�
   assert.match(materialsTables, /assetHistoryToTableRows/);
   assert.doesNotMatch(view, /assetHistoryToTableRows/);
   assert.match(view, /QianchuanMaterialDetailView/);
-  assert.match(view, /\/qianchuan-materials\/live-room/);
-  assert.match(view, /\/qianchuan-materials\/material/);
+  assert.match(fs.readFileSync(routerFile, "utf8"), /\/qianchuan-materials\/live-room/);
+  assert.match(fs.readFileSync(routerFile, "utf8"), /\/qianchuan-materials\/material/);
   assert.match(view, /DETAIL_GRANULARITY_OPTIONS/);
   assert.match(materialsLib, /DETAIL_GRANULARITY_OPTIONS/);
   assert.match(materialsLib, /每30分钟/);

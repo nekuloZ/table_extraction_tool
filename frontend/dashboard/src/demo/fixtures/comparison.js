@@ -9,15 +9,19 @@ function metrics(values) {
 function buildSheet(id, hostName, roomName, overrides = {}) {
   const startMinute = 540 + Math.floor(Math.random() * 360);
   const endMinute = startMinute + 120 + Math.floor(Math.random() * 180);
-  const liveRevenue = Math.round(3000 + Math.random() * 12000);
-  const qianchuanSpend = Math.round(liveRevenue * (0.1 + Math.random() * 0.3));
-  const dealPeople = Math.round(30 + Math.random() * 300);
-  const dealItems = Math.round(dealPeople * (1 + Math.random() * 2));
-  const viewers = Math.round(3000 + Math.random() * 30000);
+  // 模拟成功直播场次：中高 GMV、健康 ROI、低退款
+  const viewers = Math.round(20000 + Math.random() * 50000);
+  const exposureCount = Math.round(viewers * (2.5 + Math.random() * 1.5));
+  const dealPeople = Math.round(viewers * (0.015 + Math.random() * 0.02));
+  const dealItems = Math.round(dealPeople * (1.4 + Math.random() * 1.8));
+  const liveRevenue = Math.round(dealItems * (150 + Math.random() * 250));
+  const refundAmount = Math.round(liveRevenue * (0.04 + Math.random() * 0.05));
+  const netRevenue = liveRevenue - refundAmount;
+  const qianchuanSpend = Math.round(liveRevenue * (0.15 + Math.random() * 0.12));
   return {
     id,
     businessDate: overrides.businessDate || new Date().toISOString().slice(0, 10),
-    roomName: roomName || "吹风机直播间",
+    roomName: roomName || "护肤直播间",
     hostName,
     accountName: "大号",
     startMinute,
@@ -30,11 +34,13 @@ function buildSheet(id, hostName, roomName, overrides = {}) {
       dealPeople,
       dealItems,
       viewers,
-      exposureCount: viewers * 3,
-      refundAmount: Math.round(liveRevenue * 0.08),
-      netRevenue: Math.round(liveRevenue * 0.92),
-      onlineViewers: Math.round(5 + Math.random() * 50),
-      paymentRoi: qianchuanSpend > 0 ? liveRevenue / qianchuanSpend : 0,
+      exposureCount,
+      refundAmount,
+      netRevenue,
+      onlineViewers: Math.round(50 + Math.random() * 150),
+      paymentRoi: qianchuanSpend > 0 ? Number((liveRevenue / qianchuanSpend).toFixed(2)) : 0,
+      gmvAverageOrderValue: dealPeople > 0 ? Math.round(liveRevenue / dealPeople) : 0,
+      gpm: viewers > 0 ? Math.round((liveRevenue / viewers) * 1000) : 0,
     }),
     ...overrides,
   };

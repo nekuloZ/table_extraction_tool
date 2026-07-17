@@ -20,6 +20,7 @@ import {
   AssetDetailTable,
   AssetTable,
 } from "@/qianchuan-data/components/QianchuanMaterialsTables";
+import { AssetDetailDrawer } from "@/qianchuan-data/components/AssetDetailDrawer";
 import { Button, Card } from "@tremor/react";
 import {
   AlertTriangle,
@@ -52,7 +53,6 @@ import { useQianchuanMaterialsAnalysis } from "@/qianchuan-data/hooks/useMateria
 import { useQianchuanMaterialDetail } from "@/qianchuan-data/hooks/useMaterialDetail";
 
 export function QianchuanMaterialsView() {
-  const navigate = useNavigate();
   const [dateParams, setDateParams] = useState(() => getDefaultDateRangeParams());
   const { startDate: fromDate, endDate: toDate } = useMemo(
     () => resolveDateRange(dateParams),
@@ -60,6 +60,7 @@ export function QianchuanMaterialsView() {
   );
   const [tabType, setTabType] = useState("all");
   const [assetLayer, setAssetLayer] = useState("video");
+  const [drawerAsset, setDrawerAsset] = useState(null);
   const [trendGranularity, setTrendGranularity] = useState("30m");
   const [leftMetric, setLeftMetric] = useState("spend");
   const [rightMetric, setRightMetric] = useState("payRoi");
@@ -222,31 +223,10 @@ export function QianchuanMaterialsView() {
     }
   }, [assetLayer, assetLayerOptions]);
 
-  const openAssetDetail = useCallback(
-    (asset) => {
-      if (!asset?.assetKey) return;
-      const params = new URLSearchParams({
-        assetKey: asset.assetKey,
-        tabType: asset.tabType || asset.assetType || "video",
-        roomName: asset.roomName || selectedRoom || "",
-        accountName: asset.accountName || selectedAccount || "",
-        dateRangeType: dateParams.dateRangeType,
-        date: dateParams.date,
-        startDate: dateParams.startDate,
-        endDate: dateParams.endDate,
-        fromDate,
-        toDate,
-      });
-      navigate({
-        pathname:
-          asset.assetType === "live_room"
-            ? "/qianchuan-materials/live-room"
-            : "/qianchuan-materials/material",
-        search: params.toString(),
-      });
-    },
-    [dateParams, fromDate, navigate, selectedAccount, selectedRoom, toDate]
-  );
+  const openAssetDetail = useCallback((asset) => {
+    if (!asset?.assetKey) return;
+    setDrawerAsset(asset);
+  }, []);
 
   return (
     <Layout>
@@ -413,6 +393,8 @@ export function QianchuanMaterialsView() {
         </section>
 
       </div>
+
+      <AssetDetailDrawer asset={drawerAsset} onClose={() => setDrawerAsset(null)} />
     </Layout>
   );
 }

@@ -223,8 +223,12 @@ function createQianchuanDashboardImportService({
         captureContext: capture.context.captureContext,
         sheet,
       });
-      const fingerprint = String(input.fingerprint || "").trim() || fingerprintFor(scheduleEntryId, metrics);
       const submissionKey = submissionKeyFor(scheduleEntryId, input.submissionKey);
+      const baseFingerprint =
+        String(input.fingerprint || "").trim() || fingerprintFor(scheduleEntryId, metrics);
+      const fingerprint = input.forceOverwrite === true
+        ? `${baseFingerprint}:manual:${submissionKey}`
+        : baseFingerprint;
 
       let record = await captureRepository.create({
         sheetId: sheet.id,

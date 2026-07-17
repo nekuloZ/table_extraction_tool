@@ -498,12 +498,25 @@ function createBrowserSessionContainerService({
 
     async reserveConnection(input = {}) {
       const connection = normalizeConnectionScope(input);
-      const result = await repository.reserveConnection(connection);
+      const installationId = normalizeInstallationId(input.installationId);
+      const installation = await repository.getInstallation(installationId);
+      if (!installation) {
+        throw browserSessionError("当前浏览器插件尚未登记会话容器", 409);
+      }
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
+      const result = await repository.reserveConnection({
+        ...connection,
+        deviceId: String(device.id),
+      });
       if (result.status === "conflict") {
         throw browserSessionError(
-          "该数据连接已绑定浏览器会话，请先解绑后再创建独立会话",
+          result.reason === "owned_by_another_device"
+            ? "该数据连接已由另一台电脑预留，请在原电脑继续绑定或先删除旧连接"
+            : "该数据连接已绑定浏览器会话，请先解绑后再创建独立会话",
           409,
-          "connection_already_bound"
+          result.reason === "owned_by_another_device"
+            ? "connection_reserved_by_another_device"
+            : "connection_already_bound"
         );
       }
       return {

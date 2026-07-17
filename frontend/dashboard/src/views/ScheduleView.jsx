@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { useScheduleActions } from "@/schedule/hooks/useScheduleActions";
@@ -18,7 +18,7 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import { api } from "@/api";
-import { AlertTriangle, ClipboardPaste, Copy, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ClipboardPaste, Copy, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 
 function formatRefreshTime(value) {
   return value
@@ -55,10 +55,43 @@ export function ScheduleView() {
   const activeRoomChatId = activeRoomRecord?.larkChatId || "";
 
   const [helpOpen, setHelpOpen] = useState(false);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  const [newRoomName, setNewRoomName] = useState("");
 
   const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
   const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
   const goCurrentWeek = () => setSelectedDate(shanghaiDate());
+
+  const handleCreateRoom = async () => {
+    const name = newRoomName.trim();
+    if (!name) return;
+    try {
+      const room = await api.post("/api/schedules/rooms", { name });
+      setNewRoomName("");
+      setCreatingRoom(false);
+      setActiveRoom(room.name);
+      refreshDictionaries();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteRoom = async (slotIndex) => {
+    if (!window.confirm("确定删除该直播间吗？")) return;
+    try {
+      await api.delete(`/api/schedules/rooms/${slotIndex}`);
+      const remaining = rooms.filter((r) => r.slotIndex !== slotIndex);
+      if (remaining.length > 0) {
+        const nextActive = remaining.find((r) => r.name === activeRoom)
+          ? activeRoom
+          : remaining[0].name;
+        setActiveRoom(nextActive);
+      }
+      refreshDictionaries();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 
   const {
     editorOpen,
@@ -266,10 +299,56 @@ export function ScheduleView() {
               onClick={() => setActiveRoom(room.name)}
               onRename={(newName) => {
                 setActiveRoom(newName);
-                refresh();
+                refreshDictionaries();
               }}
+              onDelete={() => handleDeleteRoom(room.slotIndex)}
             />
           ))}
+          {creatingRoom ? (
+            <div className="inline-flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newRoomName}
+                onChange={(e) => setNewRoomName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleCreateRoom();
+                  if (e.key === "Escape") {
+                    setCreatingRoom(false);
+                    setNewRoomName("");
+                  }
+                }}
+                onBlur={() => {
+                  if (newRoomName.trim()) handleCreateRoom();
+                  else {
+                    setCreatingRoom(false);
+                    setNewRoomName("");
+                  }
+                }}
+                autoFocus
+                placeholder="直播间名称"
+                className="h-9 w-36 rounded-md border border-ed-primary px-3 py-2 text-sm font-medium outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingRoom(false);
+                  setNewRoomName("");
+                }}
+                className="inline-flex h-9 items-center rounded-md border border-ed-border bg-ed-surface px-2.5 text-ed-muted hover:text-ed-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCreatingRoom(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-muted hover:border-ed-primary hover:text-ed-primary"
+            >
+              <Plus className="h-4 w-4" />
+              新建直播间
+            </button>
+          )}
         </div>
 
         {/* Timeline */}
@@ -505,9 +584,13 @@ export function ScheduleView() {
   );
 }
 
-function RoomTab({ room, isActive, onClick, onRename }) {
+function RoomTab({ room, isActive, onClick, onRename, onDelete }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(room.name);
+
+  useEffect(() => {
+    setName(room.name);
+  }, [room.name]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -543,19 +626,38 @@ function RoomTab({ room, isActive, onClick, onRename }) {
   }
 
   return (
-    <button
-      type="button"
-      aria-pressed={isActive}
-      onClick={onClick}
-      onDoubleClick={() => setEditing(true)}
-      className={`px-4 py-2 rounded-md text-sm font-medium transition-colors border ${
+    <div
+      className={`group inline-flex items-center rounded-md border text-sm font-medium transition-colors ${
         isActive
           ? "border-ed-primary bg-ed-primary text-ed-surface"
-          : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+          : "border-ed-border bg-ed-surface text-ed-ink-soft hover:text-ed-ink"
       }`}
-      title="双击改名"
     >
-      {room.name}
-    </button>
+      <button
+        type="button"
+        aria-pressed={isActive}
+        onClick={onClick}
+        onDoubleClick={() => setEditing(true)}
+        className="px-3 py-2"
+        title="双击改名"
+      >
+        {room.name}
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete();
+        }}
+        className={`px-2 py-2 opacity-0 transition-opacity group-hover:opacity-100 ${
+          isActive
+            ? "text-ed-surface/80 hover:text-ed-surface"
+            : "text-ed-muted hover:text-ed-danger"
+        }`}
+        title="删除"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
   );
 }

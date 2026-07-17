@@ -155,6 +155,35 @@ export function useSheets(selectedDate) {
     refresh: refreshFromRealtime,
   });
 
+  const createSheet = useCallback(
+    async (data) => {
+      const result = await api.post("/api/live-data-sheets", {
+        ...data,
+        businessDate: selectedDate,
+      });
+      await loadDay({ preserveSelection: false });
+      return result.data;
+    },
+    [loadDay, selectedDate]
+  );
+
+  const updateSheet = useCallback(
+    async (id, data) => {
+      const result = await api.put(`/api/live-data-sheets/${id}`, data);
+      await loadDay({ preserveSelection: true });
+      return result.data;
+    },
+    [loadDay]
+  );
+
+  const deleteSheet = useCallback(
+    async (id) => {
+      await api.delete(`/api/live-data-sheets/${id}`);
+      await loadDay({ preserveSelection: false });
+    },
+    [loadDay]
+  );
+
   const uploadFile = useCallback(
     async (file) => {
       if (!selectedSheet || !file || uploading) return;
@@ -255,6 +284,9 @@ export function useSheets(selectedDate) {
     refreshWithFeedback,
     refreshDictionaries: loadDictionaries,
     ...realtime,
+    createSheet,
+    updateSheet,
+    deleteSheet,
     uploadFile,
     confirmSheet,
     markNotStarted,

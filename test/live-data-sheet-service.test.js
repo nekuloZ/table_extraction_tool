@@ -1291,11 +1291,21 @@ test("罗盘自动导入按场次键只写一次，并保护已确认的数据�
     ...input,
     metrics: { liveRevenue: { value: 999, kind: "currency" } },
   });
-  const protectedResult = await service.importDashboardMetrics(32, input);
+  const overwritten = await service.importDashboardMetrics(31, {
+    ...input,
+    submissionKey: "41|room-1|manual",
+    forceOverwrite: true,
+    metrics: { liveRevenue: { value: 888, kind: "currency" } },
+  });
+  const protectedResult = await service.importDashboardMetrics(32, {
+    ...input,
+    forceOverwrite: true,
+  });
 
   assert.equal(first.idempotent, false);
   assert.equal(second.idempotent, true);
-  assert.equal(repository.rows.find((row) => row.id === 31).raw_metrics.liveRevenue.value, 100);
+  assert.equal(overwritten.overwritten, true);
+  assert.equal(repository.rows.find((row) => row.id === 31).raw_metrics.liveRevenue.value, 888);
   assert.equal(protectedResult.protected, true);
   assert.equal(repository.rows.find((row) => row.id === 32).raw_metrics.liveRevenue, undefined);
 });

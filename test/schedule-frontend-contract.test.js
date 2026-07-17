@@ -634,8 +634,8 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
 
 test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /CONTROL_OPERATOR_OPTIONS/);
-  assert.match(shiftEditor, /陈豪/);
-  assert.match(shiftEditor, /陈欣怡/);
+  assert.match(shiftEditor, /张磊/);
+  assert.match(shiftEditor, /刘洋/);
   assert.match(shiftEditorSections, /中控/);
   assert.match(shiftEditorSections, /选择中控/);
   assert.match(shiftEditor, /operatorHandoffEnabled/);

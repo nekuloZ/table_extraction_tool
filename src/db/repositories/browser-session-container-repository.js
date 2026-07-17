@@ -342,7 +342,7 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async reserveConnection({ sourceType, roomName, accountName }) {
+    async reserveConnection({ sourceType, roomName, accountName, deviceId }) {
       return withTransaction(pool, async (client) => {
         const existingResult = await client.query(
           `
@@ -357,19 +357,36 @@ function createBrowserSessionContainerRepository(pool) {
         );
         const existing = existingResult.rows[0] || null;
         if (existing?.container_id) {
-          return { status: "conflict", connection: existing };
+          return { status: "conflict", reason: "already_bound", connection: existing };
         }
-        if (existing) return { status: "reserved", connection: existing };
+        if (existing?.owner_device_id && existing.owner_device_id !== deviceId) {
+          return { status: "conflict", reason: "owned_by_another_device", connection: existing };
+        }
+        if (existing) {
+          const reserved = await client.query(
+            `
+              UPDATE browser_session_connections
+              SET owner_device_id = $4,
+                updated_at = NOW()
+              WHERE source_type = $1
+                AND room_name = $2
+                AND account_name = $3
+              RETURNING *
+            `,
+            [sourceType, roomName, accountName, deviceId]
+          );
+          return { status: "reserved", connection: reserved.rows[0] || existing };
+        }
 
         const inserted = await client.query(
           `
             INSERT INTO browser_session_connections (
-              source_type, room_name, account_name, container_id
+              source_type, room_name, account_name, container_id, owner_device_id
             )
-            VALUES ($1, $2, $3, NULL)
+            VALUES ($1, $2, $3, NULL, $4)
             RETURNING *
           `,
-          [sourceType, roomName, accountName]
+          [sourceType, roomName, accountName, deviceId]
         );
         return { status: "reserved", connection: inserted.rows[0] || null };
       });

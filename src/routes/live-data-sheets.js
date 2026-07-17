@@ -158,6 +158,7 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config, collab
             productName: req.body.productName,
             captureContext: req.body.captureContext,
             submissionKey: req.body.submissionKey,
+            ...(req.body.forceOverwrite === true ? { forceOverwrite: true } : {}),
           })
         : await service.importMetrics(req.params.id, {
             metrics: req.body.metrics,

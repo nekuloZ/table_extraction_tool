@@ -6,6 +6,32 @@ import {
   matchLocalScreenshots,
 } from "@/live-data/lib/localScreenshots";
 
+const isDemo = import.meta.env.VITE_DEMO_MODE;
+
+function buildDemoLocalFiles(sheet, keywords = []) {
+  const date = sheet?.businessDate?.replace(/-/g, "") || "20260716";
+  const room = sheet?.roomName || "护肤直播间";
+  const account = sheet?.accountName || "大号";
+  const hour = Math.floor((sheet?.startMinute || 480) / 60);
+  const minute = (sheet?.startMinute || 480) % 60;
+  const time = `${String(hour).padStart(2, "0")}${String(minute).padStart(2, "0")}`;
+  const isQianchuan = keywords.some((k) => k.toLowerCase().includes("qianchuan"));
+  const baseNames = isQianchuan
+    ? [`${date}_${time}_千川大屏_${room}_${account}.png`]
+    : [
+        `${date}_${time}_直播大屏_${room}_${account}.png`,
+        `${date}_${time}_中控_${room}_${account}.png`,
+      ];
+  return baseNames.map((name, idx) => ({
+    name,
+    webkitRelativePath: `demo-screenshots/${room}/${name}`,
+    type: "image/png",
+    size: 102400 + idx * 1024,
+    lastModified: Date.now() - idx * 60000,
+  }));
+}
+
+
 export function LocalScreenshotLibrary({
   sheet,
   uploading,
@@ -31,6 +57,17 @@ export function LocalScreenshotLibrary({
   }, []);
 
   useEffect(() => {
+    if (isDemo && sheet) {
+      const files = buildDemoLocalFiles(sheet, localPoolKeywords);
+      localFilesRef.current = files;
+      const candidates = matchLocalScreenshots(files, sheet, localPoolKeywords);
+      setHasReadFolder(true);
+      setLocalTotal(files.length);
+      setLocalCandidates(candidates);
+      setSelectedLocalKey(candidates[0] ? localScreenshotKey(candidates[0]) : "");
+      return;
+    }
+
     if (!hasReadFolder) {
       setLocalCandidates([]);
       setSelectedLocalKey("");

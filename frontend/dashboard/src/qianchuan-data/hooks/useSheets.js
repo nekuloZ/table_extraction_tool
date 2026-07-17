@@ -219,6 +219,35 @@ export function useQianchuanSheets(selectedDate) {
     refresh: refreshFromRealtime,
   });
 
+  const createSheet = useCallback(
+    async (data) => {
+      const result = await api.post("/api/qianchuan-data-sheets", {
+        ...data,
+        businessDate: selectedDate,
+      });
+      await loadDay({ preserveSelection: false });
+      return result.data;
+    },
+    [loadDay, selectedDate]
+  );
+
+  const updateSheet = useCallback(
+    async (id, data) => {
+      const result = await api.put(`/api/qianchuan-data-sheets/${id}`, data);
+      await loadDay({ preserveSelection: true });
+      return result.data;
+    },
+    [loadDay]
+  );
+
+  const deleteSheet = useCallback(
+    async (id) => {
+      await api.delete(`/api/qianchuan-data-sheets/${id}`);
+      await loadDay({ preserveSelection: false });
+    },
+    [loadDay]
+  );
+
   const uploadFile = useCallback(
     async (file) => {
       if (!selectedSheet || !file || uploading) return;
@@ -292,6 +321,9 @@ export function useQianchuanSheets(selectedDate) {
     refreshDictionaries: loadDictionaries,
     refreshDashboardEvidence,
     ...realtime,
+    createSheet,
+    updateSheet,
+    deleteSheet,
     uploadFile,
     confirmSheet,
     resetSheet,

@@ -1,6 +1,13 @@
 import { Fragment, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 
+const isDemo = import.meta.env.VITE_DEMO_MODE;
+
+function demoSnapshotUrl(snapshotId) {
+  const files = ["live-dashboard.svg", "qianchuan-dashboard.svg", "materials-page.svg"];
+  return `/demo-snapshots/${files[snapshotId % files.length]}`;
+}
+
 function SnapshotImage({ snapshotId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -8,6 +15,10 @@ function SnapshotImage({ snapshotId }) {
   if (!snapshotId) {
     return <div className="text-sm text-ed-muted">没有可查看的截图</div>;
   }
+
+  const src = isDemo
+    ? demoSnapshotUrl(snapshotId)
+    : `/api/snapshots/${snapshotId}/image`;
 
   return (
     <>
@@ -29,7 +40,7 @@ function SnapshotImage({ snapshotId }) {
         </div>
       ) : null}
       <img
-        src={`/api/snapshots/${snapshotId}/image`}
+        src={src}
         alt="当前数据单的中控截图"
         className={`max-h-full max-w-full object-contain ${
           loading || error ? "opacity-0" : "opacity-100"

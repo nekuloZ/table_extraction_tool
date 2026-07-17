@@ -6,7 +6,7 @@ const { loadOrCreateBrowserSessionWorkstationIdentity } = require("./browser-ses
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "3";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "4";
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
 const BROWSER_SESSION_AGENT_ACTIONS = [
   "health",
@@ -18,6 +18,9 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "deleteContainer",
   "beginPairing",
   "verifyPairing",
+  "getBindingWizardStatus",
+  "updateBindingIntent",
+  "cancelBindingIntent",
 ];
 
 function nativeHostError(message) {
@@ -90,6 +93,10 @@ function createBrowserSessionNativeHost({
         targetUrl: String(payload.targetUrl || "").trim(),
         site: String(payload.site || "").trim(),
       };
+      if (payload.bindingIntent && typeof payload.bindingIntent === "object") {
+        pairingInput.bindingIntent = payload.bindingIntent;
+      }
+      if (payload.retryPairing === true) pairingInput.retryPairing = true;
       const pairingBaseUrl = String(payload.pairingBaseUrl || "").trim();
       if (pairingBaseUrl) pairingInput.pairingBaseUrl = pairingBaseUrl;
       return launcher.beginPairing(pairingInput);
@@ -98,6 +105,17 @@ function createBrowserSessionNativeHost({
       return launcher.verifyPairing({
         containerId: String(payload.containerId || "").trim(),
         code: String(payload.code || "").trim(),
+      });
+    }
+    if (action === "getBindingWizardStatus") {
+      return launcher.getBindingWizardStatus({
+        containerId: String(payload.containerId || "").trim(),
+      });
+    }
+    if (action === "updateBindingIntent") return launcher.updateBindingIntent(payload);
+    if (action === "cancelBindingIntent") {
+      return launcher.cancelBindingIntent({
+        containerId: String(payload.containerId || "").trim(),
       });
     }
     throw nativeHostError("不支持的浏览器会话代理动作");
@@ -111,6 +129,7 @@ function createBrowserSessionNativeHost({
         id: request.id || null,
         ok: false,
         error: error?.expose ? error.message : "浏览器会话代理执行失败",
+        errorCode: String(error?.code || ""),
       };
     }
   }

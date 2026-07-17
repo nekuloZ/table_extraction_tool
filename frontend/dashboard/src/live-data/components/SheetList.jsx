@@ -2,6 +2,7 @@ import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
 import { buildSheetListModel } from "@/live-data/lib/sheets";
 import { StatusPill } from "@/components/StatusPill";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 
 export function SheetList({
   sheets,
@@ -20,6 +21,9 @@ export function SheetList({
   onRetry,
   mobileActive,
   selectedItemRef,
+  onCreate,
+  onEdit,
+  onDelete,
 }) {
   const { hosts, filteredSheets, progress } = buildSheetListModel(sheets, {
     selectedRoom,
@@ -40,9 +44,19 @@ export function SheetList({
             </p>
             <h2 className="text-lg font-bold text-ed-ink">当天数据单</h2>
           </div>
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
-            {filteredSheets.length}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onCreate}
+              className="inline-flex items-center gap-1 rounded-md bg-ed-primary px-2 py-1.5 text-xs font-medium text-ed-background hover:bg-ed-primary/90"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              新建
+            </button>
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
+              {filteredSheets.length}
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-col gap-3">
@@ -161,39 +175,67 @@ export function SheetList({
               const status = STATUS_META[sheet.status] || STATUS_META.pending;
               const selected = Number(sheet.id) === Number(selectedId);
               return (
-                <button
+                <div
                   key={sheet.id}
-                  type="button"
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  onClick={() => setSelectedId(sheet.id)}
-                  className={`w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
+                  className={`group relative w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
                     selected
                       ? "bg-ed-primary/5 border-ed-primary"
                       : "bg-ed-surface border-ed-border hover:bg-ed-surface-soft"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium text-ed-primary">
-                      {timeRange(sheet)}
-                    </span>
-                    <StatusPill tone={status.tone}>
-                      {status.label}
-                    </StatusPill>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(sheet.id)}
+                    className="w-full text-left"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-medium text-ed-primary">
+                        {timeRange(sheet)}
+                      </span>
+                      <StatusPill tone={status.tone}>
+                        {status.label}
+                      </StatusPill>
+                    </div>
+                    <div className="mt-1">
+                      <strong className="block text-sm text-ed-ink">
+                        {sheet.hostName}
+                      </strong>
+                      <span className="text-xs text-ed-muted">
+                        {sheet.roomName} · {sheet.accountName}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs text-ed-muted">
+                      {sheet.productName || "产品待识别"} ·{" "}
+                      {sheet.operatorName || "运营未填写"}
+                    </div>
+                  </button>
+                  <div className="absolute top-2 right-2 hidden items-center gap-1 group-hover:flex">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit?.(sheet);
+                      }}
+                      className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-primary"
+                      aria-label="编辑"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete?.(sheet);
+                      }}
+                      className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-danger"
+                      aria-label="删除"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <div className="mt-1">
-                    <strong className="block text-sm text-ed-ink">
-                      {sheet.hostName}
-                    </strong>
-                    <span className="text-xs text-ed-muted">
-                      {sheet.roomName} · {sheet.accountName}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs text-ed-muted">
-                    {sheet.productName || "产品待识别"} ·{" "}
-                    {sheet.operatorName || "运营未填写"}
-                  </div>
-                </button>
+                </div>
               );
             })}
           </div>

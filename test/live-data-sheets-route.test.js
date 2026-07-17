@@ -134,6 +134,7 @@ test("罗盘结构化导入走服务端场次防重入口", async () => {
     .send({
       source: "compass_dashboard",
       submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
+      forceOverwrite: true,
       metrics: {},
     })
     .expect(201);
@@ -145,6 +146,7 @@ test("罗盘结构化导入走服务端场次防重入口", async () => {
       productName: undefined,
       captureContext: undefined,
       submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
+      forceOverwrite: true,
     },
   ]);
 });

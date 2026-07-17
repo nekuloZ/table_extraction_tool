@@ -165,7 +165,7 @@ function PlanDialog({ open, rooms, plan, onClose, onSaved }) {
                     value={form.planName}
                     onChange={update("planName")}
                     className={inputClass}
-                    placeholder="例如：无线水泵日常投放"
+                    placeholder="例如：护肤精华套装通投拉满"
                   />
                 </label>
 

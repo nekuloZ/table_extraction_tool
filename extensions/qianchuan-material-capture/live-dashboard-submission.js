@@ -5,9 +5,25 @@
 })(typeof globalThis === "object" ? globalThis : self, function createLiveDashboardSubmission() {
   const FINAL_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
   const SCHEDULE_FINALIZE_RECOVERY_MS = 2 * 60 * 60 * 1000;
+  const SCHEDULE_AUTO_SUBMIT_DELAY_MS = 2 * 60 * 1000;
 
   function normalizeText(value) {
     return String(value || "").trim();
+  }
+
+  function shiftBusinessDate(dateText, offsetDays = 0) {
+    const match = normalizeText(dateText).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const offset = Number(offsetDays);
+    if (!match || !Number.isInteger(offset)) return "";
+    const [, year, month, day] = match;
+    const shifted = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + offset));
+    return Number.isFinite(shifted.getTime()) ? shifted.toISOString().slice(0, 10) : "";
+  }
+
+  function scheduleLookupDates(businessDate) {
+    const current = shiftBusinessDate(businessDate, 0);
+    if (!current) return [];
+    return [shiftBusinessDate(current, -1), current];
   }
 
   function scheduleEntryEndAt(entry = {}) {
@@ -51,11 +67,17 @@
     return matchingSchedules(entries, scope).find((entry) => entry.startAt.getTime() > nowMs) || null;
   }
 
-  function dueSchedules(entries = [], scope = {}, now = new Date(), graceMs = FINAL_SNAPSHOT_MAX_AGE_MS) {
+  function dueSchedules(
+    entries = [],
+    scope = {},
+    now = new Date(),
+    graceMs = FINAL_SNAPSHOT_MAX_AGE_MS,
+    delayMs = SCHEDULE_AUTO_SUBMIT_DELAY_MS
+  ) {
     const nowMs = now instanceof Date ? now.getTime() : Number(now);
     return matchingSchedules(entries, scope).filter((entry) => {
       const delta = nowMs - entry.endAt.getTime();
-      return delta >= 0 && delta <= graceMs;
+      return delta >= delayMs && delta <= delayMs + graceMs;
     });
   }
 
@@ -63,13 +85,30 @@
     entries = [],
     scope = {},
     now = new Date(),
-    recoveryMs = SCHEDULE_FINALIZE_RECOVERY_MS
+    recoveryMs = SCHEDULE_FINALIZE_RECOVERY_MS,
+    delayMs = SCHEDULE_AUTO_SUBMIT_DELAY_MS
   ) {
     const nowMs = now instanceof Date ? now.getTime() : Number(now);
     return matchingSchedules(entries, scope).filter((entry) => {
       const delta = nowMs - entry.endAt.getTime();
-      return delta >= 0 && delta <= recoveryMs;
+      return delta >= delayMs && delta <= recoveryMs;
     });
+  }
+
+  function closestEndSchedule(entries = [], scope = {}, now = new Date()) {
+    const nowMs = now instanceof Date ? now.getTime() : Number(now);
+    if (!Number.isFinite(nowMs)) return null;
+    return matchingSchedules(entries, scope)
+      .filter((entry) => entry.startAt.getTime() <= nowMs)
+      .sort((left, right) => {
+        const leftDelta = Math.abs(left.endAt.getTime() - nowMs);
+        const rightDelta = Math.abs(right.endAt.getTime() - nowMs);
+        return (
+          leftDelta - rightDelta ||
+          left.endAt.getTime() - right.endAt.getTime() ||
+          Number(left.id) - Number(right.id)
+        );
+      })[0] || null;
   }
 
   function submissionKey({ scheduleEntryId, liveRoomId = "", liveStartTime = "" } = {}) {
@@ -113,14 +152,6 @@
     return Boolean(sessionEndedAt(session));
   }
 
-  function hasDashboardSessionEnded(profileId, session = {}) {
-    if (hasSessionEnded(session)) return true;
-    return (
-      normalizeText(profileId) === "qianchuan_dashboard" &&
-      normalizeText(session.status) === "not_live_observed"
-    );
-  }
-
   function mapLiveDashboardMetrics(metrics = {}) {
     const sourceByTarget = {
       liveRevenue: "liveRevenue",
@@ -146,12 +177,20 @@
     captureContext = null,
     source = "",
     submissionKey: structuredSubmissionKey = "",
+    forceOverwrite = false,
+    extensionVersion = "",
+    triggerType = "",
+    uploadStage = "",
   } = {}) {
     const payload = { metrics, productName: normalizeText(productName) };
+    if (forceOverwrite) payload.forceOverwrite = true;
     if (normalizeText(source)) payload.source = normalizeText(source);
     if (normalizeText(structuredSubmissionKey)) {
       payload.submissionKey = normalizeText(structuredSubmissionKey);
     }
+    if (normalizeText(extensionVersion)) payload.extensionVersion = normalizeText(extensionVersion);
+    if (normalizeText(triggerType)) payload.triggerType = normalizeText(triggerType);
+    if (normalizeText(uploadStage)) payload.uploadStage = normalizeText(uploadStage);
     if (!captureContext) return payload;
     payload.captureContext = {
       installationId: normalizeText(captureContext.installationId),
@@ -168,20 +207,23 @@
   return {
     FINAL_SNAPSHOT_MAX_AGE_MS,
     SCHEDULE_FINALIZE_RECOVERY_MS,
+    SCHEDULE_AUTO_SUBMIT_DELAY_MS,
     buildStructuredImportPayload,
+    closestEndSchedule,
     currentSchedule,
     dueSchedules,
-    hasDashboardSessionEnded,
     hasSessionEnded,
     isSnapshotFresh,
     mapLiveDashboardMetrics,
     nextSchedule,
     recoverableSchedules,
     parseShanghaiDateTime,
+    scheduleLookupDates,
     sessionEndedAt,
     matchingSchedules,
     scheduleEntryEndAt,
     scheduleEntryStartAt,
+    shiftBusinessDate,
     submissionKey,
   };
 });

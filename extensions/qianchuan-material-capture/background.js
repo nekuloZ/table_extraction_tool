@@ -1,12 +1,16 @@
 if (typeof importScripts === "function") {
   importScripts("browser-session-context.js");
   importScripts("browser-session-launcher-client.js");
+  importScripts("browser-session-binding-wizard-state.js");
+  importScripts("browser-session-binding-orchestrator.js");
   importScripts("live-dashboard-submission.js");
   importScripts("live-dashboard-page-scope.js");
 }
 
 const BrowserSessionContext = globalThis.BrowserSessionContext;
 const BrowserSessionLauncherClient = globalThis.BrowserSessionLauncherClient;
+const BrowserSessionBindingWizardState = globalThis.BrowserSessionBindingWizardState;
+const BrowserSessionBindingOrchestrator = globalThis.BrowserSessionBindingOrchestrator;
 const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
 const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
@@ -35,6 +39,8 @@ const BROWSER_SESSION_DEVICE_STATUS_KEY = "browserSessionDeviceStatus";
 const BROWSER_SESSION_HEARTBEAT_ALARM_NAME = "browser-session-heartbeat";
 const BROWSER_SESSION_HEARTBEAT_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_SUBMISSIONS_KEY = "liveDashboardSubmissions";
+const LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY = "liveDashboardSubmissionAttempts";
+const LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY = "liveDashboardFinalizeLastRun";
 const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_BRIDGE_UPLOAD_INTERVAL_MS = 30 * 1000;
@@ -273,6 +279,30 @@ function browserExtensionVersion() {
   }
 }
 
+function withExtensionUploadMetadata(input = {}, defaultStage = "capture_upload") {
+  const extensionVersion = browserExtensionVersion();
+  const uploadStage = String(input.uploadStage || defaultStage);
+  const triggerType = String(input.triggerType || input.rawPayload?.triggerType || "manual");
+  return {
+    ...input,
+    extensionVersion,
+    uploadStage,
+    triggerType,
+    rawPayload: {
+      ...(input.rawPayload && typeof input.rawPayload === "object" ? input.rawPayload : {}),
+      extensionVersion,
+      uploadStage,
+      triggerType,
+    },
+  };
+}
+
+function errorWithFailureNode(error, failureNode) {
+  const next = error instanceof Error ? error : new Error(String(error || "未知错误"));
+  if (!next.failureNode) next.failureNode = failureNode;
+  return next;
+}
+
 async function getBrowserSessionContext() {
   if (!BrowserSessionContext) {
     throw new Error("浏览器容器模块未加载，请重新安装插件");
@@ -289,14 +319,6 @@ async function getBrowserSessionContext() {
   return context;
 }
 
-function legacyBrowserSessionWorkstation(context) {
-  return {
-    id: context.installationId,
-    label: `${context.label} · ${context.installationId.slice(-6).toUpperCase()}`,
-    credential: context.deviceCredential,
-  };
-}
-
 function normalizeBrowserSessionWorkstation(input = {}) {
   const workstation = {
     id: String(input.id || "").trim(),
@@ -309,27 +331,17 @@ function normalizeBrowserSessionWorkstation(input = {}) {
   return workstation;
 }
 
-async function resolveBrowserSessionWorkstation(context) {
-  try {
-    const client = getBrowserSessionLauncherClient();
-    if (typeof client.getWorkstationIdentity !== "function") {
-      return legacyBrowserSessionWorkstation(context);
-    }
-    return normalizeBrowserSessionWorkstation(await client.getWorkstationIdentity());
-  } catch (error) {
-    const legacyFallbackCodes = [
-      "browser_session_agent_not_installed",
-      "browser_session_agent_outdated",
-      "browser_session_agent_unavailable",
-    ];
-    if (!legacyFallbackCodes.includes(String(error?.code || ""))) throw error;
-    return legacyBrowserSessionWorkstation(context);
+async function resolveBrowserSessionWorkstation() {
+  const client = getBrowserSessionLauncherClient();
+  if (typeof client.getWorkstationIdentity !== "function") {
+    throw new Error("浏览器会话代理版本过旧，无法识别整台电脑，请重新安装当前代理");
   }
+  return normalizeBrowserSessionWorkstation(await client.getWorkstationIdentity());
 }
 
 async function registerBrowserSessionInstallation() {
   const context = await getBrowserSessionContext();
-  const workstation = await resolveBrowserSessionWorkstation(context);
+  const workstation = await resolveBrowserSessionWorkstation();
   const result = await requestBrowserSessionJson("/api/browser-sessions/register", {
     method: "POST",
     body: {
@@ -445,6 +457,18 @@ const BROWSER_SESSION_START_URLS = {
   buyin: "https://buyin.jinritemai.com/dashboard/servicehall",
   shop: "https://fxg.jinritemai.com/",
 };
+function browserSessionPairingPayloadFromUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    const containerId = String(url.searchParams.get("__jarvis_container_id") || "").trim();
+    const code = String(url.searchParams.get("__jarvis_pairing_code") || "").trim();
+    const site = String(url.searchParams.get("__jarvis_platform") || "").trim();
+    if (!containerId || !code || !BROWSER_SESSION_START_URLS[site]) return null;
+    return { containerId, code, site };
+  } catch (_error) {
+    return null;
+  }
+}
 
 async function createIsolatedBrowserSessionContainer(input = {}) {
   const label = String(input.label || "").trim();
@@ -531,6 +555,15 @@ async function beginBrowserSessionContainerPairing(input = {}) {
     pairingBaseUrl: pairingUrl.toString(),
     targetUrl,
     site,
+    retryPairing: input.retryPairing === true,
+    bindingIntent: {
+      sourceType: String(input.sourceType || site).trim(),
+      roomName: String(input.roomName || "").trim(),
+      accountName: String(input.accountName || "").trim(),
+      site,
+      targetUrl,
+      status: "reserved",
+    },
   });
 }
 
@@ -540,16 +573,98 @@ async function pairBrowserSessionContainer(input = {}) {
   return saveBrowserSessionContainerContext(container);
 }
 
+const browserSessionPairingCompletions = new Map();
+
 async function completeBrowserSessionPairing(input = {}, sender = {}) {
   const site = String(input.site || "").trim();
   const targetUrl = BROWSER_SESSION_START_URLS[site];
   const tabId = Number(sender.tab?.id);
-  if (!targetUrl || !Number.isInteger(tabId)) {
+  const containerId = String(input.containerId || "").trim();
+  const pairingKey = [tabId, containerId, String(input.code || "")].join("|");
+  if (!targetUrl || !Number.isInteger(tabId) || !containerId) {
     throw new Error("浏览器会话配对页面信息无效");
   }
-  const pairing = await pairBrowserSessionContainer(input);
-  await chrome.tabs.update(tabId, { url: targetUrl });
-  return { ...pairing, targetUrl };
+  if (browserSessionPairingCompletions.has(pairingKey)) {
+    return browserSessionPairingCompletions.get(pairingKey);
+  }
+  const completion = BrowserSessionBindingOrchestrator.completePairing({
+    input,
+    targetUrl,
+    client: getBrowserSessionLauncherClient(),
+    saveContainerContext: saveBrowserSessionContainerContext,
+    claimConnection: claimLiveDashboardConnection,
+    updateTab: (url) => chrome.tabs.update(tabId, { url }),
+    normalizeErrorCode: (error) =>
+      BrowserSessionBindingWizardState.normalizeBindingWizardErrorCode({
+        code: classifyBrowserSessionError(error),
+        message: browserSessionErrorMessage(error),
+      }),
+  });
+  browserSessionPairingCompletions.set(pairingKey, completion);
+  setTimeout(() => browserSessionPairingCompletions.delete(pairingKey), 60 * 1000);
+  return completion;
+}
+async function getBrowserSessionBindingWizardStatus(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  if (!containerId) throw new Error("请选择要检查的独立会话");
+  const facts = await BrowserSessionBindingOrchestrator.bindingWizardFacts({
+    containerId,
+    client: getBrowserSessionLauncherClient(),
+    listConnections: getLiveDashboardConnectionSources,
+  });
+  return {
+    ...facts,
+    view: BrowserSessionBindingWizardState.deriveBindingWizardState(facts),
+  };
+}
+
+async function retryBrowserSessionBinding(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  const client = getBrowserSessionLauncherClient();
+  const status = await client.getBindingWizardStatus({ containerId });
+  const intent = status?.bindingIntent || {};
+
+  return beginBrowserSessionContainerPairing({
+    containerId,
+    site: String(intent.site || input.site || "").trim(),
+    sourceType: intent.sourceType,
+    roomName: intent.roomName,
+    accountName: intent.accountName,
+    retryPairing: true,
+  });
+}
+
+async function openBrowserSessionBinding(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  if (!containerId) throw new Error("请选择要打开的独立会话");
+  const client = getBrowserSessionLauncherClient();
+  const status = await client.getBindingWizardStatus({ containerId });
+  const intent = status?.bindingIntent || {};
+  const pairing = status?.pairing || {};
+  const site = String(intent.site || input.site || "").trim();
+  const url =
+    (String(pairing.status || "") === "pending" && String(pairing.pairingUrl || "").trim()) ||
+    String(intent.pageUrl || intent.targetUrl || BROWSER_SESSION_START_URLS[site] || "").trim();
+  if (!url) throw new Error("独立会话缺少可打开的页面地址");
+  return client.openContainer({ containerId, url });
+}
+
+async function cancelBrowserSessionBinding(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  if (!containerId) throw new Error("请选择要取消绑定的独立会话");
+  return getBrowserSessionLauncherClient().cancelBindingIntent({ containerId });
+}
+
+async function updateCurrentBrowserSessionBindingIntent(patch = {}) {
+  try {
+    const context = await getBrowserSessionContext();
+    const client = getBrowserSessionLauncherClient();
+    const status = await client.getBindingWizardStatus({ containerId: context.containerId });
+    if (!status?.bindingIntent) return null;
+    return client.updateBindingIntent({ containerId: context.containerId, ...patch });
+  } catch (_error) {
+    return null;
+  }
 }
 async function claimLiveDashboardConnection(source = {}) {
   const context = await registerBrowserSessionInstallation();
@@ -1176,6 +1291,26 @@ async function resolveCaptureLabTab(config = {}) {
 
   const tabs = await queryTabs({ url: profile.tabUrlPatterns });
   if (!tabs.length) return { tab: null, matchMode: "none", context: null };
+  const rememberedTabId = Number(config.runtimeTarget?.tabId || config.tabId || 0);
+  const rememberedTab = rememberedTabId > 0
+    ? tabs.find((tab) => Number(tab.id) === rememberedTabId) || null
+    : null;
+  if (rememberedTab) {
+    const context = await captureTabContext(rememberedTab, config);
+    const rememberedPageUrl = String(config.runtimeTarget?.pageUrl || config.pageUrl || "");
+    const targetMatched = Boolean(
+      rememberedPageUrl &&
+        (profile.sameTargetUrl(rememberedTab.url, rememberedPageUrl) ||
+          rememberedTab.url === rememberedPageUrl)
+    );
+    if (
+      context?.ok &&
+      context.pageReady !== false &&
+      (context.scope?.scopeMatched || targetMatched)
+    ) {
+      return { tab: rememberedTab, matchMode: "registered-tab", context };
+    }
+  }
   const candidates = [];
   for (const tab of tabs) {
     const context = await captureTabContext(tab, config);
@@ -1201,6 +1336,16 @@ async function resolveCaptureLabTab(config = {}) {
     }
   }
   return { tab: null, matchMode: candidates.length ? "scope-not-found" : "script-not-ready", context: null };
+}
+
+function captureLabResolutionError(resolution = {}) {
+  const messages = {
+    none: "没有打开对应类型的大屏页面",
+    ambiguous: "找到多个匹配的大屏页面，无法确定应提交哪一个",
+    "scope-not-found": "已找到大屏页面，但直播间或账号与当前数据连接不一致",
+    "script-not-ready": "已找到大屏页面，但页面脚本尚未就绪",
+  };
+  return messages[resolution.matchMode] || "没有找到当前数据连接对应的大屏页面";
 }
 
 async function findCaptureLabTab(config = {}) {
@@ -1308,16 +1453,9 @@ function shanghaiBusinessDate(value = new Date()) {
   return `${lookup.year}-${lookup.month}-${lookup.day}`;
 }
 
-function shiftShanghaiDate(dateText, offsetDays) {
-  const date = new Date(String(dateText || "") + "T00:00:00+08:00");
-  if (!Number.isFinite(date.getTime())) return "";
-  date.setUTCDate(date.getUTCDate() + Number(offsetDays || 0));
-  return date.toISOString().slice(0, 10);
-}
-
 async function listTodayScheduleEntries() {
   const today = shanghaiBusinessDate();
-  const dates = [shiftShanghaiDate(today, -1), today].filter(Boolean);
+  const dates = LiveDashboardSubmission.scheduleLookupDates(today);
   const results = await Promise.all(
     dates.map((date) => requestJson("/api/schedules?date=" + encodeURIComponent(date)))
   );
@@ -1492,25 +1630,26 @@ async function failTask(input = {}) {
 }
 
 async function uploadLabRun(input = {}) {
-  const imageDataUrl = firstImageDataUrl(input);
+  const uploadInput = withExtensionUploadMetadata(input, "capture_log_upload");
+  const imageDataUrl = firstImageDataUrl(uploadInput);
   if (imageDataUrl) {
     const blob = dataUrlToBlob(imageDataUrl);
     if (blob) {
       const payload = stripImageDataUrls({
-        ...input,
+        ...uploadInput,
         uploadedAt: new Date().toISOString(),
       });
       const formData = new FormData();
       formData.append("payload", JSON.stringify(payload));
-      formData.append("image", blob, `${sanitizeFilenamePart(input.rawPayload?.profileId || "capture")}.png`);
+      formData.append("image", blob, `${sanitizeFilenamePart(uploadInput.rawPayload?.profileId || "capture")}.png`);
       return requestFormData("/api/capture-lab/runs", formData);
     }
   }
   return requestJson("/api/capture-lab/runs", {
     method: "POST",
     body: {
-      ...input,
-      uploadedAt: input.uploadedAt || new Date().toISOString(),
+      ...uploadInput,
+      uploadedAt: uploadInput.uploadedAt || new Date().toISOString(),
     },
   });
 }
@@ -1570,13 +1709,13 @@ async function uploadFormalCapture(input = {}) {
   }
 
   const scope = assertCaptureScope(captureScope(input), "采集上传");
-  const scopedInput = {
+  const scopedInput = withExtensionUploadMetadata({
     ...input,
     ...scope,
     profileId,
     source: "extension",
     uploadedAt: captureUploadedAt(input),
-  };
+  }, "business_module_upload");
   const fileName = structuredCaptureFilename({
     capturedAt: scopedInput.uploadedAt,
     roomName: scopedInput.roomName,
@@ -1588,22 +1727,55 @@ async function uploadFormalCapture(input = {}) {
     ...scopedInput,
     fileName,
   });
+  const attempt = {
+    executorInstanceId: input.executorInstanceId || input.rawPayload?.executorInstanceId || "",
+    profileId,
+    roomName: scope.roomName,
+    accountName: scope.accountName,
+    triggerType: scopedInput.triggerType,
+    attemptedAt: scopedInput.uploadedAt,
+  };
 
-  if (endpoint.type === "json") {
-    return requestJson(endpoint.path, {
-      method: "POST",
-      body: payload,
+  try {
+    let result;
+    if (endpoint.type === "json") {
+      result = await requestJson(endpoint.path, {
+        method: "POST",
+        body: payload,
+      });
+    } else {
+      const imageDataUrl = firstImageDataUrl(input);
+      const blob = dataUrlToBlob(imageDataUrl);
+      if (!blob) {
+        throw errorWithFailureNode(
+          new Error("截图数据为空，无法上传到业务模块"),
+          "prepare_upload_payload"
+        );
+      }
+
+      const formData = new FormData();
+      formData.append("payload", JSON.stringify(payload));
+      formData.append("image", blob, fileName);
+      result = await requestFormData(endpoint.path, formData);
+    }
+
+    await safelyRecordBrowserSessionUploadAttempt({
+      ...attempt,
+      status: "succeeded",
+      failureNode: "",
+      details: { endpoint: endpoint.path, fileName },
     });
+    return result;
+  } catch (error) {
+    await safelyRecordBrowserSessionUploadAttempt({
+      ...attempt,
+      status: "failed",
+      failureNode: error.failureNode || "business_module_upload",
+      errorMessage: error.message || "业务模块上传失败",
+      details: { endpoint: endpoint.path, fileName },
+    });
+    throw error;
   }
-
-  const imageDataUrl = firstImageDataUrl(input);
-  const blob = dataUrlToBlob(imageDataUrl);
-  if (!blob) throw new Error("截图数据为空，无法上传到业务模块");
-
-  const formData = new FormData();
-  formData.append("payload", JSON.stringify(payload));
-  formData.append("image", blob, fileName);
-  return requestFormData(endpoint.path, formData);
 }
 
 function sanitizeFilenamePart(value, fallback = "capture") {
@@ -2113,12 +2285,15 @@ async function reserveLiveDashboardConnection(input = {}) {
   if (!source.roomName || !source.accountName) {
     throw new Error("请选择系统直播间和账号后再创建独立会话");
   }
+  const context = await registerBrowserSessionInstallation();
   const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/reserve", {
     method: "POST",
     body: {
       sourceType: source.sourceType,
       roomName: source.roomName,
       accountName: source.accountName,
+      installationId: context.installationId,
+      deviceCredential: context.deviceCredential,
     },
   });
   return {
@@ -2158,6 +2333,12 @@ async function syncLiveDashboardConnectionPage(source = {}, pageUrl) {
       ...captureContext,
       pageUrl,
     },
+  });
+  await updateCurrentBrowserSessionBindingIntent({
+    status: "ready",
+    pageUrl: String(connection.pageUrl || pageUrl || ""),
+    errorCode: "",
+    errorMessage: "",
   });
   return {
     source: liveDashboardSourceFromConnection(connection),
@@ -2396,21 +2577,6 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
     }
   }
   await saveLiveDashboardBridgeState(contextKey, next);
-  const wasEnded = LiveDashboardSubmission.hasDashboardSessionEnded(
-    profileId,
-    previous?.snapshot?.session || {}
-  );
-  const isEnded = LiveDashboardSubmission.hasDashboardSessionEnded(
-    profileId,
-    scopedInput.session || {}
-  );
-  if (boundExecutor && isEnded && !wasEnded) {
-    enqueueCaptureExecutorJob("live-dashboard-ended", () => runScheduledLiveDashboardSubmissions(), {
-      triggerType: "live_ended",
-      executorInstanceId: boundExecutor.id || "",
-      label: profileId === "qianchuan_dashboard" ? "千川大屏提前下播提交" : "直播大屏提前下播提交",
-    }).catch(() => {});
-  }
   return next;
 }
 
@@ -2443,6 +2609,128 @@ async function saveLiveDashboardSubmission(key, value) {
   return compact[key];
 }
 
+
+async function getLiveDashboardSubmissionAttempts() {
+  const result = await chrome.storage.local.get([LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY]);
+  return Array.isArray(result[LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY])
+    ? result[LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY]
+    : [];
+}
+
+async function saveLiveDashboardSubmissionAttempt(attempt = {}) {
+  const current = await getLiveDashboardSubmissionAttempts();
+  const next = [
+    attempt,
+    ...current.filter((item) => item.attemptId !== attempt.attemptId),
+  ]
+    .sort((left, right) =>
+      String(right.updatedAt || right.attemptedAt || "").localeCompare(
+        String(left.updatedAt || left.attemptedAt || "")
+      )
+    )
+    .slice(0, 240);
+  await chrome.storage.local.set({ [LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY]: next });
+  return attempt;
+}
+
+async function latestLiveDashboardSubmissionAttempt(executor = {}, schedule = null) {
+  const attempts = await getLiveDashboardSubmissionAttempts();
+  return attempts.find((item) =>
+    item.executorInstanceId === executor.id &&
+    (!schedule || Number(item.scheduleEntryId) === Number(schedule.id))
+  ) || null;
+}
+
+async function saveLiveDashboardFinalizeRun(value = {}) {
+  await chrome.storage.local.set({ [LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY]: value });
+  return value;
+}
+
+async function getLiveDashboardFinalizeRun() {
+  const result = await chrome.storage.local.get([LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY]);
+  return result[LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY] || null;
+}
+
+function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now = new Date()) {
+  const attemptedAt = now.toISOString();
+  return {
+    attemptId: [
+      "auto",
+      executor.id || "executor",
+      Number(schedule.id) || "schedule",
+      attemptedAt,
+    ].join(":"),
+    executorInstanceId: String(executor.id || ""),
+    profileId: String(executor.profileId || ""),
+    roomName: String(executor.roomName || ""),
+    accountName: String(executor.accountName || ""),
+    scheduleEntryId: Number(schedule.id) || null,
+    triggerType: "schedule_end",
+    status: "attempting",
+    failureNode: "",
+    errorMessage: "",
+    extensionVersion: browserExtensionVersion(),
+    attemptedAt,
+    updatedAt: attemptedAt,
+  };
+}
+
+async function recordBrowserSessionUploadAttempt(input = {}) {
+  const context = await getBrowserSessionContext();
+  return requestBrowserSessionJson("/api/browser-sessions/upload-attempts", {
+    method: "POST",
+    body: {
+      installationId: context.installationId,
+      deviceCredential: context.deviceCredential,
+      executorInstanceId: input.executorInstanceId || "",
+      profileId: input.profileId || "",
+      roomName: input.roomName || "",
+      accountName: input.accountName || "",
+      scheduleEntryId: input.scheduleEntryId || null,
+      triggerType: input.triggerType || "",
+      status: input.status || "failed",
+      failureNode: input.failureNode || "",
+      errorMessage: input.errorMessage || "",
+      extensionVersion: browserExtensionVersion(),
+      attemptedAt: input.attemptedAt || new Date().toISOString(),
+      details: input.details || {},
+    },
+  });
+}
+
+async function safelyRecordBrowserSessionUploadAttempt(input = {}) {
+  try {
+    const saved = await recordBrowserSessionUploadAttempt(input);
+    return { ok: true, data: saved };
+  } catch (error) {
+    return { ok: false, errorMessage: error.message || "上传日志写入失败" };
+  }
+}
+
+async function finalizeLiveDashboardSubmissionAttempt(attempt, patch = {}) {
+  const finalized = {
+    ...attempt,
+    ...patch,
+    updatedAt: patch.updatedAt || new Date().toISOString(),
+  };
+  await saveLiveDashboardSubmissionAttempt(finalized);
+  const logResult = await safelyRecordBrowserSessionUploadAttempt({
+    ...finalized,
+    details: {
+      sheetId: finalized.sheetId || null,
+      scheduledEndAt: finalized.scheduledEndAt || "",
+      snapshotCapturedAt: finalized.snapshotCapturedAt || "",
+    },
+  });
+  if (logResult.ok) {
+    return saveLiveDashboardSubmissionAttempt({ ...finalized, logStatus: "saved" });
+  }
+  return saveLiveDashboardSubmissionAttempt({
+    ...finalized,
+    logStatus: "failed",
+    logError: logResult.errorMessage,
+  });
+}
 function liveDashboardExecutorRoomId(executor = {}) {
   const pageUrl = String(executor.runtimeTarget?.pageUrl || executor.pageUrl || "");
   try {
@@ -2541,8 +2829,12 @@ async function findQianchuanDataSheetForSchedule(schedule = {}) {
 }
 
 async function submitLiveDashboardSchedule({ executor, schedule, state, triggerType, now = new Date() }) {
+  let failureNode = "validate_snapshot";
   if (!LiveDashboardSubmission.isSnapshotFresh(state, now)) {
-    throw new Error("直播大屏最近数据已过期，未提交到数据单");
+    throw errorWithFailureNode(
+      new Error("直播大屏最近数据已过期，未提交到数据单"),
+      failureNode
+    );
   }
   const snapshot = state.snapshot || {};
   const profileId = executor.profileId;
@@ -2551,18 +2843,25 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     ? snapshot.metrics || {}
     : LiveDashboardSubmission.mapLiveDashboardMetrics(snapshot.metrics || {});
   if (!Object.keys(metrics).length) {
-    throw new Error("当前直播大屏没有可提交的核心指标");
+    throw errorWithFailureNode(new Error("当前直播大屏没有可提交的核心指标"), failureNode);
   }
   if (isQianchuan && snapshot.completeness?.readyForStructuredImport !== true) {
-    throw new Error("请先在巨量千川点击业务全屏，读取完整 36 个字段后再提交");
+    throw errorWithFailureNode(
+      new Error("请先在巨量千川点击业务全屏，读取完整 36 个字段后再提交"),
+      failureNode
+    );
   }
   const key = dashboardSubmissionKey(executor, schedule, state);
   const submissions = await getLiveDashboardSubmissions();
   const existing = submissions[key];
-  if (existing?.status === "submitted" || existing?.status === "protected") return existing;
+  const isManual = triggerType === "manual";
+  if (!isManual && (existing?.status === "submitted" || existing?.status === "protected")) {
+    return existing;
+  }
 
   const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(schedule);
   const submittedAt = now.toISOString();
+  const importSubmissionKey = isManual ? `${key}|manual:${submittedAt}` : key;
   const actualEndAt = dashboardActualEndAt(
     snapshot,
     triggerType === "manual" ? submittedAt : scheduledEndAt?.toISOString() || submittedAt
@@ -2577,20 +2876,27 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     updatedAt: submittedAt,
   });
   try {
+    failureNode = "resolve_connection";
     const source = await liveDashboardSourceForExecutor(executor);
+    failureNode = "claim_connection";
     const { captureContext } = await claimLiveDashboardConnection(source);
     let savedSheet;
     let sheetId;
     if (isQianchuan) {
+      failureNode = "find_data_sheet";
       const sheet = await findQianchuanDataSheetForSchedule(schedule);
       sheetId = Number(sheet.id);
+      failureNode = "upload_data_sheet";
       savedSheet = await requestJson(
         "/api/qianchuan-data-sheets/schedule/" + encodeURIComponent(schedule.id) + "/structured-import",
         {
           method: "POST",
           body: {
             fingerprint: snapshot.contentFingerprint || "",
-            submissionKey: `schedule:${Number(schedule.id)}`,
+            submissionKey: isManual
+              ? `schedule:${Number(schedule.id)}:manual:${submittedAt}`
+              : `schedule:${Number(schedule.id)}`,
+            forceOverwrite: isManual,
             metrics,
             capture: {
               source: "qianchuan_dashboard",
@@ -2602,20 +2908,29 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
               captureContext,
               trend: snapshot.network?.totalTrend || { availability: "not_captured" },
               actionLog: snapshot.network?.actionLog || { availability: "not_captured" },
+              extensionVersion: browserExtensionVersion(),
+              triggerType,
+              uploadStage: failureNode,
             },
           },
         }
       );
     } else {
+      failureNode = "find_data_sheet";
       const sheet = await findLiveDataSheetForSchedule(schedule);
       sheetId = Number(sheet.id);
+      failureNode = "upload_data_sheet";
       savedSheet = await requestJson("/api/live-data-sheets/" + encodeURIComponent(sheet.id) + "/import", {
         method: "POST",
         body: LiveDashboardSubmission.buildStructuredImportPayload({
           metrics,
           captureContext,
           source: "compass_dashboard",
-          submissionKey: key,
+          submissionKey: importSubmissionKey,
+          forceOverwrite: isManual,
+          extensionVersion: browserExtensionVersion(),
+          triggerType,
+          uploadStage: failureNode,
         }),
       });
     }
@@ -2657,20 +2972,31 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       scheduledEndAt: scheduledEndAt?.toISOString() || "",
       actualEndAt,
       errorMessage,
+      failureNode: error.failureNode || failureNode,
       updatedAt: new Date().toISOString(),
     });
-    throw new Error(errorMessage);
+    const submissionError = new Error(errorMessage);
+    submissionError.failureNode = error.failureNode || failureNode;
+    throw submissionError;
   }
 }
 
-async function currentLiveDashboardSchedule(executor, { allowEnded = false, now = new Date() } = {}) {
+async function currentLiveDashboardSchedule(executor, { now = new Date() } = {}) {
   const schedules = await listTodayScheduleEntries();
-  const scope = liveDashboardSubmissionScope(executor);
-  const current = LiveDashboardSubmission.currentSchedule(schedules, scope, now);
-  if (current || !allowEnded) return current;
-  return LiveDashboardSubmission.matchingSchedules(schedules, scope)
-    .filter((entry) => entry.endAt.getTime() <= now.getTime())
-    .sort((left, right) => right.endAt.getTime() - left.endAt.getTime())[0] || null;
+  return LiveDashboardSubmission.currentSchedule(
+    schedules,
+    liveDashboardSubmissionScope(executor),
+    now
+  );
+}
+
+async function closestLiveDashboardSchedule(executor, { now = new Date() } = {}) {
+  const schedules = await listTodayScheduleEntries();
+  return LiveDashboardSubmission.closestEndSchedule(
+    schedules,
+    liveDashboardSubmissionScope(executor),
+    now
+  );
 }
 
 async function getLiveDashboardSubmissionStatus(input = {}) {
@@ -2679,24 +3005,35 @@ async function getLiveDashboardSubmissionStatus(input = {}) {
   if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
     return { status: "unbound" };
   }
-  const schedule = await currentLiveDashboardSchedule(executor, { allowEnded: true });
-  if (!schedule) return { status: "no_schedule" };
+  const schedule = await closestLiveDashboardSchedule(executor);
+  const [lastAutomaticAttempt, lastFinalizeRun] = await Promise.all([
+    latestLiveDashboardSubmissionAttempt(executor, schedule),
+    getLiveDashboardFinalizeRun(),
+  ]);
+  const decorate = (value) => ({
+    ...value,
+    lastAutomaticAttempt,
+    lastFinalizeRun,
+  });
+  if (!schedule) return decorate({ status: "no_schedule" });
   const states = await getLiveDashboardBridgeStates();
   const state = liveDashboardStateForExecutor(states, executor);
   if (!state) {
-    return {
-      status: "waiting_snapshot",
+    return decorate({
+      status: lastAutomaticAttempt?.status || "waiting_snapshot",
       scheduleEntryId: Number(schedule.id),
       scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
-    };
+      errorMessage: lastAutomaticAttempt?.errorMessage || "",
+      failureNode: lastAutomaticAttempt?.failureNode || "",
+    });
   }
   const key = dashboardSubmissionKey(executor, schedule, state);
   const submissions = await getLiveDashboardSubmissions();
-  return submissions[key] || {
+  return decorate(submissions[key] || lastAutomaticAttempt || {
     status: "scheduled",
     scheduleEntryId: Number(schedule.id),
     scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
-  };
+  });
 }
 
 async function submitCurrentLiveDashboard(input = {}) {
@@ -2705,7 +3042,7 @@ async function submitCurrentLiveDashboard(input = {}) {
   if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
     throw new Error("当前页面没有已绑定的数据大屏账号");
   }
-  const schedule = await currentLiveDashboardSchedule(executor, { allowEnded: true });
+  const schedule = await closestLiveDashboardSchedule(executor);
   if (!schedule) throw new Error("当前账号没有可提交的系统排班");
   const states = await getLiveDashboardBridgeStates();
   const state = liveDashboardStateForExecutor(states, executor);
@@ -2718,36 +3055,77 @@ async function submitCurrentLiveDashboard(input = {}) {
   });
 }
 
+async function prepareScheduledLiveDashboardState(executor) {
+  let failureNode = "find_dashboard_page";
+  try {
+    const resolution = await resolveCaptureLabTab(executor);
+    if (!resolution.tab?.id) {
+      throw new Error(captureLabResolutionError(resolution));
+    }
+    failureNode = "persist_runtime_target";
+    await persistCaptureRuntimeTarget(executor, resolution.tab, resolution.matchMode);
+    failureNode = "refresh_dashboard_page";
+    const refreshedTab = await refreshCaptureTab(resolution.tab, executor);
+    failureNode = "inject_content_script";
+    await ensureContentScript(refreshedTab, executor);
+    failureNode = "read_final_snapshot";
+    const response = await sendTabMessage(refreshedTab.id, {
+      type: "LIVE_DASHBOARD_PREPARE_FINAL_SNAPSHOT",
+    });
+    if (!response?.ok) {
+      throw new Error(response?.error || "刷新后的大屏数据准备失败");
+    }
+    failureNode = "sync_final_snapshot";
+    const states = await getLiveDashboardBridgeStates();
+    const state = liveDashboardStateForExecutor(states, executor);
+    if (!state) throw new Error("刷新页面后尚未同步到对应数据连接");
+    return state;
+  } catch (error) {
+    throw errorWithFailureNode(error, failureNode);
+  }
+}
+
 async function runScheduledLiveDashboardSubmissions() {
   const now = new Date();
-  const [executors, schedules, states] = await Promise.all([
+  const [executors, schedules, states, savedSubmissions] = await Promise.all([
     getCaptureLabExecutors(),
     listTodayScheduleEntries(),
     getLiveDashboardBridgeStates(),
+    getLiveDashboardSubmissions(),
   ]);
   const results = [];
   for (const executor of executors.filter((item) => AUTO_FOLLOW_PROFILE_IDS.has(item.profileId))) {
     const scope = liveDashboardSubmissionScope(executor);
     const due = LiveDashboardSubmission.recoverableSchedules(schedules, scope, now);
-    const state = liveDashboardStateForExecutor(states, executor);
-    const submissions = new Map(
-      due.map((schedule) => [Number(schedule.id), { schedule, triggerType: "schedule_end" }])
-    );
-    // 当前排班仅由系统当前时间判断；开播时间只用于本场数据的防重键。
-    const current = LiveDashboardSubmission.currentSchedule(schedules, scope, now);
-    // 平台明确给出下播状态时提前提交；没有明确状态仍只在排班结束后提交。
-    if (
-      current &&
-      LiveDashboardSubmission.hasDashboardSessionEnded(
-        executor.profileId,
-        state?.snapshot?.session || {}
-      )
-    ) {
-      submissions.set(Number(current.id), { schedule: current, triggerType: "live_ended" });
+    const previousState = liveDashboardStateForExecutor(states, executor);
+    const pending = due.filter((schedule) => {
+      if (!previousState) return true;
+      const existing = savedSubmissions[dashboardSubmissionKey(executor, schedule, previousState)];
+      return existing?.status !== "submitted" && existing?.status !== "protected";
+    });
+    if (!pending.length) continue;
+    let state = null;
+    let prepareError = null;
+    try {
+      state = await prepareScheduledLiveDashboardState(executor);
+    } catch (error) {
+      prepareError = error;
     }
+    const submissions = new Map(
+      pending.map((schedule) => [Number(schedule.id), { schedule, triggerType: "schedule_end" }])
+    );
     for (const { schedule, triggerType } of submissions.values()) {
+      const attempt = createLiveDashboardSubmissionAttempt(executor, schedule, now);
+      await saveLiveDashboardSubmissionAttempt(attempt);
       if (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
-        results.push({ scheduleEntryId: Number(schedule.id), status: "waiting_snapshot" });
+        const waiting = await finalizeLiveDashboardSubmissionAttempt(attempt, {
+          status: "waiting_snapshot",
+          failureNode: prepareError?.failureNode || "validate_snapshot",
+          errorMessage: prepareError?.message || "刷新后尚未获得新快照",
+          scheduledEndAt:
+            LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
+        });
+        results.push(waiting);
         continue;
       }
       try {
@@ -2758,19 +3136,68 @@ async function runScheduledLiveDashboardSubmissions() {
           triggerType,
           now,
         });
-        results.push(result);
-      } catch (error) {
-        results.push({
-          scheduleEntryId: Number(schedule.id),
-          status: "failed",
-          errorMessage: error.message || "直播大屏定时提交失败",
+        const finalized = await finalizeLiveDashboardSubmissionAttempt(attempt, {
+          status: result.status || "submitted",
+          sheetId: result.sheetId || null,
+          scheduledEndAt: result.scheduledEndAt || "",
+          snapshotCapturedAt: result.snapshotCapturedAt || state.snapshot?.capturedAt || "",
+          errorMessage: "",
+          failureNode: "",
         });
+        results.push(finalized);
+      } catch (error) {
+        const failed = await finalizeLiveDashboardSubmissionAttempt(attempt, {
+          status: "failed",
+          failureNode: error.failureNode || "upload_data_sheet",
+          errorMessage: error.message || "直播大屏定时提交失败",
+          scheduledEndAt:
+            LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
+        });
+        results.push(failed);
       }
     }
   }
   return results;
 }
 
+
+async function executeLiveDashboardFinalizeRun() {
+  const startedAt = new Date().toISOString();
+  try {
+    const results = await runScheduledLiveDashboardSubmissions();
+    const hasAttention = results.some((item) =>
+      item.status === "failed" || item.status === "waiting_snapshot"
+    );
+    const finished = await saveLiveDashboardFinalizeRun({
+      status: hasAttention ? "attention" : "succeeded",
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      attemptCount: results.length,
+      results,
+    });
+    return finished;
+  } catch (error) {
+    const failed = {
+      status: "failed",
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      attemptCount: 0,
+      failureNode: error.failureNode || "load_finalize_context",
+      errorMessage: error.message || "自动提交任务启动失败",
+      extensionVersion: browserExtensionVersion(),
+    };
+    await saveLiveDashboardFinalizeRun(failed);
+    await safelyRecordBrowserSessionUploadAttempt({
+      profileId: "live_dashboard_finalize",
+      triggerType: "schedule_end",
+      status: "failed",
+      failureNode: failed.failureNode,
+      errorMessage: failed.errorMessage,
+      attemptedAt: startedAt,
+    });
+    throw errorWithFailureNode(error, failed.failureNode);
+  }
+}
 async function restoreLiveDashboardFinalizeAlarm() {
   const alarms = alarmApi();
   if (!alarms?.create) return null;
@@ -4283,9 +4710,11 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
   if (alarm?.name === LIVE_DASHBOARD_FINALIZE_ALARM_NAME) {
     enqueueCaptureExecutorJob(
       "live-dashboard-finalize",
-      () => runScheduledLiveDashboardSubmissions(),
+      () => executeLiveDashboardFinalizeRun(),
       { triggerType: "schedule_end", label: "直播大屏排班结束提交" }
-    ).catch(() => {});
+    ).catch((error) => {
+      console.error("Live dashboard automatic submission failed", error);
+    });
     return;
   }
   if (alarm?.name === CAPTURE_LAB_ALARM_NAME) {
@@ -4316,6 +4745,14 @@ ensureCompetitorAlarm().catch(() => {});
 restoreImageCleanupAlarm().catch(() => {});
 restoreLiveDashboardFinalizeAlarm().catch(() => {});
 
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  const pageUrl = String(changeInfo?.url || tab?.url || "");
+  const payload = browserSessionPairingPayloadFromUrl(pageUrl);
+  if (!payload) return;
+  completeBrowserSessionPairing(payload, { tab: { id: tabId, url: pageUrl } }).catch((error) => {
+    console.error("Browser session pairing completion failed", error);
+  });
+});
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
 
@@ -4374,6 +4811,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         ok: true,
         data: await beginBrowserSessionContainerPairing(message.payload || {}),
+      });
+      return;
+    }
+    if (message.type === "BROWSER_SESSION_BINDING_STATUS") {
+      sendResponse({
+        ok: true,
+        data: await getBrowserSessionBindingWizardStatus(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_BINDING_RETRY") {
+      sendResponse({
+        ok: true,
+        data: await retryBrowserSessionBinding(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "BROWSER_SESSION_BINDING_OPEN") {
+      sendResponse({
+        ok: true,
+        data: await openBrowserSessionBinding(message.payload || {}),
+      });
+      return;
+    }
+    if (message.type === "BROWSER_SESSION_BINDING_CANCEL") {
+      sendResponse({
+        ok: true,
+        data: await cancelBrowserSessionBinding(message.payload || {}),
       });
       return;
     }

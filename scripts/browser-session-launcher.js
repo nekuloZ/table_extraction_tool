@@ -15,6 +15,17 @@ const ALLOWED_BROWSER_SESSION_HOSTS = new Set([
 const DEFAULT_WORKBENCH_HOST = "159.75.92.235";
 const DEFAULT_SHARED_CONTAINER_ID = "shared-default-browser";
 const DEFAULT_SHARED_CONTAINER_LABEL = "默认浏览器";
+const BROWSER_SESSION_PAIRING_TTL_MS = 10 * 60 * 1000;
+const BINDING_INTENT_STATUSES = new Set([
+  "reserved",
+  "pairing_pending",
+  "pairing_expired",
+  "pairing_verified",
+  "claiming",
+  "claim_failed",
+  "claimed",
+  "ready",
+]);
 
 function launcherError(message, status = 400) {
   const error = new Error(message);
@@ -146,12 +157,45 @@ function serializeContainer(container = {}) {
   };
 }
 
+function bindingBusinessKey(input = {}) {
+  return [input.sourceType, input.roomName, input.accountName].map(normalizeText).join("|");
+}
+
+function normalizeBindingIntent(input = {}, fallback = {}) {
+  const merged = { ...fallback, ...input };
+  const intent = {
+    sourceType: normalizeText(merged.sourceType), roomName: normalizeText(merged.roomName),
+    accountName: normalizeText(merged.accountName), site: normalizeText(merged.site),
+    targetUrl: normalizeText(merged.targetUrl), pageUrl: normalizeText(merged.pageUrl),
+    status: normalizeText(merged.status || "reserved"), errorCode: normalizeText(merged.errorCode),
+    errorMessage: normalizeText(merged.errorMessage), updatedAt: normalizeText(merged.updatedAt),
+  };
+  if (!BINDING_INTENT_STATUSES.has(intent.status)) intent.status = "reserved";
+  intent.businessKey = bindingBusinessKey(intent);
+  return intent;
+}
+
+function serializePairing(pairing = {}, currentTime = Date.now()) {
+  if (!pairing || typeof pairing !== "object") return null;
+  const expiresAt = Date.parse(normalizeText(pairing.expiresAt));
+  const expired = normalizeText(pairing.status) === "pending" && Number.isFinite(expiresAt) && expiresAt <= currentTime;
+  return {
+    status: expired ? "expired" : normalizeText(pairing.status || "pending"),
+    createdAt: normalizeText(pairing.createdAt), expiresAt: normalizeText(pairing.expiresAt),
+    verifiedAt: normalizeText(pairing.verifiedAt),
+  };
+}
+
 function normalizeLauncherConfig(input = {}) {
   return {
     containers: Array.isArray(input.containers) ? input.containers : [],
     pairings:
       input.pairings && typeof input.pairings === "object" && !Array.isArray(input.pairings)
         ? input.pairings
+        : {},
+    bindingIntents:
+      input.bindingIntents && typeof input.bindingIntents === "object" && !Array.isArray(input.bindingIntents)
+        ? input.bindingIntents
         : {},
   };
 }
@@ -189,6 +233,7 @@ function createBrowserSessionLauncher({
   spawnProcess = childProcess.spawn,
   fileSystem = fsPromises,
   healthData = () => ({ status: "ok" }),
+  now = () => new Date(),
 } = {}) {
   let server = null;
 
@@ -249,7 +294,10 @@ function createBrowserSessionLauncher({
       container,
       ...config.containers.filter((item) => item.mode !== "shared"),
     ];
-    previousSharedIds.forEach((id) => delete config.pairings[id]);
+    previousSharedIds.forEach((id) => {
+      delete config.pairings[id];
+      delete config.bindingIntents[id];
+    });
     await writeConfig(config);
     return serializeContainer(container);
   }
@@ -303,21 +351,63 @@ function createBrowserSessionLauncher({
     }
     config.containers.splice(index, 1);
     delete config.pairings[id];
+    delete config.bindingIntents[id];
     await writeConfig(config);
     return serializeContainer(container);
   }
 
-  async function beginPairing({ containerId, port = 17891, pairingBaseUrl = "", targetUrl = "", site = "" } = {}) {
+  async function beginPairing({
+    containerId,
+    port = 17891,
+    pairingBaseUrl = "",
+    targetUrl = "",
+    site = "",
+    bindingIntent = {},
+    retryPairing = false,
+  } = {}) {
     const id = normalizeContainerId(containerId);
-    const container = await getStoredContainer(id);
-    if (!container) throw launcherError("浏览器容器尚未登记", 404);
     const config = await readConfig();
+    const container = config.containers.find((item) => item.id === id) || null;
+    if (!container) throw launcherError("浏览器容器尚未登记", 404);
+    const currentDate = now();
+    const currentTime = currentDate.getTime();
+    const previousIntent = normalizeBindingIntent(config.bindingIntents[id] || {});
+    const nextIntent = normalizeBindingIntent(
+      {
+        ...bindingIntent,
+        site: normalizeText(bindingIntent.site || site),
+        targetUrl: normalizeText(bindingIntent.targetUrl || targetUrl),
+        status: "pairing_pending",
+        errorCode: "",
+        errorMessage: "",
+        updatedAt: currentDate.toISOString(),
+      },
+      previousIntent
+    );
+    const previousPairing = config.pairings[id] || null;
+    const previousExpiry = Date.parse(normalizeText(previousPairing?.expiresAt));
+    const previousActive =
+      normalizeText(previousPairing?.status || "pending") === "pending" &&
+      Number.isFinite(previousExpiry) &&
+      previousExpiry > currentTime;
+    const sameBusiness =
+      !previousPairing?.businessKey ||
+      !nextIntent.businessKey ||
+      previousPairing.businessKey === nextIntent.businessKey;
+    if (!retryPairing && previousActive && sameBusiness && previousPairing.pairingUrl) {
+      return {
+        container: serializeContainer(container),
+        pairingUrl: previousPairing.pairingUrl,
+        pairing: serializePairing(previousPairing, currentTime),
+        bindingIntent: normalizeBindingIntent(config.bindingIntents[id] || nextIntent),
+        resumed: true,
+      };
+    }
+    if (!retryPairing && previousActive && !sameBusiness) {
+      throw launcherError("当前独立会话正在绑定另一条数据连接，请先取消后再重试", 409);
+    }
+
     const code = crypto.randomUUID();
-    config.pairings[id] = {
-      code,
-      createdAt: new Date().toISOString(),
-    };
-    await writeConfig(config);
     const legacyPairingUrl = `http://127.0.0.1:${port}/pair?containerId=${encodeURIComponent(id)}&code=${encodeURIComponent(code)}`;
     const pairingUrl = normalizeText(targetUrl)
       ? buildPlatformPairingUrl({ targetUrl, containerId: id, code, site })
@@ -332,10 +422,24 @@ function createBrowserSessionLauncher({
           return url.toString();
         })()
       : legacyPairingUrl;
+    const pairing = {
+      code,
+      status: "pending",
+      businessKey: nextIntent.businessKey,
+      pairingUrl,
+      createdAt: currentDate.toISOString(),
+      expiresAt: new Date(currentTime + BROWSER_SESSION_PAIRING_TTL_MS).toISOString(),
+    };
+    config.pairings[id] = pairing;
+    config.bindingIntents[id] = nextIntent;
+    await writeConfig(config);
     await openContainer({ containerId: id, url: pairingUrl });
     return {
       container: serializeContainer(container),
       pairingUrl,
+      pairing: serializePairing(pairing, currentTime),
+      bindingIntent: nextIntent,
+      resumed: false,
     };
   }
 
@@ -348,9 +452,87 @@ function createBrowserSessionLauncher({
     if (!container || !pairing || pairing.code !== pairingCode) {
       throw launcherError("容器配对码无效或已过期", 409);
     }
-    delete config.pairings[id];
-    await writeConfig(config);
+    const currentDate = now();
+    const expiresAt = Date.parse(normalizeText(pairing.expiresAt)) ||
+      Date.parse(normalizeText(pairing.createdAt)) + BROWSER_SESSION_PAIRING_TTL_MS;
+    if (normalizeText(pairing.status) !== "verified" && expiresAt <= currentDate.getTime()) {
+      pairing.status = "expired";
+      config.bindingIntents[id] = normalizeBindingIntent({
+        ...(config.bindingIntents[id] || {}),
+        status: "pairing_expired",
+        errorCode: "pairing_expired",
+        errorMessage: "容器配对码已过期",
+        updatedAt: currentDate.toISOString(),
+      });
+      await writeConfig(config);
+      throw launcherError("容器配对码已过期，请重试", 409);
+    }
+    if (normalizeText(pairing.status) !== "verified") {
+      pairing.status = "verified";
+      pairing.verifiedAt = currentDate.toISOString();
+      config.bindingIntents[id] = normalizeBindingIntent({
+        ...(config.bindingIntents[id] || {}),
+        status: "pairing_verified",
+        errorCode: "",
+        errorMessage: "",
+        updatedAt: currentDate.toISOString(),
+      });
+      await writeConfig(config);
+    }
     return serializeContainer(container);
+  }
+
+  async function getBindingWizardStatus({ containerId } = {}) {
+    const id = normalizeContainerId(containerId);
+    const config = await readConfig();
+    const container = config.containers.find((item) => item.id === id) || null;
+    if (!container) throw launcherError("浏览器容器尚未登记", 404);
+    const currentDate = now();
+    const pairing = config.pairings[id] || null;
+    const serializedPairing = serializePairing(pairing, currentDate.getTime());
+    if (pairing && serializedPairing?.status === "expired" && pairing.status !== "expired") {
+      pairing.status = "expired";
+      config.bindingIntents[id] = normalizeBindingIntent({
+        ...(config.bindingIntents[id] || {}),
+        status: "pairing_expired",
+        errorCode: "pairing_expired",
+        updatedAt: currentDate.toISOString(),
+      });
+      await writeConfig(config);
+    }
+    return {
+      container: serializeContainer(container),
+      pairing: serializePairing(config.pairings[id], currentDate.getTime()),
+      bindingIntent: config.bindingIntents[id]
+        ? normalizeBindingIntent(config.bindingIntents[id])
+        : null,
+    };
+  }
+
+  async function updateBindingIntent(input = {}) {
+    const id = normalizeContainerId(input.containerId);
+    const config = await readConfig();
+    const container = config.containers.find((item) => item.id === id) || null;
+    if (!container) throw launcherError("浏览器容器尚未登记", 404);
+    const next = normalizeBindingIntent({
+      ...(config.bindingIntents[id] || {}),
+      ...input,
+      updatedAt: now().toISOString(),
+    });
+    config.bindingIntents[id] = next;
+    await writeConfig(config);
+    return next;
+  }
+
+  async function cancelBindingIntent({ containerId } = {}) {
+    const id = normalizeContainerId(containerId);
+    const config = await readConfig();
+    const container = config.containers.find((item) => item.id === id) || null;
+    if (!container) throw launcherError("浏览器容器尚未登记", 404);
+    delete config.pairings[id];
+    delete config.bindingIntents[id];
+    await writeConfig(config);
+    return { container: serializeContainer(container), cancelled: true };
   }
   async function handleRequest(request, response) {
     if (request.method === "OPTIONS") {
@@ -415,12 +597,15 @@ function createBrowserSessionLauncher({
 
   return {
     beginPairing,
+    cancelBindingIntent,
     createContainer,
     deleteContainer,
     getStoredContainer,
+    getBindingWizardStatus,
     registerSharedContainer,
     listContainers,
     openContainer,
+    updateBindingIntent,
     verifyPairing,
     async listen(port = 17891) {
       if (server) {
@@ -469,6 +654,7 @@ async function runCli() {
 
 module.exports = {
   ALLOWED_BROWSER_SESSION_HOSTS,
+  BROWSER_SESSION_PAIRING_TTL_MS,
   DEFAULT_WORKBENCH_HOST,
   DEFAULT_SHARED_CONTAINER_ID,
   DEFAULT_SHARED_CONTAINER_LABEL,

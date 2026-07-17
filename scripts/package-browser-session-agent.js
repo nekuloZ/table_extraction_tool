@@ -5,6 +5,8 @@ const {
   BROWSER_SESSION_AGENT_FILES,
 } = require("./browser-session-agent");
 
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.2.0";
+
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
   "stop-browser-session-agent.cmd",
@@ -14,9 +16,19 @@ const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
 function browserSessionAgentInstallerScript() {
   return [
     "@echo off",
+    "chcp 65001 >nul",
     "setlocal",
+    "echo 正在更新浏览器会话代理...",
     "\"%~dp0node.exe\" \"%~dp0browser-session-agent.js\" --install --package-root \"%~dp0.\"",
-    "if errorlevel 1 pause",
+    "if errorlevel 1 (",
+    "  echo.",
+    "  echo 更新失败，请保留此窗口并联系管理员。",
+    "  pause",
+    "  exit /b 1",
+    ")",
+    "echo.",
+    "echo 更新成功。请重新加载页面采集插件，然后刷新账号会话。",
+    "pause",
     "",
   ].join("\r\n");
 }
@@ -91,7 +103,12 @@ async function createBrowserSessionAgentBundle({
     browserSessionAgentReadme(),
     "utf8"
   );
-  return { outputRoot };
+  await fileSystem.writeFile(
+    path.join(outputRoot, "VERSION.txt"),
+    BROWSER_SESSION_AGENT_PACKAGE_VERSION + "\n",
+    "utf8"
+  );
+  return { outputRoot, version: BROWSER_SESSION_AGENT_PACKAGE_VERSION };
 }
 
 function readOption(argv, option) {
@@ -107,6 +124,7 @@ async function runCli(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
+  BROWSER_SESSION_AGENT_PACKAGE_VERSION,
   browserSessionAgentInstallerScript,
   browserSessionAgentReadme,
   browserSessionAgentUninstallScript,

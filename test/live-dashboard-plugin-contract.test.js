@@ -71,6 +71,11 @@ test("直播大屏在排班结束或手动操作时提交结构化数据，不�
   assert.match(background, /\/api\/live-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/import/);
   assert.match(contentScript, /提交本场数据/);
   assert.match(contentScript, /LIVE_DASHBOARD_SUBMIT_NOW/);
+  assert.match(background, /forceOverwrite: isManual/);
+  assert.match(background, /closestLiveDashboardSchedule/);
+  assert.match(contentScript, /再次覆盖/);
+  assert.match(contentScript, /排班结束 2 分钟后自动提交/);
+  assert.doesNotMatch(contentScript, /refs\.submit\.textContent = "已提交"/);
   assert.doesNotMatch(contentScript, /live_dashboard_screenshot/);
 });
 
@@ -101,7 +106,9 @@ test("插件本机容器登记并在保存连接时认领服务端归属", () =>
   assert.match(background, /\/api\/browser-sessions\/register/);
   assert.match(background, /\/api\/browser-sessions\/connections/);
   assert.match(background, /attachCurrentContainer/);
-  assert.match(background, /installationId\.slice\(-6\)/);
+  assert.match(background, /getWorkstationIdentity/);
+  assert.match(background, /workstation\.id/);
+  assert.doesNotMatch(background, /installationId\.slice\(-6\)/);
   assert.ok(manifest.permissions.includes("storage"));
   assert.equal(manifest.permissions.includes("cookies"), false);
   assert.equal(manifest.permissions.includes("nativeMessaging"), true);
@@ -138,7 +145,7 @@ test("独立账号会话通过 Native Messaging 接入新 Chrome Profile", () =>
   assert.match(background, /BROWSER_SESSION_CONTAINER_RENAME/);
   assert.match(background, /targetUrl/);
   assert.match(contentScript, /__jarvis_pairing_code/);
-  assert.match(contentScript, /直接打开所选平台官网/);
+  assert.match(contentScript, /创建独立 Chrome 会话并打开平台官网/);
   assert.match(popupHtml, /账号会话/);
   const sessionRenderer = popup.slice(
     popup.indexOf("function renderBrowserSessionStatus"),
@@ -264,4 +271,44 @@ test("账号会话仅管理登录环境，默认浏览器与独立会话清晰�
   assert.match(popup, /默认浏览器/);
   assert.match(popup, /独立会话/);
   assert.match(popupHtml, /会话只用于保存登录态/);
+});
+
+
+test("排班结束自动提交前刷新页面并准备稳定的最终快照", () => {
+  const background = read("background.js");
+  const contentScript = read("content-script.js");
+
+  assert.match(background, /prepareScheduledLiveDashboardState/);
+  assert.match(background, /refreshCaptureTab\(resolution\.tab, executor\)/);
+  assert.match(background, /LIVE_DASHBOARD_PREPARE_FINAL_SNAPSHOT/);
+  assert.match(contentScript, /prepareLiveDashboardFinalSnapshot/);
+  assert.match(contentScript, /await enterDashboardFullscreen\(\)/);
+  assert.match(contentScript, /fingerprint === previousFingerprint/);
+  assert.match(contentScript, /千川业务全屏数据尚未稳定/);
+});
+
+
+test("电脑身份不再退回浏览器安装实例", () => {
+  const background = read("background.js");
+  assert.match(background, /resolveBrowserSessionWorkstation/);
+  assert.match(background, /getWorkstationIdentity/);
+  assert.doesNotMatch(background, /legacyBrowserSessionWorkstation/);
+  assert.doesNotMatch(background, /return legacyBrowserSessionWorkstation/);
+});
+
+test("自动提交保存每次尝试并在侧边栏显示时间、结果和失败节点", () => {
+  const background = read("background.js");
+  const contentScript = read("content-script.js");
+  const manifest = JSON.parse(read("manifest.json"));
+
+  assert.match(background, /LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY/);
+  assert.match(background, /finalizeLiveDashboardSubmissionAttempt/);
+  assert.match(background, /executeLiveDashboardFinalizeRun/);
+  assert.match(background, /browser-sessions\/upload-attempts/);
+  assert.match(background, /failureNode/);
+  assert.match(background, /extensionVersion: browserExtensionVersion\(\)/);
+  assert.match(contentScript, /上次自动提交/);
+  assert.match(contentScript, /节点 /);
+  assert.match(contentScript, /在线日志未写入/);
+  assert.equal(manifest.version, "0.1.55");
 });

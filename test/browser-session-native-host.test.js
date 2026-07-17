@@ -50,7 +50,7 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "3");
+  assert.equal(health.agent.protocolVersion, "4");
   assert.ok(health.agent.actions.includes("beginPairing"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
   assert.deepEqual(await host.dispatch({ action: "getWorkstationIdentity" }), {

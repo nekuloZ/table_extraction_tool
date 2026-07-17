@@ -168,7 +168,9 @@
                   unsupportedAction
                     ? "浏览器会话代理版本过旧，无法打开已有会话。请运行最新安装包中的 install-browser-session-agent.cmd 更新后重试。"
                     : response.error || "浏览器会话代理请求失败",
-                  unsupportedAction ? "browser_session_agent_outdated" : "browser_session_agent_request_failed"
+                  unsupportedAction
+                    ? "browser_session_agent_outdated"
+                    : response.errorCode || "browser_session_agent_request_failed"
                 )
               );
               return;
@@ -226,6 +228,11 @@ async deleteContainer(input = {}) {
           pairingBaseUrl: String(input.pairingBaseUrl || "").trim(),
           targetUrl: String(input.targetUrl || "").trim(),
           site: String(input.site || "").trim(),
+          bindingIntent:
+            input.bindingIntent && typeof input.bindingIntent === "object"
+              ? input.bindingIntent
+              : undefined,
+          retryPairing: input.retryPairing === true,
         });
       },
       async verifyPairing(input = {}) {
@@ -235,6 +242,19 @@ async deleteContainer(input = {}) {
             code: String(input.code || "").trim(),
           })
         );
+      },
+      getBindingWizardStatus(input = {}) {
+        return request("getBindingWizardStatus", {
+          containerId: String(input.containerId || "").trim(),
+        });
+      },
+      updateBindingIntent(input = {}) {
+        return request("updateBindingIntent", { ...input });
+      },
+      cancelBindingIntent(input = {}) {
+        return request("cancelBindingIntent", {
+          containerId: String(input.containerId || "").trim(),
+        });
       },
     };
   }

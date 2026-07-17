@@ -184,12 +184,12 @@ test("独立容器直接打开所选平台官网并携带一次性配对参数",
       code: pairingUrl.searchParams.get("__jarvis_pairing_code"),
     });
     assert.deepEqual(verified, { id: "container-compass-big", label: "罗盘大号", mode: "isolated" });
-    await assert.rejects(
-      () => launcher.verifyPairing({
+    assert.deepEqual(
+      await launcher.verifyPairing({
         containerId: "container-compass-big",
         code: pairingUrl.searchParams.get("__jarvis_pairing_code"),
       }),
-      /无效或已过期/
+      { id: "container-compass-big", label: "罗盘大号", mode: "isolated" }
     );
   } finally {
     await fs.rm(temporaryRoot, { recursive: true, force: true });

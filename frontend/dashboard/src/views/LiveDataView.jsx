@@ -6,7 +6,8 @@ import { SheetDetail } from "@/live-data/components/SheetDetail";
 import { ContextDialog } from "@/live-data/components/ContextDialog";
 import { NotStartedDialog } from "@/live-data/components/NotStartedDialog";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
-import { addDays, shanghaiDate } from "@/lib/date";
+import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
+import { addDays, shanghaiDate, timeRange } from "@/lib/date";
 import {
   buildContinuationCandidates,
   buildDayProgress,
@@ -14,6 +15,7 @@ import {
 } from "@/live-data/lib/sheets";
 import { Button } from "@tremor/react";
 import { ChevronLeft, ChevronRight, Calendar, RotateCw } from "lucide-react";
+import { ACCOUNTS } from "@/demo/fixtures/common";
 
 function formatTime(date) {
   if (!date) return "";
@@ -33,6 +35,8 @@ export function LiveDataView() {
   const [imageOpen, setImageOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [mobilePane, setMobilePane] = useState("list");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingSheet, setEditingSheet] = useState(null);
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
 
@@ -54,6 +58,9 @@ export function LiveDataView() {
     uploading,
     refreshWithFeedback,
     refreshDictionaries,
+    createSheet,
+    updateSheet,
+    deleteSheet,
     uploadFile,
     confirmSheet,
     markNotStarted,
@@ -99,6 +106,41 @@ export function LiveDataView() {
       setFeedback({ message: "已刷新直播数据", mode: "success" });
     } catch (err) {
       setFeedback({ message: err.message || "刷新失败", mode: "error" });
+    }
+  };
+
+  const handleCreate = () => {
+    setEditingSheet(null);
+    setFormOpen(true);
+  };
+
+  const handleEdit = (sheet) => {
+    setEditingSheet(sheet);
+    setFormOpen(true);
+  };
+
+  const handleDelete = async (sheet) => {
+    if (!window.confirm(`确定删除 ${sheet.hostName} ${timeRange(sheet)} 的数据单吗？`)) return;
+    try {
+      await deleteSheet(sheet.id);
+      setFeedback({ message: "已删除数据单", mode: "success" });
+    } catch (err) {
+      setFeedback({ message: err.message || "删除失败", mode: "error" });
+    }
+  };
+
+  const handleFormSubmit = async (data) => {
+    try {
+      if (editingSheet) {
+        await updateSheet(editingSheet.id, data);
+        setFeedback({ message: "已更新数据单", mode: "success" });
+      } else {
+        await createSheet(data);
+        setFeedback({ message: "已创建数据单", mode: "success" });
+      }
+    } catch (err) {
+      setFeedback({ message: err.message || "保存失败", mode: "error" });
+      throw err;
     }
   };
 
@@ -266,6 +308,9 @@ export function LiveDataView() {
             onRetry={handleRefresh}
             mobileActive={mobilePane === "list"}
             selectedItemRef={selectedItemRef}
+            onCreate={handleCreate}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
           />
           <SheetDetail
             sheet={selectedSheet}
@@ -303,6 +348,16 @@ export function LiveDataView() {
         isOpen={imageOpen}
         onClose={() => setImageOpen(false)}
         snapshotId={selectedSheet?.currentSnapshotId}
+      />
+      <SheetFormDialog
+        isOpen={formOpen}
+        onClose={() => setFormOpen(false)}
+        sheet={editingSheet}
+        rooms={rooms}
+        streamers={streamers}
+        accounts={ACCOUNTS}
+        onSubmit={handleFormSubmit}
+        title={editingSheet ? "编辑数据单" : "新建数据单"}
       />
     </Layout>
   );

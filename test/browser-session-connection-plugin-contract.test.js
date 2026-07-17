@@ -18,6 +18,10 @@ test("数据连接抽屉支持预留、解绑、打开所属会话和新建独�
   const contentScript = readExtensionFile("content-script.js");
 
   assert.match(background, /LIVE_DASHBOARD_SOURCE_RESERVE/);
+  assert.match(background, /installationId: context\.installationId/);
+  assert.match(background, /deviceCredential: context\.deviceCredential/);
+  assert.match(contentScript, /创建会话并预留连接/);
+  assert.match(contentScript, /!hasConnectionScope/);
   assert.match(background, /BROWSER_SESSION_CONNECTION_UNBIND/);
   assert.match(background, /BROWSER_SESSION_CONNECTION_OPEN/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_CREATE/);

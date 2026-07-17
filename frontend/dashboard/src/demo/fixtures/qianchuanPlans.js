@@ -1,10 +1,10 @@
 let plans = [
   {
     id: 1,
-    planName: "无线水泵日常投放",
-    roomName: "水泵直播间",
-    accountName: "小小号",
-    qianchuanAccountName: "无线水泵工厂号",
+    planName: "护肤精华套装通投拉满",
+    roomName: "护肤直播间",
+    accountName: "大号",
+    qianchuanAccountName: "护肤品牌官方号",
     adId: "1862258135453860",
     canonicalUrl:
       "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223552&adId=1862258135453860",
@@ -13,15 +13,27 @@ let plans = [
   },
   {
     id: 2,
-    planName: "吹风机直播间放量",
-    roomName: "吹风机直播间",
-    accountName: "小号",
-    qianchuanAccountName: "吹风机直播账号",
+    planName: "家居收纳组合放量",
+    roomName: "家居直播间",
+    accountName: "大号",
+    qianchuanAccountName: "家居生活旗舰店",
     adId: "1862258135453861",
     canonicalUrl:
       "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223553&adId=1862258135453861",
     createdAt: "2026-07-15T05:10:00.000Z",
     updatedAt: "2026-07-15T05:10:00.000Z",
+  },
+  {
+    id: 3,
+    planName: "美食专场精准引流",
+    roomName: "美食直播间",
+    accountName: "大号",
+    qianchuanAccountName: "美食优选直播间",
+    adId: "1862258135453862",
+    canonicalUrl:
+      "https://qianchuan.jinritemai.com/uni-prom/detail?aavid=1861262035223554&adId=1862258135453862",
+    createdAt: "2026-07-15T06:00:00.000Z",
+    updatedAt: "2026-07-15T06:00:00.000Z",
   },
 ];
 

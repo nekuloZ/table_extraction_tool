@@ -1,16 +1,16 @@
-import { ROOMS, ACCOUNTS, getActiveStreamers } from "./common";
+import { ROOMS, ACCOUNTS, OPERATORS, getActiveStreamers } from "./common";
 
 const PRODUCT_NAMES = [
-  "华强北顶配吹风机",
-  "觅芬高速负离子家用电吹风",
-  "护肤精华套装",
-  "保湿面霜礼盒",
-  "北欧风四件套",
-  "收纳整理箱组合",
-  "零食大礼包",
-  "速食米线组合",
-  "多功能厨房剪刀",
-  "便携榨汁杯",
+  "早C晚A焕亮精华套装",
+  "屏障修护面霜礼盒",
+  "氨基酸温和洁面慕斯",
+  "北欧简约全棉四件套",
+  "免打孔厨房收纳组合",
+  "智能感应垃圾桶",
+  "网红零食大礼包",
+  "柳州螺蛳粉全家福",
+  "低卡鸡胸肉套餐",
+  "便携露营炊具套装",
 ];
 
 function pickHost(roomName, exclude = []) {
@@ -43,14 +43,15 @@ function metricValues(values) {
 
 
 function buildMetrics() {
-  const viewers = randomMetric(80000) + 8000;
-  const exposure = Math.round(viewers * (2 + Math.random() * 3));
-  const dealPeople = Math.round(viewers * (0.005 + Math.random() * 0.025));
-  const dealItems = Math.round(dealPeople * (1.2 + Math.random() * 2.5));
-  const liveRevenue = Math.round(dealItems * (80 + Math.random() * 400));
-  const refundAmount = Math.round(liveRevenue * (0.05 + Math.random() * 0.15));
+  // 模拟「成功直播间」的健康数据：高曝光、高转化、低退款、ROI 优秀
+  const viewers = Math.round(25000 + Math.random() * 60000);
+  const exposure = Math.round(viewers * (2.5 + Math.random() * 1.5));
+  const dealPeople = Math.round(viewers * (0.018 + Math.random() * 0.022));
+  const dealItems = Math.round(dealPeople * (1.5 + Math.random() * 2));
+  const liveRevenue = Math.round(dealItems * (120 + Math.random() * 280));
+  const refundAmount = Math.round(liveRevenue * (0.04 + Math.random() * 0.06));
   const netRevenue = liveRevenue - refundAmount;
-  const qianchuanSpend = Math.round(liveRevenue * (0.1 + Math.random() * 0.35));
+  const qianchuanSpend = Math.round(liveRevenue * (0.15 + Math.random() * 0.15));
   return metricValues({
     viewers,
     exposureCount: exposure,
@@ -61,13 +62,13 @@ function buildMetrics() {
     netRevenue,
     gpm: viewers ? Math.round((liveRevenue / viewers) * 1000) : 0,
     viewConversionRate: viewers ? (dealPeople / viewers) * 100 : 0,
-    paymentRoi: qianchuanSpend > 0 ? liveRevenue / qianchuanSpend : 0,
-    netRevenueRoi: qianchuanSpend > 0 ? netRevenue / qianchuanSpend : 0,
+    paymentRoi: qianchuanSpend > 0 ? Number((liveRevenue / qianchuanSpend).toFixed(2)) : 0,
+    netRevenueRoi: qianchuanSpend > 0 ? Number((netRevenue / qianchuanSpend).toFixed(2)) : 0,
     qianchuanSpend,
     cumulativeViewers: viewers,
-    exposureEntryRate: exposure ? viewers / exposure : 0,
-    returnRate: liveRevenue ? refundAmount / liveRevenue : 0,
-    gmvAverageOrderValue: dealPeople ? liveRevenue / dealPeople : 0,
+    exposureEntryRate: exposure ? Number((viewers / exposure).toFixed(4)) : 0,
+    returnRate: liveRevenue ? Number((refundAmount / liveRevenue).toFixed(4)) : 0,
+    gmvAverageOrderValue: dealPeople ? Math.round(liveRevenue / dealPeople) : 0,
   });
 }
 
@@ -148,4 +149,40 @@ export function updateLiveDataSheet(id, patch) {
   if (index === -1) return null;
   liveDataSheets[index] = { ...liveDataSheets[index], ...patch };
   return liveDataSheets[index];
+}
+
+export function addLiveDataSheet(date, data) {
+  const maxId = liveDataSheets.reduce((max, s) => Math.max(max, Number(s.id) || 0), 0);
+  const id = maxId + 1;
+  const metrics = data.status !== "pending" && data.status !== "waiting_predecessor" ? buildMetrics() : {};
+  const sheet = {
+    id,
+    businessDate: date,
+    roomName: data.roomName || ROOMS[0].name,
+    hostName: data.hostName || pickHost(data.roomName || ROOMS[0].name),
+    accountName: data.accountName || pickAccount(data.roomName || ROOMS[0].name),
+    operatorName: data.operatorName || OPERATORS[0],
+    productName: data.productName || pickProduct(data.roomName || ROOMS[0].name),
+    startMinute: Number(data.startMinute) || 480,
+    endMinute: Number(data.endMinute) || 600,
+    status: data.status || "pending",
+    predecessorSheetId: data.predecessorSheetId || null,
+    currentSnapshotId: metrics ? id + 10000 : null,
+    rawMetrics: metrics,
+    normalizedMetrics: metrics,
+    calculatedMetrics: metrics,
+    finalMetrics: metrics,
+    manualOverrides: {},
+    calculationWarnings: [],
+    upstreamChanged: false,
+  };
+  liveDataSheets.push(sheet);
+  return sheet;
+}
+
+export function removeLiveDataSheet(id) {
+  const index = liveDataSheets.findIndex((s) => String(s.id) === String(id));
+  if (index === -1) return null;
+  const removed = liveDataSheets.splice(index, 1)[0];
+  return removed;
 }

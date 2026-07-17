@@ -4,7 +4,9 @@ import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
 import { SheetList } from "@/qianchuan-data/components/SheetList";
 import { SheetDetail } from "@/qianchuan-data/components/SheetDetail";
 import { ContextDialog } from "@/qianchuan-data/components/ContextDialog";
-import { shanghaiDate } from "@/lib/date";
+import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
+import { shanghaiDate, timeRange } from "@/lib/date";
+import { ACCOUNTS } from "@/demo/fixtures/common";
 import { Button } from "@tremor/react";
 import {
   ChevronLeft,
@@ -27,6 +29,8 @@ export function QianchuanDataView() {
   const [statusFilter, setStatusFilter] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState("list");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingSheet, setEditingSheet] = useState(null);
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
 
@@ -52,6 +56,9 @@ export function QianchuanDataView() {
     refresh,
     refreshDictionaries,
     refreshDashboardEvidence,
+    createSheet,
+    updateSheet,
+    deleteSheet,
     uploadFile,
     confirmSheet,
     resetSheet,
@@ -82,6 +89,33 @@ export function QianchuanDataView() {
     window.requestAnimationFrame(() => {
       selectedItemRef.current?.focus();
     });
+  };
+
+  const handleCreate = () => {
+    setEditingSheet(null);
+    setFormOpen(true);
+  };
+
+  const handleEdit = (sheet) => {
+    setEditingSheet(sheet);
+    setFormOpen(true);
+  };
+
+  const handleDelete = async (sheet) => {
+    if (!window.confirm(`确定删除 ${sheet.hostName} ${timeRange(sheet)} 的千川单吗？`)) return;
+    try {
+      await deleteSheet(sheet.id);
+    } catch (err) {
+      // feedback handled by api error boundary / toast in real app
+    }
+  };
+
+  const handleFormSubmit = async (data) => {
+    if (editingSheet) {
+      await updateSheet(editingSheet.id, data);
+    } else {
+      await createSheet(data);
+    }
   };
 
   return (
@@ -239,6 +273,9 @@ export function QianchuanDataView() {
             onRetry={refresh}
             mobileActive={mobilePane === "list"}
             selectedItemRef={selectedItemRef}
+            onCreate={handleCreate}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
           />
           <SheetDetail
             sheet={selectedSheet}
@@ -266,6 +303,16 @@ export function QianchuanDataView() {
         rooms={rooms}
         streamers={streamers}
         onSave={updateContext}
+      />
+      <SheetFormDialog
+        isOpen={formOpen}
+        onClose={() => setFormOpen(false)}
+        sheet={editingSheet}
+        rooms={rooms}
+        streamers={streamers}
+        accounts={ACCOUNTS}
+        onSubmit={handleFormSubmit}
+        title={editingSheet ? "编辑千川单" : "新建千川单"}
       />
     </Layout>
   );

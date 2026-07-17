@@ -1,15 +1,16 @@
 export function buildCaptureRuns() {
-  const statuses = ["success", "success", "success", "partial", "failed"];
+  const statuses = ["succeeded", "succeeded", "succeeded", "partial", "failed"];
   return Array.from({ length: 8 }, (_, i) => {
     const date = new Date(Date.now() - i * 3600000).toISOString();
+    const status = statuses[i % statuses.length];
     return {
       id: i + 1,
       url: "https://buyin.jinritemai.com/dashboard/...",
-      status: statuses[i % statuses.length],
+      status,
       durationMs: Math.round(2000 + Math.random() * 5000),
       completeness: Math.round((0.6 + Math.random() * 0.4) * 100) / 100,
       capturedAt: date,
-      error: i % statuses.length === 4 ? "页面加载超时" : "",
+      error: status === "failed" ? "页面加载超时" : "",
     };
   });
 }
@@ -18,8 +19,8 @@ export function buildCaptureExecutors() {
   return [
     {
       id: "exec-1",
-      name: "执行器-吹风机",
-      roomName: "吹风机直播间",
+      name: "执行器-护肤",
+      roomName: "护肤直播间",
       accountName: "大号",
       status: "online",
       lastHeartbeatAt: new Date().toISOString(),

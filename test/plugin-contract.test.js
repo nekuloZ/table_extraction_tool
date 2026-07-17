@@ -22,8 +22,11 @@ test('插件 manifest 保留后台采集和截图清理所需权限', () => {
 test('大屏自动跟随和素材严格匹配职责没有混淆', () => {
   const background = read('background.js');
   assert.match(background, /normalizeFollowMode/);
+  assert.match(background, /rememberedTabId/);
+  assert.match(background, /registered-tab/);
   assert.match(background, /single-tab-fallback/);
   assert.match(background, /scope-not-found/);
+  assert.match(background, /直播间或账号与当前数据连接不一致/);
   assert.match(background, /qianchuan_material/);
   assert.match(background, /CAPTURE_LAB_REIDENTIFY/);
   assert.match(read('content-script.js'), /QIANCHUAN_CAPTURE_CONTEXT_PING/);

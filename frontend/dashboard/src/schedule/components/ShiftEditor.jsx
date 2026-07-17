@@ -35,7 +35,7 @@ const emptyShift = {
   notes: "",
 };
 
-const CONTROL_OPERATOR_OPTIONS = ["陈豪", "陈欣怡"];
+const CONTROL_OPERATOR_OPTIONS = ["张磊", "刘洋"];
 const DURATION_TEMPLATES = [
   { label: "2小时", minutes: 120 },
   { label: "2.5小时", minutes: 150 },
