@@ -24,7 +24,11 @@ function isSameConnection(left, right) {
   );
 }
 
-function validateSessionConnectionBinding({ existingConnections = [], candidate } = {}) {
+function validateSessionConnectionBinding({
+  existingConnections = [],
+  candidate,
+  containerMode = "",
+} = {}) {
   const sourceType = normalizeSourceType(candidate?.sourceType);
   if (!SUPPORTED_SOURCE_TYPES.has(sourceType)) {
     return { ok: false, code: "unsupported_source_type" };
@@ -41,10 +45,11 @@ function validateSessionConnectionBinding({ existingConnections = [], candidate 
     return { ok: false, code: "compass_session_limit" };
   }
 
-  if (
-    sourceType === "shop" ||
-    existingTypes.has("shop")
-  ) {
+  if (sourceType === "shop" && String(containerMode || "").trim() !== "isolated") {
+    return { ok: false, code: "shop_requires_isolated" };
+  }
+
+  if ((sourceType === "shop" && otherConnections.length > 0) || existingTypes.has("shop")) {
     return { ok: false, code: "shop_session_exclusive" };
   }
 

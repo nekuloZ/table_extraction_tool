@@ -257,3 +257,24 @@ test("结构化导入可携带场次防重键而不影响旧调用", () => {
   assert.equal(payload.submissionKey, "41|room-1|2026-07-10T12:00:00.000Z");
   assert.equal(payload.forceOverwrite, true);
 });
+test("手动数据单只保留当天同直播间同账号并按时段排序", () => {
+  const sheets = submission.matchingDataSheets({
+    sheets: [
+      { id: 3, scheduleEntryId: 103, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "大号", hostName: "乙", startMinute: 14 * 60, endMinute: 16 * 60 },
+      { id: 1, scheduleEntryId: 101, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "大号", hostName: "甲", startMinute: 10 * 60, endMinute: 12 * 60 },
+      { id: 2, scheduleEntryId: 102, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "小号", hostName: "甲", startMinute: 12 * 60, endMinute: 14 * 60 },
+      { id: 4, scheduleEntryId: 104, businessDate: "2026-07-17", roomName: "水泵直播间", accountName: "大号", hostName: "丙", startMinute: 16 * 60, endMinute: 18 * 60 },
+    ],
+  }, { roomName: "水泵直播间", accountName: "大号", businessDate: "2026-07-18" });
+
+  assert.deepEqual(sheets.map((sheet) => sheet.id), [1, 3]);
+  assert.deepEqual(submission.scheduleFromDataSheet(sheets[0]), {
+    id: 101,
+    scheduleDate: "2026-07-18",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    hostNames: ["甲"],
+    startMinute: 600,
+    endMinute: 720,
+  });
+});

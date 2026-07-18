@@ -39,7 +39,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
     assert.match(installer, /chcp 65001/);
     assert.match(installer, /更新成功/);
     assert.match(installer, /pause/);
-    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.2.0\n");
+    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.2.1\n");
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /NativeMessagingHosts/);
     assert.match(await fs.readFile(path.join(outputRoot, "README.txt"), "utf8"), /账号会话/);
     await assert.rejects(fs.access(path.join(outputRoot, "start-browser-session-agent.cmd")), { code: "ENOENT" });

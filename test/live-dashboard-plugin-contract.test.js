@@ -62,19 +62,22 @@ test("后台桥接会保留尚未上传的最新变更", () => {
   assert.match(read("background.js"), /pendingUpload/);
 });
 
-test("直播大屏在排班结束或手动操作时提交结构化数据，不走截图任务", () => {
+test("直播大屏自动提交按排班，手动提交显式选择当天同直播间同账号数据单", () => {
   const background = read("background.js");
   const contentScript = read("content-script.js");
   assert.match(background, /LIVE_DASHBOARD_FINALIZE_ALARM_NAME/);
   assert.match(background, /runScheduledLiveDashboardSubmissions/);
-  assert.match(background, /LIVE_DASHBOARD_SUBMIT_NOW/);
+  assert.match(background, /closestLiveDashboardSchedule/);
+  assert.match(background, /LIVE_DASHBOARD_DATA_SHEETS_GET/);
+  assert.match(background, /listTodayDataSheetsForScope/);
+  assert.match(background, /dataSheetId/);
   assert.match(background, /\/api\/live-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/import/);
-  assert.match(contentScript, /提交本场数据/);
+  assert.match(contentScript, /提交所选数据单/);
+  assert.match(contentScript, /手动提交不按时间自动判断/);
+  assert.match(contentScript, /自动提交仍按排班结束执行/);
   assert.match(contentScript, /LIVE_DASHBOARD_SUBMIT_NOW/);
   assert.match(background, /forceOverwrite: isManual/);
-  assert.match(background, /closestLiveDashboardSchedule/);
   assert.match(contentScript, /再次覆盖/);
-  assert.match(contentScript, /排班结束 2 分钟后自动提交/);
   assert.doesNotMatch(contentScript, /refs\.submit\.textContent = "已提交"/);
   assert.doesNotMatch(contentScript, /live_dashboard_screenshot/);
 });
@@ -143,7 +146,9 @@ test("独立账号会话通过 Native Messaging 接入新 Chrome Profile", () =>
   assert.match(background, /BROWSER_SESSION_CONTAINER_OPEN/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_BEGIN_PAIRING/);
   assert.match(background, /BROWSER_SESSION_CONTAINER_RENAME/);
-  assert.match(background, /targetUrl/);
+  assert.match(background, /pairingBaseUrl: pairingUrl\.toString\(\)/);
+  assert.match(background, /targetUrl: ""/);
+  assert.match(background, /bindingIntent:[\s\S]*targetUrl/);
   assert.match(contentScript, /__jarvis_pairing_code/);
   assert.match(contentScript, /创建独立 Chrome 会话并打开平台官网/);
   assert.match(popupHtml, /账号会话/);
@@ -310,5 +315,5 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /上次自动提交/);
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
-  assert.equal(manifest.version, "0.1.55");
+  assert.equal(manifest.version, "0.1.60");
 });

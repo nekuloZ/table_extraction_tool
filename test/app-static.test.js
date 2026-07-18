@@ -59,6 +59,7 @@ test("只公开页面和前端静态资源", async () => {
     .expect(200)
     .expect("Content-Type", /html/);
   await request(app).get("/browser-sessions").expect(200).expect("Content-Type", /html/);
+  await request(app).get("/browser-session-pair").expect(200).expect("Content-Type", /html/);
   if (hasDashboard) {
     const res = await request(app).get("/");
     assert.match(res.text, /<div id="root"><\/div>/);

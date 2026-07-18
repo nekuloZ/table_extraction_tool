@@ -75,6 +75,9 @@ function createMemoryRepository() {
     async getInstallation(id) {
       return installations.get(id) || null;
     },
+    async getContainer(id) {
+      return containers.get(id) || null;
+    },
     async getConnection(scope) {
       return connections.get(keyFor(scope)) || null;
     },

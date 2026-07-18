@@ -200,6 +200,21 @@ function isCompassLiveDashboardUrl(value) {
   }
 }
 
+function browserSessionTargetForTab(tab = currentActiveTab) {
+  try {
+    const url = new URL(String(tab?.url || ""));
+    const site = {
+      "compass.jinritemai.com": "compass",
+      "qianchuan.jinritemai.com": "qianchuan",
+      "buyin.jinritemai.com": "buyin",
+      "fxg.jinritemai.com": "shop",
+    }[url.hostname];
+    return site ? { site, url: url.toString() } : { site: "compass" };
+  } catch {
+    return { site: "compass" };
+  }
+}
+
 function sameQianchuanTaskUrl(left, right) {
   try {
     const current = new URL(left);
@@ -981,6 +996,7 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
       type: "BROWSER_SESSION_CONTAINER_OPEN",
       payload: {
         containerId: String(openButton.dataset.browserSessionOpenId || "").trim(),
+        ...browserSessionTargetForTab(),
       },
     });
     setStatus("已打开所选账号会话窗口。", "success");
@@ -1003,7 +1019,7 @@ createBrowserSessionContainerButton?.addEventListener("click", async () => {
   try {
     await sendRuntimeMessage({
       type: "BROWSER_SESSION_CONTAINER_CREATE",
-      payload: { label },
+      payload: { label, ...browserSessionTargetForTab() },
     });
     browserSessionContainerLabelInput.value = "";
     setStatus("新账号会话已打开。登录后在目标页面侧栏创建或绑定数据连接。", "success");

@@ -115,6 +115,7 @@ function createApp({
     "/qianchuan-materials/material",
     "/competitors",
     "/browser-sessions",
+    "/browser-session-pair",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {

@@ -111,6 +111,46 @@
       })[0] || null;
   }
 
+  function matchingDataSheets(payload = {}, { roomName = "", accountName = "", businessDate = "" } = {}) {
+    const sheets = Array.isArray(payload) ? payload : Array.isArray(payload?.sheets) ? payload.sheets : [];
+    const room = normalizeText(roomName);
+    const account = normalizeText(accountName);
+    const date = normalizeText(businessDate).slice(0, 10);
+    return sheets
+      .filter((sheet) => Number.isInteger(Number(sheet?.id)) && Number(sheet.id) > 0)
+      .filter((sheet) => normalizeText(sheet.roomName || sheet.room_name) === room)
+      .filter((sheet) => normalizeText(sheet.accountName || sheet.account_name) === account)
+      .filter((sheet) => !date || normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10) === date)
+      .map((sheet) => ({
+        ...sheet,
+        id: Number(sheet.id),
+        scheduleEntryId: Number(sheet.scheduleEntryId ?? sheet.schedule_entry_id) || null,
+        businessDate: normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10),
+        roomName: normalizeText(sheet.roomName || sheet.room_name),
+        accountName: normalizeText(sheet.accountName || sheet.account_name),
+        hostName: normalizeText(sheet.hostName || sheet.host_name),
+        startMinute: Number(sheet.startMinute ?? sheet.start_minute),
+        endMinute: Number(sheet.endMinute ?? sheet.end_minute),
+        status: normalizeText(sheet.status || "pending"),
+      }))
+      .sort((left, right) => left.startMinute - right.startMinute || left.endMinute - right.endMinute || left.id - right.id);
+  }
+
+  function scheduleFromDataSheet(sheet = {}) {
+    const scheduleEntryId = Number(sheet.scheduleEntryId ?? sheet.schedule_entry_id);
+    if (!Number.isInteger(scheduleEntryId) || scheduleEntryId <= 0) return null;
+    const hostName = normalizeText(sheet.hostName || sheet.host_name);
+    return {
+      id: scheduleEntryId,
+      scheduleDate: normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10),
+      roomName: normalizeText(sheet.roomName || sheet.room_name),
+      accountName: normalizeText(sheet.accountName || sheet.account_name),
+      hostNames: hostName ? [hostName] : [],
+      startMinute: Number(sheet.startMinute ?? sheet.start_minute),
+      endMinute: Number(sheet.endMinute ?? sheet.end_minute),
+    };
+  }
+
   function submissionKey({ scheduleEntryId, liveRoomId = "", liveStartTime = "" } = {}) {
     return [Number(scheduleEntryId) || "", normalizeText(liveRoomId), normalizeText(liveStartTime)].join("|");
   }
@@ -215,10 +255,12 @@
     hasSessionEnded,
     isSnapshotFresh,
     mapLiveDashboardMetrics,
+    matchingDataSheets,
     nextSchedule,
     recoverableSchedules,
     parseShanghaiDateTime,
     scheduleLookupDates,
+    scheduleFromDataSheet,
     sessionEndedAt,
     matchingSchedules,
     scheduleEntryEndAt,

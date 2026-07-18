@@ -219,12 +219,21 @@ function createBrowserSessionContainerService({
   }
 
   async function assertConnectionBindingAllowed(containerId, candidate, deviceId = "") {
+    const container = await repository.getContainer(containerId);
+    if (!container) {
+      throw browserSessionError("浏览器容器不存在", 404);
+    }
     const existingConnections = await getContainerConnections(containerId, deviceId);
-    const decision = validateSessionConnectionBinding({ existingConnections, candidate });
+    const decision = validateSessionConnectionBinding({
+      existingConnections,
+      candidate,
+      containerMode: String(container.mode || container.container_mode || ""),
+    });
     if (decision.ok) return;
     const messages = {
       compass_session_limit: "\u4e00\u4e2a\u6d4f\u89c8\u5668\u4f1a\u8bdd\u53ea\u80fd\u7ed1\u5b9a\u4e00\u4e2a\u6296\u97f3\u7f57\u76d8\u8fde\u63a5",
-      shop_session_exclusive: "\u6296\u5e97\u5fc5\u987b\u4f7f\u7528\u72ec\u7acb\u6d4f\u89c8\u5668\u4f1a\u8bdd",
+      shop_requires_isolated: "\u6296\u5e97\u5fc5\u987b\u4f7f\u7528\u72ec\u7acb\u6d4f\u89c8\u5668\u4f1a\u8bdd",
+      shop_session_exclusive: "\u6296\u5e97\u4f1a\u8bdd\u4e0d\u80fd\u4e0e\u7f57\u76d8\u6216\u5343\u5ddd\u8fde\u63a5\u6df7\u7528",
       unsupported_source_type: "\u4e0d\u652f\u6301\u7684\u6570\u636e\u6765\u6e90",
     };
     throw browserSessionError(messages[decision.code] || "\u8fde\u63a5\u7ed1\u5b9a\u4e0d\u7b26\u5408\u4f1a\u8bdd\u89c4\u5219", 409, decision.code);

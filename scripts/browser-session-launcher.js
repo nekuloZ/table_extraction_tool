@@ -131,7 +131,56 @@ function buildChromeLaunchArgs({ mode = "isolated", userDataDir, url } = {}) {
     throw launcherError("浏览器容器模式不正确");
   }
   const profileDir = requireText(userDataDir, "浏览器容器目录");
-  return ["--new-window", "--user-data-dir=" + profileDir, targetUrl];
+  return [
+    "--new-window",
+    "--user-data-dir=" + profileDir,
+    "--profile-directory=Default",
+    "--no-first-run",
+    targetUrl,
+  ];
+}
+
+async function writeChromeProfileLabel(fileSystem, userDataDir, label) {
+  const profileDir = path.join(userDataDir, "Default");
+  await fileSystem.mkdir(profileDir, { recursive: true });
+  const preferencesPath = path.join(profileDir, "Preferences");
+  let preferences = {};
+  try {
+    preferences = JSON.parse(await fileSystem.readFile(preferencesPath, "utf8"));
+  } catch (_error) {
+    preferences = {};
+  }
+  preferences.profile = {
+    ...(preferences.profile && typeof preferences.profile === "object" ? preferences.profile : {}),
+    name: label,
+  };
+  await fileSystem.writeFile(preferencesPath, JSON.stringify(preferences), "utf8");
+
+  const localStatePath = path.join(userDataDir, "Local State");
+  let localState = {};
+  try {
+    localState = JSON.parse(await fileSystem.readFile(localStatePath, "utf8"));
+  } catch (_error) {
+    localState = {};
+  }
+  const profile = localState.profile && typeof localState.profile === "object"
+    ? localState.profile
+    : {};
+  const infoCache = profile.info_cache && typeof profile.info_cache === "object"
+    ? profile.info_cache
+    : {};
+  localState.profile = {
+    ...profile,
+    info_cache: {
+      ...infoCache,
+      Default: {
+        ...(infoCache.Default && typeof infoCache.Default === "object" ? infoCache.Default : {}),
+        name: label,
+        is_using_default_name: false,
+      },
+    },
+  };
+  await fileSystem.writeFile(localStatePath, JSON.stringify(localState), "utf8");
 }
 
 function buildPlatformPairingUrl({ targetUrl, containerId, code, site } = {}) {
@@ -272,6 +321,7 @@ function createBrowserSessionLauncher({
       config.containers.push(container);
     }
     await fileSystem.mkdir(container.userDataDir, { recursive: true });
+    await writeChromeProfileLabel(fileSystem, container.userDataDir, container.label);
     await writeConfig(config);
     return serializeContainer(existing || container);
   }
@@ -313,6 +363,9 @@ function createBrowserSessionLauncher({
     const executable = normalizeText(chromePath);
     if (!executable) {
       throw launcherError("未找到 Google Chrome，请在启动器配置中指定 Chrome 路径", 503);
+    }
+    if (container.mode === "isolated") {
+      await writeChromeProfileLabel(fileSystem, container.userDataDir, container.label);
     }
     const args = buildChromeLaunchArgs({ mode: container.mode, userDataDir: container.userDataDir, url });
     const process = spawnProcess(executable, args, {

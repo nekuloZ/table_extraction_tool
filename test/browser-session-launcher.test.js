@@ -52,6 +52,8 @@ test("启动参数只携带受控 profile 与白名单地址", () => {
   assert.deepEqual(args, [
     "--new-window",
     "--user-data-dir=C:\\jarvis\\browser-sessions\\container-compass-big",
+    "--profile-directory=Default",
+    "--no-first-run",
     "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
   ]);
   assert.throws(
@@ -88,6 +90,16 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
       mode: "isolated",
     });
     assert.deepEqual(await launcher.listContainers(), [created]);
+    const profileRoot = path.join(temporaryRoot, "profiles", "container-compass-small");
+    const preferences = JSON.parse(
+      await fs.readFile(path.join(profileRoot, "Default", "Preferences"), "utf8")
+    );
+    const localState = JSON.parse(
+      await fs.readFile(path.join(profileRoot, "Local State"), "utf8")
+    );
+    assert.equal(preferences.profile.name, "罗盘小号");
+    assert.equal(localState.profile.info_cache.Default.name, "罗盘小号");
+    assert.equal(localState.profile.info_cache.Default.is_using_default_name, false);
 
     const result = await launcher.openContainer({
       containerId: "container-compass-small",
@@ -100,6 +112,8 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
         args: [
           "--new-window",
           `--user-data-dir=${path.join(temporaryRoot, "profiles", "container-compass-small")}`,
+          "--profile-directory=Default",
+          "--no-first-run",
           "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
         ],
       },
