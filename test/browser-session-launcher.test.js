@@ -333,7 +333,9 @@ test("删除运行中的独立会话只关闭目标 Chrome 后再清理 Profile"
     delay: async () => {},
     execFile(file, args, _options, callback) {
       processCalls.push([file, args]);
-      callback(null, file === "powershell.exe" ? "4321\n4321\n" : "", "");
+      if (file === "powershell.exe") return callback(null, "4321\n4322\n", "");
+      if (args[1] === "4322") return callback(new Error("错误: 找不到进程 4322。"), "", "错误: 找不到进程 4322。");
+      return callback(null, "", "");
     },
   });
 
@@ -345,7 +347,10 @@ test("删除运行中的独立会话只关闭目标 Chrome 后再清理 Profile"
     const discoveryScript = Buffer.from(processCalls[0][1][3], "base64").toString("utf16le");
     assert.match(discoveryScript, /Get-CimInstance Win32_Process/);
     assert.doesNotMatch(discoveryScript, /\|;/);
-    assert.deepEqual(processCalls[1], ["taskkill.exe", ["/PID", "4321", "/T", "/F"]]);
+    assert.deepEqual(processCalls.slice(1), [
+      ["taskkill.exe", ["/PID", "4321", "/T", "/F"]],
+      ["taskkill.exe", ["/PID", "4322", "/T", "/F"]],
+    ]);
     assert.deepEqual(await launcher.listContainers(), []);
   } finally {
     await fs.rm(temporaryRoot, { recursive: true, force: true });

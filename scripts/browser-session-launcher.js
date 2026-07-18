@@ -69,12 +69,17 @@ async function closeChromeProfileProcesses(userDataDir, {
   } catch (_error) {
     return [];
   }
-  const processIds = [...new Set(String(stdout).split(/\s+/).map(Number).filter(Number.isInteger))];
+  const processIds = [...new Set(
+    String(stdout)
+      .split(/\s+/)
+      .map(Number)
+      .filter((processId) => Number.isInteger(processId) && processId > 0)
+  )];
   for (const processId of processIds) {
     try {
       await runExecutable("taskkill.exe", ["/PID", String(processId), "/T", "/F"], { execFile });
-    } catch (error) {
-      if (!/not found|没有找到|不存在/i.test(`${error?.message || ""} ${error?.stderr || ""}`)) throw error;
+    } catch (_error) {
+      // A process-tree kill can make later child PIDs stale; deletion is the success check.
     }
   }
   return processIds;
@@ -443,14 +448,14 @@ function createBrowserSessionLauncher({
       await fileSystem.rm(container.userDataDir, {
         recursive: true,
         force: false,
-        maxRetries: 3,
-        retryDelay: 150,
+        maxRetries: 5,
+        retryDelay: 400,
       });
     } catch (error) {
       if (["EBUSY", "EPERM", "ENOTEMPTY"].includes(error?.code)) {
-        throw launcherError("请先关闭该账号会话的 Chrome 窗口，再删除会话", 409);
+        throw launcherError("账号会话文件仍被浏览器占用，请关闭该会话窗口后重试", 409);
       }
-      throw launcherError("删除账号会话的本机登录状态失败", 500);
+      throw launcherError(`删除账号会话失败：${error?.code || error?.message || "unknown_error"}`, 500);
     }
     config.containers.splice(index, 1);
     delete config.pairings[id];
