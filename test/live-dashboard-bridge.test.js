@@ -40,6 +40,22 @@ function documentFixture({ bodyText, tables = [], liveBaseInfo = null }) {
   };
 }
 
+test("罗盘快照生成不受采集时间影响的稳定指纹", () => {
+  const document = documentFixture({
+    bodyText: ["直播间成交金额", "¥5,795", "成交人数", "86"].join("\n"),
+  });
+  const first = readLiveDashboardSnapshot(document, {
+    pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=room-fingerprint",
+    capturedAt: "2026-07-18T04:00:00.000Z",
+  });
+  const second = readLiveDashboardSnapshot(document, {
+    pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=room-fingerprint",
+    capturedAt: "2026-07-18T04:00:01.000Z",
+  });
+
+  assert.ok(first.contentFingerprint);
+  assert.equal(first.contentFingerprint, second.contentFingerprint);
+});
 test("读取直播大屏场次、核心指标和商品表格", () => {
   const document = documentFixture({
     bodyText: [

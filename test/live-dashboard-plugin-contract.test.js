@@ -315,5 +315,6 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /上次自动提交/);
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
-  assert.equal(manifest.version, "0.1.60");
+  assert.match(contentScript, /attempt\.logError/);
+  assert.equal(manifest.version, "0.1.61");
 });

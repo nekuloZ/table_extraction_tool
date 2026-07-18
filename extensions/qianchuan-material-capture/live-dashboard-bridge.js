@@ -394,7 +394,7 @@
       lines.some((line) => normalizeLabel(line).includes("开播"));
     const products = readProducts(document, lines);
     const context = parseContext(pageUrl);
-    return {
+    const snapshot = {
       source: "compass_live_dashboard",
       capturedAt,
       context,
@@ -414,6 +414,10 @@
         missing,
         productsComplete: products.pagination.complete,
       },
+    };
+    return {
+      ...snapshot,
+      contentFingerprint: JSON.stringify(snapshotComparable(snapshot)),
     };
   }
 

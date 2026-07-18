@@ -5151,6 +5151,8 @@ function liveDashboardAutomaticAttemptText(submission = {}) {
   if (attempt.failureNode) parts.push("节点 " + attempt.failureNode);
   if (attempt.errorMessage) parts.push(String(attempt.errorMessage).slice(0, 100));
   if (attempt.extensionVersion) parts.push("插件 v" + attempt.extensionVersion);
-  if (attempt.logStatus === "failed") parts.push("在线日志未写入");
+  if (attempt.logStatus === "failed") {
+    parts.push("在线日志未写入" + (attempt.logError ? "：" + String(attempt.logError).slice(0, 80) : ""));
+  }
   return parts.join(" · ");
 }
