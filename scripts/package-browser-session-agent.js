@@ -3,9 +3,10 @@ const path = require("node:path");
 
 const {
   BROWSER_SESSION_AGENT_FILES,
+  BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.2.3";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.3.1";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
@@ -27,7 +28,7 @@ function browserSessionAgentInstallerScript() {
     "  exit /b 1",
     ")",
     "echo.",
-    "echo 更新成功。请重新加载页面采集插件，然后刷新账号会话。",
+    "echo 更新成功。请关闭已打开的独立会话窗口，再从插件重新打开。",
     "pause",
     "",
   ].join("\r\n");
@@ -38,6 +39,7 @@ function browserSessionAgentUninstallScript() {
     "@echo off",
     "setlocal",
     "reg delete \"HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.jarvis.browser_session_agent\" /f >nul 2>&1",
+    "reg delete \"HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.jarvis.browser_session_agent\" /f >nul 2>&1",
     "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v BrowserSessionAgent /f >nul 2>&1",
     "echo 浏览器会话代理已取消注册。",
     "echo 已有账号会话和登录态保留在 %LOCALAPPDATA%\\BrowserSessionAgent\\profiles。",
@@ -50,11 +52,11 @@ function browserSessionAgentReadme() {
   return [
     "浏览器会话代理",
     "",
-    "1. 在 Chrome 中加载页面采集插件。",
+    "1. 默认 Chrome 需要加载页面采集插件；独立账号会话由代理通过 Microsoft Edge 自动加载内置插件。",
     "2. 双击 install-browser-session-agent.cmd 完成一次安装。",
     "3. 打开罗盘、千川或抖店页面右侧的数据连接抽屉，先添加“平台 + 直播间 + 账号”。",
-    "4. 选择“新建独立会话”或已有独立会话。代理会用对应 Chrome Profile 直接打开所选平台官网。",
-    "5. 首次使用新 Chrome 窗口时，加载页面采集插件一次并刷新平台官网；插件会自动确认账号会话。登录正确账号，再点“连接当前页”。",
+    "4. 选择“新建独立会话”或已有独立会话。代理会用对应的独立浏览器 Profile 直接打开所选平台官网。",
+    "5. 新独立会话窗口会自动加载插件并确认账号会话；登录正确账号后，再点“连接当前页”。",
     "",
     "默认浏览器就是当前 Chrome；独立账号会话只保存独立 Chrome Profile 的登录态。",
     "一个会话最多一个罗盘连接，可有多个千川连接；抖店不能与罗盘或千川共用会话。",
@@ -80,6 +82,7 @@ async function createBrowserSessionAgentBundle({
   outputRoot = path.join(__dirname, "..", "dist", "browser-session-agent"),
   sourceRoot = __dirname,
   runtimePath = process.execPath,
+  extensionSourceRoot = path.join(__dirname, "..", "extensions", "qianchuan-material-capture"),
   fileSystem = fsPromises,
 } = {}) {
   await fileSystem.mkdir(outputRoot, { recursive: true });
@@ -88,6 +91,12 @@ async function createBrowserSessionAgentBundle({
     const source = name === "node.exe" ? runtimePath : path.join(sourceRoot, name);
     await fileSystem.copyFile(source, path.join(outputRoot, name));
   }
+  const extensionOutputRoot = path.join(outputRoot, BROWSER_SESSION_EXTENSION_DIRECTORY);
+  if (typeof fileSystem.cp !== "function") {
+    throw new Error("当前运行时不支持打包内置插件");
+  }
+  await fileSystem.rm(extensionOutputRoot, { recursive: true, force: true });
+  await fileSystem.cp(extensionSourceRoot, extensionOutputRoot, { recursive: true, force: true });
   await fileSystem.writeFile(
     path.join(outputRoot, "install-browser-session-agent.cmd"),
     browserSessionAgentInstallerScript(),

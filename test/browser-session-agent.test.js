@@ -23,13 +23,20 @@ test("浏览器会话代理安装计划注册 Chrome Native Host 并保留受控
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   assert.equal(plan.agentRoot, "C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent");
   assert.equal(plan.files.length, 5);
+  assert.deepEqual(plan.extension, {
+    source: path.join("D:\\release\\browser-session-agent", "extension"),
+    destination: path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "extension"),
+  });
   assert.equal(
     plan.nativeHost.manifestPath,
     path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "browser-session-native-host.json")
   );
-  assert.equal(
-    plan.nativeHost.registry.key,
-    "Software\\Google\\Chrome\\NativeMessagingHosts\\com.jarvis.browser_session_agent"
+  assert.deepEqual(
+    plan.nativeHost.registries.map((registry) => registry.key),
+    [
+      "Software\\Google\\Chrome\\NativeMessagingHosts\\com.jarvis.browser_session_agent",
+      "Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.jarvis.browser_session_agent",
+    ]
   );
 });
 
@@ -45,6 +52,7 @@ test("Native Host manifest 仅允许稳定插件 ID 调用", () => {
 
 test("安装浏览器会话代理只写固定文件并注册 Native Host，不启动 HTTP 服务", async () => {
   const copied = [];
+  const copiedExtensions = [];
   const writes = [];
   const commands = [];
   const result = await installBrowserSessionAgent({
@@ -54,6 +62,7 @@ test("安装浏览器会话代理只写固定文件并注册 Native Host，不�
     fileSystem: {
       async mkdir() {},
       async copyFile(source, destination) { copied.push({ source, destination }); },
+      async cp(source, destination, options) { copiedExtensions.push({ source, destination, options }); },
       async writeFile(file, value) { writes.push({ file, value }); },
     },
     execFile(file, args, _options, callback) {
@@ -65,14 +74,28 @@ test("安装浏览器会话代理只写固定文件并注册 Native Host，不�
   assert.equal(result.name, "浏览器会话代理");
   assert.equal(result.hostName, BROWSER_SESSION_NATIVE_HOST_NAME);
   assert.equal(result.extensionId, BROWSER_SESSION_EXTENSION_ID);
+  assert.equal(result.extensionRoot, path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "extension"));
   assert.equal(copied.length, 5);
+  assert.deepEqual(copiedExtensions, [{
+    source: path.join("D:\\release\\browser-session-agent", "extension"),
+    destination: path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "extension"),
+    options: { recursive: true, force: true },
+  }]);
   assert.equal(writes.length, 2);
   assert.match(writes[0].value, /browser-session-native-host\.js/);
   assert.match(writes[1].value, /chrome-extension:\/\/oikdmngndeilgcoajemmdhandikajcoo/);
   assert.equal(commands[0].file, "reg.exe");
+  assert.equal(commands.length, 2);
   assert.deepEqual(commands[0].args.slice(0, 5), [
     "add",
     "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.jarvis.browser_session_agent",
+    "/ve",
+    "/t",
+    "REG_SZ",
+  ]);
+  assert.deepEqual(commands[1].args.slice(0, 5), [
+    "add",
+    "HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.jarvis.browser_session_agent",
     "/ve",
     "/t",
     "REG_SZ",
@@ -100,6 +123,7 @@ test("安装更新遇到被占用的内置 Node 时复用现有运行时", async
         assert.match(destination, /BrowserSessionAgent\\node\.exe$/);
       },
       async writeFile() {},
+      async cp() {},
     },
     execFile(_file, _args, _options, callback) { callback(null, "", ""); },
   });

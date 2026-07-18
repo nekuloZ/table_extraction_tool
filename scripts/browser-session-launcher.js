@@ -56,7 +56,7 @@ async function closeChromeProfileProcesses(userDataDir, {
   const encodedPath = Buffer.from(String(userDataDir || ""), "utf8").toString("base64");
   const script = [
     `$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedPath}'))`,
-    `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" |`,
+    `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" |`,
     `  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($target) } |`,
     `  Select-Object -ExpandProperty ProcessId`,
   ].join("\n");
@@ -119,6 +119,21 @@ function defaultChromeExecutable() {
   return candidates.find((candidate) => fs.existsSync(candidate)) || "";
 }
 
+function defaultIsolatedBrowserExecutable() {
+  const candidates = [
+    process.env.JARVIS_ISOLATED_BROWSER_PATH,
+    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, "Microsoft", "Edge", "Application", "msedge.exe"),
+    process.env["PROGRAMFILES(X86)"] && path.join(process.env["PROGRAMFILES(X86)"], "Microsoft", "Edge", "Application", "msedge.exe"),
+  ].filter(Boolean);
+  return candidates.find((candidate) => fs.existsSync(candidate)) || "";
+}
+
+function defaultBrowserSessionExtensionRoot() {
+  const candidate = path.join(__dirname, "extension");
+  return fs.existsSync(candidate) ? candidate : "";
+}
+
+
 function normalizeContainerId(value) {
   const id = requireText(value, "浏览器容器 ID");
   if (!/^[a-z0-9][a-z0-9_-]{2,80}$/i.test(id)) {
@@ -169,7 +184,7 @@ function isAllowedBrowserSessionUrl(value) {
   }
 }
 
-function buildChromeLaunchArgs({ mode = "isolated", userDataDir, url } = {}) {
+function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath = "", url } = {}) {
   const targetUrl = requireText(url, "打开地址");
   if (!isAllowedBrowserSessionUrl(targetUrl)) {
     throw launcherError("打开地址不在浏览器容器白名单内");
@@ -181,11 +196,14 @@ function buildChromeLaunchArgs({ mode = "isolated", userDataDir, url } = {}) {
     throw launcherError("浏览器容器模式不正确");
   }
   const profileDir = requireText(userDataDir, "浏览器容器目录");
+  const isolatedExtensionPath = normalizeText(extensionPath);
   return [
     "--new-window",
     "--user-data-dir=" + profileDir,
     "--profile-directory=Default",
     "--no-first-run",
+    ...(isolatedExtensionPath ? ["--disable-extensions-except=" + isolatedExtensionPath] : []),
+    ...(isolatedExtensionPath ? ["--load-extension=" + isolatedExtensionPath] : []),
     targetUrl,
   ];
 }
@@ -329,6 +347,8 @@ function createBrowserSessionLauncher({
   configPath = defaultLauncherConfigPath(),
   profileRoot = defaultProfileRoot(),
   chromePath = defaultChromeExecutable(),
+  isolatedBrowserPath = defaultIsolatedBrowserExecutable(),
+  extensionPath = defaultBrowserSessionExtensionRoot(),
   spawnProcess = childProcess.spawn,
   execFile = childProcess.execFile,
   platform = process.platform,
@@ -413,14 +433,22 @@ function createBrowserSessionLauncher({
   async function openContainer({ containerId, url } = {}) {
     const container = await getStoredContainer(containerId);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
-    const executable = normalizeText(chromePath);
+    const executable = normalizeText(container.mode === "isolated" ? isolatedBrowserPath : chromePath);
     if (!executable) {
-      throw launcherError("未找到 Google Chrome，请在启动器配置中指定 Chrome 路径", 503);
+      const message = container.mode === "isolated"
+        ? "未找到支持自动加载插件的独立会话浏览器，请安装 Microsoft Edge"
+        : "未找到 Google Chrome，请在启动器配置中指定 Chrome 路径";
+      throw launcherError(message, 503);
     }
     if (container.mode === "isolated") {
       await writeChromeProfileLabel(fileSystem, container.userDataDir, container.label);
     }
-    const args = buildChromeLaunchArgs({ mode: container.mode, userDataDir: container.userDataDir, url });
+    const args = buildChromeLaunchArgs({
+      mode: container.mode,
+      userDataDir: container.userDataDir,
+      extensionPath: container.mode === "isolated" ? extensionPath : "",
+      url,
+    });
     const process = spawnProcess(executable, args, {
       detached: true,
       stdio: "ignore",
@@ -773,6 +801,8 @@ module.exports = {
   createBrowserSessionLauncher,
   defaultChromeExecutable,
   defaultLauncherConfigPath,
+  defaultIsolatedBrowserExecutable,
+  defaultBrowserSessionExtensionRoot,
   defaultProfileRoot,
   isAllowedBrowserSessionUrl,
   launcherError,

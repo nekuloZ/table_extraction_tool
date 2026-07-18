@@ -17,6 +17,7 @@ const BROWSER_SESSION_AGENT_FILES = [
   "browser-session-workstation.js",
 ];
 const BROWSER_SESSION_EXTENSION_ID = "oikdmngndeilgcoajemmdhandikajcoo";
+const BROWSER_SESSION_EXTENSION_DIRECTORY = "extension";
 
 function defaultBrowserSessionAgentRoot({
   localAppData = process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(),
@@ -53,15 +54,26 @@ function buildBrowserSessionAgentInstallPlan({
   const nativeHostManifestPath = path.join(agentRoot, "browser-session-native-host.json");
   return {
     agentRoot,
+    extension: {
+      source: path.join(packageRoot, BROWSER_SESSION_EXTENSION_DIRECTORY),
+      destination: path.join(agentRoot, BROWSER_SESSION_EXTENSION_DIRECTORY),
+    },
     nativeHost: {
       name: BROWSER_SESSION_NATIVE_HOST_NAME,
       commandPath: hostCommandPath,
       manifestPath: nativeHostManifestPath,
-      registry: {
-        hive: "HKCU",
-        key: "Software\\Google\\Chrome\\NativeMessagingHosts\\" + BROWSER_SESSION_NATIVE_HOST_NAME,
-        value: nativeHostManifestPath,
-      },
+      registries: [
+        {
+          hive: "HKCU",
+          key: "Software\\Google\\Chrome\\NativeMessagingHosts\\" + BROWSER_SESSION_NATIVE_HOST_NAME,
+          value: nativeHostManifestPath,
+        },
+        {
+          hive: "HKCU",
+          key: "Software\\Microsoft\\Edge\\NativeMessagingHosts\\" + BROWSER_SESSION_NATIVE_HOST_NAME,
+          value: nativeHostManifestPath,
+        },
+      ],
     },
     files: BROWSER_SESSION_AGENT_FILES.map((name) => ({
       name,
@@ -119,6 +131,10 @@ async function installBrowserSessionAgent({
   for (const file of plan.files) {
     copiedFiles.push(await copyBrowserSessionAgentFile(file, fileSystem));
   }
+  if (typeof fileSystem.cp !== "function") {
+    throw new Error("浏览器会话代理安装失败，当前运行时不支持复制内置插件");
+  }
+  await fileSystem.cp(plan.extension.source, plan.extension.destination, { recursive: true, force: true });
   await fileSystem.writeFile(
     plan.nativeHost.commandPath,
     browserSessionNativeHostCommandScript(),
@@ -130,28 +146,31 @@ async function installBrowserSessionAgent({
     "utf8"
   );
   try {
-    await runFile(
-      "reg.exe",
-      [
-        "add",
-        plan.nativeHost.registry.hive + "\\" + plan.nativeHost.registry.key,
-        "/ve",
-        "/t",
-        "REG_SZ",
-        "/d",
-        plan.nativeHost.registry.value,
-        "/f",
-      ],
-      { execFile }
-    );
+    for (const registry of plan.nativeHost.registries) {
+      await runFile(
+        "reg.exe",
+        [
+          "add",
+          registry.hive + "\\" + registry.key,
+          "/ve",
+          "/t",
+          "REG_SZ",
+          "/d",
+          registry.value,
+          "/f",
+        ],
+        { execFile }
+      );
+    }
   } catch (error) {
-    throw new Error("浏览器会话代理安装失败，无法注册 Chrome Native Host：" + (error.message || "reg.exe 执行失败"));
+    throw new Error("浏览器会话代理安装失败，无法注册浏览器 Native Host：" + (error.message || "reg.exe 执行失败"));
   }
   return {
     name: BROWSER_SESSION_AGENT_NAME,
     agentRoot: plan.agentRoot,
     hostName: plan.nativeHost.name,
     extensionId: BROWSER_SESSION_EXTENSION_ID,
+    extensionRoot: plan.extension.destination,
     runtimeReused: copiedFiles.some((file) => file.name === "node.exe" && file.reused),
   };
 }
@@ -205,6 +224,7 @@ module.exports = {
   BROWSER_SESSION_AGENT_FILES,
   BROWSER_SESSION_AGENT_NAME,
   BROWSER_SESSION_EXTENSION_ID,
+  BROWSER_SESSION_EXTENSION_DIRECTORY,
   BROWSER_SESSION_NATIVE_HOST_NAME,
   browserSessionNativeHostCommandScript,
   browserSessionNativeHostManifest,

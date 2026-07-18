@@ -46,6 +46,7 @@ test("本机启动器只允许打开工作台、罗盘、千川、抖店与 buyi
 test("启动参数只携带受控 profile 与白名单地址", () => {
   const args = buildChromeLaunchArgs({
     userDataDir: "C:\\jarvis\\browser-sessions\\container-compass-big",
+    extensionPath: "C:/jarvis/agent/extension",
     url: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
   });
 
@@ -54,6 +55,8 @@ test("启动参数只携带受控 profile 与白名单地址", () => {
     "--user-data-dir=C:\\jarvis\\browser-sessions\\container-compass-big",
     "--profile-directory=Default",
     "--no-first-run",
+    "--disable-extensions-except=C:/jarvis/agent/extension",
+    "--load-extension=C:/jarvis/agent/extension",
     "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
   ]);
   assert.throws(
@@ -73,6 +76,8 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
     configPath: path.join(temporaryRoot, "containers.json"),
     profileRoot: path.join(temporaryRoot, "profiles"),
     chromePath: "C:\\Chrome\\chrome.exe",
+    isolatedBrowserPath: "C:/Edge/msedge.exe",
+    extensionPath: "C:/BrowserSessionAgent/extension",
     spawnProcess(executable, args) {
       launches.push({ executable, args });
       return { unref() {} };
@@ -108,12 +113,14 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
     assert.deepEqual(result.container, created);
     assert.deepEqual(launches, [
       {
-        executable: "C:\\Chrome\\chrome.exe",
+        executable: "C:/Edge/msedge.exe",
         args: [
           "--new-window",
           `--user-data-dir=${path.join(temporaryRoot, "profiles", "container-compass-small")}`,
           "--profile-directory=Default",
           "--no-first-run",
+          "--disable-extensions-except=C:/BrowserSessionAgent/extension",
+          "--load-extension=C:/BrowserSessionAgent/extension",
           "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
         ],
       },
@@ -171,6 +178,7 @@ test("独立容器直接打开所选平台官网并携带一次性配对参数",
     configPath: path.join(temporaryRoot, "containers.json"),
     profileRoot: path.join(temporaryRoot, "profiles"),
     chromePath: "C:\\Chrome\\chrome.exe",
+    isolatedBrowserPath: "C:/Edge/msedge.exe",
     spawnProcess(executable, args) {
       launches.push({ executable, args });
       return { unref() {} };
@@ -227,6 +235,7 @@ test("共享容器不保存 user-data-dir，但可以通过白名单地址打开
   assert.deepEqual(
     buildChromeLaunchArgs({
       mode: "shared",
+      extensionPath: "C:/BrowserSessionAgent/extension",
       url: "https://qianchuan.jinritemai.com/board-next?live_room_id=1",
     }),
     [
@@ -346,6 +355,7 @@ test("删除运行中的独立会话只关闭目标 Chrome 后再清理 Profile"
     assert.equal(processCalls[0][0], "powershell.exe");
     const discoveryScript = Buffer.from(processCalls[0][1][3], "base64").toString("utf16le");
     assert.match(discoveryScript, /Get-CimInstance Win32_Process/);
+    assert.match(discoveryScript, /chrome\.exe.+msedge\.exe/);
     assert.doesNotMatch(discoveryScript, /\|;/);
     assert.deepEqual(processCalls.slice(1), [
       ["taskkill.exe", ["/PID", "4321", "/T", "/F"]],
