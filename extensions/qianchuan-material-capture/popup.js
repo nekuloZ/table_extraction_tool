@@ -93,16 +93,19 @@ function renderBrowserSessionStatus(data = {}) {
     const label = escapeHtml(container.label || "未命名会话");
     const modeLabel = isolated ? "独立登录环境" : "系统默认 Chrome";
     const stateLabel = current ? "当前浏览器" : isolated ? "可打开" : "固定";
-    const deleteControl = isolated
+    const sessionCode = isolated ? String(container.id || "").slice(-6) : "";
+    const deleteControl = isolated && !current
       ? `<button class="session-delete" type="button" data-browser-session-delete-id="${id}" data-browser-session-label="${label}">删除会话</button>`
-      : '<span class="session-fixed">默认会话不可删除</span>';
+      : current && isolated
+        ? '<span class="session-fixed">请从其他会话删除</span>'
+        : '<span class="session-fixed">默认会话不可删除</span>';
     return [
       `<div class="instance-item session-item ${isolated ? "is-isolated" : "is-shared"}${current ? " is-current" : ""}">`,
       '<div class="instance-head">',
       `<span class="instance-title">${label}</span>`,
       `<span class="badge ${current ? "good" : isolated ? "warn" : ""}">${stateLabel}</span>`,
       "</div>",
-      `<div class="instance-meta"><span>${modeLabel}</span><span>${isolated ? "登录态仅保存在本机" : "连接绑定在页面侧栏"}</span></div>`,
+      `<div class="instance-meta"><span>${modeLabel}</span><span>${isolated ? `会话 ${sessionCode} · 登录态仅保存在本机` : "连接绑定在页面侧栏"}</span></div>`,
       isolated ? '<div class="session-actions">' : '<div class="session-actions session-actions-fixed">',
       isolated ? `<button class="secondary" type="button" data-browser-session-open-id="${id}">打开会话</button>` : "",
       isolated ? `<button class="secondary" type="button" data-browser-session-rename-id="${id}" data-browser-session-label="${label}">重命名</button>` : "",
@@ -951,7 +954,7 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
   if (!button || button.disabled) return;
   if (deleteButton) {
     const label = String(deleteButton.dataset.browserSessionLabel || "该账号会话").trim();
-    if (!window.confirm(`删除“${label}”账号会话？这会清理本机该会话的登录状态。`)) return;
+    if (!window.confirm(`删除“${label}”账号会话？系统会先关闭这个会话窗口，再清理本机登录状态；其他浏览器会话不会受影响。`)) return;
   }
   if (renameButton) {
     const currentLabel = String(renameButton.dataset.browserSessionLabel || "").trim();

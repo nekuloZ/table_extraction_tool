@@ -323,3 +323,31 @@ test("删除独立账号会话会同步清理配置和本机登录 Profile，默
     await fs.rm(temporaryRoot, { recursive: true, force: true });
   }
 });
+test("删除运行中的独立会话只关闭目标 Chrome 后再清理 Profile", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-close-delete-"));
+  const processCalls = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    platform: "win32",
+    delay: async () => {},
+    execFile(file, args, _options, callback) {
+      processCalls.push([file, args]);
+      callback(null, file === "powershell.exe" ? "4321\n4321\n" : "", "");
+    },
+  });
+
+  try {
+    await launcher.createContainer({ id: "container-running", label: "千川大号" });
+    const deleted = await launcher.deleteContainer("container-running");
+    assert.equal(deleted.id, "container-running");
+    assert.equal(processCalls[0][0], "powershell.exe");
+    const discoveryScript = Buffer.from(processCalls[0][1][3], "base64").toString("utf16le");
+    assert.match(discoveryScript, /Get-CimInstance Win32_Process/);
+    assert.doesNotMatch(discoveryScript, /\|;/);
+    assert.deepEqual(processCalls[1], ["taskkill.exe", ["/PID", "4321", "/T", "/F"]]);
+    assert.deepEqual(await launcher.listContainers(), []);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});

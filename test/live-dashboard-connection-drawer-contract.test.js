@@ -34,6 +34,8 @@ test("账号会话只负责打开、重命名和删除本机 Chrome Profile，�
   assert.doesNotMatch(popup, /data-browser-session-use-id/);
   assert.doesNotMatch(popup, /切换到此会话/);
   assert.match(popup, /打开会话/);
+  assert.match(popup, /会话 \$\{sessionCode\}/);
+  assert.match(popup, /请从其他会话删除/);
   assert.match(background, /不能在当前浏览器中切换账号会话，请打开目标会话窗口/);
 });
 

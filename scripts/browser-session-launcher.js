@@ -34,6 +34,51 @@ function launcherError(message, status = 400) {
   return error;
 }
 
+function runExecutable(file, args, { execFile = childProcess.execFile } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { windowsHide: true, encoding: "utf8" }, (error, stdout = "", stderr = "") => {
+      if (error) {
+        error.stdout = stdout;
+        error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve({ stdout: String(stdout || ""), stderr: String(stderr || "") });
+    });
+  });
+}
+
+async function closeChromeProfileProcesses(userDataDir, {
+  execFile = childProcess.execFile,
+  platform = process.platform,
+} = {}) {
+  if (platform !== "win32") return [];
+  const encodedPath = Buffer.from(String(userDataDir || ""), "utf8").toString("base64");
+  const script = [
+    `$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedPath}'))`,
+    `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" |`,
+    `  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($target) } |`,
+    `  Select-Object -ExpandProperty ProcessId`,
+  ].join("\n");
+  const encodedCommand = Buffer.from(script, "utf16le").toString("base64");
+  let stdout = "";
+  try {
+    ({ stdout } = await runExecutable("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand,
+    ], { execFile }));
+  } catch (_error) {
+    return [];
+  }
+  const processIds = [...new Set(String(stdout).split(/\s+/).map(Number).filter(Number.isInteger))];
+  for (const processId of processIds) {
+    try {
+      await runExecutable("taskkill.exe", ["/PID", String(processId), "/T", "/F"], { execFile });
+    } catch (error) {
+      if (!/not found|没有找到|不存在/i.test(`${error?.message || ""} ${error?.stderr || ""}`)) throw error;
+    }
+  }
+  return processIds;
+}
 function normalizeText(value) {
   return String(value || "").trim();
 }
@@ -280,6 +325,9 @@ function createBrowserSessionLauncher({
   profileRoot = defaultProfileRoot(),
   chromePath = defaultChromeExecutable(),
   spawnProcess = childProcess.spawn,
+  execFile = childProcess.execFile,
+  platform = process.platform,
+  delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   fileSystem = fsPromises,
   healthData = () => ({ status: "ok" }),
   now = () => new Date(),
@@ -389,6 +437,8 @@ function createBrowserSessionLauncher({
     if (container.mode !== "isolated") {
       throw launcherError("默认共享会话不能删除");
     }
+    const closedProcessIds = await closeChromeProfileProcesses(container.userDataDir, { execFile, platform });
+    if (closedProcessIds.length) await delay(800);
     try {
       await fileSystem.rm(container.userDataDir, {
         recursive: true,
@@ -714,6 +764,7 @@ module.exports = {
   buildChromeLaunchArgs,
   buildPlatformPairingUrl,
   createBrowserSessionContainerConfig,
+  closeChromeProfileProcesses,
   createBrowserSessionLauncher,
   defaultChromeExecutable,
   defaultLauncherConfigPath,
