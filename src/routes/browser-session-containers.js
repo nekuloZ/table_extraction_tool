@@ -111,6 +111,15 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.post("/connections/reservations/cancel", async (req, res, next) => {
+    try {
+      const data = await service.cancelConnectionReservation(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/connections", async (req, res, next) => {
     try {
       const data = await service.claimConnection(req.body || {});

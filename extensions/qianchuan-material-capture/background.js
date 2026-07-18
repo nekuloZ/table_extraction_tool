@@ -3,6 +3,7 @@ if (typeof importScripts === "function") {
   importScripts("browser-session-launcher-client.js");
   importScripts("browser-session-binding-wizard-state.js");
   importScripts("browser-session-binding-orchestrator.js");
+  importScripts("browser-session-binding-cancellation.js");
   importScripts("live-dashboard-submission.js");
   importScripts("live-dashboard-page-scope.js");
 }
@@ -11,6 +12,7 @@ const BrowserSessionContext = globalThis.BrowserSessionContext;
 const BrowserSessionLauncherClient = globalThis.BrowserSessionLauncherClient;
 const BrowserSessionBindingWizardState = globalThis.BrowserSessionBindingWizardState;
 const BrowserSessionBindingOrchestrator = globalThis.BrowserSessionBindingOrchestrator;
+const BrowserSessionBindingCancellation = globalThis.BrowserSessionBindingCancellation;
 const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
 const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
@@ -545,6 +547,12 @@ async function deleteBrowserSessionContainer(input = {}) {
   const container = containers.find((item) => item.id === containerId);
   if (!container) throw new Error("账号会话不存在或已删除");
   if (container.mode !== "isolated") throw new Error("默认共享会话不能删除");
+  await BrowserSessionBindingCancellation.prepareContainerDeletion({
+    containerId,
+    client,
+    listConnections: getLiveDashboardConnectionSources,
+    cancelReservation: cancelLiveDashboardConnectionReservation,
+  });
   try {
     return await client.deleteContainer({ containerId });
   } catch (error) {
@@ -667,7 +675,16 @@ async function openBrowserSessionBinding(input = {}) {
 async function cancelBrowserSessionBinding(input = {}) {
   const containerId = String(input.containerId || "").trim();
   if (!containerId) throw new Error("请选择要取消绑定的独立会话");
-  return getBrowserSessionLauncherClient().cancelBindingIntent({ containerId });
+  return BrowserSessionBindingCancellation.cancelPendingBinding({
+    containerId,
+    scope: {
+      sourceType: input.sourceType,
+      roomName: input.roomName,
+      accountName: input.accountName,
+    },
+    client: getBrowserSessionLauncherClient(),
+    cancelReservation: cancelLiveDashboardConnectionReservation,
+  });
 }
 
 async function updateCurrentBrowserSessionBindingIntent(patch = {}) {
@@ -2336,6 +2353,24 @@ async function reserveLiveDashboardConnection(input = {}) {
     source: liveDashboardSourceFromConnection(connection),
     sources: await getLiveDashboardConnectionSources(),
   };
+}
+
+async function cancelLiveDashboardConnectionReservation(input = {}) {
+  const source = normalizeLiveDashboardDataSource(input);
+  if (!source.roomName || !source.accountName) {
+    throw new Error("待取消的数据连接信息不完整");
+  }
+  const context = await registerBrowserSessionInstallation();
+  return requestBrowserSessionJson("/api/browser-sessions/connections/reservations/cancel", {
+    method: "POST",
+    body: {
+      sourceType: source.sourceType,
+      roomName: source.roomName,
+      accountName: source.accountName,
+      installationId: context.installationId,
+      deviceCredential: context.deviceCredential,
+    },
+  });
 }
 
 async function unbindLiveDashboardConnection(input = {}) {

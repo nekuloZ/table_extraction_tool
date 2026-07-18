@@ -534,6 +534,39 @@ function createBrowserSessionContainerService({
       };
     },
 
+    async cancelConnectionReservation(input = {}) {
+      const connection = normalizeConnectionScope(input);
+      const installationId = normalizeInstallationId(input.installationId);
+      const installation = await repository.getInstallation(installationId);
+      if (!installation) {
+        throw browserSessionError("当前浏览器插件尚未登记会话容器", 409);
+      }
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
+      const result = await repository.cancelConnectionReservation({
+        ...connection,
+        deviceId: String(device.id),
+      });
+      if (result.status === "bound") {
+        throw browserSessionError(
+          "该数据连接已经正式绑定，请先解绑后再删除账号会话",
+          409,
+          "connection_already_bound"
+        );
+      }
+      if (result.status === "owned_by_another_device") {
+        throw browserSessionError(
+          "该数据连接由另一台电脑预留，当前电脑不能取消",
+          409,
+          "connection_reserved_by_another_device"
+        );
+      }
+      return {
+        status: result.status === "cancelled" ? "cancelled" : "already_absent",
+        cancelled: result.status === "cancelled",
+        connection: serializeConnection(result.connection),
+      };
+    },
+
     async claimConnection(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
       const connection = normalizeConnection(input);

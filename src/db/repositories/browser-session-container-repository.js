@@ -392,6 +392,46 @@ function createBrowserSessionContainerRepository(pool) {
       });
     },
 
+    async cancelConnectionReservation({ sourceType, roomName, accountName, deviceId }) {
+      return withTransaction(pool, async (client) => {
+        const existingResult = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connections
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+            FOR UPDATE
+          `,
+          [sourceType, roomName, accountName]
+        );
+        const existing = existingResult.rows[0] || null;
+        if (!existing) return { status: "absent", connection: null };
+        if (existing.container_id) return { status: "bound", connection: existing };
+        if (existing.owner_device_id && existing.owner_device_id !== deviceId) {
+          return { status: "owned_by_another_device", connection: existing };
+        }
+        if (!existing.owner_device_id) {
+          return { status: "not_reserved", connection: existing };
+        }
+        const deleted = await client.query(
+          `
+            DELETE FROM browser_session_connections
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+              AND owner_device_id = $4
+              AND container_id IS NULL
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName, deviceId]
+        );
+        return deleted.rows[0]
+          ? { status: "cancelled", connection: deleted.rows[0] }
+          : { status: "absent", connection: null };
+      });
+    },
+
     async claimConnection({ sourceType, roomName, accountName, containerId, deviceId = "" }) {
       return withTransaction(pool, async (client) => {
         const existingResult = await client.query(

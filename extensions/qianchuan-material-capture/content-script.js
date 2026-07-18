@@ -4222,7 +4222,12 @@ async function cancelLiveDashboardBindingWizard() {
   try {
     await sendRuntimeMessage({
       type: "BROWSER_SESSION_BINDING_CANCEL",
-      payload: { containerId: liveDashboardBindingWizard.containerId },
+      payload: {
+        containerId: liveDashboardBindingWizard.containerId,
+        sourceType: liveDashboardBindingWizard.sourceType,
+        roomName: liveDashboardBindingWizard.roomName,
+        accountName: liveDashboardBindingWizard.accountName,
+      },
     });
   } catch (error) {
     liveDashboardBindingWizard.error = error.message || "取消本次设置失败";

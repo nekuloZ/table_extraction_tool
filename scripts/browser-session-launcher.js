@@ -664,11 +664,15 @@ function createBrowserSessionLauncher({
     const id = normalizeContainerId(containerId);
     const config = await readConfig();
     const container = config.containers.find((item) => item.id === id) || null;
-    if (!container) throw launcherError("浏览器容器尚未登记", 404);
+    const hadPendingState = Boolean(config.pairings[id] || config.bindingIntents[id]);
     delete config.pairings[id];
     delete config.bindingIntents[id];
-    await writeConfig(config);
-    return { container: serializeContainer(container), cancelled: true };
+    if (hadPendingState) await writeConfig(config);
+    return {
+      container: container ? serializeContainer(container) : null,
+      cancelled: true,
+      missingContainer: !container,
+    };
   }
   async function handleRequest(request, response) {
     if (request.method === "OPTIONS") {
