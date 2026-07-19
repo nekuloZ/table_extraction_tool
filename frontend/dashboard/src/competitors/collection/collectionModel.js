@@ -70,10 +70,10 @@ export function filterCollectionConnections(connections = []) {
   });
 }
 
-export function createCollectionTargetDraft(target = null) {
+export function createCollectionTargetDraft(target = null, { douyinAccountId = "" } = {}) {
   return {
     id: target?.id || null,
-    douyinAccountId: target?.douyinAccountId || "",
+    douyinAccountId: target?.douyinAccountId || String(douyinAccountId || "").trim(),
     targetKind: target?.targetKind || "creator",
     primaryCategory: target?.primaryCategory || "",
     accessAccountId: target?.accessAccountId ? String(target.accessAccountId) : "",

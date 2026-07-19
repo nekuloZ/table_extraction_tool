@@ -108,6 +108,8 @@ export function CompetitorCollectionManagement() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [drawer, setDrawer] = useState(null);
+  const [quickDouyinAccountId, setQuickDouyinAccountId] = useState("");
+  const [quickEntryError, setQuickEntryError] = useState("");
   const [targetDraft, setTargetDraft] = useState(createCollectionTargetDraft());
   const [accountDraft, setAccountDraft] = useState({ id: null, name: "", categories: "", status: "active" });
   const [saving, setSaving] = useState(false);
@@ -153,10 +155,21 @@ export function CompetitorCollectionManagement() {
   const expectedSource = targetDraft.targetKind === "enterprise" ? "compass" : "buyin";
   const compatibleConnections = collectionConnections.filter((item) => item.sourceType === expectedSource);
 
-  const openTargetDrawer = (target = null) => {
+  const openTargetDrawer = (target = null, options = {}) => {
     setFormError("");
-    setTargetDraft(createCollectionTargetDraft(target));
+    setTargetDraft(createCollectionTargetDraft(target, options));
     setDrawer({ mode: "target", editing: Boolean(target) });
+  };
+
+  const startTargetSetup = (event) => {
+    event.preventDefault();
+    const douyinAccountId = quickDouyinAccountId.trim();
+    if (!douyinAccountId) {
+      setQuickEntryError("请输入要添加的同行抖音号，再继续配置采集。");
+      return;
+    }
+    setQuickEntryError("");
+    openTargetDrawer(null, { douyinAccountId });
   };
 
   const openAccountDrawer = (account = null) => {
@@ -230,7 +243,7 @@ export function CompetitorCollectionManagement() {
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-ed-ink">同行采集管理</h1>
+              <h2 className="text-base font-bold text-ed-ink">添加与采集概览</h2>
               <StatusPill tone={scheduleStatus.tone}>{scheduleStatus.text}</StatusPill>
             </div>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-ed-muted">每天上海时间 07:00 为每个同行目标保存当时可见的最新历史列表。手动补抓会单独留痕，不会覆盖定时记录。</p>
@@ -239,10 +252,29 @@ export function CompetitorCollectionManagement() {
             <SecondaryButton onClick={() => load({ quiet: true })} disabled={refreshing}>
               {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新
             </SecondaryButton>
-            <SecondaryButton onClick={() => openAccountDrawer()}><Settings2 className="h-4 w-4" />管理访问账号</SecondaryButton>
-            <PrimaryButton onClick={() => openTargetDrawer()}><Plus className="h-4 w-4" />新增同行</PrimaryButton>
+            <SecondaryButton onClick={() => openAccountDrawer()}><Settings2 className="h-4 w-4" />管理抖店访问账号</SecondaryButton>
           </div>
         </div>
+        <form onSubmit={startTargetSetup} className="mt-5 border-y border-ed-border py-4" noValidate>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+            <div className="min-w-0 flex-1">
+              <FieldLabel required>同行抖音号</FieldLabel>
+              <input
+                value={quickDouyinAccountId}
+                onChange={(event) => {
+                  setQuickDouyinAccountId(event.target.value);
+                  if (quickEntryError) setQuickEntryError("");
+                }}
+                placeholder="输入要监控的同行抖音号"
+                aria-describedby="competitor-id-entry-hint"
+                className={INPUT_CLASS}
+              />
+              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择达人号或企业号、抖店访问账号与已登录的固定来源。</p>
+            </div>
+            <PrimaryButton type="submit"><Plus className="h-4 w-4" />开始配置采集</PrimaryButton>
+          </div>
+          {quickEntryError ? <p role="alert" className="mt-3 rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{quickEntryError}</p> : null}
+        </form>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-lg bg-ed-surface-soft px-3 py-3"><p className="text-xs font-semibold text-ed-muted">今日 07:00</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">已完成 / 已监控目标</p></div>
           <div className="rounded-lg bg-ed-surface-soft px-3 py-3"><p className="text-xs font-semibold text-ed-muted">可用固定来源</p><p className="mt-1 text-lg font-bold text-ed-ink">{collectionConnections.length}</p><p className="mt-1 text-xs text-ed-muted">只使用独立同行查询容器</p></div>
@@ -274,7 +306,7 @@ export function CompetitorCollectionManagement() {
             </tbody>
           </table>
         </div> : null}
-        {!loading && !data.targets.length ? <div className="mt-4"><EmptyPanel title="还没有同行目标" description="先添加一个抖音号，并选择对应抖店账号和已登录的固定浏览器来源。" action={<PrimaryButton onClick={() => openTargetDrawer()}><Plus className="h-4 w-4" />新增同行</PrimaryButton>} /></div> : null}
+        {!loading && !data.targets.length ? <div className="mt-4"><EmptyPanel title="还没有同行目标" description="在上方输入同行抖音号后，选择对应抖店账号和已登录的固定浏览器来源。" /></div> : null}
       </section>
 
       <div className="grid gap-5 xl:grid-cols-2">
@@ -298,7 +330,7 @@ export function CompetitorCollectionManagement() {
         {data.runs.length ? <div className="mt-4 overflow-x-auto"><table className="min-w-[760px] w-full text-left text-sm"><thead className="border-b border-ed-border text-xs text-ed-muted"><tr><th className="px-3 py-3 font-semibold">时间</th><th className="px-3 py-3 font-semibold">目标</th><th className="px-3 py-3 font-semibold">触发方式</th><th className="px-3 py-3 font-semibold">结果</th><th className="px-3 py-3 font-semibold">说明</th></tr></thead><tbody className="divide-y divide-ed-border">{data.runs.map((run) => <tr key={run.id}><td className="px-3 py-3 text-ed-muted">{formatTime(run.finishedAt || run.scheduledFor || run.createdAt)}</td><td className="px-3 py-3 font-medium text-ed-ink">{run.targetSnapshot?.douyinAccountId || data.targets.find((item) => Number(item.id) === Number(run.watchTargetId))?.douyinAccountId || "目标 #" + run.watchTargetId}</td><td className="px-3 py-3 text-ed-ink">{run.triggerType === "manual" ? "手动补抓" : "每日 07:00"}</td><td className="px-3 py-3"><StatusPill tone={collectionRunTone(run.status)}>{collectionRunLabel(run.status)}</StatusPill></td><td className="max-w-sm px-3 py-3 text-xs leading-5 text-ed-muted">{run.errorMessage || run.errorCode || (run.status === "succeeded" ? "已保存历史列表" : "—")}</td></tr>)}</tbody></table></div> : <div className="mt-4"><EmptyPanel title="尚无任务历史" description="新增同行后，系统会在下一次每日 07:00 采集；也可以对单个目标发起手动补抓。" /></div>}
       </section>
 
-      <CompetitorTaskDrawer open={Boolean(drawer)} onClose={() => !saving && setDrawer(null)} initialFocusRef={firstFieldRef} title={drawer?.mode === "account" ? (drawer.editing ? "编辑访问账号" : "新增访问账号") : (drawer?.editing ? "编辑同行目标" : "新增同行")} description={drawer?.mode === "account" ? "配置这个抖店账号可用于查询的品类；不会保存密码或登录态。" : "选择独立同行查询来源。登录态只保留在所属采集电脑的浏览器容器里。"} panelId="competitor-collection-drawer">
+      <CompetitorTaskDrawer open={Boolean(drawer)} onClose={() => !saving && setDrawer(null)} initialFocusRef={firstFieldRef} title={drawer?.mode === "account" ? (drawer.editing ? "编辑访问账号" : "新增访问账号") : (drawer?.editing ? "编辑同行目标" : "配置同行采集")} description={drawer?.mode === "account" ? "配置这个抖店账号可用于查询的品类；不会保存密码或登录态。" : "确认查询规则，并绑定独立同行查询来源。登录态只保留在所属采集电脑的浏览器容器里。"} panelId="competitor-collection-drawer">
         {drawer?.mode === "account" ? <div className="space-y-5">
           <div><FieldLabel required>抖店访问账号名称</FieldLabel><input ref={firstFieldRef} value={accountDraft.name} onChange={(event) => setAccountDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：抖店主账号" className={INPUT_CLASS} /></div>
           <div><FieldLabel required>可查询品类</FieldLabel><textarea value={accountDraft.categories} onChange={(event) => setAccountDraft((current) => ({ ...current, categories: event.target.value }))} placeholder="智能家居，汽车用品，3C数码家电/电器" rows={4} className="mt-2 w-full rounded-lg border border-ed-border bg-ed-background px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-focus" /><FieldHint>用逗号或换行分隔。企业号目标只能从这里选择一个主品类。</FieldHint></div>
