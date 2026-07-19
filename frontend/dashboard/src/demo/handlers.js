@@ -57,6 +57,7 @@ import {
   getBrowserSessionDevices,
   updateBrowserSessionDevice,
 } from "./fixtures/browserSessions";
+import { shanghaiBusinessDate } from "../competitors/collection/collectionModel";
 
 function parseUrl(path) {
   const url = new URL(path, "http://localhost");
@@ -445,6 +446,86 @@ function handleCompetitors(method, pathname) {
   return null;
 }
 
+function collectionDemoData() {
+  const connections = getBrowserSessionConnections();
+  const compass = connections.find((item) => item.sourceType === "compass");
+  const buyin = connections.find((item) => item.sourceType === "buyin");
+  const businessDate = shanghaiBusinessDate();
+  const todayAtSeven = new Date();
+  todayAtSeven.setHours(7, 0, 0, 0);
+
+  const targets = [
+    {
+      id: 101,
+      douyinAccountId: "智能家居严选",
+      targetKind: "enterprise",
+      primaryCategory: "智能家居",
+      accessAccountId: 1,
+      accessAccountName: "智能家居旗舰店",
+      sourceType: "compass",
+      deviceId: compass?.ownerDeviceId,
+      containerId: compass?.containerId,
+      browserConnection: compass,
+    },
+    {
+      id: 102,
+      douyinAccountId: "居家好物研究所",
+      targetKind: "creator",
+      primaryCategory: "",
+      accessAccountId: 1,
+      accessAccountName: "智能家居旗舰店",
+      sourceType: "buyin",
+      deviceId: buyin?.ownerDeviceId,
+      containerId: buyin?.containerId,
+      browserConnection: buyin,
+    },
+  ];
+
+  return {
+    accounts: [
+      {
+        id: 1,
+        name: "智能家居旗舰店",
+        categories: ["智能家居", "3C数码家电"],
+        status: "active",
+      },
+    ],
+    targets,
+    runs: [
+      {
+        id: 1001,
+        watchTargetId: 101,
+        status: "succeeded",
+        triggerType: "scheduled",
+        businessDate,
+        scheduledFor: todayAtSeven.toISOString(),
+        claimedAt: new Date(todayAtSeven.getTime() + 2 * 60_000).toISOString(),
+        finishedAt: new Date(todayAtSeven.getTime() + 5 * 60_000).toISOString(),
+        resultSnapshot: { recordCount: 32, evidenceUrl: "https://example.local/evidence/1001" },
+      },
+      {
+        id: 1002,
+        watchTargetId: 102,
+        status: "login_required",
+        triggerType: "scheduled",
+        businessDate,
+        scheduledFor: todayAtSeven.toISOString(),
+        errorMessage: "精选联盟会话需要重新登录",
+        resultSnapshot: { recordCount: 0 },
+      },
+    ],
+  };
+}
+
+function handleCompetitorCollection(method, pathname) {
+  if (method !== "GET") return null;
+  const data = collectionDemoData();
+  if (pathname === "/api/competitors/collection/access-accounts") return ok(data.accounts);
+  if (pathname === "/api/competitors/collection/targets") return ok(data.targets);
+  if (pathname === "/api/competitors/collection/runs") return ok(data.runs);
+  return null;
+}
+
 function handleCapture(method, pathname, searchParams) {
   if (method === "GET" && pathname === "/api/capture-lab/runs") {
     return ok(buildCaptureRuns());
@@ -504,6 +585,7 @@ export function handleRequest(method, path, body) {
     handleQianchuanPlans,
     handleComparison,
     handleCompetitors,
+    handleCompetitorCollection,
     handleCapture,
     handleBrowserSessions,
   ];

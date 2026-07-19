@@ -71,6 +71,13 @@ export function updateBrowserSessionDevice(id, status) {
 export function getBrowserSessionConnections() {
   return connectionScopes.map(
     ([sourceType, roomName, accountName, label, mode, leaseOffset], index) => ({
+      ownerDeviceId:
+        index % 3 === 0
+          ? "installation-ops-zhou"
+          : index % 3 === 1
+            ? "installation-ops-liu"
+            : "installation-studio-a",
+      bindingStatus: "bound",
       sourceType,
       roomName,
       accountName,

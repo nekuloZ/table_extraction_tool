@@ -69,19 +69,14 @@ const routes = [
     path: "/live-comparison",
     element: <ComparisonView />,
   },
+  {
+    path: "/competitors",
+    element: <CompetitorsView />,
+  },
+  {
+    path: "/browser-sessions",
+    element: <BrowserSessionsView />,
+  },
 ];
-
-if (!isDemo) {
-  routes.push(
-    {
-      path: "/competitors",
-      element: <CompetitorsView />,
-    },
-    {
-      path: "/browser-sessions",
-      element: <BrowserSessionsView />,
-    }
-  );
-}
 
 export const router = createRouter(routes);

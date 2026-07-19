@@ -158,3 +158,152 @@ test("今日 07:00 汇总只统计上海业务日的定时任务", async () => {
   assert.equal(summary.needsAttention, 1);
   assert.equal(summary.todayRuns.length, 2);
 });
+
+test("同行配置草稿只在当前浏览器会话内保存白名单字段，并能安全忽略损坏数据", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const values = new Map();
+  const storage = {
+    getItem(key) {
+      return values.get(key) || null;
+    },
+    setItem(key, value) {
+      values.set(key, value);
+    },
+    removeItem(key) {
+      values.delete(key);
+    },
+  };
+  const draft = {
+    id: 99,
+    douyinAccountId: "enterprise-1001",
+    targetKind: "enterprise",
+    primaryCategory: "智能家居",
+    accessAccountId: "7",
+    sourceType: "compass",
+    connectionKey: "compass::同行查询::抖店 A",
+    deviceId: "must-not-persist",
+  };
+
+  assert.equal(model.writeCollectionTargetDraft(storage, draft), true);
+  const stored = JSON.parse(values.get(model.COLLECTION_TARGET_DRAFT_STORAGE_KEY));
+  assert.equal(stored.version, 1);
+  assert.deepEqual(Object.keys(stored.draft).sort(), [
+    "accessAccountId",
+    "connectionKey",
+    "douyinAccountId",
+    "primaryCategory",
+    "sourceType",
+    "targetKind",
+  ]);
+  assert.deepEqual(model.readCollectionTargetDraft(storage), {
+    id: null,
+    douyinAccountId: "enterprise-1001",
+    targetKind: "enterprise",
+    primaryCategory: "智能家居",
+    accessAccountId: "7",
+    sourceType: "compass",
+    connectionKey: "compass::同行查询::抖店 A",
+  });
+
+  values.set(model.COLLECTION_TARGET_DRAFT_STORAGE_KEY, "{not-json");
+  assert.equal(model.readCollectionTargetDraft(storage), null);
+  assert.equal(values.has(model.COLLECTION_TARGET_DRAFT_STORAGE_KEY), false);
+});
+
+test("采集就绪度准确区分前置缺口、等待计划和待处理任务", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const connection = {
+    sourceType: "buyin",
+    roomName: "同行查询",
+    accountName: "抖店 A",
+    ownerDeviceId: "device-a",
+    containerId: "container-buyin",
+    bindingStatus: "bound",
+  };
+  const account = { id: 7, name: "抖店 A", status: "active", categories: ["智能家居"] };
+  const target = { id: 1, douyinAccountId: "creator-1" };
+
+  assert.equal(model.buildCollectionReadiness().key, "needs_account");
+  assert.equal(model.buildCollectionReadiness({ accounts: [account] }).key, "needs_source");
+  assert.equal(
+    model.buildCollectionReadiness({ accounts: [account], connections: [connection] }).key,
+    "ready_to_add"
+  );
+  assert.equal(
+    model.buildCollectionReadiness({ accounts: [account], connections: [connection], targets: [target] }).key,
+    "waiting_schedule"
+  );
+  assert.equal(
+    model.buildCollectionReadiness({
+      accounts: [account],
+      connections: [connection],
+      targets: [target],
+      now: new Date("2026-07-19T00:30:00.000Z"),
+      runs: [{ triggerType: "scheduled", businessDate: "2026-07-19", status: "login_required" }],
+    }).key,
+    "needs_attention"
+  );
+});
+
+test("同行目标行把来源健康度、运行证据和唯一主操作映射为可排序数据", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const accounts = [{ id: 7, name: "抖店 A", status: "active", categories: ["智能家居"] }];
+  const targets = [
+    {
+      id: 1,
+      douyinAccountId: "enterprise-1",
+      targetKind: "enterprise",
+      primaryCategory: "智能家居",
+      accessAccountId: 7,
+      accessAccountName: "抖店 A",
+      sourceType: "compass",
+      deviceId: "device-a",
+      containerId: "container-compass",
+      browserConnection: { sourceType: "compass", roomName: "同行查询", accountName: "抖店 A" },
+    },
+    {
+      id: 2,
+      douyinAccountId: "creator-2",
+      targetKind: "creator",
+      accessAccountId: 7,
+      accessAccountName: "抖店 A",
+      sourceType: "buyin",
+      deviceId: "device-a",
+      containerId: "container-buyin",
+      browserConnection: { sourceType: "buyin", roomName: "同行查询", accountName: "抖店 A" },
+    },
+  ];
+  const connections = [
+    { sourceType: "compass", roomName: "同行查询", accountName: "抖店 A", ownerDeviceId: "device-a", containerId: "container-compass", bindingStatus: "bound" },
+    { sourceType: "buyin", roomName: "同行查询", accountName: "抖店 A", ownerDeviceId: "device-a", containerId: "container-buyin", bindingStatus: "bound" },
+  ];
+  const rows = model.buildCollectionTargetRows({
+    targets,
+    accounts,
+    connections,
+    devices: [{ id: "device-a", status: "authorized", isOnline: true }],
+    runs: [
+      {
+        id: 22,
+        watchTargetId: 1,
+        status: "succeeded",
+        finishedAt: "2026-07-19T00:10:00.000Z",
+        resultSnapshot: { records: [{}, {}] },
+      },
+      {
+        id: 23,
+        watchTargetId: 2,
+        status: "login_required",
+        finishedAt: "2026-07-19T00:20:00.000Z",
+      },
+    ],
+  });
+
+  assert.equal(rows[0].sourceHealthLabel, "可执行");
+  assert.equal(rows[0].action.key, "evidence");
+  assert.equal(rows[0].detailRows[0].sourceLabel, "终端 device-a · 容器 container-compass");
+  assert.equal(rows[0].recordCount, 2);
+  assert.equal(rows[1].action.key, "source");
+  assert.equal(rows[1].action.label, "打开会话登录");
+  assert.deepEqual(model.sortCollectionTargetRows(rows).map((row) => row.target.id), [2, 1]);
+});

@@ -39,3 +39,26 @@ test("同行采集首页将抖音号入口作为唯一主操作，并把输入�
     "competitor-1001"
   );
 });
+
+test("同行采集管理复用共享表格，并保留草稿恢复、前置项返回和创建后的行定位", () => {
+  const source = fs.readFileSync(managementFile, "utf-8");
+
+  for (const fragment of [
+    'import DataTable from "../../comparison/components/DataTable"',
+    "buildCollectionReadiness",
+    "buildCollectionTargetRows",
+    "readCollectionTargetDraft",
+    "writeCollectionTargetDraft",
+    "clearCollectionTargetDraft",
+    'tableId="competitor-collection-targets"',
+    "getSubRows={(row) => row.detailRows || []}",
+    "setHighlightedTargetId(savedTarget.id)",
+    "刷新来源并继续配置",
+    "查看待处理",
+    "更多同行操作",
+    "min-h-11",
+    "h-11 w-11",
+  ]) {
+    assert.ok(source.includes(fragment), "missing " + fragment);
+  }
+});
