@@ -25,6 +25,7 @@
 - [排班](modules/schedule.md)
 - [主播管理](modules/streamers.md)
 - [截图、OCR 与采集执行器](modules/capture-and-snapshots.md)
+- [同行定时采集](modules/competitor-collection.md)
 - [页面采集插件契约](plugin-contract.md)
 
 ## 新增功能怎么开始

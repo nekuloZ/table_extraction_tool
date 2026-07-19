@@ -21,6 +21,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
   await fs.writeFile(path.join(sourceRoot, "browser-session-launcher.js"), "launcher", "utf8");
   await fs.writeFile(path.join(sourceRoot, "browser-session-native-host.js"), "native-host", "utf8");
   await fs.writeFile(path.join(sourceRoot, "browser-session-workstation.js"), "workstation", "utf8");
+  await fs.writeFile(path.join(sourceRoot, "collector-runtime-client.js"), "collector-client", "utf8");
   await fs.writeFile(
     path.join(extensionSourceRoot, "manifest.json"),
     JSON.stringify({ manifest_version: 3, name: "页面采集执行器", key: "stable-extension-key" }),
@@ -42,6 +43,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
     assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-launcher.js"), "utf8"), "launcher");
     assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-native-host.js"), "utf8"), "native-host");
     assert.equal(await fs.readFile(path.join(outputRoot, "browser-session-workstation.js"), "utf8"), "workstation");
+    assert.equal(await fs.readFile(path.join(outputRoot, "collector-runtime-client.js"), "utf8"), "collector-client");
     assert.deepEqual(
       JSON.parse(await fs.readFile(path.join(outputRoot, "extension", "manifest.json"), "utf8")),
       { manifest_version: 3, name: "页面采集执行器", key: "stable-extension-key" }
@@ -51,7 +53,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
     assert.match(installer, /chcp 65001/);
     assert.match(installer, /更新成功/);
     assert.match(installer, /pause/);
-    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.3.2\n");
+    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.4.0\n");
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /NativeMessagingHosts/);
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /Microsoft\\Edge\\NativeMessagingHosts/);
     const readme = await fs.readFile(path.join(outputRoot, "README.txt"), "utf8");

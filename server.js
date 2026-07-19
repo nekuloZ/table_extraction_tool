@@ -18,12 +18,16 @@ const {
 } = require("./src/routes/qianchuan-plans");
 const { createCaptureRouter } = require("./src/routes/capture");
 const { createCaptureLabRouter } = require("./src/routes/capture-lab");
+const { createLiveMonitorRouter } = require("./src/routes/live-monitor");
 const {
   createBrowserSessionContainersRouter,
 } = require("./src/routes/browser-session-containers");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
 const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
 const { createCompetitorsRouter } = require("./src/routes/competitors");
+const {
+  createCompetitorCollectionRouter,
+} = require("./src/routes/competitor-collection");
 const {
   createLiveDataSheetService,
 } = require("./src/services/live-data-sheet-service");
@@ -47,6 +51,9 @@ const {
   createCaptureLabService,
 } = require("./src/services/capture-lab-service");
 const {
+  createLiveMonitorService,
+} = require("./src/services/live-monitor-service");
+const {
   createBrowserSessionContainerService,
 } = require("./src/services/browser-session-container-service");
 const {
@@ -63,6 +70,12 @@ const {
 const {
   createCompetitorService,
 } = require("./src/services/competitor-service");
+const {
+  createCompetitorCollectionService,
+} = require("./src/services/competitor-collection-service");
+const {
+  createCompetitorCollectionScheduler,
+} = require("./src/services/competitor-collection-scheduler");
 const { createR2Storage } = require("./src/storage/r2");
 const {
   createCollaborationEventHub,
@@ -187,6 +200,9 @@ async function start() {
   const captureLabService = createCaptureLabService({
     repository: database.captureLabRepository,
   });
+  const liveMonitorService = createLiveMonitorService({
+    captureLabRepository: database.captureLabRepository,
+  });
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,
     captureService,
@@ -200,6 +216,9 @@ async function start() {
   const captureLabRouter = createCaptureLabRouter({
     service: captureLabService,
     config,
+  });
+  const liveMonitorRouter = createLiveMonitorRouter({
+    service: liveMonitorService,
   });
   const browserSessionContainerRouter = createBrowserSessionContainersRouter({
     service: browserSessionContainerService,
@@ -216,8 +235,19 @@ async function start() {
   const competitorService = createCompetitorService({
     repository: database.competitorRepository,
   });
+  const competitorCollectionService = createCompetitorCollectionService({
+    repository: database.competitorCollectionRepository,
+    browserSessionContainerService,
+  });
+  const competitorCollectionRouter = createCompetitorCollectionRouter({
+    service: competitorCollectionService,
+  });
+  const competitorCollectionScheduler = createCompetitorCollectionScheduler({
+    service: competitorCollectionService,
+  });
   const competitorsRouter = createCompetitorsRouter({
     service: competitorService,
+    collectionRouter: competitorCollectionRouter,
   });
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,
@@ -234,6 +264,7 @@ async function start() {
     qianchuanPlansRouter,
     captureRouter,
     captureLabRouter,
+    liveMonitorRouter,
     browserSessionContainerRouter,
     liveComparisonRouter,
     competitorsRouter,
@@ -261,6 +292,7 @@ async function start() {
   await preGenerate();
   const preGenerationTimer = setInterval(preGenerate, 60 * 60 * 1000);
   preGenerationTimer.unref();
+  competitorCollectionScheduler.start();
   const auditCleanupTimer = setInterval(() => {
     database.collaborationAuditRepository.cleanupExpired().catch((error) => {
       console.error("Collaboration audit cleanup failed", error);
@@ -272,6 +304,7 @@ async function start() {
     console.log(`Received ${signal}, shutting down`);
     clearInterval(preGenerationTimer);
     clearInterval(auditCleanupTimer);
+    competitorCollectionScheduler.stop();
     collaborationEventHub.close();
     server.close(async () => {
       await database.close();

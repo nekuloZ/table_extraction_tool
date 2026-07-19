@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>直播工作台采集终端</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="page" aria-labelledby="page-title">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">同行定时采集</p>
+          <h1 id="page-title">采集终端</h1>
+          <p class="description">本机负责已绑定浏览器会话的任务领取与页面打开；数据查看和配置仍在网页工作台完成。</p>
+        </div>
+        <div class="header-actions">
+          <button id="refresh-button" class="primary" type="button">刷新状态</button>
+          <button id="workbench-button" class="secondary" type="button">打开工作台</button>
+        </div>
+      </header>
+
+      <section class="status-card" aria-labelledby="runtime-title">
+        <div class="status-title-row">
+          <h2 id="runtime-title">运行状态</h2>
+          <p id="runtime-status" class="status-badge" aria-live="polite">正在连接</p>
+        </div>
+        <dl class="facts">
+          <div><dt>本机桥接</dt><dd id="endpoint-value">—</dd></div>
+          <div><dt>最近轮询</dt><dd id="poll-value">—</dd></div>
+          <div><dt>已登记来源</dt><dd id="source-count">0</dd></div>
+          <div><dt>执行中任务</dt><dd id="task-count">0</dd></div>
+        </dl>
+        <p id="runtime-error" class="error-message" hidden></p>
+      </section>
+
+      <section class="panel" aria-labelledby="sources-title">
+        <div class="panel-title-row">
+          <div>
+            <h2 id="sources-title">固定采集来源</h2>
+            <p>来源由已绑定的 Buyin 或罗盘浏览器会话登记，登录态始终留在本机容器。</p>
+          </div>
+        </div>
+        <div id="sources-empty" class="empty-state" hidden>
+          <h3>尚未登记同行来源</h3>
+          <p>升级到支持同行采集的插件后，在已登录的固定会话中完成一次登记。</p>
+        </div>
+        <ul id="sources-list" class="source-list" aria-live="polite"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="tasks-title">
+        <div class="panel-title-row">
+          <div>
+            <h2 id="tasks-title">当前任务</h2>
+            <p>同一固定来源串行执行；页面采集由浏览器扩展完成。</p>
+          </div>
+        </div>
+        <div id="tasks-empty" class="empty-state" hidden>
+          <h3>当前没有待执行任务</h3>
+          <p>每天上海时间 07:00 会创建定时任务，也可以在网页工作台发起手动补抓。</p>
+        </div>
+        <ul id="tasks-list" class="task-list" aria-live="polite"></ul>
+      </section>
+    </main>
+    <script src="./renderer.js"></script>
+  </body>
+</html>

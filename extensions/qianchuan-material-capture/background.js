@@ -23,6 +23,7 @@ const CAPTURE_LAB_EXECUTORS_KEY = "captureLabExecutors";
 const CAPTURE_LAB_ALARM_NAME = "capture-lab-scheduled-run";
 const COMPETITOR_SCHEDULE_KEY = "competitorSchedule";
 const COMPETITOR_ALARM_NAME = "competitor-scheduled-backfill";
+const COMPETITOR_SCHEDULE_MIGRATION_KEY = "competitorScheduleMigratedToCollectorRuntimeV1";
 const IMAGE_CLEANUP_SETTINGS_KEY = "captureImageCleanupSettings";
 const CAPTURE_DOWNLOAD_REGISTRY_KEY = "captureDownloadRegistry";
 const IMAGE_CLEANUP_ALARM_NAME = "capture-image-cleanup-daily";
@@ -48,6 +49,19 @@ const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_BRIDGE_UPLOAD_INTERVAL_MS = 30 * 1000;
 const CONTENT_SCRIPT_FILE = "content-script.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
+const COLLECTOR_TASK_PING_MESSAGE = "COLLECTOR_TASK_PING";
+const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
+const COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
+const collectorTaskTabs = new Map();
+const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
+  "COMPETITOR_STATUS",
+  "COMPETITOR_SCHEDULE_STATUS",
+  "COMPETITOR_SCHEDULE_START",
+  "COMPETITOR_SCHEDULE_STOP",
+  "COMPETITOR_SCHEDULE_RUN_ONCE",
+  "COMPETITOR_OPEN_BUYIN",
+  "COMPETITOR_CAPTURE_ACTIVE_TAB",
+]);
 const BUYIN_COMPETITOR_DEFAULT_PAGE =
   "https://buyin.jinritemai.com/dashboard/servicehall/daren-square?previous_page_name=3&previous_page_type=4";
 const PAGE_STATE_TIMEOUT_MS = 1500;
@@ -102,18 +116,22 @@ chrome.runtime.onInstalled.addListener(() => {
     baseUrl: DEFAULT_BASE_URL,
   });
   restoreCaptureLabAlarm();
-  restoreCompetitorAlarm();
+  migrateLegacyCompetitorSchedule().catch(() => {});
   restoreImageCleanupAlarm();
   restoreLiveDashboardFinalizeAlarm();
-  registerBrowserSessionInstallation().catch(() => {});
+  registerBrowserSessionInstallation()
+    .then(() => registerCollectorSourcesForCurrentContext())
+    .catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
   restoreCaptureLabAlarm();
-  restoreCompetitorAlarm();
+  migrateLegacyCompetitorSchedule().catch(() => {});
   restoreImageCleanupAlarm();
   restoreLiveDashboardFinalizeAlarm();
-  registerBrowserSessionInstallation().catch(() => {});
+  registerBrowserSessionInstallation()
+    .then(() => registerCollectorSourcesForCurrentContext())
+    .catch(() => {});
 });
 
 function normalizeBaseUrl(value) {
@@ -122,6 +140,268 @@ function normalizeBaseUrl(value) {
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function migrateLegacyCompetitorSchedule() {
+  const alarms = alarmApi();
+  await alarms?.clear?.(COMPETITOR_ALARM_NAME);
+  const stored = await chrome.storage.local.get([COMPETITOR_SCHEDULE_MIGRATION_KEY]);
+  if (stored[COMPETITOR_SCHEDULE_MIGRATION_KEY]) return stored[COMPETITOR_SCHEDULE_MIGRATION_KEY];
+  const migrated = {
+    migratedAt: new Date().toISOString(),
+    reason: "collector_runtime_is_the_only_competitor_scheduler",
+  };
+  await chrome.storage.local.remove([COMPETITOR_SCHEDULE_KEY]);
+  await chrome.storage.local.set({ [COMPETITOR_SCHEDULE_MIGRATION_KEY]: migrated });
+  return migrated;
+}
+
+function collectorSourceTypeForUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (url.hostname === "buyin.jinritemai.com") return "buyin";
+    if (url.hostname === "compass.jinritemai.com") return "compass";
+  } catch (_error) {
+    // 由调用方在页面加载完成后再次尝试。
+  }
+  return "";
+}
+
+function collectorConnectionFromRow(connection = {}, context = {}) {
+  const sourceType = String(connection.sourceType || "").trim().toLowerCase();
+  const roomName = String(connection.roomName || "").trim();
+  const accountName = String(connection.accountName || "").trim();
+  const containerId = String(connection.containerId || "").trim();
+  if (!COLLECTOR_SOURCE_TYPES.has(sourceType) || !roomName || !accountName || !containerId) return null;
+  if (containerId !== String(context.containerId || "").trim()) return null;
+  return { sourceType, roomName, accountName, containerId };
+}
+
+async function getCollectorConnectionSources() {
+  const context = await registerBrowserSessionInstallation();
+  const connections = await requestBrowserSessionJson("/api/browser-sessions/connections/owned", {
+    method: "POST",
+    body: {
+      installationId: context.installationId,
+      deviceCredential: context.deviceCredential,
+    },
+  });
+  return {
+    context,
+    connections: (Array.isArray(connections) ? connections : [])
+      .map((connection) => collectorConnectionFromRow(connection, context))
+      .filter(Boolean),
+  };
+}
+
+async function registerCollectorSourcesForCurrentContext() {
+  const { context, connections } = await getCollectorConnectionSources();
+  const client = getBrowserSessionLauncherClient();
+  const sources = [];
+  for (const connection of connections) {
+    sources.push(
+      await client.registerCollectorSource({
+        installationId: context.installationId,
+        deviceCredential: context.deviceCredential,
+        connection,
+      })
+    );
+  }
+  return sources;
+}
+
+async function ensureCollectorContentScript(tab) {
+  try {
+    const response = await sendTabMessage(tab.id, { type: COLLECTOR_TASK_PING_MESSAGE });
+    if (response?.ok) return response;
+  } catch (error) {
+    if (!isReceiverMissingError(error)) throw error;
+  }
+  if (!chrome.scripting?.executeScript) {
+    throw new Error("当前插件没有 scripting 权限，请在 chrome://extensions 重新加载扩展。");
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+  await wait(500);
+  return sendTabMessage(tab.id, { type: COLLECTOR_TASK_PING_MESSAGE });
+}
+
+function collectorRunId(task = {}) {
+  const id = Number(task?.id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function collectorTaskTarget(task = {}) {
+  return task?.target && typeof task.target === "object" ? task.target : {};
+}
+
+function collectorDiagnosticSummary(diagnostic = {}) {
+  if (!diagnostic || typeof diagnostic !== "object") return "";
+  const labels = (items, maxItems = 5) =>
+    (Array.isArray(items) ? items : [])
+      .map((item) => String(item || "").replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .slice(0, maxItems)
+      .join("、");
+  const inputLabels = (Array.isArray(diagnostic.inputs) ? diagnostic.inputs : [])
+    .map((item) => item?.ariaLabel || item?.placeholder || item?.tag)
+    .filter(Boolean)
+    .slice(0, 5)
+    .join("、");
+  const pieces = [
+    diagnostic.pagePath ? "页面 " + String(diagnostic.pagePath) : "",
+    inputLabels ? "输入 " + inputLabels : "",
+    labels(diagnostic.buttonLabels) ? "按钮 " + labels(diagnostic.buttonLabels) : "",
+    labels(diagnostic.tableHeaders) ? "表头 " + labels(diagnostic.tableHeaders) : "",
+  ].filter(Boolean);
+  return pieces.length ? "DOM 诊断：" + pieces.join("；").slice(0, 650) : "";
+}
+
+function collectorTaskFailure(capture = {}) {
+  const diagnostic = collectorDiagnosticSummary(capture.diagnostic);
+  const message = String(
+    capture.errorMessage ||
+      capture.message ||
+      (capture.loginRequired ? "平台登录已失效" : "同行页面未返回有效采集结果")
+  );
+  return {
+    status: capture.loginRequired ? "login_required" : "failed",
+    errorCode: String(capture.errorCode || (capture.loginRequired ? "login_required" : "dom_capture_failed")),
+    errorMessage: (diagnostic ? message + "（" + diagnostic + "）" : message).slice(0, 1000),
+  };
+}
+
+function collectorBuyinResultSnapshot(task = {}, searchCapture = {}, detailCapture = {}) {
+  const target = collectorTaskTarget(task);
+  return {
+    schemaVersion: 1,
+    sourceType: "buyin",
+    target: {
+      douyinAccountId: String(target.douyinAccountId || ""),
+      targetKind: String(target.targetKind || ""),
+      primaryCategory: String(target.primaryCategory || ""),
+    },
+    capturedAt: detailCapture.capturedAt || searchCapture.capturedAt || new Date().toISOString(),
+    evidence: {
+      searchPageUrl: searchCapture.pageUrl || "",
+      searchPageTitle: searchCapture.pageTitle || "",
+      detailPageUrl: detailCapture.pageUrl || "",
+      detailPageTitle: detailCapture.pageTitle || "",
+    },
+    profile: detailCapture.capture?.payload?.opened || {},
+    overview: detailCapture.capture?.payload?.overview || {},
+    history: detailCapture.capture?.payload?.sceneTable || {},
+    search: searchCapture.capture?.payload || {},
+  };
+}
+
+async function captureBuyinCollectorTask(tab, task) {
+  const searchResponse = await sendTabMessage(tab.id, {
+    type: COLLECTOR_TASK_CAPTURE_MESSAGE,
+    payload: { task },
+  });
+  if (!searchResponse?.ok) throw new Error(searchResponse?.error || "Buyin 同行页面采集失败");
+  const searchCapture = searchResponse.data || {};
+  if (searchCapture.loginRequired || searchCapture.errorCode) return { failure: collectorTaskFailure(searchCapture) };
+  if (searchCapture.capture?.kind !== "search_list") {
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "unexpected_capture_result",
+        errorMessage: "Buyin 达人广场未返回搜索结果",
+      },
+    };
+  }
+  const profile = Array.isArray(searchCapture.capture?.payload?.items)
+    ? searchCapture.capture.payload.items.find((item) => String(item?.profileUrl || "").trim())
+    : null;
+  if (!profile?.profileUrl) {
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "target_not_found",
+        errorMessage: "按抖音号搜索后未找到可打开的达人详情页",
+      },
+    };
+  }
+  const detailTab = await chrome.tabs.update(tab.id, { url: profile.profileUrl });
+  const readyTab = await waitForTabComplete(detailTab.id, 30 * 1000);
+  await ensureCollectorContentScript(readyTab || detailTab);
+  const detailResponse = await sendTabMessage((readyTab || detailTab).id, {
+    type: COLLECTOR_TASK_CAPTURE_MESSAGE,
+    payload: { task, profile },
+  });
+  if (!detailResponse?.ok) throw new Error(detailResponse?.error || "Buyin 达人详情采集失败");
+  const detailCapture = detailResponse.data || {};
+  if (detailCapture.loginRequired || detailCapture.errorCode) return { failure: collectorTaskFailure(detailCapture) };
+  if (detailCapture.capture?.kind !== "profile_detail") {
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "history_not_found",
+        errorMessage: "Buyin 达人详情页未返回直播历史列表",
+      },
+    };
+  }
+  return { resultSnapshot: collectorBuyinResultSnapshot(task, searchCapture, detailCapture) };
+}
+
+async function runCollectorTaskForTab(tab) {
+  if (!tab?.id || collectorTaskTabs.has(tab.id)) return null;
+  const pageSourceType = collectorSourceTypeForUrl(tab.url);
+  if (!pageSourceType) return null;
+  const execution = (async () => {
+    const { connections } = await getCollectorConnectionSources();
+    const client = getBrowserSessionLauncherClient();
+    for (const connection of connections.filter((item) => item.sourceType === pageSourceType)) {
+      const task = await client.takeCollectorTask({ connection });
+      const runId = collectorRunId(task);
+      if (!runId) continue;
+      try {
+        await ensureCollectorContentScript(tab);
+        if (pageSourceType === "buyin") {
+          const outcome = await captureBuyinCollectorTask(tab, task);
+          if (outcome.failure) {
+            await client.failCollectorTask({ runId, ...outcome.failure });
+          } else {
+            await client.completeCollectorTask({ runId, resultSnapshot: outcome.resultSnapshot });
+          }
+        } else {
+          const response = await sendTabMessage(tab.id, {
+            type: COLLECTOR_TASK_CAPTURE_MESSAGE,
+            payload: { task },
+          });
+          if (!response?.ok) throw new Error(response?.error || "罗盘同行页面采集失败");
+          const capture = response.data || {};
+          if (capture.loginRequired || capture.errorCode) {
+            await client.failCollectorTask({ runId, ...collectorTaskFailure(capture) });
+          } else {
+            await client.completeCollectorTask({
+              runId,
+              resultSnapshot: capture.resultSnapshot || capture,
+            });
+          }
+        }
+      } catch (error) {
+        await client.failCollectorTask({
+          runId,
+          status: "failed",
+          errorCode: "dom_capture_failed",
+          errorMessage: error.message || "同行页面采集失败",
+        }).catch(() => {});
+      }
+      return task;
+    }
+    return null;
+  })();
+  collectorTaskTabs.set(tab.id, execution);
+  try {
+    return await execution;
+  } finally {
+    collectorTaskTabs.delete(tab.id);
+  }
 }
 
 let captureExecutorQueue = Promise.resolve();
@@ -370,11 +650,17 @@ async function registerBrowserSessionInstallation() {
     error: null,
     updatedAt: new Date().toISOString(),
   });
+  const registeredContext = {
+    ...context,
+    deviceCredential: workstation.credential,
+  };
+  await chrome.storage.local.set({
+    [BROWSER_SESSION_CONTEXT_KEY]: registeredContext,
+  });
   await ensureBrowserSessionHeartbeatAlarm();
   return {
-    ...context,
+    ...registeredContext,
     workstationId: workstation.id,
-    deviceCredential: workstation.credential,
   };
 }
 
@@ -2628,13 +2914,19 @@ async function syncLiveDashboardBridgeState(input = {}, sender = {}) {
       lastUploadError: "当前页面未匹配任何已连接的数据源，未保存或上传本页字段。",
     };
   }
-  const scopedInput = boundExecutor.accountName && !input.accountName
-    ? {
-        ...input,
-        accountName: boundExecutor.accountName,
-        session: { ...(input.session || {}), accountName: boundExecutor.accountName },
-      }
-    : input;
+  const scopedInput = {
+    ...input,
+    roomName: boundExecutor.roomName,
+    accountName: boundExecutor.accountName,
+    expectedCaptureIntervalSeconds: Math.round(
+      LIVE_DASHBOARD_BRIDGE_UPLOAD_INTERVAL_MS / 1000
+    ),
+    session: {
+      ...(input.session || {}),
+      roomName: boundExecutor.roomName,
+      accountName: boundExecutor.accountName,
+    },
+  };
   const contextKey = liveDashboardBridgeContextKey(scopedInput, sender);
   const states = await getLiveDashboardBridgeStates();
   const previous = states[contextKey] || null;
@@ -2744,6 +3036,8 @@ async function getLiveDashboardFinalizeRun() {
 
 function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now = new Date()) {
   const attemptedAt = now.toISOString();
+  const scheduledStartAt = LiveDashboardSubmission.scheduleEntryStartAt(schedule)?.toISOString() || "";
+  const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "";
   return {
     attemptId: [
       "auto",
@@ -2756,6 +3050,8 @@ function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now 
     roomName: String(executor.roomName || ""),
     accountName: String(executor.accountName || ""),
     scheduleEntryId: Number(schedule.id) || null,
+    scheduledStartAt,
+    scheduledEndAt,
     triggerType: "schedule_end",
     status: "attempting",
     failureNode: "",
@@ -2767,7 +3063,7 @@ function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now 
 }
 
 async function recordBrowserSessionUploadAttempt(input = {}) {
-  const context = await getBrowserSessionContext();
+  const context = await registerBrowserSessionInstallation();
   return requestBrowserSessionJson("/api/browser-sessions/upload-attempts", {
     method: "POST",
     body: {
@@ -3200,7 +3496,7 @@ async function runScheduledLiveDashboardSubmissions() {
   const results = [];
   for (const executor of executors.filter((item) => AUTO_FOLLOW_PROFILE_IDS.has(item.profileId))) {
     const scope = liveDashboardSubmissionScope(executor);
-    const due = LiveDashboardSubmission.recoverableSchedules(schedules, scope, now);
+    const due = LiveDashboardSubmission.dueSchedules(schedules, scope, now);
     const previousState = liveDashboardStateForExecutor(states, executor);
     const pending = due.filter((schedule) => {
       if (!previousState) return true;
@@ -4832,11 +5128,8 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
     return;
   }
   if (alarm?.name === COMPETITOR_ALARM_NAME) {
-    enqueueCaptureExecutorJob(
-      "scheduled-competitor-backfill",
-      () => runScheduledCompetitorBackfill({ triggerType: "scheduled" }),
-      { triggerType: "scheduled", label: "同行定时采集" }
-    ).catch(() => {});
+    // 旧版本的本地 alarm 不能再执行，否则会和服务器 07:00 排程双跑。
+    migrateLegacyCompetitorSchedule().catch(() => {});
     return;
   }
   if (alarm?.name === BROWSER_SESSION_HEARTBEAT_ALARM_NAME) {
@@ -4845,22 +5138,36 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
 });
 
 ensureCaptureLabAlarm().catch(() => {});
-ensureCompetitorAlarm().catch(() => {});
+migrateLegacyCompetitorSchedule().catch(() => {});
 restoreImageCleanupAlarm().catch(() => {});
 restoreLiveDashboardFinalizeAlarm().catch(() => {});
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   const pageUrl = String(changeInfo?.url || tab?.url || "");
   const payload = browserSessionPairingPayloadFromUrl(pageUrl);
-  if (!payload) return;
-  completeBrowserSessionPairing(payload, { tab: { id: tabId, url: pageUrl } }).catch((error) => {
-    console.error("Browser session pairing completion failed", error);
-  });
+  if (payload) {
+    completeBrowserSessionPairing(payload, { tab: { id: tabId, url: pageUrl } }).catch((error) => {
+      console.error("Browser session pairing completion failed", error);
+    });
+  }
+
+  if (changeInfo?.status === "complete") {
+    runCollectorTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
+  }
 });
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
 
   (async () => {
+    if (LEGACY_COMPETITOR_MESSAGE_TYPES.has(message.type)) {
+      sendResponse({
+        ok: false,
+        error: "同行采集已迁移到采集终端，请在工作台的采集管理中发起任务。",
+        errorCode: "competitor_collection_migrated",
+      });
+      return;
+    }
+
     if (message.type === "EXECUTOR_REGISTER") {
       const executor = await registerExecutor(message.payload || {});
       sendResponse({ ok: true, executor });

@@ -1,0 +1,109 @@
+const express = require("express");
+
+function createCompetitorCollectionRouter({ service }) {
+  const router = express.Router();
+
+  router.get("/access-accounts", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listAccessAccounts() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/access-accounts", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.createAccessAccount(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/access-accounts/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.updateAccessAccount(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/targets", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listWatchTargets({ includeDeleted: req.query.includeDeleted === "true" }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/targets", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.createWatchTarget(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/targets/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.updateWatchTarget(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/targets/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.deleteWatchTarget(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/runs", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listRuns(req.query || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/targets/:id/manual-runs", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.createManualRun(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/runs/claim", async (req, res, next) => {
+    try {
+      res.json({ data: await service.claimNextRun(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/runs/:id/complete", async (req, res, next) => {
+    try {
+      res.json({ data: await service.completeRun(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/runs/:id/fail", async (req, res, next) => {
+    try {
+      res.json({ data: await service.failRun(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}
+
+module.exports = {
+  createCompetitorCollectionRouter,
+};

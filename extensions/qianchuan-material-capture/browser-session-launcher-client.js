@@ -256,6 +256,40 @@ async deleteContainer(input = {}) {
           containerId: String(input.containerId || "").trim(),
         });
       },
+      getCollectorRuntimeStatus() {
+        return request("getCollectorRuntimeStatus");
+      },
+      registerCollectorSource(input = {}) {
+        return request("registerCollectorSource", {
+          captureContext: input.captureContext && typeof input.captureContext === "object"
+            ? input.captureContext
+            : input,
+        });
+      },
+      takeCollectorTask(input = {}) {
+        return request("takeCollectorTask", {
+          connection: input.connection && typeof input.connection === "object"
+            ? input.connection
+            : input,
+        });
+      },
+      completeCollectorTask(input = {}) {
+        return request("completeCollectorTask", {
+          runId: Number(input.runId),
+          resultSnapshot: input.resultSnapshot && typeof input.resultSnapshot === "object"
+            ? input.resultSnapshot
+            : {},
+          capturedAt: String(input.capturedAt || "").trim() || undefined,
+        });
+      },
+      failCollectorTask(input = {}) {
+        return request("failCollectorTask", {
+          runId: Number(input.runId),
+          status: String(input.status || "failed").trim(),
+          errorCode: String(input.errorCode || "").trim(),
+          errorMessage: String(input.errorMessage || "").trim(),
+        });
+      },
     };
   }
 

@@ -96,6 +96,13 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /average_online_users BIGINT/i);
   assert.match(sql, /UNIQUE \(profile_uid, live_key\)/i);
   assert.match(sql, /PARTITION BY\s+profile_uid,\s+live_started_at,\s+COALESCE\(duration_seconds,\s*-1\)/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_access_accounts/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_access_account_categories/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_watch_targets/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_collection_runs/i);
+  assert.match(sql, /connection_source_type, connection_room_name, connection_account_name/i);
+  assert.match(sql, /competitor_collection_runs_scheduled_target_uidx/i);
+  assert.match(sql, /WHERE trigger_type = 'scheduled'/i);
 });
 
 test("迁移定义按 schema 域分组并保持公开执行序列", () => {

@@ -312,9 +312,32 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(background, /browser-sessions\/upload-attempts/);
   assert.match(background, /failureNode/);
   assert.match(background, /extensionVersion: browserExtensionVersion\(\)/);
-  assert.match(contentScript, /上次自动提交/);
+  assert.match(contentScript, /上次自动尝试/);
+  assert.match(contentScript, /目标结束 /);
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
   assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.63");
+  assert.equal(manifest.version, "0.1.66");
+});
+test("自动提交仅使用严格到期窗口，不再恢复两小时前的排班", () => {
+  const background = read("background.js");
+  const submission = read("live-dashboard-submission.js");
+  assert.match(background, /LiveDashboardSubmission\.dueSchedules\(schedules, scope, now\)/);
+  assert.doesNotMatch(background, /recoverableSchedules/);
+  assert.doesNotMatch(submission, /SCHEDULE_FINALIZE_RECOVERY_MS/);
+  assert.doesNotMatch(submission, /recoverableSchedules/);
+});
+
+test("千川大屏直接点击已定位的模块全屏控件", () => {
+  const contentScript = read("content-script.js");
+  assert.match(contentScript, /function clickDashboardModuleControl/);
+  assert.match(contentScript, /element\.click\(\)/);
+  assert.doesNotMatch(contentScript, /document\.elementFromPoint/);
+});
+
+test("上传日志登记前刷新电脑凭据并持久化服务端凭据", () => {
+  const background = read("background.js");
+  assert.match(background, /\[BROWSER_SESSION_CONTEXT_KEY\]: registeredContext/);
+  assert.match(background, /async function recordBrowserSessionUploadAttempt[\s\S]*registerBrowserSessionInstallation\(\)/);
+  assert.match(background, /deviceCredential: context\.deviceCredential/);
 });

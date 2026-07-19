@@ -1,0 +1,25 @@
+appId: com.jarvis.live-workbench.collector
+productName: 直播工作台采集终端
+directories:
+  output: dist/collector
+files:
+  - desktop/collector/**
+  - scripts/browser-session-agent.js
+  - scripts/browser-session-launcher.js
+  - scripts/browser-session-native-host.js
+  - scripts/browser-session-workstation.js
+  - scripts/collector-runtime-client.js
+  - package.json
+extraMetadata:
+  main: desktop/collector/main.js
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  runAfterFinish: true

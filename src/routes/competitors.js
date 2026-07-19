@@ -1,7 +1,11 @@
 const express = require("express");
 
-function createCompetitorsRouter({ service }) {
+function createCompetitorsRouter({ service, collectionRouter }) {
   const router = express.Router();
+
+  if (collectionRouter) {
+    router.use("/collection", collectionRouter);
+  }
 
   router.get("/profiles", async (req, res, next) => {
     try {

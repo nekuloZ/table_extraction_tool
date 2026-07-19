@@ -1,0 +1,679 @@
+const fsPromises = require("node:fs/promises");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+
+const {
+  createBrowserSessionLauncher,
+} = require("../../scripts/browser-session-launcher");
+const {
+  defaultBrowserSessionAgentRoot,
+} = require("../../scripts/browser-session-agent");
+
+const DEFAULT_COLLECTOR_API_BASE_URL = "http://159.75.92.235:27890";
+const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
+const DEFAULT_COLLECTOR_POLL_INTERVAL_MS = 30_000;
+const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
+const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
+
+function collectorRuntimeError(message, code = "collector_runtime_error", status = 400) {
+  const error = new Error(message);
+  error.code = code;
+  error.status = status;
+  error.expose = true;
+  return error;
+}
+
+function normalizeText(value) {
+  return String(value || "").trim();
+}
+
+function requireText(value, label, maxLength = 240) {
+  const text = normalizeText(value);
+  if (!text) throw collectorRuntimeError(`缺少${label}`, "collector_runtime_invalid_input");
+  if (text.length > maxLength) {
+    throw collectorRuntimeError(`${label}过长`, "collector_runtime_invalid_input");
+  }
+  return text;
+}
+
+function normalizeApiBaseUrl(value = DEFAULT_COLLECTOR_API_BASE_URL) {
+  let url;
+  try {
+    url = new URL(requireText(value, "工作台地址"));
+  } catch (_error) {
+    throw collectorRuntimeError("工作台地址不正确", "collector_runtime_invalid_api_url");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw collectorRuntimeError("工作台地址必须使用 HTTP 或 HTTPS", "collector_runtime_invalid_api_url");
+  }
+  return url.toString().replace(/\/$/, "");
+}
+
+function normalizeSourceScope(input = {}) {
+  const connection = input.connection && typeof input.connection === "object"
+    ? input.connection
+    : input;
+  const sourceType = requireText(connection.sourceType, "浏览器连接来源", 30).toLowerCase();
+  if (!SUPPORTED_COLLECTOR_SOURCE_TYPES.has(sourceType)) {
+    throw collectorRuntimeError("同行采集只支持 Buyin 或罗盘来源", "collector_runtime_invalid_source");
+  }
+  return {
+    sourceType,
+    roomName: requireText(connection.roomName, "浏览器连接标识", 200),
+    accountName: requireText(connection.accountName, "浏览器连接账号", 160),
+    containerId: requireText(connection.containerId, "浏览器容器", 160),
+  };
+}
+
+function normalizeCollectorSource(input = {}) {
+  const scope = normalizeSourceScope(input);
+  return {
+    ...scope,
+    installationId: requireText(input.installationId, "浏览器安装实例", 160),
+    deviceCredential: requireText(input.deviceCredential, "电脑凭据", 256),
+    registeredAt: normalizeText(input.registeredAt) || new Date().toISOString(),
+  };
+}
+
+function sourceKey(source = {}) {
+  const scope = normalizeSourceScope(source);
+  return [scope.sourceType, scope.roomName, scope.accountName, scope.containerId].join("\u001f");
+}
+
+function serializeSource(source = {}) {
+  const scope = normalizeSourceScope(source);
+  return {
+    ...scope,
+    registeredAt: normalizeText(source.registeredAt) || null,
+  };
+}
+
+function defaultCollectorSourcePath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
+  return path.join(agentRoot, "collector-runtime-sources.json");
+}
+
+function defaultCollectorProfileLockPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
+  return path.join(agentRoot, "collector-runtime.lock");
+}
+
+function defaultIsProcessRunning(processId) {
+  if (!Number.isInteger(processId) || processId <= 0) return false;
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+async function acquireCollectorProfileLock({
+  lockPath,
+  fileSystem = fsPromises,
+  processId = process.pid,
+  isProcessRunning = defaultIsProcessRunning,
+  now = () => new Date(),
+} = {}) {
+  const normalizedPath = requireText(lockPath, "运行时锁路径", 600);
+  await fileSystem.mkdir(path.dirname(normalizedPath), { recursive: true });
+  const contents = JSON.stringify({ processId, startedAt: now().toISOString() }) + "\n";
+
+  async function create() {
+    await fileSystem.writeFile(normalizedPath, contents, { encoding: "utf8", flag: "wx" });
+  }
+
+  try {
+    await create();
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+    let existing = {};
+    try {
+      existing = JSON.parse(await fileSystem.readFile(normalizedPath, "utf8"));
+    } catch (_error) {
+      existing = {};
+    }
+    if (isProcessRunning(Number(existing.processId))) {
+      throw collectorRuntimeError(
+        "采集终端已在控制该浏览器 Profile，请关闭已有终端后重试",
+        "collector_profile_locked",
+        409
+      );
+    }
+    await fileSystem.unlink(normalizedPath);
+    await create();
+  }
+
+  let released = false;
+  return async function releaseCollectorProfileLock() {
+    if (released) return;
+    released = true;
+    try {
+      const saved = JSON.parse(await fileSystem.readFile(normalizedPath, "utf8"));
+      if (Number(saved.processId) !== Number(processId)) return;
+      await fileSystem.unlink(normalizedPath);
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+  };
+}
+
+async function readCollectorSources({ sourcePath, fileSystem = fsPromises } = {}) {
+  try {
+    const parsed = JSON.parse(await fileSystem.readFile(sourcePath, "utf8"));
+    const entries = Array.isArray(parsed?.sources) ? parsed.sources : [];
+    const sources = new Map();
+    for (const item of entries) {
+      const source = normalizeCollectorSource(item);
+      sources.set(sourceKey(source), source);
+    }
+    return sources;
+  } catch (error) {
+    if (error?.code === "ENOENT") return new Map();
+    if (error?.name === "SyntaxError" || error?.code === "collector_runtime_invalid_input") {
+      throw collectorRuntimeError(
+        "采集终端来源配置损坏，请重新在已登录会话中绑定",
+        "collector_runtime_sources_invalid"
+      );
+    }
+    throw error;
+  }
+}
+
+async function writeCollectorSources({ sourcePath, sources, fileSystem = fsPromises } = {}) {
+  await fileSystem.mkdir(path.dirname(sourcePath), { recursive: true });
+  const contents = JSON.stringify(
+    {
+      version: 1,
+      sources: Array.from(sources.values()),
+    },
+    null,
+    2
+  ) + "\n";
+  const temporaryPath = `${sourcePath}.tmp`;
+  await fileSystem.writeFile(temporaryPath, contents, "utf8");
+  await fileSystem.rename(temporaryPath, sourcePath);
+}
+
+function platformUrlForRun(run = {}) {
+  const target = run.targetSnapshot || run.target_snapshot || {};
+  const targetKind = normalizeText(target.targetKind || target.target_kind).toLowerCase();
+  if (targetKind === "creator") {
+    return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
+  }
+  if (targetKind === "enterprise") {
+    return "https://compass.jinritemai.com/shop/chance/rank-talent";
+  }
+  throw collectorRuntimeError("同行任务缺少可识别的目标类型", "collector_runtime_invalid_run");
+}
+
+function serializeTask(task = {}) {
+  const run = task.run || {};
+  return {
+    id: Number(run.id),
+    status: normalizeText(run.status),
+    triggerType: normalizeText(run.triggerType || run.trigger_type),
+    scheduledFor: run.scheduledFor || run.scheduled_for || null,
+    target: run.targetSnapshot || run.target_snapshot || {},
+    state: normalizeText(task.state),
+    startedAt: task.startedAt || null,
+    deadlineAt: task.deadlineAt || null,
+    errorCode: normalizeText(task.errorCode) || null,
+    errorMessage: normalizeText(task.errorMessage) || null,
+  };
+}
+
+function asSafeResultSnapshot(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw collectorRuntimeError("采集结果必须是对象", "collector_runtime_invalid_result");
+  }
+  return value;
+}
+
+async function readJsonBody(request, maxBytes = 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) throw collectorRuntimeError("本机采集桥接请求过大", "collector_runtime_request_too_large", 413);
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch (_error) {
+    throw collectorRuntimeError("本机采集桥接请求不是有效 JSON", "collector_runtime_invalid_json");
+  }
+}
+
+function sendJson(response, status, body) {
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  response.end(JSON.stringify(body));
+}
+
+function createCollectorRuntimeBridge({ runtime } = {}) {
+  if (!runtime) throw new Error("collector runtime bridge requires runtime");
+  let server = null;
+
+  async function handle(request, response) {
+    try {
+      const url = new URL(request.url || "/", "http://127.0.0.1");
+      if (request.method === "GET" && url.pathname === "/health") {
+        sendJson(response, 200, { data: { status: "ok", runtime: runtime.getStatus() } });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/v1/status") {
+        sendJson(response, 200, { data: runtime.getStatus() });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/v1/sources") {
+        sendJson(response, 201, { data: await runtime.registerSource(await readJsonBody(request)) });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/v1/tasks/next") {
+        sendJson(response, 200, { data: await runtime.takeNextTask(await readJsonBody(request)) });
+        return;
+      }
+      const completeMatch = url.pathname.match(/^\/v1\/tasks\/(\d+)\/complete$/);
+      if (request.method === "POST" && completeMatch) {
+        sendJson(response, 200, {
+          data: await runtime.completeTask(Number(completeMatch[1]), await readJsonBody(request)),
+        });
+        return;
+      }
+      const failMatch = url.pathname.match(/^\/v1\/tasks\/(\d+)\/fail$/);
+      if (request.method === "POST" && failMatch) {
+        sendJson(response, 200, {
+          data: await runtime.failTask(Number(failMatch[1]), await readJsonBody(request)),
+        });
+        return;
+      }
+      sendJson(response, 404, { error: "本机采集桥接接口不存在", errorCode: "collector_runtime_not_found" });
+    } catch (error) {
+      sendJson(response, error.status || 500, {
+        error: error.expose ? error.message : "本机采集终端执行失败",
+        errorCode: normalizeText(error.code) || "collector_runtime_failed",
+      });
+    }
+  }
+
+  return {
+    async listen(port = DEFAULT_COLLECTOR_BRIDGE_PORT) {
+      if (server) {
+        const address = server.address();
+        return { host: "127.0.0.1", port: address?.port || port };
+      }
+      server = http.createServer(handle);
+      return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, "127.0.0.1", () => {
+          server.off("error", reject);
+          const address = server.address();
+          resolve({ host: "127.0.0.1", port: address?.port || port });
+        });
+      });
+    },
+    async close() {
+      if (!server) return;
+      const active = server;
+      server = null;
+      await new Promise((resolve, reject) => active.close((error) => (error ? reject(error) : resolve())));
+    },
+  };
+}
+
+function createCollectorRuntime({
+  apiBaseUrl = process.env.COLLECTOR_WORKBENCH_URL || DEFAULT_COLLECTOR_API_BASE_URL,
+  agentRoot = defaultBrowserSessionAgentRoot(),
+  sourcePath = defaultCollectorSourcePath({ agentRoot }),
+  profileLockPath = defaultCollectorProfileLockPath({ agentRoot }),
+  browserLauncher = createBrowserSessionLauncher({
+    configPath: path.join(agentRoot, "browser-session-containers.json"),
+    profileRoot: path.join(agentRoot, "profiles"),
+  }),
+  fetchImpl = globalThis.fetch,
+  fileSystem = fsPromises,
+  now = () => new Date(),
+  pollIntervalMs = DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
+  taskTimeoutMs = DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
+  bridgePort = DEFAULT_COLLECTOR_BRIDGE_PORT,
+  setIntervalFn = setInterval,
+  clearIntervalFn = clearInterval,
+  acquireLock = acquireCollectorProfileLock,
+  onStateChange = () => {},
+} = {}) {
+  if (typeof fetchImpl !== "function") throw new Error("collector runtime requires fetch");
+  if (!browserLauncher || typeof browserLauncher.openContainer !== "function") {
+    throw new Error("collector runtime requires browser launcher");
+  }
+
+  const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  const sources = new Map();
+  const activeTasks = new Map();
+  const recentTasks = [];
+  let started = false;
+  let polling = false;
+  let pollTimer = null;
+  let releaseProfileLock = null;
+  let endpoint = null;
+  let lastPollAt = null;
+  let lastError = null;
+
+  function notify() {
+    onStateChange(getStatus());
+  }
+
+  function pushRecent(task) {
+    recentTasks.unshift(serializeTask(task));
+    if (recentTasks.length > 20) recentTasks.pop();
+  }
+
+  function getStatus() {
+    return {
+      status: started ? "running" : "stopped",
+      apiBaseUrl: normalizedApiBaseUrl,
+      endpoint,
+      sources: Array.from(sources.values()).map((source) => ({
+        ...serializeSource(source),
+        activeTask: activeTasks.has(sourceKey(source))
+          ? serializeTask(activeTasks.get(sourceKey(source)))
+          : null,
+      })),
+      activeTasks: Array.from(activeTasks.values()).map(serializeTask),
+      recentTasks: [...recentTasks],
+      lastPollAt,
+      lastError,
+    };
+  }
+
+  async function request(pathname, { method = "POST", body } = {}) {
+    let response;
+    try {
+      response = await fetchImpl(normalizedApiBaseUrl + pathname, {
+        method,
+        headers: body ? { "content-type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (_error) {
+      throw collectorRuntimeError("工作台不可访问，采集终端将稍后重试", "collector_runtime_api_offline", 503);
+    }
+    let payload = {};
+    try {
+      payload = await response.json();
+    } catch (_error) {
+      throw collectorRuntimeError("工作台返回内容无效", "collector_runtime_api_invalid", 502);
+    }
+    if (!response.ok) {
+      throw collectorRuntimeError(
+        normalizeText(payload.error) || "工作台拒绝采集终端请求",
+        normalizeText(payload.code) || "collector_runtime_api_rejected",
+        response.status
+      );
+    }
+    return payload.data;
+  }
+
+  function requestContext(source) {
+    return {
+      installationId: source.installationId,
+      deviceCredential: source.deviceCredential,
+      connection: {
+        sourceType: source.sourceType,
+        roomName: source.roomName,
+        accountName: source.accountName,
+        containerId: source.containerId,
+      },
+    };
+  }
+
+  async function persistSources() {
+    await writeCollectorSources({ sourcePath, sources, fileSystem });
+  }
+
+  async function expireTimedOutTasks() {
+    const currentTime = now().getTime();
+    const timedOut = Array.from(activeTasks.values()).filter(
+      (task) => task.deadlineAt && Date.parse(task.deadlineAt) <= currentTime
+    );
+    for (const task of timedOut) {
+      await failTask(Number(task.run.id), {
+        status: "failed",
+        errorCode: "timeout",
+        errorMessage: "采集终端等待页面采集结果超时",
+      });
+    }
+  }
+
+  async function claimForSource(source) {
+    const key = sourceKey(source);
+    if (activeTasks.has(key)) return null;
+    const run = await request("/api/competitors/collection/runs/claim", {
+      body: requestContext(source),
+    });
+    if (!run) return null;
+    const expected = run.sourceSnapshot || run.source_snapshot || {};
+    const expectedConnection = expected.browserConnection || expected.browser_connection || {};
+    if (
+      normalizeText(expected.sourceType || expected.source_type) !== source.sourceType ||
+      normalizeText(expected.containerId || expected.container_id) !== source.containerId ||
+      normalizeText(expectedConnection.roomName || expectedConnection.room_name) !== source.roomName ||
+      normalizeText(expectedConnection.accountName || expectedConnection.account_name) !== source.accountName
+    ) {
+      await request(`/api/competitors/collection/runs/${Number(run.id)}/fail`, {
+        body: {
+          ...requestContext(source),
+          status: "failed",
+          errorCode: "source_mismatch",
+          errorMessage: "工作台任务来源与本机固定会话不匹配",
+        },
+      });
+      return null;
+    }
+
+    const task = {
+      run,
+      source,
+      state: "opening",
+      startedAt: now().toISOString(),
+      deadlineAt: new Date(now().getTime() + taskTimeoutMs).toISOString(),
+    };
+    activeTasks.set(key, task);
+    notify();
+    try {
+      await browserLauncher.openContainer({
+        containerId: source.containerId,
+        url: platformUrlForRun(run),
+      });
+      task.state = "ready";
+      notify();
+      return serializeTask(task);
+    } catch (error) {
+      task.errorCode = "page_context_lost";
+      task.errorMessage = normalizeText(error?.message) || "无法打开固定浏览器会话";
+      await failTask(Number(run.id), {
+        status: "failed",
+        errorCode: task.errorCode,
+        errorMessage: task.errorMessage,
+      });
+      return null;
+    }
+  }
+
+  async function poll() {
+    if (polling) return getStatus();
+    polling = true;
+    try {
+      await expireTimedOutTasks();
+      const allSources = Array.from(sources.values());
+      await Promise.all(allSources.map((source) => claimForSource(source)));
+      lastPollAt = now().toISOString();
+      lastError = null;
+    } catch (error) {
+      lastError = {
+        code: normalizeText(error?.code) || "collector_runtime_poll_failed",
+        message: normalizeText(error?.message) || "采集终端轮询失败",
+        at: now().toISOString(),
+      };
+    } finally {
+      polling = false;
+      notify();
+    }
+    return getStatus();
+  }
+
+  async function registerSource(input = {}) {
+    const source = normalizeCollectorSource({ ...input, registeredAt: now().toISOString() });
+    sources.set(sourceKey(source), source);
+    await persistSources();
+    notify();
+    return serializeSource(source);
+  }
+
+  async function takeNextTask(input = {}) {
+    const key = sourceKey(input);
+    const task = activeTasks.get(key);
+    if (!task || task.state !== "ready") return null;
+    task.state = "collecting";
+    notify();
+    return serializeTask(task);
+  }
+
+  async function finishTask(runId, { status, resultSnapshot, errorCode = "", errorMessage = "", capturedAt } = {}) {
+    const id = Number(runId);
+    const task = Array.from(activeTasks.values()).find((item) => Number(item.run.id) === id);
+    if (!task) {
+      throw collectorRuntimeError("采集任务不存在或已结束", "collector_runtime_task_not_found", 404);
+    }
+    const source = task.source;
+    const context = requestContext(source);
+    let saved;
+    if (status === "succeeded") {
+      saved = await request(`/api/competitors/collection/runs/${id}/complete`, {
+        body: {
+          ...context,
+          resultSnapshot: asSafeResultSnapshot(resultSnapshot),
+          capturedAt: capturedAt || now().toISOString(),
+        },
+      });
+    } else {
+      saved = await request(`/api/competitors/collection/runs/${id}/fail`, {
+        body: {
+          ...context,
+          status,
+          errorCode: normalizeText(errorCode).slice(0, 80),
+          errorMessage: normalizeText(errorMessage).slice(0, 1000),
+        },
+      });
+    }
+    task.state = status;
+    task.errorCode = errorCode;
+    task.errorMessage = errorMessage;
+    activeTasks.delete(sourceKey(source));
+    pushRecent(task);
+    notify();
+    return saved;
+  }
+
+  async function completeTask(runId, input = {}) {
+    return finishTask(runId, {
+      status: "succeeded",
+      resultSnapshot: input.resultSnapshot || {},
+      capturedAt: input.capturedAt,
+    });
+  }
+
+  async function failTask(runId, input = {}) {
+    const status = normalizeText(input.status || "failed").toLowerCase();
+    if (status !== "failed" && status !== "login_required") {
+      throw collectorRuntimeError("采集失败状态不正确", "collector_runtime_invalid_failure");
+    }
+    return finishTask(runId, {
+      status,
+      errorCode: input.errorCode,
+      errorMessage: input.errorMessage,
+    });
+  }
+
+  const runtime = {
+    getStatus,
+    registerSource,
+    takeNextTask,
+    completeTask,
+    failTask,
+    poll,
+    async start() {
+      if (started) return getStatus();
+      releaseProfileLock = await acquireLock({
+        lockPath: profileLockPath,
+        fileSystem,
+        now,
+      });
+      try {
+        const savedSources = await readCollectorSources({ sourcePath, fileSystem });
+        for (const [key, source] of savedSources) sources.set(key, source);
+        endpoint = await bridge.listen(bridgePort);
+        started = true;
+        poll().catch(() => {});
+        pollTimer = setIntervalFn(() => {
+          poll().catch(() => {});
+        }, pollIntervalMs);
+        if (typeof pollTimer?.unref === "function") pollTimer.unref();
+        notify();
+        return getStatus();
+      } catch (error) {
+        if (releaseProfileLock) await releaseProfileLock();
+        releaseProfileLock = null;
+        throw error;
+      }
+    },
+    async stop() {
+      if (!started) return;
+      if (pollTimer) clearIntervalFn(pollTimer);
+      pollTimer = null;
+      const pending = Array.from(activeTasks.values());
+      for (const task of pending) {
+        try {
+          await failTask(Number(task.run.id), {
+            status: "failed",
+            errorCode: "collector_stopped",
+            errorMessage: "采集终端已停止",
+          });
+        } catch (_error) {
+          // Server availability is independent from local shutdown; the claim TTL still prevents a stale writer.
+        }
+      }
+      await bridge.close();
+      endpoint = null;
+      started = false;
+      if (releaseProfileLock) await releaseProfileLock();
+      releaseProfileLock = null;
+      notify();
+    },
+  };
+  const bridge = createCollectorRuntimeBridge({ runtime });
+  return runtime;
+}
+
+module.exports = {
+  DEFAULT_COLLECTOR_API_BASE_URL,
+  DEFAULT_COLLECTOR_BRIDGE_PORT,
+  DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
+  DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
+  SUPPORTED_COLLECTOR_SOURCE_TYPES,
+  acquireCollectorProfileLock,
+  collectorRuntimeError,
+  createCollectorRuntime,
+  createCollectorRuntimeBridge,
+  defaultCollectorProfileLockPath,
+  defaultCollectorSourcePath,
+  normalizeApiBaseUrl,
+  normalizeCollectorSource,
+  normalizeSourceScope,
+  platformUrlForRun,
+  readCollectorSources,
+  serializeSource,
+  sourceKey,
+  writeCollectorSources,
+};

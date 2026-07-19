@@ -12,6 +12,8 @@
     "build:dashboard": "node scripts/dashboard-npm.js run build",
     "dev:dashboard": "node scripts/dashboard-npm.js run dev",
     "package:browser-session-agent": "node scripts/package-browser-session-agent.js",
+    "start:collector": "electron desktop/collector/main.js",
+    "package:collector": "electron-builder --config desktop/collector/electron-builder.yml --win --x64",
     "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
     "verify:frontend-design": "node scripts/verify-frontend-design.js --full"
   },
@@ -33,6 +35,8 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
+    "electron": "^43.1.1",
+    "electron-builder": "^26.15.3",
     "supertest": "^7.2.2"
   },
   "overrides": {

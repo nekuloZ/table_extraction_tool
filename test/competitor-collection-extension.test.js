@@ -1,0 +1,51 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const extensionRoot = path.join(__dirname, "..", "extensions", "qianchuan-material-capture");
+
+function readExtensionFile(name) {
+  return fs.readFileSync(path.join(extensionRoot, name), "utf8");
+}
+
+test("同行采集插件关闭旧本地排程并把任务交给 collector runtime", () => {
+  const manifest = JSON.parse(readExtensionFile("manifest.json"));
+  const background = readExtensionFile("background.js");
+  const client = readExtensionFile("browser-session-launcher-client.js");
+
+  assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
+  assert.equal(manifest.version, "0.1.66");
+  assert.match(background, /COMPETITOR_SCHEDULE_MIGRATION_KEY/);
+  assert.match(background, /migrateLegacyCompetitorSchedule\(\)\.catch/);
+  assert.doesNotMatch(background.slice(0, background.indexOf("function normalizeBaseUrl")), /restoreCompetitorAlarm\(/);
+  assert.match(background, /reason: "collector_runtime_is_the_only_competitor_scheduler"/);
+  assert.match(background, /LEGACY_COMPETITOR_MESSAGE_TYPES/);
+  assert.match(background, /errorCode: "competitor_collection_migrated"/);
+  assert.match(background, /registerCollectorSourcesForCurrentContext/);
+  assert.match(background, /runCollectorTaskForTab/);
+  assert.match(background, /COLLECTOR_TASK_CAPTURE_MESSAGE/);
+  assert.match(background, /collectorBuyinResultSnapshot/);
+  assert.match(background, /chrome\.tabs\.update\(tab\.id, \{ url: profile\.profileUrl \}\)/);
+  assert.match(client, /registerCollectorSource/);
+  assert.match(client, /takeCollectorTask/);
+  assert.match(client, /completeCollectorTask/);
+  assert.match(client, /failCollectorTask/);
+});
+
+test("同行页面适配器仅对已验证的 Buyin 写结果，罗盘未验证时明确失败", () => {
+  const content = readExtensionFile("content-script.js");
+
+  assert.match(content, /COLLECTOR_TASK_PING/);
+  assert.match(content, /COLLECTOR_TASK_CAPTURE/);
+  assert.match(content, /captureCollectorTask/);
+  assert.match(content, /captureBuyinCompetitor/);
+  assert.match(content, /isCompassCompetitorRankPage/);
+  assert.match(content, /compassDomDiagnostic/);
+  assert.match(content, /document\.querySelectorAll\("th, \[role='columnheader'\]"\)/);
+  assert.doesNotMatch(content, /document\.body\.innerText/);
+  assert.match(content, /errorCode: "dom_adapter_unverified"/);
+  assert.match(content, /未写入任何同行数据/);
+  assert.match(content, /errorCode: "login_required"/);
+  assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
+});

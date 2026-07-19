@@ -7,6 +7,7 @@ import { ContextDialog } from "@/live-data/components/ContextDialog";
 import { NotStartedDialog } from "@/live-data/components/NotStartedDialog";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
 import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
+import { LiveMonitorBand } from "@/live-data/components/LiveMonitorBand";
 import { addDays, shanghaiDate, timeRange } from "@/lib/date";
 import {
   buildContinuationCandidates,
@@ -257,6 +258,8 @@ export function LiveDataView() {
             {lastSuccessfulAt ? ` · 上次成功 ${formatTime(lastSuccessfulAt)}` : ""}
           </div>
         ) : null}
+
+        <LiveMonitorBand sheet={selectedSheet} enabled={selectedDate === shanghaiDate()} />
 
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">

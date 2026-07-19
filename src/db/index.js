@@ -36,6 +36,9 @@ const {
   createCompetitorRepository,
 } = require("./repositories/competitor-repository");
 const {
+  createCompetitorCollectionRepository,
+} = require("./repositories/competitor-collection-repository");
+const {
   createCollaborationAuditRepository,
 } = require("./repositories/collaboration-audit-repository");
 
@@ -64,6 +67,8 @@ function createDatabase({ connectionString, pool } = {}) {
     browserSessionContainerRepository:
       createBrowserSessionContainerRepository(databasePool),
     competitorRepository: createCompetitorRepository(databasePool),
+    competitorCollectionRepository:
+      createCompetitorCollectionRepository(databasePool),
     collaborationAuditRepository:
       createCollaborationAuditRepository(databasePool),
     migrate: () => migrate(databasePool),
@@ -78,6 +83,7 @@ module.exports = {
   createCaptureLabRepository,
   createBrowserSessionContainerRepository,
   createCollaborationAuditRepository,
+  createCompetitorCollectionRepository,
   createCompetitorRepository,
   createLiveDataSheetRepository,
   createQianchuanDataSheetRepository,

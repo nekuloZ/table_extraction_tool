@@ -1,6 +1,6 @@
 # API 契约
 
-更新日期：2026-07-11
+更新日期：2026-07-19
 
 本文档汇总当前后端 API。新增或修改接口时，必须同步更新本文件和对应模块文档。
 
@@ -100,6 +100,20 @@
 接口不接受 Cookie、密码或本机 profile 路径。`deviceCredential` 来自浏览器会话代理的电脑身份文件，服务端仅保存 `credential_hash`，响应不会回显原始凭据。新电脑默认 `pending`，授权一次后该电脑的全部浏览器实例自动继承；带电脑上下文的结构化导入仍会校验有效租约。
 
 当前工作台尚未具备用户登录和 HTTPS 强制策略，因此 P2.2 是运营层面的电脑归属与并发保护，不可视为网络级身份认证；正式多同事分发前必须部署 HTTPS，并将电脑授权入口纳入工作台权限边界。
+
+### 4.3 同行定时采集
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET / POST / PATCH | `/api/competitors/collection/access-accounts` | 管理抖店访问账号及可查询品类；`PATCH` 使用 `/:id` |
+| GET / POST / PATCH / DELETE | `/api/competitors/collection/targets` | 管理同行目标；`PATCH`、`DELETE` 使用 `/:id` |
+| GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果 |
+| POST | `/api/competitors/collection/targets/:id/manual-runs` | 在固定来源在线且有有效租约时创建一次手动任务 |
+| POST | `/api/competitors/collection/runs/claim` | 采集终端以 `installationId + deviceCredential + connection` 原子领取下一任务 |
+| POST | `/api/competitors/collection/runs/:id/complete` | 采集终端提交 `resultSnapshot` 和 `capturedAt` |
+| POST | `/api/competitors/collection/runs/:id/fail` | 提交 `failed` 或 `login_required`；后者只暂停同一固定来源 |
+
+同行目标输入中，`targetKind=creator` 固定使用 `buyin` 且不需要品类；`targetKind=enterprise` 固定使用 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。服务端每天 `Asia/Shanghai 07:00` 创建最新历史列表任务；该时点不可用、或任务未在领取窗口内开始时，任务标记为 `missed`，不会自动补抓。同行容器内不得存在 `qianchuan` 实时连接。
 
 ## 5. 千川数据单
 
@@ -212,3 +226,17 @@ route 文件只做 HTTP 适配，不写关键业务规则。
 本机启动器另支持 POST /v1/containers/register-shared：登记默认共享 Chrome 的公开容器元数据，以便按连接打开。shared 打开不带 --user-data-dir；isolated 仍只使用受控目录。
 
 P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返回代理名称和启动时间，用于插件区分“代理离线 / 版本过旧”与“工作台接口缺失”；这些状态不得混为普通 HTTP 错误。
+
+## 采集终端本机桥接（P0-B）
+
+这不是工作台服务器 API。Electron 采集终端启动 `collector-runtime` 后，仅在本机 `127.0.0.1:17892` 监听。浏览器扩展必须经已登记的 Native Host 转发，不得从网页或远程设备直接访问。
+
+| Native Host 动作 | 本机桥接 | 用途 |
+| --- | --- | --- |
+| `getCollectorRuntimeStatus` | `GET /v1/status` | 读取脱敏终端、来源与任务状态 |
+| `registerCollectorSource` | `POST /v1/sources` | 在已绑定的固定会话中登记本机 `captureContext` |
+| `takeCollectorTask` | `POST /v1/tasks/next` | 对完全匹配的来源取得已打开页面的任务 |
+| `completeCollectorTask` | `POST /v1/tasks/:id/complete` | 回传结构化 `resultSnapshot` |
+| `failCollectorTask` | `POST /v1/tasks/:id/fail` | 回传 `failed` 或 `login_required` |
+
+`deviceCredential` 只在 Native Host 到本机 runtime、runtime 到工作台的链路中使用，不能进入 DOM payload、Electron renderer 或 Web 页面。runtime 未启动时 Native Host 返回 `collector_runtime_offline`；旧 Native Host 不支持这些动作时沿用 `browser_session_agent_outdated`。

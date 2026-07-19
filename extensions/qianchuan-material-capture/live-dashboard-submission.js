@@ -4,7 +4,6 @@
   root.LiveDashboardSubmission = api;
 })(typeof globalThis === "object" ? globalThis : self, function createLiveDashboardSubmission() {
   const FINAL_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
-  const SCHEDULE_FINALIZE_RECOVERY_MS = 2 * 60 * 60 * 1000;
   const SCHEDULE_AUTO_SUBMIT_DELAY_MS = 2 * 60 * 1000;
 
   function normalizeText(value) {
@@ -78,20 +77,6 @@
     return matchingSchedules(entries, scope).filter((entry) => {
       const delta = nowMs - entry.endAt.getTime();
       return delta >= delayMs && delta <= delayMs + graceMs;
-    });
-  }
-
-  function recoverableSchedules(
-    entries = [],
-    scope = {},
-    now = new Date(),
-    recoveryMs = SCHEDULE_FINALIZE_RECOVERY_MS,
-    delayMs = SCHEDULE_AUTO_SUBMIT_DELAY_MS
-  ) {
-    const nowMs = now instanceof Date ? now.getTime() : Number(now);
-    return matchingSchedules(entries, scope).filter((entry) => {
-      const delta = nowMs - entry.endAt.getTime();
-      return delta >= delayMs && delta <= recoveryMs;
     });
   }
 
@@ -246,7 +231,6 @@
   }
   return {
     FINAL_SNAPSHOT_MAX_AGE_MS,
-    SCHEDULE_FINALIZE_RECOVERY_MS,
     SCHEDULE_AUTO_SUBMIT_DELAY_MS,
     buildStructuredImportPayload,
     closestEndSchedule,
@@ -257,7 +241,6 @@
     mapLiveDashboardMetrics,
     matchingDataSheets,
     nextSchedule,
-    recoverableSchedules,
     parseShanghaiDateTime,
     scheduleLookupDates,
     scheduleFromDataSheet,

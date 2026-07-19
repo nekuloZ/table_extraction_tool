@@ -22,7 +22,7 @@ test("浏览器会话代理安装计划注册 Chrome Native Host 并保留受控
   assert.equal(BROWSER_SESSION_AGENT_NAME, "浏览器会话代理");
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   assert.equal(plan.agentRoot, "C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent");
-  assert.equal(plan.files.length, 5);
+  assert.equal(plan.files.length, 6);
   assert.deepEqual(plan.extension, {
     source: path.join("D:\\release\\browser-session-agent", "extension"),
     destination: path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "extension"),
@@ -75,7 +75,7 @@ test("安装浏览器会话代理只写固定文件并注册 Native Host，不�
   assert.equal(result.hostName, BROWSER_SESSION_NATIVE_HOST_NAME);
   assert.equal(result.extensionId, BROWSER_SESSION_EXTENSION_ID);
   assert.equal(result.extensionRoot, path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "extension"));
-  assert.equal(copied.length, 5);
+  assert.equal(copied.length, 6);
   assert.deepEqual(copiedExtensions, [{
     source: path.join("D:\\release\\browser-session-agent", "extension"),
     destination: path.join("C:\\Users\\operator\\AppData\\Local\\BrowserSessionAgent", "extension"),
@@ -129,5 +129,5 @@ test("安装更新遇到被占用的内置 Node 时复用现有运行时", async
   });
 
   assert.equal(result.runtimeReused, true);
-  assert.equal(copied.length, 4);
+  assert.equal(copied.length, 5);
 });

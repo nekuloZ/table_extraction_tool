@@ -1,0 +1,89 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const request = require("supertest");
+
+const { createApp } = require("../src/app");
+const {
+  createCompetitorCollectionRouter,
+} = require("../src/routes/competitor-collection");
+const { createCompetitorsRouter } = require("../src/routes/competitors");
+
+test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合同", async () => {
+  const calls = [];
+  const service = {
+    async listAccessAccounts() {
+      return [{ id: 1, name: "账号 A" }];
+    },
+    async createAccessAccount(input) {
+      calls.push(["account", input]);
+      return { id: 1, ...input };
+    },
+    async updateAccessAccount(id, input) {
+      calls.push(["account-update", id, input]);
+      return { id: Number(id), ...input };
+    },
+    async listWatchTargets(input) {
+      calls.push(["targets", input]);
+      return [];
+    },
+    async createWatchTarget(input) {
+      calls.push(["target", input]);
+      return { id: 9, ...input };
+    },
+    async updateWatchTarget(id, input) {
+      calls.push(["target-update", id, input]);
+      return { id: Number(id), ...input };
+    },
+    async deleteWatchTarget(id) {
+      calls.push(["target-delete", id]);
+      return { id: Number(id), deleted: true };
+    },
+    async listRuns(input) {
+      calls.push(["runs", input]);
+      return [];
+    },
+    async createManualRun(id) {
+      calls.push(["manual", id]);
+      return { id: 4, watchTargetId: Number(id), triggerType: "manual" };
+    },
+    async claimNextRun(input) {
+      calls.push(["claim", input]);
+      return null;
+    },
+    async completeRun(id, input) {
+      calls.push(["complete", id, input]);
+      return { id: Number(id), status: "succeeded" };
+    },
+    async failRun(id, input) {
+      calls.push(["fail", id, input]);
+      return { id: Number(id), status: "failed" };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    competitorsRouter: createCompetitorsRouter({
+      service: {},
+      collectionRouter: createCompetitorCollectionRouter({ service }),
+    }),
+  });
+
+  await request(app).get("/api/competitors/collection/access-accounts").expect(200);
+  await request(app)
+    .post("/api/competitors/collection/access-accounts")
+    .send({ name: "账号 A", categories: ["智能家居"] })
+    .expect(201);
+  await request(app).get("/api/competitors/collection/targets?includeDeleted=true").expect(200);
+  await request(app)
+    .post("/api/competitors/collection/targets")
+    .send({ douyinAccountId: "douyin-1" })
+    .expect(201);
+  await request(app).post("/api/competitors/collection/targets/9/manual-runs").expect(201);
+  await request(app).post("/api/competitors/collection/runs/claim").send({}).expect(200);
+  await request(app).post("/api/competitors/collection/runs/4/complete").send({}).expect(200);
+  await request(app).post("/api/competitors/collection/runs/4/fail").send({}).expect(200);
+
+  assert.deepEqual(calls[0], ["account", { name: "账号 A", categories: ["智能家居"] }]);
+  assert.deepEqual(calls[1], ["targets", { includeDeleted: true }]);
+  assert.equal(calls.find((item) => item[0] === "manual")[1], "9");
+  assert.equal(calls.find((item) => item[0] === "claim")[1].constructor, Object);
+});

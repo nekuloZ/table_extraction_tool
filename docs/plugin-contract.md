@@ -105,10 +105,10 @@ aliases:
 - 千川素材默认每 30 分钟采集，可切换为每 1 小时；`half_hourly` 对齐每小时 `00/30` 分，`hourly` 对齐每小时 `00` 分。
 - 普通“采集一次”和定时采集走同一个执行队列和页面 adapter；同一时刻多个执行器串行执行，避免抢占 tab、debugger 或页面资源。
 - 截图采集只用于素材页，使用 CDP `Page.captureScreenshot` 并按固定延迟重试。
-- 罗盘和千川业务全屏不参与普通截图调度：插件每分钟核对一次已绑定排班；排班结束后 2 小时内都可恢复提交，但只会提交最近 5 分钟内同步的结构化快照。
+- 罗盘和千川业务全屏不参与普通截图调度：插件每分钟核对一次已绑定排班；自动提交只在排班结束后 2–7 分钟内尝试，并且只使用最近 5 分钟内同步的结构化快照。
 - 临时下播仍可由抽屉的“提交本场数据”手动触发。罗盘读到 `live_base_info.live_end_time` 时，千川页面明确出现“主播暂不在播”时，若系统当前时间仍处于对应当前排班，均以 `live_ended` 提前提交一次；“当前排班”始终由系统 `Date.now()` 与排班起止时间决定，不使用页面开播时间推断。
 
-当前定时只依赖浏览器 `chrome.alarms`。浏览器完全退出时不会执行；浏览器恢复后会恢复 alarm，并在结束后 2 小时内等待新的结构化快照后补交；超过恢复窗口不追补历史场次。
+当前定时只依赖浏览器 `chrome.alarms`。浏览器完全退出时不会执行；错过排班结束后 2–7 分钟窗口时不自动追补，需在数据单中手动提交，避免把下一场累计数据写入上一场。
 
 ### 4.3 大屏自动跟随
 
@@ -434,10 +434,22 @@ content script 会：
 | `LIVE_DASHBOARD_STATE_GET` | 查询当前标签页对应的直播大屏最新状态 |
 | `LIVE_DASHBOARD_SUBMISSION_GET` | 查询本场排班的结构化提交状态 |
 | `LIVE_DASHBOARD_SUBMIT_NOW` | 手动把当前新鲜 DOM 快照提交到对应直播数据单 |
-| `COMPETITOR_SCHEDULE_START` | 开启同行每日定时补采 |
-| `COMPETITOR_SCHEDULE_RUN_ONCE` | 立即执行同行批量补采 |
-| `COMPETITOR_CAPTURE_ACTIVE_TAB` | 采集当前 buyin 页面 |
-| `COMPETITOR_OPEN_BUYIN` | 打开 buyin 登录/达人广场 |
+| `COMPETITOR_*`（历史命令） | P0-C 起一律返回 `competitor_collection_migrated`，不再开启本地排程、批量补采或直接导入。 |
+
+### 8.1 同行采集终端桥接（P0-B / P0-C）
+
+同行任务由服务器创建、`collector-runtime` 领取，扩展只在真实已登录页面执行 DOM 操作。扩展不得自行创建同行定时任务、保留第二套队列或控制 Chrome Profile。
+
+| Native Host 动作 | 扩展传入 | 约束 |
+| --- | --- | --- |
+| `registerCollectorSource` | 已验证的 `captureContext` | 只允许 `buyin` 或 `compass` 固定来源；凭据仅留在本机 runtime。 |
+| `takeCollectorTask` | `sourceType + roomName + accountName + containerId` | 仅领取该固定来源已打开的一个任务。 |
+| `completeCollectorTask` | `runId + resultSnapshot + capturedAt` | 只上传已验证的结构化结果。 |
+| `failCollectorTask` | `runId + status + errorCode + errorMessage` | `login_required` 只暂停当前精确来源。 |
+
+P0-C 已完成一次性清理 `competitorSchedule` 和 `COMPETITOR_ALARM_NAME`：每次插件启动都会再次清除遗留 alarm，旧 `COMPETITOR_*` 命令一律拒绝，以保证服务器是唯一正式排程入口。扩展先登记当前容器拥有的 `buyin` / `compass` 固定来源，只有 runtime 已领取并打开页面的任务才会被读取。
+
+Buyin 已复用既有真实页面流程：按抖音号搜索，打开第一个可验证达人详情页，再保存场景分析中的可见直播历史表及页面证据。罗盘只识别到“市场-达人榜单”页面和登录失效；未取得目标容器真实 DOM 样本前固定回传 `dom_adapter_unverified`，不能凭猜测选择器或伪造结果完成任务。登录失效则回传 `login_required`，仅暂停同一精确来源。
 
 ## 9. 失败状态和排障
 

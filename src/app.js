@@ -13,6 +13,7 @@ function createApp({
   qianchuanPlansRouter,
   captureRouter,
   captureLabRouter,
+  liveMonitorRouter,
   browserSessionContainerRouter,
   liveComparisonRouter,
   competitorsRouter,
@@ -75,6 +76,9 @@ function createApp({
   }
   if (captureLabRouter) {
     app.use("/api/capture-lab", captureLabRouter);
+  }
+  if (liveMonitorRouter) {
+    app.use("/api/live-monitor", liveMonitorRouter);
   }
   if (browserSessionContainerRouter) {
     app.use("/api/browser-sessions", browserSessionContainerRouter);

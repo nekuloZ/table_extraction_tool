@@ -15,6 +15,7 @@ const BROWSER_SESSION_AGENT_FILES = [
   "browser-session-launcher.js",
   "browser-session-native-host.js",
   "browser-session-workstation.js",
+  "collector-runtime-client.js",
 ];
 const BROWSER_SESSION_EXTENSION_ID = "oikdmngndeilgcoajemmdhandikajcoo";
 const BROWSER_SESSION_EXTENSION_DIRECTORY = "extension";

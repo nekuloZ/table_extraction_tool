@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "页面采集执行器",
-  "version": "0.1.63",
+  "version": "0.1.66",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsMgDJ7U4a571yKhoUBli23LNbLDDaBZao/ZCYGuydjR+OsZjemKK3xBkiQPK59kVMRJoafGyanArnteTVYZ1dG4KbttcPt927Iq70nSt90SB4PvpImbuyxJ0u1qhS2ah10DdS4Z1pm5N25dpc2zvLALfZbqY7Nm3g2/qGa5+kkO6tLkjt3MORdzHBoLGMV1ZcE+MsBBkXW2O+tnEgMukXOA9dbwQNIzn3Ld7YEYKNoqeGJEyS+RisMuT43W8P0D49yNbfMUJ6hMVL/EQTw7WNf3SFM7EBU/2lH96bULoZqXXILzuC6kZW0zDLZ/YfeQLzhT3I/5HjRord3FGBUI3/wIDAQAB",
   "description": "管理网页采集执行器，支持手动采集、自动跟随大屏、定时执行、截图清理和同行页面采集。",
   "permissions": [

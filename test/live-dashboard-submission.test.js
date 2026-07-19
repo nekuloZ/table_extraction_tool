@@ -52,7 +52,7 @@ test("直播大屏提交规则精确匹配跨日排班", () => {
   );
 });
 
-test("结束后短暂离线恢复时仍可补交同一场排班", () => {
+test("自动提交只允许在排班结束后 2 至 7 分钟内执行", () => {
   const entries = [{
     id: 43,
     scheduleDate: "2026-07-10",
@@ -62,29 +62,38 @@ test("结束后短暂离线恢复时仍可补交同一场排班", () => {
     endMinute: 22 * 60,
   }];
   assert.equal(
-    submission.recoverableSchedules(
+    submission.dueSchedules(
       entries,
       scope,
       new Date("2026-07-10T22:01:59+08:00")
     ).length,
     0
   );
-  const recovered = submission.recoverableSchedules(
-    entries,
-    scope,
-    new Date("2026-07-10T22:02:00+08:00")
-  );
-  assert.deepEqual(recovered.map((entry) => entry.id), [43]);
-  assert.equal(
-    submission.recoverableSchedules(
+  assert.deepEqual(
+    submission.dueSchedules(
       entries,
       scope,
-      new Date("2026-07-11T00:00:01+08:00")
+      new Date("2026-07-10T22:02:00+08:00")
+    ).map((entry) => entry.id),
+    [43]
+  );
+  assert.deepEqual(
+    submission.dueSchedules(
+      entries,
+      scope,
+      new Date("2026-07-10T22:07:00+08:00")
+    ).map((entry) => entry.id),
+    [43]
+  );
+  assert.equal(
+    submission.dueSchedules(
+      entries,
+      scope,
+      new Date("2026-07-10T22:07:01+08:00")
     ).length,
     0
   );
 });
-
 test("手动提交按结束时间选择最近且已经开始的排班", () => {
   const entries = [
     {

@@ -1122,6 +1122,18 @@ const CAPTURE_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS capture_lab_runs_created_idx
     ON capture_lab_runs (created_at DESC, id DESC)
   `,
+  `
+    CREATE INDEX IF NOT EXISTS capture_lab_runs_live_monitor_scope_idx
+    ON capture_lab_runs (
+      (raw_payload #>> '{snapshot,session,roomName}'),
+      (raw_payload #>> '{snapshot,session,accountName}'),
+      (raw_payload #>> '{snapshot,session,liveStartTime}'),
+      created_at DESC,
+      id DESC
+    )
+    WHERE status = 'succeeded'
+      AND raw_payload #>> '{snapshot,source}' = 'qianchuan_dashboard'
+  `,
 ];
 
 const BROWSER_SESSION_MIGRATIONS = [
@@ -1399,6 +1411,115 @@ const BROWSER_SESSION_MIGRATIONS = [
   `
     CREATE INDEX IF NOT EXISTS competitor_scrape_runs_status_idx
     ON competitor_scrape_runs (status, created_at, id)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_access_accounts (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'disabled')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_access_account_categories (
+      access_account_id BIGINT NOT NULL
+        REFERENCES competitor_access_accounts(id) ON DELETE CASCADE,
+      category_name TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (access_account_id, category_name)
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_watch_targets (
+      id BIGSERIAL PRIMARY KEY,
+      douyin_account_id TEXT NOT NULL,
+      target_kind TEXT NOT NULL
+        CHECK (target_kind IN ('creator', 'enterprise')),
+      primary_category TEXT NOT NULL DEFAULT '',
+      access_account_id BIGINT NOT NULL
+        REFERENCES competitor_access_accounts(id) ON DELETE RESTRICT,
+      source_type TEXT NOT NULL
+        CHECK (source_type IN ('buyin', 'compass')),
+      device_id TEXT NOT NULL
+        REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+      container_id TEXT NOT NULL
+        REFERENCES browser_session_containers(id) ON DELETE RESTRICT,
+      connection_source_type TEXT NOT NULL
+        CHECK (connection_source_type IN ('buyin', 'compass')),
+      connection_room_name TEXT NOT NULL,
+      connection_account_name TEXT NOT NULL,
+      deleted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (
+        (target_kind = 'creator'
+          AND source_type = 'buyin'
+          AND connection_source_type = 'buyin'
+          AND primary_category = '')
+        OR
+        (target_kind = 'enterprise'
+          AND source_type = 'compass'
+          AND connection_source_type = 'compass'
+          AND primary_category <> '')
+      ),
+      FOREIGN KEY (
+        connection_source_type, connection_room_name, connection_account_name
+      ) REFERENCES browser_session_connections(source_type, room_name, account_name)
+        ON DELETE RESTRICT
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_watch_targets_active_source_idx
+    ON competitor_watch_targets (
+      access_account_id, device_id, container_id, updated_at DESC, id DESC
+    )
+    WHERE deleted_at IS NULL
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_collection_runs (
+      id BIGSERIAL PRIMARY KEY,
+      watch_target_id BIGINT NOT NULL
+        REFERENCES competitor_watch_targets(id) ON DELETE RESTRICT,
+      trigger_type TEXT NOT NULL
+        CHECK (trigger_type IN ('scheduled', 'manual')),
+      scheduled_for TIMESTAMPTZ NOT NULL,
+      business_date DATE NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (
+          status IN (
+            'queued', 'claimed', 'running', 'succeeded', 'failed',
+            'missed', 'login_required', 'cancelled'
+          )
+        ),
+      executor_device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE SET NULL,
+      target_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+      source_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+      result_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+      error_code TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      claimed_at TIMESTAMPTZ,
+      claim_expires_at TIMESTAMPTZ,
+      captured_at TIMESTAMPTZ,
+      finished_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS competitor_collection_runs_scheduled_target_uidx
+    ON competitor_collection_runs (watch_target_id, scheduled_for)
+    WHERE trigger_type = 'scheduled'
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_dispatch_idx
+    ON competitor_collection_runs (status, scheduled_for, id)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_target_created_idx
+    ON competitor_collection_runs (watch_target_id, created_at DESC, id DESC)
   `,
 ];
 

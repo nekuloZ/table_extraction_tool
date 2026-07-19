@@ -141,3 +141,65 @@ test("旧版 Native Host 返回不支持动作时提示升级本机代理", asyn
     (error) => error.code === "browser_session_agent_outdated" && /install-browser-session-agent\.cmd/.test(error.message)
   );
 });
+
+test("插件通过 Native Messaging 只把同行任务交给本机采集运行时", async () => {
+  const requests = [];
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          requests.push(message);
+          callback({ id: message.id, ok: true, data: { ok: true } });
+        },
+      },
+    },
+  });
+
+  await client.registerCollectorSource({
+    installationId: "install-1",
+    deviceCredential: "local-only-credential",
+    connection: {
+      sourceType: "buyin",
+      roomName: "competitor-source:1:device:container",
+      accountName: "抖店账号 A",
+      containerId: "container-a",
+    },
+  });
+  await client.takeCollectorTask({
+    connection: {
+      sourceType: "buyin",
+      roomName: "competitor-source:1:device:container",
+      accountName: "抖店账号 A",
+      containerId: "container-a",
+    },
+  });
+  await client.completeCollectorTask({ runId: 18, resultSnapshot: { schemaVersion: 1 } });
+  await client.failCollectorTask({ runId: 19, status: "login_required", errorCode: "login_required" });
+
+  assert.deepEqual(requests.map((item) => item.action), [
+    "registerCollectorSource",
+    "takeCollectorTask",
+    "completeCollectorTask",
+    "failCollectorTask",
+  ]);
+  assert.deepEqual(requests[0].payload, {
+    captureContext: {
+      installationId: "install-1",
+      deviceCredential: "local-only-credential",
+      connection: {
+        sourceType: "buyin",
+        roomName: "competitor-source:1:device:container",
+        accountName: "抖店账号 A",
+        containerId: "container-a",
+      },
+    },
+  });
+  assert.equal(requests[2].payload.runId, 18);
+  assert.deepEqual(requests[2].payload.resultSnapshot, { schemaVersion: 1 });
+  assert.deepEqual(requests[3].payload, {
+    runId: 19,
+    status: "login_required",
+    errorCode: "login_required",
+    errorMessage: "",
+  });
+});

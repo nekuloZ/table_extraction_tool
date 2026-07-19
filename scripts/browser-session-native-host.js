@@ -3,6 +3,7 @@ const path = require("node:path");
 
 const { createBrowserSessionLauncher } = require("./browser-session-launcher");
 const { loadOrCreateBrowserSessionWorkstationIdentity } = require("./browser-session-workstation");
+const { createCollectorRuntimeClient } = require("./collector-runtime-client");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
@@ -21,6 +22,11 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "getBindingWizardStatus",
   "updateBindingIntent",
   "cancelBindingIntent",
+  "getCollectorRuntimeStatus",
+  "registerCollectorSource",
+  "takeCollectorTask",
+  "completeCollectorTask",
+  "failCollectorTask",
 ];
 
 function nativeHostError(message) {
@@ -53,6 +59,7 @@ function createBrowserSessionNativeHost({
   agentRoot = __dirname,
   createLauncher = createBrowserSessionLauncher,
   loadWorkstationIdentity = loadOrCreateBrowserSessionWorkstationIdentity,
+  collectorRuntimeClient = createCollectorRuntimeClient(),
 } = {}) {
   const launcher = createLauncher({
     configPath: path.join(agentRoot, "browser-session-containers.json"),
@@ -116,6 +123,26 @@ function createBrowserSessionNativeHost({
     if (action === "cancelBindingIntent") {
       return launcher.cancelBindingIntent({
         containerId: String(payload.containerId || "").trim(),
+      });
+    }
+    if (action === "getCollectorRuntimeStatus") return collectorRuntimeClient.getStatus();
+    if (action === "registerCollectorSource") {
+      return collectorRuntimeClient.registerSource(payload.captureContext || payload);
+    }
+    if (action === "takeCollectorTask") {
+      return collectorRuntimeClient.takeNextTask(payload.connection || payload);
+    }
+    if (action === "completeCollectorTask") {
+      return collectorRuntimeClient.completeTask(payload.runId, {
+        resultSnapshot: payload.resultSnapshot || {},
+        capturedAt: payload.capturedAt,
+      });
+    }
+    if (action === "failCollectorTask") {
+      return collectorRuntimeClient.failTask(payload.runId, {
+        status: payload.status,
+        errorCode: payload.errorCode,
+        errorMessage: payload.errorMessage,
       });
     }
     throw nativeHostError("不支持的浏览器会话代理动作");

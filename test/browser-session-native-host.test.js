@@ -8,8 +8,9 @@ const {
   encodeNativeMessage,
 } = require("../scripts/browser-session-native-host");
 
-test("浏览器会话 Native Host 只暴露本机账号会话管理动作", async () => {
+test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥接动作", async () => {
   const calls = [];
+  const collectorCalls = [];
   const host = createBrowserSessionNativeHost({
     createLauncher() {
       return {
@@ -46,6 +47,28 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
     async loadWorkstationIdentity() {
       return { id: "workstation-office", label: "OPS-PC", credential: "secret" };
     },
+    collectorRuntimeClient: {
+      async getStatus() {
+        collectorCalls.push("status");
+        return { status: "running" };
+      },
+      async registerSource(input) {
+        collectorCalls.push(["register", input]);
+        return { sourceType: "compass" };
+      },
+      async takeNextTask(input) {
+        collectorCalls.push(["take", input]);
+        return { id: 8 };
+      },
+      async completeTask(runId, input) {
+        collectorCalls.push(["complete", runId, input]);
+        return { id: runId, status: "succeeded" };
+      },
+      async failTask(runId, input) {
+        collectorCalls.push(["fail", runId, input]);
+        return { id: runId, status: "failed" };
+      },
+    },
   });
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
@@ -53,6 +76,7 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
   assert.equal(health.agent.protocolVersion, "4");
   assert.ok(health.agent.actions.includes("beginPairing"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
+  assert.ok(health.agent.actions.includes("takeCollectorTask"));
   assert.deepEqual(await host.dispatch({ action: "getWorkstationIdentity" }), {
     id: "workstation-office", label: "OPS-PC", credential: "secret",
   });
@@ -87,6 +111,32 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
     await host.dispatch({ action: "verifyPairing", payload: { containerId: "session-pump-main", code: "once" } }),
     { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
   );
+  assert.deepEqual(await host.dispatch({ action: "getCollectorRuntimeStatus" }), { status: "running" });
+  assert.deepEqual(
+    await host.dispatch({
+      action: "registerCollectorSource",
+      payload: { captureContext: { installationId: "install-1" } },
+    }),
+    { sourceType: "compass" }
+  );
+  assert.deepEqual(
+    await host.dispatch({ action: "takeCollectorTask", payload: { connection: { sourceType: "compass" } } }),
+    { id: 8 }
+  );
+  assert.deepEqual(
+    await host.dispatch({
+      action: "completeCollectorTask",
+      payload: { runId: 8, resultSnapshot: { records: [] }, capturedAt: "2026-07-19T00:00:00.000Z" },
+    }),
+    { id: 8, status: "succeeded" }
+  );
+  assert.deepEqual(
+    await host.dispatch({
+      action: "failCollectorTask",
+      payload: { runId: 9, status: "failed", errorCode: "timeout", errorMessage: "页面超时" },
+    }),
+    { id: 9, status: "failed" }
+  );
   await assert.rejects(() => host.dispatch({ action: "deleteProfile" }), /不支持/);
   assert.deepEqual(calls, [
     ["create", { id: "session-pump-main", label: "水泵大号" }],
@@ -99,6 +149,13 @@ test("浏览器会话 Native Host 只暴露本机账号会话管理动作", asyn
       site: "compass",
     }],
     ["verifyPairing", { containerId: "session-pump-main", code: "once" }],
+  ]);
+  assert.deepEqual(collectorCalls, [
+    "status",
+    ["register", { installationId: "install-1" }],
+    ["take", { sourceType: "compass" }],
+    ["complete", 8, { resultSnapshot: { records: [] }, capturedAt: "2026-07-19T00:00:00.000Z" }],
+    ["fail", 9, { status: "failed", errorCode: "timeout", errorMessage: "页面超时" }],
   ]);
 });
 

@@ -3,6 +3,7 @@ import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import DataTable from "../comparison/components/DataTable";
 import { CompetitorTaskDrawer } from "../competitors/CompetitorTaskDrawer";
+import { CompetitorCollectionManagement } from "../competitors/collection/CompetitorCollectionManagement";
 import {
   buildCompetitorTableRows,
   timestampValue,
@@ -710,6 +711,7 @@ function ProfileTagEditor({
 }
 
 export function CompetitorsView() {
+  const [activeTab, setActiveTab] = useState("analysis");
   const [keyword, setKeyword] = useState("");
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -1684,40 +1686,54 @@ export function CompetitorsView() {
             <p className="text-xs font-semibold text-ed-muted">
               数据中心 · 同行对比
             </p>
-            <h1 className="mt-1 text-2xl font-bold text-ed-ink">同行对比</h1>
+            <h1 className="mt-1 text-2xl font-bold text-ed-ink">
+              {activeTab === "analysis" ? "同行对比" : "同行采集管理"}
+            </h1>
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
-              输入抖音号搜索同行，只导入搜索结果第一个达人；插件负责后台采集达人主页「场景分析」分页表格，不保存 buyin cookie。
+              {activeTab === "analysis"
+                ? "查看已采集同行的直播历史与场景分析；输入抖音号搜索同行的配置与采集已迁移到“采集管理”。"
+                : "配置每日 07:00 的同行历史采集，并查看固定来源、终端与任务记录。"}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setTaskDrawerOpen(true)}
-              aria-expanded={taskDrawerOpen}
-              aria-haspopup="dialog"
-              aria-controls="competitor-task-drawer"
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-background shadow-sm transition hover:opacity-90"
+              onClick={() => setActiveTab("analysis")}
+              aria-pressed={activeTab === "analysis"}
+              className={activeTab === "analysis"
+                ? "inline-flex h-10 items-center justify-center rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-background shadow-sm"
+                : "inline-flex h-10 items-center justify-center rounded-lg border border-ed-border bg-ed-surface px-4 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"}
             >
-              {pluginBusy || scheduleBusy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <MonitorPlay className="h-4 w-4" />
-              )}
-              导入与采集
+              同行分析
             </button>
             <button
               type="button"
-              onClick={refresh}
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              onClick={() => {
+                setTaskDrawerOpen(false);
+                setActiveTab("collection");
+              }}
+              aria-pressed={activeTab === "collection"}
+              className={activeTab === "collection"
+                ? "inline-flex h-10 items-center justify-center rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-background shadow-sm"
+                : "inline-flex h-10 items-center justify-center rounded-lg border border-ed-border bg-ed-surface px-4 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"}
             >
-              <RefreshCcw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-              刷新
+              采集管理
             </button>
+            {activeTab === "analysis" ? (
+              <button
+                type="button"
+                onClick={refresh}
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink shadow-sm hover:bg-ed-surface-soft disabled:opacity-60"
+              >
+                <RefreshCcw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                刷新
+              </button>
+            ) : null}
           </div>
         </header>
 
-        {!taskDrawerOpen && (notice || error) && (
+        {activeTab === "analysis" && !taskDrawerOpen && (notice || error) && (
           <div
             className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
               error
@@ -1734,6 +1750,10 @@ export function CompetitorsView() {
           </div>
         )}
 
+        {activeTab === "collection" ? (
+          <CompetitorCollectionManagement />
+        ) : (
+          <>
         <section
           className="border-y border-ed-border bg-ed-surface py-4"
           aria-busy={loading}
@@ -1865,10 +1885,10 @@ export function CompetitorsView() {
               </p>
               <button
                 type="button"
-                onClick={() => setTaskDrawerOpen(true)}
+                onClick={() => setActiveTab("collection")}
                 className="mt-3 rounded-lg bg-ed-primary px-3 py-2 text-xs font-semibold text-ed-background hover:opacity-90"
               >
-                导入达人
+                前往采集管理
               </button>
             </div>
           )}
@@ -1883,11 +1903,13 @@ export function CompetitorsView() {
           visibleSessionCount={visibleSessionCount}
           collectableCount={collectableProfiles.length}
         />
+          </>
+        )}
       </div>
       </Layout>
 
       <CompetitorTaskDrawer
-        open={taskDrawerOpen}
+        open={taskDrawerOpen && activeTab === "analysis"}
         onClose={() => setTaskDrawerOpen(false)}
         initialFocusRef={keywordInputRef}
       >

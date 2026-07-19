@@ -47,6 +47,44 @@ function createCaptureLabRepository(pool) {
       return result.rows;
     },
 
+    async listMonitorRuns({ roomName, accountName, maxSessions = 13 } = {}) {
+      const result = await pool.query(
+        `
+          WITH scoped_runs AS (
+            SELECT
+              *,
+              NULLIF(raw_payload #>> '{snapshot,session,liveStartTime}', '')::timestamptz
+                AS live_started_at,
+              COALESCE(
+                NULLIF(raw_payload #>> '{snapshot,capturedAt}', '')::timestamptz,
+                finished_at,
+                created_at
+              ) AS captured_at
+            FROM capture_lab_runs
+            WHERE status = 'succeeded'
+              AND raw_payload #>> '{snapshot,source}' = 'qianchuan_dashboard'
+              AND raw_payload #>> '{snapshot,session,roomName}' = $1
+              AND raw_payload #>> '{snapshot,session,accountName}' = $2
+          ),
+          recent_sessions AS (
+            SELECT live_started_at
+            FROM scoped_runs
+            WHERE live_started_at IS NOT NULL
+            GROUP BY live_started_at
+            ORDER BY live_started_at DESC
+            LIMIT $3
+          )
+          SELECT scoped_runs.*
+          FROM scoped_runs
+          INNER JOIN recent_sessions
+            ON recent_sessions.live_started_at = scoped_runs.live_started_at
+          ORDER BY scoped_runs.live_started_at ASC, scoped_runs.captured_at ASC, scoped_runs.id ASC
+        `,
+        [roomName, accountName, Math.min(13, Math.max(1, Number(maxSessions) || 13))]
+      );
+      return result.rows;
+    },
+
     async getRun(id) {
       const result = await pool.query(
         `

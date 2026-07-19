@@ -372,6 +372,18 @@ function isBuyinDarenProfilePage() {
   );
 }
 
+function isCompassPage() {
+  return location.hostname === "compass.jinritemai.com";
+}
+
+function isCompassCompetitorRankPage() {
+  return isCompassPage() && location.pathname.startsWith("/shop/chance/rank-talent");
+}
+
+function isCompassLoginPage() {
+  return isCompassPage() && (/login|passport/i.test(location.href) || document.title.includes("登录"));
+}
+
 function isWorkbenchCompetitorPage() {
   return (
     ["127.0.0.1", "localhost", "159.75.92.235"].includes(location.hostname) &&
@@ -1360,6 +1372,145 @@ async function captureBuyinCompetitor(payload = {}) {
   };
 }
 
+function collectorTaskTarget(payload = {}) {
+  const task = payload.task && typeof payload.task === "object" ? payload.task : {};
+  const target = task.target && typeof task.target === "object" ? task.target : {};
+  return {
+    runId: Number(task.id),
+    sourceType: normalizeInlineText(target.sourceType).toLowerCase(),
+    targetKind: normalizeInlineText(target.targetKind).toLowerCase(),
+    douyinAccountId: normalizeInlineText(target.douyinAccountId),
+    primaryCategory: normalizeInlineText(target.primaryCategory),
+  };
+}
+
+function collectorPageEvidence() {
+  return {
+    pageUrl: location.href,
+    pageTitle: document.title,
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+function compactCollectorDiagnosticText(value, maxLength = 80) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  return text.length > maxLength ? text.slice(0, maxLength) + "…" : text;
+}
+
+function uniqueCollectorDiagnosticTexts(elements, maxItems = 8) {
+  const seen = new Set();
+  const texts = [];
+  for (const element of elements) {
+    const text = compactCollectorDiagnosticText(
+      element.getAttribute?.("aria-label") ||
+        element.getAttribute?.("placeholder") ||
+        element.textContent
+    );
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    texts.push(text);
+    if (texts.length >= maxItems) break;
+  }
+  return texts;
+}
+
+function compassDomDiagnostic() {
+  const inputs = Array.from(document.querySelectorAll("input, textarea, select"))
+    .slice(0, 8)
+    .map((element) => ({
+      tag: String(element.tagName || "").toLowerCase(),
+      type: compactCollectorDiagnosticText(element.getAttribute("type"), 24),
+      placeholder: compactCollectorDiagnosticText(element.getAttribute("placeholder")),
+      ariaLabel: compactCollectorDiagnosticText(element.getAttribute("aria-label")),
+      role: compactCollectorDiagnosticText(element.getAttribute("role"), 24),
+    }));
+  const tables = Array.from(document.querySelectorAll("table, [role='table'], [role='grid']"))
+    .slice(0, 6)
+    .map((element) => ({
+      tag: String(element.tagName || "").toLowerCase(),
+      role: compactCollectorDiagnosticText(element.getAttribute("role"), 24),
+      ariaLabel: compactCollectorDiagnosticText(element.getAttribute("aria-label")),
+    }));
+  return {
+    schemaVersion: 1,
+    pagePath: location.pathname,
+    inputs,
+    buttonLabels: uniqueCollectorDiagnosticTexts(
+      document.querySelectorAll("button, [role='button']")
+    ),
+    tableHeaders: uniqueCollectorDiagnosticTexts(
+      document.querySelectorAll("th, [role='columnheader']")
+    ),
+    tables,
+    selectorCounts: {
+      inputs: document.querySelectorAll("input, textarea, select").length,
+      buttons: document.querySelectorAll("button, [role='button']").length,
+      tables: document.querySelectorAll("table, [role='table'], [role='grid']").length,
+    },
+  };
+}
+
+async function captureCollectorTask(payload = {}) {
+  const target = collectorTaskTarget(payload);
+  if (!Number.isInteger(target.runId) || target.runId <= 0) {
+    throw new Error("同行采集任务缺少有效 run ID");
+  }
+
+  if (target.sourceType === "buyin") {
+    const capture = await captureBuyinCompetitor({
+      keyword: target.douyinAccountId,
+      profile: payload.profile || {},
+    });
+    return {
+      ...collectorPageEvidence(),
+      sourceType: "buyin",
+      target,
+      capture,
+      loginRequired: capture?.loginRequired === true,
+    };
+  }
+
+  if (target.sourceType === "compass") {
+    if (isCompassLoginPage()) {
+      return {
+        ...collectorPageEvidence(),
+        sourceType: "compass",
+        target,
+        loginRequired: true,
+        errorCode: "login_required",
+        errorMessage: "商家视角抖音罗盘需要重新登录",
+      };
+    }
+    if (!isCompassCompetitorRankPage()) {
+      return {
+        ...collectorPageEvidence(),
+        sourceType: "compass",
+        target,
+        errorCode: "page_context_lost",
+        errorMessage: "同行任务未打开商家视角罗盘的市场-达人榜单页面",
+      };
+    }
+    // 罗盘榜单的 selector 必须在目标容器的真实已登录页面采样后才允许写入。
+    // 未验证前明确失败，避免把无关表格或页面文字写成同行数据。
+    return {
+      ...collectorPageEvidence(),
+      sourceType: "compass",
+      target,
+      diagnostic: compassDomDiagnostic(),
+      errorCode: "dom_adapter_unverified",
+      errorMessage: "罗盘市场-达人榜单尚未完成真实页面 DOM 验证，未写入任何同行数据",
+    };
+  }
+
+  return {
+    ...collectorPageEvidence(),
+    sourceType: target.sourceType,
+    target,
+    errorCode: "unsupported_source",
+    errorMessage: "当前同行任务来源不受插件支持",
+  };
+}
+
 function pageMatchesTask(task = {}) {
   if (!task.qianchuanUrl) return false;
   try {
@@ -2227,46 +2378,12 @@ function dashboardModuleExitFullscreenButtons() {
   return dashboardModuleIconControls(DASHBOARD_MODULE_EXIT_FULLSCREEN_ICON);
 }
 
-function clickElementAtCenter(element) {
-  const rect = element.getBoundingClientRect();
-  const x = rect.left + rect.width / 2;
-  const y = rect.top + rect.height / 2;
-  const target = document.elementFromPoint(x, y) || element;
-  const pointerEvents = ["pointerover", "pointermove", "pointerdown", "pointerup"];
-  pointerEvents.forEach((eventName) => {
-    const EventConstructor = window.PointerEvent || window.MouseEvent;
-    target.dispatchEvent(
-      new EventConstructor(eventName, {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        view: window,
-        clientX: x,
-        clientY: y,
-        pointerId: 1,
-        pointerType: "mouse",
-        isPrimary: true,
-        button: 0,
-        buttons: eventName === "pointerdown" ? 1 : 0,
-      })
-    );
-  });
-  ["mouseover", "mousemove", "mousedown", "mouseup", "click"].forEach(
-    (eventName) => {
-      target.dispatchEvent(
-        new MouseEvent(eventName, {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          view: window,
-          clientX: x,
-          clientY: y,
-          button: 0,
-          buttons: eventName === "mousedown" ? 1 : 0,
-        })
-      );
-    }
-  );
+function clickDashboardModuleControl(element) {
+  if (typeof element?.click !== "function") {
+    throw new Error("千川大屏数据模块全屏按钮不可点击");
+  }
+  // 侧边抽屉可能覆盖同一屏幕坐标；直接点击已定位的 DOM 控件，避免坐标重新命中抽屉。
+  element.click();
 }
 
 function isDashboardModuleFullscreenLike() {
@@ -2310,7 +2427,7 @@ async function enterDashboardFullscreen() {
       "没有找到千川大屏数据模块内的「全屏」按钮：需要可见的 iconpark-icon[name='oc-icon-full-screen']，且不能是页面右上角全屏。"
     );
   }
-  clickElementAtCenter(target.element);
+  clickDashboardModuleControl(target.element);
   const moduleFullscreenLike = await waitForDashboardModuleFullscreen();
   if (!moduleFullscreenLike) {
     throw new Error(
@@ -4984,6 +5101,27 @@ setupDashboardBridge();
 setupLiveDashboardStateSync();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "COLLECTOR_TASK_PING") {
+    sendResponse({
+      ok: true,
+      pageUrl: location.href,
+      pageTitle: document.title,
+      isBuyinPage: isBuyinPage(),
+      isCompassCompetitorRankPage: isCompassCompetitorRankPage(),
+      isLoginPage: isBuyinLoginPage() || isCompassLoginPage(),
+    });
+    return true;
+  }
+
+  if (message?.type === "COLLECTOR_TASK_CAPTURE") {
+    captureCollectorTask(message.payload || {})
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((error) =>
+        sendResponse({ ok: false, error: error.message || "同行任务页面采集失败" })
+      );
+    return true;
+  }
+
   if (message?.type === "QIANCHUAN_CAPTURE_CONTEXT_PING") {
     sendResponse({ ok: true, ...captureContextSnapshot(message.payload || {}) });
     return true;
@@ -5138,7 +5276,7 @@ function liveDashboardAutomaticAttemptText(submission = {}) {
         run.errorMessage || "任务启动失败",
       ].join(" · ");
     }
-    return "尚无自动提交记录";
+    return "尚无自动尝试记录";
   }
   const labels = {
     attempting: "执行中",
@@ -5150,9 +5288,12 @@ function liveDashboardAutomaticAttemptText(submission = {}) {
     failed: "失败",
   };
   const parts = [
-    "上次自动提交 " + formatLiveDashboardAttemptTime(attempt.updatedAt || attempt.attemptedAt),
+    "上次自动尝试 " + formatLiveDashboardAttemptTime(attempt.updatedAt || attempt.attemptedAt),
     labels[attempt.status] || attempt.status || "未知结果",
   ];
+  if (attempt.scheduledEndAt) {
+    parts.push("目标结束 " + formatLiveDashboardAttemptTime(attempt.scheduledEndAt));
+  }
   if (attempt.failureNode) parts.push("节点 " + attempt.failureNode);
   if (attempt.errorMessage) parts.push(String(attempt.errorMessage).slice(0, 100));
   if (attempt.extensionVersion) parts.push("插件 v" + attempt.extensionVersion);
