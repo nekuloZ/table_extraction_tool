@@ -241,6 +241,14 @@ function collectorTaskTarget(task = {}) {
   return task?.target && typeof task.target === "object" ? task.target : {};
 }
 
+// 同行采集会话任务的服务端快照只有 pageRoute，没有 target.sourceType；
+// content script 按 target.sourceType 分发适配器，这里用页面实际路由补齐，避免 unsupported_source。
+function collectorTaskWithPageSourceType(task, pageRoute) {
+  const target = collectorTaskTarget(task);
+  if (String(target.sourceType || "").trim()) return task;
+  return { ...task, target: { ...target, sourceType: String(pageRoute || "").trim() } };
+}
+
 function collectorDiagnosticSummary(diagnostic = {}) {
   if (!diagnostic || typeof diagnostic !== "object") return "";
   const labels = (items, maxItems = 5) =>
@@ -354,8 +362,9 @@ async function captureBuyinCollectorTask(tab, task) {
 
 async function captureCollectorTaskForTab(tab, task, pageRoute) {
   await ensureCollectorContentScript(tab);
+  const effectiveTask = collectorTaskWithPageSourceType(task, pageRoute);
   if (pageRoute === "buyin") {
-    const outcome = await captureBuyinCollectorTask(tab, task);
+    const outcome = await captureBuyinCollectorTask(tab, effectiveTask);
     if (outcome.failure) return outcome;
     return {
       ...outcome,
@@ -364,7 +373,7 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
   }
   const response = await sendTabMessage(tab.id, {
     type: COLLECTOR_TASK_CAPTURE_MESSAGE,
-    payload: { task },
+    payload: { task: effectiveTask },
   });
   if (!response?.ok) throw new Error(response?.error || "罗盘同行页面采集失败");
   const capture = response.data || {};

@@ -57,3 +57,12 @@ test("同行页面适配器仅对已验证的 Buyin 写结果，罗盘未验证�
   assert.match(content, /errorCode: "login_required"/);
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
 });
+
+test("同行采集会话任务缺少 target.sourceType 时按页面路由补齐", () => {
+  const background = readExtensionFile("background.js");
+
+  assert.match(background, /function collectorTaskWithPageSourceType\(task, pageRoute\)/);
+  assert.match(background, /sourceType: String\(pageRoute \|\| ""\)\.trim\(\)/);
+  assert.match(background, /captureBuyinCollectorTask\(tab, effectiveTask\)/);
+  assert.match(background, /payload: \{ task: effectiveTask \}/);
+});
