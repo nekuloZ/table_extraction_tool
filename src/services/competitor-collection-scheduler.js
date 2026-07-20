@@ -1,28 +1,19 @@
-const {
-  isShanghaiScheduledMinute,
-  scheduledForShanghaiSeven,
-} = require("../domain/competitor-collection");
-
 function createCompetitorCollectionScheduler({
   service,
   now = () => new Date(),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
-  intervalMs = 30_000,
+  intervalMs = 60_000,
   onError = (error) => console.error("Competitor collection scheduler failed", error),
 } = {}) {
-  if (!service || typeof service.dispatchScheduledRuns !== "function") {
-    throw new Error("competitor collection scheduler requires dispatchScheduledRuns");
+  if (!service || typeof service.reconcileScheduledRuns !== "function") {
+    throw new Error("competitor collection scheduler requires reconcileScheduledRuns");
   }
 
   let timer = null;
 
   async function tick() {
-    const current = now();
-    if (!isShanghaiScheduledMinute(current)) return null;
-    return service.dispatchScheduledRuns({
-      scheduledFor: scheduledForShanghaiSeven(current),
-    });
+    return service.reconcileScheduledRuns({ current: now() });
   }
 
   function start() {
@@ -40,13 +31,7 @@ function createCompetitorCollectionScheduler({
     timer = null;
   }
 
-  return {
-    start,
-    stop,
-    tick,
-  };
+  return { start, stop, tick };
 }
 
-module.exports = {
-  createCompetitorCollectionScheduler,
-};
+module.exports = { createCompetitorCollectionScheduler };

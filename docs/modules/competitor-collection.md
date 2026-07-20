@@ -1,52 +1,55 @@
 # 同行定时采集
 
-更新日期：2026-07-19
+更新日期：2026-07-20
 
 ## 模块边界
 
-本模块负责“同行目标、抖店访问账号、固定浏览器来源和采集任务”的服务端编排。
+本模块负责“同行目标、抖店访问账号、抖店同行采集会话和采集任务”的服务端编排。Web 管理目标和会话事实，插件只在采集电脑的已登录独立容器中执行页面操作。
 
 - 达人号固定从 `buyin`（抖音电商精选联盟）查询。
 - 企业号固定从 `compass`（商家视角抖音罗盘）查询，且每个同行目标只选一个主品类。
 - 一个抖店访问账号可以登记多个品类；企业号只能使用其中一个主品类。
-- 每个访问账号应绑定独立的同行查询容器。容器中存在 `qianchuan` 实时连接时，禁止创建目标、创建手动任务或领取同行任务。
+- 每个访问账号可绑定一个或多个独立的同行查询容器；每个容器创建为“同行采集会话”后，才能被同行目标选择。
+- 新同行采集会话必须是无既有页面连接的独立容器。Buyin、罗盘、千川和直播实时连接都不是同行会话来源，不能被复用。
+- Web 不选择 Buyin/罗盘来源：达人号由系统路由到 `buyin`，企业号由系统路由到 `compass`。
 - 本模块不保存 Cookie、密码、token 或浏览器 profile 路径；登录态只保留在采集电脑的浏览器容器中。
 
 ## 任务生命周期
 
 ```text
-07:00 Asia/Shanghai
-  -> scheduled queued / missed
-  -> collector claim
+每分钟 + 服务启动补账
+  -> 07:00–07:14 scheduled queued
+  -> collector claim（会话级串行）
   -> claimed
-  -> succeeded | failed | login_required | missed
+  -> succeeded | retrying | failed | login_required | missed
 ```
 
-- 定时任务按 `watchTargetId + scheduledFor` 幂等创建；重复启动不会产生重复任务。
-- 当 07:00 时固定来源离线、未授权、无有效租约或容器被实时千川占用，直接标记 `missed`，不会自动补抓。
-- 已创建但 15 分钟内未领取的定时任务同样标记 `missed`；手动任务是独立任务，保留实际创建时点。
-- 同一 `accessAccountId + deviceId + containerId` 的有效任务串行领取；不同固定来源可以并行。
-- `login_required` 仅暂停同一固定来源的待领取任务，不影响其他访问账号、设备或容器。
+- 定时任务按 `watchTargetId + businessDate` 幂等创建；服务启动或每分钟补账不会产生重复任务。
+- 上海时间 07:00–07:14 创建当天缺失任务；07:15 后仍缺失或尚未领取的定时任务标记 `missed`，不会自动补抓。
+- 每个运行记录使用 `executorDeviceId + claimExpiresAt + claimToken` 作为领取租约和围栏。完成/失败必须携带同一 `claimToken`，避免过期终端覆盖新结果。
+- 同一同行采集会话串行领取；不同会话可以并行。手动任务在同一目标仍有活动手动任务时返回冲突。
+- `login_required` 只暂停同一同行采集会话的待领取任务，不影响其他抖店账号或会话。
 - 删除同行目标为软删除，只取消其尚未领取的任务，已有运行记录保留审计。
+- 运行审计保留 24 个月；最小页面证据保留 90 天，单条最多 `256 KiB`。
 
 ## 服务边界
 
 - `src/routes/competitor-collection.js`：HTTP 请求适配。
-- `src/services/competitor-collection-service.js`：品类、来源、租约与任务状态规则。
-- `src/services/competitor-collection-scheduler.js`：仅在上海时间 07:00 派发。
+- `src/services/competitor-collection-service.js`：品类、会话绑定、路由、领取围栏与任务状态规则。
+- `src/services/competitor-collection-scheduler.js`：服务启动和每分钟执行上海时间补账。
 - `src/db/repositories/competitor-collection-repository.js`：账号、目标、任务和原子领取 SQL。
 
 ## 采集终端边界（P0-B）
 
-- `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、来源凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
-- Electron 只显示终端、来源、当前任务和错误状态，并通过本地 RPC 调用 runtime；它不直接写 Profile，也不直接处理网页 DOM。
+- `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、会话凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
+- Electron 只显示终端、同行采集会话、当前任务和错误状态，并通过本地 RPC 调用 runtime；它不直接写 Profile，也不直接处理网页 DOM。
 - runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。
-- 扩展在 P0-C 才会登记来源、领取页面任务、回传结果。P0-B 不猜测 Buyin/罗盘选择器，也不启用旧的本地同行 alarm。
+- 扩展在当前独立容器验证抖店登录态后登记会话，再领取页面任务并回传结果；它不登记 Buyin/罗盘“来源”，也不启用旧的本地同行 alarm。
 - 运行时启动时使用 `collector-runtime.lock` 拒绝第二个控制者；同一浏览器 Profile 被占用时终端显示可重试错误。
 
-## 企业号罗盘首次页面验证
+## 页面适配器验证
 
-罗盘市场-达人榜单的真实 DOM 尚未验证时，插件不会把页面文字或任意表格当成同行数据写入。
+Buyin 或罗盘市场-达人榜单的真实 DOM 尚未验证时，插件不会把页面文字或任意表格当成同行数据写入。
 
 1. 在已绑定的独立罗盘容器里手动登录，并打开“市场 - 达人榜单”。
 2. 在工作台对一个企业号创建“手动补抓”。

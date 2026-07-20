@@ -1,6 +1,6 @@
 # 数据口径契约
 
-更新日期：2026-07-06
+更新日期：2026-07-20
 
 本文档是所有直播数据、千川数据、素材数据、数据对比和主播详情的字段口径来源。任何新增指标、修改公式、切换数据源，都必须先更新这里。
 
@@ -28,6 +28,23 @@
 | 千川素材数据 | 直播间画面和视频素材的累计/增量表现 | 不承担直播场次总成交唯一事实源 |
 | 排班 | 场次、主播、账号、直播间、中控和时间边界 | 不存经营指标 |
 | 快照/OCR | 原始截图、OCR 原文和结构化字段 | 不直接决定最终指标，最终值要经过规则层 |
+| 同行定时采集 | 已绑定抖店会话下的同行直播历史列表、运行状态和最小页面证据 | 不复用千川、罗盘或直播实时连接，不保存浏览器登录态 |
+
+### 2.1 同行定时采集运行记录
+
+同行运行记录以 `collectionSessionId + watchTargetId + businessDate` 为主维度。系统会保留任务和状态审计 24 个月；`evidenceSnapshot` 只保留 90 天，单条写入前按 UTF-8 截断到 `256 KiB`。证据只允许记录页面路由、可验证的 DOM 摘要和采集元数据，不能包含 Cookie、密码、access token、完整页面 HTML 或浏览器 profile 路径。
+
+| 字段 | 口径 |
+| --- | --- |
+| `targetKind` | `creator` 或 `enterprise`；决定内部页面路由，不是用户可选来源 |
+| `pageRoute` | `creator → buyin`，`enterprise → compass`；写入运行快照供审计 |
+| `collectionSessionId` | 一个独立浏览器容器绑定的抖店同行采集会话；必须属于目标选定的抖店访问账号 |
+| `status` | `queued → claimed → succeeded / retrying / failed / login_required / missed`；`paused_for_login` 表示同会话待领取任务已暂停 |
+| `claimToken` | 仅用于当前终端完成或失败回传的短期围栏凭据；绝不出现在 Web API 响应 |
+| `snapshotState` | `complete / truncated / none`；`truncated` 表示最小页面证据超过保留上限 |
+| `evidenceState` | `available / expired / none`；到期清理不改变运行结果 |
+
+每日补账按上海时区执行：07:00–07:14 可创建当日缺失任务；07:15 以后缺失任务记为 `missed`，不自动回补。手动采集与当天同一目标的活动手动任务去重。
 
 当前阶段：
 

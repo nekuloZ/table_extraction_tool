@@ -32,11 +32,30 @@ const browserSessionContainerLabelInput = document.getElementById("browserSessio
 const createBrowserSessionContainerButton = document.getElementById("createBrowserSessionContainerButton");
 const browserSessionContainerList = document.getElementById("browserSessionContainerList");
 const refreshBrowserSessionButton = document.getElementById("refreshBrowserSessionButton");
+const competitorCollectionAccountSelect = document.getElementById("competitorCollectionAccount");
+const bindCompetitorCollectionSessionButton = document.getElementById("bindCompetitorCollectionSessionButton");
+const competitorCollectionSessionStatus = document.getElementById("competitorCollectionSessionStatus");
+const liveCommentStatusBadge = document.getElementById("liveCommentStatusBadge");
+const liveCommentBanner = document.getElementById("liveCommentBanner");
+const liveCommentOpenButton = document.getElementById("liveCommentOpenButton");
+const liveCommentGuide = document.getElementById("liveCommentGuide");
+const liveCommentStatusRow = document.getElementById("liveCommentStatusRow");
+const liveCommentCountValue = document.getElementById("liveCommentCountValue");
+const liveCommentMeta = document.getElementById("liveCommentMeta");
+const liveCommentLiveDot = document.getElementById("liveCommentLiveDot");
+const liveCommentMetaText = document.getElementById("liveCommentMetaText");
+const liveCommentPrimaryButton = document.getElementById("liveCommentPrimaryButton");
+const liveCommentExportMdButton = document.getElementById("liveCommentExportMdButton");
+const liveCommentExportTxtButton = document.getElementById("liveCommentExportTxtButton");
+const liveCommentClearButton = document.getElementById("liveCommentClearButton");
+const liveCommentFoot = document.getElementById("liveCommentFoot");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
 let browserSessionContext = {};
 let browserSessionContainers = [];
+let competitorCollectionAccounts = [];
+let competitorCollectionBinding = null;
 let scheduleRooms = [];
 let captureProfiles = [
   { id: "qianchuan_material", label: "千川素材页" },
@@ -79,6 +98,9 @@ function renderBrowserSessionStatus(data = {}) {
       ? "请先安装浏览器会话代理，然后刷新此处。"
       : "浏览器会话代理暂不可用，请重新安装后重试。";
   createBrowserSessionContainerButton.disabled = !available;
+  if (bindCompetitorCollectionSessionButton) {
+    bindCompetitorCollectionSessionButton.disabled = !available || context.mode !== "isolated";
+  }
   if (!containers.length) {
     browserSessionContainerList.innerHTML = available
       ? '<div class="muted">尚未创建独立账号会话。</div>'
@@ -132,10 +154,44 @@ function renderBrowserSessionStatus(data = {}) {
   ].join("");
 }
 
+function renderCompetitorCollectionSessionBinding() {
+  if (!competitorCollectionAccountSelect || !competitorCollectionSessionStatus) return;
+  const activeAccounts = competitorCollectionAccounts.filter((item) => item?.status === "active");
+  const selected = String(competitorCollectionBinding?.accessAccountId || competitorCollectionAccountSelect.value || "");
+  competitorCollectionAccountSelect.innerHTML = [
+    '<option value="">请选择抖店访问账号</option>',
+    ...activeAccounts.map((account) => `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name || "未命名账号")}</option>`),
+  ].join("");
+  competitorCollectionAccountSelect.value = activeAccounts.some((item) => String(item.id) === selected) ? selected : "";
+  if (competitorCollectionBinding?.collectionSessionId) {
+    competitorCollectionSessionStatus.textContent = `已绑定：${competitorCollectionBinding.label || browserSessionContext.label || "当前会话"} · 会话 #${competitorCollectionBinding.collectionSessionId}`;
+  } else if (browserSessionContext.mode !== "isolated") {
+    competitorCollectionSessionStatus.textContent = "请在独立账号会话窗口中完成登录和绑定。";
+  } else {
+    competitorCollectionSessionStatus.textContent = activeAccounts.length ? "登录抖店后选择账号并绑定当前会话。" : "请先在工作台添加抖店访问账号。";
+  }
+}
+
+async function loadCompetitorCollectionSessionBinding() {
+  try {
+    const [accountsResponse, statusResponse] = await Promise.all([
+      sendRuntimeMessage({ type: "COMPETITOR_COLLECTION_ACCESS_ACCOUNTS" }),
+      sendRuntimeMessage({ type: "COMPETITOR_COLLECTION_SESSION_STATUS" }),
+    ]);
+    competitorCollectionAccounts = Array.isArray(accountsResponse.data) ? accountsResponse.data : [];
+    competitorCollectionBinding = statusResponse.data || null;
+  } catch (_error) {
+    competitorCollectionAccounts = [];
+    competitorCollectionBinding = null;
+  }
+  renderCompetitorCollectionSessionBinding();
+}
+
 async function loadBrowserSessionStatus() {
   try {
     const result = await sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" });
     renderBrowserSessionStatus(result.data || {});
+    await loadCompetitorCollectionSessionBinding();
   } catch (error) {
     renderBrowserSessionStatus({
       available: false,
@@ -946,6 +1002,28 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
   }
 });
 
+bindCompetitorCollectionSessionButton?.addEventListener("click", async () => {
+  const accessAccountId = Number(competitorCollectionAccountSelect?.value);
+  if (!Number.isInteger(accessAccountId) || accessAccountId <= 0) {
+    setStatus("请选择要绑定的抖店访问账号。", "error");
+    return;
+  }
+  bindCompetitorCollectionSessionButton.disabled = true;
+  try {
+    const response = await sendRuntimeMessage({
+      type: "COMPETITOR_COLLECTION_SESSION_BIND",
+      payload: { accessAccountId, label: browserSessionContext.label || "同行采集会话" },
+    });
+    competitorCollectionBinding = response.data || null;
+    renderCompetitorCollectionSessionBinding();
+    setStatus("同行采集会话已绑定；达人和企业任务将自动选择查询页面。", "success");
+  } catch (error) {
+    setStatus(error.message || "绑定同行采集会话失败", "error");
+  } finally {
+    bindCompetitorCollectionSessionButton.disabled = browserSessionContext.mode !== "isolated";
+  }
+});
+
 browserSessionContainerList?.addEventListener("click", async (event) => {
   const openButton = event.target.closest("[data-browser-session-open-id]");
   const renameButton = event.target.closest("[data-browser-session-rename-id]");
@@ -1277,9 +1355,166 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
   }
 });
 
+// ===== 直播评论采集卡片 (live comment capture card) =====
+// 采集与导出都在 background 完成，popup 只发消息、检测当前页并展示状态。
+const BUYIN_LIVE_CONTROL_URL = "https://buyin.jinritemai.com/dashboard/live/control";
+let liveCommentCapturing = false;
+
+function isBuyinLiveControlUrl(url) {
+  return String(url || "").includes("buyin.jinritemai.com/dashboard/live/control");
+}
+
+// 相对时间：X 秒前 / X 分钟前 (relative time)
+function formatRelativeTime(isoString, nowMs = Date.now()) {
+  const time = new Date(isoString).getTime();
+  if (Number.isNaN(time)) return "";
+  const diffSeconds = Math.max(0, Math.round((nowMs - time) / 1000));
+  if (diffSeconds < 60) return `${diffSeconds} 秒前`;
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes} 分钟前`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours} 小时前`;
+  return `${Math.floor(diffHours / 24)} 天前`;
+}
+
+function formatClockTime(isoString) {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function renderLiveCommentStatus(status = {}) {
+  const capturing = Boolean(status.capturing);
+  const count = Number(status.count) || 0;
+  const hasComments = count > 0;
+  liveCommentCapturing = capturing;
+
+  if (liveCommentStatusBadge) {
+    liveCommentStatusBadge.className = `badge ${capturing ? "good" : "warn"}`;
+    liveCommentStatusBadge.textContent = capturing ? "采集中" : "已停止";
+  }
+
+  // 状态区只在采集中或已有评论时展示；空状态展示三步引导 (status vs guide)
+  const showStatus = capturing || hasComments;
+  if (liveCommentStatusRow) liveCommentStatusRow.hidden = !showStatus;
+  if (liveCommentMeta) liveCommentMeta.hidden = !showStatus;
+  if (liveCommentGuide) liveCommentGuide.hidden = hasComments;
+  if (liveCommentCountValue) liveCommentCountValue.textContent = String(count);
+  if (liveCommentLiveDot) liveCommentLiveDot.hidden = !capturing;
+
+  let metaText = "";
+  if (capturing && !hasComments) {
+    metaText = "等待第一条评论…";
+  } else if (status.lastReceivedAt) {
+    const parts = [`最新一条 ${formatRelativeTime(status.lastReceivedAt)}`];
+    const startedText = formatClockTime(status.startedAt);
+    if (startedText) parts.push(`开始于 ${startedText}`);
+    metaText = parts.join(" · ");
+  } else if (status.startedAt) {
+    metaText = `开始于 ${formatClockTime(status.startedAt)}`;
+  }
+  if (liveCommentMetaText) liveCommentMetaText.textContent = metaText;
+
+  if (liveCommentPrimaryButton) {
+    liveCommentPrimaryButton.textContent = capturing ? "停止采集" : "开始采集";
+  }
+  if (liveCommentExportMdButton) liveCommentExportMdButton.disabled = !hasComments;
+  if (liveCommentExportTxtButton) liveCommentExportTxtButton.disabled = !hasComments;
+  if (liveCommentFoot) liveCommentFoot.hidden = !hasComments;
+}
+
+async function refreshLiveCommentStatus() {
+  try {
+    const response = await sendRuntimeMessage({ type: "LIVE_COMMENT_STATUS" });
+    renderLiveCommentStatus(response.data || {});
+  } catch (error) {
+    if (liveCommentStatusRow) liveCommentStatusRow.hidden = false;
+    if (liveCommentMeta) liveCommentMeta.hidden = false;
+    if (liveCommentMetaText) {
+      liveCommentMetaText.textContent = error.message || "读取评论采集状态失败";
+    }
+  }
+}
+
+// 当前页检测：不是中控台时给出横幅 + 一键打开 (page detection)
+async function refreshLiveCommentPageContext() {
+  if (!liveCommentBanner) return;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    liveCommentBanner.hidden = isBuyinLiveControlUrl(tab?.url);
+  } catch {
+    liveCommentBanner.hidden = true;
+  }
+}
+
+liveCommentOpenButton?.addEventListener("click", async () => {
+  try {
+    await chrome.tabs.create({ url: BUYIN_LIVE_CONTROL_URL });
+  } catch (error) {
+    setStatus(error.message || "打开中控台失败", "error");
+  }
+});
+
+async function runLiveCommentAction(type, successMessage) {
+  const response = await sendRuntimeMessage({ type });
+  renderLiveCommentStatus(response.data || {});
+  if (successMessage) setStatus(successMessage, "success");
+}
+
+// 主按钮：按 capturing 在开始/停止间切换 (primary toggle)
+liveCommentPrimaryButton?.addEventListener("click", async () => {
+  const stopping = liveCommentCapturing;
+  setStatus(stopping ? "正在停止评论采集..." : "正在开始评论采集...");
+  try {
+    await runLiveCommentAction(
+      stopping ? "LIVE_COMMENT_STOP" : "LIVE_COMMENT_START",
+      stopping ? "评论采集已停止。" : "评论采集已开始，请保持中控台页面打开。"
+    );
+  } catch (error) {
+    setStatus(error.message || "操作评论采集失败", "error");
+  }
+});
+
+async function exportLiveComments(format) {
+  setStatus("正在导出评论...");
+  try {
+    const response = await sendRuntimeMessage({
+      type: "LIVE_COMMENT_EXPORT",
+      payload: { format },
+    });
+    renderLiveCommentStatus(response.data || {});
+    setStatus(`已导出 ${response.data?.filename || "评论文件"}`, "success");
+  } catch (error) {
+    setStatus(error.message || "导出评论失败", "error");
+  }
+}
+
+liveCommentExportMdButton?.addEventListener("click", () => exportLiveComments("md"));
+liveCommentExportTxtButton?.addEventListener("click", () => exportLiveComments("txt"));
+
+liveCommentClearButton?.addEventListener("click", async () => {
+  const confirmed = window.confirm("确认清空已采集的评论吗？\n\n清空后不可恢复，已导出的文件不受影响。");
+  if (!confirmed) return;
+  setStatus("正在清空评论...");
+  try {
+    await runLiveCommentAction("LIVE_COMMENT_CLEAR", "已清空采集的评论。");
+  } catch (error) {
+    setStatus(error.message || "清空评论失败", "error");
+  }
+});
+
+// popup 打开期间每 3 秒自动刷新状态，相对时间随之更新 (auto refresh)
+setInterval(() => {
+  refreshLiveCommentStatus().catch(() => {});
+}, 3000);
+
 initializeActiveTabProfile().catch(() => {});
 
 loadStatus().catch((error) => {
   renderCaptureLabScheduleError(error);
   setStatus(error.message || "读取状态失败", "error");
 });
+
+refreshLiveCommentStatus().catch(() => {});
+refreshLiveCommentPageContext().catch(() => {});

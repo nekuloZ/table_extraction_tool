@@ -848,6 +848,144 @@
 
       .workbench-field {
         margin-top: 5px;
+      }
+
+      /* ===== 直播评论采集卡片 (live comment capture card) ===== */
+      #liveCommentCard .card-head .badge {
+        white-space: nowrap;
+      }
+
+      .live-comment-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+        border-radius: 12px;
+        padding: 8px 10px;
+        background: rgba(255, 159, 10, 0.12);
+        color: #a45b00;
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .live-comment-banner .mini-button {
+        flex: none;
+      }
+
+      .live-comment-guide {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: var(--mac-soft);
+        color: var(--mac-muted);
+        font-size: 12px;
+        line-height: 1.9;
+      }
+
+      .live-comment-guide ol {
+        margin: 0;
+        padding-left: 18px;
+      }
+
+      .live-comment-guide strong {
+        color: var(--mac-text);
+        font-weight: 680;
+      }
+
+      .live-comment-status {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 4px;
+      }
+
+      .live-comment-count {
+        font-size: 28px;
+        font-weight: 760;
+        color: var(--mac-text);
+        letter-spacing: -0.5px;
+      }
+
+      .live-comment-count small {
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--mac-muted);
+        letter-spacing: 0;
+      }
+
+      .live-comment-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 12px;
+        font-size: 11px;
+        color: var(--mac-muted);
+      }
+
+      .live-dot {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mac-green);
+        animation: livePulse 1.6s ease-in-out infinite;
+      }
+
+      @keyframes livePulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.3; }
+      }
+
+      .live-comment-primary {
+        width: 100%;
+      }
+
+      .live-comment-exports {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .live-comment-exports button {
+        flex: 1;
+      }
+
+      .live-comment-foot {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 8px;
+      }
+
+      .live-comment-clear {
+        min-height: 0;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+        color: var(--mac-red);
+        font-size: 11px;
+        font-weight: 650;
+      }
+
+      .live-comment-clear:hover {
+        text-decoration: underline;
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+        box-shadow: none;
+      }
+
+      /* hidden 属性优先于本区块的 display 设置 (hidden wins) */
+      .live-comment-banner[hidden],
+      .live-comment-guide[hidden],
+      .live-comment-status[hidden],
+      .live-comment-meta[hidden],
+      .live-comment-foot[hidden] {
+        display: none;
       }</style>
   </head>
   <body>
@@ -908,6 +1046,38 @@
       </details>
     </section>
 
+    <section class="card" id="liveCommentCard">
+      <div class="card-head">
+        <h2>直播评论采集</h2>
+        <span id="liveCommentStatusBadge" class="badge warn">已停止</span>
+      </div>
+      <div class="live-comment-banner" id="liveCommentBanner" hidden>
+        <span>当前页面不是百应直播中控台</span>
+        <button class="mini-button" id="liveCommentOpenButton">一键打开</button>
+      </div>
+      <div class="live-comment-guide" id="liveCommentGuide">
+        <ol>
+          <li>打开<strong>百应直播中控台</strong>页面</li>
+          <li>点下方<strong>开始采集</strong>，直播期间保持该页打开</li>
+          <li>下播后点<strong>导出</strong>，文件在浏览器下载目录</li>
+        </ol>
+      </div>
+      <div class="live-comment-status" id="liveCommentStatusRow" hidden>
+        <span class="live-comment-count" id="liveCommentCount"><span id="liveCommentCountValue">0</span><small> 条</small></span>
+      </div>
+      <div class="live-comment-meta" id="liveCommentMeta" hidden>
+        <span class="live-dot" id="liveCommentLiveDot"></span><span id="liveCommentMetaText"></span>
+      </div>
+      <button class="live-comment-primary" id="liveCommentPrimaryButton">开始采集</button>
+      <div class="live-comment-exports">
+        <button class="secondary" id="liveCommentExportMdButton" disabled>导出 Markdown</button>
+        <button class="secondary" id="liveCommentExportTxtButton" disabled>导出 TXT</button>
+      </div>
+      <div class="live-comment-foot" id="liveCommentFoot" hidden>
+        <button class="live-comment-clear" id="liveCommentClearButton">清空已采集评论</button>
+      </div>
+    </section>
+
     <details class="settings-panel">
       <summary>账号会话</summary>
       <div class="details-body">
@@ -923,6 +1093,17 @@
         </div>
         <div class="muted">会话只用于保存登录态；数据连接、网址和本场提交仍在页面右侧抽屉维护。</div>
         <div class="instance-list" id="browserSessionContainerList"></div>
+        <div class="settings-section">
+          <label for="competitorCollectionAccount">绑定为同行采集会话</label>
+          <select id="competitorCollectionAccount" aria-label="抖店访问账号">
+            <option value="">请选择抖店访问账号</option>
+          </select>
+          <div class="muted">只在当前独立会话已登录抖店后绑定。达人和企业任务会自动进入对应页面，不需要分别绑定精选联盟或罗盘。</div>
+          <div class="button-row">
+            <button id="bindCompetitorCollectionSessionButton" class="secondary">绑定当前会话</button>
+            <span class="muted" id="competitorCollectionSessionStatus">正在读取绑定状态…</span>
+          </div>
+        </div>
         <button id="refreshBrowserSessionButton" class="ghost">刷新会话状态</button>
       </div>
     </details>

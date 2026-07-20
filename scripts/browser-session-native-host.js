@@ -7,7 +7,7 @@ const { createCollectorRuntimeClient } = require("./collector-runtime-client");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "4";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "5";
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
 const BROWSER_SESSION_AGENT_ACTIONS = [
   "health",
@@ -27,6 +27,10 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "takeCollectorTask",
   "completeCollectorTask",
   "failCollectorTask",
+  "registerCollectionSession",
+  "takeNextCollectionTask",
+  "completeCollectionTask",
+  "failCollectionTask",
 ];
 
 function nativeHostError(message) {
@@ -140,6 +144,26 @@ function createBrowserSessionNativeHost({
     }
     if (action === "failCollectorTask") {
       return collectorRuntimeClient.failTask(payload.runId, {
+        status: payload.status,
+        errorCode: payload.errorCode,
+        errorMessage: payload.errorMessage,
+      });
+    }
+    if (action === "registerCollectionSession") {
+      return collectorRuntimeClient.registerCollectionSession(payload.session || payload);
+    }
+    if (action === "takeNextCollectionTask") {
+      return collectorRuntimeClient.takeNextCollectionTask(payload.session || payload);
+    }
+    if (action === "completeCollectionTask") {
+      return collectorRuntimeClient.completeCollectionTask(payload.runId, {
+        resultSnapshot: payload.resultSnapshot || {},
+        evidenceSnapshot: payload.evidenceSnapshot || {},
+        capturedAt: payload.capturedAt,
+      });
+    }
+    if (action === "failCollectionTask") {
+      return collectorRuntimeClient.failCollectionTask(payload.runId, {
         status: payload.status,
         errorCode: payload.errorCode,
         errorMessage: payload.errorMessage,

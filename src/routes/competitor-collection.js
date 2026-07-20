@@ -27,6 +27,30 @@ function createCompetitorCollectionRouter({ service }) {
     }
   });
 
+  router.get("/sessions", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listSessions() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/sessions", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.registerSession(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/sessions/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.updateSession(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/targets", async (req, res, next) => {
     try {
       res.json({
@@ -69,6 +93,14 @@ function createCompetitorCollectionRouter({ service }) {
     }
   });
 
+  router.get("/health", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listDailyHealth(req.query || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/targets/:id/manual-runs", async (req, res, next) => {
     try {
       res.status(201).json({ data: await service.createManualRun(req.params.id) });
@@ -96,6 +128,14 @@ function createCompetitorCollectionRouter({ service }) {
   router.post("/runs/:id/fail", async (req, res, next) => {
     try {
       res.json({ data: await service.failRun(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/maintenance/evidence-retention", async (req, res, next) => {
+    try {
+      res.json({ data: await service.clearExpiredEvidence(req.body || {}) });
     } catch (error) {
       next(error);
     }

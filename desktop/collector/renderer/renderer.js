@@ -33,6 +33,7 @@ function runtimeLabel(status) {
 }
 
 function sourceLabel(source) {
+  if (source.collectionSessionId) return "抖店同行采集会话";
   return source.sourceType === "buyin" ? "精选联盟 / 达人号" : "抖音罗盘 / 企业号";
 }
 
@@ -48,7 +49,9 @@ function sourceRow(source) {
   const name = document.createElement("strong");
   name.textContent = sourceLabel(source);
   const detail = document.createElement("span");
-  detail.textContent = `${source.accountName} · ${source.containerId}`;
+  detail.textContent = source.collectionSessionId
+    ? `${source.label || "未命名会话"} · 容器 ${source.containerId}`
+    : `${source.accountName} · ${source.containerId}`;
   const state = document.createElement("span");
   state.className = "row-state";
   state.textContent = source.activeTask ? `任务 ${source.activeTask.state}` : "空闲";
@@ -71,8 +74,10 @@ function taskRow(task) {
 }
 
 function render(status) {
-  const value = status || { status: "stopped", sources: [], activeTasks: [] };
-  const sources = Array.isArray(value.sources) ? value.sources : [];
+  const value = status || { status: "stopped", collectionSessions: [], activeTasks: [] };
+  const sources = Array.isArray(value.collectionSessions) && value.collectionSessions.length
+    ? value.collectionSessions
+    : Array.isArray(value.sources) ? value.sources : [];
   const tasks = Array.isArray(value.activeTasks) ? value.activeTasks : [];
   elements.runtimeStatus.textContent = runtimeLabel(value.status);
   elements.runtimeStatus.dataset.state = value.status || "stopped";

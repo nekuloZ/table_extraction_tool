@@ -1,38 +1,21 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { createCompetitorCollectionScheduler } = require("../src/services/competitor-collection-scheduler");
 
-const {
-  createCompetitorCollectionScheduler,
-} = require("../src/services/competitor-collection-scheduler");
-
-test("同行排程只在上海时间 07:00 分钟派发，重启重复派发由数据库幂等处理", async () => {
+test("同行排程启动和每分钟均对数据库进行 07:00 对账", async () => {
   const calls = [];
+  let timer;
   const scheduler = createCompetitorCollectionScheduler({
-    service: {
-      async dispatchScheduledRuns(input) {
-        calls.push(input);
-        return [];
-      },
-    },
-    now: () => new Date("2026-07-19T07:00:30+08:00"),
+    service: { async reconcileScheduledRuns(input) { calls.push(input); return { created: 1 }; } },
+    now: () => new Date("2026-07-19T07:05:00+08:00"),
+    setIntervalFn(callback, interval) { timer = { callback, interval, unref() {} }; return timer; },
+    clearIntervalFn() {},
   });
-
   await scheduler.tick();
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].scheduledFor.toISOString(), "2026-07-18T23:00:00.000Z");
-});
-
-test("同行排程不会在 07:00 之后启动时补跑当天任务", async () => {
-  let called = false;
-  const scheduler = createCompetitorCollectionScheduler({
-    service: {
-      async dispatchScheduledRuns() {
-        called = true;
-      },
-    },
-    now: () => new Date("2026-07-19T07:01:00+08:00"),
-  });
-
-  await scheduler.tick();
-  assert.equal(called, false);
+  scheduler.start();
+  await Promise.resolve();
+  assert.equal(calls.length, 2);
+  assert.equal(timer.interval, 60_000);
+  await timer.callback();
+  assert.equal(calls.length, 3);
 });

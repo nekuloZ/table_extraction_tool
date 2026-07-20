@@ -3432,7 +3432,7 @@ function ensureLiveDashboardDrawer() {
 
   document.documentElement.appendChild(host);
   liveDashboardDrawer = { refs, host, setOpen, setView, get activeView() { return activeView; } };
-  setOpen(true);
+  setOpen(false);
   loadLiveDashboardBinding().catch(() => {});
   return liveDashboardDrawer;
 }

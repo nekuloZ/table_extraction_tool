@@ -12,7 +12,7 @@
         <div>
           <p class="eyebrow">同行定时采集</p>
           <h1 id="page-title">采集终端</h1>
-          <p class="description">本机负责已绑定浏览器会话的任务领取与页面打开；数据查看和配置仍在网页工作台完成。</p>
+          <p class="description">本机负责已绑定抖店同行会话的任务领取与页面打开；数据查看和目标配置仍在网页工作台完成。</p>
         </div>
         <div class="header-actions">
           <button id="refresh-button" class="primary" type="button">刷新状态</button>
@@ -28,7 +28,7 @@
         <dl class="facts">
           <div><dt>本机桥接</dt><dd id="endpoint-value">—</dd></div>
           <div><dt>最近轮询</dt><dd id="poll-value">—</dd></div>
-          <div><dt>已登记来源</dt><dd id="source-count">0</dd></div>
+          <div><dt>已绑定抖店会话</dt><dd id="source-count">0</dd></div>
           <div><dt>执行中任务</dt><dd id="task-count">0</dd></div>
         </dl>
         <p id="runtime-error" class="error-message" hidden></p>
@@ -37,13 +37,13 @@
       <section class="panel" aria-labelledby="sources-title">
         <div class="panel-title-row">
           <div>
-            <h2 id="sources-title">固定采集来源</h2>
-            <p>来源由已绑定的 Buyin 或罗盘浏览器会话登记，登录态始终留在本机容器。</p>
+            <h2 id="sources-title">抖店同行采集会话</h2>
+            <p>一个独立容器保存一个抖店登录态；达人和企业任务由系统在会话内自动进入对应页面。</p>
           </div>
         </div>
         <div id="sources-empty" class="empty-state" hidden>
-          <h3>尚未登记同行来源</h3>
-          <p>升级到支持同行采集的插件后，在已登录的固定会话中完成一次登记。</p>
+          <h3>尚未绑定抖店同行会话</h3>
+          <p>在独立会话中登录抖店后，打开插件并绑定为同行采集会话。</p>
         </div>
         <ul id="sources-list" class="source-list" aria-live="polite"></ul>
       </section>
@@ -52,7 +52,7 @@
         <div class="panel-title-row">
           <div>
             <h2 id="tasks-title">当前任务</h2>
-            <p>同一固定来源串行执行；页面采集由浏览器扩展完成。</p>
+            <p>同一电脑串行执行；页面采集由浏览器扩展完成。</p>
           </div>
         </div>
         <div id="tasks-empty" class="empty-state" hidden>

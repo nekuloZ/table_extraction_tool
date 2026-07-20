@@ -15,6 +15,7 @@ const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
 const DEFAULT_COLLECTOR_POLL_INTERVAL_MS = 30_000;
 const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
+const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
 
 function collectorRuntimeError(message, code = "collector_runtime_error", status = 400) {
   const error = new Error(message);
@@ -91,6 +92,54 @@ function serializeSource(source = {}) {
 
 function defaultCollectorSourcePath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
   return path.join(agentRoot, "collector-runtime-sources.json");
+}
+
+// v1 页面来源和 v2 抖店同行会话必须使用独立文件，避免安装升级时猜测字段含义。
+function defaultCollectionSessionPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
+  return path.join(agentRoot, "collector-runtime-sessions.v2.json");
+}
+
+function normalizeCollectionSession(input = {}) {
+  const verification = input.verification && typeof input.verification === "object" ? input.verification : {};
+  const collectionSessionId = Number(input.collectionSessionId);
+  const accessAccountId = Number(input.accessAccountId);
+  const protocolVersion = Number(input.protocolVersion || COLLECTION_SESSION_PROTOCOL_VERSION);
+  if (!Number.isInteger(collectionSessionId) || collectionSessionId <= 0) {
+    throw collectorRuntimeError("同行采集会话 ID 不正确", "collector_runtime_invalid_session");
+  }
+  if (!Number.isInteger(accessAccountId) || accessAccountId <= 0) {
+    throw collectorRuntimeError("抖店访问账号不正确", "collector_runtime_invalid_session");
+  }
+  if (protocolVersion !== COLLECTION_SESSION_PROTOCOL_VERSION) {
+    throw collectorRuntimeError("同行采集终端需要升级", "SESSION_PROTOCOL_MISMATCH", 409);
+  }
+  return {
+    collectionSessionId,
+    accessAccountId,
+    label: requireText(input.label, "同行采集会话名称", 120),
+    containerId: requireText(input.containerId, "浏览器容器", 160),
+    installationId: requireText(input.installationId, "浏览器安装实例", 160),
+    deviceCredential: requireText(input.deviceCredential, "电脑凭据", 256),
+    protocolVersion,
+    verification: {
+      verifiedAt: requireText(verification.verifiedAt, "抖店登录验证时间", 80),
+      identityFingerprint: requireText(verification.identityFingerprint, "抖店账号指纹", 240),
+    },
+    registeredAt: normalizeText(input.registeredAt) || new Date().toISOString(),
+  };
+}
+
+function serializeCollectionSession(session = {}) {
+  const normalized = normalizeCollectionSession(session);
+  return {
+    collectionSessionId: normalized.collectionSessionId,
+    accessAccountId: normalized.accessAccountId,
+    label: normalized.label,
+    containerId: normalized.containerId,
+    protocolVersion: normalized.protocolVersion,
+    verifiedAt: normalized.verification.verifiedAt,
+    registeredAt: normalized.registeredAt,
+  };
 }
 
 function defaultCollectorProfileLockPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
@@ -194,7 +243,48 @@ async function writeCollectorSources({ sourcePath, sources, fileSystem = fsPromi
   await fileSystem.rename(temporaryPath, sourcePath);
 }
 
+async function readCollectionSessions({ sessionPath, fileSystem = fsPromises } = {}) {
+  try {
+    const parsed = JSON.parse(await fileSystem.readFile(sessionPath, "utf8"));
+    if (Number(parsed?.version) !== COLLECTION_SESSION_PROTOCOL_VERSION) {
+      throw collectorRuntimeError("同行采集会话配置版本不兼容，请重新绑定", "SESSION_PROTOCOL_MISMATCH", 409);
+    }
+    const entries = Array.isArray(parsed?.sessions) ? parsed.sessions : [];
+    const sessions = new Map();
+    for (const item of entries) {
+      const session = normalizeCollectionSession(item);
+      sessions.set(String(session.collectionSessionId), session);
+    }
+    return sessions;
+  } catch (error) {
+    if (error?.code === "ENOENT") return new Map();
+    if (error?.name === "SyntaxError" || error?.code === "collector_runtime_invalid_session") {
+      throw collectorRuntimeError("同行采集会话配置损坏，请重新在已登录会话中绑定", "collector_runtime_sessions_invalid");
+    }
+    throw error;
+  }
+}
+
+async function writeCollectionSessions({ sessionPath, sessions, fileSystem = fsPromises } = {}) {
+  await fileSystem.mkdir(path.dirname(sessionPath), { recursive: true });
+  const contents = JSON.stringify(
+    { version: COLLECTION_SESSION_PROTOCOL_VERSION, sessions: Array.from(sessions.values()) },
+    null,
+    2
+  ) + "\n";
+  const temporaryPath = `${sessionPath}.tmp`;
+  await fileSystem.writeFile(temporaryPath, contents, "utf8");
+  await fileSystem.rename(temporaryPath, sessionPath);
+}
+
 function platformUrlForRun(run = {}) {
+  const pageRoute = normalizeText(run.pageRoute || run.page_route).toLowerCase();
+  if (pageRoute === "buyin") {
+    return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
+  }
+  if (pageRoute === "compass") {
+    return "https://compass.jinritemai.com/shop/chance/rank-talent";
+  }
   const target = run.targetSnapshot || run.target_snapshot || {};
   const targetKind = normalizeText(target.targetKind || target.target_kind).toLowerCase();
   if (targetKind === "creator") {
@@ -272,6 +362,28 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         sendJson(response, 201, { data: await runtime.registerSource(await readJsonBody(request)) });
         return;
       }
+      if (request.method === "POST" && url.pathname === "/v2/collection-sessions") {
+        sendJson(response, 201, { data: await runtime.registerCollectionSession(await readJsonBody(request)) });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
+        sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
+        return;
+      }
+      const collectionCompleteMatch = url.pathname.match(/^\/v2\/collection-tasks\/(\d+)\/complete$/);
+      if (request.method === "POST" && collectionCompleteMatch) {
+        sendJson(response, 200, {
+          data: await runtime.completeCollectionTask(Number(collectionCompleteMatch[1]), await readJsonBody(request)),
+        });
+        return;
+      }
+      const collectionFailMatch = url.pathname.match(/^\/v2\/collection-tasks\/(\d+)\/fail$/);
+      if (request.method === "POST" && collectionFailMatch) {
+        sendJson(response, 200, {
+          data: await runtime.failCollectionTask(Number(collectionFailMatch[1]), await readJsonBody(request)),
+        });
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/v1/tasks/next") {
         sendJson(response, 200, { data: await runtime.takeNextTask(await readJsonBody(request)) });
         return;
@@ -328,6 +440,7 @@ function createCollectorRuntime({
   apiBaseUrl = process.env.COLLECTOR_WORKBENCH_URL || DEFAULT_COLLECTOR_API_BASE_URL,
   agentRoot = defaultBrowserSessionAgentRoot(),
   sourcePath = defaultCollectorSourcePath({ agentRoot }),
+  collectionSessionPath = defaultCollectionSessionPath({ agentRoot }),
   profileLockPath = defaultCollectorProfileLockPath({ agentRoot }),
   browserLauncher = createBrowserSessionLauncher({
     configPath: path.join(agentRoot, "browser-session-containers.json"),
@@ -351,7 +464,9 @@ function createCollectorRuntime({
 
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
   const sources = new Map();
+  const collectionSessions = new Map();
   const activeTasks = new Map();
+  let activeCollectionTask = null;
   const recentTasks = [];
   let started = false;
   let polling = false;
@@ -381,7 +496,17 @@ function createCollectorRuntime({
           ? serializeTask(activeTasks.get(sourceKey(source)))
           : null,
       })),
-      activeTasks: Array.from(activeTasks.values()).map(serializeTask),
+      collectionSessions: Array.from(collectionSessions.values()).map((session) => ({
+        ...serializeCollectionSession(session),
+        activeTask:
+          activeCollectionTask && Number(activeCollectionTask.session.collectionSessionId) === Number(session.collectionSessionId)
+            ? serializeTask(activeCollectionTask)
+            : null,
+      })),
+      activeTasks: [
+        ...Array.from(activeTasks.values()).map(serializeTask),
+        ...(activeCollectionTask ? [serializeTask(activeCollectionTask)] : []),
+      ],
       recentTasks: [...recentTasks],
       lastPollAt,
       lastError,
@@ -428,8 +553,22 @@ function createCollectorRuntime({
     };
   }
 
+  function collectionSessionRequestContext(session) {
+    return {
+      installationId: session.installationId,
+      deviceCredential: session.deviceCredential,
+      containerId: session.containerId,
+      collectionSessionId: session.collectionSessionId,
+      protocolVersion: session.protocolVersion,
+    };
+  }
+
   async function persistSources() {
     await writeCollectorSources({ sourcePath, sources, fileSystem });
+  }
+
+  async function persistCollectionSessions() {
+    await writeCollectionSessions({ sessionPath: collectionSessionPath, sessions: collectionSessions, fileSystem });
   }
 
   async function expireTimedOutTasks() {
@@ -443,6 +582,57 @@ function createCollectorRuntime({
         errorCode: "timeout",
         errorMessage: "采集终端等待页面采集结果超时",
       });
+    }
+    if (
+      activeCollectionTask?.deadlineAt &&
+      Date.parse(activeCollectionTask.deadlineAt) <= currentTime
+    ) {
+      await failCollectionTask(Number(activeCollectionTask.run.id), {
+        status: "retrying",
+        errorCode: "RUNTIME_UNAVAILABLE",
+        errorMessage: "采集终端等待页面采集结果超时",
+      });
+    }
+  }
+
+  async function claimForCollectionSession(session) {
+    if (activeCollectionTask || activeTasks.size) return null;
+    const run = await request("/api/competitors/collection/runs/claim", {
+      body: collectionSessionRequestContext(session),
+    });
+    if (!run) return null;
+    if (
+      Number(run.collectionSessionId || run.collection_session_id) !== Number(session.collectionSessionId) ||
+      !normalizeText(run.claimToken || run.claim_token)
+    ) {
+      throw collectorRuntimeError("工作台返回的同行任务会话或领取凭据不匹配", "collector_runtime_session_mismatch", 409);
+    }
+    const task = {
+      run,
+      session,
+      state: "opening",
+      startedAt: now().toISOString(),
+      deadlineAt: new Date(now().getTime() + taskTimeoutMs).toISOString(),
+    };
+    activeCollectionTask = task;
+    notify();
+    try {
+      await browserLauncher.openContainer({
+        containerId: session.containerId,
+        url: platformUrlForRun(run),
+      });
+      task.state = "ready";
+      notify();
+      return serializeTask(task);
+    } catch (error) {
+      task.errorCode = "RUNTIME_UNAVAILABLE";
+      task.errorMessage = normalizeText(error?.message) || "无法打开同行采集会话";
+      await failCollectionTask(Number(run.id), {
+        status: "retrying",
+        errorCode: task.errorCode,
+        errorMessage: task.errorMessage,
+      });
+      return null;
     }
   }
 
@@ -506,8 +696,17 @@ function createCollectorRuntime({
     polling = true;
     try {
       await expireTimedOutTasks();
-      const allSources = Array.from(sources.values());
-      await Promise.all(allSources.map((source) => claimForSource(source)));
+      // 同一采集电脑始终串行：v1 兼容来源与 v2 抖店会话也不能同时领取。
+      if (!activeCollectionTask && !activeTasks.size) {
+        for (const source of sources.values()) {
+          if (await claimForSource(source)) break;
+        }
+      }
+      if (!activeCollectionTask && !activeTasks.size) {
+        for (const session of collectionSessions.values()) {
+          if (await claimForCollectionSession(session)) break;
+        }
+      }
       lastPollAt = now().toISOString();
       lastError = null;
     } catch (error) {
@@ -531,10 +730,59 @@ function createCollectorRuntime({
     return serializeSource(source);
   }
 
+  async function registerCollectionSession(input = {}) {
+    // 初次绑定时服务端分配 session ID；本机只在登记成功后保存其执行凭据。
+    const provisional = normalizeCollectionSession({
+      ...input,
+      collectionSessionId: Number(input.collectionSessionId) || 1,
+      registeredAt: now().toISOString(),
+    });
+    const saved = await request("/api/competitors/collection/sessions", {
+      body: {
+        ...collectionSessionRequestContext(provisional),
+        accessAccountId: provisional.accessAccountId,
+        label: provisional.label,
+        verification: provisional.verification,
+      },
+    });
+    const session = normalizeCollectionSession({
+      ...provisional,
+      collectionSessionId: Number(saved?.id),
+    });
+    if (!Number.isInteger(session.collectionSessionId) || session.collectionSessionId <= 0) {
+      throw collectorRuntimeError("工作台没有返回有效的同行采集会话", "collector_runtime_invalid_session", 502);
+    }
+    for (const [key, existing] of collectionSessions) {
+      if (existing.containerId === session.containerId && key !== String(session.collectionSessionId)) {
+        collectionSessions.delete(key);
+      }
+    }
+    collectionSessions.set(String(session.collectionSessionId), session);
+    await persistCollectionSessions();
+    notify();
+    return serializeCollectionSession(session);
+  }
+
   async function takeNextTask(input = {}) {
     const key = sourceKey(input);
     const task = activeTasks.get(key);
     if (!task || task.state !== "ready") return null;
+    task.state = "collecting";
+    notify();
+    return serializeTask(task);
+  }
+
+  async function takeNextCollectionTask(input = {}) {
+    const task = activeCollectionTask;
+    if (!task || task.state !== "ready") return null;
+    const requestedSessionId = Number(input.collectionSessionId);
+    const requestedContainerId = normalizeText(input.containerId);
+    if (
+      (Number.isInteger(requestedSessionId) && requestedSessionId !== Number(task.session.collectionSessionId)) ||
+      (requestedContainerId && requestedContainerId !== task.session.containerId)
+    ) {
+      return null;
+    }
     task.state = "collecting";
     notify();
     return serializeTask(task);
@@ -584,6 +832,77 @@ function createCollectorRuntime({
     });
   }
 
+  async function finishCollectionTask(runId, {
+    status,
+    resultSnapshot,
+    evidenceSnapshot,
+    errorCode = "",
+    errorMessage = "",
+    capturedAt,
+  } = {}) {
+    const id = Number(runId);
+    const task = activeCollectionTask;
+    if (!task || Number(task.run.id) !== id) {
+      throw collectorRuntimeError("同行采集任务不存在或已结束", "collector_runtime_task_not_found", 404);
+    }
+    const context = collectionSessionRequestContext(task.session);
+    const claimToken = normalizeText(task.run.claimToken || task.run.claim_token);
+    let saved;
+    if (status === "succeeded") {
+      saved = await request(`/api/competitors/collection/runs/${id}/complete`, {
+        body: {
+          ...context,
+          claimToken,
+          resultSnapshot: asSafeResultSnapshot(resultSnapshot),
+          evidenceSnapshot: inputEvidenceSnapshot(evidenceSnapshot),
+          capturedAt: capturedAt || now().toISOString(),
+        },
+      });
+    } else {
+      saved = await request(`/api/competitors/collection/runs/${id}/fail`, {
+        body: {
+          ...context,
+          claimToken,
+          status,
+          errorCode: normalizeText(errorCode).slice(0, 80),
+          errorMessage: normalizeText(errorMessage).slice(0, 1000),
+        },
+      });
+    }
+    task.state = status;
+    task.errorCode = errorCode;
+    task.errorMessage = errorMessage;
+    activeCollectionTask = null;
+    pushRecent(task);
+    notify();
+    return saved;
+  }
+
+  function inputEvidenceSnapshot(evidence) {
+    return evidence && typeof evidence === "object" && !Array.isArray(evidence) ? evidence : {};
+  }
+
+  async function completeCollectionTask(runId, input = {}) {
+    return finishCollectionTask(runId, {
+      status: "succeeded",
+      resultSnapshot: input.resultSnapshot || {},
+      evidenceSnapshot: input.evidenceSnapshot || {},
+      capturedAt: input.capturedAt,
+    });
+  }
+
+  async function failCollectionTask(runId, input = {}) {
+    const status = normalizeText(input.status || "failed").toLowerCase();
+    if (!["failed", "login_required", "retrying"].includes(status)) {
+      throw collectorRuntimeError("同行采集失败状态不正确", "collector_runtime_invalid_failure");
+    }
+    return finishCollectionTask(runId, {
+      status,
+      errorCode: input.errorCode,
+      errorMessage: input.errorMessage,
+    });
+  }
+
   async function failTask(runId, input = {}) {
     const status = normalizeText(input.status || "failed").toLowerCase();
     if (status !== "failed" && status !== "login_required") {
@@ -599,9 +918,13 @@ function createCollectorRuntime({
   const runtime = {
     getStatus,
     registerSource,
+    registerCollectionSession,
     takeNextTask,
+    takeNextCollectionTask,
     completeTask,
+    completeCollectionTask,
     failTask,
+    failCollectionTask,
     poll,
     async start() {
       if (started) return getStatus();
@@ -613,6 +936,8 @@ function createCollectorRuntime({
       try {
         const savedSources = await readCollectorSources({ sourcePath, fileSystem });
         for (const [key, source] of savedSources) sources.set(key, source);
+        const savedSessions = await readCollectionSessions({ sessionPath: collectionSessionPath, fileSystem });
+        for (const [key, session] of savedSessions) collectionSessions.set(key, session);
         endpoint = await bridge.listen(bridgePort);
         started = true;
         poll().catch(() => {});
@@ -644,6 +969,17 @@ function createCollectorRuntime({
           // Server availability is independent from local shutdown; the claim TTL still prevents a stale writer.
         }
       }
+      if (activeCollectionTask) {
+        try {
+          await failCollectionTask(Number(activeCollectionTask.run.id), {
+            status: "retrying",
+            errorCode: "RUNTIME_UNAVAILABLE",
+            errorMessage: "采集终端已停止",
+          });
+        } catch (_error) {
+          // 领取 TTL 会阻止停止后的旧任务覆盖新尝试。
+        }
+      }
       await bridge.close();
       endpoint = null;
       started = false;
@@ -661,19 +997,25 @@ module.exports = {
   DEFAULT_COLLECTOR_BRIDGE_PORT,
   DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
   DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
+  COLLECTION_SESSION_PROTOCOL_VERSION,
   SUPPORTED_COLLECTOR_SOURCE_TYPES,
   acquireCollectorProfileLock,
   collectorRuntimeError,
   createCollectorRuntime,
   createCollectorRuntimeBridge,
   defaultCollectorProfileLockPath,
+  defaultCollectionSessionPath,
   defaultCollectorSourcePath,
   normalizeApiBaseUrl,
   normalizeCollectorSource,
+  normalizeCollectionSession,
   normalizeSourceScope,
   platformUrlForRun,
   readCollectorSources,
+  readCollectionSessions,
+  serializeCollectionSession,
   serializeSource,
   sourceKey,
   writeCollectorSources,
+  writeCollectionSessions,
 };

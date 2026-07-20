@@ -15,7 +15,7 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   const client = readExtensionFile("browser-session-launcher-client.js");
 
   assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
-  assert.equal(manifest.version, "0.1.66");
+  assert.equal(manifest.version, "0.1.68");
   assert.match(background, /COMPETITOR_SCHEDULE_MIGRATION_KEY/);
   assert.match(background, /migrateLegacyCompetitorSchedule\(\)\.catch/);
   assert.doesNotMatch(background.slice(0, background.indexOf("function normalizeBaseUrl")), /restoreCompetitorAlarm\(/);
@@ -31,6 +31,14 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.match(client, /takeCollectorTask/);
   assert.match(client, /completeCollectorTask/);
   assert.match(client, /failCollectorTask/);
+  assert.match(background, /COMPETITOR_COLLECTION_SESSION_BIND/);
+  assert.match(background, /runCollectionSessionTaskForTab/);
+  assert.match(background, /identityFingerprint/);
+  assert.match(client, /registerCollectionSession/);
+  assert.match(client, /takeNextCollectionTask/);
+  assert.match(client, /completeCollectionTask/);
+  assert.match(client, /failCollectionTask/);
+  assert.doesNotMatch(background, /cookie\s*:/i);
 });
 
 test("同行页面适配器仅对已验证的 Buyin 写结果，罗盘未验证时明确失败", () => {

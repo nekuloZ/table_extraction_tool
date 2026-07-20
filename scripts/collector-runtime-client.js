@@ -117,6 +117,18 @@ function createCollectorRuntimeClient({
     failTask(runId, input = {}) {
       return request(`/v1/tasks/${Number(runId)}/fail`, { method: "POST", body: input });
     },
+    registerCollectionSession(input = {}) {
+      return request("/v2/collection-sessions", { method: "POST", body: input });
+    },
+    takeNextCollectionTask(input = {}) {
+      return request("/v2/collection-tasks/next", { method: "POST", body: input });
+    },
+    completeCollectionTask(runId, input = {}) {
+      return request(`/v2/collection-tasks/${Number(runId)}/complete`, { method: "POST", body: input });
+    },
+    failCollectionTask(runId, input = {}) {
+      return request(`/v2/collection-tasks/${Number(runId)}/fail`, { method: "POST", body: input });
+    },
   };
 }
 

@@ -22,6 +22,18 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
       calls.push(["account-update", id, input]);
       return { id: Number(id), ...input };
     },
+    async listSessions() {
+      calls.push(["sessions"]);
+      return [{ id: 11, label: "运营电脑 A" }];
+    },
+    async registerSession(input) {
+      calls.push(["session-create", input]);
+      return { id: 11, ...input };
+    },
+    async updateSession(id, input) {
+      calls.push(["session-update", id, input]);
+      return { id: Number(id), ...input };
+    },
     async listWatchTargets(input) {
       calls.push(["targets", input]);
       return [];
@@ -42,6 +54,10 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
       calls.push(["runs", input]);
       return [];
     },
+    async listDailyHealth(input) {
+      calls.push(["health", input]);
+      return { businessDate: "2026-07-19", counts: {}, targets: [] };
+    },
     async createManualRun(id) {
       calls.push(["manual", id]);
       return { id: 4, watchTargetId: Number(id), triggerType: "manual" };
@@ -58,6 +74,10 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
       calls.push(["fail", id, input]);
       return { id: Number(id), status: "failed" };
     },
+    async clearExpiredEvidence(input) {
+      calls.push(["retention", input]);
+      return { cleared: 0 };
+    },
   };
   const app = createApp({
     config: { trustProxy: false },
@@ -72,6 +92,9 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
     .post("/api/competitors/collection/access-accounts")
     .send({ name: "账号 A", categories: ["智能家居"] })
     .expect(201);
+  await request(app).get("/api/competitors/collection/sessions").expect(200);
+  await request(app).post("/api/competitors/collection/sessions").send({ accessAccountId: 1 }).expect(201);
+  await request(app).patch("/api/competitors/collection/sessions/11").send({ label: "运营电脑 A" }).expect(200);
   await request(app).get("/api/competitors/collection/targets?includeDeleted=true").expect(200);
   await request(app)
     .post("/api/competitors/collection/targets")
@@ -81,9 +104,13 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
   await request(app).post("/api/competitors/collection/runs/claim").send({}).expect(200);
   await request(app).post("/api/competitors/collection/runs/4/complete").send({}).expect(200);
   await request(app).post("/api/competitors/collection/runs/4/fail").send({}).expect(200);
+  await request(app).get("/api/competitors/collection/health").expect(200);
+  await request(app).post("/api/competitors/collection/maintenance/evidence-retention").send({ limit: 10 }).expect(200);
 
   assert.deepEqual(calls[0], ["account", { name: "账号 A", categories: ["智能家居"] }]);
-  assert.deepEqual(calls[1], ["targets", { includeDeleted: true }]);
+  assert.deepEqual(calls.find((item) => item[0] === "targets"), ["targets", { includeDeleted: true }]);
   assert.equal(calls.find((item) => item[0] === "manual")[1], "9");
   assert.equal(calls.find((item) => item[0] === "claim")[1].constructor, Object);
+  assert.ok(calls.some((item) => item[0] === "sessions"));
+  assert.ok(calls.some((item) => item[0] === "health"));
 });

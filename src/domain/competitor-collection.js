@@ -1,6 +1,43 @@
 const TARGET_KINDS = new Set(["creator", "enterprise"]);
 const ACCESS_ACCOUNT_STATUSES = new Set(["active", "disabled"]);
-const RUN_FAILURE_STATUSES = new Set(["failed", "login_required"]);
+const COLLECTION_SESSION_STATUSES = new Set([
+  "unbound",
+  "ready",
+  "offline",
+  "needs_login",
+  "disabled",
+]);
+const RUN_FAILURE_STATUSES = new Set(["failed", "login_required", "retrying"]);
+const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
+const EVIDENCE_SNAPSHOT_MAX_BYTES = 256 * 1024;
+
+const ERROR_CATALOG = Object.freeze({
+  TERMINAL_OFFLINE: { retryable: true, terminal: false, userAction: false },
+  RUNTIME_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
+  NETWORK_TIMEOUT: { retryable: true, terminal: false, userAction: false },
+  LOGIN_REQUIRED: { retryable: false, terminal: true, userAction: true },
+  ROUTE_UNAVAILABLE: { retryable: false, terminal: true, userAction: true },
+  TARGET_NOT_FOUND: { retryable: false, terminal: true, userAction: true },
+  DOM_ADAPTER_UNVERIFIED: { retryable: false, terminal: true, userAction: true },
+  PARSE_FAILED: { retryable: false, terminal: true, userAction: false },
+  SESSION_PROTOCOL_MISMATCH: { retryable: false, terminal: true, userAction: true },
+  SESSION_ACCOUNT_CONFLICT: { retryable: false, terminal: true, userAction: true },
+  STALE_CLAIM_TOKEN: { retryable: false, terminal: true, userAction: false },
+  EVIDENCE_TRUNCATED: { retryable: false, terminal: false, userAction: false },
+});
+
+const RUN_TRANSITIONS = Object.freeze({
+  queued: new Set(["claimed", "missed", "cancelled", "paused_for_login"]),
+  claimed: new Set(["running", "succeeded", "failed", "retrying", "login_required", "missed"]),
+  running: new Set(["succeeded", "failed", "retrying", "login_required", "missed"]),
+  retrying: new Set(["claimed", "missed", "cancelled", "paused_for_login"]),
+  succeeded: new Set(),
+  failed: new Set(),
+  missed: new Set(),
+  login_required: new Set(),
+  paused_for_login: new Set(["queued", "cancelled"]),
+  cancelled: new Set(),
+});
 
 function collectionError(message, status = 400, code = "") {
   const error = new Error(message);
@@ -29,6 +66,21 @@ function positiveInteger(value, label) {
   return number;
 }
 
+function normalizeProtocolVersion(value, { required = true } = {}) {
+  if (value === undefined || value === null || value === "") {
+    if (required) throw collectionError("缺少同行采集协议版本", 409);
+    return COMPETITOR_COLLECTION_PROTOCOL_VERSION;
+  }
+  const version = Number(value);
+  if (!Number.isInteger(version) || version <= 0) {
+    throw collectionError("同行采集协议版本不正确");
+  }
+  if (version !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) {
+    throw collectionError("采集器需要升级", 409, "SESSION_PROTOCOL_MISMATCH");
+  }
+  return version;
+}
+
 function normalizeCategories(value) {
   const source = Array.isArray(value) ? value : [];
   const seen = new Set();
@@ -44,21 +96,8 @@ function normalizeCategories(value) {
   return categories;
 }
 
-function sourceTypeForTargetKind(targetKind) {
+function pageRouteForTargetKind(targetKind) {
   return targetKind === "creator" ? "buyin" : "compass";
-}
-
-function normalizeBrowserConnection(value, expectedSourceType) {
-  const source = value && typeof value === "object" ? value : {};
-  const sourceType = requireText(source.sourceType, "浏览器连接来源", 30).toLowerCase();
-  if (sourceType !== expectedSourceType) {
-    throw collectionError("同行目标类型与浏览器连接来源不匹配");
-  }
-  return {
-    sourceType,
-    roomName: requireText(source.roomName, "浏览器连接标识", 200),
-    accountName: requireText(source.accountName, "浏览器连接账号", 160),
-  };
 }
 
 function normalizeAccessAccountInput(input = {}) {
@@ -78,11 +117,6 @@ function normalizeWatchTargetInput(input = {}) {
   if (!TARGET_KINDS.has(targetKind)) {
     throw collectionError("同行类型只支持 creator 或 enterprise");
   }
-  const sourceType = sourceTypeForTargetKind(targetKind);
-  const requestedSourceType = normalizeText(input.sourceType).toLowerCase();
-  if (requestedSourceType && requestedSourceType !== sourceType) {
-    throw collectionError("同行类型与采集来源不匹配");
-  }
   const primaryCategory = normalizeText(input.primaryCategory);
   if (targetKind === "enterprise" && !primaryCategory) {
     throw collectionError("企业号必须选择一个主品类");
@@ -93,25 +127,95 @@ function normalizeWatchTargetInput(input = {}) {
     targetKind,
     primaryCategory: targetKind === "enterprise" ? primaryCategory : "",
     accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),
-    sourceType,
-    deviceId: requireText(input.deviceId, "采集设备", 120),
-    containerId: requireText(input.containerId, "浏览器容器", 160),
-    browserConnection: normalizeBrowserConnection(
-      input.browserConnection || input.connection,
-      sourceType
-    ),
+    collectionSessionId: positiveInteger(input.collectionSessionId, "抖店同行采集会话"),
   };
 }
 
+function normalizeVerification(value = {}) {
+  const verification = value && typeof value === "object" ? value : {};
+  const verifiedAt = new Date(verification.verifiedAt);
+  const identityFingerprint = normalizeText(verification.identityFingerprint);
+  if (!Number.isFinite(verifiedAt.getTime())) {
+    throw collectionError("抖店登录验证时间不正确", 409);
+  }
+  if (!identityFingerprint || identityFingerprint.length > 240) {
+    throw collectionError("抖店账号指纹不正确", 409);
+  }
+  return {
+    verifiedAt,
+    identityFingerprint,
+    errorCode: normalizeText(verification.errorCode).slice(0, 80),
+  };
+}
+
+function normalizeSessionRegistration(input = {}) {
+  return {
+    accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),
+    containerId: requireText(input.containerId, "浏览器容器", 160),
+    label: requireText(input.label, "同行采集会话名称", 120),
+    protocolVersion: normalizeProtocolVersion(input.protocolVersion),
+    verification: normalizeVerification(input.verification),
+    legacySourceScope:
+      input.legacySourceScope && typeof input.legacySourceScope === "object"
+        ? input.legacySourceScope
+        : {},
+  };
+}
+
+function normalizeSessionPatch(input = {}) {
+  const patch = {};
+  if (input.label !== undefined) patch.label = requireText(input.label, "同行采集会话名称", 120);
+  if (input.status !== undefined) {
+    const status = normalizeText(input.status).toLowerCase();
+    if (!COLLECTION_SESSION_STATUSES.has(status)) {
+      throw collectionError("同行采集会话状态不正确");
+    }
+    patch.status = status;
+  }
+  if (!Object.keys(patch).length) throw collectionError("没有可更新的会话字段");
+  return patch;
+}
+
 function normalizeRunFailure(input = {}) {
-  const status = normalizeText(input.status || "failed").toLowerCase();
+  const errorCode = normalizeText(input.errorCode).toUpperCase().slice(0, 80) || "PARSE_FAILED";
+  const metadata = ERROR_CATALOG[errorCode] || ERROR_CATALOG.PARSE_FAILED;
+  const requestedStatus = normalizeText(input.status || "").toLowerCase();
+  const status = requestedStatus || (errorCode === "LOGIN_REQUIRED" ? "login_required" : metadata.retryable ? "retrying" : "failed");
   if (!RUN_FAILURE_STATUSES.has(status)) {
     throw collectionError("采集失败状态不正确");
   }
+  if (status === "retrying" && !metadata.retryable) {
+    throw collectionError("该错误不能自动重试", 409);
+  }
   return {
     status,
-    errorCode: normalizeText(input.errorCode).slice(0, 80),
+    errorCode,
     errorMessage: normalizeText(input.errorMessage).slice(0, 1000),
+    retryable: metadata.retryable,
+  };
+}
+
+function assertRunTransition(fromStatus, toStatus) {
+  const current = normalizeText(fromStatus).toLowerCase();
+  if (!RUN_TRANSITIONS[current]?.has(toStatus)) {
+    throw collectionError("采集任务状态迁移不正确", 409, "INVALID_RUN_TRANSITION");
+  }
+  return toStatus;
+}
+
+function truncateEvidenceSnapshot(value) {
+  const raw = JSON.stringify(value && typeof value === "object" ? value : {});
+  if (Buffer.byteLength(raw, "utf8") <= EVIDENCE_SNAPSHOT_MAX_BYTES) {
+    return { snapshot: JSON.parse(raw), state: "available", errorCode: "" };
+  }
+  return {
+    snapshot: {
+      truncated: true,
+      byteLength: Buffer.byteLength(raw, "utf8"),
+      message: "排障证据超过大小上限，已截断",
+    },
+    state: "truncated",
+    errorCode: "EVIDENCE_TRUNCATED",
   };
 }
 
@@ -137,22 +241,43 @@ function scheduledForShanghaiSeven(date = new Date()) {
   return new Date(`${parts.year}-${parts.month}-${parts.day}T07:00:00+08:00`);
 }
 
-function isShanghaiScheduledMinute(date = new Date()) {
+function retryDeadlineForShanghaiSeven(date = new Date()) {
   const parts = shanghaiParts(date);
-  return parts.hour === "07" && parts.minute === "00";
+  return new Date(`${parts.year}-${parts.month}-${parts.day}T07:15:00+08:00`);
+}
+
+function isShanghaiCollectionWindow(date = new Date()) {
+  const parts = shanghaiParts(date);
+  return parts.hour === "07" && Number(parts.minute) < 15;
+}
+
+function isShanghaiBeforeCollectionWindow(date = new Date()) {
+  const parts = shanghaiParts(date);
+  return Number(parts.hour) < 7;
 }
 
 module.exports = {
   ACCESS_ACCOUNT_STATUSES,
+  COLLECTION_SESSION_STATUSES,
+  COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+  ERROR_CATALOG,
+  EVIDENCE_SNAPSHOT_MAX_BYTES,
   RUN_FAILURE_STATUSES,
   TARGET_KINDS,
+  assertRunTransition,
   collectionError,
-  isShanghaiScheduledMinute,
+  isShanghaiBeforeCollectionWindow,
+  isShanghaiCollectionWindow,
   normalizeAccessAccountInput,
+  normalizeProtocolVersion,
   normalizeRunFailure,
+  normalizeSessionPatch,
+  normalizeSessionRegistration,
   normalizeText,
   normalizeWatchTargetInput,
+  pageRouteForTargetKind,
   positiveInteger,
+  retryDeadlineForShanghaiSeven,
   scheduledForShanghaiSeven,
-  sourceTypeForTargetKind,
+  truncateEvidenceSnapshot,
 };

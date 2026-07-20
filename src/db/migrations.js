@@ -1521,6 +1521,142 @@ const BROWSER_SESSION_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS competitor_collection_runs_target_created_idx
     ON competitor_collection_runs (watch_target_id, created_at DESC, id DESC)
   `,
+  `
+    ALTER TABLE competitor_access_accounts
+    ADD COLUMN IF NOT EXISTS shop_identity_fingerprint TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS identity_verified_at TIMESTAMPTZ
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_collection_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      access_account_id BIGINT NOT NULL
+        REFERENCES competitor_access_accounts(id) ON DELETE RESTRICT,
+      owner_device_id TEXT NOT NULL
+        REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+      container_id TEXT NOT NULL
+        REFERENCES browser_session_containers(id) ON DELETE RESTRICT,
+      label TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ready'
+        CHECK (status IN ('unbound', 'ready', 'offline', 'needs_login', 'disabled')),
+      verified_at TIMESTAMPTZ,
+      last_heartbeat_at TIMESTAMPTZ,
+      last_success_at TIMESTAMPTZ,
+      last_error_code TEXT NOT NULL DEFAULT '',
+      protocol_version INTEGER NOT NULL DEFAULT 1,
+      legacy_source_scope JSONB NOT NULL DEFAULT '{}'::jsonb,
+      legacy_adopted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (owner_device_id, container_id),
+      UNIQUE (id, access_account_id)
+    )
+  `,
+  `
+    ALTER TABLE competitor_watch_targets
+    ADD COLUMN IF NOT EXISTS collection_session_id BIGINT
+      REFERENCES competitor_collection_sessions(id) ON DELETE RESTRICT
+  `,
+  `
+    ALTER TABLE competitor_watch_targets
+    ALTER COLUMN source_type DROP NOT NULL,
+    ALTER COLUMN device_id DROP NOT NULL,
+    ALTER COLUMN container_id DROP NOT NULL,
+    ALTER COLUMN connection_source_type DROP NOT NULL,
+    ALTER COLUMN connection_room_name DROP NOT NULL,
+    ALTER COLUMN connection_account_name DROP NOT NULL
+  `,
+  `
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'competitor_watch_targets_check'
+      ) THEN
+        ALTER TABLE competitor_watch_targets
+          DROP CONSTRAINT competitor_watch_targets_check;
+      END IF;
+      ALTER TABLE competitor_watch_targets
+        ADD CONSTRAINT competitor_watch_targets_check
+        CHECK (
+          (target_kind = 'creator' AND primary_category = '')
+          OR (target_kind = 'enterprise' AND primary_category <> '')
+        );
+    EXCEPTION
+      WHEN duplicate_object THEN NULL;
+    END $$
+  `,
+  `
+    ALTER TABLE competitor_collection_runs
+    ADD COLUMN IF NOT EXISTS collection_session_id BIGINT
+      REFERENCES competitor_collection_sessions(id) ON DELETE RESTRICT,
+    ADD COLUMN IF NOT EXISTS page_route TEXT,
+    ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS retry_deadline_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS claim_token TEXT,
+    ADD COLUMN IF NOT EXISTS evidence_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ADD COLUMN IF NOT EXISTS evidence_state TEXT NOT NULL DEFAULT 'none',
+    ADD COLUMN IF NOT EXISTS evidence_expires_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS snapshot_state TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'competitor_collection_runs_status_check'
+      ) THEN
+        ALTER TABLE competitor_collection_runs
+          DROP CONSTRAINT competitor_collection_runs_status_check;
+      END IF;
+      ALTER TABLE competitor_collection_runs
+        ADD CONSTRAINT competitor_collection_runs_status_check
+        CHECK (
+          status IN (
+            'queued', 'claimed', 'running', 'retrying', 'succeeded', 'failed',
+            'missed', 'login_required', 'paused_for_login', 'cancelled'
+          )
+        );
+    EXCEPTION
+      WHEN duplicate_object THEN NULL;
+    END $$
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_sessions_account_idx
+    ON competitor_collection_sessions (access_account_id, status, updated_at DESC, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_watch_targets_active_session_idx
+    ON competitor_watch_targets (collection_session_id, updated_at DESC, id DESC)
+    WHERE deleted_at IS NULL AND collection_session_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_ready_claim_idx
+    ON competitor_collection_runs (collection_session_id, next_attempt_at, scheduled_for, id)
+    WHERE status IN ('queued', 'retrying')
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_active_device_idx
+    ON competitor_collection_runs (executor_device_id, claim_expires_at)
+    WHERE status IN ('claimed', 'running')
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_target_business_date_idx
+    ON competitor_collection_runs (watch_target_id, business_date, scheduled_for DESC, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_evidence_expiry_idx
+    ON competitor_collection_runs (evidence_expires_at)
+    WHERE evidence_state IN ('available', 'truncated')
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS competitor_collection_runs_active_manual_uidx
+    ON competitor_collection_runs (watch_target_id, collection_session_id)
+    WHERE trigger_type = 'manual'
+      AND status IN ('queued', 'claimed', 'running', 'retrying')
+  `,
 ];
 
 const MIGRATION_GROUPS = [

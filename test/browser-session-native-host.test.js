@@ -73,10 +73,12 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "4");
+  assert.equal(health.agent.protocolVersion, "5");
   assert.ok(health.agent.actions.includes("beginPairing"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
   assert.ok(health.agent.actions.includes("takeCollectorTask"));
+  assert.ok(health.agent.actions.includes("registerCollectionSession"));
+  assert.ok(health.agent.actions.includes("takeNextCollectionTask"));
   assert.deepEqual(await host.dispatch({ action: "getWorkstationIdentity" }), {
     id: "workstation-office", label: "OPS-PC", credential: "secret",
   });

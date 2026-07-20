@@ -610,6 +610,30 @@ function createBrowserSessionContainerService({
       return serializeLease(result.lease, result.status);
     },
 
+    // 同行采集只复用“设备 + 容器归属”验证，不创建或续租页面级数据连接。
+    async getAuthorizedContainerContext(input = {}) {
+      const installationId = normalizeInstallationId(input.installationId);
+      const containerId = String(input.containerId || "").trim();
+      if (!containerId) {
+        throw browserSessionError("缺少浏览器容器 ID");
+      }
+      const installation = await requireInstallationForContainer(installationId, containerId);
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, {
+        required: true,
+      });
+      const container = await repository.getContainer(containerId);
+      if (!container) {
+        throw browserSessionError("浏览器容器不存在", 404);
+      }
+      return {
+        installation: serializeInstallation(installation),
+        device: serializeDevice(device, { now }),
+        container: serializeContainer(container),
+        // 同行采集会话不能与任何页面级实时数据连接共用容器；这里故意不按设备过滤。
+        connections: await getContainerConnections(containerId),
+      };
+    },
+
     async updateConnectionPage(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
       const connection = normalizeConnection(input);

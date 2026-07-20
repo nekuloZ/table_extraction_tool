@@ -271,8 +271,10 @@ CDP 打开达人主页
 
 ### 5.1 登录态
 
-- 点击“打开 buyin”在当前浏览器中打开页面并由用户完成登录。
-- 后台 CDP 使用本机浏览器的现有登录态创建或导航目标 tab。
+- 同行采集仅使用插件所在采集电脑的独立浏览器容器；在该容器中登录一次抖店账号，登录态由本机 Chrome Profile 保存。
+- popup 的“绑定当前会话”会先确认容器为独立容器、没有既有页面连接，并检查当前页面属于 `*.jinritemai.com` 且不在登录页；然后把所选抖店访问账号与该会话登记到 runtime 和服务端。
+- 绑定后，插件按运行任务的内部 `pageRoute` 打开 Buyin 或罗盘。用户和 Web 页面都不选择页面来源。
+- Cookie、密码、token、profile 路径、`deviceCredential`、`claimToken` 不能写进扩展 storage、popup DOM 或工作台 API。
 - 插件不读取、不复制、不上传 Cookie。
 - 收到 `login_required` 时停止当前批次，先登录再重试；不能把登录页当成成功结果入库。
 
@@ -424,6 +426,8 @@ content script 会：
 | BROWSER_SESSION_PAIRING_PAGE_DETECTED | 配对页确认后记录该 Profile 的会话标识并跳转平台 |
 | BROWSER_SESSION_CONNECTION_OPEN | 在已绑定连接所属会话中打开已保存的平台 URL |
 | BROWSER_SESSION_CONNECTION_UNBIND | 解除当前连接与浏览器会话的绑定，保留业务连接供后续重新绑定 |
+| `COMPETITOR_COLLECTION_SESSION_BIND` | 验证当前独立容器的抖店登录态，登记“抖店访问账号 → 同行采集会话” |
+| `COMPETITOR_COLLECTION_SESSION_STATUS` | 读取当前容器的同行会话绑定和终端状态，不返回敏感凭据 |
 | LIVE_DASHBOARD_SOURCE_RESERVE | 预留未绑定的“来源 + 直播间 + 账号”连接，供新建独立会话后完成绑定 |
 | `CAPTURE_IMAGE_CLEANUP_STATUS` | 查询本机截图清理状态 |
 | `CAPTURE_IMAGE_CLEANUP_SAVE` | 保存截图保留天数 |
@@ -436,18 +440,18 @@ content script 会：
 | `LIVE_DASHBOARD_SUBMIT_NOW` | 手动把当前新鲜 DOM 快照提交到对应直播数据单 |
 | `COMPETITOR_*`（历史命令） | P0-C 起一律返回 `competitor_collection_migrated`，不再开启本地排程、批量补采或直接导入。 |
 
-### 8.1 同行采集终端桥接（P0-B / P0-C）
+### 8.1 同行采集终端桥接（v2）
 
 同行任务由服务器创建、`collector-runtime` 领取，扩展只在真实已登录页面执行 DOM 操作。扩展不得自行创建同行定时任务、保留第二套队列或控制 Chrome Profile。
 
 | Native Host 动作 | 扩展传入 | 约束 |
 | --- | --- | --- |
-| `registerCollectorSource` | 已验证的 `captureContext` | 只允许 `buyin` 或 `compass` 固定来源；凭据仅留在本机 runtime。 |
-| `takeCollectorTask` | `sourceType + roomName + accountName + containerId` | 仅领取该固定来源已打开的一个任务。 |
-| `completeCollectorTask` | `runId + resultSnapshot + capturedAt` | 只上传已验证的结构化结果。 |
-| `failCollectorTask` | `runId + status + errorCode + errorMessage` | `login_required` 只暂停当前精确来源。 |
+| `registerCollectionSession` | `accessAccountId + containerId + verifiedAt + identityFingerprint + protocolVersion` | 仅当前独立、无页面连接的抖店容器可登记；指纹只用于抖店账号一致性校验。 |
+| `takeNextCollectionTask` | `collectionSessionId + protocolVersion` | 仅领取该同行采集会话的一个任务；返回仅本机可用的 `claimToken`。 |
+| `completeCollectionTask` | `runId + claimToken + resultSnapshot + evidenceSnapshot + capturedAt` | 只上传已验证的结构化结果和最多 `256 KiB` 的最小页面证据。 |
+| `failCollectionTask` | `runId + claimToken + status + errorCode + errorMessage` | 可重试错误只在 07:15 前按服务器策略重试；`login_required` 只暂停当前会话。 |
 
-P0-C 已完成一次性清理 `competitorSchedule` 和 `COMPETITOR_ALARM_NAME`：每次插件启动都会再次清除遗留 alarm，旧 `COMPETITOR_*` 命令一律拒绝，以保证服务器是唯一正式排程入口。扩展先登记当前容器拥有的 `buyin` / `compass` 固定来源，只有 runtime 已领取并打开页面的任务才会被读取。
+每次插件启动都会清除遗留 `competitorSchedule` 和 `COMPETITOR_ALARM_NAME`：旧 `COMPETITOR_*` 命令一律拒绝，以保证服务器是唯一正式排程入口。扩展只登记当前容器的抖店同行采集会话；只有 runtime 已领取并按内部路由打开页面的任务才会被读取。
 
 Buyin 已复用既有真实页面流程：按抖音号搜索，打开第一个可验证达人详情页，再保存场景分析中的可见直播历史表及页面证据。罗盘只识别到“市场-达人榜单”页面和登录失效；未取得目标容器真实 DOM 样本前固定回传 `dom_adapter_unverified`，不能凭猜测选择器或伪造结果完成任务。登录失效则回传 `login_required`，仅暂停同一精确来源。
 

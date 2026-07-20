@@ -6,6 +6,7 @@ if (typeof importScripts === "function") {
   importScripts("browser-session-binding-cancellation.js");
   importScripts("live-dashboard-submission.js");
   importScripts("live-dashboard-page-scope.js");
+  importScripts("live-comment-store.js");
 }
 
 const BrowserSessionContext = globalThis.BrowserSessionContext;
@@ -15,6 +16,7 @@ const BrowserSessionBindingOrchestrator = globalThis.BrowserSessionBindingOrches
 const BrowserSessionBindingCancellation = globalThis.BrowserSessionBindingCancellation;
 const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
 const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
+const LiveCommentStore = globalThis.LiveCommentStore;
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 const EXECUTOR_KEY = "captureExecutor";
 const ACTIVE_TASK_KEY = "activeCaptureTask";
@@ -52,6 +54,8 @@ const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
 const COLLECTOR_TASK_PING_MESSAGE = "COLLECTOR_TASK_PING";
 const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
 const COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
+const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
+const COMPETITOR_COLLECTION_SESSION_BINDING_KEY = "competitorCollectionSessionV2";
 const collectorTaskTabs = new Map();
 const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
   "COMPETITOR_STATUS",
@@ -346,6 +350,148 @@ async function captureBuyinCollectorTask(tab, task) {
     };
   }
   return { resultSnapshot: collectorBuyinResultSnapshot(task, searchCapture, detailCapture) };
+}
+
+async function captureCollectorTaskForTab(tab, task, pageRoute) {
+  await ensureCollectorContentScript(tab);
+  if (pageRoute === "buyin") {
+    const outcome = await captureBuyinCollectorTask(tab, task);
+    if (outcome.failure) return outcome;
+    return {
+      ...outcome,
+      evidenceSnapshot: { pageRoute, pageUrl: tab.url || "", capturedAt: new Date().toISOString() },
+    };
+  }
+  const response = await sendTabMessage(tab.id, {
+    type: COLLECTOR_TASK_CAPTURE_MESSAGE,
+    payload: { task },
+  });
+  if (!response?.ok) throw new Error(response?.error || "罗盘同行页面采集失败");
+  const capture = response.data || {};
+  if (capture.loginRequired || capture.errorCode) return { failure: collectorTaskFailure(capture) };
+  return {
+    resultSnapshot: capture.resultSnapshot || capture,
+    evidenceSnapshot: { pageRoute, pageUrl: tab.url || "", capturedAt: new Date().toISOString() },
+  };
+}
+
+async function readCompetitorCollectionSessionBinding() {
+  const stored = await chrome.storage.local.get([COMPETITOR_COLLECTION_SESSION_BINDING_KEY]);
+  const binding = stored?.[COMPETITOR_COLLECTION_SESSION_BINDING_KEY];
+  return binding && typeof binding === "object" ? binding : null;
+}
+
+async function collectionIdentityFingerprint(accessAccountId) {
+  const source = new TextEncoder().encode("doudian-access-account:" + String(accessAccountId));
+  const digest = await crypto.subtle.digest("SHA-256", source);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyCurrentDoudianLogin(context, accessAccountId) {
+  if (context.mode !== "isolated") {
+    throw new Error("同行采集只能绑定独立浏览器会话，请先创建并在该会话中登录抖店。");
+  }
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs[0];
+  let url;
+  try {
+    url = new URL(String(tab?.url || ""));
+  } catch (_error) {
+    throw new Error("请先在独立会话中打开已登录的抖店、精选联盟或抖音罗盘页面。");
+  }
+  if (!url.hostname.endsWith("jinritemai.com")) {
+    throw new Error("请在独立会话中打开已登录的抖店、精选联盟或抖音罗盘页面后再绑定。");
+  }
+  const pageState = await ensureCollectorContentScript(tab);
+  if (pageState?.isLoginPage) {
+    throw new Error("当前抖店登录已失效，请先完成登录后再绑定。");
+  }
+  return {
+    verifiedAt: new Date().toISOString(),
+    // 只保存不可逆的账号映射指纹，不传 Cookie、密码、Token 或页面 HTML。
+    identityFingerprint: await collectionIdentityFingerprint(accessAccountId),
+  };
+}
+
+async function bindCompetitorCollectionSession(input = {}) {
+  const accessAccountId = Number(input.accessAccountId);
+  if (!Number.isInteger(accessAccountId) || accessAccountId <= 0) {
+    throw new Error("请选择要绑定的抖店访问账号。");
+  }
+  const context = await registerBrowserSessionInstallation();
+  const verification = await verifyCurrentDoudianLogin(context, accessAccountId);
+  const client = getBrowserSessionLauncherClient();
+  if (typeof client.registerCollectionSession !== "function") {
+    throw new Error("浏览器会话代理版本过旧，请重新安装当前插件与代理。");
+  }
+  const registered = await client.registerCollectionSession({
+    accessAccountId,
+    label: String(input.label || context.label || "同行采集会话").trim(),
+    containerId: context.containerId,
+    installationId: context.installationId,
+    deviceCredential: context.deviceCredential,
+    protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+    verification,
+  });
+  const binding = {
+    collectionSessionId: Number(registered?.collectionSessionId),
+    accessAccountId,
+    containerId: context.containerId,
+    label: String(registered?.label || input.label || context.label || "同行采集会话").trim(),
+    protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+    boundAt: new Date().toISOString(),
+  };
+  if (!Number.isInteger(binding.collectionSessionId) || binding.collectionSessionId <= 0) {
+    throw new Error("同行采集会话绑定失败，请检查采集终端是否正在运行。");
+  }
+  await chrome.storage.local.set({ [COMPETITOR_COLLECTION_SESSION_BINDING_KEY]: binding });
+  return binding;
+}
+
+async function runCollectionSessionTaskForTab(tab) {
+  if (!tab?.id || collectorTaskTabs.has(tab.id)) return null;
+  const pageRoute = collectorSourceTypeForUrl(tab.url);
+  if (!pageRoute) return null;
+  const binding = await readCompetitorCollectionSessionBinding();
+  if (!binding?.collectionSessionId || Number(binding.protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return null;
+  const context = await getBrowserSessionContext();
+  if (String(binding.containerId) !== String(context?.containerId || "")) return null;
+  const execution = (async () => {
+    const client = getBrowserSessionLauncherClient();
+    const task = await client.takeNextCollectionTask({
+      collectionSessionId: binding.collectionSessionId,
+      containerId: binding.containerId,
+      protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+    });
+    const runId = collectorRunId(task);
+    if (!runId) return null;
+    try {
+      const outcome = await captureCollectorTaskForTab(tab, task, pageRoute);
+      if (outcome.failure) {
+        await client.failCollectionTask({ runId, ...outcome.failure });
+      } else {
+        await client.completeCollectionTask({
+          runId,
+          resultSnapshot: outcome.resultSnapshot,
+          evidenceSnapshot: outcome.evidenceSnapshot,
+        });
+      }
+    } catch (error) {
+      await client.failCollectionTask({
+        runId,
+        status: "failed",
+        errorCode: "PARSE_FAILED",
+        errorMessage: error.message || "同行页面采集失败",
+      }).catch(() => {});
+    }
+    return task;
+  })();
+  collectorTaskTabs.set(tab.id, execution);
+  try {
+    return await execution;
+  } finally {
+    collectorTaskTabs.delete(tab.id);
+  }
 }
 
 async function runCollectorTaskForTab(tab) {
@@ -5152,9 +5298,87 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   }
 
   if (changeInfo?.status === "complete") {
+    runCollectionSessionTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
     runCollectorTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
   }
 });
+// ===== 直播评论采集 (live comment capture) =====
+// 会话存 storage.local：3s 一批直接写，仅 capturing 时接收批次。
+const LIVE_COMMENT_STORAGE_KEY = LiveCommentStore.STORAGE_KEY;
+
+async function readLiveCommentSession() {
+  const result = await chrome.storage.local.get([LIVE_COMMENT_STORAGE_KEY]);
+  return LiveCommentStore.normalizeSession(result?.[LIVE_COMMENT_STORAGE_KEY]);
+}
+
+async function writeLiveCommentSession(session) {
+  await chrome.storage.local.set({ [LIVE_COMMENT_STORAGE_KEY]: session });
+  return session;
+}
+
+function liveCommentStatus(session) {
+  return {
+    capturing: Boolean(session?.capturing),
+    count: Array.isArray(session?.comments) ? session.comments.length : 0,
+    startedAt: session?.startedAt || null,
+    lastReceivedAt: session?.lastReceivedAt || null,
+  };
+}
+
+async function startLiveCommentCapture() {
+  const session = await readLiveCommentSession();
+  // 不清空已有评论，继续同一场采集 (keep existing comments)
+  const next = {
+    ...session,
+    capturing: true,
+    startedAt: session.startedAt || new Date().toISOString(),
+  };
+  await writeLiveCommentSession(next);
+  return liveCommentStatus(next);
+}
+
+async function stopLiveCommentCapture() {
+  const session = await readLiveCommentSession();
+  const next = { ...session, capturing: false };
+  await writeLiveCommentSession(next);
+  return liveCommentStatus(next);
+}
+
+async function appendLiveCommentBatch(payload = {}) {
+  const session = await readLiveCommentSession();
+  // 未开始采集时直接丢弃批次 (drop when not capturing)
+  if (!session.capturing) return liveCommentStatus(session);
+  const next = LiveCommentStore.appendBatch(session, payload);
+  await writeLiveCommentSession(next);
+  return liveCommentStatus(next);
+}
+
+function liveCommentExportTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
+async function exportLiveCommentCapture(payload = {}) {
+  const session = await readLiveCommentSession();
+  const format = payload.format === "txt" ? "txt" : "md";
+  const body =
+    format === "md"
+      ? LiveCommentStore.renderMarkdown(session)
+      : LiveCommentStore.renderText(session);
+  const mime = format === "md" ? "text/markdown" : "text/plain";
+  // data URL 用 encodeURIComponent 组装，中文安全 (utf-8 safe)
+  const url = `data:${mime};charset=utf-8,${encodeURIComponent(body)}`;
+  const filename = `live-comments-${liveCommentExportTimestamp()}.${format}`;
+  await downloadDataUrl({ url, filename });
+  return { filename, ...liveCommentStatus(session) };
+}
+
+async function clearLiveCommentCapture() {
+  const session = LiveCommentStore.createSession();
+  await writeLiveCommentSession(session);
+  return liveCommentStatus(session);
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false;
 
@@ -5191,6 +5415,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } catch (error) {
         sendResponse({ ok: false, error: error.message || "设备登记失败" });
       }
+      return;
+    }
+
+    if (message.type === "COMPETITOR_COLLECTION_SESSION_BIND") {
+      sendResponse({ ok: true, data: await bindCompetitorCollectionSession(message.payload || {}) });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_COLLECTION_SESSION_STATUS") {
+      sendResponse({ ok: true, data: await readCompetitorCollectionSessionBinding() });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_COLLECTION_ACCESS_ACCOUNTS") {
+      sendResponse({
+        ok: true,
+        data: await requestBrowserSessionJson("/api/competitors/collection/access-accounts", { method: "GET" }),
+      });
       return;
     }
 
@@ -5631,6 +5873,45 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         ok: true,
         data: await captureActiveBuyinCompetitor(message.payload || {}),
       });
+      return;
+    }
+
+    if (message.type === "LIVE_COMMENT_BATCH") {
+      sendResponse({
+        ok: true,
+        data: await appendLiveCommentBatch(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "LIVE_COMMENT_START") {
+      sendResponse({ ok: true, data: await startLiveCommentCapture() });
+      return;
+    }
+
+    if (message.type === "LIVE_COMMENT_STOP") {
+      sendResponse({ ok: true, data: await stopLiveCommentCapture() });
+      return;
+    }
+
+    if (message.type === "LIVE_COMMENT_STATUS") {
+      sendResponse({
+        ok: true,
+        data: liveCommentStatus(await readLiveCommentSession()),
+      });
+      return;
+    }
+
+    if (message.type === "LIVE_COMMENT_EXPORT") {
+      sendResponse({
+        ok: true,
+        data: await exportLiveCommentCapture(message.payload || {}),
+      });
+      return;
+    }
+
+    if (message.type === "LIVE_COMMENT_CLEAR") {
+      sendResponse({ ok: true, data: await clearLiveCommentCapture() });
       return;
     }
 

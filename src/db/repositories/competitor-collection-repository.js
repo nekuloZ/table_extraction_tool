@@ -17,14 +17,65 @@ function collectionAccountSelect(whereClause = "") {
   `;
 }
 
+function collectionSessionSelect(whereClause = "") {
+  return `
+    SELECT
+      session.*,
+      account.name AS access_account_name,
+      device.label AS device_label,
+      device.status AS device_status,
+      device.last_seen_at AS device_last_seen_at,
+      container.label AS container_label,
+      container.mode AS container_mode,
+      CASE
+        WHEN session.status = 'ready'
+          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '2 minutes')
+          THEN 'offline'
+        ELSE session.status
+      END AS effective_status,
+      EXISTS (
+        SELECT 1
+        FROM competitor_collection_runs active_run
+        WHERE active_run.collection_session_id = session.id
+          AND active_run.status IN ('claimed', 'running')
+          AND active_run.claim_expires_at > NOW()
+      ) AS display_busy
+    FROM competitor_collection_sessions session
+    JOIN competitor_access_accounts account
+      ON account.id = session.access_account_id
+    JOIN browser_session_devices device
+      ON device.id = session.owner_device_id
+    JOIN browser_session_containers container
+      ON container.id = session.container_id
+    ${whereClause}
+  `;
+}
+
 function collectionTargetSelect(whereClause = "") {
   return `
     SELECT
       target.*,
-      account.name AS access_account_name
+      account.name AS access_account_name,
+      session.label AS collection_session_label,
+      CASE
+        WHEN session.status = 'ready'
+          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '2 minutes')
+          THEN 'offline'
+        ELSE session.status
+      END AS collection_session_status,
+      session.owner_device_id AS session_device_id,
+      session.container_id AS session_container_id,
+      session.protocol_version AS session_protocol_version,
+      device.label AS session_device_label,
+      device.status AS session_device_status,
+      device.last_seen_at AS session_device_last_seen_at
     FROM competitor_watch_targets target
     JOIN competitor_access_accounts account
       ON account.id = target.access_account_id
+    LEFT JOIN competitor_collection_sessions session
+      ON session.id = target.collection_session_id
+    LEFT JOIN browser_session_devices device
+      ON device.id = session.owner_device_id
     ${whereClause}
   `;
 }
@@ -37,32 +88,30 @@ function collectionRunSelect(whereClause = "") {
       target.target_kind,
       target.primary_category,
       target.access_account_id,
-      target.device_id,
-      target.container_id,
-      account.name AS access_account_name
+      target.collection_session_id AS target_collection_session_id,
+      account.name AS access_account_name,
+      session.label AS collection_session_label,
+      session.owner_device_id AS session_device_id,
+      session.container_id AS session_container_id
     FROM competitor_collection_runs run
     JOIN competitor_watch_targets target
       ON target.id = run.watch_target_id
     JOIN competitor_access_accounts account
       ON account.id = target.access_account_id
+    LEFT JOIN competitor_collection_sessions session
+      ON session.id = run.collection_session_id
     ${whereClause}
   `;
 }
 
 async function saveAccountCategories(executor, accountId, categories) {
   await executor.query(
-    `
-      DELETE FROM competitor_access_account_categories
-      WHERE access_account_id = $1
-    `,
+    `DELETE FROM competitor_access_account_categories WHERE access_account_id = $1`,
     [accountId]
   );
   for (const category of categories) {
     await executor.query(
-      `
-        INSERT INTO competitor_access_account_categories (access_account_id, category_name)
-        VALUES ($1, $2)
-      `,
+      `INSERT INTO competitor_access_account_categories (access_account_id, category_name) VALUES ($1, $2)`,
       [accountId, category]
     );
   }
@@ -79,19 +128,16 @@ function targetSnapshotSql() {
   `;
 }
 
-function sourceSnapshotSql() {
+function sessionSnapshotSql() {
   return `
     JSONB_BUILD_OBJECT(
       'accessAccountId', target.access_account_id,
       'accessAccountName', account.name,
-      'sourceType', target.source_type,
-      'deviceId', target.device_id,
-      'containerId', target.container_id,
-      'browserConnection', JSONB_BUILD_OBJECT(
-        'sourceType', target.connection_source_type,
-        'roomName', target.connection_room_name,
-        'accountName', target.connection_account_name
-      )
+      'collectionSessionId', session.id,
+      'collectionSessionLabel', session.label,
+      'deviceId', session.owner_device_id,
+      'containerId', session.container_id,
+      'protocolVersion', session.protocol_version
     )
   `;
 }
@@ -100,6 +146,14 @@ function createCompetitorCollectionRepository(pool) {
   async function getAccount(executor, id) {
     const result = await executor.query(
       `${collectionAccountSelect("WHERE account.id = $1")} LIMIT 1`,
+      [id]
+    );
+    return result.rows[0] || null;
+  }
+
+  async function getSession(executor, id) {
+    const result = await executor.query(
+      `${collectionSessionSelect("WHERE session.id = $1")} LIMIT 1`,
       [id]
     );
     return result.rows[0] || null;
@@ -138,11 +192,7 @@ function createCompetitorCollectionRepository(pool) {
     async createCollectionAccessAccount({ name, status, categories }) {
       return withTransaction(pool, async (client) => {
         const inserted = await client.query(
-          `
-            INSERT INTO competitor_access_accounts (name, status)
-            VALUES ($1, $2)
-            RETURNING id
-          `,
+          `INSERT INTO competitor_access_accounts (name, status) VALUES ($1, $2) RETURNING id`,
           [name, status]
         );
         const accountId = inserted.rows[0]?.id;
@@ -168,29 +218,109 @@ function createCompetitorCollectionRepository(pool) {
       });
     },
 
-    async getCollectionBrowserConnection({ sourceType, roomName, accountName }) {
+    async ensureCollectionAccountFingerprint({ accountId, identityFingerprint, verifiedAt }) {
+      return withTransaction(pool, async (client) => {
+        const account = await client.query(
+          `SELECT * FROM competitor_access_accounts WHERE id = $1 FOR UPDATE`,
+          [accountId]
+        );
+        const current = account.rows[0] || null;
+        if (!current) return { status: "missing", account: null };
+        const saved = String(current.shop_identity_fingerprint || "");
+        if (saved && saved !== identityFingerprint) {
+          return { status: "conflict", account: current };
+        }
+        if (!saved) {
+          await client.query(
+            `
+              UPDATE competitor_access_accounts
+              SET shop_identity_fingerprint = $2,
+                  identity_verified_at = $3::timestamptz,
+                  updated_at = NOW()
+              WHERE id = $1
+            `,
+            [accountId, identityFingerprint, verifiedAt]
+          );
+        }
+        return { status: "ok", account: await getAccount(client, accountId) };
+      });
+    },
+
+    async listCollectionSessions({ includeUnbound = false } = {}) {
       const result = await pool.query(
-        `
-          SELECT
-            connection.*,
-            device.status AS device_status,
-            EXISTS (
-              SELECT 1
-              FROM browser_session_connections realtime
-              WHERE realtime.container_id = connection.container_id
-                AND realtime.source_type = 'qianchuan'
-            ) AS realtime_connection_exists
-          FROM browser_session_connections connection
-          LEFT JOIN browser_session_devices device
-            ON device.id = connection.owner_device_id
-          WHERE connection.source_type = $1
-            AND connection.room_name = $2
-            AND connection.account_name = $3
-          LIMIT 1
-        `,
-        [sourceType, roomName, accountName]
+        `${collectionSessionSelect(
+          includeUnbound ? "" : "WHERE session.status <> 'unbound'"
+        )} ORDER BY session.status, session.updated_at DESC, session.id DESC`
+      );
+      return result.rows;
+    },
+
+    async getCollectionSession(id) {
+      return getSession(pool, id);
+    },
+
+    async getCollectionSessionByContainer({ deviceId, containerId }) {
+      const result = await pool.query(
+        `${collectionSessionSelect("WHERE session.owner_device_id = $1 AND session.container_id = $2")} LIMIT 1`,
+        [deviceId, containerId]
       );
       return result.rows[0] || null;
+    },
+
+    async createCollectionSession(input) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_collection_sessions (
+            access_account_id, owner_device_id, container_id, label, status,
+            verified_at, last_heartbeat_at, protocol_version, legacy_source_scope
+          )
+          VALUES ($1, $2, $3, $4, 'ready', $5::timestamptz, NOW(), $6, $7::jsonb)
+          RETURNING id
+        `,
+        [
+          input.accessAccountId,
+          input.deviceId,
+          input.containerId,
+          input.label,
+          input.verifiedAt,
+          input.protocolVersion,
+          JSON.stringify(input.legacySourceScope || {}),
+        ]
+      );
+      return getSession(pool, result.rows[0]?.id);
+    },
+
+    async updateCollectionSession(id, patch) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_sessions
+          SET label = COALESCE($2, label),
+              status = COALESCE($3, status),
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING id
+        `,
+        [id, patch.label || null, patch.status || null]
+      );
+      return result.rows[0] ? getSession(pool, id) : null;
+    },
+
+    async touchCollectionSession({ id, protocolVersion, verifiedAt = null, succeeded = false }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_sessions
+          SET last_heartbeat_at = NOW(),
+              protocol_version = $2,
+              verified_at = COALESCE($3::timestamptz, verified_at),
+              last_success_at = CASE WHEN $4::boolean THEN NOW() ELSE last_success_at END,
+              status = CASE WHEN status IN ('offline', 'needs_login') THEN 'ready' ELSE status END,
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING id
+        `,
+        [id, protocolVersion, verifiedAt, succeeded]
+      );
+      return result.rows[0] ? getSession(pool, id) : null;
     },
 
     async listCollectionWatchTargets({ includeDeleted = false } = {}) {
@@ -210,11 +340,9 @@ function createCompetitorCollectionRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO competitor_watch_targets (
-            douyin_account_id, target_kind, primary_category, access_account_id,
-            source_type, device_id, container_id,
-            connection_source_type, connection_room_name, connection_account_name
+            douyin_account_id, target_kind, primary_category, access_account_id, collection_session_id
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          VALUES ($1, $2, $3, $4, $5)
           RETURNING id
         `,
         [
@@ -222,12 +350,7 @@ function createCompetitorCollectionRepository(pool) {
           target.targetKind,
           target.primaryCategory,
           target.accessAccountId,
-          target.sourceType,
-          target.deviceId,
-          target.containerId,
-          target.browserConnection.sourceType,
-          target.browserConnection.roomName,
-          target.browserConnection.accountName,
+          target.collectionSessionId,
         ]
       );
       return getTarget(pool, result.rows[0]?.id);
@@ -237,20 +360,13 @@ function createCompetitorCollectionRepository(pool) {
       const result = await pool.query(
         `
           UPDATE competitor_watch_targets
-          SET
-            douyin_account_id = $2,
-            target_kind = $3,
-            primary_category = $4,
-            access_account_id = $5,
-            source_type = $6,
-            device_id = $7,
-            container_id = $8,
-            connection_source_type = $9,
-            connection_room_name = $10,
-            connection_account_name = $11,
-            updated_at = NOW()
-          WHERE id = $1
-            AND deleted_at IS NULL
+          SET douyin_account_id = $2,
+              target_kind = $3,
+              primary_category = $4,
+              access_account_id = $5,
+              collection_session_id = $6,
+              updated_at = NOW()
+          WHERE id = $1 AND deleted_at IS NULL
           RETURNING id
         `,
         [
@@ -259,12 +375,7 @@ function createCompetitorCollectionRepository(pool) {
           target.targetKind,
           target.primaryCategory,
           target.accessAccountId,
-          target.sourceType,
-          target.deviceId,
-          target.containerId,
-          target.browserConnection.sourceType,
-          target.browserConnection.roomName,
-          target.browserConnection.accountName,
+          target.collectionSessionId,
         ]
       );
       return result.rows[0] ? getTarget(pool, id) : null;
@@ -276,8 +387,7 @@ function createCompetitorCollectionRepository(pool) {
           `
             UPDATE competitor_watch_targets
             SET deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW()
-            WHERE id = $1
-              AND deleted_at IS NULL
+            WHERE id = $1 AND deleted_at IS NULL
             RETURNING id
           `,
           [id]
@@ -286,14 +396,12 @@ function createCompetitorCollectionRepository(pool) {
         await client.query(
           `
             UPDATE competitor_collection_runs
-            SET
-              status = 'cancelled',
-              error_code = 'target_deleted',
-              error_message = '同行目标已删除',
-              finished_at = NOW(),
-              updated_at = NOW()
-            WHERE watch_target_id = $1
-              AND status = 'queued'
+            SET status = 'cancelled',
+                error_code = 'TARGET_DELETED',
+                error_message = '同行目标已删除',
+                finished_at = NOW(),
+                updated_at = NOW()
+            WHERE watch_target_id = $1 AND status IN ('queued', 'retrying', 'paused_for_login')
           `,
           [id]
         );
@@ -301,250 +409,187 @@ function createCompetitorCollectionRepository(pool) {
       });
     },
 
-    async listCollectionRuns({ limit = 50 } = {}) {
+    async listCollectionRuns({ limit = 50, beforeId = null } = {}) {
       const normalizedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
       const result = await pool.query(
-        `${collectionRunSelect("")} ORDER BY run.created_at DESC, run.id DESC LIMIT $1`,
-        [normalizedLimit]
+        `${collectionRunSelect(
+          "WHERE ($2::bigint IS NULL OR run.id < $2::bigint)"
+        )} ORDER BY run.id DESC LIMIT $1`,
+        [normalizedLimit, beforeId ? Number(beforeId) : null]
       );
       return result.rows;
     },
 
-    async getCollectionTargetAvailability(id, { now }) {
-      const result = await pool.query(
-        `
-          SELECT
-            (
-              target.deleted_at IS NULL
-              AND account.status = 'active'
-              AND device.status = 'authorized'
-              AND device.last_seen_at >= $2::timestamptz - INTERVAL '2 minutes'
-              AND connection.container_id = target.container_id
-              AND connection.owner_device_id = target.device_id
-              AND lease.device_id = target.device_id
-              AND lease.expires_at > $2::timestamptz
-              AND NOT EXISTS (
-                SELECT 1
-                FROM browser_session_connections realtime
-                WHERE realtime.container_id = target.container_id
-                  AND realtime.source_type = 'qianchuan'
-              )
-            ) AS ready
-          FROM competitor_watch_targets target
-          JOIN competitor_access_accounts account
-            ON account.id = target.access_account_id
-          LEFT JOIN browser_session_devices device
-            ON device.id = target.device_id
-          LEFT JOIN browser_session_connections connection
-            ON connection.source_type = target.connection_source_type
-            AND connection.room_name = target.connection_room_name
-            AND connection.account_name = target.connection_account_name
-          LEFT JOIN browser_session_connection_leases lease
-            ON lease.source_type = target.connection_source_type
-            AND lease.room_name = target.connection_room_name
-            AND lease.account_name = target.connection_account_name
-          WHERE target.id = $1
-          LIMIT 1
-        `,
-        [id, now]
-      );
-      return result.rows[0] || null;
+    async getCollectionRun(id) {
+      return getRun(pool, id);
     },
 
-    async createScheduledCollectionRuns({ scheduledFor, businessDate, now }) {
+    async listCollectionHealth({ businessDate }) {
+      const result = await pool.query(
+        `
+          WITH latest AS (
+            SELECT DISTINCT ON (run.watch_target_id)
+              run.*
+            FROM competitor_collection_runs run
+            WHERE run.business_date = $1::date
+            ORDER BY run.watch_target_id, run.created_at DESC, run.id DESC
+          )
+          SELECT
+            target.id AS watch_target_id,
+            target.douyin_account_id,
+            target.target_kind,
+            target.primary_category,
+            session.id AS collection_session_id,
+            session.label AS collection_session_label,
+            CASE
+              WHEN session.status = 'ready'
+                AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '2 minutes')
+                THEN 'offline'
+              ELSE session.status
+            END AS session_status,
+            session.protocol_version,
+            device.label AS device_label,
+            device.status AS device_status,
+            device.last_seen_at,
+            latest.id AS run_id,
+            latest.status AS run_status,
+            latest.error_code,
+            latest.error_message,
+            latest.scheduled_for,
+            latest.finished_at
+          FROM competitor_watch_targets target
+          JOIN competitor_collection_sessions session
+            ON session.id = target.collection_session_id
+          JOIN browser_session_devices device
+            ON device.id = session.owner_device_id
+          LEFT JOIN latest ON latest.watch_target_id = target.id
+          WHERE target.deleted_at IS NULL
+          ORDER BY session.label, target.id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
+    async createScheduledCollectionRuns({ scheduledFor, businessDate, retryDeadlineAt, now, markMissed = false }) {
       const result = await pool.query(
         `
           INSERT INTO competitor_collection_runs (
-            watch_target_id, trigger_type, scheduled_for, business_date,
-            status, target_snapshot, source_snapshot, error_code, error_message,
-            finished_at
+            watch_target_id, collection_session_id, page_route, trigger_type,
+            scheduled_for, business_date, status, retry_deadline_at,
+            target_snapshot, source_snapshot, error_code, error_message, finished_at
           )
           SELECT
             target.id,
+            session.id,
+            CASE WHEN target.target_kind = 'creator' THEN 'buyin' ELSE 'compass' END,
             'scheduled',
             $1::timestamptz,
             $2::date,
-            CASE
-              WHEN device.status = 'authorized'
-                AND device.last_seen_at >= $3::timestamptz - INTERVAL '2 minutes'
-                AND connection.container_id = target.container_id
-                AND connection.owner_device_id = target.device_id
-                AND lease.device_id = target.device_id
-                AND lease.expires_at > $3::timestamptz
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM browser_session_connections realtime
-                  WHERE realtime.container_id = target.container_id
-                    AND realtime.source_type = 'qianchuan'
-                )
-              THEN 'queued'
-              ELSE 'missed'
-            END,
+            CASE WHEN $4::boolean THEN 'missed' ELSE 'queued' END,
+            $3::timestamptz,
             ${targetSnapshotSql()},
-            ${sourceSnapshotSql()},
-            CASE
-              WHEN device.status = 'authorized'
-                AND device.last_seen_at >= $3::timestamptz - INTERVAL '2 minutes'
-                AND connection.container_id = target.container_id
-                AND connection.owner_device_id = target.device_id
-                AND lease.device_id = target.device_id
-                AND lease.expires_at > $3::timestamptz
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM browser_session_connections realtime
-                  WHERE realtime.container_id = target.container_id
-                    AND realtime.source_type = 'qianchuan'
-                )
-              THEN NULL
-              WHEN device.status <> 'authorized'
-                OR device.last_seen_at < $3::timestamptz - INTERVAL '2 minutes'
-              THEN 'terminal_offline'
-              WHEN EXISTS (
-                SELECT 1
-                FROM browser_session_connections realtime
-                WHERE realtime.container_id = target.container_id
-                  AND realtime.source_type = 'qianchuan'
-              ) THEN 'realtime_container_reserved'
-              ELSE 'lease_unavailable'
-            END,
-            CASE
-              WHEN device.status = 'authorized'
-                AND device.last_seen_at >= $3::timestamptz - INTERVAL '2 minutes'
-                AND connection.container_id = target.container_id
-                AND connection.owner_device_id = target.device_id
-                AND lease.device_id = target.device_id
-                AND lease.expires_at > $3::timestamptz
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM browser_session_connections realtime
-                  WHERE realtime.container_id = target.container_id
-                    AND realtime.source_type = 'qianchuan'
-                )
-              THEN NULL
-              WHEN device.status <> 'authorized'
-                OR device.last_seen_at < $3::timestamptz - INTERVAL '2 minutes'
-              THEN '采集终端离线或未授权，当天不自动补抓'
-              WHEN EXISTS (
-                SELECT 1
-                FROM browser_session_connections realtime
-                WHERE realtime.container_id = target.container_id
-                  AND realtime.source_type = 'qianchuan'
-              ) THEN '实时直播数据容器不能用于同行采集'
-              ELSE '固定来源没有有效采集租约，当天不自动补抓'
-            END,
-            CASE
-              WHEN device.status = 'authorized'
-                AND device.last_seen_at >= $3::timestamptz - INTERVAL '2 minutes'
-                AND connection.container_id = target.container_id
-                AND connection.owner_device_id = target.device_id
-                AND lease.device_id = target.device_id
-                AND lease.expires_at > $3::timestamptz
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM browser_session_connections realtime
-                  WHERE realtime.container_id = target.container_id
-                    AND realtime.source_type = 'qianchuan'
-                )
-              THEN NULL
-              ELSE $3::timestamptz
-            END
+            ${sessionSnapshotSql()},
+            CASE WHEN $4::boolean THEN 'SCHEDULER_WINDOW_MISSED' ELSE '' END,
+            CASE WHEN $4::boolean THEN '07:15 后才发现缺失任务，不自动补抓' ELSE '' END,
+            CASE WHEN $4::boolean THEN $5::timestamptz ELSE NULL END
           FROM competitor_watch_targets target
           JOIN competitor_access_accounts account
             ON account.id = target.access_account_id
-          LEFT JOIN browser_session_devices device
-            ON device.id = target.device_id
-          LEFT JOIN browser_session_connections connection
-            ON connection.source_type = target.connection_source_type
-            AND connection.room_name = target.connection_room_name
-            AND connection.account_name = target.connection_account_name
-          LEFT JOIN browser_session_connection_leases lease
-            ON lease.source_type = target.connection_source_type
-            AND lease.room_name = target.connection_room_name
-            AND lease.account_name = target.connection_account_name
+          JOIN competitor_collection_sessions session
+            ON session.id = target.collection_session_id
           WHERE target.deleted_at IS NULL
             AND account.status = 'active'
+            AND session.status <> 'unbound'
           ON CONFLICT (watch_target_id, scheduled_for)
             WHERE trigger_type = 'scheduled'
             DO NOTHING
           RETURNING id
         `,
-        [scheduledFor, businessDate, now]
+        [scheduledFor, businessDate, retryDeadlineAt, markMissed, now]
       );
-      const rows = [];
-      for (const item of result.rows) {
-        const row = await getRun(pool, item.id);
-        if (row) rows.push(row);
-      }
-      return rows;
+      if (!result.rows.length) return [];
+      const ids = result.rows.map((row) => row.id);
+      const rows = await pool.query(
+        `${collectionRunSelect("WHERE run.id = ANY($1::bigint[])")} ORDER BY run.id`,
+        [ids]
+      );
+      return rows.rows;
     },
 
-    async createManualCollectionRun({ watchTargetId, scheduledFor, businessDate }) {
+    async markExpiredCollectionRuns({ now }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET status = 'missed',
+              error_code = 'CLAIM_WINDOW_EXPIRED',
+              error_message = '未在 07:15 前完成，当天不自动补抓',
+              finished_at = $1::timestamptz,
+              claim_expires_at = NULL,
+              updated_at = NOW()
+          WHERE trigger_type = 'scheduled'
+            AND status IN ('queued', 'claimed', 'running', 'retrying')
+            AND retry_deadline_at <= $1::timestamptz
+          RETURNING id
+        `,
+        [now]
+      );
+      return result.rowCount;
+    },
+
+    async createManualCollectionRun({ watchTargetId, collectionSessionId, scheduledFor, businessDate }) {
       const result = await pool.query(
         `
           INSERT INTO competitor_collection_runs (
-            watch_target_id, trigger_type, scheduled_for, business_date,
-            status, target_snapshot, source_snapshot
+            watch_target_id, collection_session_id, page_route, trigger_type,
+            scheduled_for, business_date, status, target_snapshot, source_snapshot
           )
           SELECT
             target.id,
+            session.id,
+            CASE WHEN target.target_kind = 'creator' THEN 'buyin' ELSE 'compass' END,
             'manual',
-            $2::timestamptz,
-            $3::date,
+            $3::timestamptz,
+            $4::date,
             'queued',
             ${targetSnapshotSql()},
-            ${sourceSnapshotSql()}
+            ${sessionSnapshotSql()}
           FROM competitor_watch_targets target
           JOIN competitor_access_accounts account
             ON account.id = target.access_account_id
+          JOIN competitor_collection_sessions session
+            ON session.id = target.collection_session_id
           WHERE target.id = $1
+            AND target.collection_session_id = $2
             AND target.deleted_at IS NULL
             AND account.status = 'active'
+              AND session.status = 'ready'
+          ON CONFLICT (watch_target_id, collection_session_id)
+            WHERE trigger_type = 'manual'
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+            DO UPDATE SET updated_at = competitor_collection_runs.updated_at
           RETURNING id
         `,
-        [watchTargetId, scheduledFor, businessDate]
+        [watchTargetId, collectionSessionId, scheduledFor, businessDate]
       );
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },
 
-    async claimNextCollectionRun({
-      deviceId,
-      sourceType,
-      roomName,
-      accountName,
-      claimTtlSeconds,
-      now,
-    }) {
+    async claimNextCollectionRun({ deviceId, collectionSessionId, claimTtlSeconds, now }) {
       return withTransaction(pool, async (client) => {
-        await client.query(
-          `SELECT pg_advisory_xact_lock(hashtext($1))`,
-          [[sourceType, roomName, accountName].join("\u001f")]
-        );
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [String(deviceId)]);
         await client.query(
           `
-            UPDATE competitor_collection_runs run
-            SET
-              status = 'missed',
-              error_code = 'claim_window_expired',
-              error_message = '未在定时采集窗口内领取，当天不自动补抓',
-              finished_at = $1::timestamptz,
-              updated_at = NOW()
-            WHERE run.status = 'queued'
-              AND run.trigger_type = 'scheduled'
-              AND run.scheduled_for + ($2::integer * INTERVAL '1 second') <= $1::timestamptz
-          `,
-          [now, claimTtlSeconds]
-        );
-        await client.query(
-          `
-            UPDATE competitor_collection_runs run
-            SET
-              status = 'missed',
-              error_code = 'claim_expired',
-              error_message = '采集终端未在领取时限内完成，当天不自动补抓',
-              finished_at = $1::timestamptz,
-              updated_at = NOW()
-            WHERE run.status IN ('claimed', 'running')
-              AND run.claim_expires_at <= $1::timestamptz
+            UPDATE competitor_collection_runs
+            SET status = 'missed',
+                error_code = 'CLAIM_WINDOW_EXPIRED',
+                error_message = '未在 07:15 前完成，当天不自动补抓',
+                finished_at = $1::timestamptz,
+                claim_expires_at = NULL,
+                updated_at = NOW()
+            WHERE trigger_type = 'scheduled'
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+              AND retry_deadline_at <= $1::timestamptz
           `,
           [now]
         );
@@ -553,163 +598,153 @@ function createCompetitorCollectionRepository(pool) {
             WITH candidate AS (
               SELECT run.id
               FROM competitor_collection_runs run
+              JOIN competitor_collection_sessions session
+                ON session.id = run.collection_session_id
               JOIN competitor_watch_targets target
                 ON target.id = run.watch_target_id
-              JOIN competitor_access_accounts account
-                ON account.id = target.access_account_id
-              JOIN browser_session_devices device
-                ON device.id = target.device_id
-              JOIN browser_session_connections connection
-                ON connection.source_type = target.connection_source_type
-                AND connection.room_name = target.connection_room_name
-                AND connection.account_name = target.connection_account_name
-              WHERE run.status = 'queued'
+              WHERE run.status IN ('queued', 'retrying')
+                AND run.collection_session_id = $2
+                AND session.owner_device_id = $1
+                AND session.status = 'ready'
                 AND target.deleted_at IS NULL
-                AND target.device_id = $1
-                AND target.connection_source_type = $2
-                AND target.connection_room_name = $3
-                AND target.connection_account_name = $4
-                AND account.status = 'active'
-                AND device.status = 'authorized'
-                AND connection.container_id = target.container_id
-                AND connection.owner_device_id = target.device_id
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM browser_session_connections realtime
-                  WHERE realtime.container_id = target.container_id
-                    AND realtime.source_type = 'qianchuan'
-                )
+                AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
+                AND (run.retry_deadline_at IS NULL OR run.retry_deadline_at > $3::timestamptz)
                 AND NOT EXISTS (
                   SELECT 1
                   FROM competitor_collection_runs active_run
-                  JOIN competitor_watch_targets active_target
-                    ON active_target.id = active_run.watch_target_id
-                  WHERE active_target.access_account_id = target.access_account_id
-                    AND active_target.device_id = target.device_id
-                    AND active_target.container_id = target.container_id
+                  WHERE active_run.executor_device_id = $1
                     AND active_run.status IN ('claimed', 'running')
-                    AND active_run.claim_expires_at > $5::timestamptz
+                    AND active_run.claim_expires_at > $3::timestamptz
                 )
               ORDER BY run.scheduled_for, run.id
               FOR UPDATE OF run SKIP LOCKED
               LIMIT 1
             )
             UPDATE competitor_collection_runs run
-            SET
-              status = 'claimed',
-              executor_device_id = $1,
-              claimed_at = $5::timestamptz,
-              claim_expires_at = $5::timestamptz + ($6::integer * INTERVAL '1 second'),
-              updated_at = NOW()
+            SET status = 'claimed',
+                executor_device_id = $1,
+                claimed_at = $3::timestamptz,
+                claim_expires_at = $3::timestamptz + ($4::integer * INTERVAL '1 second'),
+                claim_token = md5(random()::text || clock_timestamp()::text || run.id::text),
+                attempt_count = run.attempt_count + 1,
+                updated_at = NOW()
             FROM candidate
             WHERE run.id = candidate.id
             RETURNING run.id
           `,
-          [deviceId, sourceType, roomName, accountName, now, claimTtlSeconds]
+          [deviceId, collectionSessionId, now, claimTtlSeconds]
         );
         return result.rows[0] ? getRun(client, result.rows[0].id) : null;
       });
     },
 
-    async completeCollectionRun({
-      runId,
-      deviceId,
-      sourceType,
-      roomName,
-      accountName,
-      resultSnapshot,
-      capturedAt,
-    }) {
-      return withTransaction(pool, async (client) => {
-        const result = await client.query(
-          `
-            UPDATE competitor_collection_runs run
-            SET
-              status = 'succeeded',
-              result_snapshot = $6::jsonb,
-              captured_at = $7::timestamptz,
-              finished_at = NOW(),
-              claim_expires_at = NULL,
-              updated_at = NOW()
-            FROM competitor_watch_targets target
-            WHERE run.id = $1
-              AND target.id = run.watch_target_id
-              AND run.status IN ('claimed', 'running')
-              AND run.executor_device_id = $2
-              AND run.claim_expires_at > NOW()
-              AND target.connection_source_type = $3
-              AND target.connection_room_name = $4
-              AND target.connection_account_name = $5
-            RETURNING run.id
-          `,
-          [runId, deviceId, sourceType, roomName, accountName, JSON.stringify(resultSnapshot || {}), capturedAt]
-        );
-        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
-      });
-    },
-
-    async failCollectionRun({
-      runId,
-      deviceId,
-      sourceType,
-      roomName,
-      accountName,
-      status,
-      errorCode,
-      errorMessage,
-    }) {
-      return withTransaction(pool, async (client) => {
-        const result = await client.query(
-          `
-            UPDATE competitor_collection_runs run
-            SET
-              status = $6,
-              error_code = $7,
-              error_message = $8,
-              finished_at = NOW(),
-              claim_expires_at = NULL,
-              updated_at = NOW()
-            FROM competitor_watch_targets target
-            WHERE run.id = $1
-              AND target.id = run.watch_target_id
-              AND run.status IN ('claimed', 'running')
-              AND run.executor_device_id = $2
-              AND run.claim_expires_at > NOW()
-              AND target.connection_source_type = $3
-              AND target.connection_room_name = $4
-              AND target.connection_account_name = $5
-            RETURNING run.id
-          `,
-          [runId, deviceId, sourceType, roomName, accountName, status, errorCode, errorMessage]
-        );
-        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
-      });
-    },
-
-    async pauseCollectionSourceQueue({
-      accessAccountId,
-      deviceId,
-      containerId,
-      errorCode,
-      errorMessage,
-    }) {
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
-          SET
-            status = 'login_required',
-            error_code = $4,
-            error_message = $5,
-            finished_at = NOW(),
-            updated_at = NOW()
-          FROM competitor_watch_targets target
-          WHERE target.id = run.watch_target_id
-            AND target.access_account_id = $1
-            AND target.device_id = $2
-            AND target.container_id = $3
-            AND run.status = 'queued'
+          SET status = 'succeeded',
+              result_snapshot = $4::jsonb,
+              evidence_snapshot = $5::jsonb,
+              evidence_state = $6,
+              evidence_expires_at = NOW() + INTERVAL '90 days',
+              snapshot_state = COALESCE(NULLIF($7, ''), snapshot_state),
+              error_code = CASE WHEN $8 <> '' THEN $8 ELSE '' END,
+              error_message = CASE WHEN $8 <> '' THEN '排障证据已截断' ELSE '' END,
+              captured_at = $9::timestamptz,
+              finished_at = NOW(),
+              claim_expires_at = NULL,
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.status IN ('claimed', 'running')
+            AND run.executor_device_id = $2
+            AND run.claim_token = $3
+            AND run.claim_expires_at > NOW()
+          RETURNING run.id
         `,
-        [accessAccountId, deviceId, containerId, errorCode, errorMessage]
+        [
+          runId,
+          deviceId,
+          claimToken,
+          JSON.stringify(resultSnapshot || {}),
+          JSON.stringify(evidenceSnapshot || {}),
+          evidenceState || 'none',
+          resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
+          evidenceErrorCode || '',
+          capturedAt,
+        ]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs run
+          SET status = $4,
+              error_code = $5,
+              error_message = $6,
+              next_attempt_at = $7::timestamptz,
+              finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE NOW() END,
+              claim_expires_at = NULL,
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.status IN ('claimed', 'running')
+            AND run.executor_device_id = $2
+            AND run.claim_token = $3
+            AND run.claim_expires_at > NOW()
+          RETURNING run.id
+        `,
+        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    async pauseCollectionSessionQueue({ collectionSessionId, errorCode, errorMessage }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET status = 'paused_for_login',
+              error_code = $2,
+              error_message = $3,
+              finished_at = NOW(),
+              updated_at = NOW()
+          WHERE collection_session_id = $1
+            AND status IN ('queued', 'retrying')
+        `,
+        [collectionSessionId, errorCode, errorMessage]
+      );
+      await pool.query(
+        `
+          UPDATE competitor_collection_sessions
+          SET status = 'needs_login', last_error_code = $2, updated_at = NOW()
+          WHERE id = $1
+        `,
+        [collectionSessionId, errorCode]
+      );
+      return result.rowCount;
+    },
+
+    async clearExpiredCollectionEvidence({ limit = 200 }) {
+      const result = await pool.query(
+        `
+          WITH expired AS (
+            SELECT id
+            FROM competitor_collection_runs
+            WHERE evidence_state IN ('available', 'truncated')
+              AND evidence_expires_at <= NOW()
+            ORDER BY evidence_expires_at, id
+            LIMIT $1
+            FOR UPDATE SKIP LOCKED
+          )
+          UPDATE competitor_collection_runs run
+          SET evidence_snapshot = '{}'::jsonb,
+              evidence_state = 'expired',
+              updated_at = NOW()
+          FROM expired
+          WHERE run.id = expired.id
+          RETURNING run.id
+        `,
+        [Math.max(1, Math.min(1000, Number(limit) || 200))]
       );
       return result.rowCount;
     },

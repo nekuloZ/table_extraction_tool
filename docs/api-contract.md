@@ -106,14 +106,17 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET / POST / PATCH | `/api/competitors/collection/access-accounts` | 管理抖店访问账号及可查询品类；`PATCH` 使用 `/:id` |
-| GET / POST / PATCH / DELETE | `/api/competitors/collection/targets` | 管理同行目标；`PATCH`、`DELETE` 使用 `/:id` |
-| GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果 |
-| POST | `/api/competitors/collection/targets/:id/manual-runs` | 在固定来源在线且有有效租约时创建一次手动任务 |
-| POST | `/api/competitors/collection/runs/claim` | 采集终端以 `installationId + deviceCredential + connection` 原子领取下一任务 |
-| POST | `/api/competitors/collection/runs/:id/complete` | 采集终端提交 `resultSnapshot` 和 `capturedAt` |
-| POST | `/api/competitors/collection/runs/:id/fail` | 提交 `failed` 或 `login_required`；后者只暂停同一固定来源 |
+| GET / POST / PATCH | `/api/competitors/collection/sessions` | 管理已由插件验证并绑定的“抖店同行采集会话”；`PATCH` 使用 `/:id` |
+| GET / POST / PATCH / DELETE | `/api/competitors/collection/targets` | 管理同行目标；目标仅绑定一个抖店账号和一个同行采集会话 |
+| GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果；不返回任务领取凭据 |
+| GET | `/api/competitors/collection/health?businessDate=YYYY-MM-DD` | 返回当天每个目标的 `succeeded / pending / missing / needs_login / needs_upgrade` 摘要 |
+| POST | `/api/competitors/collection/targets/:id/manual-runs` | 在所绑定同行会话可用时创建一次手动任务 |
+| POST | `/api/competitors/collection/runs/claim` | 采集终端以 `installationId + deviceCredential + collectionSessionId + protocolVersion` 原子领取下一任务 |
+| POST | `/api/competitors/collection/runs/:id/complete` | 采集终端携带 `claimToken`、`resultSnapshot`、`evidenceSnapshot` 和 `capturedAt` 提交结果 |
+| POST | `/api/competitors/collection/runs/:id/fail` | 采集终端携带 `claimToken` 提交可重试错误、`login_required` 或终止失败 |
+| POST | `/api/competitors/collection/maintenance/evidence-retention` | 删除已超过 90 天保留期的页面证据，不删除运行审计 |
 
-同行目标输入中，`targetKind=creator` 固定使用 `buyin` 且不需要品类；`targetKind=enterprise` 固定使用 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。服务端每天 `Asia/Shanghai 07:00` 创建最新历史列表任务；该时点不可用、或任务未在领取窗口内开始时，任务标记为 `missed`，不会自动补抓。同行容器内不得存在 `qianchuan` 实时连接。
+同行目标输入只包含 `douyinAccountId`、`targetKind`、`primaryCategory`、`accessAccountId` 和 `collectionSessionId`，不让 Web 选择 Buyin/罗盘页面来源。`targetKind=creator` 由服务端固定路由到 `buyin` 且不需要品类；`targetKind=enterprise` 固定路由到 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。采集会话必须是该抖店账号在采集电脑绑定的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。服务端启动及每分钟执行一次补账：上海时间 07:00–07:14 创建缺失的每日最新历史列表任务；07:15 后仍缺失的任务标记 `missed`，不会自动补抓。
 
 ## 5. 千川数据单
 
@@ -238,5 +241,9 @@ P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返�
 | `takeCollectorTask` | `POST /v1/tasks/next` | 对完全匹配的来源取得已打开页面的任务 |
 | `completeCollectorTask` | `POST /v1/tasks/:id/complete` | 回传结构化 `resultSnapshot` |
 | `failCollectorTask` | `POST /v1/tasks/:id/fail` | 回传 `failed` 或 `login_required` |
+| `registerCollectionSession` | `POST /v2/collection-sessions` | 以当前独立容器验证抖店登录态后登记同行采集会话 |
+| `takeNextCollectionTask` | `POST /v2/collection-tasks/next` | 仅领取当前同行采集会话的一个任务，返回本机专用 `claimToken` |
+| `completeCollectionTask` | `POST /v2/collection-tasks/:id/complete` | 使用 `claimToken` 回传采集结果和截断后的页面证据 |
+| `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败；可重试错误由终端在 07:15 前重试 |
 
-`deviceCredential` 只在 Native Host 到本机 runtime、runtime 到工作台的链路中使用，不能进入 DOM payload、Electron renderer 或 Web 页面。runtime 未启动时 Native Host 返回 `collector_runtime_offline`；旧 Native Host 不支持这些动作时沿用 `browser_session_agent_outdated`。
+`deviceCredential`、`claimToken`、Cookie、密码、token 和浏览器 profile 路径都只能留在本机可信链路，不能进入 DOM payload、Electron renderer 或 Web 页面。`claimToken` 不在任务列表、健康接口或审计记录中回显。runtime 未启动时 Native Host 返回 `collector_runtime_offline`；终端、插件和服务端的协议版本不一致时返回 `SESSION_PROTOCOL_MISMATCH`，旧 Native Host 不支持这些动作时沿用 `browser_session_agent_outdated`。

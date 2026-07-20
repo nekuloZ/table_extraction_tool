@@ -290,6 +290,32 @@ async deleteContainer(input = {}) {
           errorMessage: String(input.errorMessage || "").trim(),
         });
       },
+      registerCollectionSession(input = {}) {
+        return request("registerCollectionSession", {
+          session: input.session && typeof input.session === "object" ? input.session : input,
+        });
+      },
+      takeNextCollectionTask(input = {}) {
+        return request("takeNextCollectionTask", {
+          session: input.session && typeof input.session === "object" ? input.session : input,
+        });
+      },
+      completeCollectionTask(input = {}) {
+        return request("completeCollectionTask", {
+          runId: Number(input.runId),
+          resultSnapshot: input.resultSnapshot && typeof input.resultSnapshot === "object" ? input.resultSnapshot : {},
+          evidenceSnapshot: input.evidenceSnapshot && typeof input.evidenceSnapshot === "object" ? input.evidenceSnapshot : {},
+          capturedAt: String(input.capturedAt || "").trim() || undefined,
+        });
+      },
+      failCollectionTask(input = {}) {
+        return request("failCollectionTask", {
+          runId: Number(input.runId),
+          status: String(input.status || "failed").trim(),
+          errorCode: String(input.errorCode || "").trim(),
+          errorMessage: String(input.errorMessage || "").trim(),
+        });
+      },
     };
   }
 
