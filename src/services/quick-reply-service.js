@@ -205,6 +205,20 @@ function createQuickReplyService({ repository }) {
       const row = await repository.insertNoMatchLog({ pastedText: text });
       return serializeNoMatchLog(row);
     },
+
+    async listNoMatchLogs({ limit } = {}) {
+      const rows = await repository.listNoMatchLogs({ limit });
+      return rows.map(serializeNoMatchLog);
+    },
+
+    async deleteNoMatchLog(id) {
+      const entryId = parseEntryId(id);
+      const deleted = await repository.deleteNoMatchLog(entryId);
+      if (!deleted) {
+        throw quickReplyError("无匹配日志不存在", { status: 404 });
+      }
+      return { id: entryId };
+    },
   };
 }
 

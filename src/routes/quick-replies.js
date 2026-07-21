@@ -45,6 +45,27 @@ function createQuickRepliesRouter({ service }) {
     }
   });
 
+  router.get("/no-match-log", async (req, res, next) => {
+    try {
+      const options = {};
+      const rawLimit = req.query?.limit;
+      if (rawLimit !== undefined && rawLimit !== "") {
+        options.limit = Number(rawLimit);
+      }
+      res.json({ data: await service.listNoMatchLogs(options) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/no-match-log/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.deleteNoMatchLog(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   return router;
 }
 

@@ -43,6 +43,14 @@ test("快捷回复 API 支持列表、创建、更新、删除和无匹配日志
       calls.push(["logNoMatch", input]);
       return { id: 1, pastedText: input.pastedText, createdAt: "2026-07-21T00:00:00Z" };
     },
+    async listNoMatchLogs(query = {}) {
+      calls.push(["listNoMatchLogs", query]);
+      return [{ id: 1, pastedText: "不知道怎么用", createdAt: "2026-07-21T00:00:00Z" }];
+    },
+    async deleteNoMatchLog(id) {
+      calls.push(["deleteNoMatchLog", id]);
+      return { id: Number(id) };
+    },
   };
 
   const app = createApp({
@@ -88,6 +96,19 @@ test("快捷回复 API 支持列表、创建、更新、删除和无匹配日志
     .expect(201);
   assert.equal(logRes.body.data.pastedText, "不知道怎么用");
   assert.deepEqual(calls[4], ["logNoMatch", { pastedText: "不知道怎么用" }]);
+
+  const noMatchListRes = await request(app)
+    .get("/api/quick-replies/no-match-log")
+    .expect(200);
+  assert.equal(noMatchListRes.body.data.length, 1);
+  assert.equal(noMatchListRes.body.data[0].pastedText, "不知道怎么用");
+  assert.deepEqual(calls[5], ["listNoMatchLogs", {}]);
+
+  const noMatchDeleteRes = await request(app)
+    .delete("/api/quick-replies/no-match-log/1")
+    .expect(200);
+  assert.equal(noMatchDeleteRes.body.data.id, 1);
+  assert.deepEqual(calls[6], ["deleteNoMatchLog", "1"]);
 });
 
 test("快捷回复 API 把 service 异常透传给错误处理中间件", async () => {

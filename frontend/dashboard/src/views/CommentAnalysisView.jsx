@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
-import { MessageSquareText, Library, Upload } from "lucide-react";
+import { MessageSquareText, Library, BarChart3, Zap } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
-import { CommentMatcherTab } from "@/comment-analysis/components/CommentMatcherTab";
+import { QuickReplyTab } from "@/comment-analysis/components/QuickReplyTab";
+import { CommentAnalysisTab } from "@/comment-analysis/components/CommentAnalysisTab";
 import { ReplyLibraryTab } from "@/comment-analysis/components/ReplyLibraryTab";
+import { PendingUpgradesTab } from "@/comment-analysis/components/PendingUpgradesTab";
 
 const TABS = [
-  { id: "matcher", label: "评论匹配", icon: MessageSquareText },
+  { id: "quick-reply", label: "快捷回复", icon: Zap },
+  { id: "analysis", label: "评论分析", icon: BarChart3 },
   { id: "library", label: "话术库", icon: Library },
+  { id: "pending", label: "待升级话术", icon: MessageSquareText },
 ];
 
-const SAMPLE_CORPUS = `- [17:41:12] Etehxyishgdu：我的粮田巨离河道有260米长，送不到田里啦主播？
+const SAMPLE_CORPUS = `# 直播评论采集
+- 来源：百应直播中控台
+- 开始时间：2026-07-20 17:38:15
+- 评论数：10
+
+- [17:41:12] Etehxyishgdu：我的粮田巨离河道有260米长，送不到田里啦主播？
 - [17:41:12] 向往未来：哦
 - [17:41:12] 星星相印：微信可以支付不？
 - [17:42:49] 泰山橙：充好电发过来吧
@@ -23,10 +32,11 @@ const SAMPLE_CORPUS = `- [17:41:12] Etehxyishgdu：我的粮田巨离河道有26
 
 export function CommentAnalysisView() {
   const [entries, setEntries] = useState([]);
+  const [pendingLogs, setPendingLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState("matcher");
-  const [prefill, setPrefill] = useState({ text: "", ts: 0 });
+  const [activeTab, setActiveTab] = useState("quick-reply");
+  const [prefillAnalysis, setPrefillAnalysis] = useState({ text: "", ts: 0 });
 
   async function loadEntries() {
     setLoading(true);
@@ -41,8 +51,19 @@ export function CommentAnalysisView() {
     }
   }
 
+  async function loadPendingLogs() {
+    try {
+      const result = await api.get("/api/quick-replies/no-match-log");
+      setPendingLogs(result.data || []);
+    } catch (err) {
+      // 待升级话术加载失败不阻塞主界面
+      setPendingLogs([]);
+    }
+  }
+
   useEffect(() => {
     loadEntries();
+    loadPendingLogs();
   }, []);
 
   function handleEntriesChange(nextEntries) {
@@ -50,11 +71,16 @@ export function CommentAnalysisView() {
   }
 
   function handleLoadSample() {
-    setPrefill({ text: SAMPLE_CORPUS, ts: Date.now() });
-    setActiveTab("matcher");
+    setPrefillAnalysis({ text: SAMPLE_CORPUS, ts: Date.now() });
+    setActiveTab("analysis");
+  }
+
+  function handleNoMatchLogged() {
+    loadPendingLogs();
   }
 
   const showOnboarding = !loading && entries.length === 0;
+  const pendingCount = pendingLogs.length;
 
   return (
     <Layout>
@@ -89,20 +115,20 @@ export function CommentAnalysisView() {
             <div className="mt-4 grid gap-3 md:grid-cols-3">
               <div className="flex items-start gap-3">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ed-primary/10 text-ed-primary">
-                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  <Zap className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-ed-ink">导入或粘贴评论</p>
-                  <p className="text-xs text-ed-ink-soft">支持单条评论或整场语料</p>
+                  <p className="text-sm font-medium text-ed-ink">快捷回复单条评论</p>
+                  <p className="text-xs text-ed-ink-soft">粘贴观众提问，自动匹配最佳话术</p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ed-primary/10 text-ed-primary">
-                  <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-ed-ink">查看匹配与推荐回复</p>
-                  <p className="text-xs text-ed-ink-soft">自动识别问题并给出最佳话术</p>
+                  <p className="text-sm font-medium text-ed-ink">整场语料覆盖分析</p>
+                  <p className="text-xs text-ed-ink-soft">导入 .md / .txt，查看覆盖与撞车</p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
@@ -110,8 +136,8 @@ export function CommentAnalysisView() {
                   <Library className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-ed-ink">编辑话术并验证覆盖</p>
-                  <p className="text-xs text-ed-ink-soft">补充高频问题，运行覆盖测试</p>
+                  <p className="text-sm font-medium text-ed-ink">维护话术库</p>
+                  <p className="text-xs text-ed-ink-soft">补充高频问题，导入导出批量管理</p>
                 </div>
               </div>
             </div>
@@ -121,7 +147,7 @@ export function CommentAnalysisView() {
                 onClick={handleLoadSample}
                 className="inline-flex h-10 items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-4 text-sm font-medium text-ed-ink shadow-sm transition hover:bg-ed-surface-soft"
               >
-                <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+                <BarChart3 className="h-4 w-4" aria-hidden="true" />
                 查看示例
               </button>
             </div>
@@ -146,6 +172,11 @@ export function CommentAnalysisView() {
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
                 {tab.label}
+                {tab.id === "pending" && pendingCount > 0 && (
+                  <span className="ml-1 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-ed-accent px-1.5 text-[10px] font-bold text-ed-surface">
+                    {pendingCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -158,11 +189,24 @@ export function CommentAnalysisView() {
             </div>
           ) : (
             <>
-              <div className={activeTab === "matcher" ? "" : "hidden"}>
-                <CommentMatcherTab entries={entries} prefill={prefill} />
+              <div className={activeTab === "quick-reply" ? "" : "hidden"}>
+                <QuickReplyTab entries={entries} onNoMatchLogged={handleNoMatchLogged} />
+              </div>
+              <div className={activeTab === "analysis" ? "" : "hidden"}>
+                <CommentAnalysisTab
+                  entries={entries}
+                  prefill={prefillAnalysis}
+                  onNoMatchLogged={handleNoMatchLogged}
+                />
               </div>
               <div className={activeTab === "library" ? "" : "hidden"}>
                 <ReplyLibraryTab entries={entries} onEntriesChange={handleEntriesChange} />
+              </div>
+              <div className={activeTab === "pending" ? "" : "hidden"}>
+                <PendingUpgradesTab
+                  initialLogs={pendingLogs}
+                  onLogsChange={setPendingLogs}
+                />
               </div>
             </>
           )}

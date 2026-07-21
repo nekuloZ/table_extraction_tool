@@ -10,18 +10,29 @@ function read(relative) {
   return fs.readFileSync(path.join(root, relative), "utf8");
 }
 
-test("评论分析 View 串联两 tab 并保持挂载", () => {
+test("评论分析 View 串联四 tab 并保持挂载", () => {
   const view = read("frontend/dashboard/src/views/CommentAnalysisView.jsx");
-  assert.match(view, /CommentMatcherTab/);
+  assert.match(view, /QuickReplyTab/);
+  assert.match(view, /CommentAnalysisTab/);
   assert.match(view, /ReplyLibraryTab/);
-  assert.match(view, /activeTab.*matcher/);
+  assert.match(view, /PendingUpgradesTab/);
+  assert.match(view, /activeTab.*quick-reply/);
   assert.match(view, /hidden/);
 });
 
-test("匹配器 tab 引用匹配引擎", () => {
-  const matcher = read("frontend/dashboard/src/comment-analysis/components/CommentMatcherTab.jsx");
-  assert.match(matcher, /createMatcher/);
-  assert.match(matcher, /commentMatcher/);
+test("快捷回复 tab 引用匹配引擎", () => {
+  const quickReply = read("frontend/dashboard/src/comment-analysis/components/QuickReplyTab.jsx");
+  assert.match(quickReply, /createMatcher/);
+  assert.match(quickReply, /commentMatcher/);
+});
+
+test("评论分析 tab 支持语料回归", () => {
+  const analysis = read("frontend/dashboard/src/comment-analysis/components/CommentAnalysisTab.jsx");
+  assert.match(analysis, /runQuickReplyRegression/);
+  assert.match(analysis, /无匹配/);
+  assert.match(analysis, /已覆盖/);
+  assert.match(analysis, /撞车/);
+  assert.match(analysis, /禁发区/);
 });
 
 test("评论分析路由已在 router.jsx 注册", () => {
@@ -51,18 +62,32 @@ test("复制工具包含 execCommand fallback", () => {
   assert.match(copy, /document\.execCommand\("copy"\)/);
 });
 
-test("匹配结果区包含 aria-live 便于屏幕阅读器感知", () => {
-  const matcher = read("frontend/dashboard/src/comment-analysis/components/CommentMatcherTab.jsx");
-  assert.match(matcher, /aria-live/);
+test("快捷回复结果区包含 aria-live 便于屏幕阅读器感知", () => {
+  const quickReply = read("frontend/dashboard/src/comment-analysis/components/QuickReplyTab.jsx");
+  assert.match(quickReply, /aria-live/);
 });
 
-test("禁发区卡片包含「转人工」文字", () => {
-  const matcher = read("frontend/dashboard/src/comment-analysis/components/CommentMatcherTab.jsx");
-  assert.match(matcher, /转人工/);
+test("禁发区显示包含「转人工」文字", () => {
+  const quickReply = read("frontend/dashboard/src/comment-analysis/components/QuickReplyTab.jsx");
+  assert.match(quickReply, /转人工/);
 });
 
 test("Library tab 保存后按 warnings 决定是否关闭 drawer", () => {
   const library = read("frontend/dashboard/src/comment-analysis/components/ReplyLibraryTab.jsx");
   assert.match(library, /setDrawerWarnings\(warnings\)/);
   assert.match(library, /if\s*\(\s*warnings\.length\s*===\s*0\s*\)\s*\{\s*setEditingEntry\(null\)\s*;/);
+});
+
+test("话术库支持导入导出", () => {
+  const library = read("frontend/dashboard/src/comment-analysis/components/ReplyLibraryTab.jsx");
+  assert.match(library, /导出全部/);
+  assert.match(library, /导入 JSON \/ Markdown/);
+  assert.match(library, /quick-replies-export-/);
+});
+
+test("待升级话术 tab 支持列表与导出", () => {
+  const pending = read("frontend/dashboard/src/comment-analysis/components/PendingUpgradesTab.jsx");
+  assert.match(pending, /no-match-log/);
+  assert.match(pending, /导出给 AI 升级/);
+  assert.match(pending, /pending-upgrades-/);
 });

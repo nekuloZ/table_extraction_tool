@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Plus, RefreshCw, Trash2, Upload, Download } from "lucide-react";
 import DataTable from "@/comparison/components/DataTable";
 import { ReplyEditDrawer } from "./ReplyEditDrawer";
 import { api } from "@/api";
@@ -9,12 +9,79 @@ function truncate(text, max = 60) {
   return text.slice(0, max) + "…";
 }
 
+function formatDate(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function parseMarkdownEntries(markdown) {
+  const entries = [];
+  const lines = String(markdown || "").split(/\r?\n/);
+  let current = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const categoryMatch = line.match(/^##\s*(.+)$/);
+    if (categoryMatch) {
+      if (current?.category && current?.replyText) {
+        entries.push(current);
+      }
+      current = { kind: "reply", category: categoryMatch[1].trim(), keywords: [], replyText: "", priority: 0, enabled: true };
+      continue;
+    }
+
+    if (!current) continue;
+
+    const keywordMatch = line.match(/^关键词[：:]\s*(.+)$/);
+    if (keywordMatch) {
+      current.keywords = keywordMatch[1]
+        .split(/[,，、\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      continue;
+    }
+
+    const replyMatch = line.match(/^回复[：:]\s*(.+)$/);
+    if (replyMatch) {
+      current.replyText = replyMatch[1].trim();
+      continue;
+    }
+
+    const priorityMatch = line.match(/^优先级[：:]\s*(\d+)$/);
+    if (priorityMatch) {
+      current.priority = Number(priorityMatch[1]);
+      continue;
+    }
+  }
+
+  if (current?.category && current?.replyText) {
+    entries.push(current);
+  }
+
+  return entries;
+}
+
 export function ReplyLibraryTab({ entries, onEntriesChange }) {
   const [editingEntry, setEditingEntry] = useState(null);
   const [drawerWarnings, setDrawerWarnings] = useState([]);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef(null);
 
   async function loadEntries() {
     setLoading(true);
@@ -73,6 +140,68 @@ export function ReplyLibraryTab({ entries, onEntriesChange }) {
     } catch (err) {
       setFeedback({ message: err.message || "删除失败", mode: "error" });
     }
+  }
+
+  function handleExport() {
+    const data = entries.map((entry) => ({
+      kind: entry.kind,
+      category: entry.category,
+      keywords: entry.keywords,
+      replyText: entry.replyText,
+      priority: entry.priority,
+      enabled: entry.enabled,
+    }));
+    downloadJson(`quick-replies-export-${formatDate()}.json`, data);
+  }
+
+  async function handleImport(file) {
+    if (!file) return;
+    setImporting(true);
+    setFeedback(null);
+    try {
+      const content = await file.text();
+      let imported;
+      if (file.name.endsWith(".json")) {
+        imported = JSON.parse(content);
+        if (!Array.isArray(imported)) throw new Error("JSON 应为条目数组");
+      } else {
+        imported = parseMarkdownEntries(content);
+      }
+
+      let created = 0;
+      let failed = 0;
+      for (const item of imported) {
+        try {
+          await api.post("/api/quick-replies", {
+            kind: item.kind || "reply",
+            category: item.category,
+            keywords: item.keywords || [],
+            replyText: item.replyText,
+            priority: typeof item.priority === "number" ? item.priority : 0,
+            enabled: item.enabled !== false,
+          });
+          created++;
+        } catch {
+          failed++;
+        }
+      }
+
+      await loadEntries();
+      setFeedback({
+        message: `导入完成：成功 ${created} 条${failed > 0 ? `，失败 ${failed} 条` : ""}`,
+        mode: failed > 0 ? "error" : "success",
+      });
+    } catch (err) {
+      setFeedback({ message: err.message || "导入失败", mode: "error" });
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function handleFileChange(event) {
+    const file = event.target.files?.[0];
+    if (file) handleImport(file);
   }
 
   const rows = useMemo(
@@ -197,6 +326,31 @@ export function ReplyLibraryTab({ entries, onEntriesChange }) {
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             刷新
           </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={importing}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink shadow-sm transition hover:bg-ed-surface-soft disabled:opacity-60"
+          >
+            <Download className="h-4 w-4" />
+            导出全部
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink shadow-sm transition hover:bg-ed-surface-soft disabled:opacity-60"
+          >
+            <Upload className="h-4 w-4" />
+            导入 JSON / Markdown
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.md,.txt"
+            onChange={handleFileChange}
+            className="hidden"
+          />
           <button
             type="button"
             onClick={() => {

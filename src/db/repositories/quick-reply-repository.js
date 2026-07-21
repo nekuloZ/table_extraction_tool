@@ -96,6 +96,31 @@ function createQuickReplyRepository(pool) {
       );
       return result.rows[0] || null;
     },
+
+    async listNoMatchLogs({ limit = 200 } = {}) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM quick_reply_no_match_logs
+          ORDER BY created_at DESC
+          LIMIT $1
+        `,
+        [limit]
+      );
+      return result.rows;
+    },
+
+    async deleteNoMatchLog(id) {
+      const result = await pool.query(
+        `
+          DELETE FROM quick_reply_no_match_logs
+          WHERE id = $1
+          RETURNING id
+        `,
+        [id]
+      );
+      return result.rowCount > 0;
+    },
   };
 }
 
