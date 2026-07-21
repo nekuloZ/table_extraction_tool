@@ -85,27 +85,37 @@ function createQuickReplyRepository(pool) {
       return result.rowCount > 0;
     },
 
-    async insertNoMatchLog({ pastedText }) {
+    async insertNoMatchLog({ pastedText, type = "no_match", entryId = null, matchedKeyword = null, sentReply = null }) {
       const result = await pool.query(
         `
-          INSERT INTO quick_reply_no_match_logs (pasted_text)
-          VALUES ($1)
+          INSERT INTO quick_reply_no_match_logs (
+            pasted_text, type, entry_id, matched_keyword, sent_reply
+          )
+          VALUES ($1, $2, $3, $4, $5)
           RETURNING *
         `,
-        [pastedText]
+        [pastedText, type, entryId, matchedKeyword, sentReply]
       );
       return result.rows[0] || null;
     },
 
-    async listNoMatchLogs({ limit = 200 } = {}) {
+    async listNoMatchLogs({ limit = 200, type = null } = {}) {
+      const params = [];
+      let whereClause = "";
+      if (type !== null) {
+        params.push(String(type));
+        whereClause = `WHERE type = $${params.length}`;
+      }
+      params.push(limit);
       const result = await pool.query(
         `
           SELECT *
           FROM quick_reply_no_match_logs
+          ${whereClause}
           ORDER BY created_at DESC
-          LIMIT $1
+          LIMIT $${params.length}
         `,
-        [limit]
+        params
       );
       return result.rows;
     },
@@ -144,6 +154,10 @@ function serializeNoMatchLog(row) {
   return {
     id: Number(row.id),
     pastedText: row.pasted_text || "",
+    type: row.type || "no_match",
+    entryId: row.entry_id != null ? Number(row.entry_id) : null,
+    matchedKeyword: row.matched_keyword || null,
+    sentReply: row.sent_reply || null,
     createdAt: row.created_at || null,
   };
 }

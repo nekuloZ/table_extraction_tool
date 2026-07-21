@@ -52,6 +52,10 @@ function createQuickRepliesRouter({ service }) {
       if (rawLimit !== undefined && rawLimit !== "") {
         options.limit = Number(rawLimit);
       }
+      const rawType = req.query?.type;
+      if (rawType !== undefined && rawType !== "") {
+        options.type = String(rawType);
+      }
       res.json({ data: await service.listNoMatchLogs(options) });
     } catch (error) {
       next(error);

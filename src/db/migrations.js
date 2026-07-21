@@ -1725,6 +1725,33 @@ const QUICK_REPLY_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS quick_reply_no_match_logs_created_idx
     ON quick_reply_no_match_logs (created_at DESC, id DESC)
   `,
+  // 答错样本扩展：区分 no_match / wrong_match，并记录命中上下文
+  `
+    ALTER TABLE quick_reply_no_match_logs
+      ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'no_match'
+        CHECK (type IN ('no_match', 'wrong_match'))
+  `,
+  `
+    ALTER TABLE quick_reply_no_match_logs
+      ADD COLUMN IF NOT EXISTS entry_id INTEGER
+        REFERENCES quick_replies(id) ON DELETE SET NULL
+  `,
+  `
+    ALTER TABLE quick_reply_no_match_logs
+      ADD COLUMN IF NOT EXISTS matched_keyword TEXT
+  `,
+  `
+    ALTER TABLE quick_reply_no_match_logs
+      ADD COLUMN IF NOT EXISTS sent_reply TEXT
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS quick_reply_no_match_logs_type_idx
+    ON quick_reply_no_match_logs (type, created_at DESC, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS quick_reply_no_match_logs_entry_idx
+    ON quick_reply_no_match_logs (entry_id, created_at DESC)
+  `,
   buildQuickRepliesSeedInsert(),
 ];
 

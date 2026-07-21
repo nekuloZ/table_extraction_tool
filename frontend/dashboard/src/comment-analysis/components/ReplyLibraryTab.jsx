@@ -74,7 +74,7 @@ function parseMarkdownEntries(markdown) {
   return entries;
 }
 
-export function ReplyLibraryTab({ entries, onEntriesChange }) {
+export function ReplyLibraryTab({ entries, onEntriesChange, editingEntryId, onEditingEntryHandled }) {
   const [editingEntry, setEditingEntry] = useState(null);
   const [drawerWarnings, setDrawerWarnings] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -82,6 +82,16 @@ export function ReplyLibraryTab({ entries, onEntriesChange }) {
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (editingEntryId == null) return;
+    const entry = entries.find((e) => Number(e.id) === Number(editingEntryId));
+    if (entry) {
+      setEditingEntry(entry);
+      setDrawerWarnings([]);
+    }
+    onEditingEntryHandled?.();
+  }, [editingEntryId, entries, onEditingEntryHandled]);
 
   async function loadEntries() {
     setLoading(true);

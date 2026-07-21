@@ -190,7 +190,7 @@ function createQuickReplyService({ repository }) {
       return { id: entryId };
     },
 
-    async logNoMatch({ pastedText } = {}) {
+    async logNoMatch({ pastedText, type = "no_match", entryId = null, matchedKeyword = null, sentReply = null } = {}) {
       const text = typeof pastedText === "string" ? pastedText.trim() : "";
       if (!text) {
         throw quickReplyError("无匹配文本不能为空", {
@@ -202,12 +202,30 @@ function createQuickReplyService({ repository }) {
           fields: { pastedText: "无匹配文本超过 2KB 限制" },
         });
       }
-      const row = await repository.insertNoMatchLog({ pastedText: text });
+
+      const normalizedType = type === "wrong_match" ? "wrong_match" : "no_match";
+      let normalizedEntryId = null;
+      if (normalizedType === "wrong_match") {
+        if (entryId == null || entryId === "") {
+          throw quickReplyError("答错样本必须关联话术条目", {
+            fields: { entryId: "答错样本必须关联话术条目" },
+          });
+        }
+        normalizedEntryId = parseEntryId(entryId);
+      }
+
+      const row = await repository.insertNoMatchLog({
+        pastedText: text,
+        type: normalizedType,
+        entryId: normalizedEntryId,
+        matchedKeyword: matchedKeyword ? String(matchedKeyword).trim() : null,
+        sentReply: sentReply ? String(sentReply).trim() : null,
+      });
       return serializeNoMatchLog(row);
     },
 
-    async listNoMatchLogs({ limit } = {}) {
-      const rows = await repository.listNoMatchLogs({ limit });
+    async listNoMatchLogs({ limit, type } = {}) {
+      const rows = await repository.listNoMatchLogs({ limit, type });
       return rows.map(serializeNoMatchLog);
     },
 

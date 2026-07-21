@@ -37,6 +37,7 @@ export function CommentAnalysisView() {
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("quick-reply");
   const [prefillAnalysis, setPrefillAnalysis] = useState({ text: "", ts: 0 });
+  const [libraryEditEntryId, setLibraryEditEntryId] = useState(null);
 
   async function loadEntries() {
     setLoading(true);
@@ -77,6 +78,11 @@ export function CommentAnalysisView() {
 
   function handleNoMatchLogged() {
     loadPendingLogs();
+  }
+
+  function handleJumpToLibraryEdit(entryId) {
+    setLibraryEditEntryId(entryId);
+    setActiveTab("library");
   }
 
   const showOnboarding = !loading && entries.length === 0;
@@ -200,12 +206,18 @@ export function CommentAnalysisView() {
                 />
               </div>
               <div className={activeTab === "library" ? "" : "hidden"}>
-                <ReplyLibraryTab entries={entries} onEntriesChange={handleEntriesChange} />
+                <ReplyLibraryTab
+                  entries={entries}
+                  onEntriesChange={handleEntriesChange}
+                  editingEntryId={libraryEditEntryId}
+                  onEditingEntryHandled={() => setLibraryEditEntryId(null)}
+                />
               </div>
               <div className={activeTab === "pending" ? "" : "hidden"}>
                 <PendingUpgradesTab
                   initialLogs={pendingLogs}
                   onLogsChange={setPendingLogs}
+                  onJumpToLibraryEdit={handleJumpToLibraryEdit}
                 />
               </div>
             </>

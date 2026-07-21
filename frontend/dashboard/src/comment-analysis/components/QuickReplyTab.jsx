@@ -4,15 +4,18 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Flag,
   Lightbulb,
   Play,
   RotateCcw,
+  Undo2,
 } from "lucide-react";
 import { createMatcher, runQuickReplyRegression } from "@/comment-analysis/commentMatcher";
 import { copyText } from "@/comment-analysis/lib/copyText";
 import { api } from "@/api";
 
 const BASELINE_COVERAGE = 0.942;
+const WRONG_MATCH_UNDO_MS = 3000;
 
 function coverageTone(coverage) {
   if (coverage >= BASELINE_COVERAGE) return "success";
@@ -28,8 +31,10 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
   const [autoCopy, setAutoCopy] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
+  const [wrongMatch, setWrongMatch] = useState(null);
   const textareaRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const undoTimerRef = useRef(null);
 
   const matcher = useMemo(() => createMatcher(entries), [entries]);
 
@@ -43,6 +48,7 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
       setSingleResult(null);
       setMiniRegression(null);
       setError("");
+      setWrongMatch(null);
       return;
     }
 
@@ -51,6 +57,7 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
     setSingleResult({ ...next, all });
     setMiniRegression(null);
     setError("");
+    setWrongMatch(null);
 
     if (autoCopy && next.hit && !next.isManual) {
       copyText(next.hit.replyText).then((ok) => {
@@ -70,7 +77,10 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
   }, [text, entries, autoCopy, matcher, onNoMatchLogged]);
 
   useEffect(() => {
-    return () => clearTimeout(copyTimerRef.current);
+    return () => {
+      clearTimeout(copyTimerRef.current);
+      clearTimeout(undoTimerRef.current);
+    };
   }, []);
 
   async function handleCopy(replyText) {
@@ -119,6 +129,43 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
     const sample = `- [00:00:00] 用户：${trimmed}`;
     const report = runQuickReplyRegression(sample, entries);
     setMiniRegression(report);
+  }
+
+  async function handleMarkWrong() {
+    const trimmed = text.trim();
+    if (!trimmed || !bestReply) return;
+
+    try {
+      const result = await api.post("/api/quick-replies/no-match-log", {
+        pastedText: trimmed,
+        type: "wrong_match",
+        entryId: bestReply.id,
+        matchedKeyword: singleResult?.matchedKeyword || null,
+        sentReply: bestReply.replyText,
+      });
+      const log = result.data || {};
+      setWrongMatch({ id: log.id, entryId: bestReply.id });
+      onNoMatchLogged?.();
+
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = window.setTimeout(() => {
+        setWrongMatch(null);
+      }, WRONG_MATCH_UNDO_MS);
+    } catch (err) {
+      setError(err.message || "标记答错失败");
+    }
+  }
+
+  async function handleUndoWrong() {
+    if (!wrongMatch?.id) return;
+    clearTimeout(undoTimerRef.current);
+    try {
+      await api.delete(`/api/quick-replies/no-match-log/${wrongMatch.id}`);
+      setWrongMatch(null);
+      onNoMatchLogged?.();
+    } catch (err) {
+      setError(err.message || "撤销失败");
+    }
   }
 
   const replyHits = singleResult?.all?.filter((h) => h.entry.kind === "reply") || [];
@@ -214,23 +261,44 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
                     {bestReply.replyText}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(bestReply.replyText)}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      已复制
-                    </>
+                <div className="flex shrink-0 flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(bestReply.replyText)}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        已复制
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        复制话术
+                      </>
+                    )}
+                  </button>
+                  {wrongMatch ? (
+                    <button
+                      type="button"
+                      onClick={handleUndoWrong}
+                      className="inline-flex h-10 items-center gap-2 rounded-lg border border-ed-warning/40 bg-ed-warning-soft px-4 text-sm font-semibold text-ed-warning transition hover:opacity-90"
+                    >
+                      <Undo2 className="h-4 w-4" />
+                      撤销标记
+                    </button>
                   ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      复制话术
-                    </>
+                    <button
+                      type="button"
+                      onClick={handleMarkWrong}
+                      className="inline-flex h-10 items-center gap-2 rounded-lg border border-ed-danger/30 bg-ed-surface px-4 text-sm font-semibold text-ed-danger shadow-sm transition hover:bg-ed-danger-soft"
+                    >
+                      <Flag className="h-4 w-4" />
+                      标记答错
+                    </button>
                   )}
-                </button>
+                </div>
               </div>
 
               {alternatives.length > 0 && (
@@ -258,6 +326,11 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
                 >
                   测试这条回复的覆盖度
                 </button>
+                {wrongMatch && (
+                  <span className="text-xs text-ed-warning">
+                    已标记为答错，{WRONG_MATCH_UNDO_MS / 1000} 秒内可撤销
+                  </span>
+                )}
               </div>
             </div>
           ) : (

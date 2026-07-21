@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, Edit3, Trash2 } from "lucide-react";
 import { api } from "@/api";
 
 const COMMENT_LINE_RE = /^-\s*\[(\d{2}:\d{2}:\d{2})\]\s*(.+?)：(.*)$/;
@@ -51,7 +51,7 @@ function downloadMarkdown(filename, logs) {
   URL.revokeObjectURL(url);
 }
 
-export function PendingUpgradesTab({ initialLogs = [], onLogsChange }) {
+export function PendingUpgradesTab({ initialLogs = [], onLogsChange, onJumpToLibraryEdit }) {
   const [logs, setLogs] = useState(initialLogs);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [loading, setLoading] = useState(false);
@@ -86,10 +86,17 @@ export function PendingUpgradesTab({ initialLogs = [], onLogsChange }) {
 
   const parsedLogs = useMemo(
     () =>
-      logs.map((log) => ({
-        ...log,
-        ...parseLogText(log.pastedText),
-      })),
+      logs
+        .map((log) => ({
+          ...log,
+          ...parseLogText(log.pastedText),
+        }))
+        .sort((a, b) => {
+          // 答错样本置顶
+          if (a.type === "wrong_match" && b.type !== "wrong_match") return -1;
+          if (a.type !== "wrong_match" && b.type === "wrong_match") return 1;
+          return new Date(b.createdAt) - new Date(a.createdAt);
+        }),
     [logs]
   );
 
@@ -235,15 +242,16 @@ export function PendingUpgradesTab({ initialLogs = [], onLogsChange }) {
                       className="h-4 w-4 rounded border-ed-border"
                     />
                   </th>
+                  <th className="w-24 py-2.5 pr-4 text-xs font-semibold text-ed-muted">类型</th>
                   <th className="py-2.5 pr-4 text-xs font-semibold text-ed-muted">观众提问</th>
                   <th className="w-44 py-2.5 pr-4 text-xs font-semibold text-ed-muted">来源</th>
                   <th className="w-36 py-2.5 pr-4 text-xs font-semibold text-ed-muted">加入时间</th>
-                  <th className="w-20 py-2.5 text-xs font-semibold text-ed-muted">操作</th>
+                  <th className="w-32 py-2.5 text-xs font-semibold text-ed-muted">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {parsedLogs.map((log) => (
-                  <tr key={log.id} className="border-b border-ed-border-soft">
+                  <tr key={log.id} className={`border-b border-ed-border-soft ${log.type === "wrong_match" ? "bg-ed-danger-soft/30" : ""}`}>
                     <td className="py-3 pr-2">
                       <input
                         type="checkbox"
@@ -252,18 +260,49 @@ export function PendingUpgradesTab({ initialLogs = [], onLogsChange }) {
                         className="h-4 w-4 rounded border-ed-border"
                       />
                     </td>
-                    <td className="py-3 pr-4 text-ed-ink">{log.question}</td>
+                    <td className="py-3 pr-4">
+                      {log.type === "wrong_match" ? (
+                        <span className="inline-flex items-center rounded-full bg-ed-danger-soft px-2 py-0.5 text-xs font-medium text-ed-danger">
+                          答错
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs font-medium text-ed-muted">
+                          无匹配
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 pr-4 text-ed-ink">
+                      <div>{log.question}</div>
+                      {log.type === "wrong_match" && (
+                        <div className="mt-1 space-y-0.5 text-xs text-ed-muted">
+                          {log.matchedKeyword && <div>命中关键词：{log.matchedKeyword}</div>}
+                          {log.sentReply && <div className="truncate" title={log.sentReply}>发出回复：{log.sentReply}</div>}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 pr-4 text-xs text-ed-muted">{log.source}</td>
                     <td className="py-3 pr-4 text-xs text-ed-muted">{formatDateTime(log.createdAt)}</td>
                     <td className="py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(log.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-ed-danger/30 bg-ed-surface px-2 py-1 text-xs font-medium text-ed-danger hover:bg-ed-danger-soft"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        删除
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {log.type === "wrong_match" && log.entryId && (
+                          <button
+                            type="button"
+                            onClick={() => onJumpToLibraryEdit?.(log.entryId)}
+                            className="inline-flex items-center gap-1 rounded-md border border-ed-primary/30 bg-ed-surface px-2 py-1 text-xs font-medium text-ed-primary hover:bg-ed-primary-soft"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            去修改
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(log.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-ed-danger/30 bg-ed-surface px-2 py-1 text-xs font-medium text-ed-danger hover:bg-ed-danger-soft"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          删除
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
