@@ -459,7 +459,19 @@ function normalizeInlineText(value) {
 }
 
 function isBuyinLoginPage() {
-  return /login|passport/i.test(location.href) || document.title.includes("登录");
+  if (/login|passport/i.test(location.href) || document.title.includes("登录")) return true;
+  // 店铺账号访问达人广场/详情页时，会弹出"该链接不属于作者工作台，确认重新登录？"
+  const bodyText = document.body?.innerText || "";
+  return bodyText.includes("该链接不属于作者工作台") && bodyText.includes("确认重新登录");
+}
+
+function isBuyinAccessDenied() {
+  const bodyText = document.body?.innerText || "";
+  return (
+    bodyText.includes("您已被关闭推广") ||
+    bodyText.includes("暂未入驻达人广场") ||
+    bodyText.includes("无法使用平台功能")
+  );
 }
 
 function setNativeInputValue(input, value) {
@@ -1364,13 +1376,16 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
 
 async function captureBuyinCompetitor(payload = {}) {
   if (!isBuyinPage()) throw new Error("当前页面不是 buyin 页面");
-  if (isBuyinLoginPage()) {
+  if (isBuyinLoginPage() || isBuyinAccessDenied()) {
     return {
       kind: "login_required",
       extensionVersion: BROWSER_EXTENSION_VERSION,
       loginRequired: true,
       pageUrl: location.href,
       pageTitle: document.title,
+      message: isBuyinAccessDenied()
+        ? "当前账号被关闭推广或目标未入驻达人广场，请切换账号后重试。"
+        : "",
     };
   }
   const keyword = normalizeInlineText(payload.keyword);

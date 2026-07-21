@@ -362,6 +362,16 @@ async function captureBuyinCollectorTask(tab, task) {
   if (!searchResponse?.ok) throw new Error(searchResponse?.error || "Buyin 同行页面采集失败");
   const searchCapture = searchResponse.data || {};
   if (searchCapture.loginRequired || searchCapture.errorCode) return { failure: collectorTaskFailure(searchCapture) };
+  if (searchCapture.capture?.kind === "search_mismatch") {
+    const mismatch = searchCapture.capture?.payload || {};
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "search_mismatch",
+        errorMessage: mismatch.message || "按抖音号搜索后未找到匹配达人",
+      },
+    };
+  }
   if (searchCapture.capture?.kind !== "search_list") {
     return {
       failure: {
