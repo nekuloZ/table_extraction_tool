@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { MessageSquareText, Library, BarChart3, Zap } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
@@ -52,7 +52,7 @@ export function CommentAnalysisView() {
     }
   }
 
-  async function loadPendingLogs() {
+  const loadPendingLogs = useCallback(async () => {
     try {
       const result = await api.get("/api/quick-replies/no-match-log");
       setPendingLogs(result.data || []);
@@ -60,7 +60,7 @@ export function CommentAnalysisView() {
       // 待升级话术加载失败不阻塞主界面
       setPendingLogs([]);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadEntries();
@@ -76,14 +76,14 @@ export function CommentAnalysisView() {
     setActiveTab("analysis");
   }
 
-  function handleNoMatchLogged() {
+  const handleNoMatchLogged = useCallback(() => {
     loadPendingLogs();
-  }
+  }, [loadPendingLogs]);
 
-  function handleJumpToLibraryEdit(entryId) {
+  const handleJumpToLibraryEdit = useCallback((entryId) => {
     setLibraryEditEntryId(entryId);
     setActiveTab("library");
-  }
+  }, []);
 
   const showOnboarding = !loading && entries.length === 0;
   const pendingCount = pendingLogs.length;

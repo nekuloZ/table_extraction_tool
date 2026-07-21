@@ -35,6 +35,7 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
   const textareaRef = useRef(null);
   const copyTimerRef = useRef(null);
   const undoTimerRef = useRef(null);
+  const lastNoMatchLoggedRef = useRef("");
 
   const matcher = useMemo(() => createMatcher(entries), [entries]);
 
@@ -70,9 +71,14 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
     }
 
     if (!next.hit && !next.isManual) {
-      api.post("/api/quick-replies/no-match-log", { pastedText: trimmed })
-        .then(() => onNoMatchLogged?.())
-        .catch(() => {});
+      if (lastNoMatchLoggedRef.current !== trimmed) {
+        lastNoMatchLoggedRef.current = trimmed;
+        api.post("/api/quick-replies/no-match-log", { pastedText: trimmed })
+          .then(() => onNoMatchLogged?.())
+          .catch(() => {});
+      }
+    } else {
+      lastNoMatchLoggedRef.current = "";
     }
   }, [text, entries, autoCopy, matcher, onNoMatchLogged]);
 
