@@ -302,7 +302,7 @@ function accountMatchesTarget(target, accounts) {
 
 function resultRecordCount(run) {
   const snapshot = run?.resultSnapshot || {};
-  const candidates = [snapshot.recordCount, snapshot.records?.length, snapshot.items?.length, snapshot.rows?.length];
+  const candidates = [snapshot.recordCount, snapshot.records?.length, snapshot.items?.length, snapshot.rows?.length, snapshot.history?.rowCount];
   const value = candidates.find((item) => Number.isFinite(Number(item)));
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }

@@ -314,6 +314,7 @@ function collectorBuyinResultSnapshot(task = {}, searchCapture = {}, detailCaptu
     overview: detailCapture.capture?.payload?.overview || {},
     history: detailCapture.capture?.payload?.sceneTable || {},
     search: searchCapture.capture?.payload || {},
+    recordCount: detailCapture.capture?.payload?.sceneTable?.rowCount || 0,
   };
 }
 
