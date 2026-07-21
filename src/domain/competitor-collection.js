@@ -14,8 +14,10 @@ const EVIDENCE_SNAPSHOT_MAX_BYTES = 256 * 1024;
 const ERROR_CATALOG = Object.freeze({
   TERMINAL_OFFLINE: { retryable: true, terminal: false, userAction: false },
   RUNTIME_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
+  EXECUTOR_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
   NETWORK_TIMEOUT: { retryable: true, terminal: false, userAction: false },
   LOGIN_REQUIRED: { retryable: false, terminal: true, userAction: true },
+  NEEDS_UPGRADE: { retryable: false, terminal: false, userAction: true },
   ROUTE_UNAVAILABLE: { retryable: false, terminal: true, userAction: true },
   TARGET_NOT_FOUND: { retryable: false, terminal: true, userAction: true },
   DOM_ADAPTER_UNVERIFIED: { retryable: false, terminal: true, userAction: true },

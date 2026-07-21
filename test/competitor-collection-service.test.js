@@ -141,3 +141,13 @@ test("needs_upgrade 失败会把会话标记出来", async () => {
   assert.equal(touch.lastErrorCode, "NEEDS_UPGRADE");
   assert.equal(repository.sessions.get(session.id).last_error_code, "NEEDS_UPGRADE");
 });
+
+test("错误词表包含执行器不可用与升级标记", () => {
+  const { normalizeRunFailure } = require("../src/domain/competitor-collection");
+  const executorFail = normalizeRunFailure({ status: "retrying", errorCode: "EXECUTOR_UNAVAILABLE" });
+  assert.equal(executorFail.status, "retrying");
+  assert.equal(executorFail.retryable, true);
+  const upgradeFail = normalizeRunFailure({ status: "failed", errorCode: "needs_upgrade" });
+  assert.equal(upgradeFail.errorCode, "NEEDS_UPGRADE");
+  assert.equal(upgradeFail.retryable, false);
+});

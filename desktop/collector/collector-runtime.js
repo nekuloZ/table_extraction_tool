@@ -612,7 +612,15 @@ function createCollectorRuntime({
   function armDispatchConfirm(task) {
     clearDispatchConfirm(task);
     task.dispatch.timer = setTimeout(() => {
-      void onDispatchConfirmTimeout(task).catch(() => {});
+      void onDispatchConfirmTimeout(task).catch((error) => {
+        // 兜底失败也必须可见：上报失败写入终端状态，等待 12 分钟总超时清扫。
+        lastError = {
+          code: "dispatch_confirm_failed",
+          message: normalizeText(error?.message) || "分派确认处理失败",
+          at: now().toISOString(),
+        };
+        notify();
+      });
     }, dispatchConfirmMs);
     if (typeof task.dispatch.timer.unref === "function") task.dispatch.timer.unref();
   }
