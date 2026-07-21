@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, RefreshCw, Trash2, Upload, Download } from "lucide-react";
 import DataTable from "@/comparison/components/DataTable";
 import { ReplyEditDrawer } from "./ReplyEditDrawer";
