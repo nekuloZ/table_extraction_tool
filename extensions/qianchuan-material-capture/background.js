@@ -68,6 +68,14 @@ const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
 ]);
 const BUYIN_COMPETITOR_DEFAULT_PAGE =
   "https://buyin.jinritemai.com/dashboard/servicehall/daren-square?previous_page_name=3&previous_page_type=4";
+
+function buyinProfileUrl(uid) {
+  if (!uid) return "";
+  return `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${encodeURIComponent(
+    uid
+  )}&enter_from=1&scene=1&author_type=1`;
+}
+
 const PAGE_STATE_TIMEOUT_MS = 1500;
 const PAGE_INJECT_TIMEOUT_MS = 3000;
 const CAPTURE_TAB_SETTLE_MS = 900;
@@ -310,6 +318,43 @@ function collectorBuyinResultSnapshot(task = {}, searchCapture = {}, detailCaptu
 }
 
 async function captureBuyinCollectorTask(tab, task) {
+  const target = collectorTaskTarget(task);
+  const douyinAccountId = String(target.douyinAccountId || "").trim();
+
+  // 如果任务目标包含明确的抖音号，直接访问达人详情页，跳过广场搜索，避免搜索结果未命中或匹配错误。
+  if (douyinAccountId) {
+    const profileUrl = buyinProfileUrl(douyinAccountId);
+    if (!profileUrl) {
+      return {
+        failure: {
+          status: "failed",
+          errorCode: "invalid_target",
+          errorMessage: "任务目标抖音号无效，无法构造达人详情页链接",
+        },
+      };
+    }
+    const detailTab = await chrome.tabs.update(tab.id, { url: profileUrl });
+    const readyTab = await waitForTabComplete(detailTab.id, 30 * 1000);
+    await ensureCollectorContentScript(readyTab || detailTab);
+    const detailResponse = await sendTabMessage((readyTab || detailTab).id, {
+      type: COLLECTOR_TASK_CAPTURE_MESSAGE,
+      payload: { task, profile: { uid: douyinAccountId, profileUrl } },
+    });
+    if (!detailResponse?.ok) throw new Error(detailResponse?.error || "Buyin 达人详情采集失败");
+    const detailCapture = detailResponse.data || {};
+    if (detailCapture.loginRequired || detailCapture.errorCode) return { failure: collectorTaskFailure(detailCapture) };
+    if (detailCapture.capture?.kind !== "profile_detail") {
+      return {
+        failure: {
+          status: "failed",
+          errorCode: "history_not_found",
+          errorMessage: "Buyin 达人详情页未返回直播历史列表",
+        },
+      };
+    }
+    return { resultSnapshot: collectorBuyinResultSnapshot(task, {}, detailCapture) };
+  }
+
   const searchResponse = await sendTabMessage(tab.id, {
     type: COLLECTOR_TASK_CAPTURE_MESSAGE,
     payload: { task },
@@ -5098,8 +5143,15 @@ async function captureCompetitorProfileDetail(input = {}) {
 }
 
 async function captureActiveBuyinCompetitor(input = {}) {
-  if (input.mode === "profile_detail") {
-    return captureCompetitorProfileDetail(input);
+  const douyinAccountId = String(input.douyinAccountId || input.uid || "").trim();
+  if (input.mode === "profile_detail" || douyinAccountId) {
+    return captureCompetitorProfileDetail({
+      ...input,
+      mode: "profile_detail",
+      profileUrl: input.profileUrl || buyinProfileUrl(douyinAccountId),
+      profile: input.profile || { uid: douyinAccountId },
+      keyword: input.keyword || "",
+    });
   }
 
   const captureTab = await createCompetitorCdpTab(BUYIN_COMPETITOR_DEFAULT_PAGE);

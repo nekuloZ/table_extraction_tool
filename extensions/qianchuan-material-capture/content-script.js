@@ -1,4 +1,4 @@
-const BROWSER_EXTENSION_VERSION = "0.1.70";
+const BROWSER_EXTENSION_VERSION = "0.1.71";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
