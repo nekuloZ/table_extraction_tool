@@ -238,11 +238,11 @@ test("管理器模型：插件按时接入，版本随领取上报并回写 disp
   });
   await runtime.registerCollectionSession(collectionSessionRegistration());
   await runtime.poll();
-  const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", protocolVersion: 2, pluginVersion: "0.1.68" });
+  const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", protocolVersion: 2, pluginVersion: "0.1.69" });
   assert.equal(task.id, 101);
   const dispatched = requests.find(({ url, body }) => url.endsWith("/progress") && body.progress === "dispatched");
   assert.ok(dispatched, "插件接入后应回写 dispatched");
-  assert.equal(dispatched.body.executorInfo.pluginVersion, "0.1.68");
+  assert.equal(dispatched.body.executorInfo.pluginVersion, "0.1.69");
   assert.equal(dispatched.body.executorInfo.protocolVersion, 2);
   await runtime.completeCollectionTask(101, { resultSnapshot: { records: [{}] } });
   await fs.rm(root, { recursive: true, force: true });

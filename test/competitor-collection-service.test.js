@@ -123,10 +123,10 @@ test("执行进度回报：阶段校验与执行器信息写入", async () => {
   );
   const saved = await service.reportRunProgress(claimed.id, {
     ...context, claimToken: "claim-a", progress: "dispatched",
-    executorInfo: { pluginVersion: "0.1.68", protocolVersion: 2 },
+    executorInfo: { pluginVersion: "0.1.69", protocolVersion: 2 },
   });
   assert.equal(saved.progress, "dispatched");
-  assert.equal(saved.executorInfo.pluginVersion, "0.1.68");
+  assert.equal(saved.executorInfo.pluginVersion, "0.1.69");
   assert.equal(repository.runs.get(claimed.id).executor_info.protocolVersion, 2);
 });
 
