@@ -1,4 +1,4 @@
-const BROWSER_EXTENSION_VERSION = "0.1.75";
+const BROWSER_EXTENSION_VERSION = "0.1.76";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -1428,7 +1428,16 @@ async function captureBuyinCompetitor(payload = {}) {
     : { searched: false, keyword: "" };
   const items = collectBuyinDarenList(limit, keyword);
   const topItem = items[0];
-  if (keyword && searchResult.searched && topItem && !topItem.matched) {
+  // 抖音号在 author_base 里字段名不固定，经常为空；只要搜索确实触发且列表有结果，
+  // 就直接用第一个结果的 uid 进入详情页，不再因为 douyinAccountId 没匹配到就失败。
+  if (
+    keyword &&
+    searchResult.searched &&
+    topItem &&
+    !topItem.matched &&
+    !searchResult.changed &&
+    !searchResult.matched
+  ) {
     return {
       kind: "search_mismatch",
       extensionVersion: BROWSER_EXTENSION_VERSION,
