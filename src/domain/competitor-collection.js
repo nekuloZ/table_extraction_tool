@@ -124,8 +124,11 @@ function normalizeWatchTargetInput(input = {}) {
     throw collectionError("企业号必须选择一个主品类");
   }
   if (primaryCategory.length > 80) throw collectionError("主品类过长");
+  const name = normalizeText(input.name);
+  if (name.length > 120) throw collectionError("账号名过长");
   return {
     douyinAccountId: requireText(input.douyinAccountId, "抖音号", 120),
+    name,
     targetKind,
     primaryCategory: targetKind === "enterprise" ? primaryCategory : "",
     accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),

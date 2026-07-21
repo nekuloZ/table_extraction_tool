@@ -325,13 +325,33 @@ async function captureBuyinCollectorTask(tab, task) {
   if (!searchResponse?.ok) throw new Error(searchResponse?.error || "Buyin 同行页面采集失败");
   const searchCapture = searchResponse.data || {};
   if (searchCapture.loginRequired || searchCapture.errorCode) return { failure: collectorTaskFailure(searchCapture) };
+  if (searchCapture.capture?.kind === "search_empty") {
+    const empty = searchCapture.capture?.payload || {};
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "search_empty",
+        errorMessage: empty.message || "按抖音号搜索后没有返回结果",
+      },
+    };
+  }
+  if (searchCapture.capture?.kind === "search_not_ready") {
+    const notReady = searchCapture.capture?.payload || {};
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "search_not_ready",
+        errorMessage: notReady.message || "按抖音号搜索后列表未刷新，请稍后重试",
+      },
+    };
+  }
   if (searchCapture.capture?.kind === "search_mismatch") {
     const mismatch = searchCapture.capture?.payload || {};
     return {
       failure: {
         status: "failed",
         errorCode: "search_mismatch",
-        errorMessage: mismatch.message || "按抖音号搜索后未找到匹配达人",
+        errorMessage: mismatch.message || "按关键词搜索后未找到匹配达人",
       },
     };
   }
@@ -344,9 +364,13 @@ async function captureBuyinCollectorTask(tab, task) {
       },
     };
   }
-  const profile = Array.isArray(searchCapture.capture?.payload?.items)
-    ? searchCapture.capture.payload.items.find((item) => String(item?.profileUrl || "").trim())
-    : null;
+  const searchPayload = searchCapture.capture?.payload || {};
+  const selectedItem = searchPayload.selectedItem;
+  const profile = selectedItem?.profileUrl
+    ? selectedItem
+    : Array.isArray(searchPayload.items)
+      ? searchPayload.items.find((item) => String(item?.profileUrl || "").trim())
+      : null;
   if (!profile?.profileUrl) {
     return {
       failure: {
@@ -5149,6 +5173,17 @@ async function captureActiveBuyinCompetitor(input = {}) {
         backgroundCapture: true,
       };
     }
+    if (["search_not_ready", "search_empty", "search_mismatch"].includes(capture.kind)) {
+      const payload = capture.payload || {};
+      return {
+        imported: false,
+        kind: capture.kind,
+        message: payload.message || "Buyin 搜索未返回可用结果",
+        capture,
+        captureEngine: "cdp-debugger",
+        backgroundCapture: true,
+      };
+    }
     if (capture.kind === "search_list") {
       if (input.mode === "search_and_detail") {
         return captureCompetitorSearchAndDetails(captureTab, input, capture);
@@ -5506,6 +5541,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         ok: true,
         data: await requestBrowserSessionJson("/api/competitors/collection/access-accounts", { method: "GET" }),
+      });
+      return;
+    }
+
+    if (message.type === "COMPETITOR_MANUAL_CAPTURE") {
+      const payload = message.payload || {};
+      const rawInput = String(payload.input || "").trim();
+      let captureInput;
+      try {
+        const url = new URL(rawInput);
+        if (url.hostname === "buyin.jinritemai.com" && url.pathname.startsWith("/dashboard/servicehall/daren-profile")) {
+          const uid = url.searchParams.get("uid") || "";
+          captureInput = {
+            mode: "profile_detail",
+            keyword: "",
+            douyinAccountId: uid,
+            profileUrl: rawInput,
+            profile: { uid, profileUrl: rawInput },
+          };
+        }
+      } catch (_error) {
+        // 不是 URL，按抖音号/昵称走搜索+详情
+      }
+      if (!captureInput) {
+        captureInput = {
+          mode: "search_and_detail",
+          keyword: rawInput,
+          douyinAccountId: rawInput,
+        };
+      }
+      sendResponse({
+        ok: true,
+        data: await captureActiveBuyinCompetitor(captureInput),
       });
       return;
     }

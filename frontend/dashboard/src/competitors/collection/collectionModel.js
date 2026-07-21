@@ -79,6 +79,7 @@ export function createCollectionTargetDraft(
   target = null,
   {
     douyinAccountId = "",
+    name = "",
     targetKind = "creator",
     primaryCategory = "",
     accessAccountId = "",
@@ -89,6 +90,7 @@ export function createCollectionTargetDraft(
   return {
     id: target?.id || null,
     douyinAccountId: target?.douyinAccountId || String(douyinAccountId || "").trim(),
+    name: target?.name || String(name || "").trim(),
     targetKind: resolvedTargetKind,
     primaryCategory: target?.primaryCategory || String(primaryCategory || "").trim(),
     accessAccountId: target?.accessAccountId ? String(target.accessAccountId) : String(accessAccountId || ""),
@@ -101,6 +103,7 @@ export function createCollectionTargetDraft(
 function collectionTargetDraftPayload(draft = {}) {
   return {
     douyinAccountId: String(draft.douyinAccountId || "").trim(),
+    name: String(draft.name || "").trim(),
     targetKind: draft.targetKind === "enterprise" ? "enterprise" : "creator",
     primaryCategory: String(draft.primaryCategory || "").trim(),
     accessAccountId: String(draft.accessAccountId || "").trim(),
@@ -186,6 +189,7 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
 
   return {
     douyinAccountId,
+    name: String(draft?.name || "").trim(),
     targetKind,
     primaryCategory: targetKind === "enterprise" ? primaryCategory : "",
     accessAccountId,

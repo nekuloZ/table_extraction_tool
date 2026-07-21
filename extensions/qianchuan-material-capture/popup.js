@@ -49,6 +49,8 @@ const liveCommentExportMdButton = document.getElementById("liveCommentExportMdBu
 const liveCommentExportTxtButton = document.getElementById("liveCommentExportTxtButton");
 const liveCommentClearButton = document.getElementById("liveCommentClearButton");
 const liveCommentFoot = document.getElementById("liveCommentFoot");
+const competitorManualInput = document.getElementById("competitorManualInput");
+const competitorManualCaptureButton = document.getElementById("competitorManualCaptureButton");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
@@ -1021,6 +1023,41 @@ bindCompetitorCollectionSessionButton?.addEventListener("click", async () => {
     setStatus(error.message || "绑定同行采集会话失败", "error");
   } finally {
     bindCompetitorCollectionSessionButton.disabled = browserSessionContext.mode !== "isolated";
+  }
+});
+
+competitorManualCaptureButton?.addEventListener("click", async () => {
+  const input = String(competitorManualInput?.value || "").trim();
+  if (!input) {
+    setStatus("请输入抖音号/昵称，或 Buyin 达人详情页 URL。", "error");
+    return;
+  }
+  competitorManualCaptureButton.disabled = true;
+  setStatus("正在启动同行手动采集…");
+  try {
+    const response = await sendRuntimeMessage(
+      {
+        type: "COMPETITOR_MANUAL_CAPTURE",
+        payload: { input },
+      },
+      { timeoutMs: CAPTURE_RUN_MESSAGE_TIMEOUT_MS }
+    );
+    const data = response.data || {};
+    if (data.loginRequired) {
+      setStatus("Buyin 需要登录，请先在独立会话中登录抖店/精选联盟后再试。", "error");
+      return;
+    }
+    if (data.imported === false && (data.failures?.length || data.message)) {
+      setStatus(data.message || data.failures?.[0]?.error || "手动采集失败", "error");
+      return;
+    }
+    const summary = data.summary || {};
+    const count = summary.successCount || summary.detailProfileCount || data.details?.length || 0;
+    setStatus(`手动采集完成，成功 ${count} 个达人。`, "success");
+  } catch (error) {
+    setStatus(error.message || "手动采集失败", "error");
+  } finally {
+    competitorManualCaptureButton.disabled = false;
   }
 });
 

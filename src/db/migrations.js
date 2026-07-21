@@ -1689,6 +1689,10 @@ const BROWSER_SESSION_MIGRATIONS = [
     ADD COLUMN IF NOT EXISTS progress TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS executor_info JSONB NOT NULL DEFAULT '{}'::jsonb
   `,
+  `
+    ALTER TABLE competitor_watch_targets
+    ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT ''
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

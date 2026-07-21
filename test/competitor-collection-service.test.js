@@ -21,13 +21,45 @@ function memoryRepository() {
     async touchCollectionSession(input) { touchCalls.push(input); const row = sessions.get(Number(input?.id)); if (row && input?.lastErrorCode) row.last_error_code = input.lastErrorCode; },
     async listCollectionWatchTargets() { return [...targets.values()]; },
     async getCollectionWatchTarget(id) { return targets.get(Number(id)) || null; },
-    async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
-    async updateCollectionWatchTarget(id, input) { const row = targets.get(Number(id)); if (!row) return null; Object.assign(row, { douyin_account_id: input.douyinAccountId, target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, collection_session_id: input.collectionSessionId }); return row; },
+    async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
+    async updateCollectionWatchTarget(id, input) { const row = targets.get(Number(id)); if (!row) return null; Object.assign(row, { douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, collection_session_id: input.collectionSessionId }); return row; },
     async softDeleteCollectionWatchTarget(id) { return targets.delete(Number(id)); },
     async listCollectionRuns() { return [...runs.values()]; },
     async listCollectionHealth() { return []; },
     async createScheduledCollectionRuns() { return []; }, async markExpiredCollectionRuns() { return 0; },
-    async createManualCollectionRun({ watchTargetId, collectionSessionId, scheduledFor, businessDate }) { const target = targets.get(Number(watchTargetId)); const row = { id: nextRun++, watch_target_id: target.id, collection_session_id: collectionSessionId, trigger_type: "manual", scheduled_for: scheduledFor, business_date: businessDate, status: "queued" }; runs.set(row.id, row); return row; },
+    async createManualCollectionRun({ watchTargetId, collectionSessionId, scheduledFor, businessDate }) {
+      const target = targets.get(Number(watchTargetId));
+      const account = accounts.get(Number(target.access_account_id));
+      const session = sessions.get(Number(collectionSessionId));
+      const row = {
+        id: nextRun++,
+        watch_target_id: target.id,
+        collection_session_id: collectionSessionId,
+        page_route: target.target_kind === "creator" ? "buyin" : "compass",
+        trigger_type: "manual",
+        scheduled_for: scheduledFor,
+        business_date: businessDate,
+        status: "queued",
+        target_snapshot: {
+          watchTargetId: target.id,
+          douyinAccountId: target.douyin_account_id,
+          name: target.name,
+          targetKind: target.target_kind,
+          primaryCategory: target.primary_category,
+        },
+        source_snapshot: {
+          accessAccountId: target.access_account_id,
+          accessAccountName: account?.name,
+          collectionSessionId: session?.id,
+          collectionSessionLabel: session?.label,
+          deviceId: session?.owner_device_id,
+          containerId: session?.container_id,
+          protocolVersion: session?.protocol_version,
+        },
+      };
+      runs.set(row.id, row);
+      return row;
+    },
     async claimNextCollectionRun({ deviceId, collectionSessionId }) { const row = [...runs.values()].find((run) => run.collection_session_id === Number(collectionSessionId) && run.status === "queued"); if (!row) return null; Object.assign(row, { status: "claimed", executor_device_id: deviceId, claim_token: "claim-a", claim_expires_at: new Date(Date.now() + 60_000) }); return row; },
     async getCollectionRun(id) { return runs.get(Number(id)) || null; },
     async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status: "succeeded", result_snapshot: resultSnapshot }); return row; },
@@ -63,6 +95,18 @@ test("同行目标只选择抖店会话，路由由类型自动决定", async ()
   const enterprise = await service.createWatchTarget({ douyinAccountId: "enterprise-1", targetKind: "enterprise", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(creator.pageRoute, "buyin");
   assert.equal(enterprise.pageRoute, "compass");
+});
+
+test("同行目标保存账号名并带入任务快照", async () => {
+  const { repository, service, account, session } = await setup();
+  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  assert.equal(creator.name, "锦汐");
+  const manual = await service.createManualRun(creator.id);
+  assert.equal(manual.targetSnapshot.name, "锦汐");
+  assert.equal(manual.targetSnapshot.douyinAccountId, "creator-1");
+  const updated = await service.updateWatchTarget(creator.id, { name: "锦汐（更新）", douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  assert.equal(updated.name, "锦汐（更新）");
+  assert.equal(repository.targets.get(creator.id).name, "锦汐（更新）");
 });
 
 test("未就绪的同行会话不能被新目标或手动采集选择", async () => {

@@ -85,6 +85,7 @@ function collectionRunSelect(whereClause = "") {
     SELECT
       run.*,
       target.douyin_account_id,
+      target.name AS target_name,
       target.target_kind,
       target.primary_category,
       target.access_account_id,
@@ -122,6 +123,7 @@ function targetSnapshotSql() {
     JSONB_BUILD_OBJECT(
       'watchTargetId', target.id,
       'douyinAccountId', target.douyin_account_id,
+      'name', target.name,
       'targetKind', target.target_kind,
       'primaryCategory', target.primary_category
     )
@@ -341,13 +343,14 @@ function createCompetitorCollectionRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO competitor_watch_targets (
-            douyin_account_id, target_kind, primary_category, access_account_id, collection_session_id
+            douyin_account_id, name, target_kind, primary_category, access_account_id, collection_session_id
           )
-          VALUES ($1, $2, $3, $4, $5)
+          VALUES ($1, $2, $3, $4, $5, $6)
           RETURNING id
         `,
         [
           target.douyinAccountId,
+          target.name,
           target.targetKind,
           target.primaryCategory,
           target.accessAccountId,
@@ -362,10 +365,11 @@ function createCompetitorCollectionRepository(pool) {
         `
           UPDATE competitor_watch_targets
           SET douyin_account_id = $2,
-              target_kind = $3,
-              primary_category = $4,
-              access_account_id = $5,
-              collection_session_id = $6,
+              name = $3,
+              target_kind = $4,
+              primary_category = $5,
+              access_account_id = $6,
+              collection_session_id = $7,
               updated_at = NOW()
           WHERE id = $1 AND deleted_at IS NULL
           RETURNING id
@@ -373,6 +377,7 @@ function createCompetitorCollectionRepository(pool) {
         [
           id,
           target.douyinAccountId,
+          target.name,
           target.targetKind,
           target.primaryCategory,
           target.accessAccountId,

@@ -287,15 +287,8 @@ function platformUrlForRun(run = {}) {
   const douyinAccountId = normalizeText(target.douyinAccountId || target.douyin_account_id);
 
   if (pageRoute === "buyin" || targetKind === "creator") {
-    // 达人号已知 uid 时直接访问详情页，避免达人广场搜索不匹配或返回推荐列表。
-    if (douyinAccountId) {
-      return (
-        "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile" +
-        "?uid=" +
-        encodeURIComponent(douyinAccountId) +
-        "&enter_from=1&scene=1&author_type=1"
-      );
-    }
+    // 达人号统一进入达人广场搜索，不拿抖音号直接拼详情页 uid。
+    // 避免把用户输入的抖音号（可能是昵称/短 ID）误当成 Buyin 内部 uid 打开错误达人。
     return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
   }
   if (pageRoute === "compass" || targetKind === "enterprise") {

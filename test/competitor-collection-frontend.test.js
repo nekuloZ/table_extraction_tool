@@ -31,10 +31,10 @@ test("目标草稿要求同账号的 ready 会话，企业号仍只允许一个�
     { id: 12, accessAccountId: 7, containerId: "container-b", label: "登录失效", status: "needs_login" },
   ];
   const creator = model.validateCollectionTargetDraft({
-    douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: "7", collectionSessionId: "11",
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", accessAccountId: "7", collectionSessionId: "11",
   }, accounts, sessions);
   assert.deepEqual(creator, {
-    douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "", accessAccountId: 7, collectionSessionId: 11,
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "", accessAccountId: 7, collectionSessionId: 11,
   });
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "enterprise-1", targetKind: "enterprise", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "3C数码",
@@ -53,7 +53,7 @@ test("草稿只保存目标、账号和会话 ID，不保存终端或登录信�
   }), true);
   const stored = JSON.parse(values.get(model.COLLECTION_TARGET_DRAFT_STORAGE_KEY));
   assert.equal(stored.version, 2);
-  assert.deepEqual(Object.keys(stored.draft).sort(), ["accessAccountId", "collectionSessionId", "douyinAccountId", "primaryCategory", "targetKind"]);
+  assert.deepEqual(Object.keys(stored.draft).sort(), ["accessAccountId", "collectionSessionId", "douyinAccountId", "name", "primaryCategory", "targetKind"]);
   assert.equal(model.readCollectionTargetDraft(storage).collectionSessionId, "11");
 });
 

@@ -80,6 +80,7 @@ function serializeWatchTarget(row) {
   return {
     id: rowNumber(row, "id"),
     douyinAccountId: rowText(row, "douyin_account_id", "douyinAccountId"),
+    name: rowText(row, "name", "targetName") || rowText(row, "target_name", "targetName"),
     targetKind,
     primaryCategory: rowText(row, "primary_category", "primaryCategory"),
     accessAccountId: rowNumber(row, "access_account_id", "accessAccountId"),
@@ -148,6 +149,7 @@ function assertEnterpriseCategory(account, target) {
 function targetInputFromRow(row, input = {}) {
   return {
     douyinAccountId: input.douyinAccountId ?? row.douyin_account_id,
+    name: input.name ?? row.name ?? row.target_name,
     targetKind: input.targetKind ?? row.target_kind,
     primaryCategory: input.primaryCategory ?? row.primary_category,
     accessAccountId: input.accessAccountId ?? row.access_account_id,

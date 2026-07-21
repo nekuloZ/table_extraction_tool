@@ -1,4 +1,4 @@
-const BROWSER_EXTENSION_VERSION = "0.1.76";
+const BROWSER_EXTENSION_VERSION = "0.1.77";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -596,6 +596,27 @@ function findBuyinSearchButton() {
   return ["搜索", "查询"].map(findTextAction).find(Boolean) || null;
 }
 
+function findBuyinSearchDropdownItem(keyword) {
+  const keywordLower = normalizeInlineText(keyword).toLowerCase();
+  const selectors = [
+    ".auxo-select-item",
+    ".ant-select-item",
+    ".auxo-select-dropdown-menu-item",
+    ".ant-select-dropdown-menu-item",
+    "[class*='select-item-option']",
+  ];
+  const items = selectors.flatMap((selector) =>
+    Array.from(document.querySelectorAll(selector))
+  );
+  return (
+    Array.from(new Set(items)).find((item) => {
+      if (!isVisible(item)) return false;
+      const text = normalizeInlineText(item.textContent).toLowerCase();
+      return text && text.includes(keywordLower);
+    }) || null
+  );
+}
+
 function dispatchKeyboardEnter(element) {
   for (const type of ["keydown", "keypress", "keyup"]) {
     element.dispatchEvent(
@@ -656,7 +677,10 @@ async function runBuyinSearch(keyword) {
 
     dispatchKeyboardEnter(input);
     await wait(500);
-    const clicked = clickElement(findBuyinSearchButton());
+    const dropdownItem = findBuyinSearchDropdownItem(safeKeyword);
+    const dropdownClicked = dropdownItem ? clickElement(dropdownItem) : false;
+    await wait(300);
+    const clicked = dropdownClicked || clickElement(findBuyinSearchButton());
     const changed = await waitForBuyinSearchResult(previousSignature);
     if (!changed) await wait(2500);
     const items = collectBuyinDarenList(5, safeKeyword);
@@ -676,9 +700,10 @@ async function runBuyinSearch(keyword) {
   }
 
   const firstAttempt = await attemptSearch();
-  if (firstAttempt.matched) return firstAttempt;
+  // 搜索触发后，以列表是否真正更新为准；抖音号字段名不固定，matched 只作提示。
+  if (firstAttempt.changed) return firstAttempt;
 
-  // 首次未命中时重试一次，常用于 Ant Design Select 搜索未真正触发的情况
+  // 首次列表未更新时重试一次，常用于 Ant Design Select 搜索未真正触发的情况
   await wait(800);
   return attemptSearch();
 }
@@ -855,6 +880,19 @@ function collectBuyinProfileAvatar(sourceProfile = {}, uid = "") {
   );
 }
 
+function buyinDouyinAccountIdFromCells(cells, authorBaseId = "") {
+  const normalizedCells = cells.map(normalizeInlineText).filter(Boolean);
+  // 达人广场列表中，抖音号常以 @xxx 形式出现在单元格文本里
+  const atMatch = normalizedCells.find((text) => /^@[A-Za-z0-9_.-]{2,30}$/.test(text));
+  if (atMatch) return atMatch.replace(/^@/, "");
+  if (authorBaseId) return authorBaseId;
+  // 兜底：找一个看起来像短 ID 的单元格文本，但避免纯数字（那是 uid）
+  const shortId = normalizedCells.find(
+    (text) => /^[A-Za-z][A-Za-z0-9_.-]{1,29}$/.test(text) && !/^\d+$/.test(text)
+  );
+  return shortId || "";
+}
+
 function collectBuyinDarenList(limit = 20, keyword = "") {
   const rows = Array.from(document.querySelectorAll("tr.auxo-table-row, tr")).filter(
     (row) => row.getAttribute("data-row-key")
@@ -872,9 +910,10 @@ function collectBuyinDarenList(limit = 20, keyword = "") {
     const cells = Array.from(row.querySelectorAll("td"))
       .map((cell) => normalizeInlineText(cell.textContent))
       .filter(Boolean);
-    const uid = authorBase.uid || rowUid;
+    // DOM 优先：Ant Design 列表的 data-row-key 就是 uid；React props 里的 author_base 字段名不稳定，只做 fallback。
+    const uid = rowUid || authorBase.uid || "";
     const awemeId = normalizeInlineText(authorBase.aweme_id);
-    const douyinAccountId = normalizeInlineText(
+    const authorBaseDouyinAccountId = normalizeInlineText(
       authorBase.aweme_id ||
         authorBase.awemeId ||
         authorBase.unique_id ||
@@ -888,7 +927,9 @@ function collectBuyinDarenList(limit = 20, keyword = "") {
         record?.account_id ||
         ""
     );
-    const name = normalizeInlineText(authorBase.nickname || nameElement?.textContent);
+    const douyinAccountId = buyinDouyinAccountIdFromCells(cells, authorBaseDouyinAccountId);
+    // 昵称优先读可见 DOM，而不是 author_base.nickname；避免 React 属性为空时 name 丢失。
+    const name = normalizeInlineText(nameElement?.textContent || authorBase.nickname || "");
     const matched = Boolean(
       normalizedKeyword &&
         (name.toLowerCase().includes(keywordLower) ||
@@ -1368,6 +1409,14 @@ async function collectBuyinSceneTablePages(maxPages = BUYIN_SCENE_TABLE_MAX_PAGE
 async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
   const uid = buyinUidFromLocation();
   if (!uid) throw new Error("当前达人详情页缺少 uid");
+  const sourceProfileUrl = sourceProfile.profileUrl || sourceProfile.profile_url || "";
+  const expectedUid = String(sourceProfile.uid || "").trim() ||
+    (sourceProfileUrl.match(/[?&]uid=([^&]+)/)?.[1] || "");
+  if (expectedUid && expectedUid !== uid) {
+    throw new Error(
+      `达人详情页 uid 不匹配：搜索结果是 ${expectedUid}，当前页面是 ${uid}，可能打开了错误的达人页，请重试。`
+    );
+  }
   const sourceName = normalizeInlineText(sourceProfile.name);
   const inferredName = inferBuyinProfileName();
   const opened = {
@@ -1395,6 +1444,72 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
   };
 }
 
+async function runBuyinSearchAndEvaluate(keyword) {
+  const limit = 1;
+  const searchResult = keyword
+    ? await runBuyinSearch(keyword)
+    : { searched: false, keyword: "" };
+  const items = collectBuyinDarenList(limit, keyword);
+  const matchedItem = items.find((item) => item.matched);
+  const selectedItem = matchedItem || items[0] || null;
+
+  // 1. 搜索触发但列表没刷新：直接失败，不进错人。
+  if (keyword && searchResult.searched && !searchResult.changed) {
+    return {
+      kind: "search_not_ready",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
+      payload: {
+        keyword,
+        search: searchResult,
+        count: items.length,
+        items,
+        message: `搜索“${keyword}”后列表未刷新（搜索按钮${searchResult.clicked ? "已点击" : "未点到"}），未能确认目标达人。当前列表第一项是“${selectedItem?.name || "未知"}”。请检查页面是否加载完成，或手动在达人广场搜索确认。`,
+      },
+    };
+  }
+
+  // 2. 列表刷新了，但没有任何一行匹配关键词：说明搜索没生效或关键词不对，失败。
+  if (keyword && searchResult.searched && items.length && !matchedItem) {
+    return {
+      kind: "search_mismatch",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
+      payload: {
+        keyword,
+        search: searchResult,
+        count: items.length,
+        items,
+        message: `搜索“${keyword}”后列表已刷新，但没有找到明显匹配的达人（搜索按钮${searchResult.clicked ? "已点击" : "未点到"}）。当前列表第一项是“${selectedItem?.name || "未知"}”。请检查关键词是否正确，或换用 Buyin 详情页 URL 直接采集。`,
+      },
+    };
+  }
+
+  // 3. 列表刷新了且有匹配项，用匹配项；没有 keyword 时用第一项。
+  if (keyword && searchResult.searched && !items.length) {
+    return {
+      kind: "search_empty",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
+      payload: {
+        keyword,
+        search: searchResult,
+        count: 0,
+        items: [],
+        message: `搜索“${keyword}”后没有返回任何达人结果，请检查抖音号/昵称是否输入正确。`,
+      },
+    };
+  }
+  return {
+    kind: "search_list",
+    extensionVersion: BROWSER_EXTENSION_VERSION,
+    payload: {
+      keyword,
+      search: searchResult,
+      count: items.length,
+      items,
+      selectedItem,
+    },
+  };
+}
+
 async function captureBuyinCompetitor(payload = {}) {
   if (!isBuyinPage()) throw new Error("当前页面不是 buyin 页面");
   if (isBuyinLoginPage() || isBuyinAccessDenied()) {
@@ -1410,7 +1525,7 @@ async function captureBuyinCompetitor(payload = {}) {
     };
   }
   const keyword = normalizeInlineText(payload.keyword);
-  const limit = 1;
+  const fallbackName = normalizeInlineText(payload.name);
   if (isBuyinDarenProfilePage()) {
     return collectBuyinProfileDetail(keyword, payload.profile || {});
   }
@@ -1423,43 +1538,30 @@ async function captureBuyinCompetitor(payload = {}) {
       message: "请打开 buyin 达人广场或达人详情页后再采集。",
     };
   }
-  const searchResult = keyword
-    ? await runBuyinSearch(keyword)
-    : { searched: false, keyword: "" };
-  const items = collectBuyinDarenList(limit, keyword);
-  const topItem = items[0];
-  // 抖音号在 author_base 里字段名不固定，经常为空；只要搜索确实触发且列表有结果，
-  // 就直接用第一个结果的 uid 进入详情页，不再因为 douyinAccountId 没匹配到就失败。
+
+  const primaryResult = await runBuyinSearchAndEvaluate(keyword);
+  if (primaryResult.kind === "search_list") return primaryResult;
+
+  // 抖音号搜索未命中且填写了账号名时，用账号名兜底再搜一次。
   if (
-    keyword &&
-    searchResult.searched &&
-    topItem &&
-    !topItem.matched &&
-    !searchResult.changed &&
-    !searchResult.matched
+    fallbackName &&
+    fallbackName !== keyword &&
+    ["search_mismatch", "search_empty"].includes(primaryResult.kind)
   ) {
-    return {
-      kind: "search_mismatch",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      payload: {
-        keyword,
-        search: searchResult,
-        count: items.length,
-        items,
-        message: `搜索未命中目标：关键词"${keyword}"，列表第一项为"${topItem.name || ""}"（uid=${topItem.uid || ""}, awemeId=${topItem.awemeId || ""}, douyinAccountId=${topItem.douyinAccountId || ""}）`,
-      },
-    };
+    const fallbackResult = await runBuyinSearchAndEvaluate(fallbackName);
+    if (fallbackResult.kind === "search_list") {
+      return {
+        ...fallbackResult,
+        payload: {
+          ...fallbackResult.payload,
+          fallbackFrom: keyword,
+          fallbackBy: "name",
+        },
+      };
+    }
   }
-  return {
-    kind: "search_list",
-    extensionVersion: BROWSER_EXTENSION_VERSION,
-    payload: {
-      keyword,
-      search: searchResult,
-      count: items.length,
-      items,
-    },
-  };
+
+  return primaryResult;
 }
 
 function collectorTaskTarget(payload = {}) {
@@ -1470,6 +1572,7 @@ function collectorTaskTarget(payload = {}) {
     sourceType: normalizeInlineText(target.sourceType).toLowerCase(),
     targetKind: normalizeInlineText(target.targetKind).toLowerCase(),
     douyinAccountId: normalizeInlineText(target.douyinAccountId),
+    name: normalizeInlineText(target.name),
     primaryCategory: normalizeInlineText(target.primaryCategory),
   };
 }
@@ -1549,6 +1652,7 @@ async function captureCollectorTask(payload = {}) {
   if (target.sourceType === "buyin") {
     const capture = await captureBuyinCompetitor({
       keyword: target.douyinAccountId,
+      name: target.name,
       profile: payload.profile || {},
     });
     return {
