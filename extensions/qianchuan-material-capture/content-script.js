@@ -670,6 +670,7 @@ async function runBuyinSearch(keyword) {
       firstItemName: items[0]?.name || "",
       firstItemUid: items[0]?.uid || "",
       firstItemAwemeId: items[0]?.awemeId || "",
+      firstItemDouyinAccountId: items[0]?.douyinAccountId || "",
       itemCount: items.length,
     };
   }
@@ -873,18 +874,34 @@ function collectBuyinDarenList(limit = 20, keyword = "") {
       .filter(Boolean);
     const uid = authorBase.uid || rowUid;
     const awemeId = normalizeInlineText(authorBase.aweme_id);
+    const douyinAccountId = normalizeInlineText(
+      authorBase.aweme_id ||
+        authorBase.awemeId ||
+        authorBase.unique_id ||
+        authorBase.short_id ||
+        authorBase.douyin_id ||
+        authorBase.account_id ||
+        record?.aweme_id ||
+        record?.awemeId ||
+        record?.unique_id ||
+        record?.short_id ||
+        record?.account_id ||
+        ""
+    );
     const name = normalizeInlineText(authorBase.nickname || nameElement?.textContent);
     const matched = Boolean(
       normalizedKeyword &&
         (name.toLowerCase().includes(keywordLower) ||
           uid === normalizedKeyword ||
           awemeId === normalizedKeyword ||
+          douyinAccountId === normalizedKeyword ||
           cells.some((cell) => cell.toLowerCase().includes(keywordLower)))
     );
     return {
       index,
       uid,
       awemeId,
+      douyinAccountId,
       name,
       summary: buyinFollowerCountText(authorBase, cells),
       followerCount: buyinFollowerCountText(authorBase, cells),
@@ -1420,7 +1437,7 @@ async function captureBuyinCompetitor(payload = {}) {
         search: searchResult,
         count: items.length,
         items,
-        message: `搜索未命中目标：关键词"${keyword}"，列表第一项为"${topItem.name || ""}"（uid=${topItem.uid || ""}, awemeId=${topItem.awemeId || ""}）`,
+        message: `搜索未命中目标：关键词"${keyword}"，列表第一项为"${topItem.name || ""}"（uid=${topItem.uid || ""}, awemeId=${topItem.awemeId || ""}, douyinAccountId=${topItem.douyinAccountId || ""}）`,
       },
     };
   }
