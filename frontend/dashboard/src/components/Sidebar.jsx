@@ -9,6 +9,7 @@ import {
   Megaphone,
   Telescope,
   Monitor,
+  MessageSquareText,
   X,
   PanelLeft,
   PanelRight,
@@ -77,6 +78,7 @@ const navSections = [
     items: [
       { to: "/schedule", label: "直播排班", icon: CalendarDays },
       { to: "/streamers", label: "主播管理", icon: Users },
+      { to: "/quick-replies", label: "快捷回复", icon: MessageSquareText },
     ],
   },
   {

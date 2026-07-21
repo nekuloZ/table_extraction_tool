@@ -28,6 +28,7 @@ const { createCompetitorsRouter } = require("./src/routes/competitors");
 const {
   createCompetitorCollectionRouter,
 } = require("./src/routes/competitor-collection");
+const { createQuickRepliesRouter } = require("./src/routes/quick-replies");
 const {
   createLiveDataSheetService,
 } = require("./src/services/live-data-sheet-service");
@@ -70,6 +71,9 @@ const {
 const {
   createCompetitorService,
 } = require("./src/services/competitor-service");
+const {
+  createQuickReplyService,
+} = require("./src/services/quick-reply-service");
 const {
   createCompetitorCollectionService,
 } = require("./src/services/competitor-collection-service");
@@ -249,6 +253,12 @@ async function start() {
     service: competitorService,
     collectionRouter: competitorCollectionRouter,
   });
+  const quickReplyService = createQuickReplyService({
+    repository: database.quickReplyRepository,
+  });
+  const quickRepliesRouter = createQuickRepliesRouter({
+    service: quickReplyService,
+  });
   const liveComparisonRouter = createLiveComparisonRouter({
     service: liveComparisonService,
     interpretService: liveComparisonInterpretService,
@@ -268,6 +278,7 @@ async function start() {
     browserSessionContainerRouter,
     liveComparisonRouter,
     competitorsRouter,
+    quickRepliesRouter,
     collaborationEventsRouter,
     healthCheck: async () => {
       await database.pool.query("SELECT 1");

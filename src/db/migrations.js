@@ -1,4 +1,31 @@
 const { flattenMigrationGroups } = require("./migration-groups");
+const QUICK_REPLIES_SEED = require("./quick-replies-seed.json");
+
+function sqlStringLiteral(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+// 种子仅空表灌入：WHERE NOT EXISTS 保证用户删除/编辑后重启不复活（计划 §6）
+function buildQuickRepliesSeedInsert(seed = QUICK_REPLIES_SEED) {
+  const payload = sqlStringLiteral(JSON.stringify(seed));
+  return `
+    INSERT INTO quick_replies (kind, category, keywords, reply_text, priority)
+    SELECT
+      entry.kind,
+      entry.category,
+      entry.keywords,
+      entry.reply_text,
+      entry.priority
+    FROM jsonb_to_recordset(${payload}::jsonb) AS entry(
+      kind TEXT,
+      category TEXT,
+      keywords JSONB,
+      reply_text TEXT,
+      priority INTEGER
+    )
+    WHERE NOT EXISTS (SELECT 1 FROM quick_replies)
+  `;
+}
 
 const SNAPSHOT_MIGRATIONS = [
   `
@@ -1664,6 +1691,39 @@ const BROWSER_SESSION_MIGRATIONS = [
   `,
 ];
 
+const QUICK_REPLY_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS quick_replies (
+      id SERIAL PRIMARY KEY,
+      kind TEXT NOT NULL DEFAULT 'reply'
+        CHECK (kind IN ('reply', 'manual_zone')),
+      category TEXT NOT NULL,
+      keywords JSONB NOT NULL,
+      reply_text TEXT NOT NULL,
+      priority INTEGER NOT NULL,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS quick_reply_no_match_logs (
+      id SERIAL PRIMARY KEY,
+      pasted_text TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS quick_replies_kind_priority_idx
+    ON quick_replies (kind, enabled, priority, id)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS quick_reply_no_match_logs_created_idx
+    ON quick_reply_no_match_logs (created_at DESC, id DESC)
+  `,
+  buildQuickRepliesSeedInsert(),
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -1674,6 +1734,7 @@ const MIGRATION_GROUPS = [
   { name: "browser_sessions", migrations: BROWSER_SESSION_MIGRATIONS },
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
+  { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);
@@ -1681,4 +1742,5 @@ const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);
 module.exports = {
   MIGRATION_GROUPS,
   MIGRATIONS,
+  buildQuickRepliesSeedInsert,
 };

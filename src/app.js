@@ -17,6 +17,7 @@ function createApp({
   browserSessionContainerRouter,
   liveComparisonRouter,
   competitorsRouter,
+  quickRepliesRouter,
   collaborationEventsRouter,
   healthCheck,
 } = {}) {
@@ -89,6 +90,9 @@ function createApp({
   if (competitorsRouter) {
     app.use("/api/competitors", competitorsRouter);
   }
+  if (quickRepliesRouter) {
+    app.use("/api/quick-replies", quickRepliesRouter);
+  }
 
   const publicDir = path.resolve(__dirname, "..", "public");
   const dashboardPath = path.resolve(
@@ -120,6 +124,7 @@ function createApp({
     "/competitors",
     "/browser-sessions",
     "/browser-session-pair",
+    "/quick-replies",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {

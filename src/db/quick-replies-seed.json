@@ -1,0 +1,306 @@
+[
+  {
+    "id": "reply-01",
+    "kind": "reply",
+    "category": "加管",
+    "keywords": ["加管", "加长", "5号", "米水管", "10米", "20米", "30米", "40米", "50米", "水管多少钱", "米多少钱", "多少钱一米", "多少钱1米", "一米多少钱", "长多少钱"],
+    "reply_text": "每个水泵标配10米水管，需要更长的直接拍5号链接：5米20元、10米25元、20米50元、50米119元，和水泵一起发货",
+    "priority": 1
+  },
+  {
+    "id": "reply-02",
+    "kind": "reply",
+    "category": "转接",
+    "keywords": ["转接", "4分", "6分", "2寸", "3寸"],
+    "reply_text": "去当地五金店花2元买个转接头就可以接4分6分2寸的水管了",
+    "priority": 2
+  },
+  {
+    "id": "reply-03",
+    "kind": "reply",
+    "category": "接法",
+    "keywords": ["怎么接", "对接", "接长", "接头", "结头", "接在", "接吗", "漏水"],
+    "reply_text": "水管用卡扣直接对接，详情页有安装视频，接不好的找客服一对一教",
+    "priority": 3
+  },
+  {
+    "id": "reply-04",
+    "kind": "reply",
+    "category": "标配",
+    "keywords": ["送水管", "送管", "配管", "送几米", "送多少米", "配件", "赠", "花洒", "喷头", "带什么"],
+    "reply_text": "有送10米水管、喷头和水泵各种配件",
+    "priority": 4
+  },
+  {
+    "id": "reply-05",
+    "kind": "reply",
+    "category": "扬程",
+    "keywords": ["扬程", "多高", "多远", "多少米", "多少高", "多少远", "压力", "射程", "射多远", "能射", "喷多远", "喷力"],
+    "reply_text": "垂直扬程十多米，平地送水100多米",
+    "priority": 5
+  },
+  {
+    "id": "reply-06",
+    "kind": "reply",
+    "category": "流量",
+    "keywords": ["吨", "抽水量", "水量"],
+    "reply_text": "1、2号链接每小时抽4吨水，3、4号链接每小时8吨水",
+    "priority": 6
+  },
+  {
+    "id": "reply-07",
+    "kind": "reply",
+    "category": "电量",
+    "keywords": ["电量", "显示", "指示灯", "红灯", "绿灯"],
+    "reply_text": "充电器上有指示灯，红灯是充电，绿灯就是充满了",
+    "priority": 7
+  },
+  {
+    "id": "reply-08",
+    "kind": "reply",
+    "category": "充电",
+    "keywords": ["充电", "首次", "充完", "充好", "多久充"],
+    "reply_text": "晚上充上电，早上起来就能用，首次使用前先充满电再用",
+    "priority": 8
+  },
+  {
+    "id": "reply-09",
+    "kind": "reply",
+    "category": "续航",
+    "keywords": ["续航", "小时", "用多久", "充一次", "用几个", "多长时间"],
+    "reply_text": "续航1号1个小时左右，2号2个多小时，3号3个多小时，4号4个多小时",
+    "priority": 9
+  },
+  {
+    "id": "reply-10",
+    "kind": "reply",
+    "category": "重量",
+    "keywords": ["多重", "重量", "几斤", "斤"],
+    "reply_text": "水泵重量6-7斤左右",
+    "priority": 10
+  },
+  {
+    "id": "reply-11",
+    "kind": "reply",
+    "category": "电压",
+    "keywords": ["伏", "电压", "220", "多少v", "多少V"],
+    "reply_text": "12v的电压，锂电池供电",
+    "priority": 11
+  },
+  {
+    "id": "reply-12",
+    "kind": "reply",
+    "category": "口径",
+    "keywords": ["口径", "寸", "直径", "粗", "软管", "硬管", "内径"],
+    "reply_text": "出水口大小都是1寸（内径25mm），对接管材料没有要求",
+    "priority": 12
+  },
+  {
+    "id": "reply-13",
+    "kind": "reply",
+    "category": "电机",
+    "keywords": ["电机", "铜线", "铜芯", "原理"],
+    "reply_text": "工作原理是【动力锂电池和铜芯电机】双驱动的",
+    "priority": 13
+  },
+  {
+    "id": "reply-14",
+    "kind": "reply",
+    "category": "防水",
+    "keywords": ["防水", "泡水", "进水", "放水里", "丢水里", "泡在水", "水里", "河里", "浅水", "水位"],
+    "reply_text": "潜水泵设计整机防水，放水里、河里都能用，水位三四厘米超过底座就能抽，充电口盖帽是防止进脏东西的",
+    "priority": 14
+  },
+  {
+    "id": "reply-15",
+    "kind": "reply",
+    "category": "过滤",
+    "keywords": ["堵", "杂质", "过滤", "水草"],
+    "reply_text": "底座有不锈钢加厚防堵过滤网，稳定过滤有效防堵，防杂质防堵塞且不影响进水速度",
+    "priority": 15
+  },
+  {
+    "id": "reply-16",
+    "kind": "reply",
+    "category": "保护",
+    "keywords": ["烧", "热", "坏", "自动停", "没水", "保护", "烧机"],
+    "reply_text": "内置智能控制芯片，有缺水保护，过压保护，过热保护，过速保护，过流保护，卡机保护",
+    "priority": 16
+  },
+  {
+    "id": "reply-17",
+    "kind": "reply",
+    "category": "电池",
+    "keywords": ["电池"],
+    "reply_text": "内置动力锂电池供电，和铜芯电机双驱动",
+    "priority": 17
+  },
+  {
+    "id": "reply-18",
+    "kind": "reply",
+    "category": "调挡",
+    "keywords": ["调挡", "挡", "模式", "调节", "调大", "调小"],
+    "reply_text": "没有调挡就一个模式，开机直接用，不用调",
+    "priority": 18
+  },
+  {
+    "id": "reply-19",
+    "kind": "reply",
+    "category": "遥控",
+    "keywords": ["遥控", "摇控", "揺控", "开关", "电源", "打开", "按钮"],
+    "reply_text": "拍水泵都配遥控器，点击开就抽水，点击关就关闭",
+    "priority": 19
+  },
+  {
+    "id": "reply-20",
+    "kind": "reply",
+    "category": "选型",
+    "keywords": ["买几号", "选几号", "几号链接", "哪款", "哪个链接", "亩", "推荐", "大的", "大功率"],
+    "reply_text": "面积小、用水少选1、2号；面积大、用水量大、要抽得久的选3、4号",
+    "priority": 20
+  },
+  {
+    "id": "reply-21",
+    "kind": "reply",
+    "category": "价格",
+    "keywords": ["多少钱", "价钱", "价格", "什么价", "怎么卖", "256", "338", "438", "538"],
+    "reply_text": "1号链接256，2号链接338，3号链接438，4号链接538",
+    "priority": 21
+  },
+  {
+    "id": "reply-22",
+    "kind": "reply",
+    "category": "支付",
+    "keywords": ["微信", "支付", "付款"],
+    "reply_text": "可以微信支付的",
+    "priority": 22
+  },
+  {
+    "id": "reply-23",
+    "kind": "reply",
+    "category": "发货",
+    "keywords": ["发货", "几天", "什么时候发", "什么时候到", "送到", "能到"],
+    "reply_text": "今天拍今天发，2天左右能收到",
+    "priority": 23
+  },
+  {
+    "id": "reply-24",
+    "kind": "reply",
+    "category": "快递",
+    "keywords": ["快递", "物流", "什么快递"],
+    "reply_text": "三通一达随机发，新疆暂时发不了",
+    "priority": 24
+  },
+  {
+    "id": "reply-25",
+    "kind": "reply",
+    "category": "售后",
+    "keywords": ["退", "换", "修", "质保", "运费险", "售后", "寿命", "用几年", "试用", "保修"],
+    "reply_text": "有7天无理由，有运费险不满意直接退，1年内换新只换不修，1年后给您提供维修服务",
+    "priority": 25
+  },
+  {
+    "id": "reply-26",
+    "kind": "reply",
+    "category": "一致",
+    "keywords": ["一致", "不一样", "同款", "对版"],
+    "reply_text": "发出的都是页面同款同配置，收到不一样直接退，运费我们出",
+    "priority": 26
+  },
+  {
+    "id": "reply-27",
+    "kind": "reply",
+    "category": "信任",
+    "keywords": ["找不到", "靠谱", "真的", "骗子", "保证", "质量"],
+    "reply_text": "售后都写进订单里，7天无理由+运费险+1年只换不修，平台兜底，找不到人可以找平台",
+    "priority": 27
+  },
+  {
+    "id": "reply-28",
+    "kind": "reply",
+    "category": "说明书",
+    "keywords": ["说明书", "为准"],
+    "reply_text": "有说明书的，一切以说明书和详情页为准",
+    "priority": 28
+  },
+  {
+    "id": "reply-29",
+    "kind": "reply",
+    "category": "场景",
+    "keywords": ["浑浊", "河水", "池塘", "井水", "井", "脏水", "农药"],
+    "reply_text": "清水、河水、池塘水、浑浊水都可以抽，正常潜水泵能抽的水它都能抽",
+    "priority": 29
+  },
+  {
+    "id": "zone-101",
+    "kind": "manual_zone",
+    "category": "已购用户故障",
+    "keywords": ["没反应", "不出水", "不动", "坏了"],
+    "reply_text": "人工精回 + 引导客服一对一",
+    "priority": 101
+  },
+  {
+    "id": "zone-102",
+    "kind": "manual_zone",
+    "category": "安装售后（已购）",
+    "keywords": ["我接的漏水", "接不上"],
+    "reply_text": "人工精回 + 视频/客服教",
+    "priority": 102
+  },
+  {
+    "id": "zone-103",
+    "kind": "manual_zone",
+    "category": "安全问题",
+    "keywords": ["充电口进水", "机器进水"],
+    "reply_text": "人工精回：擦干吸干再充，客服跟进",
+    "priority": 103
+  },
+  {
+    "id": "zone-104",
+    "kind": "manual_zone",
+    "category": "信任危机+退款风险",
+    "keywords": ["感觉不是", "货不对版"],
+    "reply_text": "一致性承诺 + 客服核对订单",
+    "priority": 104
+  },
+  {
+    "id": "zone-105",
+    "kind": "manual_zone",
+    "category": "已付款订单变更",
+    "keywords": ["别搞错了", "备注", "一起发"],
+    "reply_text": "确认「备注好了一起发」+ 客服登记",
+    "priority": 105
+  },
+  {
+    "id": "zone-106",
+    "kind": "manual_zone",
+    "category": "退款信号",
+    "keywords": ["要退货", "投诉"],
+    "reply_text": "共情 + 运费险+只换不修 + 客服",
+    "priority": 106
+  },
+  {
+    "id": "zone-107",
+    "kind": "manual_zone",
+    "category": "合规风险",
+    "keywords": ["海水", "粪污", "化粪池", "泥浆", "泥草", "泥沙", "强腐蚀", "盐水", "污水", "淤泥"],
+    "reply_text": "人工回「不建议，伤机器」",
+    "priority": 107
+  },
+  {
+    "id": "zone-108",
+    "kind": "manual_zone",
+    "category": "无官方数据/超能力",
+    "keywords": ["斜坡", "陡坡", "送不到"],
+    "reply_text": "人工：看坡度发客服 / 诚实劝退",
+    "priority": 108
+  },
+  {
+    "id": "zone-109",
+    "kind": "manual_zone",
+    "category": "未确认信息",
+    "keywords": ["白钢", "外壳材质", "保养"],
+    "reply_text": "人工，不许编",
+    "priority": 109
+  }
+]

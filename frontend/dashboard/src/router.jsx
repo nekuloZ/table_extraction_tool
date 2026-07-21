@@ -16,6 +16,7 @@ import { ComparisonView } from "./views/ComparisonView";
 import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
 import { QianchuanPlansView } from "./views/QianchuanPlansView";
+import { QuickRepliesView } from "./views/QuickRepliesView";
 
 const isDemo = import.meta.env.VITE_DEMO_MODE;
 const createRouter = isDemo ? createHashRouter : createBrowserRouter;
@@ -76,6 +77,10 @@ const routes = [
   {
     path: "/browser-sessions",
     element: <BrowserSessionsView />,
+  },
+  {
+    path: "/quick-replies",
+    element: <QuickRepliesView />,
   },
 ];
 
