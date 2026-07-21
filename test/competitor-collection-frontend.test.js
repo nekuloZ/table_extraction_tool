@@ -69,6 +69,6 @@ test("健康状态和目标行都以会话为执行边界", async () => {
     runs: [{ id: 21, watchTargetId: 1, status: "succeeded", finishedAt: "2026-07-19T00:10:00.000Z", resultSnapshot: { records: [{}, {}] } }],
   });
   assert.equal(rows[0].sessionHealthLabel, "可执行");
-  assert.equal(rows[0].action.key, "evidence");
+  assert.equal(rows[0].action.key, "manual");
   assert.equal(rows[0].recordCount, 2);
 });

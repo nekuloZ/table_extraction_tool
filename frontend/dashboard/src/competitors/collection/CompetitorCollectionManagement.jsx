@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock3,
   Ellipsis,
+  History,
   Link2,
   Loader2,
   Monitor,
@@ -497,6 +498,7 @@ export function CompetitorCollectionManagement() {
             {menuOpen ? (
               <span role="menu" className="absolute right-0 top-10 z-30 w-28 rounded-lg border border-ed-border bg-ed-surface p-1 shadow-lg">
                 <button type="button" role="menuitem" onClick={() => { setActionMenuTargetId(null); openTargetDrawer(row.target); }} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs text-ed-ink hover:bg-ed-surface-soft"><Pencil className="h-3.5 w-3.5" />编辑同行</button>
+                <button type="button" role="menuitem" onClick={() => { setActionMenuTargetId(null); document.getElementById("collection-history")?.scrollIntoView({ block: "center", behavior: "smooth" }); }} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs text-ed-ink hover:bg-ed-surface-soft"><History className="h-3.5 w-3.5" />查看历史</button>
                 <button type="button" role="menuitem" onClick={() => deleteTarget(row.target)} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs text-ed-danger hover:bg-ed-danger-soft">删除同行</button>
               </span>
             ) : null}

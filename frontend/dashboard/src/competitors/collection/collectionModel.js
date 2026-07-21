@@ -309,8 +309,8 @@ function targetAction(latestRun, session, accountState) {
   if (!accountState.matches) return { key: "category", label: "检查品类", reason: "主品类不属于访问账号", priority: 1 };
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) return { key: "session", label: "重新登录", reason: "抖店会话需要登录", priority: 2 };
   if (["failed", "missed"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: collectionRunLabel(latestRun.status), priority: 2 };
-  if (!latestRun) return { key: "session", label: "查看会话", reason: "尚无任务记录", priority: 3 };
-  return { key: "evidence", label: "查看历史", reason: collectionRunLabel(latestRun.status), priority: 4 };
+  // 会话就绪、配置正确时始终提供手动采集入口；成功/无任务时作为补抓开关。
+  return { key: "manual", label: "立即采集", reason: latestRun ? "可手动补抓" : "尚未采集", priority: 3 };
 }
 
 export function buildCollectionTargetRows({ targets = [], runs = [], accounts = [], sessions = [] } = {}) {

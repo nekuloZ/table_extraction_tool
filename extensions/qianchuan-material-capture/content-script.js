@@ -631,25 +631,40 @@ async function runBuyinSearch(keyword) {
     throw new Error(`未找到达人广场搜索输入框：${buyinSearchDebugText()}`);
   }
 
-  const previousSignature = buyinListSignature();
-  input.scrollIntoView({ block: "center", inline: "center" });
-  input.focus();
-  setNativeInputValue(input, "");
-  await wait(80);
-  setNativeInputValue(input, safeKeyword);
-  await wait(300);
+  async function attemptSearch() {
+    const previousSignature = buyinListSignature();
+    input.scrollIntoView({ block: "center", inline: "center" });
+    input.focus();
+    setNativeInputValue(input, "");
+    await wait(80);
+    setNativeInputValue(input, safeKeyword);
+    await wait(300);
 
-  dispatchKeyboardEnter(input);
-  await wait(500);
-  const clicked = clickElement(findBuyinSearchButton());
-  const changed = await waitForBuyinSearchResult(previousSignature);
-  if (!changed) await wait(2500);
-  return {
-    searched: true,
-    keyword: safeKeyword,
-    clicked,
-    changed,
-  };
+    dispatchKeyboardEnter(input);
+    await wait(500);
+    const clicked = clickElement(findBuyinSearchButton());
+    const changed = await waitForBuyinSearchResult(previousSignature);
+    if (!changed) await wait(2500);
+    const items = collectBuyinDarenList(5, safeKeyword);
+    const matched = items.some((item) => item.matched);
+    return {
+      searched: true,
+      keyword: safeKeyword,
+      clicked,
+      changed,
+      matched,
+      firstItemName: items[0]?.name || "",
+      firstItemUid: items[0]?.uid || "",
+      itemCount: items.length,
+    };
+  }
+
+  const firstAttempt = await attemptSearch();
+  if (firstAttempt.matched) return firstAttempt;
+
+  // 首次未命中时重试一次，常用于 Ant Design Select 搜索未真正触发的情况
+  await wait(800);
+  return attemptSearch();
 }
 
 function buyinProfileUrl(uid) {
@@ -824,10 +839,12 @@ function collectBuyinProfileAvatar(sourceProfile = {}, uid = "") {
   );
 }
 
-function collectBuyinDarenList(limit = 20) {
+function collectBuyinDarenList(limit = 20, keyword = "") {
   const rows = Array.from(document.querySelectorAll("tr.auxo-table-row, tr")).filter(
     (row) => row.getAttribute("data-row-key")
   );
+  const normalizedKeyword = normalizeInlineText(keyword);
+  const keywordLower = normalizedKeyword.toLowerCase();
   return rows.slice(0, Math.max(1, Number(limit) || 20)).map((row, index) => {
     const rowUid = row.getAttribute("data-row-key") || "";
     const record = buyinAuthorRecordFromRow(row, rowUid);
@@ -840,10 +857,17 @@ function collectBuyinDarenList(limit = 20) {
       .map((cell) => normalizeInlineText(cell.textContent))
       .filter(Boolean);
     const uid = authorBase.uid || rowUid;
+    const name = normalizeInlineText(authorBase.nickname || nameElement?.textContent);
+    const matched = Boolean(
+      normalizedKeyword &&
+        (name.toLowerCase().includes(keywordLower) ||
+          uid === normalizedKeyword ||
+          cells.some((cell) => cell.toLowerCase().includes(keywordLower)))
+    );
     return {
       index,
       uid,
-      name: normalizeInlineText(authorBase.nickname || nameElement?.textContent),
+      name,
       summary: buyinFollowerCountText(authorBase, cells),
       followerCount: buyinFollowerCountText(authorBase, cells),
       avatar:
@@ -851,6 +875,7 @@ function collectBuyinDarenList(limit = 20) {
           .map(normalizeImageUrl)
           .find(isUsableImageUrl) || "",
       profileUrl: uid ? buyinProfileUrl(uid) : "",
+      matched,
     };
   });
 }
@@ -1360,7 +1385,20 @@ async function captureBuyinCompetitor(payload = {}) {
   const searchResult = keyword
     ? await runBuyinSearch(keyword)
     : { searched: false, keyword: "" };
-  const items = collectBuyinDarenList(limit);
+  const items = collectBuyinDarenList(limit, keyword);
+  const topItem = items[0];
+  if (keyword && searchResult.searched && topItem && !topItem.matched) {
+    return {
+      kind: "search_mismatch",
+      payload: {
+        keyword,
+        search: searchResult,
+        count: items.length,
+        items,
+        message: `搜索未命中目标：关键词"${keyword}"，列表第一项为"${topItem.name || ""}"（uid=${topItem.uid || ""}）`,
+      },
+    };
+  }
   return {
     kind: "search_list",
     payload: {
