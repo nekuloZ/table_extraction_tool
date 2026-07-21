@@ -1657,6 +1657,11 @@ const BROWSER_SESSION_MIGRATIONS = [
     WHERE trigger_type = 'manual'
       AND status IN ('queued', 'claimed', 'running', 'retrying')
   `,
+  `
+    ALTER TABLE competitor_collection_runs
+    ADD COLUMN IF NOT EXISTS progress TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS executor_info JSONB NOT NULL DEFAULT '{}'::jsonb
+  `,
 ];
 
 const MIGRATION_GROUPS = [

@@ -5,8 +5,9 @@ const { createCompetitorCollectionService } = require("../src/services/competito
 function memoryRepository() {
   let nextAccount = 1; let nextSession = 11; let nextTarget = 21; let nextRun = 31;
   const accounts = new Map(); const sessions = new Map(); const targets = new Map(); const runs = new Map();
+  const touchCalls = [];
   return {
-    accounts, sessions, targets, runs,
+    accounts, sessions, targets, runs, touchCalls,
     async listCollectionAccessAccounts() { return [...accounts.values()]; },
     async getCollectionAccessAccount(id) { return accounts.get(Number(id)) || null; },
     async createCollectionAccessAccount(input) { const row = { id: nextAccount++, ...input }; accounts.set(row.id, row); return row; },
@@ -17,7 +18,7 @@ function memoryRepository() {
     async getCollectionSessionByContainer({ deviceId, containerId }) { return [...sessions.values()].find((row) => row.owner_device_id === deviceId && row.container_id === containerId) || null; },
     async createCollectionSession(input) { const row = { id: nextSession++, access_account_id: input.accessAccountId, owner_device_id: input.deviceId, container_id: input.containerId, label: input.label, status: "ready", protocol_version: input.protocolVersion, verified_at: input.verifiedAt }; sessions.set(row.id, row); return row; },
     async updateCollectionSession(id, input) { const row = sessions.get(Number(id)); if (!row) return null; Object.assign(row, input); return row; },
-    async touchCollectionSession() {},
+    async touchCollectionSession(input) { touchCalls.push(input); const row = sessions.get(Number(input?.id)); if (row && input?.lastErrorCode) row.last_error_code = input.lastErrorCode; },
     async listCollectionWatchTargets() { return [...targets.values()]; },
     async getCollectionWatchTarget(id) { return targets.get(Number(id)) || null; },
     async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
@@ -31,6 +32,7 @@ function memoryRepository() {
     async getCollectionRun(id) { return runs.get(Number(id)) || null; },
     async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status: "succeeded", result_snapshot: resultSnapshot }); return row; },
     async failCollectionRun({ runId, deviceId, claimToken, status, errorCode }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status, error_code: errorCode }); return row; },
+    async updateCollectionRunProgress({ runId, deviceId, claimToken, progress, executorInfo }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { progress, executor_info: executorInfo }); return row; },
     async pauseCollectionSessionQueue({ collectionSessionId }) { for (const row of runs.values()) if (row.collection_session_id === Number(collectionSessionId) && row.status === "queued") row.status = "paused_for_login"; },
     async clearExpiredCollectionEvidence() { return 0; },
   };
@@ -103,4 +105,39 @@ test("每日补账仅在上海时间 07:00 至 07:14 创建任务，之后标记
 
   await service.reconcileScheduledRuns({ current: new Date("2026-07-19T07:16:00+08:00") });
   assert.equal(calls[2].markMissed, true);
+});
+
+test("执行进度回报：阶段校验与执行器信息写入", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+  await assert.rejects(
+    service.reportRunProgress(claimed.id, { ...context, claimToken: "claim-a", progress: "bogus" }),
+    (error) => error.status === 400
+  );
+  await assert.rejects(
+    service.reportRunProgress(claimed.id, { ...context, claimToken: "stale", progress: "dispatched" }),
+    (error) => error.code === "STALE_CLAIM_TOKEN"
+  );
+  const saved = await service.reportRunProgress(claimed.id, {
+    ...context, claimToken: "claim-a", progress: "dispatched",
+    executorInfo: { pluginVersion: "0.1.68", protocolVersion: 2 },
+  });
+  assert.equal(saved.progress, "dispatched");
+  assert.equal(saved.executorInfo.pluginVersion, "0.1.68");
+  assert.equal(repository.runs.get(claimed.id).executor_info.protocolVersion, 2);
+});
+
+test("needs_upgrade 失败会把会话标记出来", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+  await service.failRun(claimed.id, { ...context, claimToken: "claim-a", status: "failed", errorCode: "needs_upgrade", errorMessage: "采集插件协议版本不符" });
+  const touch = repository.touchCalls.at(-1);
+  assert.equal(touch.lastErrorCode, "NEEDS_UPGRADE");
+  assert.equal(repository.sessions.get(session.id).last_error_code, "NEEDS_UPGRADE");
 });

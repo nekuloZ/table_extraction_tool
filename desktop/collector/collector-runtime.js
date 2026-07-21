@@ -14,6 +14,9 @@ const DEFAULT_COLLECTOR_API_BASE_URL = "http://159.75.92.235:27890";
 const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
 const DEFAULT_COLLECTOR_POLL_INTERVAL_MS = 30_000;
 const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
+// 管理器模型：领取任务后，执行器（插件）必须在该时限内接入，否则终端负责恢复。
+const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
+const COLLECTION_DISPATCH_RECOVERIES = 1;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
 
@@ -451,6 +454,7 @@ function createCollectorRuntime({
   now = () => new Date(),
   pollIntervalMs = DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
   taskTimeoutMs = DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
+  dispatchConfirmMs = DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS,
   bridgePort = DEFAULT_COLLECTOR_BRIDGE_PORT,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -595,6 +599,63 @@ function createCollectorRuntime({
     }
   }
 
+  // ===== 本机管理器：执行器分派确认与恢复 =====
+  // 终端是任务的负责人：领取后必须确认执行器（插件）在时限内接入；
+  // 超时先重开执行环境一次，仍无响应立即快速失败，不再干等总任务超时。
+  // 这里是执行器接口的接缝：插件执行器走桥接领取，未来 CDP 执行器复用同一确认机制。
+
+  function clearDispatchConfirm(task) {
+    if (task?.dispatch?.timer) clearTimeout(task.dispatch.timer);
+    if (task?.dispatch) task.dispatch.timer = null;
+  }
+
+  function armDispatchConfirm(task) {
+    clearDispatchConfirm(task);
+    task.dispatch.timer = setTimeout(() => {
+      void onDispatchConfirmTimeout(task).catch(() => {});
+    }, dispatchConfirmMs);
+    if (typeof task.dispatch.timer.unref === "function") task.dispatch.timer.unref();
+  }
+
+  async function onDispatchConfirmTimeout(task) {
+    if (activeCollectionTask !== task || task.state !== "ready") return;
+    if ((task.dispatch?.recoveries ?? 0) > 0) {
+      task.dispatch.recoveries -= 1;
+      try {
+        await browserLauncher.openContainer({
+          containerId: task.session.containerId,
+          url: platformUrlForRun(task.run),
+        });
+        armDispatchConfirm(task);
+        return;
+      } catch (_error) {
+        // 重开失败直接落入快速失败。
+      }
+    }
+    await failCollectionTask(Number(task.run.id), {
+      status: "retrying",
+      errorCode: "EXECUTOR_UNAVAILABLE",
+      errorMessage: "采集插件未在时限内接入（窗口被关闭或插件未运行），重开执行环境后仍无响应",
+    });
+  }
+
+  async function reportCollectionProgress(task, progress, executorInfo = {}) {
+    const claimToken = normalizeText(task?.run?.claimToken || task?.run?.claim_token);
+    if (!claimToken) return;
+    try {
+      await request(`/api/competitors/collection/runs/${Number(task.run.id)}/progress`, {
+        body: {
+          ...collectionSessionRequestContext(task.session),
+          claimToken,
+          progress,
+          executorInfo,
+        },
+      });
+    } catch (_error) {
+      // 进度回报是观测旁路，失败绝不影响采集主流程。
+    }
+  }
+
   async function claimForCollectionSession(session) {
     if (activeCollectionTask || activeTasks.size) return null;
     const run = await request("/api/competitors/collection/runs/claim", {
@@ -622,7 +683,10 @@ function createCollectorRuntime({
         url: platformUrlForRun(run),
       });
       task.state = "ready";
+      task.dispatch = { recoveries: COLLECTION_DISPATCH_RECOVERIES, timer: null };
+      armDispatchConfirm(task);
       notify();
+      void reportCollectionProgress(task, "environment_ready");
       return serializeTask(task);
     } catch (error) {
       task.errorCode = "RUNTIME_UNAVAILABLE";
@@ -783,8 +847,25 @@ function createCollectorRuntime({
     ) {
       return null;
     }
+    // 执行器版本与协议管理：协议明确不符时拒绝分派并标记升级；缺省按未知版本宽容放行（灰度期）。
+    const reportedProtocol = Number(input.protocolVersion);
+    const executorInfo = {
+      pluginVersion: normalizeText(input.pluginVersion),
+      protocolVersion: Number.isFinite(reportedProtocol) ? reportedProtocol : null,
+    };
+    if (Number.isFinite(reportedProtocol) && reportedProtocol !== COLLECTION_SESSION_PROTOCOL_VERSION) {
+      await failCollectionTask(Number(task.run.id), {
+        status: "failed",
+        errorCode: "needs_upgrade",
+        errorMessage: `采集插件协议版本 v${reportedProtocol} 与终端要求的 v${COLLECTION_SESSION_PROTOCOL_VERSION} 不符，请升级采集插件后重试`,
+      });
+      return null;
+    }
+    task.executorInfo = executorInfo;
+    clearDispatchConfirm(task);
     task.state = "collecting";
     notify();
+    void reportCollectionProgress(task, "dispatched", executorInfo);
     return serializeTask(task);
   }
 
@@ -872,6 +953,7 @@ function createCollectorRuntime({
     task.state = status;
     task.errorCode = errorCode;
     task.errorMessage = errorMessage;
+    clearDispatchConfirm(task);
     activeCollectionTask = null;
     pushRecent(task);
     notify();
@@ -997,6 +1079,7 @@ module.exports = {
   DEFAULT_COLLECTOR_BRIDGE_PORT,
   DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
   DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
+  DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS,
   COLLECTION_SESSION_PROTOCOL_VERSION,
   SUPPORTED_COLLECTOR_SOURCE_TYPES,
   acquireCollectorProfileLock,

@@ -66,3 +66,15 @@ test("同行采集会话任务缺少 target.sourceType 时按页面路由补齐"
   assert.match(background, /captureBuyinCollectorTask\(tab, effectiveTask\)/);
   assert.match(background, /payload: \{ task: effectiveTask \}/);
 });
+
+test("管理器模型：插件被动响应分派并上报执行器版本", () => {
+  const background = readExtensionFile("background.js");
+  const content = readExtensionFile("content-script.js");
+
+  assert.match(background, /COLLECTION_SESSION_DISPATCH_ALARM/);
+  assert.match(background, /ensureCollectionSessionDispatchAlarm/);
+  assert.match(background, /pollCollectionSessionTaskOnce/);
+  assert.match(background, /pluginVersion: String\(chrome\.runtime\?\.getManifest\?\.\(\)\?\.version \|\| ""\)/);
+  assert.doesNotMatch(background, /_sourceTypeFilledBy/);
+  assert.doesNotMatch(content, /recv=/);
+});

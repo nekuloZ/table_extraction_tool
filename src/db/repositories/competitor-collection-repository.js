@@ -305,7 +305,7 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows[0] ? getSession(pool, id) : null;
     },
 
-    async touchCollectionSession({ id, protocolVersion, verifiedAt = null, succeeded = false }) {
+    async touchCollectionSession({ id, protocolVersion, verifiedAt = null, succeeded = false, lastErrorCode = "" }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_sessions
@@ -314,11 +314,12 @@ function createCompetitorCollectionRepository(pool) {
               verified_at = COALESCE($3::timestamptz, verified_at),
               last_success_at = CASE WHEN $4::boolean THEN NOW() ELSE last_success_at END,
               status = CASE WHEN status IN ('offline', 'needs_login') THEN 'ready' ELSE status END,
+              last_error_code = CASE WHEN $5 <> '' THEN $5 ELSE last_error_code END,
               updated_at = NOW()
           WHERE id = $1
           RETURNING id
         `,
-        [id, protocolVersion, verifiedAt, succeeded]
+        [id, protocolVersion, verifiedAt, succeeded, lastErrorCode]
       );
       return result.rows[0] ? getSession(pool, id) : null;
     },
@@ -627,6 +628,7 @@ function createCompetitorCollectionRepository(pool) {
                 claim_expires_at = $3::timestamptz + ($4::integer * INTERVAL '1 second'),
                 claim_token = md5(random()::text || clock_timestamp()::text || run.id::text),
                 attempt_count = run.attempt_count + 1,
+                progress = 'claimed',
                 updated_at = NOW()
             FROM candidate
             WHERE run.id = candidate.id
@@ -653,6 +655,7 @@ function createCompetitorCollectionRepository(pool) {
               captured_at = $9::timestamptz,
               finished_at = NOW(),
               claim_expires_at = NULL,
+              progress = 'reported',
               updated_at = NOW()
           WHERE run.id = $1
             AND run.status IN ('claimed', 'running')
@@ -695,6 +698,27 @@ function createCompetitorCollectionRepository(pool) {
           RETURNING run.id
         `,
         [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    // 管理器模型的执行进度回报：只推进阶段与执行器信息，不改任务状态。
+    // progress 记录任务卡在哪一环，executor_info 记录上报时的插件版本/协议。
+    async updateCollectionRunProgress({ runId, deviceId, claimToken, progress, executorInfo }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs run
+          SET progress = $4,
+              executor_info = CASE WHEN $5::jsonb = '{}'::jsonb THEN executor_info ELSE $5::jsonb END,
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.status IN ('claimed', 'running')
+            AND run.executor_device_id = $2
+            AND run.claim_token = $3
+            AND run.claim_expires_at > NOW()
+          RETURNING run.id
+        `,
+        [runId, deviceId, claimToken, progress, JSON.stringify(executorInfo || {})]
       );
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },

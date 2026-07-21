@@ -133,6 +133,14 @@ function createCompetitorCollectionRouter({ service }) {
     }
   });
 
+  router.post("/runs/:id/progress", async (req, res, next) => {
+    try {
+      res.json({ data: await service.reportRunProgress(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/maintenance/evidence-retention", async (req, res, next) => {
     try {
       res.json({ data: await service.clearExpiredEvidence(req.body || {}) });

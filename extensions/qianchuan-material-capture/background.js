@@ -454,6 +454,7 @@ async function bindCompetitorCollectionSession(input = {}) {
     throw new Error("同行采集会话绑定失败，请检查采集终端是否正在运行。");
   }
   await chrome.storage.local.set({ [COMPETITOR_COLLECTION_SESSION_BINDING_KEY]: binding });
+  await ensureCollectionSessionDispatchAlarm().catch(() => {});
   return binding;
 }
 
@@ -471,6 +472,8 @@ async function runCollectionSessionTaskForTab(tab) {
       collectionSessionId: binding.collectionSessionId,
       containerId: binding.containerId,
       protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+      // 管理器模型：领取即上报执行器版本，终端据此做 needs_upgrade 判定。
+      pluginVersion: String(chrome.runtime?.getManifest?.()?.version || ""),
     });
     const runId = collectorRunId(task);
     if (!runId) return null;
@@ -500,6 +503,33 @@ async function runCollectionSessionTaskForTab(tab) {
     return await execution;
   } finally {
     collectorTaskTabs.delete(tab.id);
+  }
+}
+
+// ===== 管理器模型：插件作为被动执行器，定时响应终端分派 =====
+// tab complete 是即时触发；这里提供兜底轮询，覆盖 SW 错过事件、页面早已加载完等场景。
+// 终端侧有 90s 分派确认，轮询周期 30s（MV3 alarm 下限），保证时限内必被看到。
+const COLLECTION_SESSION_DISPATCH_ALARM = "collection-session-dispatch-poll";
+
+async function ensureCollectionSessionDispatchAlarm() {
+  const binding = await readCompetitorCollectionSessionBinding();
+  const bound = Boolean(binding?.collectionSessionId) && Number(binding.protocolVersion) === COMPETITOR_COLLECTION_PROTOCOL_VERSION;
+  if (!chrome.alarms?.create) return;
+  if (bound) {
+    chrome.alarms.create(COLLECTION_SESSION_DISPATCH_ALARM, { periodInMinutes: 0.5 });
+  } else {
+    chrome.alarms.clear(COLLECTION_SESSION_DISPATCH_ALARM);
+  }
+}
+
+async function pollCollectionSessionTaskOnce() {
+  const binding = await readCompetitorCollectionSessionBinding();
+  if (!binding?.collectionSessionId || Number(binding.protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return;
+  const context = await getBrowserSessionContext();
+  if (String(binding.containerId) !== String(context?.containerId || "")) return;
+  const tabs = await chrome.tabs.query({ url: ["*://buyin.jinritemai.com/*", "*://compass.jinritemai.com/*"] });
+  for (const tab of tabs || []) {
+    await runCollectionSessionTaskForTab({ id: tab.id, url: tab.url || "", title: tab.title || "" }).catch(() => {});
   }
 }
 
@@ -5287,6 +5317,11 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
     migrateLegacyCompetitorSchedule().catch(() => {});
     return;
   }
+  if (alarm?.name === COLLECTION_SESSION_DISPATCH_ALARM) {
+    // 被动执行器的兜底轮询：终端已确认任务在等，插件按周期响应分派。
+    pollCollectionSessionTaskOnce().catch(() => {});
+    return;
+  }
   if (alarm?.name === BROWSER_SESSION_HEARTBEAT_ALARM_NAME) {
     sendBrowserSessionHeartbeat().catch(() => {});
   }
@@ -5296,6 +5331,7 @@ ensureCaptureLabAlarm().catch(() => {});
 migrateLegacyCompetitorSchedule().catch(() => {});
 restoreImageCleanupAlarm().catch(() => {});
 restoreLiveDashboardFinalizeAlarm().catch(() => {});
+ensureCollectionSessionDispatchAlarm().catch(() => {});
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   const pageUrl = String(changeInfo?.url || tab?.url || "");

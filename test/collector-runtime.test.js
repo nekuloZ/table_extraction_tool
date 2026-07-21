@@ -167,3 +167,113 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   assert.equal(requests.at(-1).body.deviceCredential, "device-secret");
   await fs.rm(root, { recursive: true, force: true });
 });
+
+function collectionSessionRegistration() {
+  return {
+    accessAccountId: 7, label: "运营电脑 A", containerId: "isolated-a", installationId: "install-a", deviceCredential: "device-secret", protocolVersion: 2,
+    verification: { verifiedAt: "2026-07-19T00:00:00.000Z", identityFingerprint: "account-a" },
+  };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test("管理器模型：执行器超时未接入，重开一次后快速失败 executor_unavailable", async () => {
+  const requests = [];
+  const opened = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-dispatch-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    dispatchConfirmMs: 40,
+    browserLauncher: { async openContainer(input) { opened.push(input); } },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/runs/claim")) return jsonResponse({
+        id: 101, status: "claimed", collectionSessionId: 44, claimToken: "claim-101", pageRoute: "buyin",
+        targetSnapshot: { douyinAccountId: "douyin-1", targetKind: "creator", primaryCategory: "" },
+      });
+      if (url.endsWith("/runs/101/progress")) return jsonResponse({ id: 101 });
+      if (url.endsWith("/runs/101/fail")) return jsonResponse({ id: 101, status: "retrying" });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  await runtime.registerCollectionSession(collectionSessionRegistration());
+  await runtime.poll();
+  assert.equal(opened.length, 1);
+  await sleep(200);
+  // 90s 确认超时 → 重开窗口一次 → 再超时 → 立即失败，不等 12 分钟总超时。
+  assert.equal(opened.length, 2);
+  const failRequest = requests.find(({ url, body }) => url.endsWith("/fail") && body.errorCode === "EXECUTOR_UNAVAILABLE");
+  assert.ok(failRequest, "应上报 EXECUTOR_UNAVAILABLE 快速失败");
+  assert.equal(failRequest.body.status, "retrying");
+  const environmentReady = requests.find(({ url, body }) => url.endsWith("/progress") && body.progress === "environment_ready");
+  assert.ok(environmentReady, "环境就绪后应回写 progress");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("管理器模型：插件按时接入，版本随领取上报并回写 dispatched", async () => {
+  const requests = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-dispatch-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    dispatchConfirmMs: 5_000,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/runs/claim")) return jsonResponse({
+        id: 101, status: "claimed", collectionSessionId: 44, claimToken: "claim-101", pageRoute: "buyin",
+        targetSnapshot: { douyinAccountId: "douyin-1", targetKind: "creator", primaryCategory: "" },
+      });
+      if (url.endsWith("/runs/101/progress")) return jsonResponse({ id: 101 });
+      if (url.endsWith("/runs/101/complete")) return jsonResponse({ id: 101, status: "succeeded" });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  await runtime.registerCollectionSession(collectionSessionRegistration());
+  await runtime.poll();
+  const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", protocolVersion: 2, pluginVersion: "0.1.68" });
+  assert.equal(task.id, 101);
+  const dispatched = requests.find(({ url, body }) => url.endsWith("/progress") && body.progress === "dispatched");
+  assert.ok(dispatched, "插件接入后应回写 dispatched");
+  assert.equal(dispatched.body.executorInfo.pluginVersion, "0.1.68");
+  assert.equal(dispatched.body.executorInfo.protocolVersion, 2);
+  await runtime.completeCollectionTask(101, { resultSnapshot: { records: [{}] } });
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("管理器模型：插件协议版本不符，拒绝分派并标记 needs_upgrade", async () => {
+  const requests = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-dispatch-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    dispatchConfirmMs: 5_000,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/runs/claim")) return jsonResponse({
+        id: 101, status: "claimed", collectionSessionId: 44, claimToken: "claim-101", pageRoute: "buyin",
+        targetSnapshot: { douyinAccountId: "douyin-1", targetKind: "creator", primaryCategory: "" },
+      });
+      if (url.endsWith("/runs/101/progress")) return jsonResponse({ id: 101 });
+      if (url.endsWith("/runs/101/fail")) return jsonResponse({ id: 101, status: "failed" });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  await runtime.registerCollectionSession(collectionSessionRegistration());
+  await runtime.poll();
+  const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", protocolVersion: 1, pluginVersion: "0.1.60" });
+  assert.equal(task, null);
+  const failRequest = requests.find(({ url, body }) => url.endsWith("/fail") && body.errorCode === "needs_upgrade");
+  assert.ok(failRequest, "协议不符应上报 needs_upgrade");
+  await fs.rm(root, { recursive: true, force: true });
+});

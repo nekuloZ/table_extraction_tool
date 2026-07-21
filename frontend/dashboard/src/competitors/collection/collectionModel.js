@@ -41,6 +41,19 @@ export function collectionSessionLabel(status) {
   return SESSION_LABELS[status] || status || "未知";
 }
 
+// 管理器模型的执行进度阶段文案：与服务端 COLLECTION_RUN_PROGRESS_STAGES 词表一致。
+const RUN_PROGRESS_LABELS = {
+  claimed: "终端已领取，准备执行环境",
+  environment_ready: "等待采集插件接入",
+  dispatched: "采集插件执行中",
+  capturing: "页面数据抓取中",
+  reported: "结果已回传",
+};
+
+export function collectionRunProgressLabel(progress) {
+  return RUN_PROGRESS_LABELS[progress] || "";
+}
+
 export function normalizeCategories(value) {
   const seen = new Set();
   return String(value || "")
@@ -309,6 +322,10 @@ export function buildCollectionTargetRows({ targets = [], runs = [], accounts = 
     const action = targetAction(latestRun, session, accountState);
     const recordCount = resultRecordCount(latestRun);
     const lastRunAt = latestRun?.finishedAt || latestRun?.capturedAt || latestRun?.scheduledFor || latestRun?.createdAt || null;
+    // 进行中的任务优先展示执行阶段（终端已领取/等待插件接入/插件执行中），让卡点可见。
+    const activeProgress = latestRun && ["claimed", "running"].includes(latestRun.status)
+      ? collectionRunProgressLabel(latestRun.progress)
+      : "";
     return {
       rowKey: "target-" + target.id,
       target,
@@ -323,7 +340,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], accounts = 
       latestRunTone: latestRun ? collectionRunTone(latestRun.status) : "muted",
       lastRunAt,
       recordCount,
-      nextLabel: action.reason,
+      nextLabel: activeProgress || action.reason,
       action,
       attentionRank: action.priority,
       detailRows: latestRun ? [{

@@ -21,6 +21,15 @@ const {
 
 const RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
 
+// 管理器模型的执行进度阶段：终端与插件按此词表回报，Web 据以展示任务卡在哪一环。
+const COLLECTION_RUN_PROGRESS_STAGES = new Set([
+  "claimed",
+  "environment_ready",
+  "dispatched",
+  "capturing",
+  "reported",
+]);
+
 function rowText(row, snakeCase, camelCase = "") {
   return String(row?.[snakeCase] ?? row?.[camelCase] ?? "").trim();
 }
@@ -108,6 +117,8 @@ function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
     snapshotState: rowText(row, "snapshot_state", "snapshotState"),
     errorCode: rowText(row, "error_code", "errorCode"),
     errorMessage: rowText(row, "error_message", "errorMessage"),
+    progress: rowText(row, "progress"),
+    executorInfo: row.executor_info && typeof row.executor_info === "object" ? row.executor_info : row.executorInfo || {},
     claimedAt: row.claimed_at || row.claimedAt || null,
     claimExpiresAt: row.claim_expires_at || row.claimExpiresAt || null,
     capturedAt: row.captured_at || row.capturedAt || null,
@@ -493,6 +504,40 @@ function createCompetitorCollectionService({
           errorMessage: failure.errorMessage || "平台登录已失效",
         });
       }
+      if (failure.errorCode === "NEEDS_UPGRADE") {
+        // 执行器版本/协议不符时把会话标记出来，Web 健康摘要与目标行据此提示升级。
+        await repository.touchCollectionSession({
+          id: session.id,
+          protocolVersion: rowNumber(session, "protocol_version") || COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+          lastErrorCode: "NEEDS_UPGRADE",
+        });
+      }
+      return serializeCollectionRun(row);
+    },
+
+    async reportRunProgress(id, input = {}) {
+      const runId = positiveInteger(id, "采集任务 ID");
+      const claimToken = normalizeText(input.claimToken);
+      if (!claimToken) throw collectionError("缺少任务领取凭据", 409, "STALE_CLAIM_TOKEN");
+      const progress = normalizeText(input.progress);
+      if (!COLLECTION_RUN_PROGRESS_STAGES.has(progress)) {
+        throw collectionError("采集任务进度阶段不正确", 400);
+      }
+      const currentRun = await repository.getCollectionRun(runId);
+      if (!currentRun) throw collectionError("采集任务不存在", 404);
+      const { session, context } = await requireAuthorizedSessionContext(input);
+      if (rowNumber(currentRun, "collection_session_id") !== Number(session.id)) {
+        throw collectionError("采集任务不属于当前同行采集会话", 409, "STALE_CLAIM_TOKEN");
+      }
+      const executorInfo = input.executorInfo && typeof input.executorInfo === "object" ? input.executorInfo : {};
+      const row = await repository.updateCollectionRunProgress({
+        runId,
+        deviceId: context.device.id,
+        claimToken,
+        progress,
+        executorInfo,
+      });
+      if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
       return serializeCollectionRun(row);
     },
 
