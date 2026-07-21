@@ -183,6 +183,7 @@ function healthState(row) {
 function createCompetitorCollectionService({
   repository,
   browserSessionContainerService,
+  competitorService = null,
   now = () => new Date(),
   claimTtlSeconds = 15 * 60,
 } = {}) {
@@ -471,6 +472,19 @@ function createCompetitorCollectionService({
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
         succeeded: true,
       });
+      if (competitorService && input.resultSnapshot?.profile) {
+        try {
+          await competitorService.importPayload({
+            keyword: input.resultSnapshot.search?.keyword || input.resultSnapshot.target?.douyinAccountId || "",
+            opened: input.resultSnapshot.profile,
+            overview: input.resultSnapshot.overview,
+            sceneTable: input.resultSnapshot.history,
+          });
+        } catch (importError) {
+          // 导入失败不影响采集任务完成状态，但记录日志便于排查
+          console.error("同行采集结果导入达人库失败", importError);
+        }
+      }
       return serializeCollectionRun(row);
     },
 

@@ -242,6 +242,7 @@ async function start() {
   const competitorCollectionService = createCompetitorCollectionService({
     repository: database.competitorCollectionRepository,
     browserSessionContainerService,
+    competitorService,
   });
   const competitorCollectionRouter = createCompetitorCollectionRouter({
     service: competitorCollectionService,
