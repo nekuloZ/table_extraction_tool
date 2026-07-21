@@ -116,6 +116,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "browser_sessions",
     "competitors",
     "collaboration",
+    "quick_replies",
   ]);
   assert.equal(
     MIGRATIONS.length,
