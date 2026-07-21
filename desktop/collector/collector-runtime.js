@@ -282,18 +282,23 @@ async function writeCollectionSessions({ sessionPath, sessions, fileSystem = fsP
 
 function platformUrlForRun(run = {}) {
   const pageRoute = normalizeText(run.pageRoute || run.page_route).toLowerCase();
-  if (pageRoute === "buyin") {
-    return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
-  }
-  if (pageRoute === "compass") {
-    return "https://compass.jinritemai.com/shop/chance/rank-talent";
-  }
   const target = run.targetSnapshot || run.target_snapshot || {};
   const targetKind = normalizeText(target.targetKind || target.target_kind).toLowerCase();
-  if (targetKind === "creator") {
+  const douyinAccountId = normalizeText(target.douyinAccountId || target.douyin_account_id);
+
+  if (pageRoute === "buyin" || targetKind === "creator") {
+    // 达人号已知 uid 时直接访问详情页，避免达人广场搜索不匹配或返回推荐列表。
+    if (douyinAccountId) {
+      return (
+        "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile" +
+        "?uid=" +
+        encodeURIComponent(douyinAccountId) +
+        "&enter_from=1&scene=1&author_type=1"
+      );
+    }
     return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
   }
-  if (targetKind === "enterprise") {
+  if (pageRoute === "compass" || targetKind === "enterprise") {
     return "https://compass.jinritemai.com/shop/chance/rank-talent";
   }
   throw collectorRuntimeError("同行任务缺少可识别的目标类型", "collector_runtime_invalid_run");

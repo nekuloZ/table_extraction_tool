@@ -1,3 +1,5 @@
+const BROWSER_EXTENSION_VERSION = "0.1.70";
+
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
 const LIVE_DASHBOARD_BINDING_WIZARD_STORAGE_KEY = "liveDashboardBindingWizard";
@@ -1350,6 +1352,7 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
   const sceneTable = await collectBuyinSceneTablePages();
   return {
     kind: "profile_detail",
+    extensionVersion: BROWSER_EXTENSION_VERSION,
     payload: {
       keyword: normalizeInlineText(keyword),
       opened,
@@ -1364,6 +1367,7 @@ async function captureBuyinCompetitor(payload = {}) {
   if (isBuyinLoginPage()) {
     return {
       kind: "login_required",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
       loginRequired: true,
       pageUrl: location.href,
       pageTitle: document.title,
@@ -1377,6 +1381,7 @@ async function captureBuyinCompetitor(payload = {}) {
   if (!isBuyinDarenSquarePage()) {
     return {
       kind: "unsupported",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
       pageUrl: location.href,
       pageTitle: document.title,
       message: "请打开 buyin 达人广场或达人详情页后再采集。",
@@ -1390,6 +1395,7 @@ async function captureBuyinCompetitor(payload = {}) {
   if (keyword && searchResult.searched && topItem && !topItem.matched) {
     return {
       kind: "search_mismatch",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
       payload: {
         keyword,
         search: searchResult,
@@ -1401,6 +1407,7 @@ async function captureBuyinCompetitor(payload = {}) {
   }
   return {
     kind: "search_list",
+    extensionVersion: BROWSER_EXTENSION_VERSION,
     payload: {
       keyword,
       search: searchResult,
