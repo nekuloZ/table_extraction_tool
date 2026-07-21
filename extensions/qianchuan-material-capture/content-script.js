@@ -669,6 +669,7 @@ async function runBuyinSearch(keyword) {
       matched,
       firstItemName: items[0]?.name || "",
       firstItemUid: items[0]?.uid || "",
+      firstItemAwemeId: items[0]?.awemeId || "",
       itemCount: items.length,
     };
   }
@@ -871,16 +872,19 @@ function collectBuyinDarenList(limit = 20, keyword = "") {
       .map((cell) => normalizeInlineText(cell.textContent))
       .filter(Boolean);
     const uid = authorBase.uid || rowUid;
+    const awemeId = normalizeInlineText(authorBase.aweme_id);
     const name = normalizeInlineText(authorBase.nickname || nameElement?.textContent);
     const matched = Boolean(
       normalizedKeyword &&
         (name.toLowerCase().includes(keywordLower) ||
           uid === normalizedKeyword ||
+          awemeId === normalizedKeyword ||
           cells.some((cell) => cell.toLowerCase().includes(keywordLower)))
     );
     return {
       index,
       uid,
+      awemeId,
       name,
       summary: buyinFollowerCountText(authorBase, cells),
       followerCount: buyinFollowerCountText(authorBase, cells),
@@ -1416,7 +1420,7 @@ async function captureBuyinCompetitor(payload = {}) {
         search: searchResult,
         count: items.length,
         items,
-        message: `搜索未命中目标：关键词"${keyword}"，列表第一项为"${topItem.name || ""}"（uid=${topItem.uid || ""}）`,
+        message: `搜索未命中目标：关键词"${keyword}"，列表第一项为"${topItem.name || ""}"（uid=${topItem.uid || ""}, awemeId=${topItem.awemeId || ""}）`,
       },
     };
   }
