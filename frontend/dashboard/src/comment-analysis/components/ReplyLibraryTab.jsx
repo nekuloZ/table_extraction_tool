@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import DataTable from "@/comparison/components/DataTable";
-import { QuickReplyEditDrawer } from "./QuickReplyEditDrawer";
+import { ReplyEditDrawer } from "./ReplyEditDrawer";
 import { api } from "@/api";
 
 function truncate(text, max = 60) {
@@ -9,7 +9,7 @@ function truncate(text, max = 60) {
   return text.slice(0, max) + "…";
 }
 
-export function QuickReplyLibraryTab({ entries, onEntriesChange }) {
+export function ReplyLibraryTab({ entries, onEntriesChange }) {
   const [editingEntry, setEditingEntry] = useState(null);
   const [drawerWarnings, setDrawerWarnings] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -225,7 +225,7 @@ export function QuickReplyLibraryTab({ entries, onEntriesChange }) {
       )}
 
       <DataTable
-        tableId="quick-replies-library"
+        tableId="comment-analysis-library"
         columns={columns}
         rows={rows}
         emptyText="话术库为空，请先新增话术"
@@ -233,7 +233,7 @@ export function QuickReplyLibraryTab({ entries, onEntriesChange }) {
       />
 
       {editingEntry && (
-        <QuickReplyEditDrawer
+        <ReplyEditDrawer
           entry={editingEntry}
           warnings={drawerWarnings}
           onClose={() => setEditingEntry(null)}

@@ -13,7 +13,7 @@ function parseKeywords(value) {
     .filter(Boolean);
 }
 
-export function QuickReplyEditDrawer({ entry, onClose, onSave, warnings = [] }) {
+export function ReplyEditDrawer({ entry, onClose, onSave, warnings = [] }) {
   const panelRef = useRef(null);
   const closeButtonRef = useRef(null);
   const [kind, setKind] = useState(entry?.kind || "reply");
@@ -76,11 +76,11 @@ export function QuickReplyEditDrawer({ entry, onClose, onSave, warnings = [] }) 
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="quick-reply-edit-title"
+        aria-labelledby="reply-edit-title"
         className="flex h-full w-full max-w-lg flex-col border-l border-ed-border bg-ed-surface shadow-xl"
       >
         <div className="flex items-center justify-between border-b border-ed-border px-4 py-3">
-          <h2 id="quick-reply-edit-title" className="text-base font-bold text-ed-ink">
+          <h2 id="reply-edit-title" className="text-base font-bold text-ed-ink">
             {title}
           </h2>
           <button

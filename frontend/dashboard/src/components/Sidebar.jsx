@@ -78,7 +78,6 @@ const navSections = [
     items: [
       { to: "/schedule", label: "直播排班", icon: CalendarDays },
       { to: "/streamers", label: "主播管理", icon: Users },
-      { to: "/quick-replies", label: "快捷回复", icon: MessageSquareText },
     ],
   },
   {
@@ -97,6 +96,7 @@ const navSections = [
   {
     label: "分析",
     items: [
+      { to: "/comment-analysis", label: "评论分析", icon: MessageSquareText },
       { to: "/live-comparison", label: "数据对比", icon: ArrowLeftRight },
       { to: "/competitors", label: "同行对比", icon: Telescope },
     ],

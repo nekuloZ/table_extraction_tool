@@ -11,8 +11,8 @@ const matcherFile = path.join(
   "frontend",
   "dashboard",
   "src",
-  "quick-replies",
-  "quickReplyMatcher.js"
+  "comment-analysis",
+  "commentMatcher.js"
 );
 const fixtures = [
   "live-comments-20260719-1629.md",

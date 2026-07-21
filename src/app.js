@@ -124,7 +124,7 @@ function createApp({
     "/competitors",
     "/browser-sessions",
     "/browser-session-pair",
-    "/quick-replies",
+    "/comment-analysis",
   ];
   for (const route of spaRoutes) {
     app.get(route, (req, res) => {
