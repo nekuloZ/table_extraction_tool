@@ -318,43 +318,6 @@ function collectorBuyinResultSnapshot(task = {}, searchCapture = {}, detailCaptu
 }
 
 async function captureBuyinCollectorTask(tab, task) {
-  const target = collectorTaskTarget(task);
-  const douyinAccountId = String(target.douyinAccountId || "").trim();
-
-  // 如果任务目标包含明确的抖音号，直接访问达人详情页，跳过广场搜索，避免搜索结果未命中或匹配错误。
-  if (douyinAccountId) {
-    const profileUrl = buyinProfileUrl(douyinAccountId);
-    if (!profileUrl) {
-      return {
-        failure: {
-          status: "failed",
-          errorCode: "invalid_target",
-          errorMessage: "任务目标抖音号无效，无法构造达人详情页链接",
-        },
-      };
-    }
-    const detailTab = await chrome.tabs.update(tab.id, { url: profileUrl });
-    const readyTab = await waitForTabComplete(detailTab.id, 30 * 1000);
-    await ensureCollectorContentScript(readyTab || detailTab);
-    const detailResponse = await sendTabMessage((readyTab || detailTab).id, {
-      type: COLLECTOR_TASK_CAPTURE_MESSAGE,
-      payload: { task, profile: { uid: douyinAccountId, profileUrl } },
-    });
-    if (!detailResponse?.ok) throw new Error(detailResponse?.error || "Buyin 达人详情采集失败");
-    const detailCapture = detailResponse.data || {};
-    if (detailCapture.loginRequired || detailCapture.errorCode) return { failure: collectorTaskFailure(detailCapture) };
-    if (detailCapture.capture?.kind !== "profile_detail") {
-      return {
-        failure: {
-          status: "failed",
-          errorCode: "history_not_found",
-          errorMessage: "Buyin 达人详情页未返回直播历史列表",
-        },
-      };
-    }
-    return { resultSnapshot: collectorBuyinResultSnapshot(task, {}, detailCapture) };
-  }
-
   const searchResponse = await sendTabMessage(tab.id, {
     type: COLLECTOR_TASK_CAPTURE_MESSAGE,
     payload: { task },
@@ -5154,11 +5117,15 @@ async function captureCompetitorProfileDetail(input = {}) {
 
 async function captureActiveBuyinCompetitor(input = {}) {
   const douyinAccountId = String(input.douyinAccountId || input.uid || "").trim();
-  if (input.mode === "profile_detail" || douyinAccountId) {
+  const directProfileUrl =
+    input.profileUrl || input.profile?.profileUrl || input.profile?.profile_url || "";
+  // 只有已经持有有效详情页 URL（含 Buyin 内部 uid）时才直接采集详情；
+  // 不能拿抖音号直接拼详情页 URL，否则 uid 参数错误。
+  if (input.mode === "profile_detail" && directProfileUrl) {
     return captureCompetitorProfileDetail({
       ...input,
       mode: "profile_detail",
-      profileUrl: input.profileUrl || buyinProfileUrl(douyinAccountId),
+      profileUrl: directProfileUrl,
       profile: input.profile || { uid: douyinAccountId },
       keyword: input.keyword || "",
     });
