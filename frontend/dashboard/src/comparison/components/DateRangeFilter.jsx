@@ -87,7 +87,7 @@ export default function DateRangeFilter({ params, onChange }) {
   const customRef = useRef(null);
   const isCustom = params.dateRangeType === "custom";
   const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
-    VISIBLE_TYPE_IDS.includes(t.id)
+    VISIBLE_TYPE_IDS.includes(t.id) && t.id !== "custom"
   );
   const moreTypes = ALL_RANGE_TYPES.filter((t) => MORE_TYPE_IDS.includes(t.id));
   const morePanelLabel =
