@@ -77,21 +77,24 @@ function useOutsideClick(ref, onOutside) {
 
 export default function DateRangeFilter({ params, onChange }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
   const [morePanelType, setMorePanelType] = useState(
     MORE_TYPE_IDS.includes(params.dateRangeType)
       ? params.dateRangeType
       : "naturalDay"
   );
   const moreRef = useRef(null);
+  const customRef = useRef(null);
   const isCustom = params.dateRangeType === "custom";
   const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
     VISIBLE_TYPE_IDS.includes(t.id)
   );
   const moreTypes = ALL_RANGE_TYPES.filter((t) => MORE_TYPE_IDS.includes(t.id));
   const morePanelLabel =
-    ALL_RANGE_TYPES.find((type) => type.id === morePanelType)?.label || "自然日";
+    moreTypes.find((t) => t.id === morePanelType)?.label || "自然日";
 
   useOutsideClick(moreRef, () => setMoreOpen(false));
+  useOutsideClick(customRef, () => setCustomOpen(false));
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -105,14 +108,15 @@ export default function DateRangeFilter({ params, onChange }) {
   const handleTypeChange = (type) => {
     onChange({ ...params, dateRangeType: type });
     setMoreOpen(false);
+    setCustomOpen(false);
   };
 
   const handleMoreTypeClick = (type) => {
     if (NATURAL_TYPE_IDS.includes(type)) {
       setMorePanelType(type);
-      return;
+    } else {
+      handleTypeChange(type);
     }
-    handleTypeChange(type);
   };
 
   const handleNaturalRangeSelect = (range) => {
@@ -123,6 +127,14 @@ export default function DateRangeFilter({ params, onChange }) {
       startDate: range.startDate,
       endDate: range.endDate,
     });
+    setMoreOpen(false);
+  };
+
+  const handleCustomClick = () => {
+    if (!isCustom) {
+      onChange({ ...params, dateRangeType: "custom" });
+    }
+    setCustomOpen((prev) => !prev);
     setMoreOpen(false);
   };
 
@@ -145,10 +157,46 @@ export default function DateRangeFilter({ params, onChange }) {
               {type.label}
             </button>
           ))}
+
+          <div className="relative" ref={customRef}>
+            <button
+              type="button"
+              onClick={handleCustomClick}
+              className={[
+                "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                isCustom || customOpen
+                  ? "bg-ed-ink text-white"
+                  : "border border-ed-border text-ed-ink-soft hover:bg-ed-surface-soft",
+              ].join(" ")}
+            >
+              自定义
+              <ChevronDown
+                className={[
+                  "h-3.5 w-3.5 transition-transform",
+                  customOpen ? "rotate-180" : "",
+                ].join(" ")}
+              />
+            </button>
+            {customOpen ? (
+              <div className="absolute left-0 top-full z-20 mt-1.5 w-[300px] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+                <SingleMonthCalendar
+                  startDate={params.startDate}
+                  endDate={params.endDate}
+                  onChange={({ startDate, endDate }) => {
+                    onChange({ ...params, startDate, endDate });
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
+
           <div className="relative" ref={moreRef}>
             <button
               type="button"
-              onClick={() => setMoreOpen((prev) => !prev)}
+              onClick={() => {
+                setMoreOpen((prev) => !prev);
+                setCustomOpen(false);
+              }}
               className={[
                 "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                 moreOpen || !VISIBLE_TYPE_IDS.includes(params.dateRangeType)
@@ -222,18 +270,6 @@ export default function DateRangeFilter({ params, onChange }) {
           )}
         </div>
       </div>
-
-      {isCustom ? (
-        <div className="mt-4">
-          <SingleMonthCalendar
-            startDate={params.startDate}
-            endDate={params.endDate}
-            onChange={({ startDate, endDate }) => {
-              onChange({ ...params, startDate, endDate });
-            }}
-          />
-        </div>
-      ) : null}
     </div>
   );
 }

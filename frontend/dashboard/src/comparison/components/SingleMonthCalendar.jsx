@@ -79,7 +79,7 @@ export default function SingleMonthCalendar({ startDate, endDate, onChange }) {
   const end = parseLocal(endDate);
 
   const weeks = useMemo(() => getMonthWeeks(viewDate), [viewDate]);
-  const monthLabel = `${viewDate.getFullYear()}年 ${viewDate.getMonth() + 1}月`;
+  const monthLabel = `${viewDate.getFullYear()}年${viewDate.getMonth() + 1}月`;
 
   function handlePrev() {
     setViewDate((prev) => addMonths(prev, -1));
@@ -113,80 +113,99 @@ export default function SingleMonthCalendar({ startDate, endDate, onChange }) {
     setHoverDate(null);
   }
 
+  const hasRange = start && end;
+  const previewEnd = hoverDate && start && !end ? hoverDate : end;
+
   return (
-    <div className="space-y-2">
-      <div className="text-xs font-medium text-ed-muted">自定义时间范围</div>
-      <div className="inline-block p-3 rounded-xl border border-ed-border bg-ed-surface-soft">
-        <div className="flex items-center justify-between mb-3 px-1">
-          <button
-            type="button"
-            onClick={handlePrev}
-            className="p-1 rounded-md hover:bg-ed-surface-soft text-ed-ink-soft"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="text-sm font-medium text-ed-ink">{monthLabel}</span>
-          <button
-            type="button"
-            onClick={handleNext}
-            className="p-1 rounded-md hover:bg-ed-surface-soft text-ed-ink-soft"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="grid grid-cols-7 text-center mb-1">
-          {WEEKDAYS.map((day) => (
-            <div key={day} className="text-xs font-medium text-ed-muted py-1 w-8">
-              {day}
-            </div>
-          ))}
-        </div>
-        <div className="space-y-0.5">
-          {weeks.map((week, weekIndex) => (
-            <div key={weekIndex} className="grid grid-cols-7 text-center">
-              {week.map((date, dayIndex) => {
-                if (!date) {
-                  return <div key={dayIndex} className="h-8 w-8" />;
-                }
-                const isStart = isSameDay(date, start);
-                const isEnd = isSameDay(date, end);
-                const inRange =
-                  isStart ||
-                  isEnd ||
-                  isBetween(date, start, end) ||
-                  isBetween(date, start, hoverDate);
-                const isHover = isSameDay(date, hoverDate);
-                return (
-                  <button
-                    key={dayIndex}
-                    type="button"
-                    onClick={() => handleDayClick(date)}
-                    onMouseEnter={() => handleDayEnter(date)}
-                    onMouseLeave={handleDayLeave}
-                    className={[
-                      "h-8 w-8 text-xs rounded-full flex items-center justify-center transition-colors",
-                      isStart || isEnd
-                        ? "bg-ed-ink text-white"
-                        : inRange
-                        ? "bg-ed-ink/10 text-ed-ink"
-                        : isHover
-                        ? "bg-ed-surface-soft text-ed-ink"
-                        : "text-ed-ink hover:bg-ed-surface-soft",
-                    ].join(" ")}
-                  >
-                    {date.getDate()}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
+    <div className="p-3">
+      <div className="mb-2 flex items-center justify-between px-1">
+        <button
+          type="button"
+          onClick={handlePrev}
+          className="rounded-md p-1 text-ed-muted transition-colors hover:bg-ed-surface-soft hover:text-ed-ink"
+          aria-label="上一月"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <span className="text-sm font-semibold text-ed-ink">{monthLabel}</span>
+        <button
+          type="button"
+          onClick={handleNext}
+          className="rounded-md p-1 text-ed-muted transition-colors hover:bg-ed-surface-soft hover:text-ed-ink"
+          aria-label="下一月"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
       </div>
-      <div className="text-xs text-ed-ink-soft">
-        已选：
-        <span className="ml-1 font-medium text-ed-ink">
-          {startDate || "未选择"}
-          {endDate ? ` ~ ${endDate}` : ""}
+
+      <div className="mb-1 grid grid-cols-7 text-center">
+        {WEEKDAYS.map((day) => (
+          <div key={day} className="py-1 text-[11px] font-medium text-ed-muted">
+            {day}
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-0.5">
+        {weeks.map((week, weekIndex) => (
+          <div key={weekIndex} className="grid grid-cols-7 text-center">
+            {week.map((date, dayIndex) => {
+              if (!date) {
+                return <div key={dayIndex} className="h-7 w-7" />;
+              }
+              const isStart = isSameDay(date, start);
+              const isEnd = isSameDay(date, end);
+              const isPreviewEnd = isSameDay(date, previewEnd) && !isEnd;
+              const inRange =
+                isStart ||
+                isEnd ||
+                isBetween(date, start, end) ||
+                isBetween(date, start, hoverDate);
+              const isHoverPreview =
+                hoverDate && !isStart && !isEnd && isBetween(date, start, hoverDate);
+              const isToday = isSameDay(date, new Date());
+
+              let cellClass =
+                "h-7 w-7 text-xs rounded-full flex items-center justify-center transition-all duration-150 ";
+
+              if (isStart || isEnd) {
+                cellClass += "bg-ed-ink text-white font-semibold shadow-sm";
+              } else if (isPreviewEnd) {
+                cellClass += "bg-ed-ink/80 text-white font-medium";
+              } else if (inRange) {
+                cellClass += "bg-ed-ink/10 text-ed-ink font-medium";
+              } else if (isHoverPreview) {
+                cellClass += "bg-ed-ink/5 text-ed-ink";
+              } else {
+                cellClass += "text-ed-ink hover:bg-ed-surface-soft";
+              }
+
+              if (isToday && !isStart && !isEnd) {
+                cellClass += " ring-1 ring-ed-primary/40";
+              }
+
+              return (
+                <button
+                  key={dayIndex}
+                  type="button"
+                  onClick={() => handleDayClick(date)}
+                  onMouseEnter={() => handleDayEnter(date)}
+                  onMouseLeave={handleDayLeave}
+                  className={cellClass}
+                >
+                  {date.getDate()}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3 border-t border-ed-border pt-2 text-center">
+        <span className="text-xs text-ed-muted">已选 </span>
+        <span className="text-xs font-medium text-ed-ink">
+          {startDate || "—"}
+          {endDate ? ` ~ ${endDate}` : startDate ? " ~ 点选结束日" : ""}
         </span>
       </div>
     </div>
