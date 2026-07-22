@@ -89,7 +89,7 @@ export function resolveDateRange(params) {
   }
   return {
     startDate: params.startDate || date,
-    endDate: params.endDate || date,
+    endDate: params.endDate || params.startDate || date,
   };
 }
 

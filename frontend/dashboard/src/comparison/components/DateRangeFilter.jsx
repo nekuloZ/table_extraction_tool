@@ -43,7 +43,7 @@ export function buildDateRangeParams(raw = new URLSearchParams()) {
   for (const key of ["dateRangeType", "date", "startDate", "endDate"]) {
     const value = raw.get?.(key);
     params[key] =
-      value !== undefined && value !== null && value !== ""
+      value !== undefined && value !== null
         ? String(value)
         : defaults[key];
   }
