@@ -16,7 +16,7 @@ export function writeComparisonSearch(search, { source, params = {} } = {}) {
   if (COMPARISON_SOURCES.includes(source)) query.set("source", source);
   for (const key of DATE_QUERY_KEYS) {
     const value = params[key];
-    if (value === undefined || value === null || value === "") query.delete(key);
+    if (value === undefined || value === null) query.delete(key);
     else query.set(key, String(value));
   }
   const serialized = query.toString();
