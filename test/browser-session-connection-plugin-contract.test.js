@@ -57,3 +57,18 @@ test("账号会话打开已绑定网址，侧边抽屉覆盖平台内所有业�
   assert.match(contentScript, /function normalizeRuntimeMessageError\(error\)/);
   assert.match(contentScript, /catch \(error\) \{\s*reject\(normalizeRuntimeMessageError\(error\)\)/);
 });
+
+test("工作台配对地址只允许已注入脚本的受信来源，并在扩展更新时保留设置", () => {
+  const background = readExtensionFile("background.js");
+  const manifest = JSON.parse(readExtensionFile("manifest.json"));
+  const pairingMatches = manifest.content_scripts.at(-1).matches;
+
+  assert.match(background, /SUPPORTED_WORKBENCH_ORIGINS/);
+  assert.match(background, /fallbackToDefault: true/);
+  assert.match(background, /details\?\.reason === "install"/);
+  assert.match(background, /inputScopeComplete/);
+  assert.match(background, /BrowserSessionBindingCancellation\.isMissingContainerError/);
+  assert.ok(pairingMatches.includes("http:\/\/127.0.0.1\/*"));
+  assert.ok(pairingMatches.includes("http:\/\/localhost\/*"));
+  assert.match(background, /http:\/\/127\.0\.0\.1:27910/);
+});

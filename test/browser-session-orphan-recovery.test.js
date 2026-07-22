@@ -35,7 +35,7 @@ test("取消绑定先撤销服务端预留，本机会话已删除时仍视为�
   const calls = [];
   const result = await cancelPendingBinding({
     containerId: "session-shop-big",
-    scope,
+    scope: { ...scope, reservationToken: "reservation-current" },
     async cancelReservation(input) {
       calls.push(["server", input]);
       return { status: "cancelled" };
@@ -49,6 +49,7 @@ test("取消绑定先撤销服务端预留，本机会话已删除时仍视为�
   });
 
   assert.deepEqual(calls.map(([type]) => type), ["server", "local"]);
+  assert.equal(calls[0][1].reservationToken, "reservation-current");
   assert.equal(result.cancelled, true);
   assert.equal(result.local.missingContainer, true);
 });
@@ -137,7 +138,7 @@ test("本机容器已删除后取消绑定意图保持幂等", async () => {
   }
 });
 
-test("连接仓储只删除当前设备拥有的未绑定预留", async () => {
+test("连接仓储取消当前设备拥有的未绑定预留时保留不可认领围栏", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (statement.startsWith("SELECT * FROM browser_session_connections")) {
@@ -148,16 +149,20 @@ test("连接仓储只删除当前设备拥有的未绑定预留", async () => {
         account_name: "大号",
         container_id: null,
         owner_device_id: "device-one",
+        reservation_token: "reservation-current",
+        reservation_state: "reserved",
       }] };
     }
-    if (statement.startsWith("DELETE FROM browser_session_connections")) {
+    if (statement.startsWith("UPDATE browser_session_connections")) {
       assert.deepEqual(params, ["shop", "吹风机直播间", "大号", "device-one"]);
+      assert.match(statement, /reservation_state = 'cancelled'/);
       return { rows: [{
         source_type: "shop",
         room_name: "吹风机直播间",
         account_name: "大号",
         container_id: null,
-        owner_device_id: "device-one",
+        owner_device_id: null,
+        reservation_state: "cancelled",
       }] };
     }
     throw new Error(`unexpected sql: ${statement}`);
@@ -167,9 +172,44 @@ test("连接仓储只删除当前设备拥有的未绑定预留", async () => {
   const result = await repository.cancelConnectionReservation({
     ...scope,
     deviceId: "device-one",
+    reservationToken: "reservation-current",
   });
 
   assert.equal(result.status, "cancelled");
+  assert.equal(fake.released, true);
+});
+
+test("取消不能撤销同一电脑后来重新预留的数据连接", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
+      assert.deepEqual(params, ["shop", "吹风机直播间", "大号"]);
+      return {
+        rows: [{
+          source_type: "shop",
+          room_name: "吹风机直播间",
+          account_name: "大号",
+          container_id: null,
+          owner_device_id: "device-one",
+          reservation_token: "reservation-new",
+          reservation_state: "reserved",
+        }],
+      };
+    }
+    if (statement.startsWith("UPDATE browser_session_connections")) {
+      throw new Error("a stale cancellation must not mutate a newer reservation");
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const result = await repository.cancelConnectionReservation({
+    ...scope,
+    deviceId: "device-one",
+    reservationToken: "reservation-old",
+  });
+
+  assert.equal(result.status, "stale_reservation");
   assert.equal(fake.released, true);
 });
 

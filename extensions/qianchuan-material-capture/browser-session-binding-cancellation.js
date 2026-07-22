@@ -12,6 +12,7 @@
       sourceType: normalizeText(input.sourceType),
       roomName: normalizeText(input.roomName),
       accountName: normalizeText(input.accountName),
+      reservationToken: normalizeText(input.reservationToken),
     };
   }
 

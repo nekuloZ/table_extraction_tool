@@ -174,6 +174,14 @@ function isAllowedBrowserSessionUrl(value) {
     ) {
       return true;
     }
+    if (
+      url.protocol === "http:" &&
+      ((["127.0.0.1", "localhost"].includes(url.hostname) && url.port === "27890") ||
+        (url.hostname === "127.0.0.1" && url.port === "27910")) &&
+      url.pathname === "/browser-session-pair"
+    ) {
+      return true;
+    }
     return (
       url.protocol === "http:" &&
       url.hostname === DEFAULT_WORKBENCH_HOST &&
@@ -283,6 +291,7 @@ function normalizeBindingIntent(input = {}, fallback = {}) {
   const intent = {
     sourceType: normalizeText(merged.sourceType), roomName: normalizeText(merged.roomName),
     accountName: normalizeText(merged.accountName), site: normalizeText(merged.site),
+    reservationToken: normalizeText(merged.reservationToken),
     targetUrl: normalizeText(merged.targetUrl), pageUrl: normalizeText(merged.pageUrl),
     status: normalizeText(merged.status || "reserved"), errorCode: normalizeText(merged.errorCode),
     errorMessage: normalizeText(merged.errorMessage), updatedAt: normalizeText(merged.updatedAt),

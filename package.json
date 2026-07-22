@@ -14,6 +14,7 @@
     "package:browser-session-agent": "node scripts/package-browser-session-agent.js",
     "start:collector": "electron desktop/collector/main.js",
     "package:collector": "electron-builder --config desktop/collector/electron-builder.yml --win --x64",
+    "verify:competitor-collection:postgres": "node scripts/verify-competitor-collection-postgres.js",
     "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
     "verify:frontend-design": "node scripts/verify-frontend-design.js --full"
   },

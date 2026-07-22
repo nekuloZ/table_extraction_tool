@@ -29,11 +29,11 @@ supersedes:
 | D3 | 范围策略 | 选择性扩展；核心范围固定，额外能力逐项确认。 |
 | D4 | 自动备用会话 | 本期不做；异常后暂停并由人手动切换会话。 |
 | D5 | 同账号多会话 | 允许多个；同行目标明确绑定一个会话，多个会话分别排队。 |
-| D6 | 07:00 错过 | 仅在 07:00–07:15 对临时终端/网络错误重试；之后记录缺口，不自动补抓。 |
+| D6 | 12:00 错过 | 仅在 12:00–12:15 对临时终端/网络错误重试；之后记录缺口，不自动补抓。 |
 | D7 | 页面可用性 | 绑定只验证抖店登录；按目标类型提供非阻断的按需预检。 |
 | D8 | 空结果 | 仅确认找到目标且历史为空时保存空快照；其他空结果保留旧快照并失败。 |
 | D9 | Web 操作边界 | 本期为内部共享 Web：所有内部用户均可管理同行目标、查看全部会话、发起手动任务；浏览器登录态和实际执行权始终只在绑定电脑的插件/runtime 中。 |
-| D10 | 手动采集去重 | 相同“目标 + 会话”的活跃手动任务合并，返回原手动任务；每日 07:00 计划任务始终独立建档。 |
+| D10 | 手动采集去重 | 相同“目标 + 会话”的活跃手动任务合并，返回原手动任务；每日 12:00 计划任务始终独立建档。 |
 | D11 | 千川改动 | 不重构千川为通用会话中心；同行只新增独立领域对象，复用底层容器能力。 |
 | D12 | 外部页面验收 | CI 使用模拟契约；发布后用真实会话分别做达人、企业路径冒烟。 |
 | D13 | 并发 | 每台采集电脑同时只执行一个同行任务；不同电脑可并行。 |
@@ -79,7 +79,7 @@ supersedes:
 2. 选择抖店访问账号。
 3. 显示该账号下可用的同行采集会话：只有一个时自动选中，多个时展示“设备 + 会话名 + 状态”供人工选择。
 4. 企业号选择一个主品类；达人号不显示品类必填，但仍可保留其业务分类作为展示元数据。
-5. 创建后目标表显示“绑定会话、下次 07:00、最近结果和唯一下一步”。
+5. 创建后目标表显示“绑定会话、下次 12:00、最近结果和唯一下一步”。
 
 页面永远不让用户选择精选联盟或罗盘。目标类型决定内部 `pageRoute`：`creator → buyin`、`enterprise → compass`。
 
@@ -111,7 +111,7 @@ supersedes:
 │ 本机独立容器       │    │ session / target / run / 健康 │
 └─────────┬─────────┘    └──────────────┬──────────────┘
           │                              │
-          │ localhost RPC                │ 07:00 Asia/Shanghai
+          │ localhost RPC                │ 12:00 Asia/Shanghai
           ▼                              ▼
 ┌───────────────────┐    ┌─────────────────────────────┐
 │ Collector Runtime │◀──▶│ Scheduler + Repository        │
@@ -130,7 +130,7 @@ supersedes:
 | 插件 | 创建/打开独立会话、抖店最小登录校验、登记本机会话，并向 runtime 转发采集动作 | 存储 Cookie/密码、把页面来源登记为同行会话、自行排程 |
 | Collector Runtime | 唯一持有本机容器、电脑凭据、任务领取和浏览器启动权 | 决定业务权限或保存网页结果 |
 | Service | 校验领域规则、会话归属、任务幂等和状态转换 | 持有 Cookie、浏览器 Profile 路径 |
-| Scheduler | 每日 07:00 建立任务并控制 15 分钟重试窗口 | 自动切换备用会话 |
+| Scheduler | 每日 12:00 建立任务并控制 15 分钟重试窗口 | 自动切换备用会话 |
 
 `competitor_collection_session` 是同行领域对象；现有 `browser_session_connections` 继续服务已有直播/千川页面连接。二者只复用底层的“设备、容器、授权、Native Host”能力，不共享“页面来源是业务对象”的错误语义。新建同行会话必须使用无任何页面连接的 `isolated` 容器；只有迁移期，已验证身份且同设备的旧 `buyin/compass` 连接可被标记为 `legacy_adopted` 并受设备单任务规则保护。
 
@@ -236,35 +236,35 @@ scheduled/manual ──创建──▶ queued ──原子领取──▶ claime
                              │                    │                 └─ snapshot_state=confirmed_empty
                              │                    │
                              │                    ├─ login_required ─▶ paused_for_login
-                             │                    ├─ terminal_offline ─▶ retrying (仅 07:15 前)
+                             │                    ├─ terminal_offline ─▶ retrying (仅 12:15 前)
                              │                    └─ route/parse/not_found ─▶ failed
                              │
-                             └─ 07:15 未完成 ──▶ missed
+                             └─ 12:15 未完成 ──▶ missed
 
 queued/claimed ──目标停用或删除──▶ canceled
 ```
 
 “目标未找到”“页面未加载完成”“DOM 结构不符合预期”和“确认找到目标但列表为空”必须是不同的结果。只有最后一种写入空快照。
 
-### 07:00 重试的可执行规则
+### 12:00 重试的可执行规则
 
-- 定时 run 创建时固定 `retry_deadline_at = 当日 Asia/Shanghai 07:15:00`，`attempt_count = 0`。
+- 定时 run 创建时固定 `retry_deadline_at = 当日 Asia/Shanghai 12:15:00`，`attempt_count = 0`。
 - 仅 `TERMINAL_OFFLINE`、受控网络超时和本机 runtime 暂不可达可重试；`LOGIN_REQUIRED`、`ROUTE_UNAVAILABLE`、`TARGET_NOT_FOUND`、解析错误和权限错误都立即结束，不进入重试。
 - 首次失败后以受控退避（例如 1、3、5 分钟）设置 `next_attempt_at`，且不得晚于截止时间；每分钟 scheduler sweep 只选择 `next_attempt_at <= now < retry_deadline_at` 的任务。
-- 07:15 sweep 原子将仍为 `queued`、`claimed`、`running` 或 `retrying` 的当日定时任务转为 `missed`，同时释放会话/设备领取锁；runtime 的执行 deadline 取本机页面超时与 `retry_deadline_at` 的较早值。
-- 07:15 后不再创建新尝试；若已经开始的页面操作无法在 deadline 前返回，也写入 `missed`，不以晚到数据替代 07:00 快照。
+- 12:15 sweep 原子将仍为 `queued`、`claimed`、`running` 或 `retrying` 的当日定时任务转为 `missed`，同时释放会话/设备领取锁；runtime 的执行 deadline 取本机页面超时与 `retry_deadline_at` 的较早值。
+- 12:15 后不再创建新尝试；若已经开始的页面操作无法在 deadline 前返回，也写入 `missed`，不以晚到数据替代 12:00 快照。
 
 ## 任务、并发与数据流
 
 ### 正常路径与影子路径
 
 ```text
-目标配置 ─▶ 校验账号/会话可用性 ─▶ 保存目标 ─▶ 07:00 对账建任务 ─▶ 本机领取 ─▶ 页面采集 ─▶ 保存快照
+目标配置 ─▶ 校验账号/会话可用性 ─▶ 保存目标 ─▶ 12:00 对账建任务 ─▶ 本机领取 ─▶ 页面采集 ─▶ 保存快照
    │                 │                │              │                 │               │              │
    │                 │                │              │                 │               │              ├─ confirmed_empty：保存空快照
    │                 │                │              │                 │               │              └─ parse/not_found：失败，保留旧快照
    │                 │                │              │                 │               └─ login_required：暂停该会话
-   │                 │                │              │                 └─ 未领取至 07:15：missed
+   │                 │                │              │                 └─ 未领取至 12:15：missed
    │                 │                │              └─ 重复定时：幂等返回同一 run
    │                 │                └─ 冲突：拒绝，不写半成品
    │                 └─ 会话离线/需升级：明确提示，不创建不可执行目标
@@ -276,8 +276,8 @@ queued/claimed ──目标停用或删除──▶ canceled
 - 相同 `targetId + collectionSessionId` 的活跃**手动**任务（`queued`、`claimed`、`running`、`retrying`）去重，返回原手动任务 ID；每日任务始终按 `targetId + businessDate` 独立幂等创建，即使有手动任务也不省略。
 - 同一 `collectionSessionId` 永远串行。
 - 同一 `owner_device_id` 的所有同行会话也串行；不同采集电脑可以并行。
-- scheduler 在服务启动和每分钟执行数据库对账：07:00–07:15 补齐尚未创建的当日计划任务；07:15 后发现缺失任务只写 `missed`，不补抓。临时网络/终端异常可在 07:15 前重试；登录失效和路由不可用不重试。
-- 07:15 后仍未成功的定时任务为 `missed`，设备恢复后不自动补抓。用户可从 Web 明确触发新的 `manual` 任务。
+- scheduler 在服务启动和每分钟执行数据库对账：12:00–12:15 补齐尚未创建的当日计划任务；12:15 后发现缺失任务只写 `missed`，不补抓。临时网络/终端异常可在 12:15 前重试；登录失效和路由不可用不重试。
+- 12:15 后仍未成功的定时任务为 `missed`，设备恢复后不自动补抓。用户可从 Web 明确触发新的 `manual` 任务。
 
 ### 设备级原子领取算法
 
@@ -329,7 +329,7 @@ Native Host 已有协议版本与健康检查能力，本期在其上增加 `com
 | --- | --- | --- | --- | --- |
 | 绑定会话 | `SESSION_ACCOUNT_CONFLICT` | 拒绝绑定并保留本机登录态 | “此会话已绑定其他抖店账号” | 否 |
 | 协议协商 | `SESSION_PROTOCOL_MISMATCH` | 不投递任务，保留上次结果 | “采集器需升级” | 升级后重试 |
-| 心跳/领取 | `TERMINAL_OFFLINE` | 写 `attempt_count/next_attempt_at`，07:15 前有限重试，之后 `missed` | “07:00 未采集：采集电脑离线” | 仅临时错误 |
+| 心跳/领取 | `TERMINAL_OFFLINE` | 写 `attempt_count/next_attempt_at`，12:15 前有限重试，之后 `missed` | “12:00 未采集：采集电脑离线” | 仅临时错误 |
 | 页面登录 | `LOGIN_REQUIRED` | 暂停该会话待领取任务 | “需在运营电脑-01重新登录抖店” | 否 |
 | 路由预检 | `ROUTE_UNAVAILABLE` | 记录目标类型和主品类，不改变会话存在性 | “企业号路径不可用：检查罗盘/主品类” | 用户触发 |
 | 搜索 | `TARGET_NOT_FOUND` | 任务失败，保留上一快照 | “未找到该抖音号，请核对” | 否 |
@@ -352,12 +352,12 @@ Native Host 已有协议版本与健康检查能力，本期在其上增加 `com
 
 ## 采集健康与设计状态
 
-Web 内新增“采集健康”视图，不接站外通知。它应先回答：今天 07:00 是否完整、哪些目标存在缺口、缺口为什么发生、谁可以处理。
+Web 内新增“采集健康”视图，不接站外通知。它应先回答：今天 12:00 是否完整、哪些目标存在缺口、缺口为什么发生、谁可以处理。
 
 | 工作面 | Loading | Empty | Error | Success | Partial |
 | --- | --- | --- | --- | --- |
 | 会话列表 | 保留账号卡骨架 | 引导到插件创建并登录独立会话 | 保留旧状态和最近成功时间 | 显示在线、上次成功、按需预检 | 某条路径未验证不等同会话失效 |
-| 创建同行 | 局部提交并禁用重复按钮 | 无会话时说明“先在插件绑定抖店会话” | 保留草稿和字段值 | 定位新行并显示下次 07:00 | 多会话时必须由用户明确选择 |
+| 创建同行 | 局部提交并禁用重复按钮 | 无会话时说明“先在插件绑定抖店会话” | 保留草稿和字段值 | 定位新行并显示下次 12:00 | 多会话时必须由用户明确选择 |
 | 每日健康 | 保留昨日结果 | 无目标时显示可开始添加同行 | 不把未知显示为成功 | 成功/缺口/需登录分组 | 成功与失败混合时显示“部分完成” |
 | 任务时间线 | 行级骨架 | 无运行记录明确说明 | 保留最近成功快照 | 展示计划/实际时间、路径和结果 | 原始日志过期时仍保留结果摘要 |
 
@@ -396,14 +396,14 @@ Web 内新增“采集健康”视图，不接站外通知。它应先回答：�
 
 首小时：用真实会话完成一条达人目标与一条企业目标的按需预检和手动采集；确认会话串行、不同电脑并行、重复点击去重、空快照保护和健康视图。
 
-次日 07:00：验证一次成功、一次可控临时重试，以及 07:15 后 `missed` 的显示和不自动补抓语义。
+次日 12:00：验证一次成功、一次可控临时重试，以及 12:15 后 `missed` 的显示和不自动补抓语义。
 
 ## 测试计划
 
 | 层级 | 必测行为 |
 | --- | --- |
 | Domain / unit | 会话唯一性、目标类型到 `pageRoute`、品类校验、中心状态机非法转换、空快照分类、活跃手动任务去重键、`claim_token` fencing。 |
-| Repository / PostgreSQL integration | 原子领取、run 持有 lease、每设备单并发、07:00 幂等、服务重启后的对账补齐/`missed`、重试退避与 07:15 截止 sweep、双读迁移、24/90 天 retention。该 suite 可选本地运行，但 CI/release 必须执行真实 PostgreSQL。 |
+| Repository / PostgreSQL integration | 原子领取、run 持有 lease、每设备单并发、12:00 幂等、服务重启后的对账补齐/`missed`、重试退避与 12:15 截止 sweep、双读迁移、24/90 天 retention。该 suite 可选本地运行，但 CI/release 必须执行真实 PostgreSQL。 |
 | Route / API | 共享 Web 会话列表、任何内部 Web 使用者跨会话手动运行、健康摘要分页边界、预检和受控错误码格式、协议不兼容、迟到 token 回传拒绝。 |
 | Plugin / runtime contract | 跨层版本协商、会话登记、抖店登录最小验证、任务返回内部 route 与 token、同一容器打开两类页面、不得上传凭据、v1/v2 协议隔离。 |
 | 千川回归 | 对现有千川实时连接、租约、上传和数据单导入做 characterization test，确认新 collection-session 消息只影响同行协议。 |
@@ -419,7 +419,7 @@ Web 内新增“采集健康”视图，不接站外通知。它应先回答：�
 | --- | --- | --- |
 | 旧 runtime/插件协议不匹配 | 三方版本协商，`SESSION_PROTOCOL_MISMATCH` 不投递 | contract suite 覆盖绑定、claim、complete 三个方向 |
 | runtime 重启后迟到回传 | run fencing token 必须匹配 | PostgreSQL integration 覆盖过期 claim 后新 claim 再回传 |
-| 07:00 服务重启或 scheduler 漏 tick | 启动 + 每分钟数据库对账，07:15 后只记 `missed` | 时间冻结 integration 覆盖 06:59、07:05、07:16 |
+| 12:00 服务重启或 scheduler 漏 tick | 启动 + 每分钟数据库对账，12:15 后只记 `missed` | 时间冻结 integration 覆盖 11:59、12:05、12:16 |
 | 第三方 DOM 改版或目标不存在 | 受控错误码、保留旧结构化快照 | adapter fixture + empty/not-found/parse 分类单测 |
 | 诊断证据膨胀 | 256 KiB cap、截断标记、90 天到期清理 | payload 边界 + retention batch 测试 |
 | 旧页面连接与新会话混用 | 新绑定强制 isolated；迁移仅受控 adopt | migration fixture 覆盖合法接管、歧义重绑、含连接容器拒绝 |
@@ -431,7 +431,7 @@ Web 内新增“采集健康”视图，不接站外通知。它应先回答：�
 - [ ] **T1 (P1, human: ~3.5h / CC: ~25min)** — 领域、迁移与索引。新增 session/run 约束、partial unique/index、`claim_token`，实现唯一的状态转换函数与安全双读迁移。
   - Files: `src/db/migrations.js`, `src/domain/competitor-collection.js`, `src/db/repositories/competitor-collection-repository.js`.
   - Verify: domain unit + PostgreSQL migration/claim/rollback suite。
-- [ ] **T2 (P1, human: ~4h / CC: ~35min)** — 服务、调度与健康读模型。实现 v2 会话 CRUD、错误码目录、每天 07:00–07:15 数据库对账、run lease、幂等 manual、分页历史和健康摘要。
+- [ ] **T2 (P1, human: ~4h / CC: ~35min)** — 服务、调度与健康读模型。实现 v2 会话 CRUD、错误码目录、每天 12:00–12:15 数据库对账、run lease、幂等 manual、分页历史和健康摘要。
   - Files: `src/routes/competitor-collection.js`, `src/services/competitor-collection-service.js`, `src/services/competitor-collection-scheduler.js`, 对应 `test/competitor-collection-*.test.js`.
   - Verify: real PostgreSQL suite、时间冻结 scheduler test、`EXPLAIN` 索引检查。
 - [ ] **T3 (P1, human: ~4h / CC: ~35min)** — Native Host、runtime 与插件协议。实现 v1/v2 配置隔离、版本协商、isolated 容器门禁、最小登录验证和按 token 完成/失败回传。
@@ -443,7 +443,7 @@ Web 内新增“采集健康”视图，不接站外通知。它应先回答：�
 - [ ] **T5 (P1, human: ~3h / CC: ~30min)** — 测试与兼容回归。接入 PostgreSQL CI/release suite，添加千川 characterization、v1/v2 compatibility、迁移歧义、证据 cap/retention 与 API 脱敏测试。
   - Files: `test/competitor-collection-*.test.js`, `test/collector-runtime.test.js`, `test/competitor-collection-extension.test.js`, CI/release 配置。
   - Verify: 关键测试矩阵全绿；失败模式表 6 项均有对应自动化证明。
-- [ ] **T6 (P1, human: ~2h / CC: ~20min)** — 发布文档与观察期。输出迁移报告、协议兼容表、真实达人/企业人工冒烟记录、次日 07:00/07:15 观察记录和回滚步骤。
+- [ ] **T6 (P1, human: ~2h / CC: ~20min)** — 发布文档与观察期。输出迁移报告、协议兼容表、真实达人/企业人工冒烟记录、次日 12:00/12:15 观察记录和回滚步骤。
   - Files: `docs/api-contract.md`, `docs/data-contract.md`, `docs/modules/competitor-collection.md`, `docs/plugin-contract.md`, `docs/deployment.md`.
   - Verify: 无模糊自动映射；生产健康检查、两类真实目标和每日任务全部留痕。
 

@@ -18,6 +18,12 @@ const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
 const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
 const LiveCommentStore = globalThis.LiveCommentStore;
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
+const SUPPORTED_WORKBENCH_ORIGINS = new Set([
+  "http://159.75.92.235:27890",
+  "http://127.0.0.1:27890",
+  "http://localhost:27890",
+  "http://127.0.0.1:27910",
+]);
 const EXECUTOR_KEY = "captureExecutor";
 const ACTIVE_TASK_KEY = "activeCaptureTask";
 const CAPTURE_LAB_CONFIG_KEY = "captureLabSchedule";
@@ -123,10 +129,12 @@ const CAPTURE_PAGE_PROFILES = {
   },
 };
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.sync.set({
-    baseUrl: DEFAULT_BASE_URL,
-  });
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details?.reason === "install") {
+    chrome.storage.sync.set({
+      baseUrl: DEFAULT_BASE_URL,
+    });
+  }
   restoreCaptureLabAlarm();
   migrateLegacyCompetitorSchedule().catch(() => {});
   restoreImageCleanupAlarm();
@@ -146,8 +154,24 @@ chrome.runtime.onStartup.addListener(() => {
     .catch(() => {});
 });
 
-function normalizeBaseUrl(value) {
-  return String(value || DEFAULT_BASE_URL).replace(/\/+$/, "");
+function normalizeBaseUrl(value, { fallbackToDefault = false } = {}) {
+  const raw = String(value || DEFAULT_BASE_URL).trim();
+  try {
+    const url = new URL(raw);
+    if (
+      url.username ||
+      url.password ||
+      !SUPPORTED_WORKBENCH_ORIGINS.has(url.origin)
+    ) {
+      throw new Error("unsupported workbench origin");
+    }
+    return url.origin;
+  } catch (_error) {
+    if (fallbackToDefault) return DEFAULT_BASE_URL;
+    throw new Error(
+      "工作台地址仅支持生产服务、本机 http://127.0.0.1:27890 / http://localhost:27890，或预览隧道 http://127.0.0.1:27910"
+    );
+  }
 }
 
 function wait(ms) {
@@ -772,7 +796,7 @@ function isReceiverMissingError(error) {
 
 async function getBaseUrl() {
   const settings = await chrome.storage.sync.get(["baseUrl"]);
-  return normalizeBaseUrl(settings.baseUrl);
+  return normalizeBaseUrl(settings.baseUrl, { fallbackToDefault: true });
 }
 
 function createBrowserSessionId() {
@@ -1097,6 +1121,7 @@ async function beginBrowserSessionContainerPairing(input = {}) {
       sourceType: String(input.sourceType || site).trim(),
       roomName: String(input.roomName || "").trim(),
       accountName: String(input.accountName || "").trim(),
+      reservationToken: String(input.reservationToken || "").trim(),
       site,
       targetUrl,
       status: "reserved",
@@ -1167,6 +1192,7 @@ async function retryBrowserSessionBinding(input = {}) {
     sourceType: intent.sourceType,
     roomName: intent.roomName,
     accountName: intent.accountName,
+    reservationToken: String(intent.reservationToken || input.reservationToken || "").trim(),
     retryPairing: true,
   });
 }
@@ -1189,14 +1215,35 @@ async function openBrowserSessionBinding(input = {}) {
 async function cancelBrowserSessionBinding(input = {}) {
   const containerId = String(input.containerId || "").trim();
   if (!containerId) throw new Error("请选择要取消绑定的独立会话");
+  const client = getBrowserSessionLauncherClient();
+  let intent = {};
+  const inputScope = {
+    sourceType: String(input.sourceType || "").trim(),
+    roomName: String(input.roomName || "").trim(),
+    accountName: String(input.accountName || "").trim(),
+    reservationToken: String(input.reservationToken || "").trim(),
+  };
+  const inputScopeComplete = Boolean(
+    inputScope.sourceType && inputScope.roomName && inputScope.accountName && inputScope.reservationToken
+  );
+  if (!inputScopeComplete) {
+    try {
+      const status = await client.getBindingWizardStatus({ containerId });
+      intent = status?.bindingIntent || {};
+    } catch (error) {
+      if (!BrowserSessionBindingCancellation.isMissingContainerError(error)) throw error;
+      if (!inputScope.sourceType || !inputScope.roomName || !inputScope.accountName) throw error;
+    }
+  }
   return BrowserSessionBindingCancellation.cancelPendingBinding({
     containerId,
     scope: {
-      sourceType: input.sourceType,
-      roomName: input.roomName,
-      accountName: input.accountName,
+      sourceType: inputScope.sourceType || intent.sourceType,
+      roomName: inputScope.roomName || intent.roomName,
+      accountName: inputScope.accountName || intent.accountName,
+      reservationToken: inputScope.reservationToken || intent.reservationToken,
     },
-    client: getBrowserSessionLauncherClient(),
+    client,
     cancelReservation: cancelLiveDashboardConnectionReservation,
   });
 }
@@ -1221,7 +1268,13 @@ async function claimLiveDashboardConnection(source = {}) {
   try {
     const connection = await requestBrowserSessionJson("/api/browser-sessions/connections", {
       method: "POST",
-      body: captureContext,
+      body: {
+        ...captureContext,
+        ...(String(source.reservationToken || "").trim()
+          ? { reservationToken: String(source.reservationToken).trim() }
+          : {}),
+        ...(source.reservationRequired === true ? { reservationRequired: true } : {}),
+      },
     });
     const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
       method: "POST",
@@ -2864,13 +2917,17 @@ async function reserveLiveDashboardConnection(input = {}) {
     },
   });
   return {
-    source: liveDashboardSourceFromConnection(connection),
+    source: {
+      ...liveDashboardSourceFromConnection(connection),
+      reservationToken: String(connection.reservationToken || "").trim(),
+    },
     sources: await getLiveDashboardConnectionSources(),
   };
 }
 
 async function cancelLiveDashboardConnectionReservation(input = {}) {
   const source = normalizeLiveDashboardDataSource(input);
+  const reservationToken = String(input.reservationToken || "").trim();
   if (!source.roomName || !source.accountName) {
     throw new Error("待取消的数据连接信息不完整");
   }
@@ -2883,6 +2940,7 @@ async function cancelLiveDashboardConnectionReservation(input = {}) {
       accountName: source.accountName,
       installationId: context.installationId,
       deviceCredential: context.deviceCredential,
+      ...(reservationToken ? { reservationToken } : {}),
     },
   });
 }

@@ -1274,6 +1274,21 @@ const BROWSER_SESSION_MIGRATIONS = [
         REFERENCES browser_session_devices(id) ON DELETE SET NULL
   `,
   `
+ALTER TABLE browser_session_connections
+  ADD COLUMN IF NOT EXISTS reservation_token TEXT
+;
+
+ALTER TABLE browser_session_connections
+  ADD COLUMN IF NOT EXISTS reservation_state TEXT NOT NULL DEFAULT 'none'
+;
+
+UPDATE browser_session_connections
+SET reservation_state = 'reserved'
+WHERE container_id IS NULL
+  AND owner_device_id IS NOT NULL
+  AND reservation_state = 'none'
+`,
+  `
     CREATE INDEX IF NOT EXISTS browser_session_connections_owner_device_idx
     ON browser_session_connections (owner_device_id, updated_at DESC)
   `,

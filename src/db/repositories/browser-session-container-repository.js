@@ -2,6 +2,117 @@ const { decideConnectionLease } = require("../../domain/browser-session-device")
 const { withTransaction } = require("./transaction");
 
 function createBrowserSessionContainerRepository(pool) {
+  async function lockSessionContainers(client, containerIds) {
+    const ids = [...new Set(containerIds.map((id) => String(id)))].sort();
+    const result = await client.query(
+      `
+        SELECT *
+        FROM browser_session_containers
+        WHERE id = ANY($1::text[])
+        ORDER BY id
+        FOR UPDATE
+      `,
+      [ids]
+    );
+    return new Map(result.rows.map((container) => [String(container.id), container]));
+  }
+
+  async function listContainerConnectionsForUpdate(client, containerId) {
+    const result = await client.query(
+      `
+        SELECT *
+        FROM browser_session_connections
+        WHERE container_id = $1
+        ORDER BY source_type, room_name, account_name
+        FOR UPDATE
+      `,
+      [containerId]
+    );
+    return result.rows;
+  }
+
+  async function claimConnectionInTransaction(client, {
+    sourceType,
+    roomName,
+    accountName,
+    containerId,
+    deviceId = "",
+    reservationToken = "",
+  }) {
+    const existingResult = await client.query(
+      `
+        SELECT *
+        FROM browser_session_connections
+        WHERE source_type = $1
+          AND room_name = $2
+          AND account_name = $3
+        FOR UPDATE
+      `,
+      [sourceType, roomName, accountName]
+    );
+    const existing = existingResult.rows[0] || null;
+    const ownedByAnotherDevice =
+      existing?.owner_device_id && deviceId && existing.owner_device_id !== deviceId;
+    const normalizedReservationToken = String(reservationToken || "").trim();
+    if (
+      existing &&
+      ((existing.container_id && existing.container_id !== containerId) || ownedByAnotherDevice)
+    ) {
+      return { status: "conflict", connection: existing };
+    }
+
+    if (existing?.container_id) {
+      return { status: "claimed", connection: existing };
+    }
+
+    const reservationState = String(existing?.reservation_state || "").trim();
+    if (["reserved", "cancelled"].includes(reservationState) && !normalizedReservationToken) {
+      return { status: "reservation_required", connection: existing };
+    }
+    if (reservationState === "cancelled") {
+      return { status: "reservation_expired", connection: existing };
+    }
+    if (
+      normalizedReservationToken &&
+      (!existing || existing.reservation_token !== normalizedReservationToken)
+    ) {
+      return { status: "reservation_expired", connection: existing };
+    }
+
+    if (existing) {
+      const refreshed = await client.query(
+        `
+          UPDATE browser_session_connections
+          SET container_id = $4,
+            owner_device_id = COALESCE(owner_device_id, NULLIF($5, '')),
+            reservation_token = NULL,
+            reservation_state = 'none',
+            page_url = CASE WHEN container_id IS NULL THEN '' ELSE page_url END,
+            page_updated_at = CASE WHEN container_id IS NULL THEN NULL ELSE page_updated_at END,
+            updated_at = NOW()
+          WHERE source_type = $1
+            AND room_name = $2
+            AND account_name = $3
+          RETURNING *
+        `,
+        [sourceType, roomName, accountName, containerId, deviceId]
+      );
+      return { status: "claimed", connection: refreshed.rows[0] || existing };
+    }
+
+    const inserted = await client.query(
+      `
+        INSERT INTO browser_session_connections (
+          source_type, room_name, account_name, container_id, owner_device_id
+        )
+        VALUES ($1, $2, $3, $4, NULLIF($5, ''))
+        RETURNING *
+      `,
+      [sourceType, roomName, accountName, containerId, deviceId]
+    );
+    return { status: "claimed", connection: inserted.rows[0] || null };
+  }
+
   return {
     async registerDevice({ id, label, credentialHash }) {
       const result = await pool.query(
@@ -342,7 +453,7 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async reserveConnection({ sourceType, roomName, accountName, deviceId }) {
+    async reserveConnection({ sourceType, roomName, accountName, deviceId, reservationToken }) {
       return withTransaction(pool, async (client) => {
         const existingResult = await client.query(
           `
@@ -367,13 +478,15 @@ function createBrowserSessionContainerRepository(pool) {
             `
               UPDATE browser_session_connections
               SET owner_device_id = $4,
+                reservation_token = $5,
+                reservation_state = 'reserved',
                 updated_at = NOW()
               WHERE source_type = $1
                 AND room_name = $2
                 AND account_name = $3
               RETURNING *
             `,
-            [sourceType, roomName, accountName, deviceId]
+            [sourceType, roomName, accountName, deviceId, reservationToken]
           );
           return { status: "reserved", connection: reserved.rows[0] || existing };
         }
@@ -381,18 +494,24 @@ function createBrowserSessionContainerRepository(pool) {
         const inserted = await client.query(
           `
             INSERT INTO browser_session_connections (
-              source_type, room_name, account_name, container_id, owner_device_id
+              source_type, room_name, account_name, container_id, owner_device_id, reservation_token
             )
-            VALUES ($1, $2, $3, NULL, $4)
+            VALUES ($1, $2, $3, NULL, $4, $5)
             RETURNING *
           `,
-          [sourceType, roomName, accountName, deviceId]
+          [sourceType, roomName, accountName, deviceId, reservationToken]
         );
         return { status: "reserved", connection: inserted.rows[0] || null };
       });
     },
 
-    async cancelConnectionReservation({ sourceType, roomName, accountName, deviceId }) {
+    async cancelConnectionReservation({
+      sourceType,
+      roomName,
+      accountName,
+      deviceId,
+      reservationToken = "",
+    }) {
       return withTransaction(pool, async (client) => {
         const existingResult = await client.query(
           `
@@ -414,9 +533,24 @@ function createBrowserSessionContainerRepository(pool) {
         if (!existing.owner_device_id) {
           return { status: "not_reserved", connection: existing };
         }
-        const deleted = await client.query(
+        const normalizedReservationToken = String(reservationToken || "").trim();
+        const reservationState = String(existing.reservation_state || "").trim();
+        if (reservationState === "reserved" && !normalizedReservationToken) {
+          return { status: "reservation_token_required", connection: existing };
+        }
+        if (
+          normalizedReservationToken &&
+          String(existing.reservation_token || "").trim() !== normalizedReservationToken
+        ) {
+          return { status: "stale_reservation", connection: existing };
+        }
+        const cancelled = await client.query(
           `
-            DELETE FROM browser_session_connections
+            UPDATE browser_session_connections
+            SET owner_device_id = NULL,
+              reservation_token = NULL,
+              reservation_state = 'cancelled',
+              updated_at = NOW()
             WHERE source_type = $1
               AND room_name = $2
               AND account_name = $3
@@ -426,65 +560,63 @@ function createBrowserSessionContainerRepository(pool) {
           `,
           [sourceType, roomName, accountName, deviceId]
         );
-        return deleted.rows[0]
-          ? { status: "cancelled", connection: deleted.rows[0] }
+        return cancelled.rows[0]
+          ? { status: "cancelled", connection: cancelled.rows[0] }
           : { status: "absent", connection: null };
       });
     },
 
-    async claimConnection({ sourceType, roomName, accountName, containerId, deviceId = "" }) {
+    async claimConnection({
+      sourceType,
+      roomName,
+      accountName,
+      containerId,
+      deviceId = "",
+      reservationToken = "",
+    }) {
+      return withTransaction(pool, (client) =>
+        claimConnectionInTransaction(client, {
+          sourceType,
+          roomName,
+          accountName,
+          containerId,
+          deviceId,
+          reservationToken,
+        })
+      );
+    },
+
+    async claimConnectionWithBindingPolicy({
+      sourceType,
+      roomName,
+      accountName,
+      containerId,
+      deviceId = "",
+      reservationToken = "",
+      validateBinding,
+    }) {
       return withTransaction(pool, async (client) => {
-        const existingResult = await client.query(
-          `
-            SELECT *
-            FROM browser_session_connections
-            WHERE source_type = $1
-              AND room_name = $2
-              AND account_name = $3
-            FOR UPDATE
-          `,
-          [sourceType, roomName, accountName]
-        );
-        const existing = existingResult.rows[0] || null;
-        const ownedByAnotherDevice =
-          existing?.owner_device_id && deviceId && existing.owner_device_id !== deviceId;
-        if (
-          existing &&
-          ((existing.container_id && existing.container_id !== containerId) || ownedByAnotherDevice)
-        ) {
-          return { status: "conflict", connection: existing };
-        }
+        const containers = await lockSessionContainers(client, [containerId]);
+        const container = containers.get(String(containerId));
+        if (!container) return { status: "container_missing", connection: null };
 
-        if (existing) {
-          const refreshed = await client.query(
-            `
-              UPDATE browser_session_connections
-              SET container_id = $4,
-                owner_device_id = COALESCE(owner_device_id, NULLIF($5, '')),
-                page_url = CASE WHEN container_id IS NULL THEN '' ELSE page_url END,
-                page_updated_at = CASE WHEN container_id IS NULL THEN NULL ELSE page_updated_at END,
-                updated_at = NOW()
-              WHERE source_type = $1
-                AND room_name = $2
-                AND account_name = $3
-              RETURNING *
-            `,
-            [sourceType, roomName, accountName, containerId, deviceId]
-          );
-          return { status: "claimed", connection: refreshed.rows[0] || existing };
+        const existingConnections = await listContainerConnectionsForUpdate(client, containerId);
+        const decision = validateBinding({ container, existingConnections });
+        if (!decision?.ok) {
+          return {
+            status: "policy_conflict",
+            policyCode: decision?.code || "connection_binding_not_allowed",
+            connection: null,
+          };
         }
-
-        const inserted = await client.query(
-          `
-            INSERT INTO browser_session_connections (
-              source_type, room_name, account_name, container_id, owner_device_id
-            )
-            VALUES ($1, $2, $3, $4, NULLIF($5, ''))
-            RETURNING *
-          `,
-          [sourceType, roomName, accountName, containerId, deviceId]
-        );
-        return { status: "claimed", connection: inserted.rows[0] || null };
+        return claimConnectionInTransaction(client, {
+          sourceType,
+          roomName,
+          accountName,
+          containerId,
+          deviceId,
+          reservationToken,
+        });
       });
     },
 
@@ -597,6 +729,81 @@ function createBrowserSessionContainerRepository(pool) {
           [sourceType, roomName, accountName, containerId, targetContainerId, deviceId]
         );
         return result.rows[0] || null;
+      });
+    },
+    async migrateConnectionWithBindingPolicy({
+      sourceType,
+      roomName,
+      accountName,
+      containerId,
+      targetContainerId,
+      deviceId = "",
+      validateBinding,
+    }) {
+      return withTransaction(pool, async (client) => {
+        const containers = await lockSessionContainers(client, [containerId, targetContainerId]);
+        const targetContainer = containers.get(String(targetContainerId));
+        if (!targetContainer) {
+          return { status: "target_container_missing", connection: null, targetContainer: null };
+        }
+
+        const existingResult = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connections
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+            FOR UPDATE
+          `,
+          [sourceType, roomName, accountName]
+        );
+        const existing = existingResult.rows[0] || null;
+        const ownerDeviceId = String(existing?.owner_device_id || "");
+        if (
+          !existing ||
+          existing.container_id !== containerId ||
+          (deviceId && ownerDeviceId !== deviceId)
+        ) {
+          return {
+            status: "not_owned",
+            reason: ownerDeviceId && ownerDeviceId !== deviceId
+              ? "owned_by_another_device"
+              : "container_mismatch",
+            connection: existing,
+            targetContainer,
+          };
+        }
+
+        const existingConnections = await listContainerConnectionsForUpdate(client, targetContainerId);
+        const decision = validateBinding({ container: targetContainer, existingConnections });
+        if (!decision?.ok) {
+          return {
+            status: "policy_conflict",
+            policyCode: decision?.code || "connection_binding_not_allowed",
+            connection: null,
+            targetContainer,
+          };
+        }
+
+        const result = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET container_id = $5,
+                updated_at = NOW()
+            WHERE source_type = $1
+              AND room_name = $2
+              AND account_name = $3
+              AND container_id = $4
+              AND (NULLIF($6, '') IS NULL OR owner_device_id = $6)
+            RETURNING *
+          `,
+          [sourceType, roomName, accountName, containerId, targetContainerId, deviceId]
+        );
+        const connection = result.rows[0] || null;
+        return connection
+          ? { status: "migrated", connection, targetContainer }
+          : { status: "not_owned", reason: "container_mismatch", connection: null, targetContainer };
       });
     },
     async unbindConnection({ sourceType, roomName, accountName, containerId, deviceId = "" }) {

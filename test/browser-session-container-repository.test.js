@@ -100,6 +100,124 @@ test("认领未占用连接时写入当前容器", async () => {
   assert.equal(fake.released, true);
 });
 
+test("带已失效预留围栏的认领不会重新插入连接", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
+      assert.deepEqual(params, ["compass", "水泵直播间", "大号"]);
+      return { rows: [] };
+    }
+    if (statement.startsWith("INSERT INTO browser_session_connections")) {
+      throw new Error("expired reservation must not recreate a bound connection");
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const result = await repository.claimConnection({
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    containerId: "container-compass-big",
+    deviceId: "device-compass-big",
+    reservationToken: "cancelled-reservation",
+  });
+
+  assert.equal(result.status, "reservation_expired");
+  assert.equal(fake.released, true);
+});
+
+test("带当前预留围栏的认领原子消费预留并清除围栏", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
+      return {
+        rows: [{
+          source_type: "compass",
+          room_name: "水泵直播间",
+          account_name: "大号",
+          container_id: null,
+          owner_device_id: "device-compass-big",
+          reservation_token: "reservation-current",
+          reservation_state: "reserved",
+        }],
+      };
+    }
+    if (statement.startsWith("UPDATE browser_session_connections")) {
+      assert.match(statement, /reservation_token = NULL/);
+      assert.match(statement, /reservation_state = 'none'/);
+      assert.deepEqual(params, [
+        "compass",
+        "水泵直播间",
+        "大号",
+        "container-compass-big",
+        "device-compass-big",
+      ]);
+      return {
+        rows: [{
+          source_type: "compass",
+          room_name: "水泵直播间",
+          account_name: "大号",
+          container_id: "container-compass-big",
+          owner_device_id: "device-compass-big",
+          reservation_token: null,
+        }],
+      };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const result = await repository.claimConnection({
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    containerId: "container-compass-big",
+    deviceId: "device-compass-big",
+    reservationToken: "reservation-current",
+  });
+
+  assert.equal(result.status, "claimed");
+  assert.equal(result.connection.reservation_token, null);
+  assert.equal(fake.released, true);
+});
+
+test("取消后的围栏拒绝无 token 的旧配对认领", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
+      assert.deepEqual(params, ["compass", "水泵直播间", "大号"]);
+      return {
+        rows: [{
+          source_type: "compass",
+          room_name: "水泵直播间",
+          account_name: "大号",
+          container_id: null,
+          owner_device_id: null,
+          reservation_token: null,
+          reservation_state: "cancelled",
+        }],
+      };
+    }
+    if (statement.startsWith("INSERT INTO browser_session_connections") || statement.startsWith("UPDATE browser_session_connections")) {
+      throw new Error("cancelled reservation must not be claimed by an old tokenless pairing page");
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const result = await repository.claimConnection({
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    containerId: "container-compass-big",
+    deviceId: "device-compass-big",
+  });
+
+  assert.equal(result.status, "reservation_required");
+  assert.equal(fake.released, true);
+});
+
 test("另一容器认领已有连接时保留既有归属", async () => {
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
@@ -131,6 +249,113 @@ test("另一容器认领已有连接时保留既有归属", async () => {
 
   assert.equal(result.status, "conflict");
   assert.equal(result.connection.container_id, "container-compass-big");
+  assert.equal(fake.released, true);
+});
+
+test("带策略的认领在同一事务内锁定容器、读取全量连接并拒绝冲突", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM browser_session_containers")) {
+      assert.deepEqual(params, [["container-compass-big"]]);
+      assert.match(statement, /ORDER BY id FOR UPDATE$/);
+      return { rows: [{ id: "container-compass-big", mode: "isolated" }] };
+    }
+    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
+      assert.deepEqual(params, ["container-compass-big"]);
+      assert.match(statement, /container_id = \$1 .* FOR UPDATE$/);
+      return {
+        rows: [{
+          source_type: "compass",
+          room_name: "已绑定直播间",
+          account_name: "已有罗盘号",
+          container_id: "container-compass-big",
+        }],
+      };
+    }
+    if (statement.startsWith("INSERT") || statement.startsWith("UPDATE")) {
+      throw new Error("policy conflict must not write a connection");
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const result = await repository.claimConnectionWithBindingPolicy({
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    containerId: "container-compass-big",
+    validateBinding({ container, existingConnections }) {
+      assert.equal(container.id, "container-compass-big");
+      assert.equal(existingConnections.length, 1);
+      return { ok: false, code: "compass_session_limit" };
+    },
+  });
+
+  assert.equal(result.status, "policy_conflict");
+  assert.equal(result.policyCode, "compass_session_limit");
+  assert.equal(fake.released, true);
+});
+
+test("带策略的迁移按固定顺序锁定双容器，避免交叉迁移绕过校验", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM browser_session_containers")) {
+      assert.deepEqual(params, [["container-a", "container-z"]]);
+      assert.match(statement, /ORDER BY id FOR UPDATE$/);
+      return {
+        rows: [
+          { id: "container-a", mode: "isolated" },
+          { id: "container-z", mode: "isolated" },
+        ],
+      };
+    }
+    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
+      if (params.length === 3) {
+        assert.deepEqual(params, ["shop", "水泵直播间", "店铺号"]);
+        return {
+          rows: [{
+            source_type: "shop",
+            room_name: "水泵直播间",
+            account_name: "店铺号",
+            container_id: "container-a",
+            owner_device_id: "device-a",
+          }],
+        };
+      }
+      assert.deepEqual(params, ["container-z"]);
+      assert.match(statement, /container_id = \$1 .* FOR UPDATE$/);
+      return {
+        rows: [{
+          source_type: "qianchuan",
+          room_name: "另一个直播间",
+          account_name: "千川号",
+          container_id: "container-z",
+        }],
+      };
+    }
+    if (statement.startsWith("UPDATE")) {
+      throw new Error("policy conflict must not migrate the connection");
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createBrowserSessionContainerRepository(fake.pool);
+
+  const result = await repository.migrateConnectionWithBindingPolicy({
+    sourceType: "shop",
+    roomName: "水泵直播间",
+    accountName: "店铺号",
+    containerId: "container-a",
+    targetContainerId: "container-z",
+    deviceId: "device-a",
+    validateBinding({ container, existingConnections }) {
+      assert.equal(container.id, "container-z");
+      assert.equal(existingConnections[0].source_type, "qianchuan");
+      return { ok: false, code: "shop_session_exclusive" };
+    },
+  });
+
+  assert.equal(result.status, "policy_conflict");
+  assert.equal(result.policyCode, "shop_session_exclusive");
   assert.equal(fake.released, true);
 });
 

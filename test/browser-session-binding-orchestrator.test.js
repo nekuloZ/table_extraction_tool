@@ -27,9 +27,49 @@ test("独立会话完成配对后自动认领预留连接并记录中间状态",
 
   assert.equal(result.container.id, "session-pump-small");
   assert.deepEqual(calls.map((item) => item[0]), ["verify", "save", "status", "intent", "claim", "intent", "tab"]);
-  assert.deepEqual(calls[4][1], { sourceType: "compass", roomName: "水泵直播间", accountName: "小号" });
+  assert.deepEqual(calls[4][1], {
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "小号",
+    reservationRequired: true,
+  });
   assert.equal(calls[3][1], "claiming");
   assert.equal(calls[5][1], "claimed");
+});
+
+test("配对认领将预留围栏传给服务端，已取消的预留不会被重新认领", async () => {
+  const updates = [];
+  const expired = Object.assign(new Error("本次数据连接预留已失效，请重新开始绑定"), {
+    code: "connection_reservation_expired",
+  });
+  await assert.rejects(() => completePairing({
+    input: { containerId: "session-one", code: "once" },
+    targetUrl: "https://compass.jinritemai.com/",
+    client: {
+      async verifyPairing() { return { id: "session-one" }; },
+      async getBindingWizardStatus() {
+        return {
+          bindingIntent: {
+            sourceType: "compass",
+            roomName: "吹风机直播间",
+            accountName: "大号",
+            reservationToken: "reservation-current",
+          },
+        };
+      },
+      async updateBindingIntent(input) { updates.push(input); },
+    },
+    async saveContainerContext(container) { return container; },
+    async claimConnection(source) {
+      assert.equal(source.reservationToken, "reservation-current");
+      assert.equal(source.reservationRequired, true);
+      throw expired;
+    },
+    async updateTab() { throw new Error("cancelled reservation must not open the platform page"); },
+    normalizeErrorCode(error) { return error.code; },
+  }), expired);
+  assert.equal(updates.at(-1).status, "claim_failed");
+  assert.equal(updates.at(-1).errorCode, "connection_reservation_expired");
 });
 
 test("认领失败保留会话和意图，并写入可重试错误", async () => {

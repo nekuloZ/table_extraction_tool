@@ -168,6 +168,93 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("同行采集结果上报失败后释放本机任务、持久化并在轮询时重报", async () => {
+  const requests = [];
+  let reportOnline = false;
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-pending-report-"));
+  const pendingReportPath = path.join(root, "pending-reports.v2.json");
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    pendingCollectionReportPath: pendingReportPath,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/runs/claim")) {
+        return jsonResponse(reportOnline ? null : {
+          id: 91,
+          status: "claimed",
+          collectionSessionId: 44,
+          claimToken: "claim-91",
+          pageRoute: "compass",
+          targetSnapshot: { douyinAccountId: "enterprise-1", targetKind: "enterprise" },
+        });
+      }
+      if (url.endsWith("/runs/91/complete")) {
+        if (!reportOnline) throw new Error("workbench unavailable");
+        return jsonResponse({ id: 91, status: "succeeded" });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  await runtime.registerCollectionSession(collectionSessionRegistration());
+  await runtime.poll();
+  await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a" });
+
+  const result = await runtime.completeCollectionTask(91, { resultSnapshot: { records: [{}] } });
+
+  assert.equal(result.status, "report_pending");
+  assert.equal(runtime.getStatus().activeTasks.length, 0, "远端上报失败不能占住本机任务");
+  assert.equal(runtime.getStatus().pendingCollectionReports.length, 1);
+  assert.equal(runtime.getStatus().lastError.code, "collection_report_pending");
+  const persisted = JSON.parse(await fs.readFile(pendingReportPath, "utf8"));
+  assert.equal(persisted.reports[0].runId, 91);
+  assert.equal(persisted.reports[0].claimToken, "claim-91");
+
+  reportOnline = true;
+  await runtime.poll();
+
+  assert.equal(runtime.getStatus().pendingCollectionReports.length, 0);
+  assert.equal(requests.filter(({ url }) => url.endsWith("/runs/91/complete")).length, 2);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("同行会话空闲时仍通过安装实例心跳维持终端在线，且不上传凭据", async () => {
+  const requests = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-heartbeat-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/api/browser-sessions/heartbeat")) return jsonResponse({ installation: { id: body.installationId } });
+      if (url.endsWith("/runs/claim")) return jsonResponse(null);
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  await runtime.registerCollectionSession({
+    accessAccountId: 7,
+    label: "运营电脑 A",
+    containerId: "isolated-a",
+    installationId: "install-a",
+    deviceCredential: "device-secret",
+    protocolVersion: 2,
+    verification: { verifiedAt: "2026-07-19T00:00:00.000Z", identityFingerprint: "account-a" },
+  });
+  await runtime.poll();
+
+  const heartbeat = requests.find(({ url }) => url.endsWith("/api/browser-sessions/heartbeat"));
+  assert.deepEqual(heartbeat.body, { installationId: "install-a" });
+  assert.equal(heartbeat.body.deviceCredential, undefined);
+  assert.ok(runtime.getStatus().lastCollectionHeartbeatAt);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 function collectionSessionRegistration() {
   return {
     accessAccountId: 7, label: "运营电脑 A", containerId: "isolated-a", installationId: "install-a", deviceCredential: "device-secret", protocolVersion: 2,

@@ -18,14 +18,14 @@
 
 ```text
 每分钟 + 服务启动补账
-  -> 07:00–07:14 scheduled queued
+  -> 12:00–12:14 scheduled queued
   -> collector claim（会话级串行）
   -> claimed
   -> succeeded | retrying | failed | login_required | missed
 ```
 
 - 定时任务按 `watchTargetId + businessDate` 幂等创建；服务启动或每分钟补账不会产生重复任务。
-- 上海时间 07:00–07:14 创建当天缺失任务；07:15 后仍缺失或尚未领取的定时任务标记 `missed`，不会自动补抓。
+- 上海时间 12:00–12:14 创建当天缺失任务；12:15 后仍缺失或尚未领取的定时任务标记 `missed`，不会自动补抓。
 - 每个运行记录使用 `executorDeviceId + claimExpiresAt + claimToken` 作为领取租约和围栏。完成/失败必须携带同一 `claimToken`，避免过期终端覆盖新结果。
 - 同一同行采集会话串行领取；不同会话可以并行。手动任务在同一目标仍有活动手动任务时返回冲突。
 - `login_required` 只暂停同一同行采集会话的待领取任务，不影响其他抖店账号或会话。
@@ -44,6 +44,7 @@
 - `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、会话凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
 - Electron 只显示终端、同行采集会话、当前任务和错误状态，并通过本地 RPC 调用 runtime；它不直接写 Profile，也不直接处理网页 DOM。
 - runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。
+- runtime 每次轮询会向服务端发送已登记会话的安装实例心跳，仅包含 `installationId`；这让空闲会话仍能反映采集电脑在线，且不会上传 `deviceCredential`、Cookie 或登录态。
 - 扩展在当前独立容器验证抖店登录态后登记会话，再领取页面任务并回传结果；它不登记 Buyin/罗盘“来源”，也不启用旧的本地同行 alarm。
 - 运行时启动时使用 `collector-runtime.lock` 拒绝第二个控制者；同一浏览器 Profile 被占用时终端显示可重试错误。
 
@@ -55,6 +56,19 @@ Buyin 或罗盘市场-达人榜单的真实 DOM 尚未验证时，插件不会�
 2. 在工作台对一个企业号创建“手动补抓”。
 3. 该任务会以 `dom_adapter_unverified` 失败，并在任务历史的说明中附上匿名 DOM 摘要（页面路径、输入控件、按钮、表头）。
 4. 摘要不含榜单行、Cookie、密码或 token；基于该真实结构补齐 selector 后，再重新运行同一目标。
+
+## 发布门禁
+
+除单元测试外，发布前还应在隔离 PostgreSQL 中执行一次真实迁移和状态机门禁：
+
+```powershell
+$env:POSTGRES_GATE_URL = "postgresql://<user>:<password>@127.0.0.1:<port>/table_extraction_gate"
+npm run verify:competitor-collection:postgres
+```
+
+- 脚本只接受 `localhost` / `127.0.0.1` 的 `table_extraction_gate*` 数据库，拒绝生产地址或普通库名。
+- 它会执行全量迁移，并验证“12:00 定时建任务 → 幂等补账 → 会话 claim → 带 token 完成”这条真实 SQL 路径。
+- 门禁库必须是可丢弃的隔离实例；禁止用生产数据库执行。
 
 ## 新功能添加指南
 

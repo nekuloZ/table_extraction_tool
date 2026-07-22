@@ -19,7 +19,9 @@
     "https://compass.jinritemai.com/*",
     "https://buyin.jinritemai.com/*",
     "https://fxg.jinritemai.com/*",
-    "http://159.75.92.235/*"
+    "http://159.75.92.235/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "action": {
     "default_title": "页面采集",
@@ -65,7 +67,9 @@
         "https://compass.jinritemai.com/*",
         "https://fxg.jinritemai.com/*",
         "https://buyin.jinritemai.com/*",
-        "http://159.75.92.235/*"
+        "http://159.75.92.235/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
       ],
       "js": [
         "live-dashboard-page-scope.js",

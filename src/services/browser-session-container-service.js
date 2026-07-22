@@ -14,6 +14,7 @@ const {
 const {
   validateSessionConnectionBinding,
 } = require("./browser-session-connection-policy");
+const { randomUUID } = require("node:crypto");
 
 const DEFAULT_CONNECTION_LEASE_TTL_MS = 2 * 60 * 1000;
 
@@ -201,13 +202,7 @@ function createBrowserSessionContainerService({
 }) {
   if (!repository) throw new Error("browser session repository is required");
 
-  async function getContainerConnections(containerId, deviceId = "") {
-    if (deviceId && typeof repository.listConnectionsByDevice === "function") {
-      const rows = await repository.listConnectionsByDevice(deviceId);
-      return rows.filter(
-        (connection) => String(connection.container_id || connection.containerId || "") === containerId
-      );
-    }
+  async function getContainerConnections(containerId) {
     if (typeof repository.listConnectionsByContainer === "function") {
       return repository.listConnectionsByContainer(containerId);
     }
@@ -218,18 +213,15 @@ function createBrowserSessionContainerService({
     );
   }
 
-  async function assertConnectionBindingAllowed(containerId, candidate, deviceId = "") {
-    const container = await repository.getContainer(containerId);
-    if (!container) {
-      throw browserSessionError("浏览器容器不存在", 404);
-    }
-    const existingConnections = await getContainerConnections(containerId, deviceId);
-    const decision = validateSessionConnectionBinding({
+  function connectionBindingDecision(container, existingConnections, candidate) {
+    return validateSessionConnectionBinding({
       existingConnections,
       candidate,
       containerMode: String(container.mode || container.container_mode || ""),
     });
-    if (decision.ok) return;
+  }
+
+  function throwConnectionBindingPolicyError(decision) {
     const messages = {
       compass_session_limit: "\u4e00\u4e2a\u6d4f\u89c8\u5668\u4f1a\u8bdd\u53ea\u80fd\u7ed1\u5b9a\u4e00\u4e2a\u6296\u97f3\u7f57\u76d8\u8fde\u63a5",
       shop_requires_isolated: "\u6296\u5e97\u5fc5\u987b\u4f7f\u7528\u72ec\u7acb\u6d4f\u89c8\u5668\u4f1a\u8bdd",
@@ -237,6 +229,17 @@ function createBrowserSessionContainerService({
       unsupported_source_type: "\u4e0d\u652f\u6301\u7684\u6570\u636e\u6765\u6e90",
     };
     throw browserSessionError(messages[decision.code] || "\u8fde\u63a5\u7ed1\u5b9a\u4e0d\u7b26\u5408\u4f1a\u8bdd\u89c4\u5219", 409, decision.code);
+  }
+
+  async function assertConnectionBindingAllowed(containerId, candidate) {
+    const container = await repository.getContainer(containerId);
+    if (!container) {
+      throw browserSessionError("浏览器容器不存在", 404);
+    }
+    const existingConnections = await getContainerConnections(containerId);
+    const decision = connectionBindingDecision(container, existingConnections, candidate);
+    if (decision.ok) return;
+    throwConnectionBindingPolicyError(decision);
   }
 
   async function requireInstallationForContainer(installationId, containerId) {
@@ -513,9 +516,11 @@ function createBrowserSessionContainerService({
         throw browserSessionError("当前浏览器插件尚未登记会话容器", 409);
       }
       const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
+      const reservationToken = randomUUID();
       const result = await repository.reserveConnection({
         ...connection,
         deviceId: String(device.id),
+        reservationToken,
       });
       if (result.status === "conflict") {
         throw browserSessionError(
@@ -531,6 +536,7 @@ function createBrowserSessionContainerService({
       return {
         ...serializeConnection(result.connection),
         status: "reserved",
+        reservationToken,
       };
     },
 
@@ -545,6 +551,7 @@ function createBrowserSessionContainerService({
       const result = await repository.cancelConnectionReservation({
         ...connection,
         deviceId: String(device.id),
+        reservationToken: String(input.reservationToken || "").trim(),
       });
       if (result.status === "bound") {
         throw browserSessionError(
@@ -560,6 +567,13 @@ function createBrowserSessionContainerService({
           "connection_reserved_by_another_device"
         );
       }
+      if (["stale_reservation", "reservation_token_required"].includes(result.status)) {
+        throw browserSessionError(
+          "本次数据连接预留已更新，请重新读取绑定状态后再操作",
+          409,
+          "connection_reservation_expired"
+        );
+      }
       return {
         status: result.status === "cancelled" ? "cancelled" : "already_absent",
         cancelled: result.status === "cancelled",
@@ -572,13 +586,43 @@ function createBrowserSessionContainerService({
       const connection = normalizeConnection(input);
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
-      await assertConnectionBindingAllowed(connection.containerId, connection, device?.id || "");
-      const result = await repository.claimConnection({
+      const claimInput = {
         ...connection,
         deviceId: device?.id || "",
-      });
+        reservationToken: String(input.reservationToken || "").trim(),
+      };
+      const result = typeof repository.claimConnectionWithBindingPolicy === "function"
+        ? await repository.claimConnectionWithBindingPolicy({
+          ...claimInput,
+          validateBinding: ({ container, existingConnections }) =>
+            connectionBindingDecision(container, existingConnections, connection),
+        })
+        : await (async () => {
+          await assertConnectionBindingAllowed(connection.containerId, connection);
+          return repository.claimConnection(claimInput);
+        })();
+      if (result.status === "container_missing") {
+        throw browserSessionError("浏览器容器不存在", 404);
+      }
+      if (result.status === "policy_conflict") {
+        throwConnectionBindingPolicyError({ ok: false, code: result.policyCode });
+      }
       if (result.status === "conflict") {
         throw browserSessionError("该数据连接已归属另一台电脑或浏览器会话", 409);
+      }
+      if (result.status === "reservation_expired") {
+        throw browserSessionError(
+          "本次数据连接预留已失效，请重新开始绑定",
+          409,
+          "connection_reservation_expired"
+        );
+      }
+      if (result.status === "reservation_required") {
+        throw browserSessionError(
+          "本次数据连接必须使用预留凭据，请取消后重新开始绑定",
+          409,
+          "connection_reservation_required"
+        );
       }
       return {
         ...serializeConnection(result.connection),
@@ -661,17 +705,44 @@ function createBrowserSessionContainerService({
       }
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
-      await requireOwnedConnection(connection, device);
-      const targetContainer = await repository.getContainer(targetContainerId);
-      if (!targetContainer) {
-        throw browserSessionError("目标浏览器容器不存在", 404);
-      }
-      await assertConnectionBindingAllowed(targetContainerId, connection, device?.id || "");
-      const saved = await repository.migrateConnection({
+      const migrationInput = {
         ...connection,
         targetContainerId,
         deviceId: device?.id || "",
-      });
+      };
+      let targetContainer;
+      let saved;
+      if (typeof repository.migrateConnectionWithBindingPolicy === "function") {
+        const result = await repository.migrateConnectionWithBindingPolicy({
+          ...migrationInput,
+          validateBinding: ({ container, existingConnections }) =>
+            connectionBindingDecision(container, existingConnections, connection),
+        });
+        if (result.status === "target_container_missing") {
+          throw browserSessionError("目标浏览器容器不存在", 404);
+        }
+        if (result.status === "policy_conflict") {
+          throwConnectionBindingPolicyError({ ok: false, code: result.policyCode });
+        }
+        if (result.status === "not_owned") {
+          throw browserSessionError(
+            result.reason === "owned_by_another_device"
+              ? "当前数据连接属于另一台电脑"
+              : "当前浏览器容器不属于此数据连接",
+            409
+          );
+        }
+        saved = result.connection;
+        targetContainer = result.targetContainer;
+      } else {
+        await requireOwnedConnection(connection, device);
+        targetContainer = await repository.getContainer(targetContainerId);
+        if (!targetContainer) {
+          throw browserSessionError("目标浏览器容器不存在", 404);
+        }
+        await assertConnectionBindingAllowed(targetContainerId, connection);
+        saved = await repository.migrateConnection(migrationInput);
+      }
       if (!saved) {
         throw browserSessionError("当前浏览器容器不属于此数据连接", 409);
       }

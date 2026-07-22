@@ -171,6 +171,57 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
   );
 });
 
+test("服务使用原子策略仓储并将并发策略冲突返回为原有业务错误", async () => {
+  const repository = createMemoryRepository();
+  let atomicClaimCalled = false;
+  repository.claimConnectionWithBindingPolicy = async ({ validateBinding }) => {
+    atomicClaimCalled = true;
+    const decision = validateBinding({
+      container: { id: "container-big", mode: "isolated" },
+      existingConnections: [{
+        source_type: "compass",
+        room_name: "已绑定直播间",
+        account_name: "已有罗盘号",
+        container_id: "container-big",
+      }],
+    });
+    assert.equal(decision.code, "compass_session_limit");
+    return { status: "policy_conflict", policyCode: decision.code };
+  };
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "big");
+
+  await assert.rejects(
+    () => service.claimConnection({
+      installationId: "install-big",
+      containerId: "container-big",
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+    }),
+    (error) => error.status === 409 && error.code === "compass_session_limit"
+  );
+  assert.equal(atomicClaimCalled, true);
+});
+
+test("服务将取消围栏的无凭据认领提示为重新开始绑定", async () => {
+  const repository = createMemoryRepository();
+  repository.claimConnection = async () => ({ status: "reservation_required", connection: null });
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "big");
+
+  await assert.rejects(
+    () => service.claimConnection({
+      installationId: "install-big",
+      containerId: "container-big",
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+    }),
+    (error) => error.status === 409 && error.code === "connection_reservation_required"
+  );
+});
+
 test("插件连接列表只返回当前已授权设备拥有的连接", async () => {
   const repository = createMemoryRepository();
   const service = createBrowserSessionContainerService({ repository });

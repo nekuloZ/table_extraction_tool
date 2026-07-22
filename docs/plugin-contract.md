@@ -186,6 +186,9 @@ aliases:
 - 插件可以新建会话、打开已有会话，以及在该会话中打开罗盘、千川或抖店；不能在当前 Chrome 窗口切换到另一个会话。账号会话不自动改写数据连接归属。
 - 独立账号会话可从插件删除；删除会先移除本机配置，再清理该会话的本机登录 Profile。当前正在使用的会话不可删除；若 Chrome 仍占用该独立 Profile，先关闭对应窗口再删除。
 - 新建独立会话后，代理会直接打开所选平台官网。首次使用时在新 Chrome Profile 中加载页面采集插件一次并刷新页面，插件会确认该物理 Profile；登录正确账号后，在侧栏选择预留连接并点击“连接当前页”。
+- 预留连接返回一次性 `reservationToken`，它只在插件、Native Host 与工作台之间传递，并随本机绑定向导状态持久化以支持失败恢复。认领与取消都必须原子匹配该 token；取消会保留不可认领围栏，重新预留生成新 token，因而取消、重新预留或删除容器后，已经打开的旧配对页不能重新创建绑定，也不能取消后一次预留。
+- `beginPairing` 在启动窗口前已持久化本机 intent。启动窗口失败时，侧栏仍须保存并展示同一 Profile 的向导，重试只能复用该 `containerId`，不能新建第二个 Profile。
+- 配对工作台页只支持生产 `http://159.75.92.235:27890`、本机 `http://127.0.0.1:27890` / `http://localhost:27890`，以及预览 SSH 隧道 `http://127.0.0.1:27910`；插件更新不得覆盖用户已保存的受信地址。
 - Cookie、密码、token、浏览器 Profile 路径不会传给插件 UI、工作台或其他同事电脑。
 - 本机会话隔离不能绕过平台的同账号多设备登录限制；遇到平台侧顶号，必须使用平台允许的账号权限或重新登录。
 
@@ -449,7 +452,7 @@ content script 会：
 | `registerCollectionSession` | `accessAccountId + containerId + verifiedAt + identityFingerprint + protocolVersion` | 仅当前独立、无页面连接的抖店容器可登记；指纹只用于抖店账号一致性校验。 |
 | `takeNextCollectionTask` | `collectionSessionId + protocolVersion` | 仅领取该同行采集会话的一个任务；返回仅本机可用的 `claimToken`。 |
 | `completeCollectionTask` | `runId + claimToken + resultSnapshot + evidenceSnapshot + capturedAt` | 只上传已验证的结构化结果和最多 `256 KiB` 的最小页面证据。 |
-| `failCollectionTask` | `runId + claimToken + status + errorCode + errorMessage` | 可重试错误只在 07:15 前按服务器策略重试；`login_required` 只暂停当前会话。 |
+| `failCollectionTask` | `runId + claimToken + status + errorCode + errorMessage` | 可重试错误只在 12:15 前按服务器策略重试；`login_required` 只暂停当前会话。 |
 
 每次插件启动都会清除遗留 `competitorSchedule` 和 `COMPETITOR_ALARM_NAME`：旧 `COMPETITOR_*` 命令一律拒绝，以保证服务器是唯一正式排程入口。扩展只登记当前容器的抖店同行采集会话；只有 runtime 已领取并按内部路由打开页面的任务才会被读取。
 

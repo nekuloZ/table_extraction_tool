@@ -3,7 +3,7 @@ const test = require("node:test");
 const { createCompetitorCollectionRepository } = require("../src/db/repositories/competitor-collection-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
-test("定时任务以目标和 07:00 时点幂等，07:15 后只记录 missed", async () => {
+test("定时任务以目标和 12:00 时点幂等，12:15 后只记录 missed", async () => {
   const calls = [];
   const pool = {
     async query(sql, params = []) {
@@ -13,7 +13,7 @@ test("定时任务以目标和 07:00 时点幂等，07:15 后只记录 missed", 
         assert.match(statement, /collection_session_id/i);
         assert.match(statement, /CASE WHEN \$4::boolean THEN 'missed' ELSE 'queued' END/i);
         assert.match(statement, /CASE WHEN target\.target_kind = 'creator' THEN 'buyin' ELSE 'compass' END/i);
-        assert.deepEqual(params, ["2026-07-18T23:00:00.000Z", "2026-07-19", "2026-07-18T23:15:00.000Z", true, "2026-07-18T23:16:00.000Z"]);
+        assert.deepEqual(params, ["2026-07-19T04:00:00.000Z", "2026-07-19", "2026-07-19T04:15:00.000Z", true, "2026-07-19T04:16:00.000Z"]);
         return { rows: [{ id: 81 }] };
       }
       if (statement.startsWith("SELECT run.*")) return { rows: [{ id: 81, status: "missed" }] };
@@ -22,7 +22,7 @@ test("定时任务以目标和 07:00 时点幂等，07:15 后只记录 missed", 
   };
   const repository = createCompetitorCollectionRepository(pool);
   const rows = await repository.createScheduledCollectionRuns({
-    scheduledFor: "2026-07-18T23:00:00.000Z", businessDate: "2026-07-19", retryDeadlineAt: "2026-07-18T23:15:00.000Z", now: "2026-07-18T23:16:00.000Z", markMissed: true,
+    scheduledFor: "2026-07-19T04:00:00.000Z", businessDate: "2026-07-19", retryDeadlineAt: "2026-07-19T04:15:00.000Z", now: "2026-07-19T04:16:00.000Z", markMissed: true,
   });
   assert.deepEqual(rows, [{ id: 81, status: "missed" }]);
 });

@@ -73,6 +73,7 @@ let liveDashboardBindingWizard = {
   sourceType: "",
   roomName: "",
   accountName: "",
+  reservationToken: "",
   startedAt: 0,
   facts: null,
   view: null,
@@ -4328,6 +4329,7 @@ function liveDashboardBindingWizardPersistable() {
     sourceType: liveDashboardBindingWizard.sourceType,
     roomName: liveDashboardBindingWizard.roomName,
     accountName: liveDashboardBindingWizard.accountName,
+    reservationToken: liveDashboardBindingWizard.reservationToken,
     startedAt: liveDashboardBindingWizard.startedAt,
   };
 }
@@ -4426,6 +4428,7 @@ async function activateLiveDashboardBindingWizard({
   sourceType,
   roomName,
   accountName,
+  reservationToken,
   startedAt = Date.now(),
 } = {}) {
   stopLiveDashboardBindingWizardPoll();
@@ -4436,6 +4439,7 @@ async function activateLiveDashboardBindingWizard({
     sourceType: String(sourceType || "").trim(),
     roomName: String(roomName || "").trim(),
     accountName: String(accountName || "").trim(),
+    reservationToken: String(reservationToken || "").trim(),
     startedAt: Number(startedAt) || Date.now(),
     facts: null,
     view: null,
@@ -4480,6 +4484,11 @@ async function refreshLiveDashboardBindingWizard({ manual = false } = {}) {
     });
     liveDashboardBindingWizard.facts = response.data || null;
     liveDashboardBindingWizard.view = response.data?.view || null;
+    const reservationToken = String(response.data?.bindingIntent?.reservationToken || "").trim();
+    if (reservationToken && reservationToken !== liveDashboardBindingWizard.reservationToken) {
+      liveDashboardBindingWizard.reservationToken = reservationToken;
+      await persistLiveDashboardBindingWizard();
+    }
     if (liveDashboardBindingWizard.view?.state === "ready") {
       liveDashboardSourceDraft.bindingStatus = "bound";
       await loadLiveDashboardBinding();
@@ -4510,6 +4519,7 @@ async function runLiveDashboardBindingWizardPrimaryAction() {
           sourceType: liveDashboardBindingWizard.sourceType,
           roomName: liveDashboardBindingWizard.roomName,
           accountName: liveDashboardBindingWizard.accountName,
+          reservationToken: liveDashboardBindingWizard.reservationToken,
         },
       });
     } else if (action === "open_session") {
@@ -4538,6 +4548,7 @@ async function cancelLiveDashboardBindingWizard() {
         sourceType: liveDashboardBindingWizard.sourceType,
         roomName: liveDashboardBindingWizard.roomName,
         accountName: liveDashboardBindingWizard.accountName,
+        reservationToken: liveDashboardBindingWizard.reservationToken,
       },
     });
   } catch (error) {
@@ -4553,6 +4564,7 @@ async function cancelLiveDashboardBindingWizard() {
     sourceType: "",
     roomName: "",
     accountName: "",
+    reservationToken: "",
     startedAt: 0,
     facts: null,
     view: null,
@@ -4600,6 +4612,8 @@ async function createLiveDashboardSourceSession() {
     });
     const source = reservation.data?.source;
     if (!source?.id) throw new Error("待绑定数据连接创建失败");
+    const reservationToken = String(source.reservationToken || "").trim();
+    if (!reservationToken) throw new Error("待绑定数据连接缺少预留凭据，请重新创建会话");
     if (source.bindingStatus === "bound") {
       throw new Error("该数据连接已绑定账号会话，请在所属会话中更新页面网址");
     }
@@ -4624,10 +4638,15 @@ async function createLiveDashboardSourceSession() {
       sessionLabel = response.data?.container?.label || defaultLabel;
     }
     if (!containerId) throw new Error("账号会话创建失败");
-    await sendRuntimeMessage({
-      type: "BROWSER_SESSION_CONTAINER_BEGIN_PAIRING",
-      payload: { containerId, site: sourceType, sourceType, roomName, accountName },
-    });
+    let pairingError = null;
+    try {
+      await sendRuntimeMessage({
+        type: "BROWSER_SESSION_CONTAINER_BEGIN_PAIRING",
+        payload: { containerId, site: sourceType, sourceType, roomName, accountName, reservationToken },
+      });
+    } catch (error) {
+      pairingError = error;
+    }
     liveDashboardBindingState.selectedSourceId = source.id;
     liveDashboardSourceDraft = {
       ...liveDashboardSourceDraft,
@@ -4643,7 +4662,9 @@ async function createLiveDashboardSourceSession() {
       sourceType,
       roomName,
       accountName,
+      reservationToken,
     });
+    if (pairingError) throw pairingError;
   } catch (error) {
     refs.sourceConfigStatus.textContent = error.message || "打开账号会话失败";
   } finally {

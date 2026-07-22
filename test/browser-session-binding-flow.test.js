@@ -56,6 +56,12 @@ test("数据连接抽屉只在可见前台进行 2 秒有限轮询，并可恢�
   assert.match(content, /BROWSER_SESSION_BINDING_RETRY/);
   assert.match(content, /BROWSER_SESSION_BINDING_CANCEL/);
   assert.match(content, /BROWSER_SESSION_BINDING_OPEN/);
+  assert.match(content, /reservationToken/);
+  assert.match(content, /reservationToken: liveDashboardBindingWizard\.reservationToken/);
+  assert.match(content, /bindingIntent\?\.reservationToken/);
+  assert.match(content, /BROWSER_SESSION_BINDING_CANCEL[\s\S]*reservationToken: liveDashboardBindingWizard\.reservationToken/);
+  assert.match(content, /let pairingError = null/);
+  assert.match(content, /if \(pairingError\) throw pairingError/);
 });
 
 test("闭环向导满足固定三步、ARIA、sticky 主操作和窄屏单栏合同", () => {

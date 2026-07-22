@@ -10,6 +10,8 @@ const COLLECTION_SESSION_STATUSES = new Set([
 const RUN_FAILURE_STATUSES = new Set(["failed", "login_required", "retrying"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
 const EVIDENCE_SNAPSHOT_MAX_BYTES = 256 * 1024;
+const COLLECTION_SCHEDULE_HOUR = 12;
+const COLLECTION_SCHEDULE_WINDOW_MINUTES = 15;
 
 const ERROR_CATALOG = Object.freeze({
   TERMINAL_OFFLINE: { retryable: true, terminal: false, userAction: false },
@@ -17,6 +19,9 @@ const ERROR_CATALOG = Object.freeze({
   EXECUTOR_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
   NETWORK_TIMEOUT: { retryable: true, terminal: false, userAction: false },
   LOGIN_REQUIRED: { retryable: false, terminal: true, userAction: true },
+  AUTH_REQUIRED: { retryable: false, terminal: true, userAction: true },
+  IDENTITY_MISMATCH: { retryable: false, terminal: true, userAction: true },
+  ACCESS_RESTRICTED: { retryable: false, terminal: true, userAction: true },
   NEEDS_UPGRADE: { retryable: false, terminal: false, userAction: true },
   ROUTE_UNAVAILABLE: { retryable: false, terminal: true, userAction: true },
   TARGET_NOT_FOUND: { retryable: false, terminal: true, userAction: true },
@@ -171,11 +176,7 @@ function normalizeSessionPatch(input = {}) {
   const patch = {};
   if (input.label !== undefined) patch.label = requireText(input.label, "同行采集会话名称", 120);
   if (input.status !== undefined) {
-    const status = normalizeText(input.status).toLowerCase();
-    if (!COLLECTION_SESSION_STATUSES.has(status)) {
-      throw collectionError("同行采集会话状态不正确");
-    }
-    patch.status = status;
+    throw collectionError("会话状态只能由采集电脑验证或服务端健康检查更新", 409);
   }
   if (!Object.keys(patch).length) throw collectionError("没有可更新的会话字段");
   return patch;
@@ -241,28 +242,38 @@ function shanghaiParts(date = new Date()) {
   );
 }
 
-function scheduledForShanghaiSeven(date = new Date()) {
-  const parts = shanghaiParts(date);
-  return new Date(`${parts.year}-${parts.month}-${parts.day}T07:00:00+08:00`);
+function collectionScheduleWindow() {
+  const start = String(COLLECTION_SCHEDULE_HOUR).padStart(2, "0") + ":00";
+  const endMinute = COLLECTION_SCHEDULE_WINDOW_MINUTES;
+  const end = String(COLLECTION_SCHEDULE_HOUR).padStart(2, "0") + ":" + String(endMinute).padStart(2, "0");
+  return { start, end, label: `${start}–${end}`, timeZone: "Asia/Shanghai" };
 }
 
-function retryDeadlineForShanghaiSeven(date = new Date()) {
+function scheduledForShanghaiCollection(date = new Date()) {
   const parts = shanghaiParts(date);
-  return new Date(`${parts.year}-${parts.month}-${parts.day}T07:15:00+08:00`);
+  return new Date(`${parts.year}-${parts.month}-${parts.day}T${String(COLLECTION_SCHEDULE_HOUR).padStart(2, "0")}:00:00+08:00`);
+}
+
+function retryDeadlineForShanghaiCollection(date = new Date()) {
+  const parts = shanghaiParts(date);
+  return new Date(`${parts.year}-${parts.month}-${parts.day}T${String(COLLECTION_SCHEDULE_HOUR).padStart(2, "0")}:${String(COLLECTION_SCHEDULE_WINDOW_MINUTES).padStart(2, "0")}:00+08:00`);
 }
 
 function isShanghaiCollectionWindow(date = new Date()) {
   const parts = shanghaiParts(date);
-  return parts.hour === "07" && Number(parts.minute) < 15;
+  return Number(parts.hour) === COLLECTION_SCHEDULE_HOUR
+    && Number(parts.minute) < COLLECTION_SCHEDULE_WINDOW_MINUTES;
 }
 
 function isShanghaiBeforeCollectionWindow(date = new Date()) {
   const parts = shanghaiParts(date);
-  return Number(parts.hour) < 7;
+  return Number(parts.hour) < COLLECTION_SCHEDULE_HOUR;
 }
 
 module.exports = {
   ACCESS_ACCOUNT_STATUSES,
+  COLLECTION_SCHEDULE_HOUR,
+  COLLECTION_SCHEDULE_WINDOW_MINUTES,
   COLLECTION_SESSION_STATUSES,
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
   ERROR_CATALOG,
@@ -271,6 +282,7 @@ module.exports = {
   TARGET_KINDS,
   assertRunTransition,
   collectionError,
+  collectionScheduleWindow,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
   normalizeAccessAccountInput,
@@ -282,7 +294,7 @@ module.exports = {
   normalizeWatchTargetInput,
   pageRouteForTargetKind,
   positiveInteger,
-  retryDeadlineForShanghaiSeven,
-  scheduledForShanghaiSeven,
+  retryDeadlineForShanghaiCollection,
+  scheduledForShanghaiCollection,
   truncateEvidenceSnapshot,
 };

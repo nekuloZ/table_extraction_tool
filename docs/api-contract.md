@@ -101,6 +101,8 @@
 
 当前工作台尚未具备用户登录和 HTTPS 强制策略，因此 P2.2 是运营层面的电脑归属与并发保护，不可视为网络级身份认证；正式多同事分发前必须部署 HTTPS，并将电脑授权入口纳入工作台权限边界。
 
+创建独立会话时，`POST /connections/reserve` 会返回仅供插件、Native Host 和后续 `POST /connections` 传递的 `reservationToken`。认领与取消都必须原子匹配当前有效 token；取消 reservation 会留下不可认领的围栏，重新预留才会生成新的 token，因此旧配对页（包括未携带 token 的旧版流程）不能重新创建绑定记录，也不能取消后来重新预留的连接。该字段和内部 `reservationState` 均不出现在运营列表或普通连接查询中。
+
 ### 4.3 同行定时采集
 
 | 方法 | 路径 | 说明 |
@@ -116,7 +118,7 @@
 | POST | `/api/competitors/collection/runs/:id/fail` | 采集终端携带 `claimToken` 提交可重试错误、`login_required` 或终止失败 |
 | POST | `/api/competitors/collection/maintenance/evidence-retention` | 删除已超过 90 天保留期的页面证据，不删除运行审计 |
 
-同行目标输入只包含 `douyinAccountId`、`targetKind`、`primaryCategory`、`accessAccountId` 和 `collectionSessionId`，不让 Web 选择 Buyin/罗盘页面来源。`targetKind=creator` 由服务端固定路由到 `buyin` 且不需要品类；`targetKind=enterprise` 固定路由到 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。采集会话必须是该抖店账号在采集电脑绑定的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。服务端启动及每分钟执行一次补账：上海时间 07:00–07:14 创建缺失的每日最新历史列表任务；07:15 后仍缺失的任务标记 `missed`，不会自动补抓。
+同行目标输入只包含 `douyinAccountId`、`targetKind`、`primaryCategory`、`accessAccountId` 和 `collectionSessionId`，不让 Web 选择 Buyin/罗盘页面来源。`targetKind=creator` 由服务端固定路由到 `buyin` 且不需要品类；`targetKind=enterprise` 固定路由到 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。采集会话必须是该抖店账号在采集电脑绑定的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。服务端启动及每分钟执行一次补账：上海时间 12:00–12:14 创建缺失的每日最新历史列表任务；12:15 后仍缺失的任务标记 `missed`，不会自动补抓。
 
 ## 5. 千川数据单
 
@@ -244,6 +246,6 @@ P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返�
 | `registerCollectionSession` | `POST /v2/collection-sessions` | 以当前独立容器验证抖店登录态后登记同行采集会话 |
 | `takeNextCollectionTask` | `POST /v2/collection-tasks/next` | 仅领取当前同行采集会话的一个任务，返回本机专用 `claimToken` |
 | `completeCollectionTask` | `POST /v2/collection-tasks/:id/complete` | 使用 `claimToken` 回传采集结果和截断后的页面证据 |
-| `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败；可重试错误由终端在 07:15 前重试 |
+| `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败；可重试错误由终端在 12:15 前重试 |
 
 `deviceCredential`、`claimToken`、Cookie、密码、token 和浏览器 profile 路径都只能留在本机可信链路，不能进入 DOM payload、Electron renderer 或 Web 页面。`claimToken` 不在任务列表、健康接口或审计记录中回显。runtime 未启动时 Native Host 返回 `collector_runtime_offline`；终端、插件和服务端的协议版本不一致时返回 `SESSION_PROTOCOL_MISMATCH`，旧 Native Host 不支持这些动作时沿用 `browser_session_agent_outdated`。

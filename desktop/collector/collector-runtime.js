@@ -19,6 +19,7 @@ const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
 const COLLECTION_DISPATCH_RECOVERIES = 1;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
+const PENDING_COLLECTION_REPORT_VERSION = 1;
 
 function collectorRuntimeError(message, code = "collector_runtime_error", status = 400) {
   const error = new Error(message);
@@ -100,6 +101,10 @@ function defaultCollectorSourcePath({ agentRoot = defaultBrowserSessionAgentRoot
 // v1 页面来源和 v2 抖店同行会话必须使用独立文件，避免安装升级时猜测字段含义。
 function defaultCollectionSessionPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
   return path.join(agentRoot, "collector-runtime-sessions.v2.json");
+}
+
+function defaultPendingCollectionReportPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
+  return path.join(agentRoot, "collector-runtime-pending-reports.v2.json");
 }
 
 function normalizeCollectionSession(input = {}) {
@@ -280,6 +285,89 @@ async function writeCollectionSessions({ sessionPath, sessions, fileSystem = fsP
   await fileSystem.rename(temporaryPath, sessionPath);
 }
 
+function pendingCollectionReportKey(report = {}) {
+  return [
+    Number(report.collectionSessionId),
+    Number(report.runId),
+    normalizeText(report.claimToken),
+  ].join("\u001f");
+}
+
+function normalizePendingCollectionReport(input = {}) {
+  const runId = Number(input.runId);
+  const status = normalizeText(input.status).toLowerCase();
+  if (!Number.isInteger(runId) || runId <= 0) {
+    throw collectorRuntimeError("待重报同行任务 ID 不正确", "collector_runtime_invalid_pending_report");
+  }
+  if (!normalizeText(input.claimToken)) {
+    throw collectorRuntimeError("待重报同行任务缺少领取凭据", "collector_runtime_invalid_pending_report");
+  }
+  if (!['succeeded', 'failed', 'login_required', 'retrying'].includes(status)) {
+    throw collectorRuntimeError("待重报同行任务状态不正确", "collector_runtime_invalid_pending_report");
+  }
+  const session = normalizeCollectionSession(input.session);
+  return {
+    runId,
+    collectionSessionId: session.collectionSessionId,
+    session,
+    claimToken: normalizeText(input.claimToken),
+    status,
+    resultSnapshot: status === "succeeded" ? asSafeResultSnapshot(input.resultSnapshot) : {},
+    evidenceSnapshot: asSafeEvidenceSnapshot(input.evidenceSnapshot),
+    capturedAt: input.capturedAt || null,
+    errorCode: normalizeText(input.errorCode).slice(0, 80),
+    errorMessage: normalizeText(input.errorMessage).slice(0, 1000),
+    createdAt: normalizeText(input.createdAt) || new Date().toISOString(),
+    retryCount: Math.max(0, Number(input.retryCount) || 0),
+    lastError: normalizeText(input.lastError).slice(0, 1000),
+  };
+}
+
+function serializePendingCollectionReport(report = {}) {
+  const normalized = normalizePendingCollectionReport(report);
+  return {
+    runId: normalized.runId,
+    collectionSessionId: normalized.collectionSessionId,
+    status: normalized.status,
+    createdAt: normalized.createdAt,
+    retryCount: normalized.retryCount,
+    lastError: normalized.lastError || null,
+  };
+}
+
+async function readPendingCollectionReports({ pendingReportPath, fileSystem = fsPromises } = {}) {
+  try {
+    const parsed = JSON.parse(await fileSystem.readFile(pendingReportPath, "utf8"));
+    if (Number(parsed?.version) !== PENDING_COLLECTION_REPORT_VERSION) {
+      throw collectorRuntimeError("待重报同行任务版本不兼容", "collector_runtime_pending_reports_invalid");
+    }
+    const reports = new Map();
+    for (const item of Array.isArray(parsed?.reports) ? parsed.reports : []) {
+      const report = normalizePendingCollectionReport(item);
+      reports.set(pendingCollectionReportKey(report), report);
+    }
+    return reports;
+  } catch (error) {
+    if (error?.code === "ENOENT") return new Map();
+    if (error?.name === "SyntaxError" || error?.code === "collector_runtime_invalid_pending_report") {
+      throw collectorRuntimeError("待重报同行任务文件损坏，请检查采集终端目录", "collector_runtime_pending_reports_invalid");
+    }
+    throw error;
+  }
+}
+
+async function writePendingCollectionReports({ pendingReportPath, reports, fileSystem = fsPromises } = {}) {
+  await fileSystem.mkdir(path.dirname(pendingReportPath), { recursive: true });
+  const contents = JSON.stringify(
+    { version: PENDING_COLLECTION_REPORT_VERSION, reports: Array.from(reports.values()) },
+    null,
+    2
+  ) + "\n";
+  const temporaryPath = `${pendingReportPath}.tmp`;
+  await fileSystem.writeFile(temporaryPath, contents, "utf8");
+  await fileSystem.rename(temporaryPath, pendingReportPath);
+}
+
 function platformUrlForRun(run = {}) {
   const pageRoute = normalizeText(run.pageRoute || run.page_route).toLowerCase();
   const target = run.targetSnapshot || run.target_snapshot || {};
@@ -318,6 +406,10 @@ function asSafeResultSnapshot(value) {
     throw collectorRuntimeError("采集结果必须是对象", "collector_runtime_invalid_result");
   }
   return value;
+}
+
+function asSafeEvidenceSnapshot(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
 async function readJsonBody(request, maxBytes = 1024 * 1024) {
@@ -442,6 +534,7 @@ function createCollectorRuntime({
   agentRoot = defaultBrowserSessionAgentRoot(),
   sourcePath = defaultCollectorSourcePath({ agentRoot }),
   collectionSessionPath = defaultCollectionSessionPath({ agentRoot }),
+  pendingCollectionReportPath = defaultPendingCollectionReportPath({ agentRoot }),
   profileLockPath = defaultCollectorProfileLockPath({ agentRoot }),
   browserLauncher = createBrowserSessionLauncher({
     configPath: path.join(agentRoot, "browser-session-containers.json"),
@@ -467,6 +560,7 @@ function createCollectorRuntime({
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
   const sources = new Map();
   const collectionSessions = new Map();
+  const pendingCollectionReports = new Map();
   const activeTasks = new Map();
   let activeCollectionTask = null;
   const recentTasks = [];
@@ -477,6 +571,8 @@ function createCollectorRuntime({
   let endpoint = null;
   let lastPollAt = null;
   let lastError = null;
+  let lastCollectionHeartbeatAt = null;
+  let lastCollectionHeartbeatError = null;
 
   function notify() {
     onStateChange(getStatus());
@@ -509,9 +605,14 @@ function createCollectorRuntime({
         ...Array.from(activeTasks.values()).map(serializeTask),
         ...(activeCollectionTask ? [serializeTask(activeCollectionTask)] : []),
       ],
+      pendingCollectionReports: Array.from(pendingCollectionReports.values()).map(
+        serializePendingCollectionReport
+      ),
       recentTasks: [...recentTasks],
       lastPollAt,
       lastError,
+      lastCollectionHeartbeatAt,
+      lastCollectionHeartbeatError,
     };
   }
 
@@ -565,12 +666,49 @@ function createCollectorRuntime({
     };
   }
 
+  async function heartbeatCollectionSessions() {
+    const installationIds = new Set(
+      Array.from(collectionSessions.values())
+        .map((session) => normalizeText(session.installationId))
+        .filter(Boolean)
+    );
+    if (!installationIds.size) return;
+    let failures = 0;
+    for (const installationId of installationIds) {
+      try {
+        // 复用浏览器安装实例心跳，仅上报公开 installationId；登录态和电脑凭据不离开终端。
+        await request("/api/browser-sessions/heartbeat", {
+          body: { installationId },
+        });
+      } catch (error) {
+        failures += 1;
+        lastCollectionHeartbeatError = {
+          code: normalizeText(error?.code) || "collector_collection_heartbeat_failed",
+          message: normalizeText(error?.message) || "同行采集终端心跳失败",
+          at: now().toISOString(),
+        };
+      }
+    }
+    if (failures < installationIds.size) {
+      lastCollectionHeartbeatAt = now().toISOString();
+      if (!failures) lastCollectionHeartbeatError = null;
+    }
+  }
+
   async function persistSources() {
     await writeCollectorSources({ sourcePath, sources, fileSystem });
   }
 
   async function persistCollectionSessions() {
     await writeCollectionSessions({ sessionPath: collectionSessionPath, sessions: collectionSessions, fileSystem });
+  }
+
+  async function persistPendingCollectionReports() {
+    await writePendingCollectionReports({
+      pendingReportPath: pendingCollectionReportPath,
+      reports: pendingCollectionReports,
+      fileSystem,
+    });
   }
 
   async function expireTimedOutTasks() {
@@ -660,6 +798,54 @@ function createCollectorRuntime({
     } catch (_error) {
       // 进度回报是观测旁路，失败绝不影响采集主流程。
     }
+  }
+
+  async function sendCollectionReport(report) {
+    const context = collectionSessionRequestContext(report.session);
+    if (report.status === "succeeded") {
+      return request(`/api/competitors/collection/runs/${report.runId}/complete`, {
+        body: {
+          ...context,
+          claimToken: report.claimToken,
+          resultSnapshot: report.resultSnapshot,
+          evidenceSnapshot: report.evidenceSnapshot,
+          capturedAt: report.capturedAt || now().toISOString(),
+        },
+      });
+    }
+    return request(`/api/competitors/collection/runs/${report.runId}/fail`, {
+      body: {
+        ...context,
+        claimToken: report.claimToken,
+        status: report.status,
+        errorCode: report.errorCode,
+        errorMessage: report.errorMessage,
+      },
+    });
+  }
+
+  async function flushPendingCollectionReports() {
+    let allReported = true;
+    let changed = false;
+    for (const [key, report] of pendingCollectionReports) {
+      try {
+        await sendCollectionReport(report);
+        pendingCollectionReports.delete(key);
+        changed = true;
+      } catch (error) {
+        allReported = false;
+        report.retryCount += 1;
+        report.lastError = normalizeText(error?.message) || "同行采集结果上报失败";
+        changed = true;
+        lastError = {
+          code: "collection_report_pending",
+          message: report.lastError,
+          at: now().toISOString(),
+        };
+      }
+    }
+    if (changed) await persistPendingCollectionReports();
+    return allReported;
   }
 
   async function claimForCollectionSession(session) {
@@ -766,6 +952,11 @@ function createCollectorRuntime({
     polling = true;
     try {
       await expireTimedOutTasks();
+      await heartbeatCollectionSessions();
+      if (!(await flushPendingCollectionReports())) {
+        lastPollAt = now().toISOString();
+        return getStatus();
+      }
       // 同一采集电脑始终串行：v1 兼容来源与 v2 抖店会话也不能同时领取。
       if (!activeCollectionTask && !activeTasks.size) {
         for (const source of sources.values()) {
@@ -932,42 +1123,53 @@ function createCollectorRuntime({
     if (!task || Number(task.run.id) !== id) {
       throw collectorRuntimeError("同行采集任务不存在或已结束", "collector_runtime_task_not_found", 404);
     }
-    const context = collectionSessionRequestContext(task.session);
-    const claimToken = normalizeText(task.run.claimToken || task.run.claim_token);
-    let saved;
-    if (status === "succeeded") {
-      saved = await request(`/api/competitors/collection/runs/${id}/complete`, {
-        body: {
-          ...context,
-          claimToken,
-          resultSnapshot: asSafeResultSnapshot(resultSnapshot),
-          evidenceSnapshot: inputEvidenceSnapshot(evidenceSnapshot),
-          capturedAt: capturedAt || now().toISOString(),
-        },
-      });
-    } else {
-      saved = await request(`/api/competitors/collection/runs/${id}/fail`, {
-        body: {
-          ...context,
-          claimToken,
-          status,
-          errorCode: normalizeText(errorCode).slice(0, 80),
-          errorMessage: normalizeText(errorMessage).slice(0, 1000),
-        },
-      });
-    }
-    task.state = status;
+    const report = normalizePendingCollectionReport({
+      runId: id,
+      session: task.session,
+      claimToken: normalizeText(task.run.claimToken || task.run.claim_token),
+      status,
+      resultSnapshot,
+      evidenceSnapshot,
+      capturedAt,
+      errorCode,
+      errorMessage,
+      createdAt: now().toISOString(),
+    });
     task.errorCode = errorCode;
     task.errorMessage = errorMessage;
     clearDispatchConfirm(task);
     activeCollectionTask = null;
-    pushRecent(task);
-    notify();
-    return saved;
-  }
-
-  function inputEvidenceSnapshot(evidence) {
-    return evidence && typeof evidence === "object" && !Array.isArray(evidence) ? evidence : {};
+    try {
+      const saved = await sendCollectionReport(report);
+      task.state = status;
+      pushRecent(task);
+      notify();
+      return saved;
+    } catch (error) {
+      task.state = "report_pending";
+      pendingCollectionReports.set(pendingCollectionReportKey(report), report);
+      let persisted = true;
+      try {
+        await persistPendingCollectionReports();
+      } catch (persistError) {
+        persisted = false;
+        lastError = {
+          code: "collection_report_persist_failed",
+          message: normalizeText(persistError?.message) || "同行采集结果无法写入待重报文件",
+          at: now().toISOString(),
+        };
+      }
+      if (persisted) {
+        lastError = {
+          code: "collection_report_pending",
+          message: normalizeText(error?.message) || "同行采集结果上报失败，终端将稍后重报",
+          at: now().toISOString(),
+        };
+      }
+      pushRecent(task);
+      notify();
+      return { id, status: "report_pending" };
+    }
   }
 
   async function completeCollectionTask(runId, input = {}) {
@@ -1026,6 +1228,8 @@ function createCollectorRuntime({
         for (const [key, source] of savedSources) sources.set(key, source);
         const savedSessions = await readCollectionSessions({ sessionPath: collectionSessionPath, fileSystem });
         for (const [key, session] of savedSessions) collectionSessions.set(key, session);
+        const savedReports = await readPendingCollectionReports({ pendingReportPath: pendingCollectionReportPath, fileSystem });
+        for (const [key, report] of savedReports) pendingCollectionReports.set(key, report);
         endpoint = await bridge.listen(bridgePort);
         started = true;
         poll().catch(() => {});
@@ -1093,6 +1297,7 @@ module.exports = {
   createCollectorRuntime,
   createCollectorRuntimeBridge,
   defaultCollectorProfileLockPath,
+  defaultPendingCollectionReportPath,
   defaultCollectionSessionPath,
   defaultCollectorSourcePath,
   normalizeApiBaseUrl,
@@ -1102,9 +1307,12 @@ module.exports = {
   platformUrlForRun,
   readCollectorSources,
   readCollectionSessions,
+  readPendingCollectionReports,
   serializeCollectionSession,
+  serializePendingCollectionReport,
   serializeSource,
   sourceKey,
   writeCollectorSources,
   writeCollectionSessions,
+  writePendingCollectionReports,
 };

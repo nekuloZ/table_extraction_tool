@@ -2,6 +2,7 @@ const { toShanghaiDate } = require("../db/time");
 const {
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
   assertRunTransition,
+  collectionScheduleWindow,
   collectionError,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
@@ -14,8 +15,8 @@ const {
   normalizeWatchTargetInput,
   pageRouteForTargetKind,
   positiveInteger,
-  retryDeadlineForShanghaiSeven,
-  scheduledForShanghaiSeven,
+  retryDeadlineForShanghaiCollection,
+  scheduledForShanghaiCollection,
   truncateEvidenceSnapshot,
 } = require("../domain/competitor-collection");
 
@@ -52,8 +53,33 @@ function serializeAccessAccount(row) {
   };
 }
 
+function collectionRecoveryState({ status, lastErrorCode, protocolVersion }) {
+  const errorCode = String(lastErrorCode || "").toUpperCase();
+  if (Number(protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return "VERSION_UNSUPPORTED";
+  if (status === "offline") return "OFFLINE";
+  if (["ACCESS_RESTRICTED", "ROUTE_UNAVAILABLE", "IDENTITY_MISMATCH"].includes(errorCode)) return errorCode;
+  if (status === "needs_login" || ["LOGIN_REQUIRED", "AUTH_REQUIRED"].includes(errorCode)) return "AUTH_REQUIRED";
+  return "READY";
+}
+
+function recoveryActionFor(state) {
+  return {
+    AUTH_REQUIRED: "reauthenticate",
+    IDENTITY_MISMATCH: "switch_account",
+    ACCESS_RESTRICTED: "review_access",
+    ROUTE_UNAVAILABLE: "review_route",
+    OFFLINE: "check_terminal",
+    VERSION_UNSUPPORTED: "update_terminal",
+    READY: "none",
+  }[state] || "none";
+}
+
 function serializeCollectionSession(row) {
   if (!row) return null;
+  const status = rowText(row, "effective_status") || rowText(row, "status") || "ready";
+  const lastErrorCode = rowText(row, "last_error_code", "lastErrorCode");
+  const protocolVersion = rowNumber(row, "protocol_version", "protocolVersion");
+  const recoveryState = collectionRecoveryState({ status, lastErrorCode, protocolVersion });
   return {
     id: rowNumber(row, "id"),
     accessAccountId: rowNumber(row, "access_account_id", "accessAccountId"),
@@ -62,15 +88,28 @@ function serializeCollectionSession(row) {
     deviceLabel: rowText(row, "device_label", "deviceLabel"),
     containerId: rowText(row, "container_id", "containerId"),
     containerLabel: rowText(row, "container_label", "containerLabel"),
-    status: rowText(row, "effective_status") || rowText(row, "status") || "ready",
-    protocolVersion: rowNumber(row, "protocol_version", "protocolVersion"),
+    status,
+    protocolVersion,
     verifiedAt: row.verified_at || row.verifiedAt || null,
     lastHeartbeatAt: row.last_heartbeat_at || row.lastHeartbeatAt || null,
     lastSuccessAt: row.last_success_at || row.lastSuccessAt || null,
-    lastErrorCode: rowText(row, "last_error_code", "lastErrorCode"),
+    lastErrorCode,
     displayBusy: Boolean(row.display_busy ?? row.displayBusy),
     createdAt: row.created_at || row.createdAt || null,
     updatedAt: row.updated_at || row.updatedAt || null,
+    recovery: {
+      state: recoveryState,
+      action: recoveryActionFor(recoveryState),
+      diagnosticCode: lastErrorCode || null,
+      identityVerifiedAt: row.verified_at || row.verifiedAt || null,
+      terminal: {
+        deviceLabel: rowText(row, "device_label", "deviceLabel"),
+        status: rowText(row, "device_status", "deviceStatus") || "unknown",
+        lastHeartbeatAt: row.last_heartbeat_at || row.lastHeartbeatAt || null,
+        protocolVersion,
+        requiredProtocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+      },
+    },
   };
 }
 
@@ -239,6 +278,14 @@ function createCompetitorCollectionService({
     return { session, context, protocolVersion };
   }
 
+  // 终端会把网络失败的最终回传落盘后重试。若服务端已经落库、但响应在链路中
+  // 丢失，同一 claim 的重放应确认既有结果，而不是把终端永久卡在待回传状态。
+  function isIdempotentRunReport(run, { deviceId, claimToken, status }) {
+    return rowText(run, "status") === status
+      && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
+      && rowText(run, "claim_token", "claimToken") === claimToken;
+  }
+
   return {
     async listAccessAccounts() {
       return (await repository.listCollectionAccessAccounts()).map(serializeAccessAccount);
@@ -365,7 +412,12 @@ function createCompetitorCollectionService({
     },
 
     async listDailyHealth({ businessDate = toShanghaiDate(now()) } = {}) {
-      const rows = await repository.listCollectionHealth({ businessDate });
+      const [rows, manualRows] = await Promise.all([
+        repository.listCollectionHealth({ businessDate }),
+        typeof repository.countCollectionManualRuns === "function"
+          ? repository.countCollectionManualRuns({ businessDate })
+          : Promise.resolve([]),
+      ]);
       const targets = rows.map((row) => ({
         watchTargetId: rowNumber(row, "watch_target_id"),
         douyinAccountId: rowText(row, "douyin_account_id"),
@@ -385,14 +437,29 @@ function createCompetitorCollectionService({
         summary[item.state] = (summary[item.state] || 0) + 1;
         return summary;
       }, {});
-      return { businessDate, counts, targets };
+      const manualCounts = manualRows.reduce((summary, row) => {
+        const status = rowText(row, "status") || "unknown";
+        summary[status] = Number(row?.count || 0);
+        return summary;
+      }, {});
+      const computedAt = now().toISOString();
+      return {
+        businessDate,
+        scheduleWindow: collectionScheduleWindow(),
+        computedAt,
+        scheduled: { counts, targets },
+        manual: { counts: manualCounts },
+        // 保留 v2 既有字段，前端可分批迁移到 scheduled/manual 分组。
+        counts,
+        targets,
+      };
     },
 
     async reconcileScheduledRuns({ current = now() } = {}) {
       const date = new Date(current);
       if (!Number.isFinite(date.getTime())) throw collectionError("定时采集时间不正确");
-      const scheduledFor = scheduledForShanghaiSeven(date);
-      const retryDeadlineAt = retryDeadlineForShanghaiSeven(date);
+    const scheduledFor = scheduledForShanghaiCollection(date);
+    const retryDeadlineAt = retryDeadlineForShanghaiCollection(date);
       if (isShanghaiBeforeCollectionWindow(date)) {
         return { scheduledFor, created: 0, queued: 0, missed: 0 };
       }
@@ -454,6 +521,13 @@ function createCompetitorCollectionService({
       if (rowNumber(currentRun, "collection_session_id") !== Number(session.id)) {
         throw collectionError("采集任务不属于当前同行采集会话", 409, "STALE_CLAIM_TOKEN");
       }
+      if (isIdempotentRunReport(currentRun, {
+        deviceId: context.device.id,
+        claimToken,
+        status: "succeeded",
+      })) {
+        return serializeCollectionRun(currentRun);
+      }
       assertRunTransition(rowText(currentRun, "status"), "succeeded");
       const evidence = truncateEvidenceSnapshot(input.evidenceSnapshot || {});
       const row = await repository.completeCollectionRun({
@@ -502,6 +576,13 @@ function createCompetitorCollectionService({
       let status = failure.status;
       const retryAt = status === "retrying" ? retryAtFor(currentRun, now()) : null;
       if (status === "retrying" && !retryAt) status = "missed";
+      if (isIdempotentRunReport(currentRun, {
+        deviceId: context.device.id,
+        claimToken,
+        status,
+      })) {
+        return serializeCollectionRun(currentRun);
+      }
       assertRunTransition(rowText(currentRun, "status"), status);
       const row = await repository.failCollectionRun({
         runId,

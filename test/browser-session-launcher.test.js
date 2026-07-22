@@ -39,7 +39,12 @@ test("本机启动器只允许打开工作台、罗盘、千川、抖店与 buyi
   assert.equal(isAllowedBrowserSessionUrl("https://buyin.jinritemai.com/dashboard/servicehall"), true);
   assert.equal(isAllowedBrowserSessionUrl("https://fxg.jinritemai.com/"), true);
   assert.equal(isAllowedBrowserSessionUrl("http://159.75.92.235:27890/live-data"), true);
+  assert.equal(isAllowedBrowserSessionUrl("http://127.0.0.1:27890/browser-session-pair"), true);
+  assert.equal(isAllowedBrowserSessionUrl("http://localhost:27890/browser-session-pair"), true);
+  assert.equal(isAllowedBrowserSessionUrl("http://127.0.0.1:27910/browser-session-pair"), true);
+  assert.equal(isAllowedBrowserSessionUrl("http://localhost:27910/browser-session-pair"), false);
   assert.equal(isAllowedBrowserSessionUrl("https://example.com/?next=compass.jinritemai.com"), false);
+  assert.equal(isAllowedBrowserSessionUrl("http://localhost:5173/browser-session-pair"), false);
   assert.equal(isAllowedBrowserSessionUrl("file:///C:/Users/nekulo/private.txt"), false);
 });
 

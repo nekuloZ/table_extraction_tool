@@ -8,10 +8,13 @@
   }
 
   function bindingSource(intent = {}) {
+    const reservationToken = normalizeText(intent.reservationToken);
     return {
       sourceType: normalizeText(intent.sourceType),
       roomName: normalizeText(intent.roomName),
       accountName: normalizeText(intent.accountName),
+      reservationRequired: true,
+      ...(reservationToken ? { reservationToken } : {}),
     };
   }
 

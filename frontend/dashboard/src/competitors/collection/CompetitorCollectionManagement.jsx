@@ -25,6 +25,8 @@ import {
   clearCollectionTargetDraft,
   collectionRunLabel,
   collectionRunTone,
+  collectionSessionRecovery,
+  collectionSessionRecoverySteps,
   collectionSessionLabel,
   createCollectionTargetDraft,
   filterCollectionSessions,
@@ -66,7 +68,7 @@ function resultCountLabel(recordCount) {
 }
 
 function nextScheduleLabel(row) {
-  if (row.action.key === "evidence" && row.latestRun?.status === "succeeded") return "明日 07:00 计划采集";
+  if (row.action.key === "evidence" && row.latestRun?.status === "succeeded") return "明日 12:00 计划采集";
   if (row.latestRun?.status === "claimed") return "正在采集，等待结果";
   if (row.latestRun?.status === "queued") return "任务已排队，等待终端领取";
   return row.nextLabel;
@@ -115,6 +117,24 @@ function FieldHint({ children }) {
   return <p className="mt-1 text-xs leading-5 text-ed-muted">{children}</p>;
 }
 
+function CollectionSessionCard({ session, onRecover }) {
+  const recovery = collectionSessionRecovery(session);
+  return (
+    <div className="rounded-lg border border-ed-border p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold text-ed-ink">{session.accessAccountName || "抖店账号"} · {session.label}</p>
+          <p className="mt-1 text-xs text-ed-muted">{session.deviceLabel || "采集电脑"} · 上次成功 {formatTime(session.lastSuccessAt)}</p>
+        </div>
+        <StatusPill tone={recovery.tone}>{recovery.label}</StatusPill>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-ed-muted">{recovery.detail}</p>
+      {session.recovery?.diagnosticCode ? <p className="mt-1 font-mono text-xs text-ed-muted">诊断码：{session.recovery.diagnosticCode}</p> : null}
+      {recovery.actionLabel ? <div className="mt-3"><SecondaryButton onClick={() => onRecover(session)}>{recovery.actionLabel}</SecondaryButton></div> : null}
+    </div>
+  );
+}
+
 export function CompetitorCollectionManagement() {
   const [data, setData] = useState(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
@@ -138,8 +158,11 @@ export function CompetitorCollectionManagement() {
   const [targetSort, setTargetSort] = useState({ key: "attentionRank", direction: "asc" });
   const quickEntryRef = useRef(null);
   const firstFieldRef = useRef(null);
+  const dataRef = useRef(EMPTY_DATA);
+  const loadRevisionRef = useRef(0);
 
   const load = async ({ quiet = false } = {}) => {
+    const revision = ++loadRevisionRef.current;
     if (quiet) setRefreshing(true);
     else setLoading(true);
     setError("");
@@ -156,14 +179,17 @@ export function CompetitorCollectionManagement() {
     const [accounts, targets, runs, sessions] = settled.map((item) =>
       item.status === "fulfilled" ? responseData(item.value) : null
     );
-    const nextHealth = settled[4]?.status === "fulfilled" ? settled[4].value?.data || null : data.health;
+    const currentData = dataRef.current;
+    const nextHealth = settled[4]?.status === "fulfilled" ? settled[4].value?.data || null : currentData.health;
     const nextData = {
-      accounts: accounts || data.accounts,
-      targets: targets || data.targets,
-      runs: runs || data.runs,
-      sessions: sessions || data.sessions,
+      accounts: accounts || currentData.accounts,
+      targets: targets || currentData.targets,
+      runs: runs || currentData.runs,
+      sessions: sessions || currentData.sessions,
       health: nextHealth,
     };
+    if (revision !== loadRevisionRef.current) return dataRef.current;
+    dataRef.current = nextData;
     setData(nextData);
     if (failures.length) setError("部分信息暂时不可用：" + failures.join("、") + "。可先处理其余配置。");
     setLoading(false);
@@ -182,6 +208,7 @@ export function CompetitorCollectionManagement() {
 
   const collectionSessions = useMemo(() => filterCollectionSessions(data.sessions), [data.sessions]);
   const summary = useMemo(() => buildCollectionSummary({ targets: data.targets, runs: data.runs, health: data.health }), [data.targets, data.runs, data.health]);
+  const scheduleWindow = data.health?.scheduleWindow || { start: "12:00", end: "12:15", label: "12:00–12:15" };
   const readiness = useMemo(
     () => buildCollectionReadiness({ ...data, now: new Date() }),
     [data]
@@ -281,6 +308,28 @@ export function CompetitorCollectionManagement() {
     window.setTimeout(() => document.getElementById("collection-sessions")?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
   };
 
+  const showSessionRecovery = (session) => {
+    setFormError("");
+    setDrawer({ mode: "recovery", session });
+  };
+
+  const refreshSessionRecovery = async () => {
+    const sessionId = drawer?.session?.id;
+    const nextData = await load({ quiet: true });
+    const refreshed = filterCollectionSessions(nextData?.sessions || []).find((session) => Number(session.id) === Number(sessionId));
+    if (!refreshed) {
+      setFormError("未找到该会话；请确认采集终端仍绑定到此账号后重试。");
+      return;
+    }
+    if (collectionSessionRecovery(refreshed).state === "READY") {
+      setDrawer(null);
+      setNotice("会话已恢复为可执行状态，可以继续使用每日 12:00 定时采集或发起手动补抓。");
+      return;
+    }
+    setDrawer({ mode: "recovery", session: refreshed });
+    setFormError("终端已返回最新状态，但尚未恢复可执行；请按当前恢复清单继续处理。");
+  };
+
   const refreshSessionsAndResume = async () => {
     const nextData = await load({ quiet: true });
     const nextSessions = filterCollectionSessions(nextData?.sessions || []);
@@ -304,7 +353,7 @@ export function CompetitorCollectionManagement() {
         : await api.post("/api/competitors/collection/targets", payload);
       const savedTarget = response?.data || null;
       setDrawer(null);
-      setNotice(targetDraft.id ? "同行目标已更新。" : "同行目标已创建，将在每日 07:00 采集。");
+      setNotice(targetDraft.id ? "同行目标已更新。" : "同行目标已创建，将在每日 " + scheduleWindow.start + " 采集。");
       await load({ quiet: true });
       if (!targetDraft.id && savedTarget?.id) {
         setTargetFilter("all");
@@ -347,7 +396,7 @@ export function CompetitorCollectionManagement() {
   };
 
   const createManualRun = async (target) => {
-    if (!window.confirm("现在为抖音号「" + target.douyinAccountId + "」创建一次手动补抓？这不会覆盖每日 07:00 的定时记录。")) return;
+    if (!window.confirm("现在为抖音号「" + target.douyinAccountId + "」创建一次手动补抓？这不会覆盖每日 " + scheduleWindow.start + " 的定时记录。")) return;
     try {
       setManualRunTargetId(target.id);
       setNotice("");
@@ -510,6 +559,16 @@ export function CompetitorCollectionManagement() {
   const messageClass = error
     ? "border-ed-warning bg-ed-warning-soft text-ed-warning"
     : "border-ed-success bg-ed-success-soft text-ed-success";
+  const drawerTitle = drawer?.mode === "account"
+    ? (drawer.editing ? "编辑访问账号" : "新增访问账号")
+    : drawer?.mode === "recovery"
+      ? "恢复同行采集会话"
+      : (drawer?.editing ? "编辑同行目标" : "配置同行采集");
+  const drawerDescription = drawer?.mode === "account"
+    ? "配置这个抖店账号可用于查询的品类；不会保存密码或登录态。"
+    : drawer?.mode === "recovery"
+      ? "登录、账号验证和终端更新都只在绑定采集电脑执行；本页不接收或展示任何凭据。"
+      : "确认查询规则，并选择负责采集的抖店独立会话。登录态只保留在所属采集电脑的浏览器容器里。";
 
   return (
     <div className="space-y-5">
@@ -532,7 +591,7 @@ export function CompetitorCollectionManagement() {
           </div>
         </div>
         <div className="mt-5 grid divide-y divide-ed-border border-y border-ed-border sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">今日 07:00</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">已完成 / 已监控目标</p></div>
+<div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">今日 {scheduleWindow.start}</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">已完成 / 已监控目标</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">抖店采集会话</p><p className="mt-1 text-lg font-bold text-ed-ink">{collectionSessions.length}</p><p className="mt-1 text-xs text-ed-muted">独立容器中的已登录会话</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">需处理</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.needsAttention}</p><p className="mt-1 text-xs text-ed-muted">失败、需登录或已错过</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">最近更新</p><p className="mt-1 text-sm font-semibold text-ed-ink">{summary.latestRun ? formatTime(summary.latestRun.finishedAt || summary.latestRun.createdAt || summary.latestRun.scheduledFor) : "尚无任务"}</p><p className="mt-1 text-xs text-ed-muted">每日记录不会被补抓覆盖</p></div>
@@ -598,24 +657,35 @@ export function CompetitorCollectionManagement() {
         <section id="collection-sessions" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
           <SectionTitle icon={Monitor} title="抖店同行采集会话" description="浏览器登录态只保留在采集电脑的独立容器里；达人与企业任务会在同一会话内自动进入对应页面。" action={<StatusPill tone={collectionSessions.length ? "success" : "warning"}>{collectionSessions.length ? "会话可选" : "等待绑定"}</StatusPill>} />
           <div className="mt-4 space-y-3">
-            {collectionSessions.length ? collectionSessions.map((session) => <div key={session.id} className="rounded-lg border border-ed-border p-3"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold text-ed-ink">{session.accessAccountName || "抖店账号"} · {session.label}</p><p className="mt-1 text-xs text-ed-muted">{session.deviceLabel || "采集电脑"} · 上次成功 {formatTime(session.lastSuccessAt)}</p></div><StatusPill tone={session.status === "ready" ? "success" : "warning"}>{collectionSessionLabel(session.status)}</StatusPill></div></div>) : <EmptyPanel title="暂时没有抖店同行采集会话" description="请在采集电脑创建独立会话并手动登录抖店，然后在插件“账号会话”中绑定当前会话。" />}
+            {collectionSessions.length ? collectionSessions.map((session) => <CollectionSessionCard key={session.id} session={session} onRecover={showSessionRecovery} />) : <EmptyPanel title="暂时没有抖店同行采集会话" description="请在采集电脑创建独立会话并手动登录抖店，然后在插件“账号会话”中绑定当前会话。" />}
             {returnToTargetAfterSession ? <div className="flex flex-col gap-2 border-t border-ed-border pt-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-ed-ink-soft">完成绑定后刷新会话，会回到原来的同行配置。</p><PrimaryButton onClick={refreshSessionsAndResume} disabled={refreshing}>{refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新会话并继续配置</PrimaryButton></div> : null}
           </div>
         </section>
       </div>
 
       <section id="collection-history" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
-        <SectionTitle icon={Clock3} title="任务历史" description="保留最近 50 条定时与手动任务，便于确认每天 07:00 的采集结果。" action={<StatusPill tone="neutral">最近 50 条</StatusPill>} />
-        {data.runs.length ? <div className="mt-4 overflow-x-auto"><table className="min-w-[760px] w-full text-left text-sm"><thead className="border-b border-ed-border text-xs text-ed-muted"><tr><th className="px-3 py-3 font-semibold">时间</th><th className="px-3 py-3 font-semibold">目标</th><th className="px-3 py-3 font-semibold">触发方式</th><th className="px-3 py-3 font-semibold">结果</th><th className="px-3 py-3 font-semibold">说明</th></tr></thead><tbody className="divide-y divide-ed-border">{data.runs.map((run) => <tr key={run.id}><td className="px-3 py-3 text-ed-muted">{formatTime(run.finishedAt || run.scheduledFor || run.createdAt)}</td><td className="px-3 py-3 font-medium text-ed-ink">{run.targetSnapshot?.douyinAccountId || data.targets.find((item) => Number(item.id) === Number(run.watchTargetId))?.douyinAccountId || "目标 #" + run.watchTargetId}</td><td className="px-3 py-3 text-ed-ink">{run.triggerType === "manual" ? "手动补抓" : "每日 07:00"}</td><td className="px-3 py-3"><StatusPill tone={collectionRunTone(run.status)}>{collectionRunLabel(run.status)}</StatusPill></td><td className="max-w-sm px-3 py-3 text-xs leading-5 text-ed-muted">{run.errorMessage || run.errorCode || (run.status === "succeeded" ? "已保存历史列表" : "—")}</td></tr>)}</tbody></table></div> : <div className="mt-4"><EmptyPanel title="尚无任务历史" description="新增同行后，系统会在下一次每日 07:00 采集；也可以对单个目标发起手动补抓。" /></div>}
+<SectionTitle icon={Clock3} title="任务历史" description="保留最近 50 条定时与手动任务，便于确认每天 12:00 的采集结果。" action={<StatusPill tone="neutral">最近 50 条</StatusPill>} />
+{data.runs.length ? <div className="mt-4 overflow-x-auto"><table className="min-w-[760px] w-full text-left text-sm"><thead className="border-b border-ed-border text-xs text-ed-muted"><tr><th className="px-3 py-3 font-semibold">时间</th><th className="px-3 py-3 font-semibold">目标</th><th className="px-3 py-3 font-semibold">触发方式</th><th className="px-3 py-3 font-semibold">结果</th><th className="px-3 py-3 font-semibold">说明</th></tr></thead><tbody className="divide-y divide-ed-border">{data.runs.map((run) => <tr key={run.id}><td className="px-3 py-3 text-ed-muted">{formatTime(run.finishedAt || run.scheduledFor || run.createdAt)}</td><td className="px-3 py-3 font-medium text-ed-ink">{run.targetSnapshot?.douyinAccountId || data.targets.find((item) => Number(item.id) === Number(run.watchTargetId))?.douyinAccountId || "目标 #" + run.watchTargetId}</td><td className="px-3 py-3 text-ed-ink">{run.triggerType === "manual" ? "手动补抓" : "每日 12:00"}</td><td className="px-3 py-3"><StatusPill tone={collectionRunTone(run.status)}>{collectionRunLabel(run.status)}</StatusPill></td><td className="max-w-sm px-3 py-3 text-xs leading-5 text-ed-muted">{run.errorMessage || run.errorCode || (run.status === "succeeded" ? "已保存历史列表" : "—")}</td></tr>)}</tbody></table></div> : <div className="mt-4"><EmptyPanel title="尚无任务历史" description="新增同行后，系统会在下一次每日 12:00 采集；也可以对单个目标发起手动补抓。" /></div>}
       </section>
 
-      <CompetitorTaskDrawer open={Boolean(drawer)} onClose={drawer?.mode === "account" ? closeAccountDrawer : closeDrawer} initialFocusRef={firstFieldRef} title={drawer?.mode === "account" ? (drawer.editing ? "编辑访问账号" : "新增访问账号") : (drawer?.editing ? "编辑同行目标" : "配置同行采集")} description={drawer?.mode === "account" ? "配置这个抖店账号可用于查询的品类；不会保存密码或登录态。" : "确认查询规则，并选择负责采集的抖店独立会话。登录态只保留在所属采集电脑的浏览器容器里。"} panelId="competitor-collection-drawer">
+      <CompetitorTaskDrawer open={Boolean(drawer)} onClose={drawer?.mode === "account" ? closeAccountDrawer : closeDrawer} initialFocusRef={firstFieldRef} title={drawerTitle} description={drawerDescription} panelId="competitor-collection-drawer">
         {drawer?.mode === "account" ? <div className="space-y-5">
           <div><FieldLabel required>抖店访问账号名称</FieldLabel><input ref={firstFieldRef} value={accountDraft.name} onChange={(event) => setAccountDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：抖店主账号" className={INPUT_CLASS} /></div>
           <div><FieldLabel required>可查询品类</FieldLabel><textarea value={accountDraft.categories} onChange={(event) => setAccountDraft((current) => ({ ...current, categories: event.target.value }))} placeholder="智能家居，汽车用品，3C数码家电/电器" rows={4} className="mt-2 w-full rounded-lg border border-ed-border bg-ed-background px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-focus" /><FieldHint>用逗号或换行分隔。企业号目标只能从这里选择一个主品类。</FieldHint></div>
           <div><FieldLabel>状态</FieldLabel><select value={accountDraft.status} onChange={(event) => setAccountDraft((current) => ({ ...current, status: event.target.value }))} className={INPUT_CLASS}><option value="active">启用</option><option value="inactive">停用</option></select></div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeAccountDrawer} disabled={saving}>{returnToTargetAfterAccount ? "返回同行配置" : "取消"}</SecondaryButton><PrimaryButton onClick={saveAccount} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}保存账号</PrimaryButton></div>
+        </div> : drawer?.mode === "recovery" ? <div className="space-y-5">
+          <div className="rounded-lg border border-ed-border bg-ed-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-ed-ink">{drawer.session.accessAccountName || "抖店账号"} · {drawer.session.label}</p><StatusPill tone={collectionSessionRecovery(drawer.session).tone}>{collectionSessionRecovery(drawer.session).label}</StatusPill></div>
+            <p className="mt-2 text-sm leading-6 text-ed-muted">{collectionSessionRecovery(drawer.session).detail}</p>
+            {drawer.session.recovery?.diagnosticCode ? <p className="mt-2 font-mono text-xs text-ed-muted">诊断码：{drawer.session.recovery.diagnosticCode}</p> : null}
+          </div>
+          <ol className="space-y-3" aria-label="会话恢复步骤">
+            {collectionSessionRecoverySteps(drawer.session).map((step, index) => <li key={step} className="flex gap-3 text-sm leading-6 text-ed-ink"><span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ed-primary-soft text-xs font-bold text-ed-primary">{index + 1}</span><span>{step}</span></li>)}
+          </ol>
+          {formError ? <p role="alert" className="rounded-lg bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">{formError}</p> : null}
+          <div className="flex flex-col-reverse justify-end gap-2 border-t border-ed-border pt-4 sm:flex-row"><SecondaryButton onClick={closeDrawer} disabled={refreshing}>稍后处理</SecondaryButton><PrimaryButton onClick={refreshSessionRecovery} disabled={refreshing}>{refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新状态</PrimaryButton></div>
         </div> : <div className="space-y-5">
           <div><FieldLabel required>抖音号</FieldLabel><input ref={firstFieldRef} value={targetDraft.douyinAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, douyinAccountId: event.target.value }))} placeholder="输入抖音号搜索使用的账号 ID" className={INPUT_CLASS} /></div>
           <div><FieldLabel>账号名（用于辅助匹配）</FieldLabel><input value={targetDraft.name} onChange={(event) => setTargetDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：锦汐；抖音号搜索失败时会按名称再搜一次" className={INPUT_CLASS} /><FieldHint>可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。</FieldHint></div>

@@ -194,13 +194,14 @@ test("P2 连接迁移仍要求原归属容器显式发起，账号会话面板�
   assert.match(background, /\/api\/browser-sessions\/connections\/migrate/);
   assert.doesNotMatch(popup, /data-browser-session-migrate-id/);
 });
-test("P2.1 账号会话代理使用 Native Messaging，不依赖本机 HTTP 端口", () => {
+test("P2.1 账号会话代理使用 Native Messaging，并允许受信本机工作台配对", () => {
   const manifest = JSON.parse(read("manifest.json"));
   const background = read("background.js");
   const client = read("browser-session-launcher-client.js");
   const popup = read("popup.js");
   assert.ok(manifest.permissions.includes("nativeMessaging"));
-  assert.equal(manifest.host_permissions.includes("http://127.0.0.1/*"), false);
+  assert.ok(manifest.host_permissions.includes("http://127.0.0.1/*"));
+  assert.ok(manifest.host_permissions.includes("http://localhost/*"));
   assert.match(background, /createBrowserSessionAgentClient/);
   assert.match(client, /browser_session_agent_not_installed/);
   assert.match(popup, /安装浏览器会话代理/);
@@ -317,7 +318,7 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
   assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.76");
+  assert.equal(manifest.version, "0.1.77");
 });
 test("自动提交仅使用严格到期窗口，不再恢复两小时前的排班", () => {
   const background = read("background.js");

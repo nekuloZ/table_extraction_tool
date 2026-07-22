@@ -17,6 +17,16 @@ const SESSION_LABELS = {
   disabled: "已停用",
 };
 
+const RECOVERY_PRESENTATION = {
+  READY: { label: "可执行", detail: "会话已验证，可等待下一次定时采集。", actionLabel: "", tone: "success" },
+  AUTH_REQUIRED: { label: "需要重新登录", detail: "请在指定采集电脑登录抖店并完成插件验证。", actionLabel: "查看登录恢复步骤", tone: "warning" },
+  IDENTITY_MISMATCH: { label: "登录账号不匹配", detail: "请切换到绑定的抖店账号后重新验证，避免错账号采集。", actionLabel: "查看账号切换步骤", tone: "danger" },
+  ACCESS_RESTRICTED: { label: "当前账号访问受限", detail: "登录不会解除限制，请查看受限原因或更换可用账号。", actionLabel: "查看受限原因", tone: "warning" },
+  ROUTE_UNAVAILABLE: { label: "当前路径未开放", detail: "该会话仍保留；请检查目标类型、主品类或平台能力。", actionLabel: "查看路径说明", tone: "warning" },
+  OFFLINE: { label: "采集电脑离线", detail: "请确认指定采集电脑与终端在线后再刷新验证。", actionLabel: "查看终端检查步骤", tone: "warning" },
+  VERSION_UNSUPPORTED: { label: "采集器需升级", detail: "请在指定采集电脑检查更新，完成后重新验证会话。", actionLabel: "查看终端更新步骤", tone: "warning" },
+};
+
 export const COLLECTION_TARGET_DRAFT_STORAGE_KEY =
   "table-extraction.competitor-collection-draft.v2";
 const COLLECTION_TARGET_DRAFT_VERSION = 2;
@@ -39,6 +49,32 @@ export function collectionRunTone(status) {
 
 export function collectionSessionLabel(status) {
   return SESSION_LABELS[status] || status || "未知";
+}
+
+export function collectionSessionRecovery(session = {}) {
+  const state = String(session?.recovery?.state || "").trim().toUpperCase()
+    || (session.status === "offline" ? "OFFLINE" : session.status === "needs_login" ? "AUTH_REQUIRED" : "READY");
+  return { state, ...(RECOVERY_PRESENTATION[state] || RECOVERY_PRESENTATION.READY) };
+}
+
+// Web 只提供无密钥的恢复清单；登录、账号验证与更新校验都必须在绑定终端完成。
+export function collectionSessionRecoverySteps(session = {}) {
+  const recovery = collectionSessionRecovery(session);
+  const device = String(session?.deviceLabel || session?.recovery?.terminal?.deviceLabel || "指定采集电脑").trim();
+  const actionSteps = {
+    AUTH_REQUIRED: ["在独立浏览器容器中重新登录抖店。", "回到采集插件，重新验证并登记该会话。"],
+    IDENTITY_MISMATCH: ["在独立浏览器容器中切换到已绑定的抖店账号。", "在采集插件重新验证该会话，确认账号匹配后再继续。"],
+    ACCESS_RESTRICTED: ["核对平台给出的访问限制或账号权限提示。", "限制解除前不要反复登录；需要时改用已授权的访问账号。"],
+    ROUTE_UNAVAILABLE: ["核对目标类型、企业号主品类与平台当前可用路径。", "路径恢复后，在采集插件重新验证会话。"],
+    OFFLINE: ["启动采集终端，并确认网络与浏览器容器仍在运行。", "终端恢复心跳后，在采集插件重新验证会话。"],
+    VERSION_UNSUPPORTED: ["在采集电脑的终端执行检查更新；终端会校验更新签名。", "更新完成后重启终端，并在采集插件重新验证会话。"],
+    READY: ["会话已可执行，无需额外恢复操作。"],
+  };
+  return [
+    "确认正在操作「" + device + "」，不要在其他电脑或共享浏览器中登录。",
+    ...(actionSteps[recovery.state] || actionSteps.READY),
+    "返回本页点击“刷新状态”，确认状态变为“可执行”。",
+  ];
 }
 
 // 管理器模型的执行进度阶段文案：与服务端 COLLECTION_RUN_PROGRESS_STAGES 词表一致。
@@ -259,8 +295,8 @@ export function buildCollectionReadiness({ accounts = [], sessions = [], targets
   }
   if (!summary.todayRuns.length) {
     return {
-      key: "waiting_schedule", tone: "info", title: "等待今日 07:00 计划生成",
-      detail: "已有同行目标和抖店会话，系统会在上海时间 07:00 保存最新历史列表。",
+      key: "waiting_schedule", tone: "info", title: "等待今日 12:00 计划生成",
+      detail: "已有同行目标和抖店会话，系统会在上海时间 12:00 保存最新历史列表。",
       primaryAction: "focus_add", primaryLabel: "继续添加同行", summary, collectionSessions,
     };
   }

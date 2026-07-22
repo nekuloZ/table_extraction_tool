@@ -438,6 +438,7 @@ function createCompetitorCollectionRepository(pool) {
               run.*
             FROM competitor_collection_runs run
             WHERE run.business_date = $1::date
+              AND run.trigger_type = 'scheduled'
             ORDER BY run.watch_target_id, run.created_at DESC, run.id DESC
           )
           SELECT
@@ -477,6 +478,20 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows;
     },
 
+    async countCollectionManualRuns({ businessDate }) {
+      const result = await pool.query(
+        `
+          SELECT status, COUNT(*)::integer AS count
+          FROM competitor_collection_runs
+          WHERE business_date = $1::date
+            AND trigger_type = 'manual'
+          GROUP BY status
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
     async createScheduledCollectionRuns({ scheduledFor, businessDate, retryDeadlineAt, now, markMissed = false }) {
       const result = await pool.query(
         `
@@ -497,7 +512,7 @@ function createCompetitorCollectionRepository(pool) {
             ${targetSnapshotSql()},
             ${sessionSnapshotSql()},
             CASE WHEN $4::boolean THEN 'SCHEDULER_WINDOW_MISSED' ELSE '' END,
-            CASE WHEN $4::boolean THEN '07:15 后才发现缺失任务，不自动补抓' ELSE '' END,
+            CASE WHEN $4::boolean THEN '12:15 后才发现缺失任务，不自动补抓' ELSE '' END,
             CASE WHEN $4::boolean THEN $5::timestamptz ELSE NULL END
           FROM competitor_watch_targets target
           JOIN competitor_access_accounts account
@@ -529,7 +544,7 @@ function createCompetitorCollectionRepository(pool) {
           UPDATE competitor_collection_runs
           SET status = 'missed',
               error_code = 'CLAIM_WINDOW_EXPIRED',
-              error_message = '未在 07:15 前完成，当天不自动补抓',
+              error_message = '未在 12:15 前完成，当天不自动补抓',
               finished_at = $1::timestamptz,
               claim_expires_at = NULL,
               updated_at = NOW()
@@ -589,7 +604,7 @@ function createCompetitorCollectionRepository(pool) {
             UPDATE competitor_collection_runs
             SET status = 'missed',
                 error_code = 'CLAIM_WINDOW_EXPIRED',
-                error_message = '未在 07:15 前完成，当天不自动补抓',
+                error_message = '未在 12:15 前完成，当天不自动补抓',
                 finished_at = $1::timestamptz,
                 claim_expires_at = NULL,
                 updated_at = NOW()

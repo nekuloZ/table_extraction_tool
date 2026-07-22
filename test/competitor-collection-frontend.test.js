@@ -72,3 +72,25 @@ test("健康状态和目标行都以会话为执行边界", async () => {
   assert.equal(rows[0].action.key, "manual");
   assert.equal(rows[0].recordCount, 2);
 });
+
+test("会话恢复状态为每种原因给出不同的唯一操作", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  assert.deepEqual(model.collectionSessionRecovery({ recovery: { state: "AUTH_REQUIRED" } }).actionLabel, "查看登录恢复步骤");
+  assert.deepEqual(model.collectionSessionRecovery({ recovery: { state: "ACCESS_RESTRICTED" } }).actionLabel, "查看受限原因");
+  assert.deepEqual(model.collectionSessionRecovery({ recovery: { state: "ROUTE_UNAVAILABLE" } }).actionLabel, "查看路径说明");
+  assert.deepEqual(model.collectionSessionRecovery({ recovery: { state: "VERSION_UNSUPPORTED" } }).actionLabel, "查看终端更新步骤");
+  assert.equal(model.collectionSessionRecovery({ status: "needs_login" }).state, "AUTH_REQUIRED");
+});
+
+test("会话恢复清单只给出终端侧无凭据步骤，并以刷新状态收尾", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const steps = model.collectionSessionRecoverySteps({
+    deviceLabel: "运营电脑 A",
+    recovery: { state: "VERSION_UNSUPPORTED" },
+  });
+  assert.equal(steps.length, 4);
+  assert.match(steps[0], /运营电脑 A/);
+  assert.match(steps[1], /检查更新/);
+  assert.match(steps.at(-1), /刷新状态/);
+  assert.doesNotMatch(steps.join("\n"), /deviceCredential|identityFingerprint|密码/);
+});

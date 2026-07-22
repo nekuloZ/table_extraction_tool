@@ -118,6 +118,20 @@ test("未就绪的同行会话不能被新目标或手动采集选择", async ()
   );
 });
 
+test("会话读模型提供脱敏恢复状态，Web 不能伪造会话状态", async () => {
+  const { repository, service, session } = await setup();
+  repository.sessions.get(session.id).status = "needs_login";
+  repository.sessions.get(session.id).last_error_code = "LOGIN_REQUIRED";
+  const [listed] = await service.listSessions();
+  assert.deepEqual(listed.recovery.state, "AUTH_REQUIRED");
+  assert.equal(listed.recovery.action, "reauthenticate");
+  assert.equal(listed.recovery.identityFingerprint, undefined);
+  await assert.rejects(
+    service.updateSession(session.id, { status: "ready" }),
+    (error) => error.status === 409
+  );
+});
+
 test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async () => {
   const { repository, service, account, session } = await setup();
   const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
@@ -132,7 +146,25 @@ test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async
   assert.equal(repository.runs.get(claimed.id).status, "succeeded");
 });
 
-test("每日补账仅在上海时间 07:00 至 07:14 创建任务，之后标记 missed", async () => {
+test("终端重放同一 claim 的最终回传时确认既有结果", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+  const first = await service.completeRun(claimed.id, { ...context, claimToken: claimed.claimToken, resultSnapshot: { snapshotState: "records" } });
+  const replayed = await service.completeRun(claimed.id, { ...context, claimToken: claimed.claimToken, resultSnapshot: { snapshotState: "changed-but-ignored" } });
+
+  assert.equal(first.status, "succeeded");
+  assert.equal(replayed.status, "succeeded");
+  assert.deepEqual(repository.runs.get(claimed.id).result_snapshot, { snapshotState: "records" });
+  await assert.rejects(
+    service.completeRun(claimed.id, { ...context, claimToken: "another-claim", resultSnapshot: {} }),
+    (error) => error.code === "INVALID_RUN_TRANSITION"
+  );
+});
+
+test("每日补账仅在上海时间 12:00 至 12:14 创建任务，之后标记 missed", async () => {
   const calls = [];
   const repository = {
     async createScheduledCollectionRuns(input) { calls.push({ type: "create", ...input }); return [{ status: input.markMissed ? "missed" : "queued" }]; },
@@ -140,14 +172,14 @@ test("每日补账仅在上海时间 07:00 至 07:14 创建任务，之后标记
   };
   const service = createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext() });
 
-  const before = await service.reconcileScheduledRuns({ current: new Date("2026-07-19T06:59:00+08:00") });
-  assert.deepEqual(before, { scheduledFor: new Date("2026-07-19T07:00:00+08:00"), created: 0, queued: 0, missed: 0 });
+  const before = await service.reconcileScheduledRuns({ current: new Date("2026-07-19T11:59:00+08:00") });
+  assert.deepEqual(before, { scheduledFor: new Date("2026-07-19T12:00:00+08:00"), created: 0, queued: 0, missed: 0 });
   assert.equal(calls.length, 0);
 
-  await service.reconcileScheduledRuns({ current: new Date("2026-07-19T07:05:00+08:00") });
+  await service.reconcileScheduledRuns({ current: new Date("2026-07-19T12:05:00+08:00") });
   assert.equal(calls[0].markMissed, false);
 
-  await service.reconcileScheduledRuns({ current: new Date("2026-07-19T07:16:00+08:00") });
+  await service.reconcileScheduledRuns({ current: new Date("2026-07-19T12:16:00+08:00") });
   assert.equal(calls[2].markMissed, true);
 });
 
