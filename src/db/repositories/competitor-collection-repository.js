@@ -87,7 +87,9 @@ function collectionRunSelect(whereClause = "") {
       target.douyin_account_id,
       target.name AS target_name,
       target.target_kind,
+      target.industry,
       target.primary_category,
+      target.sub_category,
       target.access_account_id,
       target.collection_session_id AS target_collection_session_id,
       account.name AS access_account_name,
@@ -125,7 +127,9 @@ function targetSnapshotSql() {
       'douyinAccountId', target.douyin_account_id,
       'name', target.name,
       'targetKind', target.target_kind,
-      'primaryCategory', target.primary_category
+      'industry', target.industry,
+      'primaryCategory', target.primary_category,
+      'subCategory', target.sub_category
     )
   `;
 }
@@ -352,16 +356,18 @@ function createCompetitorCollectionRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO competitor_watch_targets (
-            douyin_account_id, name, target_kind, primary_category, access_account_id, collection_session_id
+            douyin_account_id, name, target_kind, industry, primary_category, sub_category, access_account_id, collection_session_id
           )
-          VALUES ($1, $2, $3, $4, $5, $6)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
           RETURNING id
         `,
         [
           target.douyinAccountId,
           target.name,
           target.targetKind,
+          target.industry,
           target.primaryCategory,
+          target.subCategory,
           target.accessAccountId,
           target.collectionSessionId,
         ]
@@ -376,9 +382,11 @@ function createCompetitorCollectionRepository(pool) {
           SET douyin_account_id = $2,
               name = $3,
               target_kind = $4,
-              primary_category = $5,
-              access_account_id = $6,
-              collection_session_id = $7,
+              industry = $5,
+              primary_category = $6,
+              sub_category = $7,
+              access_account_id = $8,
+              collection_session_id = $9,
               updated_at = NOW()
           WHERE id = $1 AND deleted_at IS NULL
           RETURNING id
@@ -388,7 +396,9 @@ function createCompetitorCollectionRepository(pool) {
           target.douyinAccountId,
           target.name,
           target.targetKind,
+          target.industry,
           target.primaryCategory,
+          target.subCategory,
           target.accessAccountId,
           target.collectionSessionId,
         ]

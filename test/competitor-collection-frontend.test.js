@@ -42,13 +42,13 @@ test("目标草稿要求同账号的 ready 会话，并为每个同行目标选�
     { id: 12, accessAccountId: 7, containerId: "container-b", label: "登录失效", status: "needs_login" },
   ];
   const creator = model.validateCollectionTargetDraft({
-    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: "7", collectionSessionId: "11",
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", accessAccountId: "7", collectionSessionId: "11",
   }, accounts, sessions);
   assert.deepEqual(creator, {
-    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: 7, collectionSessionId: 11,
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", accessAccountId: 7, collectionSessionId: 11,
   });
   assert.throws(() => model.validateCollectionTargetDraft({
-    douyinAccountId: "enterprise-1", targetKind: "enterprise", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "3C数码",
+    douyinAccountId: "enterprise-1", targetKind: "enterprise", industry: "家居生活", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "3C数码",
   }, accounts, sessions), /所属品类/);
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "creator-2", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: "7", collectionSessionId: "12",
@@ -63,9 +63,21 @@ test("草稿只保存目标、账号和会话 ID，不保存终端或登录信�
     douyinAccountId: "enterprise-1001", targetKind: "enterprise", primaryCategory: "智能家居", accessAccountId: "7", collectionSessionId: "11", deviceCredential: "must-not-persist",
   }), true);
   const stored = JSON.parse(values.get(model.COLLECTION_TARGET_DRAFT_STORAGE_KEY));
-  assert.equal(stored.version, 2);
-  assert.deepEqual(Object.keys(stored.draft).sort(), ["accessAccountId", "collectionSessionId", "douyinAccountId", "name", "primaryCategory", "targetKind"]);
+  assert.equal(stored.version, 3);
+  assert.deepEqual(Object.keys(stored.draft).sort(), ["accessAccountId", "collectionSessionId", "douyinAccountId", "industry", "name", "primaryCategory", "subCategory", "targetKind"]);
   assert.equal(model.readCollectionTargetDraft(storage).collectionSessionId, "11");
+});
+
+test("行业层级保留历史待归类并支持未来细分", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  assert.equal(model.collectionClassificationLabel({ primaryCategory: "智能家居" }), "待归类 / 智能家居");
+  assert.equal(model.collectionClassificationLabel({ industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵" }), "家居生活 / 智能家居 / 智能水泵");
+  const [row] = model.buildCollectionTargetRows({
+    targets: [{ id: 1, douyinAccountId: "creator-1", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", accessAccountId: 7, collectionSessionId: 11 }],
+    accounts: [{ id: 7, status: "active", categories: ["智能家居"] }],
+    sessions: [{ id: 11, accessAccountId: 7, containerId: "container-a", status: "ready" }],
+  });
+  assert.equal(row.classificationLabel, "家居生活 / 智能家居 / 智能水泵");
 });
 
 test("健康状态和目标行都以会话为执行边界", async () => {

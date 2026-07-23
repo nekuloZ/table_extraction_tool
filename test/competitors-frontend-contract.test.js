@@ -40,6 +40,7 @@ test("同行达人和场景证据只使用一个父子 DataTable", () => {
   assert.match(view, /getSubRows/);
   for (const label of [
     "抖音号",
+    "行业 / 品类",
     "完整状态",
     "最近开播",
     "场景 / 成交",
@@ -95,11 +96,35 @@ test("同行分析按判断优先展示最近直播、概览和待处理入口",
   assert.match(view, /待补详情/);
   assert.match(view, /默认按最近开播排序/);
   assert.match(view, /管理同行配置/);
+  assert.match(view, /全部行业/);
+  assert.match(view, /全部一级品类/);
+  assert.match(view, /全部细分品类/);
+  assert.match(view, /filterCompetitorClassificationRows/);
   assert.match(view, /hasSuccessfullyLoaded/);
   assert.match(view, /hasInitialLoadError/);
   assert.match(view, /同行数据暂时无法读取/);
   assert.match(view, /重试读取/);
   assert.doesNotMatch(view, /ProductTagBoard/);
+});
+
+test("同行分析只读取同行目标的行业层级，未匹配历史保持待归类", async () => {
+  const { buildCompetitorTableRows, competitorClassificationLabel, filterCompetitorClassificationRows } = await import(pathToFileURL(modelFile).href);
+  const rows = buildCompetitorTableRows({
+    profiles: [
+      { uid: "mapped", name: "已归类达人", sourceKeyword: "douyin-1" },
+      { uid: "legacy", name: "历史达人", sourceKeyword: "douyin-2" },
+    ],
+    sessions: [],
+    classificationsByDouyinId: {
+      "douyin-1": { industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵" },
+    },
+  });
+  const mapped = rows.find((row) => row.uid === "mapped");
+  const legacy = rows.find((row) => row.uid === "legacy");
+  assert.equal(competitorClassificationLabel(mapped), "家居生活 / 智能家居 / 智能水泵");
+  assert.equal(competitorClassificationLabel(legacy), "待归类 / 未配置一级品类");
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { industry: "家居生活" }).map((row) => row.uid), ["mapped"]);
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { industry: "__unclassified__" }).map((row) => row.uid), ["legacy"]);
 });
 
 test("同行 demo fixture 覆盖完整、待补详情、缺字段和空筛选，并保持确定性", () => {

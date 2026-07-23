@@ -32,6 +32,25 @@ function textValue(value) {
   return String(value || "").trim();
 }
 
+function classificationForTarget(sourceKeyword, classificationsByDouyinId = {}) {
+  const key = textValue(sourceKeyword).toLowerCase();
+  const value = key && classificationsByDouyinId && typeof classificationsByDouyinId === "object"
+    ? classificationsByDouyinId[key]
+    : null;
+  return {
+    industry: textValue(value?.industry),
+    primaryCategory: textValue(value?.primaryCategory),
+    subCategory: textValue(value?.subCategory),
+  };
+}
+
+export function competitorClassificationLabel(row = {}) {
+  const industry = textValue(row.industry) || "待归类";
+  const primaryCategory = textValue(row.primaryCategory) || "未配置一级品类";
+  const subCategory = textValue(row.subCategory);
+  return subCategory ? `${industry} / ${primaryCategory} / ${subCategory}` : `${industry} / ${primaryCategory}`;
+}
+
 function numberValue(value) {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "string" && !value.trim()) return null;
@@ -197,7 +216,7 @@ function groupSortValue(group, sortKey) {
   return numberValue(group[sortKey || "totalTransactions"]) || 0;
 }
 
-function createSessionRow(session, parentKey, index, recaptureProfile) {
+function createSessionRow(session, parentKey, index, recaptureProfile, classification = {}) {
   const viewers = numberValue(session.viewers);
   const transactions = numberValue(session.transactionUsers);
   const exposure = numberValue(session.exposedViewers);
@@ -211,6 +230,9 @@ function createSessionRow(session, parentKey, index, recaptureProfile) {
     rawSession: session,
     recaptureProfile,
     profileLabel: session.liveStartedAt || `session-${stableId}`,
+    industry: classification.industry || "",
+    primaryCategory: classification.primaryCategory || "",
+    subCategory: classification.subCategory || "",
     liveStartedAt: session.liveStartedAt || null,
     latestLiveStartedAt: session.liveStartedAt || null,
     durationSeconds: numberValue(session.durationSeconds),
@@ -234,6 +256,7 @@ function createSessionRow(session, parentKey, index, recaptureProfile) {
 export function buildCompetitorTableRows({
   profiles = [],
   sessions = [],
+  classificationsByDouyinId = {},
   sortKey = "totalTransactions",
   sortDirection = "desc",
 } = {}) {
@@ -342,6 +365,10 @@ export function buildCompetitorTableRows({
             : latest;
         }, null) || null;
       const display = displayName(profile, seedSession);
+      const classification = classificationForTarget(
+        profile.sourceKeyword || seedSession?.sourceKeyword,
+        classificationsByDouyinId
+      );
       const uid =
         textValue(profile.uid) ||
         textValue(seedSession?.profileUid) ||
@@ -374,6 +401,9 @@ export function buildCompetitorTableRows({
         profileUrl: profile.profileUrl || seedSession?.profileUrl || "",
         sourceKeyword:
           profile.sourceKeyword || seedSession?.sourceKeyword || "",
+        industry: classification.industry,
+        primaryCategory: classification.primaryCategory,
+        subCategory: classification.subCategory,
         sessionCount: sortedSessions.length,
         reportedSessionCount: numberValue(profile.sessionCount),
         totalDurationSeconds: sumMetric(sortedSessions, "durationSeconds"),
@@ -401,7 +431,7 @@ export function buildCompetitorTableRows({
         sessions: sortedSessions,
       };
       row.detailRows = sortedSessions.map((session, index) =>
-        createSessionRow(session, key, sourceIndexBySession.get(session) ?? index, profile)
+        createSessionRow(session, key, sourceIndexBySession.get(session) ?? index, profile, classification)
       );
       row.sortValue = groupSortValue(row, sortKey);
       return row;
@@ -436,6 +466,18 @@ export function hasCompetitorAttention(row = {}) {
 
 export function filterCompetitorAttentionRows(rows = []) {
   return normalizeArray(rows).filter(hasCompetitorAttention);
+}
+
+export function filterCompetitorClassificationRows(rows = [], { industry = "", primaryCategory = "", subCategory = "" } = {}) {
+  const expected = [industry, primaryCategory, subCategory].map((value) => textValue(value).toLowerCase());
+  return normalizeArray(rows).filter((row) => {
+    const actual = [row.industry, row.primaryCategory, row.subCategory].map((value) => textValue(value).toLowerCase());
+    return expected.every((value, index) => {
+      if (!value) return true;
+      if (value === "__unclassified__") return !actual[index];
+      return value === actual[index];
+    });
+  });
 }
 
 export function buildCompetitorAnalysisSummary(rows = []) {

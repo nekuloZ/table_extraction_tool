@@ -11,4 +11,6 @@ test("同行目标迁移从首次启动起允许达人号保存所属品类", ()
   assert.doesNotMatch(sql, new RegExp(legacyConstraint.replace(/[()]/g, "\\$&")));
   assert.match(sql, /CHECK \(primary_category = '' OR BTRIM\(primary_category\) <> ''\)/);
   assert.ok(sql.indexOf(compatibleConstraint) >= 0);
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS industry TEXT NOT NULL DEFAULT ''/);
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS sub_category TEXT NOT NULL DEFAULT ''/);
 });

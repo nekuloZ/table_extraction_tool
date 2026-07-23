@@ -29,7 +29,14 @@ const RECOVERY_PRESENTATION = {
 
 export const COLLECTION_TARGET_DRAFT_STORAGE_KEY =
   "table-extraction.competitor-collection-draft.v2";
-const COLLECTION_TARGET_DRAFT_VERSION = 2;
+const COLLECTION_TARGET_DRAFT_VERSION = 3;
+
+export function collectionClassificationLabel(target = {}) {
+  const industry = String(target.industry || "").trim() || "待归类";
+  const primaryCategory = String(target.primaryCategory || "").trim() || "待补一级品类";
+  const subCategory = String(target.subCategory || "").trim();
+  return subCategory ? industry + " / " + primaryCategory + " / " + subCategory : industry + " / " + primaryCategory;
+}
 
 export function collectionTargetKindLabel(targetKind) {
   return targetKind === "enterprise" ? "企业号" : "达人号";
@@ -121,7 +128,9 @@ export function createCollectionTargetDraft(
     douyinAccountId = "",
     name = "",
     targetKind = "creator",
+    industry = "",
     primaryCategory = "",
+    subCategory = "",
     accessAccountId = "",
     collectionSessionId = "",
   } = {}
@@ -132,7 +141,9 @@ export function createCollectionTargetDraft(
     douyinAccountId: target?.douyinAccountId || String(douyinAccountId || "").trim(),
     name: target?.name || String(name || "").trim(),
     targetKind: resolvedTargetKind,
+    industry: target?.industry || String(industry || "").trim(),
     primaryCategory: target?.primaryCategory || String(primaryCategory || "").trim(),
+    subCategory: target?.subCategory || String(subCategory || "").trim(),
     accessAccountId: target?.accessAccountId ? String(target.accessAccountId) : String(accessAccountId || ""),
     collectionSessionId: target?.collectionSessionId
       ? String(target.collectionSessionId)
@@ -145,7 +156,9 @@ function collectionTargetDraftPayload(draft = {}) {
     douyinAccountId: String(draft.douyinAccountId || "").trim(),
     name: String(draft.name || "").trim(),
     targetKind: draft.targetKind === "enterprise" ? "enterprise" : "creator",
+    industry: String(draft.industry || "").trim(),
     primaryCategory: String(draft.primaryCategory || "").trim(),
+    subCategory: String(draft.subCategory || "").trim(),
     accessAccountId: String(draft.accessAccountId || "").trim(),
     collectionSessionId: String(draft.collectionSessionId || "").trim(),
   };
@@ -219,7 +232,10 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
   }
 
   const primaryCategory = String(draft?.primaryCategory || "").trim();
+  const industry = String(draft?.industry || "").trim();
+  const subCategory = String(draft?.subCategory || "").trim();
   const supportedCategories = (account.categories || []).map((item) => String(item).trim());
+  if (!industry) throw new Error("请选择或填写所属行业");
   if (!primaryCategory) throw new Error("请选择同行所属品类");
   if (!supportedCategories.some((item) => item.toLowerCase() === primaryCategory.toLowerCase())) {
     throw new Error("同行所属品类必须属于所选抖店访问账号的品类范围");
@@ -229,7 +245,9 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
     douyinAccountId,
     name: String(draft?.name || "").trim(),
     targetKind,
+    industry,
     primaryCategory,
+    subCategory,
     accessAccountId,
     collectionSessionId,
   };
@@ -380,6 +398,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], accounts = 
       targetLabel: target.douyinAccountId,
       targetKindLabel: collectionTargetKindLabel(target.targetKind),
       ruleLabel: target.primaryCategory || "待补所属品类",
+      classificationLabel: collectionClassificationLabel(target),
       sessionLabel: session.session?.label || target.collectionSessionLabel || "未绑定会话",
       sessionHealthLabel: session.label,
       sessionHealthKey: session.key,

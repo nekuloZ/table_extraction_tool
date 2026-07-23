@@ -195,6 +195,24 @@ function buildCases(mode) {
   return buildSmokeCases();
 }
 
+function applyCaseWindow(cases) {
+  const offset = Number.parseInt(
+    process.env.FRONTEND_DESIGN_CASE_OFFSET || "0",
+    10
+  );
+  const limit = Number.parseInt(
+    process.env.FRONTEND_DESIGN_CASE_LIMIT || "0",
+    10
+  );
+  const safeOffset = Number.isFinite(offset) && offset > 0 ? offset : 0;
+
+  if (!Number.isFinite(limit) || limit <= 0) {
+    return cases.slice(safeOffset);
+  }
+
+  return cases.slice(safeOffset, safeOffset + limit);
+}
+
 function resolveAuditViewport(viewport, zoom = 1) {
   const scale = zoom === 2 ? 2 : 1;
   return {
@@ -793,7 +811,7 @@ function writeReport(outputDir, report) {
 }
 
 async function runVerification(mode = parseMode()) {
-  const cases = buildCases(mode);
+  const cases = applyCaseWindow(buildCases(mode));
   const outputDir = makeOutputDirectory(mode);
   const bundleDir = path.join(outputDir, "_bundle");
   const startedAt = new Date();

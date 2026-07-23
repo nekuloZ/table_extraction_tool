@@ -239,6 +239,7 @@ export default function DataTable({
   expandedRowKeys,
   onExpandedRowKeysChange,
   onAnomalyActivate,
+  onRowActivate,
 }) {
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
@@ -572,9 +573,16 @@ export default function DataTable({
         id={comparisonRowDomId(entry.rowKey)}
         data-row-key={String(entry.rowKey)}
         data-row-target={entry.depth > 0 ? "child" : "parent"}
-        tabIndex={-1}
+        tabIndex={onRowActivate ? 0 : -1}
+        onClick={() => onRowActivate?.(row, entry)}
+        onKeyDown={(event) => {
+          if (!onRowActivate || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          onRowActivate(row, entry);
+        }}
         className={[
           "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
+          onRowActivate ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus" : "",
           entry.depth > 0 ? "bg-ed-surface-soft/35 text-sm" : "",
           rowClassName,
         ].join(" ")}

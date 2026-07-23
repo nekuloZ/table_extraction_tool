@@ -7,7 +7,9 @@ import { CompetitorCollectionManagement } from "../competitors/collection/Compet
 import {
   buildCompetitorAnalysisSummary,
   buildCompetitorTableRows,
+  competitorClassificationLabel,
   filterCompetitorAttentionRows,
+  filterCompetitorClassificationRows,
   hasCompetitorAttention,
   needsCompetitorDetailBackfill,
   timestampValue,
@@ -414,10 +416,14 @@ export function CompetitorsView() {
   const [keyword, setKeyword] = useState("");
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [collectionTargets, setCollectionTargets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [hasSuccessfullyLoaded, setHasSuccessfullyLoaded] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState(null);
   const [showAttentionOnly, setShowAttentionOnly] = useState(false);
+  const [industryFilter, setIndustryFilter] = useState("");
+  const [primaryCategoryFilter, setPrimaryCategoryFilter] = useState("");
+  const [subCategoryFilter, setSubCategoryFilter] = useState("");
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
   const [pluginBusy, setPluginBusy] = useState("");
   const [pluginStatus, setPluginStatus] = useState("unknown");
@@ -462,10 +468,16 @@ export function CompetitorsView() {
       buildCompetitorTableRows({
         profiles,
         sessions,
+        classificationsByDouyinId: Object.fromEntries(
+          collectionTargets
+            .filter((target) => target?.douyinAccountId)
+            .map((target) => [String(target.douyinAccountId).trim().toLowerCase(), target])
+        ),
         sortKey: sceneSortKey,
         sortDirection: sceneSortDirection,
       }),
     [
+      collectionTargets,
       profiles,
       sessions,
       sceneSortDirection,
@@ -477,12 +489,25 @@ export function CompetitorsView() {
     () => buildCompetitorAnalysisSummary(competitorRows),
     [competitorRows]
   );
+  const classificationRows = useMemo(
+    () => filterCompetitorClassificationRows(competitorRows, { industry: industryFilter, primaryCategory: primaryCategoryFilter, subCategory: subCategoryFilter }),
+    [competitorRows, industryFilter, primaryCategoryFilter, subCategoryFilter]
+  );
   const visibleCompetitorRows = useMemo(
-    () =>
-      showAttentionOnly
-        ? filterCompetitorAttentionRows(competitorRows)
-        : competitorRows,
-    [competitorRows, showAttentionOnly]
+    () => showAttentionOnly ? filterCompetitorAttentionRows(classificationRows) : classificationRows,
+    [classificationRows, showAttentionOnly]
+  );
+  const industryOptions = useMemo(
+    () => [...new Set(competitorRows.map((row) => row.industry).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")),
+    [competitorRows]
+  );
+  const primaryCategoryOptions = useMemo(
+    () => [...new Set(classificationRows.map((row) => row.primaryCategory).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")),
+    [classificationRows]
+  );
+  const subCategoryOptions = useMemo(
+    () => [...new Set(classificationRows.map((row) => row.subCategory).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")),
+    [classificationRows]
   );
   const isInitialLoading = loading && !hasSuccessfullyLoaded;
   const hasInitialLoadError = Boolean(error) && !hasSuccessfullyLoaded;
@@ -505,6 +530,14 @@ export function CompetitorsView() {
       mono: false,
       width: 138,
       format: (value, row) => (row.isSessionRow ? "-" : value || "未记录"),
+    },
+    {
+      key: "classification",
+      label: "行业 / 品类",
+      mono: false,
+      width: 190,
+      truncate: false,
+      format: (_value, row) => <span className="text-xs leading-5 text-ed-ink-soft">{competitorClassificationLabel(row)}</span>,
     },
     {
       key: "status",
@@ -583,12 +616,14 @@ export function CompetitorsView() {
     setLoading(true);
     setError("");
     try {
-      const [profileRes, sessionRes] = await Promise.all([
+      const [profileRes, sessionRes, targetRes] = await Promise.all([
         api.get("/api/competitors/profiles"),
         api.get("/api/competitors/sessions"),
+        api.get("/api/competitors/collection/targets").catch(() => ({ data: [] })),
       ]);
       setProfiles(profileRes.data || []);
       setSessions(sessionRes.data || []);
+      setCollectionTargets(targetRes.data || []);
       setLastRefreshedAt(new Date().toISOString());
       setHasSuccessfullyLoaded(true);
     } catch (err) {
@@ -1235,7 +1270,7 @@ export function CompetitorsView() {
             <p className="mt-1 max-w-3xl text-sm text-ed-ink-soft">
               {activeTab === "analysis"
                 ? "查看已采集同行的直播历史与场景分析；输入抖音号搜索同行的配置与采集已迁移到“采集管理”。"
-                : "配置每日 07:00 的同行历史采集，并查看固定来源、终端与任务记录。"}
+                : "配置每日 12:00 的同行历史采集，并查看抖店会话、终端与任务记录。"}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1298,21 +1333,26 @@ export function CompetitorsView() {
         ) : (
           <>
         <section className="border-y border-ed-border bg-ed-surface px-3 py-3" aria-label="同行直播证据">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-ed-primary" />
               <div>
                 <h2 className="text-sm font-semibold text-ed-ink">同行直播证据</h2>
-                <p className="mt-0.5 text-xs text-ed-muted">默认按最近开播排序；品类在采集管理中随同行目标配置。</p>
+                <p className="mt-0.5 text-xs text-ed-muted">默认按最近开播排序；行业层级来自同行目标，未归类的历史证据会明确保留。</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab("collection")}
-              className="inline-flex h-9 items-center justify-center rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
-            >
-              管理同行配置
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={industryFilter} onChange={(event) => { setIndustryFilter(event.target.value); setPrimaryCategoryFilter(""); setSubCategoryFilter(""); }} className="h-9 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部行业</option>{competitorRows.some((row) => !row.industry) ? <option value="__unclassified__">未归类</option> : null}{industryOptions.map((industry) => <option key={industry} value={industry}>{industry}</option>)}</select>
+              <select value={primaryCategoryFilter} onChange={(event) => { setPrimaryCategoryFilter(event.target.value); setSubCategoryFilter(""); }} className="h-9 max-w-44 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部一级品类</option>{primaryCategoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}</select>
+              <select value={subCategoryFilter} onChange={(event) => setSubCategoryFilter(event.target.value)} className="h-9 max-w-44 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink" disabled={!primaryCategoryFilter || primaryCategoryFilter === "__unclassified__"}><option value="">全部细分品类</option>{subCategoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}</select>
+              <button
+                type="button"
+                onClick={() => setActiveTab("collection")}
+                className="inline-flex h-9 items-center justify-center rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+              >
+                管理同行配置
+              </button>
+            </div>
           </div>
         </section>
 

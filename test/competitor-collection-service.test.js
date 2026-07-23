@@ -32,8 +32,8 @@ function memoryRepository() {
     },
     async listCollectionWatchTargets() { return [...targets.values()]; },
     async getCollectionWatchTarget(id) { return targets.get(Number(id)) || null; },
-    async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
-    async updateCollectionWatchTarget(id, input) { const row = targets.get(Number(id)); if (!row) return null; Object.assign(row, { douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, collection_session_id: input.collectionSessionId }); return row; },
+    async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, industry: input.industry || "", primary_category: input.primaryCategory, sub_category: input.subCategory || "", access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
+    async updateCollectionWatchTarget(id, input) { const row = targets.get(Number(id)); if (!row) return null; Object.assign(row, { douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, industry: input.industry || "", primary_category: input.primaryCategory, sub_category: input.subCategory || "", access_account_id: input.accessAccountId, collection_session_id: input.collectionSessionId }); return row; },
     async softDeleteCollectionWatchTarget(id) { return targets.delete(Number(id)); },
     async listCollectionRuns() { return [...runs.values()]; },
     async listCollectionHealth() { return []; },
@@ -56,7 +56,9 @@ function memoryRepository() {
           douyinAccountId: target.douyin_account_id,
           name: target.name,
           targetKind: target.target_kind,
+          industry: target.industry,
           primaryCategory: target.primary_category,
+          subCategory: target.sub_category,
         },
         source_snapshot: {
           accessAccountId: target.access_account_id,
@@ -112,14 +114,17 @@ test("同行目标只选择抖店会话，路由由类型自动决定", async ()
   assert.equal(enterprise.pageRoute, "compass");
 });
 
-test("同行目标保存账号名并带入任务快照", async () => {
+test("同行目标保存行业归属与账号名，并带入任务快照", async () => {
   const { repository, service, account, session } = await setup();
-  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(creator.name, "锦汐");
+  assert.equal(creator.industry, "家居生活");
+  assert.equal(creator.subCategory, "智能水泵");
   const manual = await service.createManualRun(creator.id);
   assert.equal(manual.targetSnapshot.name, "锦汐");
   assert.equal(manual.targetSnapshot.douyinAccountId, "creator-1");
-  const updated = await service.updateWatchTarget(creator.id, { name: "锦汐（更新）", douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  assert.equal(manual.targetSnapshot.industry, "家居生活");
+  const updated = await service.updateWatchTarget(creator.id, { name: "锦汐（更新）", douyinAccountId: "creator-1", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(updated.name, "锦汐（更新）");
   assert.equal(repository.targets.get(creator.id).name, "锦汐（更新）");
 });

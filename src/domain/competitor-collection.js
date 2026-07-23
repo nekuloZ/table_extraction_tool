@@ -134,13 +134,21 @@ function normalizeWatchTargetInput(input = {}) {
     throw collectionError("同行目标必须选择一个品类");
   }
   if (primaryCategory.length > 80) throw collectionError("主品类过长");
+  // 行业与细分品类是同行分析的归属维度；主品类仍保留为抖店查询的既有口径。
+  // 允许旧终端和历史目标不携带这两个字段，避免一次 UI 升级阻断既有采集任务。
+  const industry = normalizeText(input.industry);
+  const subCategory = normalizeText(input.subCategory);
+  if (industry.length > 80) throw collectionError("行业过长");
+  if (subCategory.length > 80) throw collectionError("细分品类过长");
   const name = normalizeText(input.name);
   if (name.length > 120) throw collectionError("账号名过长");
   return {
     douyinAccountId: requireText(input.douyinAccountId, "抖音号", 120),
     name,
     targetKind,
+    industry,
     primaryCategory,
+    subCategory,
     accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),
     collectionSessionId: positiveInteger(input.collectionSessionId, "抖店同行采集会话"),
   };

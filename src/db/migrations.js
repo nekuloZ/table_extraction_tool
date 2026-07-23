@@ -1706,6 +1706,11 @@ WHERE container_id IS NULL
     ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT ''
   `,
   `
+    ALTER TABLE competitor_watch_targets
+    ADD COLUMN IF NOT EXISTS industry TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS sub_category TEXT NOT NULL DEFAULT ''
+  `,
+  `
     DO $migration$
     BEGIN
       IF EXISTS (
