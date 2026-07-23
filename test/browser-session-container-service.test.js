@@ -171,6 +171,34 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
   );
 });
 
+test("同行采集专用会话不能再认领普通页面连接", async () => {
+  const repository = createMemoryRepository();
+  const collectionSessionRepository = {
+    async getCollectionSessionByContainer({ deviceId, containerId }) {
+      return deviceId === "install-big" && containerId === "container-big"
+        ? { id: 9 }
+        : null;
+    },
+  };
+  const service = createBrowserSessionContainerService({
+    repository,
+    collectionSessionRepository,
+  });
+  await register(service, "big", { deviceCredential: "secret-big" });
+
+  await assert.rejects(
+    () => service.claimConnection({
+      installationId: "install-big",
+      containerId: "container-big",
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      deviceCredential: "secret-big",
+    }),
+    (error) => error.status === 409 && error.code === "collection_session_container_reserved"
+  );
+});
+
 test("服务使用原子策略仓储并将并发策略冲突返回为原有业务错误", async () => {
   const repository = createMemoryRepository();
   let atomicClaimCalled = false;

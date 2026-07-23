@@ -197,6 +197,7 @@ function normalizedUploadAttemptStatus(value) {
 
 function createBrowserSessionContainerService({
   repository,
+  collectionSessionRepository = null,
   now = () => new Date(),
   connectionLeaseTtlMs = DEFAULT_CONNECTION_LEASE_TTL_MS,
 }) {
@@ -240,6 +241,21 @@ function createBrowserSessionContainerService({
     const decision = connectionBindingDecision(container, existingConnections, candidate);
     if (decision.ok) return;
     throwConnectionBindingPolicyError(decision);
+  }
+
+  async function assertContainerHasNoCollectionSession(containerId, deviceId) {
+    if (!collectionSessionRepository || !deviceId) return;
+    const session = await collectionSessionRepository.getCollectionSessionByContainer({
+      deviceId: String(deviceId),
+      containerId: String(containerId),
+    });
+    if (session) {
+      throw browserSessionError(
+        "同行采集专用会话不能绑定罗盘或千川数据连接",
+        409,
+        "collection_session_container_reserved"
+      );
+    }
   }
 
   async function requireInstallationForContainer(installationId, containerId) {
@@ -586,6 +602,7 @@ function createBrowserSessionContainerService({
       const connection = normalizeConnection(input);
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
+      await assertContainerHasNoCollectionSession(connection.containerId, device?.id);
       const claimInput = {
         ...connection,
         deviceId: device?.id || "",
@@ -705,6 +722,7 @@ function createBrowserSessionContainerService({
       }
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
+      await assertContainerHasNoCollectionSession(targetContainerId, device?.id);
       const migrationInput = {
         ...connection,
         targetContainerId,

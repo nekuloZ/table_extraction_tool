@@ -10,7 +10,8 @@ test("数据连接抽屉按连接而非浏览器会话导航", () => {
   const contentScript = read("content-script.js");
   assert.match(contentScript, /\["compass", "抖音罗盘"\]/);
   assert.match(contentScript, /\["qianchuan", "巨量千川"\]/);
-  assert.match(contentScript, /\["shop", "抖店"\]/);
+  assert.doesNotMatch(contentScript, /\["shop", "抖店"\]/);
+  assert.match(contentScript, /refs\.sourceTypeShop\.remove\(\)/);
   assert.match(contentScript, /选择登录会话/);
   assert.match(contentScript, /默认浏览器/);
   assert.match(contentScript, /已有独立会话/);
@@ -39,7 +40,7 @@ test("账号会话只负责打开、重命名和删除本机 Chrome Profile，�
   assert.match(background, /不能在当前浏览器中切换账号会话，请打开目标会话窗口/);
 });
 
-test("罗盘、千川、抖店共享一个明确的连接与会话约束模型", () => {
+test("抖店同行采集不再作为直播看板数据连接", () => {
   const manifest = JSON.parse(read("manifest.json"));
   const context = read("browser-session-context.js");
   const background = read("background.js");
@@ -52,8 +53,9 @@ test("罗盘、千川、抖店共享一个明确的连接与会话约束模型",
     manifest.content_scripts.some((entry) => entry.matches.includes("https://fxg.jinritemai.com/*"))
   );
   assert.match(context, /"shop"/);
-  assert.match(background, /sourceType === "shop"/);
-  assert.match(policy, /shop_session_exclusive/);
+  assert.match(background, /COLLECTOR_SOURCE_TYPES/);
+  assert.doesNotMatch(policy, /shop_session_exclusive/);
+  assert.doesNotMatch(policy, /"shop"/);
   assert.match(policy, /compass_session_limit/);
 });
 

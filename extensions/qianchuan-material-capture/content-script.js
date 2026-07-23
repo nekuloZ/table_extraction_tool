@@ -3627,6 +3627,8 @@ function ensureLiveDashboardDrawer() {
   };
   refs.sourceTypeCompass.addEventListener("click", () => selectSourceType("compass"));
   refs.sourceTypeQianchuan.addEventListener("click", () => selectSourceType("qianchuan"));
+  // 抖店只通过插件绑定同行采集会话，不能在直播看板抽屉创建数据连接。
+  refs.sourceTypeShop.remove();
   refs.sourceTypeShop.addEventListener("click", () => selectSourceType("shop"));
   refs.sourceUseCurrentSession.addEventListener("click", () => selectSessionMode("current"));
   refs.sourceUseExistingSession.addEventListener("click", () => selectSessionMode("existing"));
@@ -3755,7 +3757,6 @@ function currentLiveDashboardDataSource() {
 const LIVE_DASHBOARD_SOURCE_TYPES = [
   ["compass", "抖音罗盘"],
   ["qianchuan", "巨量千川"],
-  ["shop", "抖店"],
 ];
 
 function liveDashboardSourceTypeLabel(sourceType = "") {
@@ -3831,11 +3832,8 @@ function liveDashboardSessionPolicy(
   if (sourceType === "compass" && types.has("compass")) {
     return { ok: false, message: "该会话已绑定一个抖音罗盘账号。" };
   }
-  if (sourceType === "shop" && containerMode !== "isolated") {
-    return { ok: false, message: "抖店必须使用独立浏览器会话。" };
-  }
-  if ((sourceType === "shop" && types.size > 0) || types.has("shop")) {
-    return { ok: false, message: "抖店会话不能与罗盘或千川连接混用。" };
+  if (sourceType === "shop" || sourceType === "buyin") {
+    return { ok: false, message: "抖店同行采集只通过插件绑定独立会话，不创建数据连接。" };
   }
   return { ok: true, message: sourceType === "qianchuan" ? "该会话可继续绑定多个巨量千川连接。" : "该会话可用于此连接。" };
 }
@@ -3861,7 +3859,6 @@ function liveDashboardExistingIndependentSessions(draft = liveDashboardSourceDra
 }
 
 function liveDashboardPageMatchesDraft(sourceType = liveDashboardSourceDraft.sourceType) {
-  if (sourceType === "shop") return isShopBusinessPage();
   return isLiveDashboardRuntimePage(sourceType, location.href);
 }
 
@@ -4775,7 +4772,6 @@ function renderLiveDashboardSourceConfig() {
   [
     [refs.sourceTypeCompass, "compass"],
     [refs.sourceTypeQianchuan, "qianchuan"],
-    [refs.sourceTypeShop, "shop"],
   ].forEach(([button, value]) => {
     const active = sourceType === value;
     button.classList.toggle("active", active);

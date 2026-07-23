@@ -121,6 +121,7 @@ async function start() {
   const snapshotRouter = createSnapshotsRouter({ service, config });
   const browserSessionContainerService = createBrowserSessionContainerService({
     repository: database.browserSessionContainerRepository,
+    collectionSessionRepository: database.competitorCollectionRepository,
   });
   const liveDataSheetService = createLiveDataSheetService({
     repository: database.liveDataSheetRepository,

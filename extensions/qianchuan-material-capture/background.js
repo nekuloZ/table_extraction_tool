@@ -473,10 +473,11 @@ async function verifyCurrentDoudianLogin(context, accessAccountId) {
   try {
     url = new URL(String(tab?.url || ""));
   } catch (_error) {
-    throw new Error("请先在独立会话中打开已登录的抖店、精选联盟或抖音罗盘页面。");
+    throw new Error("请先在独立会话中打开已登录的精选联盟或抖音罗盘页面。");
   }
-  if (!url.hostname.endsWith("jinritemai.com")) {
-    throw new Error("请在独立会话中打开已登录的抖店、精选联盟或抖音罗盘页面后再绑定。");
+  const pageRoute = collectorSourceTypeForUrl(url.href);
+  if (!COLLECTOR_SOURCE_TYPES.has(pageRoute)) {
+    throw new Error("请在独立会话中打开已登录的精选联盟或抖音罗盘页面后再绑定。");
   }
   const pageState = await ensureCollectorContentScript(tab);
   if (pageState?.isLoginPage) {
@@ -1023,8 +1024,6 @@ async function getBrowserSessionLauncherStatus() {
 const BROWSER_SESSION_START_URLS = {
   compass: "https://compass.jinritemai.com/",
   qianchuan: "https://qianchuan.jinritemai.com/",
-  buyin: "https://buyin.jinritemai.com/dashboard/servicehall",
-  shop: "https://fxg.jinritemai.com/",
 };
 function browserSessionPairingPayloadFromUrl(value) {
   try {

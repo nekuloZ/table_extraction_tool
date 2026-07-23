@@ -165,7 +165,11 @@ function renderCompetitorCollectionSessionBinding() {
     ...activeAccounts.map((account) => `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name || "未命名账号")}</option>`),
   ].join("");
   competitorCollectionAccountSelect.value = activeAccounts.some((item) => String(item.id) === selected) ? selected : "";
-  if (competitorCollectionBinding?.collectionSessionId) {
+  const bindingMatchesCurrentContainer =
+    competitorCollectionBinding?.collectionSessionId &&
+    browserSessionContext.mode === "isolated" &&
+    String(competitorCollectionBinding.containerId || "") === String(browserSessionContext.containerId || "");
+  if (bindingMatchesCurrentContainer) {
     competitorCollectionSessionStatus.textContent = `已绑定：${competitorCollectionBinding.label || browserSessionContext.label || "当前会话"} · 会话 #${competitorCollectionBinding.collectionSessionId}`;
   } else if (browserSessionContext.mode !== "isolated") {
     competitorCollectionSessionStatus.textContent = "请在独立账号会话窗口中完成登录和绑定。";

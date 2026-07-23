@@ -1,4 +1,6 @@
-const SUPPORTED_SOURCE_TYPES = new Set(["compass", "qianchuan", "shop", "buyin"]);
+// 普通浏览器数据连接只服务直播看板。抖店 / Buyin 登录态由
+// competitor_collection_sessions 独占管理，不能再作为第二条连接链路。
+const SUPPORTED_SOURCE_TYPES = new Set(["compass", "qianchuan"]);
 
 function normalizeSourceType(value) {
   return String(value || "").trim().toLowerCase();
@@ -43,14 +45,6 @@ function validateSessionConnectionBinding({
 
   if (sourceType === "compass" && existingTypes.has("compass")) {
     return { ok: false, code: "compass_session_limit" };
-  }
-
-  if (sourceType === "shop" && String(containerMode || "").trim() !== "isolated") {
-    return { ok: false, code: "shop_requires_isolated" };
-  }
-
-  if ((sourceType === "shop" && otherConnections.length > 0) || existingTypes.has("shop")) {
-    return { ok: false, code: "shop_session_exclusive" };
   }
 
   return { ok: true, code: "allowed" };
