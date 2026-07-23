@@ -125,8 +125,8 @@ function normalizeWatchTargetInput(input = {}) {
     throw collectionError("同行类型只支持 creator 或 enterprise");
   }
   const primaryCategory = normalizeText(input.primaryCategory);
-  if (targetKind === "enterprise" && !primaryCategory) {
-    throw collectionError("企业号必须选择一个主品类");
+  if (!primaryCategory) {
+    throw collectionError("同行目标必须选择一个品类");
   }
   if (primaryCategory.length > 80) throw collectionError("主品类过长");
   const name = normalizeText(input.name);
@@ -135,7 +135,7 @@ function normalizeWatchTargetInput(input = {}) {
     douyinAccountId: requireText(input.douyinAccountId, "抖音号", 120),
     name,
     targetKind,
-    primaryCategory: targetKind === "enterprise" ? primaryCategory : "",
+    primaryCategory,
     accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),
     collectionSessionId: positiveInteger(input.collectionSessionId, "抖店同行采集会话"),
   };

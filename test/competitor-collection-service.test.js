@@ -91,7 +91,7 @@ test("新同行会话只绑定无页面连接的 isolated 容器", async () => {
 
 test("同行目标只选择抖店会话，路由由类型自动决定", async () => {
   const { service, account, session } = await setup();
-  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   const enterprise = await service.createWatchTarget({ douyinAccountId: "enterprise-1", targetKind: "enterprise", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(creator.pageRoute, "buyin");
   assert.equal(enterprise.pageRoute, "compass");
@@ -99,12 +99,12 @@ test("同行目标只选择抖店会话，路由由类型自动决定", async ()
 
 test("同行目标保存账号名并带入任务快照", async () => {
   const { repository, service, account, session } = await setup();
-  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(creator.name, "锦汐");
   const manual = await service.createManualRun(creator.id);
   assert.equal(manual.targetSnapshot.name, "锦汐");
   assert.equal(manual.targetSnapshot.douyinAccountId, "creator-1");
-  const updated = await service.updateWatchTarget(creator.id, { name: "锦汐（更新）", douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const updated = await service.updateWatchTarget(creator.id, { name: "锦汐（更新）", douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(updated.name, "锦汐（更新）");
   assert.equal(repository.targets.get(creator.id).name, "锦汐（更新）");
 });
@@ -113,7 +113,7 @@ test("未就绪的同行会话不能被新目标或手动采集选择", async ()
   const { repository, service, account, session } = await setup();
   repository.sessions.get(session.id).status = "needs_login";
   await assert.rejects(
-    service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id }),
+    service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id }),
     (error) => error.status === 409
   );
 });
@@ -132,9 +132,18 @@ test("会话读模型提供脱敏恢复状态，Web 不能伪造会话状态", a
   );
 });
 
+test("终端重新验证后，当前 ready 状态会清除历史登录诊断的展示影响", async () => {
+  const { repository, service, session } = await setup();
+  repository.sessions.get(session.id).last_error_code = "LOGIN_REQUIRED";
+  const [listed] = await service.listSessions();
+  assert.equal(listed.status, "ready");
+  assert.equal(listed.recovery.state, "READY");
+  assert.equal(listed.recovery.diagnosticCode, null);
+});
+
 test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async () => {
   const { repository, service, account, session } = await setup();
-  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   const manual = await service.createManualRun(target.id);
   assert.equal(manual.claimToken, undefined);
   const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
@@ -148,7 +157,7 @@ test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async
 
 test("终端重放同一 claim 的最终回传时确认既有结果", async () => {
   const { repository, service, account, session } = await setup();
-  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   await service.createManualRun(target.id);
   const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
   const claimed = await service.claimNextRun(context);
@@ -185,7 +194,7 @@ test("每日补账仅在上海时间 12:00 至 12:14 创建任务，之后标记
 
 test("执行进度回报：阶段校验与执行器信息写入", async () => {
   const { repository, service, account, session } = await setup();
-  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   await service.createManualRun(target.id);
   const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
   const claimed = await service.claimNextRun(context);
@@ -208,7 +217,7 @@ test("执行进度回报：阶段校验与执行器信息写入", async () => {
 
 test("needs_upgrade 失败会把会话标记出来", async () => {
   const { repository, service, account, session } = await setup();
-  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", accessAccountId: account.id, collectionSessionId: session.id });
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   await service.createManualRun(target.id);
   const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
   const claimed = await service.claimNextRun(context);

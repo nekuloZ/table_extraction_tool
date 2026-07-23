@@ -316,7 +316,11 @@ function createCompetitorCollectionRepository(pool) {
               verified_at = COALESCE($3::timestamptz, verified_at),
               last_success_at = CASE WHEN $4::boolean THEN NOW() ELSE last_success_at END,
               status = CASE WHEN status IN ('offline', 'needs_login') THEN 'ready' ELSE status END,
-              last_error_code = CASE WHEN $5 <> '' THEN $5 ELSE last_error_code END,
+              last_error_code = CASE
+                WHEN $5 <> '' THEN $5
+                WHEN $3 IS NOT NULL OR $4::boolean THEN ''
+                ELSE last_error_code
+              END,
               updated_at = NOW()
           WHERE id = $1
           RETURNING id

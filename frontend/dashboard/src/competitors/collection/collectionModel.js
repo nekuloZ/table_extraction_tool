@@ -22,7 +22,7 @@ const RECOVERY_PRESENTATION = {
   AUTH_REQUIRED: { label: "需要重新登录", detail: "请在指定采集电脑登录抖店并完成插件验证。", actionLabel: "查看登录恢复步骤", tone: "warning" },
   IDENTITY_MISMATCH: { label: "登录账号不匹配", detail: "请切换到绑定的抖店账号后重新验证，避免错账号采集。", actionLabel: "查看账号切换步骤", tone: "danger" },
   ACCESS_RESTRICTED: { label: "当前账号访问受限", detail: "登录不会解除限制，请查看受限原因或更换可用账号。", actionLabel: "查看受限原因", tone: "warning" },
-  ROUTE_UNAVAILABLE: { label: "当前路径未开放", detail: "该会话仍保留；请检查目标类型、主品类或平台能力。", actionLabel: "查看路径说明", tone: "warning" },
+  ROUTE_UNAVAILABLE: { label: "当前路径未开放", detail: "该会话仍保留；请检查目标类型、所属品类或平台能力。", actionLabel: "查看路径说明", tone: "warning" },
   OFFLINE: { label: "采集电脑离线", detail: "请确认指定采集电脑与终端在线后再刷新验证。", actionLabel: "查看终端检查步骤", tone: "warning" },
   VERSION_UNSUPPORTED: { label: "采集器需升级", detail: "请在指定采集电脑检查更新，完成后重新验证会话。", actionLabel: "查看终端更新步骤", tone: "warning" },
 };
@@ -52,8 +52,12 @@ export function collectionSessionLabel(status) {
 }
 
 export function collectionSessionRecovery(session = {}) {
-  const state = String(session?.recovery?.state || "").trim().toUpperCase()
-    || (session.status === "offline" ? "OFFLINE" : session.status === "needs_login" ? "AUTH_REQUIRED" : "READY");
+  // `ready` 是终端最近一次验证的当前事实；不能被接口中的历史诊断覆盖。
+  const status = String(session?.status || "").trim();
+  const state = status === "ready"
+    ? "READY"
+    : String(session?.recovery?.state || "").trim().toUpperCase()
+      || (status === "offline" ? "OFFLINE" : status === "needs_login" ? "AUTH_REQUIRED" : "READY");
   return { state, ...(RECOVERY_PRESENTATION[state] || RECOVERY_PRESENTATION.READY) };
 }
 
@@ -65,7 +69,7 @@ export function collectionSessionRecoverySteps(session = {}) {
     AUTH_REQUIRED: ["在独立浏览器容器中重新登录抖店。", "回到采集插件，重新验证并登记该会话。"],
     IDENTITY_MISMATCH: ["在独立浏览器容器中切换到已绑定的抖店账号。", "在采集插件重新验证该会话，确认账号匹配后再继续。"],
     ACCESS_RESTRICTED: ["核对平台给出的访问限制或账号权限提示。", "限制解除前不要反复登录；需要时改用已授权的访问账号。"],
-    ROUTE_UNAVAILABLE: ["核对目标类型、企业号主品类与平台当前可用路径。", "路径恢复后，在采集插件重新验证会话。"],
+    ROUTE_UNAVAILABLE: ["核对目标类型、所属品类与平台当前可用路径。", "路径恢复后，在采集插件重新验证会话。"],
     OFFLINE: ["启动采集终端，并确认网络与浏览器容器仍在运行。", "终端恢复心跳后，在采集插件重新验证会话。"],
     VERSION_UNSUPPORTED: ["在采集电脑的终端执行检查更新；终端会校验更新签名。", "更新完成后重启终端，并在采集插件重新验证会话。"],
     READY: ["会话已可执行，无需额外恢复操作。"],
@@ -215,19 +219,17 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
   }
 
   const primaryCategory = String(draft?.primaryCategory || "").trim();
-  if (targetKind === "enterprise") {
-    const supportedCategories = (account.categories || []).map((item) => String(item).trim());
-    if (!primaryCategory) throw new Error("企业号必须选择一个主品类");
-    if (!supportedCategories.some((item) => item.toLowerCase() === primaryCategory.toLowerCase())) {
-      throw new Error("主品类必须属于所选抖店访问账号的品类范围");
-    }
+  const supportedCategories = (account.categories || []).map((item) => String(item).trim());
+  if (!primaryCategory) throw new Error("请选择同行所属品类");
+  if (!supportedCategories.some((item) => item.toLowerCase() === primaryCategory.toLowerCase())) {
+    throw new Error("同行所属品类必须属于所选抖店访问账号的品类范围");
   }
 
   return {
     douyinAccountId,
     name: String(draft?.name || "").trim(),
     targetKind,
-    primaryCategory: targetKind === "enterprise" ? primaryCategory : "",
+    primaryCategory,
     accessAccountId,
     collectionSessionId,
   };
@@ -244,13 +246,15 @@ export function shanghaiBusinessDate(now = new Date()) {
   return value.year + "-" + value.month + "-" + value.day;
 }
 
-export function buildCollectionSummary({ targets = [], runs = [], health = null, now = new Date() } = {}) {
+export function buildCollectionSummary({ targets = [], runs = [], sessions = [], health = null, now = new Date() } = {}) {
   const businessDate = shanghaiBusinessDate(now);
   const todayRuns = runs.filter((run) => run.triggerType === "scheduled" && run.businessDate === businessDate);
   const scheduledDone = todayRuns.filter((run) => run.status === "succeeded").length;
-  const needsAttention = todayRuns.filter((run) =>
-    ["failed", "login_required", "paused_for_login", "missed"].includes(run.status)
-  ).length;
+  const needsAttention = todayRuns.filter((run) => {
+    if (!["failed", "login_required", "paused_for_login", "missed"].includes(run.status)) return false;
+    const currentSession = sessions.find((session) => Number(session?.id) === Number(run?.collectionSessionId));
+    return !(["login_required", "paused_for_login"].includes(run.status) && currentSession?.status === "ready");
+  }).length;
   return {
     targetCount: targets.length,
     todayRuns,
@@ -264,7 +268,7 @@ export function buildCollectionSummary({ targets = [], runs = [], health = null,
 export function buildCollectionReadiness({ accounts = [], sessions = [], targets = [], runs = [], health = null, now = new Date() } = {}) {
   const activeAccounts = accounts.filter((account) => account?.status === "active");
   const collectionSessions = filterCollectionSessions(sessions);
-  const summary = buildCollectionSummary({ targets, runs, health, now });
+  const summary = buildCollectionSummary({ targets, runs, sessions, health, now });
   if (!activeAccounts.length) {
     return {
       key: "needs_account", tone: "warning", title: "还差访问账号",
@@ -282,7 +286,7 @@ export function buildCollectionReadiness({ accounts = [], sessions = [], targets
   if (!targets.length) {
     return {
       key: "ready_to_add", tone: "info", title: "可以开始添加同行",
-      detail: "输入抖音号后选择达人号或企业号、抖店访问账号和负责采集的会话。",
+      detail: "输入抖音号后选择目标类型、所属品类、抖店访问账号和负责采集的会话。",
       primaryAction: "focus_add", primaryLabel: "添加同行", summary, collectionSessions,
     };
   }
@@ -331,7 +335,6 @@ function sessionHealth(session) {
 function accountMatchesTarget(target, accounts) {
   const account = accounts.find((item) => Number(item?.id) === Number(target?.accessAccountId));
   if (!account || account.status !== "active") return { account, matches: false };
-  if (target?.targetKind !== "enterprise") return { account, matches: true };
   const targetCategory = String(target?.primaryCategory || "").trim().toLowerCase();
   return { account, matches: (account.categories || []).some((category) => String(category).trim().toLowerCase() === targetCategory) };
 }
@@ -346,8 +349,10 @@ function resultRecordCount(run) {
 function targetAction(latestRun, session, accountState) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
   if (!accountState.account || accountState.account.status !== "active") return { key: "edit", label: "检查账号", reason: "访问账号不可用", priority: 1 };
-  if (!accountState.matches) return { key: "category", label: "检查品类", reason: "主品类不属于访问账号", priority: 1 };
-  if (["login_required", "paused_for_login"].includes(latestRun?.status)) return { key: "session", label: "重新登录", reason: "抖店会话需要登录", priority: 2 };
+  if (!accountState.matches) return { key: "category", label: "检查品类", reason: "所属品类不属于访问账号", priority: 1 };
+  if (["login_required", "paused_for_login"].includes(latestRun?.status)) {
+    return { key: "manual", label: "立即采集", reason: "上次登录失败，当前会话已恢复", priority: 2 };
+  }
   if (["failed", "missed"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: collectionRunLabel(latestRun.status), priority: 2 };
   // 会话就绪、配置正确时始终提供手动采集入口；成功/无任务时作为补抓开关。
   return { key: "manual", label: "立即采集", reason: latestRun ? "可手动补抓" : "尚未采集", priority: 3 };
@@ -371,7 +376,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], accounts = 
       target,
       targetLabel: target.douyinAccountId,
       targetKindLabel: collectionTargetKindLabel(target.targetKind),
-      ruleLabel: target.targetKind === "enterprise" ? target.primaryCategory || "未选择主品类" : "达人号自动进入精选联盟搜索",
+      ruleLabel: target.primaryCategory || "未选择所属品类",
       sessionLabel: session.session?.label || target.collectionSessionLabel || "未绑定会话",
       sessionHealthLabel: session.label,
       sessionHealthKey: session.key,

@@ -57,6 +57,8 @@ function collectionRecoveryState({ status, lastErrorCode, protocolVersion }) {
   const errorCode = String(lastErrorCode || "").toUpperCase();
   if (Number(protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return "VERSION_UNSUPPORTED";
   if (status === "offline") return "OFFLINE";
+  // 当前验证已恢复为 ready 时，历史失败诊断不能继续覆盖当前可执行状态。
+  if (status === "ready") return "READY";
   if (["ACCESS_RESTRICTED", "ROUTE_UNAVAILABLE", "IDENTITY_MISMATCH"].includes(errorCode)) return errorCode;
   if (status === "needs_login" || ["LOGIN_REQUIRED", "AUTH_REQUIRED"].includes(errorCode)) return "AUTH_REQUIRED";
   return "READY";
@@ -100,7 +102,7 @@ function serializeCollectionSession(row) {
     recovery: {
       state: recoveryState,
       action: recoveryActionFor(recoveryState),
-      diagnosticCode: lastErrorCode || null,
+      diagnosticCode: recoveryState === "READY" ? null : lastErrorCode || null,
       identityVerifiedAt: row.verified_at || row.verifiedAt || null,
       terminal: {
         deviceLabel: rowText(row, "device_label", "deviceLabel"),
@@ -177,11 +179,10 @@ function categoriesOf(account) {
   return Array.isArray(account?.categories) ? account.categories : [];
 }
 
-function assertEnterpriseCategory(account, target) {
-  if (target.targetKind !== "enterprise") return;
+function assertTargetCategory(account, target) {
   const available = new Set(categoriesOf(account).map((item) => String(item).trim().toLowerCase()));
   if (!available.has(target.primaryCategory.toLowerCase())) {
-    throw collectionError("该抖店访问账号未配置同行目标的主品类", 409);
+    throw collectionError("该抖店访问账号未配置同行目标的品类", 409);
   }
 }
 
@@ -383,7 +384,7 @@ function createCompetitorCollectionService({
     async createWatchTarget(input = {}) {
       const target = normalizeWatchTargetInput(input);
       const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
-      assertEnterpriseCategory(account, target);
+      assertTargetCategory(account, target);
       await requireSessionForAccount(target.collectionSessionId, target.accessAccountId, { requireReady: true });
       return serializeWatchTarget(await repository.createCollectionWatchTarget(target));
     },
@@ -395,7 +396,7 @@ function createCompetitorCollectionService({
       if (current.deleted_at) throw collectionError("已删除同行目标不能修改", 409);
       const target = normalizeWatchTargetInput(targetInputFromRow(current, input));
       const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
-      assertEnterpriseCategory(account, target);
+      assertTargetCategory(account, target);
       await requireSessionForAccount(target.collectionSessionId, target.accessAccountId, { requireReady: true });
       return serializeWatchTarget(await repository.updateCollectionWatchTarget(targetId, target));
     },

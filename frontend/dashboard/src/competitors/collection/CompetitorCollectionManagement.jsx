@@ -207,7 +207,7 @@ export function CompetitorCollectionManagement() {
   }, []);
 
   const collectionSessions = useMemo(() => filterCollectionSessions(data.sessions), [data.sessions]);
-  const summary = useMemo(() => buildCollectionSummary({ targets: data.targets, runs: data.runs, health: data.health }), [data.targets, data.runs, data.health]);
+  const summary = useMemo(() => buildCollectionSummary({ targets: data.targets, runs: data.runs, sessions: data.sessions, health: data.health }), [data.targets, data.runs, data.sessions, data.health]);
   const scheduleWindow = data.health?.scheduleWindow || { start: "12:00", end: "12:15", label: "12:00–12:15" };
   const readiness = useMemo(
     () => buildCollectionReadiness({ ...data, now: new Date() }),
@@ -456,7 +456,7 @@ export function CompetitorCollectionManagement() {
           <span className="block truncate font-semibold text-ed-ink">{value}</span>
           <span className="mt-1 flex flex-wrap gap-1.5 text-xs text-ed-muted">
             <StatusPill tone="neutral">{row.targetKindLabel}</StatusPill>
-            <span>{row.ruleLabel}</span>
+            <span>所属品类：{row.ruleLabel}</span>
           </span>
         </span>
       ),
@@ -614,7 +614,7 @@ export function CompetitorCollectionManagement() {
                 aria-describedby="competitor-id-entry-hint"
                 className={INPUT_CLASS}
               />
-              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择达人号或企业号、抖店访问账号与负责采集的抖店会话。</p>
+              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择目标类型、所属品类、抖店访问账号与负责采集的抖店会话。</p>
             </div>
             <PrimaryButton type="submit"><Plus className="h-4 w-4" />开始配置采集</PrimaryButton>
           </div>
@@ -628,7 +628,7 @@ export function CompetitorCollectionManagement() {
       </div> : null}
 
       <section id="collection-targets" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
-        <SectionTitle icon={Link2} title="同行目标" description="达人号通过精选联盟查询；企业号通过罗盘查询，并且只选择一个主品类。" action={<div className="flex items-center gap-2"><button type="button" onClick={() => setTargetFilter(targetFilter === "attention" ? "all" : "attention")} className="text-sm font-semibold text-ed-primary hover:underline">{targetFilter === "attention" ? "查看全部" : "查看待处理"}</button><StatusPill tone="neutral">{data.targets.length} 个目标</StatusPill></div>} />
+        <SectionTitle icon={Link2} title="同行目标" description="每个抖音号先选择所属品类，再按目标类型自动进入精选联盟或商家罗盘查询。" action={<div className="flex items-center gap-2"><button type="button" onClick={() => setTargetFilter(targetFilter === "attention" ? "all" : "attention")} className="text-sm font-semibold text-ed-primary hover:underline">{targetFilter === "attention" ? "查看全部" : "查看待处理"}</button><StatusPill tone="neutral">{data.targets.length} 个目标</StatusPill></div>} />
         {loading ? <div className="flex items-center justify-center gap-2 py-12 text-sm text-ed-muted"><Loader2 className="h-4 w-4 animate-spin" />正在加载采集配置…</div> : null}
         {!loading && visibleTargetRows.length ? <div className="mt-4">
           <DataTable
@@ -649,7 +649,7 @@ export function CompetitorCollectionManagement() {
 
       <div className="grid gap-5 xl:grid-cols-2">
         <section id="collection-accounts" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
-          <SectionTitle icon={Settings2} title="访问账号" description="一个抖店账号可覆盖多个品类；企业号目标从其中手动选一个主品类。" action={<button type="button" onClick={() => openAccountDrawer()} className="text-sm font-semibold text-ed-primary hover:underline">新增账号</button>} />
+          <SectionTitle icon={Settings2} title="访问账号" description="一个抖店账号可覆盖多个品类；每个同行目标从中选择一个所属品类。" action={<button type="button" onClick={() => openAccountDrawer()} className="text-sm font-semibold text-ed-primary hover:underline">新增账号</button>} />
           <div className="mt-4 space-y-3">
             {data.accounts.length ? data.accounts.map((account) => <div key={account.id} className="flex gap-3 rounded-lg border border-ed-border p-3"><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate font-semibold text-ed-ink">{account.name}</p><StatusPill tone={account.status === "active" ? "success" : "muted"}>{account.status === "active" ? "启用" : "停用"}</StatusPill></div><p className="mt-2 text-xs leading-5 text-ed-muted">{account.categories?.join(" · ") || "未配置品类"}</p></div><button type="button" onClick={() => openAccountDrawer(account)} aria-label={"编辑" + account.name} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ed-ink hover:bg-ed-surface-soft"><Pencil className="h-4 w-4" /></button></div>) : <EmptyPanel title="还没有访问账号" description="添加可登录抖店的访问账号后，才能绑定同行目标。" />}
           </div>
@@ -671,7 +671,7 @@ export function CompetitorCollectionManagement() {
       <CompetitorTaskDrawer open={Boolean(drawer)} onClose={drawer?.mode === "account" ? closeAccountDrawer : closeDrawer} initialFocusRef={firstFieldRef} title={drawerTitle} description={drawerDescription} panelId="competitor-collection-drawer">
         {drawer?.mode === "account" ? <div className="space-y-5">
           <div><FieldLabel required>抖店访问账号名称</FieldLabel><input ref={firstFieldRef} value={accountDraft.name} onChange={(event) => setAccountDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：抖店主账号" className={INPUT_CLASS} /></div>
-          <div><FieldLabel required>可查询品类</FieldLabel><textarea value={accountDraft.categories} onChange={(event) => setAccountDraft((current) => ({ ...current, categories: event.target.value }))} placeholder="智能家居，汽车用品，3C数码家电/电器" rows={4} className="mt-2 w-full rounded-lg border border-ed-border bg-ed-background px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-focus" /><FieldHint>用逗号或换行分隔。企业号目标只能从这里选择一个主品类。</FieldHint></div>
+          <div><FieldLabel required>可查询品类</FieldLabel><textarea value={accountDraft.categories} onChange={(event) => setAccountDraft((current) => ({ ...current, categories: event.target.value }))} placeholder="智能家居，汽车用品，3C数码家电/电器" rows={4} className="mt-2 w-full rounded-lg border border-ed-border bg-ed-background px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-focus" /><FieldHint>用逗号或换行分隔。每个同行目标都必须从这里选择一个所属品类。</FieldHint></div>
           <div><FieldLabel>状态</FieldLabel><select value={accountDraft.status} onChange={(event) => setAccountDraft((current) => ({ ...current, status: event.target.value }))} className={INPUT_CLASS}><option value="active">启用</option><option value="inactive">停用</option></select></div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeAccountDrawer} disabled={saving}>{returnToTargetAfterAccount ? "返回同行配置" : "取消"}</SecondaryButton><PrimaryButton onClick={saveAccount} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}保存账号</PrimaryButton></div>
@@ -689,9 +689,9 @@ export function CompetitorCollectionManagement() {
         </div> : <div className="space-y-5">
           <div><FieldLabel required>抖音号</FieldLabel><input ref={firstFieldRef} value={targetDraft.douyinAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, douyinAccountId: event.target.value }))} placeholder="输入抖音号搜索使用的账号 ID" className={INPUT_CLASS} /></div>
           <div><FieldLabel>账号名（用于辅助匹配）</FieldLabel><input value={targetDraft.name} onChange={(event) => setTargetDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：锦汐；抖音号搜索失败时会按名称再搜一次" className={INPUT_CLASS} /><FieldHint>可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。</FieldHint></div>
-          <fieldset><legend className="text-sm font-semibold text-ed-ink">目标类型</legend><div className="mt-2 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "creator", primaryCategory: "" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "creator" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">达人号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入精选联盟按抖音号搜索</p></button><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "enterprise" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "enterprise" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">企业号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入商家罗盘达人榜单搜索</p></button></div></fieldset>
+          <fieldset><legend className="text-sm font-semibold text-ed-ink">目标类型</legend><div className="mt-2 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "creator" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "creator" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">达人号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入精选联盟按抖音号搜索</p></button><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "enterprise" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "enterprise" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">企业号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入商家罗盘达人榜单搜索</p></button></div></fieldset>
           <div><FieldLabel required>抖店访问账号</FieldLabel><select value={targetDraft.accessAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, accessAccountId: event.target.value, primaryCategory: "", collectionSessionId: "" }))} className={INPUT_CLASS}><option value="">请选择访问账号</option>{data.accounts.filter((item) => item.status === "active").map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select>{!data.accounts.some((item) => item.status === "active") ? <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-ed-warning-soft px-3 py-2"><span className="text-xs text-ed-warning">还没有启用中的访问账号。</span><button type="button" onClick={() => openAccountDrawer(null, { returnToTarget: true })} className="text-xs font-semibold text-ed-primary hover:underline">先添加账号</button></div> : null}</div>
-          {targetDraft.targetKind === "enterprise" ? <div><FieldLabel required>主品类</FieldLabel><select value={targetDraft.primaryCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, primaryCategory: event.target.value }))} disabled={!selectedAccount} className={INPUT_CLASS + " disabled:opacity-50"}><option value="">请选择一个主品类</option>{(selectedAccount?.categories || []).map((category) => <option key={category} value={category}>{category}</option>)}</select><FieldHint>每个企业号只选择一个主品类；需要改品类时编辑此目标即可。</FieldHint></div> : null}
+          <div><FieldLabel required>所属品类</FieldLabel><select value={targetDraft.primaryCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, primaryCategory: event.target.value }))} disabled={!selectedAccount} className={INPUT_CLASS + " disabled:opacity-50"}><option value="">请选择一个所属品类</option>{(selectedAccount?.categories || []).map((category) => <option key={category} value={category}>{category}</option>)}</select><FieldHint>品类用于明确这个同行目标的采集归属；修改时编辑此目标即可。</FieldHint></div>
           <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value }))} className={INPUT_CLASS}><option value="">请选择该账号的已登录会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "任务只会由这个会话所属电脑领取；达人和企业会自动打开不同查询页面。" : "暂时没有该抖店账号可用的会话，请先在采集电脑创建独立会话、登录并在插件中绑定。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看绑定指引</button> : null}</div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>

@@ -11,7 +11,6 @@ import {
   hasCompetitorAttention,
   needsCompetitorDetailBackfill,
   timestampValue,
-  matchesCompetitorProductTag,
 } from "../competitors/competitorTableModel";
 import {
   AlertCircle,
@@ -21,13 +20,10 @@ import {
   MonitorPlay,
   MousePointerClick,
   Play,
-  Plus,
   RefreshCcw,
   Search,
-  Tag,
   Trash2,
   Users,
-  X,
 } from "lucide-react";
 
 const DASHBOARD_BRIDGE_SOURCE = "table-extraction-dashboard";
@@ -130,8 +126,6 @@ const INVALID_COMPETITOR_NAMES = new Set([
 ]);
 const MAX_PROFILE_DETAIL_BATCH = 50;
 const DEFAULT_COMPETITOR_SCHEDULE_TIME = "03:00";
-const PRODUCT_TAG_ALL = "__all__";
-const PRODUCT_TAG_UNKNOWN = "__unknown__";
 
 function isDirtyCompetitorName(value) {
   const name = String(value || "").trim();
@@ -152,61 +146,6 @@ function displayProfileName(profile = {}) {
 
 function profileFollowerText(profile = {}) {
   return profile.followerCount || profile.summary || "";
-}
-
-function normalizeProductTag(value) {
-  const text = String(value || "").replace(/\s+/g, " ").trim();
-  if (!text || text === "-" || text === "--" || text === "[object Object]") return "";
-  if (/^(\+?\d+\s*)?商品$/.test(text)) return "";
-  return text;
-}
-
-function manualTagText(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  return (
-    value.tag ||
-    value.label ||
-    value.name ||
-    value.title ||
-    value.value ||
-    value.text ||
-    value.productName ||
-    value.productTitle ||
-    ""
-  );
-}
-
-function normalizeManualTags(value) {
-  if (Array.isArray(value)) {
-    const seen = new Set();
-    const tags = [];
-    value
-      .flatMap(normalizeManualTags)
-      .forEach((tag) => {
-        const key = tag.toLowerCase();
-        if (seen.has(key)) return;
-        seen.add(key);
-        tags.push(tag);
-      });
-    return tags.slice(0, 8);
-  }
-  const text = normalizeProductTag(manualTagText(value));
-  if (!text) return [];
-  return text
-    .split(/[、,，/|]/)
-    .map(normalizeProductTag)
-    .filter(Boolean)
-    .slice(0, 6);
-}
-
-function profileManualTags(profile = {}) {
-  return normalizeManualTags(profile.manualTags);
-}
-
-function productTagLabel(tag) {
-  if (tag === PRODUCT_TAG_ALL) return "全部标签";
-  if (tag === PRODUCT_TAG_UNKNOWN) return "未打标签";
-  return tag;
 }
 
 function normalizeScheduleTime(value) {
@@ -429,162 +368,6 @@ function EmptyState({ children }) {
   );
 }
 
-function TagPill({
-  label,
-  count,
-  active = false,
-  removable = false,
-  muted = false,
-  onClick,
-  onRemove,
-  title,
-}) {
-  const baseClass =
-    "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition";
-  const toneClass = active
-    ? "border-ed-primary bg-ed-primary text-ed-background shadow-sm"
-    : muted
-      ? "border-ed-border bg-ed-surface-soft text-ed-muted"
-      : "border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft";
-  const content = (
-    <>
-      <span className="truncate">{label}</span>
-      {count !== undefined ? (
-        <span
-          className={`rounded-full px-1.5 py-0.5 text-[11px] ${
-            active ? "bg-ed-background/15 text-ed-background" : "bg-ed-surface-soft text-ed-muted"
-          }`}
-        >
-          {count}
-        </span>
-      ) : null}
-      {removable ? (
-        <button
-          type="button"
-          aria-label={`删除标签 ${label}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove?.();
-          }}
-          className={`rounded-full p-0.5 ${
-            active ? "hover:bg-ed-background/15" : "hover:bg-ed-border"
-          }`}
-        >
-          <X className="h-3 w-3" />
-        </button>
-      ) : null}
-    </>
-  );
-
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`${baseClass} ${toneClass}`}
-        title={title || label}
-      >
-        {content}
-      </button>
-    );
-  }
-
-  return (
-    <span className={`${baseClass} ${toneClass}`} title={title || label}>
-      {content}
-    </span>
-  );
-}
-
-function ProfileTagEditor({
-  tags,
-  draft,
-  saving,
-  editing,
-  suggestions,
-  compact = false,
-  onEdit,
-  onDraftChange,
-  onAdd,
-  onRemove,
-  onClose,
-}) {
-  const suggestionTags = suggestions.filter((tag) => !tags.includes(tag)).slice(0, 6);
-  return (
-    <div className={compact ? "space-y-2" : "min-w-0 space-y-2"}>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {tags.length ? (
-          tags.map((tag) => (
-            <TagPill
-              key={tag}
-              label={tag}
-              removable={!saving}
-              onRemove={() => onRemove(tag)}
-            />
-          ))
-        ) : (
-          <TagPill label="未打标签" muted />
-        )}
-        <button
-          type="button"
-          onClick={editing ? onClose : onEdit}
-          disabled={saving}
-          className="inline-flex h-7 items-center rounded-full border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
-        >
-          {editing ? "收起" : "编辑"}
-        </button>
-      </div>
-
-      {editing ? (
-        <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-2">
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              value={draft}
-              onChange={(event) => onDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  onAdd();
-                }
-              }}
-              placeholder="输入商品标签"
-              aria-label="商品标签"
-              disabled={saving}
-              className="h-8 min-w-0 flex-1 rounded-md border border-ed-border bg-ed-surface px-2 text-xs outline-none focus:border-ed-primary disabled:bg-ed-surface-soft"
-            />
-            <button
-              type="button"
-              onClick={onAdd}
-              disabled={saving || !normalizeManualTags(draft).length}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50"
-              aria-label="添加商品标签"
-            >
-              {saving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
-          {suggestionTags.length ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {suggestionTags.map((tag) => (
-                <TagPill
-                  key={tag}
-                  label={tag}
-                  onClick={saving ? undefined : () => onAdd(tag)}
-                  title={`添加 ${tag}`}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function AnalysisMetric({ label, value, note }) {
   return (
     <div className="min-w-0 border-b border-ed-border px-3 py-3 sm:border-b-0 sm:border-r last:border-r-0">
@@ -646,118 +429,26 @@ export function CompetitorsView() {
   const [lastCapture, setLastCapture] = useState(null);
   const [detailBusyUid, setDetailBusyUid] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
-  const [savingTagUid, setSavingTagUid] = useState("");
-  const [editingTagUid, setEditingTagUid] = useState("");
-  const [tagDraftByUid, setTagDraftByUid] = useState({});
   const [clearingData, setClearingData] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [expandedProfileKeys, setExpandedProfileKeys] = useState(() => new Set());
   const expansionInitializedRef = useRef(false);
   const keywordInputRef = useRef(null);
-  const [activeProductTag, setActiveProductTag] = useState(PRODUCT_TAG_ALL);
   const [scheduleTimeOfDay, setScheduleTimeOfDay] = useState(
     DEFAULT_COMPETITOR_SCHEDULE_TIME
   );
   const [sceneSort, setSceneSort] = useState({
-    key: "totalTransactions",
+    key: "latestLiveStartedAt",
     direction: "desc",
   });
   const sceneSortKey = sceneSort.key;
   const sceneSortDirection = sceneSort.direction;
 
-  const profileProductTags = useMemo(() => {
-    const tagMap = new Map();
-    profiles.forEach((profile) => {
-      const key = profile.uid || "";
-      if (!key) return;
-      const tags = profileManualTags(profile);
-      tagMap.set(key, new Set(tags.length ? tags : [PRODUCT_TAG_UNKNOWN]));
-    });
-    return tagMap;
-  }, [profiles]);
-
-  const productTagOptions = useMemo(() => {
-    const summaries = new Map();
-    const ensureSummary = (tag) => {
-      if (!summaries.has(tag)) {
-        summaries.set(tag, {
-          tag,
-          label: productTagLabel(tag),
-          count: 0,
-          sessionCount: 0,
-          collectableCount: 0,
-        });
-      }
-      return summaries.get(tag);
-    };
-
-    profiles.forEach((profile) => {
-      const tags = profileProductTags.get(profile.uid) || new Set([PRODUCT_TAG_UNKNOWN]);
-      tags.forEach((tag) => {
-        const summary = ensureSummary(tag);
-        summary.count += 1;
-        if (profile.profileUrl) summary.collectableCount += 1;
-      });
-    });
-
-    sessions.forEach((session) => {
-      const tags = profileProductTags.get(session.profileUid) || new Set([PRODUCT_TAG_UNKNOWN]);
-      tags.forEach((tag) => {
-        ensureSummary(tag).sessionCount += 1;
-      });
-    });
-
-    return [
-      {
-        tag: PRODUCT_TAG_ALL,
-        label: productTagLabel(PRODUCT_TAG_ALL),
-        count: profiles.length,
-        sessionCount: sessions.length,
-        collectableCount: profiles.filter((profile) => profile.profileUrl).length,
-      },
-      ...Array.from(summaries.values()).sort(
-        (a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN")
-      ),
-    ];
-  }, [profileProductTags, profiles, sessions]);
-
-  const manualProductTagOptions = useMemo(
-    () =>
-      productTagOptions
-        .filter((option) => ![PRODUCT_TAG_ALL, PRODUCT_TAG_UNKNOWN].includes(option.tag))
-        .map((option) => option.tag),
-    [productTagOptions]
-  );
-
-  const filteredSessions = useMemo(() => {
-    if (activeProductTag === PRODUCT_TAG_ALL) return sessions;
-    return sessions.filter((session) => {
-      return matchesCompetitorProductTag(profileProductTags, session.profileUid, activeProductTag, PRODUCT_TAG_UNKNOWN);
-    });
-  }, [activeProductTag, profileProductTags, sessions]);
-
-  const filteredProfiles = useMemo(() => {
-    if (activeProductTag === PRODUCT_TAG_ALL) return profiles;
-    return profiles.filter((profile) => {
-      return matchesCompetitorProductTag(profileProductTags, profile.uid, activeProductTag, PRODUCT_TAG_UNKNOWN);
-    });
-  }, [activeProductTag, profileProductTags, profiles]);
-
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
-  const backfillProfiles = filteredProfiles.filter(needsCompetitorDetailBackfill);
-  const collectableProfiles = filteredProfiles.filter((profile) => profile.profileUrl);
-  const hasProductFilter = activeProductTag !== PRODUCT_TAG_ALL;
-
-  useEffect(() => {
-    if (
-      activeProductTag !== PRODUCT_TAG_ALL &&
-      !productTagOptions.some((option) => option.tag === activeProductTag)
-    ) {
-      setActiveProductTag(PRODUCT_TAG_ALL);
-    }
-  }, [activeProductTag, productTagOptions]);
+  const backfillProfiles = profiles.filter(needsCompetitorDetailBackfill);
+  const collectableProfiles = profiles.filter((profile) => profile.profileUrl);
 
   useEffect(() => {
     if (competitorSchedule?.timeOfDay) {
@@ -769,14 +460,14 @@ export function CompetitorsView() {
   const competitorRows = useMemo(
     () =>
       buildCompetitorTableRows({
-        profiles: filteredProfiles,
-        sessions: filteredSessions,
+        profiles,
+        sessions,
         sortKey: sceneSortKey,
         sortDirection: sceneSortDirection,
       }),
     [
-      filteredProfiles,
-      filteredSessions,
+      profiles,
+      sessions,
       sceneSortDirection,
       sceneSortKey,
     ]
@@ -816,24 +507,20 @@ export function CompetitorsView() {
       format: (value, row) => (row.isSessionRow ? "-" : value || "未记录"),
     },
     {
-      key: "productTags",
-      label: "商品标签",
-      mono: false,
-      sortable: false,
-      truncate: false,
-      width: 230,
-      format: (_value, row) =>
-        row.isSessionRow ? <span className="text-ed-muted">-</span> : !row.hasPersistedProfile ? (
-          <span className="text-xs text-ed-warning">无达人档案</span>
-        ) : profileTagEditor(row.profile),
-    },
-    {
       key: "status",
       label: "完整状态",
       mono: false,
       sortable: false,
       width: 150,
       format: (_value, row) => competitorStatusCell(row),
+    },
+    {
+      key: "latestLiveStartedAt",
+      label: "最近开播",
+      mono: false,
+      width: 122,
+      sortValue: (row) => timestampValue(row.latestLiveStartedAt),
+      format: (value) => formatShortDateTime(value),
     },
     {
       key: "sessionCount",
@@ -891,13 +578,6 @@ export function CompetitorsView() {
       width: 104,
       defaultHidden: true,
     }),
-    {
-      key: "latestLiveStartedAt",
-      label: "最近开播",
-      width: 124,
-      defaultHidden: true,
-      format: (value) => formatShortDateTime(value),
-    },
   ];
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -1377,7 +1057,7 @@ export function CompetitorsView() {
   async function updateAllProfileDetails() {
     await captureProfileDetails(collectableProfiles, {
       busyKey: "batchCollectDetails",
-      emptyMessage: "当前筛选下没有带详情页 URL 的可采集达人。",
+      emptyMessage: "当前没有带详情页 URL 的可采集达人。",
       limitCount: MAX_PROFILE_DETAIL_BATCH,
     });
   }
@@ -1417,80 +1097,9 @@ export function CompetitorsView() {
   async function runCompetitorScheduleOnce() {
     await captureProfileDetails(collectableProfiles, {
       busyKey: "runOnce",
-      emptyMessage: "当前筛选下没有带详情页 URL 的可采集达人。",
+      emptyMessage: "当前没有带详情页 URL 的可采集达人。",
       limitCount: MAX_PROFILE_DETAIL_BATCH,
     });
-  }
-
-  function setTagDraft(uid, value) {
-    setTagDraftByUid((current) => ({
-      ...current,
-      [uid]: value,
-    }));
-  }
-
-  function replaceProfileTags(uid, manualTags) {
-    setProfiles((current) =>
-      current.map((profile) =>
-        profile.uid === uid ? { ...profile, manualTags } : profile
-      )
-    );
-  }
-
-  async function saveProfileTags(profile, manualTags) {
-    setSavingTagUid(profile.uid);
-    setError("");
-    setNotice("");
-    try {
-      const response = await api.put(
-        `/api/competitors/profiles/${encodeURIComponent(profile.uid)}/tags`,
-        { tags: manualTags }
-      );
-      const savedTags = normalizeManualTags(response.data?.manualTags || manualTags);
-      replaceProfileTags(profile.uid, savedTags);
-      setNotice(`已更新「${displayProfileName(profile)}」的商品标签。`);
-    } catch (err) {
-      setError(err.message || "保存商品标签失败");
-    } finally {
-      setSavingTagUid("");
-    }
-  }
-
-  async function addProfileTag(profile, explicitTag = "") {
-    const draft = explicitTag || tagDraftByUid[profile.uid] || "";
-    const nextTags = normalizeManualTags([
-      ...profileManualTags(profile),
-      ...normalizeManualTags(draft),
-    ]);
-    if (!nextTags.length) return;
-    setTagDraft(profile.uid, "");
-    await saveProfileTags(profile, nextTags);
-  }
-
-  async function removeProfileTag(profile, tag) {
-    const nextTags = profileManualTags(profile).filter((item) => item !== tag);
-    await saveProfileTags(profile, nextTags);
-  }
-
-  function profileTagEditor(profile, compact = false) {
-    const tags = profileManualTags(profile);
-    const draft = tagDraftByUid[profile.uid] || "";
-    const saving = savingTagUid === profile.uid;
-    return (
-      <ProfileTagEditor
-        tags={tags}
-        draft={draft}
-        saving={saving}
-        editing={editingTagUid === profile.uid}
-        suggestions={manualProductTagOptions}
-        compact={compact}
-        onEdit={() => setEditingTagUid(profile.uid)}
-        onDraftChange={(value) => setTagDraft(profile.uid, value)}
-        onAdd={(tag) => addProfileTag(profile, tag)}
-        onRemove={(tag) => removeProfileTag(profile, tag)}
-        onClose={() => setEditingTagUid("")}
-      />
-    );
   }
 
   async function deleteProfile(profile) {
@@ -1688,38 +1297,22 @@ export function CompetitorsView() {
           <CompetitorCollectionManagement />
         ) : (
           <>
-        <section className="border-y border-ed-border bg-ed-surface px-3 py-3" aria-label="同行分析范围">
+        <section className="border-y border-ed-border bg-ed-surface px-3 py-3" aria-label="同行直播证据">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-ed-primary" />
               <div>
-                <h2 className="text-sm font-semibold text-ed-ink">同行达人与单场证据</h2>
-                <p className="mt-0.5 text-xs text-ed-muted">先确认范围和数据质量，再展开父行复核单场证据。</p>
+                <h2 className="text-sm font-semibold text-ed-ink">同行直播证据</h2>
+                <p className="mt-0.5 text-xs text-ed-muted">默认按最近开播排序；品类在采集管理中随同行目标配置。</p>
               </div>
             </div>
-            <label className="inline-flex h-9 w-full items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink sm:w-auto">
-              <Tag className="h-3.5 w-3.5 text-ed-muted" />
-              <span className="sr-only">按商品标签筛选</span>
-              <select
-                value={activeProductTag}
-                onChange={(event) => {
-                  setActiveProductTag(event.target.value);
-                  setShowAttentionOnly(false);
-                }}
-                className="min-w-0 flex-1 bg-transparent outline-none sm:w-52"
-                aria-label="按商品标签筛选"
-              >
-                {productTagOptions.map((option) => (
-                  <option key={option.tag} value={option.tag}>
-                    {isInitialLoading
-                      ? "正在读取范围…"
-                      : hasInitialLoadError
-                        ? "范围暂不可用"
-                        : `${option.label} · ${option.count} 位达人`}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <button
+              type="button"
+              onClick={() => setActiveTab("collection")}
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+            >
+              管理同行配置
+            </button>
           </div>
         </section>
 
@@ -1802,8 +1395,8 @@ export function CompetitorsView() {
             <section className="border-y border-ed-border bg-ed-surface py-4" aria-busy={loading}>
               <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                 <div>
-                  <h2 className="text-base font-semibold text-ed-ink">达人父行 / 单场证据</h2>
-                  <p className="mt-1 text-xs text-ed-muted">父行保留档案、标签与采集操作；展开后查看完整单场证据。</p>
+                  <h2 className="text-base font-semibold text-ed-ink">最新直播证据</h2>
+                  <p className="mt-1 text-xs text-ed-muted">父行按最近一场开播时间排序；展开后查看完整单场证据。</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {visibleCompetitorRows.length ? (
@@ -1851,17 +1444,6 @@ export function CompetitorsView() {
                     className="mt-3 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
                   >
                     查看全部达人
-                  </button>
-                </div>
-              ) : hasProductFilter ? (
-                <div className="rounded-lg border border-dashed border-ed-border bg-ed-surface-soft px-4 py-8 text-center">
-                  <p className="text-sm text-ed-muted">当前筛选下暂无达人。</p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveProductTag(PRODUCT_TAG_ALL)}
-                    className="mt-3 rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
-                  >
-                    清空筛选
                   </button>
                 </div>
               ) : (
@@ -2060,9 +1642,7 @@ export function CompetitorsView() {
             <div className="rounded-lg bg-ed-surface-soft p-3">
               <p className="text-xs text-ed-muted">当前可采</p>
               <p className="mt-1 text-xl font-bold text-ed-ink">{collectableProfiles.length}</p>
-              <p className="mt-1 truncate text-xs text-ed-muted">
-                {productTagLabel(activeProductTag)}
-              </p>
+              <p className="mt-1 truncate text-xs text-ed-muted">已配置达人</p>
             </div>
           </div>
         </section>
@@ -2070,9 +1650,9 @@ export function CompetitorsView() {
           <section className="rounded-lg border border-ed-border bg-ed-surface p-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-ed-ink">当前标签采集</h2>
+                <h2 className="text-sm font-semibold text-ed-ink">当前达人批量采集</h2>
                 <p className="mt-1 text-xs text-ed-muted">
-                  {productTagLabel(activeProductTag)} · {collectableProfiles.length} 位可采达人
+                  {collectableProfiles.length} 位可采达人
                 </p>
               </div>
               <button
@@ -2090,7 +1670,7 @@ export function CompetitorsView() {
                 ) : (
                   <RefreshCcw className="h-3.5 w-3.5" />
                 )}
-                采集当前筛选
+                采集当前达人
               </button>
             </div>
           </section>

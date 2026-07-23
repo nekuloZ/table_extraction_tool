@@ -38,11 +38,10 @@ test("同行达人和场景证据只使用一个父子 DataTable", () => {
   assert.equal(dataTableCount, 1);
   assert.match(view, /tableId="competitor-analysis"/);
   assert.match(view, /getSubRows/);
-  assert.match(view, /商品标签/);
   for (const label of [
     "抖音号",
-    "商品标签",
     "完整状态",
+    "最近开播",
     "场景 / 成交",
     "曝光",
     "观看",
@@ -59,18 +58,18 @@ test("同行达人和场景证据只使用一个父子 DataTable", () => {
   assert.doesNotMatch(view, /<table\b/);
 });
 
-test("合并表保留原达人操作和明确的空筛选动作", () => {
+test("合并表保留原达人操作，并将批量采集作用于当前达人库", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /profileTagEditor/);
   assert.match(view, /captureProfileDetail/);
   assert.match(view, /deleteProfile/);
-  assert.match(view, /采集当前筛选/);
+  assert.match(view, /采集当前达人/);
   assert.match(view, /打开达人页|达人主页|打开/);
   assert.match(view, /UID：/);
   assert.match(view, /retryCaptureFailure/);
   assert.match(view, /点击率|峰值在线|平均在线/);
-  assert.match(view, /清空筛选/);
+  assert.doesNotMatch(view, /商品标签/);
+  assert.doesNotMatch(view, /profileTagEditor/);
   assert.match(view, /aria-busy=\{loading\}/);
   assert.match(view, /重采该达人/);
   assert.match(view, /部分缺失/);
@@ -80,10 +79,10 @@ test("合并表保留原达人操作和明确的空筛选动作", () => {
   assert.match(view, /aria-label=\{`删除/);
 });
 
-test("同行分析按判断优先展示范围、概览和待处理入口", () => {
+test("同行分析按判断优先展示最近直播、概览和待处理入口", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /同行分析范围/);
+  assert.match(view, /同行直播证据/);
   assert.match(view, /同行概览/);
   assert.match(view, /数据完整率/);
   assert.match(view, /列表刷新于/);
@@ -94,8 +93,8 @@ test("同行分析按判断优先展示范围、概览和待处理入口", () =>
   assert.match(view, /filterCompetitorAttentionRows/);
   assert.match(view, /needsCompetitorDetailBackfill\(row\)/);
   assert.match(view, /待补详情/);
-  assert.match(view, /正在读取范围/);
-  assert.match(view, /范围暂不可用/);
+  assert.match(view, /默认按最近开播排序/);
+  assert.match(view, /管理同行配置/);
   assert.match(view, /hasSuccessfullyLoaded/);
   assert.match(view, /hasInitialLoadError/);
   assert.match(view, /同行数据暂时无法读取/);

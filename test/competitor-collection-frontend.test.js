@@ -23,7 +23,7 @@ test("采集管理只使用抖店同行采集会话，不让网页选择 Buyin �
   assert.doesNotMatch(view, /固定浏览器来源/);
 });
 
-test("目标草稿要求同账号的 ready 会话，企业号仍只允许一个主品类", async () => {
+test("目标草稿要求同账号的 ready 会话，并为每个同行目标选择所属品类", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const accounts = [{ id: 7, name: "抖店 A", status: "active", categories: ["智能家居", "汽车用品"] }];
   const sessions = [
@@ -31,16 +31,16 @@ test("目标草稿要求同账号的 ready 会话，企业号仍只允许一个�
     { id: 12, accessAccountId: 7, containerId: "container-b", label: "登录失效", status: "needs_login" },
   ];
   const creator = model.validateCollectionTargetDraft({
-    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", accessAccountId: "7", collectionSessionId: "11",
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: "7", collectionSessionId: "11",
   }, accounts, sessions);
   assert.deepEqual(creator, {
-    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "", accessAccountId: 7, collectionSessionId: 11,
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: 7, collectionSessionId: 11,
   });
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "enterprise-1", targetKind: "enterprise", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "3C数码",
-  }, accounts, sessions), /主品类/);
+  }, accounts, sessions), /所属品类/);
   assert.throws(() => model.validateCollectionTargetDraft({
-    douyinAccountId: "creator-2", targetKind: "creator", accessAccountId: "7", collectionSessionId: "12",
+    douyinAccountId: "creator-2", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: "7", collectionSessionId: "12",
   }, accounts, sessions), /需要登录/);
 });
 
@@ -71,6 +71,27 @@ test("健康状态和目标行都以会话为执行边界", async () => {
   assert.equal(rows[0].sessionHealthLabel, "可执行");
   assert.equal(rows[0].action.key, "manual");
   assert.equal(rows[0].recordCount, 2);
+});
+
+test("当前 ready 会话覆盖历史登录错误，目标可直接补抓", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const account = { id: 7, name: "抖店 A", status: "active", categories: ["智能家居"] };
+  const session = { id: 11, accessAccountId: 7, containerId: "container-a", label: "运营电脑 A", status: "ready", recovery: { state: "AUTH_REQUIRED" } };
+  assert.equal(model.collectionSessionRecovery(session).state, "READY");
+  const [row] = model.buildCollectionTargetRows({
+    accounts: [account], sessions: [session],
+    targets: [{ id: 1, douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: 7, collectionSessionId: 11 }],
+    runs: [{ id: 21, watchTargetId: 1, status: "login_required", finishedAt: "2026-07-22T23:33:00.000Z" }],
+  });
+  assert.deepEqual(row.action, { key: "manual", label: "立即采集", reason: "上次登录失败，当前会话已恢复", priority: 2 });
+});
+
+test("当前会话已恢复时，今日历史登录失败不再计为待处理", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const now = new Date("2026-07-23T12:30:00+08:00");
+  const runs = [{ id: 21, collectionSessionId: 11, triggerType: "scheduled", businessDate: "2026-07-23", status: "login_required" }];
+  assert.equal(model.buildCollectionSummary({ runs, sessions: [{ id: 11, status: "ready" }], now }).needsAttention, 0);
+  assert.equal(model.buildCollectionSummary({ runs, sessions: [{ id: 11, status: "needs_login" }], now }).needsAttention, 1);
 });
 
 test("会话恢复状态为每种原因给出不同的唯一操作", async () => {
