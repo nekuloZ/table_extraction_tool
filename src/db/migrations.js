@@ -1708,6 +1708,26 @@ WHERE container_id IS NULL
     ALTER TABLE competitor_watch_targets
     ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT ''
   `,
+  `
+    DO $migration$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'competitor_watch_targets'::regclass
+          AND conname = 'competitor_watch_targets_check'
+      ) THEN
+        ALTER TABLE competitor_watch_targets
+          DROP CONSTRAINT competitor_watch_targets_check;
+      END IF;
+      ALTER TABLE competitor_watch_targets
+        ADD CONSTRAINT competitor_watch_targets_check
+        CHECK (primary_category = '' OR BTRIM(primary_category) <> '');
+    EXCEPTION
+      WHEN duplicate_object THEN NULL;
+    END
+    $migration$
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [
