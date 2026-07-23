@@ -179,6 +179,35 @@ test("连接仓储取消当前设备拥有的未绑定预留时保留不可认�
   assert.equal(fake.released, true);
 });
 
+test("删除 Profile 初始化意图时只清本机状态，不要求数据连接范围", async () => {
+  const calls = [];
+  const result = await prepareContainerDeletion({
+    containerId: "session-buyin-main",
+    client: {
+      async getBindingWizardStatus() {
+        calls.push("status");
+        return { bindingIntent: { purpose: "profile_bootstrap", site: "buyin" } };
+      },
+      async cancelBindingIntent(input) {
+        calls.push(["local", input]);
+        return { cancelled: true };
+      },
+    },
+    async listConnections() {
+      calls.push("connections");
+      return [];
+    },
+    async cancelReservation() {
+      throw new Error("Profile 初始化不应取消服务端数据连接预留");
+    },
+  });
+
+  assert.deepEqual(calls, ["connections", "status", ["local", { containerId: "session-buyin-main" }]]);
+  assert.equal(result.ready, true);
+  assert.equal(result.cancelledPendingBinding, true);
+  assert.equal(result.localOnly, true);
+});
+
 test("取消不能撤销同一电脑后来重新预留的数据连接", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

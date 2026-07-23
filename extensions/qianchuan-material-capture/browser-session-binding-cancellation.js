@@ -20,6 +20,10 @@
     return Boolean(scope.sourceType && scope.roomName && scope.accountName);
   }
 
+  function isConnectionBindingIntent(intent = {}) {
+    return normalizeText(intent.purpose || "connection_binding") === "connection_binding";
+  }
+
   function isMissingContainerError(error) {
     const message = normalizeText(error?.message || error);
     return (
@@ -99,6 +103,12 @@
     const status = await client.getBindingWizardStatus({ containerId: normalizedContainerId });
     const intent = status?.bindingIntent || null;
     if (!intent) return { ready: true, cancelledPendingBinding: false };
+    // profile_bootstrap 只建立独立 Profile 身份，不对应服务端数据连接预留；
+    // 删除时只清本机中间态，不能因缺少直播间/账号字段误报“连接信息不完整”。
+    if (!isConnectionBindingIntent(intent)) {
+      await client.cancelBindingIntent({ containerId: normalizedContainerId });
+      return { ready: true, cancelledPendingBinding: true, localOnly: true };
+    }
     await cancelPendingBinding({
       containerId: normalizedContainerId,
       scope: intent,
@@ -110,6 +120,7 @@
 
   return {
     cancelPendingBinding,
+    isConnectionBindingIntent,
     isMissingContainerError,
     normalizeScope,
     prepareContainerDeletion,
