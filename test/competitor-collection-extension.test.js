@@ -4,6 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const extensionRoot = path.join(__dirname, "..", "extensions", "qianchuan-material-capture");
+const collectorBuilderConfigPath = path.join(__dirname, "..", "desktop", "collector", "electron-builder.yml");
 
 function readExtensionFile(name) {
   return fs.readFileSync(path.join(extensionRoot, name), "utf8");
@@ -15,7 +16,7 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   const client = readExtensionFile("browser-session-launcher-client.js");
 
   assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
-  assert.equal(manifest.version, "0.1.78");
+  assert.equal(manifest.version, "0.1.79");
   assert.match(background, /COMPETITOR_SCHEDULE_MIGRATION_KEY/);
   assert.match(background, /migrateLegacyCompetitorSchedule\(\)\.catch/);
   assert.doesNotMatch(background.slice(0, background.indexOf("function normalizeBaseUrl")), /restoreCompetitorAlarm\(/);
@@ -39,6 +40,14 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.match(client, /completeCollectionTask/);
   assert.match(client, /failCollectionTask/);
   assert.doesNotMatch(background, /cookie\s*:/i);
+});
+
+test("采集终端安装包内置插件，独立会话能自动加载执行器", () => {
+  const builderConfig = fs.readFileSync(collectorBuilderConfigPath, "utf8");
+
+  assert.match(builderConfig, /from: extensions\/qianchuan-material-capture/);
+  assert.match(builderConfig, /to: scripts\/extension/);
+  assert.match(builderConfig, /filter:\s*\n\s*- "\*\*\/\*"/);
 });
 
 test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM 写结果", () => {

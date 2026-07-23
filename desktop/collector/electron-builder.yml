@@ -4,6 +4,10 @@ directories:
   output: dist/collector
 files:
   - desktop/collector/**
+  - from: extensions/qianchuan-material-capture
+    to: scripts/extension
+    filter:
+      - "**/*"
   - scripts/browser-session-agent.js
   - scripts/browser-session-launcher.js
   - scripts/browser-session-native-host.js
