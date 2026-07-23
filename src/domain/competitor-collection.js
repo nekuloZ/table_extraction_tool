@@ -20,11 +20,15 @@ const ERROR_CATALOG = Object.freeze({
   EXECUTOR_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
   NETWORK_TIMEOUT: { retryable: true, terminal: false, userAction: false },
   LOGIN_REQUIRED: { retryable: false, terminal: true, userAction: true },
+  SESSION_AUTH_EXPIRED: { retryable: false, terminal: true, userAction: true },
   AUTH_REQUIRED: { retryable: false, terminal: true, userAction: true },
   IDENTITY_MISMATCH: { retryable: false, terminal: true, userAction: true },
   ACCESS_RESTRICTED: { retryable: false, terminal: true, userAction: true },
+  ACCOUNT_PERMISSION_DENIED: { retryable: false, terminal: true, userAction: true },
   NEEDS_UPGRADE: { retryable: false, terminal: false, userAction: true },
   ROUTE_UNAVAILABLE: { retryable: false, terminal: true, userAction: true },
+  TARGET_ROUTE_UNAVAILABLE: { retryable: false, terminal: true, userAction: true },
+  PLUGIN_UNAVAILABLE: { retryable: true, terminal: false, userAction: true },
   TARGET_NOT_FOUND: { retryable: false, terminal: true, userAction: true },
   DOM_ADAPTER_UNVERIFIED: { retryable: false, terminal: true, userAction: true },
   PARSE_FAILED: { retryable: false, terminal: true, userAction: false },
@@ -196,7 +200,7 @@ function normalizeRunFailure(input = {}) {
   const errorCode = normalizeText(input.errorCode).toUpperCase().slice(0, 80) || "PARSE_FAILED";
   const metadata = ERROR_CATALOG[errorCode] || ERROR_CATALOG.PARSE_FAILED;
   const requestedStatus = normalizeText(input.status || "").toLowerCase();
-  const status = requestedStatus || (errorCode === "LOGIN_REQUIRED" ? "login_required" : metadata.retryable ? "retrying" : "failed");
+  const status = requestedStatus || (["LOGIN_REQUIRED", "SESSION_AUTH_EXPIRED"].includes(errorCode) ? "login_required" : metadata.retryable ? "retrying" : "failed");
   if (!RUN_FAILURE_STATUSES.has(status)) {
     throw collectionError("采集失败状态不正确");
   }

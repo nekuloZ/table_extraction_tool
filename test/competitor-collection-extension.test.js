@@ -58,6 +58,18 @@ test("同行页面适配器仅对已验证的 Buyin 写结果，罗盘未验证�
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
 });
 
+test("精选联盟权限或工作台路由异常不能伪装成会话登录失效", () => {
+  const content = readExtensionFile("content-script.js");
+  const background = readExtensionFile("background.js");
+
+  assert.match(content, /function isBuyinWorkbenchMismatch\(\)/);
+  assert.match(content, /errorCode: "SESSION_AUTH_EXPIRED"/);
+  assert.match(content, /errorCode: "ACCOUNT_PERMISSION_DENIED"/);
+  assert.match(content, /errorCode: "TARGET_ROUTE_UNAVAILABLE"/);
+  assert.match(content, /loginRequired: false/);
+  assert.match(background, /status: capture\.loginRequired \? "login_required" : "failed"/);
+});
+
 test("同行采集会话任务缺少 target.sourceType 时按页面路由补齐", () => {
   const background = readExtensionFile("background.js");
 

@@ -913,6 +913,10 @@ function createCollectorRuntime({
     });
   }
 
+  function shouldValidateSessionAfterRun(report) {
+    return report?.status === "login_required" && normalizeText(report?.errorCode).toUpperCase() === "SESSION_AUTH_EXPIRED";
+  }
+
   async function flushPendingCollectionReports() {
     let allReported = true;
     let changed = false;
@@ -920,6 +924,7 @@ function createCollectorRuntime({
       try {
         await sendCollectionReport(report);
         pendingCollectionReports.delete(key);
+        if (shouldValidateSessionAfterRun(report)) await dispatchCollectionSessionValidation(report.session);
         changed = true;
       } catch (error) {
         allReported = false;
@@ -1333,6 +1338,7 @@ function createCollectorRuntime({
       task.state = status;
       pushRecent(task);
       notify();
+      if (shouldValidateSessionAfterRun(report)) await dispatchCollectionSessionValidation(report.session);
       return saved;
     } catch (error) {
       task.state = "report_pending";

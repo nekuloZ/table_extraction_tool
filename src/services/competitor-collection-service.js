@@ -61,8 +61,9 @@ function collectionRecoveryState({ status, lastErrorCode, protocolVersion }) {
   if (status === "offline") return "OFFLINE";
   // 当前验证已恢复为 ready 时，历史失败诊断不能继续覆盖当前可执行状态。
   if (status === "ready") return "READY";
-  if (["ACCESS_RESTRICTED", "ROUTE_UNAVAILABLE", "IDENTITY_MISMATCH"].includes(errorCode)) return errorCode;
-  if (status === "needs_login" || ["LOGIN_REQUIRED", "AUTH_REQUIRED"].includes(errorCode)) return "AUTH_REQUIRED";
+  if (["ACCESS_RESTRICTED", "ACCOUNT_PERMISSION_DENIED"].includes(errorCode)) return "ACCESS_RESTRICTED";
+  if (["ROUTE_UNAVAILABLE", "TARGET_ROUTE_UNAVAILABLE", "IDENTITY_MISMATCH"].includes(errorCode)) return errorCode === "TARGET_ROUTE_UNAVAILABLE" ? "ROUTE_UNAVAILABLE" : errorCode;
+  if (status === "needs_login" || ["LOGIN_REQUIRED", "SESSION_AUTH_EXPIRED", "AUTH_REQUIRED"].includes(errorCode)) return "AUTH_REQUIRED";
   return "READY";
 }
 
@@ -403,13 +404,13 @@ function createCompetitorCollectionService({
         return serializeCollectionSession(updated);
       }
 
-      const errorCode = validation.state === "access_restricted" ? "ACCESS_RESTRICTED" : "LOGIN_REQUIRED";
+      const errorCode = validation.state === "access_restricted" ? "ACCOUNT_PERMISSION_DENIED" : "SESSION_AUTH_EXPIRED";
       await repository.pauseCollectionSessionQueue({
         collectionSessionId: session.id,
         errorCode,
         errorMessage: validation.state === "access_restricted"
-          ? "抖店平台限制访问，已停止自动验证"
-          : "抖店登录已失效，已停止自动验证",
+          ? "独立会话验证确认当前账号没有精选联盟访问权限，已停止自动验证"
+          : "独立会话验证确认抖店登录已失效，已停止自动验证",
       });
       const updated = await repository.touchCollectionSession({
         id: session.id,
@@ -637,13 +638,9 @@ function createCompetitorCollectionService({
         nextAttemptAt: retryAt,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
-      if (status === "login_required") {
-        await repository.pauseCollectionSessionQueue({
-          collectionSessionId: session.id,
-          errorCode: failure.errorCode,
-          errorMessage: failure.errorMessage || "平台登录已失效",
-        });
-      }
+      // 单目标采集只能记录目标自身的失败证据，不能直接修改共享会话。
+      // 真正的登录结论由绑定终端随后执行的独立验证任务上报，避免权限页、路由页
+      // 或某个目标页面异常把同一会话的其他成功任务误标为“需要登录”。
       if (failure.errorCode === "NEEDS_UPGRADE") {
         // 执行器版本/协议不符时把会话标记出来，Web 健康摘要与目标行据此提示升级。
         await repository.touchCollectionSession({

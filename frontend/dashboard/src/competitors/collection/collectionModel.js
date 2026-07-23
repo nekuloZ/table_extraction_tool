@@ -354,7 +354,7 @@ function targetAction(latestRun, session, accountState) {
   if (!accountState.matches) return { key: "category", label: "检查品类", reason: "所属品类不属于访问账号", priority: 1 };
   if (accountState.categoryMissing) return { key: "manual", label: "立即采集", reason: "待补所属品类", priority: 2 };
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) {
-    return { key: "manual", label: "立即采集", reason: "上次登录失败，当前会话已恢复", priority: 2 };
+    return { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 };
   }
   if (["failed", "missed"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: collectionRunLabel(latestRun.status), priority: 2 };
   // 会话就绪、配置正确时始终提供手动采集入口；成功/无任务时作为补抓开关。

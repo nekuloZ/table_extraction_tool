@@ -83,7 +83,7 @@ test("当前 ready 会话覆盖历史登录错误，目标可直接补抓", asyn
     targets: [{ id: 1, douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: 7, collectionSessionId: 11 }],
     runs: [{ id: 21, watchTargetId: 1, status: "login_required", finishedAt: "2026-07-22T23:33:00.000Z" }],
   });
-  assert.deepEqual(row.action, { key: "manual", label: "立即采集", reason: "上次登录失败，当前会话已恢复", priority: 2 });
+  assert.deepEqual(row.action, { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 });
 });
 
 test("当前会话已恢复时，今日历史登录失败不再计为待处理", async () => {

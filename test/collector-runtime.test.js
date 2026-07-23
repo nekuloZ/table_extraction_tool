@@ -211,6 +211,48 @@ test("抖店会话到期后由终端打开轻量验证页，插件只回传登�
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("真实登录页回报后立即打开独立验证，不让目标任务直接改共享会话", async () => {
+  const requests = [];
+  const opened = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-immediate-validation-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
+    browserLauncher: { async openContainer(input) { opened.push(input); } },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/runs/claim")) return jsonResponse({
+        id: 91,
+        status: "claimed",
+        collectionSessionId: 44,
+        claimToken: "claim-91",
+        pageRoute: "buyin",
+        targetSnapshot: { douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居" },
+      });
+      if (url.endsWith("/runs/91/fail")) return jsonResponse({ id: 91, status: body.status });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+
+  await runtime.registerCollectionSession(collectionSessionRegistration());
+  await runtime.poll();
+  await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a" });
+  await runtime.failCollectionTask(91, {
+    status: "login_required",
+    errorCode: "SESSION_AUTH_EXPIRED",
+    errorMessage: "精选联盟要求重新登录",
+  });
+
+  assert.equal(opened.length, 2);
+  assert.equal(opened[1].url, "https://buyin.jinritemai.com/dashboard/servicehall/daren-square");
+  const validation = await runtime.takeNextCollectionSessionValidation({ collectionSessionId: 44, containerId: "isolated-a" });
+  assert.equal(validation.state, "validating");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test("同行采集结果上报失败后释放本机任务、持久化并在轮询时重报", async () => {
   const requests = [];
   let reportOnline = false;

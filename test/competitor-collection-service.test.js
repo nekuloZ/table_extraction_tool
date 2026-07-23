@@ -178,7 +178,34 @@ test("已绑定终端的轻量验证会刷新会话，登录失效或访问限�
   const restricted = await service.reportSessionValidation({ ...context, state: "access_restricted" });
   assert.equal(restricted.status, "needs_login");
   assert.equal(restricted.recovery.state, "ACCESS_RESTRICTED");
-  assert.equal(repository.sessions.get(session.id).last_error_code, "ACCESS_RESTRICTED");
+  assert.equal(repository.sessions.get(session.id).last_error_code, "ACCOUNT_PERMISSION_DENIED");
+});
+
+test("单条任务检测到登录页时只保留目标级证据，不能直接暂停共享会话", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({
+    douyinAccountId: "creator-1",
+    targetKind: "creator",
+    primaryCategory: "智能家居",
+    accessAccountId: account.id,
+    collectionSessionId: session.id,
+  });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+
+  const saved = await service.failRun(claimed.id, {
+    ...context,
+    claimToken: claimed.claimToken,
+    status: "login_required",
+    errorCode: "SESSION_AUTH_EXPIRED",
+    errorMessage: "精选联盟要求重新登录",
+  });
+
+  assert.equal(saved.status, "login_required");
+  assert.equal(repository.runs.get(claimed.id).error_code, "SESSION_AUTH_EXPIRED");
+  assert.equal(repository.sessions.get(session.id).status, "ready");
+  assert.equal(repository.sessions.get(session.id).last_error_code, undefined);
 });
 
 test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async () => {
@@ -275,4 +302,8 @@ test("错误词表包含执行器不可用与升级标记", () => {
   const upgradeFail = normalizeRunFailure({ status: "failed", errorCode: "needs_upgrade" });
   assert.equal(upgradeFail.errorCode, "NEEDS_UPGRADE");
   assert.equal(upgradeFail.retryable, false);
+  const permissionFail = normalizeRunFailure({ errorCode: "account_permission_denied" });
+  assert.equal(permissionFail.status, "failed");
+  const loginFail = normalizeRunFailure({ errorCode: "session_auth_expired" });
+  assert.equal(loginFail.status, "login_required");
 });

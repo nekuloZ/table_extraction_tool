@@ -460,8 +460,11 @@ function normalizeInlineText(value) {
 }
 
 function isBuyinLoginPage() {
-  if (/login|passport/i.test(location.href) || document.title.includes("登录")) return true;
-  // 店铺账号访问达人广场/详情页时，会弹出"该链接不属于作者工作台，确认重新登录？"
+  return /login|passport/i.test(location.href) || document.title.includes("登录");
+}
+
+function isBuyinWorkbenchMismatch() {
+  // 这是“当前账号/工作台类型不匹配”，不是已登录会话失效。
   const bodyText = document.body?.innerText || "";
   return bodyText.includes("该链接不属于作者工作台") && bodyText.includes("确认重新登录");
 }
@@ -1513,16 +1516,40 @@ async function runBuyinSearchAndEvaluate(keyword) {
 
 async function captureBuyinCompetitor(payload = {}) {
   if (!isBuyinPage()) throw new Error("当前页面不是 buyin 页面");
-  if (isBuyinLoginPage() || isBuyinAccessDenied()) {
+  if (isBuyinLoginPage()) {
     return {
       kind: "login_required",
       extensionVersion: BROWSER_EXTENSION_VERSION,
       loginRequired: true,
+      errorCode: "SESSION_AUTH_EXPIRED",
+      pageState: "actual_login",
       pageUrl: location.href,
       pageTitle: document.title,
-      message: isBuyinAccessDenied()
-        ? "当前账号被关闭推广或目标未入驻达人广场，请切换账号后重试。"
-        : "",
+      message: "精选联盟要求重新登录，请在绑定的独立浏览器会话中完成登录。",
+    };
+  }
+  if (isBuyinAccessDenied()) {
+    return {
+      kind: "access_restricted",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
+      loginRequired: false,
+      errorCode: "ACCOUNT_PERMISSION_DENIED",
+      pageState: "access_denied",
+      pageUrl: location.href,
+      pageTitle: document.title,
+      message: "当前账号没有精选联盟/达人广场访问权限；会话登录态未被判定为失效。",
+    };
+  }
+  if (isBuyinWorkbenchMismatch()) {
+    return {
+      kind: "route_unavailable",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
+      loginRequired: false,
+      errorCode: "TARGET_ROUTE_UNAVAILABLE",
+      pageState: "workbench_mismatch",
+      pageUrl: location.href,
+      pageTitle: document.title,
+      message: "当前账号工作台不支持达人广场路由；会话登录态未被判定为失效。",
     };
   }
   const keyword = normalizeInlineText(payload.keyword);
@@ -5325,6 +5352,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       isCompassCompetitorRankPage: isCompassCompetitorRankPage(),
       isLoginPage: isBuyinLoginPage() || isCompassLoginPage(),
       isAccessDenied: isBuyinAccessDenied(),
+      isWorkbenchMismatch: isBuyinWorkbenchMismatch(),
     });
     return true;
   }
