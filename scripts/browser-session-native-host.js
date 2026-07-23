@@ -7,7 +7,10 @@ const { createCollectorRuntimeClient } = require("./collector-runtime-client");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "5";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "6";
+const BROWSER_SESSION_AGENT_CAPABILITIES = Object.freeze({
+  profileBootstrap: true,
+});
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
 const BROWSER_SESSION_AGENT_ACTIONS = [
   "health",
@@ -83,6 +86,7 @@ function createBrowserSessionNativeHost({
           transport: "native_messaging",
           protocolVersion: BROWSER_SESSION_AGENT_PROTOCOL_VERSION,
           actions: BROWSER_SESSION_AGENT_ACTIONS,
+          capabilities: BROWSER_SESSION_AGENT_CAPABILITIES,
         },
       };
     }
@@ -118,6 +122,7 @@ function createBrowserSessionNativeHost({
       return launcher.verifyPairing({
         containerId: String(payload.containerId || "").trim(),
         code: String(payload.code || "").trim(),
+        purpose: String(payload.purpose || "").trim(),
       });
     }
     if (action === "getBindingWizardStatus") {
@@ -244,6 +249,7 @@ function runNativeHost() {
 
 module.exports = {
   BROWSER_SESSION_AGENT_ACTIONS,
+  BROWSER_SESSION_AGENT_CAPABILITIES,
   BROWSER_SESSION_AGENT_PROTOCOL_VERSION,
   BROWSER_SESSION_AGENT_NAME,
   BROWSER_SESSION_NATIVE_HOST_NAME,

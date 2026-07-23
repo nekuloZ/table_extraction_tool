@@ -73,7 +73,8 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "5");
+  assert.equal(health.agent.protocolVersion, "6");
+  assert.equal(health.agent.capabilities.profileBootstrap, true);
   assert.ok(health.agent.actions.includes("beginPairing"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
   assert.ok(health.agent.actions.includes("takeCollectorTask"));
@@ -110,7 +111,7 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
     "session-pump-main"
   );
   assert.deepEqual(
-    await host.dispatch({ action: "verifyPairing", payload: { containerId: "session-pump-main", code: "once" } }),
+    await host.dispatch({ action: "verifyPairing", payload: { containerId: "session-pump-main", code: "once", purpose: "profile_bootstrap" } }),
     { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
   );
   assert.deepEqual(await host.dispatch({ action: "getCollectorRuntimeStatus" }), { status: "running" });
@@ -150,7 +151,7 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
       targetUrl: "https://compass.jinritemai.com/",
       site: "compass",
     }],
-    ["verifyPairing", { containerId: "session-pump-main", code: "once" }],
+    ["verifyPairing", { containerId: "session-pump-main", code: "once", purpose: "profile_bootstrap" }],
   ]);
   assert.deepEqual(collectorCalls, [
     "status",

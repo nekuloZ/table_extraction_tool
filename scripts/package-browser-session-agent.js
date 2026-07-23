@@ -6,7 +6,7 @@ const {
   BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.5.1";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.0";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
@@ -55,8 +55,8 @@ function browserSessionAgentReadme() {
     "1. 默认 Chrome 需要加载页面采集插件，加载时选择本包解压后的 extension/ 目录；独立账号会话由代理通过 Microsoft Edge 自动加载内置插件。",
     "2. 双击 install-browser-session-agent.cmd 完成一次安装。",
     "3. 打开罗盘、千川或抖店页面右侧的数据连接抽屉，先添加“平台 + 直播间 + 账号”。",
-    "4. 选择“新建独立会话”或已有独立会话。代理会用对应的独立浏览器 Profile 直接打开所选平台官网。",
-    "5. 新独立会话窗口会自动加载插件并确认账号会话；登录正确账号后，再点“连接当前页”。",
+    "4. 新建独立会话后，点击“打开会话”。首次打开会先进入抖店同行采集初始化页，并把插件身份写入这个独立 Profile。",
+    "5. 登录正确抖店账号后，插件会自动确认账号会话；再选择访问账号并绑定为同行采集会话。",
     "6. 同行采集请在空的独立抖店会话中完成登录后，在插件“账号会话”中绑定抖店访问账号；达人和企业会由工作台自动打开不同查询页面。",
     "",
     "默认浏览器就是当前 Chrome；独立账号会话只保存独立 Chrome Profile 的登录态。",
@@ -64,6 +64,7 @@ function browserSessionAgentReadme() {
     "每台电脑只需在工作台授权一次；同一电脑上的其他浏览器和 Profile 自动继承授权。",
     "首次安装后请让运营进入“电脑授权”页面处理待授权电脑。",
     "独立会话可在插件中删除，删除会清理该会话的本机登录态。若提示会话正在使用，请先关闭对应 Chrome 窗口。",
+    "更新：先重新加载默认浏览器中的页面采集插件，再运行最新安装包的 install-browser-session-agent.cmd。已有独立 Profile 和登录态不会被清理。",
     "",
   ].join("\r\n");
 }

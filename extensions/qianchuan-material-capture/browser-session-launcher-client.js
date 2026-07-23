@@ -108,6 +108,7 @@
             body: {
               containerId: String(input.containerId || "").trim(),
               code: String(input.code || "").trim(),
+              purpose: String(input.purpose || "").trim(),
             },
           })
         );
@@ -240,6 +241,7 @@ async deleteContainer(input = {}) {
           await request("verifyPairing", {
             containerId: String(input.containerId || "").trim(),
             code: String(input.code || "").trim(),
+            purpose: String(input.purpose || "").trim(),
           })
         );
       },

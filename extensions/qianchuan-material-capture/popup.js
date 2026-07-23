@@ -56,6 +56,8 @@ let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
 let browserSessionContext = {};
 let browserSessionContainers = [];
+let browserSessionStatusData = {};
+const browserSessionOpenChoices = new Map();
 let competitorCollectionAccounts = [];
 let competitorCollectionBinding = null;
 let scheduleRooms = [];
@@ -88,18 +90,22 @@ function renderBrowserSessionStatus(data = {}) {
   const containers = Array.isArray(data.containers) ? data.containers : [];
   browserSessionContext = context;
   browserSessionContainers = containers;
+  browserSessionStatusData = data;
   const available = Boolean(data.available);
   const contextLabel = context.label || "默认浏览器";
   const contextMode = context.mode === "isolated" ? "独立登录环境" : "默认共享浏览器";
   browserSessionStatusBadge.className = `badge ${available ? "good" : "warn"}`;
   browserSessionStatusBadge.textContent = available ? "已连接" : "需安装";
   browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}`;
-  browserSessionLauncherStatusBox.textContent = available
-    ? "独立会话只保存在这台电脑；默认浏览器不复制第二份登录态。"
+  const supportsProfileBootstrap = Boolean(data.agent?.capabilities?.profileBootstrap);
+  browserSessionLauncherStatusBox.textContent = available && supportsProfileBootstrap
+    ? "独立会话只保存在这台电脑；首次打开会先确认独立登录环境。"
+    : available
+      ? "浏览器会话代理版本过旧，请重新加载插件并运行最新安装包。"
     : data.errorCode === "browser_session_agent_not_installed"
       ? "请先安装浏览器会话代理，然后刷新此处。"
       : "浏览器会话代理暂不可用，请重新安装后重试。";
-  createBrowserSessionContainerButton.disabled = !available;
+  createBrowserSessionContainerButton.disabled = !available || !supportsProfileBootstrap;
   if (bindCompetitorCollectionSessionButton) {
     bindCompetitorCollectionSessionButton.disabled = !available || context.mode !== "isolated";
   }
@@ -118,6 +124,17 @@ function renderBrowserSessionStatus(data = {}) {
     const modeLabel = isolated ? "独立登录环境" : "系统默认 Chrome";
     const stateLabel = current ? "当前浏览器" : isolated ? "可打开" : "固定";
     const sessionCode = isolated ? String(container.id || "").slice(-6) : "";
+    const choices = browserSessionOpenChoices.get(String(container.id || "")) || [];
+    const choiceControl = choices.length
+      ? [
+          `<label class="muted" for="browser-session-source-${id}">选择要打开的数据连接</label>`,
+          `<select id="browser-session-source-${id}" data-browser-session-source-id="${id}">`,
+          '<option value="">请选择数据连接</option>',
+          ...choices.map((item) => `<option value="${escapeHtml(item.id || "")}">${escapeHtml(item.sourceType || "数据连接")} · ${escapeHtml(item.roomName || item.accountName || item.pageUrl || "未命名页面")}</option>`),
+          "</select>",
+          `<button class="secondary" type="button" data-browser-session-open-selected-id="${id}">打开所选页面</button>`,
+        ].join("")
+      : "";
     const deleteControl = isolated && !current
       ? `<button class="session-delete" type="button" data-browser-session-delete-id="${id}" data-browser-session-label="${label}">删除会话</button>`
       : current && isolated
@@ -135,6 +152,7 @@ function renderBrowserSessionStatus(data = {}) {
       isolated ? `<button class="secondary" type="button" data-browser-session-rename-id="${id}" data-browser-session-label="${label}">重命名</button>` : "",
       deleteControl,
       "</div>",
+      choiceControl,
       "</div>",
     ].join("");
   };
@@ -1066,7 +1084,7 @@ competitorManualCaptureButton?.addEventListener("click", async () => {
 });
 
 browserSessionContainerList?.addEventListener("click", async (event) => {
-  const openButton = event.target.closest("[data-browser-session-open-id]");
+  const openButton = event.target.closest("[data-browser-session-open-id], [data-browser-session-open-selected-id]");
   const renameButton = event.target.closest("[data-browser-session-rename-id]");
   const deleteButton = event.target.closest("[data-browser-session-delete-id]");
   const button = openButton || renameButton || deleteButton;
@@ -1114,14 +1132,33 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
       setStatus("账号会话及本机登录状态已删除。", "success");
       return;
     }
-    await sendRuntimeMessage({
+    const containerId = String(
+      openButton.dataset.browserSessionOpenId || openButton.dataset.browserSessionOpenSelectedId || ""
+    ).trim();
+    const sourceSelect = browserSessionContainerList.querySelector(
+      `[data-browser-session-source-id="${CSS.escape(containerId)}"]`
+    );
+    const response = await sendRuntimeMessage({
       type: "BROWSER_SESSION_CONTAINER_OPEN",
       payload: {
-        containerId: String(openButton.dataset.browserSessionOpenId || "").trim(),
+        containerId,
+        sourceId: String(sourceSelect?.value || "").trim(),
         ...browserSessionTargetForTab(),
       },
     });
-    setStatus("已打开所选账号会话窗口。", "success");
+    if (response.data?.action === "select_connection") {
+      browserSessionOpenChoices.set(containerId, Array.isArray(response.data.connections) ? response.data.connections : []);
+      renderBrowserSessionStatus(browserSessionStatusData);
+      setStatus("该会话有多个数据连接，请选择要打开的页面。", "");
+      return;
+    }
+    browserSessionOpenChoices.delete(containerId);
+    setStatus(
+      response.data?.action === "profile_bootstrap"
+        ? "已打开抖店登录初始化页；登录完成后会自动确认当前独立会话。"
+        : "已打开所选账号会话窗口。",
+      "success"
+    );
   } catch (error) {
     setStatus(error.message || "账号会话操作失败", "error");
   } finally {
@@ -1141,10 +1178,10 @@ createBrowserSessionContainerButton?.addEventListener("click", async () => {
   try {
     await sendRuntimeMessage({
       type: "BROWSER_SESSION_CONTAINER_CREATE",
-      payload: { label, ...browserSessionTargetForTab() },
+      payload: { label, open: false },
     });
     browserSessionContainerLabelInput.value = "";
-    setStatus("新账号会话已打开。登录后在目标页面侧栏创建或绑定数据连接。", "success");
+    setStatus("新账号会话已创建。点击“打开会话”后会进入抖店登录初始化。", "success");
     await loadBrowserSessionStatus();
   } catch (error) {
     setStatus(error.message || "创建独立浏览器容器失败", "error");

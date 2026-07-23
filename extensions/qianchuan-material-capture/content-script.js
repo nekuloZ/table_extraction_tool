@@ -402,6 +402,7 @@ function browserSessionPairingPayload() {
   const platformByHost = {
     "compass.jinritemai.com": "compass",
     "qianchuan.jinritemai.com": "qianchuan",
+    "buyin.jinritemai.com": "buyin",
     "fxg.jinritemai.com": "shop",
   };
   const platformSite = platformByHost[location.hostname] || "";
@@ -417,7 +418,7 @@ function browserSessionPairingPayload() {
   const site = String(
     url.searchParams.get(legacyPairingPage ? "site" : "__jarvis_platform") || ""
   ).trim();
-  if (!containerId || !code || !["compass", "qianchuan", "shop"].includes(site)) return null;
+  if (!containerId || !code || !["compass", "qianchuan", "shop", "buyin"].includes(site)) return null;
   if (platformSite && site !== platformSite) return null;
   return { containerId, code, site };
 }

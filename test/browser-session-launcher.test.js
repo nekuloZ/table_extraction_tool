@@ -223,6 +223,42 @@ test("独立容器直接打开所选平台官网并携带一次性配对参数",
   }
 });
 
+test("profile bootstrap 与通用连接绑定使用不可混淆的配对用途", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-bootstrap-"));
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    isolatedBrowserPath: "C:/Edge/msedge.exe",
+    spawnProcess() { return { unref() {} }; },
+  });
+  try {
+    await launcher.createContainer({ id: "container-buyin-main", label: "吹风机" });
+    const pairing = await launcher.beginPairing({
+      containerId: "container-buyin-main",
+      pairingBaseUrl: "http://127.0.0.1:27890/browser-session-pair?site=buyin",
+      site: "buyin",
+      bindingIntent: {
+        purpose: "profile_bootstrap",
+        site: "buyin",
+        targetUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square",
+      },
+    });
+    assert.equal(pairing.bindingIntent.purpose, "profile_bootstrap");
+    await assert.rejects(
+      () => launcher.verifyPairing({ containerId: "container-buyin-main", code: new URL(pairing.pairingUrl).searchParams.get("code") }),
+      /用途不匹配/
+    );
+    const code = new URL(pairing.pairingUrl).searchParams.get("code");
+    assert.deepEqual(
+      await launcher.verifyPairing({ containerId: "container-buyin-main", code, purpose: "profile_bootstrap" }),
+      { id: "container-buyin-main", label: "吹风机", mode: "isolated" }
+    );
+    assert.equal((await launcher.getBindingWizardStatus({ containerId: "container-buyin-main" })).bindingIntent.purpose, "profile_bootstrap");
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
 test("共享容器不保存 user-data-dir，但可以通过白名单地址打开默认 Chrome", async () => {
   const shared = createBrowserSessionContainerConfig(
     {

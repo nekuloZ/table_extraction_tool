@@ -44,8 +44,8 @@ npm run package:browser-session-agent
 同事打开插件弹窗的「浏览器会话」区域，应看到：
 
 - 状态显示「已连接」
-- 当前会话显示「默认浏览器 · 共享浏览器」
-- 可新建“独立账号会话”，并用该会话单独登录罗盘、千川或 buyin
+- 当前会话显示当前 Profile 的真实名称与模式
+- 可新建“独立账号会话”；首次打开会先进入抖店同行采集初始化并写入独立 Profile 身份
 
 若显示「未启动」，请检查：
 
@@ -90,7 +90,7 @@ npm run package:browser-session-agent
 
 1. 重新执行 `npm run package:browser-session-agent`。
 2. 将新的安装包发给同事。
-3. 同事重新运行 `install-browser-session-agent.cmd`。安装脚本更新程序文件，但不会覆盖电脑身份文件和已有 Profile。
+3. 同事先在默认浏览器的 `chrome://extensions` / `edge://extensions` 重新加载页面采集插件，再运行 `install-browser-session-agent.cmd`。安装脚本更新程序文件，但不会覆盖电脑身份文件和已有 Profile。
 4. 旧版按浏览器实例授权的数据会在该实例首次重新登记时并入电脑授权，连接归属和租约一并迁移。
 
 ## 安全说明

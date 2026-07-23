@@ -26,6 +26,12 @@ const BINDING_INTENT_STATUSES = new Set([
   "claimed",
   "ready",
 ]);
+const PAIRING_PURPOSE_CONNECTION_BINDING = "connection_binding";
+const PAIRING_PURPOSE_PROFILE_BOOTSTRAP = "profile_bootstrap";
+const PAIRING_PURPOSES = new Set([
+  PAIRING_PURPOSE_CONNECTION_BINDING,
+  PAIRING_PURPOSE_PROFILE_BOOTSTRAP,
+]);
 
 function launcherError(message, status = 400) {
   const error = new Error(message);
@@ -92,6 +98,12 @@ function requireText(value, label) {
   const text = normalizeText(value);
   if (!text) throw launcherError(`缺少${label}`);
   return text;
+}
+
+function normalizePairingPurpose(value, { fallback = PAIRING_PURPOSE_CONNECTION_BINDING } = {}) {
+  const purpose = normalizeText(value) || fallback;
+  if (!PAIRING_PURPOSES.has(purpose)) throw launcherError("浏览器会话配对用途不正确");
+  return purpose;
 }
 
 function defaultProfileRoot() {
@@ -261,7 +273,7 @@ async function writeChromeProfileLabel(fileSystem, userDataDir, label) {
 
 function buildPlatformPairingUrl({ targetUrl, containerId, code, site } = {}) {
   const normalizedSite = requireText(site, "平台类型");
-  if (!["compass", "qianchuan", "shop"].includes(normalizedSite)) {
+  if (!["compass", "qianchuan", "shop", "buyin"].includes(normalizedSite)) {
     throw launcherError("平台类型不正确");
   }
   const url = new URL(requireText(targetUrl, "平台官网地址"));
@@ -283,12 +295,13 @@ function serializeContainer(container = {}) {
 }
 
 function bindingBusinessKey(input = {}) {
-  return [input.sourceType, input.roomName, input.accountName].map(normalizeText).join("|");
+  return [input.purpose, input.sourceType, input.roomName, input.accountName].map(normalizeText).join("|");
 }
 
 function normalizeBindingIntent(input = {}, fallback = {}) {
   const merged = { ...fallback, ...input };
   const intent = {
+    purpose: normalizePairingPurpose(merged.purpose),
     sourceType: normalizeText(merged.sourceType), roomName: normalizeText(merged.roomName),
     accountName: normalizeText(merged.accountName), site: normalizeText(merged.site),
     reservationToken: normalizeText(merged.reservationToken),
@@ -588,7 +601,7 @@ function createBrowserSessionLauncher({
     };
   }
 
-  async function verifyPairing({ containerId, code } = {}) {
+  async function verifyPairing({ containerId, code, purpose = "" } = {}) {
     const id = normalizeContainerId(containerId);
     const pairingCode = requireText(code, "容器配对码");
     const config = await readConfig();
@@ -596,6 +609,10 @@ function createBrowserSessionLauncher({
     const pairing = config.pairings[id];
     if (!container || !pairing || pairing.code !== pairingCode) {
       throw launcherError("容器配对码无效或已过期", 409);
+    }
+    const intent = normalizeBindingIntent(config.bindingIntents[id] || {});
+    if (intent.purpose !== normalizePairingPurpose(purpose)) {
+      throw launcherError("浏览器会话配对用途不匹配，请重新打开对应会话", 409);
     }
     const currentDate = now();
     const expiresAt = Date.parse(normalizeText(pairing.expiresAt)) ||
@@ -807,6 +824,9 @@ module.exports = {
   DEFAULT_WORKBENCH_HOST,
   DEFAULT_SHARED_CONTAINER_ID,
   DEFAULT_SHARED_CONTAINER_LABEL,
+  PAIRING_PURPOSE_CONNECTION_BINDING,
+  PAIRING_PURPOSE_PROFILE_BOOTSTRAP,
+  PAIRING_PURPOSES,
   buildChromeLaunchArgs,
   buildPlatformPairingUrl,
   createBrowserSessionContainerConfig,
@@ -819,6 +839,8 @@ module.exports = {
   defaultProfileRoot,
   isAllowedBrowserSessionUrl,
   launcherError,
+  normalizeBindingIntent,
+  normalizePairingPurpose,
   parseCliPort,
 };
 

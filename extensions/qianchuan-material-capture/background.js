@@ -3,6 +3,7 @@ if (typeof importScripts === "function") {
   importScripts("browser-session-launcher-client.js");
   importScripts("browser-session-binding-wizard-state.js");
   importScripts("browser-session-binding-orchestrator.js");
+  importScripts("browser-session-profile-bootstrap.js");
   importScripts("browser-session-binding-cancellation.js");
   importScripts("live-dashboard-submission.js");
   importScripts("live-dashboard-page-scope.js");
@@ -13,6 +14,7 @@ const BrowserSessionContext = globalThis.BrowserSessionContext;
 const BrowserSessionLauncherClient = globalThis.BrowserSessionLauncherClient;
 const BrowserSessionBindingWizardState = globalThis.BrowserSessionBindingWizardState;
 const BrowserSessionBindingOrchestrator = globalThis.BrowserSessionBindingOrchestrator;
+const BrowserSessionProfileBootstrap = globalThis.BrowserSessionProfileBootstrap;
 const BrowserSessionBindingCancellation = globalThis.BrowserSessionBindingCancellation;
 const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
 const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
@@ -1025,13 +1027,18 @@ const BROWSER_SESSION_START_URLS = {
   compass: "https://compass.jinritemai.com/",
   qianchuan: "https://qianchuan.jinritemai.com/",
 };
+const COMPETITOR_COLLECTION_START_URL = "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
+const BROWSER_SESSION_PAIRING_START_URLS = {
+  ...BROWSER_SESSION_START_URLS,
+  buyin: COMPETITOR_COLLECTION_START_URL,
+};
 function browserSessionPairingPayloadFromUrl(value) {
   try {
     const url = new URL(String(value || ""));
     const containerId = String(url.searchParams.get("__jarvis_container_id") || "").trim();
     const code = String(url.searchParams.get("__jarvis_pairing_code") || "").trim();
     const site = String(url.searchParams.get("__jarvis_platform") || "").trim();
-    if (!containerId || !code || !BROWSER_SESSION_START_URLS[site]) return null;
+    if (!containerId || !code || !BROWSER_SESSION_PAIRING_START_URLS[site]) return null;
     return { containerId, code, site };
   } catch (_error) {
     return null;
@@ -1050,10 +1057,10 @@ async function createIsolatedBrowserSessionContainer(input = {}) {
     id: `container-${createBrowserSessionId()}`,
     label,
   });
-  if (shouldOpen) {
-    await client.openContainer({ containerId: container.id, url: targetUrl });
-  }
-  return { container, targetUrl, opened: shouldOpen };
+  const opened = shouldOpen
+    ? await openBrowserSessionContainer({ containerId: container.id, site, url: targetUrl })
+    : null;
+  return { container, targetUrl, opened: shouldOpen, action: opened?.action || "created" };
 }
 
 async function preferredBrowserSessionUrl(containerId, fallbackUrl = "") {
@@ -1071,12 +1078,27 @@ async function preferredBrowserSessionUrl(containerId, fallbackUrl = "") {
 
 async function openBrowserSessionContainer(input = {}) {
   const containerId = String(input.containerId || "").trim();
-  const site = String(input.site || "compass").trim();
-  const fallbackUrl = String(input.url || BROWSER_SESSION_START_URLS[site] || "").trim();
-  if (!containerId || !fallbackUrl) throw new Error("账号会话或平台类型无效");
-  const url = await preferredBrowserSessionUrl(containerId, fallbackUrl);
   const client = getBrowserSessionLauncherClient();
-  return client.openContainer({ containerId, url });
+  if (!containerId) throw new Error("请选择要打开的独立会话");
+  const [status, sources] = await Promise.all([
+    client.getBindingWizardStatus({ containerId }),
+    getLiveDashboardConnectionSources(),
+  ]);
+  const action = BrowserSessionProfileBootstrap.resolveContainerOpenAction({
+    containerId,
+    status,
+    connections: sources,
+    sourceId: String(input.sourceId || "").trim(),
+  });
+  if (action.kind === "resume_connection_pairing" || action.kind === "open_connection") {
+    await client.openContainer({ containerId, url: action.url });
+    return { action: action.kind, url: action.url };
+  }
+  if (action.kind === "select_connection") {
+    return { action: action.kind, connections: action.connections };
+  }
+  const bootstrap = await beginBrowserSessionProfileBootstrap({ containerId });
+  return { action: "profile_bootstrap", pairingUrl: bootstrap.pairingUrl };
 }
 
 async function renameBrowserSessionContainer(input = {}) {
@@ -1146,12 +1168,40 @@ async function beginBrowserSessionContainerPairing(input = {}) {
     site,
     retryPairing: input.retryPairing === true,
     bindingIntent: {
+      purpose: BrowserSessionProfileBootstrap.PAIRING_PURPOSE_CONNECTION_BINDING,
       sourceType: String(input.sourceType || site).trim(),
       roomName: String(input.roomName || "").trim(),
       accountName: String(input.accountName || "").trim(),
       reservationToken: String(input.reservationToken || "").trim(),
       site,
       targetUrl,
+      status: "reserved",
+    },
+  });
+}
+
+async function beginBrowserSessionProfileBootstrap(input = {}) {
+  const containerId = String(input.containerId || "").trim();
+  if (!containerId) throw new Error("请选择要打开的独立会话");
+  const client = getBrowserSessionLauncherClient();
+  const health = await client.health();
+  if (!health?.agent?.capabilities?.profileBootstrap) {
+    const error = new Error("浏览器会话代理版本过旧，请重新加载插件并运行最新安装包后重试。");
+    error.code = "browser_session_agent_upgrade_required";
+    throw error;
+  }
+  const baseUrl = await getBaseUrl();
+  const pairingUrl = new URL("/browser-session-pair", baseUrl);
+  pairingUrl.searchParams.set("site", "buyin");
+  return client.beginPairing({
+    containerId,
+    pairingBaseUrl: pairingUrl.toString(),
+    targetUrl: "",
+    site: "buyin",
+    bindingIntent: {
+      purpose: BrowserSessionProfileBootstrap.PAIRING_PURPOSE_PROFILE_BOOTSTRAP,
+      site: "buyin",
+      targetUrl: COMPETITOR_COLLECTION_START_URL,
       status: "reserved",
     },
   });
@@ -1167,29 +1217,44 @@ const browserSessionPairingCompletions = new Map();
 
 async function completeBrowserSessionPairing(input = {}, sender = {}) {
   const site = String(input.site || "").trim();
-  const targetUrl = BROWSER_SESSION_START_URLS[site];
+  const targetUrl = BROWSER_SESSION_PAIRING_START_URLS[site];
   const tabId = Number(sender.tab?.id);
   const containerId = String(input.containerId || "").trim();
-  const pairingKey = [tabId, containerId, String(input.code || "")].join("|");
+  const pairingKey = [containerId, String(input.code || "")].join("|");
   if (!targetUrl || !Number.isInteger(tabId) || !containerId) {
     throw new Error("浏览器会话配对页面信息无效");
   }
   if (browserSessionPairingCompletions.has(pairingKey)) {
     return browserSessionPairingCompletions.get(pairingKey);
   }
-  const completion = BrowserSessionBindingOrchestrator.completePairing({
-    input,
-    targetUrl,
-    client: getBrowserSessionLauncherClient(),
-    saveContainerContext: saveBrowserSessionContainerContext,
-    claimConnection: claimLiveDashboardConnection,
-    updateTab: (url) => chrome.tabs.update(tabId, { url }),
-    normalizeErrorCode: (error) =>
-      BrowserSessionBindingWizardState.normalizeBindingWizardErrorCode({
-        code: classifyBrowserSessionError(error),
-        message: browserSessionErrorMessage(error),
-      }),
-  });
+  const client = getBrowserSessionLauncherClient();
+  const completion = (async () => {
+    const status = await client.getBindingWizardStatus({ containerId });
+    const purpose = BrowserSessionProfileBootstrap.normalizePairingPurpose(status?.bindingIntent?.purpose);
+    if (purpose === BrowserSessionProfileBootstrap.PAIRING_PURPOSE_PROFILE_BOOTSTRAP) {
+      if (site !== "buyin") throw new Error("登录态初始化必须在抖店同行采集页面完成");
+      return BrowserSessionProfileBootstrap.completeProfileBootstrap({
+        input,
+        targetUrl,
+        client,
+        saveContainerContext: saveBrowserSessionContainerContext,
+        updateTab: (url) => chrome.tabs.update(tabId, { url }),
+      });
+    }
+    return BrowserSessionBindingOrchestrator.completePairing({
+      input: { ...input, purpose },
+      targetUrl,
+      client,
+      saveContainerContext: saveBrowserSessionContainerContext,
+      claimConnection: claimLiveDashboardConnection,
+      updateTab: (url) => chrome.tabs.update(tabId, { url }),
+      normalizeErrorCode: (error) =>
+        BrowserSessionBindingWizardState.normalizeBindingWizardErrorCode({
+          code: classifyBrowserSessionError(error),
+          message: browserSessionErrorMessage(error),
+        }),
+    });
+  })();
   browserSessionPairingCompletions.set(pairingKey, completion);
   setTimeout(() => browserSessionPairingCompletions.delete(pairingKey), 60 * 1000);
   return completion;

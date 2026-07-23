@@ -12,6 +12,7 @@
     "build:dashboard": "node scripts/dashboard-npm.js run build",
     "dev:dashboard": "node scripts/dashboard-npm.js run dev",
     "package:browser-session-agent": "node scripts/package-browser-session-agent.js",
+    "verify:browser-session-profile-bootstrap": "node scripts/verify-browser-session-profile-bootstrap.js",
     "start:collector": "electron desktop/collector/main.js",
     "package:collector": "electron-builder --config desktop/collector/electron-builder.yml --win --x64",
     "verify:competitor-collection:postgres": "node scripts/verify-competitor-collection-postgres.js",
