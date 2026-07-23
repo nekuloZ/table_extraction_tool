@@ -382,7 +382,7 @@ function AnalysisMetric({ label, value, note }) {
 
 function CompetitorAnalysisOverview({ summary, refreshing, refreshedAt }) {
   return (
-    <section className="border-y border-ed-border bg-ed-surface" aria-label="同行概览">
+    <section className="bg-ed-surface" aria-label="同行概览">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ed-border px-3 py-2">
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">同行概览</h2>
@@ -1332,7 +1332,7 @@ export function CompetitorsView() {
           <CompetitorCollectionManagement />
         ) : (
           <>
-        <section className="border-y border-ed-border bg-ed-surface px-3 py-3" aria-label="同行直播证据">
+        <section className="border-b border-ed-border bg-ed-surface px-3 py-3" aria-label="同行直播证据">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-ed-primary" />
@@ -1432,7 +1432,7 @@ export function CompetitorsView() {
               </section>
             ) : null}
 
-            <section className="border-y border-ed-border bg-ed-surface py-4" aria-busy={loading}>
+            <section className="bg-ed-surface py-4" aria-busy={loading}>
               <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                   <h2 className="text-base font-semibold text-ed-ink">最新直播证据</h2>
