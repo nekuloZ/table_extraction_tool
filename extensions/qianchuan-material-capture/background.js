@@ -429,6 +429,162 @@ async function captureBuyinCollectorTask(tab, task) {
   return { resultSnapshot: collectorBuyinResultSnapshot(task, searchCapture, detailCapture) };
 }
 
+function compassDetailProfileUrlFromResponse(response = {}) {
+  let body = String(response.body || "");
+  if (response.base64Encoded) body = atob(body);
+  const payload = JSON.parse(body);
+  const profileUrl = String(payload?.data?.URL || "").trim();
+  const parsed = new URL(profileUrl);
+  if (
+    parsed.hostname !== "buyin.jinritemai.com" ||
+    !parsed.pathname.startsWith("/dashboard/servicehall/daren-profile") ||
+    !parsed.searchParams.get("uid")
+  ) {
+    throw new Error("罗盘详情入口未返回可验证的精选联盟达人主页");
+  }
+  return parsed.toString();
+}
+
+async function resolveCompassDetailProfileUrl(tab, trigger) {
+  if (!tab?.id) throw new Error("没有找到罗盘榜单标签页");
+  let attached = false;
+  let listener = null;
+  let timeoutId = null;
+  let triggerResult = null;
+  let triggerPromise = null;
+  try {
+    await attachDebugger(tab.id);
+    attached = true;
+    await sendDebuggerCommand(tab.id, "Network.enable");
+    const profileUrl = await new Promise((resolve, reject) => {
+      const finish = (callback, value) => {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (listener) chrome.debugger.onEvent.removeListener(listener);
+        listener = null;
+        callback(value);
+      };
+      listener = (source, method, params = {}) => {
+        if (source?.tabId !== tab.id || method !== "Network.responseReceived") return;
+        const responseUrl = String(params.response?.url || "");
+        if (!/\/business_api\/home\/buyin_author_skip(?:\?|$)/.test(responseUrl)) return;
+        sendDebuggerCommand(tab.id, "Network.getResponseBody", { requestId: params.requestId })
+          .then((response) => finish(resolve, compassDetailProfileUrlFromResponse(response)))
+          .catch((error) => finish(reject, error));
+      };
+      chrome.debugger.onEvent.addListener(listener);
+      timeoutId = setTimeout(
+        () => finish(reject, new Error("罗盘“查看详情”未在限定时间内返回达人主页")),
+        15 * 1000
+      );
+      triggerPromise = Promise.resolve(trigger())
+        .then((result) => { triggerResult = result; })
+        .catch((error) => { finish(reject, error); });
+    });
+    await triggerPromise;
+    return { profileUrl, detail: triggerResult || {} };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (listener) chrome.debugger.onEvent.removeListener(listener);
+    if (attached) await detachDebugger(tab.id);
+  }
+}
+
+function collectorCompassResultSnapshot(task, detail = {}, detailCapture = {}, profileUrl = "") {
+  const target = collectorTaskTarget(task);
+  const payload = detailCapture.payload || {};
+  const sceneTable = payload.sceneTable || {};
+  return {
+    schemaVersion: 1,
+    snapshotState: "records",
+    sourceType: "compass",
+    pageRoute: "compass",
+    target: {
+      douyinAccountId: target.douyinAccountId,
+      targetKind: target.targetKind,
+      name: target.name,
+    },
+    capturedAt: new Date().toISOString(),
+    search: {
+      query: target.name,
+      source: "compass_rank",
+      rankRecord: detail.rankRecord || {},
+    },
+    profile: payload.opened || detail.profile || {},
+    overview: payload.overview || {},
+    history: sceneTable,
+    records: Array.isArray(sceneTable.rows) ? sceneTable.rows : [],
+    recordCount: Number(sceneTable.rowCount || 0),
+    evidence: { detailPageUrl: profileUrl },
+  };
+}
+
+async function captureCompassCollectorTask(tab, task) {
+  let detailTab = null;
+  try {
+    await ensureCollectorContentScript(tab);
+    const resolvedDetail = await resolveCompassDetailProfileUrl(tab, async () => {
+      const response = await sendTabMessage(tab.id, {
+        type: "COLLECTOR_TASK_OPEN_COMPASS_DETAIL",
+        payload: { task },
+      });
+      if (!response?.ok) throw new Error(response?.error || "罗盘达人榜单未能打开详情页");
+      if (response.data?.errorCode) {
+        const error = new Error(response.data.errorMessage || "罗盘达人详情未打开");
+        error.code = response.data.errorCode;
+        throw error;
+      }
+      return response.data?.detail || {};
+    });
+    const profileUrl = resolvedDetail.profileUrl;
+    detailTab = await chrome.tabs.create({ url: profileUrl, active: false, windowId: tab.windowId });
+    const readyTab = await waitForTabComplete(detailTab.id, 30 * 1000);
+    await ensureCollectorContentScript(readyTab || detailTab);
+    const uid = new URL(profileUrl).searchParams.get("uid") || "";
+    const detailResponse = await sendTabMessage((readyTab || detailTab).id, {
+      type: "BUYIN_COMPETITOR_CAPTURE",
+      payload: {
+        keyword: String(collectorTaskTarget(task).name || ""),
+        profile: {
+          ...(resolvedDetail.detail?.profile || {}),
+          uid,
+          profileUrl,
+        },
+      },
+    });
+    if (!detailResponse?.ok) throw new Error(detailResponse?.error || "精选联盟达人详情采集失败");
+    const detailCapture = detailResponse.data || {};
+    if (detailCapture.loginRequired || detailCapture.errorCode) return { failure: collectorTaskFailure(detailCapture) };
+    if (detailCapture.kind !== "profile_detail") {
+      return {
+        failure: {
+          status: "failed",
+          errorCode: "history_not_found",
+          errorMessage: "精选联盟达人详情页未返回场景分析数据",
+        },
+      };
+    }
+    return {
+      resultSnapshot: collectorCompassResultSnapshot(task, resolvedDetail.detail || {}, detailCapture, profileUrl),
+      evidenceSnapshot: {
+        pageRoute: "compass",
+        pageUrl: tab.url || "",
+        detailPageUrl: profileUrl,
+        capturedAt: new Date().toISOString(),
+      },
+    };
+  } catch (error) {
+    return {
+      failure: {
+        status: "failed",
+        errorCode: String(error?.code || "compass_detail_failed"),
+        errorMessage: error?.message || "罗盘达人详情采集失败",
+      },
+    };
+  } finally {
+    if (detailTab?.id) await chrome.tabs.remove(detailTab.id).catch(() => {});
+  }
+}
+
 async function captureCollectorTaskForTab(tab, task, pageRoute) {
   await ensureCollectorContentScript(tab);
   const effectiveTask = collectorTaskWithPageSourceType(task, pageRoute);
@@ -440,6 +596,7 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
       evidenceSnapshot: { pageRoute, pageUrl: tab.url || "", capturedAt: new Date().toISOString() },
     };
   }
+  if (pageRoute === "compass") return captureCompassCollectorTask(tab, effectiveTask);
   const response = await sendTabMessage(tab.id, {
     type: COLLECTOR_TASK_CAPTURE_MESSAGE,
     payload: { task: effectiveTask },
@@ -570,6 +727,7 @@ async function runCollectionSessionTaskForTab(tab) {
     const task = await client.takeNextCollectionTask({
       collectionSessionId: binding.collectionSessionId,
       containerId: binding.containerId,
+      pageRoute,
       protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
       // 管理器模型：领取即上报执行器版本，终端据此做 needs_upgrade 判定。
       pluginVersion: String(chrome.runtime?.getManifest?.()?.version || ""),

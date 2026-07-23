@@ -41,7 +41,7 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.doesNotMatch(background, /cookie\s*:/i);
 });
 
-test("同行页面适配器仅对已验证的 Buyin 写结果，罗盘未验证时明确失败", () => {
+test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM 写结果", () => {
   const content = readExtensionFile("content-script.js");
 
   assert.match(content, /COLLECTOR_TASK_PING/);
@@ -50,12 +50,20 @@ test("同行页面适配器仅对已验证的 Buyin 写结果，罗盘未验证�
   assert.match(content, /captureBuyinCompetitor/);
   assert.match(content, /isCompassCompetitorRankPage/);
   assert.match(content, /compassDomDiagnostic/);
-  assert.match(content, /document\.querySelectorAll\("th, \[role='columnheader'\]"\)/);
-  assert.doesNotMatch(content, /document\.body\.innerText/);
-  assert.match(content, /errorCode: "dom_adapter_unverified"/);
-  assert.match(content, /未写入任何同行数据/);
+  assert.match(content, /COMPASS_RANK_REQUIRED_HEADERS/);
+  assert.match(content, /function captureCompassCompetitor/);
+  assert.match(content, /function openCompassCompetitorDetail/);
+  assert.match(content, /aurora-table-measure-row/);
+  assert.match(content, /headers\.indexOf\("账号"\)/);
+  assert.match(content, /达人名/);
+  assert.match(content, /errorCode: "target_not_found"/);
+  assert.match(content, /snapshotState: "records"/);
+  assert.doesNotMatch(content, /errorCode: "dom_adapter_unverified"/);
   assert.match(content, /errorCode: "login_required"/);
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
+  assert.match(readExtensionFile("background.js"), /COLLECTOR_TASK_OPEN_COMPASS_DETAIL/);
+  assert.match(readExtensionFile("background.js"), /Network\.getResponseBody/);
+  assert.match(readExtensionFile("background.js"), /BUYIN_COMPETITOR_CAPTURE/);
 });
 
 test("精选联盟权限或工作台路由异常不能伪装成会话登录失效", () => {
@@ -77,6 +85,7 @@ test("同行采集会话任务缺少 target.sourceType 时按页面路由补齐"
   assert.match(background, /sourceType: String\(pageRoute \|\| ""\)\.trim\(\)/);
   assert.match(background, /captureBuyinCollectorTask\(tab, effectiveTask\)/);
   assert.match(background, /payload: \{ task: effectiveTask \}/);
+  assert.match(background, /pageRoute,/);
 });
 
 test("管理器模型：插件被动响应分派并上报执行器版本", () => {

@@ -223,6 +223,10 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
   const session = filterCollectionSessions(sessions).find((item) => Number(item.id) === collectionSessionId);
 
   if (!douyinAccountId) throw new Error("请填写要监控的抖音号");
+  const name = String(draft?.name || "").trim();
+  if (targetKind === "enterprise" && !name) {
+    throw new Error("企业号需要填写与罗盘达人榜单完全一致的账号名");
+  }
   if (!account || account.status !== "active") throw new Error("请选择启用中的抖店访问账号");
   if (!session || Number(session.accessAccountId) !== accessAccountId) {
     throw new Error("请选择属于该抖店账号的同行采集会话");
@@ -243,7 +247,7 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
 
   return {
     douyinAccountId,
-    name: String(draft?.name || "").trim(),
+    name,
     targetKind,
     industry,
     primaryCategory,

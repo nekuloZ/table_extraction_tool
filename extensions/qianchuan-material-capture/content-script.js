@@ -1672,6 +1672,201 @@ function compassDomDiagnostic() {
   };
 }
 
+// 真实页面采样（2026-07-23）：商家视角罗盘「市场 - 达人榜单」使用 aurora table，
+// 搜索框只接受达人名称。这里以表头而不是 CSS hash 识别页面，避免把其他罗盘表格误采集。
+const COMPASS_RANK_REQUIRED_HEADERS = new Set(["排名", "账号", "品牌", "机构"]);
+
+function compassComparableText(value) {
+  return normalizeInlineText(value).replace(/\s+/g, "").toLowerCase();
+}
+
+function compassRankTable() {
+  for (const table of Array.from(document.querySelectorAll("table"))) {
+    const headers = Array.from(table.querySelectorAll("thead th, thead [role='columnheader']"))
+      .map(cellText)
+      .filter(Boolean);
+    if (headers.length && Array.from(COMPASS_RANK_REQUIRED_HEADERS).every((name) => headers.includes(name))) {
+      return { table, headers };
+    }
+  }
+  return null;
+}
+
+function compassRankRows(rankTable = compassRankTable()) {
+  if (!rankTable?.table) return [];
+  return Array.from(rankTable.table.querySelectorAll("tbody tr"))
+    .filter((row) => !row.classList.contains("aurora-table-measure-row"))
+    .map((row) => Array.from(row.querySelectorAll("td")).map(cellText))
+    .filter((cells) => cells.length === rankTable.headers.length && cells.some(Boolean));
+}
+
+function compassRankSignature() {
+  const rankTable = compassRankTable();
+  if (!rankTable) return "";
+  return [rankTable.headers.join("|"), ...compassRankRows(rankTable).slice(0, 3).map((row) => row.join("|"))].join("||");
+}
+
+function findCompassRankSearchInput() {
+  return Array.from(document.querySelectorAll("input[type='text'], input:not([type])"))
+    .find((input) => String(input.placeholder || "").includes("达人名"));
+}
+
+async function waitForCompassRankSearchInput(timeoutMs = 15000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const input = findCompassRankSearchInput();
+    if (input) return input;
+    await wait(300);
+  }
+  return null;
+}
+
+function compassRankIsEmpty() {
+  return normalizeInlineText(document.body?.innerText || "").includes("暂无数据");
+}
+
+async function searchCompassRankByName(name) {
+  const query = normalizeInlineText(name);
+  if (!query) return { searched: false, query: "" };
+  const input = await waitForCompassRankSearchInput();
+  if (!input) throw new Error("罗盘达人榜单未找到按达人名搜索框");
+  const previousSignature = compassRankSignature();
+  setNativeInputValue(input, query);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < 12000) {
+    await wait(400);
+    if (compassRankIsEmpty()) return { searched: true, query, empty: true };
+    const currentSignature = compassRankSignature();
+    if (currentSignature && currentSignature !== previousSignature) return { searched: true, query, empty: false };
+  }
+  return { searched: true, query, empty: false, timedOut: true };
+}
+
+function compassAccountName(value) {
+  return normalizeInlineText(value).replace(/\s*粉丝数[:：].*$/u, "").trim();
+}
+
+function compassFollowerCount(value) {
+  return normalizeInlineText(value).match(/粉丝数[:：]\s*([^\s]+)/u)?.[1] || "";
+}
+
+function compassRankRecord(headers, cells) {
+  const fields = Object.fromEntries(headers.map((header, index) => [header, cells[index] || ""]));
+  const account = fields["账号"] || "";
+  return {
+    rank: fields["排名"] || "",
+    accountName: compassAccountName(account),
+    followerCount: compassFollowerCount(account),
+    brand: fields["品牌"] || "",
+    organization: fields["机构"] || "",
+    paymentAmount: fields["用户支付金额"] || "",
+    dealCount: fields["成交件数"] || "",
+    productClicks: fields["商品点击次数"] || "",
+    paymentGrowth: fields["用户支付金额增速"] || "",
+    fields,
+  };
+}
+
+async function captureCompassCompetitor(target) {
+  if (!isCompassCompetitorRankPage()) {
+    return { errorCode: "page_context_lost", errorMessage: "同行任务未打开商家视角罗盘的市场-达人榜单页面" };
+  }
+  const accountName = normalizeInlineText(target.name);
+  if (!accountName) {
+    return {
+      errorCode: "target_name_required",
+      errorMessage: "企业号需要填写与罗盘榜单完全一致的账号名；罗盘不支持按纯数字抖音号搜索",
+    };
+  }
+  const search = await searchCompassRankByName(accountName);
+  const rankTable = compassRankTable();
+  const rows = compassRankRows(rankTable);
+  const expected = compassComparableText(accountName);
+  // 真实页面当前“账号”是第二列，但以表头索引读取，避免罗盘调整可选列后错位采集。
+  const accountColumnIndex = rankTable?.headers.indexOf("账号") ?? -1;
+  const matchedCells = rows.find((cells) =>
+    accountColumnIndex >= 0 && compassComparableText(compassAccountName(cells[accountColumnIndex])) === expected
+  );
+  if (!matchedCells) {
+    return {
+      errorCode: "target_not_found",
+      errorMessage: search.empty
+        ? "罗盘按达人名“" + accountName + "”搜索返回“暂无数据”，未找到该账号名"
+        : "罗盘搜索结果中没有与配置账号名完全一致的企业号",
+      diagnostic: {
+        ...compassDomDiagnostic(),
+        search: { query: accountName, empty: Boolean(search.empty), timedOut: Boolean(search.timedOut) },
+      },
+    };
+  }
+  const record = compassRankRecord(rankTable.headers, matchedCells);
+  return {
+    resultSnapshot: {
+      schemaVersion: 1,
+      snapshotState: "records",
+      sourceType: "compass",
+      pageRoute: "compass",
+      target: {
+        douyinAccountId: target.douyinAccountId,
+        targetKind: target.targetKind,
+        name: accountName,
+      },
+      capturedAt: new Date().toISOString(),
+      search: { query: accountName, searched: Boolean(search.searched) },
+      profile: {
+        // 罗盘榜单不公开 Buyin uid；用目标抖音号作为稳定的企业号归属键。
+        uid: "compass:" + normalizeInlineText(target.douyinAccountId),
+        profileUrl: location.href,
+        name: record.accountName,
+        followerCount: record.followerCount,
+        summary: "罗盘达人榜单 · 排名 " + (record.rank || "-") + " · " + (record.paymentAmount || "用户支付金额未公开"),
+      },
+      overview: { cards: [
+        { title: "排名", num: record.rank || "-", desc: "罗盘达人榜单" },
+        { title: "用户支付金额", num: record.paymentAmount || "-", desc: "榜单区间" },
+        { title: "成交件数", num: record.dealCount || "-", desc: "榜单区间" },
+        { title: "粉丝数", num: record.followerCount || "-", desc: "账号公开信息" },
+      ] },
+      history: { headers: rankTable.headers, rows: [matchedCells], rowCount: 1 },
+      records: [record],
+      recordCount: 1,
+    },
+  };
+}
+
+// 详情 URL 由罗盘页面在点击后向平台请求，不能从抖音号或榜单文本猜测。
+// 此处只负责精确定位并触发真实按钮；后台通过 CDP 读取该次请求返回的官方 URL。
+async function openCompassCompetitorDetail(target) {
+  const captured = await captureCompassCompetitor(target);
+  if (captured.errorCode) return captured;
+  const rankTable = compassRankTable();
+  const accountColumnIndex = rankTable?.headers.indexOf("账号") ?? -1;
+  const expected = compassComparableText(target.name);
+  const matchedRow = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || []).find((row) => {
+    if (row.classList.contains("aurora-table-measure-row")) return false;
+    const cells = Array.from(row.querySelectorAll("td")).map(cellText);
+    return accountColumnIndex >= 0 && compassComparableText(compassAccountName(cells[accountColumnIndex])) === expected;
+  });
+  const detailButton = Array.from(matchedRow?.querySelectorAll("button, a") || []).find(
+    (element) => normalizeInlineText(element.textContent) === "查看详情"
+  );
+  if (!detailButton) {
+    return {
+      errorCode: "detail_entry_not_found",
+      errorMessage: "罗盘榜单已找到企业号，但未找到“查看详情”入口",
+    };
+  }
+  clickElement(detailButton);
+  return {
+    detail: {
+      rankRecord: captured.resultSnapshot.records[0],
+      profile: captured.resultSnapshot.profile,
+    },
+  };
+}
+
 async function captureCollectorTask(payload = {}) {
   const target = collectorTaskTarget(payload);
   if (!Number.isInteger(target.runId) || target.runId <= 0) {
@@ -1713,15 +1908,22 @@ async function captureCollectorTask(payload = {}) {
         errorMessage: "同行任务未打开商家视角罗盘的市场-达人榜单页面",
       };
     }
-    // 罗盘榜单的 selector 必须在目标容器的真实已登录页面采样后才允许写入。
-    // 未验证前明确失败，避免把无关表格或页面文字写成同行数据。
+    const captured = await captureCompassCompetitor(target);
+    if (captured.errorCode) {
+      return {
+        ...collectorPageEvidence(),
+        sourceType: "compass",
+        target,
+        diagnostic: captured.diagnostic,
+        errorCode: captured.errorCode,
+        errorMessage: captured.errorMessage,
+      };
+    }
     return {
       ...collectorPageEvidence(),
       sourceType: "compass",
       target,
-      diagnostic: compassDomDiagnostic(),
-      errorCode: "dom_adapter_unverified",
-      errorMessage: "罗盘市场-达人榜单尚未完成真实页面 DOM 验证，未写入任何同行数据",
+      resultSnapshot: captured.resultSnapshot,
     };
   }
 
@@ -5359,6 +5561,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((data) => sendResponse({ ok: true, data }))
       .catch((error) =>
         sendResponse({ ok: false, error: error.message || "同行任务页面采集失败" })
+      );
+    return true;
+  }
+
+  if (message?.type === "COLLECTOR_TASK_OPEN_COMPASS_DETAIL") {
+    openCompassCompetitorDetail(collectorTaskTarget(message.payload || {}))
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((error) =>
+        sendResponse({ ok: false, error: error.message || "无法打开罗盘达人详情" })
       );
     return true;
   }

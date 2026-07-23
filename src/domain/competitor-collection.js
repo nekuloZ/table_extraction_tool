@@ -142,6 +142,9 @@ function normalizeWatchTargetInput(input = {}) {
   if (subCategory.length > 80) throw collectionError("细分品类过长");
   const name = normalizeText(input.name);
   if (name.length > 120) throw collectionError("账号名过长");
+  if (targetKind === "enterprise" && !name) {
+    throw collectionError("企业号需要填写与罗盘达人榜单一致的账号名");
+  }
   return {
     douyinAccountId: requireText(input.douyinAccountId, "抖音号", 120),
     name,

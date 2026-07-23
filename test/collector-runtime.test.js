@@ -161,7 +161,8 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   await runtime.poll();
   assert.deepEqual(opened, [{ containerId: "isolated-a", url: "https://compass.jinritemai.com/shop/chance/rank-talent" }]);
   assert.equal(runtime.getStatus().collectionSessions[0].deviceCredential, undefined);
-  const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a" });
+  assert.equal(await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", pageRoute: "buyin" }), null);
+  const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", pageRoute: "compass" });
   assert.equal(task.id, 91);
   await runtime.completeCollectionTask(91, { resultSnapshot: { snapshotState: "records", records: [{}] }, evidenceSnapshot: { pageRoute: "compass" } });
   assert.equal(requests.at(-1).body.claimToken, "claim-91");

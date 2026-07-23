@@ -1238,6 +1238,11 @@ function createCollectorRuntime({
     ) {
       return null;
     }
+    // 同一独立会话会同时打开 Buyin 与罗盘。任务必须由对应页面领取，
+    // 不能让先轮询到的页面抢走另一条路由的任务。
+    const requestedPageRoute = normalizeText(input.pageRoute).toLowerCase();
+    const taskPageRoute = normalizeText(task.run.pageRoute || task.run.page_route).toLowerCase();
+    if (requestedPageRoute && taskPageRoute && requestedPageRoute !== taskPageRoute) return null;
     // 执行器版本与协议管理：协议明确不符时拒绝分派并标记升级；缺省按未知版本宽容放行（灰度期）。
     const reportedProtocol = Number(input.protocolVersion);
     const executorInfo = {

@@ -48,8 +48,11 @@ test("目标草稿要求同账号的 ready 会话，并为每个同行目标选�
     douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", accessAccountId: 7, collectionSessionId: 11,
   });
   assert.throws(() => model.validateCollectionTargetDraft({
-    douyinAccountId: "enterprise-1", targetKind: "enterprise", industry: "家居生活", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "3C数码",
+    douyinAccountId: "enterprise-1", name: "罗盘企业号", targetKind: "enterprise", industry: "家居生活", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "3C数码",
   }, accounts, sessions), /所属品类/);
+  assert.throws(() => model.validateCollectionTargetDraft({
+    douyinAccountId: "enterprise-1", targetKind: "enterprise", industry: "家居生活", accessAccountId: "7", collectionSessionId: "11", primaryCategory: "智能家居",
+  }, accounts, sessions), /罗盘达人榜单完全一致的账号名/);
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "creator-2", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: "7", collectionSessionId: "12",
   }, accounts, sessions), /需要登录/);

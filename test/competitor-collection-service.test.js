@@ -109,7 +109,7 @@ test("新同行会话只绑定无页面连接的 isolated 容器", async () => {
 test("同行目标只选择抖店会话，路由由类型自动决定", async () => {
   const { service, account, session } = await setup();
   const creator = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
-  const enterprise = await service.createWatchTarget({ douyinAccountId: "enterprise-1", targetKind: "enterprise", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  const enterprise = await service.createWatchTarget({ douyinAccountId: "enterprise-1", name: "罗盘企业号", targetKind: "enterprise", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
   assert.equal(creator.pageRoute, "buyin");
   assert.equal(enterprise.pageRoute, "compass");
 });
