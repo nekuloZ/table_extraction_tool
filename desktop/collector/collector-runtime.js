@@ -17,6 +17,10 @@ const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
 // 管理器模型：领取任务后，执行器（插件）必须在该时限内接入，否则终端负责恢复。
 const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
 const COLLECTION_DISPATCH_RECOVERIES = 1;
+const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
+const COLLECTION_SESSION_PREFLIGHT_HOUR = 11;
+const COLLECTION_SESSION_PREFLIGHT_MINUTE = 45;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
 const PENDING_COLLECTION_REPORT_VERSION = 1;
@@ -31,6 +35,20 @@ function collectorRuntimeError(message, code = "collector_runtime_error", status
 
 function normalizeText(value) {
   return String(value || "").trim();
+}
+
+function normalizeOptionalTimestamp(value) {
+  const text = normalizeText(value);
+  if (!text || !Number.isFinite(Date.parse(text))) return null;
+  return new Date(text).toISOString();
+}
+
+function normalizeCollectionValidationState(value, fallback = "ready") {
+  const state = normalizeText(value).toLowerCase() || fallback;
+  if (!["ready", "needs_login", "access_restricted", "failed"].includes(state)) {
+    throw collectorRuntimeError("同行会话验证状态不正确", "collector_runtime_invalid_validation");
+  }
+  return state;
 }
 
 function requireText(value, label, maxLength = 240) {
@@ -133,6 +151,10 @@ function normalizeCollectionSession(input = {}) {
       verifiedAt: requireText(verification.verifiedAt, "抖店登录验证时间", 80),
       identityFingerprint: requireText(verification.identityFingerprint, "抖店账号指纹", 240),
     },
+    validation: {
+      state: normalizeCollectionValidationState(input.validation?.state),
+      retryNotBefore: normalizeOptionalTimestamp(input.validation?.retryNotBefore),
+    },
     registeredAt: normalizeText(input.registeredAt) || new Date().toISOString(),
   };
 }
@@ -146,6 +168,7 @@ function serializeCollectionSession(session = {}) {
     containerId: normalized.containerId,
     protocolVersion: normalized.protocolVersion,
     verifiedAt: normalized.verification.verifiedAt,
+    validation: normalized.validation,
     registeredAt: normalized.registeredAt,
   };
 }
@@ -385,6 +408,49 @@ function platformUrlForRun(run = {}) {
   throw collectorRuntimeError("同行任务缺少可识别的目标类型", "collector_runtime_invalid_run");
 }
 
+function platformUrlForSessionValidation() {
+  // 只打开已存在的精选联盟入口，让平台自行续期滑动会话；不读取或导出 Cookie。
+  return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
+}
+
+function isCollectionSessionPrefightDue(verifiedAt, current) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(current).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
+  const minuteOfDay = Number(parts.hour) * 60 + Number(parts.minute);
+  const preflightMinute = COLLECTION_SESSION_PREFLIGHT_HOUR * 60 + COLLECTION_SESSION_PREFLIGHT_MINUTE;
+  if (minuteOfDay < preflightMinute) return false;
+  const validated = new Date(verifiedAt || "");
+  if (!Number.isFinite(validated.getTime())) return true;
+  const validatedParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(validated).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
+  return `${validatedParts.year}-${validatedParts.month}-${validatedParts.day}` !== `${parts.year}-${parts.month}-${parts.day}`
+    || Number(validatedParts.hour) * 60 + Number(validatedParts.minute) < preflightMinute;
+}
+
+function isCollectionSessionValidationDue(session = {}, current = new Date()) {
+  if (normalizeCollectionValidationState(session.validation?.state) !== "ready") return false;
+  const retryNotBefore = Date.parse(session.validation?.retryNotBefore || "");
+  if (Number.isFinite(retryNotBefore) && retryNotBefore > current.getTime()) return false;
+  const verifiedAt = Date.parse(session.verification?.verifiedAt || "");
+  return !Number.isFinite(verifiedAt)
+    || current.getTime() - verifiedAt >= COLLECTION_SESSION_VALIDATION_INTERVAL_MS
+    || isCollectionSessionPrefightDue(session.verification?.verifiedAt, current);
+}
+
 function serializeTask(task = {}) {
   const run = task.run || {};
   return {
@@ -461,6 +527,14 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
       }
       if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
         sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/v2/collection-sessions/validation/next") {
+        sendJson(response, 200, { data: await runtime.takeNextCollectionSessionValidation(await readJsonBody(request)) });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/v2/collection-sessions/validation/complete") {
+        sendJson(response, 200, { data: await runtime.finishCollectionSessionValidation(await readJsonBody(request)) });
         return;
       }
       const collectionCompleteMatch = url.pathname.match(/^\/v2\/collection-tasks\/(\d+)\/complete$/);
@@ -563,6 +637,7 @@ function createCollectorRuntime({
   const pendingCollectionReports = new Map();
   const activeTasks = new Map();
   let activeCollectionTask = null;
+  let activeCollectionValidation = null;
   const recentTasks = [];
   let started = false;
   let polling = false;
@@ -596,6 +671,10 @@ function createCollectorRuntime({
       })),
       collectionSessions: Array.from(collectionSessions.values()).map((session) => ({
         ...serializeCollectionSession(session),
+        validationTask:
+          activeCollectionValidation && Number(activeCollectionValidation.session.collectionSessionId) === Number(session.collectionSessionId)
+            ? { state: activeCollectionValidation.state, startedAt: activeCollectionValidation.startedAt }
+            : null,
         activeTask:
           activeCollectionTask && Number(activeCollectionTask.session.collectionSessionId) === Number(session.collectionSessionId)
             ? serializeTask(activeCollectionTask)
@@ -733,6 +812,16 @@ function createCollectorRuntime({
         errorMessage: "采集终端等待页面采集结果超时",
       });
     }
+    if (
+      activeCollectionValidation?.deadlineAt &&
+      Date.parse(activeCollectionValidation.deadlineAt) <= currentTime
+    ) {
+      await finishCollectionSessionValidation({
+        state: "failed",
+        errorCode: "VALIDATION_EXECUTOR_UNAVAILABLE",
+        errorMessage: "会话验证页面未被采集插件确认，15 分钟后再试",
+      });
+    }
   }
 
   // ===== 本机管理器：执行器分派确认与恢复 =====
@@ -848,6 +937,98 @@ function createCollectorRuntime({
     return allReported;
   }
 
+  async function dispatchCollectionSessionValidation(session) {
+    if (activeCollectionValidation || activeCollectionTask || activeTasks.size) return null;
+    const task = {
+      session,
+      state: "opening",
+      startedAt: now().toISOString(),
+      deadlineAt: new Date(now().getTime() + dispatchConfirmMs).toISOString(),
+    };
+    activeCollectionValidation = task;
+    notify();
+    try {
+      await browserLauncher.openContainer({
+        containerId: session.containerId,
+        url: platformUrlForSessionValidation(),
+      });
+      task.state = "ready";
+      notify();
+      return { collectionSessionId: session.collectionSessionId, state: task.state };
+    } catch (error) {
+      await finishCollectionSessionValidation({
+        state: "failed",
+        errorCode: "VALIDATION_RUNTIME_UNAVAILABLE",
+        errorMessage: normalizeText(error?.message) || "无法打开抖店会话进行验证",
+      });
+      return null;
+    }
+  }
+
+  async function takeNextCollectionSessionValidation(input = {}) {
+    const task = activeCollectionValidation;
+    if (!task || task.state !== "ready") return null;
+    const requestedSessionId = Number(input.collectionSessionId);
+    const requestedContainerId = normalizeText(input.containerId);
+    if (
+      (Number.isInteger(requestedSessionId) && requestedSessionId !== Number(task.session.collectionSessionId)) ||
+      (requestedContainerId && requestedContainerId !== task.session.containerId)
+    ) return null;
+    task.state = "validating";
+    notify();
+    return {
+      collectionSessionId: task.session.collectionSessionId,
+      containerId: task.session.containerId,
+      state: task.state,
+    };
+  }
+
+  async function finishCollectionSessionValidation({ state, errorCode = "", errorMessage = "" } = {}) {
+    const task = activeCollectionValidation;
+    if (!task) return null;
+    const normalizedState = normalizeCollectionValidationState(state);
+    activeCollectionValidation = null;
+    const session = task.session;
+    try {
+      if (normalizedState === "ready" || normalizedState === "needs_login" || normalizedState === "access_restricted") {
+        await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
+          body: {
+            ...collectionSessionRequestContext(session),
+            state: normalizedState,
+          },
+        });
+      }
+      session.validation = {
+        state: normalizedState,
+        retryNotBefore: normalizedState === "failed"
+          ? new Date(now().getTime() + COLLECTION_SESSION_VALIDATION_RETRY_MS).toISOString()
+          : null,
+      };
+      if (normalizedState === "ready") session.verification.verifiedAt = now().toISOString();
+      await persistCollectionSessions();
+      lastError = normalizedState === "failed" ? {
+        code: errorCode || "collector_session_validation_failed",
+        message: errorMessage || "抖店会话验证失败",
+        at: now().toISOString(),
+      } : null;
+      notify();
+      return { collectionSessionId: session.collectionSessionId, state: normalizedState };
+    } catch (error) {
+      session.validation = {
+        state: "failed",
+        retryNotBefore: new Date(now().getTime() + COLLECTION_SESSION_VALIDATION_RETRY_MS).toISOString(),
+      };
+      await persistCollectionSessions();
+      lastError = {
+        code: normalizeText(error?.code) || "collector_session_validation_report_failed",
+        message: normalizeText(error?.message) || "抖店会话验证结果上报失败",
+        at: now().toISOString(),
+      };
+      notify();
+      throw error;
+    }
+  }
+
   async function claimForCollectionSession(session) {
     if (activeCollectionTask || activeTasks.size) return null;
     const run = await request("/api/competitors/collection/runs/claim", {
@@ -958,12 +1139,20 @@ function createCollectorRuntime({
         return getStatus();
       }
       // 同一采集电脑始终串行：v1 兼容来源与 v2 抖店会话也不能同时领取。
-      if (!activeCollectionTask && !activeTasks.size) {
+      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size) {
+        for (const session of collectionSessions.values()) {
+          if (isCollectionSessionValidationDue(session, now())) {
+            await dispatchCollectionSessionValidation(session);
+            break;
+          }
+        }
+      }
+      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size) {
         for (const source of sources.values()) {
           if (await claimForSource(source)) break;
         }
       }
-      if (!activeCollectionTask && !activeTasks.size) {
+      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size) {
         for (const session of collectionSessions.values()) {
           if (await claimForCollectionSession(session)) break;
         }
@@ -1211,10 +1400,12 @@ function createCollectorRuntime({
     registerCollectionSession,
     takeNextTask,
     takeNextCollectionTask,
+    takeNextCollectionSessionValidation,
     completeTask,
     completeCollectionTask,
     failTask,
     failCollectionTask,
+    finishCollectionSessionValidation,
     poll,
     async start() {
       if (started) return getStatus();
@@ -1271,6 +1462,13 @@ function createCollectorRuntime({
         } catch (_error) {
           // 领取 TTL 会阻止停止后的旧任务覆盖新尝试。
         }
+      }
+      if (activeCollectionValidation) {
+        await finishCollectionSessionValidation({
+          state: "failed",
+          errorCode: "VALIDATION_RUNTIME_STOPPED",
+          errorMessage: "采集终端已停止，会话验证将在下次启动后恢复",
+        }).catch(() => {});
       }
       await bridge.close();
       endpoint = null;

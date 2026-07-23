@@ -29,6 +29,8 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "failCollectorTask",
   "registerCollectionSession",
   "takeNextCollectionTask",
+  "takeNextCollectionSessionValidation",
+  "completeCollectionSessionValidation",
   "completeCollectionTask",
   "failCollectionTask",
 ];
@@ -154,6 +156,12 @@ function createBrowserSessionNativeHost({
     }
     if (action === "takeNextCollectionTask") {
       return collectorRuntimeClient.takeNextCollectionTask(payload.session || payload);
+    }
+    if (action === "takeNextCollectionSessionValidation") {
+      return collectorRuntimeClient.takeNextCollectionSessionValidation(payload.session || payload);
+    }
+    if (action === "completeCollectionSessionValidation") {
+      return collectorRuntimeClient.completeCollectionSessionValidation(payload.validation || payload);
     }
     if (action === "completeCollectionTask") {
       return collectorRuntimeClient.completeCollectionTask(payload.runId, {

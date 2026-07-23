@@ -300,6 +300,16 @@ async deleteContainer(input = {}) {
           session: input.session && typeof input.session === "object" ? input.session : input,
         });
       },
+      takeNextCollectionSessionValidation(input = {}) {
+        return request("takeNextCollectionSessionValidation", {
+          session: input.session && typeof input.session === "object" ? input.session : input,
+        });
+      },
+      completeCollectionSessionValidation(input = {}) {
+        return request("completeCollectionSessionValidation", {
+          validation: input.validation && typeof input.validation === "object" ? input.validation : input,
+        });
+      },
       completeCollectionTask(input = {}) {
         return request("completeCollectionTask", {
           runId: Number(input.runId),

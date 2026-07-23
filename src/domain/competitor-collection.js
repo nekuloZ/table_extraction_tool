@@ -7,6 +7,7 @@ const COLLECTION_SESSION_STATUSES = new Set([
   "needs_login",
   "disabled",
 ]);
+const SESSION_VALIDATION_STATES = new Set(["ready", "needs_login", "access_restricted"]);
 const RUN_FAILURE_STATUSES = new Set(["failed", "login_required", "retrying"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
 const EVIDENCE_SNAPSHOT_MAX_BYTES = 256 * 1024;
@@ -182,6 +183,15 @@ function normalizeSessionPatch(input = {}) {
   return patch;
 }
 
+// 仅允许已绑定的本机采集终端上报非侵入式验证结论；登录凭据与 Cookie 不经过此接口。
+function normalizeSessionValidation(input = {}) {
+  const state = normalizeText(input.state).toLowerCase();
+  if (!SESSION_VALIDATION_STATES.has(state)) {
+    throw collectionError("抖店会话验证状态不正确");
+  }
+  return { state };
+}
+
 function normalizeRunFailure(input = {}) {
   const errorCode = normalizeText(input.errorCode).toUpperCase().slice(0, 80) || "PARSE_FAILED";
   const metadata = ERROR_CATALOG[errorCode] || ERROR_CATALOG.PARSE_FAILED;
@@ -279,6 +289,7 @@ module.exports = {
   ERROR_CATALOG,
   EVIDENCE_SNAPSHOT_MAX_BYTES,
   RUN_FAILURE_STATUSES,
+  SESSION_VALIDATION_STATES,
   TARGET_KINDS,
   assertRunTransition,
   collectionError,
@@ -288,6 +299,7 @@ module.exports = {
   normalizeAccessAccountInput,
   normalizeProtocolVersion,
   normalizeRunFailure,
+  normalizeSessionValidation,
   normalizeSessionPatch,
   normalizeSessionRegistration,
   normalizeText,

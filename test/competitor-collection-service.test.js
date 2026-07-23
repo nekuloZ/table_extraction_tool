@@ -18,7 +18,18 @@ function memoryRepository() {
     async getCollectionSessionByContainer({ deviceId, containerId }) { return [...sessions.values()].find((row) => row.owner_device_id === deviceId && row.container_id === containerId) || null; },
     async createCollectionSession(input) { const row = { id: nextSession++, access_account_id: input.accessAccountId, owner_device_id: input.deviceId, container_id: input.containerId, label: input.label, status: "ready", protocol_version: input.protocolVersion, verified_at: input.verifiedAt }; sessions.set(row.id, row); return row; },
     async updateCollectionSession(id, input) { const row = sessions.get(Number(id)); if (!row) return null; Object.assign(row, input); return row; },
-    async touchCollectionSession(input) { touchCalls.push(input); const row = sessions.get(Number(input?.id)); if (row && input?.lastErrorCode) row.last_error_code = input.lastErrorCode; },
+    async touchCollectionSession(input) {
+      touchCalls.push(input);
+      const row = sessions.get(Number(input?.id));
+      if (!row) return null;
+      if (input?.verifiedAt) {
+        row.verified_at = input.verifiedAt;
+        row.status = "ready";
+        row.last_error_code = "";
+      }
+      if (input?.lastErrorCode) row.last_error_code = input.lastErrorCode;
+      return row;
+    },
     async listCollectionWatchTargets() { return [...targets.values()]; },
     async getCollectionWatchTarget(id) { return targets.get(Number(id)) || null; },
     async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, primary_category: input.primaryCategory, access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
@@ -65,7 +76,11 @@ function memoryRepository() {
     async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status: "succeeded", result_snapshot: resultSnapshot }); return row; },
     async failCollectionRun({ runId, deviceId, claimToken, status, errorCode }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status, error_code: errorCode }); return row; },
     async updateCollectionRunProgress({ runId, deviceId, claimToken, progress, executorInfo }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { progress, executor_info: executorInfo }); return row; },
-    async pauseCollectionSessionQueue({ collectionSessionId }) { for (const row of runs.values()) if (row.collection_session_id === Number(collectionSessionId) && row.status === "queued") row.status = "paused_for_login"; },
+    async pauseCollectionSessionQueue({ collectionSessionId, errorCode }) {
+      for (const row of runs.values()) if (row.collection_session_id === Number(collectionSessionId) && row.status === "queued") row.status = "paused_for_login";
+      const session = sessions.get(Number(collectionSessionId));
+      if (session) Object.assign(session, { status: "needs_login", last_error_code: errorCode });
+    },
     async clearExpiredCollectionEvidence() { return 0; },
   };
 }
@@ -139,6 +154,31 @@ test("终端重新验证后，当前 ready 状态会清除历史登录诊断的�
   assert.equal(listed.status, "ready");
   assert.equal(listed.recovery.state, "READY");
   assert.equal(listed.recovery.diagnosticCode, null);
+});
+
+test("已绑定终端的轻量验证会刷新会话，登录失效或访问限制会停止自动执行", async () => {
+  const { repository, service, session } = await setup();
+  const context = {
+    collectionSessionId: session.id,
+    protocolVersion: 2,
+    installationId: "install-a",
+    deviceCredential: "credential-a",
+  };
+
+  const ready = await service.reportSessionValidation({ ...context, state: "ready" });
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.recovery.state, "READY");
+  assert.ok(ready.validation.nextValidationAt);
+
+  const needsLogin = await service.reportSessionValidation({ ...context, state: "needs_login" });
+  assert.equal(needsLogin.status, "needs_login");
+  assert.equal(needsLogin.recovery.state, "AUTH_REQUIRED");
+  assert.equal(needsLogin.validation.nextValidationAt, null);
+
+  const restricted = await service.reportSessionValidation({ ...context, state: "access_restricted" });
+  assert.equal(restricted.status, "needs_login");
+  assert.equal(restricted.recovery.state, "ACCESS_RESTRICTED");
+  assert.equal(repository.sessions.get(session.id).last_error_code, "ACCESS_RESTRICTED");
 });
 
 test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async () => {

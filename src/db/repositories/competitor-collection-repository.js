@@ -315,7 +315,12 @@ function createCompetitorCollectionRepository(pool) {
               protocol_version = $2,
               verified_at = COALESCE($3::timestamptz, verified_at),
               last_success_at = CASE WHEN $4::boolean THEN NOW() ELSE last_success_at END,
-              status = CASE WHEN status IN ('offline', 'needs_login') THEN 'ready' ELSE status END,
+              -- 只有真实验证成功或采集成功才能把会话恢复为 ready。
+              -- 失败诊断只更新心跳与错误码，不能意外覆盖 needs_login。
+              status = CASE
+                WHEN ($3 IS NOT NULL OR $4::boolean) AND status IN ('offline', 'needs_login') THEN 'ready'
+                ELSE status
+              END,
               last_error_code = CASE
                 WHEN $5 <> '' THEN $5
                 WHEN $3 IS NOT NULL OR $4::boolean THEN ''

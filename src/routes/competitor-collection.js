@@ -51,6 +51,20 @@ function createCompetitorCollectionRouter({ service }) {
     }
   });
 
+  // 仅由已绑定的本机采集终端调用：不传 Cookie，只回传页面是否仍处于登录态。
+  router.post("/sessions/:id/validation", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.reportSessionValidation({
+          ...(req.body || {}),
+          collectionSessionId: req.params.id,
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/targets", async (req, res, next) => {
     try {
       res.json({

@@ -11,6 +11,7 @@ const {
   normalizeRunFailure,
   normalizeSessionPatch,
   normalizeSessionRegistration,
+  normalizeSessionValidation,
   normalizeText,
   normalizeWatchTargetInput,
   pageRouteForTargetKind,
@@ -21,6 +22,7 @@ const {
 } = require("../domain/competitor-collection");
 
 const RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
+const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 // 管理器模型的执行进度阶段：终端与插件按此词表回报，Web 据以展示任务卡在哪一环。
 const COLLECTION_RUN_PROGRESS_STAGES = new Set([
@@ -76,6 +78,13 @@ function recoveryActionFor(state) {
   }[state] || "none";
 }
 
+function nextSessionValidationAt(verifiedAt, recoveryState) {
+  if (recoveryState !== "READY" || !verifiedAt) return null;
+  const verified = new Date(verifiedAt);
+  if (!Number.isFinite(verified.getTime())) return null;
+  return new Date(verified.getTime() + COLLECTION_SESSION_VALIDATION_INTERVAL_MS).toISOString();
+}
+
 function serializeCollectionSession(row) {
   if (!row) return null;
   const status = rowText(row, "effective_status") || rowText(row, "status") || "ready";
@@ -99,6 +108,11 @@ function serializeCollectionSession(row) {
     displayBusy: Boolean(row.display_busy ?? row.displayBusy),
     createdAt: row.created_at || row.createdAt || null,
     updatedAt: row.updated_at || row.updatedAt || null,
+    validation: {
+      intervalHours: COLLECTION_SESSION_VALIDATION_INTERVAL_MS / (60 * 60 * 1000),
+      lastValidatedAt: row.verified_at || row.verifiedAt || null,
+      nextValidationAt: nextSessionValidationAt(row.verified_at || row.verifiedAt || null, recoveryState),
+    },
     recovery: {
       state: recoveryState,
       action: recoveryActionFor(recoveryState),
@@ -374,6 +388,34 @@ function createCompetitorCollectionService({
       const sessionId = positiveInteger(id, "同行采集会话 ID");
       const updated = await repository.updateCollectionSession(sessionId, normalizeSessionPatch(input));
       if (!updated) throw collectionError("抖店同行采集会话不存在", 404);
+      return serializeCollectionSession(updated);
+    },
+
+    async reportSessionValidation(input = {}) {
+      const validation = normalizeSessionValidation(input);
+      const { session } = await requireAuthorizedSessionContext(input);
+      if (validation.state === "ready") {
+        const updated = await repository.touchCollectionSession({
+          id: session.id,
+          protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+          verifiedAt: now().toISOString(),
+        });
+        return serializeCollectionSession(updated);
+      }
+
+      const errorCode = validation.state === "access_restricted" ? "ACCESS_RESTRICTED" : "LOGIN_REQUIRED";
+      await repository.pauseCollectionSessionQueue({
+        collectionSessionId: session.id,
+        errorCode,
+        errorMessage: validation.state === "access_restricted"
+          ? "抖店平台限制访问，已停止自动验证"
+          : "抖店登录已失效，已停止自动验证",
+      });
+      const updated = await repository.touchCollectionSession({
+        id: session.id,
+        protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+        lastErrorCode: errorCode,
+      });
       return serializeCollectionSession(updated);
     },
 

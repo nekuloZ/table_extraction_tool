@@ -119,6 +119,7 @@ function FieldHint({ children }) {
 
 function CollectionSessionCard({ session, onRecover }) {
   const recovery = collectionSessionRecovery(session);
+  const validation = session.validation || {};
   return (
     <div className="rounded-lg border border-ed-border p-3">
       <div className="flex items-start justify-between gap-3">
@@ -129,6 +130,11 @@ function CollectionSessionCard({ session, onRecover }) {
         <StatusPill tone={recovery.tone}>{recovery.label}</StatusPill>
       </div>
       <p className="mt-2 text-xs leading-5 text-ed-muted">{recovery.detail}</p>
+      {recovery.state === "READY" ? (
+        <p className="mt-1 text-xs leading-5 text-ed-muted">
+          自动验证：上次 {formatTime(validation.lastValidatedAt || session.verifiedAt)} · 下次 {formatTime(validation.nextValidationAt)}
+        </p>
+      ) : null}
       {session.recovery?.diagnosticCode ? <p className="mt-1 font-mono text-xs text-ed-muted">诊断码：{session.recovery.diagnosticCode}</p> : null}
       {recovery.actionLabel ? <div className="mt-3"><SecondaryButton onClick={() => onRecover(session)}>{recovery.actionLabel}</SecondaryButton></div> : null}
     </div>

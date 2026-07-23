@@ -535,6 +535,35 @@ async function runCollectionSessionTaskForTab(tab) {
   if (String(binding.containerId) !== String(context?.containerId || "")) return null;
   const execution = (async () => {
     const client = getBrowserSessionLauncherClient();
+    let validation = null;
+    try {
+      validation = await client.takeNextCollectionSessionValidation({
+        collectionSessionId: binding.collectionSessionId,
+        containerId: binding.containerId,
+        protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+      });
+    } catch (error) {
+      // 旧版本机代理尚未提供验证任务接口时，保留已有采集任务执行能力。
+      if (error?.code !== "browser_session_agent_outdated") throw error;
+    }
+    if (validation) {
+      try {
+        const pageState = await ensureCollectorContentScript(tab);
+        const state = pageState?.isAccessDenied
+          ? "access_restricted"
+          : pageState?.isLoginPage
+            ? "needs_login"
+            : "ready";
+        await client.completeCollectionSessionValidation({ state });
+      } catch (error) {
+        await client.completeCollectionSessionValidation({
+          state: "failed",
+          errorCode: "VALIDATION_PAGE_UNAVAILABLE",
+          errorMessage: error.message || "无法确认抖店登录态",
+        }).catch(() => {});
+      }
+      return validation;
+    }
     const task = await client.takeNextCollectionTask({
       collectionSessionId: binding.collectionSessionId,
       containerId: binding.containerId,

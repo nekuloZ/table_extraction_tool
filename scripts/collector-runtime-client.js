@@ -123,6 +123,12 @@ function createCollectorRuntimeClient({
     takeNextCollectionTask(input = {}) {
       return request("/v2/collection-tasks/next", { method: "POST", body: input });
     },
+    takeNextCollectionSessionValidation(input = {}) {
+      return request("/v2/collection-sessions/validation/next", { method: "POST", body: input });
+    },
+    completeCollectionSessionValidation(input = {}) {
+      return request("/v2/collection-sessions/validation/complete", { method: "POST", body: input });
+    },
     completeCollectionTask(runId, input = {}) {
       return request(`/v2/collection-tasks/${Number(runId)}/complete`, { method: "POST", body: input });
     },

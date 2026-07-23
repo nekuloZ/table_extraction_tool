@@ -5324,6 +5324,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       isBuyinPage: isBuyinPage(),
       isCompassCompetitorRankPage: isCompassCompetitorRankPage(),
       isLoginPage: isBuyinLoginPage() || isCompassLoginPage(),
+      isAccessDenied: isBuyinAccessDenied(),
     });
     return true;
   }

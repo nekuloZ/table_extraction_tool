@@ -139,6 +139,7 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "collector-runtime-sessions.v2.json"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
     browserLauncher: { async openContainer(input) { opened.push(input); } },
     fetchImpl: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : {};
@@ -168,6 +169,48 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("抖店会话到期后由终端打开轻量验证页，插件只回传登录结论", async () => {
+  const requests = [];
+  const opened = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-validation-"));
+  const current = new Date("2026-07-19T07:00:00.000Z");
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => current,
+    browserLauncher: { async openContainer(input) { opened.push(input); } },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/api/browser-sessions/heartbeat")) return jsonResponse({});
+      if (url.endsWith("/sessions/44/validation")) return jsonResponse({ id: 44, status: body.state });
+      if (url.endsWith("/runs/claim")) return jsonResponse(null);
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  await runtime.registerCollectionSession(collectionSessionRegistration());
+  await runtime.poll();
+  assert.deepEqual(opened, [{
+    containerId: "isolated-a",
+    url: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square",
+  }]);
+
+  const validation = await runtime.takeNextCollectionSessionValidation({
+    collectionSessionId: 44,
+    containerId: "isolated-a",
+  });
+  assert.equal(validation.state, "validating");
+  await runtime.finishCollectionSessionValidation({ state: "ready" });
+
+  const report = requests.find(({ url }) => url.endsWith("/sessions/44/validation"));
+  assert.equal(report.body.state, "ready");
+  assert.equal(report.body.deviceCredential, "device-secret");
+  assert.equal(runtime.getStatus().collectionSessions[0].validation.state, "ready");
+  assert.equal(runtime.getStatus().collectionSessions[0].deviceCredential, undefined);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test("同行采集结果上报失败后释放本机任务、持久化并在轮询时重报", async () => {
   const requests = [];
   let reportOnline = false;
@@ -177,6 +220,7 @@ test("同行采集结果上报失败后释放本机任务、持久化并在轮�
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
     pendingCollectionReportPath: pendingReportPath,
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
     browserLauncher: { async openContainer() {} },
     fetchImpl: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : {};
@@ -227,6 +271,7 @@ test("同行会话空闲时仍通过安装实例心跳维持终端在线，且�
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
     browserLauncher: { async openContainer() {} },
     fetchImpl: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : {};
@@ -273,6 +318,7 @@ test("管理器模型：执行器超时未接入，重开一次后快速失败 e
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
     dispatchConfirmMs: 40,
     browserLauncher: { async openContainer(input) { opened.push(input); } },
     fetchImpl: async (url, options = {}) => {
@@ -308,6 +354,7 @@ test("管理器模型：插件按时接入，版本随领取上报并回写 disp
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
     dispatchConfirmMs: 5_000,
     browserLauncher: { async openContainer() {} },
     fetchImpl: async (url, options = {}) => {
@@ -341,6 +388,7 @@ test("管理器模型：插件协议版本不符，拒绝分派并标记 needs_u
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
     dispatchConfirmMs: 5_000,
     browserLauncher: { async openContainer() {} },
     fetchImpl: async (url, options = {}) => {
