@@ -94,6 +94,18 @@ test("当前会话已恢复时，今日历史登录失败不再计为待处理",
   assert.equal(model.buildCollectionSummary({ runs, sessions: [{ id: 11, status: "needs_login" }], now }).needsAttention, 1);
 });
 
+test("历史目标未配置品类时提示补齐，但不阻断可执行会话的手动采集", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const [row] = model.buildCollectionTargetRows({
+    accounts: [{ id: 7, name: "抖店 A", status: "active", categories: ["智能家居"] }],
+    sessions: [{ id: 11, accessAccountId: 7, containerId: "container-a", label: "运营电脑 A", status: "ready" }],
+    targets: [{ id: 1, douyinAccountId: "legacy-1", targetKind: "creator", primaryCategory: "", accessAccountId: 7, collectionSessionId: 11 }],
+  });
+  assert.equal(row.ruleLabel, "待补所属品类");
+  assert.equal(row.action.key, "manual");
+  assert.equal(row.action.reason, "待补所属品类");
+});
+
 test("会话恢复状态为每种原因给出不同的唯一操作", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   assert.deepEqual(model.collectionSessionRecovery({ recovery: { state: "AUTH_REQUIRED" } }).actionLabel, "查看登录恢复步骤");

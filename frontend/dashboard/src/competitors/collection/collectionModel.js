@@ -336,6 +336,8 @@ function accountMatchesTarget(target, accounts) {
   const account = accounts.find((item) => Number(item?.id) === Number(target?.accessAccountId));
   if (!account || account.status !== "active") return { account, matches: false };
   const targetCategory = String(target?.primaryCategory || "").trim().toLowerCase();
+  // 历史目标创建于品类成为必填项之前：提示补齐，但不阻断已经可执行的采集会话。
+  if (!targetCategory) return { account, matches: true, categoryMissing: true };
   return { account, matches: (account.categories || []).some((category) => String(category).trim().toLowerCase() === targetCategory) };
 }
 
@@ -350,6 +352,7 @@ function targetAction(latestRun, session, accountState) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
   if (!accountState.account || accountState.account.status !== "active") return { key: "edit", label: "检查账号", reason: "访问账号不可用", priority: 1 };
   if (!accountState.matches) return { key: "category", label: "检查品类", reason: "所属品类不属于访问账号", priority: 1 };
+  if (accountState.categoryMissing) return { key: "manual", label: "立即采集", reason: "待补所属品类", priority: 2 };
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) {
     return { key: "manual", label: "立即采集", reason: "上次登录失败，当前会话已恢复", priority: 2 };
   }
@@ -376,7 +379,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], accounts = 
       target,
       targetLabel: target.douyinAccountId,
       targetKindLabel: collectionTargetKindLabel(target.targetKind),
-      ruleLabel: target.primaryCategory || "未选择所属品类",
+      ruleLabel: target.primaryCategory || "待补所属品类",
       sessionLabel: session.session?.label || target.collectionSessionLabel || "未绑定会话",
       sessionHealthLabel: session.label,
       sessionHealthKey: session.key,
