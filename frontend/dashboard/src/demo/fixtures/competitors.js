@@ -1,48 +1,117 @@
-function rand(max) {
-  return Math.round(Math.random() * max);
-}
-
 const COMPETITOR_PROFILES = [
-  { uid: "comp-1", name: "竞品达人 A", sourceKeyword: "pingpinA", profileUrl: "https://example.com/a" },
-  { uid: "comp-2", name: "竞品达人 B", sourceKeyword: "pingpinB", profileUrl: "https://example.com/b" },
-  { uid: "comp-3", name: "竞品达人 C", sourceKeyword: "pingpinC", profileUrl: "" },
-  { uid: "comp-4", name: "竞品达人 D", sourceKeyword: "pingpinD", profileUrl: "https://example.com/d" },
+  {
+    uid: "comp-complete",
+    name: "美妆直播间 A",
+    sourceKeyword: "beauty_live_a",
+    profileUrl: "https://example.com/beauty-a",
+    manualTags: ["彩妆"],
+    avatar: "",
+    sessionCount: 2,
+    followerCount: 186400,
+  },
+  {
+    uid: "comp-missing-fields",
+    name: "达人名称",
+    sourceKeyword: "beauty_live_b",
+    profileUrl: "https://example.com/beauty-b",
+    manualTags: ["彩妆"],
+    avatar: "",
+    sessionCount: 1,
+    followerCount: 94200,
+  },
+  {
+    uid: "comp-detail-backfill",
+    name: "护肤直播间 C",
+    sourceKeyword: "skincare_live_c",
+    profileUrl: "https://example.com/skincare-c",
+    manualTags: ["护肤"],
+    avatar: "",
+    sessionCount: 20,
+    followerCount: 51300,
+  },
+  {
+    uid: "comp-complete-secondary",
+    name: "母婴直播间 D",
+    sourceKeyword: "mother_baby_live_d",
+    profileUrl: "https://example.com/mother-baby-d",
+    manualTags: ["母婴"],
+    avatar: "",
+    sessionCount: 1,
+    followerCount: 28700,
+  },
 ];
 
+const COMPETITOR_SESSIONS = [
+  {
+    id: "demo-complete-1",
+    profileUid: "comp-complete",
+    profileName: "美妆直播间 A",
+    profileAvatar: "",
+    profileUrl: "https://example.com/beauty-a",
+    sourceKeyword: "beauty_live_a",
+    liveStartedAt: "2026-07-22T12:00:00.000+08:00",
+    durationSeconds: 7200,
+    exposedViewers: 96800,
+    viewers: 42600,
+    viewerPeak: 1960,
+    averageOnlineUsers: 830,
+    transactionUsers: 1840,
+  },
+  {
+    id: "demo-complete-2",
+    profileUid: "comp-complete",
+    profileName: "美妆直播间 A",
+    profileAvatar: "",
+    profileUrl: "https://example.com/beauty-a",
+    sourceKeyword: "beauty_live_a",
+    liveStartedAt: "2026-07-21T12:00:00.000+08:00",
+    durationSeconds: 6900,
+    exposedViewers: 88200,
+    viewers: 39100,
+    viewerPeak: 1780,
+    averageOnlineUsers: 760,
+    transactionUsers: 1610,
+  },
+  {
+    id: "demo-missing-fields-1",
+    profileUid: "comp-missing-fields",
+    profileName: "达人名称",
+    profileAvatar: "",
+    profileUrl: "https://example.com/beauty-b",
+    sourceKeyword: "beauty_live_b",
+    liveStartedAt: "2026-07-22T10:00:00.000+08:00",
+    durationSeconds: 5400,
+    exposedViewers: null,
+    viewers: 22700,
+    viewerPeak: 940,
+    averageOnlineUsers: 420,
+    transactionUsers: 690,
+  },
+  {
+    id: "demo-complete-secondary-1",
+    profileUid: "comp-complete-secondary",
+    profileName: "母婴直播间 D",
+    profileAvatar: "",
+    profileUrl: "https://example.com/mother-baby-d",
+    sourceKeyword: "mother_baby_live_d",
+    liveStartedAt: "2026-07-20T12:00:00.000+08:00",
+    durationSeconds: 4800,
+    exposedViewers: 35600,
+    viewers: 14800,
+    viewerPeak: 660,
+    averageOnlineUsers: 280,
+    transactionUsers: 460,
+  },
+];
+
+export const COMPETITOR_EMPTY_FILTER_TAG = "家清";
+
 export function buildCompetitorProfiles() {
-  return COMPETITOR_PROFILES.map((p) => ({
-    ...p,
-    avatar: "",
-    sessionCount: rand(5) + 1,
-    followerCount: rand(500000) + 10000,
-  }));
+  return COMPETITOR_PROFILES.map((profile) => ({ ...profile }));
 }
 
 export function buildCompetitorSessions() {
-  const sessions = [];
-  let id = 1;
-  COMPETITOR_PROFILES.forEach((profile) => {
-    const count = rand(3) + 1;
-    for (let i = 0; i < count; i++) {
-      const date = new Date(Date.now() - i * 86400000);
-      sessions.push({
-        id: id++,
-        profileUid: profile.uid,
-        profileName: profile.name,
-        profileAvatar: "",
-        profileUrl: profile.profileUrl,
-        sourceKeyword: profile.sourceKeyword,
-        liveStartedAt: date.toISOString(),
-        durationSeconds: rand(7200) + 1800,
-        exposedViewers: rand(100000) + 5000,
-        viewers: rand(50000) + 3000,
-        viewerPeak: rand(2000) + 100,
-        averageOnlineUsers: rand(800) + 50,
-        transactionUsers: rand(1000) + 50,
-      });
-    }
-  });
-  return sessions;
+  return COMPETITOR_SESSIONS.map((session) => ({ ...session }));
 }
 
 let profiles = [];
@@ -59,8 +128,8 @@ export function getCompetitorSessions() {
 }
 
 export function removeCompetitorProfile(uid) {
-  profiles = profiles.filter((p) => p.uid !== uid);
-  sessions = sessions.filter((s) => s.profileUid !== uid);
+  profiles = profiles.filter((profile) => profile.uid !== uid);
+  sessions = sessions.filter((session) => session.profileUid !== uid);
 }
 
 export function clearCompetitors() {

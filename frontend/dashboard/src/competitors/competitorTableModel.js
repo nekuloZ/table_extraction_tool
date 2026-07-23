@@ -412,3 +412,57 @@ export function buildCompetitorTableRows({
       return (right.totalViewers || 0) - (left.totalViewers || 0);
     });
 }
+
+export function needsCompetitorDetailBackfill(row = {}) {
+  if (!String(row.profileUrl || row.profile?.profileUrl || "").trim()) return false;
+  const sessionCount = numberValue(row.sessionCount) ?? 0;
+  const reportedSessionCount = numberValue(row.reportedSessionCount);
+  // 旧版单页采集常停在 20 场；重复采集由后端 liveKey 幂等处理。
+  return sessionCount === 0 || reportedSessionCount === 20;
+}
+
+export function isCompetitorProfileUrlMissing(row = {}) {
+  return !String(row.profileUrl || row.profile?.profileUrl || "").trim();
+}
+
+export function hasCompetitorAttention(row = {}) {
+  return Boolean(
+    row.dirtyName ||
+      Number(row.issueSessionCount || 0) > 0 ||
+      isCompetitorProfileUrlMissing(row) ||
+      needsCompetitorDetailBackfill(row)
+  );
+}
+
+export function filterCompetitorAttentionRows(rows = []) {
+  return normalizeArray(rows).filter(hasCompetitorAttention);
+}
+
+export function buildCompetitorAnalysisSummary(rows = []) {
+  const parentRows = normalizeArray(rows).filter((row) => !row?.isSessionRow);
+  const sessionCount = parentRows.reduce(
+    (total, row) => total + (numberValue(row.sessionCount) ?? 0),
+    0
+  );
+  const issueSessionCount = parentRows.reduce(
+    (total, row) => total + (numberValue(row.issueSessionCount) ?? 0),
+    0
+  );
+  const completeSessionCount = Math.max(0, sessionCount - issueSessionCount);
+  const pendingDetailProfileCount = parentRows.filter(needsCompetitorDetailBackfill).length;
+  const missingProfileUrlCount = parentRows.filter(isCompetitorProfileUrlMissing).length;
+  const dirtyProfileCount = parentRows.filter((row) => row.dirtyName).length;
+  const attentionProfileCount = filterCompetitorAttentionRows(parentRows).length;
+
+  return {
+    profileCount: parentRows.length,
+    sessionCount,
+    completeSessionCount,
+    completeRate: sessionCount ? completeSessionCount / sessionCount : null,
+    issueSessionCount,
+    pendingDetailProfileCount,
+    missingProfileUrlCount,
+    dirtyProfileCount,
+    attentionProfileCount,
+  };
+}

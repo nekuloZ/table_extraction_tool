@@ -21,6 +21,15 @@ const modelFile = path.join(
   "competitors",
   "competitorTableModel.js"
 );
+const fixtureFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "demo",
+  "fixtures",
+  "competitors.js"
+);
 
 test("同行达人和场景证据只使用一个父子 DataTable", () => {
   const view = fs.readFileSync(viewFile, "utf8");
@@ -69,6 +78,41 @@ test("合并表保留原达人操作和明确的空筛选动作", () => {
   assert.match(view, /expansionInitializedRef/);
   assert.match(view, /row\.hasPersistedProfile/);
   assert.match(view, /aria-label=\{`删除/);
+});
+
+test("同行分析按判断优先展示范围、概览和待处理入口", () => {
+  const view = fs.readFileSync(viewFile, "utf8");
+
+  assert.match(view, /同行分析范围/);
+  assert.match(view, /同行概览/);
+  assert.match(view, /数据完整率/);
+  assert.match(view, /列表刷新于/);
+  assert.match(view, /只看待处理/);
+  assert.match(view, /前往采集管理/);
+  assert.match(view, /visibleCompetitorRows/);
+  assert.match(view, /buildCompetitorAnalysisSummary/);
+  assert.match(view, /filterCompetitorAttentionRows/);
+  assert.match(view, /needsCompetitorDetailBackfill\(row\)/);
+  assert.match(view, /待补详情/);
+  assert.match(view, /正在读取范围/);
+  assert.match(view, /范围暂不可用/);
+  assert.match(view, /hasSuccessfullyLoaded/);
+  assert.match(view, /hasInitialLoadError/);
+  assert.match(view, /同行数据暂时无法读取/);
+  assert.match(view, /重试读取/);
+  assert.doesNotMatch(view, /ProductTagBoard/);
+});
+
+test("同行 demo fixture 覆盖完整、待补详情、缺字段和空筛选，并保持确定性", () => {
+  const fixture = fs.readFileSync(fixtureFile, "utf8");
+
+  assert.doesNotMatch(fixture, /Math\.random/);
+  assert.match(fixture, /comp-complete/);
+  assert.match(fixture, /comp-detail-backfill/);
+  assert.match(fixture, /comp-missing-fields/);
+  assert.match(fixture, /COMPETITOR_EMPTY_FILTER_TAG/);
+  assert.match(fixture, /exposedViewers: null/);
+  assert.match(fixture, /sessionCount: 20/);
 });
 
 test("合并模型保留无场次达人并把场次作为证据子行", async () => {
@@ -187,6 +231,91 @@ test("零粉丝和未打标签孤儿保留真实语义", async () => {
     true
   );
   assert.equal(matchesCompetitorProductTag(new Map(), "orphan", "水泵", "__unknown__"), false);
+});
+
+test("同行分析概览只派生已有证据，并可筛选待处理达人", async () => {
+  const {
+    buildCompetitorTableRows,
+    buildCompetitorAnalysisSummary,
+    filterCompetitorAttentionRows,
+  } = await import(pathToFileURL(modelFile).href);
+  const rows = buildCompetitorTableRows({
+    profiles: [
+      {
+        uid: "complete",
+        name: "证据完整达人",
+        profileUrl: "https://example.com/complete",
+      },
+      {
+        uid: "missing-fields",
+        name: "字段缺失达人",
+        profileUrl: "https://example.com/missing",
+      },
+      {
+        uid: "needs-detail",
+        name: "待补详情达人",
+        profileUrl: "https://example.com/detail",
+        sessionCount: 0,
+      },
+    ],
+    sessions: [
+      {
+        id: "complete-session",
+        profileUid: "complete",
+        profileName: "证据完整达人",
+        liveStartedAt: "2026-07-22T04:00:00.000Z",
+        durationSeconds: 3600,
+        exposedViewers: 100,
+        viewers: 50,
+        transactionUsers: 5,
+        viewerPeak: 10,
+        averageOnlineUsers: 8,
+      },
+      {
+        id: "missing-session",
+        profileUid: "missing-fields",
+        profileName: "字段缺失达人",
+        liveStartedAt: "2026-07-22T05:00:00.000Z",
+        durationSeconds: 3600,
+        exposedViewers: null,
+        viewers: 30,
+        transactionUsers: 2,
+        viewerPeak: 8,
+        averageOnlineUsers: 5,
+      },
+    ],
+  });
+
+  const summary = buildCompetitorAnalysisSummary(rows);
+  assert.deepEqual(summary, {
+    profileCount: 3,
+    sessionCount: 2,
+    completeSessionCount: 1,
+    completeRate: 0.5,
+    issueSessionCount: 1,
+    pendingDetailProfileCount: 1,
+    missingProfileUrlCount: 0,
+    dirtyProfileCount: 0,
+    attentionProfileCount: 2,
+  });
+  assert.deepEqual(
+    filterCompetitorAttentionRows(rows).map((row) => row.uid).sort(),
+    ["missing-fields", "needs-detail"]
+  );
+  assert.deepEqual(filterCompetitorAttentionRows([]), []);
+});
+
+test("缺少详情页与待补详情使用不同状态，但都会进入待处理", async () => {
+  const {
+    hasCompetitorAttention,
+    isCompetitorProfileUrlMissing,
+    needsCompetitorDetailBackfill,
+  } = await import(pathToFileURL(modelFile).href);
+  const row = { profileUrl: "", sessionCount: 0, reportedSessionCount: 0 };
+
+  assert.equal(isCompetitorProfileUrlMissing(row), true);
+  assert.equal(needsCompetitorDetailBackfill(row), false);
+  assert.equal(hasCompetitorAttention(row), true);
 });
 
 test("桥接别名合并且无 id 子行 key 稳定并全局唯一", async () => {
