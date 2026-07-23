@@ -1620,10 +1620,7 @@ WHERE container_id IS NULL
       END IF;
       ALTER TABLE competitor_watch_targets
         ADD CONSTRAINT competitor_watch_targets_check
-        CHECK (
-          (target_kind = 'creator' AND primary_category = '')
-          OR (target_kind = 'enterprise' AND primary_category <> '')
-        );
+        CHECK (primary_category = '' OR BTRIM(primary_category) <> '');
     EXCEPTION
       WHEN duplicate_object THEN NULL;
     END $$
