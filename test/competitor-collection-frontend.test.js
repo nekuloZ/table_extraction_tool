@@ -23,6 +23,17 @@ test("采集管理只使用抖店同行采集会话，不让网页选择 Buyin �
   assert.doesNotMatch(view, /固定浏览器来源/);
 });
 
+test("手动采集创建后原位显示排队状态，并在有限时间内静默刷新任务状态", () => {
+  const view = fs.readFileSync(managementFile, "utf8");
+
+  assert.match(view, /MANUAL_RUN_STATUS_POLL_INTERVAL_MS = 3_000/);
+  assert.match(view, /MANUAL_RUN_STATUS_POLL_ATTEMPTS = 30/);
+  assert.match(view, /ACTIVE_RUN_STATUSES = new Set\(\["queued", "claimed", "running", "retrying"\]\)/);
+  assert.match(view, /runs: \[createdRun, \.\.\.currentData\.runs\.filter/);
+  assert.match(view, /load\(\{ quiet: true, background: true \}\)/);
+  assert.match(view, /setManualRunStatusPollsRemaining\(MANUAL_RUN_STATUS_POLL_ATTEMPTS\)/);
+});
+
 test("目标草稿要求同账号的 ready 会话，并为每个同行目标选择所属品类", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const accounts = [{ id: 7, name: "抖店 A", status: "active", categories: ["智能家居", "汽车用品"] }];

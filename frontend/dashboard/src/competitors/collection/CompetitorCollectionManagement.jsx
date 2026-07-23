@@ -39,6 +39,9 @@ import {
 
 const EMPTY_DATA = { accounts: [], targets: [], runs: [], sessions: [], health: null };
 const INPUT_CLASS = "mt-2 h-10 w-full rounded-lg border border-ed-border bg-ed-background px-3 text-sm text-ed-ink outline-none focus:border-ed-focus";
+const MANUAL_RUN_STATUS_POLL_INTERVAL_MS = 3_000;
+const MANUAL_RUN_STATUS_POLL_ATTEMPTS = 30;
+const ACTIVE_RUN_STATUSES = new Set(["queued", "claimed", "running", "retrying"]);
 
 function responseData(response) {
   return Array.isArray(response?.data) ? response.data : [];
@@ -159,6 +162,7 @@ export function CompetitorCollectionManagement() {
   const [returnToTargetAfterSession, setReturnToTargetAfterSession] = useState(false);
   const [highlightedTargetId, setHighlightedTargetId] = useState(null);
   const [manualRunTargetId, setManualRunTargetId] = useState(null);
+  const [manualRunStatusPollsRemaining, setManualRunStatusPollsRemaining] = useState(0);
   const [actionMenuTargetId, setActionMenuTargetId] = useState(null);
   const [targetFilter, setTargetFilter] = useState("all");
   const [targetSort, setTargetSort] = useState({ key: "attentionRank", direction: "asc" });
@@ -167,11 +171,13 @@ export function CompetitorCollectionManagement() {
   const dataRef = useRef(EMPTY_DATA);
   const loadRevisionRef = useRef(0);
 
-  const load = async ({ quiet = false } = {}) => {
+  const load = async ({ quiet = false, background = false } = {}) => {
     const revision = ++loadRevisionRef.current;
-    if (quiet) setRefreshing(true);
-    else setLoading(true);
-    setError("");
+    if (!background) {
+      if (quiet) setRefreshing(true);
+      else setLoading(true);
+    }
+    if (!background) setError("");
     const requests = [
       api.get("/api/competitors/collection/access-accounts"),
       api.get("/api/competitors/collection/targets"),
@@ -198,8 +204,10 @@ export function CompetitorCollectionManagement() {
     dataRef.current = nextData;
     setData(nextData);
     if (failures.length) setError("部分信息暂时不可用：" + failures.join("、") + "。可先处理其余配置。");
-    setLoading(false);
-    setRefreshing(false);
+    if (!background) {
+      setLoading(false);
+      setRefreshing(false);
+    }
     return nextData;
   };
 
@@ -251,6 +259,22 @@ export function CompetitorCollectionManagement() {
       window.clearTimeout(clearTimer);
     };
   }, [highlightedTargetId, visibleTargetRows]);
+
+  useEffect(() => {
+    if (!manualRunStatusPollsRemaining) return undefined;
+    const hasActiveManualRun = data.runs.some((run) =>
+      run?.triggerType === "manual" && ACTIVE_RUN_STATUSES.has(run?.status)
+    );
+    if (!hasActiveManualRun) {
+      setManualRunStatusPollsRemaining(0);
+      return undefined;
+    }
+    const timer = window.setTimeout(async () => {
+      await load({ quiet: true, background: true });
+      setManualRunStatusPollsRemaining((remaining) => Math.max(0, remaining - 1));
+    }, MANUAL_RUN_STATUS_POLL_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [data.runs, manualRunStatusPollsRemaining]);
 
   const openTargetDrawer = (target = null, options = {}) => {
     setFormError("");
@@ -406,9 +430,20 @@ export function CompetitorCollectionManagement() {
     try {
       setManualRunTargetId(target.id);
       setNotice("");
-      await api.post("/api/competitors/collection/targets/" + target.id + "/manual-runs", {});
+      const response = await api.post("/api/competitors/collection/targets/" + target.id + "/manual-runs", {});
+      const createdRun = response?.data || null;
+      if (createdRun?.id) {
+        const currentData = dataRef.current;
+        const nextData = {
+          ...currentData,
+          runs: [createdRun, ...currentData.runs.filter((run) => Number(run?.id) !== Number(createdRun.id))],
+        };
+        dataRef.current = nextData;
+        setData(nextData);
+      }
       setNotice("已创建手动补抓任务，终端会在可用时领取。");
       await load({ quiet: true });
+      setManualRunStatusPollsRemaining(MANUAL_RUN_STATUS_POLL_ATTEMPTS);
     } catch (runError) {
       setError(runError?.message || "创建手动补抓任务失败");
     } finally {
