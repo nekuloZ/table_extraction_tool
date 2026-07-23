@@ -189,7 +189,7 @@ scp -i "$DEPLOY_KEY" "$remote_script" "$VPS_USER@$VPS_HOST:/tmp/table-extraction
 # 调用方再通过 manifest 和健康检查确认实际切换。默认仍保持同步发布行为。
 if [[ "${DEPLOY_ASYNC:-0}" == "1" ]]; then
   ssh -i "$DEPLOY_KEY" "$VPS_USER@$VPS_HOST" \
-    "nohup bash /tmp/table-extraction-deploy-$commit.sh '$new_version' '$commit' '$full_commit' '$PROJECT' '$VPS_PORT' >/tmp/table-extraction-deploy-$commit.log 2>&1 < /dev/null & echo \\$!"
+    "nohup bash /tmp/table-extraction-deploy-$commit.sh '$new_version' '$commit' '$full_commit' '$PROJECT' '$VPS_PORT' >/tmp/table-extraction-deploy-$commit.log 2>&1 < /dev/null & echo \$!"
   echo "远程部署已后台启动；请通过 manifest 和 /health 确认发布完成。"
 else
   ssh -i "$DEPLOY_KEY" "$VPS_USER@$VPS_HOST" \
