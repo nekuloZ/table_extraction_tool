@@ -16,6 +16,25 @@ function memoryRepository() {
     async listCollectionSessions() { return [...sessions.values()]; },
     async getCollectionSession(id) { return sessions.get(Number(id)) || null; },
     async getCollectionSessionByContainer({ deviceId, containerId }) { return [...sessions.values()].find((row) => row.owner_device_id === deviceId && row.container_id === containerId) || null; },
+    async registerOrRebindCollectionSession(input) {
+      const active = [...sessions.values()]
+        .filter((row) => row.access_account_id === input.accessAccountId && row.owner_device_id === input.deviceId && !["unbound", "disabled"].includes(row.status));
+      const current = active.find((row) => row.container_id === input.containerId) || active[0];
+      const row = current || { id: nextSession++, access_account_id: input.accessAccountId, owner_device_id: input.deviceId };
+      Object.assign(row, { container_id: input.containerId, label: input.label, status: "ready", protocol_version: input.protocolVersion, verified_at: input.verifiedAt });
+      sessions.set(row.id, row);
+      for (const stale of active) {
+        if (stale.id === row.id) continue;
+        stale.status = "unbound";
+        for (const target of targets.values()) if (target.collection_session_id === stale.id) target.collection_session_id = row.id;
+        for (const run of runs.values()) {
+          if (run.collection_session_id !== stale.id || !["queued", "claimed", "running", "retrying", "paused_for_login"].includes(run.status)) continue;
+          run.collection_session_id = row.id;
+          if (["claimed", "running"].includes(run.status)) run.status = "retrying";
+        }
+      }
+      return row;
+    },
     async createCollectionSession(input) { const row = { id: nextSession++, access_account_id: input.accessAccountId, owner_device_id: input.deviceId, container_id: input.containerId, label: input.label, status: "ready", protocol_version: input.protocolVersion, verified_at: input.verifiedAt }; sessions.set(row.id, row); return row; },
     async updateCollectionSession(id, input) { const row = sessions.get(Number(id)); if (!row) return null; Object.assign(row, input); return row; },
     async touchCollectionSession(input) {
@@ -104,6 +123,35 @@ test("新同行会话只绑定无页面连接的 isolated 容器", async () => {
   const account = await repository.createCollectionAccessAccount({ name: "抖店 A", status: "active", categories: [] });
   const service = createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext({ connections: [{ id: 1 }] }) });
   await assert.rejects(service.registerSession({ accessAccountId: account.id, containerId: "shared", label: "x", protocolVersion: 2, installationId: "i", deviceCredential: "d", verification: { verifiedAt: "2026-07-19T00:00:00Z", identityFingerprint: "a" } }), (error) => error.code === "SESSION_CONTAINER_CONNECTED");
+});
+
+test("同一电脑重建容器时保留会话 ID，并迁移遗留目标和待执行任务", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({
+    douyinAccountId: "enterprise-rebind",
+    name: "重绑企业号",
+    targetKind: "enterprise",
+    primaryCategory: "智能家居",
+    accessAccountId: account.id,
+    collectionSessionId: session.id,
+  });
+  const run = await service.createManualRun(target.id);
+
+  const rebound = await service.registerSession({
+    accessAccountId: account.id,
+    containerId: "isolated-recreated",
+    label: "运营电脑 A（重建）",
+    protocolVersion: 2,
+    installationId: "install-a",
+    deviceCredential: "credential-a",
+    verification: { verifiedAt: "2026-07-19T01:00:00.000Z", identityFingerprint: "account-a" },
+  });
+
+  assert.equal(rebound.id, session.id);
+  assert.equal(rebound.containerId, "isolated-recreated");
+  assert.equal(repository.targets.get(target.id).collection_session_id, session.id);
+  assert.equal(repository.runs.get(run.id).collection_session_id, session.id);
+  assert.equal([...repository.sessions.values()].filter((item) => item.status === "ready").length, 1);
 });
 
 test("同行目标只选择抖店会话，路由由类型自动决定", async () => {

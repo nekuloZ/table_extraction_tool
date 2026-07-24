@@ -357,27 +357,11 @@ function createCompetitorCollectionService({
       if (fingerprint.status === "conflict") {
         throw collectionError("此会话已绑定其他抖店账号", 409, "SESSION_ACCOUNT_CONFLICT");
       }
-      const existing = await repository.getCollectionSessionByContainer({
-        deviceId: context.device.id,
-        containerId: registration.containerId,
-      });
-      if (existing) {
-        if (rowNumber(existing, "access_account_id") !== registration.accessAccountId) {
-          throw collectionError("当前浏览器容器已绑定其他抖店访问账号", 409, "SESSION_ACCOUNT_CONFLICT");
-        }
-        const updated = await repository.updateCollectionSession(existing.id, {
-          label: registration.label,
-          status: "ready",
-        });
-        await repository.touchCollectionSession({
-          id: updated.id,
-          protocolVersion: registration.protocolVersion,
-          verifiedAt: registration.verification.verifiedAt,
-        });
-        return serializeCollectionSession(await repository.getCollectionSession(updated.id));
-      }
+      // 一个抖店访问账号在同一台采集电脑只有一个有效会话。容器重建会改变
+      // containerId；此处必须保留原会话 ID 并换绑容器，才能让既有目标与队列
+      // 继续指向可用会话，而不是留下一个表面 ready、实际不存在的旧容器。
       return serializeCollectionSession(
-        await repository.createCollectionSession({
+        await repository.registerOrRebindCollectionSession({
           accessAccountId: registration.accessAccountId,
           deviceId: context.device.id,
           containerId: registration.containerId,

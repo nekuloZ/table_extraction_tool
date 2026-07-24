@@ -273,6 +273,145 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async registerOrRebindCollectionSession(input) {
+      return withTransaction(pool, async (client) => {
+        // 锁住同一账号、同一设备的所有有效会话，避免两个并发绑定各自创建一条记录。
+        const sessions = await client.query(
+          `
+            SELECT id, container_id
+            FROM competitor_collection_sessions
+            WHERE access_account_id = $1
+              AND owner_device_id = $2
+              AND status NOT IN ('unbound', 'disabled')
+            ORDER BY updated_at DESC, id DESC
+            FOR UPDATE
+          `,
+          [input.accessAccountId, input.deviceId]
+        );
+        const sameContainer = sessions.rows.find((row) => row.container_id === input.containerId);
+        const kept = sameContainer || sessions.rows[0] || null;
+        let sessionId = kept?.id;
+
+        if (sessionId) {
+          await client.query(
+            `
+              UPDATE competitor_collection_sessions
+              SET container_id = $2,
+                  label = $3,
+                  status = 'ready',
+                  verified_at = $4::timestamptz,
+                  last_heartbeat_at = NOW(),
+                  last_error_code = '',
+                  protocol_version = $5,
+                  updated_at = NOW()
+              WHERE id = $1
+            `,
+            [sessionId, input.containerId, input.label, input.verifiedAt, input.protocolVersion]
+          );
+        } else {
+          const created = await client.query(
+            `
+              INSERT INTO competitor_collection_sessions (
+                access_account_id, owner_device_id, container_id, label, status,
+                verified_at, last_heartbeat_at, protocol_version, legacy_source_scope
+              )
+              VALUES ($1, $2, $3, $4, 'ready', $5::timestamptz, NOW(), $6, $7::jsonb)
+              RETURNING id
+            `,
+            [
+              input.accessAccountId,
+              input.deviceId,
+              input.containerId,
+              input.label,
+              input.verifiedAt,
+              input.protocolVersion,
+              JSON.stringify(input.legacySourceScope || {}),
+            ]
+          );
+          sessionId = created.rows[0]?.id;
+        }
+
+        const staleSessionIds = sessions.rows
+          .map((row) => row.id)
+          .filter((id) => id !== sessionId);
+        if (staleSessionIds.length) {
+          // 目标先迁移；队列随后迁移。这样新任务从这一刻起只会进入保留会话。
+          await client.query(
+            `
+              UPDATE competitor_watch_targets
+              SET collection_session_id = $1, updated_at = NOW()
+              WHERE collection_session_id = ANY($2::bigint[])
+                AND deleted_at IS NULL
+            `,
+            [sessionId, staleSessionIds]
+          );
+          // 同一目标若已有新会话的活跃手动任务，旧任务不重复执行；其余未完成
+          // 任务（包括原先已 claim/running 的孤儿）统一回到新会话重新调度。
+          await client.query(
+            `
+              UPDATE competitor_collection_runs AS stale
+              SET status = 'cancelled',
+                  error_code = 'SESSION_REBOUND_SUPERSEDED',
+                  error_message = '浏览器会话已重绑，重复手动任务已取消',
+                  finished_at = NOW(),
+                  updated_at = NOW()
+              WHERE stale.collection_session_id = ANY($1::bigint[])
+                AND stale.trigger_type = 'manual'
+                AND stale.status IN ('queued', 'claimed', 'running', 'retrying')
+                AND EXISTS (
+                  SELECT 1
+                  FROM competitor_collection_runs AS current
+                  WHERE current.watch_target_id = stale.watch_target_id
+                    AND current.collection_session_id = $2
+                    AND current.trigger_type = 'manual'
+                    AND current.status IN ('queued', 'claimed', 'running', 'retrying')
+                )
+            `,
+            [staleSessionIds, sessionId]
+          );
+          await client.query(
+            `
+              UPDATE competitor_collection_runs
+              SET collection_session_id = $1,
+                  status = CASE
+                    WHEN status IN ('claimed', 'running') THEN 'retrying'
+                    ELSE status
+                  END,
+                  executor_device_id = CASE
+                    WHEN status IN ('claimed', 'running') THEN NULL
+                    ELSE executor_device_id
+                  END,
+                  claim_token = CASE
+                    WHEN status IN ('claimed', 'running') THEN NULL
+                    ELSE claim_token
+                  END,
+                  claim_expires_at = CASE
+                    WHEN status IN ('claimed', 'running') THEN NULL
+                    ELSE claim_expires_at
+                  END,
+                  next_attempt_at = CASE
+                    WHEN status IN ('claimed', 'running') THEN NOW()
+                    ELSE next_attempt_at
+                  END,
+                  updated_at = NOW()
+              WHERE collection_session_id = ANY($2::bigint[])
+                AND status IN ('queued', 'claimed', 'running', 'retrying', 'paused_for_login')
+            `,
+            [sessionId, staleSessionIds]
+          );
+          await client.query(
+            `
+              UPDATE competitor_collection_sessions
+              SET status = 'unbound', updated_at = NOW()
+              WHERE id = ANY($1::bigint[])
+            `,
+            [staleSessionIds]
+          );
+        }
+        return getSession(client, sessionId);
+      });
+    },
+
     async createCollectionSession(input) {
       const result = await pool.query(
         `
