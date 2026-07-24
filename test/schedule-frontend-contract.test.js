@@ -721,6 +721,46 @@ test("排班视觉统一保留时间轴、可操作空态和移动端横向浏�
 
 });
 
+test("排班提供月视图，并点击日期回到原有周时间轴继续编辑", () => {
+  const monthGrid = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "frontend",
+      "dashboard",
+      "src",
+      "schedule",
+      "components",
+      "ScheduleMonthGrid.jsx"
+    ),
+    "utf8"
+  );
+  const schedulesHook = fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "frontend",
+      "dashboard",
+      "src",
+      "schedule",
+      "hooks",
+      "useSchedules.js"
+    ),
+    "utf8"
+  );
+
+  assert.match(view, /viewMode/);
+  assert.match(view, /ScheduleMonthGrid/);
+  assert.match(view, /setViewMode\("week"\)/);
+  assert.match(scheduleToolbar, /周视图/);
+  assert.match(scheduleToolbar, /月视图/);
+  assert.match(scheduleToolbar, /type=\{isMonthView \? "month" : "date"\}/);
+  assert.match(schedulesHook, /\/api\/schedules\/range/);
+  assert.match(schedulesHook, /viewMode === "month"/);
+  assert.match(monthGrid, /buildMonthGridDays/);
+  assert.match(monthGrid, /查看该周时间轴/);
+});
+
 test("排班请求序列只接受最新范围响应", async () => {
   const requestSequenceFile = path.join(
     __dirname,

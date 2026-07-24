@@ -1,12 +1,13 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/api";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import { weekStart as calcWeekStart, addDays } from "@/lib/date";
+import { weekStart as calcWeekStart, addDays, monthStart } from "@/lib/date";
+import { buildMonthGridDays } from "@/schedule/lib/month-calendar";
 import { createLatestRequestGuard } from "@/schedule/lib/requestSequence";
 
 const FALLBACK_OPERATORS = ["陈豪", "陈欣怡"];
 
-export function useSchedules(selectedDate) {
+export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
   const [operators, setOperators] = useState(FALLBACK_OPERATORS);
@@ -23,8 +24,14 @@ export function useSchedules(selectedDate) {
   const requestGuardRef = useRef(createLatestRequestGuard());
 
   const currentWeekStart = calcWeekStart(selectedDate);
+  const currentMonthStart = monthStart(selectedDate);
+  const monthDays = buildMonthGridDays(selectedDate);
+  const currentRangeStart =
+    viewMode === "month" ? monthDays[0] : currentWeekStart;
+  const currentRangeEnd =
+    viewMode === "month" ? addDays(currentRangeStart, monthDays.length) : addDays(currentWeekStart, 7);
   const currentScopeKey = activeRoom
-    ? `${currentWeekStart}::${activeRoom}`
+    ? `${viewMode}::${currentRangeStart}::${currentRangeEnd}::${activeRoom}`
     : "";
 
   const loadDictionaries = useCallback(async ({ silent = false } = {}) => {
@@ -78,7 +85,7 @@ export function useSchedules(selectedDate) {
     };
   }, [loadDictionaries]);
 
-  const loadWeek = useCallback(async ({ silent = false } = {}) => {
+  const loadSchedule = useCallback(async ({ silent = false } = {}) => {
     if (!activeRoom) return { ok: false, skipped: true };
     void silent;
     const requestId = requestGuardRef.current.begin();
@@ -93,11 +100,15 @@ export function useSchedules(selectedDate) {
 
     setErrorScope("");
     try {
-      const { data } = await api.get(
-        `/api/schedules/week?start=${encodeURIComponent(
-          currentWeekStart
-        )}&room=${encodeURIComponent(activeRoom)}`
-      );
+      const path =
+        viewMode === "month"
+          ? `/api/schedules/range?start=${encodeURIComponent(
+              currentRangeStart
+            )}&end=${encodeURIComponent(currentRangeEnd)}&room=${encodeURIComponent(activeRoom)}`
+          : `/api/schedules/week?start=${encodeURIComponent(
+              currentWeekStart
+            )}&room=${encodeURIComponent(activeRoom)}`;
+      const { data } = await api.get(path);
       if (!requestGuardRef.current.isCurrent(requestId)) {
         return { ok: false, superseded: true };
       }
@@ -118,15 +129,25 @@ export function useSchedules(selectedDate) {
         setLoading(false);
       }
     }
-  }, [activeRoom, currentScopeKey, currentWeekStart]);
+  }, [
+    activeRoom,
+    currentRangeEnd,
+    currentRangeStart,
+    currentScopeKey,
+    currentWeekStart,
+    viewMode,
+  ]);
 
   useEffect(() => {
-    loadWeek();
-  }, [loadWeek]);
+    loadSchedule();
+  }, [loadSchedule]);
 
   const refreshFromRealtime = useCallback(async () => {
-    await Promise.all([loadWeek({ silent: true }), loadDictionaries({ silent: true })]);
-  }, [loadDictionaries, loadWeek]);
+    await Promise.all([
+      loadSchedule({ silent: true }),
+      loadDictionaries({ silent: true }),
+    ]);
+  }, [loadDictionaries, loadSchedule]);
   const realtime = useRealtimeRefresh({
     topics: ["schedule", "streamers"],
     refresh: refreshFromRealtime,
@@ -156,8 +177,10 @@ export function useSchedules(selectedDate) {
     lastSuccessfulAt,
     hasLoadedCurrentScope,
     currentWeekStart,
+    currentMonthStart,
     weekDays,
-    refresh: loadWeek,
+    monthDays,
+    refresh: loadSchedule,
     refreshDictionaries: loadDictionaries,
     ...realtime,
   };

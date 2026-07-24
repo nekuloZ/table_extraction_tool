@@ -40,8 +40,9 @@ export function SheetList({
       (!statusFilter || sheet.status === statusFilter)
   );
 
-  const total = sheets.length;
-  const processed = sheets.filter((sheet) =>
+  const activeSheets = sheets.filter((sheet) => !sheet.isScheduleOrphaned);
+  const total = activeSheets.length;
+  const processed = activeSheets.filter((sheet) =>
     ["completed"].includes(sheet.status)
   ).length;
   const percent = total ? Math.round((processed / total) * 100) : 0;
@@ -217,6 +218,9 @@ export function SheetList({
                       <StatusPill tone={status.tone}>
                         {status.label}
                       </StatusPill>
+                      {sheet.isScheduleOrphaned && (
+                        <StatusPill tone="warning">排班已删除</StatusPill>
+                      )}
                     </div>
                     <div className="mt-1">
                       <strong className="block text-sm text-ed-ink">

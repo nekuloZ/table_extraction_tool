@@ -195,6 +195,29 @@ function createSheetAutoUploadService({
     return sheetService.get(sheetId);
   }
 
+  function isScheduleOrphanedSheet(sheet) {
+    if (Object.prototype.hasOwnProperty.call(sheet || {}, "scheduleEntryId")) {
+      return sheet.scheduleEntryId === null;
+    }
+    return (
+      Object.prototype.hasOwnProperty.call(sheet || {}, "schedule_entry_id") &&
+      sheet.schedule_entry_id === null
+    );
+  }
+
+  function skippedScheduleRemoved({ sheet, uploadedAt, receivedAt, matchedBy }) {
+    return {
+      status: "skipped",
+      reason: "schedule_removed",
+      targetType,
+      targetLabel,
+      matchedBy,
+      sheetId: Number(sheet.id),
+      uploadedAt: uploadedAt.toISOString(),
+      receivedAt: receivedAt.toISOString(),
+    };
+  }
+
   async function uploadMatchedSheet({
     sheet,
     file,
@@ -253,6 +276,14 @@ function createSheetAutoUploadService({
       const directSheetId = uploadSheetId(input, targetType);
       if (directSheetId) {
         const sheet = await loadDirectSheet(directSheetId);
+        if (isScheduleOrphanedSheet(sheet)) {
+          return skippedScheduleRemoved({
+            sheet,
+            uploadedAt,
+            receivedAt,
+            matchedBy: "sheet_id",
+          });
+        }
         return uploadMatchedSheet({
           sheet,
           file,
@@ -278,7 +309,9 @@ function createSheetAutoUploadService({
         };
       }
 
-      const sheets = await listCandidateSheets(sheetService, uploadedAt);
+      const sheets = (await listCandidateSheets(sheetService, uploadedAt)).filter(
+        (sheet) => !isScheduleOrphanedSheet(sheet)
+      );
       const matchResult = findSheetByUploadEndTime({
         sheets,
         uploadedAt,

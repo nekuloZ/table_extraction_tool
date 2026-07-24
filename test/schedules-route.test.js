@@ -220,6 +220,27 @@ test("排班 API 支持按周和直播间读取", async () => {
   assert.deepEqual(calls[0], ["2026-06-22", "直播间 1"]);
 });
 
+test("排班 API 支持按范围和直播间读取月视图数据", async () => {
+  const calls = [];
+  const service = {
+    async listRange(startDate, endDate, roomName) {
+      calls.push([startDate, endDate, roomName]);
+      return [{ id: 2, roomName }];
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/range?start=2026-06-29&end=2026-08-10&room=直播间%201")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data[0].id, 2));
+
+  assert.deepEqual(calls[0], ["2026-06-29", "2026-08-10", "直播间 1"]);
+});
+
 test("排班 API 支持复制上一周", async () => {
   const service = {
     async copyWeek(input) {

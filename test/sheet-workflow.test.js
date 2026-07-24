@@ -4,6 +4,7 @@ const {
   applySheetConfirmation,
   applySheetContextUpdate,
   applySheetActualInfoUpdate,
+  assertSheetCanAcceptUpdates,
   applySheetContinuationSetting,
   applySheetRecognition,
   applySheetRecognitionUpdate,
@@ -63,6 +64,27 @@ function calculateMetrics(source, predecessor) {
     warnings: [],
   };
 }
+
+test("失去排班关联的数据单保留历史标记且拒绝继续写入", () => {
+  const orphan = {
+    id: 71,
+    schedule_entry_id: null,
+    business_date: "2026-07-14",
+    start_minute: 600,
+    end_minute: 720,
+  };
+
+  assert.equal(serializeSheetBase(orphan).isScheduleOrphaned, true);
+  assert.throws(
+    () => assertSheetCanAcceptUpdates(orphan),
+    /对应排班已删除/
+  );
+  assert.equal(
+    serializeSheetBase({ ...orphan, schedule_entry_id: 18 }).isScheduleOrphaned,
+    false
+  );
+  assert.doesNotThrow(() => assertSheetCanAcceptUpdates({ id: 72 }));
+});
 
 test("数据单重算没有源指标时不写库", async () => {
   const sheet = {
@@ -356,6 +378,7 @@ test("数据单基础序列化统一输出 API 契约字段", () => {
     id: 7,
     revision: 1,
     scheduleEntryId: 101,
+    isScheduleOrphaned: false,
     businessDate: "2026-06-30",
     roomName: "水泵直播间",
     hostName: "kimi",

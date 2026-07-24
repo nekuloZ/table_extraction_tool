@@ -3,7 +3,7 @@ import { QIANCHUAN_SHEET_DETAIL_GROUPS } from "./metrics.js";
 export const QIANCHUAN_DETAIL_GROUPS = QIANCHUAN_SHEET_DETAIL_GROUPS;
 
 export function isQianchuanSheetEditable(sheet = {}) {
-  return sheet.status !== "processing";
+  return !sheet.isScheduleOrphaned && sheet.status !== "processing";
 }
 
 export function canConfirmQianchuanSheet(sheet = {}) {
@@ -26,7 +26,11 @@ export function hasResettableQianchuanSheetData(sheet = {}) {
 }
 
 export function canResetQianchuanSheet(sheet = {}) {
-  return sheet.status !== "processing" && hasResettableQianchuanSheetData(sheet);
+  return (
+    !sheet.isScheduleOrphaned &&
+    sheet.status !== "processing" &&
+    hasResettableQianchuanSheetData(sheet)
+  );
 }
 
 export function qianchuanFooterHintForStatus(status) {
@@ -63,6 +67,7 @@ export function buildQianchuanSheetDetailState({
       label: sheet.status || "待上传",
       tone: "neutral",
     },
+    isScheduleOrphaned: Boolean(sheet.isScheduleOrphaned),
     groups: QIANCHUAN_DETAIL_GROUPS,
     hasSnapshot: Boolean(sheet.currentSnapshotId),
     editable: isQianchuanSheetEditable(sheet),

@@ -197,6 +197,9 @@ export function SheetList({
                       <StatusPill tone={status.tone}>
                         {status.label}
                       </StatusPill>
+                      {sheet.isScheduleOrphaned && (
+                        <StatusPill tone="warning">排班已删除</StatusPill>
+                      )}
                     </div>
                     <div className="mt-1">
                       <strong className="block text-sm text-ed-ink">

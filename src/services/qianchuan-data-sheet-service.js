@@ -9,6 +9,7 @@ const {
   QIANCHUAN_METRIC_DEFINITIONS,
 } = require("../domain/qianchuan-metric-definitions");
 const {
+  assertSheetCanAcceptUpdates,
   applySheetContextUpdate,
   applySheetContinuationSetting,
   applySheetRecognitionUpdate,
@@ -449,7 +450,9 @@ function createQianchuanDataSheetService({
 
     async upload(id, { file, sourceIp, capturedAt } = {}) {
       if (!snapshotService) throw sheetError("截图识别服务不可用", 503);
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       return runSheetProcessing({
         repository,
         sheet,
@@ -477,7 +480,7 @@ function createQianchuanDataSheetService({
     },
 
     async importMetrics(id, { metrics = {}, rejectCompleted = false } = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       if (rejectCompleted && sheet.status === "completed") {
         throw sheetError("数据单已确认，自动上传不会覆盖人工修正", 409);
       }
@@ -492,7 +495,7 @@ function createQianchuanDataSheetService({
       });
     },
     async confirm(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const { rawOverrides, unsupportedKeys } = splitRawMetricOverrides(
         input.manualOverrides || {}
       );
@@ -505,7 +508,9 @@ function createQianchuanDataSheetService({
     },
 
     async reset(id) {
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       const updated = await resetSheetMetrics({
         repository,
         sheet,
@@ -518,7 +523,7 @@ function createQianchuanDataSheetService({
     },
 
     async updateContext(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const updated = await applySheetContextUpdate({
         repository,
         sheet,
@@ -529,7 +534,7 @@ function createQianchuanDataSheetService({
     },
 
     async setContinuation(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       await applySheetContinuationSetting({
         repository,
         sheet,
@@ -567,7 +572,9 @@ function createQianchuanDataSheetService({
 
     async setCurrentSnapshot(id, { snapshotId }) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       const snapshot = await getScopedSnapshot(sheet, snapshotId);
       const version = findSnapshotVersion(sheet, snapshot);
       if (version) {
@@ -590,7 +597,9 @@ function createQianchuanDataSheetService({
 
     async rerunSnapshotOcr(id, snapshotId) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       await getScopedSnapshot(sheet, snapshotId);
       await snapshotService.rerunOcr(snapshotId, {
         definitions: QIANCHUAN_METRIC_DEFINITIONS,

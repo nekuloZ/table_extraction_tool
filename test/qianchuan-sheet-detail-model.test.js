@@ -108,6 +108,25 @@ test("千川数据单详情模型锁定处理中和空指标状态", async () =>
   assert.equal(emptyMetrics.resetDisabled, false);
 });
 
+test("排班已删除的千川数据单在详情中只读", async () => {
+  const { buildQianchuanSheetDetailState } = await import(modelUrl);
+  const state = buildQianchuanSheetDetailState({
+    sheet: {
+      id: 18,
+      status: "completed",
+      isScheduleOrphaned: true,
+      normalizedMetrics: { qianchuanSpend: { value: 100 } },
+    },
+    statusMeta,
+  });
+
+  assert.equal(state.isScheduleOrphaned, true);
+  assert.equal(state.editable, false);
+  assert.equal(state.canConfirm, false);
+  assert.equal(state.confirmDisabled, true);
+  assert.equal(state.resetDisabled, true);
+});
+
 test("千川数据单详情模型固定分组和可编辑组", async () => {
   const { buildQianchuanSheetDetailState } = await import(modelUrl);
 

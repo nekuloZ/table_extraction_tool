@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useSheets } from "@/live-data/hooks/useSheets";
 import { SheetList } from "@/live-data/components/SheetList";
@@ -8,6 +8,7 @@ import { NotStartedDialog } from "@/live-data/components/NotStartedDialog";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
 import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
 import { LiveMonitorBand } from "@/live-data/components/LiveMonitorBand";
+import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { addDays, shanghaiDate, timeRange } from "@/lib/date";
 import {
   buildContinuationCandidates,
@@ -76,13 +77,20 @@ export function LiveDataView() {
     setMobilePane("list");
   }, [selectedDate]);
 
-  const handleSheetSelect = (sheetId) => {
+  const handleSheetSelect = useCallback((sheetId) => {
     setSelectedId(sheetId);
     setMobilePane("detail");
     window.requestAnimationFrame(() => {
       detailFocusRef.current?.focus();
     });
-  };
+  }, [setSelectedId]);
+
+  const navigation = useSheetNavigation({
+    sheets: day.sheets,
+    selectedId,
+    onSelect: handleSheetSelect,
+    disabled: currentInitialLoading || refreshing,
+  });
 
   const handleMobileBack = () => {
     setMobilePane("list");
@@ -318,6 +326,7 @@ export function LiveDataView() {
           <SheetDetail
             sheet={selectedSheet}
             sheets={day.sheets}
+            navigation={navigation}
             uploading={uploading}
             onUpload={uploadFile}
             onConfirm={confirmSheet}

@@ -67,6 +67,14 @@ test("快捷回复结果区包含 aria-live 便于屏幕阅读器感知", () => 
   assert.match(quickReply, /aria-live/);
 });
 
+test("无匹配日志失败不会伪装为成功，并允许用户重试", () => {
+  const quickReply = read("frontend/dashboard/src/comment-analysis/components/QuickReplyTab.jsx");
+  assert.match(quickReply, /status: "failed"/);
+  assert.match(quickReply, /重试记录/);
+  assert.match(quickReply, /noMatchLog\.status === "logged"/);
+  assert.doesNotMatch(quickReply, /\.catch\(\(\) => \{\}\)/);
+});
+
 test("禁发区显示包含「转人工」文字", () => {
   const quickReply = read("frontend/dashboard/src/comment-analysis/components/QuickReplyTab.jsx");
   assert.match(quickReply, /转人工/);

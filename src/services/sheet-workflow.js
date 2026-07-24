@@ -50,6 +50,7 @@ function serializeSheetBase(row) {
     id: Number(row.id),
     revision: Number(readField(row, "revision") || 1),
     scheduleEntryId: nullableNumberField(row, "schedule_entry_id"),
+    isScheduleOrphaned: isScheduleOrphanedSheet(row),
     businessDate: dateText(readField(row, "business_date")),
     roomName: String(readField(row, "room_name") || ""),
     hostName: String(readField(row, "host_name") || ""),
@@ -154,6 +155,27 @@ function predecessorMetricsForCalculation(
 function sheetScheduleEntryId(row) {
   const value = readField(row, "schedule_entry_id");
   return value === null || value === undefined ? null : Number(value);
+}
+
+function hasScheduleEntryReference(row) {
+  return (
+    Object.prototype.hasOwnProperty.call(row || {}, "schedule_entry_id") ||
+    Object.prototype.hasOwnProperty.call(row || {}, "scheduleEntryId")
+  );
+}
+
+function isScheduleOrphanedSheet(row) {
+  return hasScheduleEntryReference(row) && sheetScheduleEntryId(row) === null;
+}
+
+function assertSheetCanAcceptUpdates(row) {
+  if (isScheduleOrphanedSheet(row)) {
+    throw sheetError(
+      "对应排班已删除，数据单仅保留历史记录，不能继续写入。请重新排班后使用新数据单。",
+      409
+    );
+  }
+  return row;
 }
 
 function hasCurrentSnapshot(row) {
@@ -728,6 +750,7 @@ async function recalculateDependents({
 
 module.exports = {
   absoluteMinute,
+  assertSheetCanAcceptUpdates,
   applySheetConfirmation,
   applySheetContextUpdate,
   applySheetActualInfoUpdate,
@@ -742,6 +765,7 @@ module.exports = {
   findAutomaticPredecessor,
   hasMetricValues,
   isScheduleContextOverridden,
+  isScheduleOrphanedSheet,
   metricMap,
   metricsForConfirmation,
   normalizeSheetContextInput,

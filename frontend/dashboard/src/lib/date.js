@@ -36,6 +36,17 @@ export function addDays(value, days) {
   return date.toISOString().slice(0, 10);
 }
 
+export function monthStart(value) {
+  const date = new Date(`${value}T12:00:00Z`);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-01`;
+}
+
+export function addMonths(value, months) {
+  const date = new Date(`${monthStart(value)}T12:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 10);
+}
+
 export function tomorrowShanghaiDate(date = new Date()) {
   return addDays(shanghaiDate(date), 1);
 }

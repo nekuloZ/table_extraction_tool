@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -32,12 +32,32 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [wrongMatch, setWrongMatch] = useState(null);
+  const [noMatchLog, setNoMatchLog] = useState({ status: "idle", text: "", error: "" });
   const textareaRef = useRef(null);
   const copyTimerRef = useRef(null);
   const undoTimerRef = useRef(null);
   const lastNoMatchLoggedRef = useRef("");
 
   const matcher = useMemo(() => createMatcher(entries), [entries]);
+
+  const logNoMatch = useCallback(async (pastedText) => {
+    lastNoMatchLoggedRef.current = pastedText;
+    setNoMatchLog({ status: "pending", text: pastedText, error: "" });
+    try {
+      await api.post("/api/quick-replies/no-match-log", { pastedText });
+      if (lastNoMatchLoggedRef.current !== pastedText) return;
+      setNoMatchLog({ status: "logged", text: pastedText, error: "" });
+      onNoMatchLogged?.();
+    } catch (err) {
+      if (lastNoMatchLoggedRef.current !== pastedText) return;
+      lastNoMatchLoggedRef.current = "";
+      setNoMatchLog({
+        status: "failed",
+        text: pastedText,
+        error: err.message || "无匹配日志记录失败",
+      });
+    }
+  }, [onNoMatchLogged]);
 
   useEffect(() => {
     textareaRef.current?.focus();
@@ -50,6 +70,7 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
       setMiniRegression(null);
       setError("");
       setWrongMatch(null);
+      setNoMatchLog({ status: "idle", text: "", error: "" });
       return;
     }
 
@@ -72,15 +93,13 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
 
     if (!next.hit && !next.isManual) {
       if (lastNoMatchLoggedRef.current !== trimmed) {
-        lastNoMatchLoggedRef.current = trimmed;
-        api.post("/api/quick-replies/no-match-log", { pastedText: trimmed })
-          .then(() => onNoMatchLogged?.())
-          .catch(() => {});
+        logNoMatch(trimmed);
       }
     } else {
       lastNoMatchLoggedRef.current = "";
+      setNoMatchLog({ status: "idle", text: "", error: "" });
     }
-  }, [text, entries, autoCopy, matcher, onNoMatchLogged]);
+  }, [text, entries, autoCopy, matcher, logNoMatch]);
 
   useEffect(() => {
     return () => {
@@ -135,6 +154,12 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
     const sample = `- [00:00:00] 用户：${trimmed}`;
     const report = runQuickReplyRegression(sample, entries);
     setMiniRegression(report);
+  }
+
+  function handleRetryNoMatchLog() {
+    const trimmed = text.trim();
+    if (!trimmed || noMatchLog.status === "pending") return;
+    logNoMatch(trimmed);
   }
 
   async function handleMarkWrong() {
@@ -341,7 +366,25 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-sm text-ed-ink-soft">没匹配到话术，已自动记录到无匹配日志。</p>
+              <p className="text-sm text-ed-ink-soft">
+                {noMatchLog.status === "pending"
+                  ? "没匹配到话术，正在记录到无匹配日志。"
+                  : noMatchLog.status === "logged"
+                    ? "没匹配到话术，已自动记录到无匹配日志。"
+                    : "没匹配到话术，暂未记录到无匹配日志。"}
+              </p>
+              {noMatchLog.status === "failed" && noMatchLog.text === text.trim() && (
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="text-ed-danger">{noMatchLog.error}</span>
+                  <button
+                    type="button"
+                    onClick={handleRetryNoMatchLog}
+                    className="font-medium text-ed-primary hover:underline"
+                  >
+                    重试记录
+                  </button>
+                </div>
+              )}
               <p className="text-xs text-ed-muted">原始评论：{text.trim()}</p>
             </div>
           )}

@@ -208,6 +208,20 @@ function createSchedulesRouter({ service, collaboration = null }) {
       next(error);
     }
   });
+
+  router.get("/range", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listRange(
+          req.query.start,
+          req.query.end,
+          req.query.room
+        ),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
   router.post("/", async (req, res, next) => {
     try {
       const data = await service.create(req.body);

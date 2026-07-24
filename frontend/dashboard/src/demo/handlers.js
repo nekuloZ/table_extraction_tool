@@ -116,6 +116,12 @@ function handleSchedule(method, pathname, searchParams, body) {
     const entries = getScheduleEntries(start, room);
     return ok(entries);
   }
+  if (method === "GET" && pathname === "/api/schedules/range") {
+    const start = searchParams.get("start");
+    const room = searchParams.get("room");
+    const entries = getScheduleEntries(start, room);
+    return ok(entries);
+  }
   if (method === "POST" && pathname === "/api/schedules/rooms") {
     const room = addRoom(body);
     return ok(room);

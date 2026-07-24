@@ -181,6 +181,25 @@
 - 从汇总表跳到单场详情。
 - 父行汇总、子行单场证据的详情入口。
 
+### `SheetNavigationControls`
+
+路径：`frontend/dashboard/src/components/SheetNavigationControls.jsx`
+
+适用场景：
+
+- 直播数据、千川数据等按当天时段逐条处理的数据单详情。
+
+已有能力：
+
+- 显示当前序号，并提供上一条、下一条按钮。
+- 配合 `useSheetNavigation` 支持 `Alt + ↑` / `Alt + ↓`；输入框、下拉框、编辑区和弹窗内不会触发切换。
+- 按钮提供 disabled、focus ring、`aria-keyshortcuts` 与快捷键提示。
+
+使用要求：
+
+- 页面将当天完整数据单列表与当前选中项交给 hook；不要按当前筛选结果改变快捷切换顺序。
+- 新增相同“逐条处理”工作面时优先复用，避免再实现一套全局键盘监听。
+
 ## 3. 新页面开发检查
 
 新增或改造页面前，先回答：

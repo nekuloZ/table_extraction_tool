@@ -11,10 +11,12 @@ import { ScheduleLarkSettingsDialog } from "@/schedule/components/ScheduleLarkSe
 import { ScheduleShareDialog } from "@/schedule/components/ScheduleShareDialog";
 import { ScheduleToolbar } from "@/schedule/components/ScheduleToolbar";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
+import { ScheduleMonthGrid } from "@/schedule/components/ScheduleMonthGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import {
   shanghaiDate,
   addDays,
+  addMonths,
   minuteLabel,
 } from "@/lib/date";
 import { api } from "@/api";
@@ -28,6 +30,7 @@ function formatRefreshTime(value) {
 
 export function ScheduleView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
+  const [viewMode, setViewMode] = useState("week");
   const {
     rooms,
     streamers,
@@ -43,10 +46,11 @@ export function ScheduleView() {
     lastSuccessfulAt,
     hasLoadedCurrentScope,
     currentWeekStart,
+    currentMonthStart,
     weekDays,
     refresh,
     refreshDictionaries,
-  } = useSchedules(selectedDate);
+  } = useSchedules(selectedDate, { viewMode });
   const dictionaryInitialLoading = dictionaryLoading && rooms.length === 0;
   const dictionaryUnavailable = !dictionaryLoading && rooms.length === 0;
 
@@ -58,8 +62,14 @@ export function ScheduleView() {
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [newRoomName, setNewRoomName] = useState("");
 
-  const goPreviousWeek = () => setSelectedDate(addDays(selectedDate, -7));
-  const goNextWeek = () => setSelectedDate(addDays(selectedDate, 7));
+  const goPreviousWeek = () =>
+    setSelectedDate(
+      viewMode === "month" ? addMonths(selectedDate, -1) : addDays(selectedDate, -7)
+    );
+  const goNextWeek = () =>
+    setSelectedDate(
+      viewMode === "month" ? addMonths(selectedDate, 1) : addDays(selectedDate, 7)
+    );
   const goCurrentWeek = () => setSelectedDate(shanghaiDate());
 
   const handleCreateRoom = async () => {
@@ -125,6 +135,13 @@ export function ScheduleView() {
     currentWeekStart,
     refresh,
   });
+
+  useEffect(() => {
+    if (viewMode !== "month") return;
+    setSelectedIds(new Set());
+    setClipboardTemplate(null);
+    setPasteAnchor(null);
+  }, [viewMode, setClipboardTemplate, setPasteAnchor, setSelectedIds]);
 
   const {
     exportMode,
@@ -193,12 +210,12 @@ export function ScheduleView() {
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
-              直播模块 · 周排班
+              直播模块 · {viewMode === "month" ? "月排班" : "周排班"}
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {activeRoom
-                ? `${currentWeekStart} 起 · ${activeRoom} · 共 ${entries.length} 条排班 · 飞书群${
+                ? `${viewMode === "month" ? currentMonthStart.slice(0, 7) : `${currentWeekStart} 起`} · ${activeRoom} · 共 ${entries.length} 条排班 · 飞书群${
                     activeRoomChatId ? "已配置" : "未配置"
                   }`
                 : "正在读取排班信息…"}
@@ -208,6 +225,8 @@ export function ScheduleView() {
           <ScheduleToolbar
             selectedDate={selectedDate}
             onSelectedDateChange={setSelectedDate}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
             onPreviousWeek={goPreviousWeek}
             onNextWeek={goNextWeek}
             onCurrentWeek={goCurrentWeek}
@@ -405,22 +424,34 @@ export function ScheduleView() {
               </button>
             </div>
           ) : (
-            <TimelineGrid
-              weekStart={currentWeekStart}
-              weekDays={weekDays}
-              entries={entries}
-              activeRoom={activeRoom}
-              onEdit={handleEdit}
-              onCreate={handleOpenNew}
-              onMove={handleMove}
-              onResize={handleResize}
-              selectedIds={selectedIds}
-              onSelect={setSelectedIds}
-              clipboardTemplate={clipboardTemplate}
-              onPasteAnchorChange={setPasteAnchor}
-              onSegmentContextMenu={handleSegmentContextMenu}
-              onDayContextMenu={handleDayContextMenu}
-            />
+            viewMode === "month" ? (
+              <ScheduleMonthGrid
+                month={currentMonthStart}
+                entries={entries}
+                activeRoom={activeRoom}
+                onSelectDate={(date) => {
+                  setSelectedDate(date);
+                  setViewMode("week");
+                }}
+              />
+            ) : (
+              <TimelineGrid
+                weekStart={currentWeekStart}
+                weekDays={weekDays}
+                entries={entries}
+                activeRoom={activeRoom}
+                onEdit={handleEdit}
+                onCreate={handleOpenNew}
+                onMove={handleMove}
+                onResize={handleResize}
+                selectedIds={selectedIds}
+                onSelect={setSelectedIds}
+                clipboardTemplate={clipboardTemplate}
+                onPasteAnchorChange={setPasteAnchor}
+                onSegmentContextMenu={handleSegmentContextMenu}
+                onDayContextMenu={handleDayContextMenu}
+              />
+            )
           )}
         </div>
       </div>

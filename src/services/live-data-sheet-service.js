@@ -6,7 +6,9 @@ const {
   normalizeMetrics,
 } = require("../domain/live-data-sheet-metrics");
 const {
+  applySheetActualInfoUpdate,
   applySheetContextUpdate,
+  assertSheetCanAcceptUpdates,
   applySheetContinuationSetting,
   applySheetRecognitionUpdate,
   calculateSheetResult,
@@ -90,7 +92,7 @@ function createLiveDataSheetService({
     id,
     { metrics = {}, productName = "", captureContext = null, rejectCompleted = false } = {}
   ) {
-    const sheet = await getRequiredSheet(id);
+    const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
     if (rejectCompleted && sheet.status === "completed") {
       throw sheetError("数据单已确认，自动上传不会覆盖人工修正", 409);
     }
@@ -392,7 +394,9 @@ function createLiveDataSheetService({
 
     async upload(id, { file, sourceIp, capturedAt } = {}) {
       if (!snapshotService) throw sheetError("截图识别服务不可用", 503);
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       return runSheetProcessing({
         repository,
         sheet,
@@ -439,7 +443,7 @@ function createLiveDataSheetService({
       if (!repository.claimDashboardImport) {
         throw new Error("直播大屏导入状态存储未启用，请先完成数据库迁移");
       }
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       if (sheet.status === "completed") {
         return {
           sheet: serializeSheet(sheet),
@@ -486,7 +490,7 @@ function createLiveDataSheetService({
       }
     },
     async confirm(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const manualOverrides = {
         ...(readField(sheet, "manual_overrides") || {}),
         ...(input.manualOverrides || {}),
@@ -510,7 +514,7 @@ function createLiveDataSheetService({
     },
 
     async markNotStarted(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const reason = String(input.reason || "").trim();
       if (!reason) throw sheetError("请填写未开播原因");
       const updated = await repository.markNotStarted(sheet.id, {
@@ -522,7 +526,9 @@ function createLiveDataSheetService({
     },
 
     async reset(id) {
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       const updated = await resetSheetMetrics({
         repository,
         sheet,
@@ -532,7 +538,7 @@ function createLiveDataSheetService({
     },
 
     async updateContext(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const updated = await applySheetContextUpdate({
         repository,
         sheet,
@@ -544,7 +550,7 @@ function createLiveDataSheetService({
     },
 
     async saveActualInfo(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const updated = await applySheetActualInfoUpdate({
         repository,
         sheet,
@@ -560,7 +566,7 @@ function createLiveDataSheetService({
       return serializeSheet(await getRequiredSheet(updated.id));
     },
     async setContinuation(id, input = {}) {
-      const sheet = await getRequiredSheet(id);
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       await applySheetContinuationSetting({
         repository,
         sheet,
@@ -598,7 +604,9 @@ function createLiveDataSheetService({
 
     async setCurrentSnapshot(id, { snapshotId }) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       const snapshot = await getScopedSnapshot(sheet, snapshotId);
       const version = findSnapshotVersion(sheet, snapshot);
       if (version) {
@@ -625,7 +633,9 @@ function createLiveDataSheetService({
 
     async rerunSnapshotOcr(id, snapshotId) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const sheet = await saveCurrentVersion(await getRequiredSheet(id));
+      const sheet = await saveCurrentVersion(
+        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      );
       await getScopedSnapshot(sheet, snapshotId);
       await snapshotService.rerunOcr(snapshotId);
       return this.setCurrentSnapshot(id, { snapshotId });

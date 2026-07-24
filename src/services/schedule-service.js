@@ -668,6 +668,32 @@ function createScheduleService({
       ).map(serializeEntry);
     },
 
+    async listRange(startValue, endValue, roomValue) {
+      const startDate = normalizeDate(startValue);
+      const endDate = normalizeDate(endValue);
+      const roomName = String(roomValue || "").trim();
+      if (!roomName) throw scheduleError("请选择直播间");
+      if (endDate <= startDate) {
+        throw scheduleError("排班范围结束日期必须晚于开始日期");
+      }
+      if (
+        new Date(`${endDate}T12:00:00Z`) -
+          new Date(`${startDate}T12:00:00Z`) >
+        42 * 24 * 60 * 60 * 1000
+      ) {
+        throw scheduleError("月视图最多读取 42 天排班");
+      }
+      if (repository.findRoomByName && !(await repository.findRoomByName(roomName))) {
+        throw scheduleError("请选择已配置的直播间");
+      }
+      if (!repository.listWeekEntries) {
+        throw scheduleError("当前存储层不支持排班范围读取", 503);
+      }
+      return (
+        await repository.listWeekEntries(startDate, endDate, roomName)
+      ).map(serializeEntry);
+    },
+
     previewText(text) {
       if (!String(text || "").trim()) {
         throw scheduleError("请粘贴排班表内容");

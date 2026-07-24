@@ -22,9 +22,11 @@ import {
 import { Button } from "@tremor/react";
 import { ArrowLeft, Eye, Edit, RotateCcw } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
+import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 
 export function SheetDetail({
   sheet,
+  navigation,
   uploading,
   onUpload,
   onConfirm,
@@ -99,6 +101,7 @@ export function SheetDetail({
 
   const {
     status,
+    isScheduleOrphaned,
     groups,
     hasSnapshot,
     editable,
@@ -199,6 +202,9 @@ export function SheetDetail({
                 {timeRange(sheet)}
               </span>
               <StatusPill tone={status.tone}>{status.label}</StatusPill>
+              {isScheduleOrphaned && (
+                <StatusPill tone="warning">排班已删除</StatusPill>
+              )}
             </div>
             <h2 className="text-2xl font-bold text-ed-ink">
               {sheet.hostName} · {sheet.roomName}
@@ -207,15 +213,24 @@ export function SheetDetail({
               {sheet.accountName} · {sheet.operatorName || "运营未填写"}
             </p>
           </div>
-          <Button
-            variant="secondary"
-            icon={Edit}
-            onClick={onContextOpen}
-            className="shrink-0 w-full md:w-auto"
-          >
-            调整实际信息
-          </Button>
+          <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
+            <SheetNavigationControls {...navigation} />
+            <Button
+              variant="secondary"
+              icon={Edit}
+              onClick={onContextOpen}
+              disabled={isScheduleOrphaned}
+              className="shrink-0 w-full md:w-auto"
+            >
+              调整实际信息
+            </Button>
+          </div>
         </div>
+        {isScheduleOrphaned && (
+          <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
+            对应排班已删除，数据单与截图只保留作历史核对，不能再上传、切换截图或修改指标。请重新排班后使用新数据单。
+          </div>
+        )}
       </div>
 
       {feedback && (
@@ -244,8 +259,13 @@ export function SheetDetail({
               </p>
             </div>
           </div>
-          <div className="space-y-3">
-            <SnapshotSelector
+          {isScheduleOrphaned ? (
+            <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3 text-sm text-ed-muted">
+              历史截图仍可通过“查看原图”核对；截图上传、切换和 OCR 已锁定。
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <SnapshotSelector
               sheet={sheet}
               apiBase="/api/qianchuan-data-sheets"
               title="当前采用截图"
@@ -254,20 +274,21 @@ export function SheetDetail({
               onImageOpen={() => setImageOpen(true)}
               onFeedback={setFeedback}
             />
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-              <UploadZone
-                sheet={sheet}
-                uploading={uploading}
-                onUpload={handleUpload}
-              />
-              <LocalScreenshotLibrary
-                sheet={sheet}
-                uploading={uploading}
-                onUpload={handleUpload}
-                localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
-              />
+              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                <UploadZone
+                  sheet={sheet}
+                  uploading={uploading}
+                  onUpload={handleUpload}
+                />
+                <LocalScreenshotLibrary
+                  sheet={sheet}
+                  uploading={uploading}
+                  onUpload={handleUpload}
+                  localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </section>
 
         <QianchuanDashboardEvidence

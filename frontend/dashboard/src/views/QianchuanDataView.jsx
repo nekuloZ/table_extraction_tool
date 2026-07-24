@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
 import { SheetList } from "@/qianchuan-data/components/SheetList";
 import { SheetDetail } from "@/qianchuan-data/components/SheetDetail";
 import { ContextDialog } from "@/qianchuan-data/components/ContextDialog";
 import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
+import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { shanghaiDate, timeRange } from "@/lib/date";
 import { ACCOUNTS } from "@/demo/fixtures/common";
 import { Button } from "@tremor/react";
@@ -76,13 +77,20 @@ export function QianchuanDataView() {
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [selectedDate]);
 
-  const handleSheetSelect = (sheetId) => {
+  const handleSheetSelect = useCallback((sheetId) => {
     setSelectedId(sheetId);
     setMobilePane("detail");
     window.requestAnimationFrame(() => {
       detailFocusRef.current?.focus();
     });
-  };
+  }, [setSelectedId]);
+
+  const navigation = useSheetNavigation({
+    sheets: day.sheets,
+    selectedId,
+    onSelect: handleSheetSelect,
+    disabled: currentInitialLoading || refreshing,
+  });
 
   const handleMobileBack = () => {
     setMobilePane("list");
@@ -130,9 +138,9 @@ export function QianchuanDataView() {
               千川数据
             </h1>
             <p className="text-sm text-ed-ink-soft mt-1">
-              {day.sheets.length > 0
-                ? `${day.sheets.length} 场排班 · ${
-                    day.sheets.filter((sheet) => sheet.status === "completed")
+              {day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length > 0
+                ? `${day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length} 场排班 · ${
+                    day.sheets.filter((sheet) => !sheet.isScheduleOrphaned && sheet.status === "completed")
                       .length
                   } 场已处理`
                 : "按排班顺序补齐每一场千川后台数据。"}
@@ -279,6 +287,7 @@ export function QianchuanDataView() {
           />
           <SheetDetail
             sheet={selectedSheet}
+            navigation={navigation}
             uploading={uploading}
             onUpload={uploadFile}
             onConfirm={confirmSheet}

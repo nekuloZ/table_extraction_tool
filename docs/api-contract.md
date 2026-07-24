@@ -166,6 +166,7 @@
 | --- | --- | --- |
 | GET | `/api/schedules?date=YYYY-MM-DD` | 获取当天排班 |
 | GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
+| GET | `/api/schedules/range?start=YYYY-MM-DD&end=YYYY-MM-DD&room=直播间` | 获取指定直播间的范围排班，最长 42 天，供月视图使用 |
 | GET | `/api/schedules/rooms` | 获取直播间、账号列表和飞书群配置 |
 | PUT | `/api/schedules/rooms/:slot` | 更新直播间名称、`accountNames` 和飞书群配置 |
 | GET | `/api/schedules/streamers` | 获取主播列表 |

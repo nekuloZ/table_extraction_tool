@@ -5,8 +5,9 @@ export function isProcessedSheet(sheet) {
 }
 
 export function buildDayProgress(sheets = []) {
-  const total = sheets.length;
-  const processed = sheets.filter(isProcessedSheet).length;
+  const activeSheets = sheets.filter((sheet) => !sheet.isScheduleOrphaned);
+  const total = activeSheets.length;
+  const processed = activeSheets.filter(isProcessedSheet).length;
   const remaining = Math.max(0, total - processed);
   const percent = total ? Math.round((processed / total) * 100) : 0;
 

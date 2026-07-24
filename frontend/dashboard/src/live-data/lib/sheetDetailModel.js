@@ -35,7 +35,7 @@ export function formatDurationHours(hours) {
 }
 
 export function isSheetEditable(sheet = {}) {
-  return !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status);
+  return !sheet.isScheduleOrphaned && !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status);
 }
 
 export function canConfirmSheet(sheet = {}) {
@@ -59,7 +59,11 @@ export function hasResettableSheetData(sheet = {}) {
 }
 
 export function canResetSheet(sheet = {}) {
-  return sheet.status !== "processing" && hasResettableSheetData(sheet);
+  return (
+    !sheet.isScheduleOrphaned &&
+    sheet.status !== "processing" &&
+    hasResettableSheetData(sheet)
+  );
 }
 
 export function footerHintForStatus(status) {
@@ -100,6 +104,7 @@ export function buildSheetDetailState({
   return {
     empty: false,
     status,
+    isScheduleOrphaned: Boolean(sheet.isScheduleOrphaned),
     predecessor: findPredecessorSheet(sheets, sheet),
     hasSnapshot: Boolean(sheet.currentSnapshotId),
     editable: isSheetEditable(sheet),
@@ -111,7 +116,8 @@ export function buildSheetDetailState({
     calculationWarnings,
     footerHint: footerHintForStatus(sheet.status),
     confirmLabel: confirmLabelForStatus(sheet.status),
-    notStartedDisabled: uploading || sheet.status === "processing",
+    notStartedDisabled:
+      uploading || sheet.isScheduleOrphaned || sheet.status === "processing",
     resetDisabled: uploading || !canResetSheet(sheet),
   };
 }

@@ -71,7 +71,7 @@
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
-| 页面 | `frontend/dashboard/src/views/ScheduleView.jsx` | 页面状态和周视图编排 |
+| 页面 | `frontend/dashboard/src/views/ScheduleView.jsx` | 页面状态、周视图与月视图编排 |
 | 时间轴组件 | `frontend/dashboard/src/schedule/components/*` | 时间块、预览、弹窗、工具栏 |
 | 前端交互 | `frontend/dashboard/src/schedule/lib/*.js` | 拖拽、resize、复制粘贴、快捷键纯规则 |
 | 前端 hooks | `frontend/dashboard/src/schedule/hooks/*.js` | 请求、副作用、导出、分享 |
@@ -89,6 +89,7 @@
 | --- | --- | --- |
 | GET | `/api/schedules?date=YYYY-MM-DD` | 获取当天排班 |
 | GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
+| GET | `/api/schedules/range?start=YYYY-MM-DD&end=YYYY-MM-DD&room=直播间` | 获取月视图范围内排班，最长 42 天 |
 | GET | `/api/schedules/rooms` | 获取直播间槽位 |
 | PUT | `/api/schedules/rooms/:slot` | 改名直播间 |
 | GET | `/api/schedules/streamers` | 获取主播候选 |
@@ -111,6 +112,7 @@
 
 - 以单个直播间为当前工作视角。
 - 周视图横向展示日期，纵向展示 24 小时。
+- 月视图按当前直播间显示六周日历格，用于扫描整月排班密度；点击任意日期回到对应周时间轴继续编辑。
 - 时间块文字要醒目、可读，不能被卡片挤压。
 - 工具栏保留高频操作，避免过多按钮。
 - 冲突和不可粘贴位置要即时提示。

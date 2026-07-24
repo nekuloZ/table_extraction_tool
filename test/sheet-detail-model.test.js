@@ -75,6 +75,25 @@ test("数据单详情锁定处理中、等待前序和未开播状态", async ()
   assert.equal(waiting.confirmLabel, "确认并完成");
 });
 
+test("排班已删除的数据单在详情中只读", async () => {
+  const { buildSheetDetailState } = await import(modelUrl);
+  const state = buildSheetDetailState({
+    sheet: {
+      id: 12,
+      status: "completed",
+      isScheduleOrphaned: true,
+      calculatedMetrics: { liveRevenue: { value: 100 } },
+    },
+    statusMeta,
+  });
+
+  assert.equal(state.isScheduleOrphaned, true);
+  assert.equal(state.editable, false);
+  assert.equal(state.canConfirm, false);
+  assert.equal(state.resetDisabled, true);
+  assert.equal(state.notStartedDisabled, true);
+});
+
 test("数据单详情模型匹配前序并过滤无效计算警告", async () => {
   const { buildSheetDetailState } = await import(modelUrl);
 

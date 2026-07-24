@@ -400,6 +400,43 @@ test("按周读取指定直播间并包含从前一天延续的班次", async ()
   ]);
 });
 
+test("月视图按最多 42 天范围读取指定直播间排班", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async listWeekEntries(startDate, endDate, roomName) {
+        calls.push([startDate, endDate, roomName]);
+        return [
+          {
+            id: 2,
+            schedule_date: "2026-07-01",
+            room_name: roomName,
+            start_minute: 600,
+            end_minute: 720,
+            host_names: ["林小夕"],
+          },
+        ];
+      },
+    },
+  });
+
+  const entries = await service.listRange(
+    "2026-06-29",
+    "2026-08-10",
+    "直播间 1"
+  );
+
+  assert.equal(entries[0].scheduleDate, "2026-07-01");
+  assert.deepEqual(calls[0], ["2026-06-29", "2026-08-10", "直播间 1"]);
+  await assert.rejects(
+    service.listRange("2026-06-01", "2026-07-14", "直播间 1"),
+    /最多读取 42 天/
+  );
+});
+
 test("发送当天排班到飞书时按开始日期筛选并保留跨日完整时段", async () => {
   const sent = [];
   const service = createScheduleService({
