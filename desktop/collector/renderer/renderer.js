@@ -54,7 +54,14 @@ function sourceRow(source) {
     : `${source.accountName} · ${source.containerId}`;
   const state = document.createElement("span");
   state.className = "row-state";
-  state.textContent = source.activeTask ? `任务 ${source.activeTask.state}` : "空闲";
+  if (source.reconciliation?.state === "retiring") {
+    state.textContent = "正在回收";
+  } else if (source.reconciliation?.state === "pending_retirement") {
+    state.textContent = "待回收";
+    state.title = source.reconciliation.errorMessage || "本机容器已缺失，正在等待退役确认";
+  } else {
+    state.textContent = source.activeTask ? `任务 ${source.activeTask.state}` : "空闲";
+  }
   item.append(name, detail, state);
   return item;
 }

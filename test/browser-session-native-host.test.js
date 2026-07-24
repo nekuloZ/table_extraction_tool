@@ -76,14 +76,16 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "7");
+  assert.equal(health.agent.protocolVersion, "8");
   assert.equal(health.agent.capabilities.profileBootstrap, true);
   assert.equal(health.agent.capabilities.collectionRetirement, true);
+  assert.equal(health.agent.capabilities.collectionSessionReconciliation, true);
   assert.ok(health.agent.actions.includes("beginPairing"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
   assert.ok(health.agent.actions.includes("takeCollectorTask"));
   assert.ok(health.agent.actions.includes("registerCollectionSession"));
   assert.ok(health.agent.actions.includes("takeNextCollectionTask"));
+  assert.ok(health.agent.actions.includes("reconcileCollectionSessions"));
   assert.deepEqual(await host.dispatch({ action: "getWorkstationIdentity" }), {
     id: "workstation-office", label: "OPS-PC", credential: "secret",
   });
@@ -224,4 +226,31 @@ test("本地容器删除后持久化退役待办，采集终端恢复时自动�
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test("Native Host 健康检查以实际独立容器清单自动触发同行会话对账", async () => {
+  const reconciliations = [];
+  const host = createBrowserSessionNativeHost({
+    createLauncher() {
+      return {
+        async listContainers() {
+          return [
+            { id: "container-live", label: "吹风机", mode: "isolated" },
+            { id: "shared", label: "默认浏览器", mode: "shared" },
+          ];
+        },
+      };
+    },
+    collectorRuntimeClient: {
+      async reconcileCollectionSessions(input) {
+        reconciliations.push(input);
+        return { checkedCount: 3, missingCount: 2, retiredCount: 2, pendingCount: 0, failures: [] };
+      },
+    },
+  });
+
+  const health = await host.dispatch({ action: "health" });
+  const result = health.collectionSessionReconciliation;
+  assert.equal(result.retiredCount, 2);
+  assert.deepEqual(reconciliations, [{ containerIds: ["container-live"] }]);
 });

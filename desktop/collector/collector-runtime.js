@@ -550,6 +550,10 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         });
         return;
       }
+      if (request.method === "POST" && url.pathname === "/v2/collection-sessions/reconcile") {
+        sendJson(response, 200, { data: await runtime.reconcileCollectionSessions(await readJsonBody(request)) });
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
         sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
         return;
@@ -659,6 +663,7 @@ function createCollectorRuntime({
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
   const sources = new Map();
   const collectionSessions = new Map();
+  const collectionSessionReconciliation = new Map();
   const pendingCollectionReports = new Map();
   const activeTasks = new Map();
   let activeCollectionTask = null;
@@ -696,6 +701,7 @@ function createCollectorRuntime({
       })),
       collectionSessions: Array.from(collectionSessions.values()).map((session) => ({
         ...serializeCollectionSession(session),
+        reconciliation: collectionSessionReconciliation.get(String(session.collectionSessionId)) || null,
         validationTask:
           activeCollectionValidation && Number(activeCollectionValidation.session.collectionSessionId) === Number(session.collectionSessionId)
             ? { state: activeCollectionValidation.state, startedAt: activeCollectionValidation.startedAt }
@@ -1238,6 +1244,7 @@ function createCollectorRuntime({
       }
     }
     collectionSessions.set(String(session.collectionSessionId), session);
+    collectionSessionReconciliation.delete(String(session.collectionSessionId));
     await persistCollectionSessions();
     notify();
     return serializeCollectionSession(session);
@@ -1254,10 +1261,61 @@ function createCollectorRuntime({
     const local = collectionSessions.get(String(retirement.collectionSessionId));
     if (local && local.containerId === retirement.expectedContainerId) {
       collectionSessions.delete(String(retirement.collectionSessionId));
+      collectionSessionReconciliation.delete(String(retirement.collectionSessionId));
       await persistCollectionSessions();
       notify();
     }
     return result;
+  }
+
+  async function reconcileCollectionSessions(input = {}) {
+    if (!Array.isArray(input.containerIds)) {
+      throw collectorRuntimeError("浏览器容器清单不正确", "collector_runtime_invalid_reconciliation");
+    }
+    const containerIds = new Set(
+      input.containerIds
+        .map((item) => normalizeText(item))
+        .filter((item) => item && item.length <= 160)
+    );
+    const missing = Array.from(collectionSessions.values()).filter(
+      (session) => !containerIds.has(session.containerId)
+    );
+    const failures = [];
+    let retiredCount = 0;
+    for (const session of missing) {
+      const key = String(session.collectionSessionId);
+      collectionSessionReconciliation.set(key, {
+        state: "retiring",
+        detectedAt: now().toISOString(),
+        errorMessage: "",
+      });
+      notify();
+      try {
+        await retireCollectionSession(session.collectionSessionId, {
+          expectedContainerId: session.containerId,
+          installationId: session.installationId,
+          deviceCredential: session.deviceCredential,
+          protocolVersion: session.protocolVersion,
+        });
+        retiredCount += 1;
+      } catch (error) {
+        const errorMessage = normalizeText(error?.message) || "缺失容器退役确认失败";
+        collectionSessionReconciliation.set(key, {
+          state: "pending_retirement",
+          detectedAt: now().toISOString(),
+          errorMessage,
+        });
+        failures.push({ collectionSessionId: session.collectionSessionId, errorMessage });
+      }
+    }
+    notify();
+    return {
+      checkedCount: collectionSessions.size + retiredCount,
+      missingCount: missing.length,
+      retiredCount,
+      pendingCount: failures.length,
+      failures,
+    };
   }
 
   async function takeNextTask(input = {}) {
@@ -1452,6 +1510,7 @@ function createCollectorRuntime({
     registerSource,
     registerCollectionSession,
     retireCollectionSession,
+    reconcileCollectionSessions,
     takeNextTask,
     takeNextCollectionTask,
     takeNextCollectionSessionValidation,

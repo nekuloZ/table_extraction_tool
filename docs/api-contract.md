@@ -246,6 +246,7 @@ P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返�
 | `failCollectorTask` | `POST /v1/tasks/:id/fail` | 回传 `failed` 或 `login_required` |
 | `registerCollectionSession` | `POST /v2/collection-sessions` | 以当前独立容器验证抖店登录态后登记同行采集会话 |
 | `retireCollectionSession` | `POST /v2/collection-sessions/:id/retire` | 仅在本机容器删除成功后回传 `expectedContainerId`；Native Host 以持久化待办重试 |
+| `reconcileCollectionSessions` | `POST /v2/collection-sessions/reconcile` | Native Host 发送实际存在的独立容器 ID；终端退役本地登记但已缺失的容器，会话凭据不回显 |
 | `takeNextCollectionTask` | `POST /v2/collection-tasks/next` | 仅领取当前同行采集会话的一个任务，返回本机专用 `claimToken` |
 | `completeCollectionTask` | `POST /v2/collection-tasks/:id/complete` | 使用 `claimToken` 回传采集结果和截断后的页面证据 |
 | `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败；可重试错误由终端在 12:15 前重试 |

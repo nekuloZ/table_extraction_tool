@@ -198,6 +198,78 @@ test("采集终端把已持久化的容器退役请求转发到工作台，且�
   }
 });
 
+test("采集终端以 Native Host 的实际容器清单退役遗留同行会话", async () => {
+  const requests = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-reconcile-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/sessions/44/retire")) return jsonResponse({ outcome: "retired" });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.registerCollectionSession({
+      accessAccountId: 7,
+      label: "遗留水泵会话",
+      containerId: "container-missing",
+      installationId: "install-a",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-07-24T00:00:00.000Z", identityFingerprint: "account-a" },
+    });
+
+    const reconciled = await runtime.reconcileCollectionSessions({ containerIds: ["container-live"] });
+    assert.deepEqual(reconciled, {
+      checkedCount: 1,
+      missingCount: 1,
+      retiredCount: 1,
+      pendingCount: 0,
+      failures: [],
+    });
+    assert.equal(runtime.getStatus().collectionSessions.length, 0);
+    assert.equal(requests.at(-1).body.expectedContainerId, "container-missing");
+    assert.equal(requests.at(-1).body.deviceCredential, "device-secret");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("遗留会话退役暂时失败时保持本地登记并标记待回收", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-reconcile-pending-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    fetchImpl: async (url) => {
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/sessions/44/retire")) throw new Error("workbench offline");
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.registerCollectionSession({
+      accessAccountId: 7,
+      label: "遗留水泵会话",
+      containerId: "container-missing",
+      installationId: "install-a",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-07-24T00:00:00.000Z", identityFingerprint: "account-a" },
+    });
+
+    const reconciled = await runtime.reconcileCollectionSessions({ containerIds: [] });
+    assert.equal(reconciled.pendingCount, 1);
+    const [session] = runtime.getStatus().collectionSessions;
+    assert.equal(session.reconciliation.state, "pending_retirement");
+    assert.equal(session.reconciliation.errorMessage, "工作台不可访问，采集终端将稍后重试");
+    assert.equal(JSON.stringify(session).includes("device-secret"), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("抖店会话到期后由终端打开轻量验证页，插件只回传登录结论", async () => {
   const requests = [];
   const opened = [];

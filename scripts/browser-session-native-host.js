@@ -8,10 +8,11 @@ const { createCollectorRuntimeClient } = require("./collector-runtime-client");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "7";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "8";
 const BROWSER_SESSION_AGENT_CAPABILITIES = Object.freeze({
   profileBootstrap: true,
   collectionRetirement: true,
+  collectionSessionReconciliation: true,
 });
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
 const BROWSER_SESSION_AGENT_ACTIONS = [
@@ -23,6 +24,7 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "openContainer",
   "deleteContainer",
   "flushPendingCollectionRetires",
+  "reconcileCollectionSessions",
   "beginPairing",
   "verifyPairing",
   "getBindingWizardStatus",
@@ -170,11 +172,27 @@ function createBrowserSessionNativeHost({
     return flushPendingCollectionRetires();
   }
 
+  async function reconcileCollectionSessions() {
+    if (typeof collectorRuntimeClient.reconcileCollectionSessions !== "function") {
+      throw nativeHostError("采集终端版本过旧，无法核对同行会话容器");
+    }
+    const containers = await launcher.listContainers();
+    const containerIds = (Array.isArray(containers) ? containers : [])
+      .filter((item) => String(item?.mode || "").trim() === "isolated")
+      .map((item) => String(item?.id || "").trim())
+      .filter(Boolean);
+    return collectorRuntimeClient.reconcileCollectionSessions({ containerIds });
+  }
+
   async function dispatch(request = {}) {
     const action = String(request.action || "").trim();
     const payload = request.payload && typeof request.payload === "object" ? request.payload : {};
     if (action === "health") {
       const retirements = await flushPendingCollectionRetires().catch(() => ({ pendingCount: null, flushed: 0 }));
+      const reconciliation = await reconcileCollectionSessions().catch((error) => ({
+        pendingCount: null,
+        error: String(error?.message || "同行会话容器核对失败"),
+      }));
       return {
         status: "ok",
         agent: {
@@ -185,6 +203,7 @@ function createBrowserSessionNativeHost({
           capabilities: BROWSER_SESSION_AGENT_CAPABILITIES,
         },
         pendingCollectionRetires: retirements.pendingCount,
+        collectionSessionReconciliation: reconciliation,
       };
     }
     if (action === "getWorkstationIdentity") {
@@ -219,7 +238,12 @@ function createBrowserSessionNativeHost({
       });
       return { ...deleted, retirementPending: retirement.pendingCount > 0 };
     }
-    if (action === "flushPendingCollectionRetires") return flushPendingCollectionRetires();
+    if (action === "flushPendingCollectionRetires") {
+      const retirements = await flushPendingCollectionRetires();
+      await reconcileCollectionSessions().catch(() => {});
+      return retirements;
+    }
+    if (action === "reconcileCollectionSessions") return reconcileCollectionSessions();
     if (action === "beginPairing") {
       const pairingInput = {
         containerId: String(payload.containerId || "").trim(),

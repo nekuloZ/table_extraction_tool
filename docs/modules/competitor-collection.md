@@ -45,7 +45,7 @@
 
 - `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、会话凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
 - Electron 只显示终端、同行采集会话、当前任务和错误状态，并通过本地 RPC 调用 runtime；它不直接写 Profile，也不直接处理网页 DOM。
-- runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。Native Host 在每次启动、健康检查和插件心跳时重试本机 `pendingRetire`，远端确认接口幂等。
+- runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。Native Host 在每次健康检查和插件心跳时重试本机 `pendingRetire`，并用实际 `isolated` 容器清单对账已登记同行会话：缺失容器进入退役；工作台暂不可达时终端显示“待回收”，下次心跳继续确认，不能伪装为“空闲”。远端确认接口幂等。
 - runtime 每次轮询会向服务端发送已登记会话的安装实例心跳，仅包含 `installationId`；这让空闲会话仍能反映采集电脑在线，且不会上传 `deviceCredential`、Cookie 或登录态。
 - 扩展在当前独立容器验证抖店登录态后登记会话，再领取页面任务并回传结果；它不登记 Buyin/罗盘“来源”，也不启用旧的本地同行 alarm。
 - 运行时启动时使用 `collector-runtime.lock` 拒绝第二个控制者；同一浏览器 Profile 被占用时终端显示可重试错误。
