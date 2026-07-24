@@ -15,8 +15,13 @@ const modelUrl = pathToFileURL(
   )
 ).href;
 
-test("数据单周视图固定按周一至周日生成，并排除已删除排班的进度", async () => {
-  const { buildSheetWeekDates, summarizeSheetWeek } = await import(modelUrl);
+test("数据单周视图固定按周一至周日生成，并可按直播间筛选", async () => {
+  const {
+    buildSheetWeekDates,
+    buildSheetWeekRoomTabs,
+    filterSheetWeekByRoom,
+    summarizeSheetWeek,
+  } = await import(modelUrl);
   const dates = buildSheetWeekDates("2026-07-24");
 
   assert.deepEqual(dates, [
@@ -39,5 +44,23 @@ test("数据单周视图固定按周一至周日生成，并排除已删除排�
       },
     ]),
     { total: 2, completed: 1, pending: 1 }
+  );
+  const days = [
+    { businessDate: "2026-07-20", sheets: [{ id: 1, roomName: "直播间 A" }] },
+    {
+      businessDate: "2026-07-21",
+      sheets: [
+        { id: 2, roomName: "直播间 B" },
+        { id: 3, roomName: "直播间 A" },
+      ],
+    },
+  ];
+  assert.deepEqual(buildSheetWeekRoomTabs(days), [
+    { roomName: "直播间 A", count: 2 },
+    { roomName: "直播间 B", count: 1 },
+  ]);
+  assert.deepEqual(
+    filterSheetWeekByRoom(days, "直播间 B").map((day) => day.sheets.map((sheet) => sheet.id)),
+    [[], [2]]
   );
 });

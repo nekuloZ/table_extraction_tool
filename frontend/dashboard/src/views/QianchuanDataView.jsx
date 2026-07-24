@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
 import { SheetList } from "@/qianchuan-data/components/SheetList";
@@ -9,7 +9,11 @@ import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { useSheetWeek } from "@/hooks/useSheetWeek";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { addDays, shanghaiDate, timeRange } from "@/lib/date";
-import { summarizeSheetWeek } from "@/lib/sheet-week";
+import {
+  buildSheetWeekRoomTabs,
+  filterSheetWeekByRoom,
+  summarizeSheetWeek,
+} from "@/lib/sheet-week";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { ACCOUNTS } from "@/demo/fixtures/common";
 import { Button } from "@tremor/react";
@@ -81,7 +85,14 @@ export function QianchuanDataView() {
   });
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
   const isWeekView = viewMode === "week";
-  const weekProgress = summarizeSheetWeek(sheetWeek.week.days);
+  const weekRoomTabs = useMemo(
+    () => buildSheetWeekRoomTabs(sheetWeek.week.days),
+    [sheetWeek.week.days]
+  );
+  const weekProgress = useMemo(
+    () => summarizeSheetWeek(filterSheetWeekByRoom(sheetWeek.week.days, selectedRoom)),
+    [selectedRoom, sheetWeek.week.days]
+  );
   const activeInitialLoading = isWeekView ? sheetWeek.initialLoading : currentInitialLoading;
   const activeRefreshing = isWeekView ? sheetWeek.refreshing : refreshing;
   const activeError = isWeekView ? sheetWeek.error : error;
@@ -122,6 +133,15 @@ export function QianchuanDataView() {
     handleSheetSelect(pendingWeekSelection.sheetId);
     setPendingWeekSelection(null);
   }, [handleSheetSelect, hasLoadedCurrentDate, pendingWeekSelection, selectedDate]);
+
+  useEffect(() => {
+    if (!isWeekView || !weekRoomTabs.length) return;
+    setSelectedRoom((current) =>
+      weekRoomTabs.some((tab) => tab.roomName === current)
+        ? current
+        : weekRoomTabs[0].roomName
+    );
+  }, [isWeekView, setSelectedRoom, weekRoomTabs]);
 
   const navigation = useSheetNavigation({
     sheets: day.sheets,
@@ -315,15 +335,42 @@ export function QianchuanDataView() {
         ) : null}
 
         {isWeekView ? (
-          <div className="flex-1 overflow-x-auto">
-            <SheetWeekGrid
-              week={sheetWeek.week}
-              title="千川数据"
-              statusMeta={QIANCHUAN_STATUS_META}
-              initialLoading={sheetWeek.initialLoading}
-              onSelectSheet={handleWeekSheetSelect}
-            />
-          </div>
+          <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {weekRoomTabs.map(({ roomName, count }) => (
+                <button
+                  key={roomName}
+                  type="button"
+                  aria-pressed={selectedRoom === roomName}
+                  onClick={() => setSelectedRoom(roomName)}
+                  className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
+                    selectedRoom === roomName
+                      ? "bg-ed-primary text-ed-surface border-ed-primary"
+                      : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+                  }`}
+                >
+                  <span>{roomName}</span>
+                  <span className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
+                    selectedRoom === roomName
+                      ? "bg-ed-surface/20 text-ed-surface"
+                      : "bg-ed-border text-ed-muted"
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="flex-1 overflow-x-auto">
+              <SheetWeekGrid
+                week={sheetWeek.week}
+                title="千川数据"
+                statusMeta={QIANCHUAN_STATUS_META}
+                initialLoading={sheetWeek.initialLoading}
+                selectedRoom={selectedRoom}
+                onSelectSheet={handleWeekSheetSelect}
+              />
+            </div>
+          </>
         ) : (
           <>
             <div className="mb-2 flex flex-wrap items-center gap-2">

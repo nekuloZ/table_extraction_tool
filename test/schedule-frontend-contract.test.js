@@ -648,8 +648,10 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.match(shiftEditor, /handleHandoffTimeChange/);
   assert.match(shiftEditor, /formatHandoffPreview/);
   assert.match(shiftEditor, /DURATION_TEMPLATES/);
+  assert.match(shiftEditor, /1小时/);
   assert.match(shiftEditor, /2小时/);
   assert.match(shiftEditor, /2\.5小时/);
+  assert.match(shiftEditor, /3小时/);
   assert.match(shiftEditor, /4小时/);
   assert.match(shiftEditor, /applyDurationTemplate/);
   assert.match(shiftEditorSections, /快速时长/);

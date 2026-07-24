@@ -37,8 +37,10 @@ const emptyShift = {
 
 const CONTROL_OPERATOR_OPTIONS = ["张磊", "刘洋"];
 const DURATION_TEMPLATES = [
+  { label: "1小时", minutes: 60 },
   { label: "2小时", minutes: 120 },
   { label: "2.5小时", minutes: 150 },
+  { label: "3小时", minutes: 180 },
   { label: "4小时", minutes: 240 },
 ];
 const TIME_INPUT_STEP_SECONDS = 60;

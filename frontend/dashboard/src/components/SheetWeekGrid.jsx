@@ -9,6 +9,7 @@ export function SheetWeekGrid({
   statusMeta,
   title,
   initialLoading,
+  selectedRoom,
   onSelectSheet,
 }) {
   if (initialLoading && !week.days.length) {
@@ -33,7 +34,12 @@ export function SheetWeekGrid({
       </div>
       <div className="grid grid-cols-7">
         {week.days.map((day, index) => {
-          const activeSheets = day.sheets.filter((sheet) => !sheet.isScheduleOrphaned);
+          const visibleSheets = selectedRoom
+            ? day.sheets.filter((sheet) => sheet.roomName === selectedRoom)
+            : day.sheets;
+          const activeSheets = visibleSheets.filter(
+            (sheet) => !sheet.isScheduleOrphaned
+          );
           return (
             <div
               key={day.businessDate}
@@ -51,9 +57,9 @@ export function SheetWeekGrid({
                 <p className="rounded border border-ed-danger/35 bg-ed-danger-soft px-2 py-2 text-xs text-ed-danger">
                   当天读取失败
                 </p>
-              ) : day.sheets.length ? (
+              ) : visibleSheets.length ? (
                 <div className="space-y-2">
-                  {day.sheets.map((sheet) => {
+                  {visibleSheets.map((sheet) => {
                     const status = statusMeta[sheet.status] || statusMeta.pending;
                     return (
                       <button

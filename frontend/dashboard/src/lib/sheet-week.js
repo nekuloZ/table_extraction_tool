@@ -18,3 +18,22 @@ export function summarizeSheetWeek(days = []) {
     pending: activeSheets.length - completedSheets.length,
   };
 }
+
+export function buildSheetWeekRoomTabs(days = []) {
+  const counts = new Map();
+  for (const day of days) {
+    for (const sheet of day.sheets || []) {
+      if (!sheet.roomName) continue;
+      counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].map(([roomName, count]) => ({ roomName, count }));
+}
+
+export function filterSheetWeekByRoom(days = [], roomName = "") {
+  if (!roomName) return days;
+  return days.map((day) => ({
+    ...day,
+    sheets: (day.sheets || []).filter((sheet) => sheet.roomName === roomName),
+  }));
+}
