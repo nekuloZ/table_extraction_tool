@@ -1110,6 +1110,8 @@ async function sendBrowserSessionHeartbeat() {
   const context = await getBrowserSessionContext();
   if (!context.installationId) return null;
   try {
+    const client = getBrowserSessionLauncherClient();
+    await client.flushPendingCollectionRetires?.().catch(() => {});
     return await requestBrowserSessionJson("/api/browser-sessions/heartbeat", {
       method: "POST",
       body: { installationId: context.installationId },
@@ -1289,9 +1291,32 @@ async function deleteBrowserSessionContainer(input = {}) {
   if (!containerId) throw new Error("请选择要删除的账号会话");
 
   const client = getBrowserSessionLauncherClient();
+  const [binding, context] = await Promise.all([
+    readCompetitorCollectionSessionBinding(),
+    getBrowserSessionContext(),
+  ]);
+  const retirement = Number(binding?.collectionSessionId) > 0
+    && String(binding?.containerId || "") === containerId
+    && String(context?.containerId || "") === containerId
+    && String(context?.installationId || "")
+    && String(context?.deviceCredential || "")
+    ? {
+      collectionSessionId: Number(binding.collectionSessionId),
+      expectedContainerId: containerId,
+      installationId: String(context.installationId),
+      deviceCredential: String(context.deviceCredential),
+      protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+    }
+    : null;
   const containers = await client.listContainers();
   const container = containers.find((item) => item.id === containerId);
-  if (!container) throw new Error("账号会话不存在或已删除");
+  if (!container) {
+    if (!retirement) throw new Error("账号会话不存在或已删除");
+    const recovered = await client.deleteContainer({ containerId, retirement });
+    await chrome.storage.local.remove(COMPETITOR_COLLECTION_SESSION_BINDING_KEY);
+    await ensureCollectionSessionDispatchAlarm().catch(() => {});
+    return recovered;
+  }
   if (container.mode !== "isolated") throw new Error("默认共享会话不能删除");
   await BrowserSessionBindingCancellation.prepareContainerDeletion({
     containerId,
@@ -1300,7 +1325,12 @@ async function deleteBrowserSessionContainer(input = {}) {
     cancelReservation: cancelLiveDashboardConnectionReservation,
   });
   try {
-    return await client.deleteContainer({ containerId });
+    const deleted = await client.deleteContainer({ containerId, retirement });
+    if (retirement) {
+      await chrome.storage.local.remove(COMPETITOR_COLLECTION_SESSION_BINDING_KEY);
+      await ensureCollectionSessionDispatchAlarm().catch(() => {});
+    }
+    return deleted;
   } catch (error) {
     if (/EBUSY|resource busy|locked/i.test(String(error?.message || error))) {
       throw new Error("该账号会话窗口仍在运行，请先关闭窗口后再删除");
@@ -5687,7 +5717,7 @@ alarmApi()?.onAlarm?.addListener((alarm) => {
     return;
   }
   if (alarm?.name === COMPETITOR_ALARM_NAME) {
-    // 旧版本的本地 alarm 不能再执行，否则会和服务器 07:00 排程双跑。
+    // 旧版本的本地 alarm 不能再执行，否则会和服务器 12:00 排程双跑。
     migrateLegacyCompetitorSchedule().catch(() => {});
     return;
   }

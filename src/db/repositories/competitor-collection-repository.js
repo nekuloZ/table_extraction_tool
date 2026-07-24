@@ -275,21 +275,42 @@ function createCompetitorCollectionRepository(pool) {
 
     async registerOrRebindCollectionSession(input) {
       return withTransaction(pool, async (client) => {
-        // 锁住同一账号、同一设备的所有有效会话，避免两个并发绑定各自创建一条记录。
+        // 锁住同一账号、同一设备的所有可恢复会话，避免两个并发绑定各自创建一条记录。
+        // unbound 是本机容器已清理后的逻辑退役态，不是历史垃圾；重建容器必须复用它，
+        // 才能保住既有目标、任务与审计链路。
         const sessions = await client.query(
           `
-            SELECT id, container_id
+            SELECT id, container_id, status
             FROM competitor_collection_sessions
             WHERE access_account_id = $1
               AND owner_device_id = $2
-              AND status NOT IN ('unbound', 'disabled')
+              AND status <> 'disabled'
             ORDER BY updated_at DESC, id DESC
             FOR UPDATE
           `,
           [input.accessAccountId, input.deviceId]
         );
+        const sessionIds = sessions.rows.map((row) => row.id);
+        const targetCounts = new Map();
+        if (sessionIds.length) {
+          const references = await client.query(
+            `
+              SELECT collection_session_id, COUNT(*)::int AS count
+              FROM competitor_watch_targets
+              WHERE collection_session_id = ANY($1::bigint[])
+                AND deleted_at IS NULL
+              GROUP BY collection_session_id
+            `,
+            [sessionIds]
+          );
+          references.rows.forEach((row) => targetCounts.set(Number(row.collection_session_id), Number(row.count)));
+        }
         const sameContainer = sessions.rows.find((row) => row.container_id === input.containerId);
-        const kept = sameContainer || sessions.rows[0] || null;
+        const recoverableUnbound = sessions.rows.find(
+          (row) => row.status === 'unbound' && targetCounts.get(Number(row.id)) > 0
+        );
+        const active = sessions.rows.find((row) => row.status !== 'unbound');
+        const kept = sameContainer || recoverableUnbound || active || sessions.rows[0] || null;
         let sessionId = kept?.id;
 
         if (sessionId) {
@@ -408,7 +429,91 @@ function createCompetitorCollectionRepository(pool) {
             [staleSessionIds]
           );
         }
+        // 仅恢复因“本机容器被清理”暂停的任务；登录失效或权限不足仍必须等待人工恢复。
+        await client.query(
+          `
+            UPDATE competitor_collection_runs
+            SET status = 'retrying',
+                error_code = '',
+                error_message = '',
+                executor_device_id = NULL,
+                claim_token = NULL,
+                claim_expires_at = NULL,
+                finished_at = NULL,
+                next_attempt_at = NOW(),
+                updated_at = NOW()
+            WHERE collection_session_id = $1
+              AND status = 'paused_for_login'
+              AND error_code = 'SESSION_CONTAINER_RETIRED'
+          `,
+          [sessionId]
+        );
         return getSession(client, sessionId);
+      });
+    },
+
+    async retireCollectionSession({ collectionSessionId, expectedContainerId }) {
+      return withTransaction(pool, async (client) => {
+        const locked = await client.query(
+          `
+            SELECT id, container_id, status
+            FROM competitor_collection_sessions
+            WHERE id = $1
+            FOR UPDATE
+          `,
+          [collectionSessionId]
+        );
+        const session = locked.rows[0] || null;
+        if (!session) return { outcome: 'missing', session: null, pausedRunCount: 0 };
+
+        // 旧容器的本地删除可能在重绑之后才抵达。容器 ID 是退役事件的围栏；
+        // 不匹配时仅确认事件已过期，绝不能把新容器也置为 unbound。
+        if (session.container_id !== expectedContainerId) {
+          return {
+            outcome: 'stale_container',
+            session: await getSession(client, collectionSessionId),
+            pausedRunCount: 0,
+          };
+        }
+        if (session.status === 'unbound') {
+          return {
+            outcome: 'already_retired',
+            session: await getSession(client, collectionSessionId),
+            pausedRunCount: 0,
+          };
+        }
+
+        const paused = await client.query(
+          `
+            UPDATE competitor_collection_runs
+            SET status = 'paused_for_login',
+                error_code = 'SESSION_CONTAINER_RETIRED',
+                error_message = '本机浏览器容器已清理，等待重新绑定独立会话',
+                executor_device_id = NULL,
+                claim_token = NULL,
+                claim_expires_at = NULL,
+                next_attempt_at = NULL,
+                updated_at = NOW()
+            WHERE collection_session_id = $1
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+          `,
+          [collectionSessionId]
+        );
+        await client.query(
+          `
+            UPDATE competitor_collection_sessions
+            SET status = 'unbound',
+                last_error_code = 'SESSION_CONTAINER_RETIRED',
+                updated_at = NOW()
+            WHERE id = $1
+          `,
+          [collectionSessionId]
+        );
+        return {
+          outcome: 'retired',
+          session: await getSession(client, collectionSessionId),
+          pausedRunCount: paused.rowCount,
+        };
       });
     },
 

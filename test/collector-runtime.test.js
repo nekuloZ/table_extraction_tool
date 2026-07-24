@@ -170,6 +170,34 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("采集终端把已持久化的容器退役请求转发到工作台，且不泄露本机凭据到状态", async () => {
+  const requests = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-retire-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      requests.push({ url, body });
+      if (url.endsWith("/sessions/44/retire")) return jsonResponse({ outcome: "retired" });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    const retired = await runtime.retireCollectionSession(44, {
+      expectedContainerId: "isolated-old",
+      installationId: "install-a",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+    });
+    assert.equal(retired.outcome, "retired");
+    assert.equal(requests[0].body.expectedContainerId, "isolated-old");
+    assert.equal(requests[0].body.deviceCredential, "device-secret");
+    assert.equal(JSON.stringify(runtime.getStatus()).includes("device-secret"), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("抖店会话到期后由终端打开轻量验证页，插件只回传登录结论", async () => {
   const requests = [];
   const opened = [];

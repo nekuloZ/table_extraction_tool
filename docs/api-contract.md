@@ -109,6 +109,7 @@
 | --- | --- | --- |
 | GET / POST / PATCH | `/api/competitors/collection/access-accounts` | 管理抖店访问账号及可查询品类；`PATCH` 使用 `/:id` |
 | GET / POST / PATCH | `/api/competitors/collection/sessions` | 管理已由插件验证并绑定的“抖店同行采集会话”；`PATCH` 使用 `/:id` |
+| POST | `/api/competitors/collection/sessions/:id/retire` | 仅由已授权终端在本机独立容器删除成功后调用；必须携带 `expectedContainerId`，旧容器延迟事件返回 `STALE_CONTAINER_EVENT` 且不会影响新绑定 |
 | GET / POST / PATCH / DELETE | `/api/competitors/collection/targets` | 管理同行目标；目标仅绑定一个抖店账号和一个同行采集会话 |
 | GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果；不返回任务领取凭据 |
 | GET | `/api/competitors/collection/health?businessDate=YYYY-MM-DD` | 返回当天每个目标的 `succeeded / pending / missing / needs_login / needs_upgrade` 摘要 |
@@ -118,7 +119,7 @@
 | POST | `/api/competitors/collection/runs/:id/fail` | 采集终端携带 `claimToken` 提交可重试错误、`login_required` 或终止失败 |
 | POST | `/api/competitors/collection/maintenance/evidence-retention` | 删除已超过 90 天保留期的页面证据，不删除运行审计 |
 
-同行目标输入只包含 `douyinAccountId`、`targetKind`、`primaryCategory`、`accessAccountId` 和 `collectionSessionId`，不让 Web 选择 Buyin/罗盘页面来源。`targetKind=creator` 由服务端固定路由到 `buyin` 且不需要品类；`targetKind=enterprise` 固定路由到 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。采集会话必须是该抖店账号在采集电脑绑定的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。服务端启动及每分钟执行一次补账：上海时间 12:00–12:14 创建缺失的每日最新历史列表任务；12:15 后仍缺失的任务标记 `missed`，不会自动补抓。
+同行目标输入只包含 `douyinAccountId`、`targetKind`、`primaryCategory`、`accessAccountId` 和 `collectionSessionId`，不让 Web 选择 Buyin/罗盘页面来源。`targetKind=creator` 由服务端固定路由到 `buyin` 且不需要品类；`targetKind=enterprise` 固定路由到 `compass`，并要求 `primaryCategory` 属于所选访问账号的品类。采集会话必须是该抖店账号在采集电脑绑定的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。服务端启动及每分钟执行一次补账：上海时间 12:00–12:14 创建缺失的每日最新历史列表任务；12:15 后仍缺失的任务标记 `missed`，不会自动补抓。独立容器删除采用本机持久化 `pendingRetire` 补偿：远端确认后会话变为 `unbound`，未完成任务暂停；同账号同设备重绑时复用该会话 ID，并且只恢复 `SESSION_CONTAINER_RETIRED` 暂停的任务。
 
 ## 5. 千川数据单
 
@@ -244,6 +245,7 @@ P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返�
 | `completeCollectorTask` | `POST /v1/tasks/:id/complete` | 回传结构化 `resultSnapshot` |
 | `failCollectorTask` | `POST /v1/tasks/:id/fail` | 回传 `failed` 或 `login_required` |
 | `registerCollectionSession` | `POST /v2/collection-sessions` | 以当前独立容器验证抖店登录态后登记同行采集会话 |
+| `retireCollectionSession` | `POST /v2/collection-sessions/:id/retire` | 仅在本机容器删除成功后回传 `expectedContainerId`；Native Host 以持久化待办重试 |
 | `takeNextCollectionTask` | `POST /v2/collection-tasks/next` | 仅领取当前同行采集会话的一个任务，返回本机专用 `claimToken` |
 | `completeCollectionTask` | `POST /v2/collection-tasks/:id/complete` | 使用 `claimToken` 回传采集结果和截断后的页面证据 |
 | `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败；可重试错误由终端在 12:15 前重试 |

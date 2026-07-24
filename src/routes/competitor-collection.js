@@ -51,6 +51,21 @@ function createCompetitorCollectionRouter({ service }) {
     }
   });
 
+  // 仅由已授权的本机采集终端在成功清理独立容器后调用。expectedContainerId
+  // 防止旧容器的延迟退役事件误伤已经重绑的新容器。
+  router.post("/sessions/:id/retire", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.retireSession({
+          ...(req.body || {}),
+          collectionSessionId: req.params.id,
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // 仅由已绑定的本机采集终端调用：不传 Cookie，只回传页面是否仍处于登录态。
   router.post("/sessions/:id/validation", async (req, res, next) => {
     try {

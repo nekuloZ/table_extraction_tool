@@ -35,7 +35,10 @@ async function main() {
       RESTART IDENTITY CASCADE
     `);
 
-    await pool.query(`INSERT INTO browser_session_containers (id, label, mode) VALUES ('gate-container', 'PG Gate 容器', 'isolated')`);
+    await pool.query(`
+      INSERT INTO browser_session_containers (id, label, mode)
+      VALUES ('gate-container', 'PG Gate 容器', 'isolated'), ('gate-container-rebuilt', 'PG Gate 重建容器', 'isolated')
+    `);
     await pool.query(`INSERT INTO browser_session_devices (id, label, credential_hash, status) VALUES ('gate-device', 'PG Gate 终端', 'gate-hash', 'authorized')`);
     const account = await pool.query(`INSERT INTO competitor_access_accounts (name, status) VALUES ('PG Gate 抖店', 'active') RETURNING id`);
     const accountId = account.rows[0].id;
@@ -76,6 +79,39 @@ async function main() {
       markMissed: false,
     });
     assert.equal(duplicate.length, 0, "the schedule reconciliation must be idempotent");
+
+    const retired = await repository.retireCollectionSession({
+      collectionSessionId: sessionId,
+      expectedContainerId: "gate-container",
+    });
+    assert.equal(retired.outcome, "retired", "the old container must retire its matching session");
+    assert.equal(retired.pausedRunCount, 1, "the queued run must pause with the retired container");
+    assert.equal(retired.session.status, "unbound");
+    const pausedRun = await repository.getCollectionRun(created[0].id);
+    assert.equal(pausedRun.status, "paused_for_login");
+    assert.equal(pausedRun.error_code, "SESSION_CONTAINER_RETIRED");
+
+    const rebound = await repository.registerOrRebindCollectionSession({
+      accessAccountId: accountId,
+      deviceId: "gate-device",
+      containerId: "gate-container-rebuilt",
+      label: "PG Gate 重建会话",
+      verifiedAt: now.toISOString(),
+      protocolVersion: 2,
+      legacySourceScope: {},
+    });
+    assert.equal(Number(rebound.id), Number(sessionId), "rebind must reuse the unbound session ID");
+    assert.equal(rebound.container_id, "gate-container-rebuilt");
+    const recoveredRun = await repository.getCollectionRun(created[0].id);
+    assert.equal(recoveredRun.status, "retrying", "only retired-container work must resume after rebind");
+    assert.equal(recoveredRun.error_code, "");
+
+    const staleRetire = await repository.retireCollectionSession({
+      collectionSessionId: sessionId,
+      expectedContainerId: "gate-container",
+    });
+    assert.equal(staleRetire.outcome, "stale_container", "an old delete event must not retire the rebuilt container");
+    assert.equal(staleRetire.session.status, "ready");
 
     const claimed = await repository.claimNextCollectionRun({
       deviceId: "gate-device",

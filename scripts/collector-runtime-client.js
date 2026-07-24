@@ -120,6 +120,9 @@ function createCollectorRuntimeClient({
     registerCollectionSession(input = {}) {
       return request("/v2/collection-sessions", { method: "POST", body: input });
     },
+    retireCollectionSession(collectionSessionId, input = {}) {
+      return request(`/v2/collection-sessions/${Number(collectionSessionId)}/retire`, { method: "POST", body: input });
+    },
     takeNextCollectionTask(input = {}) {
       return request("/v2/collection-tasks/next", { method: "POST", body: input });
     },

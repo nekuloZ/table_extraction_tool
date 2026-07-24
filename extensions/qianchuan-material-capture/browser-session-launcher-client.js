@@ -216,12 +216,17 @@
           url: String(input.url || "").trim(),
         });
       },
-async deleteContainer(input = {}) {
+      async deleteContainer(input = {}) {
+        const payload = {
+          containerId: String(input.containerId || "").trim(),
+        };
+        if (input.retirement && typeof input.retirement === "object") payload.retirement = input.retirement;
         return serializeContainer(
-          await request("deleteContainer", {
-            containerId: String(input.containerId || "").trim(),
-          })
+          await request("deleteContainer", payload)
         );
+      },
+      flushPendingCollectionRetires() {
+        return request("flushPendingCollectionRetires");
       },
       beginPairing(input = {}) {
         return request("beginPairing", {

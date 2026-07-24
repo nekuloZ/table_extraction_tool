@@ -17,13 +17,16 @@ function memoryRepository() {
     async getCollectionSession(id) { return sessions.get(Number(id)) || null; },
     async getCollectionSessionByContainer({ deviceId, containerId }) { return [...sessions.values()].find((row) => row.owner_device_id === deviceId && row.container_id === containerId) || null; },
     async registerOrRebindCollectionSession(input) {
-      const active = [...sessions.values()]
-        .filter((row) => row.access_account_id === input.accessAccountId && row.owner_device_id === input.deviceId && !["unbound", "disabled"].includes(row.status));
-      const current = active.find((row) => row.container_id === input.containerId) || active[0];
+      const candidates = [...sessions.values()]
+        .filter((row) => row.access_account_id === input.accessAccountId && row.owner_device_id === input.deviceId && row.status !== "disabled");
+      const current = candidates.find((row) => row.container_id === input.containerId)
+        || candidates.find((row) => row.status === "unbound" && [...targets.values()].some((target) => target.collection_session_id === row.id))
+        || candidates.find((row) => row.status !== "unbound")
+        || candidates[0];
       const row = current || { id: nextSession++, access_account_id: input.accessAccountId, owner_device_id: input.deviceId };
       Object.assign(row, { container_id: input.containerId, label: input.label, status: "ready", protocol_version: input.protocolVersion, verified_at: input.verifiedAt });
       sessions.set(row.id, row);
-      for (const stale of active) {
+      for (const stale of candidates) {
         if (stale.id === row.id) continue;
         stale.status = "unbound";
         for (const target of targets.values()) if (target.collection_session_id === stale.id) target.collection_session_id = row.id;
@@ -31,6 +34,11 @@ function memoryRepository() {
           if (run.collection_session_id !== stale.id || !["queued", "claimed", "running", "retrying", "paused_for_login"].includes(run.status)) continue;
           run.collection_session_id = row.id;
           if (["claimed", "running"].includes(run.status)) run.status = "retrying";
+        }
+      }
+      for (const run of runs.values()) {
+        if (run.collection_session_id === row.id && run.status === "paused_for_login" && run.error_code === "SESSION_CONTAINER_RETIRED") {
+          Object.assign(run, { status: "retrying", error_code: "", error_message: "", executor_device_id: null, claim_token: null });
         }
       }
       return row;
@@ -102,12 +110,26 @@ function memoryRepository() {
       const session = sessions.get(Number(collectionSessionId));
       if (session) Object.assign(session, { status: "needs_login", last_error_code: errorCode });
     },
+    async retireCollectionSession({ collectionSessionId, expectedContainerId }) {
+      const session = sessions.get(Number(collectionSessionId));
+      if (!session) return { outcome: "missing", session: null, pausedRunCount: 0 };
+      if (session.container_id !== expectedContainerId) return { outcome: "stale_container", session, pausedRunCount: 0 };
+      if (session.status === "unbound") return { outcome: "already_retired", session, pausedRunCount: 0 };
+      let pausedRunCount = 0;
+      for (const run of runs.values()) {
+        if (run.collection_session_id !== session.id || !["queued", "claimed", "running", "retrying"].includes(run.status)) continue;
+        Object.assign(run, { status: "paused_for_login", error_code: "SESSION_CONTAINER_RETIRED", error_message: "本机浏览器容器已清理", executor_device_id: null, claim_token: null, claim_expires_at: null });
+        pausedRunCount += 1;
+      }
+      Object.assign(session, { status: "unbound", last_error_code: "SESSION_CONTAINER_RETIRED" });
+      return { outcome: "retired", session, pausedRunCount };
+    },
     async clearExpiredCollectionEvidence() { return 0; },
   };
 }
 
-function browserContext({ connections = [] } = {}) {
-  return { async getAuthorizedContainerContext() { return { device: { id: "device-1", label: "运营电脑" }, container: { mode: "isolated" }, connections }; } };
+function browserContext({ connections = [], deviceId = "device-1" } = {}) {
+  return { async getAuthorizedContainerContext() { return { device: { id: deviceId, label: "运营电脑" }, container: { mode: "isolated" }, connections }; } };
 }
 
 async function setup() {
@@ -152,6 +174,78 @@ test("同一电脑重建容器时保留会话 ID，并迁移遗留目标和待�
   assert.equal(repository.targets.get(target.id).collection_session_id, session.id);
   assert.equal(repository.runs.get(run.id).collection_session_id, session.id);
   assert.equal([...repository.sessions.values()].filter((item) => item.status === "ready").length, 1);
+});
+
+test("容器退役暂停未完成任务，重绑复用 unbound 会话且旧退役事件不会误伤新容器", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({
+    douyinAccountId: "enterprise-retire",
+    name: "退役重绑企业号",
+    targetKind: "enterprise",
+    primaryCategory: "智能家居",
+    accessAccountId: account.id,
+    collectionSessionId: session.id,
+  });
+  const run = await service.createManualRun(target.id);
+  Object.assign(repository.runs.get(run.id), {
+    status: "claimed",
+    executor_device_id: "device-1",
+    claim_token: "claim-old",
+  });
+  const context = {
+    collectionSessionId: session.id,
+    protocolVersion: 2,
+    installationId: "install-a",
+    deviceCredential: "credential-a",
+  };
+
+  const retired = await service.retireSession({ ...context, expectedContainerId: "isolated-a" });
+  assert.equal(retired.outcome, "retired");
+  assert.equal(retired.pausedRunCount, 1);
+  assert.equal(repository.sessions.get(session.id).status, "unbound");
+  assert.equal(repository.runs.get(run.id).status, "paused_for_login");
+  assert.equal(repository.runs.get(run.id).error_code, "SESSION_CONTAINER_RETIRED");
+  assert.equal(repository.runs.get(run.id).claim_token, null);
+
+  const rebound = await service.registerSession({
+    accessAccountId: account.id,
+    containerId: "isolated-new",
+    label: "运营电脑 A（新容器）",
+    protocolVersion: 2,
+    installationId: "install-a",
+    deviceCredential: "credential-a",
+    verification: { verifiedAt: "2026-07-19T01:00:00.000Z", identityFingerprint: "account-a" },
+  });
+  assert.equal(rebound.id, session.id);
+  assert.equal(repository.runs.get(run.id).status, "retrying");
+  assert.equal(repository.runs.get(run.id).error_code, "");
+
+  const stale = await service.retireSession({ ...context, expectedContainerId: "isolated-a" });
+  assert.equal(stale.outcome, "stale_container");
+  assert.equal(stale.errorCode, "STALE_CONTAINER_EVENT");
+  assert.equal(repository.sessions.get(session.id).status, "ready");
+});
+
+test("容器退役只允许会话所属电脑执行", async () => {
+  const { repository, session } = await setup();
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext({ deviceId: "device-other" }),
+    now: () => new Date("2026-07-24T04:00:00.000Z"),
+  });
+
+  await assert.rejects(
+    service.retireSession({
+      collectionSessionId: session.id,
+      protocolVersion: 2,
+      installationId: "install-a",
+      deviceCredential: "credential-a",
+      expectedContainerId: session.containerId,
+    }),
+    /另一台电脑/,
+  );
+
+  assert.equal(repository.sessions.get(session.id).status, "ready");
 });
 
 test("同行目标只选择抖店会话，路由由类型自动决定", async () => {

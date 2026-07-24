@@ -34,6 +34,10 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
       calls.push(["session-update", id, input]);
       return { id: Number(id), ...input };
     },
+    async retireSession(input) {
+      calls.push(["session-retire", input]);
+      return { outcome: "retired", pausedRunCount: 2 };
+    },
     async listWatchTargets(input) {
       calls.push(["targets", input]);
       return [];
@@ -95,6 +99,10 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
   await request(app).get("/api/competitors/collection/sessions").expect(200);
   await request(app).post("/api/competitors/collection/sessions").send({ accessAccountId: 1 }).expect(201);
   await request(app).patch("/api/competitors/collection/sessions/11").send({ label: "运营电脑 A" }).expect(200);
+  await request(app)
+    .post("/api/competitors/collection/sessions/11/retire")
+    .send({ expectedContainerId: "container-old", installationId: "install-a" })
+    .expect(200);
   await request(app).get("/api/competitors/collection/targets?includeDeleted=true").expect(200);
   await request(app)
     .post("/api/competitors/collection/targets")
@@ -112,5 +120,8 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
   assert.equal(calls.find((item) => item[0] === "manual")[1], "9");
   assert.equal(calls.find((item) => item[0] === "claim")[1].constructor, Object);
   assert.ok(calls.some((item) => item[0] === "sessions"));
+  assert.deepEqual(calls.find((item) => item[0] === "session-retire"), ["session-retire", {
+    expectedContainerId: "container-old", installationId: "install-a", collectionSessionId: "11",
+  }]);
   assert.ok(calls.some((item) => item[0] === "health"));
 });

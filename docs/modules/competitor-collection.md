@@ -29,6 +29,8 @@
 - 每个运行记录使用 `executorDeviceId + claimExpiresAt + claimToken` 作为领取租约和围栏。完成/失败必须携带同一 `claimToken`，避免过期终端覆盖新结果。
 - 同一同行采集会话串行领取；不同会话可以并行。手动任务在同一目标仍有活动手动任务时返回冲突。
 - `login_required` 只暂停同一同行采集会话的待领取任务，不影响其他抖店账号或会话。
+- 独立容器删除成功后，Native Host 先把 `pendingRetire` 写入本机，再请求服务端退役会话。请求携带 `expectedContainerId`：容器一致时会话进入 `unbound`，`queued / claimed / running / retrying` 任务统一暂停为 `paused_for_login + SESSION_CONTAINER_RETIRED` 并释放 claim；容器已重绑时返回 `STALE_CONTAINER_EVENT`，不会影响新容器。
+- 同账号同设备重新绑定时复用带有现存目标的 `unbound` 会话 ID，只把 `SESSION_CONTAINER_RETIRED` 的暂停任务恢复为 `retrying`；真实登录失效与权限不足任务仍保持暂停，等待人工恢复。
 - 删除同行目标为软删除，只取消其尚未领取的任务，已有运行记录保留审计。
 - 运行审计保留 24 个月；最小页面证据保留 90 天，单条最多 `256 KiB`。
 
@@ -43,7 +45,7 @@
 
 - `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、会话凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
 - Electron 只显示终端、同行采集会话、当前任务和错误状态，并通过本地 RPC 调用 runtime；它不直接写 Profile，也不直接处理网页 DOM。
-- runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。
+- runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。Native Host 在每次启动、健康检查和插件心跳时重试本机 `pendingRetire`，远端确认接口幂等。
 - runtime 每次轮询会向服务端发送已登记会话的安装实例心跳，仅包含 `installationId`；这让空闲会话仍能反映采集电脑在线，且不会上传 `deviceCredential`、Cookie 或登录态。
 - 扩展在当前独立容器验证抖店登录态后登记会话，再领取页面任务并回传结果；它不登记 Buyin/罗盘“来源”，也不启用旧的本地同行 alarm。
 - 运行时启动时使用 `collector-runtime.lock` 拒绝第二个控制者；同一浏览器 Profile 被占用时终端显示可重试错误。
@@ -62,7 +64,7 @@ npm run verify:competitor-collection:postgres
 ```
 
 - 脚本只接受 `localhost` / `127.0.0.1` 的 `table_extraction_gate*` 数据库，拒绝生产地址或普通库名。
-- 它会执行全量迁移，并验证“12:00 定时建任务 → 幂等补账 → 会话 claim → 带 token 完成”这条真实 SQL 路径。
+- 它会执行全量迁移，并验证“12:00 定时建任务 → 幂等补账 → 容器退役暂停任务 → unbound 重绑恢复 → 旧容器事件围栏 → 会话 claim → 带 token 完成”这条真实 SQL 路径。
 - 门禁库必须是可丢弃的隔离实例；禁止用生产数据库执行。
 
 ## 新功能添加指南

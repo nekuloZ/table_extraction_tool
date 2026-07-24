@@ -159,6 +159,24 @@ function normalizeCollectionSession(input = {}) {
   };
 }
 
+function normalizeCollectionSessionRetirement(input = {}) {
+  const collectionSessionId = Number(input.collectionSessionId);
+  const protocolVersion = Number(input.protocolVersion || COLLECTION_SESSION_PROTOCOL_VERSION);
+  if (!Number.isInteger(collectionSessionId) || collectionSessionId <= 0) {
+    throw collectorRuntimeError("同行采集会话 ID 不正确", "collector_runtime_invalid_retirement");
+  }
+  if (protocolVersion !== COLLECTION_SESSION_PROTOCOL_VERSION) {
+    throw collectorRuntimeError("同行采集终端需要升级", "SESSION_PROTOCOL_MISMATCH", 409);
+  }
+  return {
+    collectionSessionId,
+    expectedContainerId: requireText(input.expectedContainerId, "待清理浏览器容器", 160),
+    installationId: requireText(input.installationId, "浏览器安装实例", 160),
+    deviceCredential: requireText(input.deviceCredential, "电脑凭据", 256),
+    protocolVersion,
+  };
+}
+
 function serializeCollectionSession(session = {}) {
   const normalized = normalizeCollectionSession(session);
   return {
@@ -523,6 +541,13 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
       }
       if (request.method === "POST" && url.pathname === "/v2/collection-sessions") {
         sendJson(response, 201, { data: await runtime.registerCollectionSession(await readJsonBody(request)) });
+        return;
+      }
+      const collectionRetireMatch = url.pathname.match(/^\/v2\/collection-sessions\/(\d+)\/retire$/);
+      if (request.method === "POST" && collectionRetireMatch) {
+        sendJson(response, 200, {
+          data: await runtime.retireCollectionSession(Number(collectionRetireMatch[1]), await readJsonBody(request)),
+        });
         return;
       }
       if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
@@ -1218,6 +1243,23 @@ function createCollectorRuntime({
     return serializeCollectionSession(session);
   }
 
+  async function retireCollectionSession(sessionId, input = {}) {
+    const retirement = normalizeCollectionSessionRetirement({
+      ...input,
+      collectionSessionId: sessionId,
+    });
+    const result = await request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
+      body: retirement,
+    });
+    const local = collectionSessions.get(String(retirement.collectionSessionId));
+    if (local && local.containerId === retirement.expectedContainerId) {
+      collectionSessions.delete(String(retirement.collectionSessionId));
+      await persistCollectionSessions();
+      notify();
+    }
+    return result;
+  }
+
   async function takeNextTask(input = {}) {
     const key = sourceKey(input);
     const task = activeTasks.get(key);
@@ -1409,6 +1451,7 @@ function createCollectorRuntime({
     getStatus,
     registerSource,
     registerCollectionSession,
+    retireCollectionSession,
     takeNextTask,
     takeNextCollectionTask,
     takeNextCollectionSessionValidation,
@@ -1512,6 +1555,7 @@ module.exports = {
   normalizeApiBaseUrl,
   normalizeCollectorSource,
   normalizeCollectionSession,
+  normalizeCollectionSessionRetirement,
   normalizeSourceScope,
   platformUrlForRun,
   readCollectorSources,

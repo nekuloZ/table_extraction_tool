@@ -380,6 +380,26 @@ function createCompetitorCollectionService({
       return serializeCollectionSession(updated);
     },
 
+    async retireSession(input = {}) {
+      const expectedContainerId = normalizeText(input.expectedContainerId);
+      if (!expectedContainerId || expectedContainerId.length > 160) {
+        throw collectionError("待清理浏览器容器不正确");
+      }
+      const { session } = await requireAuthorizedSessionContext(input);
+      const retired = await repository.retireCollectionSession({
+        collectionSessionId: session.id,
+        expectedContainerId,
+      });
+      if (retired.outcome === "missing") throw collectionError("抖店同行采集会话不存在", 404);
+      return {
+        session: serializeCollectionSession(retired.session),
+        pausedRunCount: retired.pausedRunCount,
+        outcome: retired.outcome,
+        // stale_container 是一个已确认的旧事件，而不是应由终端无限重试的失败。
+        errorCode: retired.outcome === "stale_container" ? "STALE_CONTAINER_EVENT" : null,
+      };
+    },
+
     async reportSessionValidation(input = {}) {
       const validation = normalizeSessionValidation(input);
       const { session } = await requireAuthorizedSessionContext(input);
