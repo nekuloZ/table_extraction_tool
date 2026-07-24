@@ -77,7 +77,7 @@
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
 | 页面 | `frontend/dashboard/src/views/QianchuanDataView.jsx` | 页面状态和数据单选择 |
-| 前端 hook | `frontend/dashboard/src/qianchuan-data/hooks/useSheets.js` | 列表、上传、确认、重置等请求 |
+| 前端 hook | `frontend/dashboard/src/qianchuan-data/hooks/useSheets.js`、`frontend/dashboard/src/hooks/useSheetWeek.js` | 日数据单流程；周一至周日并行读取与刷新 |
 | 前端 model | `frontend/dashboard/src/qianchuan-data/lib/sheetDetailModel.js` | 详情状态、指标分组、动作可用性 |
 | route | `src/routes/qianchuan-data-sheets.js` | HTTP 边界和上传限制 |
 | service | `src/services/qianchuan-data-sheet-service.js` | 千川数据单流程编排 |
@@ -104,7 +104,7 @@
 
 ## 7. 前端展示
 
-- 与直播数据单保持一致的上传、截图池、指标核对和确认结构。
+- 支持日视图与周视图：日视图保留原有上传、截图池、指标核对和确认结构；周视图按周一至周日汇总单据，点击单据回到对应日期详情。
 - 千川字段按业务模块展示：成交与消耗、退款与结算、流量与粉丝、互动指标、效率指标。
 - 退款字段可编辑，修正后派生字段立即反映。
 - 空数据要明确显示“暂无千川数据”，不能展示直播数据替代值。

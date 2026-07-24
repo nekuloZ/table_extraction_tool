@@ -98,7 +98,7 @@
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
 | 页面 | `frontend/dashboard/src/views/LiveDataView.jsx` | 页面编排、日期/直播间/数据单选择 |
-| 前端 hook | `frontend/dashboard/src/live-data/hooks/useSheets.js` | 列表、上传、确认、未开播、重置等请求 |
+| 前端 hook | `frontend/dashboard/src/live-data/hooks/useSheets.js`、`frontend/dashboard/src/hooks/useSheetWeek.js` | 日数据单流程；周一至周日并行读取与刷新 |
 | 前端 model | `frontend/dashboard/src/live-data/lib/*.js` | 列表筛选、详情状态、指标草稿和来源标签 |
 | route | `src/routes/live-data-sheets.js` | HTTP 边界和上传限制 |
 | service | `src/services/live-data-sheet-service.js` | 直播数据单流程编排 |
@@ -126,6 +126,7 @@
 
 ## 7. 前端展示
 
+- 支持日视图与周视图：日视图保留左侧列表与右侧详情；周视图按周一至周日汇总数据单，点击单据回到对应日期的原详情继续处理。
 - 左侧列表按时段排序，展示当天进度和筛选。
 - 详情区按“截图工具 / 指标核对 / 底部操作”组织。
 - 指标分组为基础数据、业绩数据、每小时数据。

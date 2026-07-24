@@ -6,7 +6,11 @@ import { SheetDetail } from "@/qianchuan-data/components/SheetDetail";
 import { ContextDialog } from "@/qianchuan-data/components/ContextDialog";
 import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
 import { useSheetNavigation } from "@/hooks/useSheetNavigation";
-import { shanghaiDate, timeRange } from "@/lib/date";
+import { useSheetWeek } from "@/hooks/useSheetWeek";
+import { SheetWeekGrid } from "@/components/SheetWeekGrid";
+import { addDays, shanghaiDate, timeRange } from "@/lib/date";
+import { summarizeSheetWeek } from "@/lib/sheet-week";
+import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { ACCOUNTS } from "@/demo/fixtures/common";
 import { Button } from "@tremor/react";
 import {
@@ -14,6 +18,7 @@ import {
   ChevronRight,
   Calendar,
   RotateCw,
+  Table2,
 } from "lucide-react";
 
 function formatTime(date) {
@@ -26,6 +31,8 @@ function formatTime(date) {
 
 export function QianchuanDataView() {
   const [selectedDate, setSelectedDate] = useState(initialDate);
+  const [viewMode, setViewMode] = useState("day");
+  const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [hostFilter, setHostFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
@@ -67,7 +74,26 @@ export function QianchuanDataView() {
     remotePending,
     applyPending,
   } = useQianchuanSheets(selectedDate);
+  const sheetWeek = useSheetWeek(selectedDate, {
+    endpoint: "/api/qianchuan-data-sheets",
+    topics: ["qianchuan-data", "schedule", "streamers"],
+    enabled: viewMode === "week",
+  });
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
+  const isWeekView = viewMode === "week";
+  const weekProgress = summarizeSheetWeek(sheetWeek.week.days);
+  const activeInitialLoading = isWeekView ? sheetWeek.initialLoading : currentInitialLoading;
+  const activeRefreshing = isWeekView ? sheetWeek.refreshing : refreshing;
+  const activeError = isWeekView ? sheetWeek.error : error;
+  const hasLoadedCurrentScope = isWeekView
+    ? sheetWeek.hasLoadedCurrentWeek
+    : hasLoadedCurrentDate;
+  const activeLastSuccessfulAt = isWeekView
+    ? sheetWeek.lastSuccessfulAt
+    : lastSuccessfulAt;
+  const activeRemotePending = isWeekView
+    ? sheetWeek.remotePending
+    : remotePending;
 
   useEffect(() => {
     setMobilePane("list");
@@ -84,6 +110,18 @@ export function QianchuanDataView() {
       detailFocusRef.current?.focus();
     });
   }, [setSelectedId]);
+
+  useEffect(() => {
+    if (
+      !pendingWeekSelection ||
+      pendingWeekSelection.businessDate !== selectedDate ||
+      !hasLoadedCurrentDate
+    ) {
+      return;
+    }
+    handleSheetSelect(pendingWeekSelection.sheetId);
+    setPendingWeekSelection(null);
+  }, [handleSheetSelect, hasLoadedCurrentDate, pendingWeekSelection, selectedDate]);
 
   const navigation = useSheetNavigation({
     sheets: day.sheets,
@@ -126,39 +164,80 @@ export function QianchuanDataView() {
     }
   };
 
+  const handleRefresh = useCallback(async () => {
+    if (isWeekView) await sheetWeek.refresh();
+    else await refresh();
+  }, [isWeekView, refresh, sheetWeek]);
+
+  const handleWeekSheetSelect = useCallback((businessDate, sheetId) => {
+    setPendingWeekSelection({ businessDate, sheetId });
+    setSelectedDate(businessDate);
+    setViewMode("day");
+  }, []);
+
   return (
     <Layout>
       <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:h-[calc(100vh-3.5rem)] md:min-h-0">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
-              运营模块 · 每日千川数据单
+              运营模块 · {isWeekView ? "每周千川数据单" : "每日千川数据单"}
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">
               千川数据
             </h1>
             <p className="text-sm text-ed-ink-soft mt-1">
-              {day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length > 0
+              {isWeekView
+                ? `${sheetWeek.week.startDate || selectedDate} 起 · ${weekProgress.total} 场排班 · ${weekProgress.completed} 场已处理`
+                : day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length > 0
                 ? `${day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length} 场排班 · ${
                     day.sheets.filter((sheet) => !sheet.isScheduleOrphaned && sheet.status === "completed")
                       .length
                   } 场已处理`
                 : "按排班顺序补齐每一场千川后台数据。"}
-              {lastSuccessfulAt ? (
+              {activeLastSuccessfulAt ? (
                 <span className="ml-2 text-xs text-ed-muted">
-                  更新于 {formatTime(lastSuccessfulAt)}
+                  更新于 {formatTime(activeLastSuccessfulAt)}
                 </span>
               ) : null}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="flex rounded-md border border-ed-border bg-ed-surface p-1"
+              role="group"
+              aria-label="千川数据视图"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("day")}
+                aria-pressed={!isWeekView}
+                className={`inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-xs font-semibold ${
+                  !isWeekView ? "bg-ed-primary text-ed-surface" : "text-ed-ink hover:bg-ed-surface-soft"
+                }`}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                日视图
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("week")}
+                aria-pressed={isWeekView}
+                className={`inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-xs font-semibold ${
+                  isWeekView ? "bg-ed-primary text-ed-surface" : "text-ed-ink hover:bg-ed-surface-soft"
+                }`}
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                周视图
+              </button>
+            </div>
             <div className="flex items-center gap-1 p-1 rounded-md border border-ed-border bg-ed-surface">
               <button
                 type="button"
-                onClick={() => setSelectedDate((d) => addDays(d, -1))}
+                onClick={() => setSelectedDate((d) => addDays(d, isWeekView ? -7 : -1))}
                 className="p-2 rounded hover:bg-ed-surface-soft text-ed-ink-soft"
-                aria-label="前一天"
+                aria-label={isWeekView ? "上一周" : "前一天"}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -173,9 +252,9 @@ export function QianchuanDataView() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedDate((d) => addDays(d, 1))}
+                onClick={() => setSelectedDate((d) => addDays(d, isWeekView ? 7 : 1))}
                 className="p-2 rounded hover:bg-ed-surface-soft text-ed-ink-soft"
-                aria-label="后一天"
+                aria-label={isWeekView ? "下一周" : "后一天"}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -184,23 +263,29 @@ export function QianchuanDataView() {
               variant="secondary"
               onClick={() => setSelectedDate(shanghaiDate())}
             >
-              今天
+              {isWeekView ? "本周" : "今天"}
             </Button>
             <Button
               variant="secondary"
               icon={RotateCw}
-              onClick={refresh}
-              loading={initialLoading || refreshing}
+              onClick={handleRefresh}
+              loading={activeInitialLoading || activeRefreshing}
             >
               刷新
             </Button>
           </div>
         </header>
 
-        {remotePending ? (
+        {activeRemotePending ? (
           <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-2.5 text-sm text-ed-warning">
             <span>有其他人的千川更新待同步，当前输入不会被覆盖。</span>
-            <button type="button" onClick={applyPending} className="font-medium underline">立即同步</button>
+            <button
+              type="button"
+              onClick={isWeekView ? sheetWeek.applyPending : applyPending}
+              className="font-medium underline"
+            >
+              立即同步
+            </button>
           </div>
         ) : null}
         {dictionaryError ? (
@@ -213,96 +298,109 @@ export function QianchuanDataView() {
             </button>
           </div>
         ) : null}
-        {error && hasLoadedCurrentDate ? (
+        {activeError && hasLoadedCurrentScope ? (
           <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-2.5 text-sm text-ed-danger">
-            <span>{error}</span>
-            <button type="button" onClick={refresh} className="rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 py-1.5 font-semibold">
+            <span>{activeError}</span>
+            <button type="button" onClick={handleRefresh} className="rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 py-1.5 font-semibold">
               重试
             </button>
           </div>
         ) : null}
-        {refreshing ? (
+        {activeRefreshing ? (
           <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info">
             <RotateCw className="h-4 w-4 animate-spin" />
-            正在后台刷新，当前千川数据和输入保持可用
-            {lastSuccessfulAt ? ` · 上次成功 ${formatTime(lastSuccessfulAt)}` : ""}
+            正在后台刷新，当前{isWeekView ? "周视图" : "千川数据和输入"}保持可用
+            {activeLastSuccessfulAt ? ` · 上次成功 ${formatTime(activeLastSuccessfulAt)}` : ""}
           </div>
         ) : null}
 
-        {/* Room tabs */}
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          {day.sheets.length > 0 &&
-            [...new Set(day.sheets.map((s) => s.roomName).filter(Boolean))].map(
-              (room) => (
-                <button
-                  key={room}
-                  type="button"
-                  aria-pressed={selectedRoom === room}
-                  onClick={() => {
-                    setSelectedRoom(room);
-                    setHostFilter("");
-                  }}
-                  className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
-                    selectedRoom === room
-                      ? "bg-ed-primary text-ed-surface border-ed-primary"
-                      : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
-                  }`}
-                >
-                  <span>{room}</span>
-                  <span
-                    className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
-                      selectedRoom === room
-                        ? "bg-ed-surface/20 text-ed-surface"
-                        : "bg-ed-border text-ed-muted"
-                    }`}
-                  >
-                    {day.sheets.filter((s) => s.roomName === room).length}
-                  </span>
-                </button>
-              )
-          )}
-        </div>
+        {isWeekView ? (
+          <div className="flex-1 overflow-x-auto">
+            <SheetWeekGrid
+              week={sheetWeek.week}
+              title="千川数据"
+              statusMeta={QIANCHUAN_STATUS_META}
+              initialLoading={sheetWeek.initialLoading}
+              onSelectSheet={handleWeekSheetSelect}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {day.sheets.length > 0 &&
+                [...new Set(day.sheets.map((s) => s.roomName).filter(Boolean))].map(
+                  (room) => (
+                    <button
+                      key={room}
+                      type="button"
+                      aria-pressed={selectedRoom === room}
+                      onClick={() => {
+                        setSelectedRoom(room);
+                        setHostFilter("");
+                      }}
+                      className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
+                        selectedRoom === room
+                          ? "bg-ed-primary text-ed-surface border-ed-primary"
+                          : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+                      }`}
+                    >
+                      <span>{room}</span>
+                      <span
+                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
+                          selectedRoom === room
+                            ? "bg-ed-surface/20 text-ed-surface"
+                            : "bg-ed-border text-ed-muted"
+                        }`}
+                      >
+                        {day.sheets.filter((s) => s.roomName === room).length}
+                      </span>
+                    </button>
+                  )
+              )}
+            </div>
 
-        <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
-          <SheetList
-            sheets={day.sheets}
-            issues={day.issues}
-            selectedRoom={selectedRoom}
-            setSelectedRoom={setSelectedRoom}
-            selectedId={selectedId}
-            setSelectedId={handleSheetSelect}
-            hostFilter={hostFilter}
-            setHostFilter={setHostFilter}
-            statusFilter={statusFilter}
-            setStatusFilter={setStatusFilter}
-            initialLoading={currentInitialLoading}
-            refreshing={refreshing}
-            loadError={!hasLoadedCurrentDate ? error : null}
-            onRetry={refresh}
-            mobileActive={mobilePane === "list"}
-            selectedItemRef={selectedItemRef}
-            onCreate={handleCreate}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-          />
-          <SheetDetail
-            sheet={selectedSheet}
-            navigation={navigation}
-            uploading={uploading}
-            onUpload={uploadFile}
-            onConfirm={confirmSheet}
-            onReset={resetSheet}
-            onContextOpen={() => setContextOpen(true)}
-            dashboardEvidence={dashboardEvidence}
-            dashboardEvidenceLoading={dashboardEvidenceLoading}
-            dashboardEvidenceError={dashboardEvidenceError}
-            onEvidenceRefresh={refreshDashboardEvidence}
-            onRefresh={refresh}
-            mobileActive={mobilePane === "detail"}
-            onMobileBack={handleMobileBack}
-            mobileBackRef={detailFocusRef}
-          />
-        </div>
+            <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
+              <SheetList
+                sheets={day.sheets}
+                issues={day.issues}
+                selectedRoom={selectedRoom}
+                setSelectedRoom={setSelectedRoom}
+                selectedId={selectedId}
+                setSelectedId={handleSheetSelect}
+                hostFilter={hostFilter}
+                setHostFilter={setHostFilter}
+                statusFilter={statusFilter}
+                setStatusFilter={setStatusFilter}
+                initialLoading={currentInitialLoading}
+                refreshing={refreshing}
+                loadError={!hasLoadedCurrentDate ? error : null}
+                onRetry={handleRefresh}
+                mobileActive={mobilePane === "list"}
+                selectedItemRef={selectedItemRef}
+                onCreate={handleCreate}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
+              />
+              <SheetDetail
+                sheet={selectedSheet}
+                navigation={navigation}
+                uploading={uploading}
+                onUpload={uploadFile}
+                onConfirm={confirmSheet}
+                onReset={resetSheet}
+                onContextOpen={() => setContextOpen(true)}
+                dashboardEvidence={dashboardEvidence}
+                dashboardEvidenceLoading={dashboardEvidenceLoading}
+                dashboardEvidenceError={dashboardEvidenceError}
+                onEvidenceRefresh={refreshDashboardEvidence}
+                onRefresh={handleRefresh}
+                mobileActive={mobilePane === "detail"}
+                onMobileBack={handleMobileBack}
+                mobileBackRef={detailFocusRef}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       <ContextDialog
@@ -330,10 +428,4 @@ export function QianchuanDataView() {
 function initialDate() {
   const value = new URLSearchParams(window.location.search).get("date");
   return /^\d{4}-\d{2}-\d{2}$/.test(value || "") ? value : shanghaiDate();
-}
-
-function addDays(value, days) {
-  const date = new Date(`${value}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
 }

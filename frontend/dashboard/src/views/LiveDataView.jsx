@@ -9,14 +9,18 @@ import { ImageDialog } from "@/live-data/components/ImageDialog";
 import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
 import { LiveMonitorBand } from "@/live-data/components/LiveMonitorBand";
 import { useSheetNavigation } from "@/hooks/useSheetNavigation";
+import { useSheetWeek } from "@/hooks/useSheetWeek";
+import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { addDays, shanghaiDate, timeRange } from "@/lib/date";
+import { summarizeSheetWeek } from "@/lib/sheet-week";
+import { STATUS_META } from "@/lib/metrics";
 import {
   buildContinuationCandidates,
   buildDayProgress,
   buildRoomTabs,
 } from "@/live-data/lib/sheets";
 import { Button } from "@tremor/react";
-import { ChevronLeft, ChevronRight, Calendar, RotateCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Calendar, RotateCw, Table2 } from "lucide-react";
 import { ACCOUNTS } from "@/demo/fixtures/common";
 
 function formatTime(date) {
@@ -30,6 +34,8 @@ function formatTime(date) {
 
 export function LiveDataView() {
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
+  const [viewMode, setViewMode] = useState("day");
+  const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [hostFilter, setHostFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
@@ -71,7 +77,26 @@ export function LiveDataView() {
     remotePending,
     applyPending,
   } = useSheets(selectedDate);
+  const sheetWeek = useSheetWeek(selectedDate, {
+    endpoint: "/api/live-data-sheets",
+    topics: ["live-data", "schedule", "streamers"],
+    enabled: viewMode === "week",
+  });
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
+  const isWeekView = viewMode === "week";
+  const weekProgress = summarizeSheetWeek(sheetWeek.week.days);
+  const activeInitialLoading = isWeekView ? sheetWeek.initialLoading : currentInitialLoading;
+  const activeRefreshing = isWeekView ? sheetWeek.refreshing : refreshing;
+  const activeError = isWeekView ? sheetWeek.error : error;
+  const hasLoadedCurrentScope = isWeekView
+    ? sheetWeek.hasLoadedCurrentWeek
+    : hasLoadedCurrentDate;
+  const activeLastSuccessfulAt = isWeekView
+    ? sheetWeek.lastSuccessfulAt
+    : lastSuccessfulAt;
+  const activeRemotePending = isWeekView
+    ? sheetWeek.remotePending
+    : remotePending;
 
   useEffect(() => {
     setMobilePane("list");
@@ -84,6 +109,18 @@ export function LiveDataView() {
       detailFocusRef.current?.focus();
     });
   }, [setSelectedId]);
+
+  useEffect(() => {
+    if (
+      !pendingWeekSelection ||
+      pendingWeekSelection.businessDate !== selectedDate ||
+      !hasLoadedCurrentDate
+    ) {
+      return;
+    }
+    handleSheetSelect(pendingWeekSelection.sheetId);
+    setPendingWeekSelection(null);
+  }, [handleSheetSelect, hasLoadedCurrentDate, pendingWeekSelection, selectedDate]);
 
   const navigation = useSheetNavigation({
     sheets: day.sheets,
@@ -111,12 +148,21 @@ export function LiveDataView() {
   };
   const handleRefresh = async () => {
     try {
-      await refreshWithFeedback();
-      setFeedback({ message: "已刷新直播数据", mode: "success" });
+      const result = isWeekView
+        ? await sheetWeek.refresh()
+        : await refreshWithFeedback();
+      if (result?.partial) throw new Error("本周部分数据单读取失败");
+      setFeedback({ message: isWeekView ? "已刷新本周直播数据" : "已刷新直播数据", mode: "success" });
     } catch (err) {
       setFeedback({ message: err.message || "刷新失败", mode: "error" });
     }
   };
+
+  const handleWeekSheetSelect = useCallback((businessDate, sheetId) => {
+    setPendingWeekSelection({ businessDate, sheetId });
+    setSelectedDate(businessDate);
+    setViewMode("day");
+  }, []);
 
   const handleCreate = () => {
     setEditingSheet(null);
@@ -159,26 +205,56 @@ export function LiveDataView() {
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
-              直播模块 · 每日数据单
+              直播模块 · {isWeekView ? "每周数据单" : "每日数据单"}
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播数据</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
-              {dayProgress.headerText}
-              {lastSuccessfulAt ? (
+              {isWeekView
+                ? `${sheetWeek.week.startDate || selectedDate} 起 · ${weekProgress.total} 场排班 · ${weekProgress.completed} 场已处理`
+                : dayProgress.headerText}
+              {activeLastSuccessfulAt ? (
                 <span className="ml-2 text-xs text-ed-muted">
-                  更新于 {formatTime(lastSuccessfulAt)}
+                  更新于 {formatTime(activeLastSuccessfulAt)}
                 </span>
               ) : null}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="flex rounded-md border border-ed-border bg-ed-surface p-1"
+              role="group"
+              aria-label="直播数据视图"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("day")}
+                aria-pressed={!isWeekView}
+                className={`inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-xs font-semibold ${
+                  !isWeekView ? "bg-ed-primary text-ed-surface" : "text-ed-ink hover:bg-ed-surface-soft"
+                }`}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                日视图
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("week")}
+                aria-pressed={isWeekView}
+                className={`inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-xs font-semibold ${
+                  isWeekView ? "bg-ed-primary text-ed-surface" : "text-ed-ink hover:bg-ed-surface-soft"
+                }`}
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                周视图
+              </button>
+            </div>
             <div className="flex items-center gap-1 p-1 rounded-md border border-ed-border bg-ed-surface">
               <button
                 type="button"
-                onClick={() => setSelectedDate((d) => addDays(d, -1))}
+                onClick={() => setSelectedDate((d) => addDays(d, isWeekView ? -7 : -1))}
                 className="p-2 rounded hover:bg-ed-surface-soft text-ed-ink-soft"
-                aria-label="前一天"
+                aria-label={isWeekView ? "上一周" : "前一天"}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -193,9 +269,9 @@ export function LiveDataView() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedDate((d) => addDays(d, 1))}
+                onClick={() => setSelectedDate((d) => addDays(d, isWeekView ? 7 : 1))}
                 className="p-2 rounded hover:bg-ed-surface-soft text-ed-ink-soft"
-                aria-label="后一天"
+                aria-label={isWeekView ? "下一周" : "后一天"}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -204,26 +280,30 @@ export function LiveDataView() {
               variant="secondary"
               onClick={() => setSelectedDate(shanghaiDate())}
             >
-              今天
+              {isWeekView ? "本周" : "今天"}
             </Button>
             <Button
               variant="secondary"
               icon={RotateCw}
               onClick={handleRefresh}
-              loading={initialLoading || refreshing}
+              loading={activeInitialLoading || activeRefreshing}
             >
               刷新
             </Button>
           </div>
         </header>
 
-        {remotePending ? (
+        {activeRemotePending ? (
           <div
             role="status"
             className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-2.5 text-sm text-ed-warning"
           >
             <span>有其他人的更新待同步，当前输入不会被覆盖。</span>
-            <button type="button" onClick={applyPending} className="font-medium underline">
+            <button
+              type="button"
+              onClick={isWeekView ? sheetWeek.applyPending : applyPending}
+              className="font-medium underline"
+            >
               立即同步
             </button>
           </div>
@@ -251,95 +331,110 @@ export function LiveDataView() {
           </div>
         )}
 
-        {error && hasLoadedCurrentDate ? (
+        {activeError && hasLoadedCurrentScope ? (
           <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-2.5 text-sm text-ed-danger">
-            <span>{error}</span>
+            <span>{activeError}</span>
             <button type="button" onClick={handleRefresh} className="rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 py-1.5 font-semibold">
               重试
             </button>
           </div>
         ) : null}
-        {refreshing ? (
+        {activeRefreshing ? (
           <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info">
             <RotateCw className="h-4 w-4 animate-spin" />
-            正在后台刷新，当前数据和输入保持可用
-            {lastSuccessfulAt ? ` · 上次成功 ${formatTime(lastSuccessfulAt)}` : ""}
+            正在后台刷新，当前{isWeekView ? "周视图" : "数据和输入"}保持可用
+            {activeLastSuccessfulAt ? ` · 上次成功 ${formatTime(activeLastSuccessfulAt)}` : ""}
           </div>
         ) : null}
 
-        <LiveMonitorBand sheet={selectedSheet} enabled={selectedDate === shanghaiDate()} />
+        {!isWeekView ? (
+          <LiveMonitorBand sheet={selectedSheet} enabled={selectedDate === shanghaiDate()} />
+        ) : null}
 
-        {/* Room tabs */}
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          {roomTabs.length > 0 &&
-            roomTabs.map(({ roomName, count }) => (
-              <button
-                key={roomName}
-                type="button"
-                aria-pressed={selectedRoom === roomName}
-                onClick={() => {
-                  setSelectedRoom(roomName);
-                  setHostFilter("");
-                }}
-                className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
-                  selectedRoom === roomName
-                    ? "bg-ed-primary text-ed-surface border-ed-primary"
-                    : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
-                }`}
-              >
-                <span>{roomName}</span>
-                <span
-                  className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
-                    selectedRoom === roomName
-                      ? "bg-ed-surface/20 text-ed-surface"
-                      : "bg-ed-border text-ed-muted"
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            ))}
-        </div>
+        {isWeekView ? (
+          <div className="flex-1 overflow-x-auto">
+            <SheetWeekGrid
+              week={sheetWeek.week}
+              title="直播数据"
+              statusMeta={STATUS_META}
+              initialLoading={sheetWeek.initialLoading}
+              onSelectSheet={handleWeekSheetSelect}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {roomTabs.length > 0 &&
+                roomTabs.map(({ roomName, count }) => (
+                  <button
+                    key={roomName}
+                    type="button"
+                    aria-pressed={selectedRoom === roomName}
+                    onClick={() => {
+                      setSelectedRoom(roomName);
+                      setHostFilter("");
+                    }}
+                    className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
+                      selectedRoom === roomName
+                        ? "bg-ed-primary text-ed-surface border-ed-primary"
+                        : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
+                    }`}
+                  >
+                    <span>{roomName}</span>
+                    <span
+                      className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
+                        selectedRoom === roomName
+                          ? "bg-ed-surface/20 text-ed-surface"
+                          : "bg-ed-border text-ed-muted"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                ))}
+            </div>
 
-        <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
-          <SheetList
-            sheets={day.sheets}
-            issues={day.issues}
-            selectedRoom={selectedRoom}
-            setSelectedRoom={setSelectedRoom}
-            selectedId={selectedId}
-            setSelectedId={handleSheetSelect}
-            hostFilter={hostFilter}
-            setHostFilter={setHostFilter}
-            statusFilter={statusFilter}
-            setStatusFilter={setStatusFilter}
-            initialLoading={currentInitialLoading}
-            refreshing={refreshing}
-            loadError={!hasLoadedCurrentDate ? error : null}
-            onRetry={handleRefresh}
-            mobileActive={mobilePane === "list"}
-            selectedItemRef={selectedItemRef}
-            onCreate={handleCreate}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-          />
-          <SheetDetail
-            sheet={selectedSheet}
-            sheets={day.sheets}
-            navigation={navigation}
-            uploading={uploading}
-            onUpload={uploadFile}
-            onConfirm={confirmSheet}
-            onReset={resetSheet}
-            onNotStartedOpen={() => setNotStartedOpen(true)}
-            onContextOpen={() => setContextOpen(true)}
-            onImageOpen={() => setImageOpen(true)}
-            onRefresh={handleRefresh}
-            mobileActive={mobilePane === "detail"}
-            onMobileBack={handleMobileBack}
-            mobileBackRef={detailFocusRef}
-          />
-        </div>
+            <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
+              <SheetList
+                sheets={day.sheets}
+                issues={day.issues}
+                selectedRoom={selectedRoom}
+                setSelectedRoom={setSelectedRoom}
+                selectedId={selectedId}
+                setSelectedId={handleSheetSelect}
+                hostFilter={hostFilter}
+                setHostFilter={setHostFilter}
+                statusFilter={statusFilter}
+                setStatusFilter={setStatusFilter}
+                initialLoading={currentInitialLoading}
+                refreshing={refreshing}
+                loadError={!hasLoadedCurrentDate ? error : null}
+                onRetry={handleRefresh}
+                mobileActive={mobilePane === "list"}
+                selectedItemRef={selectedItemRef}
+                onCreate={handleCreate}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
+              />
+              <SheetDetail
+                sheet={selectedSheet}
+                sheets={day.sheets}
+                navigation={navigation}
+                uploading={uploading}
+                onUpload={uploadFile}
+                onConfirm={confirmSheet}
+                onReset={resetSheet}
+                onNotStartedOpen={() => setNotStartedOpen(true)}
+                onContextOpen={() => setContextOpen(true)}
+                onImageOpen={() => setImageOpen(true)}
+                onRefresh={handleRefresh}
+                mobileActive={mobilePane === "detail"}
+                onMobileBack={handleMobileBack}
+                mobileBackRef={detailFocusRef}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       <ContextDialog
