@@ -452,6 +452,7 @@ async function resolveCompassDetailProfileUrl(tab, trigger) {
   let timeoutId = null;
   let triggerResult = null;
   let triggerPromise = null;
+  let detailRequestId = "";
   try {
     await attachDebugger(tab.id);
     attached = true;
@@ -464,12 +465,23 @@ async function resolveCompassDetailProfileUrl(tab, trigger) {
         callback(value);
       };
       listener = (source, method, params = {}) => {
-        if (source?.tabId !== tab.id || method !== "Network.responseReceived") return;
-        const responseUrl = String(params.response?.url || "");
-        if (!/\/business_api\/home\/buyin_author_skip(?:\?|$)/.test(responseUrl)) return;
-        sendDebuggerCommand(tab.id, "Network.getResponseBody", { requestId: params.requestId })
+        if (source?.tabId !== tab.id) return;
+        if (method === "Network.responseReceived") {
+          const responseUrl = String(params.response?.url || "");
+          if (/\/business_api\/home\/buyin_author_skip(?:\?|$)/.test(responseUrl)) {
+            // responseReceived 只代表响应头已到达。此时读 body 会间歇性触发 CDP -32000，
+            // 必须等待同一请求完成，避免把可重试的 Chrome 资源时序误报为采集失败。
+            detailRequestId = String(params.requestId || "");
+          }
+          return;
+        }
+        if (method !== "Network.loadingFinished" || !detailRequestId || String(params.requestId || "") !== detailRequestId) return;
+        sendDebuggerCommand(tab.id, "Network.getResponseBody", { requestId: detailRequestId })
           .then((response) => finish(resolve, compassDetailProfileUrlFromResponse(response)))
-          .catch((error) => finish(reject, error));
+          .catch(() => finish(reject, Object.assign(
+            new Error("罗盘详情跳转已完成，但页面响应暂不可读；请重试采集"),
+            { code: "compass_detail_response_unavailable" }
+          )));
       };
       chrome.debugger.onEvent.addListener(listener);
       timeoutId = setTimeout(

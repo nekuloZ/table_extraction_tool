@@ -16,7 +16,7 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   const client = readExtensionFile("browser-session-launcher-client.js");
 
   assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
-  assert.equal(manifest.version, "0.1.81");
+  assert.equal(manifest.version, "0.1.82");
   assert.match(background, /COMPETITOR_SCHEDULE_MIGRATION_KEY/);
   assert.match(background, /migrateLegacyCompetitorSchedule\(\)\.catch/);
   assert.doesNotMatch(background.slice(0, background.indexOf("function normalizeBaseUrl")), /restoreCompetitorAlarm\(/);
@@ -72,6 +72,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
   assert.match(readExtensionFile("background.js"), /COLLECTOR_TASK_OPEN_COMPASS_DETAIL/);
   assert.match(readExtensionFile("background.js"), /Network\.getResponseBody/);
+  assert.match(readExtensionFile("background.js"), /Network\.loadingFinished/);
+  assert.match(readExtensionFile("background.js"), /compass_detail_response_unavailable/);
   assert.match(readExtensionFile("background.js"), /BUYIN_COMPETITOR_CAPTURE/);
 });
 
