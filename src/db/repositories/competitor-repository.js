@@ -297,6 +297,11 @@ function createCompetitorRepository(pool) {
     },
 
     async upsertProfile(profile) {
+      // 身份优先级：buyin uid（当次会话）> 抖音号（跨会话稳定）> 详情页 URL > 名称+粉丝数 > 纯名称究底。
+      // buyin uid 每次会话轮换、summary 是粉丝数会每天变化，两者都不能单独作为档案归属键。
+      const douyinAccountId = String(
+        profile.douyinAccountId || profile.douyin_account_id || ""
+      ).trim();
       const duplicate = await pool.query(
         `
           SELECT uid, source_keyword, manual_tags
@@ -304,6 +309,7 @@ function createCompetitorRepository(pool) {
           WHERE
             uid = $1
             OR ($1 <> '' AND substring(profile_url from '[?&]uid=([^&#]+)') = $1)
+            OR ($5 <> '' AND douyin_account_id = $5)
             OR ($3 <> '' AND profile_url = $3)
             OR (
               $2 <> ''
@@ -311,11 +317,14 @@ function createCompetitorRepository(pool) {
               AND LOWER(name) = LOWER($2)
               AND summary = $4
             )
+            OR ($2 <> '' AND LOWER(name) = LOWER($2))
           ORDER BY
             CASE
               WHEN uid = $1 THEN 0
-              WHEN $3 <> '' AND profile_url = $3 THEN 1
-              ELSE 2
+              WHEN $5 <> '' AND douyin_account_id = $5 THEN 1
+              WHEN $3 <> '' AND profile_url = $3 THEN 2
+              WHEN $2 <> '' AND $4 <> '' AND LOWER(name) = LOWER($2) AND summary = $4 THEN 3
+              ELSE 4
             END,
             updated_at DESC
           LIMIT 1
@@ -325,6 +334,7 @@ function createCompetitorRepository(pool) {
           profile.name,
           profile.profileUrl,
           profile.summary,
+          douyinAccountId,
         ]
       );
       const existingProfile = duplicate.rows[0] || null;
@@ -337,16 +347,17 @@ function createCompetitorRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO competitor_profiles (
-            uid, name, avatar, summary, profile_url, source_keyword,
+            uid, name, avatar, summary, profile_url, douyin_account_id, source_keyword,
             manual_tags, overview, raw_payload, last_scraped_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, NOW())
           ON CONFLICT (uid)
           DO UPDATE SET
             name = COALESCE(NULLIF(EXCLUDED.name, ''), competitor_profiles.name),
             avatar = COALESCE(NULLIF(EXCLUDED.avatar, ''), competitor_profiles.avatar),
             summary = COALESCE(NULLIF(EXCLUDED.summary, ''), competitor_profiles.summary),
             profile_url = COALESCE(NULLIF(EXCLUDED.profile_url, ''), competitor_profiles.profile_url),
+            douyin_account_id = COALESCE(NULLIF(EXCLUDED.douyin_account_id, ''), competitor_profiles.douyin_account_id),
             source_keyword = COALESCE(NULLIF(EXCLUDED.source_keyword, ''), competitor_profiles.source_keyword),
             manual_tags = competitor_profiles.manual_tags,
             overview = EXCLUDED.overview,
@@ -361,6 +372,7 @@ function createCompetitorRepository(pool) {
           profile.avatar,
           profile.summary,
           profile.profileUrl,
+          douyinAccountId || null,
           sourceKeyword,
           JSON.stringify(manualTags),
           JSON.stringify(profile.overview || {}),
@@ -378,6 +390,7 @@ function createCompetitorRepository(pool) {
             uid <> $1
             AND (
               ($2 <> '' AND substring(profile_url from '[?&]uid=([^&#]+)') = $2)
+              OR ($6 <> '' AND douyin_account_id = $6)
               OR ($3 <> '' AND profile_url = $3)
               OR (
                 $4 <> ''
@@ -385,6 +398,7 @@ function createCompetitorRepository(pool) {
                 AND LOWER(name) = LOWER($4)
                 AND summary = $5
               )
+              OR ($4 <> '' AND LOWER(name) = LOWER($4))
             )
         `,
         [
@@ -393,6 +407,7 @@ function createCompetitorRepository(pool) {
           profile.profileUrl,
           profile.name,
           profile.summary,
+          douyinAccountId,
         ]
       );
       const duplicateUids = duplicates.rows
@@ -583,6 +598,7 @@ function serializeProfile(row) {
     summary: row.summary || "",
     followerCount: row.summary || "",
     profileUrl: row.profile_url || "",
+    douyinAccountId: row.douyin_account_id || "",
     sourceKeyword: row.source_keyword || "",
     manualTags: mergeManualTags(row.manual_tags),
     overview: row.overview || {},

@@ -1431,6 +1431,8 @@ async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
     summary: normalizeInlineText(sourceProfile.summary),
     followerCount: normalizeInlineText(sourceProfile.followerCount || sourceProfile.summary),
     avatar: collectBuyinProfileAvatar(sourceProfile, uid),
+    // 抖音号是跨采集稳定的达人身份；buyin uid 每次会话轮换，不能作为档案归属键。
+    douyinAccountId: normalizeInlineText(sourceProfile.douyinAccountId),
   };
   const overview = collectBuyinOverview();
   await clickBuyinSceneAnalysis();

@@ -171,13 +171,19 @@ function createMemoryRepository() {
       const duplicate = Array.from(profiles.values()).find(
         (item) =>
           item.uid === profile.uid ||
+          (profile.douyinAccountId &&
+            item.douyin_account_id &&
+            item.douyin_account_id === profile.douyinAccountId) ||
           (item.profile_url && item.profile_url === profile.profileUrl) ||
           (item.name &&
             profile.name &&
             item.name.toLowerCase() === profile.name.toLowerCase() &&
             item.summary &&
             profile.summary &&
-            item.summary === profile.summary)
+            item.summary === profile.summary) ||
+          (item.name &&
+            profile.name &&
+            item.name.toLowerCase() === profile.name.toLowerCase())
       );
       const uid = duplicate?.uid || profile.uid;
       const row = {
@@ -186,6 +192,8 @@ function createMemoryRepository() {
         avatar: profile.avatar,
         summary: profile.summary,
         profile_url: profile.profileUrl,
+        douyin_account_id:
+          profile.douyinAccountId || duplicate?.douyin_account_id || null,
         source_keyword: mergeSourceKeywords(
           duplicate?.source_keyword,
           profile.sourceKeyword
@@ -230,11 +238,19 @@ function createMemoryRepository() {
     },
     async upsertSessions(inputSessions) {
       return inputSessions.map((session) => {
-        const key = `${session.profileUid}:${session.liveKey}`;
+        // 对齐真实 repository：同一自然场次（profile_uid + 开播时间 + 时长）复用已有 live_key
+        const natural = Array.from(sessions.values()).find(
+          (item) =>
+            item.profile_uid === session.profileUid &&
+            item.live_started_at === session.liveStartedAt &&
+            item.duration_seconds === session.durationSeconds
+        );
+        const liveKey = natural?.live_key || session.liveKey;
+        const key = `${session.profileUid}:${liveKey}`;
         const row = {
           id: sessions.get(key)?.id || nextSessionId++,
           profile_uid: session.profileUid,
-          live_key: session.liveKey,
+          live_key: liveKey,
           live_started_at: session.liveStartedAt,
           duration_seconds: session.durationSeconds,
           exposed_viewers: session.exposedViewers,
@@ -413,6 +429,79 @@ test("同行列表按昵称和粉丝数跨抖音号去重，避免临时 uid 造
   assert.equal(profiles[0].name, "无线水泵厂商");
   assert.equal(profiles[0].summary, "2.67万");
   assert.equal(profiles[0].sourceKeyword, "无线水泵厂商、潜水泵厂家");
+});
+
+test("同一抖音号轮换 uid 且粉丝数变化时档案不重复，场次按自然键合并", async () => {
+  const buildPayload = (uid, summary) => ({
+    keyword: "无线水泵工厂店",
+    opened: {
+      uid,
+      profileUrl: `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${uid}`,
+      name: "无线水泵工厂店",
+      summary,
+      douyinAccountId: "wuxianshuibeng",
+      avatar: "https://example.com/wxsb.png",
+    },
+    overview: {},
+    sceneTable: {
+      headers: ["直播信息", "直播间曝光人数", "观看人数", "成交人数"],
+      rows: [
+        ["2026/07/23 10:28:40时长：13小时1分钟42秒", "29.85万", "3.02万", "70"],
+      ],
+    },
+  });
+
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  // 模拟同一场次跨两天重复采集：uid 轮换、粉丝数（summary）每天变化
+  await service.importPayload(buildPayload("rot-uid-day1", "11.59万"));
+  await service.importPayload(buildPayload("rot-uid-day2", "11.81万"));
+
+  const profiles = await service.listProfiles();
+  const sessions = await service.listSessions();
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].douyinAccountId, "wuxianshuibeng");
+  assert.equal(sessions.length, 1);
+});
+
+test("旧档案缺抖音号时按名称桥接合并，并补写抖音号", async () => {
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  // 旧数据：没有 douyinAccountId 的档案
+  await service.importPayload({
+    keyword: "安民水泵工厂",
+    opened: {
+      uid: "legacy-uid-1",
+      profileUrl:
+        "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=legacy-uid-1",
+      name: "安民水泵工厂",
+      summary: "1.09万",
+      avatar: "https://example.com/am.png",
+    },
+    overview: {},
+    sceneTable: { headers: [], rows: [] },
+  });
+  // 新版采集：uid 已轮换、粉丝数变化，但带来抖音号
+  await service.importPayload({
+    keyword: "安民水泵工厂",
+    opened: {
+      uid: "rot-uid-2",
+      profileUrl:
+        "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=rot-uid-2",
+      name: "安民水泵工厂",
+      summary: "1.11万",
+      douyinAccountId: "anminshuibeng",
+      avatar: "https://example.com/am.png",
+    },
+    overview: {},
+    sceneTable: { headers: [], rows: [] },
+  });
+
+  const profiles = await service.listProfiles();
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].douyinAccountId, "anminshuibeng");
 });
 
 test("同行达人商品标签由用户手动维护并去重保存", async () => {

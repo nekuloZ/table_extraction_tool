@@ -292,6 +292,16 @@ function normalizeCompetitorPayload(payload = {}) {
         payload.summary
     ),
     profileUrl,
+    // 抖音号：跨采集稳定的达人身份。buyin uid 每次会话轮换，档案合并以 douyinAccountId 为准。
+    douyinAccountId: normalizeText(
+      opened.douyinAccountId ||
+        opened.douyin_account_id ||
+        openedAuthorBase.douyinAccountId ||
+        openedAuthorBase.aweme_id ||
+        openedAuthorBase.unique_id ||
+        payload.douyinAccountId ||
+        payload.douyin_account_id
+    ),
     sourceKeyword: keyword,
     overview: payload.overview || {},
     rawPayload: payload,
@@ -377,6 +387,13 @@ function normalizeCompetitorSearchList(payload = {}) {
             authorBase.fans_num
         ),
         profileUrl,
+        douyinAccountId: normalizeText(
+          item.douyinAccountId ||
+            item.douyin_account_id ||
+            authorBase.douyinAccountId ||
+            authorBase.aweme_id ||
+            authorBase.unique_id
+        ),
         sourceKeyword: keyword,
         overview: {},
         rawPayload: item,

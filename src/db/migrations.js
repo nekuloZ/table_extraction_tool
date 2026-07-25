@@ -1730,6 +1730,127 @@ WHERE container_id IS NULL
     END
     $migration$
   `,
+  `
+    -- 抖音号：跨采集稳定的达人身份（buyin uid 每次会话轮换，不能作为档案归属键）
+    ALTER TABLE competitor_profiles
+    ADD COLUMN IF NOT EXISTS douyin_account_id TEXT
+  `,
+  `
+    -- 从 raw_payload 回填抖音号（新版采集 payload.opened.douyinAccountId）
+    UPDATE competitor_profiles
+    SET douyin_account_id = COALESCE(
+      NULLIF(raw_payload #>> '{opened,douyinAccountId}', ''),
+      NULLIF(raw_payload #>> '{opened,douyin_account_id}', ''),
+      NULLIF(raw_payload #>> '{opened,author_base,aweme_id}', ''),
+      NULLIF(raw_payload #>> '{opened,author_base,unique_id}', '')
+    )
+    WHERE douyin_account_id IS NULL
+      AND COALESCE(
+        NULLIF(raw_payload #>> '{opened,douyinAccountId}', ''),
+        NULLIF(raw_payload #>> '{opened,douyin_account_id}', ''),
+        NULLIF(raw_payload #>> '{opened,author_base,aweme_id}', ''),
+        NULLIF(raw_payload #>> '{opened,author_base,unique_id}', '')
+      ) IS NOT NULL
+  `,
+  `
+    -- 合并同名重复档案：buyin uid 轮换导致同一达人每天生成新档案，
+    -- 保留 last_scraped_at 最新的档案为 canonical，其余档案的场次全部迁移过去
+    WITH canonical AS (
+      SELECT DISTINCT ON (LOWER(name)) uid, LOWER(name) AS lname
+      FROM competitor_profiles
+      WHERE name <> ''
+      ORDER BY LOWER(name), last_scraped_at DESC NULLS LAST, updated_at DESC
+    ),
+    mapping AS (
+      SELECT p.uid AS dup_uid, c.uid AS canonical_uid
+      FROM competitor_profiles p
+      JOIN canonical c ON c.lname = LOWER(p.name)
+      WHERE p.uid <> c.uid
+    )
+    UPDATE competitor_live_sessions s
+    SET profile_uid = m.canonical_uid
+    FROM mapping m
+    WHERE s.profile_uid = m.dup_uid
+  `,
+  `
+    -- 迁移后同一场次可能同时存在（原分属两个档案）：按自然键去重，保留最新抓取
+    WITH ranked AS (
+      SELECT
+        id,
+        ROW_NUMBER() OVER (
+          PARTITION BY
+            profile_uid,
+            live_started_at,
+            COALESCE(duration_seconds, -1)
+          ORDER BY scraped_at DESC NULLS LAST, id DESC
+        ) AS row_rank
+      FROM competitor_live_sessions
+      WHERE live_started_at IS NOT NULL
+    )
+    DELETE FROM competitor_live_sessions deleted_session
+    USING ranked
+    WHERE deleted_session.id = ranked.id
+      AND ranked.row_rank > 1
+  `,
+  `
+    -- 分钟级再去一次重：同一达人同一分钟开播两场不现实，兜住秒级解析差异
+    WITH ranked AS (
+      SELECT
+        id,
+        ROW_NUMBER() OVER (
+          PARTITION BY
+            profile_uid,
+            date_trunc('minute', live_started_at)
+          ORDER BY scraped_at DESC NULLS LAST, id DESC
+        ) AS row_rank
+      FROM competitor_live_sessions
+      WHERE live_started_at IS NOT NULL
+    )
+    DELETE FROM competitor_live_sessions deleted_session
+    USING ranked
+    WHERE deleted_session.id = ranked.id
+      AND ranked.row_rank > 1
+  `,
+  `
+    -- 合并 source_keyword（前端按关键词别名分组），删除被合并的重复档案
+    WITH canonical AS (
+      SELECT DISTINCT ON (LOWER(name)) uid, LOWER(name) AS lname
+      FROM competitor_profiles
+      WHERE name <> ''
+      ORDER BY LOWER(name), last_scraped_at DESC NULLS LAST, updated_at DESC
+    ),
+    keywords AS (
+      SELECT c.lname, string_agg(DISTINCT part, '、') AS merged
+      FROM canonical c
+      JOIN competitor_profiles p ON LOWER(p.name) = c.lname,
+      LATERAL regexp_split_to_table(COALESCE(p.source_keyword, ''), '[、,，]') AS part
+      WHERE part <> ''
+      GROUP BY c.lname
+    )
+    UPDATE competitor_profiles p
+    SET source_keyword = k.merged, updated_at = NOW()
+    FROM canonical c
+    JOIN keywords k ON k.lname = c.lname
+    WHERE p.uid = c.uid
+      AND p.source_keyword IS DISTINCT FROM k.merged
+  `,
+  `
+    WITH canonical AS (
+      SELECT DISTINCT ON (LOWER(name)) uid, LOWER(name) AS lname
+      FROM competitor_profiles
+      WHERE name <> ''
+      ORDER BY LOWER(name), last_scraped_at DESC NULLS LAST, updated_at DESC
+    )
+    DELETE FROM competitor_profiles p
+    USING canonical c
+    WHERE LOWER(p.name) = c.lname
+      AND p.uid <> c.uid
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS competitor_profiles_douyin_account_uidx
+    ON competitor_profiles (douyin_account_id)
+    WHERE douyin_account_id IS NOT NULL AND douyin_account_id <> ''
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [
