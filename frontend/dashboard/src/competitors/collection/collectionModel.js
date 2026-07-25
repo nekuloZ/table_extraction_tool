@@ -437,3 +437,115 @@ export function sortCollectionTargetRows(rows = [], sortKey = "attentionRank", s
     return String(leftValue || "").localeCompare(String(rightValue || ""), "zh-CN") * direction;
   });
 }
+
+// ---- 今日调度台 / 运行证据工作面的读模型标签（dashboard 聚合接口词汇） ----
+
+// 会话恢复动作：与服务端 recoveryActionFor 的词表一致。
+const RECOVERY_ACTION_LABELS = {
+  reauthenticate: "重新登录",
+  check_terminal: "确认电脑在线",
+  update_terminal: "升级插件",
+  review_access: "检查权限",
+  switch_account: "核对账号",
+  review_route: "检查路径",
+  none: "",
+};
+
+export function collectionRecoveryActionLabel(action) {
+  return RECOVERY_ACTION_LABELS[action] ?? action ?? "";
+}
+
+// 需处理原因：目标类为 run/投影状态，会话类直接落会话状态。
+const ATTENTION_REASON_LABELS = {
+  failed: "采集失败",
+  missed: "超时未执行",
+  login_required: "需登录",
+  needs_login: "需登录",
+  projection_failed: "投影失败",
+};
+
+export function collectionAttentionReasonLabel(reason) {
+  return ATTENTION_REASON_LABELS[reason] || SESSION_LABELS[reason] || reason || "待处理";
+}
+
+// run 事件时间线：与服务端追加事件的 eventType 词表一致。
+const RUN_EVENT_LABELS = {
+  run_queued: "已入队",
+  run_claimed: "已领取",
+  progress_dispatched: "已分派",
+  progress_capturing: "采集中",
+  run_succeeded: "已完成",
+  run_failed: "失败",
+  run_retrying: "重试中",
+  run_missed: "超时",
+  projection_failed: "投影失败",
+  session_ready: "会话就绪",
+  session_needs_login: "会话需登录",
+  session_unbound: "会话解绑",
+  progress_claimed: "已领取",
+  progress_environment_ready: "环境就绪",
+  progress_reported: "已回传",
+  projection_succeeded: "已入库",
+};
+
+export function collectionRunEventLabel(eventType) {
+  return RUN_EVENT_LABELS[eventType] || eventType || "事件";
+}
+
+export function collectionRunEventTone(eventType) {
+  if (["run_succeeded", "session_ready", "projection_succeeded"].includes(eventType)) return "success";
+  if (["run_failed", "projection_failed", "session_unbound"].includes(eventType)) return "danger";
+  if (["run_missed", "run_retrying", "session_needs_login"].includes(eventType)) return "warning";
+  if (eventType) return "info";
+  return "muted";
+}
+
+// dashboard.targets 的今日状态（读模型 healthState 与 run 状态并集）。
+const DASHBOARD_TARGET_STATES = {
+  succeeded: { label: "已完成", tone: "success" },
+  failed: { label: "失败", tone: "danger" },
+  pending: { label: "进行中", tone: "info" },
+  missing: { label: "未执行", tone: "muted" },
+  login_required: { label: "需登录", tone: "warning" },
+  needs_login: { label: "需登录", tone: "warning" },
+  missed: { label: "超时未执行", tone: "warning" },
+  needs_upgrade: { label: "需升级", tone: "warning" },
+};
+
+export function collectionDashboardTargetState(state) {
+  return DASHBOARD_TARGET_STATES[state] || { label: state || "未知", tone: "muted" };
+}
+
+// 运行证据：outcome × snapshotState 的业务结果含义（设计 §8 records / no_data / blocked）。
+export function collectionRunOutcomeLabel(outcome, snapshotState) {
+  if (outcome === "completed") return snapshotState === "no_data" ? "平台暂无数据" : "已取得证据";
+  if (outcome === "blocked") return "需处理";
+  if (outcome === "failed") return "失败";
+  if (outcome === "retryable") return "重试中";
+  return outcome || "—";
+}
+
+export function collectionRunOutcomeTone(outcome, snapshotState) {
+  if (outcome === "completed") return snapshotState === "no_data" ? "muted" : "success";
+  if (outcome === "blocked") return "warning";
+  if (outcome === "failed") return "danger";
+  if (outcome === "retryable") return "info";
+  return "muted";
+}
+
+const PROJECTION_STATUS_LABELS = {
+  succeeded: "已入库",
+  failed: "投影失败",
+  skipped_no_data: "空结果跳过",
+  pending: "待入库",
+};
+
+export function collectionProjectionLabel(status) {
+  return PROJECTION_STATUS_LABELS[status] || status || "—";
+}
+
+export function collectionProjectionTone(status) {
+  if (status === "succeeded") return "success";
+  if (status === "failed") return "danger";
+  return "muted";
+}

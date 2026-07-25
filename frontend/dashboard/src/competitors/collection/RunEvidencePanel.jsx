@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileSearch,
+  History,
+  Loader2,
+  Play,
+  RefreshCcw,
+} from "lucide-react";
+import { api } from "@/api";
+import { StatusPill } from "../../components/StatusPill";
+import {
+  COLLECTION_INPUT_CLASS,
+  EmptyPanel,
+  SectionTitle,
+  SecondaryButton,
+  formatCollectionTime,
+} from "./collectionUi";
+import {
+  collectionProjectionLabel,
+  collectionProjectionTone,
+  collectionRunEventLabel,
+  collectionRunEventTone,
+  collectionRunLabel,
+  collectionRunOutcomeLabel,
+  collectionRunOutcomeTone,
+  collectionRunTone,
+} from "./collectionModel";
+
+const EMPTY_TARGETS = [];
+const EVENTS_PAGE_SIZE = 20;
+
+function responseData(response) {
+  return Array.isArray(response?.data) ? response.data : [];
+}
+
+function runTime(run) {
+  return run?.finishedAt || run?.scheduledFor || run?.createdAt || null;
+}
+
+export function RunEvidencePanel() {
+  const [targets, setTargets] = useState(EMPTY_TARGETS);
+  const [runs, setRuns] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [selectedRunId, setSelectedRunId] = useState(null);
+  const [manualRunning, setManualRunning] = useState(false);
+  const [events, setEvents] = useState([]);
+  const [eventsCursor, setEventsCursor] = useState(null);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState("");
+
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
+    else setRefreshing(true);
+    const [targetsResult, runsResult] = await Promise.allSettled([
+      api.get("/api/competitors/collection/targets"),
+      api.get("/api/competitors/collection/runs?limit=50"),
+    ]);
+    const failures = [];
+    if (targetsResult.status === "fulfilled") setTargets(responseData(targetsResult.value));
+    else failures.push("同行目标");
+    if (runsResult.status === "fulfilled") setRuns(responseData(runsResult.value));
+    else failures.push("任务列表");
+    setError(failures.length ? "部分信息暂时不可用：" + failures.join("、") : "");
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const selectedTarget = useMemo(
+    () => targets.find((target) => String(target.id) === String(selectedTargetId)) || targets[0] || null,
+    [targets, selectedTargetId]
+  );
+  const targetRuns = useMemo(() => {
+    if (!selectedTarget) return [];
+    return runs
+      .filter((run) => Number(run.watchTargetId) === Number(selectedTarget.id))
+      .sort((left, right) => new Date(runTime(right) || 0) - new Date(runTime(left) || 0));
+  }, [runs, selectedTarget]);
+  const selectedRun = useMemo(
+    () => targetRuns.find((run) => Number(run.id) === Number(selectedRunId)) || null,
+    [targetRuns, selectedRunId]
+  );
+
+  const loadEvents = useCallback(async (runId, { cursor = null, append = false } = {}) => {
+    if (!runId) return;
+    setEventsLoading(true);
+    setEventsError("");
+    try {
+      const query = "runId=" + encodeURIComponent(runId) + "&limit=" + EVENTS_PAGE_SIZE + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+      const response = await api.get("/api/competitors/collection/events?" + query);
+      const data = response?.data || {};
+      const page = Array.isArray(data.events) ? data.events : [];
+      setEvents((current) => (append ? [...current, ...page] : page));
+      setEventsCursor(data.nextCursor || null);
+    } catch (eventsLoadError) {
+      setEventsError(eventsLoadError?.message || "事件时间线读取失败");
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
+
+  const selectRun = (run) => {
+    setSelectedRunId(run.id);
+    setEvents([]);
+    setEventsCursor(null);
+    loadEvents(run.id);
+  };
+
+  const createManualRun = async () => {
+    if (!selectedTarget) return;
+    if (!window.confirm("现在为抖音号「" + selectedTarget.douyinAccountId + "」创建一次手动补抓？这不会覆盖每日定时记录。")) return;
+    try {
+      setManualRunning(true);
+      setNotice("");
+      await api.post("/api/competitors/collection/targets/" + selectedTarget.id + "/manual-runs", {});
+      setNotice("已创建手动补抓任务，终端会在可用时领取。");
+      await load({ quiet: true });
+    } catch (runError) {
+      setError(runError?.message || "创建手动补抓任务失败");
+    } finally {
+      setManualRunning(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
+        <SectionTitle
+          icon={FileSearch}
+          title="运行证据"
+          description="选择一个同行目标查看任务列表；选中任务后展开事件时间线，确认 records / no_data / blocked 的业务结果。"
+          action={<SecondaryButton onClick={() => load({ quiet: true })} disabled={refreshing}>{refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新</SecondaryButton>}
+        />
+        <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-end">
+          <div className="min-w-0 flex-1">
+            <label className="block text-sm font-semibold text-ed-ink" htmlFor="run-evidence-target">同行目标</label>
+            <select
+              id="run-evidence-target"
+              value={selectedTarget ? String(selectedTarget.id) : ""}
+              onChange={(event) => {
+                setSelectedTargetId(event.target.value);
+                setSelectedRunId(null);
+                setEvents([]);
+                setEventsCursor(null);
+              }}
+              className={COLLECTION_INPUT_CLASS}
+            >
+              {targets.map((target) => (
+                <option key={target.id} value={target.id}>
+                  {target.douyinAccountId}{[target.industry, target.subCategory].filter(Boolean).length ? "（" + [target.industry, target.subCategory].filter(Boolean).join(" / ") + "）" : ""}
+                </option>
+              ))}
+            </select>
+            {selectedTarget ? (
+              <p className="mt-1 text-xs leading-5 text-ed-muted">
+                {[selectedTarget.industry || "待归类", selectedTarget.primaryCategory, selectedTarget.subCategory].filter(Boolean).join(" / ")} · 会话 {selectedTarget.collectionSessionLabel || "未绑定"}
+              </p>
+            ) : null}
+          </div>
+          {selectedTarget ? (
+            <SecondaryButton onClick={createManualRun} disabled={manualRunning}>
+              {manualRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}手动补抓
+            </SecondaryButton>
+          ) : null}
+        </div>
+      </section>
+
+      {notice || error ? (
+        <div className={"flex items-start gap-2 rounded-lg border px-3 py-2 text-sm " + (error ? "border-ed-warning bg-ed-warning-soft text-ed-warning" : "border-ed-success bg-ed-success-soft text-ed-success")}>
+          {error ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}<span>{error || notice}</span>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-ed-border bg-ed-surface py-12 text-sm text-ed-muted">
+          <Loader2 className="h-4 w-4 animate-spin" />正在加载运行证据…
+        </div>
+      ) : null}
+
+      {!loading && !targets.length ? (
+        <EmptyPanel title="还没有同行目标" description="先在“同行目标配置”面添加同行，之后这里可以查看每个目标的任务与事件证据。" />
+      ) : null}
+
+      {!loading && selectedTarget ? (
+        <div className="grid gap-5 xl:grid-cols-2 xl:items-start">
+          <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5" aria-label="任务列表">
+            <SectionTitle
+              icon={History}
+              title={selectedTarget.douyinAccountId + " 的任务"}
+              description="定时与手动任务按时间倒序；点击一行查看该任务的事件时间线。"
+              action={<StatusPill tone="neutral">{targetRuns.length} 条</StatusPill>}
+            />
+            <div className="mt-4 space-y-2">
+              {targetRuns.map((run) => {
+                const selected = Number(run.id) === Number(selectedRunId);
+                return (
+                  <button
+                    key={run.id}
+                    type="button"
+                    onClick={() => selectRun(run)}
+                    aria-pressed={selected}
+                    className={"w-full rounded-lg border p-3 text-left transition " + (selected ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border hover:bg-ed-surface-soft")}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-ed-ink">任务 #{run.id}</span>
+                      <StatusPill tone={collectionRunTone(run.status)}>{collectionRunLabel(run.status)}</StatusPill>
+                      <StatusPill tone={collectionRunOutcomeTone(run.outcome, run.snapshotState)}>{collectionRunOutcomeLabel(run.outcome, run.snapshotState)}</StatusPill>
+                      {run.projectionStatus ? <StatusPill tone={collectionProjectionTone(run.projectionStatus)}>{collectionProjectionLabel(run.projectionStatus)}</StatusPill> : null}
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-ed-muted">
+                      {run.triggerType === "manual" ? "手动补抓" : "每日定时"} · {formatCollectionTime(runTime(run))}{run.errorCode ? " · " + run.errorCode : ""}
+                    </p>
+                    {run.errorMessage ? <p className="mt-1 break-words text-xs leading-5 text-ed-muted">{run.errorMessage}</p> : null}
+                  </button>
+                );
+              })}
+              {!targetRuns.length ? (
+                <EmptyPanel title="该目标尚无任务" description="每日定时窗口会生成任务，也可以先发起一次手动补抓。" />
+              ) : null}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5 xl:sticky xl:top-4" aria-label="事件时间线">
+            <SectionTitle
+              icon={FileSearch}
+              title={selectedRun ? "任务 #" + selectedRun.id + " 事件时间线" : "事件时间线"}
+              description="按时间顺序还原领取、打开页面、插件接入、采集、回传与投影全过程。"
+              action={eventsCursor ? <StatusPill tone="info">还有更多</StatusPill> : null}
+            />
+            {!selectedRun ? (
+              <div className="mt-4"><EmptyPanel title="先选择一个任务" description="点击左侧任务行后，这里会显示该任务的完整事件时间线。" /></div>
+            ) : (
+              <div className="mt-4">
+                <ol className="space-y-2">
+                  {events.map((event) => (
+                    <li key={event.id} className="rounded-lg border border-ed-border px-3 py-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-ed-muted">{formatCollectionTime(event.occurredAt)}</span>
+                        <StatusPill tone={collectionRunEventTone(event.eventType)}>{collectionRunEventLabel(event.eventType)}</StatusPill>
+                        {event.outcome ? <span className="text-xs text-ed-muted">{collectionRunOutcomeLabel(event.outcome, event.payload?.snapshotState)}</span> : null}
+                      </div>
+                      {event.errorCode ? <p className="mt-1 font-mono text-xs text-ed-muted">{event.errorCode}</p> : null}
+                    </li>
+                  ))}
+                </ol>
+                {eventsLoading ? (
+                  <div className="mt-3 flex items-center justify-center gap-2 text-sm text-ed-muted"><Loader2 className="h-4 w-4 animate-spin" />正在读取事件…</div>
+                ) : null}
+                {eventsError ? <p role="alert" className="mt-3 rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{eventsError}</p> : null}
+                {!eventsLoading && !events.length && !eventsError ? (
+                  <div className="mt-2"><EmptyPanel title="该任务暂无事件" description="任务事件会在领取、执行与回传时追加。" /></div>
+                ) : null}
+                {eventsCursor ? (
+                  <div className="mt-4 flex justify-center">
+                    <SecondaryButton onClick={() => loadEvents(selectedRun.id, { cursor: eventsCursor, append: true })} disabled={eventsLoading}>
+                      {eventsLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <History className="h-4 w-4" />}加载更多
+                    </SecondaryButton>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}

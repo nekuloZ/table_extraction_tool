@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  CalendarClock,
   CheckCircle2,
-  Clock3,
   Ellipsis,
+  FileSearch,
   History,
   Link2,
   Loader2,
@@ -18,14 +19,23 @@ import { api } from "@/api";
 import { StatusPill } from "../../components/StatusPill";
 import DataTable from "../../comparison/components/DataTable";
 import { CompetitorTaskDrawer } from "../CompetitorTaskDrawer";
+import { TodayDispatchBoard } from "./TodayDispatchBoard";
+import { RunEvidencePanel } from "./RunEvidencePanel";
+import {
+  COLLECTION_INPUT_CLASS,
+  EmptyPanel,
+  FieldHint,
+  FieldLabel,
+  PrimaryButton,
+  SecondaryButton,
+  SectionTitle,
+  formatCollectionTime,
+} from "./collectionUi";
 import {
   buildCollectionReadiness,
   buildCollectionSummary,
   buildCollectionTargetRows,
   clearCollectionTargetDraft,
-  collectionRunLabel,
-  collectionRunTone,
-  collectionClassificationLabel,
   collectionSessionRecovery,
   collectionSessionRecoverySteps,
   collectionSessionLabel,
@@ -39,27 +49,21 @@ import {
 } from "./collectionModel";
 
 const EMPTY_DATA = { accounts: [], targets: [], runs: [], sessions: [], health: null };
-const INPUT_CLASS = "mt-2 h-10 w-full rounded-lg border border-ed-border bg-ed-background px-3 text-sm text-ed-ink outline-none focus:border-ed-focus";
+const INPUT_CLASS = COLLECTION_INPUT_CLASS;
+const formatTime = formatCollectionTime;
 const MANUAL_RUN_STATUS_POLL_INTERVAL_MS = 3_000;
 const MANUAL_RUN_STATUS_POLL_ATTEMPTS = 30;
 const ACTIVE_RUN_STATUSES = new Set(["queued", "claimed", "running", "retrying"]);
 
+// 设计 §8：同行采集工作台的三个工作面。
+const WORK_SURFACES = [
+  { key: "today", label: "今日调度台", icon: CalendarClock },
+  { key: "targets", label: "同行目标配置", icon: Link2 },
+  { key: "evidence", label: "运行证据", icon: FileSearch },
+];
+
 function responseData(response) {
   return Array.isArray(response?.data) ? response.data : [];
-}
-
-function formatTime(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
 }
 
 function sessionStorageForBrowser() {
@@ -76,49 +80,6 @@ function nextScheduleLabel(row) {
   if (row.latestRun?.status === "claimed") return "正在采集，等待结果";
   if (row.latestRun?.status === "queued") return "任务已排队，等待终端领取";
   return row.nextLabel;
-}
-
-function SectionTitle({ icon: Icon, title, description, action }) {
-  return (
-    <div className="flex flex-col gap-3 border-b border-ed-border pb-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex gap-3">
-        <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ed-primary-soft text-ed-primary">
-          <Icon className="h-4 w-4" />
-        </span>
-        <div>
-          <h2 className="text-base font-bold text-ed-ink">{title}</h2>
-          <p className="mt-1 text-xs leading-5 text-ed-muted">{description}</p>
-        </div>
-      </div>
-      {action}
-    </div>
-  );
-}
-
-function EmptyPanel({ title, description, action }) {
-  return (
-    <div className="rounded-xl border border-dashed border-ed-border bg-ed-surface px-5 py-8 text-center">
-      <p className="font-semibold text-ed-ink">{title}</p>
-      <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-ed-muted">{description}</p>
-      {action ? <div className="mt-4">{action}</div> : null}
-    </div>
-  );
-}
-
-function SecondaryButton({ children, ...props }) {
-  return <button type="button" className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink transition hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:opacity-60" {...props}>{children}</button>;
-}
-
-function PrimaryButton({ children, ...props }) {
-  return <button type="button" className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-background shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60" {...props}>{children}</button>;
-}
-
-function FieldLabel({ children, required = false }) {
-  return <label className="block text-sm font-semibold text-ed-ink">{children}{required ? <span className="ml-1 text-ed-danger">*</span> : null}</label>;
-}
-
-function FieldHint({ children }) {
-  return <p className="mt-1 text-xs leading-5 text-ed-muted">{children}</p>;
 }
 
 function CollectionSessionCard({ session, onRecover }) {
@@ -146,6 +107,7 @@ function CollectionSessionCard({ session, onRecover }) {
 }
 
 export function CompetitorCollectionManagement() {
+  const [activeSurface, setActiveSurface] = useState("today");
   const [data, setData] = useState(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -619,6 +581,30 @@ export function CompetitorCollectionManagement() {
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap gap-2 rounded-xl border border-ed-border bg-ed-surface p-2" role="tablist" aria-label="同行采集工作面">
+        {WORK_SURFACES.map((surface) => {
+          const SurfaceIcon = surface.icon;
+          const selected = activeSurface === surface.key;
+          return (
+            <button
+              key={surface.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveSurface(surface.key)}
+              className={"inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold transition " + (selected ? "bg-ed-primary text-ed-background shadow-sm" : "text-ed-ink hover:bg-ed-surface-soft")}
+            >
+              <SurfaceIcon className="h-4 w-4" />{surface.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeSurface === "today" ? <TodayDispatchBoard /> : null}
+      {activeSurface === "evidence" ? <RunEvidencePanel /> : null}
+
+      {activeSurface === "targets" ? (
+      <>
       <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div>
@@ -724,11 +710,8 @@ export function CompetitorCollectionManagement() {
           </div>
         </section>
       </div>
-
-      <section id="collection-history" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
-<SectionTitle icon={Clock3} title="任务历史" description="保留最近 50 条定时与手动任务，便于确认每天 12:00 的采集结果。" action={<StatusPill tone="neutral">最近 50 条</StatusPill>} />
-{data.runs.length ? <div className="mt-4 overflow-x-auto"><table className="min-w-[760px] w-full text-left text-sm"><thead className="border-b border-ed-border text-xs text-ed-muted"><tr><th className="px-3 py-3 font-semibold">时间</th><th className="px-3 py-3 font-semibold">目标</th><th className="px-3 py-3 font-semibold">触发方式</th><th className="px-3 py-3 font-semibold">结果</th><th className="px-3 py-3 font-semibold">说明</th></tr></thead><tbody className="divide-y divide-ed-border">{data.runs.map((run) => <tr key={run.id}><td className="px-3 py-3 text-ed-muted">{formatTime(run.finishedAt || run.scheduledFor || run.createdAt)}</td><td className="px-3 py-3 font-medium text-ed-ink">{run.targetSnapshot?.douyinAccountId || data.targets.find((item) => Number(item.id) === Number(run.watchTargetId))?.douyinAccountId || "目标 #" + run.watchTargetId}</td><td className="px-3 py-3 text-ed-ink">{run.triggerType === "manual" ? "手动补抓" : "每日 12:00"}</td><td className="px-3 py-3"><StatusPill tone={collectionRunTone(run.status)}>{collectionRunLabel(run.status)}</StatusPill></td><td className="max-w-sm px-3 py-3 text-xs leading-5 text-ed-muted">{run.errorMessage || run.errorCode || (run.snapshotState === "no_data" ? (run.resultSnapshot?.noDataReason || "平台正常响应，暂无数据") : run.status === "succeeded" ? "已保存历史列表" : "—")}</td></tr>)}</tbody></table></div> : <div className="mt-4"><EmptyPanel title="尚无任务历史" description="新增同行后，系统会在下一次每日 12:00 采集；也可以对单个目标发起手动补抓。" /></div>}
-      </section>
+      </>
+      ) : null}
 
       <CompetitorTaskDrawer open={Boolean(drawer)} onClose={drawer?.mode === "account" ? closeAccountDrawer : closeDrawer} initialFocusRef={firstFieldRef} title={drawerTitle} description={drawerDescription} panelId="competitor-collection-drawer">
         {drawer?.mode === "account" ? <div className="space-y-5">

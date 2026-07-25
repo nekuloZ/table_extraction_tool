@@ -5,22 +5,103 @@ const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const root = path.join(__dirname, "..");
-const managementFile = path.join(root, "frontend", "dashboard", "src", "competitors", "collection", "CompetitorCollectionManagement.jsx");
-const modelFile = path.join(root, "frontend", "dashboard", "src", "competitors", "collection", "collectionModel.js");
+const collectionDir = path.join(root, "frontend", "dashboard", "src", "competitors", "collection");
+const managementFile = path.join(collectionDir, "CompetitorCollectionManagement.jsx");
+const modelFile = path.join(collectionDir, "collectionModel.js");
+
+// 三工作面拆分后，页面源码断言扫描整个 collection 目录的视图文件。
+function collectionViewSource() {
+  return fs
+    .readdirSync(collectionDir)
+    .filter((name) => name.endsWith(".jsx"))
+    .map((name) => fs.readFileSync(path.join(collectionDir, name), "utf8"))
+    .join("\n");
+}
 
 test("采集管理只使用抖店同行采集会话，不让网页选择 Buyin 或罗盘来源", () => {
-  const view = fs.readFileSync(managementFile, "utf8");
+  const view = collectionViewSource();
   for (const endpoint of [
     "/api/competitors/collection/access-accounts",
     "/api/competitors/collection/sessions",
     "/api/competitors/collection/targets",
     "/api/competitors/collection/health",
     "/api/competitors/collection/runs?limit=50",
+    "/api/competitors/collection/dashboard",
+    "/api/competitors/collection/events",
   ]) assert.match(view, new RegExp(endpoint.replace(/[/?]/g, "\\$&")));
   assert.match(view, /抖店同行采集会话/);
   assert.match(view, /达人和企业会自动打开不同查询页面/);
   assert.doesNotMatch(view, /\/api\/browser-sessions\/connections/);
   assert.doesNotMatch(view, /固定浏览器来源/);
+});
+
+test("同行采集页按设计 §8 拆成三个工作面，默认进入今日调度台", () => {
+  const view = fs.readFileSync(managementFile, "utf8");
+  for (const label of ["今日调度台", "同行目标配置", "运行证据"]) {
+    assert.match(view, new RegExp(label));
+  }
+  assert.match(view, /useState\("today"\)/);
+  assert.match(view, /<TodayDispatchBoard \/>/);
+  assert.match(view, /<RunEvidencePanel \/>/);
+  assert.match(view, /role="tablist"/);
+});
+
+test("今日调度台读 dashboard 聚合模型，用 revision 判重并按队列活跃度调整轮询", () => {
+  const view = fs.readFileSync(path.join(collectionDir, "TodayDispatchBoard.jsx"), "utf8");
+  assert.match(view, /DISPATCH_POLL_ACTIVE_MS = 10_000/);
+  assert.match(view, /DISPATCH_POLL_IDLE_MS = 60_000/);
+  assert.match(view, /next\.revision === revisionRef\.current/);
+  assert.match(view, /queuedCount/);
+  assert.match(view, /今日队列已清空/);
+  assert.match(view, /需处理/);
+  assert.match(view, /手动补抓/);
+  assert.match(view, /collectionRecoveryActionLabel/);
+  assert.match(view, /collectionRunEventLabel/);
+  assert.match(view, /estimatedFinishAt/);
+});
+
+test("运行证据面按目标列出任务，并用 nextCursor 分页加载事件时间线", () => {
+  const view = fs.readFileSync(path.join(collectionDir, "RunEvidencePanel.jsx"), "utf8");
+  assert.match(view, /runId=/);
+  assert.match(view, /cursor=/);
+  assert.match(view, /nextCursor/);
+  assert.match(view, /加载更多/);
+  assert.match(view, /collectionRunOutcomeLabel/);
+  assert.match(view, /collectionProjectionLabel/);
+  assert.match(view, /手动补抓/);
+});
+
+test("读模型标签映射覆盖恢复动作、需处理原因、事件、业务结果与投影状态", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  assert.equal(model.collectionRecoveryActionLabel("reauthenticate"), "重新登录");
+  assert.equal(model.collectionRecoveryActionLabel("check_terminal"), "确认电脑在线");
+  assert.equal(model.collectionRecoveryActionLabel("update_terminal"), "升级插件");
+  assert.equal(model.collectionRecoveryActionLabel("review_access"), "检查权限");
+  assert.equal(model.collectionRecoveryActionLabel("switch_account"), "核对账号");
+  assert.equal(model.collectionAttentionReasonLabel("failed"), "采集失败");
+  assert.equal(model.collectionAttentionReasonLabel("missed"), "超时未执行");
+  assert.equal(model.collectionAttentionReasonLabel("login_required"), "需登录");
+  assert.equal(model.collectionAttentionReasonLabel("projection_failed"), "投影失败");
+  assert.equal(model.collectionRunEventLabel("run_queued"), "已入队");
+  assert.equal(model.collectionRunEventLabel("run_claimed"), "已领取");
+  assert.equal(model.collectionRunEventLabel("progress_dispatched"), "已分派");
+  assert.equal(model.collectionRunEventLabel("progress_capturing"), "采集中");
+  assert.equal(model.collectionRunEventLabel("run_succeeded"), "已完成");
+  assert.equal(model.collectionRunEventLabel("run_failed"), "失败");
+  assert.equal(model.collectionRunEventLabel("run_retrying"), "重试中");
+  assert.equal(model.collectionRunEventLabel("run_missed"), "超时");
+  assert.equal(model.collectionRunEventLabel("projection_failed"), "投影失败");
+  assert.equal(model.collectionRunEventLabel("session_ready"), "会话就绪");
+  assert.equal(model.collectionRunEventLabel("session_needs_login"), "会话需登录");
+  assert.equal(model.collectionRunEventLabel("session_unbound"), "会话解绑");
+  assert.equal(model.collectionRunOutcomeLabel("completed", "records"), "已取得证据");
+  assert.equal(model.collectionRunOutcomeLabel("completed", "no_data"), "平台暂无数据");
+  assert.equal(model.collectionRunOutcomeLabel("blocked"), "需处理");
+  assert.equal(model.collectionRunOutcomeLabel("failed"), "失败");
+  assert.equal(model.collectionRunOutcomeLabel("retryable"), "重试中");
+  assert.equal(model.collectionProjectionLabel("succeeded"), "已入库");
+  assert.equal(model.collectionProjectionLabel("failed"), "投影失败");
+  assert.equal(model.collectionProjectionLabel("skipped_no_data"), "空结果跳过");
 });
 
 test("手动采集创建后原位显示排队状态，并在有限时间内静默刷新任务状态", () => {
