@@ -1851,6 +1851,43 @@ WHERE container_id IS NULL
     ON competitor_profiles (douyin_account_id)
     WHERE douyin_account_id IS NOT NULL AND douyin_account_id <> ''
   `,
+  `
+    -- 受控 Outcome（目标架构 §3.2）：业务结果与生命周期状态分离
+    -- "无数据"是成功完成的业务结果（completed/no_data），不再伪装为失败
+    ALTER TABLE competitor_collection_runs
+    ADD COLUMN IF NOT EXISTS outcome TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    -- 存量数据回填：已成功的视为 completed，失败/登录阻塞按状态映射
+    UPDATE competitor_collection_runs
+    SET outcome = 'completed', snapshot_state = COALESCE(NULLIF(snapshot_state, ''), 'records')
+    WHERE status = 'succeeded' AND outcome = ''
+  `,
+  `
+    UPDATE competitor_collection_runs
+    SET outcome = 'blocked', snapshot_state = 'auth_required'
+    WHERE status = 'login_required' AND outcome = ''
+  `,
+  `
+    UPDATE competitor_collection_runs
+    SET outcome = 'failed', snapshot_state = COALESCE(NULLIF(snapshot_state, ''), 'parse_failed')
+    WHERE status IN ('failed', 'missed') AND outcome = ''
+  `,
+  `
+    -- 真实身份指纹算法切换（目标架构 §4.3）：旧值为内部账号 ID 推导的伪指纹
+    -- （sha256("doudian-access-account:" + id)），与真实身份哈希不可比。
+    -- 只清明确匹配旧算法的行（幂等），下一次绑定写入真实身份指纹。
+    CREATE EXTENSION IF NOT EXISTS pgcrypto
+  `,
+  `
+    UPDATE competitor_access_accounts
+    SET shop_identity_fingerprint = ''
+    WHERE shop_identity_fingerprint <> ''
+      AND shop_identity_fingerprint = encode(
+        digest('doudian-access-account:' || id::text, 'sha256'),
+        'hex'
+      )
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

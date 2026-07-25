@@ -623,6 +623,9 @@ function createCollectorRuntime({
   clearIntervalFn = clearInterval,
   acquireLock = acquireCollectorProfileLock,
   onStateChange = () => {},
+  // 目标架构 §12.1：v1 source 执行链路默认关闭（任务领取/tab 监听），
+  // 仅保留历史可读与迁移/清理能力；需要回滚时设 COMPETITOR_V1_EXECUTION=on。
+  v1ExecutionEnabled = String(process.env.COMPETITOR_V1_EXECUTION || "").toLowerCase() === "on",
 } = {}) {
   if (typeof fetchImpl !== "function") throw new Error("collector runtime requires fetch");
   if (!browserLauncher || typeof browserLauncher.openContainer !== "function") {
@@ -1156,7 +1159,7 @@ function createCollectorRuntime({
           }
         }
       }
-      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size) {
+      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size && v1ExecutionEnabled) {
         for (const source of sources.values()) {
           if (await claimForSource(source)) break;
         }
@@ -1182,6 +1185,13 @@ function createCollectorRuntime({
   }
 
   async function registerSource(input = {}) {
+    if (!v1ExecutionEnabled) {
+      throw collectorRuntimeError(
+        "v1 页面来源执行链路已停用，请使用同行采集会话（v2）绑定执行",
+        "collector_runtime_v1_disabled",
+        409
+      );
+    }
     const source = normalizeCollectorSource({ ...input, registeredAt: now().toISOString() });
     sources.set(sourceKey(source), source);
     await persistSources();
@@ -1292,6 +1302,7 @@ function createCollectorRuntime({
   }
 
   async function takeNextTask(input = {}) {
+    if (!v1ExecutionEnabled) return null;
     const key = sourceKey(input);
     const task = activeTasks.get(key);
     if (!task || task.state !== "ready") return null;

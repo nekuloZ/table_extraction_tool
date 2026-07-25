@@ -5543,6 +5543,77 @@ setupBrowserSessionPairing();
 setupDashboardBridge();
 setupLiveDashboardStateSync();
 
+
+// ===== 真实账号身份读取（目标架构 §4.3）=====
+// 从已登录的受控页面读取稳定账号展示标识/账号 ID。
+// 只返回标准化文本与受限诊断，不读 Cookie、Token、页面全文。
+const IDENTITY_DOM_SELECTORS = [
+  '[class*="shop-name"]',
+  '[class*="shopName"]',
+  '[class*="account-name"]',
+  '[class*="user-name"]',
+  '[class*="nickname"]',
+  '[data-e2e*="shop"]',
+  'header [class*="name"]',
+];
+const IDENTITY_JSON_KEYS = [
+  "shop_name", "shopName", "shop_id", "shopId",
+  "anchor_name", "anchorName", "account_name", "accountName",
+  "nickname", "user_name", "userName",
+];
+
+function normalizeAccountIdentityText(value) {
+  return String(value || "").replace(/\s+/g, "").trim().slice(0, 120);
+}
+
+function identityFromDom() {
+  for (const selector of IDENTITY_DOM_SELECTORS) {
+    try {
+      const el = document.querySelector(selector);
+      const text = normalizeAccountIdentityText(el?.textContent || "");
+      if (text && text.length >= 2 && !/登录|注册/.test(text)) {
+        return { identity: text, source: "dom:" + selector };
+      }
+    } catch (_error) {
+      // 继续尝试下一个选择器
+    }
+  }
+  return null;
+}
+
+function identityFromStateScripts() {
+  const scripts = Array.from(document.querySelectorAll("script"));
+  for (const script of scripts) {
+    const text = String(script.textContent || "");
+    if (!text || text.length > 2 * 1024 * 1024) continue;
+    for (const key of IDENTITY_JSON_KEYS) {
+      const match = text.match(new RegExp('"' + key + '"\\s*:\\s*"([^"\\]{2,120})"'));
+      const identity = normalizeAccountIdentityText(match?.[1] || "");
+      if (identity) {
+        return { identity, source: "state:" + key };
+      }
+    }
+  }
+  return null;
+}
+
+function collectDoudianAccountIdentity() {
+  const fromDom = identityFromDom();
+  const fromState = identityFromStateScripts();
+  const picked = fromState || fromDom || { identity: "", source: "none" };
+  return {
+    identity: picked.identity,
+    identitySource: picked.source,
+    pageHost: location.host,
+    // 受限诊断：只报告各策略是否命中，不上传页面内容
+    diagnostics: {
+      domHit: Boolean(fromDom),
+      stateHit: Boolean(fromState),
+      scriptCount: document.scripts.length,
+    },
+  };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "COLLECTOR_TASK_PING") {
     sendResponse({
@@ -5555,6 +5626,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       isAccessDenied: isBuyinAccessDenied(),
       isWorkbenchMismatch: isBuyinWorkbenchMismatch(),
     });
+    return true;
+  }
+
+  if (message?.type === "COLLECT_DOUDIAN_IDENTITY") {
+    try {
+      sendResponse({ ok: true, ...collectDoudianAccountIdentity() });
+    } catch (error) {
+      sendResponse({ ok: false, error: error.message || "身份读取失败" });
+    }
     return true;
   }
 

@@ -344,6 +344,21 @@ function collectorBuyinResultSnapshot(task = {}, searchCapture = {}, detailCaptu
   };
 }
 
+// 平台正常响应但未找到目标或暂无数据：按目标架构 §3.2 这是成功完成的业务结果
+//（completed/no_data），不再伪装为采集失败。投影层会跳过空结果。
+function collectorBuyinNoDataSnapshot(task = {}, searchCapture = {}, reason = "") {
+  const snapshot = collectorBuyinResultSnapshot(task, searchCapture, {});
+  return {
+    ...snapshot,
+    snapshotState: "no_data",
+    noDataReason: String(reason || "").slice(0, 500),
+    profile: {},
+    overview: {},
+    history: { headers: [], rows: [], rowCount: 0 },
+    recordCount: 0,
+  };
+}
+
 async function captureBuyinCollectorTask(tab, task) {
   const searchResponse = await sendTabMessage(tab.id, {
     type: COLLECTOR_TASK_CAPTURE_MESSAGE,
@@ -354,12 +369,13 @@ async function captureBuyinCollectorTask(tab, task) {
   if (searchCapture.loginRequired || searchCapture.errorCode) return { failure: collectorTaskFailure(searchCapture) };
   if (searchCapture.capture?.kind === "search_empty") {
     const empty = searchCapture.capture?.payload || {};
+    // 平台正常响应但搜索无数据：成功完成 + completed/no_data（目标架构 §3.2）
     return {
-      failure: {
-        status: "failed",
-        errorCode: "search_empty",
-        errorMessage: empty.message || "按抖音号搜索后没有返回结果",
-      },
+      noDataSnapshot: collectorBuyinNoDataSnapshot(
+        task,
+        searchCapture,
+        empty.message || "按抖音号搜索后没有返回结果"
+      ),
     };
   }
   if (searchCapture.capture?.kind === "search_not_ready") {
@@ -374,12 +390,13 @@ async function captureBuyinCollectorTask(tab, task) {
   }
   if (searchCapture.capture?.kind === "search_mismatch") {
     const mismatch = searchCapture.capture?.payload || {};
+    // 列表正常刷新但未找到目标：成功完成 + completed/no_data
     return {
-      failure: {
-        status: "failed",
-        errorCode: "search_mismatch",
-        errorMessage: mismatch.message || "按关键词搜索后未找到匹配达人",
-      },
+      noDataSnapshot: collectorBuyinNoDataSnapshot(
+        task,
+        searchCapture,
+        mismatch.message || "按关键词搜索后未找到匹配达人"
+      ),
     };
   }
   if (searchCapture.capture?.kind !== "search_list") {
@@ -399,12 +416,13 @@ async function captureBuyinCollectorTask(tab, task) {
       ? searchPayload.items.find((item) => String(item?.profileUrl || "").trim())
       : null;
   if (!profile?.profileUrl) {
+    // 未找到可打开的达人详情页：成功完成 + completed/no_data
     return {
-      failure: {
-        status: "failed",
-        errorCode: "target_not_found",
-        errorMessage: "按抖音号搜索后未找到可打开的达人详情页",
-      },
+      noDataSnapshot: collectorBuyinNoDataSnapshot(
+        task,
+        searchCapture,
+        "按抖音号搜索后未找到可打开的达人详情页"
+      ),
     };
   }
   const detailTab = await chrome.tabs.update(tab.id, { url: profile.profileUrl });
@@ -628,8 +646,10 @@ async function readCompetitorCollectionSessionBinding() {
   return binding && typeof binding === "object" ? binding : null;
 }
 
-async function collectionIdentityFingerprint(accessAccountId) {
-  const source = new TextEncoder().encode("doudian-access-account:" + String(accessAccountId));
+// 目标架构 §4.3：指纹必须由平台真实登录身份推导，不信任内部账号 ID 推导的伪指纹。
+async function collectionIdentityFingerprint(realAccountIdentity) {
+  const normalized = String(realAccountIdentity || "").replace(/\s+/g, "").trim();
+  const source = new TextEncoder().encode("doudian-real-identity:" + normalized);
   const digest = await crypto.subtle.digest("SHA-256", source);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -654,10 +674,17 @@ async function verifyCurrentDoudianLogin(context, accessAccountId) {
   if (pageState?.isLoginPage) {
     throw new Error("当前抖店登录已失效，请先完成登录后再绑定。");
   }
+  // 从受控页面读取真实账号身份（店铺名/账号展示 ID），本地哈希后仅上传 hash。
+  const identityResponse = await sendTabMessage(tab.id, { type: "COLLECT_DOUDIAN_IDENTITY" }).catch(() => null);
+  const realIdentity = String(identityResponse?.identity || "").trim();
+  if (!realIdentity) {
+    throw new Error("未能从当前页面读取抖店账号身份，请确认已打开已登录的精选联盟/罗盘页面后重试。");
+  }
   return {
     verifiedAt: new Date().toISOString(),
-    // 只保存不可逆的账号映射指纹，不传 Cookie、密码、Token 或页面 HTML。
-    identityFingerprint: await collectionIdentityFingerprint(accessAccountId),
+    // 只保存不可逆的真实身份哈希，不传 Cookie、密码、Token 或页面 HTML。
+    identityFingerprint: await collectionIdentityFingerprint(realIdentity),
+    identitySource: String(identityResponse?.identitySource || ""),
   };
 }
 
@@ -824,6 +851,8 @@ async function runCollectorTaskForTab(tab) {
           const outcome = await captureBuyinCollectorTask(tab, task);
           if (outcome.failure) {
             await client.failCollectorTask({ runId, ...outcome.failure });
+          } else if (outcome.noDataSnapshot) {
+            await client.completeCollectorTask({ runId, resultSnapshot: outcome.noDataSnapshot });
           } else {
             await client.completeCollectorTask({ runId, resultSnapshot: outcome.resultSnapshot });
           }

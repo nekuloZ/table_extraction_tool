@@ -38,6 +38,8 @@ test("采集终端登记本机来源、领取任务、打开固定会话并回�
   const current = new Date("2026-07-19T00:01:00.000Z");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-source-"));
   const runtime = createCollectorRuntime({
+    // v1 来源链路默认关闭，本用例验证其在回滚开关下仍可用
+    v1ExecutionEnabled: true,
     agentRoot: root,
     sourcePath: path.join(root, "collector-runtime-sources.json"),
     profileLockPath: path.join(root, "collector-runtime.lock"),
@@ -101,6 +103,25 @@ test("采集终端登记本机来源、领取任务、打开固定会话并回�
   assert.deepEqual(requests[0].body, sourceInput());
   assert.equal(requests[1].body.deviceCredential, "local-device-secret");
   assert.deepEqual(requests[1].body.resultSnapshot, { records: [{ liveKey: "live-1" }] });
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("v1 来源执行链路默认关闭：注册拒绝、领取为空", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-v1-gate-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    sourcePath: path.join(root, "collector-runtime-sources.json"),
+    profileLockPath: path.join(root, "collector-runtime.lock"),
+    now: () => new Date("2026-07-19T00:01:00.000Z"),
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async () => jsonResponse({}),
+  });
+
+  await assert.rejects(
+    runtime.registerSource(sourceInput()),
+    (error) => error.code === "collector_runtime_v1_disabled"
+  );
+  assert.equal(await runtime.takeNextTask(sourceInput()), null);
   await fs.rm(root, { recursive: true, force: true });
 });
 

@@ -923,7 +923,7 @@ function createCompetitorCollectionRepository(pool) {
       });
     },
 
-    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt }) {
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
@@ -932,10 +932,11 @@ function createCompetitorCollectionRepository(pool) {
               evidence_snapshot = $5::jsonb,
               evidence_state = $6,
               evidence_expires_at = NOW() + INTERVAL '90 days',
-              snapshot_state = COALESCE(NULLIF($7, ''), snapshot_state),
-              error_code = CASE WHEN $8 <> '' THEN $8 ELSE '' END,
-              error_message = CASE WHEN $8 <> '' THEN '排障证据已截断' ELSE '' END,
-              captured_at = $9::timestamptz,
+              outcome = COALESCE(NULLIF($7, ''), outcome),
+              snapshot_state = COALESCE(NULLIF($8, ''), snapshot_state),
+              error_code = CASE WHEN $9 <> '' THEN $9 ELSE '' END,
+              error_message = CASE WHEN $9 <> '' THEN '排障证据已截断' ELSE '' END,
+              captured_at = $10::timestamptz,
               finished_at = NOW(),
               claim_expires_at = NULL,
               progress = 'reported',
@@ -954,7 +955,8 @@ function createCompetitorCollectionRepository(pool) {
           JSON.stringify(resultSnapshot || {}),
           JSON.stringify(evidenceSnapshot || {}),
           evidenceState || 'none',
-          resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
+          outcome || '',
+          snapshotState || resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
           evidenceErrorCode || '',
           capturedAt,
         ]
@@ -962,7 +964,7 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },
 
-    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt }) {
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
@@ -970,6 +972,8 @@ function createCompetitorCollectionRepository(pool) {
               error_code = $5,
               error_message = $6,
               next_attempt_at = $7::timestamptz,
+              outcome = COALESCE(NULLIF($8, ''), outcome),
+              snapshot_state = COALESCE(NULLIF($9, ''), snapshot_state),
               finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE NOW() END,
               claim_expires_at = NULL,
               updated_at = NOW()
@@ -980,7 +984,7 @@ function createCompetitorCollectionRepository(pool) {
             AND run.claim_expires_at > NOW()
           RETURNING run.id
         `,
-        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt]
+        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '']
       );
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },

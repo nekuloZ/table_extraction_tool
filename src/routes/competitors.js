@@ -1,7 +1,10 @@
 const express = require("express");
+const { createInternalWriteTokenGuard } = require("./middleware/internal-write-token");
 
-function createCompetitorsRouter({ service, collectionRouter }) {
+function createCompetitorsRouter({ service, collectionRouter, internalWriteToken = "" }) {
   const router = express.Router();
+
+  router.use(createInternalWriteTokenGuard({ token: internalWriteToken }));
 
   if (collectionRouter) {
     router.use("/collection", collectionRouter);

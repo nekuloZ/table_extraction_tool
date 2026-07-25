@@ -102,8 +102,8 @@ function memoryRepository() {
     },
     async claimNextCollectionRun({ deviceId, collectionSessionId }) { const row = [...runs.values()].find((run) => run.collection_session_id === Number(collectionSessionId) && run.status === "queued"); if (!row) return null; Object.assign(row, { status: "claimed", executor_device_id: deviceId, claim_token: "claim-a", claim_expires_at: new Date(Date.now() + 60_000) }); return row; },
     async getCollectionRun(id) { return runs.get(Number(id)) || null; },
-    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status: "succeeded", result_snapshot: resultSnapshot }); return row; },
-    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status, error_code: errorCode }); return row; },
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, outcome, snapshotState }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status: "succeeded", result_snapshot: resultSnapshot, outcome, snapshot_state: snapshotState }); return row; },
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, outcome, snapshotState }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { status, error_code: errorCode, outcome, snapshot_state: snapshotState }); return row; },
     async updateCollectionRunProgress({ runId, deviceId, claimToken, progress, executorInfo }) { const row = runs.get(Number(runId)); if (!row || row.executor_device_id !== deviceId || claimToken !== row.claim_token) return null; Object.assign(row, { progress, executor_info: executorInfo }); return row; },
     async pauseCollectionSessionQueue({ collectionSessionId, errorCode }) {
       for (const row of runs.values()) if (row.collection_session_id === Number(collectionSessionId) && row.status === "queued") row.status = "paused_for_login";
@@ -368,6 +368,39 @@ test("领取凭据只返回给 runtime，迟到 token 不能覆盖结果", async
   const saved = await service.completeRun(claimed.id, { ...context, claimToken: "claim-a", resultSnapshot: { snapshotState: "records" } });
   assert.equal(saved.status, "succeeded");
   assert.equal(repository.runs.get(claimed.id).status, "succeeded");
+});
+
+test("无数据是成功完成的业务结果：completed/no_data 持久化 outcome", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-nodata", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+  const saved = await service.completeRun(claimed.id, {
+    ...context,
+    claimToken: claimed.claimToken,
+    resultSnapshot: { snapshotState: "no_data", noDataReason: "按抖音号搜索后没有返回结果", profile: {} },
+  });
+
+  assert.equal(saved.status, "succeeded");
+  assert.equal(saved.snapshotState, "no_data");
+  const row = repository.runs.get(claimed.id);
+  assert.equal(row.outcome, "completed");
+  assert.equal(row.snapshot_state, "no_data");
+});
+
+test("失败回传写入受控 outcome：登录失效为 blocked/auth_required", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-auth", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+  const saved = await service.failRun(claimed.id, { ...context, claimToken: claimed.claimToken, errorCode: "SESSION_AUTH_EXPIRED", errorMessage: "登录失效" });
+
+  assert.equal(saved.status, "login_required");
+  const row = repository.runs.get(claimed.id);
+  assert.equal(row.outcome, "blocked");
+  assert.equal(row.snapshot_state, "auth_required");
 });
 
 test("终端重放同一 claim 的最终回传时确认既有结果", async () => {

@@ -51,6 +51,79 @@ const RUN_TRANSITIONS = Object.freeze({
   cancelled: new Set(),
 });
 
+// 受控 Outcome（目标架构 §3.2）：adapter 只能返回目录内 code；
+// 不识别的 code 显式归入 adapter_unclassified_failure，禁止静默回退 PARSE_FAILED。
+const SNAPSHOT_STATES = new Set([
+  "records",
+  "no_data",
+  "auth_required",
+  "needs_upgrade",
+  "route_unavailable",
+  "parse_failed",
+  "executor_unavailable",
+  "network_timeout",
+  "adapter_unclassified_failure",
+]);
+
+const RUN_OUTCOMES = new Set(["completed", "blocked", "failed", "retryable"]);
+
+const SNAPSHOT_STATE_BY_ERROR_CODE = Object.freeze({
+  LOGIN_REQUIRED: "auth_required",
+  SESSION_AUTH_EXPIRED: "auth_required",
+  AUTH_REQUIRED: "auth_required",
+  NEEDS_UPGRADE: "needs_upgrade",
+  SESSION_PROTOCOL_MISMATCH: "needs_upgrade",
+  ROUTE_UNAVAILABLE: "route_unavailable",
+  TARGET_ROUTE_UNAVAILABLE: "route_unavailable",
+  PARSE_FAILED: "parse_failed",
+  DOM_ADAPTER_UNVERIFIED: "parse_failed",
+  EXECUTOR_UNAVAILABLE: "executor_unavailable",
+  RUNTIME_UNAVAILABLE: "executor_unavailable",
+  TERMINAL_OFFLINE: "executor_unavailable",
+  PLUGIN_UNAVAILABLE: "executor_unavailable",
+  NETWORK_TIMEOUT: "network_timeout",
+});
+
+const OUTCOME_BY_SNAPSHOT_STATE = Object.freeze({
+  records: "completed",
+  no_data: "completed",
+  auth_required: "blocked",
+  needs_upgrade: "blocked",
+  route_unavailable: "failed",
+  parse_failed: "failed",
+  adapter_unclassified_failure: "failed",
+  executor_unavailable: "retryable",
+  network_timeout: "retryable",
+});
+
+function snapshotStateForErrorCode(errorCode) {
+  return SNAPSHOT_STATE_BY_ERROR_CODE[errorCode] || "adapter_unclassified_failure";
+}
+
+// 把 adapter 的完成/失败上报归一化为 { status, outcome, snapshotState }。
+// "无数据"是成功完成的业务结果（completed/no_data），不再伪装为采集失败。
+function normalizeRunCompletion(input = {}) {
+  const requestedState = normalizeText(input.snapshotState || input.snapshot_state).toLowerCase();
+  const snapshotState = SNAPSHOT_STATES.has(requestedState) ? requestedState : "records";
+  if (snapshotState !== "records" && snapshotState !== "no_data") {
+    throw collectionError("采集完成结果只支持 records 或 no_data", 409);
+  }
+  return {
+    status: "succeeded",
+    outcome: "completed",
+    snapshotState,
+    outcomeMessage: normalizeText(input.outcomeMessage).slice(0, 500),
+  };
+}
+
+function outcomeForFailure(errorCode, status) {
+  const snapshotState = snapshotStateForErrorCode(errorCode);
+  const outcome = status === "login_required"
+    ? "blocked"
+    : OUTCOME_BY_SNAPSHOT_STATE[snapshotState] || "failed";
+  return { outcome, snapshotState };
+}
+
 function collectionError(message, status = 400, code = "") {
   const error = new Error(message);
   error.status = status;
@@ -303,8 +376,11 @@ module.exports = {
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
   ERROR_CATALOG,
   EVIDENCE_SNAPSHOT_MAX_BYTES,
+  OUTCOME_BY_SNAPSHOT_STATE,
   RUN_FAILURE_STATUSES,
+  RUN_OUTCOMES,
   SESSION_VALIDATION_STATES,
+  SNAPSHOT_STATES,
   TARGET_KINDS,
   assertRunTransition,
   collectionError,
@@ -313,15 +389,18 @@ module.exports = {
   isShanghaiCollectionWindow,
   normalizeAccessAccountInput,
   normalizeProtocolVersion,
+  normalizeRunCompletion,
   normalizeRunFailure,
   normalizeSessionValidation,
   normalizeSessionPatch,
   normalizeSessionRegistration,
   normalizeText,
   normalizeWatchTargetInput,
+  outcomeForFailure,
   pageRouteForTargetKind,
   positiveInteger,
   retryDeadlineForShanghaiCollection,
   scheduledForShanghaiCollection,
+  snapshotStateForErrorCode,
   truncateEvidenceSnapshot,
 };

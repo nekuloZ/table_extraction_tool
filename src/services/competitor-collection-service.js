@@ -8,12 +8,14 @@ const {
   isShanghaiCollectionWindow,
   normalizeAccessAccountInput,
   normalizeProtocolVersion,
+  normalizeRunCompletion,
   normalizeRunFailure,
   normalizeSessionPatch,
   normalizeSessionRegistration,
   normalizeSessionValidation,
   normalizeText,
   normalizeWatchTargetInput,
+  outcomeForFailure,
   pageRouteForTargetKind,
   positiveInteger,
   retryDeadlineForShanghaiCollection,
@@ -173,6 +175,7 @@ function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
     sourceSnapshot: row.source_snapshot || row.sourceSnapshot || {},
     resultSnapshot: row.result_snapshot || row.resultSnapshot || {},
     evidenceState: rowText(row, "evidence_state", "evidenceState") || "none",
+    outcome: rowText(row, "outcome"),
     snapshotState: rowText(row, "snapshot_state", "snapshotState"),
     errorCode: rowText(row, "error_code", "errorCode"),
     errorMessage: rowText(row, "error_message", "errorMessage"),
@@ -581,6 +584,14 @@ function createCompetitorCollectionService({
         return serializeCollectionRun(currentRun);
       }
       assertRunTransition(rowText(currentRun, "status"), "succeeded");
+      // 受控 Outcome（目标架构 §3.2）：completed/records 与 completed/no_data 都是成功完成
+      const completion = normalizeRunCompletion({
+        ...input,
+        snapshotState:
+          input.snapshotState ||
+          input.resultSnapshot?.snapshotState ||
+          input.resultSnapshot?.snapshot_state,
+      });
       const evidence = truncateEvidenceSnapshot(input.evidenceSnapshot || {});
       const row = await repository.completeCollectionRun({
         runId,
@@ -591,6 +602,8 @@ function createCompetitorCollectionService({
         evidenceState: evidence.state,
         evidenceErrorCode: evidence.errorCode,
         capturedAt: input.capturedAt || now(),
+        outcome: completion.outcome,
+        snapshotState: completion.snapshotState,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
       await repository.touchCollectionSession({
@@ -598,7 +611,8 @@ function createCompetitorCollectionService({
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
         succeeded: true,
       });
-      if (competitorService && input.resultSnapshot?.profile) {
+      // no_data 是空结果，不投影到达人库（设计 §4.2）
+      if (completion.snapshotState !== "no_data" && competitorService && input.resultSnapshot?.profile) {
         try {
           await competitorService.importPayload({
             keyword: input.resultSnapshot.search?.keyword || input.resultSnapshot.target?.douyinAccountId || "",
@@ -636,6 +650,7 @@ function createCompetitorCollectionService({
         return serializeCollectionRun(currentRun);
       }
       assertRunTransition(rowText(currentRun, "status"), status);
+      const failureOutcome = outcomeForFailure(failure.errorCode, status);
       const row = await repository.failCollectionRun({
         runId,
         deviceId: context.device.id,
@@ -644,6 +659,8 @@ function createCompetitorCollectionService({
         errorCode: failure.errorCode,
         errorMessage: failure.errorMessage,
         nextAttemptAt: retryAt,
+        outcome: failureOutcome.outcome,
+        snapshotState: failureOutcome.snapshotState,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
       // 单目标采集只能记录目标自身的失败证据，不能直接修改共享会话。
