@@ -270,11 +270,11 @@ test("遗留会话退役暂时失败时保持本地登记并标记待回收", as
   }
 });
 
-test("抖店会话到期后由终端打开轻量验证页，插件只回传登录结论", async () => {
+test("抖店会话满五天后由终端最小化打开轻量验证页，插件只回传登录结论", async () => {
   const requests = [];
   const opened = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-validation-"));
-  const current = new Date("2026-07-19T07:00:00.000Z");
+  const current = new Date("2026-07-25T00:00:00.000Z");
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
@@ -295,6 +295,7 @@ test("抖店会话到期后由终端打开轻量验证页，插件只回传登�
   assert.deepEqual(opened, [{
     containerId: "isolated-a",
     url: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square",
+    background: true,
   }]);
 
   const validation = await runtime.takeNextCollectionSessionValidation({
@@ -302,6 +303,7 @@ test("抖店会话到期后由终端打开轻量验证页，插件只回传登�
     containerId: "isolated-a",
   });
   assert.equal(validation.state, "validating");
+  assert.equal(validation.closeAfterSuccess, true);
   await runtime.finishCollectionSessionValidation({ state: "ready" });
 
   const report = requests.find(({ url }) => url.endsWith("/sessions/44/validation"));
@@ -310,6 +312,30 @@ test("抖店会话到期后由终端打开轻量验证页，插件只回传登�
   assert.equal(runtime.getStatus().collectionSessions[0].validation.state, "ready");
   assert.equal(runtime.getStatus().collectionSessions[0].deviceCredential, undefined);
   await fs.rm(root, { recursive: true, force: true });
+});
+
+test("抖店会话未满五天不会因自动验证唤起浏览器", async () => {
+  const opened = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-validation-interval-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    now: () => new Date("2026-07-23T00:00:00.000Z"),
+    browserLauncher: { async openContainer(input) { opened.push(input); } },
+    fetchImpl: async (url) => {
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/api/browser-sessions/heartbeat")) return jsonResponse({});
+      if (url.endsWith("/runs/claim")) return jsonResponse(null);
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.registerCollectionSession(collectionSessionRegistration());
+    await runtime.poll();
+    assert.deepEqual(opened, []);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test("真实登录页回报后立即打开独立验证，不让目标任务直接改共享会话", async () => {

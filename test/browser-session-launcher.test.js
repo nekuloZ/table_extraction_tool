@@ -114,13 +114,16 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
     const result = await launcher.openContainer({
       containerId: "container-compass-small",
       url: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1",
+      background: true,
     });
     assert.deepEqual(result.container, created);
+    assert.equal(result.background, true);
     assert.deepEqual(launches, [
       {
         executable: "C:/Edge/msedge.exe",
         args: [
           "--new-window",
+          "--start-minimized",
           `--user-data-dir=${path.join(temporaryRoot, "profiles", "container-compass-small")}`,
           "--profile-directory=Default",
           "--no-first-run",

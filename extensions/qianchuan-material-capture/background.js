@@ -727,6 +727,11 @@ async function runCollectionSessionTaskForTab(tab) {
             ? "needs_login"
             : "ready";
         await client.completeCollectionSessionValidation({ state });
+        // 自动验证页仅用于轻量确认登录态：验证成功后关闭这次后台打开的临时页。
+        // 登录失效或权限受限时保留页面，方便用户直接处理账号问题。
+        if (state === "ready" && validation.closeAfterSuccess === true && chrome.tabs?.remove) {
+          await chrome.tabs.remove(tab.id).catch(() => {});
+        }
       } catch (error) {
         await client.completeCollectionSessionValidation({
           state: "failed",

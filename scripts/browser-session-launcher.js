@@ -204,7 +204,7 @@ function isAllowedBrowserSessionUrl(value) {
   }
 }
 
-function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath = "", url } = {}) {
+function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath = "", url, background = false } = {}) {
   const targetUrl = requireText(url, "打开地址");
   if (!isAllowedBrowserSessionUrl(targetUrl)) {
     throw launcherError("打开地址不在浏览器容器白名单内");
@@ -219,6 +219,7 @@ function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath =
   const isolatedExtensionPath = normalizeText(extensionPath);
   return [
     "--new-window",
+    ...(background ? ["--start-minimized"] : []),
     "--user-data-dir=" + profileDir,
     "--profile-directory=Default",
     "--no-first-run",
@@ -452,7 +453,7 @@ function createBrowserSessionLauncher({
     return config.containers.map(serializeContainer);
   }
 
-  async function openContainer({ containerId, url } = {}) {
+  async function openContainer({ containerId, url, background = false } = {}) {
     const container = await getStoredContainer(containerId);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
     const executable = normalizeText(container.mode === "isolated" ? isolatedBrowserPath : chromePath);
@@ -470,6 +471,7 @@ function createBrowserSessionLauncher({
       userDataDir: container.userDataDir,
       extensionPath: container.mode === "isolated" ? extensionPath : "",
       url,
+      background,
     });
     const process = spawnProcess(executable, args, {
       detached: true,
@@ -480,6 +482,7 @@ function createBrowserSessionLauncher({
     return {
       container: serializeContainer(container),
       launchedAt: new Date().toISOString(),
+      background: Boolean(background),
     };
   }
 

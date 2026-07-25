@@ -17,10 +17,8 @@ const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
 // 管理器模型：领取任务后，执行器（插件）必须在该时限内接入，否则终端负责恢复。
 const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
 const COLLECTION_DISPATCH_RECOVERIES = 1;
-const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 5 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
-const COLLECTION_SESSION_PREFLIGHT_HOUR = 11;
-const COLLECTION_SESSION_PREFLIGHT_MINUTE = 45;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
 const PENDING_COLLECTION_REPORT_VERSION = 1;
@@ -431,42 +429,13 @@ function platformUrlForSessionValidation() {
   return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
 }
 
-function isCollectionSessionPrefightDue(verifiedAt, current) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(current).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
-  const minuteOfDay = Number(parts.hour) * 60 + Number(parts.minute);
-  const preflightMinute = COLLECTION_SESSION_PREFLIGHT_HOUR * 60 + COLLECTION_SESSION_PREFLIGHT_MINUTE;
-  if (minuteOfDay < preflightMinute) return false;
-  const validated = new Date(verifiedAt || "");
-  if (!Number.isFinite(validated.getTime())) return true;
-  const validatedParts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(validated).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
-  return `${validatedParts.year}-${validatedParts.month}-${validatedParts.day}` !== `${parts.year}-${parts.month}-${parts.day}`
-    || Number(validatedParts.hour) * 60 + Number(validatedParts.minute) < preflightMinute;
-}
-
 function isCollectionSessionValidationDue(session = {}, current = new Date()) {
   if (normalizeCollectionValidationState(session.validation?.state) !== "ready") return false;
   const retryNotBefore = Date.parse(session.validation?.retryNotBefore || "");
   if (Number.isFinite(retryNotBefore) && retryNotBefore > current.getTime()) return false;
   const verifiedAt = Date.parse(session.verification?.verifiedAt || "");
   return !Number.isFinite(verifiedAt)
-    || current.getTime() - verifiedAt >= COLLECTION_SESSION_VALIDATION_INTERVAL_MS
-    || isCollectionSessionPrefightDue(session.verification?.verifiedAt, current);
+    || current.getTime() - verifiedAt >= COLLECTION_SESSION_VALIDATION_INTERVAL_MS;
 }
 
 function serializeTask(task = {}) {
@@ -978,6 +947,8 @@ function createCollectorRuntime({
     const task = {
       session,
       state: "opening",
+      background: true,
+      closeAfterSuccess: true,
       startedAt: now().toISOString(),
       deadlineAt: new Date(now().getTime() + dispatchConfirmMs).toISOString(),
     };
@@ -987,6 +958,7 @@ function createCollectorRuntime({
       await browserLauncher.openContainer({
         containerId: session.containerId,
         url: platformUrlForSessionValidation(),
+        background: task.background,
       });
       task.state = "ready";
       notify();
@@ -1016,6 +988,7 @@ function createCollectorRuntime({
       collectionSessionId: task.session.collectionSessionId,
       containerId: task.session.containerId,
       state: task.state,
+      closeAfterSuccess: task.closeAfterSuccess,
     };
   }
 

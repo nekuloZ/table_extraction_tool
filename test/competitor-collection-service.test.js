@@ -315,6 +315,7 @@ test("已绑定终端的轻量验证会刷新会话，登录失效或访问限�
   const ready = await service.reportSessionValidation({ ...context, state: "ready" });
   assert.equal(ready.status, "ready");
   assert.equal(ready.recovery.state, "READY");
+  assert.equal(ready.validation.intervalHours, 120);
   assert.ok(ready.validation.nextValidationAt);
 
   const needsLogin = await service.reportSessionValidation({ ...context, state: "needs_login" });

@@ -22,7 +22,7 @@ const {
 } = require("../domain/competitor-collection");
 
 const RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
-const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 5 * 24 * 60 * 60 * 1000;
 
 // 管理器模型的执行进度阶段：终端与插件按此词表回报，Web 据以展示任务卡在哪一环。
 const COLLECTION_RUN_PROGRESS_STAGES = new Set([
