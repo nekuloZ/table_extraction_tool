@@ -123,6 +123,63 @@ function outcomeForFailure(errorCode, status) {
   return { outcome, snapshotState };
 }
 
+// 会话健康状态机（目标架构 §3.1）：转换只能经过这里断言，
+// repository、route、runtime 不得各自手写状态条件。
+// - 只有绑定容器所属的、已授权设备能上报验证结果；
+// - 只有真实登录验证成功才能恢复 ready；
+// - 单条 run 的页面错误不得直接改写共享会话。
+const SESSION_TRANSITIONS = Object.freeze({
+  unbound: new Set(["ready"]),
+  ready: new Set(["offline", "needs_login", "disabled", "unbound"]),
+  offline: new Set(["ready", "disabled", "unbound"]),
+  needs_login: new Set(["ready", "disabled", "unbound"]),
+  disabled: new Set(["ready", "unbound"]),
+});
+
+function assertSessionTransition(fromStatus, toStatus) {
+  const from = normalizeText(fromStatus).toLowerCase();
+  const to = normalizeText(toStatus).toLowerCase();
+  if (!COLLECTION_SESSION_STATUSES.has(from) || !COLLECTION_SESSION_STATUSES.has(to)) {
+    throw collectionError("同行采集会话状态不正确", 409, "INVALID_SESSION_STATE");
+  }
+  if (from === to) return to;
+  if (!SESSION_TRANSITIONS[from]?.has(to)) {
+    throw collectionError(
+      `同行采集会话状态不能从 ${from} 直接变为 ${to}`,
+      409,
+      "INVALID_SESSION_TRANSITION"
+    );
+  }
+  return to;
+}
+
+// ===== SLA 队列策略（目标架构 §7）=====
+// 12:00 是 run 的 businessDate 与计划创建时间，不是所有任务的硬失败线。
+// 每个会话按队列长度、近期执行耗时和自己的 execution SLA 计算预计完成与超时。
+const DEFAULT_AVG_EXECUTION_SECONDS = 5 * 60;
+const MIN_AVG_EXECUTION_SECONDS = 60;
+const MAX_AVG_EXECUTION_SECONDS = 30 * 60;
+
+function normalizeAvgExecutionSeconds(value) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return DEFAULT_AVG_EXECUTION_SECONDS;
+  return Math.min(Math.max(Math.round(seconds), MIN_AVG_EXECUTION_SECONDS), MAX_AVG_EXECUTION_SECONDS);
+}
+
+// 某条 run 在会话队列里的执行截止：入队时间 + 队位 × 平均执行耗时。
+function sessionExecutionSlaAt({ queueEnteredAt, position = 1, avgExecutionSeconds }) {
+  const enteredAt = new Date(queueEnteredAt);
+  if (!Number.isFinite(enteredAt.getTime())) return null;
+  const avg = normalizeAvgExecutionSeconds(avgExecutionSeconds);
+  const slot = Math.max(Number(position) || 1, 1);
+  return new Date(enteredAt.getTime() + slot * avg * 1000);
+}
+
+// 预计完成时间：与 SLA 同源，用于工作台“排队中 / 第 N 位 / 预计完成”。
+function sessionEstimatedFinishAt({ queueEnteredAt, position = 1, avgExecutionSeconds }) {
+  return sessionExecutionSlaAt({ queueEnteredAt, position, avgExecutionSeconds });
+}
+
 function collectionError(message, status = 400, code = "") {
   const error = new Error(message);
   error.status = status;
@@ -373,20 +430,24 @@ module.exports = {
   COLLECTION_SCHEDULE_WINDOW_MINUTES,
   COLLECTION_SESSION_STATUSES,
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+  DEFAULT_AVG_EXECUTION_SECONDS,
   ERROR_CATALOG,
   EVIDENCE_SNAPSHOT_MAX_BYTES,
   OUTCOME_BY_SNAPSHOT_STATE,
   RUN_FAILURE_STATUSES,
   RUN_OUTCOMES,
+  SESSION_TRANSITIONS,
   SESSION_VALIDATION_STATES,
   SNAPSHOT_STATES,
   TARGET_KINDS,
   assertRunTransition,
+  assertSessionTransition,
   collectionError,
   collectionScheduleWindow,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
   normalizeAccessAccountInput,
+  normalizeAvgExecutionSeconds,
   normalizeProtocolVersion,
   normalizeRunCompletion,
   normalizeRunFailure,
@@ -400,6 +461,8 @@ module.exports = {
   positiveInteger,
   retryDeadlineForShanghaiCollection,
   scheduledForShanghaiCollection,
+  sessionEstimatedFinishAt,
+  sessionExecutionSlaAt,
   snapshotStateForErrorCode,
   truncateEvidenceSnapshot,
 };

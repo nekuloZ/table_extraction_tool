@@ -2,11 +2,13 @@ const { toShanghaiDate } = require("../db/time");
 const {
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
   assertRunTransition,
+  assertSessionTransition,
   collectionScheduleWindow,
   collectionError,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
   normalizeAccessAccountInput,
+  normalizeAvgExecutionSeconds,
   normalizeProtocolVersion,
   normalizeRunCompletion,
   normalizeRunFailure,
@@ -177,6 +179,10 @@ function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
     evidenceState: rowText(row, "evidence_state", "evidenceState") || "none",
     outcome: rowText(row, "outcome"),
     snapshotState: rowText(row, "snapshot_state", "snapshotState"),
+    projectionStatus: rowText(row, "projection_status", "projectionStatus"),
+    projectionError: rowText(row, "projection_error", "projectionError"),
+    queueEnteredAt: row.queue_entered_at || row.queueEnteredAt || null,
+    executionSlaAt: row.execution_sla_at || row.executionSlaAt || null,
     errorCode: rowText(row, "error_code", "errorCode"),
     errorMessage: rowText(row, "error_message", "errorMessage"),
     progress: rowText(row, "progress"),
@@ -309,6 +315,60 @@ function createCompetitorCollectionService({
       && rowText(run, "claim_token", "claimToken") === claimToken;
   }
 
+  // run 事件时间线（目标架构 §5.1）：只追加，payload 在此统一脱敏——
+  // 只保留业务字段，禁止 Cookie、凭据、页面全文。
+  async function emitRunEvent({
+    runId = null,
+    eventType,
+    targetId = null,
+    collectionSessionId = null,
+    deviceId = "",
+    adapter = "",
+    outcome = "",
+    errorCode = "",
+    detail = {},
+  }) {
+    if (typeof repository.appendRunEvent !== "function") return null;
+    const safeDetail = {};
+    for (const [key, value] of Object.entries(detail || {})) {
+      if (value === undefined || value === null || value === "") continue;
+      safeDetail[key] = typeof value === "string" ? value.slice(0, 300) : value;
+    }
+    try {
+      return await repository.appendRunEvent({
+        runId,
+        eventType,
+        occurredAt: now(),
+        targetId,
+        collectionSessionId,
+        deviceId,
+        adapter,
+        outcome,
+        errorCode,
+        payload: safeDetail,
+      });
+    } catch (error) {
+      // 事件是观测旁路：写失败绝不影响采集主流程
+      console.error("同行采集事件写入失败", error?.message || error);
+      return null;
+    }
+  }
+
+  // SLA 队列（目标架构 §7）：按会话重算待执行队列的执行截止。
+  async function recomputeSessionSla(collectionSessionId) {
+    if (typeof repository.recomputeCollectionSessionSla !== "function") return;
+    const sessionId = Number(collectionSessionId);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) return;
+    let avg = null;
+    if (typeof repository.avgExecutionSecondsForSession === "function") {
+      avg = await repository.avgExecutionSecondsForSession({ collectionSessionId: sessionId });
+    }
+    await repository.recomputeCollectionSessionSla({
+      collectionSessionId: sessionId,
+      avgExecutionSeconds: normalizeAvgExecutionSeconds(avg),
+    });
+  }
+
   return {
     async listAccessAccounts() {
       return (await repository.listCollectionAccessAccounts()).map(serializeAccessAccount);
@@ -360,20 +420,34 @@ function createCompetitorCollectionService({
       if (fingerprint.status === "conflict") {
         throw collectionError("此会话已绑定其他抖店账号", 409, "SESSION_ACCOUNT_CONFLICT");
       }
+      // 状态机断言（设计 §3.1）：绑定/重绑只允许 unbound/offline/needs_login/disabled → ready
+      const existingSessions = typeof repository.listCollectionSessions === "function"
+        ? await repository.listCollectionSessions()
+        : [];
+      const existing = existingSessions
+        .filter((row) => rowNumber(row, "access_account_id") === Number(registration.accessAccountId)
+          && rowText(row, "owner_device_id") === String(context.device.id))
+        .sort((a, b) => rowNumber(b, "id") - rowNumber(a, "id"))[0];
+      assertSessionTransition(existing ? rowText(existing, "status") || "unbound" : "unbound", "ready");
       // 一个抖店访问账号在同一台采集电脑只有一个有效会话。容器重建会改变
       // containerId；此处必须保留原会话 ID 并换绑容器，才能让既有目标与队列
       // 继续指向可用会话，而不是留下一个表面 ready、实际不存在的旧容器。
-      return serializeCollectionSession(
-        await repository.registerOrRebindCollectionSession({
-          accessAccountId: registration.accessAccountId,
-          deviceId: context.device.id,
-          containerId: registration.containerId,
-          label: registration.label,
-          protocolVersion: registration.protocolVersion,
-          verifiedAt: registration.verification.verifiedAt,
-          legacySourceScope: registration.legacySourceScope,
-        })
-      );
+      const bound = await repository.registerOrRebindCollectionSession({
+        accessAccountId: registration.accessAccountId,
+        deviceId: context.device.id,
+        containerId: registration.containerId,
+        label: registration.label,
+        protocolVersion: registration.protocolVersion,
+        verifiedAt: registration.verification.verifiedAt,
+        legacySourceScope: registration.legacySourceScope,
+      });
+      await emitRunEvent({
+        eventType: "session_ready",
+        collectionSessionId: rowNumber(bound, "id"),
+        deviceId: context.device.id,
+        detail: { action: existing ? "rebind" : "bind", containerId: registration.containerId },
+      });
+      return serializeCollectionSession(bound);
     },
 
     async updateSession(id, input = {}) {
@@ -389,11 +463,22 @@ function createCompetitorCollectionService({
         throw collectionError("待清理浏览器容器不正确");
       }
       const { session } = await requireAuthorizedSessionContext(input);
+      // 退役是生命周期终结：ready/offline/needs_login → unbound（设计 §3.1）
+      assertSessionTransition(
+        rowText(session, "effective_status") || rowText(session, "status") || "ready",
+        "unbound"
+      );
       const retired = await repository.retireCollectionSession({
         collectionSessionId: session.id,
         expectedContainerId,
       });
       if (retired.outcome === "missing") throw collectionError("抖店同行采集会话不存在", 404);
+      await emitRunEvent({
+        eventType: "session_unbound",
+        collectionSessionId: session.id,
+        deviceId: rowText(session, "owner_device_id"),
+        detail: { action: "retire", pausedRunCount: retired.pausedRunCount },
+      });
       return {
         session: serializeCollectionSession(retired.session),
         pausedRunCount: retired.pausedRunCount,
@@ -406,15 +491,26 @@ function createCompetitorCollectionService({
     async reportSessionValidation(input = {}) {
       const validation = normalizeSessionValidation(input);
       const { session } = await requireAuthorizedSessionContext(input);
+      const currentStatus = rowText(session, "effective_status") || rowText(session, "status") || "unbound";
       if (validation.state === "ready") {
+        // 只有真实登录验证成功才能恢复 ready（设计 §3.1）
+        assertSessionTransition(currentStatus, "ready");
         const updated = await repository.touchCollectionSession({
           id: session.id,
           protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
           verifiedAt: now().toISOString(),
         });
+        await emitRunEvent({
+          eventType: "session_ready",
+          collectionSessionId: session.id,
+          deviceId: rowText(session, "owner_device_id"),
+          detail: { action: "validation", from: currentStatus },
+        });
         return serializeCollectionSession(updated);
       }
 
+      // 独立验证确认登录失效/权限不足：ready → needs_login
+      assertSessionTransition(currentStatus, "needs_login");
       const errorCode = validation.state === "access_restricted" ? "ACCOUNT_PERMISSION_DENIED" : "SESSION_AUTH_EXPIRED";
       await repository.pauseCollectionSessionQueue({
         collectionSessionId: session.id,
@@ -427,6 +523,13 @@ function createCompetitorCollectionService({
         id: session.id,
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
         lastErrorCode: errorCode,
+      });
+      await emitRunEvent({
+        eventType: "session_needs_login",
+        collectionSessionId: session.id,
+        deviceId: rowText(session, "owner_device_id"),
+        errorCode,
+        detail: { action: "validation", from: currentStatus, state: validation.state },
       });
       return serializeCollectionSession(updated);
     },
@@ -513,18 +616,32 @@ function createCompetitorCollectionService({
     async reconcileScheduledRuns({ current = now() } = {}) {
       const date = new Date(current);
       if (!Number.isFinite(date.getTime())) throw collectionError("定时采集时间不正确");
-    const scheduledFor = scheduledForShanghaiCollection(date);
-    const retryDeadlineAt = retryDeadlineForShanghaiCollection(date);
+      const scheduledFor = scheduledForShanghaiCollection(date);
+      const retryDeadlineAt = retryDeadlineForShanghaiCollection(date);
       if (isShanghaiBeforeCollectionWindow(date)) {
         return { scheduledFor, created: 0, queued: 0, missed: 0 };
       }
+      // 目标架构 §7：12:00 是建单时间不是硬失败线；12:15 后补建的单正常排队，
+      // missed 只由会话级 execution_sla_at 触发（markExpiredCollectionRuns）。
       const created = await repository.createScheduledCollectionRuns({
         scheduledFor,
         businessDate: toShanghaiDate(date),
         retryDeadlineAt,
         now: date,
-        markMissed: !isShanghaiCollectionWindow(date),
       });
+      for (const run of created) {
+        await emitRunEvent({
+          runId: rowNumber(run, "id"),
+          eventType: "run_queued",
+          targetId: rowNumber(run, "watch_target_id"),
+          collectionSessionId: rowNumber(run, "collection_session_id"),
+          detail: { triggerType: "scheduled", businessDate: toShanghaiDate(date) },
+        });
+      }
+      const sessionIds = new Set(created.map((run) => rowNumber(run, "collection_session_id")).filter(Boolean));
+      for (const sessionId of sessionIds) {
+        await recomputeSessionSla(sessionId);
+      }
       const expired = await repository.markExpiredCollectionRuns({ now: date });
       return {
         scheduledFor,
@@ -547,6 +664,14 @@ function createCompetitorCollectionService({
         businessDate: toShanghaiDate(now()),
       });
       if (!created) throw collectionError("同行采集会话当前不可用", 409);
+      await recomputeSessionSla(target.collection_session_id);
+      await emitRunEvent({
+        runId: rowNumber(created, "id"),
+        eventType: "run_queued",
+        targetId: normalizedTargetId,
+        collectionSessionId: target.collection_session_id,
+        detail: { triggerType: "manual", businessDate: toShanghaiDate(now()) },
+      });
       return serializeCollectionRun(created);
     },
 
@@ -562,6 +687,15 @@ function createCompetitorCollectionService({
       await repository.touchCollectionSession({
         id: session.id,
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+      });
+      await recomputeSessionSla(session.id);
+      await emitRunEvent({
+        runId: rowNumber(claimed, "id"),
+        eventType: "run_claimed",
+        targetId: rowNumber(claimed, "watch_target_id"),
+        collectionSessionId: session.id,
+        deviceId: context.device.id,
+        detail: { attemptCount: rowNumber(claimed, "attempt_count") || 1 },
       });
       return serializeCollectionRun(claimed, { includeClaimToken: true });
     },
@@ -611,8 +745,20 @@ function createCompetitorCollectionService({
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
         succeeded: true,
       });
-      // no_data 是空结果，不投影到达人库（设计 §4.2）
-      if (completion.snapshotState !== "no_data" && competitorService && input.resultSnapshot?.profile) {
+      await emitRunEvent({
+        runId,
+        eventType: "run_succeeded",
+        targetId: rowNumber(currentRun, "watch_target_id"),
+        collectionSessionId: session.id,
+        deviceId: context.device.id,
+        outcome: "completed",
+        detail: { snapshotState: completion.snapshotState },
+      });
+      // 投影到达人库（目标架构 §4.2）：run 保持成功，投影结果独立记录并生成待处理事件
+      const willProject = completion.snapshotState !== "no_data"
+        && Boolean(input.resultSnapshot?.profile && Object.keys(input.resultSnapshot.profile).length);
+      let projectionStatus = completion.snapshotState === "no_data" ? "skipped_no_data" : (willProject ? "pending" : "skipped_no_profile");
+      if (willProject && competitorService) {
         try {
           await competitorService.importPayload({
             keyword: input.resultSnapshot.search?.keyword || input.resultSnapshot.target?.douyinAccountId || "",
@@ -620,11 +766,41 @@ function createCompetitorCollectionService({
             overview: input.resultSnapshot.overview,
             sceneTable: input.resultSnapshot.history,
           });
+          projectionStatus = "succeeded";
         } catch (importError) {
-          // 导入失败不影响采集任务完成状态，但记录日志便于排查
-          console.error("同行采集结果导入达人库失败", importError);
+          projectionStatus = "failed";
+          if (typeof repository.setCollectionRunProjection === "function") {
+            await repository.setCollectionRunProjection({
+              runId,
+              projectionStatus: "failed",
+              projectionError: String(importError?.message || importError).slice(0, 500),
+            });
+          }
+          await emitRunEvent({
+            runId,
+            eventType: "projection_failed",
+            targetId: rowNumber(currentRun, "watch_target_id"),
+            collectionSessionId: session.id,
+            deviceId: context.device.id,
+            outcome: "failed",
+            errorCode: importError?.code || "PROJECTION_FAILED",
+            detail: { message: String(importError?.message || importError).slice(0, 300) },
+          });
         }
       }
+      if (projectionStatus !== "failed" && typeof repository.setCollectionRunProjection === "function") {
+        await repository.setCollectionRunProjection({ runId, projectionStatus });
+      }
+      if (projectionStatus === "succeeded") {
+        await emitRunEvent({
+          runId,
+          eventType: "projection_succeeded",
+          targetId: rowNumber(currentRun, "watch_target_id"),
+          collectionSessionId: session.id,
+          outcome: "completed",
+        });
+      }
+      await recomputeSessionSla(session.id);
       return serializeCollectionRun(row);
     },
 
@@ -665,6 +841,17 @@ function createCompetitorCollectionService({
         snapshotState: failureOutcome.snapshotState,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
+      await emitRunEvent({
+        runId,
+        eventType: status === "retrying" ? "run_retrying" : (status === "missed" ? "run_missed" : "run_failed"),
+        targetId: rowNumber(currentRun, "watch_target_id"),
+        collectionSessionId: session.id,
+        deviceId: context.device.id,
+        outcome: failureOutcome.outcome,
+        errorCode: failure.errorCode,
+        detail: { snapshotState: failureOutcome.snapshotState, message: failure.errorMessage },
+      });
+      await recomputeSessionSla(session.id);
       // 单目标采集只能记录目标自身的失败证据，不能直接修改共享会话。
       // 真正的登录结论由绑定终端随后执行的独立验证任务上报，避免权限页、路由页
       // 或某个目标页面异常把同一会话的其他成功任务误标为“需要登录”。
@@ -702,11 +889,54 @@ function createCompetitorCollectionService({
         executorInfo,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
+      // 进度事件：还原“领取→打开页面→插件接入→采集→回传”全过程（目标架构 §11）
+      await emitRunEvent({
+        runId,
+        eventType: `progress_${progress}`,
+        targetId: rowNumber(currentRun, "watch_target_id"),
+        collectionSessionId: session.id,
+        deviceId: context.device.id,
+        detail: {
+          pluginVersion: normalizeText(executorInfo.pluginVersion),
+          protocolVersion: executorInfo.protocolVersion || null,
+        },
+      });
       return serializeCollectionRun(row);
     },
 
     async clearExpiredEvidence({ limit } = {}) {
       return { cleared: await repository.clearExpiredCollectionEvidence({ limit }) };
+    },
+
+    // 事件时间线（目标架构 §5.2）：cursor 分页，cursor = 上一页最后一条事件 id
+    async listRunEvents(query = {}) {
+      if (typeof repository.listRunEvents !== "function") return { events: [], nextCursor: null };
+      const limit = Math.max(1, Math.min(200, Number(query.limit) || 50));
+      const rows = await repository.listRunEvents({
+        runId: query.runId ? positiveInteger(query.runId, "采集任务 ID") : null,
+        targetId: query.targetId ? positiveInteger(query.targetId, "同行目标 ID") : null,
+        collectionSessionId: query.collectionSessionId ? positiveInteger(query.collectionSessionId, "同行采集会话") : null,
+        beforeId: query.cursor ? positiveInteger(query.cursor, "事件游标") : null,
+        limit: limit + 1,
+      });
+      const hasMore = rows.length > limit;
+      const events = rows.slice(0, limit).map((row) => ({
+        id: rowNumber(row, "id"),
+        runId: rowNumber(row, "run_id"),
+        eventType: rowText(row, "event_type"),
+        occurredAt: row.occurred_at || null,
+        targetId: rowNumber(row, "target_id"),
+        collectionSessionId: rowNumber(row, "collection_session_id"),
+        deviceId: rowText(row, "device_id"),
+        adapter: rowText(row, "adapter"),
+        outcome: rowText(row, "outcome"),
+        errorCode: rowText(row, "error_code"),
+        payload: row.payload && typeof row.payload === "object" ? row.payload : {},
+      }));
+      return {
+        events,
+        nextCursor: hasMore ? String(events[events.length - 1]?.id || "") || null : null,
+      };
     },
   };
 }

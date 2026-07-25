@@ -1899,6 +1899,59 @@ WHERE container_id IS NULL
         'hex'
       )
   `,
+  `
+    -- SLA 队列（目标架构 §7）：入队时间、会话级执行截止、投影状态
+    ALTER TABLE competitor_collection_runs
+    ADD COLUMN IF NOT EXISTS queue_entered_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS execution_sla_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS projection_status TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS projection_error TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    -- 存量回填：入队时间取创建时间；已成功 run 的投影视为完成，no_data 视为跳过
+    UPDATE competitor_collection_runs
+    SET queue_entered_at = COALESCE(queue_entered_at, created_at)
+    WHERE queue_entered_at IS NULL
+  `,
+  `
+    UPDATE competitor_collection_runs
+    SET projection_status = CASE
+      WHEN status = 'succeeded' AND snapshot_state = 'no_data' THEN 'skipped_no_data'
+      WHEN status = 'succeeded' THEN 'succeeded'
+      ELSE projection_status
+    END
+    WHERE projection_status = ''
+      AND status IN ('succeeded', 'failed', 'missed', 'login_required')
+  `,
+  `
+    -- run 事件时间线（目标架构 §5.1）：只追加，run 行保存当前摘要
+    CREATE TABLE IF NOT EXISTS competitor_collection_run_events (
+      id BIGSERIAL PRIMARY KEY,
+      run_id BIGINT REFERENCES competitor_collection_runs(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      target_id BIGINT,
+      collection_session_id BIGINT,
+      device_id TEXT NOT NULL DEFAULT '',
+      adapter TEXT NOT NULL DEFAULT '',
+      outcome TEXT NOT NULL DEFAULT '',
+      error_code TEXT NOT NULL DEFAULT '',
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_run_events_run_idx
+    ON competitor_collection_run_events (run_id, occurred_at, id)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_run_events_target_idx
+    ON competitor_collection_run_events (target_id, occurred_at DESC, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_run_events_session_idx
+    ON competitor_collection_run_events (collection_session_id, occurred_at DESC, id DESC)
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

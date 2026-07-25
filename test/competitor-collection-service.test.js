@@ -125,6 +125,31 @@ function memoryRepository() {
       return { outcome: "retired", session, pausedRunCount };
     },
     async clearExpiredCollectionEvidence() { return 0; },
+    // 事件时间线：记录到 events 数组供断言
+    events: [],
+    async appendRunEvent(event) {
+      const row = { id: this.events.length + 1, ...event };
+      this.events.push(row);
+      return row;
+    },
+    async listRunEvents({ runId } = {}) {
+      return this.events.filter((event) => !runId || event.runId === Number(runId));
+    },
+    async setCollectionRunProjection({ runId, projectionStatus, projectionError = "" }) {
+      const row = runs.get(Number(runId));
+      if (!row) return null;
+      Object.assign(row, { projection_status: projectionStatus, projection_error: projectionError });
+      return row;
+    },
+    async avgExecutionSecondsForSession() { return null; },
+    async recomputeCollectionSessionSla({ collectionSessionId, avgExecutionSeconds }) {
+      const queued = [...runs.values()]
+        .filter((run) => run.collection_session_id === Number(collectionSessionId) && ["queued", "retrying"].includes(run.status))
+        .sort((a, b) => (a.queue_entered_at || a.scheduled_for || 0) > (b.queue_entered_at || b.scheduled_for || 0) ? 1 : -1);
+      queued.forEach((run, index) => {
+        run.execution_sla_at = new Date(new Date(run.queue_entered_at || Date.now()).getTime() + (index + 1) * avgExecutionSeconds * 1000);
+      });
+    },
   };
 }
 
@@ -403,6 +428,89 @@ test("失败回传写入受控 outcome：登录失效为 blocked/auth_required",
   assert.equal(row.snapshot_state, "auth_required");
 });
 
+test("事件时间线记录创建/领取/完成/失败全过程", async () => {
+  const { repository, service, account, session } = await setup();
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-events", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  await service.createManualRun(target.id);
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+  const claimed = await service.claimNextRun(context);
+  await service.reportRunProgress(claimed.id, { ...context, claimToken: claimed.claimToken, progress: "dispatched", executorInfo: { pluginVersion: "0.2.0", protocolVersion: 2 } });
+  await service.completeRun(claimed.id, { ...context, claimToken: claimed.claimToken, resultSnapshot: { snapshotState: "records" } });
+
+  const types = repository.events.map((event) => event.eventType);
+  assert.ok(types.includes("run_queued"), `missing run_queued in ${types}`);
+  assert.ok(types.includes("run_claimed"), `missing run_claimed in ${types}`);
+  assert.ok(types.includes("progress_dispatched"), `missing progress_dispatched in ${types}`);
+  assert.ok(types.includes("run_succeeded"), `missing run_succeeded in ${types}`);
+  const succeeded = repository.events.find((event) => event.eventType === "run_succeeded");
+  assert.equal(succeeded.payload.snapshotState, "records");
+
+  // 失败路径也写事件
+  await service.createManualRun(target.id);
+  const claimed2 = await service.claimNextRun(context);
+  await service.failRun(claimed2.id, { ...context, claimToken: claimed2.claimToken, errorCode: "PARSE_FAILED", errorMessage: "页面结构变了" });
+  const types2 = repository.events.map((event) => event.eventType);
+  assert.ok(types2.includes("run_failed"), `missing run_failed in ${types2}`);
+});
+
+test("投影状态：成功/跳过/失败三种走向都持久化", async () => {
+  const repository = memoryRepository();
+  const importCalls = [];
+  const projections = { failNext: false };
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    now: () => new Date("2026-07-19T00:05:00.000Z"),
+    competitorService: {
+      async importPayload(payload) {
+        importCalls.push(payload);
+        if (projections.failNext) throw new Error("达人库写入被拒");
+        return { profiles: [] };
+      },
+    },
+  });
+  const account = await service.createAccessAccount({ name: "抖店 A", categories: ["智能家居"] });
+  const session = await service.registerSession({ accessAccountId: account.id, containerId: "isolated-a", label: "运营电脑 A", protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a", verification: { verifiedAt: "2026-07-19T00:00:00.000Z", identityFingerprint: "account-a" } });
+  const target = await service.createWatchTarget({ douyinAccountId: "creator-proj", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
+  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-a", deviceCredential: "credential-a" };
+
+  // 1) 投影成功
+  await service.createManualRun(target.id);
+  const run1 = await service.claimNextRun(context);
+  await service.completeRun(run1.id, { ...context, claimToken: run1.claimToken, resultSnapshot: { snapshotState: "records", profile: { uid: "p-1" } } });
+  assert.equal(repository.runs.get(run1.id).projection_status, "succeeded");
+  assert.equal(importCalls.length, 1);
+
+  // 2) no_data 跳过投影
+  await service.createManualRun(target.id);
+  const run2 = await service.claimNextRun(context);
+  await service.completeRun(run2.id, { ...context, claimToken: run2.claimToken, resultSnapshot: { snapshotState: "no_data" } });
+  assert.equal(repository.runs.get(run2.id).projection_status, "skipped_no_data");
+  assert.equal(importCalls.length, 1);
+
+  // 3) 投影失败：run 保持成功，projection_status=failed 并生成待处理事件
+  projections.failNext = true;
+  await service.createManualRun(target.id);
+  const run3 = await service.claimNextRun(context);
+  const saved3 = await service.completeRun(run3.id, { ...context, claimToken: run3.claimToken, resultSnapshot: { snapshotState: "records", profile: { uid: "p-3" } } });
+  assert.equal(saved3.status, "succeeded");
+  assert.equal(repository.runs.get(run3.id).projection_status, "failed");
+  assert.match(repository.runs.get(run3.id).projection_error, /达人库写入被拒/);
+  const failedEvent = repository.events.find((event) => event.eventType === "projection_failed");
+  assert.ok(failedEvent, "missing projection_failed event");
+  assert.equal(failedEvent.runId, run3.id);
+});
+
+test("会话状态机：非法转换被拒绝，合法转换放行", async () => {
+  const { assertSessionTransition } = require("../src/domain/competitor-collection");
+  assert.equal(assertSessionTransition("unbound", "ready"), "ready");
+  assert.equal(assertSessionTransition("ready", "needs_login"), "needs_login");
+  assert.equal(assertSessionTransition("needs_login", "ready"), "ready");
+  assert.equal(assertSessionTransition("ready", "offline"), "offline");
+  assert.throws(() => assertSessionTransition("unbound", "needs_login"), /不能从/);
+  assert.throws(() => assertSessionTransition("offline", "needs_login"), /不能从/);
+});
+
 test("终端重放同一 claim 的最终回传时确认既有结果", async () => {
   const { repository, service, account, session } = await setup();
   const target = await service.createWatchTarget({ douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: account.id, collectionSessionId: session.id });
@@ -421,10 +529,10 @@ test("终端重放同一 claim 的最终回传时确认既有结果", async () =
   );
 });
 
-test("每日补账仅在上海时间 12:00 至 12:14 创建任务，之后标记 missed", async () => {
+test("每日补账 12:00 后建单正常排队，不再按 12:15 硬线标 missed（目标架构 §7）", async () => {
   const calls = [];
   const repository = {
-    async createScheduledCollectionRuns(input) { calls.push({ type: "create", ...input }); return [{ status: input.markMissed ? "missed" : "queued" }]; },
+    async createScheduledCollectionRuns(input) { calls.push({ type: "create", ...input }); return [{ status: "queued" }]; },
     async markExpiredCollectionRuns() { calls.push({ type: "expire" }); return 0; },
   };
   const service = createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext() });
@@ -433,11 +541,16 @@ test("每日补账仅在上海时间 12:00 至 12:14 创建任务，之后标记
   assert.deepEqual(before, { scheduledFor: new Date("2026-07-19T12:00:00+08:00"), created: 0, queued: 0, missed: 0 });
   assert.equal(calls.length, 0);
 
-  await service.reconcileScheduledRuns({ current: new Date("2026-07-19T12:05:00+08:00") });
-  assert.equal(calls[0].markMissed, false);
+  // 12:05 建单：正常入队，不传 markMissed
+  const noon = await service.reconcileScheduledRuns({ current: new Date("2026-07-19T12:05:00+08:00") });
+  assert.equal(calls[0].markMissed, undefined);
+  assert.equal(noon.queued, 1);
 
-  await service.reconcileScheduledRuns({ current: new Date("2026-07-19T12:16:00+08:00") });
-  assert.equal(calls[2].markMissed, true);
+  // 12:16 后补建：仍正常排队，由会话级 SLA 决定 missed，不再是建单即 missed
+  const after = await service.reconcileScheduledRuns({ current: new Date("2026-07-19T12:16:00+08:00") });
+  assert.equal(calls[2].markMissed, undefined);
+  assert.equal(after.queued, 1);
+  assert.equal(after.missed, 0);
 });
 
 test("执行进度回报：阶段校验与执行器信息写入", async () => {

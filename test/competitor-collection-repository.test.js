@@ -3,7 +3,7 @@ const test = require("node:test");
 const { createCompetitorCollectionRepository } = require("../src/db/repositories/competitor-collection-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
-test("定时任务以目标和 12:00 时点幂等，12:15 后只记录 missed", async () => {
+test("定时任务以目标和 12:00 时点幂等，建单即入队写 queue_entered_at", async () => {
   const calls = [];
   const pool = {
     async query(sql, params = []) {
@@ -11,20 +11,21 @@ test("定时任务以目标和 12:00 时点幂等，12:15 后只记录 missed", 
       calls.push({ statement, params });
       if (statement.startsWith("INSERT INTO competitor_collection_runs")) {
         assert.match(statement, /collection_session_id/i);
-        assert.match(statement, /CASE WHEN \$4::boolean THEN 'missed' ELSE 'queued' END/i);
+        assert.match(statement, /queue_entered_at/i);
         assert.match(statement, /CASE WHEN target\.target_kind = 'creator' THEN 'buyin' ELSE 'compass' END/i);
-        assert.deepEqual(params, ["2026-07-19T04:00:00.000Z", "2026-07-19", "2026-07-19T04:15:00.000Z", true, "2026-07-19T04:16:00.000Z"]);
+        // 12:00 是建单时间不是硬失败线：不再有 markMissed 参数
+        assert.deepEqual(params, ["2026-07-19T04:00:00.000Z", "2026-07-19", "2026-07-19T04:15:00.000Z", "2026-07-19T04:16:00.000Z"]);
         return { rows: [{ id: 81 }] };
       }
-      if (statement.startsWith("SELECT run.*")) return { rows: [{ id: 81, status: "missed" }] };
+      if (statement.startsWith("SELECT run.*")) return { rows: [{ id: 81, status: "queued" }] };
       throw new Error(`unexpected sql: ${statement}`);
     },
   };
   const repository = createCompetitorCollectionRepository(pool);
   const rows = await repository.createScheduledCollectionRuns({
-    scheduledFor: "2026-07-19T04:00:00.000Z", businessDate: "2026-07-19", retryDeadlineAt: "2026-07-19T04:15:00.000Z", now: "2026-07-19T04:16:00.000Z", markMissed: true,
+    scheduledFor: "2026-07-19T04:00:00.000Z", businessDate: "2026-07-19", retryDeadlineAt: "2026-07-19T04:15:00.000Z", now: "2026-07-19T04:16:00.000Z",
   });
-  assert.deepEqual(rows, [{ id: 81, status: "missed" }]);
+  assert.deepEqual(rows, [{ id: 81, status: "queued" }]);
 });
 
 test("领取按设备串行并写入 run 级 claim token", async () => {

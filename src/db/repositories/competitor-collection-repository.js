@@ -755,13 +755,14 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows;
     },
 
-    async createScheduledCollectionRuns({ scheduledFor, businessDate, retryDeadlineAt, now, markMissed = false }) {
+    // 目标架构 §7：12:00 是建单时间不是硬失败线；建单即入队，SLA 由 recompute 计算
+    async createScheduledCollectionRuns({ scheduledFor, businessDate, retryDeadlineAt, now }) {
       const result = await pool.query(
         `
           INSERT INTO competitor_collection_runs (
             watch_target_id, collection_session_id, page_route, trigger_type,
-            scheduled_for, business_date, status, retry_deadline_at,
-            target_snapshot, source_snapshot, error_code, error_message, finished_at
+            scheduled_for, business_date, status, retry_deadline_at, queue_entered_at,
+            target_snapshot, source_snapshot
           )
           SELECT
             target.id,
@@ -770,13 +771,11 @@ function createCompetitorCollectionRepository(pool) {
             'scheduled',
             $1::timestamptz,
             $2::date,
-            CASE WHEN $4::boolean THEN 'missed' ELSE 'queued' END,
+            'queued',
             $3::timestamptz,
+            $4::timestamptz,
             ${targetSnapshotSql()},
-            ${sessionSnapshotSql()},
-            CASE WHEN $4::boolean THEN 'SCHEDULER_WINDOW_MISSED' ELSE '' END,
-            CASE WHEN $4::boolean THEN '12:15 后才发现缺失任务，不自动补抓' ELSE '' END,
-            CASE WHEN $4::boolean THEN $5::timestamptz ELSE NULL END
+            ${sessionSnapshotSql()}
           FROM competitor_watch_targets target
           JOIN competitor_access_accounts account
             ON account.id = target.access_account_id
@@ -790,7 +789,7 @@ function createCompetitorCollectionRepository(pool) {
             DO NOTHING
           RETURNING id
         `,
-        [scheduledFor, businessDate, retryDeadlineAt, markMissed, now]
+        [scheduledFor, businessDate, retryDeadlineAt, now]
       );
       if (!result.rows.length) return [];
       const ids = result.rows.map((row) => row.id);
@@ -806,14 +805,15 @@ function createCompetitorCollectionRepository(pool) {
         `
           UPDATE competitor_collection_runs
           SET status = 'missed',
-              error_code = 'CLAIM_WINDOW_EXPIRED',
-              error_message = '未在 12:15 前完成，当天不自动补抓',
+              error_code = 'SESSION_SLA_EXCEEDED',
+              error_message = '超过该会话预计执行时限，当天不再自动补抓',
               finished_at = $1::timestamptz,
               claim_expires_at = NULL,
               updated_at = NOW()
           WHERE trigger_type = 'scheduled'
             AND status IN ('queued', 'claimed', 'running', 'retrying')
-            AND retry_deadline_at <= $1::timestamptz
+            AND execution_sla_at IS NOT NULL
+            AND execution_sla_at <= $1::timestamptz
           RETURNING id
         `,
         [now]
@@ -821,12 +821,56 @@ function createCompetitorCollectionRepository(pool) {
       return result.rowCount;
     },
 
+    // 会话近 7 天成功 run 的平均执行耗时（秒）：SLA 估算样本（目标架构 §7）
+    async avgExecutionSecondsForSession({ collectionSessionId }) {
+      const result = await pool.query(
+        `
+          SELECT AVG(EXTRACT(EPOCH FROM (captured_at - claimed_at))) AS avg_seconds
+          FROM competitor_collection_runs
+          WHERE collection_session_id = $1
+            AND status = 'succeeded'
+            AND claimed_at IS NOT NULL
+            AND captured_at IS NOT NULL
+            AND captured_at > claimed_at
+            AND captured_at >= NOW() - INTERVAL '7 days'
+        `,
+        [Number(collectionSessionId)]
+      );
+      const value = Number(result.rows[0]?.avg_seconds);
+      return Number.isFinite(value) && value > 0 ? value : null;
+    },
+
+    // 重算某会话待执行队列的 SLA：按入队顺序逐个累加平均耗时（目标架构 §7）
+    async recomputeCollectionSessionSla({ collectionSessionId, avgExecutionSeconds }) {
+      const avg = Number(avgExecutionSeconds) > 0 ? Number(avgExecutionSeconds) : 300;
+      await pool.query(
+        `
+          WITH queued AS (
+            SELECT
+              id,
+              queue_entered_at,
+              ROW_NUMBER() OVER (ORDER BY queue_entered_at NULLS LAST, scheduled_for, id) AS position
+            FROM competitor_collection_runs
+            WHERE collection_session_id = $1
+              AND status IN ('queued', 'retrying')
+          )
+          UPDATE competitor_collection_runs run
+          SET execution_sla_at = queued.queue_entered_at
+                + (queued.position * $2::double precision * INTERVAL '1 second'),
+              updated_at = NOW()
+          FROM queued
+          WHERE run.id = queued.id
+        `,
+        [Number(collectionSessionId), avg]
+      );
+    },
+
     async createManualCollectionRun({ watchTargetId, collectionSessionId, scheduledFor, businessDate }) {
       const result = await pool.query(
         `
           INSERT INTO competitor_collection_runs (
             watch_target_id, collection_session_id, page_route, trigger_type,
-            scheduled_for, business_date, status, target_snapshot, source_snapshot
+            scheduled_for, business_date, status, queue_entered_at, target_snapshot, source_snapshot
           )
           SELECT
             target.id,
@@ -836,6 +880,7 @@ function createCompetitorCollectionRepository(pool) {
             $3::timestamptz,
             $4::date,
             'queued',
+            $3::timestamptz,
             ${targetSnapshotSql()},
             ${sessionSnapshotSql()}
           FROM competitor_watch_targets target
@@ -866,14 +911,15 @@ function createCompetitorCollectionRepository(pool) {
           `
             UPDATE competitor_collection_runs
             SET status = 'missed',
-                error_code = 'CLAIM_WINDOW_EXPIRED',
-                error_message = '未在 12:15 前完成，当天不自动补抓',
+                error_code = 'SESSION_SLA_EXCEEDED',
+                error_message = '超过该会话预计执行时限，当天不再自动补抓',
                 finished_at = $1::timestamptz,
                 claim_expires_at = NULL,
                 updated_at = NOW()
             WHERE trigger_type = 'scheduled'
               AND status IN ('queued', 'claimed', 'running', 'retrying')
-              AND retry_deadline_at <= $1::timestamptz
+              AND execution_sla_at IS NOT NULL
+              AND execution_sla_at <= $1::timestamptz
           `,
           [now]
         );
@@ -892,7 +938,7 @@ function createCompetitorCollectionRepository(pool) {
                 AND session.status = 'ready'
                 AND target.deleted_at IS NULL
                 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
-                AND (run.retry_deadline_at IS NULL OR run.retry_deadline_at > $3::timestamptz)
+                AND (run.execution_sla_at IS NULL OR run.execution_sla_at > $3::timestamptz)
                 AND NOT EXISTS (
                   SELECT 1
                   FROM competitor_collection_runs active_run
@@ -900,7 +946,7 @@ function createCompetitorCollectionRepository(pool) {
                     AND active_run.status IN ('claimed', 'running')
                     AND active_run.claim_expires_at > $3::timestamptz
                 )
-              ORDER BY run.scheduled_for, run.id
+              ORDER BY run.queue_entered_at NULLS LAST, run.scheduled_for, run.id
               FOR UPDATE OF run SKIP LOCKED
               LIMIT 1
             )
@@ -923,7 +969,7 @@ function createCompetitorCollectionRepository(pool) {
       });
     },
 
-    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState }) {
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState, projectionStatus, projectionError }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
@@ -934,6 +980,8 @@ function createCompetitorCollectionRepository(pool) {
               evidence_expires_at = NOW() + INTERVAL '90 days',
               outcome = COALESCE(NULLIF($7, ''), outcome),
               snapshot_state = COALESCE(NULLIF($8, ''), snapshot_state),
+              projection_status = COALESCE(NULLIF($11, ''), projection_status),
+              projection_error = CASE WHEN $12 <> '' THEN $12 ELSE projection_error END,
               error_code = CASE WHEN $9 <> '' THEN $9 ELSE '' END,
               error_message = CASE WHEN $9 <> '' THEN '排障证据已截断' ELSE '' END,
               captured_at = $10::timestamptz,
@@ -959,7 +1007,25 @@ function createCompetitorCollectionRepository(pool) {
           snapshotState || resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
           evidenceErrorCode || '',
           capturedAt,
+          projectionStatus || '',
+          projectionError || '',
         ]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    // 投影状态（目标架构 §4.2）：run 本体保持成功，投影结果独立记录
+    async setCollectionRunProjection({ runId, projectionStatus, projectionError = "" }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET projection_status = $2,
+              projection_error = $3,
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING id
+        `,
+        [Number(runId), String(projectionStatus || ""), String(projectionError || "").slice(0, 500)]
       );
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },
@@ -1058,6 +1124,80 @@ function createCompetitorCollectionRepository(pool) {
         [Math.max(1, Math.min(1000, Number(limit) || 200))]
       );
       return result.rowCount;
+    },
+
+    // run 事件时间线（目标架构 §5.1）：只追加，不更新不删除。
+    // payload 必须在调用方完成脱敏（禁止 Cookie、凭据、页面全文）。
+    async appendRunEvent({
+      runId = null,
+      eventType,
+      occurredAt = null,
+      targetId = null,
+      collectionSessionId = null,
+      deviceId = "",
+      adapter = "",
+      outcome = "",
+      errorCode = "",
+      payload = {},
+    }) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_collection_run_events (
+            run_id, event_type, occurred_at, target_id, collection_session_id,
+            device_id, adapter, outcome, error_code, payload
+          )
+          VALUES ($1, $2, COALESCE($3::timestamptz, NOW()), $4, $5, $6, $7, $8, $9, $10::jsonb)
+          RETURNING *
+        `,
+        [
+          runId,
+          String(eventType || "").slice(0, 60),
+          occurredAt,
+          targetId,
+          collectionSessionId,
+          String(deviceId || "").slice(0, 160),
+          String(adapter || "").slice(0, 40),
+          String(outcome || "").slice(0, 40),
+          String(errorCode || "").slice(0, 80),
+          JSON.stringify(payload || {}),
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    // cursor 分页（目标架构 §5.2）：cursor = 上一页最后一条的 id
+    async listRunEvents({ runId = null, targetId = null, collectionSessionId = null, beforeId = null, limit = 50 } = {}) {
+      const conditions = [];
+      const params = [];
+      if (runId) {
+        params.push(Number(runId));
+        conditions.push(`run_id = $${params.length}`);
+      }
+      if (targetId) {
+        params.push(Number(targetId));
+        conditions.push(`target_id = $${params.length}`);
+      }
+      if (collectionSessionId) {
+        params.push(Number(collectionSessionId));
+        conditions.push(`collection_session_id = $${params.length}`);
+      }
+      if (beforeId) {
+        params.push(Number(beforeId));
+        conditions.push(`id < $${params.length}`);
+      }
+      params.push(Math.max(1, Math.min(200, Number(limit) || 50)));
+      const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM competitor_collection_run_events
+          ${where}
+          ORDER BY id DESC
+          LIMIT $${params.length}
+        `,
+        params
+      );
+      return result.rows;
     },
   };
 }

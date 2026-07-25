@@ -122,6 +122,14 @@ function createCompetitorCollectionRouter({ service }) {
     }
   });
 
+  router.get("/events", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listRunEvents(req.query || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/health", async (req, res, next) => {
     try {
       res.json({ data: await service.listDailyHealth(req.query || {}) });
