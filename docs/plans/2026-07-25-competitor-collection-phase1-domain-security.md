@@ -78,3 +78,17 @@ v1 执行路径禁用、受控 Outcome、真实账号身份 hash、最小 Web �
 - snapshot_state 列已存在（历史迁移），A2 改为只加 outcome 列
 - 插件到服务端的链路不改协议：snapshotState 放入 resultSnapshot 透传（repository 原有 fallback 支持）
 - v1 禁用点最终落在 collector-runtime（唯一咽喉），未动 native-host/插件
+
+## 2026-07-25 eng-review 修复（同日部署）
+
+自审 + 外部审查合并出 3 个 Critical + 3 个 Major，全部修复：
+
+- **C1 名称究底跨达人身份劫持**：upsertProfile 名称匹配加抖音号冲突防护（任一侧未知可桥接，双方已知且不同禁止合并）；INSERT 捕获 23505 → 409 PROFILE_DOUYIN_CONFLICT
+- **C2 迁移安全**：删除分钟级去重（会误删断播重开的真实场次）；同名合并加抖音号冲突跳过 + canonical 优先持抖音号行 + 无重复组快速跳过 + keyword 合并输出字典序稳定 + BTRIM 分组；生产库事务内演练+回滚验证通过
+- **C3 maintenance 凭据**：`/collection/maintenance/*` 移出 guard 豁免表（端点本身无设备凭据，此前公网可调）
+- **M2 身份读取**：DOM 优先（原 state 优先）；键收窄去 nickname/anchor_name（会抓到同行达人名字）；per-installation salt（chrome.storage 随机生成）加入指纹哈希；标准化加 case-fold
+- **M3 aweme_id**：douyin_account_id 回退链移除（抖音语义为作品 ID），迁移回填同步移除
+- **M5 outcome 边角**：missed 终态 outcome 强制 failed（不再 retryable）；normalizeRunCompletion 去掉未持久化的 outcomeMessage；missed 回填不写 parse_failed 假证据
+- 遗留进阶段 2：projection_status 事件化（设计 §5.1）、upsert 并发事务化、迁移 PG 集成测试框架、前端 token 401 UX
+
+新增测试：同名不同抖音号禁止合并、maintenance 必须持令牌、outcome 词表（未知 code/完成态 409/retryable 映射）。

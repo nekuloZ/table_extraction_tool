@@ -5551,15 +5551,13 @@ const IDENTITY_DOM_SELECTORS = [
   '[class*="shop-name"]',
   '[class*="shopName"]',
   '[class*="account-name"]',
-  '[class*="user-name"]',
-  '[class*="nickname"]',
   '[data-e2e*="shop"]',
-  'header [class*="name"]',
 ];
+// 只保留店铺/账号专属键：nickname、anchor_name 这类通用键在达人详情页
+// 会抓到同行达人的名字（eng-review M2），不能当店铺身份。
 const IDENTITY_JSON_KEYS = [
   "shop_name", "shopName", "shop_id", "shopId",
-  "anchor_name", "anchorName", "account_name", "accountName",
-  "nickname", "user_name", "userName",
+  "account_name", "accountName",
 ];
 
 function normalizeAccountIdentityText(value) {
@@ -5600,7 +5598,8 @@ function identityFromStateScripts() {
 function collectDoudianAccountIdentity() {
   const fromDom = identityFromDom();
   const fromState = identityFromStateScripts();
-  const picked = fromState || fromDom || { identity: "", source: "none" };
+  // DOM 优先：登录用户区域的展示身份比页面 state 更贴近真实账号（eng-review M2）
+  const picked = fromDom || fromState || { identity: "", source: "none" };
   return {
     identity: picked.identity,
     identitySource: picked.source,

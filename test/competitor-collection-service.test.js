@@ -488,3 +488,27 @@ test("错误词表包含执行器不可用与升级标记", () => {
   const loginFail = normalizeRunFailure({ errorCode: "session_auth_expired" });
   assert.equal(loginFail.status, "login_required");
 });
+
+test("受控 outcome 词表：未知 code 归 adapter_unclassified_failure，完成态只收 records/no_data", () => {
+  const { outcomeForFailure, normalizeRunCompletion } = require("../src/domain/competitor-collection");
+
+  // 未知 code：显式归入 adapter_unclassified_failure，不静默回退
+  const unknown = outcomeForFailure("SOME_NEW_PLATFORM_CODE", "failed");
+  assert.equal(unknown.snapshotState, "adapter_unclassified_failure");
+  assert.equal(unknown.outcome, "failed");
+
+  // 可重试错误：outcome 为 retryable
+  const retryable = outcomeForFailure("NETWORK_TIMEOUT", "retrying");
+  assert.equal(retryable.outcome, "retryable");
+  assert.equal(retryable.snapshotState, "network_timeout");
+
+  // 登录失效：blocked/auth_required
+  const auth = outcomeForFailure("SESSION_AUTH_EXPIRED", "login_required");
+  assert.equal(auth.outcome, "blocked");
+  assert.equal(auth.snapshotState, "auth_required");
+
+  // 完成态：缺省 records，no_data 合法，其他状态拒绝
+  assert.equal(normalizeRunCompletion({}).snapshotState, "records");
+  assert.equal(normalizeRunCompletion({ snapshotState: "no_data" }).snapshotState, "no_data");
+  assert.throws(() => normalizeRunCompletion({ snapshotState: "auth_required" }));
+});

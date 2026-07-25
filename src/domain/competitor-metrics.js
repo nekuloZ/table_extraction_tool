@@ -293,11 +293,11 @@ function normalizeCompetitorPayload(payload = {}) {
     ),
     profileUrl,
     // 抖音号：跨采集稳定的达人身份。buyin uid 每次会话轮换，档案合并以 douyinAccountId 为准。
+    // 回退链不含 aweme_id：抖音语义里它是作品 ID，不能当达人身份键（eng-review M3）
     douyinAccountId: normalizeText(
       opened.douyinAccountId ||
         opened.douyin_account_id ||
         openedAuthorBase.douyinAccountId ||
-        openedAuthorBase.aweme_id ||
         openedAuthorBase.unique_id ||
         payload.douyinAccountId ||
         payload.douyin_account_id
@@ -387,11 +387,11 @@ function normalizeCompetitorSearchList(payload = {}) {
             authorBase.fans_num
         ),
         profileUrl,
+        // 回退链不含 aweme_id（作品 ID，非达人身份）
         douyinAccountId: normalizeText(
           item.douyinAccountId ||
             item.douyin_account_id ||
             authorBase.douyinAccountId ||
-            authorBase.aweme_id ||
             authorBase.unique_id
         ),
         sourceKeyword: keyword,

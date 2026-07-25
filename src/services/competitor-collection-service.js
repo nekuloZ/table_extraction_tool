@@ -650,7 +650,9 @@ function createCompetitorCollectionService({
         return serializeCollectionRun(currentRun);
       }
       assertRunTransition(rowText(currentRun, "status"), status);
+      // missed 是终态（重试窗口已过），不能再标 retryable outcome（eng-review M5）
       const failureOutcome = outcomeForFailure(failure.errorCode, status);
+      if (status === "missed") failureOutcome.outcome = "failed";
       const row = await repository.failCollectionRun({
         runId,
         deviceId: context.device.id,

@@ -112,7 +112,6 @@ function normalizeRunCompletion(input = {}) {
     status: "succeeded",
     outcome: "completed",
     snapshotState,
-    outcomeMessage: normalizeText(input.outcomeMessage).slice(0, 500),
   };
 }
 

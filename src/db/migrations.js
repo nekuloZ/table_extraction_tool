@@ -1741,110 +1741,115 @@ WHERE container_id IS NULL
     SET douyin_account_id = COALESCE(
       NULLIF(raw_payload #>> '{opened,douyinAccountId}', ''),
       NULLIF(raw_payload #>> '{opened,douyin_account_id}', ''),
-      NULLIF(raw_payload #>> '{opened,author_base,aweme_id}', ''),
       NULLIF(raw_payload #>> '{opened,author_base,unique_id}', '')
     )
     WHERE douyin_account_id IS NULL
       AND COALESCE(
         NULLIF(raw_payload #>> '{opened,douyinAccountId}', ''),
         NULLIF(raw_payload #>> '{opened,douyin_account_id}', ''),
-        NULLIF(raw_payload #>> '{opened,author_base,aweme_id}', ''),
         NULLIF(raw_payload #>> '{opened,author_base,unique_id}', '')
       ) IS NOT NULL
   `,
   `
-    -- 合并同名重复档案：buyin uid 轮换导致同一达人每天生成新档案，
-    -- 保留 last_scraped_at 最新的档案为 canonical，其余档案的场次全部迁移过去
-    WITH canonical AS (
-      SELECT DISTINCT ON (LOWER(name)) uid, LOWER(name) AS lname
-      FROM competitor_profiles
-      WHERE name <> ''
-      ORDER BY LOWER(name), last_scraped_at DESC NULLS LAST, updated_at DESC
-    ),
-    mapping AS (
-      SELECT p.uid AS dup_uid, c.uid AS canonical_uid
+    -- 合并同名重复档案：buyin uid 轮换导致同一达人每天生成新档案。
+    -- 防护（eng-review C2/C3）：无重复组时稳态零开销；组内抖音号冲突（同名不同人）不合并；
+    -- canonical 优先持有抖音号的档案；去重只按秒级自然键（分钟级会误删断播重开的真实场次）。
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM competitor_profiles
+        WHERE BTRIM(name) <> ''
+        GROUP BY LOWER(BTRIM(name))
+        HAVING COUNT(*) > 1
+        LIMIT 1
+      ) THEN
+        RETURN;
+      END IF;
+
+      -- 有同名组时登记一次（启动日志可见，便于发现冲突组）
+      RAISE NOTICE 'competitor_profiles: merging duplicate name groups';
+
+      CREATE TEMPORARY TABLE IF NOT EXISTS competitor_profile_merge_map (
+        dup_uid TEXT PRIMARY KEY,
+        canonical_uid TEXT NOT NULL
+      ) ON COMMIT DROP;
+      DELETE FROM competitor_profile_merge_map;
+
+      INSERT INTO competitor_profile_merge_map (dup_uid, canonical_uid)
+      WITH groups AS (
+        SELECT LOWER(BTRIM(name)) AS lname
+        FROM competitor_profiles
+        WHERE BTRIM(name) <> ''
+        GROUP BY LOWER(BTRIM(name))
+        HAVING COUNT(*) > 1
+           -- 抖音号冲突（同名不同人）的组不合并，留给人工核查
+           AND COUNT(DISTINCT NULLIF(BTRIM(COALESCE(douyin_account_id, '')), '')) <= 1
+      ),
+      canonical AS (
+        SELECT DISTINCT ON (LOWER(BTRIM(p.name)))
+          p.uid, LOWER(BTRIM(p.name)) AS lname
+        FROM competitor_profiles p
+        JOIN groups g ON g.lname = LOWER(BTRIM(p.name))
+        ORDER BY
+          LOWER(BTRIM(p.name)),
+          (NULLIF(BTRIM(COALESCE(p.douyin_account_id, '')), '') IS NOT NULL) DESC,
+          p.last_scraped_at DESC NULLS LAST,
+          p.updated_at DESC
+      )
+      SELECT p.uid, c.uid
       FROM competitor_profiles p
-      JOIN canonical c ON c.lname = LOWER(p.name)
-      WHERE p.uid <> c.uid
-    )
-    UPDATE competitor_live_sessions s
-    SET profile_uid = m.canonical_uid
-    FROM mapping m
-    WHERE s.profile_uid = m.dup_uid
-  `,
-  `
-    -- 迁移后同一场次可能同时存在（原分属两个档案）：按自然键去重，保留最新抓取
-    WITH ranked AS (
-      SELECT
-        id,
-        ROW_NUMBER() OVER (
-          PARTITION BY
-            profile_uid,
-            live_started_at,
-            COALESCE(duration_seconds, -1)
-          ORDER BY scraped_at DESC NULLS LAST, id DESC
-        ) AS row_rank
-      FROM competitor_live_sessions
-      WHERE live_started_at IS NOT NULL
-    )
-    DELETE FROM competitor_live_sessions deleted_session
-    USING ranked
-    WHERE deleted_session.id = ranked.id
-      AND ranked.row_rank > 1
-  `,
-  `
-    -- 分钟级再去一次重：同一达人同一分钟开播两场不现实，兜住秒级解析差异
-    WITH ranked AS (
-      SELECT
-        id,
-        ROW_NUMBER() OVER (
-          PARTITION BY
-            profile_uid,
-            date_trunc('minute', live_started_at)
-          ORDER BY scraped_at DESC NULLS LAST, id DESC
-        ) AS row_rank
-      FROM competitor_live_sessions
-      WHERE live_started_at IS NOT NULL
-    )
-    DELETE FROM competitor_live_sessions deleted_session
-    USING ranked
-    WHERE deleted_session.id = ranked.id
-      AND ranked.row_rank > 1
-  `,
-  `
-    -- 合并 source_keyword（前端按关键词别名分组），删除被合并的重复档案
-    WITH canonical AS (
-      SELECT DISTINCT ON (LOWER(name)) uid, LOWER(name) AS lname
-      FROM competitor_profiles
-      WHERE name <> ''
-      ORDER BY LOWER(name), last_scraped_at DESC NULLS LAST, updated_at DESC
-    ),
-    keywords AS (
-      SELECT c.lname, string_agg(DISTINCT part, '、') AS merged
-      FROM canonical c
-      JOIN competitor_profiles p ON LOWER(p.name) = c.lname,
-      LATERAL regexp_split_to_table(COALESCE(p.source_keyword, ''), '[、,，]') AS part
-      WHERE part <> ''
-      GROUP BY c.lname
-    )
-    UPDATE competitor_profiles p
-    SET source_keyword = k.merged, updated_at = NOW()
-    FROM canonical c
-    JOIN keywords k ON k.lname = c.lname
-    WHERE p.uid = c.uid
-      AND p.source_keyword IS DISTINCT FROM k.merged
-  `,
-  `
-    WITH canonical AS (
-      SELECT DISTINCT ON (LOWER(name)) uid, LOWER(name) AS lname
-      FROM competitor_profiles
-      WHERE name <> ''
-      ORDER BY LOWER(name), last_scraped_at DESC NULLS LAST, updated_at DESC
-    )
-    DELETE FROM competitor_profiles p
-    USING canonical c
-    WHERE LOWER(p.name) = c.lname
-      AND p.uid <> c.uid
+      JOIN canonical c ON c.lname = LOWER(BTRIM(p.name))
+      WHERE p.uid <> c.uid;
+
+      UPDATE competitor_live_sessions s
+      SET profile_uid = m.canonical_uid
+      FROM competitor_profile_merge_map m
+      WHERE s.profile_uid = m.dup_uid;
+
+      -- 场次自然键去重（秒级），保留最新抓取
+      WITH ranked AS (
+        SELECT
+          id,
+          ROW_NUMBER() OVER (
+            PARTITION BY
+              profile_uid,
+              live_started_at,
+              COALESCE(duration_seconds, -1)
+            ORDER BY scraped_at DESC NULLS LAST, id DESC
+          ) AS row_rank
+        FROM competitor_live_sessions
+        WHERE live_started_at IS NOT NULL
+      )
+      DELETE FROM competitor_live_sessions deleted_session
+      USING ranked
+      WHERE deleted_session.id = ranked.id
+        AND ranked.row_rank > 1;
+
+      -- source_keyword 合并（输出按字典序稳定，避免每次启动重复 UPDATE）
+      WITH profile_parts AS (
+        SELECT m.canonical_uid, part
+        FROM competitor_profile_merge_map m
+        JOIN competitor_profiles p ON p.uid = m.canonical_uid OR p.uid = m.dup_uid,
+        LATERAL regexp_split_to_table(COALESCE(p.source_keyword, ''), '[、,，]') AS part
+        WHERE part <> ''
+      ),
+      merged_keywords AS (
+        SELECT canonical_uid, string_agg(part, '、' ORDER BY part) AS merged
+        FROM (SELECT DISTINCT canonical_uid, part FROM profile_parts) d
+        GROUP BY canonical_uid
+      )
+      UPDATE competitor_profiles p
+      SET source_keyword = k.merged, updated_at = NOW()
+      FROM merged_keywords k
+      WHERE p.uid = k.canonical_uid
+        AND p.source_keyword IS DISTINCT FROM k.merged;
+
+      DELETE FROM competitor_profiles p
+      USING competitor_profile_merge_map m
+      WHERE p.uid = m.dup_uid;
+    END
+    $migration$
   `,
   `
     CREATE UNIQUE INDEX IF NOT EXISTS competitor_profiles_douyin_account_uidx
@@ -1871,7 +1876,13 @@ WHERE container_id IS NULL
   `
     UPDATE competitor_collection_runs
     SET outcome = 'failed', snapshot_state = COALESCE(NULLIF(snapshot_state, ''), 'parse_failed')
-    WHERE status IN ('failed', 'missed') AND outcome = ''
+    WHERE status = 'failed' AND outcome = ''
+  `,
+  `
+    -- missed 是未执行（重试窗口过期），不写 parse_failed 假证据
+    UPDATE competitor_collection_runs
+    SET outcome = 'failed'
+    WHERE status = 'missed' AND outcome = ''
   `,
   `
     -- 真实身份指纹算法切换（目标架构 §4.3）：旧值为内部账号 ID 推导的伪指纹

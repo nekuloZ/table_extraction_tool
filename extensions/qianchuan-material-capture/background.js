@@ -646,10 +646,24 @@ async function readCompetitorCollectionSessionBinding() {
   return binding && typeof binding === "object" ? binding : null;
 }
 
-// 目标架构 §4.3：指纹必须由平台真实登录身份推导，不信任内部账号 ID 推导的伪指纹。
+// 目标架构 §4.3：指纹必须由平台真实登录身份推导 + 加盐哈希。
+// 店铺名低熵可枚举，固定前缀等于可彩虹表反查；salt 随安装生成、仅存本地。
+const IDENTITY_SALT_KEY = "competitor_identity_salt_v1";
+async function collectionIdentitySalt() {
+  const stored = await chrome.storage.local.get([IDENTITY_SALT_KEY]);
+  const existing = String(stored?.[IDENTITY_SALT_KEY] || "").trim();
+  if (existing) return existing;
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const salt = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  await chrome.storage.local.set({ [IDENTITY_SALT_KEY]: salt });
+  return salt;
+}
+
 async function collectionIdentityFingerprint(realAccountIdentity) {
-  const normalized = String(realAccountIdentity || "").replace(/\s+/g, "").trim();
-  const source = new TextEncoder().encode("doudian-real-identity:" + normalized);
+  const normalized = String(realAccountIdentity || "").replace(/\s+/g, "").trim().toLowerCase();
+  const salt = await collectionIdentitySalt();
+  const source = new TextEncoder().encode("doudian-real-identity:" + salt + ":" + normalized);
   const digest = await crypto.subtle.digest("SHA-256", source);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

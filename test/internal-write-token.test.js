@@ -66,6 +66,21 @@ test("读操作与设备端点放行，Web 写操作要求内部令牌", () => {
   );
 });
 
+test("maintenance 破坏性运维端点不豁免，必须持写令牌", () => {
+  const guard = createInternalWriteTokenGuard({ token: "secret-1" });
+
+  // 无 token → 401（该端点本身无设备凭据，公网可调即洞）
+  const denied = runGuard(guard, { method: "POST", path: "/collection/maintenance/evidence-retention" });
+  assert.equal(denied.passed, false);
+  assert.equal(denied.statusCode, 401);
+
+  // 带 token → 放行
+  assert.equal(
+    runGuard(guard, { method: "POST", path: "/collection/maintenance/evidence-retention", token: "secret-1" }).passed,
+    true
+  );
+});
+
 test("未配置 token 时本阶段不强制（灰度）", () => {
   const guard = createInternalWriteTokenGuard({ token: "" });
   assert.equal(runGuard(guard, { method: "POST", path: "/collection/targets" }).passed, true);

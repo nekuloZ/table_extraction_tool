@@ -168,22 +168,29 @@ function createMemoryRepository() {
       }));
     },
     async upsertProfile(profile) {
+      const incomingDouyin = String(profile.douyinAccountId || "").trim();
+      const noDouyinConflict = (item) =>
+        !incomingDouyin ||
+        !item.douyin_account_id ||
+        item.douyin_account_id === incomingDouyin;
       const duplicate = Array.from(profiles.values()).find(
         (item) =>
           item.uid === profile.uid ||
-          (profile.douyinAccountId &&
+          (incomingDouyin &&
             item.douyin_account_id &&
-            item.douyin_account_id === profile.douyinAccountId) ||
+            item.douyin_account_id === incomingDouyin) ||
           (item.profile_url && item.profile_url === profile.profileUrl) ||
           (item.name &&
             profile.name &&
             item.name.toLowerCase() === profile.name.toLowerCase() &&
             item.summary &&
             profile.summary &&
-            item.summary === profile.summary) ||
+            item.summary === profile.summary &&
+            noDouyinConflict(item)) ||
           (item.name &&
             profile.name &&
-            item.name.toLowerCase() === profile.name.toLowerCase())
+            item.name.toLowerCase() === profile.name.toLowerCase() &&
+            noDouyinConflict(item))
       );
       const uid = duplicate?.uid || profile.uid;
       const row = {
@@ -502,6 +509,50 @@ test("旧档案缺抖音号时按名称桥接合并，并补写抖音号", async
   const profiles = await service.listProfiles();
   assert.equal(profiles.length, 1);
   assert.equal(profiles[0].douyinAccountId, "anminshuibeng");
+});
+
+test("同名但抖音号不同的两个达人禁止合并（跨达人身份劫持防护）", async () => {
+  const buildPayload = (uid, douyinAccountId) => ({
+    keyword: "水泵工厂",
+    opened: {
+      uid,
+      profileUrl: `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${uid}`,
+      name: "水泵工厂",
+      summary: "3.2万",
+      douyinAccountId,
+      avatar: "https://example.com/a.png",
+    },
+    overview: {},
+    sceneTable: { headers: [], rows: [] },
+  });
+
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  await service.importPayload(buildPayload("uid-a", "douyin-aaa"));
+  await service.importPayload(buildPayload("uid-b", "douyin-bbb"));
+
+  const profiles = await service.listProfiles();
+  // 两个不同达人：必须各自独立建档，抖音号不得被改写
+  assert.equal(profiles.length, 2);
+  const douyinIds = profiles.map((item) => item.douyinAccountId).sort();
+  assert.deepEqual(douyinIds, ["douyin-aaa", "douyin-bbb"]);
+
+  // 无抖音号的同名新数据可以桥接到任一已有档案，但不得创建第三个
+  await service.importPayload({
+    keyword: "水泵工厂",
+    opened: {
+      uid: "uid-c",
+      profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=uid-c",
+      name: "水泵工厂",
+      summary: "3.3万",
+      avatar: "https://example.com/a.png",
+    },
+    overview: {},
+    sceneTable: { headers: [], rows: [] },
+  });
+  const after = await service.listProfiles();
+  assert.equal(after.length, 2);
 });
 
 test("同行达人商品标签由用户手动维护并去重保存", async () => {

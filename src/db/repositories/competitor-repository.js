@@ -299,9 +299,11 @@ function createCompetitorRepository(pool) {
     async upsertProfile(profile) {
       // 身份优先级：buyin uid（当次会话）> 抖音号（跨会话稳定）> 详情页 URL > 名称+粉丝数 > 纯名称究底。
       // buyin uid 每次会话轮换、summary 是粉丝数会每天变化，两者都不能单独作为档案归属键。
+      // 名称匹配必须过抖音号冲突防护：任一侧未知可桥接，双方已知且不同是两个不同的人，禁止合并。
       const douyinAccountId = String(
         profile.douyinAccountId || profile.douyin_account_id || ""
       ).trim();
+      const douyinNoConflict = `($5 = '' OR douyin_account_id IS NULL OR douyin_account_id = '' OR douyin_account_id = $5)`;
       const duplicate = await pool.query(
         `
           SELECT uid, source_keyword, manual_tags
@@ -316,8 +318,13 @@ function createCompetitorRepository(pool) {
               AND $4 <> ''
               AND LOWER(name) = LOWER($2)
               AND summary = $4
+              AND ${douyinNoConflict}
             )
-            OR ($2 <> '' AND LOWER(name) = LOWER($2))
+            OR (
+              $2 <> ''
+              AND LOWER(name) = LOWER($2)
+              AND ${douyinNoConflict}
+            )
           ORDER BY
             CASE
               WHEN uid = $1 THEN 0
@@ -344,8 +351,10 @@ function createCompetitorRepository(pool) {
         profile.sourceKeyword
       );
       const manualTags = mergeManualTags(existingProfile?.manual_tags);
-      const result = await pool.query(
-        `
+      let result;
+      try {
+        result = await pool.query(
+          `
           INSERT INTO competitor_profiles (
             uid, name, avatar, summary, profile_url, douyin_account_id, source_keyword,
             manual_tags, overview, raw_payload, last_scraped_at
@@ -366,19 +375,30 @@ function createCompetitorRepository(pool) {
             updated_at = NOW()
           RETURNING *
         `,
-        [
-          uid,
-          profile.name,
-          profile.avatar,
-          profile.summary,
-          profile.profileUrl,
-          douyinAccountId || null,
-          sourceKeyword,
-          JSON.stringify(manualTags),
-          JSON.stringify(profile.overview || {}),
-          JSON.stringify(profile.rawPayload || {}),
-        ]
-      );
+          [
+            uid,
+            profile.name,
+            profile.avatar,
+            profile.summary,
+            profile.profileUrl,
+            douyinAccountId || null,
+            sourceKeyword,
+            JSON.stringify(manualTags),
+            JSON.stringify(profile.overview || {}),
+            JSON.stringify(profile.rawPayload || {}),
+          ]
+        );
+      } catch (error) {
+        // 抖音号唯一索引冲突：两个档案持有同一抖音号，是受控的数据冲突而非 500
+        if (error?.code === "23505" && String(error?.constraint || "").includes("douyin_account")) {
+          const conflict = new Error("同行达人档案抖音号冲突，请检查是否存在重复或改名达人");
+          conflict.status = 409;
+          conflict.code = "PROFILE_DOUYIN_CONFLICT";
+          conflict.expose = true;
+          throw conflict;
+        }
+        throw error;
+      }
       const row = result.rows[0] || null;
       if (!row) return null;
 
@@ -397,8 +417,13 @@ function createCompetitorRepository(pool) {
                 AND $5 <> ''
                 AND LOWER(name) = LOWER($4)
                 AND summary = $5
+                AND ($6 = '' OR douyin_account_id IS NULL OR douyin_account_id = '' OR douyin_account_id = $6)
               )
-              OR ($4 <> '' AND LOWER(name) = LOWER($4))
+              OR (
+                $4 <> ''
+                AND LOWER(name) = LOWER($4)
+                AND ($6 = '' OR douyin_account_id IS NULL OR douyin_account_id = '' OR douyin_account_id = $6)
+              )
             )
         `,
         [
