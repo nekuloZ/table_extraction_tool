@@ -78,6 +78,9 @@ const {
   createCompetitorCollectionService,
 } = require("./src/services/competitor-collection-service");
 const {
+  createCompetitorCollectionReadModel,
+} = require("./src/services/competitor-collection-read-model");
+const {
   createCompetitorCollectionScheduler,
 } = require("./src/services/competitor-collection-scheduler");
 const { createR2Storage } = require("./src/storage/r2");
@@ -245,8 +248,13 @@ async function start() {
     browserSessionContainerService,
     competitorService,
   });
+  const competitorCollectionReadModel = createCompetitorCollectionReadModel({
+    service: competitorCollectionService,
+    repository: database.competitorCollectionRepository,
+  });
   const competitorCollectionRouter = createCompetitorCollectionRouter({
     service: competitorCollectionService,
+    readModel: competitorCollectionReadModel,
   });
   const competitorCollectionScheduler = createCompetitorCollectionScheduler({
     service: competitorCollectionService,

@@ -100,6 +100,7 @@ function serializeCollectionSession(row) {
     id: rowNumber(row, "id"),
     accessAccountId: rowNumber(row, "access_account_id", "accessAccountId"),
     accessAccountName: rowText(row, "access_account_name", "accessAccountName"),
+    label: rowText(row, "label"),
     deviceId: rowText(row, "owner_device_id", "ownerDeviceId"),
     deviceLabel: rowText(row, "device_label", "deviceLabel"),
     containerId: rowText(row, "container_id", "containerId"),

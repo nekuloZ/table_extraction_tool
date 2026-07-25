@@ -1,7 +1,16 @@
 const express = require("express");
 
-function createCompetitorCollectionRouter({ service }) {
+function createCompetitorCollectionRouter({ service, readModel = null }) {
   const router = express.Router();
+
+  router.get("/dashboard", async (req, res, next) => {
+    try {
+      if (!readModel) throw new Error("dashboard read model unavailable");
+      res.json({ data: await readModel.dashboard(req.query || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get("/access-accounts", async (req, res, next) => {
     try {

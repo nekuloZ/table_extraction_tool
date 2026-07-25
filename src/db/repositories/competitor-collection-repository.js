@@ -689,6 +689,36 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows;
     },
 
+    // dashboard 读模型（目标架构 §5.2）：某会话待执行队列，按入队顺序
+    async listQueuedCollectionRuns({ collectionSessionId = null } = {}) {
+      const conditions = ["run.status IN ('queued', 'retrying')"];
+      const params = [];
+      if (collectionSessionId) {
+        params.push(Number(collectionSessionId));
+        conditions.push(`run.collection_session_id = $${params.length}`);
+      }
+      const result = await pool.query(
+        `${collectionRunSelect(`WHERE ${conditions.join(" AND ")}`)} ORDER BY run.collection_session_id, run.queue_entered_at NULLS LAST, run.scheduled_for, run.id`,
+        params
+      );
+      return result.rows;
+    },
+
+    // dashboard revision：跨表最新更新时间的最大值，任何变化都会推进 revision
+    async collectionRevision() {
+      const result = await pool.query(
+        `
+          SELECT GREATEST(
+            (SELECT MAX(updated_at) FROM competitor_collection_runs),
+            (SELECT MAX(updated_at) FROM competitor_collection_sessions),
+            (SELECT MAX(updated_at) FROM competitor_watch_targets),
+            (SELECT MAX(created_at) FROM competitor_collection_run_events)
+          ) AS revision
+        `
+      );
+      return result.rows[0]?.revision || null;
+    },
+
     async getCollectionRun(id) {
       return getRun(pool, id);
     },
