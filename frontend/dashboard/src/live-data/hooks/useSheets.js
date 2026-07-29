@@ -23,6 +23,8 @@ export function useSheets(selectedDate) {
   const [streamers, setStreamers] = useState([]);
   const [dictionaryError, setDictionaryError] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState("");
+  const selectedRoomRef = useRef(selectedRoom);
+  selectedRoomRef.current = selectedRoom;
   const [selectedId, setSelectedId] = useState(null);
   const activeSheetContextRef = useRef({ date: selectedDate, sheetId: selectedId });
   activeSheetContextRef.current = { date: selectedDate, sheetId: selectedId };
@@ -74,10 +76,14 @@ export function useSheets(selectedDate) {
         const sheets = result.data.sheets || [];
         const issues = result.data.issues || [];
         const businessDate = result.data.businessDate || selectedDate;
-        setSelectedRoom((prev) => chooseSelectedRoom(sheets, prev));
+        const nextSelectedRoom = chooseSelectedRoom(sheets, selectedRoomRef.current);
+        setSelectedRoom(nextSelectedRoom);
         setDay({ businessDate, sheets, issues });
         setSelectedId((prev) =>
-          chooseSelectedSheetId(sheets, prev, { preserveSelection })
+          chooseSelectedSheetId(sheets, prev, {
+            preserveSelection,
+            selectedRoom: nextSelectedRoom,
+          })
         );
         loadedDateRef.current = selectedDate;
         setLoadedDate(selectedDate);

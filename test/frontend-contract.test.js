@@ -407,6 +407,29 @@ test("直播与千川数据单统一状态、移动端路径和 Dark 语义", ()
   );
 });
 
+test("直播间筛选在切换日期和周视图时保持优先级", () => {
+  const root = path.join(__dirname, "..", "frontend", "dashboard", "src");
+  const liveView = readComponent(path.join(root, "views", "LiveDataView.jsx"));
+  const qianchuanView = readComponent(
+    path.join(root, "views", "QianchuanDataView.jsx")
+  );
+  const liveHook = readComponent(
+    path.join(root, "live-data", "hooks", "useSheets.js")
+  );
+  const qianchuanHook = readComponent(
+    path.join(root, "qianchuan-data", "hooks", "useSheets.js")
+  );
+
+  assert.match(liveHook, /selectedRoomRef\.current/);
+  assert.match(liveHook, /selectedRoom: nextSelectedRoom/);
+  assert.match(qianchuanHook, /selectedRoomRef\.current \|\| roomsInSheets\[0\]/);
+  for (const view of [liveView, qianchuanView]) {
+    assert.match(view, /current \|\| weekRoomTabs\[0\]\.roomName/);
+    assert.match(view, /const visibleDaySheets/);
+    assert.match(view, /sheets: visibleDaySheets/);
+  }
+});
+
 test("数据单失败可重试、草稿不被刷新覆盖且移动端焦点连续", () => {
   const root = path.join(__dirname, "..", "frontend", "dashboard", "src");
   const liveView = readComponent(path.join(root, "views", "LiveDataView.jsx"));

@@ -19,13 +19,16 @@ export function summarizeSheetWeek(days = []) {
   };
 }
 
-export function buildSheetWeekRoomTabs(days = []) {
+export function buildSheetWeekRoomTabs(days = [], selectedRoom = "") {
   const counts = new Map();
   for (const day of days) {
     for (const sheet of day.sheets || []) {
       if (!sheet.roomName) continue;
       counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
     }
+  }
+  if (selectedRoom && !counts.has(selectedRoom)) {
+    counts.set(selectedRoom, 0);
   }
   return [...counts.entries()].map(([roomName, count]) => ({ roomName, count }));
 }

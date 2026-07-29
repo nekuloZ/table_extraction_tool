@@ -6,6 +6,7 @@ import {
   buildHostActivitySummary,
   buildHostDetailRows,
   buildHostSummary,
+  filterHostDetailRows,
   formatDurationHours,
 } from "../hostDetailModel";
 import DataTable from "../components/DataTable";
@@ -147,19 +148,57 @@ function AccountSummaryCard({ item }) {
 
 export default function HostDetailView({ data, onOpenSession }) {
   const rows = useMemo(() => buildHostDetailRows(data?.sheets || []), [data]);
-  const summary = useMemo(() => buildHostSummary(rows), [rows]);
-  const activitySummary = useMemo(() => buildHostActivitySummary(rows), [rows]);
-  const accountSummaries = useMemo(() => buildHostAccountSummaries(rows), [rows]);
   const [filter, setFilter] = useState("all");
+  const [roomFilter, setRoomFilter] = useState("");
+  const [accountFilter, setAccountFilter] = useState("");
   const [sort, handleSort] = useSort("businessDate");
-  const abnormalRows = useMemo(() => rows.filter((row) => row.isAnomaly), [rows]);
-  const completedRows = useMemo(
-    () => rows.filter((row) => row.status === "completed"),
+  const roomOptions = useMemo(
+    () =>
+      [...new Set(rows.map((row) => row.roomName).filter(Boolean))].sort((left, right) =>
+        left.localeCompare(right, "zh-CN")
+      ),
     [rows]
   );
+  const accountOptions = useMemo(
+    () =>
+      [
+        ...new Set(
+          rows
+            .filter((row) => !roomFilter || row.roomName === roomFilter)
+            .map((row) => row.accountName)
+            .filter(Boolean)
+        ),
+      ].sort((left, right) => left.localeCompare(right, "zh-CN")),
+    [roomFilter, rows]
+  );
+  const filteredRows = useMemo(
+    () =>
+      filterHostDetailRows(rows, {
+        roomName: roomFilter,
+        accountName: accountFilter,
+      }),
+    [accountFilter, roomFilter, rows]
+  );
+  const summary = useMemo(() => buildHostSummary(filteredRows), [filteredRows]);
+  const activitySummary = useMemo(
+    () => buildHostActivitySummary(filteredRows),
+    [filteredRows]
+  );
+  const accountSummaries = useMemo(
+    () => buildHostAccountSummaries(filteredRows),
+    [filteredRows]
+  );
+  const abnormalRows = useMemo(
+    () => filteredRows.filter((row) => row.isAnomaly),
+    [filteredRows]
+  );
+  const completedRows = useMemo(
+    () => filteredRows.filter((row) => row.status === "completed"),
+    [filteredRows]
+  );
   const displayRows = useMemo(
-    () => (filter === "abnormal" ? abnormalRows : rows),
-    [abnormalRows, filter, rows]
+    () => (filter === "abnormal" ? abnormalRows : filteredRows),
+    [abnormalRows, filter, filteredRows]
   );
 
   const columns = [
@@ -263,7 +302,9 @@ export default function HostDetailView({ data, onOpenSession }) {
               {data?.hostName || "未命名主播"}
             </Title>
             <Text className="mt-0.5 text-xs text-ed-muted">
-              全部历史直播场次，按最近开播时间排序
+              {roomFilter || accountFilter
+                ? "当前筛选条件下的历史直播场次，按最近开播时间排序"
+                : "全部历史直播场次，按最近开播时间排序"}
             </Text>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -294,6 +335,54 @@ export default function HostDetailView({ data, onOpenSession }) {
               异常 {abnormalRows.length}
             </span>
           </div>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid gap-1 text-xs text-ed-ink-soft">
+            <span>直播间</span>
+            <select
+              value={roomFilter}
+              onChange={(event) => {
+                setRoomFilter(event.target.value);
+                setAccountFilter("");
+              }}
+              className="h-9 rounded-lg border border-ed-border bg-ed-surface px-2 text-sm text-ed-ink outline-none transition-colors focus:border-ed-ink"
+            >
+              <option value="">全部直播间</option>
+              {roomOptions.map((roomName) => (
+                <option key={roomName} value={roomName}>
+                  {roomName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-xs text-ed-ink-soft">
+            <span>直播账号</span>
+            <select
+              value={accountFilter}
+              onChange={(event) => setAccountFilter(event.target.value)}
+              className="h-9 rounded-lg border border-ed-border bg-ed-surface px-2 text-sm text-ed-ink outline-none transition-colors focus:border-ed-ink disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!accountOptions.length}
+            >
+              <option value="">全部账号</option>
+              {accountOptions.map((accountName) => (
+                <option key={accountName} value={accountName}>
+                  {accountName}
+                </option>
+              ))}
+            </select>
+          </label>
+          {roomFilter || accountFilter ? (
+            <button
+              type="button"
+              onClick={() => {
+                setRoomFilter("");
+                setAccountFilter("");
+              }}
+              className="h-9 rounded-lg border border-ed-border px-3 text-sm font-medium text-ed-ink-soft transition-colors hover:bg-ed-surface-soft hover:text-ed-ink"
+            >
+              清除筛选
+            </button>
+          ) : null}
         </div>
       </Card>
 
@@ -365,8 +454,10 @@ export default function HostDetailView({ data, onOpenSession }) {
           onSort={handleSort}
           emptyText={
             filter === "abnormal"
-              ? "这个主播暂时没有异常场次"
-              : "这个主播暂时没有直播场次"
+              ? "当前筛选下没有异常场次"
+              : roomFilter || accountFilter
+                ? "当前筛选下没有直播场次"
+                : "这个主播暂时没有直播场次"
           }
           maxHeight="min(68vh, 640px)"
         />

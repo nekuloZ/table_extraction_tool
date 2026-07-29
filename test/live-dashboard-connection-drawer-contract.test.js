@@ -29,6 +29,22 @@ test("数据连接抽屉按连接而非浏览器会话导航", () => {
   assert.doesNotMatch(contentScript, /sourceSessionPolicy\.parentElement\.insertBefore/);
 });
 
+test("数据连接侧栏按直播间收纳，并将当前页固定在顶部", () => {
+  const contentScript = read("content-script.js");
+
+  assert.match(contentScript, /function liveDashboardConnectionRooms\(sources = \[\]\)/);
+  assert.match(contentScript, /function liveDashboardConnectionButton\(source, \{ pinned = false \} = \{\}\)/);
+  assert.match(contentScript, /expandedRoomNames: new Set\(\)/);
+  assert.match(contentScript, /connectionGroupsInitialized: false/);
+  assert.match(contentScript, /currentPageSource = sources\.find\(\(source\) => isSelectedLiveDashboardPageConnected\(source\)\)/);
+  assert.match(contentScript, /label\.textContent = "当前页"/);
+  assert.match(contentScript, /listLabel\.textContent = "直播间（" \+ rooms\.length \+ "）"/);
+  assert.match(contentScript, /roomButton\.setAttribute\("aria-expanded", String\(expanded\)\)/);
+  assert.match(contentScript, /source\.id !== currentPageSource\?\.id/);
+  assert.match(contentScript, /connection-room-items/);
+  assert.match(contentScript, /当前页已置顶/);
+});
+
 test("账号会话只负责打开、重命名和删除本机 Chrome Profile，不提供假切换", () => {
   const popup = read("popup.js");
   const background = read("background.js");

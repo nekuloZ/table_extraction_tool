@@ -59,6 +59,11 @@ test("数据单周视图固定按周一至周日生成，并可按直播间筛�
     { roomName: "直播间 A", count: 2 },
     { roomName: "直播间 B", count: 1 },
   ]);
+  assert.deepEqual(buildSheetWeekRoomTabs(days, "直播间 C"), [
+    { roomName: "直播间 A", count: 2 },
+    { roomName: "直播间 B", count: 1 },
+    { roomName: "直播间 C", count: 0 },
+  ]);
   assert.deepEqual(
     filterSheetWeekByRoom(days, "直播间 B").map((day) => day.sheets.map((sheet) => sheet.id)),
     [[], [2]]

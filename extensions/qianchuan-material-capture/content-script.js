@@ -1,4 +1,4 @@
-const BROWSER_EXTENSION_VERSION = "0.1.77";
+const BROWSER_EXTENSION_VERSION = "0.1.84";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -65,6 +65,8 @@ let liveDashboardBindingState = {
   launcher: { available: false, context: {}, containers: [] },
   currentExecutor: null,
   selectedSourceId: "",
+  expandedRoomNames: new Set(),
+  connectionGroupsInitialized: false,
   error: "",
 };
 let liveDashboardBindingWizard = {
@@ -3765,7 +3767,9 @@ function ensureLiveDashboardDrawer() {
     ".session-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #e5eaf1;border-radius:10px;overflow:hidden}.session-field{min-height:58px;padding:9px;border-right:1px solid #edf0f5}.session-field:last-child{border-right:0}.session-label{display:block;color:#718096;font-size:10px}.session-value{display:block;margin-top:5px;color:#172033;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.work-area{margin-top:14px;padding:12px 0;border-top:1px solid #edf0f5;border-bottom:1px solid #edf0f5}.work-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.work-head h3,section h3{margin:0;color:#344054;font-size:12px;font-weight:800}.work-head button{height:28px;border:1px solid #cfd9e8;border-radius:8px;padding:0 8px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:750;cursor:pointer}.schedule-list{display:grid;gap:6px;margin-top:10px}.schedule-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;border-left:3px solid #16a34a;padding:2px 0 2px 9px}.schedule-kind{align-self:start;border-radius:999px;padding:3px 6px;background:#ecfdf3;color:#047857;font-size:10px;font-weight:800}.schedule-time{color:#172033;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}.schedule-meta{margin-top:3px;color:#667085;font-size:11px;overflow-wrap:anywhere}.schedule-current-empty{padding-left:9px;border-left:3px solid #cbd5e1;color:#475467;font-size:13px;font-weight:800}.schedule-next-hint{padding-left:12px;color:#98a2b3;font-size:11px;line-height:1.45}",
     ".submission-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:10px}.submission-target{grid-column:1/-1;display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center;gap:8px;color:#475467;font-size:11px}.submission-target select{min-width:0;height:32px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;padding:0 28px 0 9px;color:#172033;font-size:12px}.submission-copy{min-width:0;color:#667085;font-size:11px;line-height:1.45}.submission-copy.good{color:#047857}.submission-copy.bad{color:#b42318}.submission-button{height:34px;flex:0 0 auto;border:1px solid #1d4ed8;border-radius:8px;padding:0 10px;background:#1d4ed8;color:#fff;font-size:12px;font-weight:800;cursor:pointer}.submission-button:disabled{cursor:not-allowed;opacity:.55}section{margin-top:14px}.metrics-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.metrics-head h3{margin:0}.metrics-count{color:#718096;font-size:11px;font-variant-numeric:tabular-nums}.metrics{display:grid;grid-template-columns:1fr 1fr;margin-top:8px;border-top:1px solid #edf0f5;border-left:1px solid #edf0f5}.metric{min-height:60px;border-right:1px solid #edf0f5;border-bottom:1px solid #edf0f5;padding:9px}.metrics.full .metric{min-height:52px;padding:8px}.metrics.empty{display:flex;min-height:112px;align-items:center;justify-content:center;border:1px dashed #d8dee8;border-radius:10px;color:#667085;font-size:12px;line-height:1.5;text-align:center;padding:12px}.metrics.full .metric-label{font-size:10px;line-height:1.3}.metrics.full .metric-value{margin-top:4px;font-size:13px}.metric-label{color:#718096;font-size:11px}.metric-value{margin-top:5px;color:#172033;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}",
     ".source-empty{display:flex;min-height:220px;align-items:center;justify-content:center;flex-direction:column;gap:7px;border:1px dashed #d8dee8;border-radius:12px;color:#98a2b3;text-align:center}.source-empty strong{color:#344054;font-size:15px}.source-empty span{max-width:220px;font-size:12px;line-height:1.55}.source-config-panel{border:1px solid #e5eaf1;border-radius:12px;padding:14px;background:#fff}.source-config-title{font-size:15px;font-weight:800;color:#172033}.source-config-copy{margin-top:4px;color:#718096;font-size:12px;line-height:1.5}.source-type-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.source-type-switch button{min-height:50px;border:1px solid #d8dee8;border-radius:10px;background:#fff;color:#475467;text-align:left;padding:9px;font-size:12px;font-weight:800;cursor:pointer}.source-type-switch button.active{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.binding-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.binding-field{display:grid;gap:5px;color:#667085;font-size:11px;font-weight:700}.binding-field select,.binding-field input{width:100%;min-width:0;height:34px;border:1px solid #d8dee8;border-radius:8px;padding:0 8px;background:#fff;color:#172033;font:inherit}.binding-session-field{margin-top:10px}.bound-session{display:grid;gap:4px;margin-top:12px;border:1px solid #bcd3ff;border-radius:10px;padding:10px;background:#f5f9ff}.bound-session-label{color:#667085;font-size:10px;font-weight:800}.bound-session strong{color:#1d4ed8;font-size:13px}.bound-session span:last-child{color:#667085;font-size:11px;line-height:1.4}.session-mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}.session-mode-grid button{min-height:48px;border:1px solid #d8dee8;border-radius:9px;padding:7px;background:#fff;color:#475467;font-size:11px;font-weight:800;text-align:left;cursor:pointer}.session-mode-grid button.active{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.session-mode-grid button:disabled{cursor:not-allowed;opacity:.45}.session-policy{min-height:18px;margin-top:8px;color:#667085;font-size:11px;line-height:1.45}.session-policy.warn{color:#b54708}.connection-overview{display:flex;min-height:220px;align-items:center;justify-content:center;flex-direction:column;gap:7px;border:1px dashed #d8dee8;border-radius:12px;color:#98a2b3;text-align:center}.connection-overview strong{color:#344054;font-size:15px}.connection-overview span{max-width:260px;font-size:12px;line-height:1.55}.source-config-status{min-height:18px;margin-top:10px;color:#667085;font-size:12px;line-height:1.5}.source-config-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.source-config-actions button{height:36px;border:1px solid #cfd9e8;border-radius:8px;padding:0 11px;background:#fff;color:#1d4ed8;font-size:12px;font-weight:800;cursor:pointer}.source-config-actions button.primary{border-color:#1d4ed8;background:#1d4ed8;color:#fff}.source-config-actions button.danger{border-color:#fda29b;color:#b42318}.source-config-actions button:disabled{cursor:wait;opacity:.6}.drawer-footer{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid #edf0f5;color:#718096;font-size:11px}.drawer-footer strong{color:#344054}@media(max-width:720px){#liveDashboardDrawerPanel{top:8px;right:8px;bottom:8px;width:calc(100vw - 16px)}.drawer-shell{grid-template-columns:92px minmax(0,1fr)}}",
-    ".binding-wizard{margin-top:12px;border:1px solid #c9dcff;border-radius:12px;background:#f8fbff;overflow:hidden}.binding-wizard-summary{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:11px 12px;border-bottom:1px solid #dbe8ff}.binding-wizard-summary-copy{min-width:0}.binding-wizard-kicker{color:#667085;font-size:10px;font-weight:800}.binding-wizard-identity{margin-top:3px;color:#172033;font-size:13px;font-weight:800;overflow-wrap:anywhere}.binding-wizard-session{flex:0 0 auto;border-radius:999px;padding:4px 7px;background:#eaf2ff;color:#1d4ed8;font-size:10px;font-weight:800}.binding-steps{display:grid;gap:0;padding:5px 12px}.binding-step{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:center;min-height:36px;position:relative}.binding-step:not(:last-child):after{content:'';position:absolute;left:10px;top:29px;bottom:-7px;width:1px;background:#d8e1ef}.binding-step-mark{display:grid;place-items:center;width:22px;height:22px;border:1px solid #cfd9e8;border-radius:999px;background:#fff;color:#667085;font-size:10px;font-weight:800;z-index:1}.binding-step-title{color:#667085;font-size:11px;font-weight:750}.binding-step.done .binding-step-mark{border-color:#86d7a8;background:#ecfdf3;color:#047857}.binding-step.done .binding-step-title{color:#344054}.binding-step.active .binding-step-mark{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.binding-step.active .binding-step-title{color:#1d4ed8}.binding-step.error .binding-step-mark{border-color:#f5a3a0;background:#fef3f2;color:#b42318}.binding-step.error .binding-step-title{color:#b42318}.binding-wizard-state{padding:10px 12px 12px;border-top:1px solid #dbe8ff}.binding-wizard-state-head{display:flex;align-items:center;gap:7px}.binding-wizard-state-dot{width:7px;height:7px;border-radius:999px;background:#d97706}.binding-wizard-state.success .binding-wizard-state-dot{background:#16a34a}.binding-wizard-state.danger .binding-wizard-state-dot{background:#d92d20}.binding-wizard-state strong{font-size:13px;color:#172033}.binding-wizard-detail{margin-top:5px;color:#667085;font-size:11px;line-height:1.5}.binding-wizard-alert{margin-top:8px;border-left:3px solid #d97706;padding:7px 8px;background:#fff7e6;color:#8a4b00;font-size:11px;line-height:1.45}.binding-wizard-actions{position:sticky;bottom:-14px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;margin:10px -12px -12px;padding:10px 12px;background:rgba(248,251,255,.98);border-top:1px solid #dbe8ff}.binding-wizard-actions button{height:34px;border:1px solid #cfd9e8;border-radius:8px;padding:0 10px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer}.binding-wizard-actions button.primary{border-color:#1d4ed8;background:#1d4ed8;color:#fff}.binding-wizard-actions button.danger{color:#b42318}.binding-wizard-actions button:disabled{cursor:wait;opacity:.55}@media(max-width:768px){#liveDashboardDrawerPanel{top:0;right:0;bottom:0;width:100vw;border-radius:0}.drawer-shell{grid-template-columns:82px minmax(0,1fr)}.binding-grid,.source-type-switch,.session-mode-grid{grid-template-columns:1fr}.binding-wizard-summary{display:grid}.binding-wizard-session{justify-self:start}.binding-wizard-actions{grid-template-columns:1fr}.binding-wizard-actions button{width:100%}}",  ].join("");
+    ".binding-wizard{margin-top:12px;border:1px solid #c9dcff;border-radius:12px;background:#f8fbff;overflow:hidden}.binding-wizard-summary{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:11px 12px;border-bottom:1px solid #dbe8ff}.binding-wizard-summary-copy{min-width:0}.binding-wizard-kicker{color:#667085;font-size:10px;font-weight:800}.binding-wizard-identity{margin-top:3px;color:#172033;font-size:13px;font-weight:800;overflow-wrap:anywhere}.binding-wizard-session{flex:0 0 auto;border-radius:999px;padding:4px 7px;background:#eaf2ff;color:#1d4ed8;font-size:10px;font-weight:800}.binding-steps{display:grid;gap:0;padding:5px 12px}.binding-step{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:center;min-height:36px;position:relative}.binding-step:not(:last-child):after{content:'';position:absolute;left:10px;top:29px;bottom:-7px;width:1px;background:#d8e1ef}.binding-step-mark{display:grid;place-items:center;width:22px;height:22px;border:1px solid #cfd9e8;border-radius:999px;background:#fff;color:#667085;font-size:10px;font-weight:800;z-index:1}.binding-step-title{color:#667085;font-size:11px;font-weight:750}.binding-step.done .binding-step-mark{border-color:#86d7a8;background:#ecfdf3;color:#047857}.binding-step.done .binding-step-title{color:#344054}.binding-step.active .binding-step-mark{border-color:#8db4ff;background:#eaf2ff;color:#1d4ed8}.binding-step.active .binding-step-title{color:#1d4ed8}.binding-step.error .binding-step-mark{border-color:#f5a3a0;background:#fef3f2;color:#b42318}.binding-step.error .binding-step-title{color:#b42318}.binding-wizard-state{padding:10px 12px 12px;border-top:1px solid #dbe8ff}.binding-wizard-state-head{display:flex;align-items:center;gap:7px}.binding-wizard-state-dot{width:7px;height:7px;border-radius:999px;background:#d97706}.binding-wizard-state.success .binding-wizard-state-dot{background:#16a34a}.binding-wizard-state.danger .binding-wizard-state-dot{background:#d92d20}.binding-wizard-state strong{font-size:13px;color:#172033}.binding-wizard-detail{margin-top:5px;color:#667085;font-size:11px;line-height:1.5}.binding-wizard-alert{margin-top:8px;border-left:3px solid #d97706;padding:7px 8px;background:#fff7e6;color:#8a4b00;font-size:11px;line-height:1.45}.binding-wizard-actions{position:sticky;bottom:-14px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;margin:10px -12px -12px;padding:10px 12px;background:rgba(248,251,255,.98);border-top:1px solid #dbe8ff}.binding-wizard-actions button{height:34px;border:1px solid #cfd9e8;border-radius:8px;padding:0 10px;background:#fff;color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer}.binding-wizard-actions button.primary{border-color:#1d4ed8;background:#1d4ed8;color:#fff}.binding-wizard-actions button.danger{color:#b42318}.binding-wizard-actions button:disabled{cursor:wait;opacity:.55}@media(max-width:768px){#liveDashboardDrawerPanel{top:0;right:0;bottom:0;width:100vw;border-radius:0}.drawer-shell{grid-template-columns:82px minmax(0,1fr)}.binding-grid,.source-type-switch,.session-mode-grid{grid-template-columns:1fr}.binding-wizard-summary{display:grid}.binding-wizard-session{justify-self:start}.binding-wizard-actions{grid-template-columns:1fr}.binding-wizard-actions button{width:100%}}",
+    ".connection-list{gap:4px}.connection-current{display:grid;gap:4px;margin:2px 0 5px}.connection-current-label{padding:2px 4px;color:#98a2b3;font-size:10px;font-weight:800;letter-spacing:.05em}.connection-room{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px;width:100%;min-height:32px;padding:6px 5px;border:0;border-radius:8px;background:transparent;color:#667085;text-align:left;cursor:pointer}.connection-room:hover{background:#eef4ff;color:#1d4ed8}.connection-room[aria-expanded=true]{color:#344054}.connection-room-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:800}.connection-room-count{color:#98a2b3;font-size:10px;font-variant-numeric:tabular-nums}.connection-room-toggle{color:#98a2b3;font-size:11px;line-height:1}.connection-room-items{display:grid;gap:2px;padding:1px 0 4px 4px}.connection-tab{min-height:40px;padding:6px 7px;border-radius:8px}.connection-tab.pinned{min-height:44px;border-color:#c9dcff;background:#f5f9ff}.connection-tab-name{font-size:11px}.connection-tab-meta{font-size:10px}.connection-tab-subtle{color:#98a2b3}.connection-room-empty{padding:2px 7px 6px;color:#98a2b3;font-size:10px;line-height:1.35}",
+  ].join("");
   const app = document.createElement("div");
   app.id = "app";
   app.innerHTML = [
@@ -4021,6 +4025,91 @@ function liveDashboardConnectionState(source = {}) {
   if (isSelectedLiveDashboardPageConnected(source)) return { label: "当前页", tone: "live" };
   if (isCurrentLiveDashboardConnection(source)) return { label: "当前会话", tone: "live" };
   return { label: "已绑定", tone: "bound" };
+}
+
+function liveDashboardRoomName(source = {}) {
+  return String(source.roomName || "").trim() || "未命名直播间";
+}
+
+function liveDashboardConnectionSortRank(source = {}) {
+  if (source.id === liveDashboardBindingState.selectedSourceId) return 0;
+  const state = liveDashboardConnectionState(source);
+  if (state.label === "当前页") return 1;
+  if (state.label === "当前会话") return 2;
+  if (state.label === "已绑定") return 3;
+  return 4;
+}
+
+function liveDashboardConnectionRooms(sources = []) {
+  const groups = new Map();
+  sources.forEach((source) => {
+    const roomName = liveDashboardRoomName(source);
+    const group = groups.get(roomName) || { roomName, sources: [] };
+    group.sources.push(source);
+    groups.set(roomName, group);
+  });
+  const selectedRoomName = liveDashboardRoomName(selectedLiveDashboardDataSource());
+  const currentPageRoomName = liveDashboardRoomName(
+    sources.find((source) => isSelectedLiveDashboardPageConnected(source))
+  );
+  const roomRank = (roomName) => {
+    if (roomName === selectedRoomName) return 0;
+    if (roomName === currentPageRoomName) return 1;
+    return 2;
+  };
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      sources: group.sources.sort((left, right) => {
+        const rankDifference = liveDashboardConnectionSortRank(left) - liveDashboardConnectionSortRank(right);
+        if (rankDifference) return rankDifference;
+        return liveDashboardSourceTypeLabel(left.sourceType)
+          .localeCompare(liveDashboardSourceTypeLabel(right.sourceType), "zh-CN") ||
+          String(left.accountName || "").localeCompare(String(right.accountName || ""), "zh-CN");
+      }),
+    }))
+    .sort((left, right) =>
+      roomRank(left.roomName) - roomRank(right.roomName) || left.roomName.localeCompare(right.roomName, "zh-CN")
+    );
+}
+
+function liveDashboardConnectionButton(source, { pinned = false } = {}) {
+  const state = liveDashboardConnectionState(source);
+  const isActive = source.id === liveDashboardBindingState.selectedSourceId;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "connection-tab" + (pinned ? " pinned" : "") + (isActive ? " active" : "");
+  button.setAttribute("aria-current", isActive ? "page" : "false");
+  button.setAttribute(
+    "aria-label",
+    [liveDashboardSourceLabel(source), liveDashboardSourceTypeLabel(source.sourceType), state.label].join("，")
+  );
+  button.title = [liveDashboardSourceLabel(source), liveDashboardSourceTypeLabel(source.sourceType), state.label].join(" · ");
+
+  const name = document.createElement("span");
+  name.className = "connection-tab-name";
+  name.textContent = pinned
+    ? liveDashboardRoomName(source)
+    : [liveDashboardSourceTypeLabel(source.sourceType), source.accountName || "未选账号"].join(" · ");
+
+  const meta = document.createElement("span");
+  meta.className = "connection-tab-meta";
+  const dot = document.createElement("i");
+  dot.className = "connection-dot " + state.tone;
+  const label = document.createElement("span");
+  label.textContent = pinned
+    ? [liveDashboardSourceTypeLabel(source.sourceType), source.accountName || "未选账号", state.label].join(" · ")
+    : state.label;
+  meta.append(dot, label);
+  button.append(name, meta);
+  button.addEventListener("click", () => {
+    liveDashboardBindingState.selectedSourceId = source.id;
+    liveDashboardBindingState.selectedManualDataSheetId = "";
+    liveDashboardBindingState.expandedRoomNames.add(liveDashboardRoomName(source));
+    liveDashboardDrawer?.setView("data");
+    loadLiveDashboardBinding().catch(() => {});
+  });
+  return button;
 }
 
 function liveDashboardSessionPolicy(
@@ -4421,39 +4510,66 @@ function renderLiveDashboardConnectionList() {
     refs.connectionList.appendChild(empty);
     return;
   }
-  LIVE_DASHBOARD_SOURCE_TYPES.forEach(([sourceType, groupLabel]) => {
-    const groupSources = sources.filter((source) => source.sourceType === sourceType);
-    if (!groupSources.length) return;
-    const group = document.createElement("div");
-    group.className = "connection-group";
-    group.textContent = groupLabel;
-    refs.connectionList.appendChild(group);
-    groupSources.forEach((source) => {
-      const state = liveDashboardConnectionState(source);
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "connection-tab" + (source.id === liveDashboardBindingState.selectedSourceId ? " active" : "");
-      button.setAttribute("aria-current", String(source.id === liveDashboardBindingState.selectedSourceId));
-      button.title = liveDashboardSourceLabel(source) + " · " + state.label;
-      const name = document.createElement("span");
-      name.className = "connection-tab-name";
-      name.textContent = source.roomName;
-      const meta = document.createElement("span");
-      meta.className = "connection-tab-meta";
-      const dot = document.createElement("i");
-      dot.className = "connection-dot " + state.tone;
-      const label = document.createElement("span");
-      label.textContent = source.accountName + " · " + state.label;
-      meta.append(dot, label);
-      button.append(name, meta);
-      button.addEventListener("click", () => {
-        liveDashboardBindingState.selectedSourceId = source.id;
-        liveDashboardBindingState.selectedManualDataSheetId = "";
-        liveDashboardDrawer?.setView("data");
-        loadLiveDashboardBinding().catch(() => {});
-      });
-      refs.connectionList.appendChild(button);
+  const currentPageSource = sources.find((source) => isSelectedLiveDashboardPageConnected(source)) || null;
+  if (currentPageSource) {
+    const current = document.createElement("section");
+    current.className = "connection-current";
+    const label = document.createElement("div");
+    label.className = "connection-current-label";
+    label.textContent = "当前页";
+    current.append(label, liveDashboardConnectionButton(currentPageSource, { pinned: true }));
+    refs.connectionList.appendChild(current);
+  }
+
+  const rooms = liveDashboardConnectionRooms(sources);
+  const listLabel = document.createElement("div");
+  listLabel.className = "connection-group";
+  listLabel.textContent = "直播间（" + rooms.length + "）";
+  refs.connectionList.appendChild(listLabel);
+
+  rooms.forEach((room) => {
+    const expanded = liveDashboardBindingState.expandedRoomNames.has(room.roomName);
+    const roomButton = document.createElement("button");
+    roomButton.type = "button";
+    roomButton.className = "connection-room";
+    roomButton.setAttribute("aria-expanded", String(expanded));
+    roomButton.setAttribute("aria-label", room.roomName + "，" + room.sources.length + " 条数据连接");
+    roomButton.title = room.roomName + " · " + room.sources.length + " 条数据连接";
+
+    const name = document.createElement("span");
+    name.className = "connection-room-name";
+    name.textContent = room.roomName;
+    const count = document.createElement("span");
+    count.className = "connection-room-count";
+    count.textContent = String(room.sources.length);
+    const toggle = document.createElement("span");
+    toggle.className = "connection-room-toggle";
+    toggle.setAttribute("aria-hidden", "true");
+    toggle.textContent = expanded ? "⌄" : "›";
+    roomButton.append(name, count, toggle);
+    roomButton.addEventListener("click", () => {
+      if (liveDashboardBindingState.expandedRoomNames.has(room.roomName)) {
+        liveDashboardBindingState.expandedRoomNames.delete(room.roomName);
+      } else {
+        liveDashboardBindingState.expandedRoomNames.add(room.roomName);
+      }
+      renderLiveDashboardConnectionList();
     });
+    refs.connectionList.appendChild(roomButton);
+
+    if (!expanded) return;
+    const items = document.createElement("div");
+    items.className = "connection-room-items";
+    const roomSources = room.sources.filter((source) => source.id !== currentPageSource?.id);
+    if (!roomSources.length) {
+      const copy = document.createElement("div");
+      copy.className = "connection-room-empty";
+      copy.textContent = "当前页已置顶";
+      items.appendChild(copy);
+    } else {
+      roomSources.forEach((source) => items.appendChild(liveDashboardConnectionButton(source)));
+    }
+    refs.connectionList.appendChild(items);
   });
 }
 
@@ -5123,6 +5239,13 @@ async function refreshLiveDashboardBrowserSession() {
 
 async function loadLiveDashboardBinding() {
   const selectedSourceId = liveDashboardBindingState.selectedSourceId;
+  const expandedRoomNames = new Set(liveDashboardBindingState.expandedRoomNames || []);
+  const connectionGroupsInitialized = Boolean(liveDashboardBindingState.connectionGroupsInitialized);
+  const previousSourceIds = new Set(
+    (Array.isArray(liveDashboardBindingState.sources) ? liveDashboardBindingState.sources : [])
+      .map((source) => source.id)
+      .filter(Boolean)
+  );
   try {
     const [response, sourceResponse, scheduleResponse, launcherResponse] = await Promise.all([
       sendRuntimeMessage({ type: "EXECUTOR_STATUS" }),
@@ -5153,6 +5276,12 @@ async function loadLiveDashboardBinding() {
       ? selectedSourceId
       : currentSource?.id || sources.find((source) => source.sourceType === sourceType)?.id || sources[0]?.id || "";
     const selectedSource = sources.find((source) => source.id === nextSelectedSourceId) || null;
+    if (
+      (!connectionGroupsInitialized || !previousSourceIds.has(nextSelectedSourceId)) &&
+      selectedSource?.roomName
+    ) {
+      expandedRoomNames.add(liveDashboardRoomName(selectedSource));
+    }
     const selectedExecutor = selectedSource
       ? executors.find(
           (executor) =>
@@ -5198,6 +5327,8 @@ async function loadLiveDashboardBinding() {
       launcher,
       currentExecutor,
       selectedSourceId: nextSelectedSourceId,
+      expandedRoomNames,
+      connectionGroupsInitialized: true,
       error: "",
     };
   } catch (error) {

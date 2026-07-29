@@ -75,6 +75,9 @@ test("直播数据单前端模型生成房间 tab 和列表筛选结果", async 
     { roomName: "吹风机直播间", count: 3 },
     { roomName: "水泵直播间", count: 1 },
   ]);
+  assert.deepEqual(buildRoomTabs([], "水泵直播间"), [
+    { roomName: "水泵直播间", count: 0 },
+  ]);
 
   const model = buildSheetListModel(sampleSheets, {
     selectedRoom: "吹风机直播间",
@@ -93,8 +96,8 @@ test("直播数据单前端模型选择默认房间和优先处理未完成场�
   const { chooseSelectedRoom, chooseSelectedSheetId } = await import(modelUrl);
 
   assert.equal(chooseSelectedRoom(sampleSheets, "水泵直播间"), "水泵直播间");
-  assert.equal(chooseSelectedRoom(sampleSheets, "不存在"), "吹风机直播间");
-  assert.equal(chooseSelectedRoom([], "水泵直播间"), "");
+  assert.equal(chooseSelectedRoom(sampleSheets, "不存在"), "不存在");
+  assert.equal(chooseSelectedRoom([], "水泵直播间"), "水泵直播间");
 
   assert.equal(
     chooseSelectedSheetId(sampleSheets, 1, { preserveSelection: true }),
@@ -109,6 +112,13 @@ test("直播数据单前端模型选择默认房间和优先处理未完成场�
     2
   );
   assert.equal(chooseSelectedSheetId([], 99), null);
+  assert.equal(
+    chooseSelectedSheetId(sampleSheets, 1, {
+      preserveSelection: true,
+      selectedRoom: "水泵直播间",
+    }),
+    3
+  );
 });
 
 test("直播数据单前端模型只把同直播间同账号且更早的场次作为接播候选", async () => {

@@ -31,29 +31,34 @@ export function listSheetRooms(sheets = []) {
   return [...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean))];
 }
 
-export function buildRoomTabs(sheets = []) {
+export function buildRoomTabs(sheets = [], selectedRoom = "") {
   const counts = new Map();
   for (const sheet of sheets) {
     if (!sheet.roomName) continue;
     counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
   }
+  if (selectedRoom && !counts.has(selectedRoom)) {
+    counts.set(selectedRoom, 0);
+  }
   return [...counts.entries()].map(([roomName, count]) => ({ roomName, count }));
 }
 
 export function chooseSelectedRoom(sheets = [], previousRoom = "") {
+  if (previousRoom) return previousRoom;
   const rooms = listSheetRooms(sheets);
-  return rooms.includes(previousRoom) ? previousRoom : rooms[0] || "";
+  return rooms[0] || "";
 }
 
 export function chooseSelectedSheetId(
   sheets = [],
   previousId = null,
-  { preserveSelection = true } = {}
+  { preserveSelection = true, selectedRoom = "" } = {}
 ) {
-  const stillExists = sheets.some((sheet) => Number(sheet.id) === Number(previousId));
+  const scopedSheets = filterSheetsForRoom(sheets, selectedRoom);
+  const stillExists = scopedSheets.some((sheet) => Number(sheet.id) === Number(previousId));
   if (preserveSelection && stillExists) return previousId;
-  const unfinished = sheets.find((sheet) => !isProcessedSheet(sheet));
-  return unfinished?.id ?? sheets[0]?.id ?? null;
+  const unfinished = scopedSheets.find((sheet) => !isProcessedSheet(sheet));
+  return unfinished?.id ?? scopedSheets[0]?.id ?? null;
 }
 
 export function filterSheetsForRoom(sheets = [], selectedRoom = "") {
@@ -83,7 +88,7 @@ export function buildSheetListModel(
 ) {
   const roomSheets = filterSheetsForRoom(sheets, selectedRoom);
   return {
-    progress: buildDayProgress(sheets),
+    progress: buildDayProgress(roomSheets),
     rooms: listSheetRooms(sheets),
     hosts: listHostsForSheets(roomSheets),
     filteredSheets: filterSheets(sheets, {

@@ -41,6 +41,17 @@ export function buildHostDetailRows(sheets) {
     .sort(compareHostDetailRows);
 }
 
+export function filterHostDetailRows(
+  rows = [],
+  { roomName = "", accountName = "" } = {}
+) {
+  return rows.filter(
+    (row) =>
+      (!roomName || row.roomName === roomName) &&
+      (!accountName || row.accountName === accountName)
+  );
+}
+
 export function sumRows(rows, key) {
   let total = 0;
   let hasValue = false;

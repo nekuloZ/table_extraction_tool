@@ -21,6 +21,8 @@ export function useQianchuanSheets(selectedDate) {
   const [streamers, setStreamers] = useState([]);
   const [dictionaryError, setDictionaryError] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState("");
+  const selectedRoomRef = useRef(selectedRoom);
+  selectedRoomRef.current = selectedRoom;
   const [selectedId, setSelectedId] = useState(null);
   const activeSheetContextRef = useRef({ date: selectedDate, sheetId: selectedId });
   activeSheetContextRef.current = { date: selectedDate, sheetId: selectedId };
@@ -78,19 +80,21 @@ export function useQianchuanSheets(selectedDate) {
         const roomsInSheets = [
           ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
         ];
-        setSelectedRoom((prev) =>
-          roomsInSheets.includes(prev) ? prev : roomsInSheets[0] || ""
-        );
+        const nextSelectedRoom = selectedRoomRef.current || roomsInSheets[0] || "";
+        const roomSheets = nextSelectedRoom
+          ? sheets.filter((sheet) => sheet.roomName === nextSelectedRoom)
+          : sheets;
+        setSelectedRoom(nextSelectedRoom);
         setDay({ businessDate, sheets, issues });
         setSelectedId((prev) => {
-          const stillExists = sheets.some(
+          const stillExists = roomSheets.some(
             (sheet) => Number(sheet.id) === Number(prev)
           );
           if (preserveSelection && stillExists) return prev;
-          const unfinished = sheets.find(
+          const unfinished = roomSheets.find(
             (sheet) => !["completed"].includes(sheet.status)
           );
-          return unfinished?.id ?? sheets[0]?.id ?? null;
+          return unfinished?.id ?? roomSheets[0]?.id ?? null;
         });
         loadedDateRef.current = selectedDate;
         setLoadedDate(selectedDate);

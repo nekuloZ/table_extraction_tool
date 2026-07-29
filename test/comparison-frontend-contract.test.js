@@ -730,6 +730,10 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /buildHostDetailRows/);
   assert.match(hostDetailSource, /buildHostSummary/);
   assert.match(hostDetailSource, /buildHostAccountSummaries/);
+  assert.match(hostDetailSource, /filterHostDetailRows/);
+  assert.match(hostDetailSource, /全部直播间/);
+  assert.match(hostDetailSource, /全部账号/);
+  assert.match(hostDetailSource, /当前筛选下没有直播场次/);
   assert.match(hostDetailSource, /直播天数 \/ 场数/);
   assert.match(hostDetailSource, /直播时长/);
   assert.match(hostDetailSource, /formatDurationHours\(activitySummary\.durationHours\)/);
@@ -745,6 +749,7 @@ test("主播和每小时效率表支持展开单场明细并默认展示字段",
   assert.match(hostDetailSource, /整体支付金额 \/ 净成交金额/);
   assert.match(hostDetailSource, /item\.accountName/);
   assert.match(hostDetailModelSource, /enrichAnomalyFields/);
+  assert.match(hostDetailModelSource, /export function filterHostDetailRows/);
   assert.match(hostDetailModelSource, /export const ACCOUNT_ORDER = \["大号", "小号"\]/);
   assert.match(hostDetailModelSource, /const exposureCount = sumRows\(includedRows, "exposureCount"\)/);
   assert.match(hostDetailModelSource, /exposureEntryRate: divide\(cumulativeViewers, exposureCount, 100\)/);

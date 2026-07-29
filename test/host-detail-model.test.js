@@ -134,6 +134,27 @@ test("主播详情账号汇总按大小号排序并分别计算", async () => {
   assert.equal(summaries[1].averageOrderValue, 100);
 });
 
+test("主播详情可按直播间和账号叠加筛选", async () => {
+  const { filterHostDetailRows } = await import(modelUrl);
+  const rows = [
+    { roomName: "水泵直播间", accountName: "大号" },
+    { roomName: "水泵直播间", accountName: "小号" },
+    { roomName: "吹风机直播间", accountName: "小号" },
+  ];
+
+  assert.deepEqual(
+    filterHostDetailRows(rows, { roomName: "水泵直播间" }),
+    rows.slice(0, 2)
+  );
+  assert.deepEqual(
+    filterHostDetailRows(rows, {
+      roomName: "水泵直播间",
+      accountName: "小号",
+    }),
+    [rows[1]]
+  );
+});
+
 test("主播详情行适配使用直播支付金额口径并按最近开播排序", async () => {
   const { buildHostDetailRows, statusLabel } = await import(modelUrl);
 

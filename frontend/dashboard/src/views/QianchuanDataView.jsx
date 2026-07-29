@@ -86,8 +86,8 @@ export function QianchuanDataView() {
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
   const isWeekView = viewMode === "week";
   const weekRoomTabs = useMemo(
-    () => buildSheetWeekRoomTabs(sheetWeek.week.days),
-    [sheetWeek.week.days]
+    () => buildSheetWeekRoomTabs(sheetWeek.week.days, selectedRoom),
+    [selectedRoom, sheetWeek.week.days]
   );
   const weekProgress = useMemo(
     () => summarizeSheetWeek(filterSheetWeekByRoom(sheetWeek.week.days, selectedRoom)),
@@ -137,14 +137,33 @@ export function QianchuanDataView() {
   useEffect(() => {
     if (!isWeekView || !weekRoomTabs.length) return;
     setSelectedRoom((current) =>
-      weekRoomTabs.some((tab) => tab.roomName === current)
-        ? current
-        : weekRoomTabs[0].roomName
+      current || weekRoomTabs[0].roomName
     );
   }, [isWeekView, setSelectedRoom, weekRoomTabs]);
 
+  const visibleDaySheets = useMemo(
+    () =>
+      selectedRoom
+        ? day.sheets.filter((sheet) => sheet.roomName === selectedRoom)
+        : day.sheets,
+    [day.sheets, selectedRoom]
+  );
+  const dayRoomTabs = useMemo(
+    () => buildSheetWeekRoomTabs([{ sheets: day.sheets }], selectedRoom),
+    [day.sheets, selectedRoom]
+  );
+
+  const handleDayRoomChange = useCallback(
+    (roomName) => {
+      setSelectedRoom(roomName);
+      setHostFilter("");
+      setSelectedId(day.sheets.find((sheet) => sheet.roomName === roomName)?.id ?? null);
+    },
+    [day.sheets, setSelectedId, setSelectedRoom]
+  );
+
   const navigation = useSheetNavigation({
-    sheets: day.sheets,
+    sheets: visibleDaySheets,
     selectedId,
     onSelect: handleSheetSelect,
     disabled: currentInitialLoading || refreshing,
@@ -374,17 +393,14 @@ export function QianchuanDataView() {
         ) : (
           <>
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              {day.sheets.length > 0 &&
-                [...new Set(day.sheets.map((s) => s.roomName).filter(Boolean))].map(
-                  (room) => (
+              {dayRoomTabs.length > 0 &&
+                dayRoomTabs.map(
+                  ({ roomName: room, count }) => (
                     <button
                       key={room}
                       type="button"
                       aria-pressed={selectedRoom === room}
-                      onClick={() => {
-                        setSelectedRoom(room);
-                        setHostFilter("");
-                      }}
+                      onClick={() => handleDayRoomChange(room)}
                       className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
                         selectedRoom === room
                           ? "bg-ed-primary text-ed-surface border-ed-primary"
@@ -399,7 +415,7 @@ export function QianchuanDataView() {
                             : "bg-ed-border text-ed-muted"
                         }`}
                       >
-                        {day.sheets.filter((s) => s.roomName === room).length}
+                        {count}
                       </span>
                     </button>
                   )

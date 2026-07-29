@@ -89,8 +89,8 @@ export function LiveDataView() {
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
   const isWeekView = viewMode === "week";
   const weekRoomTabs = useMemo(
-    () => buildSheetWeekRoomTabs(sheetWeek.week.days),
-    [sheetWeek.week.days]
+    () => buildSheetWeekRoomTabs(sheetWeek.week.days, selectedRoom),
+    [selectedRoom, sheetWeek.week.days]
   );
   const weekProgress = useMemo(
     () => summarizeSheetWeek(filterSheetWeekByRoom(sheetWeek.week.days, selectedRoom)),
@@ -136,14 +136,29 @@ export function LiveDataView() {
   useEffect(() => {
     if (!isWeekView || !weekRoomTabs.length) return;
     setSelectedRoom((current) =>
-      weekRoomTabs.some((tab) => tab.roomName === current)
-        ? current
-        : weekRoomTabs[0].roomName
+      current || weekRoomTabs[0].roomName
     );
   }, [isWeekView, setSelectedRoom, weekRoomTabs]);
 
+  const visibleDaySheets = useMemo(
+    () =>
+      selectedRoom
+        ? day.sheets.filter((sheet) => sheet.roomName === selectedRoom)
+        : day.sheets,
+    [day.sheets, selectedRoom]
+  );
+
+  const handleDayRoomChange = useCallback(
+    (roomName) => {
+      setSelectedRoom(roomName);
+      setHostFilter("");
+      setSelectedId(day.sheets.find((sheet) => sheet.roomName === roomName)?.id ?? null);
+    },
+    [day.sheets, setSelectedId, setSelectedRoom]
+  );
+
   const navigation = useSheetNavigation({
-    sheets: day.sheets,
+    sheets: visibleDaySheets,
     selectedId,
     onSelect: handleSheetSelect,
     disabled: currentInitialLoading || refreshing,
@@ -156,8 +171,8 @@ export function LiveDataView() {
     });
   };
 
-  const dayProgress = buildDayProgress(day.sheets);
-  const roomTabs = buildRoomTabs(day.sheets);
+  const dayProgress = buildDayProgress(visibleDaySheets);
+  const roomTabs = buildRoomTabs(day.sheets, selectedRoom);
   const continuationCandidates = buildContinuationCandidates(
     day.sheets,
     selectedSheet
@@ -417,10 +432,7 @@ export function LiveDataView() {
                     key={roomName}
                     type="button"
                     aria-pressed={selectedRoom === roomName}
-                    onClick={() => {
-                      setSelectedRoom(roomName);
-                      setHostFilter("");
-                    }}
+                    onClick={() => handleDayRoomChange(roomName)}
                     className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
                       selectedRoom === roomName
                         ? "bg-ed-primary text-ed-surface border-ed-primary"

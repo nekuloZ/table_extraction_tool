@@ -40,7 +40,7 @@ export function SheetList({
       (!statusFilter || sheet.status === statusFilter)
   );
 
-  const activeSheets = sheets.filter((sheet) => !sheet.isScheduleOrphaned);
+  const activeSheets = roomSheets.filter((sheet) => !sheet.isScheduleOrphaned);
   const total = activeSheets.length;
   const processed = activeSheets.filter((sheet) =>
     ["completed"].includes(sheet.status)
