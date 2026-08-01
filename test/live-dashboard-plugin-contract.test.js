@@ -321,7 +321,17 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
   assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.87");
+  assert.equal(manifest.version, "0.1.88");
+});
+
+test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", () => {
+  const contentScript = read("content-script.js");
+
+  assert.match(contentScript, /#liveDashboardDrawerPanel\{[^}]*background:#fffefa/);
+  assert.match(contentScript, /\.drawer-shell\{grid-template-columns:136px minmax\(0,1fr\)\}/);
+  assert.match(contentScript, /\.source-add\{order:1;display:flex;flex-direction:row/);
+  assert.match(contentScript, /@media\(max-width:768px\)\{[^}]*#liveDashboardDrawerPanel\{[^}]*width:100vw/);
+  assert.match(contentScript, /drawer-sidebar\{padding:11px 7px\}/);
 });
 test("自动提交仅使用严格到期窗口，不再恢复两小时前的排班", () => {
   const background = read("background.js");
