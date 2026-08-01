@@ -144,9 +144,11 @@ function timedApiGet(path, label, timeoutMs = 15000) {
 export function BrowserSessionsView() {
   const [devices, setDevices] = useState([]);
   const [connections, setConnections] = useState([]);
+  const [identityAudit, setIdentityAudit] = useState(null);
   const [deviceLoading, setDeviceLoading] = useState(true);
   const [connectionLoading, setConnectionLoading] = useState(true);
-  const loading = deviceLoading || connectionLoading;
+  const [identityAuditLoading, setIdentityAuditLoading] = useState(true);
+  const loading = deviceLoading || connectionLoading || identityAuditLoading;
   const [actionLoadingIds, setActionLoadingIds] = useState(() => new Set());
   const [connectionActionLoadingIds, setConnectionActionLoadingIds] = useState(
     () => new Set()
@@ -156,6 +158,7 @@ export function BrowserSessionsView() {
   const [deleteError, setDeleteError] = useState("");
   const [deviceLoadError, setDeviceLoadError] = useState("");
   const [connectionLoadError, setConnectionLoadError] = useState("");
+  const [identityAuditError, setIdentityAuditError] = useState("");
   const [notice, setNotice] = useState("");
   const [deviceSuccessfulAt, setDeviceSuccessfulAt] = useState(null);
   const [connectionSuccessfulAt, setConnectionSuccessfulAt] = useState(null);
@@ -169,6 +172,8 @@ export function BrowserSessionsView() {
     setConnectionLoading(true);
     setDeviceLoadError("");
     setConnectionLoadError("");
+    setIdentityAuditLoading(true);
+    setIdentityAuditError("");
 
     const devicesRequest = timedApiGet(
       "/api/browser-sessions/devices",
@@ -178,7 +183,24 @@ export function BrowserSessionsView() {
       "/api/browser-sessions/connections",
       "连接"
     );
-    return loadBrowserSessionSources({
+    const identityAuditRequest = timedApiGet(
+      "/api/browser-sessions/connections/identity-audit",
+      "连接身份对账"
+    ).then(
+      (result) => {
+        if (loadSequenceRef.current === requestId) {
+          setIdentityAudit(result.data || null);
+        }
+      },
+      (requestError) => {
+        if (loadSequenceRef.current === requestId) {
+          setIdentityAuditError(requestError.message || "连接身份对账读取失败，请稍后重试。");
+        }
+      }
+    ).finally(() => {
+      if (loadSequenceRef.current === requestId) setIdentityAuditLoading(false);
+    });
+    const sourceResult = await loadBrowserSessionSources({
       devicesRequest,
       connectionsRequest,
       isCurrent: () => loadSequenceRef.current === requestId,
@@ -203,6 +225,8 @@ export function BrowserSessionsView() {
       onDeviceSettled: () => setDeviceLoading(false),
       onConnectionSettled: () => setConnectionLoading(false),
     });
+    await identityAuditRequest;
+    return sourceResult;
   }, []);
 
   useEffect(() => {
@@ -525,6 +549,12 @@ export function BrowserSessionsView() {
   const connectionColumns = useMemo(
     () => [
       {
+        key: "connectionId",
+        label: "连接 ID",
+        width: 96,
+        format: (value) => value || "—",
+      },
+      {
         key: "sourceType",
         label: "数据来源",
         fixed: true,
@@ -684,6 +714,11 @@ export function BrowserSessionsView() {
             连接读取失败：{connectionLoadError}。连接最近成功刷新：{connectionRefreshText}。
           </StatusBanner>
         ) : null}
+        {identityAuditError ? (
+          <StatusBanner tone="error" icon={AlertTriangle}>
+            连接身份对账读取失败：{identityAuditError}。连接表继续显示最近成功数据。
+          </StatusBanner>
+        ) : null}
         {notice ? (
           <StatusBanner tone="success" icon={CheckCircle2}>
             {notice}
@@ -757,6 +792,23 @@ export function BrowserSessionsView() {
                         </span>
                       ) : null}
                     </span>
+                  ),
+                },
+                {
+                  key: "identity",
+                  label: "连接身份",
+                  value: identityAuditLoading ? (
+                    "—"
+                  ) : identityAudit?.isReady ? (
+                    <span className="text-ed-success">
+                      已验证 {identityAudit.assigned}/{identityAudit.total}
+                    </span>
+                  ) : identityAudit ? (
+                    <span className="text-ed-danger">
+                      待处理 {identityAudit.missing + identityAudit.duplicates}
+                    </span>
+                  ) : (
+                    "未读取"
                   ),
                 },
                 {

@@ -85,6 +85,7 @@ test("设备授权使用统一汇总并保留设备与连接双表", () => {
     "已授权 / 待授权",
     "在线 / 离线",
     "活跃 / 过期租约",
+    "连接身份",
     "最近刷新",
   ]) {
     assert.match(view, new RegExp(label));
@@ -105,6 +106,9 @@ test("设备与连接读取独立反馈且后台刷新保留旧行", () => {
   assert.match(view, /连接读取失败，请重试/);
   assert.match(view, /deviceLoadError/);
   assert.match(view, /connectionLoadError/);
+  assert.match(view, /identityAuditError/);
+  assert.match(view, /connections\/identity-audit/);
+  assert.match(view, /连接 ID/);
   assert.match(view, /lastSuccessfulAt/);
   assert.match(view, /useState\(true\)/);
   assert.match(view, /deviceLoading/);
@@ -198,6 +202,7 @@ test("设备汇总模型保留未知租约、确认 mutation 结果和无碰撞�
   assert.equal(updated[1].status, "authorized");
 
   const firstKey = browserSessionConnectionKey({
+    connectionId: 7,
     sourceType: "compass",
     roomName: "a:b",
     accountName: "c",
@@ -208,6 +213,7 @@ test("设备汇总模型保留未知租约、确认 mutation 结果和无碰撞�
     accountName: "b:c",
   });
   assert.notEqual(firstKey, secondKey);
+  assert.equal(firstKey, "browser-session-connection-7");
 });
 
 test("设备与连接独立完成，并发设备操作不会互相清除", async () => {

@@ -7,6 +7,9 @@ export function browserSessionLeaseState(connection, now = Date.now()) {
 }
 
 export function browserSessionConnectionKey(connection) {
+  if (connection?.connectionId !== null && connection?.connectionId !== undefined && connection.connectionId !== "") {
+    return `browser-session-connection-${connection.connectionId}`;
+  }
   if (connection?.id !== null && connection?.id !== undefined && connection.id !== "") {
     return `browser-session-connection-${connection.id}`;
   }
