@@ -62,14 +62,16 @@ test("后台桥接会保留尚未上传的最新变更", () => {
   assert.match(read("background.js"), /pendingUpload/);
 });
 
-test("直播大屏自动提交按排班，手动提交显式选择当天同直播间同账号数据单", () => {
+test("直播大屏自动提交按排班，手动提交可选择当前或上一业务日同直播间同账号数据单", () => {
   const background = read("background.js");
   const contentScript = read("content-script.js");
   assert.match(background, /LIVE_DASHBOARD_FINALIZE_ALARM_NAME/);
   assert.match(background, /runScheduledLiveDashboardSubmissions/);
   assert.match(background, /closestLiveDashboardSchedule/);
   assert.match(background, /LIVE_DASHBOARD_DATA_SHEETS_GET/);
-  assert.match(background, /listTodayDataSheetsForScope/);
+  assert.match(background, /listRecentDataSheetsForScope/);
+  assert.match(background, /scheduleLookupDates\(businessDate\)/);
+  assert.match(background, /当前或上一业务日/);
   assert.match(background, /dataSheetId/);
   assert.match(background, /\/api\/live-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/import/);
   assert.match(contentScript, /提交所选数据单/);
@@ -78,6 +80,7 @@ test("直播大屏自动提交按排班，手动提交显式选择当天同直�
   assert.match(contentScript, /LIVE_DASHBOARD_SUBMIT_NOW/);
   assert.match(background, /forceOverwrite: isManual/);
   assert.match(contentScript, /再次覆盖/);
+  assert.match(contentScript, /上一业务日/);
   assert.doesNotMatch(contentScript, /refs\.submit\.textContent = "已提交"/);
   assert.doesNotMatch(contentScript, /live_dashboard_screenshot/);
 });
@@ -318,7 +321,7 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
   assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.86");
+  assert.equal(manifest.version, "0.1.87");
 });
 test("自动提交仅使用严格到期窗口，不再恢复两小时前的排班", () => {
   const background = read("background.js");

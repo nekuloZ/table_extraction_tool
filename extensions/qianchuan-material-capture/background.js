@@ -2409,21 +2409,27 @@ async function listTodayScheduleEntries() {
   return results.flatMap((entries) => (Array.isArray(entries) ? entries : []));
 }
 
-async function listTodayDataSheetsForScope(input = {}) {
+async function listRecentDataSheetsForScope(input = {}) {
   const profileId = String(input.profileId || "").trim();
   const businessDate = shanghaiBusinessDate();
+  const businessDates = LiveDashboardSubmission.scheduleLookupDates(businessDate);
   const endpoint = profileId === "qianchuan_dashboard"
     ? "/api/qianchuan-data-sheets"
     : profileId === "compass_live_dashboard"
       ? "/api/live-data-sheets"
       : "";
   if (!endpoint) throw new Error("当前页面类型没有可选择的数据单");
-  const day = await requestJson(endpoint + "?date=" + encodeURIComponent(businessDate));
+  const days = [];
+  for (const date of businessDates) {
+    days.push(
+      await requestJson(endpoint + "?date=" + encodeURIComponent(date))
+    );
+  }
   return {
     businessDate,
+    businessDates,
     profileId,
-    sheets: LiveDashboardSubmission.matchingDataSheets(day, {
-      businessDate,
+    sheets: LiveDashboardSubmission.recentDataSheets(days, {
       roomName: input.roomName,
       accountName: input.accountName,
     }),
@@ -4068,15 +4074,15 @@ async function submitCurrentLiveDashboard(input = {}) {
   }
   const dataSheetId = Number(input.dataSheetId);
   if (!Number.isInteger(dataSheetId) || dataSheetId <= 0) {
-    throw new Error("请选择今天要写入的数据单");
+    throw new Error("请选择当前或上一业务日要写入的数据单");
   }
-  const day = await listTodayDataSheetsForScope({
+  const day = await listRecentDataSheetsForScope({
     profileId: executor.profileId,
     ...liveDashboardSubmissionScope(executor),
   });
   const targetSheet = day.sheets.find((sheet) => Number(sheet.id) === dataSheetId) || null;
   if (!targetSheet) {
-    throw new Error("所选数据单不属于今天的当前直播间和账号，请刷新后重选");
+    throw new Error("所选数据单不属于当前或上一业务日的直播间和账号，请刷新后重选");
   }
   const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
   if (!schedule) throw new Error("所选数据单缺少有效排班标识");
@@ -6129,7 +6135,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "LIVE_DASHBOARD_DATA_SHEETS_GET") {
       sendResponse({
         ok: true,
-        data: await listTodayDataSheetsForScope(message.payload || {}),
+        data: await listRecentDataSheetsForScope(message.payload || {}),
       });
       return;
     }

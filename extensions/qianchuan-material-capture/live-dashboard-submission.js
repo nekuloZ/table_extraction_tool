@@ -4,7 +4,7 @@
   root.LiveDashboardSubmission = api;
 })(typeof globalThis === "object" ? globalThis : self, function createLiveDashboardSubmission() {
   const FINAL_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
-  const SCHEDULE_AUTO_SUBMIT_DELAY_MS = 2 * 60 * 1000;
+  const SCHEDULE_AUTO_SUBMIT_DELAY_MS = 1 * 60 * 1000;
 
   function normalizeText(value) {
     return String(value || "").trim();
@@ -119,6 +119,16 @@
         status: normalizeText(sheet.status || "pending"),
       }))
       .sort((left, right) => left.startMinute - right.startMinute || left.endMinute - right.endMinute || left.id - right.id);
+  }
+
+  function recentDataSheets(days = [], scope = {}) {
+    return (Array.isArray(days) ? days : [])
+      .flatMap((day) => matchingDataSheets(day, scope))
+      .sort((left, right) =>
+        String(right.businessDate).localeCompare(String(left.businessDate)) ||
+        left.startMinute - right.startMinute ||
+        left.id - right.id
+      );
   }
 
   function scheduleFromDataSheet(sheet = {}) {
@@ -242,6 +252,7 @@
     matchingDataSheets,
     nextSchedule,
     parseShanghaiDateTime,
+    recentDataSheets,
     scheduleLookupDates,
     scheduleFromDataSheet,
     sessionEndedAt,

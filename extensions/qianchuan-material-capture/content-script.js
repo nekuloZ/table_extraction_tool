@@ -4298,8 +4298,8 @@ function renderLiveDashboardManualDataSheets() {
   const placeholder = document.createElement("option");
   placeholder.value = "";
   placeholder.textContent = liveDashboardBindingState.manualDataSheets.length
-    ? "请选择今天的数据单"
-    : "今天没有当前直播间/账号的数据单";
+    ? "请选择数据单（含上一业务日）"
+    : "当前或上一业务日没有该直播间/账号的数据单";
   refs.dataSheet.appendChild(placeholder);
   liveDashboardBindingState.manualDataSheets.forEach((sheet) => {
     const option = document.createElement("option");
@@ -4369,7 +4369,7 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
     return;
   }
   if (!dataSheet) {
-    showMessage("请选择今天要写入的数据单；手动提交不按时间自动判断。");
+    showMessage("请选择当前或上一业务日的数据单；手动提交不按时间自动判断。");
     return;
   }
   showMessage("手动目标：" + targetText + "；自动提交仍按排班结束执行。");
@@ -4415,6 +4415,8 @@ function relativeLiveDashboardScheduleDate(scheduleDate, now = new Date()) {
   if (!value) return "";
   const today = shanghaiDateStamp(now);
   if (value === today) return "今天";
+  const yesterday = new Date(new Date(today + "T00:00:00+08:00").getTime() - 24 * 60 * 60 * 1000);
+  if (value === shanghaiDateStamp(yesterday)) return "昨天";
   const tomorrow = new Date(new Date(today + "T00:00:00+08:00").getTime() + 24 * 60 * 60 * 1000);
   if (value === shanghaiDateStamp(tomorrow)) return "明天";
   return value.slice(5).replace("-", "/");

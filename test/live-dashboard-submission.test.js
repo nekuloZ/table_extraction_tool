@@ -42,17 +42,17 @@ test("直播大屏提交规则精确匹配跨日排班", () => {
   assert.equal(current.endAt.toISOString(), "2026-07-10T17:00:00.000Z");
 
   assert.deepEqual(
-    submission.dueSchedules(entries, scope, new Date("2026-07-11T01:01:59+08:00")),
+    submission.dueSchedules(entries, scope, new Date("2026-07-11T01:00:59+08:00")),
     []
   );
   assert.deepEqual(
-    submission.dueSchedules(entries, scope, new Date("2026-07-11T01:02:00+08:00"))
+    submission.dueSchedules(entries, scope, new Date("2026-07-11T01:01:00+08:00"))
       .map((entry) => entry.id),
     [41]
   );
 });
 
-test("自动提交只允许在排班结束后 2 至 7 分钟内执行", () => {
+test("自动提交只允许在排班结束后 1 至 6 分钟内执行", () => {
   const entries = [{
     id: 43,
     scheduleDate: "2026-07-10",
@@ -65,7 +65,7 @@ test("自动提交只允许在排班结束后 2 至 7 分钟内执行", () => {
     submission.dueSchedules(
       entries,
       scope,
-      new Date("2026-07-10T22:01:59+08:00")
+      new Date("2026-07-10T22:00:59+08:00")
     ).length,
     0
   );
@@ -73,7 +73,7 @@ test("自动提交只允许在排班结束后 2 至 7 分钟内执行", () => {
     submission.dueSchedules(
       entries,
       scope,
-      new Date("2026-07-10T22:02:00+08:00")
+      new Date("2026-07-10T22:01:00+08:00")
     ).map((entry) => entry.id),
     [43]
   );
@@ -81,7 +81,7 @@ test("自动提交只允许在排班结束后 2 至 7 分钟内执行", () => {
     submission.dueSchedules(
       entries,
       scope,
-      new Date("2026-07-10T22:07:00+08:00")
+      new Date("2026-07-10T22:06:00+08:00")
     ).map((entry) => entry.id),
     [43]
   );
@@ -89,7 +89,7 @@ test("自动提交只允许在排班结束后 2 至 7 分钟内执行", () => {
     submission.dueSchedules(
       entries,
       scope,
-      new Date("2026-07-10T22:07:01+08:00")
+      new Date("2026-07-10T22:06:01+08:00")
     ).length,
     0
   );
@@ -266,17 +266,23 @@ test("结构化导入可携带场次防重键而不影响旧调用", () => {
   assert.equal(payload.submissionKey, "41|room-1|2026-07-10T12:00:00.000Z");
   assert.equal(payload.forceOverwrite, true);
 });
-test("手动数据单只保留当天同直播间同账号并按时段排序", () => {
-  const sheets = submission.matchingDataSheets({
-    sheets: [
-      { id: 3, scheduleEntryId: 103, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "大号", hostName: "乙", startMinute: 14 * 60, endMinute: 16 * 60 },
-      { id: 1, scheduleEntryId: 101, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "大号", hostName: "甲", startMinute: 10 * 60, endMinute: 12 * 60 },
-      { id: 2, scheduleEntryId: 102, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "小号", hostName: "甲", startMinute: 12 * 60, endMinute: 14 * 60 },
-      { id: 4, scheduleEntryId: 104, businessDate: "2026-07-17", roomName: "水泵直播间", accountName: "大号", hostName: "丙", startMinute: 16 * 60, endMinute: 18 * 60 },
-    ],
-  }, { roomName: "水泵直播间", accountName: "大号", businessDate: "2026-07-18" });
+test("手动数据单保留当前和上一业务日同直播间同账号，并以最近业务日优先", () => {
+  const sheets = submission.recentDataSheets([
+    {
+      sheets: [
+        { id: 3, scheduleEntryId: 103, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "大号", hostName: "乙", startMinute: 14 * 60, endMinute: 16 * 60 },
+        { id: 1, scheduleEntryId: 101, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "大号", hostName: "甲", startMinute: 10 * 60, endMinute: 12 * 60 },
+        { id: 2, scheduleEntryId: 102, businessDate: "2026-07-18", roomName: "水泵直播间", accountName: "小号", hostName: "甲", startMinute: 12 * 60, endMinute: 14 * 60 },
+      ],
+    },
+    {
+      sheets: [
+        { id: 4, scheduleEntryId: 104, businessDate: "2026-07-17", roomName: "水泵直播间", accountName: "大号", hostName: "丙", startMinute: 16 * 60, endMinute: 18 * 60 },
+      ],
+    },
+  ], { roomName: "水泵直播间", accountName: "大号" });
 
-  assert.deepEqual(sheets.map((sheet) => sheet.id), [1, 3]);
+  assert.deepEqual(sheets.map((sheet) => sheet.id), [1, 3, 4]);
   assert.deepEqual(submission.scheduleFromDataSheet(sheets[0]), {
     id: 101,
     scheduleDate: "2026-07-18",
