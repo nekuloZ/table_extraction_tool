@@ -411,6 +411,19 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows;
     },
 
+    async getConnectionIdentityAudit() {
+      const result = await pool.query(
+        `
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(connection_id)::int AS assigned,
+            COUNT(DISTINCT connection_id)::int AS unique_ids
+          FROM browser_session_connections
+        `
+      );
+      return result.rows[0] || { total: 0, assigned: 0, unique_ids: 0 };
+    },
+
     async listConnectionsByDevice(deviceId) {
       const result = await pool.query(
         `

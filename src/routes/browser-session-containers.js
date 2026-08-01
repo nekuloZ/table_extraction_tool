@@ -84,6 +84,15 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.get("/connections/identity-audit", async (req, res, next) => {
+    try {
+      const data = await service.getConnectionIdentityAudit();
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.delete("/connections", async (req, res, next) => {
     try {
       const data = await service.deleteConnection(req.query || {});

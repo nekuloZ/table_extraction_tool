@@ -141,6 +141,34 @@ test("浏览器会话 API 支持读取连接、更新地址与显式迁移", asy
   assert.equal(calls[2][0], "migrate");
 });
 
+test("浏览器会话 API 提供只读连接身份对账", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({
+      service: {
+        async getConnectionIdentityAudit() {
+          calls.push("audit");
+          return {
+            total: 4,
+            assigned: 4,
+            uniqueIds: 4,
+            missing: 0,
+            duplicates: 0,
+            isReady: true,
+          };
+        },
+      },
+    }),
+  });
+
+  await request(app)
+    .get("/api/browser-sessions/connections/identity-audit")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.isReady, true));
+  assert.deepEqual(calls, ["audit"]);
+});
+
 test("浏览器插件通过设备范围接口读取自己的连接", async () => {
   const calls = [];
   const app = createApp({

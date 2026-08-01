@@ -128,9 +128,11 @@ function serializeLease(row, status) {
 
 function serializeConnection(row) {
   if (!row) return null;
+  const connectionId = Number(row.connection_id ?? row.connectionId);
   const containerId = String(row.container_id || row.containerId || "");
   const ownerDeviceId = String(row.owner_device_id || row.ownerDeviceId || "");
   return {
+    ...(Number.isInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
     sourceType: String(row.source_type || row.sourceType || ""),
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
@@ -504,6 +506,26 @@ function createBrowserSessionContainerService({
     async listConnections() {
       const rows = await repository.listConnections();
       return rows.map(serializeConnection);
+    },
+
+    async getConnectionIdentityAudit() {
+      if (typeof repository.getConnectionIdentityAudit !== "function") {
+        throw browserSessionError("浏览器连接身份对账尚未启用", 503);
+      }
+      const row = await repository.getConnectionIdentityAudit();
+      const total = Math.max(0, Number(row?.total) || 0);
+      const assigned = Math.min(total, Math.max(0, Number(row?.assigned) || 0));
+      const uniqueIds = Math.min(assigned, Math.max(0, Number(row?.unique_ids ?? row?.uniqueIds) || 0));
+      const missing = total - assigned;
+      const duplicates = assigned - uniqueIds;
+      return {
+        total,
+        assigned,
+        uniqueIds,
+        missing,
+        duplicates,
+        isReady: missing === 0 && duplicates === 0,
+      };
     },
 
     async deleteConnection(input = {}) {

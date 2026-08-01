@@ -1224,6 +1224,31 @@ const BROWSER_SESSION_MIGRATIONS = [
     )
   `,
   `
+    CREATE SEQUENCE IF NOT EXISTS browser_session_connections_connection_id_seq
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS connection_id BIGINT
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ALTER COLUMN connection_id
+      SET DEFAULT nextval('browser_session_connections_connection_id_seq'::regclass)
+  `,
+  `
+    UPDATE browser_session_connections
+    SET connection_id = nextval('browser_session_connections_connection_id_seq'::regclass)
+    WHERE connection_id IS NULL
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ALTER COLUMN connection_id SET NOT NULL
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS browser_session_connections_connection_id_uidx
+      ON browser_session_connections (connection_id)
+  `,
+  `
     ALTER TABLE browser_session_connections
       ADD COLUMN IF NOT EXISTS page_url TEXT NOT NULL DEFAULT ''
   `,

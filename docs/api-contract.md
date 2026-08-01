@@ -94,6 +94,7 @@
 | POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权电脑拥有的连接 |
 | POST | `/api/browser-sessions/connections/lease` | 已授权电脑申请或续租连接，默认两分钟；活跃租约不可被另一电脑静默覆盖 |
 | GET | `/api/browser-sessions/connections` | 运营管理端列出全部已登记连接、所属电脑/容器和已确认的运行 URL；插件禁止使用此全局接口 |
+| GET | `/api/browser-sessions/connections/identity-audit` | 只读返回连接稳定 ID 回填、唯一性与就绪状态；仅用于迁移 Validate，不包含连接或登录态数据 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
 | POST | `/api/browser-sessions/connections/migrate` | 当前归属容器显式迁移连接到已登记目标容器 |
 
