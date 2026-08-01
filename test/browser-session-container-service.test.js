@@ -12,6 +12,7 @@ function createMemoryRepository() {
   const devices = new Map();
   const leases = new Map();
   const uploadAttempts = [];
+  let nextConnectionId = 1;
   const connectionKey = ({ sourceType, roomName, accountName }) =>
     [sourceType, roomName, accountName].join("|");
 
@@ -49,6 +50,11 @@ function createMemoryRepository() {
     async getConnection(scope) {
       return connections.get(connectionKey(scope)) || null;
     },
+    async getConnectionById(connectionId) {
+      return Array.from(connections.values()).find(
+        (connection) => Number(connection.connection_id) === Number(connectionId)
+      ) || null;
+    },
     async listConnectionsByDevice(deviceId) {
       return Array.from(connections.values()).filter(
         (connection) => String(connection.owner_device_id || "") === String(deviceId || "")
@@ -68,6 +74,7 @@ function createMemoryRepository() {
       }
       const row = {
         ...(existing || {}),
+        connection_id: existing?.connection_id || nextConnectionId++,
         source_type: connection.sourceType,
         room_name: connection.roomName,
         account_name: connection.accountName,
@@ -168,6 +175,46 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
         accountName: "大号",
       }),
     (error) => error.status === 409 && /已归属/.test(error.message)
+  );
+});
+
+test("连接 ID 与完整连接快照不一致时拒绝后续写操作", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "identity", { deviceCredential: "identity-secret" });
+  const claimed = await service.claimConnection({
+    installationId: "install-identity",
+    deviceCredential: "identity-secret",
+    containerId: "container-identity",
+    sourceType: "compass",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  });
+
+  assert.equal(claimed.connectionId, 1);
+  await assert.rejects(
+    () => service.acquireConnectionLease({
+      installationId: "install-identity",
+      deviceCredential: "identity-secret",
+      containerId: "container-identity",
+      connectionId: claimed.connectionId,
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "错误账号",
+    }),
+    (error) => error.status === 409 && error.code === "connection_identity_mismatch"
+  );
+  await assert.rejects(
+    () => service.acquireConnectionLease({
+      installationId: "install-identity",
+      deviceCredential: "identity-secret",
+      containerId: "container-other",
+      connectionId: claimed.connectionId,
+      sourceType: "compass",
+      roomName: "水泵直播间",
+      accountName: "大号",
+    }),
+    (error) => error.status === 409 && error.code === "connection_identity_mismatch"
   );
 });
 

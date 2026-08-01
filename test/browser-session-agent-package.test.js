@@ -53,7 +53,7 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
     assert.match(installer, /chcp 65001/);
     assert.match(installer, /更新成功/);
     assert.match(installer, /pause/);
-    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.6.5\n");
+    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.6.6\n");
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /NativeMessagingHosts/);
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /Microsoft\\Edge\\NativeMessagingHosts/);
     const readme = await fs.readFile(path.join(outputRoot, "README.txt"), "utf8");

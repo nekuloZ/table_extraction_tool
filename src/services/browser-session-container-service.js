@@ -151,6 +151,24 @@ function serializeConnection(row) {
   };
 }
 
+function normalizeOptionalConnectionId(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const connectionId = Number(value);
+  if (!Number.isInteger(connectionId) || connectionId <= 0) {
+    throw browserSessionError("连接 ID 不正确");
+  }
+  return connectionId;
+}
+
+function connectionIdentityMatches(saved, connection) {
+  return (
+    String(saved?.source_type || saved?.sourceType || "") === connection.sourceType &&
+    String(saved?.room_name || saved?.roomName || "") === connection.roomName &&
+    String(saved?.account_name || saved?.accountName || "") === connection.accountName &&
+    String(saved?.container_id || saved?.containerId || "") === connection.containerId
+  );
+}
+
 const UPLOAD_ATTEMPT_STATUSES = new Set([
   "attempting",
   "waiting_snapshot",
@@ -314,6 +332,26 @@ function createBrowserSessionContainerService({
       throw browserSessionError("当前数据连接属于另一台电脑", 409);
     }
     return saved;
+  }
+
+  async function resolveConnectionIdentity(input, connection) {
+    const connectionId = normalizeOptionalConnectionId(input.connectionId);
+    if (!connectionId) return connection;
+    if (typeof repository.getConnectionById !== "function") {
+      throw browserSessionError("浏览器连接身份查询尚未启用", 503);
+    }
+    const saved = await repository.getConnectionById(connectionId);
+    if (!saved) {
+      throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
+    }
+    if (!connectionIdentityMatches(saved, connection)) {
+      throw browserSessionError(
+        "连接 ID 与来源、直播间、账号或浏览器容器不一致，请刷新连接后重试",
+        409,
+        "connection_identity_mismatch"
+      );
+    }
+    return { ...connection, connectionId };
   }
 
   async function requireActiveLease(connection, device) {
@@ -529,7 +567,10 @@ function createBrowserSessionContainerService({
     },
 
     async deleteConnection(input = {}) {
-      const connection = normalizeConnectionScope(input);
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnectionScope(input)
+      );
       const deleted = await repository.deleteConnection(connection);
       if (!deleted) throw browserSessionError("浏览器数据连接不存在", 404);
       return serializeConnection(deleted);
@@ -547,7 +588,10 @@ function createBrowserSessionContainerService({
     },
 
     async reserveConnection(input = {}) {
-      const connection = normalizeConnectionScope(input);
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnectionScope(input)
+      );
       const installationId = normalizeInstallationId(input.installationId);
       const installation = await repository.getInstallation(installationId);
       if (!installation) {
@@ -579,7 +623,10 @@ function createBrowserSessionContainerService({
     },
 
     async cancelConnectionReservation(input = {}) {
-      const connection = normalizeConnectionScope(input);
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnectionScope(input)
+      );
       const installationId = normalizeInstallationId(input.installationId);
       const installation = await repository.getInstallation(installationId);
       if (!installation) {
@@ -621,7 +668,7 @@ function createBrowserSessionContainerService({
 
     async claimConnection(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = normalizeConnection(input);
+      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
       await assertContainerHasNoCollectionSession(connection.containerId, device?.id);
@@ -671,7 +718,7 @@ function createBrowserSessionContainerService({
 
     async acquireConnectionLease(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = normalizeConnection(input);
+      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
       if (!device) {
@@ -719,7 +766,7 @@ function createBrowserSessionContainerService({
 
     async updateConnectionPage(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = normalizeConnection(input);
+      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
       const pageUrl = normalizeRuntimePageUrl(connection.sourceType, input.pageUrl);
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
@@ -737,7 +784,7 @@ function createBrowserSessionContainerService({
 
     async migrateConnection(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = normalizeConnection(input);
+      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
       const targetContainerId = String(input.targetContainerId || "").trim();
       if (!targetContainerId) {
         throw browserSessionError("缺少目标浏览器容器");
@@ -795,7 +842,7 @@ function createBrowserSessionContainerService({
 
     async unbindConnection(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = normalizeConnection(input);
+      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
       await requireOwnedConnection(connection, device);

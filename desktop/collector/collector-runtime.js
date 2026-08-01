@@ -79,7 +79,9 @@ function normalizeSourceScope(input = {}) {
   if (!SUPPORTED_COLLECTOR_SOURCE_TYPES.has(sourceType)) {
     throw collectorRuntimeError("同行采集只支持 Buyin 或罗盘来源", "collector_runtime_invalid_source");
   }
+  const connectionId = Number(connection.connectionId);
   return {
+    ...(Number.isInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
     sourceType,
     roomName: requireText(connection.roomName, "浏览器连接标识", 200),
     accountName: requireText(connection.accountName, "浏览器连接账号", 160),
@@ -99,6 +101,7 @@ function normalizeCollectorSource(input = {}) {
 
 function sourceKey(source = {}) {
   const scope = normalizeSourceScope(source);
+  if (scope.connectionId) return ["connection", scope.connectionId, scope.containerId].join("\u001f");
   return [scope.sourceType, scope.roomName, scope.accountName, scope.containerId].join("\u001f");
 }
 
@@ -730,6 +733,7 @@ function createCollectorRuntime({
       installationId: source.installationId,
       deviceCredential: source.deviceCredential,
       connection: {
+        ...(source.connectionId ? { connectionId: source.connectionId } : {}),
         sourceType: source.sourceType,
         roomName: source.roomName,
         accountName: source.accountName,

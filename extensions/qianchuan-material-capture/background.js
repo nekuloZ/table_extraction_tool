@@ -206,13 +206,20 @@ function collectorSourceTypeForUrl(value) {
 }
 
 function collectorConnectionFromRow(connection = {}, context = {}) {
+  const connectionId = BrowserSessionContext.normalizeOptionalConnectionId(connection.connectionId);
   const sourceType = String(connection.sourceType || "").trim().toLowerCase();
   const roomName = String(connection.roomName || "").trim();
   const accountName = String(connection.accountName || "").trim();
   const containerId = String(connection.containerId || "").trim();
   if (!COLLECTOR_SOURCE_TYPES.has(sourceType) || !roomName || !accountName || !containerId) return null;
   if (containerId !== String(context.containerId || "").trim()) return null;
-  return { sourceType, roomName, accountName, containerId };
+  return {
+    ...(connectionId ? { connectionId } : {}),
+    sourceType,
+    roomName,
+    accountName,
+    containerId,
+  };
 }
 
 async function getCollectorConnectionSources() {
@@ -3112,12 +3119,14 @@ function normalizeLiveDashboardDataSource(input = {}) {
     : "compass";
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
+  const connectionId = BrowserSessionContext.normalizeOptionalConnectionId(input.connectionId);
   const container = input.container && typeof input.container === "object"
     ? input.container
     : {};
   return {
     id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName })),
     sourceType,
+    ...(connectionId ? { connectionId } : {}),
     tags: normalizeLiveDashboardSourceTags(input.tags),
     bindingStatus: input.bindingStatus === "unbound" || !(input.sessionContainerId || input.containerId || container.id) ? "unbound" : "bound",
     roomName,
@@ -3162,6 +3171,7 @@ function liveDashboardSourceFromConnection(connection = {}) {
   const sourceType = String(connection.sourceType || "").trim();
   if (!["compass", "qianchuan", "shop"].includes(sourceType)) return null;
   return normalizeLiveDashboardDataSource({
+    connectionId: connection.connectionId,
     sourceType,
     roomName: connection.roomName,
     accountName: connection.accountName,

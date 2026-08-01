@@ -24,6 +24,7 @@ function sourceInput() {
     installationId: "install-1",
     deviceCredential: "local-device-secret",
     connection: {
+      connectionId: 17,
       sourceType: "compass",
       roomName: "同行查询来源",
       accountName: "抖店账号 A",

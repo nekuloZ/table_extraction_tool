@@ -67,6 +67,7 @@ test("连接始终跟随当前容器，提交上下文只包含可校验业务�
   const source = sessionContext.attachCurrentContainer(
     {
       id: "source-water-pump-large",
+      connectionId: 17,
       sourceType: "compass",
       roomName: "水泵直播间",
       accountName: "大号",
@@ -82,6 +83,7 @@ test("连接始终跟随当前容器，提交上下文只包含可校验业务�
     installationId: "install-a",
     containerId: "shared-default-browser",
     sourceType: "compass",
+    connectionId: 17,
     roomName: "水泵直播间",
     accountName: "大号",
   });

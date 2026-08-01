@@ -398,6 +398,19 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async getConnectionById(connectionId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_connections
+          WHERE connection_id = $1
+          LIMIT 1
+        `,
+        [connectionId]
+      );
+      return result.rows[0] || null;
+    },
+
     async listConnections() {
       const result = await pool.query(
         `
