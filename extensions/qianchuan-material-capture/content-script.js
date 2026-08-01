@@ -3754,7 +3754,7 @@ function ensureLiveDashboardDrawer() {
   document.getElementById("jarvis-live-dashboard-drawer")?.remove();
   const host = document.createElement("div");
   host.id = "jarvis-live-dashboard-drawer";
-  host.dataset.version = "0.1.88";
+  host.dataset.version = "0.1.89";
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
   const shadowRoot = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");

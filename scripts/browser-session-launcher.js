@@ -383,17 +383,33 @@ function createBrowserSessionLauncher({
   let server = null;
 
   async function readConfig() {
-    try {
-      return normalizeLauncherConfig(JSON.parse(await fileSystem.readFile(configPath, "utf8")));
-    } catch (error) {
-      if (error?.code === "ENOENT") return normalizeLauncherConfig({});
-      throw launcherError("浏览器容器本机配置无法读取");
+    // 旧版本曾直接覆盖 JSON；升级过程中或多条插件消息交错时，读端可能恰好读到半截文件。
+    // 只对 JSON 语法错误短暂重试，权限和真实 I/O 错误仍立即向用户暴露。
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return normalizeLauncherConfig(JSON.parse(await fileSystem.readFile(configPath, "utf8")));
+      } catch (error) {
+        if (error?.code === "ENOENT") return normalizeLauncherConfig({});
+        if (error?.name === "SyntaxError" && attempt < 2) {
+          await delay(30);
+          continue;
+        }
+        throw launcherError("浏览器容器本机配置无法读取");
+      }
     }
+    return normalizeLauncherConfig({});
   }
 
   async function writeConfig(config) {
     await fileSystem.mkdir(path.dirname(configPath), { recursive: true });
-    await fileSystem.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    const temporaryPath = `${configPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    await fileSystem.writeFile(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    try {
+      await fileSystem.rename(temporaryPath, configPath);
+    } catch (error) {
+      await fileSystem.rm?.(temporaryPath, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   async function getStoredContainer(containerId) {

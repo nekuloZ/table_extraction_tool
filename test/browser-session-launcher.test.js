@@ -139,6 +139,74 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
   }
 });
 
+test("容器配置以临时文件原子替换，避免插件读到半截 JSON", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-atomic-"));
+  const configPath = path.join(temporaryRoot, "containers.json");
+  const writes = [];
+  const renames = [];
+  const fileSystem = {
+    ...fs,
+    async writeFile(filePath, contents, encoding) {
+      writes.push(String(filePath));
+      return fs.writeFile(filePath, contents, encoding);
+    },
+    async rename(fromPath, toPath) {
+      renames.push({ fromPath: String(fromPath), toPath: String(toPath) });
+      return fs.rename(fromPath, toPath);
+    },
+  };
+  const launcher = createBrowserSessionLauncher({
+    configPath,
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    fileSystem,
+  });
+
+  try {
+    await launcher.createContainer({ id: "container-atomic", label: "原子会话" });
+    const temporaryWrite = writes.find((filePath) => filePath.startsWith(`${configPath}.`) && filePath.endsWith(".tmp"));
+    assert.ok(temporaryWrite);
+    assert.deepEqual(renames.find((item) => item.toPath === configPath), {
+      fromPath: temporaryWrite,
+      toPath: configPath,
+    });
+    const saved = JSON.parse(await fs.readFile(configPath, "utf8"));
+    assert.equal(saved.containers[0].id, "container-atomic");
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("容器配置短暂读到不完整 JSON 时只重试有限次数", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-read-retry-"));
+  const configPath = path.join(temporaryRoot, "containers.json");
+  await fs.writeFile(configPath, JSON.stringify({ containers: [] }), "utf8");
+  let configReads = 0;
+  let retryCount = 0;
+  const fileSystem = {
+    ...fs,
+    async readFile(filePath, encoding) {
+      if (String(filePath) === configPath && configReads++ === 0) {
+        throw new SyntaxError("Unexpected end of JSON input");
+      }
+      return fs.readFile(filePath, encoding);
+    },
+  };
+  const launcher = createBrowserSessionLauncher({
+    configPath,
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    fileSystem,
+    delay: async () => { retryCount += 1; },
+  });
+
+  try {
+    assert.deepEqual(await launcher.listContainers(), []);
+    assert.equal(configReads, 2);
+    assert.equal(retryCount, 1);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
 test("本机启动器 HTTP 接口不暴露 profile 路径且拒绝未知容器", async () => {
   const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-http-"));
   const launcher = createBrowserSessionLauncher({
