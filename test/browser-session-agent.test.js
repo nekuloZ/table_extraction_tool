@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
@@ -10,6 +12,7 @@ const {
   browserSessionNativeHostManifest,
   buildBrowserSessionAgentInstallPlan,
   installBrowserSessionAgent,
+  repairBrowserSessionContainerConfig,
 } = require("../scripts/browser-session-agent");
 
 test("浏览器会话代理安装计划注册 Chrome Native Host 并保留受控本机目录", () => {
@@ -130,4 +133,29 @@ test("安装更新遇到被占用的内置 Node 时复用现有运行时", async
 
   assert.equal(result.runtimeReused, true);
   assert.equal(copied.length, 5);
+});
+
+test("修复容器配置会备份无效 JSON 并保留 Profile 目录", async () => {
+  const agentRoot = await fs.mkdtemp(path.join(os.tmpdir(), "browser-session-agent-repair-"));
+  const configPath = path.join(agentRoot, "browser-session-containers.json");
+  const profilePath = path.join(agentRoot, "profiles", "container-water-pump", "marker.txt");
+  await fs.mkdir(path.dirname(profilePath), { recursive: true });
+  await fs.writeFile(profilePath, "keep-login-profile", "utf8");
+  await fs.writeFile(configPath, "{ invalid", "utf8");
+
+  try {
+    const result = await repairBrowserSessionContainerConfig({
+      agentRoot,
+      now: () => new Date("2026-08-01T00:00:00.000Z"),
+    });
+    assert.equal(result.state, "repaired");
+    assert.equal(result.repaired, true);
+    assert.deepEqual(JSON.parse(await fs.readFile(configPath, "utf8")), {
+      containers: [], pairings: {}, bindingIntents: {},
+    });
+    assert.equal(await fs.readFile(profilePath, "utf8"), "keep-login-profile");
+    assert.equal(await fs.readFile(result.backupPath, "utf8"), "{ invalid");
+  } finally {
+    await fs.rm(agentRoot, { recursive: true, force: true });
+  }
 });

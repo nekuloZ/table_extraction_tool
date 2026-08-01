@@ -1,5 +1,6 @@
 const childProcess = require("node:child_process");
 const fsPromises = require("node:fs/promises");
+const crypto = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -24,6 +25,50 @@ function defaultBrowserSessionAgentRoot({
   localAppData = process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(),
 } = {}) {
   return path.join(localAppData, "BrowserSessionAgent");
+}
+
+function browserSessionContainerConfigPath(agentRoot = defaultBrowserSessionAgentRoot()) {
+  return path.join(agentRoot, "browser-session-containers.json");
+}
+
+function emptyBrowserSessionContainerConfig() {
+  return { containers: [], pairings: {}, bindingIntents: {} };
+}
+
+async function repairBrowserSessionContainerConfig({
+  agentRoot = defaultBrowserSessionAgentRoot(),
+  fileSystem = fsPromises,
+  now = () => new Date(),
+} = {}) {
+  const configPath = browserSessionContainerConfigPath(agentRoot);
+  let serialized;
+  try {
+    serialized = await fileSystem.readFile(configPath, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return { state: "missing", repaired: false };
+    throw new Error(`浏览器容器本机配置无法读取（${error?.code || "I/O"}）`);
+  }
+  try {
+    JSON.parse(serialized);
+    return { state: "valid", repaired: false };
+  } catch (_error) {
+    const suffix = `${now().toISOString().replace(/[:.]/g, "-")}-${crypto.randomUUID().slice(0, 8)}`;
+    const backupPath = `${configPath}.invalid-${suffix}.json`;
+    const temporaryPath = `${configPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    try {
+      await fileSystem.rename(configPath, backupPath);
+      await fileSystem.writeFile(
+        temporaryPath,
+        `${JSON.stringify(emptyBrowserSessionContainerConfig(), null, 2)}\n`,
+        "utf8"
+      );
+      await fileSystem.rename(temporaryPath, configPath);
+    } catch (error) {
+      await fileSystem.rm?.(temporaryPath, { force: true }).catch(() => {});
+      throw new Error(`浏览器容器本机配置修复失败（${error?.code || "I/O"}）`);
+    }
+    return { state: "repaired", repaired: true, backupPath };
+  }
 }
 
 function browserSessionNativeHostCommandScript() {
@@ -213,6 +258,17 @@ async function runCli(argv = process.argv.slice(2)) {
     console.log(BROWSER_SESSION_AGENT_NAME + "已安装，插件会按需启动本机账号会话。");
     return result;
   }
+  if (argv.includes("--repair-container-config")) {
+    const result = await repairBrowserSessionContainerConfig();
+    if (result.repaired) {
+      console.log("浏览器容器本机配置已修复，旧配置已备份。请重新加载插件后重新登记会话。");
+    } else if (result.state === "missing") {
+      console.log("浏览器容器本机配置尚未创建，插件会在首次创建会话时自动生成。");
+    } else {
+      console.log("浏览器容器本机配置有效，无需修复。");
+    }
+    return result;
+  }
   if (argv.includes("--legacy-http")) {
     const agent = await startLegacyBrowserSessionAgent({ port: parseCliPort(argv) });
     console.log(BROWSER_SESSION_AGENT_NAME + "旧版开发服务正在运行：http://" + agent.endpoint.host + ":" + agent.endpoint.port);
@@ -230,9 +286,11 @@ module.exports = {
   browserSessionNativeHostCommandScript,
   browserSessionNativeHostManifest,
   buildBrowserSessionAgentInstallPlan,
+  browserSessionContainerConfigPath,
   copyBrowserSessionAgentFile,
   defaultBrowserSessionAgentRoot,
   installBrowserSessionAgent,
+  repairBrowserSessionContainerConfig,
   runCli,
   startLegacyBrowserSessionAgent,
 };

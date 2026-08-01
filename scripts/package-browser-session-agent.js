@@ -6,7 +6,7 @@ const {
   BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.9";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.10";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
@@ -48,6 +48,26 @@ function browserSessionAgentUninstallScript() {
   ].join("\r\n");
 }
 
+function browserSessionAgentRepairConfigScript() {
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    "setlocal",
+    "echo 正在诊断浏览器容器本机配置...",
+    "\"%~dp0node.exe\" \"%~dp0browser-session-agent.js\" --repair-container-config",
+    "if errorlevel 1 (",
+    "  echo.",
+    "  echo 修复失败，请保留此窗口并联系管理员。",
+    "  pause",
+    "  exit /b 1",
+    ")",
+    "echo.",
+    "echo 完成后请在 Edge 扩展管理页重新加载页面采集执行器。",
+    "pause",
+    "",
+  ].join("\r\n");
+}
+
 function browserSessionAgentReadme() {
   return [
     "浏览器会话代理",
@@ -65,6 +85,7 @@ function browserSessionAgentReadme() {
     "首次安装后请让运营进入“电脑授权”页面处理待授权电脑。",
     "独立会话可在插件中删除，删除会清理该会话的本机登录态。若提示会话正在使用，请先关闭对应 Chrome 窗口。",
     "更新：先重新加载默认浏览器中的页面采集插件，再运行最新安装包的 install-browser-session-agent.cmd。已有独立 Profile 和登录态不会被清理。",
+    "若插件提示“浏览器容器本机配置无法读取”，请双击 repair-browser-session-config.cmd。异常配置会先备份；独立 Profile 和登录态不会被删除，但需要重新登记容器。",
     "",
   ].join("\r\n");
 }
@@ -105,6 +126,11 @@ async function createBrowserSessionAgentBundle({
     "utf8"
   );
   await fileSystem.writeFile(
+    path.join(outputRoot, "repair-browser-session-config.cmd"),
+    browserSessionAgentRepairConfigScript(),
+    "utf8"
+  );
+  await fileSystem.writeFile(
     path.join(outputRoot, "uninstall-browser-session-agent.cmd"),
     browserSessionAgentUninstallScript(),
     "utf8"
@@ -138,6 +164,7 @@ module.exports = {
   BROWSER_SESSION_AGENT_PACKAGE_VERSION,
   browserSessionAgentInstallerScript,
   browserSessionAgentReadme,
+  browserSessionAgentRepairConfigScript,
   browserSessionAgentUninstallScript,
   createBrowserSessionAgentBundle,
   runCli,
