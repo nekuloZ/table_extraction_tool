@@ -302,6 +302,17 @@
           session: input.session && typeof input.session === "object" ? input.session : input,
         });
       },
+      reportTerminalSessionVerification(input = {}) {
+        return request("reportTerminalSessionVerification", {
+          containerId: String(input.containerId || "").trim(),
+          verification: input.verification && typeof input.verification === "object"
+            ? input.verification
+            : {
+              state: String(input.state || "").trim(),
+              observedAt: String(input.observedAt || "").trim() || undefined,
+            },
+        });
+      },
       takeNextCollectionTask(input = {}) {
         return request("takeNextCollectionTask", {
           session: input.session && typeof input.session === "object" ? input.session : input,

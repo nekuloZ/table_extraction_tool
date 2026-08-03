@@ -6,7 +6,7 @@ const {
   BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.11";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.12";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
@@ -74,7 +74,7 @@ function browserSessionAgentReadme() {
     "",
     "1. 默认 Chrome 需要加载页面采集插件，加载时选择本包解压后的 extension/ 目录；独立账号会话由代理通过 Microsoft Edge 自动加载内置插件。",
     "2. 双击 install-browser-session-agent.cmd 完成一次安装。",
-    "3. 抖店同行采集：新建独立会话，在其中登录抖店并打开精选联盟或电商罗盘；在插件中点击“设为抖店采集会话”。",
+    "3. 抖店同行采集：在采集终端新建独立会话，在其中登录抖店并打开精选联盟或电商罗盘。插件只回传当前页面的登录结论并执行任务。",
     "4. 回到工作台创建同行目标，选择行业、品类和已就绪的采集会话。达人会打开精选联盟，企业号会打开电商罗盘。",
     "5. 抖店登录态只归独立会话保存；不需要再选择或维护“访问账号”。",
     "6. 罗盘和千川的数据连接仍在各自页面的右侧抽屉中按“平台 + 直播间 + 账号”创建。",

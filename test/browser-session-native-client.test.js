@@ -175,12 +175,18 @@ test("插件通过 Native Messaging 只把同行任务交给本机采集运行�
   });
   await client.completeCollectorTask({ runId: 18, resultSnapshot: { schemaVersion: 1 } });
   await client.failCollectorTask({ runId: 19, status: "login_required", errorCode: "login_required" });
+  await client.reportTerminalSessionVerification({
+    containerId: "container-a",
+    state: "ready",
+    observedAt: "2026-08-03T10:00:00.000Z",
+  });
 
   assert.deepEqual(requests.map((item) => item.action), [
     "registerCollectorSource",
     "takeCollectorTask",
     "completeCollectorTask",
     "failCollectorTask",
+    "reportTerminalSessionVerification",
   ]);
   assert.deepEqual(requests[0].payload, {
     captureContext: {
@@ -201,5 +207,12 @@ test("插件通过 Native Messaging 只把同行任务交给本机采集运行�
     status: "login_required",
     errorCode: "login_required",
     errorMessage: "",
+  });
+  assert.deepEqual(requests[4].payload, {
+    containerId: "container-a",
+    verification: {
+      state: "ready",
+      observedAt: "2026-08-03T10:00:00.000Z",
+    },
   });
 });

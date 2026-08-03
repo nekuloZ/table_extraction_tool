@@ -64,6 +64,9 @@ const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
 const COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
 const collectorTaskTabs = new Map();
+// 只回传页面判断结论，不读取或传输 Cookie。状态未变化时最多每 5 分钟一次，避免轮询造成写放大。
+const TERMINAL_SESSION_EVIDENCE_DEBOUNCE_MS = 5 * 60 * 1000;
+const terminalSessionEvidenceByContainer = new Map();
 const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
   "COMPETITOR_STATUS",
   "COMPETITOR_SCHEDULE_STATUS",
@@ -646,6 +649,34 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
   };
 }
 
+function terminalSessionStateFromPageState(pageState) {
+  if (pageState?.isAccessDenied) return "access_restricted";
+  if (pageState?.isLoginPage) return "needs_login";
+  return "ready";
+}
+
+async function reportTerminalSessionPageState(client, containerId, tab) {
+  const pageState = await ensureCollectorContentScript(tab);
+  const state = terminalSessionStateFromPageState(pageState);
+  const previous = terminalSessionEvidenceByContainer.get(containerId);
+  const now = Date.now();
+  if (previous?.state === state && now - previous.reportedAt < TERMINAL_SESSION_EVIDENCE_DEBOUNCE_MS) {
+    return { pageState, state, reported: false };
+  }
+  try {
+    await client.reportTerminalSessionVerification({
+      containerId,
+      state,
+      observedAt: new Date(now).toISOString(),
+    });
+    terminalSessionEvidenceByContainer.set(containerId, { state, reportedAt: now });
+    return { pageState, state, reported: true };
+  } catch (_error) {
+    // 普通独立会话也会经过此处；未被终端管理时不阻断其他采集能力。
+    return { pageState, state, reported: false };
+  }
+}
+
 async function runCollectionSessionTaskForTab(tab) {
   if (!tab?.id || collectorTaskTabs.has(tab.id)) return null;
   const pageRoute = collectorSourceTypeForUrl(tab.url);
@@ -655,6 +686,7 @@ async function runCollectionSessionTaskForTab(tab) {
   if (context?.mode !== "isolated" || !String(context?.containerId || "")) return null;
   const execution = (async () => {
     const client = getBrowserSessionLauncherClient();
+    await reportTerminalSessionPageState(client, context.containerId, tab);
     let validation = null;
     try {
       validation = await client.takeNextCollectionSessionValidation({
@@ -668,11 +700,7 @@ async function runCollectionSessionTaskForTab(tab) {
     if (validation) {
       try {
         const pageState = await ensureCollectorContentScript(tab);
-        const state = pageState?.isAccessDenied
-          ? "access_restricted"
-          : pageState?.isLoginPage
-            ? "needs_login"
-            : "ready";
+        const state = terminalSessionStateFromPageState(pageState);
         await client.completeCollectionSessionValidation({ state });
         // 自动验证页仅用于轻量确认登录态：验证成功后关闭这次后台打开的临时页。
         // 登录失效或权限受限时保留页面，方便用户直接处理账号问题。
