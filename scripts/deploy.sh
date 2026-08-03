@@ -73,7 +73,8 @@ echo "部署 commit: $commit ($full_commit)"
 
 # 预检查
 git status --short
-npm test
+npm run build:dashboard
+npm run test:serial
 
 mkdir -p .runtime
 git archive --format=tar --output ".runtime/table-extraction-$commit.tar" HEAD
