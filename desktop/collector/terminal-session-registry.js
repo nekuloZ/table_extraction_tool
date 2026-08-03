@@ -113,6 +113,9 @@ function normalizeOutboxItem(input = {}) {
     revision,
     payload: input.payload && typeof input.payload === "object" ? input.payload : {},
     createdAt: optionalIsoTimestamp(input.createdAt) || new Date().toISOString(),
+    retryCount: Math.max(0, Number(input.retryCount) || 0),
+    retryNotBefore: optionalIsoTimestamp(input.retryNotBefore),
+    lastError: text(input.lastError).slice(0, 360) || null,
   };
 }
 
@@ -351,15 +354,28 @@ function createTerminalSessionRegistry({
       }
       next.set(session.containerId, session);
     }
+    // 执行会话镜像只管理可调度的本地会话；退役 tombstone 不能被一次普通
+    // 持久化覆盖掉，否则断网时会丢失“先退役、后删除”的恢复依据。
+    for (const session of existing.values()) {
+      if (["retiring", "retired"].includes(session.state) && !next.has(session.containerId)) {
+        next.set(session.containerId, session);
+      }
+    }
     state.sessions = Array.from(next.values());
     await persist();
   }
 
-  async function retireSession(containerId) {
+  async function retireSession(containerId, payload = {}) {
     assertWritable();
     const sessions = indexSessions();
     const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
     if (!existing) return null;
+    const pending = state.outbox
+      .map(normalizeOutboxItem)
+      .find((item) => item.operation === "retire" && item.containerId === existing.containerId);
+    if (pending) {
+      return { session: serializeSession(existing), outboxItem: { ...pending, payload: { ...pending.payload } } };
+    }
     const retired = {
       ...existing,
       state: "retiring",
@@ -372,7 +388,10 @@ function createTerminalSessionRegistry({
       operation: "retire",
       containerId: retired.containerId,
       revision: retired.revision,
-      payload: { remoteSessionId: retired.remoteSessionId },
+      payload: {
+        ...payload,
+        remoteSessionId: retired.remoteSessionId,
+      },
       createdAt: timestamp(),
     });
     state.outbox.push(outboxItem);
@@ -496,6 +515,53 @@ function createTerminalSessionRegistry({
     await persist();
   }
 
+  function listOutbox() {
+    return state.outbox.map(normalizeOutboxItem).map((item) => ({
+      ...item,
+      payload: { ...item.payload },
+    }));
+  }
+
+  async function markOutboxFailed(id, { retryNotBefore, errorMessage } = {}) {
+    assertWritable();
+    const normalizedId = requiredText(id, "终端同步 ID", 120);
+    const index = state.outbox.findIndex((item) => text(item.id) === normalizedId);
+    if (index < 0) return null;
+    const current = normalizeOutboxItem(state.outbox[index]);
+    state.outbox[index] = normalizeOutboxItem({
+      ...current,
+      retryCount: current.retryCount + 1,
+      retryNotBefore,
+      lastError: errorMessage,
+    });
+    await persist();
+    return { ...state.outbox[index], payload: { ...state.outbox[index].payload } };
+  }
+
+  async function finalizeRetirement({ containerId, outboxId } = {}) {
+    assertWritable();
+    const normalizedContainerId = requiredText(containerId, "浏览器容器", 160);
+    const normalizedOutboxId = requiredText(outboxId, "终端同步 ID", 120);
+    const outboxItem = state.outbox
+      .map(normalizeOutboxItem)
+      .find((item) => item.id === normalizedOutboxId && item.operation === "retire");
+    if (!outboxItem || outboxItem.containerId !== normalizedContainerId) return false;
+    const sessions = indexSessions();
+    const session = sessions.get(normalizedContainerId);
+    if (session) {
+      sessions.set(normalizedContainerId, {
+        ...session,
+        state: "retired",
+        revision: session.revision + 1,
+        updatedAt: timestamp(),
+      });
+      state.sessions = Array.from(sessions.values());
+    }
+    state.outbox = state.outbox.filter((item) => text(item.id) !== normalizedOutboxId);
+    await persist();
+    return true;
+  }
+
   function getSessionByRemoteId(remoteSessionId) {
     const target = positiveIntegerOrNull(remoteSessionId);
     if (!target) return null;
@@ -535,7 +601,10 @@ function createTerminalSessionRegistry({
     replaceExecutionSessions,
     retireSession,
     enqueue,
+    listOutbox,
     acknowledgeOutbox,
+    markOutboxFailed,
+    finalizeRetirement,
     issueAttempt,
     transitionAttempt,
     expireAttempts,

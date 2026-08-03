@@ -346,15 +346,24 @@ test("采集终端以 Native Host 的实际容器清单退役遗留同行会话"
   }
 });
 
-test("遗留会话退役暂时失败时保持本地登记并标记待回收", async () => {
+test("遗留会话退役暂时失败时停止调度并把 tombstone 留给下次重放", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-reconcile-pending-"));
+  let workbenchOnline = false;
+  let current = new Date("2026-08-03T00:00:00.000Z");
+  const retiredRequests = [];
+  const fetchImpl = async (url) => {
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      if (url.endsWith("/sessions/44/retire")) {
+        if (!workbenchOnline) throw new Error("workbench offline");
+        retiredRequests.push(url);
+        return jsonResponse({ outcome: "retired" });
+      }
+      throw new Error(`unexpected request: ${url}`);
+  };
   const runtime = createCollectorRuntime({
     agentRoot: root,
-    fetchImpl: async (url) => {
-      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
-      if (url.endsWith("/sessions/44/retire")) throw new Error("workbench offline");
-      throw new Error(`unexpected request: ${url}`);
-    },
+    fetchImpl,
+    now: () => current,
   });
   try {
     await runtime.registerCollectionSession({
@@ -369,10 +378,19 @@ test("遗留会话退役暂时失败时保持本地登记并标记待回收", as
 
     const reconciled = await runtime.reconcileCollectionSessions({ containerIds: [] });
     assert.equal(reconciled.pendingCount, 1);
-    const [session] = runtime.getStatus().collectionSessions;
-    assert.equal(session.reconciliation.state, "pending_retirement");
-    assert.equal(session.reconciliation.errorMessage, "工作台不可访问，采集终端将稍后重试");
-    assert.equal(JSON.stringify(session).includes("device-secret"), false);
+    assert.equal(runtime.getStatus().collectionSessions.length, 0);
+    assert.equal(runtime.getStatus().pendingTerminalSessionOutbox, 1);
+    assert.equal(JSON.stringify(runtime.getStatus()).includes("device-secret"), false);
+
+    // 模拟终端进程退出后重新启动：tombstone 仍可在工作台恢复时按原顺序重放。
+    workbenchOnline = true;
+    current = new Date(current.getTime() + 5 * 60 * 1000);
+    const recoveredRuntime = createCollectorRuntime({ agentRoot: root, fetchImpl, now: () => current });
+    await recoveredRuntime.poll();
+    assert.equal(retiredRequests.length, 1);
+    assert.equal(recoveredRuntime.getStatus().pendingTerminalSessionOutbox, 0);
+    const persisted = JSON.parse(await fs.readFile(path.join(root, "terminal-session-registry.v1.json"), "utf8"));
+    assert.equal(persisted.sessions[0].state, "retired");
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

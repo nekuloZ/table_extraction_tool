@@ -27,6 +27,7 @@ const COLLECTION_DISPATCH_RECOVERIES = 1;
 const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
 const COLLECTION_TERMINAL_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+const TERMINAL_OUTBOX_RETRY_MS = 5 * 60 * 1000;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
 const PENDING_COLLECTION_REPORT_VERSION = 1;
@@ -635,6 +636,7 @@ function createCollectorRuntime({
   clearIntervalFn = clearInterval,
   acquireLock = acquireCollectorProfileLock,
   terminalSessionRegistry = null,
+  terminalOutboxRetryMs = TERMINAL_OUTBOX_RETRY_MS,
   onStateChange = () => {},
   // 目标架构 §12.1：v1 source 执行链路默认关闭（任务领取/tab 监听），
   // 仅保留历史可读与迁移/清理能力；需要回滚时设 COMPETITOR_V1_EXECUTION=on。
@@ -720,6 +722,7 @@ function createCollectorRuntime({
       lastCollectionHeartbeatError,
       sessionRegistryRepairRequired: registryStatus.repairRequired,
       pendingCollectionAttempts: registryStatus.attempts,
+      pendingTerminalSessionOutbox: registryStatus.outboxCount,
     };
   }
 
@@ -1015,6 +1018,45 @@ function createCollectorRuntime({
     return allReported;
   }
 
+  async function flushTerminalSessionOutbox() {
+    await ensureSessionRegistryLoaded();
+    const completed = new Map();
+    for (const item of sessionRegistry.listOutbox()) {
+      // outbox 必须按写入顺序重放；较老 tombstone 未确认时不能让较新的
+      // 变更越过它，避免服务端按 revision 应用时出现倒序。
+      const retryNotBefore = Date.parse(item.retryNotBefore || "");
+      if (Number.isFinite(retryNotBefore) && retryNotBefore > now().getTime()) break;
+      if (item.operation !== "retire") break;
+      let retirement;
+      try {
+        retirement = normalizeCollectionSessionRetirement({
+          ...item.payload,
+          collectionSessionId: item.payload?.remoteSessionId,
+          expectedContainerId: item.containerId,
+        });
+        const result = await request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
+          body: retirement,
+        });
+        await sessionRegistry.finalizeRetirement({ containerId: item.containerId, outboxId: item.id });
+        collectionSessionReconciliation.delete(String(retirement.collectionSessionId));
+        completed.set(item.id, result);
+      } catch (error) {
+        const errorMessage = normalizeText(error?.message) || "缺失容器退役确认失败";
+        await sessionRegistry.markOutboxFailed(item.id, {
+          retryNotBefore: new Date(now().getTime() + terminalOutboxRetryMs).toISOString(),
+          errorMessage,
+        });
+        lastError = {
+          code: normalizeText(error?.code) || "terminal_session_outbox_pending",
+          message: errorMessage,
+          at: now().toISOString(),
+        };
+        break;
+      }
+    }
+    return completed;
+  }
+
   async function dispatchCollectionSessionValidation(session) {
     if (activeCollectionValidation || activeCollectionTask || activeTasks.size) return null;
     await ensureSessionRegistryLoaded();
@@ -1247,6 +1289,7 @@ function createCollectorRuntime({
     try {
       await expireTimedOutTasks();
       await heartbeatCollectionSessions();
+      await flushTerminalSessionOutbox();
       if (!(await flushPendingCollectionReports())) {
         lastPollAt = now().toISOString();
         return getStatus();
@@ -1335,21 +1378,36 @@ function createCollectorRuntime({
   }
 
   async function retireCollectionSession(sessionId, input = {}) {
+    await ensureSessionRegistryLoaded();
     const retirement = normalizeCollectionSessionRetirement({
       ...input,
       collectionSessionId: sessionId,
     });
-    const result = await request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
-      body: retirement,
-    });
     const local = collectionSessions.get(String(retirement.collectionSessionId));
     if (local && local.containerId === retirement.expectedContainerId) {
+      const retired = await sessionRegistry.retireSession(local.containerId, retirement);
+      if (!retired) {
+        throw collectorRuntimeError("本机同行采集会话不存在，无法安全退役", "collector_runtime_missing_local_session", 409);
+      }
+      // tombstone 已经落盘后立即停止调度该会话；远端确认失败不应使一个已被
+      // 删除的 Profile 重新进入采集候选。
       collectionSessions.delete(String(retirement.collectionSessionId));
-      collectionSessionReconciliation.delete(String(retirement.collectionSessionId));
-      await persistCollectionSessions();
+      collectionSessionReconciliation.set(String(retirement.collectionSessionId), {
+        state: "retirement_queued",
+        detectedAt: now().toISOString(),
+        errorMessage: "",
+      });
       notify();
+      const completed = await flushTerminalSessionOutbox();
+      return completed.get(retired.outboxItem.id) || {
+        outcome: "retirement_queued",
+        pending: true,
+      };
     }
-    return result;
+    // 兼容旧桥接调用：没有本地登记就不伪造 tombstone，只保留原有的直接退役。
+    return request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
+      body: retirement,
+    });
   }
 
   async function reconcileCollectionSessions(input = {}) {
@@ -1364,8 +1422,10 @@ function createCollectorRuntime({
     const missing = Array.from(collectionSessions.values()).filter(
       (session) => !containerIds.has(session.containerId)
     );
+    const checkedCount = collectionSessions.size;
     const failures = [];
     let retiredCount = 0;
+    let pendingCount = 0;
     for (const session of missing) {
       const key = String(session.collectionSessionId);
       collectionSessionReconciliation.set(key, {
@@ -1375,13 +1435,14 @@ function createCollectorRuntime({
       });
       notify();
       try {
-        await retireCollectionSession(session.collectionSessionId, {
+        const result = await retireCollectionSession(session.collectionSessionId, {
           expectedContainerId: session.containerId,
           installationId: session.installationId,
           deviceCredential: session.deviceCredential,
           protocolVersion: session.protocolVersion,
         });
-        retiredCount += 1;
+        if (result?.pending) pendingCount += 1;
+        else retiredCount += 1;
       } catch (error) {
         const errorMessage = normalizeText(error?.message) || "缺失容器退役确认失败";
         collectionSessionReconciliation.set(key, {
@@ -1390,14 +1451,15 @@ function createCollectorRuntime({
           errorMessage,
         });
         failures.push({ collectionSessionId: session.collectionSessionId, errorMessage });
+        pendingCount += 1;
       }
     }
     notify();
     return {
-      checkedCount: collectionSessions.size + retiredCount,
+      checkedCount,
       missingCount: missing.length,
       retiredCount,
-      pendingCount: failures.length,
+      pendingCount,
       failures,
     };
   }

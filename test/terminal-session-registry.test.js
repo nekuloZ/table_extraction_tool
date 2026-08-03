@@ -103,14 +103,26 @@ test("删除 Profile 前把 retire tombstone 写入持久化 outbox", async () =
   try {
     await registry.load();
     await registry.upsertSession(sessionInput());
-    const retired = await registry.retireSession(sessionInput().containerId);
+    const retired = await registry.retireSession(sessionInput().containerId, {
+      installationId: "chrome-stable",
+      deviceCredential: "terminal-only-device-credential",
+      protocolVersion: 2,
+    });
     assert.equal(retired.session.state, "retiring");
     assert.equal(retired.outboxItem.operation, "retire");
     assert.equal(retired.outboxItem.revision, 2);
 
     const persisted = JSON.parse(await fs.readFile(registryPath, "utf8"));
     assert.equal(persisted.outbox[0].operation, "retire");
-    await registry.acknowledgeOutbox(retired.outboxItem.id);
+    assert.equal(persisted.outbox[0].payload.deviceCredential, "terminal-only-device-credential");
+    await registry.replaceExecutionSessions([]);
+    assert.equal(registry.listSessions()[0].state, "retiring");
+    const completed = await registry.finalizeRetirement({
+      containerId: sessionInput().containerId,
+      outboxId: retired.outboxItem.id,
+    });
+    assert.equal(completed, true);
+    assert.equal(registry.listSessions()[0].state, "retired");
     assert.equal(registry.getStatus().outboxCount, 0);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
