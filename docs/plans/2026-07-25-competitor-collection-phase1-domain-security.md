@@ -4,6 +4,8 @@
 状态：代码完成，875 测试全过
 依据：docs/designs/competitor-collection-target-architecture.md §12.1
 
+> 2026-08-03 更新：原 D2 `X-Internal-Token` 写入保护已撤销。当前小范围内部使用暂不设应用层令牌；公网写入边界待 VPN / Tailscale 接入后在网络层统一恢复。本计划中关于该令牌的描述仅保留为历史记录。
+
 ## 阶段范围
 
 v1 执行路径禁用、受控 Outcome、真实账号身份 hash、最小 Web 写权限。

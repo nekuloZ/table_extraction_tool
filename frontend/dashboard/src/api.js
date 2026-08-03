@@ -1,38 +1,11 @@
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
-const INTERNAL_TOKEN_STORAGE_KEY = "internalWriteToken";
-const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-
-// 最小内部写权限（目标架构 §5.3）：写操作带 X-Internal-Token。
-// token 存 localStorage；401 时提示用户输入一次后重试。
-function readInternalToken() {
-  try {
-    return window.localStorage?.getItem(INTERNAL_TOKEN_STORAGE_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-function askInternalToken() {
-  const input = window.prompt?.("写操作需要内部令牌（X-Internal-Token），请输入：");
-  const token = String(input || "").trim();
-  if (token) {
-    try {
-      window.localStorage?.setItem(INTERNAL_TOKEN_STORAGE_KEY, token);
-    } catch {
-      // 忽略存储失败，本次仍用内存中的 token
-    }
-  }
-  return token;
-}
-
 export function eventStreamUrl() {
   return `${API_BASE}/api/events`;
 }
 
 async function request(method, path, body, options = {}) {
   const url = `${API_BASE}${path}`;
-  const upperMethod = String(method || "GET").toUpperCase();
   const init = {
     method,
     headers: {
@@ -41,13 +14,6 @@ async function request(method, path, body, options = {}) {
     },
     ...options,
   };
-  if (MUTATING_METHODS.has(upperMethod)) {
-    const token = readInternalToken();
-    if (token && !init.headers["X-Internal-Token"]) {
-      init.headers["X-Internal-Token"] = token;
-    }
-  }
-
   if (body) {
     if (body instanceof FormData) {
       init.body = body;
@@ -57,14 +23,7 @@ async function request(method, path, body, options = {}) {
     }
   }
 
-  let response = await fetch(url, init);
-  if (response.status === 401 && MUTATING_METHODS.has(upperMethod)) {
-    const token = askInternalToken();
-    if (token) {
-      init.headers["X-Internal-Token"] = token;
-      response = await fetch(url, init);
-    }
-  }
+  const response = await fetch(url, init);
   const contentType = response.headers.get("content-type") || "";
   let data;
   if (contentType.includes("application/json")) {

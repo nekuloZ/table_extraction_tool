@@ -262,7 +262,6 @@ async function start() {
   const competitorsRouter = createCompetitorsRouter({
     service: competitorService,
     collectionRouter: competitorCollectionRouter,
-    internalWriteToken: config.internalWriteToken || "",
   });
   const quickReplyService = createQuickReplyService({
     repository: database.quickReplyRepository,

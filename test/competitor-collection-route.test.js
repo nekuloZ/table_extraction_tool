@@ -88,6 +88,8 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
     competitorsRouter: createCompetitorsRouter({
       service: {},
       collectionRouter: createCompetitorCollectionRouter({ service }),
+      // 应用层不再使用共享写令牌；工作台写操作不能依赖浏览器持有服务器密钥。
+      internalWriteToken: "legacy-token-must-not-block",
     }),
   });
 
