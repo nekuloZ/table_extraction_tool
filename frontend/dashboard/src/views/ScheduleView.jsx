@@ -13,6 +13,7 @@ import { ScheduleToolbar } from "@/schedule/components/ScheduleToolbar";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ScheduleMonthGrid } from "@/schedule/components/ScheduleMonthGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
+import { DailyHandoffPanel } from "@/schedule/components/DailyHandoffPanel";
 import {
   shanghaiDate,
   addDays,
@@ -369,6 +370,11 @@ export function ScheduleView() {
             </button>
           )}
         </div>
+
+        <DailyHandoffPanel
+          date={selectedDate}
+          refreshSignal={`${selectedDate}:${entries.length}:${lastSuccessfulAt?.getTime() || ""}`}
+        />
 
         {/* Timeline */}
         <div

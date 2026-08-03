@@ -247,6 +247,24 @@ export function useSheets(selectedDate) {
     },
     [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
+  const createActualSegment = useCallback(
+    async ({ startMinute, endMinute }) => {
+      if (!selectedSheet) return null;
+      const result = await api.post(
+        `/api/live-data-sheets/${selectedSheet.id}/actual-segments`,
+        {
+          startMinute,
+          endMinute,
+          expectedRevision: selectedSheet.revision,
+        }
+      );
+      const created = result.data;
+      await loadDay({ preserveSelection: false });
+      setSelectedId(created.id);
+      return created;
+    },
+    [loadDay, selectedSheet]
+  );
   const updateContext = useCallback(
     async (context) => {
       if (!selectedSheet) return;
@@ -298,6 +316,7 @@ export function useSheets(selectedDate) {
     markNotStarted,
     resetSheet,
     saveActualInfo,
+    createActualSegment,
     updateContext,
     setContinuation,
   };

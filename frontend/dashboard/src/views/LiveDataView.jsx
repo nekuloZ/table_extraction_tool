@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
+import { api } from "@/api";
 import { useSheets } from "@/live-data/hooks/useSheets";
 import { SheetList } from "@/live-data/components/SheetList";
 import { SheetDetail } from "@/live-data/components/SheetDetail";
 import { ContextDialog } from "@/live-data/components/ContextDialog";
+import { ActualSegmentDialog } from "@/live-data/components/ActualSegmentDialog";
 import { NotStartedDialog } from "@/live-data/components/NotStartedDialog";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
 import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
@@ -24,7 +26,7 @@ import {
   buildRoomTabs,
 } from "@/live-data/lib/sheets";
 import { Button } from "@tremor/react";
-import { ChevronLeft, ChevronRight, Calendar, RotateCw, Table2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Calendar, Download, RotateCw, Table2 } from "lucide-react";
 import { ACCOUNTS } from "@/demo/fixtures/common";
 
 function formatTime(date) {
@@ -48,6 +50,8 @@ export function LiveDataView() {
   const [feedback, setFeedback] = useState(null);
   const [mobilePane, setMobilePane] = useState("list");
   const [formOpen, setFormOpen] = useState(false);
+  const [actualSegmentOpen, setActualSegmentOpen] = useState(false);
+  const [exportingActual, setExportingActual] = useState(false);
   const [editingSheet, setEditingSheet] = useState(null);
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
@@ -78,6 +82,7 @@ export function LiveDataView() {
     markNotStarted,
     resetSheet,
     saveActualInfo,
+    createActualSegment,
     remotePending,
     applyPending,
   } = useSheets(selectedDate);
@@ -180,6 +185,34 @@ export function LiveDataView() {
 
   const handleContextSave = async ({ context, continuation }) => {
     await saveActualInfo({ context, continuation });
+  };
+  const handleCreateActualSegment = async (range) => {
+    const created = await createActualSegment(range);
+    setMobilePane("detail");
+    setFeedback({ message: `已新增第 ${created.segmentNo} 段续播数据单`, mode: "success" });
+  };
+  const handleExportActual = async () => {
+    if (exportingActual) return;
+    setExportingActual(true);
+    try {
+      const result = await api.download(
+        `/api/live-data-sheets/export?month=${encodeURIComponent(selectedDate.slice(0, 7))}`,
+        "直播实际数据单.xlsx"
+      );
+      const url = window.URL.createObjectURL(result.blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = result.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(url);
+      setFeedback({ message: `已导出 ${result.filename}`, mode: "success" });
+    } catch (err) {
+      setFeedback({ message: err.message || "导出失败", mode: "error" });
+    } finally {
+      setExportingActual(false);
+    }
   };
   const handleRefresh = async () => {
     try {
@@ -324,6 +357,9 @@ export function LiveDataView() {
               loading={activeInitialLoading || activeRefreshing}
             >
               刷新
+            </Button>
+            <Button variant="secondary" icon={Download} onClick={handleExportActual} loading={exportingActual}>
+              导出实际数据
             </Button>
           </div>
         </header>
@@ -485,6 +521,7 @@ export function LiveDataView() {
                 onReset={resetSheet}
                 onNotStartedOpen={() => setNotStartedOpen(true)}
                 onContextOpen={() => setContextOpen(true)}
+                onActualSegmentOpen={() => setActualSegmentOpen(true)}
                 onImageOpen={() => setImageOpen(true)}
                 onRefresh={handleRefresh}
                 mobileActive={mobilePane === "detail"}
@@ -504,6 +541,12 @@ export function LiveDataView() {
         streamers={streamers}
         candidates={continuationCandidates}
         onSave={handleContextSave}
+      />
+      <ActualSegmentDialog
+        isOpen={actualSegmentOpen}
+        onClose={() => setActualSegmentOpen(false)}
+        sheet={selectedSheet}
+        onCreate={handleCreateActualSegment}
       />
       <NotStartedDialog
         isOpen={notStartedOpen}

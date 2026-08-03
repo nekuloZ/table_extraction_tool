@@ -251,6 +251,10 @@ export function ShiftEditor({
   };
 
   const handleSave = async () => {
+    if (!isNew && form.isLocked) {
+      setError("已开播，排班不可修改；请在直播数据单调整实际时间。");
+      return;
+    }
     const nextErrors = validateShiftForm(form);
     const firstError = Object.values(nextErrors).find(Boolean);
     if (firstError) {
@@ -281,6 +285,10 @@ export function ShiftEditor({
 
   const handleDelete = async () => {
     if (!form.id) return;
+    if (form.isLocked) {
+      setError("已开播，排班不可修改；请在直播数据单调整实际时间。");
+      return;
+    }
     if (!window.confirm(`确定删除这条排班？`)) return;
     setLoading(true);
     try {
@@ -330,6 +338,11 @@ export function ShiftEditor({
           {error && (
             <div className="rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
               {error}
+            </div>
+          )}
+          {!isNew && form.isLocked && (
+            <div role="status" className="rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">
+              已开播，排班已只读。实际开始与结束时间请在直播数据单中调整。
             </div>
           )}
 
@@ -382,6 +395,7 @@ export function ShiftEditor({
           isNew={isNew}
           loading={loading}
           hasValidationError={hasValidationError}
+          locked={!isNew && form.isLocked}
           onDelete={handleDelete}
           onClose={onClose}
           onSave={handleSave}

@@ -19,7 +19,7 @@ import {
   invalidateDraftRevision,
 } from "@/live-data/lib/sheetOperationGuard";
 import { Button } from "@tremor/react";
-import { ArrowLeft, Eye, Edit, RotateCcw, XCircle } from "lucide-react";
+import { ArrowLeft, Eye, Edit, GitBranchPlus, RotateCcw, XCircle } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 
@@ -33,6 +33,7 @@ export function SheetDetail({
   onReset,
   onNotStartedOpen,
   onContextOpen,
+  onActualSegmentOpen,
   onImageOpen,
   onRefresh,
   mobileActive,
@@ -220,6 +221,13 @@ export function SheetDetail({
               {sheet.accountName} · {sheet.operatorName || "运营未填写"} ·{" "}
               {sheet.productName || "产品待识别"}
             </p>
+            <p className="mt-1 text-xs text-ed-muted">
+              第 {sheet.segmentNo || 1} 段 · 原排班 #{sheet.scheduleEntryId || "-"}
+              {sheet.plannedStartMinute !== null && sheet.plannedEndMinute !== null
+                ? ` · 计划 ${timeRange({ startMinute: sheet.plannedStartMinute, endMinute: sheet.plannedEndMinute })}`
+                : ""}
+              {` · 实际 ${timeRange(sheet)}`}
+            </p>
           </div>
           <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
             <SheetNavigationControls {...navigation} />
@@ -231,6 +239,16 @@ export function SheetDetail({
               className="shrink-0 w-full md:w-auto"
             >
               调整实际信息
+            </Button>
+            <Button
+              variant="secondary"
+              icon={GitBranchPlus}
+              onClick={onActualSegmentOpen}
+              disabled={isScheduleOrphaned || !sheet.contextOverridden}
+              title={sheet.contextOverridden ? "新增同一排班下的续播实际数据单" : "请先保存本段实际结束时间"}
+              className="shrink-0 w-full md:w-auto"
+            >
+              新增续播
             </Button>
           </div>
         </div>

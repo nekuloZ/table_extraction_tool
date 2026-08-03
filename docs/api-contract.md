@@ -1,6 +1,6 @@
 # API 契约
 
-更新日期：2026-07-19
+更新日期：2026-08-03
 
 本文档汇总当前后端 API。新增或修改接口时，必须同步更新本文件和对应模块文档。
 
@@ -51,6 +51,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/live-data-sheets?date=YYYY-MM-DD` | 生成并列出当天直播数据单 |
+| GET | `/api/live-data-sheets/export?month=YYYY-MM` | 导出实际直播数据单；数据单时间为实际时间 |
 | GET | `/api/live-data-sheets/:id` | 获取单张直播数据单 |
 | GET | `/api/live-data-sheets/:id/snapshots` | 获取截图池 |
 | PATCH | `/api/live-data-sheets/:id/current-snapshot` | 切换当前采用截图 |
@@ -62,7 +63,10 @@
 | POST | `/api/live-data-sheets/:id/not-started` | 标记未开播 |
 | POST | `/api/live-data-sheets/:id/reset` | 重置清零 |
 | PATCH | `/api/live-data-sheets/:id/context` | 调整实际信息 |
+| POST | `/api/live-data-sheets/:id/actual-segments` | 在已记录实际结束时间后新增续播数据单，body：`startMinute`、`endMinute` |
 | PATCH | `/api/live-data-sheets/:id/continuation` | 覆盖接播判断 |
+
+同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建和实际时间修改会在同一数据库事务内同步关联的千川数据单。
 
 ### 4.1 罗盘结构化导入
 
@@ -136,7 +140,7 @@
 | POST | `/api/qianchuan-data-sheets/:id/import` | 手工导入千川指标 |
 | POST | `/api/qianchuan-data-sheets/:id/confirm` | 保存修正并确认 |
 | POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
-| PATCH | `/api/qianchuan-data-sheets/:id/context` | 调整实际信息 |
+| PATCH | `/api/qianchuan-data-sheets/:id/context` | 仅限未关联直播数据单的历史记录；关联记录的实际时间由直播数据单同步 |
 | PATCH | `/api/qianchuan-data-sheets/:id/continuation` | 覆盖接播判断 |
 
 ## 6. 千川素材
@@ -175,6 +179,9 @@
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
 | DELETE | `/api/schedules/streamers/:id` | 删除主播 |
 | GET | `/api/schedules/operators` | 获取中控列表 |
+| GET | `/api/schedules/daily-handoff?date=YYYY-MM-DD` | 获取当天中控交接、计划工时与已保存实际工时 |
+| PUT | `/api/schedules/daily-handoff/:date` | 人工覆盖交接时间、早/晚班中控及原因 |
+| DELETE | `/api/schedules/daily-handoff/:date` | 恢复当天自动交接 |
 | GET | `/api/schedules/export` | 导出排班 Excel |
 | POST | `/api/schedules/preview-text` | 预览文本排班 |
 | POST | `/api/schedules/preview-file` | 预览文件排班 |
@@ -185,6 +192,8 @@
 | POST | `/api/schedules` | 新增排班 |
 | PUT | `/api/schedules/:id` | 更新排班 |
 | DELETE | `/api/schedules/:id` | 删除排班 |
+
+排班查询会返回 `isLocked` 和 `lockReason`。到该场次计划开始时间后，服务端仍会拒绝修改；飞书计划快照不参与锁定。日级交接的计划工时读取排班，实际工时只累计 `contextOverridden=true` 的直播数据单段，停播空档不计入。
 
 ## 8. 数据对比
 

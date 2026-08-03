@@ -1,6 +1,7 @@
 import { entryLayout, DAY_MINUTES } from "@/lib/timeline";
 import { minuteLabel } from "@/lib/date";
 import { formatDuration } from "@/schedule/lib/timeline-rendering";
+import { Lock } from "lucide-react";
 
 function formatOperatorSummary(segment) {
   const operatorName = String(segment.operatorName || "").trim();
@@ -34,6 +35,7 @@ export function ShiftCard({
     Number(segment.originalEndMinute ?? segment.endMinute) -
     Number(segment.originalStartMinute ?? segment.startMinute);
   const isCompact = durationMinutes < 60;
+  const isLocked = Boolean(segment.isLocked);
   const showMeta = durationMinutes >= 90;
   const timeText = `${minuteLabel(segment.startMinute, {
     compact: true,
@@ -51,18 +53,21 @@ export function ShiftCard({
     .join(" · ");
   const cardLabel = `${hostText}，${displayTimeText}${
     metaText ? `，${metaText}` : ""
-  }`;
+  }${isLocked ? "，已开播，排班不可修改" : ""}`;
 
   return (
     <div
       {...rest}
       role="button"
-      tabIndex={0}
-      aria-pressed={isSelected}
-      className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden cursor-pointer transition-colors select-none shadow-sm ${
-        isSelected
-          ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
-          : "bg-ed-primary/15 border-ed-primary/35 hover:bg-ed-primary/25"
+       tabIndex={0}
+       aria-pressed={isSelected}
+       aria-disabled={isLocked}
+       className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden transition-colors select-none shadow-sm ${
+         isSelected
+           ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
+           : isLocked
+             ? "cursor-not-allowed bg-ed-surface-soft border-ed-warning/45"
+             : "cursor-pointer bg-ed-primary/15 border-ed-primary/35 hover:bg-ed-primary/25"
       }`}
       style={{
         top: `${topPercent}%`,
@@ -72,13 +77,13 @@ export function ShiftCard({
       aria-label={cardLabel}
       onPointerDown={(e) => onPointerDown(e, segment)}
       onKeyDown={(event) => {
-        if (event.key === " ") {
+         if (event.key === " " && !isLocked) {
           event.preventDefault();
           event.stopPropagation();
           onKeyboardSelect?.(segment);
           return;
         }
-        if (event.key === "Enter") {
+        if (event.key === "Enter" && !isLocked) {
           event.preventDefault();
           event.stopPropagation();
           onDoubleClick?.(segment);
@@ -87,18 +92,18 @@ export function ShiftCard({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        onContextMenu?.(e, segment);
+         if (!isLocked) onContextMenu?.(e, segment);
       }}
       onDoubleClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        onDoubleClick(segment);
+         if (!isLocked) onDoubleClick(segment);
       }}
     >
       {isSelected && (
         <span className="absolute left-0 top-1 bottom-1 w-1 rounded-r bg-ed-accent" />
       )}
-      {segment.isFirstSegment && (
+      {segment.isFirstSegment && !isLocked && (
         <div
           data-resize-handle="start"
           className="absolute inset-x-1 top-0 z-10 h-2 cursor-ns-resize rounded-t-md"
@@ -106,7 +111,7 @@ export function ShiftCard({
           onPointerDown={(e) => onResizePointerDown(e, segment, "start")}
         />
       )}
-      {segment.isLastSegment && (
+      {segment.isLastSegment && !isLocked && (
         <div
           data-resize-handle="end"
           className="absolute inset-x-1 bottom-0 z-10 h-2 cursor-ns-resize rounded-b-md"
@@ -115,7 +120,7 @@ export function ShiftCard({
         />
       )}
       <div className="text-[11px] font-semibold text-ed-ink truncate">
-        {isCompact ? timeText : hostText}
+        {isLocked ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />已开播</span> : isCompact ? timeText : hostText}
       </div>
       {!isCompact && (
         <div className="text-[10px] font-medium text-ed-ink-soft truncate">

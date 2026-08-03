@@ -55,6 +55,16 @@ export function useScheduleActions({
     setOperationFeedback({ message, mode });
   };
 
+  const hasLockedEntry = (idsInput) => {
+    const ids = new Set(Array.from(idsInput || []).map(String));
+    const locked = entries.filter(
+      (entry) => ids.has(String(entry.id)) && entry.isLocked
+    );
+    if (!locked.length) return false;
+    showOperationFeedback("已开播的场次不能修改排班；请在直播数据单调整实际时间。", "error");
+    return true;
+  };
+
   const handleOpenNew = (preset = null) => {
     if (preset) {
       setEditingShift({
@@ -76,13 +86,19 @@ export function useScheduleActions({
   const handleEdit = (segment) => {
     const original = entries.find((entry) => entry.id === segment.id);
     if (!original) return;
+    if (original.isLocked) {
+      hasLockedEntry([original.id]);
+      return;
+    }
     setEditingShift(original);
     setEditorOpen(true);
   };
 
   const handleMove = async (ids, deltaMinutes, deltaDays) => {
+    if (hasLockedEntry(ids)) return;
     const plan = reflowMovedEntries(entries, ids, deltaMinutes, deltaDays);
     if (!plan.entries.length) return;
+    if (hasLockedEntry(plan.entries.map((entry) => entry.id))) return;
     const affectedIds = new Set(plan.entries.map((entry) => entry.id));
     const before = cloneEntries(
       entries.filter((entry) => affectedIds.has(entry.id))
@@ -114,8 +130,10 @@ export function useScheduleActions({
   };
 
   const handleResize = async (id, resizedEntry) => {
+    if (hasLockedEntry([id])) return;
     const plan = reflowResizedEntry(entries, id, resizedEntry);
     if (!plan.entries.length) return;
+    if (hasLockedEntry(plan.entries.map((entry) => entry.id))) return;
     const affectedIds = new Set(plan.entries.map((entry) => entry.id));
     const before = cloneEntries(
       entries.filter((entry) => affectedIds.has(entry.id))
@@ -172,6 +190,7 @@ export function useScheduleActions({
       return;
     }
     if (plan.blockedReason || savingPaste) return;
+    if (hasLockedEntry(plan.updateEntries.map((entry) => entry.id))) return;
     setSavingPaste(true);
     const before = cloneEntries(
       entries.filter((entry) =>
@@ -212,6 +231,7 @@ export function useScheduleActions({
   const handleUndo = async () => {
     if (undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1];
+    if (hasLockedEntry((last.before || []).map((entry) => entry.id))) return;
     try {
       if (last.type === "paste") {
         await saveScheduleOperation({
@@ -238,6 +258,7 @@ export function useScheduleActions({
       setSelectedIds(new Set());
       return;
     }
+    if (hasLockedEntry(ids)) return;
     if (!window.confirm(`确定删除选中的 ${ids.length} 条排班？`)) return;
     try {
       await saveScheduleOperation({

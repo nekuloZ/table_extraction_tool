@@ -346,6 +346,7 @@ export function ShiftEditorActions({
   isNew,
   loading,
   hasValidationError,
+  locked = false,
   onDelete,
   onClose,
   onSave,
@@ -353,14 +354,14 @@ export function ShiftEditorActions({
   return (
     <div className="mt-6 flex flex-col-reverse gap-2 border-t border-ed-border pt-4 sm:flex-row sm:justify-end">
       {!isNew && (
-        <Button variant="secondary" color="rose" onClick={onDelete}>
+        <Button variant="secondary" color="rose" onClick={onDelete} disabled={locked}>
           删除
         </Button>
       )}
       <Button variant="secondary" onClick={onClose}>
         取消
       </Button>
-      <Button onClick={onSave} loading={loading} disabled={hasValidationError}>
+      <Button onClick={onSave} loading={loading} disabled={hasValidationError || locked}>
         保存
       </Button>
     </div>

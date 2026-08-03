@@ -267,6 +267,7 @@ export function TimelineGrid({
 
     const original = entries.find((entry) => entry.id === segment.id);
     if (!original) return;
+    if (original.isLocked) return;
 
     const startPoint = { x: e.clientX, y: e.clientY };
     beginPointerSession(
@@ -295,6 +296,7 @@ export function TimelineGrid({
     const original = entries.find((entry) => entry.id === segment.id);
     const columnEl = e.currentTarget.closest("[data-timeline-day]");
     if (!original || !columnEl) return;
+    if (original.isLocked) return;
 
     beginPointerSession(
       {
