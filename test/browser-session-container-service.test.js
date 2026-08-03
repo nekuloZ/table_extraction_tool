@@ -33,6 +33,11 @@ function createMemoryRepository() {
       installations.set(installation.id, installationRow);
       return { container: containerRow, installation: installationRow };
     },
+    async upsertTerminalContainer(container) {
+      const row = { id: container.id, label: container.label, mode: container.mode };
+      containers.set(row.id, row);
+      return row;
+    },
     async registerDevice({ id, label, credentialHash }) {
       const row = { id, label, credential_hash: credentialHash, status: "authorized" };
       devices.set(id, row);
@@ -40,6 +45,12 @@ function createMemoryRepository() {
     },
     async getDevice(id) {
       return devices.get(id) || null;
+    },
+    async touchDevice(id) {
+      const row = devices.get(id);
+      if (!row) return null;
+      row.last_seen_at = new Date().toISOString();
+      return row;
     },
     async getInstallation(id) {
       return installations.get(id) || null;
@@ -175,6 +186,39 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
         accountName: "大号",
       }),
     (error) => error.status === 409 && /已归属/.test(error.message)
+  );
+});
+
+test("终端可独立投影容器并以本机凭据读取，不创建插件安装实例", async () => {
+  const repository = createMemoryRepository();
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "authorized", { deviceCredential: "terminal-secret" });
+
+  const projected = await service.projectTerminalContainer({
+    deviceId: "install-authorized",
+    deviceCredential: "terminal-secret",
+    container: { id: "3f41e583-2f5a-4e48-a455-e7b90c508833", label: "水泵抖店", mode: "isolated" },
+  });
+  assert.deepEqual(projected.container, {
+    id: "3f41e583-2f5a-4e48-a455-e7b90c508833",
+    label: "水泵抖店",
+    mode: "isolated",
+  });
+  const context = await service.getAuthorizedTerminalContainerContext({
+    deviceId: "install-authorized",
+    deviceCredential: "terminal-secret",
+    containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833",
+  });
+  assert.equal(context.device.id, "install-authorized");
+  assert.equal(context.installation, undefined);
+  assert.deepEqual(context.connections, []);
+  await assert.rejects(
+    service.projectTerminalContainer({
+      deviceId: "install-authorized",
+      deviceCredential: "terminal-secret",
+      container: { id: "legacy-container", label: "旧容器", mode: "isolated" },
+    }),
+    (error) => error.code === "invalid_terminal_container_id"
   );
 });
 

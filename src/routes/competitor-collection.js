@@ -44,6 +44,15 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
+  // 终端专用投影：设备凭据校验发生在 service；Web 不经由此接口创建/重绑会话。
+  router.post("/terminal/sessions/project", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.projectTerminalSession(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/sessions", async (req, res, next) => {
     try {
       res.status(201).json({ data: await service.registerSession(req.body || {}) });

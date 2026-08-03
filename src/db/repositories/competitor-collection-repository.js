@@ -273,6 +273,69 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows[0] || null;
     },
 
+    // 终端是唯一能创建/更新远端会话投影的一方。以容器 ID 的事务锁保护
+    // 首次登记的 ownerDeviceId，旧 revision 或已退役容器都不能把状态复活。
+    async upsertTerminalCollectionSession(input) {
+      return withTransaction(pool, async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [String(input.containerId)]);
+        const existingResult = await client.query(
+          `
+            SELECT id, owner_device_id, status, terminal_revision
+            FROM competitor_collection_sessions
+            WHERE container_id = $1
+            ORDER BY id DESC
+            FOR UPDATE
+          `,
+          [input.containerId]
+        );
+        const existing = existingResult.rows[0] || null;
+        if (existing && String(existing.owner_device_id) !== String(input.deviceId)) {
+          return { outcome: "owner_conflict", session: await getSession(client, existing.id) };
+        }
+        if (existing && String(existing.status) === "unbound") {
+          return { outcome: "retired", session: await getSession(client, existing.id) };
+        }
+        if (existing && Number(existing.terminal_revision || 0) > Number(input.revision || 0)) {
+          return { outcome: "stale", session: await getSession(client, existing.id) };
+        }
+        if (existing && Number(existing.terminal_revision || 0) === Number(input.revision || 0)) {
+          return { outcome: "idempotent", session: await getSession(client, existing.id) };
+        }
+        let sessionId = existing?.id;
+        if (sessionId) {
+          await client.query(
+            `
+              UPDATE competitor_collection_sessions
+              SET label = $2,
+                  status = $3,
+                  verified_at = CASE WHEN $3 = 'ready' THEN $4::timestamptz ELSE verified_at END,
+                  last_heartbeat_at = NOW(),
+                  last_error_code = CASE WHEN $3 = 'ready' THEN '' ELSE last_error_code END,
+                  protocol_version = $5,
+                  terminal_revision = $6,
+                  updated_at = NOW()
+              WHERE id = $1
+            `,
+            [sessionId, input.label, input.status, input.verifiedAt, input.protocolVersion, input.revision]
+          );
+        } else {
+          const created = await client.query(
+            `
+              INSERT INTO competitor_collection_sessions (
+                access_account_id, owner_device_id, container_id, label, status,
+                verified_at, last_heartbeat_at, protocol_version, terminal_revision, legacy_source_scope
+              )
+              VALUES (NULL, $1, $2, $3, $4, $5::timestamptz, NOW(), $6, $7, '{}'::jsonb)
+              RETURNING id
+            `,
+            [input.deviceId, input.containerId, input.label, input.status, input.verifiedAt, input.protocolVersion, input.revision]
+          );
+          sessionId = created.rows[0]?.id;
+        }
+        return { outcome: existing ? "updated" : "created", session: await getSession(client, sessionId) };
+      });
+    },
+
     async registerOrRebindCollectionSession(input) {
       return withTransaction(pool, async (client) => {
         // 新流程只以「电脑 + 独立浏览器容器」确认登录态归属，不再把工作台中

@@ -1987,6 +1987,32 @@ WHERE container_id IS NULL
     ALTER TABLE competitor_watch_targets
       ALTER COLUMN access_account_id DROP NOT NULL
   `,
+  `
+    ALTER TABLE competitor_collection_sessions
+      ADD COLUMN IF NOT EXISTS terminal_revision BIGINT NOT NULL DEFAULT 0
+  `,
+  `
+    -- 新终端容器都是全局 UUID。若历史数据已经违反活跃容器唯一性，迁移
+    -- 显式中止而不是静默挑一条记录继续运行，避免目标被错误改绑。
+    DO $migration$
+    BEGIN
+      IF EXISTS (
+        SELECT container_id
+        FROM competitor_collection_sessions
+        WHERE status <> 'unbound'
+        GROUP BY container_id
+        HAVING COUNT(*) > 1
+      ) THEN
+        RAISE EXCEPTION 'competitor collection active container mapping is not unique';
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS competitor_collection_sessions_active_container_unique_idx
+    ON competitor_collection_sessions (container_id)
+    WHERE status <> 'unbound'
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

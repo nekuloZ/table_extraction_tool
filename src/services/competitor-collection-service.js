@@ -37,6 +37,15 @@ const COLLECTION_RUN_PROGRESS_STAGES = new Set([
   "capturing",
   "reported",
 ]);
+const TERMINAL_SESSION_STATES = new Set([
+  "created",
+  "login_required",
+  "verifying",
+  "ready",
+  "busy",
+  "needs_login",
+]);
+const TERMINAL_CONTAINER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function rowText(row, snakeCase, camelCase = "") {
   return String(row?.[snakeCase] ?? row?.[camelCase] ?? "").trim();
@@ -89,6 +98,29 @@ function nextSessionValidationAt(verifiedAt, recoveryState) {
   const verified = new Date(verifiedAt);
   if (!Number.isFinite(verified.getTime())) return null;
   return new Date(verified.getTime() + COLLECTION_SESSION_VALIDATION_INTERVAL_MS).toISOString();
+}
+
+function normalizeTerminalSessionProjection(input = {}) {
+  const localState = normalizeText(input.state).toLowerCase();
+  if (!TERMINAL_SESSION_STATES.has(localState)) {
+    throw collectionError("终端会话状态不正确", 409, "INVALID_TERMINAL_SESSION_STATE");
+  }
+  const revision = positiveInteger(input.revision, "终端会话版本");
+  const containerId = normalizeText(input.containerId);
+  if (!TERMINAL_CONTAINER_ID_PATTERN.test(containerId)) {
+    throw collectionError("终端浏览器容器 ID 必须是全局 UUID", 409, "INVALID_TERMINAL_CONTAINER_ID");
+  }
+  return {
+    containerId,
+    label: normalizeText(input.label),
+    localState,
+    // 远端只保存调度可用性。未完成登录不是服务器自行判断的失效，
+    // 而是终端明确投影的“需要登录”。
+    status: ["ready", "busy"].includes(localState) ? "ready" : "needs_login",
+    revision,
+    verifiedAt: input.verifiedAt || null,
+    protocolVersion: normalizeProtocolVersion(input.protocolVersion),
+  };
 }
 
 function serializeCollectionSession(row) {
@@ -399,6 +431,57 @@ function createCompetitorCollectionService({
 
     async listSessions() {
       return (await repository.listCollectionSessions()).map(serializeCollectionSession);
+    },
+
+    // 终端专用登记：不接受 accessAccountId，不经由插件 installationId，
+    // 不允许 Web 用该路径重绑 Profile。业务品类仍由访问账号（后续改名档案）管理。
+    async projectTerminalSession(input = {}) {
+      const projection = normalizeTerminalSessionProjection(input);
+      if (!projection.containerId || projection.containerId.length > 160) {
+        throw collectionError("浏览器容器不正确");
+      }
+      if (!projection.label || projection.label.length > 120) {
+        throw collectionError("会话名称不正确");
+      }
+      const context = await browserSessionContainerService.getAuthorizedTerminalContainerContext({
+        deviceId: input.deviceId,
+        deviceCredential: input.deviceCredential,
+        containerId: projection.containerId,
+      });
+      if (context.container.mode !== "isolated") {
+        throw collectionError("同行采集会话必须使用独立浏览器容器", 409, "SESSION_REQUIRES_ISOLATED_CONTAINER");
+      }
+      if (context.connections.length) {
+        throw collectionError("同行采集专用会话不能复用数据连接容器", 409, "SESSION_CONTAINER_CONNECTED");
+      }
+      if (typeof repository.upsertTerminalCollectionSession !== "function") {
+        throw collectionError("服务端尚不支持终端会话投影", 503);
+      }
+      const result = await repository.upsertTerminalCollectionSession({
+        deviceId: context.device.id,
+        containerId: projection.containerId,
+        label: projection.label,
+        status: projection.status,
+        revision: projection.revision,
+        protocolVersion: projection.protocolVersion,
+        verifiedAt: projection.status === "ready" ? projection.verifiedAt || now().toISOString() : null,
+      });
+      if (result.outcome === "owner_conflict") {
+        throw collectionError("浏览器容器已由另一台电脑管理", 409, "SESSION_OWNER_CONFLICT");
+      }
+      if (result.outcome === "retired") {
+        throw collectionError("浏览器容器已退役，不能重新登记", 409, "SESSION_CONTAINER_RETIRED");
+      }
+      if (["stale", "idempotent"].includes(result.outcome)) {
+        return serializeCollectionSession(result.session);
+      }
+      await emitRunEvent({
+        eventType: "terminal_session_projected",
+        collectionSessionId: rowNumber(result.session, "id"),
+        deviceId: context.device.id,
+        detail: { containerId: projection.containerId, revision: projection.revision, localState: projection.localState, outcome: result.outcome },
+      });
+      return serializeCollectionSession(result.session);
     },
 
     async registerSession(input = {}) {

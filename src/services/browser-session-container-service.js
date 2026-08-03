@@ -17,6 +17,7 @@ const {
 const { randomUUID } = require("node:crypto");
 
 const DEFAULT_CONNECTION_LEASE_TTL_MS = 2 * 60 * 1000;
+const TERMINAL_CONTAINER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function browserSessionError(message, status = 400, code = "") {
   const error = new Error(message);
@@ -761,6 +762,80 @@ function createBrowserSessionContainerService({
         container: serializeContainer(container),
         // 同行采集会话不能与任何页面级实时数据连接共用容器；这里故意不按设备过滤。
         connections: await getContainerConnections(containerId),
+      };
+    },
+
+    // 终端投影不依赖插件安装实例。设备凭据只保存在本机终端/Native Host；
+    // Web 与插件都不能借此修改容器归属或登录态。
+    async getAuthorizedTerminalContainerContext(input = {}) {
+      const deviceId = normalizeDeviceId(input.deviceId);
+      const credential = String(input.deviceCredential || "").trim();
+      if (!credential) {
+        throw browserSessionError("当前电脑缺少授权凭据，请重新连接采集终端", 409);
+      }
+      const device = await repository.getDevice(deviceId);
+      if (!device) {
+        throw browserSessionError("当前电脑尚未登记", 409);
+      }
+      if (!browserSessionCredentialMatches(credential, device.credential_hash || device.credentialHash)) {
+        throw browserSessionError("当前电脑授权凭据无效", 401);
+      }
+      if (String(device.status || "pending") !== "authorized") {
+        throw browserSessionError(
+          String(device.status || "pending") === "revoked"
+            ? "当前电脑授权已被撤销"
+            : "当前电脑等待运营授权",
+          409
+        );
+      }
+      const containerId = String(input.containerId || "").trim();
+      if (!containerId) throw browserSessionError("缺少浏览器容器 ID");
+      const container = await repository.getContainer(containerId);
+      if (!container) throw browserSessionError("浏览器容器尚未投影到服务端", 409);
+      await repository.touchDevice(deviceId);
+      return {
+        device: serializeDevice(device, { now }),
+        container: serializeContainer(container),
+        connections: await getContainerConnections(containerId),
+      };
+    },
+
+    async projectTerminalContainer(input = {}) {
+      const deviceId = normalizeDeviceId(input.deviceId);
+      const credential = String(input.deviceCredential || "").trim();
+      if (!credential) {
+        throw browserSessionError("当前电脑缺少授权凭据，请重新连接采集终端", 409);
+      }
+      const device = await repository.getDevice(deviceId);
+      if (!device) throw browserSessionError("当前电脑尚未登记", 409);
+      if (!browserSessionCredentialMatches(credential, device.credential_hash || device.credentialHash)) {
+        throw browserSessionError("当前电脑授权凭据无效", 401);
+      }
+      if (String(device.status || "pending") !== "authorized") {
+        throw browserSessionError("当前电脑尚未获得授权", 409);
+      }
+      if (typeof repository.upsertTerminalContainer !== "function") {
+        throw browserSessionError("服务端尚不支持终端容器投影", 503);
+      }
+      const container = normalizeContainer(input.container);
+      if (!TERMINAL_CONTAINER_ID_PATTERN.test(container.id)) {
+        throw browserSessionError("终端浏览器容器 ID 必须是全局 UUID", 409, "invalid_terminal_container_id");
+      }
+      if (container.mode !== "isolated") {
+        throw browserSessionError("抖店终端会话必须使用独立浏览器容器", 409, "terminal_container_requires_isolated");
+      }
+      const existing = await repository.getContainer(container.id);
+      if (existing) {
+        const connections = await getContainerConnections(container.id);
+        if (connections.length || String(existing.mode || "") !== "isolated") {
+          throw browserSessionError("已有数据连接的浏览器容器不能转为终端会话", 409, "terminal_container_reserved");
+        }
+      }
+      const saved = await repository.upsertTerminalContainer(container);
+      await repository.touchDevice(deviceId);
+      return {
+        device: serializeDevice(device, { now }),
+        container: serializeContainer(saved),
       };
     },
 

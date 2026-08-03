@@ -21,6 +21,16 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  // 仅采集终端调用：投影本机容器，不登记插件安装实例，也不创建数据连接。
+  router.post("/terminal-containers/project", async (req, res, next) => {
+    try {
+      const data = await service.projectTerminalContainer(req.body || {});
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/upload-attempts", async (req, res, next) => {
     try {
       const data = await service.listUploadAttempts(req.query || {});

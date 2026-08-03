@@ -14,3 +14,12 @@ test("同行目标迁移从首次启动起允许达人号保存所属品类", ()
   assert.match(sql, /ADD COLUMN IF NOT EXISTS industry TEXT NOT NULL DEFAULT ''/);
   assert.match(sql, /ADD COLUMN IF NOT EXISTS sub_category TEXT NOT NULL DEFAULT ''/);
 });
+
+test("终端会话迁移要求活跃容器唯一并持久化单调 revision", () => {
+  const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
+  const sql = competitors.migrations.join("\n");
+
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS terminal_revision BIGINT NOT NULL DEFAULT 0/);
+  assert.match(sql, /competitor_collection_sessions_active_container_unique_idx/);
+  assert.match(sql, /active container mapping is not unique/);
+});

@@ -30,6 +30,10 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
       calls.push(["session-create", input]);
       return { id: 11, ...input };
     },
+    async projectTerminalSession(input) {
+      calls.push(["terminal-session-project", input]);
+      return { id: 11, ...input };
+    },
     async updateSession(id, input) {
       calls.push(["session-update", id, input]);
       return { id: Number(id), ...input };
@@ -99,6 +103,10 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
     .send({ name: "账号 A", categories: ["智能家居"] })
     .expect(201);
   await request(app).get("/api/competitors/collection/sessions").expect(200);
+  await request(app)
+    .post("/api/competitors/collection/terminal/sessions/project")
+    .send({ containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833", revision: 1 })
+    .expect(201);
   await request(app).post("/api/competitors/collection/sessions").send({ accessAccountId: 1 }).expect(201);
   await request(app).patch("/api/competitors/collection/sessions/11").send({ label: "运营电脑 A" }).expect(200);
   await request(app)
@@ -122,6 +130,9 @@ test("同行采集 API 暴露账号、目标、审计、补抓和终端任务合
   assert.equal(calls.find((item) => item[0] === "manual")[1], "9");
   assert.equal(calls.find((item) => item[0] === "claim")[1].constructor, Object);
   assert.ok(calls.some((item) => item[0] === "sessions"));
+  assert.deepEqual(calls.find((item) => item[0] === "terminal-session-project"), ["terminal-session-project", {
+    containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833", revision: 1,
+  }]);
   assert.deepEqual(calls.find((item) => item[0] === "session-retire"), ["session-retire", {
     expectedContainerId: "container-old", installationId: "install-a", collectionSessionId: "11",
   }]);

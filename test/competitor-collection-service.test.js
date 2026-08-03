@@ -16,6 +16,17 @@ function memoryRepository() {
     async listCollectionSessions() { return [...sessions.values()]; },
     async getCollectionSession(id) { return sessions.get(Number(id)) || null; },
     async getCollectionSessionByContainer({ deviceId, containerId }) { return [...sessions.values()].find((row) => row.owner_device_id === deviceId && row.container_id === containerId) || null; },
+    async upsertTerminalCollectionSession(input) {
+      const existing = [...sessions.values()].find((row) => row.container_id === input.containerId) || null;
+      if (existing && existing.owner_device_id !== input.deviceId) return { outcome: "owner_conflict", session: existing };
+      if (existing && existing.status === "unbound") return { outcome: "retired", session: existing };
+      if (existing && Number(existing.terminal_revision || 0) > Number(input.revision)) return { outcome: "stale", session: existing };
+      if (existing && Number(existing.terminal_revision || 0) === Number(input.revision)) return { outcome: "idempotent", session: existing };
+      const row = existing || { id: nextSession++, access_account_id: null, owner_device_id: input.deviceId, container_id: input.containerId };
+      Object.assign(row, { label: input.label, status: input.status, terminal_revision: input.revision, protocol_version: input.protocolVersion, verified_at: input.verifiedAt || row.verified_at || null });
+      sessions.set(row.id, row);
+      return { outcome: existing ? "updated" : "created", session: row };
+    },
     async registerOrRebindCollectionSession(input) {
       const candidates = [...sessions.values()]
         .filter((row) => row.access_account_id === input.accessAccountId && row.owner_device_id === input.deviceId && row.status !== "disabled");
@@ -154,7 +165,10 @@ function memoryRepository() {
 }
 
 function browserContext({ connections = [], deviceId = "device-1" } = {}) {
-  return { async getAuthorizedContainerContext() { return { device: { id: deviceId, label: "运营电脑" }, container: { mode: "isolated" }, connections }; } };
+  return {
+    async getAuthorizedContainerContext() { return { device: { id: deviceId, label: "运营电脑" }, container: { mode: "isolated" }, connections }; },
+    async getAuthorizedTerminalContainerContext(input = {}) { return { device: { id: input.deviceId || deviceId, label: "运营电脑" }, container: { mode: "isolated" }, connections }; },
+  };
 }
 
 async function setup() {
@@ -194,6 +208,42 @@ test("新会话和新同行目标不再要求访问账号或页面身份指纹",
   assert.equal(target.accessAccountId, null);
   assert.equal(target.collectionSessionId, session.id);
   assert.equal((await service.createManualRun(target.id)).collectionSessionId, session.id);
+});
+
+test("终端专用投影按全局容器锁定电脑并用 revision 防止旧状态覆盖", async () => {
+  const repository = memoryRepository();
+  const service = createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext() });
+  const input = {
+    deviceId: "device-1",
+    deviceCredential: "terminal-only-secret",
+    containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833",
+    label: "水泵抖店",
+    protocolVersion: 2,
+    revision: 1,
+    state: "login_required",
+  };
+  const waiting = await service.projectTerminalSession(input);
+  assert.equal(waiting.status, "needs_login");
+  assert.equal(waiting.accessAccountId, null);
+
+  const ready = await service.projectTerminalSession({ ...input, revision: 2, state: "ready", verifiedAt: "2026-08-03T04:00:00.000Z" });
+  assert.equal(ready.id, waiting.id);
+  assert.equal(ready.status, "ready");
+
+  const stale = await service.projectTerminalSession({ ...input, label: "旧消息", revision: 1, state: "login_required" });
+  assert.equal(stale.label, "水泵抖店");
+  const eventCount = repository.events.length;
+  await service.projectTerminalSession({ ...input, revision: 2, state: "ready" });
+  assert.equal(repository.events.length, eventCount);
+  await assert.rejects(
+    createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext({ deviceId: "device-other" }) })
+      .projectTerminalSession({ ...input, deviceId: "device-other", revision: 3, state: "ready" }),
+    (error) => error.code === "SESSION_OWNER_CONFLICT"
+  );
+  await assert.rejects(
+    service.projectTerminalSession({ ...input, containerId: "legacy-container", revision: 3 }),
+    (error) => error.code === "INVALID_TERMINAL_CONTAINER_ID"
+  );
 });
 
 test("同一电脑重建容器时保留会话 ID，并迁移遗留目标和待执行任务", async () => {

@@ -14,6 +14,10 @@ test("浏览器会话 API 支持登记实例和幂等认领连接", async () => 
       calls.push(["register", input]);
       return { container: input.container, installation: input.installation };
     },
+    async projectTerminalContainer(input) {
+      calls.push(["terminal-project", input]);
+      return { container: input.container };
+    },
     async claimConnection(input) {
       calls.push(["claim", input]);
       return { ...input, status: "claimed" };
@@ -34,6 +38,10 @@ test("浏览器会话 API 支持登记实例和幂等认领连接", async () => 
 
   await request(app).post("/api/browser-sessions/register").send(payload).expect(201);
   await request(app)
+    .post("/api/browser-sessions/terminal-containers/project")
+    .send({ deviceId: "workstation-a", container: { id: "terminal-a", label: "抖店", mode: "isolated" } })
+    .expect(201);
+  await request(app)
     .post("/api/browser-sessions/connections")
     .send({
       installationId: "install-big",
@@ -46,7 +54,8 @@ test("浏览器会话 API 支持登记实例和幂等认领连接", async () => 
     .expect(({ body }) => assert.equal(body.data.status, "claimed"));
 
   assert.equal(calls[0][0], "register");
-  assert.equal(calls[1][0], "claim");
+  assert.equal(calls[1][0], "terminal-project");
+  assert.equal(calls[2][0], "claim");
 });
 
 test("浏览器会话 API 透传连接归属冲突", async () => {

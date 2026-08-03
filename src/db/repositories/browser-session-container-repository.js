@@ -329,6 +329,25 @@ function createBrowserSessionContainerRepository(pool) {
       };
     },
 
+    // 终端投影只登记本机容器，不创建插件安装实例。插件何时加载不影响
+    // 容器的远端身份，避免把 installationId 误当成会话主键。
+    async upsertTerminalContainer(container) {
+      const result = await pool.query(
+        `
+          INSERT INTO browser_session_containers (id, label, mode)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (id)
+          DO UPDATE SET
+            label = EXCLUDED.label,
+            mode = EXCLUDED.mode,
+            updated_at = NOW()
+          RETURNING *
+        `,
+        [container.id, container.label, container.mode]
+      );
+      return result.rows[0] || null;
+    },
+
     async touchInstallation(id) {
       const result = await pool.query(
         `
