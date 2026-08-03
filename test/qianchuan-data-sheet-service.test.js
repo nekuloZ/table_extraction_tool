@@ -216,6 +216,40 @@ test("一个计划排班的多个实际直播段分别生成千川数据单", as
   );
 });
 
+test("关联直播数据单的 PostgreSQL 日期对象会规范化后再写入千川数据单", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() {
+        return [scheduleRow()];
+      },
+    },
+    liveDataSheetRepository: {
+      async listByBusinessDate() {
+        return [
+          {
+            id: 11,
+            schedule_entry_id: 1,
+            segment_no: 1,
+            business_date: new Date("2026-06-22T00:00:00.000Z"),
+            room_name: "直播间 1",
+            host_name: "曾广钰",
+            account_name: "大号",
+            operator_name: "陈豪",
+            start_minute: 600,
+            end_minute: 720,
+          },
+        ];
+      },
+    },
+  });
+
+  await service.ensureDay("2026-06-22");
+
+  assert.equal(repository.rows[0].business_date, "2026-06-22");
+});
+
 test("同步多个实际直播段时批量读取已关联千川数据单", async () => {
   const repository = createMemoryRepository();
   let batchIds;

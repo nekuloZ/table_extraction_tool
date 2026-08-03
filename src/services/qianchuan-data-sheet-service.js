@@ -403,7 +403,9 @@ function createQianchuanDataSheetService({
           if (liveSheets) {
             snapshot = {
               ...snapshot,
-              business_date: String(sourceRow.business_date || sourceRow.businessDate),
+              business_date: dateText(
+                sourceRow.business_date || sourceRow.businessDate
+              ),
               room_name: String(sourceRow.room_name || sourceRow.roomName || ""),
               host_name: String(sourceRow.host_name || sourceRow.hostName || ""),
               account_name: String(sourceRow.account_name || sourceRow.accountName || ""),

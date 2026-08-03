@@ -62,6 +62,14 @@ function accountOptionsForRoom(rooms, roomName, currentAccountName = "") {
   ];
 }
 
+function saveErrorMessage(error) {
+  const message = String(error?.message || "").trim();
+  if (Number(error?.status) >= 500 || /^internal server error$/i.test(message)) {
+    return "保存时服务端发生错误。已保留当前内容，请刷新排班确认是否已保存后再重试。";
+  }
+  return message || "保存失败，请检查填写内容后重试。";
+}
+
 function validateShiftForm(form) {
   const handoffEnabled = Boolean(form.operatorHandoffEnabled);
   const handoffMinute = Number(form.operatorHandoffMinute);
@@ -277,7 +285,7 @@ export function ShiftEditor({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err.message);
+      setError(saveErrorMessage(err));
     } finally {
       setLoading(false);
     }

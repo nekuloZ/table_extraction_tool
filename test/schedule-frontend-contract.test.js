@@ -665,6 +665,12 @@ test("排班编辑器提供中控下拉和常用时长模板", () => {
   assert.doesNotMatch(shiftEditor, /snapMinute/);
 });
 
+test("排班保存遇到未知服务端错误时保留草稿并给出可行动提示", () => {
+  assert.match(shiftEditor, /保存时服务端发生错误/);
+  assert.match(shiftEditor, /已保留当前内容/);
+  assert.match(shiftEditor, /saveErrorMessage/);
+});
+
 test("直播工作台使用左侧导航并提供三个子路由", () => {
   const sidebarFile = path.join(
     __dirname,
