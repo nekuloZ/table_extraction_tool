@@ -81,11 +81,25 @@ function createLiveDataSheetRepository(pool) {
           SELECT *
           FROM live_data_sheets
           WHERE schedule_entry_id = $1
+          ORDER BY segment_no, id
           LIMIT 1
         `,
         [scheduleEntryId]
       );
       return result.rows[0] || null;
+    },
+
+    async listByScheduleEntryId(scheduleEntryId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE schedule_entry_id = $1
+          ORDER BY segment_no, id
+        `,
+        [scheduleEntryId]
+      );
+      return result.rows;
     },
 
     async deleteSheet(id) {
@@ -102,12 +116,14 @@ function createLiveDataSheetRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO live_data_sheets (
-            schedule_entry_id, business_date, room_name, host_name,
+            schedule_entry_id, segment_no, business_date, room_name, host_name,
             account_name, operator_name, start_minute, end_minute,
             schedule_notes
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-          ON CONFLICT (schedule_entry_id) DO NOTHING
+          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (schedule_entry_id, segment_no)
+            WHERE schedule_entry_id IS NOT NULL
+          DO NOTHING
           RETURNING *
         `,
         [
@@ -128,6 +144,7 @@ function createLiveDataSheetRepository(pool) {
           SELECT *
           FROM live_data_sheets
           WHERE schedule_entry_id = $1
+            AND segment_no = 1
           LIMIT 1
         `,
         [snapshot.schedule_entry_id]

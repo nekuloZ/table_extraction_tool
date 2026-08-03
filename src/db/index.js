@@ -9,6 +9,9 @@ const {
   createLiveDataSheetRepository,
 } = require("./repositories/live-data-sheet-repository");
 const {
+  createLiveActualSegmentRepository,
+} = require("./repositories/live-actual-segment-repository");
+const {
   createQianchuanDataSheetRepository,
 } = require("./repositories/qianchuan-data-sheet-repository");
 const {
@@ -32,6 +35,9 @@ const {
 const {
   createScheduleRepository,
 } = require("./repositories/schedule-repository");
+const {
+  createDailyHandoffRepository,
+} = require("./repositories/daily-handoff-repository");
 const {
   createCompetitorRepository,
 } = require("./repositories/competitor-repository");
@@ -58,7 +64,9 @@ function createDatabase({ connectionString, pool } = {}) {
     pool: databasePool,
     repository: createSnapshotRepository(databasePool),
     scheduleRepository: createScheduleRepository(databasePool),
+    dailyHandoffRepository: createDailyHandoffRepository(databasePool),
     liveDataSheetRepository: createLiveDataSheetRepository(databasePool),
+    liveActualSegmentRepository: createLiveActualSegmentRepository(databasePool),
     qianchuanDataSheetRepository: createQianchuanDataSheetRepository(databasePool),
     qianchuanMaterialRepository:
       createQianchuanMaterialRepository(databasePool),
@@ -90,12 +98,14 @@ module.exports = {
   createCompetitorCollectionRepository,
   createCompetitorRepository,
   createLiveDataSheetRepository,
+  createLiveActualSegmentRepository,
   createQianchuanDataSheetRepository,
   createQianchuanDashboardCaptureRepository,
   createQianchuanMaterialRepository,
   createQianchuanPlanRepository,
   createQuickReplyRepository,
   createScheduleRepository,
+  createDailyHandoffRepository,
   createSnapshotRepository,
   migrate,
   toShanghaiDate,

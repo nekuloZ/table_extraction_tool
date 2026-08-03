@@ -5,7 +5,7 @@ const test = require("node:test");
 const ExcelJS = require("exceljs");
 
 const {
-  createScheduleService,
+  createScheduleService: createScheduleServiceImpl,
 } = require("../src/services/schedule-service");
 const {
   formatDayScheduleCard,
@@ -13,6 +13,49 @@ const {
   groupDayScheduleEntries,
   normalizeRoomTargetMap,
 } = require("../src/services/schedule-share");
+
+function createScheduleService(options = {}) {
+  return createScheduleServiceImpl({
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    ...options,
+  });
+}
+
+test("排班读取将到点锁定状态和不可编辑原因下发给前端", async () => {
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T03:00:00.000Z"),
+    repository: {
+      async listEntries() {
+        return [
+          {
+            id: 1,
+            schedule_date: "2026-08-04",
+            room_name: "直播间 1",
+            start_minute: 600,
+            end_minute: 720,
+            host_names: ["主播 A"],
+            account_name: "大号",
+          },
+          {
+            id: 2,
+            schedule_date: "2026-08-04",
+            room_name: "直播间 1",
+            start_minute: 720,
+            end_minute: 840,
+            host_names: ["主播 B"],
+            account_name: "大号",
+          },
+        ];
+      },
+    },
+  });
+
+  const entries = await service.listDay("2026-08-04");
+  assert.equal(entries[0].isLocked, true);
+  assert.equal(entries[0].lockReason, "已开播，排班不可修改");
+  assert.equal(entries[1].isLocked, false);
+  assert.equal(entries[1].lockReason, "");
+});
 
 function collectCardText(node) {
   if (!node || typeof node !== "object") return "";
@@ -1284,4 +1327,137 @@ test("复制上一周只接受紧接的下一周作为目标", async () => {
       }),
     /目标周必须紧接来源周/
   );
+});
+
+function lockedScheduleEntry(overrides = {}) {
+  return {
+    id: 1,
+    revision: 1,
+    schedule_date: "2026-08-04",
+    room_name: "直播间 1",
+    start_minute: 600,
+    end_minute: 720,
+    host_names: ["曾广钰"],
+    account_name: "大号",
+    operator_name: "陈豪",
+    notes: "",
+    source: "manual",
+    ...overrides,
+  };
+}
+
+function scheduleInput(overrides = {}) {
+  return {
+    scheduleDate: "2026-08-04",
+    roomName: "直播间 1",
+    startMinute: 600,
+    endMinute: 720,
+    hostNames: ["曾广钰"],
+    accountName: "大号",
+    operatorName: "陈豪",
+    ...overrides,
+  };
+}
+
+test("计划开播后服务端拒绝新增、编辑和删除排班", async () => {
+  const calls = [];
+  const existing = lockedScheduleEntry();
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T02:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return existing;
+      },
+      async findOverlap() {
+        return null;
+      },
+      async createEntry() {
+        calls.push("create");
+      },
+      async updateEntry() {
+        calls.push("update");
+      },
+      async deleteEntry() {
+        calls.push("delete");
+      },
+    },
+  });
+
+  for (const action of [
+    () => service.create(scheduleInput()),
+    () => service.update(1, scheduleInput()),
+    () => service.remove(1),
+  ]) {
+    await assert.rejects(action, (error) => {
+      assert.equal(error.status, 409);
+      assert.match(error.message, /已开播，排班不可修改/);
+      return true;
+    });
+  }
+
+  assert.deepEqual(calls, []);
+});
+
+test("批量、导入与复制遇到已开播场次时整体拒绝", async () => {
+  const calls = [];
+  const locked = lockedScheduleEntry();
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T02:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return locked;
+      },
+      async listEntries(date) {
+        return date === "2026-08-04" ? [locked] : [lockedScheduleEntry({ schedule_date: date })];
+      },
+      async applyOperations() {
+        calls.push("operations");
+      },
+      async replaceGroups() {
+        calls.push("import");
+      },
+      async copyDay() {
+        calls.push("copy-day");
+      },
+      async copyWeek() {
+        calls.push("copy-week");
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.applyOperations({
+      updates: [{ ...scheduleInput(), id: 1, revision: 1 }],
+      creates: [scheduleInput({ startMinute: 720, endMinute: 840 })],
+    }),
+    /已开播，排班不可修改/
+  );
+  await assert.rejects(
+    service.importGroups([
+      {
+        scheduleDate: "2026-08-04",
+        roomName: "直播间 1",
+        entries: [
+          {
+            startMinute: 720,
+            endMinute: 840,
+            hostNames: ["曾广钰"],
+            accountName: "大号",
+            operatorName: "陈豪",
+          },
+        ],
+      },
+    ]),
+    /已开播，排班不可修改/
+  );
+  await assert.rejects(
+    service.copyDay({ sourceDate: "2026-08-03", targetDate: "2026-08-04" }),
+    /已开播，排班不可修改/
+  );
+  await assert.rejects(
+    service.copyWeek({ sourceStart: "2026-07-28", targetStart: "2026-08-04" }),
+    /已开播，排班不可修改/
+  );
+
+  assert.deepEqual(calls, []);
 });

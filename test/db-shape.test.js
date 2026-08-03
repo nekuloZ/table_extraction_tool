@@ -56,6 +56,11 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /final_metrics JSONB/i);
   assert.match(sql, /manual_overrides JSONB/i);
   assert.match(sql, /context_overridden BOOLEAN/i);
+  assert.match(sql, /segment_no INTEGER NOT NULL DEFAULT 1/i);
+  assert.match(sql, /live_data_sheets_schedule_segment_uidx/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS daily_handoffs/i);
+  assert.match(sql, /auto_handoff_minute SMALLINT/i);
+  assert.match(sql, /override_reason TEXT/i);
   assert.match(sql, /jsonb_array_length\(host_names\) = 1/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_data_sheets/i);
   assert.match(sql, /live_data_sheet_id BIGINT/i);
@@ -65,6 +70,7 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /waiting_predecessor/i);
   assert.match(sql, /qianchuan_data_sheets_date_time_idx/i);
   assert.match(sql, /qianchuan_data_sheets_predecessor_idx/i);
+  assert.match(sql, /qianchuan_data_sheets_schedule_entry_idx/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_capture_tasks/i);
   assert.match(sql, /token_hash TEXT NOT NULL UNIQUE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_batches/i);
@@ -110,6 +116,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "snapshots",
     "schedule",
     "live_data",
+    "daily_handoffs",
     "qianchuan_data",
     "qianchuan_materials",
     "capture",

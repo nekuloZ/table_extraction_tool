@@ -12,6 +12,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "snapshots",
     "schedule",
     "live_data",
+    "daily_handoffs",
     "qianchuan_data",
     "qianchuan_materials",
     "capture",

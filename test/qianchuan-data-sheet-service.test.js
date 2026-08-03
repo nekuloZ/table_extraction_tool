@@ -164,6 +164,84 @@ function createSnapshotService(metrics = {}) {
   };
 }
 
+test("一个计划排班的多个实际直播段分别生成千川数据单", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {
+      async listEntries() { return [scheduleRow()]; },
+    },
+    liveDataSheetRepository: {
+      async listByBusinessDate() {
+        return [
+          {
+            id: 11,
+            schedule_entry_id: 1,
+            segment_no: 1,
+            business_date: "2026-06-22",
+            room_name: "直播间 1",
+            host_name: "曾广钰",
+            account_name: "大号",
+            operator_name: "陈豪",
+            start_minute: 600,
+            end_minute: 680,
+          },
+          {
+            id: 12,
+            schedule_entry_id: 1,
+            segment_no: 2,
+            business_date: "2026-06-22",
+            room_name: "直播间 1",
+            host_name: "曾广钰",
+            account_name: "大号",
+            operator_name: "陈豪",
+            start_minute: 760,
+            end_minute: 900,
+          },
+        ];
+      },
+    },
+  });
+
+  const result = await service.ensureDay("2026-06-22");
+
+  assert.equal(result.sheets.length, 2);
+  assert.deepEqual(
+    result.sheets.map((sheet) => sheet.liveDataSheetId),
+    [11, 12]
+  );
+  assert.deepEqual(
+    result.sheets.map((sheet) => sheet.startMinute),
+    [600, 760]
+  );
+});
+
+test("关联直播数据单的千川数据单不允许独立改实际时间", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      live_data_sheet_id: 11,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  await assert.rejects(
+    () => service.updateContext(1, { startMinute: 620, endMinute: 700 }),
+    /请在直播数据单中修改/
+  );
+});
+
 test("相邻场次同直播间同账号但主播变化时自动判定接播", async () => {
   const repository = createMemoryRepository();
   const service = createQianchuanDataSheetService({

@@ -4,6 +4,7 @@ const {
   splitHosts,
 } = require("../domain/schedule-parser");
 const { toShanghaiDate } = require("../db");
+const { isScheduleEntryLocked } = require("../domain/schedule-lock");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
 const {
   buildScheduleExportWorkbook,
@@ -155,8 +156,8 @@ function shanghaiDateTimeText(date = new Date()) {
     .replace(/\//g, "-");
 }
 
-function serializeEntry(row) {
-  return {
+function serializeEntry(row, { referenceTime = new Date() } = {}) {
+  const entry = {
     id: Number(row.id),
     revision: Number(row.revision ?? 1),
     scheduleDate: normalizeBusinessDate(
@@ -176,6 +177,13 @@ function serializeEntry(row) {
       row.handoff_operator_name || row.handoffOperatorName || "",
     notes: row.notes || "",
     source: row.source || "manual",
+  };
+  return {
+    ...entry,
+    isLocked: isScheduleEntryLocked(entry, referenceTime),
+    lockReason: isScheduleEntryLocked(entry, referenceTime)
+      ? "已开播，排班不可修改"
+      : "",
   };
 }
 
@@ -367,6 +375,84 @@ function createScheduleService({
 }) {
   const roomTargetMap = normalizeRoomTargetMap(scheduleRoomTargets);
 
+  function lockedEntryLabel(entry) {
+    const value = serializeEntry(entry);
+    const hour = String(Math.floor(value.startMinute / 60)).padStart(2, "0");
+    const minute = String(value.startMinute % 60).padStart(2, "0");
+    return `${value.scheduleDate} ${value.roomName} ${hour}:${minute}`;
+  }
+
+  function assertScheduleEntriesEditable(entries, referenceTime = now()) {
+    const locked = (entries || []).filter((entry) =>
+      isScheduleEntryLocked(entry, referenceTime)
+    );
+    if (!locked.length) return;
+
+    const labels = [...new Set(locked.map(lockedEntryLabel))];
+    throw scheduleError(
+      `以下场次已开播，排班不可修改：${labels.join("、")}`,
+      409
+    );
+  }
+
+  async function assertImportGroupsEditable(groups) {
+    const referenceTime = now();
+    assertScheduleEntriesEditable(
+      groups.flatMap((group) => group.entries),
+      referenceTime
+    );
+    if (!repository.listEntries) return;
+
+    for (const group of groups) {
+      const existing = await repository.listEntries(group.scheduleDate);
+      const matchingRoom = existing.filter(
+        (entry) =>
+          String(entry.room_name || entry.roomName || "").trim() === group.roomName
+      );
+      assertScheduleEntriesEditable(matchingRoom, referenceTime);
+    }
+  }
+
+  async function assertCopyDayEditable(sourceDate, targetDate) {
+    if (!repository.listEntries) return;
+    const referenceTime = now();
+    const [sourceEntries, targetEntries] = await Promise.all([
+      repository.listEntries(sourceDate),
+      repository.listEntries(targetDate),
+    ]);
+    assertScheduleEntriesEditable(targetEntries, referenceTime);
+    assertScheduleEntriesEditable(
+      sourceEntries.map((entry) => ({
+        ...entry,
+        scheduleDate: targetDate,
+        schedule_date: targetDate,
+      })),
+      referenceTime
+    );
+  }
+
+  async function assertCopyWeekEditable(sourceStart, targetStart) {
+    if (!repository.listEntries) return;
+    const referenceTime = now();
+    for (let offset = 0; offset < 7; offset += 1) {
+      const sourceDate = addDays(sourceStart, offset);
+      const targetDate = addDays(targetStart, offset);
+      const [sourceEntries, targetEntries] = await Promise.all([
+        repository.listEntries(sourceDate),
+        repository.listEntries(targetDate),
+      ]);
+      assertScheduleEntriesEditable(targetEntries, referenceTime);
+      assertScheduleEntriesEditable(
+        sourceEntries.map((entry) => ({
+          ...entry,
+          scheduleDate: targetDate,
+          schedule_date: targetDate,
+        })),
+        referenceTime
+      );
+    }
+  }
+
   async function synchronizeDataSheets(values = []) {
     if (typeof syncDataSheets !== "function") return;
     const dates = [
@@ -535,7 +621,10 @@ function createScheduleService({
 
     async listDay(scheduleDate = toShanghaiDate(now())) {
       const date = normalizeDate(scheduleDate);
-      return (await repository.listEntries(date)).map(serializeEntry);
+      const referenceTime = now();
+      return (await repository.listEntries(date)).map((entry) =>
+        serializeEntry(entry, { referenceTime })
+      );
     },
 
     async shareDay(input = {}) {
@@ -548,8 +637,9 @@ function createScheduleService({
         throw scheduleError("未配置飞书发送服务", 503);
       }
       const rows = await repository.listEntries(date);
+      const referenceTime = now();
       const entries = rows
-        .map(serializeEntry)
+        .map((entry) => serializeEntry(entry, { referenceTime }))
         .filter((entry) => !roomName || entry.roomName === roomName);
       const manualTarget = normalizeShareTarget(input?.target);
       const buckets = [];
@@ -643,7 +733,7 @@ function createScheduleService({
           range.endExclusiveDate,
           range.roomName
         )
-      ).map(serializeEntry);
+      ).map((entry) => serializeEntry(entry, { referenceTime: current }));
       const buffer = await buildScheduleExportWorkbook(entries, range, {
         generatedAt: shanghaiDateTimeText(current),
       });
@@ -663,9 +753,10 @@ function createScheduleService({
         throw scheduleError("请选择已配置的直播间");
       }
       const endDate = addDays(startDate, 7);
+      const referenceTime = now();
       return (
         await repository.listWeekEntries(startDate, endDate, roomName)
-      ).map(serializeEntry);
+      ).map((entry) => serializeEntry(entry, { referenceTime }));
     },
 
     async listRange(startValue, endValue, roomValue) {
@@ -689,9 +780,10 @@ function createScheduleService({
       if (!repository.listWeekEntries) {
         throw scheduleError("当前存储层不支持排班范围读取", 503);
       }
+      const referenceTime = now();
       return (
         await repository.listWeekEntries(startDate, endDate, roomName)
-      ).map(serializeEntry);
+      ).map((entry) => serializeEntry(entry, { referenceTime }));
     },
 
     previewText(text) {
@@ -715,6 +807,7 @@ function createScheduleService({
           await validateReferences(entry);
         }
       }
+      await assertImportGroupsEditable(validatedGroups);
 
       let imported;
       if (repository.replaceGroups) {
@@ -780,6 +873,9 @@ function createScheduleService({
           if (previous) previousRows.push(previous);
         }
       }
+      assertScheduleEntriesEditable(
+        [...previousRows, ...normalizedUpdates, ...normalizedCreates]
+      );
 
       const result = await repository.applyOperations({
         updates: normalizedUpdates,
@@ -802,6 +898,7 @@ function createScheduleService({
     async create(input) {
       const entry = normalizeEntry(input);
       await validateReferences(entry);
+      assertScheduleEntriesEditable([entry]);
       const overlap = await repository.findOverlap(entry);
       if (overlap) {
         throw scheduleError("该直播间已有重叠排班");
@@ -814,7 +911,9 @@ function createScheduleService({
     async update(id, input) {
       const existing = await repository.getEntry(id);
       if (!existing) throw scheduleError("排班记录不存在", 404);
+      assertScheduleEntriesEditable([existing]);
       const entry = normalizeEntry(input);
+      assertScheduleEntriesEditable([entry]);
       await validateReferences(entry, {
         allowedInactiveNames: serializeEntry(existing).hostNames,
       });
@@ -831,6 +930,7 @@ function createScheduleService({
       const existing = repository.getEntry
         ? await repository.getEntry(id)
         : null;
+      if (existing) assertScheduleEntriesEditable([existing]);
       const removed = await repository.deleteEntry(id);
       if (!removed) throw scheduleError("排班记录不存在", 404);
       await synchronizeDataSheets([existing, removed]);
@@ -843,6 +943,7 @@ function createScheduleService({
       if (sourceDate === targetDate) {
         throw scheduleError("来源日期和目标日期不能相同");
       }
+      await assertCopyDayEditable(sourceDate, targetDate);
       const rows = await repository.copyDay(sourceDate, targetDate);
       if (!rows.length) {
         throw scheduleError("来源日期没有可复制的排班");
@@ -866,6 +967,7 @@ function createScheduleService({
       if (targetStart !== addDays(sourceStart, 7)) {
         throw scheduleError("目标周必须紧接来源周");
       }
+      await assertCopyWeekEditable(sourceStart, targetStart);
       const rows = await repository.copyWeek(sourceStart, targetStart);
       if (!rows.length) {
         throw scheduleError("上一周没有可复制的排班");

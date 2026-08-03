@@ -469,6 +469,181 @@ test("调整数据单实际信息后标记为人工覆盖", async () => {
   assert.equal(result.contextOverridden, true);
 });
 
+test("实际数据单可新增断播后的续播段，并保留同一原排班关联", async () => {
+  const rows = [
+    {
+      id: 8,
+      revision: 3,
+      schedule_entry_id: 1,
+      segment_no: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 680,
+      context_overridden: true,
+      status: "pending",
+    },
+  ];
+  const repository = {
+    async getSheet(id) {
+      return rows.find((row) => Number(row.id) === Number(id)) || null;
+    },
+    async listByScheduleEntryId(scheduleEntryId) {
+      return rows.filter(
+        (row) => Number(row.schedule_entry_id) === Number(scheduleEntryId)
+      );
+    },
+  };
+  let actualSegmentInput;
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    actualSegmentRepository: {
+      async createActualSegment(input) {
+        actualSegmentInput = input;
+        const liveSheet = {
+          ...rows[0],
+          id: 9,
+          segment_no: 2,
+          start_minute: input.range.start_minute,
+          end_minute: input.range.end_minute,
+          revision: 1,
+        };
+        rows.push(liveSheet);
+        return { liveSheet, qianchuanSheet: { id: 19 } };
+      },
+    },
+  });
+
+  const result = await service.createActualSegment(8, {
+    startMinute: 760,
+    endMinute: 900,
+    expectedRevision: 3,
+  });
+
+  assert.equal(result.id, 9);
+  assert.equal(result.scheduleEntryId, 1);
+  assert.equal(result.segmentNo, 2);
+  assert.deepEqual(actualSegmentInput, {
+    sourceSheetId: 8,
+    expectedRevision: 3,
+    range: { start_minute: 760, end_minute: 900 },
+  });
+});
+
+test("实际数据单续播段拒绝与已有段次重叠", async () => {
+  const row = {
+    id: 8,
+    schedule_entry_id: 1,
+    business_date: "2026-06-22",
+    room_name: "直播间 1",
+    host_name: "曾广钰",
+    account_name: "大号",
+    start_minute: 600,
+    end_minute: 720,
+    context_overridden: true,
+    status: "pending",
+  };
+  const service = createLiveDataSheetService({
+    repository: {
+      async getSheet() { return row; },
+      async listByScheduleEntryId() { return [row]; },
+    },
+    scheduleRepository: {},
+    actualSegmentRepository: {
+      async createActualSegment() {
+        throw new Error("不应写入重叠段次");
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => service.createActualSegment(8, { startMinute: 700, endMinute: 780 }),
+    /不能与同一排班的已有数据单重叠/
+  );
+});
+
+test("修改直播数据单实际时间时，同步调用千川事务写入", async () => {
+  const rows = [
+    {
+      id: 8,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      product_name: "水泵",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+    },
+  ];
+  const repository = {
+    async getSheet(id) { return rows.find((row) => row.id === Number(id)) || null; },
+    async listDependents() { return []; },
+  };
+  let synchronizedContext;
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    actualSegmentRepository: {
+      async updateLiveContextAndSyncQianchuan(input) {
+        synchronizedContext = input.context;
+        Object.assign(rows[0], input.context, { context_overridden: true });
+        return { liveSheet: rows[0], qianchuanSheet: { id: 18 } };
+      },
+    },
+  });
+
+  const result = await service.updateContext(8, {
+    startMinute: 620,
+    endMinute: 700,
+    expectedRevision: 4,
+  });
+
+  assert.equal(result.startMinute, 620);
+  assert.equal(result.endMinute, 700);
+  assert.equal(synchronizedContext.expected_revision, 4);
+  assert.equal(synchronizedContext.start_minute, 620);
+  assert.equal(synchronizedContext.end_minute, 700);
+});
+
+test("实际数据单导出只使用实际数据单时段", async () => {
+  const service = createLiveDataSheetService({
+    repository: {
+      async listByDateRange() {
+        return [
+          {
+            id: 8,
+            revision: 1,
+            schedule_entry_id: 1,
+            segment_no: 2,
+            business_date: "2026-06-22",
+            room_name: "直播间 1",
+            host_name: "曾广钰",
+            account_name: "大号",
+            start_minute: 760,
+            end_minute: 900,
+            status: "pending",
+          },
+        ];
+      },
+    },
+    scheduleRepository: {},
+    now: () => new Date("2026-06-22T08:00:00.000Z"),
+  });
+
+  const result = await service.exportActual({ startDate: "2026-06-22", endDate: "2026-06-22" });
+
+  assert.match(result.filename, /直播实际数据单_2026-06-22至2026-06-22_全部直播间\.xlsx/);
+  assert.ok(Buffer.isBuffer(result.buffer));
+  assert.ok(result.buffer.length > 0);
+});
+
 test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => {
   const repository = createMemoryRepository([
     {

@@ -50,13 +50,26 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config, collab
       data,
       resourceType: "live_data_sheet",
       operation,
-      topics: ["live-data", "comparison"],
+      topics: ["live-data", "qianchuan-data", "comparison"],
       changedFields,
     });
   }
   router.get("/", async (req, res, next) => {
     try {
       res.json({ data: await service.listDay(req.query.date) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/export", async (req, res, next) => {
+    try {
+      const result = await service.exportActual(req.query);
+      res
+        .status(200)
+        .set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        .set("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`)
+        .send(result.buffer);
     } catch (error) {
       next(error);
     }
@@ -216,6 +229,16 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config, collab
       const data = await service.updateContext(req.params.id, req.body);
       await notify(req, data, "update_context", ["context"]);
       res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/:id/actual-segments", async (req, res, next) => {
+    try {
+      const data = await service.createActualSegment(req.params.id, req.body);
+      await notify(req, data, "create_actual_segment", ["segmentNo", "context"]);
+      res.status(201).json({ data });
     } catch (error) {
       next(error);
     }

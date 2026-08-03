@@ -98,7 +98,7 @@ function createQianchuanDataSheetRepository(pool) {
             host_name, account_name, operator_name, start_minute, end_minute
           )
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-          ON CONFLICT (schedule_entry_id) DO NOTHING
+          ON CONFLICT (live_data_sheet_id) DO NOTHING
           RETURNING *
         `,
         [
@@ -118,10 +118,10 @@ function createQianchuanDataSheetRepository(pool) {
         `
           SELECT *
           FROM qianchuan_data_sheets
-          WHERE schedule_entry_id = $1
+          WHERE live_data_sheet_id = $1
           LIMIT 1
         `,
-        [snapshot.schedule_entry_id]
+        [snapshot.live_data_sheet_id]
       );
       return existing.rows[0] || null;
     },
@@ -185,7 +185,7 @@ function createQianchuanDataSheetRepository(pool) {
             error_message = NULL,
             status = $7,
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $8
+          WHERE id = $8 AND ($9::bigint IS NULL OR revision = $9)
           RETURNING *
         `,
         [

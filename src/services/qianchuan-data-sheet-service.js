@@ -373,33 +373,50 @@ function createQianchuanDataSheetService({
         scheduleIds,
       });
 
+      const issues = [];
       const liveSheets = liveDataSheetRepository
         ? await liveDataSheetRepository.listByBusinessDate(businessDate)
-        : [];
-      const liveSheetByScheduleId = new Map(
-        liveSheets.map((row) => [
-          Number(row.schedule_entry_id ?? row.scheduleEntryId),
-          Number(row.id),
-        ])
+        : null;
+      const scheduleById = new Map(
+        scheduleRows.map((row) => [Number(row.id), row])
       );
-
-      const issues = [];
-      for (const scheduleRow of scheduleRows) {
+      const sourceRows = liveSheets || scheduleRows;
+      for (const sourceRow of sourceRows) {
+        const scheduleEntryId = Number(
+          sourceRow.schedule_entry_id ?? sourceRow.scheduleEntryId ?? sourceRow.id
+        );
+        const scheduleRow = scheduleById.get(scheduleEntryId) || sourceRow;
         let snapshot;
         try {
           snapshot = createScheduleSnapshot(scheduleRow, {
-            liveDataSheetId:
-              liveSheetByScheduleId.get(Number(scheduleRow.id)) || null,
+            liveDataSheetId: liveSheets ? Number(sourceRow.id) : null,
           });
+          if (liveSheets) {
+            snapshot = {
+              ...snapshot,
+              business_date: String(sourceRow.business_date || sourceRow.businessDate),
+              room_name: String(sourceRow.room_name || sourceRow.roomName || ""),
+              host_name: String(sourceRow.host_name || sourceRow.hostName || ""),
+              account_name: String(sourceRow.account_name || sourceRow.accountName || ""),
+              operator_name: String(sourceRow.operator_name || sourceRow.operatorName || ""),
+              start_minute: Number(sourceRow.start_minute ?? sourceRow.startMinute),
+              end_minute: Number(sourceRow.end_minute ?? sourceRow.endMinute),
+            };
+          }
         } catch (error) {
           issues.push({
-            scheduleEntryId: Number(scheduleRow.id),
+            scheduleEntryId,
             message: error.message,
           });
           continue;
         }
         const existing =
-          (await repository.getByScheduleEntryId(snapshot.schedule_entry_id)) ||
+          (snapshot.live_data_sheet_id && repository.getByLiveDataSheetId
+            ? await repository.getByLiveDataSheetId(snapshot.live_data_sheet_id)
+            : null) ||
+          (!snapshot.live_data_sheet_id
+            ? await repository.getByScheduleEntryId(snapshot.schedule_entry_id)
+            : null) ||
           null;
         if (!existing) {
           await repository.createFromSchedule(snapshot);
@@ -524,6 +541,9 @@ function createQianchuanDataSheetService({
 
     async updateContext(id, input = {}) {
       const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
+      if (sheet.live_data_sheet_id ?? sheet.liveDataSheetId) {
+        throw sheetError("关联直播数据单的实际时间请在直播数据单中修改", 409);
+      }
       const updated = await applySheetContextUpdate({
         repository,
         sheet,

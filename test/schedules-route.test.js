@@ -220,6 +220,41 @@ test("排班 API 支持按周和直播间读取", async () => {
   assert.deepEqual(calls[0], ["2026-06-22", "直播间 1"]);
 });
 
+test("排班 API 支持读取、覆盖和恢复日级中控交接", async () => {
+  const calls = [];
+  const dailyHandoffService = {
+    async get(date) {
+      calls.push(["get", date]);
+      return { date, status: "scheduled" };
+    },
+    async update(date, input) {
+      calls.push(["update", date, input]);
+      return { date, overridden: true };
+    },
+    async clear(date) {
+      calls.push(["clear", date]);
+      return { date, overridden: false };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service: {}, dailyHandoffService }),
+  });
+
+  await request(app).get("/api/schedules/daily-handoff?date=2026-08-04").expect(200);
+  await request(app)
+    .put("/api/schedules/daily-handoff/2026-08-04")
+    .send({ handoffMinute: 800, reason: "晚间活动延后" })
+    .expect(200);
+  await request(app).delete("/api/schedules/daily-handoff/2026-08-04").expect(200);
+
+  assert.deepEqual(calls, [
+    ["get", "2026-08-04"],
+    ["update", "2026-08-04", { handoffMinute: 800, reason: "晚间活动延后" }],
+    ["clear", "2026-08-04"],
+  ]);
+});
+
 test("排班 API 支持按范围和直播间读取月视图数据", async () => {
   const calls = [];
   const service = {

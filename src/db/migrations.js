@@ -491,6 +491,47 @@ const LIVE_DATA_MIGRATIONS = [
     END
     $migration$
   `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS segment_no INTEGER NOT NULL DEFAULT 1
+  `,
+  `
+    UPDATE live_data_sheets
+    SET segment_no = 1
+    WHERE segment_no IS NULL
+  `,
+  `
+    DO $migration$
+    DECLARE
+      constraint_name TEXT;
+    BEGIN
+      FOR constraint_name IN
+        SELECT constraint_row.conname
+        FROM pg_constraint AS constraint_row
+        WHERE constraint_row.conrelid = 'live_data_sheets'::regclass
+          AND constraint_row.contype = 'u'
+          AND array_length(constraint_row.conkey, 1) = 1
+          AND constraint_row.conkey[1] = (
+            SELECT attnum
+            FROM pg_attribute
+            WHERE attrelid = 'live_data_sheets'::regclass
+              AND attname = 'schedule_entry_id'
+              AND NOT attisdropped
+          )
+      LOOP
+        EXECUTE format(
+          'ALTER TABLE live_data_sheets DROP CONSTRAINT %I',
+          constraint_name
+        );
+      END LOOP;
+    END
+    $migration$
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS live_data_sheets_schedule_segment_uidx
+    ON live_data_sheets (schedule_entry_id, segment_no)
+    WHERE schedule_entry_id IS NOT NULL
+  `,
 ];
 
 const QIANCHUAN_DATA_MIGRATIONS = [
@@ -693,6 +734,38 @@ const QIANCHUAN_DATA_MIGRATIONS = [
       END IF;
     END
     $migration$
+  `,
+  `
+    DO $migration$
+    DECLARE
+      constraint_name TEXT;
+    BEGIN
+      FOR constraint_name IN
+        SELECT constraint_row.conname
+        FROM pg_constraint AS constraint_row
+        WHERE constraint_row.conrelid = 'qianchuan_data_sheets'::regclass
+          AND constraint_row.contype = 'u'
+          AND array_length(constraint_row.conkey, 1) = 1
+          AND constraint_row.conkey[1] = (
+            SELECT attnum
+            FROM pg_attribute
+            WHERE attrelid = 'qianchuan_data_sheets'::regclass
+              AND attname = 'schedule_entry_id'
+              AND NOT attisdropped
+          )
+      LOOP
+        EXECUTE format(
+          'ALTER TABLE qianchuan_data_sheets DROP CONSTRAINT %I',
+          constraint_name
+        );
+      END LOOP;
+    END
+    $migration$
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_data_sheets_schedule_entry_idx
+    ON qianchuan_data_sheets (schedule_entry_id, id)
+    WHERE schedule_entry_id IS NOT NULL
   `,
 ];
 
@@ -2075,10 +2148,28 @@ const QUICK_REPLY_MIGRATIONS = [
   buildQuickRepliesSeedInsert(),
 ];
 
+const DAILY_HANDOFF_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS daily_handoffs (
+      business_date DATE PRIMARY KEY,
+      auto_handoff_minute SMALLINT NOT NULL
+        CHECK (auto_handoff_minute >= 0 AND auto_handoff_minute <= 2880),
+      handoff_minute SMALLINT NOT NULL
+        CHECK (handoff_minute >= 0 AND handoff_minute <= 2880),
+      early_operator TEXT NOT NULL DEFAULT '',
+      late_operator TEXT NOT NULL DEFAULT '',
+      overridden BOOLEAN NOT NULL DEFAULT FALSE,
+      override_reason TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
   { name: "live_data", migrations: LIVE_DATA_MIGRATIONS },
+  { name: "daily_handoffs", migrations: DAILY_HANDOFF_MIGRATIONS },
   { name: "qianchuan_data", migrations: QIANCHUAN_DATA_MIGRATIONS },
   { name: "qianchuan_materials", migrations: QIANCHUAN_MATERIAL_MIGRATIONS },
   { name: "capture", migrations: CAPTURE_MIGRATIONS },

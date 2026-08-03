@@ -50,6 +50,7 @@ function serializeSheetBase(row) {
     id: Number(row.id),
     revision: Number(readField(row, "revision") || 1),
     scheduleEntryId: nullableNumberField(row, "schedule_entry_id"),
+    segmentNo: Number(readField(row, "segment_no") || 1),
     isScheduleOrphaned: isScheduleOrphanedSheet(row),
     businessDate: dateText(readField(row, "business_date")),
     roomName: String(readField(row, "room_name") || ""),

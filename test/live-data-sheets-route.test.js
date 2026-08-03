@@ -150,3 +150,34 @@ test("罗盘结构化导入走服务端场次防重入口", async () => {
     },
   ]);
 });
+
+test("数据单 API 支持新增实际续播段和导出实际数据", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    liveDataSheetRouter: createRouter({
+      async createActualSegment(id, input) {
+        calls.push(["segment", id, input]);
+        return { id: 9, segmentNo: 2 };
+      },
+      async exportActual(input) {
+        calls.push(["export", input]);
+        return { filename: "直播实际数据单.xlsx", buffer: Buffer.from("xlsx") };
+      },
+    }),
+  });
+
+  const segmentResponse = await request(app)
+    .post("/api/live-data-sheets/8/actual-segments")
+    .send({ startMinute: 760, endMinute: 900 });
+  const exportResponse = await request(app)
+    .get("/api/live-data-sheets/export?month=2026-06");
+
+  assert.equal(segmentResponse.status, 201);
+  assert.equal(segmentResponse.body.data.segmentNo, 2);
+  assert.equal(exportResponse.status, 200);
+  assert.match(exportResponse.headers["content-disposition"], /attachment/);
+  assert.deepEqual(calls[0], ["segment", "8", { startMinute: 760, endMinute: 900 }]);
+  assert.equal(calls[1][0], "export");
+  assert.equal(calls[1][1].month, "2026-06");
+});

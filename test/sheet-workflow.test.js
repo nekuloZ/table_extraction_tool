@@ -378,6 +378,7 @@ test("数据单基础序列化统一输出 API 契约字段", () => {
     id: 7,
     revision: 1,
     scheduleEntryId: 101,
+    segmentNo: 1,
     isScheduleOrphaned: false,
     businessDate: "2026-06-30",
     roomName: "水泵直播间",

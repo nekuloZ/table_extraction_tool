@@ -29,12 +29,23 @@ const {
   sheetError,
   sortSheetsByStartAndRoom,
   syncAutomaticContinuationLinks,
+  normalizeSheetContextInput,
+  resolveContinuationSetting,
 } = require("./sheet-workflow");
 const {
   applySnapshotVersion,
   findSnapshotVersion,
   persistCurrentSnapshotVersion,
 } = require("./sheet-snapshot-versions");
+const {
+  assertActualSegmentDoesNotOverlap,
+  normalizeActualSegmentRange,
+} = require("../domain/actual-live-segments");
+const { normalizeExportRange } = require("./schedule-export");
+const {
+  buildActualDataExportWorkbook,
+  formatActualDataExportFilename,
+} = require("./live-data-sheet-export");
 
 function hasLegacyCalculatedMetrics(row) {
   const calculated =
@@ -55,9 +66,17 @@ function hasLegacyCalculatedMetrics(row) {
   return hasRemovedMetric || hasOcrDerivedMetric;
 }
 
-function serializeSheet(row) {
+function serializeSheet(row, { scheduleEntry = null } = {}) {
   return {
     ...serializeSheetBase(row),
+    plannedStartMinute:
+      scheduleEntry === null
+        ? null
+        : Number(scheduleEntry.start_minute ?? scheduleEntry.startMinute),
+    plannedEndMinute:
+      scheduleEntry === null
+        ? null
+        : Number(scheduleEntry.end_minute ?? scheduleEntry.endMinute),
     productName: String(readField(row, "product_name") || ""),
     calculatedMetrics:
       readField(row, "calculated_metrics") || {},
@@ -78,6 +97,7 @@ function createLiveDataSheetService({
   scheduleRepository,
   snapshotService,
   browserSessionContainerService,
+  actualSegmentRepository = null,
   now = () => new Date(),
 }) {
   const snapshotProfileType = "compass_live_dashboard";
@@ -299,7 +319,9 @@ function createLiveDataSheetService({
       );
       const existingRows = await repository.listByBusinessDate(businessDate);
       const existingByScheduleId = new Map(
-        existingRows.map((row) => [Number(row.schedule_entry_id), row])
+        existingRows
+          .filter((row) => Number(row.segment_no ?? row.segmentNo ?? 1) === 1)
+          .map((row) => [Number(row.schedule_entry_id), row])
       );
       const issues = [];
       let scheduleChanged = false;
@@ -385,9 +407,18 @@ function createLiveDataSheetService({
 
       const sheets = await repository.listByBusinessDate(businessDate);
       sortSheetsByStartAndRoom(sheets);
+      const scheduleById = new Map(
+        scheduleRows.map((entry) => [Number(entry.id), entry])
+      );
       return {
         businessDate,
-        sheets: sheets.map(serializeSheet),
+        sheets: sheets.map((sheet) =>
+          serializeSheet(sheet, {
+            scheduleEntry: scheduleById.get(
+              Number(sheet.schedule_entry_id ?? sheet.scheduleEntryId)
+            ) || null,
+          })
+        ),
         issues,
       };
     },
@@ -539,6 +570,24 @@ function createLiveDataSheetService({
 
     async updateContext(id, input = {}) {
       const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
+      if (actualSegmentRepository?.updateLiveContextAndSyncQianchuan) {
+        const context = normalizeSheetContextInput(sheet, input, {
+          includeProductName: true,
+        });
+        if (Number.isInteger(input.expectedRevision)) {
+          context.expected_revision = input.expectedRevision;
+        }
+        const synchronized =
+          await actualSegmentRepository.updateLiveContextAndSyncQianchuan({
+            liveDataSheetId: sheet.id,
+            context,
+          });
+        if (!synchronized?.liveSheet) {
+          throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+        }
+        await recalculateDependents(synchronized.liveSheet);
+        return serializeSheet(await getRequiredSheet(synchronized.liveSheet.id));
+      }
       const updated = await applySheetContextUpdate({
         repository,
         sheet,
@@ -549,8 +598,86 @@ function createLiveDataSheetService({
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
+    async createActualSegment(id, input = {}) {
+      if (!actualSegmentRepository?.createActualSegment) {
+        throw sheetError("实际数据单分段能力不可用，请先完成数据库迁移", 503);
+      }
+      const sourceSheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
+      if (!sourceSheet.context_overridden && !sourceSheet.contextOverridden) {
+        throw sheetError("请先保存当前数据单的实际结束时间，再新增续播", 409);
+      }
+      const scheduleEntryId =
+        sourceSheet.schedule_entry_id ?? sourceSheet.scheduleEntryId;
+      if (scheduleEntryId === null || scheduleEntryId === undefined) {
+        throw sheetError("对应排班已删除，不能新增实际直播数据单", 409);
+      }
+      const range = normalizeActualSegmentRange(input);
+      const segments = repository.listByScheduleEntryId
+          ? await repository.listByScheduleEntryId(
+            scheduleEntryId
+          )
+        : [];
+      assertActualSegmentDoesNotOverlap(range, segments);
+      const created = await actualSegmentRepository.createActualSegment({
+        sourceSheetId: sourceSheet.id,
+        expectedRevision: Number.isInteger(input.expectedRevision)
+          ? input.expectedRevision
+          : null,
+        range: {
+          start_minute: range.startMinute,
+          end_minute: range.endMinute,
+        },
+      });
+      if (!created?.liveSheet) {
+        throw sheetError("此数据单已被其他人更新，请先同步后再新增续播", 409);
+      }
+      return serializeSheet(await getRequiredSheet(created.liveSheet.id));
+    },
+
+    async exportActual(input = {}) {
+      const range = normalizeExportRange(input, now());
+      const rows = await repository.listByDateRange(range.startDate, range.endDate);
+      const sheets = rows
+        .map(serializeSheet)
+        .filter((sheet) => !range.roomName || sheet.roomName === range.roomName);
+      return {
+        buffer: await buildActualDataExportWorkbook(sheets, range, {
+          generatedAt: now().toISOString(),
+        }),
+        filename: formatActualDataExportFilename(range),
+      };
+    },
+
     async saveActualInfo(id, input = {}) {
       const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
+      if (actualSegmentRepository?.updateLiveContextAndSyncQianchuan) {
+        const context = normalizeSheetContextInput(sheet, input.context || {}, {
+          includeProductName: true,
+        });
+        const continuation = await resolveContinuationSetting({
+          sheet: { ...sheet, ...context },
+          input: input.continuation || {},
+          listContinuationCandidates: async (businessDate) =>
+            repository.listContinuationCandidates
+              ? repository.listContinuationCandidates(businessDate)
+              : [],
+        });
+        if (Number.isInteger(input.expectedRevision)) {
+          context.expected_revision = input.expectedRevision;
+        }
+        const synchronized =
+          await actualSegmentRepository.updateLiveContextAndSyncQianchuan({
+            liveDataSheetId: sheet.id,
+            context,
+            continuation,
+          });
+        if (!synchronized?.liveSheet) {
+          throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+        }
+        const recalculated = await recalculateSheet(synchronized.liveSheet);
+        await recalculateDependents(recalculated);
+        return serializeSheet(await getRequiredSheet(recalculated.id));
+      }
       const updated = await applySheetActualInfoUpdate({
         repository,
         sheet,
