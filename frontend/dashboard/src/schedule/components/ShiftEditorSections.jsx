@@ -243,7 +243,7 @@ export function ShiftAccountOperatorSection({
       </div>
       <div>
         <label className="block text-xs font-medium text-ed-muted mb-1">
-          中控
+          本场中控
         </label>
         <select
           value={form.operatorName}
@@ -264,7 +264,7 @@ export function ShiftAccountOperatorSection({
             onChange={(e) => onToggleOperatorHandoff(e.target.checked)}
             className="h-4 w-4 rounded border-ed-border text-ed-primary focus:ring-ed-primary"
           />
-          分段接班
+          本场内分段接班
         </label>
         {form.operatorHandoffEnabled && (
           <div className="mt-2 rounded-lg border border-ed-border bg-ed-surface-soft p-2.5">

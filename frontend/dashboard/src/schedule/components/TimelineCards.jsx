@@ -1,23 +1,8 @@
 import { entryLayout, DAY_MINUTES } from "@/lib/timeline";
 import { minuteLabel } from "@/lib/date";
 import { formatDuration } from "@/schedule/lib/timeline-rendering";
+import { formatOperatorSummary } from "@/schedule/lib/operator-summary";
 import { Lock } from "lucide-react";
-
-function formatOperatorSummary(segment) {
-  const operatorName = String(segment.operatorName || "").trim();
-  const handoffOperatorName = String(segment.handoffOperatorName || "").trim();
-  const handoffMinute = Number(segment.operatorHandoffMinute);
-  if (
-    operatorName &&
-    handoffOperatorName &&
-    Number.isFinite(handoffMinute) &&
-    handoffMinute > Number(segment.originalStartMinute ?? segment.startMinute) &&
-    handoffMinute < Number(segment.originalEndMinute ?? segment.endMinute)
-  ) {
-    return `${operatorName} -> ${handoffOperatorName}`;
-  }
-  return operatorName;
-}
 
 export function ShiftCard({
   segment,
@@ -48,12 +33,14 @@ export function ShiftCard({
   })}`;
   const displayTimeText = segment.continuation ? originalTimeText : timeText;
   const hostText = segment.hostNames?.join(", ") || "未选主播";
-  const metaText = [segment.accountName, formatOperatorSummary(segment)]
-    .filter(Boolean)
-    .join(" · ");
+  const operatorText = formatOperatorSummary(segment) || "未安排";
+  const accountText = String(segment.accountName || "").trim();
+  const compactTitle = `${timeText} · 中控 ${operatorText}`;
   const cardLabel = `${hostText}，${displayTimeText}${
-    metaText ? `，${metaText}` : ""
-  }${isLocked ? "，已开播，排班不可修改" : ""}`;
+    accountText ? `，${accountText}` : ""
+  }，中控 ${operatorText}${
+    isLocked ? "，已开播，排班不可修改" : ""
+  }`;
 
   return (
     <div
@@ -120,14 +107,14 @@ export function ShiftCard({
         />
       )}
       <div className="text-[11px] font-semibold text-ed-ink truncate">
-        {isLocked ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />已开播</span> : isCompact ? timeText : hostText}
+        {isLocked ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />已开播</span> : isCompact ? compactTitle : hostText}
       </div>
       {!isCompact && (
         <div className="text-[10px] font-medium text-ed-ink-soft truncate">
           {segment.continuation && (
             <span className="text-ed-muted">接上日 · </span>
           )}
-          {displayTimeText}
+          {displayTimeText} · 中控 {operatorText}
         </div>
       )}
       {isCompact && !segment.continuation && (
@@ -140,9 +127,9 @@ export function ShiftCard({
           接上日 · {displayTimeText}
         </div>
       )}
-      {showMeta && metaText && (
+      {showMeta && accountText && (
         <div className="text-[10px] leading-tight text-ed-muted truncate">
-          {metaText}
+          {accountText}
         </div>
       )}
     </div>

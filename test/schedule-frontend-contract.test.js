@@ -212,6 +212,16 @@ const timelineRenderingFile = path.join(
   "lib",
   "timeline-rendering.js"
 );
+const operatorSummaryFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "lib",
+  "operator-summary.js"
+);
 const pointerSessionFile = path.join(
   __dirname,
   "..",
@@ -263,6 +273,7 @@ const keyboardShortcutsLib = fs.readFileSync(keyboardShortcutsLibFile, "utf8");
 const timelineLib = fs.readFileSync(timelineLibFile, "utf8");
 const timelineInteractions = fs.readFileSync(timelineInteractionsFile, "utf8");
 const timelineRendering = fs.readFileSync(timelineRenderingFile, "utf8");
+const operatorSummary = fs.readFileSync(operatorSummaryFile, "utf8");
 const pointerSession = fs.readFileSync(pointerSessionFile, "utf8");
 const apiClient = fs.readFileSync(apiFile, "utf8");
 const scheduleVisualUi = [
@@ -584,12 +595,13 @@ test("班次卡片显示直播时长、账号和中控字段", () => {
   assert.doesNotMatch(timelineGrid, /formatOperatorSummary/);
   assert.match(timelineCards, /formatDuration/);
   assert.match(timelineCards, /accountName/);
-  assert.match(timelineCards, /operatorName/);
+  assert.match(operatorSummary, /operatorName/);
   assert.match(timelineCards, /formatOperatorSummary/);
-  assert.match(timelineCards, /operatorHandoffMinute/);
-  assert.match(timelineCards, /handoffOperatorName/);
-  assert.match(timelineCards, /->/);
-  assert.match(timelineCards, /isCompact \? timeText : hostText/);
+  assert.match(operatorSummary, /operatorHandoffMinute/);
+  assert.match(operatorSummary, /handoffOperatorName/);
+  assert.match(operatorSummary, /->/);
+  assert.match(timelineCards, /isCompact \? compactTitle : hostText/);
+  assert.match(timelineCards, /中控 \$\{operatorText\}/);
   assert.match(timelineCards, /originalTimeText/);
   assert.match(timelineCards, /displayTimeText/);
   assert.match(timelineCards, /接上日 ·/);

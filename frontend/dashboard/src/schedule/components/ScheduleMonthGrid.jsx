@@ -5,6 +5,7 @@ import {
   groupEntriesByScheduleDate,
   isDateInMonth,
 } from "@/schedule/lib/month-calendar";
+import { formatOperatorSummary } from "@/schedule/lib/operator-summary";
 
 const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
 const MAX_VISIBLE_ENTRIES = 3;
@@ -62,10 +63,15 @@ export function ScheduleMonthGrid({ month, entries = [], activeRoom, onSelectDat
                       key={entry.id}
                       className="rounded border border-ed-border bg-ed-surface-soft px-1.5 py-1 text-xs text-ed-ink"
                     >
-                      <span className="font-mono text-ed-primary">
-                        {minuteLabel(entry.startMinute, { compact: true })}
-                      </span>
-                      <span className="ml-1 truncate">{entry.hostNames?.[0] || "主播未填写"}</span>
+                      <div className="truncate">
+                        <span className="font-mono text-ed-primary">
+                          {minuteLabel(entry.startMinute, { compact: true })}
+                        </span>
+                        <span className="ml-1">{entry.hostNames?.[0] || "主播未填写"}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-ed-ink-soft">
+                        中控：{formatOperatorSummary(entry) || "未安排"}
+                      </div>
                     </div>
                   ))}
                   {extraCount > 0 && (

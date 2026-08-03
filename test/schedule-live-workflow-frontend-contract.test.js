@@ -49,13 +49,14 @@ test("关联直播数据单的千川单在前端只读实际时间", () => {
   assert.match(dialog, /请到直播数据单修改/);
 });
 
-test("排班界面提供计划与实际工时并列的日级中控交接面板", () => {
+test("中控以每条排班为唯一事实，并可在周月排班直接查看", () => {
   const view = source("views", "ScheduleView.jsx");
-  const panel = source("schedule", "components", "DailyHandoffPanel.jsx");
+  const timelineCards = source("schedule", "components", "TimelineCards.jsx");
+  const monthGrid = source("schedule", "components", "ScheduleMonthGrid.jsx");
 
-  assert.match(view, /DailyHandoffPanel/);
-  assert.match(panel, /daily-handoff/);
-  assert.match(panel, /计划时长/);
-  assert.match(panel, /实际时长/);
-  assert.match(panel, /恢复自动/);
+  assert.doesNotMatch(view, /DailyHandoffPanel|daily-handoff/);
+  assert.match(timelineCards, /中控 \{operatorText\}/);
+  assert.match(monthGrid, /中控：\{formatOperatorSummary/);
+  assert.match(timelineCards, /formatOperatorSummary/);
+  assert.match(monthGrid, /formatOperatorSummary/);
 });
