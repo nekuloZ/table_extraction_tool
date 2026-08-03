@@ -9,6 +9,13 @@ const {
 const {
   defaultBrowserSessionAgentRoot,
 } = require("../../scripts/browser-session-agent");
+const {
+  createTerminalSessionRegistry,
+  defaultTerminalSessionRegistryPath,
+} = require("./terminal-session-registry");
+const {
+  createCollectionExecutionCoordinator,
+} = require("./collection-execution-coordinator");
 
 const DEFAULT_COLLECTOR_API_BASE_URL = "http://159.75.92.235:27890";
 const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
@@ -17,8 +24,9 @@ const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
 // 管理器模型：领取任务后，执行器（插件）必须在该时限内接入，否则终端负责恢复。
 const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
 const COLLECTION_DISPATCH_RECOVERIES = 1;
-const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 5 * 24 * 60 * 60 * 1000;
+const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
+const COLLECTION_TERMINAL_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
 const PENDING_COLLECTION_REPORT_VERSION = 1;
@@ -609,6 +617,7 @@ function createCollectorRuntime({
   agentRoot = defaultBrowserSessionAgentRoot(),
   sourcePath = defaultCollectorSourcePath({ agentRoot }),
   collectionSessionPath = defaultCollectionSessionPath({ agentRoot }),
+  terminalSessionRegistryPath = defaultTerminalSessionRegistryPath({ agentRoot }),
   pendingCollectionReportPath = defaultPendingCollectionReportPath({ agentRoot }),
   profileLockPath = defaultCollectorProfileLockPath({ agentRoot }),
   browserLauncher = createBrowserSessionLauncher({
@@ -625,6 +634,7 @@ function createCollectorRuntime({
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
   acquireLock = acquireCollectorProfileLock,
+  terminalSessionRegistry = null,
   onStateChange = () => {},
   // 目标架构 §12.1：v1 source 执行链路默认关闭（任务领取/tab 监听），
   // 仅保留历史可读与迁移/清理能力；需要回滚时设 COMPETITOR_V1_EXECUTION=on。
@@ -636,6 +646,13 @@ function createCollectorRuntime({
   }
 
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  const sessionRegistry = terminalSessionRegistry || createTerminalSessionRegistry({
+    registryPath: terminalSessionRegistryPath,
+    legacySessionPath: collectionSessionPath,
+    fileSystem,
+    now,
+  });
+  const executionCoordinator = createCollectionExecutionCoordinator({ registry: sessionRegistry, now });
   const sources = new Map();
   const collectionSessions = new Map();
   const collectionSessionReconciliation = new Map();
@@ -653,6 +670,8 @@ function createCollectorRuntime({
   let lastError = null;
   let lastCollectionHeartbeatAt = null;
   let lastCollectionHeartbeatError = null;
+  let lastCollectionHeartbeatAttemptAt = null;
+  let sessionRegistryLoaded = false;
 
   function notify() {
     onStateChange(getStatus());
@@ -664,6 +683,7 @@ function createCollectorRuntime({
   }
 
   function getStatus() {
+    const registryStatus = sessionRegistry.getStatus();
     return {
       status: started ? "running" : "stopped",
       apiBaseUrl: normalizedApiBaseUrl,
@@ -698,6 +718,8 @@ function createCollectorRuntime({
       lastError,
       lastCollectionHeartbeatAt,
       lastCollectionHeartbeatError,
+      sessionRegistryRepairRequired: registryStatus.repairRequired,
+      pendingCollectionAttempts: registryStatus.attempts,
     };
   }
 
@@ -753,6 +775,14 @@ function createCollectorRuntime({
   }
 
   async function heartbeatCollectionSessions() {
+    const currentTime = now();
+    if (
+      lastCollectionHeartbeatAttemptAt &&
+      currentTime.getTime() - Date.parse(lastCollectionHeartbeatAttemptAt) < COLLECTION_TERMINAL_HEARTBEAT_INTERVAL_MS
+    ) {
+      return;
+    }
+    lastCollectionHeartbeatAttemptAt = currentTime.toISOString();
     const installationIds = new Set(
       Array.from(collectionSessions.values())
         .map((session) => normalizeText(session.installationId))
@@ -776,7 +806,7 @@ function createCollectorRuntime({
       }
     }
     if (failures < installationIds.size) {
-      lastCollectionHeartbeatAt = now().toISOString();
+      lastCollectionHeartbeatAt = currentTime.toISOString();
       if (!failures) lastCollectionHeartbeatError = null;
     }
   }
@@ -786,7 +816,43 @@ function createCollectorRuntime({
   }
 
   async function persistCollectionSessions() {
-    await writeCollectionSessions({ sessionPath: collectionSessionPath, sessions: collectionSessions, fileSystem });
+    await ensureSessionRegistryLoaded();
+    await sessionRegistry.replaceExecutionSessions(
+      Array.from(collectionSessions.values()).map((session) => ({
+        ...session,
+        id: session.containerId,
+        remoteSessionId: session.collectionSessionId,
+        platform: "doudian",
+        state: session.validation?.state === "needs_login" ? "needs_login" : "ready",
+        verifiedAt: session.verification?.verifiedAt,
+        createdAt: session.registeredAt,
+        updatedAt: now().toISOString(),
+      }))
+    );
+  }
+
+  async function ensureSessionRegistryLoaded() {
+    if (sessionRegistryLoaded) return;
+    const status = await sessionRegistry.load();
+    sessionRegistryLoaded = true;
+    if (status.repairRequired) {
+      throw collectorRuntimeError(status.repairRequired.message, status.repairRequired.code, 409);
+    }
+    hydrateCollectionSessionsFromRegistry();
+  }
+
+  function hydrateCollectionSessionsFromRegistry() {
+    for (const stored of sessionRegistry.listExecutionSessions()) {
+      if (!stored.remoteSessionId || !["ready", "needs_login"].includes(stored.state)) continue;
+      const session = normalizeCollectionSession({
+        ...stored,
+        collectionSessionId: stored.remoteSessionId,
+        registeredAt: stored.createdAt,
+        verification: { verifiedAt: stored.verifiedAt || stored.createdAt },
+        validation: { state: stored.state === "needs_login" ? "needs_login" : "ready" },
+      });
+      collectionSessions.set(String(session.collectionSessionId), session);
+    }
   }
 
   async function persistPendingCollectionReports() {
@@ -951,8 +1017,15 @@ function createCollectorRuntime({
 
   async function dispatchCollectionSessionValidation(session) {
     if (activeCollectionValidation || activeCollectionTask || activeTasks.size) return null;
+    await ensureSessionRegistryLoaded();
+    const attempt = await executionCoordinator.issue({
+      containerId: session.containerId,
+      remoteSessionId: session.collectionSessionId,
+      kind: "validation",
+    });
     const task = {
       session,
+      attempt,
       state: "opening",
       background: true,
       closeAfterSuccess: true,
@@ -969,7 +1042,12 @@ function createCollectorRuntime({
       });
       task.state = "ready";
       notify();
-      return { collectionSessionId: session.collectionSessionId, state: task.state };
+      return {
+        collectionSessionId: session.collectionSessionId,
+        state: task.state,
+        attemptId: attempt.id,
+        revision: attempt.revision,
+      };
     } catch (error) {
       await finishCollectionSessionValidation({
         state: "failed",
@@ -990,12 +1068,19 @@ function createCollectorRuntime({
       (requestedContainerId && requestedContainerId !== task.session.containerId)
     ) return null;
     task.state = "validating";
+    const accepted = await executionCoordinator.accept({
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
+    });
+    if (!accepted.accepted) return null;
     notify();
     return {
       collectionSessionId: task.session.collectionSessionId,
       containerId: task.session.containerId,
       state: task.state,
       closeAfterSuccess: task.closeAfterSuccess,
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
     };
   }
 
@@ -1006,6 +1091,10 @@ function createCollectorRuntime({
     activeCollectionValidation = null;
     const session = task.session;
     try {
+      await executionCoordinator.finalize({
+        attemptId: task.attempt.id,
+        revision: task.attempt.revision,
+      });
       if (normalizedState === "ready" || normalizedState === "needs_login" || normalizedState === "access_restricted") {
         await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
           body: {
@@ -1057,9 +1146,17 @@ function createCollectorRuntime({
     ) {
       throw collectorRuntimeError("工作台返回的同行任务会话或领取凭据不匹配", "collector_runtime_session_mismatch", 409);
     }
+    await ensureSessionRegistryLoaded();
+    const attempt = await executionCoordinator.issue({
+      containerId: session.containerId,
+      remoteSessionId: session.collectionSessionId,
+      runId: Number(run.id),
+      kind: "collect",
+    });
     const task = {
       run,
       session,
+      attempt,
       state: "opening",
       startedAt: now().toISOString(),
       deadlineAt: new Date(now().getTime() + taskTimeoutMs).toISOString(),
@@ -1346,11 +1443,20 @@ function createCollectorRuntime({
       return null;
     }
     task.executorInfo = executorInfo;
+    const accepted = await executionCoordinator.accept({
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
+    });
+    if (!accepted.accepted) return null;
     clearDispatchConfirm(task);
     task.state = "collecting";
     notify();
     void reportCollectionProgress(task, "dispatched", executorInfo);
-    return serializeTask(task);
+    return {
+      ...serializeTask(task),
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
+    };
   }
 
   async function finishTask(runId, { status, resultSnapshot, errorCode = "", errorMessage = "", capturedAt } = {}) {
@@ -1424,6 +1530,10 @@ function createCollectorRuntime({
     });
     task.errorCode = errorCode;
     task.errorMessage = errorMessage;
+    await executionCoordinator.finalize({
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
+    });
     clearDispatchConfirm(task);
     activeCollectionTask = null;
     try {
@@ -1518,8 +1628,9 @@ function createCollectorRuntime({
       try {
         const savedSources = await readCollectorSources({ sourcePath, fileSystem });
         for (const [key, source] of savedSources) sources.set(key, source);
-        const savedSessions = await readCollectionSessions({ sessionPath: collectionSessionPath, fileSystem });
-        for (const [key, session] of savedSessions) collectionSessions.set(key, session);
+        await ensureSessionRegistryLoaded();
+        await executionCoordinator.recover();
+        hydrateCollectionSessionsFromRegistry();
         const savedReports = await readPendingCollectionReports({ pendingReportPath: pendingCollectionReportPath, fileSystem });
         for (const [key, report] of savedReports) pendingCollectionReports.set(key, report);
         endpoint = await bridge.listen(bridgePort);

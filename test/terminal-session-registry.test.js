@@ -1,0 +1,118 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const {
+  createTerminalSessionRegistry,
+} = require("../desktop/collector/terminal-session-registry");
+
+function sessionInput(overrides = {}) {
+  return {
+    containerId: "container-11111111-2222-4333-8444-555555555555",
+    label: "水泵抖店",
+    installationId: "chrome-stable",
+    deviceCredential: "terminal-only-device-credential",
+    remoteSessionId: 44,
+    state: "ready",
+    verifiedAt: "2026-08-03T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+test("终端注册表是会话唯一持久化，并且列表不暴露设备凭据", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-"));
+  const registryPath = path.join(root, "terminal-session-registry.v1.json");
+  const registry = createTerminalSessionRegistry({ registryPath });
+  try {
+    await registry.load();
+    const created = await registry.upsertSession(sessionInput());
+    assert.equal(created.remoteSessionId, 44);
+    assert.equal(created.deviceCredential, undefined);
+    assert.equal(registry.listSessions()[0].state, "ready");
+    assert.equal(registry.getSessionByRemoteId(44).containerId, sessionInput().containerId);
+
+    const reloaded = createTerminalSessionRegistry({ registryPath });
+    await reloaded.load();
+    assert.equal(reloaded.listSessions()[0].label, "水泵抖店");
+    assert.equal(reloaded.listSessions()[0].deviceCredential, undefined);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("旧 v2 会话配置只迁移一次，保留只读备份且不继续双写", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-migration-"));
+  const registryPath = path.join(root, "terminal-session-registry.v1.json");
+  const legacyPath = path.join(root, "collector-runtime-sessions.v2.json");
+  const legacy = {
+    version: 2,
+    sessions: [{
+      collectionSessionId: 88,
+      label: "旧抖店会话",
+      containerId: "container-legacy",
+      installationId: "install-legacy",
+      deviceCredential: "legacy-device-credential",
+      verification: { verifiedAt: "2026-08-01T00:00:00.000Z" },
+      validation: { state: "needs_login" },
+      registeredAt: "2026-08-01T00:00:00.000Z",
+    }],
+  };
+  try {
+    await fs.writeFile(legacyPath, JSON.stringify(legacy), "utf8");
+    const registry = createTerminalSessionRegistry({ registryPath, legacySessionPath: legacyPath });
+    const status = await registry.load();
+    assert.equal(status.repairRequired, null);
+    assert.equal(status.sessions[0].remoteSessionId, 88);
+    assert.equal(status.sessions[0].state, "needs_login");
+    assert.equal(await fs.readFile(`${legacyPath}.v2.backup`, "utf8"), JSON.stringify(legacy));
+
+    await registry.upsertSession(sessionInput({ containerId: "container-new", remoteSessionId: 89 }));
+    const legacyAfter = JSON.parse(await fs.readFile(legacyPath, "utf8"));
+    assert.equal(legacyAfter.sessions.length, 1);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("损坏的旧 v2 文件停在需修复，不删除或自动重绑", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-repair-"));
+  const registryPath = path.join(root, "terminal-session-registry.v1.json");
+  const legacyPath = path.join(root, "collector-runtime-sessions.v2.json");
+  try {
+    await fs.writeFile(legacyPath, "{broken", "utf8");
+    const registry = createTerminalSessionRegistry({ registryPath, legacySessionPath: legacyPath });
+    const status = await registry.load();
+    assert.equal(status.repairRequired.code, "terminal_session_registry_legacy_repair_required");
+    await assert.rejects(
+      registry.upsertSession(sessionInput()),
+      (error) => error.code === "terminal_session_registry_legacy_repair_required"
+    );
+    assert.equal(await fs.readFile(legacyPath, "utf8"), "{broken");
+    await assert.rejects(fs.access(registryPath));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("删除 Profile 前把 retire tombstone 写入持久化 outbox", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-outbox-"));
+  const registryPath = path.join(root, "terminal-session-registry.v1.json");
+  const registry = createTerminalSessionRegistry({ registryPath });
+  try {
+    await registry.load();
+    await registry.upsertSession(sessionInput());
+    const retired = await registry.retireSession(sessionInput().containerId);
+    assert.equal(retired.session.state, "retiring");
+    assert.equal(retired.outboxItem.operation, "retire");
+    assert.equal(retired.outboxItem.revision, 2);
+
+    const persisted = JSON.parse(await fs.readFile(registryPath, "utf8"));
+    assert.equal(persisted.outbox[0].operation, "retire");
+    await registry.acknowledgeOutbox(retired.outboxItem.id);
+    assert.equal(registry.getStatus().outboxCount, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

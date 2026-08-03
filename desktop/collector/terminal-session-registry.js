@@ -1,0 +1,552 @@
+const fsPromises = require("node:fs/promises");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+
+const TERMINAL_SESSION_REGISTRY_VERSION = 1;
+const TERMINAL_SESSION_STATES = new Set([
+  "created",
+  "login_required",
+  "verifying",
+  "ready",
+  "busy",
+  "needs_login",
+  "retiring",
+  "retired",
+]);
+const TERMINAL_OUTBOX_OPERATIONS = new Set(["projection", "upsert", "retire"]);
+const TERMINAL_ATTEMPT_STATES = new Set(["issued", "dispatched", "accepted", "finalized", "expired"]);
+const ACTIVE_ATTEMPT_STATES = new Set(["issued", "dispatched", "accepted"]);
+
+function registryError(message, code = "terminal_session_registry_error") {
+  const error = new Error(message);
+  error.code = code;
+  error.expose = true;
+  return error;
+}
+
+function text(value) {
+  return String(value || "").trim();
+}
+
+function requiredText(value, label, maxLength = 240) {
+  const normalized = text(value);
+  if (!normalized || normalized.length > maxLength) {
+    throw registryError(`${label}不正确`, "terminal_session_registry_invalid_input");
+  }
+  return normalized;
+}
+
+function optionalIsoTimestamp(value) {
+  const normalized = text(value);
+  if (!normalized) return null;
+  if (!Number.isFinite(Date.parse(normalized))) {
+    throw registryError("时间格式不正确", "terminal_session_registry_invalid_input");
+  }
+  return new Date(normalized).toISOString();
+}
+
+function positiveIntegerOrNull(value) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function defaultTerminalSessionRegistryPath({ agentRoot }) {
+  return path.join(requiredText(agentRoot, "终端目录", 600), "terminal-session-registry.v1.json");
+}
+
+function defaultRegistryState() {
+  return {
+    version: TERMINAL_SESSION_REGISTRY_VERSION,
+    sessions: [],
+    attempts: [],
+    outbox: [],
+    migrations: {},
+  };
+}
+
+function normalizeState(value, fallback = "created") {
+  const normalized = text(value).toLowerCase() || fallback;
+  if (!TERMINAL_SESSION_STATES.has(normalized)) {
+    throw registryError("终端会话状态不正确", "terminal_session_registry_invalid_session");
+  }
+  return normalized;
+}
+
+function normalizeSession(input = {}) {
+  const containerId = requiredText(input.containerId, "浏览器容器", 160);
+  const remoteSessionId = positiveIntegerOrNull(input.remoteSessionId ?? input.collectionSessionId);
+  return {
+    id: requiredText(input.id || containerId, "终端会话 ID", 200),
+    containerId,
+    platform: text(input.platform || "doudian").toLowerCase() || "doudian",
+    label: requiredText(input.label, "会话名称", 120),
+    installationId: requiredText(input.installationId, "浏览器安装实例", 160),
+    remoteSessionId,
+    state: normalizeState(input.state),
+    verifiedAt: optionalIsoTimestamp(input.verifiedAt ?? input.verification?.verifiedAt),
+    revision: Math.max(0, Number(input.revision) || 0),
+    createdAt: optionalIsoTimestamp(input.createdAt ?? input.registeredAt) || new Date().toISOString(),
+    updatedAt: optionalIsoTimestamp(input.updatedAt) || new Date().toISOString(),
+    // 永不经 list() 暴露；仅终端协调器可读取并代服务端请求使用。
+    deviceCredential: requiredText(input.deviceCredential, "电脑凭据", 256),
+  };
+}
+
+function serializeSession(session) {
+  const { deviceCredential: _deviceCredential, ...serialized } = session;
+  return serialized;
+}
+
+function normalizeOutboxItem(input = {}) {
+  const operation = text(input.operation).toLowerCase();
+  if (!TERMINAL_OUTBOX_OPERATIONS.has(operation)) {
+    throw registryError("终端同步操作不正确", "terminal_session_registry_invalid_outbox");
+  }
+  const revision = Number(input.revision);
+  if (!Number.isInteger(revision) || revision < 1) {
+    throw registryError("终端同步版本不正确", "terminal_session_registry_invalid_outbox");
+  }
+  return {
+    id: requiredText(input.id || randomUUID(), "终端同步 ID", 120),
+    operation,
+    containerId: requiredText(input.containerId, "浏览器容器", 160),
+    revision,
+    payload: input.payload && typeof input.payload === "object" ? input.payload : {},
+    createdAt: optionalIsoTimestamp(input.createdAt) || new Date().toISOString(),
+  };
+}
+
+function normalizeAttempt(input = {}) {
+  const state = text(input.state).toLowerCase() || "issued";
+  if (!TERMINAL_ATTEMPT_STATES.has(state)) {
+    throw registryError("终端执行租约状态不正确", "terminal_session_registry_invalid_attempt");
+  }
+  const revision = Number(input.revision);
+  if (!Number.isInteger(revision) || revision < 1) {
+    throw registryError("终端执行租约版本不正确", "terminal_session_registry_invalid_attempt");
+  }
+  const issuedAt = optionalIsoTimestamp(input.issuedAt);
+  const expiresAt = optionalIsoTimestamp(input.expiresAt);
+  if (!issuedAt || !expiresAt || Date.parse(expiresAt) <= Date.parse(issuedAt)) {
+    throw registryError("终端执行租约有效期不正确", "terminal_session_registry_invalid_attempt");
+  }
+  return {
+    id: requiredText(input.id || input.attemptId || randomUUID(), "终端执行租约 ID", 120),
+    containerId: requiredText(input.containerId, "浏览器容器", 160),
+    remoteSessionId: positiveIntegerOrNull(input.remoteSessionId),
+    runId: positiveIntegerOrNull(input.runId),
+    kind: requiredText(input.kind, "终端执行租约类型", 40),
+    revision,
+    state,
+    issuedAt,
+    expiresAt,
+    updatedAt: optionalIsoTimestamp(input.updatedAt) || issuedAt,
+  };
+}
+
+function canTransitionAttempt(from, to) {
+  if (from === to) return true;
+  return {
+    issued: new Set(["dispatched", "accepted", "finalized", "expired"]),
+    dispatched: new Set(["accepted", "finalized", "expired"]),
+    accepted: new Set(["finalized", "expired"]),
+    finalized: new Set(),
+    expired: new Set(),
+  }[from]?.has(to) || false;
+}
+
+function legacySessionToRegistrySession(input = {}) {
+  const legacyState = text(input.validation?.state).toLowerCase();
+  return {
+    id: text(input.containerId),
+    containerId: input.containerId,
+    platform: "doudian",
+    label: input.label,
+    installationId: input.installationId,
+    remoteSessionId: input.collectionSessionId,
+    state: legacyState === "needs_login" ? "needs_login" : legacyState === "ready" ? "ready" : "created",
+    verifiedAt: input.verification?.verifiedAt,
+    revision: 1,
+    createdAt: input.registeredAt,
+    updatedAt: input.registeredAt,
+    deviceCredential: input.deviceCredential,
+  };
+}
+
+async function writeAtomic(fileSystem, destination, contents) {
+  await fileSystem.mkdir(path.dirname(destination), { recursive: true });
+  const temporary = `${destination}.tmp`;
+  await fileSystem.writeFile(temporary, contents, "utf8");
+  await fileSystem.rename(temporary, destination);
+}
+
+function createTerminalSessionRegistry({
+  registryPath,
+  legacySessionPath = null,
+  fileSystem = fsPromises,
+  now = () => new Date(),
+} = {}) {
+  const targetPath = requiredText(registryPath, "终端会话注册表路径", 600);
+  let state = defaultRegistryState();
+  let loaded = false;
+  let repairRequired = null;
+
+  function timestamp() {
+    return now().toISOString();
+  }
+
+  function indexSessions() {
+    const indexed = new Map();
+    for (const rawSession of state.sessions) {
+      const session = normalizeSession(rawSession);
+      if (indexed.has(session.containerId)) {
+        throw registryError("终端会话注册表存在重复容器", "terminal_session_registry_invalid_data");
+      }
+      indexed.set(session.containerId, session);
+    }
+    return indexed;
+  }
+
+  async function persist() {
+    await writeAtomic(fileSystem, targetPath, JSON.stringify(state, null, 2) + "\n");
+  }
+
+  async function migrateLegacy() {
+    if (!legacySessionPath) return false;
+    let contents;
+    try {
+      contents = await fileSystem.readFile(legacySessionPath, "utf8");
+    } catch (error) {
+      if (error?.code === "ENOENT") return false;
+      throw error;
+    }
+    let legacy;
+    try {
+      legacy = JSON.parse(contents);
+    } catch (_error) {
+      repairRequired = {
+        code: "terminal_session_registry_legacy_repair_required",
+        message: "旧同行采集会话配置损坏，请先修复或保留原文件后联系管理员。",
+      };
+      return false;
+    }
+    if (Number(legacy?.version) !== 2 || !Array.isArray(legacy?.sessions)) {
+      repairRequired = {
+        code: "terminal_session_registry_legacy_repair_required",
+        message: "旧同行采集会话配置版本无法迁移，请先修复。",
+      };
+      return false;
+    }
+    const sessions = legacy.sessions.map(legacySessionToRegistrySession).map(normalizeSession);
+    const containers = new Set();
+    for (const session of sessions) {
+      if (containers.has(session.containerId)) {
+        repairRequired = {
+          code: "terminal_session_registry_legacy_repair_required",
+          message: "旧同行采集会话存在重复容器，请先修复。",
+        };
+        return false;
+      }
+      containers.add(session.containerId);
+    }
+    const backupPath = `${legacySessionPath}.v2.backup`;
+    try {
+      await fileSystem.readFile(backupPath, "utf8");
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      await writeAtomic(fileSystem, backupPath, contents);
+    }
+    state = {
+      ...defaultRegistryState(),
+      sessions,
+      migrations: {
+        legacyCollectionSessionsV2: {
+          completedAt: timestamp(),
+          sourcePath: legacySessionPath,
+          backupPath,
+        },
+      },
+    };
+    await persist();
+    return true;
+  }
+
+  async function load() {
+    if (loaded) return getStatus();
+    try {
+      const parsed = JSON.parse(await fileSystem.readFile(targetPath, "utf8"));
+      if (Number(parsed?.version) !== TERMINAL_SESSION_REGISTRY_VERSION) {
+        repairRequired = {
+          code: "terminal_session_registry_repair_required",
+          message: "终端会话注册表版本无法读取，请先修复。",
+        };
+      } else {
+        state = {
+          ...defaultRegistryState(),
+          ...parsed,
+          sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+          attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
+          outbox: Array.isArray(parsed.outbox) ? parsed.outbox : [],
+          migrations: parsed.migrations && typeof parsed.migrations === "object" ? parsed.migrations : {},
+        };
+        indexSessions();
+      }
+    } catch (error) {
+      if (error?.code === "ENOENT") await migrateLegacy();
+      else if (error?.name === "SyntaxError") {
+        repairRequired = {
+          code: "terminal_session_registry_repair_required",
+          message: "终端会话注册表损坏，请先修复。",
+        };
+      } else {
+        throw error;
+      }
+    }
+    loaded = true;
+    return getStatus();
+  }
+
+  function assertWritable() {
+    if (!loaded) throw registryError("终端会话注册表尚未加载", "terminal_session_registry_not_loaded");
+    if (repairRequired) throw registryError(repairRequired.message, repairRequired.code);
+  }
+
+  async function upsertSession(input = {}) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(text(input.containerId));
+    const session = normalizeSession({
+      ...existing,
+      ...input,
+      id: existing?.id || input.id || input.containerId,
+      revision: existing ? existing.revision + 1 : Math.max(1, Number(input.revision) || 1),
+      createdAt: existing?.createdAt || input.createdAt || timestamp(),
+      updatedAt: timestamp(),
+    });
+    sessions.set(session.containerId, session);
+    state.sessions = Array.from(sessions.values());
+    await persist();
+    return serializeSession(session);
+  }
+
+  async function replaceExecutionSessions(inputs = []) {
+    assertWritable();
+    if (!Array.isArray(inputs)) {
+      throw registryError("终端会话清单不正确", "terminal_session_registry_invalid_input");
+    }
+    const existing = indexSessions();
+    const next = new Map();
+    for (const input of inputs) {
+      const previous = existing.get(text(input?.containerId));
+      const session = normalizeSession({
+        ...previous,
+        ...input,
+        id: input?.id || previous?.id || input?.containerId,
+        revision: Math.max(1, Number(input?.revision) || previous?.revision || 1),
+        createdAt: input?.createdAt || previous?.createdAt || timestamp(),
+        updatedAt: input?.updatedAt || previous?.updatedAt || timestamp(),
+      });
+      if (next.has(session.containerId)) {
+        throw registryError("终端会话存在重复容器", "terminal_session_registry_invalid_session");
+      }
+      next.set(session.containerId, session);
+    }
+    state.sessions = Array.from(next.values());
+    await persist();
+  }
+
+  async function retireSession(containerId) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
+    if (!existing) return null;
+    const retired = {
+      ...existing,
+      state: "retiring",
+      revision: existing.revision + 1,
+      updatedAt: timestamp(),
+    };
+    sessions.set(retired.containerId, retired);
+    state.sessions = Array.from(sessions.values());
+    const outboxItem = normalizeOutboxItem({
+      operation: "retire",
+      containerId: retired.containerId,
+      revision: retired.revision,
+      payload: { remoteSessionId: retired.remoteSessionId },
+      createdAt: timestamp(),
+    });
+    state.outbox.push(outboxItem);
+    await persist();
+    return { session: serializeSession(retired), outboxItem };
+  }
+
+  async function enqueue(input = {}) {
+    assertWritable();
+    const item = normalizeOutboxItem({ ...input, createdAt: input.createdAt || timestamp() });
+    state.outbox.push(item);
+    await persist();
+    return item;
+  }
+
+  async function issueAttempt(input = {}) {
+    assertWritable();
+    const active = state.attempts
+      .map(normalizeAttempt)
+      .find((attempt) => attempt.containerId === text(input.containerId) && ACTIVE_ATTEMPT_STATES.has(attempt.state));
+    if (active) {
+      throw registryError("该浏览器容器已有进行中的执行租约", "terminal_session_registry_attempt_active");
+    }
+    const priorRevision = state.attempts
+      .map(normalizeAttempt)
+      .filter((attempt) => attempt.containerId === text(input.containerId))
+      .reduce((maximum, attempt) => Math.max(maximum, attempt.revision), 0);
+    const issuedAt = input.issuedAt || timestamp();
+    const sessions = indexSessions();
+    const session = sessions.get(requiredText(input.containerId, "浏览器容器", 160));
+    if (!session) {
+      throw registryError("终端执行租约缺少本机会话", "terminal_session_registry_attempt_session_missing");
+    }
+    const sessionState = normalizeState(input.sessionState || (text(input.kind) === "validation" ? "verifying" : "busy"));
+    const attempt = normalizeAttempt({
+      ...input,
+      id: input.id || randomUUID(),
+      revision: priorRevision + 1,
+      state: "issued",
+      issuedAt,
+      updatedAt: issuedAt,
+    });
+    state.attempts.push(attempt);
+    sessions.set(session.containerId, {
+      ...session,
+      state: sessionState,
+      revision: session.revision + 1,
+      updatedAt: issuedAt,
+    });
+    state.sessions = Array.from(sessions.values());
+    await persist();
+    return { ...attempt };
+  }
+
+  async function transitionAttempt(input = {}) {
+    assertWritable();
+    const attemptId = requiredText(input.attemptId || input.id, "终端执行租约 ID", 120);
+    const revision = Number(input.revision);
+    const stateTarget = text(input.state).toLowerCase();
+    const index = state.attempts.findIndex((item) => text(item.id) === attemptId);
+    if (index < 0) return { accepted: false, reason: "missing" };
+    const current = normalizeAttempt(state.attempts[index]);
+    if (!Number.isInteger(revision) || revision !== current.revision) {
+      return { accepted: false, reason: "stale", attempt: { ...current } };
+    }
+    if (!TERMINAL_ATTEMPT_STATES.has(stateTarget) || !canTransitionAttempt(current.state, stateTarget)) {
+      return { accepted: false, reason: "invalid_transition", attempt: { ...current } };
+    }
+    const updated = normalizeAttempt({ ...current, state: stateTarget, updatedAt: timestamp() });
+    state.attempts[index] = updated;
+    if (["finalized", "expired"].includes(updated.state)) {
+      const sessions = indexSessions();
+      const session = sessions.get(updated.containerId);
+      if (session && ["busy", "verifying"].includes(session.state)) {
+        sessions.set(session.containerId, {
+          ...session,
+          state: "ready",
+          revision: session.revision + 1,
+          updatedAt: updated.updatedAt,
+        });
+        state.sessions = Array.from(sessions.values());
+      }
+    }
+    await persist();
+    return { accepted: true, attempt: { ...updated } };
+  }
+
+  async function expireAttempts(referenceTime = now()) {
+    assertWritable();
+    const reference = referenceTime instanceof Date ? referenceTime : new Date(referenceTime);
+    if (!Number.isFinite(reference.getTime())) {
+      throw registryError("终端执行租约检查时间不正确", "terminal_session_registry_invalid_attempt");
+    }
+    const expired = [];
+    for (let index = 0; index < state.attempts.length; index += 1) {
+      const current = normalizeAttempt(state.attempts[index]);
+      if (!ACTIVE_ATTEMPT_STATES.has(current.state) || Date.parse(current.expiresAt) > reference.getTime()) continue;
+      const updated = normalizeAttempt({ ...current, state: "expired", updatedAt: timestamp() });
+      state.attempts[index] = updated;
+      const sessions = indexSessions();
+      const session = sessions.get(updated.containerId);
+      if (session && ["busy", "verifying"].includes(session.state)) {
+        sessions.set(session.containerId, {
+          ...session,
+          state: "ready",
+          revision: session.revision + 1,
+          updatedAt: updated.updatedAt,
+        });
+        state.sessions = Array.from(sessions.values());
+      }
+      expired.push({ ...updated });
+    }
+    if (expired.length) await persist();
+    return expired;
+  }
+
+  async function acknowledgeOutbox(id) {
+    assertWritable();
+    const normalizedId = requiredText(id, "终端同步 ID", 120);
+    state.outbox = state.outbox.filter((item) => item.id !== normalizedId);
+    await persist();
+  }
+
+  function getSessionByRemoteId(remoteSessionId) {
+    const target = positiveIntegerOrNull(remoteSessionId);
+    if (!target) return null;
+    const session = Array.from(indexSessions().values()).find((item) => item.remoteSessionId === target);
+    return session ? serializeSession(session) : null;
+  }
+
+  function listSessions() {
+    return Array.from(indexSessions().values()).map(serializeSession);
+  }
+
+  function listExecutionSessions() {
+    return Array.from(indexSessions().values()).map((session) => ({ ...session }));
+  }
+
+  function listAttempts() {
+    return state.attempts.map(normalizeAttempt).map((attempt) => ({ ...attempt }));
+  }
+
+  function getStatus() {
+    return {
+      repairRequired,
+      sessions: loaded && !repairRequired ? listSessions() : [],
+      attempts: loaded && !repairRequired ? listAttempts() : [],
+      outboxCount: loaded ? state.outbox.length : 0,
+      migrations: state.migrations,
+    };
+  }
+
+  return {
+    load,
+    getStatus,
+    listSessions,
+    listExecutionSessions,
+    getSessionByRemoteId,
+    upsertSession,
+    replaceExecutionSessions,
+    retireSession,
+    enqueue,
+    acknowledgeOutbox,
+    issueAttempt,
+    transitionAttempt,
+    expireAttempts,
+    listAttempts,
+  };
+}
+
+module.exports = {
+  TERMINAL_SESSION_REGISTRY_VERSION,
+  TERMINAL_ATTEMPT_STATES,
+  createTerminalSessionRegistry,
+  defaultTerminalSessionRegistryPath,
+  registryError,
+};

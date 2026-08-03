@@ -186,9 +186,12 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   assert.equal(await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", pageRoute: "buyin" }), null);
   const task = await runtime.takeNextCollectionTask({ collectionSessionId: 44, containerId: "isolated-a", pageRoute: "compass" });
   assert.equal(task.id, 91);
+  assert.ok(task.attemptId);
+  assert.equal(task.revision, 1);
   await runtime.completeCollectionTask(91, { resultSnapshot: { snapshotState: "records", records: [{}] }, evidenceSnapshot: { pageRoute: "compass" } });
   assert.equal(requests.at(-1).body.claimToken, "claim-91");
   assert.equal(requests.at(-1).body.deviceCredential, "device-secret");
+  assert.equal(runtime.getStatus().pendingCollectionAttempts[0].state, "finalized");
   await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -217,6 +220,60 @@ test("新抖店同行会话只保存容器与登录验证，不再要求访问�
     assert.equal(requests[0].body.accessAccountId, undefined);
     assert.equal(requests[0].body.verification.identityFingerprint, null);
   } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("终端启动时一次迁移旧 v2 会话到注册表，后续运行不再写回旧文件", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-registry-migration-"));
+  const legacyPath = path.join(root, "collector-runtime-sessions.v2.json");
+  const legacy = {
+    version: 2,
+    sessions: [{
+      collectionSessionId: 46,
+      label: "旧抖店会话",
+      containerId: "isolated-legacy",
+      installationId: "install-legacy",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-07-19T00:00:00.000Z" },
+      validation: { state: "ready" },
+      registeredAt: "2026-07-19T00:00:00.000Z",
+    }],
+  };
+  await fs.writeFile(legacyPath, JSON.stringify(legacy), "utf8");
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: legacyPath,
+    bridgePort: 0,
+    now: () => new Date("2026-07-20T00:00:00.000Z"),
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url) => {
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 47 });
+      if (url.endsWith("/api/browser-sessions/heartbeat")) return jsonResponse({});
+      if (url.endsWith("/runs/claim")) return jsonResponse(null);
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.start();
+    await runtime.poll();
+    assert.equal(runtime.getStatus().collectionSessions[0].collectionSessionId, 46);
+    assert.equal(await fs.readFile(`${legacyPath}.v2.backup`, "utf8"), JSON.stringify(legacy));
+    const registry = JSON.parse(await fs.readFile(path.join(root, "terminal-session-registry.v1.json"), "utf8"));
+    assert.equal(registry.sessions[0].remoteSessionId, 46);
+
+    await runtime.registerCollectionSession({
+      label: "新抖店会话",
+      containerId: "isolated-new",
+      installationId: "install-new",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-07-20T00:00:00.000Z" },
+    });
+    assert.equal(await fs.readFile(legacyPath, "utf8"), JSON.stringify(legacy));
+  } finally {
+    await runtime.stop();
     await fs.rm(root, { recursive: true, force: true });
   }
 });
@@ -321,11 +378,11 @@ test("遗留会话退役暂时失败时保持本地登记并标记待回收", as
   }
 });
 
-test("抖店会话满五天后由终端最小化打开轻量验证页，插件只回传登录结论", async () => {
+test("抖店会话满七天后由终端最小化打开轻量验证页，插件只回传登录结论", async () => {
   const requests = [];
   const opened = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-validation-"));
-  const current = new Date("2026-07-25T00:00:00.000Z");
+  const current = new Date("2026-07-26T00:00:00.000Z");
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
@@ -355,6 +412,8 @@ test("抖店会话满五天后由终端最小化打开轻量验证页，插件�
   });
   assert.equal(validation.state, "validating");
   assert.equal(validation.closeAfterSuccess, true);
+  assert.ok(validation.attemptId);
+  assert.equal(validation.revision, 1);
   await runtime.finishCollectionSessionValidation({ state: "ready" });
 
   const report = requests.find(({ url }) => url.endsWith("/sessions/44/validation"));
@@ -362,16 +421,17 @@ test("抖店会话满五天后由终端最小化打开轻量验证页，插件�
   assert.equal(report.body.deviceCredential, "device-secret");
   assert.equal(runtime.getStatus().collectionSessions[0].validation.state, "ready");
   assert.equal(runtime.getStatus().collectionSessions[0].deviceCredential, undefined);
+  assert.equal(runtime.getStatus().pendingCollectionAttempts[0].state, "finalized");
   await fs.rm(root, { recursive: true, force: true });
 });
 
-test("抖店会话未满五天不会因自动验证唤起浏览器", async () => {
+test("抖店会话未满七天不会因自动验证唤起浏览器", async () => {
   const opened = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-validation-interval-"));
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
-    now: () => new Date("2026-07-23T00:00:00.000Z"),
+    now: () => new Date("2026-07-25T00:00:00.000Z"),
     browserLauncher: { async openContainer(input) { opened.push(input); } },
     fetchImpl: async (url) => {
       if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
@@ -488,10 +548,11 @@ test("同行采集结果上报失败后释放本机任务、持久化并在轮�
 test("同行会话空闲时仍通过安装实例心跳维持终端在线，且不上传凭据", async () => {
   const requests = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-heartbeat-"));
+  let current = new Date("2026-07-19T00:01:00.000Z");
   const runtime = createCollectorRuntime({
     agentRoot: root,
     collectionSessionPath: path.join(root, "sessions.v2.json"),
-    now: () => new Date("2026-07-19T00:01:00.000Z"),
+    now: () => current,
     browserLauncher: { async openContainer() {} },
     fetchImpl: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : {};
@@ -517,6 +578,11 @@ test("同行会话空闲时仍通过安装实例心跳维持终端在线，且�
   assert.deepEqual(heartbeat.body, { installationId: "install-a" });
   assert.equal(heartbeat.body.deviceCredential, undefined);
   assert.ok(runtime.getStatus().lastCollectionHeartbeatAt);
+  await runtime.poll();
+  assert.equal(requests.filter(({ url }) => url.endsWith("/api/browser-sessions/heartbeat")).length, 1);
+  current = new Date("2026-07-19T00:06:00.000Z");
+  await runtime.poll();
+  assert.equal(requests.filter(({ url }) => url.endsWith("/api/browser-sessions/heartbeat")).length, 2);
   await fs.rm(root, { recursive: true, force: true });
 });
 
