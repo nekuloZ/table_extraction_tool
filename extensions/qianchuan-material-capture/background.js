@@ -712,17 +712,15 @@ async function runCollectionSessionTaskForTab(tab) {
   if (!tab?.id || collectorTaskTabs.has(tab.id)) return null;
   const pageRoute = collectorSourceTypeForUrl(tab.url);
   if (!pageRoute) return null;
-  const binding = await readCompetitorCollectionSessionBinding();
-  if (!binding?.collectionSessionId || Number(binding.protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return null;
   const context = await getBrowserSessionContext();
-  if (String(binding.containerId) !== String(context?.containerId || "")) return null;
+  // 插件不保存或解析同行会话 ID；终端以当前独立容器为唯一入口解析任务。
+  if (context?.mode !== "isolated" || !String(context?.containerId || "")) return null;
   const execution = (async () => {
     const client = getBrowserSessionLauncherClient();
     let validation = null;
     try {
       validation = await client.takeNextCollectionSessionValidation({
-        collectionSessionId: binding.collectionSessionId,
-        containerId: binding.containerId,
+        containerId: context.containerId,
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
       });
     } catch (error) {
@@ -753,8 +751,7 @@ async function runCollectionSessionTaskForTab(tab) {
       return validation;
     }
     const task = await client.takeNextCollectionTask({
-      collectionSessionId: binding.collectionSessionId,
-      containerId: binding.containerId,
+      containerId: context.containerId,
       pageRoute,
       protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
       // 管理器模型：领取即上报执行器版本，终端据此做 needs_upgrade 判定。
@@ -797,21 +794,14 @@ async function runCollectionSessionTaskForTab(tab) {
 const COLLECTION_SESSION_DISPATCH_ALARM = "collection-session-dispatch-poll";
 
 async function ensureCollectionSessionDispatchAlarm() {
-  const binding = await readCompetitorCollectionSessionBinding();
-  const bound = Boolean(binding?.collectionSessionId) && Number(binding.protocolVersion) === COMPETITOR_COLLECTION_PROTOCOL_VERSION;
   if (!chrome.alarms?.create) return;
-  if (bound) {
-    chrome.alarms.create(COLLECTION_SESSION_DISPATCH_ALARM, { periodInMinutes: 0.5 });
-  } else {
-    chrome.alarms.clear(COLLECTION_SESSION_DISPATCH_ALARM);
-  }
+  // 是否为终端管理的抖店会话由 terminal 判断；插件只保持轻量轮询。
+  chrome.alarms.create(COLLECTION_SESSION_DISPATCH_ALARM, { periodInMinutes: 0.5 });
 }
 
 async function pollCollectionSessionTaskOnce() {
-  const binding = await readCompetitorCollectionSessionBinding();
-  if (!binding?.collectionSessionId || Number(binding.protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return;
   const context = await getBrowserSessionContext();
-  if (String(binding.containerId) !== String(context?.containerId || "")) return;
+  if (context?.mode !== "isolated" || !String(context?.containerId || "")) return;
   const tabs = await chrome.tabs.query({ url: ["*://buyin.jinritemai.com/*", "*://compass.jinritemai.com/*"] });
   for (const tab of tabs || []) {
     await runCollectionSessionTaskForTab({ id: tab.id, url: tab.url || "", title: tab.title || "" }).catch(() => {});
