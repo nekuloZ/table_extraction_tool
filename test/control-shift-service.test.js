@@ -68,6 +68,26 @@ test("中控班次范围读取汇总所有直播间，并保留无排班日", as
   assert.equal(reports[1].status, "rest");
 });
 
+test("中控班次范围能按数据库 Date 类型的排班日期正确归类", async () => {
+  const service = createControlShiftService({
+    scheduleRepository: {
+      async listEntriesRange() {
+        return [
+          {
+            schedule_date: new Date("2026-08-04T00:00:00.000Z"),
+            start_minute: 480,
+            end_minute: 1440,
+          },
+        ];
+      },
+    },
+  });
+
+  const [report] = await service.listRange("2026-08-04", "2026-08-05");
+  assert.equal(report.status, "scheduled");
+  assert.equal(report.shift.handoffMinute, 960);
+});
+
 test("中控班次范围拒绝无效和过长日期范围", async () => {
   const service = createControlShiftService({
     scheduleRepository: { async listEntries() { return []; } },

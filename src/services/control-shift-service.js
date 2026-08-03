@@ -25,6 +25,11 @@ function validateRange(startValue, endValue) {
   return { startDate, endDate, days };
 }
 
+function entryScheduleDate(entry) {
+  const value = entry.schedule_date ?? entry.scheduleDate;
+  return value instanceof Date ? toShanghaiDate(value) : normalizeDate(value);
+}
+
 function createControlShiftService({ scheduleRepository, now = () => new Date() }) {
   async function get(dateInput) {
     const date = normalizeDate(dateInput || toShanghaiDate(now()));
@@ -41,7 +46,7 @@ function createControlShiftService({ scheduleRepository, now = () => new Date() 
         ? await scheduleRepository.listEntriesRange(startDate, endDate)
         : (await Promise.all(days.map((date) => scheduleRepository.listEntries(date)))).flat();
       const entriesByDate = entries.reduce((groups, entry) => {
-        const date = String(entry.schedule_date || entry.scheduleDate || "");
+        const date = entryScheduleDate(entry);
         if (!groups.has(date)) groups.set(date, []);
         groups.get(date).push(entry);
         return groups;

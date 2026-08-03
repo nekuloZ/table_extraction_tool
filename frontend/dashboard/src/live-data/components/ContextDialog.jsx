@@ -125,7 +125,7 @@ export function ContextDialog({
                 调整数据单实际信息
               </Dialog.Title>
               <Dialog.Description className="text-sm text-ed-muted mt-1">
-                少量特殊情况可修改直播间、主播、账号和时间。
+                此处修改实际直播时间；保存本段实际结束时间后，可返回详情页点击“新增续播”补录下一段。
               </Dialog.Description>
 
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">

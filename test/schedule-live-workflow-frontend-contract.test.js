@@ -27,6 +27,7 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
   const view = source("views", "LiveDataView.jsx");
   const hook = source("live-data", "hooks", "useSheets.js");
   const detail = source("live-data", "components", "SheetDetail.jsx");
+  const contextDialog = source("live-data", "components", "ContextDialog.jsx");
   const dialog = source("live-data", "components", "ActualSegmentDialog.jsx");
 
   assert.match(view, /ActualSegmentDialog/);
@@ -34,6 +35,8 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
   assert.match(hook, /actual-segments/);
   assert.match(detail, /第 \{sheet\.segmentNo/);
   assert.match(detail, /新增续播/);
+  assert.match(contextDialog, /实际直播时间/);
+  assert.match(contextDialog, /保存本段实际结束时间后/);
   assert.match(dialog, /实际时段/);
   assert.match(dialog, /continuationRange/);
   assert.match(dialog, /LAST_ACTUAL_MINUTE/);
