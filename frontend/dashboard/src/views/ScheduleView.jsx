@@ -34,13 +34,14 @@ export function ScheduleView() {
   const {
     rooms,
     streamers,
-    operators,
     activeRoom,
     setActiveRoom,
     entries,
+    controlShifts,
     loading,
     refreshing,
     error,
+    controlShiftError,
     dictionaryLoading,
     dictionaryError,
     lastSuccessfulAt,
@@ -308,6 +309,23 @@ export function ScheduleView() {
           </div>
         )}
 
+        {controlShiftError && hasLoadedCurrentScope && (
+          <div
+            role="alert"
+            className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-warning"
+          >
+            <span>中控排班读取失败，已保留当前直播排班。</span>
+            <button
+              type="button"
+              onClick={() => refresh()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-warning/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              重试
+            </button>
+          </div>
+        )}
+
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
           {rooms.map((room) => (
@@ -428,6 +446,7 @@ export function ScheduleView() {
               <ScheduleMonthGrid
                 month={currentMonthStart}
                 entries={entries}
+                controlShifts={controlShifts}
                 activeRoom={activeRoom}
                 onSelectDate={(date) => {
                   setSelectedDate(date);
@@ -439,6 +458,7 @@ export function ScheduleView() {
                 weekStart={currentWeekStart}
                 weekDays={weekDays}
                 entries={entries}
+                controlShifts={controlShifts}
                 activeRoom={activeRoom}
                 onEdit={handleEdit}
                 onCreate={handleOpenNew}
@@ -553,7 +573,6 @@ export function ScheduleView() {
         shift={editingShift}
         rooms={rooms}
         streamers={streamers}
-        operators={operators}
         activeRoom={activeRoom}
         selectedDate={selectedDate}
         onSaved={refresh}

@@ -14,25 +14,6 @@ function minuteText(value) {
   return day > 0 ? `次日${time}` : time;
 }
 
-function formatOperatorText(entry) {
-  const operatorName = String(entry.operatorName || "").trim();
-  const handoffOperatorName = String(entry.handoffOperatorName || "").trim();
-  const handoffMinute = Number(entry.operatorHandoffMinute);
-  if (
-    operatorName &&
-    handoffOperatorName &&
-    Number.isFinite(handoffMinute) &&
-    handoffMinute > Number(entry.startMinute) &&
-    handoffMinute < Number(entry.endMinute)
-  ) {
-    return [
-      `${operatorName} ${minuteText(entry.startMinute)}-${minuteText(handoffMinute)}`,
-      `${handoffOperatorName} ${minuteText(handoffMinute)}-${minuteText(entry.endMinute)}`,
-    ].join(" / ");
-  }
-  return operatorName;
-}
-
 function weekdayText(dateText) {
   const day = new Date(`${dateText}T12:00:00Z`).getUTCDay();
   return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][day];
@@ -44,7 +25,6 @@ function sourceText(value) {
 
 module.exports = {
   daysBetween,
-  formatOperatorText,
   minuteText,
   sourceText,
   weekdayText,

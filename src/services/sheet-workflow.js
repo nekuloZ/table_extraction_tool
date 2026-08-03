@@ -102,7 +102,6 @@ function scheduleSnapshot(
     room_name: String(row.room_name || row.roomName || ""),
     host_name: String(hostNames[0] || "").trim(),
     account_name: accountName,
-    operator_name: String(row.operator_name || row.operatorName || ""),
     start_minute: Number(row.start_minute ?? row.startMinute),
     end_minute: Number(row.end_minute ?? row.endMinute),
   };
@@ -131,8 +130,6 @@ function scheduleContextChanged(
     String(row.host_name || row.hostName || "") !== snapshot.host_name ||
     String(row.account_name || row.accountName || "") !==
       snapshot.account_name ||
-    String(row.operator_name || row.operatorName || "") !==
-      snapshot.operator_name ||
     Number(row.start_minute ?? row.startMinute) !== snapshot.start_minute ||
     Number(row.end_minute ?? row.endMinute) !== snapshot.end_minute;
   if (baseChanged) return true;

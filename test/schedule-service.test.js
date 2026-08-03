@@ -126,7 +126,7 @@ test("排班分享工具按直播间分组并生成可发送的表格卡", () =>
 
   const text = formatDayScheduleMessage("2026-07-03", entries);
   assert.match(text, /【吹风机直播间】/);
-  assert.match(text, /中控：陈豪 08:00-10:00 \/ 陈欣怡 10:00-12:00/);
+  assert.doesNotMatch(text, /中控：/);
 
   const card = formatDayScheduleCard("2026-07-03", entries);
   assert.equal(card.header.title.content, "2026-07-03 直播排班");
@@ -310,7 +310,7 @@ test("排班时长不能少于 30 分钟", async () => {
   );
 });
 
-test("排班支持单次中控接班并校验接班时间", async () => {
+test("排班忽略历史单场中控字段，中控由日级规则独立计算", async () => {
   const savedEntries = [];
   const service = createScheduleService({
     repository: {
@@ -348,24 +348,9 @@ test("排班支持单次中控接班并校验接班时间", async () => {
     handoffOperatorName: "陈欣怡",
   });
 
-  assert.equal(saved.operatorHandoffMinute, 1380);
-  assert.equal(saved.handoffOperatorName, "陈欣怡");
-  assert.equal(savedEntries[0].operatorHandoffMinute, 1380);
-
-  await assert.rejects(
-    service.create({
-      scheduleDate: "2026-07-04",
-      roomName: "水泵直播间",
-      startMinute: 1260,
-      endMinute: 1500,
-      hostNames: ["卢家博"],
-      accountName: "大号",
-      operatorName: "陈豪",
-      operatorHandoffMinute: 1500,
-      handoffOperatorName: "陈欣怡",
-    }),
-    /接班时间必须在直播时段内/
-  );
+  assert.equal(saved.operatorHandoffMinute, undefined);
+  assert.equal(saved.handoffOperatorName, undefined);
+  assert.equal(savedEntries[0].operatorHandoffMinute, undefined);
 });
 
 test("排班允许从当天晚上跨到次日凌晨", async () => {
@@ -544,24 +529,17 @@ test("发送当天排班到飞书时按开始日期筛选并保留跨日完整�
   const cardText = collectCardText(sent[0].card);
   assert.match(cardText, /共 2 场 · 1 个直播间/);
   assert.match(cardText, /\*\*时段\*\*/);
-  assert.match(cardText, /\*\*中控\*\*/);
-  assert.match(cardText, /陈欣怡/);
-  assert.match(
-    cardText,
-    /陈豪 21:00-23:00 \/ 陈欣怡 23:00-次日01:00/
-  );
+  assert.doesNotMatch(cardText, /\*\*中控\*\*/);
+  assert.doesNotMatch(cardText, /陈欣怡/);
   assert.doesNotMatch(cardText, /运营：/);
   assert.match(result.text, /2026-06-29 直播排班/);
   assert.match(result.text, /【直播间 1】/);
   assert.match(result.text, /21:00-次日01:00 主播：曾广钰/);
-  assert.match(
-    result.text,
-    /中控：陈豪 21:00-23:00 \/ 陈欣怡 23:00-次日01:00/
-  );
+  assert.doesNotMatch(result.text, /中控：/);
   assert.doesNotMatch(result.text, /接上日/);
   assert.match(result.text, /10:00-12:00 主播：卢家博/);
   assert.match(result.text, /账号：小号/);
-  assert.match(result.text, /中控：陈欣怡/);
+  assert.doesNotMatch(result.text, /中控：陈欣怡/);
   assert.match(result.text, /备注：重点场/);
   assert.doesNotMatch(result.text, /运营：/);
 });
@@ -763,12 +741,8 @@ test("导出排班 Excel 支持指定月份和直播间范围", async () => {
   assert.equal(detail.getCell("A1").value, "直播排班明细");
   assert.equal(detail.getCell("D5").value, "水泵直播间");
   assert.equal(detail.getCell("G5").value, "21:00-次日01:00");
-  assert.equal(
-    detail.getCell("K5").value,
-    "陈豪 21:00-23:00 / 陈欣怡 23:00-次日01:00"
-  );
-  assert.equal(detail.getCell("L5").value, "23:00");
-  assert.equal(detail.getCell("M5").value, "陈欣怡");
+  assert.equal(detail.getCell("K5").value, "晚间主推");
+  assert.equal(detail.getCell("L5").value, "手工");
 });
 
 test("导出排班 Excel 支持自定义日期范围并限制过大区间", async () => {

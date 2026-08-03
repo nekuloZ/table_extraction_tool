@@ -212,7 +212,7 @@ const timelineRenderingFile = path.join(
   "lib",
   "timeline-rendering.js"
 );
-const operatorSummaryFile = path.join(
+const controlShiftsFile = path.join(
   __dirname,
   "..",
   "frontend",
@@ -220,7 +220,7 @@ const operatorSummaryFile = path.join(
   "src",
   "schedule",
   "lib",
-  "operator-summary.js"
+  "control-shifts.js"
 );
 const pointerSessionFile = path.join(
   __dirname,
@@ -273,7 +273,7 @@ const keyboardShortcutsLib = fs.readFileSync(keyboardShortcutsLibFile, "utf8");
 const timelineLib = fs.readFileSync(timelineLibFile, "utf8");
 const timelineInteractions = fs.readFileSync(timelineInteractionsFile, "utf8");
 const timelineRendering = fs.readFileSync(timelineRenderingFile, "utf8");
-const operatorSummary = fs.readFileSync(operatorSummaryFile, "utf8");
+const controlShifts = fs.readFileSync(controlShiftsFile, "utf8");
 const pointerSession = fs.readFileSync(pointerSessionFile, "utf8");
 const apiClient = fs.readFileSync(apiFile, "utf8");
 const scheduleVisualUi = [
@@ -590,23 +590,27 @@ test("排班时间轴提供右键菜单、空状态和移动端横向滚动", ()
   assert.match(scheduleHelpDialog, /右键空白：粘贴复制的时间块/);
 });
 
-test("班次卡片显示直播时长、账号和中控字段", () => {
+test("班次卡片不再显示单场中控，周视图集中展示日级中控交接", () => {
   assert.match(timelineGrid, /ShiftCard/);
   assert.doesNotMatch(timelineGrid, /formatOperatorSummary/);
   assert.match(timelineCards, /formatDuration/);
   assert.match(timelineCards, /accountName/);
-  assert.match(operatorSummary, /operatorName/);
-  assert.match(timelineCards, /formatOperatorSummary/);
-  assert.match(operatorSummary, /operatorHandoffMinute/);
-  assert.match(operatorSummary, /handoffOperatorName/);
-  assert.match(operatorSummary, /->/);
+  assert.doesNotMatch(timelineCards, /formatOperatorSummary/);
+  assert.doesNotMatch(timelineCards, /中控 \$\{operatorText\}/);
   assert.match(timelineCards, /isCompact \? compactTitle : hostText/);
-  assert.match(timelineCards, /中控 \$\{operatorText\}/);
   assert.match(timelineCards, /originalTimeText/);
   assert.match(timelineCards, /displayTimeText/);
   assert.match(timelineCards, /接上日 ·/);
   assert.match(timelineLib, /originalStartMinute/);
   assert.match(timelineLib, /originalEndMinute/);
+  assert.match(timelineGrid, /controlShifts/);
+  assert.match(timelineGrid, /中控交接/);
+  assert.match(controlShifts, /indexControlShifts/);
+  assert.match(controlShifts, /earlyOperator/);
+  assert.match(controlShifts, /lateOperator/);
+  assert.match(controlShifts, /handoffMinute/);
+  assert.match(view, /controlShiftError/);
+  assert.match(view, /中控排班读取失败/);
   assert.doesNotMatch(timelineGrid, /\}\s*relative`/);
 });
 
@@ -615,18 +619,19 @@ test("排班使用统一直播间和主播字典，并移除整周复制入口",
   assert.doesNotMatch(view, /copy-week/);
   assert.match(shiftEditor, /hostNames/);
   assert.match(useSchedules, /\/api\/schedules\/streamers/);
-  assert.match(useSchedules, /\/api\/schedules\/operators/);
+  assert.match(useSchedules, /\/api\/schedules\/control-shifts/);
+  assert.doesNotMatch(useSchedules, /\/api\/schedules\/operators/);
   assert.match(useSchedules, /\/api\/schedules\/week/);
   assert.match(shiftEditor, /roomName/);
   assert.match(shiftEditor, /streamers/);
   assert.match(shiftEditor, /ShiftDateRoomSection/);
   assert.match(shiftEditor, /ShiftStreamerSection/);
-  assert.match(shiftEditor, /operators = CONTROL_OPERATOR_OPTIONS/);
+  assert.doesNotMatch(shiftEditor, /CONTROL_OPERATOR_OPTIONS/);
 });
 
 test("排班编辑器按单主播、账号选项和跨日结束归属约束输入", () => {
   assert.match(shiftEditor, /ShiftTimeSection/);
-  assert.match(shiftEditor, /ShiftAccountOperatorSection/);
+  assert.match(shiftEditor, /ShiftAccountSection/);
   assert.match(shiftEditorSections, /主播（当前直播间）/);
   assert.match(shiftEditor, /selectHost/);
   assert.match(shiftEditor, /filterStreamersForRoom/);
@@ -644,21 +649,13 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
   assert.doesNotMatch(view, /segment\.isLastSegment/);
 });
 
-test("排班编辑器提供中控下拉和常用时长模板", () => {
-  assert.match(shiftEditor, /CONTROL_OPERATOR_OPTIONS/);
-  assert.match(shiftEditor, /张磊/);
-  assert.match(shiftEditor, /刘洋/);
-  assert.match(shiftEditorSections, /中控/);
-  assert.match(shiftEditorSections, /选择中控/);
-  assert.match(shiftEditor, /operatorHandoffEnabled/);
-  assert.match(shiftEditor, /operatorHandoffMinute/);
-  assert.match(shiftEditor, /handoffOperatorName/);
-  assert.match(shiftEditorSections, /分段接班/);
-  assert.match(shiftEditorSections, /接班时间/);
-  assert.match(shiftEditorSections, /接班中控/);
-  assert.match(shiftEditor, /toggleOperatorHandoff/);
-  assert.match(shiftEditor, /handleHandoffTimeChange/);
-  assert.match(shiftEditor, /formatHandoffPreview/);
+test("排班编辑器移除单场中控输入，保留常用时长模板", () => {
+  assert.doesNotMatch(shiftEditor, /operatorHandoff/);
+  assert.doesNotMatch(shiftEditor, /handoffOperatorName/);
+  assert.doesNotMatch(shiftEditorSections, /选择中控/);
+  assert.doesNotMatch(shiftEditorSections, /分段接班/);
+  assert.doesNotMatch(shiftEditorSections, /接班时间/);
+  assert.doesNotMatch(shiftEditorSections, /接班中控/);
   assert.match(shiftEditor, /DURATION_TEMPLATES/);
   assert.match(shiftEditor, /1小时/);
   assert.match(shiftEditor, /2小时/);
@@ -779,6 +776,12 @@ test("排班提供月视图，并点击日期回到原有周时间轴继续编�
   assert.match(schedulesHook, /viewMode === "month"/);
   assert.match(monthGrid, /buildMonthGridDays/);
   assert.match(monthGrid, /查看该周时间轴/);
+  assert.match(monthGrid, /controlShifts/);
+  assert.match(monthGrid, /\{controlShift\.earlyOperator\} → \{controlShift\.lateOperator\}/);
+  assert.match(
+    monthGrid,
+    /· \{minuteLabel\(controlShift\.handoffMinute, \{ compact: true \}\)\}/
+  );
 });
 
 test("排班请求序列只接受最新范围响应", async () => {

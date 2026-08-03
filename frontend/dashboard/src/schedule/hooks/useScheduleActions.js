@@ -74,7 +74,6 @@ export function useScheduleActions({
         endMinute: preset.endMinute,
         hostNames: preset.hostNames || [],
         accountName: preset.accountName || "",
-        operatorName: preset.operatorName || "",
         notes: preset.notes || "",
       });
     } else {

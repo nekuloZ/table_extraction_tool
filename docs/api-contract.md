@@ -178,10 +178,7 @@
 | POST | `/api/schedules/streamers` | 新增主播 |
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
 | DELETE | `/api/schedules/streamers/:id` | 删除主播 |
-| GET | `/api/schedules/operators` | 获取中控列表 |
-| GET | `/api/schedules/daily-handoff?date=YYYY-MM-DD` | 获取当天中控交接、计划工时与已保存实际工时 |
-| PUT | `/api/schedules/daily-handoff/:date` | 人工覆盖交接时间、早/晚班中控及原因 |
-| DELETE | `/api/schedules/daily-handoff/:date` | 恢复当天自动交接 |
+| GET | `/api/schedules/control-shifts?start=YYYY-MM-DD&end=YYYY-MM-DD` | 按当天所有直播间的最早、最晚排班自动返回早班、晚班和交接点，最长 42 天 |
 | GET | `/api/schedules/export` | 导出排班 Excel |
 | POST | `/api/schedules/preview-text` | 预览文本排班 |
 | POST | `/api/schedules/preview-file` | 预览文件排班 |
@@ -193,7 +190,7 @@
 | PUT | `/api/schedules/:id` | 更新排班 |
 | DELETE | `/api/schedules/:id` | 删除排班 |
 
-排班查询会返回 `isLocked` 和 `lockReason`。到该场次计划开始时间后，服务端仍会拒绝修改；飞书计划快照不参与锁定。日级交接的计划工时读取排班，实际工时只累计 `contextOverridden=true` 的直播数据单段，停播空档不计入。
+排班查询会返回 `isLocked` 和 `lockReason`。到该场次计划开始时间后，服务端仍会拒绝修改；飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单。
 
 ## 8. 数据对比
 

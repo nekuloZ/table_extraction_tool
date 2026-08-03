@@ -12,6 +12,7 @@ import {
 } from "./fixtures/common";
 import {
   getScheduleEntries,
+  getControlShiftReports,
   setScheduleEntries,
   addScheduleEntry,
   updateScheduleEntry,
@@ -107,9 +108,6 @@ function handleSchedule(method, pathname, searchParams, body) {
   if (method === "GET" && pathname === "/api/schedules/streamers") {
     return ok(STREAMERS);
   }
-  if (method === "GET" && pathname === "/api/schedules/operators") {
-    return ok(OPERATORS);
-  }
   if (method === "GET" && pathname === "/api/schedules/week") {
     const start = searchParams.get("start");
     const room = searchParams.get("room");
@@ -121,6 +119,14 @@ function handleSchedule(method, pathname, searchParams, body) {
     const room = searchParams.get("room");
     const entries = getScheduleEntries(start, room);
     return ok(entries);
+  }
+  if (method === "GET" && pathname === "/api/schedules/control-shifts") {
+    return ok(
+      getControlShiftReports(
+        searchParams.get("start"),
+        searchParams.get("end")
+      )
+    );
   }
   if (method === "POST" && pathname === "/api/schedules/rooms") {
     const room = addRoom(body);

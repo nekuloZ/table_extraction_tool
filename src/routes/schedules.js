@@ -7,7 +7,7 @@ function contentDisposition(filename) {
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-function createSchedulesRouter({ service, dailyHandoffService = null, collaboration = null }) {
+function createSchedulesRouter({ service, controlShiftService = null, collaboration = null }) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -76,47 +76,17 @@ function createSchedulesRouter({ service, dailyHandoffService = null, collaborat
     }
   });
 
-  router.get("/daily-handoff", async (req, res, next) => {
+  router.get("/control-shifts", async (req, res, next) => {
     try {
-      if (!dailyHandoffService) {
-        const error = new Error("中控交接服务未启用");
+      if (!controlShiftService) {
+        const error = new Error("中控排班服务未启用");
         error.status = 503;
         error.expose = true;
         throw error;
       }
-      res.json({ data: await dailyHandoffService.get(req.query.date) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.put("/daily-handoff/:date", async (req, res, next) => {
-    try {
-      if (!dailyHandoffService) {
-        const error = new Error("中控交接服务未启用");
-        error.status = 503;
-        error.expose = true;
-        throw error;
-      }
-      const data = await dailyHandoffService.update(req.params.date, req.body || {});
-      await notify(req, data, "daily_handoff", "update", ["handoff"], req.params.date);
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.delete("/daily-handoff/:date", async (req, res, next) => {
-    try {
-      if (!dailyHandoffService) {
-        const error = new Error("中控交接服务未启用");
-        error.status = 503;
-        error.expose = true;
-        throw error;
-      }
-      const data = await dailyHandoffService.clear(req.params.date);
-      await notify(req, data, "daily_handoff", "clear", ["handoff"], req.params.date);
-      res.json({ data });
+      res.json({
+        data: await controlShiftService.listRange(req.query.start, req.query.end),
+      });
     } catch (error) {
       next(error);
     }

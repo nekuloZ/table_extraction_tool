@@ -16,11 +16,6 @@ function formatDuration(minutes) {
   return `${hours} 小时 ${rest} 分钟`;
 }
 
-function optionalMinuteToInput(value) {
-  if (value === undefined || value === null || value === "") return "";
-  return minuteToInput(value);
-}
-
 export function ShiftEditorHeader({ isNew, durationMinutes }) {
   return (
     <div className="flex flex-col gap-3 border-b border-ed-border pb-4 sm:flex-row sm:items-start sm:justify-between">
@@ -204,124 +199,36 @@ export function ShiftStreamerSection({
   );
 }
 
-export function ShiftAccountOperatorSection({
+export function ShiftAccountSection({
   form,
   accountOptions,
-  operatorOptions,
   validationErrors,
-  handoffPreview,
-  timeInputStepSeconds,
   onFieldChange,
-  onToggleOperatorHandoff,
-  onHandoffTimeChange,
 }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <div>
-        <label className="block text-xs font-medium text-ed-muted mb-1">
-          账号
-        </label>
-        <select
-          value={form.accountName}
-          onChange={(e) => onFieldChange("accountName", e.target.value)}
-          className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-        >
-          <option value="">
-            {accountOptions.length ? "选择账号" : "请先配置直播账号"}
+    <div>
+      <label className="block text-xs font-medium text-ed-muted mb-1">
+        账号
+      </label>
+      <select
+        value={form.accountName}
+        onChange={(e) => onFieldChange("accountName", e.target.value)}
+        className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
+      >
+        <option value="">
+          {accountOptions.length ? "选择账号" : "请先配置直播账号"}
+        </option>
+        {accountOptions.map((account) => (
+          <option key={account} value={account}>
+            {account}
           </option>
-          {accountOptions.map((account) => (
-            <option key={account} value={account}>
-              {account}
-            </option>
-          ))}
-        </select>
-        {validationErrors.accountName && (
-          <p className="mt-2 text-xs text-ed-danger">
-            {validationErrors.accountName}
-          </p>
-        )}
-      </div>
-      <div>
-        <label className="block text-xs font-medium text-ed-muted mb-1">
-          本场中控
-        </label>
-        <select
-          value={form.operatorName}
-          onChange={(e) => onFieldChange("operatorName", e.target.value)}
-          className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-        >
-          <option value="">选择中控</option>
-          {operatorOptions.map((operator) => (
-            <option key={operator} value={operator}>
-              {operator}
-            </option>
-          ))}
-        </select>
-        <label className="mt-2 flex items-center gap-2 text-xs font-medium text-ed-ink-soft">
-          <input
-            type="checkbox"
-            checked={form.operatorHandoffEnabled}
-            onChange={(e) => onToggleOperatorHandoff(e.target.checked)}
-            className="h-4 w-4 rounded border-ed-border text-ed-primary focus:ring-ed-primary"
-          />
-          本场内分段接班
-        </label>
-        {form.operatorHandoffEnabled && (
-          <div className="mt-2 rounded-lg border border-ed-border bg-ed-surface-soft p-2.5">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-medium text-ed-muted mb-1">
-                  接班时间
-                </label>
-                <input
-                  type="time"
-                  step={timeInputStepSeconds}
-                  value={optionalMinuteToInput(form.operatorHandoffMinute)}
-                  onChange={(e) => onHandoffTimeChange(e.target.value)}
-                  className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
-                    validationErrors.handoff
-                      ? "border-ed-danger"
-                      : "border-ed-border"
-                  }`}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ed-muted mb-1">
-                  接班中控
-                </label>
-                <select
-                  value={form.handoffOperatorName}
-                  onChange={(e) =>
-                    onFieldChange("handoffOperatorName", e.target.value)
-                  }
-                  className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
-                    validationErrors.handoff
-                      ? "border-ed-danger"
-                      : "border-ed-border"
-                  }`}
-                >
-                  <option value="">选择接班中控</option>
-                  {operatorOptions.map((operator) => (
-                    <option key={operator} value={operator}>
-                      {operator}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            {handoffPreview && (
-              <p className="mt-2 text-xs text-ed-ink-soft">
-                保存后显示：{handoffPreview}
-              </p>
-            )}
-            {validationErrors.handoff && (
-              <p className="mt-2 text-xs text-ed-danger">
-                {validationErrors.handoff}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
+        ))}
+      </select>
+      {validationErrors.accountName && (
+        <p className="mt-2 text-xs text-ed-danger">
+          {validationErrors.accountName}
+        </p>
+      )}
     </div>
   );
 }

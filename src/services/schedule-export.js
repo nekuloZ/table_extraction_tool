@@ -3,7 +3,6 @@ const { toShanghaiDate } = require("../db");
 const { addDays, addMonths, normalizeDate, scheduleError } = require("./schedule-core");
 const {
   daysBetween,
-  formatOperatorText,
   minuteText,
   sourceText,
   weekdayText,
@@ -91,12 +90,6 @@ function detailRows(entries) {
     hours: scheduleDurationHours(entry),
     host: (entry.hostNames || []).join("、") || "未选主播",
     accountName: entry.accountName || "-",
-    operator: formatOperatorText(entry) || "-",
-    handoffTime:
-      entry.operatorHandoffMinute === null || entry.operatorHandoffMinute === undefined
-        ? "-"
-        : minuteText(entry.operatorHandoffMinute),
-    handoffOperator: entry.handoffOperatorName || "-",
     notes: entry.notes || "",
     source: sourceText(entry.source),
   }));
@@ -399,9 +392,6 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
     { key: "hours", width: 12 },
     { key: "host", width: 16 },
     { key: "accountName", width: 14 },
-    { key: "operator", width: 32 },
-    { key: "handoffTime", width: 12 },
-    { key: "handoffOperator", width: 14 },
     { key: "notes", width: 24 },
     { key: "source", width: 10 },
   ];
@@ -409,7 +399,7 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
     sheet,
     "直播排班明细",
     `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 生成时间：${generatedAt}`,
-    15
+    12
   );
   const headerRow = sheet.getRow(4);
   headerRow.values = [
@@ -423,9 +413,6 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
     "时长(h)",
     "主播",
     "账号",
-    "中控安排",
-    "接班时间",
-    "接班中控",
     "备注",
     "录入",
   ];
@@ -434,7 +421,7 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
   if (!rows.length) {
     const emptyRow = sheet.getRow(5);
     emptyRow.values = ["当前范围暂无排班"];
-    sheet.mergeCells(5, 1, 5, 15);
+    sheet.mergeCells(5, 1, 5, 12);
     styleBodyRow(emptyRow);
   } else {
     rows.forEach((item, index) => {
@@ -450,9 +437,6 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
         item.hours,
         item.host,
         item.accountName,
-        item.operator,
-        item.handoffTime,
-        item.handoffOperator,
         item.notes,
         item.source,
       ];
@@ -460,7 +444,7 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
       row.getCell(8).numFmt = "0.00";
     });
   }
-  sheet.autoFilter = { from: "A4", to: "O4" };
+  sheet.autoFilter = { from: "A4", to: "L4" };
 }
 
 async function buildScheduleExportWorkbook(entries, range, { generatedAt } = {}) {

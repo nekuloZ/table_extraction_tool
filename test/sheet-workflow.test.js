@@ -17,6 +17,8 @@ const {
   resetSheetMetrics,
   resolveContinuationSetting,
   runSheetProcessing,
+  scheduleContextChanged,
+  scheduleSnapshot,
   serializeSheetBase,
   sortSheetsByStartAndRoom,
   statusAfterCalculation,
@@ -84,6 +86,36 @@ test("失去排班关联的数据单保留历史标记且拒绝继续写入", ()
     false
   );
   assert.doesNotThrow(() => assertSheetCanAcceptUpdates({ id: 72 }));
+});
+
+test("数据单不继承排班中控，排班同步也不覆盖实际数据单中控", () => {
+  const snapshot = scheduleSnapshot({
+    id: 18,
+    scheduleDate: "2026-08-04",
+    roomName: "水泵直播间",
+    hostNames: ["伍家宜"],
+    accountName: "小号",
+    operatorName: "排班中控",
+    startMinute: 840,
+    endMinute: 960,
+  });
+
+  assert.equal(snapshot.operator_name, undefined);
+  assert.equal(
+    scheduleContextChanged(
+      {
+        business_date: "2026-08-04",
+        room_name: "水泵直播间",
+        host_name: "伍家宜",
+        account_name: "小号",
+        operator_name: "实际中控",
+        start_minute: 840,
+        end_minute: 960,
+      },
+      snapshot
+    ),
+    false
+  );
 });
 
 test("数据单重算没有源指标时不写库", async () => {

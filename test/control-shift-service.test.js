@@ -1,0 +1,84 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  buildControlShiftReport,
+  calculateControlShift,
+} = require("../src/domain/control-shift");
+const {
+  createControlShiftService,
+} = require("../src/services/control-shift-service");
+
+test("中控班次只按当天最早与最晚排班计算，不读取单场中控", () => {
+  const shift = calculateControlShift([
+    { room_name: "水泵直播间", start_minute: 600, end_minute: 720, operator_name: "无关人员" },
+    { room_name: "吹风机直播间", start_minute: 540, end_minute: 1320, operator_name: "另一位无关人员" },
+    { room_name: "水泵直播间", start_minute: 780, end_minute: 1380 },
+  ]);
+
+  assert.deepEqual(shift, {
+    startMinute: 540,
+    endMinute: 1380,
+    handoffMinute: 960,
+    earlyOperator: "陈豪",
+    lateOperator: "陈欣怡",
+  });
+});
+
+test("中控班次报告不累计并行直播工时，并明确无排班日", () => {
+  const scheduled = buildControlShiftReport({
+    date: "2026-08-04",
+    scheduleEntries: [
+      { start_minute: 540, end_minute: 1320 },
+      { start_minute: 600, end_minute: 1200 },
+    ],
+  });
+  assert.equal(scheduled.status, "scheduled");
+  assert.equal(scheduled.shift.handoffMinute, 930);
+  assert.equal("plannedMinutes" in scheduled, false);
+
+  const rest = buildControlShiftReport({ date: "2026-08-05" });
+  assert.deepEqual(rest, {
+    date: "2026-08-05",
+    status: "rest",
+    message: "当天无排班，中控无需值班",
+    shift: null,
+  });
+});
+
+test("中控班次范围读取汇总所有直播间，并保留无排班日", async () => {
+  const calls = [];
+  const service = createControlShiftService({
+    scheduleRepository: {
+      async listEntriesRange(startDate, endDate, roomName) {
+        calls.push([startDate, endDate, roomName]);
+        return [
+          { schedule_date: "2026-08-04", room_name: "水泵直播间", start_minute: 600, end_minute: 720 },
+          { schedule_date: "2026-08-04", room_name: "吹风机直播间", start_minute: 540, end_minute: 1380 },
+        ];
+      },
+    },
+  });
+
+  const reports = await service.listRange("2026-08-04", "2026-08-06");
+  assert.deepEqual(calls, [["2026-08-04", "2026-08-06", undefined]]);
+  assert.equal(reports.length, 2);
+  assert.equal(reports[0].shift.startMinute, 540);
+  assert.equal(reports[0].shift.endMinute, 1380);
+  assert.equal(reports[1].status, "rest");
+});
+
+test("中控班次范围拒绝无效和过长日期范围", async () => {
+  const service = createControlShiftService({
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  await assert.rejects(
+    service.listRange("2026-08-05", "2026-08-04"),
+    /结束日期必须晚于开始日期/
+  );
+  await assert.rejects(
+    service.listRange("2026-08-01", "2026-09-13"),
+    /最多读取 42 天/
+  );
+});

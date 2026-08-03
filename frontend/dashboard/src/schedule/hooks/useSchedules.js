@@ -5,16 +5,15 @@ import { weekStart as calcWeekStart, addDays, monthStart } from "@/lib/date";
 import { buildMonthGridDays } from "@/schedule/lib/month-calendar";
 import { createLatestRequestGuard } from "@/schedule/lib/requestSequence";
 
-const FALLBACK_OPERATORS = ["陈豪", "陈欣怡"];
-
 export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
-  const [operators, setOperators] = useState(FALLBACK_OPERATORS);
   const [activeRoom, setActiveRoom] = useState("");
   const [entries, setEntries] = useState([]);
+  const [controlShifts, setControlShifts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [controlShiftError, setControlShiftError] = useState(null);
   const [errorScope, setErrorScope] = useState("");
   const [dictionaryLoading, setDictionaryLoading] = useState(true);
   const [dictionaryError, setDictionaryError] = useState(null);
@@ -40,25 +39,13 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       setDictionaryError(null);
     }
     try {
-      const [
-        { data: roomsData },
-        { data: streamersData },
-        operatorsResult,
-      ] = await Promise.all([
+      const [{ data: roomsData }, { data: streamersData }] = await Promise.all([
         api.get("/api/schedules/rooms"),
         api.get("/api/schedules/streamers"),
-        api.get("/api/schedules/operators").catch(() => ({
-          data: FALLBACK_OPERATORS,
-        })),
       ]);
       const nextRooms = Array.isArray(roomsData) ? roomsData : [];
       setRooms(nextRooms);
       setStreamers(Array.isArray(streamersData) ? streamersData : []);
-      setOperators(
-        Array.isArray(operatorsResult.data) && operatorsResult.data.length
-          ? operatorsResult.data
-          : FALLBACK_OPERATORS
-      );
       setActiveRoom((prev) => {
         if (prev && nextRooms.some((room) => room.name === prev)) return prev;
         return nextRooms[0]?.name ?? "";
@@ -94,13 +81,14 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       loadedScopeRef.current = "";
       setLoadedScope("");
       setEntries([]);
+      setControlShifts([]);
     }
     setLoading(true);
     setError(null);
 
     setErrorScope("");
     try {
-      const path =
+      const schedulePath =
         viewMode === "month"
           ? `/api/schedules/range?start=${encodeURIComponent(
               currentRangeStart
@@ -108,11 +96,24 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
           : `/api/schedules/week?start=${encodeURIComponent(
               currentWeekStart
             )}&room=${encodeURIComponent(activeRoom)}`;
-      const { data } = await api.get(path);
+      const controlShiftPath = `/api/schedules/control-shifts?start=${encodeURIComponent(
+        currentRangeStart
+      )}&end=${encodeURIComponent(currentRangeEnd)}`;
+      const [{ data }, controlShiftResult] = await Promise.all([
+        api.get(schedulePath),
+        api.get(controlShiftPath).catch((controlShiftRequestError) => ({
+          data: [],
+          error: controlShiftRequestError,
+        })),
+      ]);
       if (!requestGuardRef.current.isCurrent(requestId)) {
         return { ok: false, superseded: true };
       }
       setEntries(data);
+      setControlShifts(Array.isArray(controlShiftResult.data) ? controlShiftResult.data : []);
+      setControlShiftError(
+        controlShiftResult.error?.message || ""
+      );
       loadedScopeRef.current = currentScopeKey;
       setLoadedScope(currentScopeKey);
       setLastSuccessfulAt(new Date());
@@ -164,14 +165,15 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
   return {
     rooms,
     streamers,
-    operators,
     activeRoom,
     setActiveRoom,
     entries,
+    controlShifts,
     setEntries,
     loading,
     refreshing,
     error: currentError,
+    controlShiftError,
     dictionaryLoading,
     dictionaryError,
     lastSuccessfulAt,

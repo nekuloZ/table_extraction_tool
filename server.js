@@ -61,8 +61,8 @@ const {
   createScheduleService,
 } = require("./src/services/schedule-service");
 const {
-  createDailyHandoffService,
-} = require("./src/services/daily-handoff-service");
+  createControlShiftService,
+} = require("./src/services/control-shift-service");
 const { createSnapshotService } = require("./src/services/snapshot-service");
 const { createLiveComparisonService } = require("./src/services/live-comparison-service");
 const {
@@ -173,14 +173,12 @@ async function start() {
       defaultReceiveIdType: config.lark.scheduleReceiveIdType,
     }),
   });
-  const dailyHandoffService = createDailyHandoffService({
-    repository: database.dailyHandoffRepository,
+  const controlShiftService = createControlShiftService({
     scheduleRepository: database.scheduleRepository,
-    liveDataSheetRepository: database.liveDataSheetRepository,
   });
   const scheduleRouter = createSchedulesRouter({
     service: scheduleService,
-    dailyHandoffService,
+    controlShiftService,
     collaboration: collaborationNotifier,
   });
   const qianchuanDashboardImportService = createQianchuanDashboardImportService({

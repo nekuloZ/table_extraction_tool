@@ -4,14 +4,10 @@ import {
   DialogPanel,
 } from "@tremor/react";
 import { api } from "@/api";
-import {
-  inputToMinute,
-  minuteLabel,
-  shanghaiDate,
-} from "@/lib/date";
+import { inputToMinute, shanghaiDate } from "@/lib/date";
 import { filterStreamersForRoom } from "@/lib/streamers";
 import {
-  ShiftAccountOperatorSection,
+  ShiftAccountSection,
   ShiftDateRoomSection,
   ShiftEditorActions,
   ShiftEditorHeader,
@@ -28,14 +24,9 @@ const emptyShift = {
   endMinute: 720,
   hostNames: [],
   accountName: "",
-  operatorName: "",
-  operatorHandoffEnabled: false,
-  operatorHandoffMinute: null,
-  handoffOperatorName: "",
   notes: "",
 };
 
-const CONTROL_OPERATOR_OPTIONS = ["张磊", "刘洋"];
 const DURATION_TEMPLATES = [
   { label: "1小时", minutes: 60 },
   { label: "2小时", minutes: 120 },
@@ -71,25 +62,6 @@ function saveErrorMessage(error) {
 }
 
 function validateShiftForm(form) {
-  const handoffEnabled = Boolean(form.operatorHandoffEnabled);
-  const handoffMinute = Number(form.operatorHandoffMinute);
-  let handoffError = "";
-  if (handoffEnabled) {
-    if (!String(form.operatorName || "").trim()) {
-      handoffError = "请先选择原中控";
-    } else if (!Number.isInteger(handoffMinute)) {
-      handoffError = "请填写接班时间";
-    } else if (!String(form.handoffOperatorName || "").trim()) {
-      handoffError = "请选择接班中控";
-    } else if (
-      handoffMinute <= Number(form.startMinute) ||
-      handoffMinute >= Number(form.endMinute)
-    ) {
-      handoffError = "接班时间必须在直播时段内";
-    } else if (form.handoffOperatorName === form.operatorName) {
-      handoffError = "接班中控不能和原中控相同";
-    }
-  }
   return {
     hostNames: form.hostNames.length !== 1 ? "请选择一位主播" : "",
     accountName: !String(form.accountName || "").trim()
@@ -99,27 +71,7 @@ function validateShiftForm(form) {
       Number(form.endMinute) - Number(form.startMinute) < 30
         ? "单场直播至少 30 分钟"
         : "",
-    handoff: handoffError,
   };
-}
-
-function formatHandoffPreview(form) {
-  const handoffMinute = Number(form.operatorHandoffMinute);
-  if (
-    !form.operatorHandoffEnabled ||
-    !form.operatorName ||
-    !form.handoffOperatorName ||
-    !Number.isInteger(handoffMinute) ||
-    handoffMinute <= Number(form.startMinute) ||
-    handoffMinute >= Number(form.endMinute)
-  ) {
-    return "";
-  }
-  return `${form.operatorName} ${minuteLabel(form.startMinute)}-${minuteLabel(
-    handoffMinute
-  )} / ${form.handoffOperatorName} ${minuteLabel(handoffMinute)}-${minuteLabel(
-    form.endMinute
-  )}`;
 }
 
 export function ShiftEditor({
@@ -128,7 +80,6 @@ export function ShiftEditor({
   shift,
   rooms,
   streamers,
-  operators = CONTROL_OPERATOR_OPTIONS,
   activeRoom,
   selectedDate,
   onSaved,
@@ -153,12 +104,6 @@ export function ShiftEditor({
           scheduleDate: selectedDate,
           roomName: activeRoom,
         };
-      nextForm.operatorHandoffEnabled = Boolean(
-        nextForm.operatorHandoffMinute !== null &&
-          nextForm.operatorHandoffMinute !== undefined &&
-          nextForm.operatorHandoffMinute !== "" &&
-          nextForm.handoffOperatorName
-      );
       if (!nextForm.accountName) {
         nextForm.accountName =
           accountOptionsForRoom(rooms, nextForm.roomName)[0] || "";
@@ -214,32 +159,6 @@ export function ShiftEditor({
     }));
   };
 
-  const toggleOperatorHandoff = (checked) => {
-    setForm((prev) => ({
-      ...prev,
-      operatorHandoffEnabled: checked,
-      operatorHandoffMinute: checked
-        ? prev.operatorHandoffMinute ?? ""
-        : null,
-      handoffOperatorName: checked ? prev.handoffOperatorName || "" : "",
-    }));
-  };
-
-  const handleHandoffTimeChange = (value) => {
-    const rawMinute = readTimeInputMinute(value);
-    if (rawMinute === null) {
-      updateField("operatorHandoffMinute", "");
-      return;
-    }
-    setForm((prev) => {
-      const minute =
-        Number(prev.endMinute) >= 1440 && rawMinute <= Number(prev.startMinute)
-          ? rawMinute + 1440
-          : rawMinute;
-      return { ...prev, operatorHandoffMinute: minute };
-    });
-  };
-
   const handleRoomChange = (value) => {
     const eligibleHostNames = new Set(
       filterStreamersForRoom(streamers, value).map((streamer) => streamer.name)
@@ -272,15 +191,10 @@ export function ShiftEditor({
     setLoading(true);
     setError(null);
     try {
-      const { operatorHandoffEnabled, ...payload } = form;
-      if (!operatorHandoffEnabled) {
-        payload.operatorHandoffMinute = null;
-        payload.handoffOperatorName = "";
-      }
       if (isNew) {
-        await api.post("/api/schedules", payload);
+        await api.post("/api/schedules", form);
       } else {
-        await api.put(`/api/schedules/${form.id}`, payload);
+        await api.put(`/api/schedules/${form.id}`, form);
       }
       onSaved();
       onClose();
@@ -323,17 +237,6 @@ export function ShiftEditor({
   );
   const validationErrors = validateShiftForm(form);
   const hasValidationError = Object.values(validationErrors).some(Boolean);
-  const operatorOptions = [
-    ...new Set(
-      [
-        ...(operators || CONTROL_OPERATOR_OPTIONS),
-        form.operatorName,
-        form.handoffOperatorName,
-      ].filter(Boolean)
-    ),
-  ];
-  const handoffPreview = formatHandoffPreview(form);
-
   return (
     <Dialog open={isOpen} onClose={onClose} static={true}>
       <DialogPanel className="sm:max-w-2xl">
@@ -381,16 +284,11 @@ export function ShiftEditor({
             onSelectHost={selectHost}
           />
 
-          <ShiftAccountOperatorSection
+          <ShiftAccountSection
             form={form}
             accountOptions={activeRoomAccountOptions}
-            operatorOptions={operatorOptions}
             validationErrors={validationErrors}
-            handoffPreview={handoffPreview}
-            timeInputStepSeconds={TIME_INPUT_STEP_SECONDS}
             onFieldChange={updateField}
-            onToggleOperatorHandoff={toggleOperatorHandoff}
-            onHandoffTimeChange={handleHandoffTimeChange}
           />
 
           <ShiftNotesSection

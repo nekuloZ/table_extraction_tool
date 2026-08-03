@@ -100,8 +100,6 @@ test("排班导出文件名清理非法字符并生成 Excel 双工作表", asyn
   assert.equal(overview.getCell("B10").value, 4);
   assert.equal(detail.getCell("A1").value, "直播排班明细");
   assert.equal(detail.getCell("G5").value, "21:00-次日01:00");
-  assert.equal(
-    detail.getCell("K5").value,
-    "陈豪 21:00-23:00 / 陈欣怡 23:00-次日01:00"
-  );
+  assert.equal(detail.getCell("K5").value, "晚间主推");
+  assert.equal(detail.getCell("L5").value, "手工");
 });

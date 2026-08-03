@@ -1,10 +1,10 @@
 # 排班模块
 
-更新日期：2026-07-08
+更新日期：2026-08-04
 
 ## 1. 模块职责
 
-排班模块负责维护直播间在某天或某周的时间块、主播、账号和中控安排。它是直播数据单和千川数据单的场次来源。
+排班模块负责维护直播间在某天或某周的时间块、主播和账号。它是直播数据单和千川数据单的场次来源，并基于当天全部排班边界展示只读的中控早晚班。
 
 只负责：
 
@@ -12,7 +12,8 @@
 - 支持复制、粘贴、拖拽、resize、顺延冲突。
 - 支持 Excel/CSV/文本导入和预览。
 - 支持按直播间发送当天排班飞书卡片。
-- 维护直播间名称、主播候选、中控候选。
+- 维护直播间名称和主播候选。
+- 按当天所有直播间的最早开始、最晚结束，自动计算中控早班、晚班和交接点。
 
 不负责：
 
@@ -35,7 +36,7 @@
 | --- | --- | --- |
 | 直播间 | 固定槽位，可改名 | 当前五个直播间槽位 |
 | 主播 | 主播管理模块 | 只显示录用且可排班主播 |
-| 中控 | 排班服务配置 | 飞书卡片中显示为“中控” |
+| 中控日班 | 中控班次配置 + 当天全部直播间排班 | 固定早/晚班人员，交接点为最早开始与最晚结束的中点 |
 | 排班导入 | 文本、CSV、XLSX | 导入前预览 |
 | 飞书群 | 每个直播间单独配置 | 手动发送当前直播间或当天排班 |
 
@@ -59,11 +60,18 @@
 - 多选后可一起拖动。
 - 复制粘贴尽量少依赖按钮，优先使用键盘和鼠标位置。
 
+### 中控日班
+
+- 中控日班不属于任何单条直播排班，也不随主播、账号或直播间筛选变化。
+- 当天存在排班时，范围取全部直播间的最早 `startMinute` 与最晚 `endMinute`；两者的中点是当天交接点。
+- 早班、晚班人员由集中配置确定；页面只读展示，不提供人工选择、覆盖或按场接班。
+- 这是覆盖时段，不是工时统计：并行直播不会累加时长，实际直播数据单也不会改变该班次。
+- 当天无排班时不安排中控日班。
+
 ### 飞书
 
 - 发送当天排班使用飞书卡片。
 - 只展示有直播排班的直播间。
-- 运营角色文案使用“中控”。
 - 吹风机和水泵等不同直播间可配置不同群 ID。
 - 手动发送时优先使用当前直播间群配置。
 
@@ -90,10 +98,10 @@
 | GET | `/api/schedules?date=YYYY-MM-DD` | 获取当天排班 |
 | GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
 | GET | `/api/schedules/range?start=YYYY-MM-DD&end=YYYY-MM-DD&room=直播间` | 获取月视图范围内排班，最长 42 天 |
+| GET | `/api/schedules/control-shifts?start=YYYY-MM-DD&end=YYYY-MM-DD` | 获取按全部直播间边界自动计算的中控早晚班和交接点 |
 | GET | `/api/schedules/rooms` | 获取直播间槽位 |
 | PUT | `/api/schedules/rooms/:slot` | 改名直播间 |
 | GET | `/api/schedules/streamers` | 获取主播候选 |
-| GET | `/api/schedules/operators` | 获取中控候选 |
 | POST | `/api/schedules/streamers` | 新增主播 |
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
 | DELETE | `/api/schedules/streamers/:id` | 删除主播 |
@@ -113,6 +121,8 @@
 - 以单个直播间为当前工作视角。
 - 周视图横向展示日期，纵向展示 24 小时。
 - 月视图按当前直播间显示六周日历格，用于扫描整月排班密度；点击任意日期回到对应周时间轴继续编辑。
+- 周视图每天表头展示只读的早/晚班摘要，时间轴在计算出的中点展示中控交接线；月视图展示紧凑的早晚班与交接时间。
+- 中控摘要始终按全部直播间排班计算，即使当前只查看一个直播间也不改变结果。
 - 时间块文字要醒目、可读，不能被卡片挤压。
 - 工具栏保留高频操作，避免过多按钮。
 - 冲突和不可粘贴位置要即时提示。
@@ -124,6 +134,7 @@
 
 ```powershell
 node --test test\schedule-service.test.js test\schedule-repository.test.js test\schedules-route.test.js
+node --test test\control-shift-service.test.js test\schedule-live-workflow-frontend-contract.test.js
 node --test test\schedule-parser.test.js test\schedule-export.test.js
 node --test test\schedule-frontend-contract.test.js test\schedule-keyboard.test.js
 node --test test\schedule-timeline.test.js test\schedule-timeline-interactions.test.js test\schedule-timeline-rendering.test.js test\schedule-pointer-session.test.js

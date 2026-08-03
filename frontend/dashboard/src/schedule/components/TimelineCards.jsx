@@ -1,7 +1,6 @@
 import { entryLayout, DAY_MINUTES } from "@/lib/timeline";
 import { minuteLabel } from "@/lib/date";
 import { formatDuration } from "@/schedule/lib/timeline-rendering";
-import { formatOperatorSummary } from "@/schedule/lib/operator-summary";
 import { Lock } from "lucide-react";
 
 export function ShiftCard({
@@ -33,14 +32,11 @@ export function ShiftCard({
   })}`;
   const displayTimeText = segment.continuation ? originalTimeText : timeText;
   const hostText = segment.hostNames?.join(", ") || "未选主播";
-  const operatorText = formatOperatorSummary(segment) || "未安排";
   const accountText = String(segment.accountName || "").trim();
-  const compactTitle = `${timeText} · 中控 ${operatorText}`;
+  const compactTitle = `${timeText} · ${hostText}`;
   const cardLabel = `${hostText}，${displayTimeText}${
     accountText ? `，${accountText}` : ""
-  }，中控 ${operatorText}${
-    isLocked ? "，已开播，排班不可修改" : ""
-  }`;
+  }${isLocked ? "，已开播，排班不可修改" : ""}`;
 
   return (
     <div
@@ -114,7 +110,7 @@ export function ShiftCard({
           {segment.continuation && (
             <span className="text-ed-muted">接上日 · </span>
           )}
-          {displayTimeText} · 中控 {operatorText}
+          {displayTimeText}
         </div>
       )}
       {isCompact && !segment.continuation && (

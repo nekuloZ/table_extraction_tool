@@ -32,6 +32,10 @@ import {
   TimeGuideLine,
 } from "@/schedule/components/TimelineCards";
 import {
+  controlShiftLabel,
+  indexControlShifts,
+} from "@/schedule/lib/control-shifts";
+import {
   minuteLabel,
   addDays,
 } from "@/lib/date";
@@ -70,6 +74,7 @@ export function TimelineGrid({
   weekStart,
   weekDays,
   entries,
+  controlShifts = [],
   activeRoom,
   onEdit,
   onCreate,
@@ -134,6 +139,7 @@ export function TimelineGrid({
   const segments = entries.flatMap((entry) =>
     splitEntryForWeek(entry, weekStart)
   );
+  const controlShiftByDate = indexControlShifts(controlShifts);
 
   const clearInteraction = useCallback(() => {
     clearPointerSession();
@@ -542,7 +548,9 @@ export function TimelineGrid({
       {/* Header */}
       <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
         <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
-        {weekDays.map((date, idx) => (
+        {weekDays.map((date, idx) => {
+          const controlShift = controlShiftByDate.get(date);
+          return (
             <div
               key={date}
               className="flex-1 px-2 py-2 text-center border-r border-ed-border last:border-r-0 bg-ed-surface-soft"
@@ -551,8 +559,22 @@ export function TimelineGrid({
                 {["周一", "周二", "周三", "周四", "周五", "周六", "周日"][idx]}
               </div>
               <div className="text-sm font-semibold">{date.slice(5)}</div>
+              {controlShift && (
+                <div
+                  className="mt-1 border-t border-ed-border pt-1 text-left text-[10px] font-medium leading-4 text-ed-ink-soft"
+                  title={controlShiftLabel(controlShift)}
+                >
+                  <div className="truncate">
+                    早班 {controlShift.earlyOperator} · {minuteLabel(controlShift.startMinute, { compact: true })}–{minuteLabel(controlShift.handoffMinute, { compact: true })}
+                  </div>
+                  <div className="truncate">
+                    晚班 {controlShift.lateOperator} · {minuteLabel(controlShift.handoffMinute, { compact: true })}–{minuteLabel(controlShift.endMinute, { compact: true })}
+                  </div>
+                </div>
+              )}
             </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Timeline body */}
@@ -595,6 +617,7 @@ export function TimelineGrid({
 
           {/* Days */}
           {weekDays.map((date, dayIndex) => {
+            const controlShift = controlShiftByDate.get(date);
             const dayPreviewSegments = allPreviewSegments.filter(
               (segment) => segment.dayIndex === dayIndex,
             );
@@ -633,6 +656,16 @@ export function TimelineGrid({
                   label={currentTimeLabel}
                 />
               )}
+              {controlShift &&
+                controlShift.handoffMinute >= 0 &&
+                controlShift.handoffMinute < DAY_MINUTES && (
+                  <TimeGuideLine
+                    minute={controlShift.handoffMinute}
+                    label={`中控交接 ${minuteLabel(controlShift.handoffMinute, {
+                      compact: true,
+                    })}`}
+                  />
+                )}
               {hoverAnchor?.dayIndex === dayIndex &&
                 clipboardTemplate &&
                 pastePlan?.blockedReason !== "target_occupied" && (

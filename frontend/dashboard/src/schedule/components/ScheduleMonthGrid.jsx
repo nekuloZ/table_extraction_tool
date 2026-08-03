@@ -5,14 +5,24 @@ import {
   groupEntriesByScheduleDate,
   isDateInMonth,
 } from "@/schedule/lib/month-calendar";
-import { formatOperatorSummary } from "@/schedule/lib/operator-summary";
+import {
+  controlShiftLabel,
+  indexControlShifts,
+} from "@/schedule/lib/control-shifts";
 
 const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
 const MAX_VISIBLE_ENTRIES = 3;
 
-export function ScheduleMonthGrid({ month, entries = [], activeRoom, onSelectDate }) {
+export function ScheduleMonthGrid({
+  month,
+  entries = [],
+  controlShifts = [],
+  activeRoom,
+  onSelectDate,
+}) {
   const days = buildMonthGridDays(month);
   const entriesByDate = groupEntriesByScheduleDate(entries);
+  const controlShiftByDate = indexControlShifts(controlShifts);
   const today = shanghaiDate();
 
   return (
@@ -30,6 +40,7 @@ export function ScheduleMonthGrid({ month, entries = [], activeRoom, onSelectDat
       <div className="grid grid-cols-7">
         {days.map((date) => {
           const dayEntries = entriesByDate.get(date) || [];
+          const controlShift = controlShiftByDate.get(date);
           const inMonth = isDateInMonth(date, month);
           const isToday = date === today;
           const visibleEntries = dayEntries.slice(0, MAX_VISIBLE_ENTRIES);
@@ -69,9 +80,6 @@ export function ScheduleMonthGrid({ month, entries = [], activeRoom, onSelectDat
                         </span>
                         <span className="ml-1">{entry.hostNames?.[0] || "主播未填写"}</span>
                       </div>
-                      <div className="mt-0.5 truncate text-ed-ink-soft">
-                        中控：{formatOperatorSummary(entry) || "未安排"}
-                      </div>
                     </div>
                   ))}
                   {extraCount > 0 && (
@@ -83,6 +91,14 @@ export function ScheduleMonthGrid({ month, entries = [], activeRoom, onSelectDat
                   <CalendarDays className="h-3.5 w-3.5" />
                   暂无排班
                 </span>
+              )}
+              {controlShift && (
+                <div
+                  className="mt-2 truncate border-t border-ed-border pt-1 text-[10px] font-medium text-ed-ink-soft"
+                  title={controlShiftLabel(controlShift)}
+                >
+                  {controlShift.earlyOperator} → {controlShift.lateOperator} · {minuteLabel(controlShift.handoffMinute, { compact: true })}
+                </div>
               )}
             </button>
           );

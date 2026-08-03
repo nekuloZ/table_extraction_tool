@@ -49,14 +49,17 @@ test("关联直播数据单的千川单在前端只读实际时间", () => {
   assert.match(dialog, /请到直播数据单修改/);
 });
 
-test("中控以每条排班为唯一事实，并可在周月排班直接查看", () => {
+test("中控按全量排班边界自动计算，并在周月排班直接查看", () => {
   const view = source("views", "ScheduleView.jsx");
+  const schedulesHook = source("schedule", "hooks", "useSchedules.js");
+  const timelineGrid = source("schedule", "components", "TimelineGrid.jsx");
   const timelineCards = source("schedule", "components", "TimelineCards.jsx");
   const monthGrid = source("schedule", "components", "ScheduleMonthGrid.jsx");
 
   assert.doesNotMatch(view, /DailyHandoffPanel|daily-handoff/);
-  assert.match(timelineCards, /中控 \{operatorText\}/);
-  assert.match(monthGrid, /中控：\{formatOperatorSummary/);
-  assert.match(timelineCards, /formatOperatorSummary/);
-  assert.match(monthGrid, /formatOperatorSummary/);
+  assert.match(schedulesHook, /\/api\/schedules\/control-shifts/);
+  assert.match(timelineGrid, /中控交接/);
+  assert.match(monthGrid, /\{controlShift\.earlyOperator\} → \{controlShift\.lateOperator\}/);
+  assert.doesNotMatch(timelineCards, /formatOperatorSummary|中控 \{operatorText\}/);
+  assert.doesNotMatch(monthGrid, /formatOperatorSummary/);
 });

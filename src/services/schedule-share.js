@@ -1,6 +1,5 @@
 const {
   daysBetween,
-  formatOperatorText,
   minuteText,
 } = require("./schedule-formatters");
 
@@ -54,11 +53,9 @@ function visibleRangeForDate(entry, targetDate) {
 
 function formatScheduleEntry(entry, targetDate) {
   const host = (entry.hostNames || []).join("、") || "未选主播";
-  const operatorText = formatOperatorText(entry);
   const parts = [
     `主播：${host}`,
     entry.accountName ? `账号：${entry.accountName}` : null,
-    operatorText ? `中控：${operatorText}` : null,
     entry.notes ? `备注：${entry.notes}` : null,
   ].filter(Boolean);
   return `${formatScheduleEntryTime(entry, targetDate)} ${parts.join(" | ")}`;
@@ -130,7 +127,6 @@ function scheduleEntryCardCells(entry, targetDate) {
     formatScheduleEntryTime(entry, targetDate),
     (entry.hostNames || []).join("、") || "未选主播",
     entry.accountName || "-",
-    formatOperatorText(entry) || "-",
     entry.notes || "-",
   ];
 }
@@ -154,7 +150,7 @@ function scheduleTableCell(content, weight) {
 }
 
 function scheduleTableRow(cells, { header = false } = {}) {
-  const weights = [4, 3, 2, 2, 3];
+  const weights = [4, 3, 2, 3];
   return {
     tag: "column_set",
     flex_mode: "none",
@@ -198,7 +194,7 @@ function formatDayScheduleCard(scheduleDate, entries) {
       },
     });
     elements.push(
-      scheduleTableRow(["时段", "主播", "账号", "中控", "备注"], {
+      scheduleTableRow(["时段", "主播", "账号", "备注"], {
         header: true,
       })
     );

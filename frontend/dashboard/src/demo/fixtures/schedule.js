@@ -1,4 +1,4 @@
-import { ROOMS, OPERATORS, ACCOUNTS, getActiveStreamers } from "./common";
+import { ROOMS, ACCOUNTS, getActiveStreamers } from "./common";
 
 function pickHost(roomName, exclude = []) {
   const hosts = getActiveStreamers().filter(
@@ -7,10 +7,6 @@ function pickHost(roomName, exclude = []) {
       (!s.roomNames.length || s.roomNames.includes(roomName))
   );
   return hosts.length ? hosts[Math.floor(Math.random() * hosts.length)].name : "林小夕";
-}
-
-function pickOperator() {
-  return OPERATORS[Math.floor(Math.random() * OPERATORS.length)];
 }
 
 function pickAccount(roomName) {
@@ -29,10 +25,6 @@ function shiftForDay(date, roomName, startHour, durationHours, idSeed, options =
     endMinute,
     hostNames: [options.hostName || pickHost(roomName)],
     accountName: options.accountName || pickAccount(roomName),
-    operatorName: pickOperator(),
-    operatorHandoffEnabled: false,
-    operatorHandoffMinute: null,
-    handoffOperatorName: "",
     notes: "",
   };
 }
@@ -101,4 +93,55 @@ export function deleteScheduleEntry(id) {
   if (index === -1) return false;
   currentEntries.splice(index, 1);
   return true;
+}
+
+function addUtcDays(date, days) {
+  const next = new Date(`${date}T00:00:00.000Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+}
+
+function ensureEntriesForRange(start, end) {
+  for (let weekStart = start; weekStart < end; weekStart = addUtcDays(weekStart, 7)) {
+    const weekEnd = addUtcDays(weekStart, 7);
+    const hasWeekEntries = currentEntries.some(
+      (entry) => entry.scheduleDate >= weekStart && entry.scheduleDate < weekEnd
+    );
+    if (!hasWeekEntries) currentEntries.push(...buildWeekEntries(weekStart));
+  }
+}
+
+export function getControlShiftReports(start, end) {
+  ensureEntriesForRange(start, end);
+  const reports = [];
+
+  for (let date = start; date < end; date = addUtcDays(date, 1)) {
+    const entries = currentEntries.filter((entry) => entry.scheduleDate === date);
+    if (!entries.length) {
+      reports.push({
+        date,
+        status: "rest",
+        message: "当天无排班，中控无需值班",
+        shift: null,
+      });
+      continue;
+    }
+
+    const startMinute = Math.min(...entries.map((entry) => entry.startMinute));
+    const endMinute = Math.max(...entries.map((entry) => entry.endMinute));
+    reports.push({
+      date,
+      status: "scheduled",
+      message: "按当天最早与最晚排班自动计算",
+      shift: {
+        startMinute,
+        endMinute,
+        handoffMinute: Math.floor((startMinute + endMinute) / 2),
+        earlyOperator: "陈豪",
+        lateOperator: "陈欣怡",
+      },
+    });
+  }
+
+  return reports;
 }
