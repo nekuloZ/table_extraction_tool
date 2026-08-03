@@ -34,6 +34,7 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "completeCollectorTask",
   "failCollectorTask",
   "registerCollectionSession",
+  "reportTerminalSessionVerification",
   "takeNextCollectionTask",
   "takeNextCollectionSessionValidation",
   "completeCollectionSessionValidation",
@@ -221,6 +222,15 @@ function createBrowserSessionNativeHost({
     }
     if (action === "registerCollectionSession") {
       return collectorRuntimeClient.registerCollectionSession(payload.session || payload);
+    }
+    if (action === "reportTerminalSessionVerification") {
+      if (typeof collectorRuntimeClient.reportTerminalSessionVerification !== "function") {
+        throw nativeHostError("采集终端版本过旧，无法回传本机会话登录结论");
+      }
+      return collectorRuntimeClient.reportTerminalSessionVerification(
+        String(payload.containerId || ""),
+        payload.verification || payload
+      );
     }
     if (action === "takeNextCollectionTask") {
       return collectorRuntimeClient.takeNextCollectionTask(payload.session || payload);

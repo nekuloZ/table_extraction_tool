@@ -552,6 +552,15 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         sendJson(response, 200, { data: await runtime.openTerminalSession(decodeURIComponent(terminalSessionMatch[1])) });
         return;
       }
+      if (request.method === "POST" && terminalSessionMatch && url.searchParams.get("action") === "verification") {
+        sendJson(response, 200, {
+          data: await runtime.reportTerminalSessionVerification(
+            decodeURIComponent(terminalSessionMatch[1]),
+            await readJsonBody(request)
+          ),
+        });
+        return;
+      }
       if (request.method === "PATCH" && terminalSessionMatch) {
         sendJson(response, 200, { data: await runtime.renameTerminalSession(decodeURIComponent(terminalSessionMatch[1]), await readJsonBody(request)) });
         return;
@@ -862,6 +871,7 @@ function createCollectorRuntime({
     // 禁止整表 replace：它会在旧会话验证/回传时删掉刚由终端创建、尚未
     // 进入旧视图的新会话。注册表只接受按 containerId 的单条更新。
     for (const session of collectionSessions.values()) {
+      if (session.terminalOwned) continue;
       await sessionRegistry.upsertSession({
         ...session,
         id: session.containerId,
@@ -911,16 +921,36 @@ function createCollectorRuntime({
 
   function hydrateCollectionSessionsFromRegistry() {
     for (const stored of sessionRegistry.listExecutionSessions()) {
-      if (!stored.remoteSessionId || !["ready", "needs_login"].includes(stored.state)) continue;
-      const session = normalizeCollectionSession({
+      const session = collectionSessionFromTerminalSession(stored);
+      if (session) collectionSessions.set(String(session.collectionSessionId), session);
+    }
+  }
+
+  function collectionSessionFromTerminalSession(stored) {
+    if (!stored?.remoteSessionId || ["retiring", "retired"].includes(stored.state)) return null;
+    const validationState = stored.state === "ready" ? "ready" : "needs_login";
+    return {
+      ...normalizeCollectionSession({
         ...stored,
         collectionSessionId: stored.remoteSessionId,
         registeredAt: stored.createdAt,
-        verification: { verifiedAt: stored.verifiedAt || stored.createdAt },
-        validation: { state: stored.state === "needs_login" ? "needs_login" : "ready" },
-      });
-      collectionSessions.set(String(session.collectionSessionId), session);
+        verification: { verifiedAt: stored.verifiedAt || stored.updatedAt || stored.createdAt },
+        validation: { state: validationState },
+      }),
+      // 仅内存执行视图；禁止任何兼容持久化路径把它反写成另一份本机会话。
+      terminalOwned: true,
+    };
+  }
+
+  function refreshTerminalCollectionSession(containerId) {
+    const stored = sessionRegistry.getExecutionSessionByContainer(containerId);
+    if (!stored) return null;
+    for (const [key, session] of collectionSessions) {
+      if (session.terminalOwned && session.containerId === stored.containerId) collectionSessions.delete(key);
     }
+    const session = collectionSessionFromTerminalSession(stored);
+    if (session) collectionSessions.set(String(session.collectionSessionId), session);
+    return session;
   }
 
   async function persistPendingCollectionReports() {
@@ -1230,6 +1260,24 @@ function createCollectorRuntime({
       ...sessionRegistry.listSessions().find((item) => item.containerId === session.containerId),
       state: "login_required",
     };
+  }
+
+  async function reportTerminalSessionVerification(containerId, input = {}) {
+    const session = await requireTerminalSession(containerId);
+    const reportedState = normalizeCollectionValidationState(input.state, "needs_login");
+    const nextState = reportedState === "ready" ? "ready" : "needs_login";
+    const verifiedAt = nextState === "ready" ? now().toISOString() : session.verifiedAt;
+    await sessionRegistry.setSessionState(session.containerId, nextState, {
+      outbox: {
+        operation: "upsert",
+        payload: terminalSessionProjectionPayload({ ...session, state: nextState, verifiedAt }),
+      },
+    });
+    const projected = refreshTerminalCollectionSession(session.containerId);
+    notify();
+    return projected ? serializeCollectionSession(projected) : (
+      sessionRegistry.listSessions().find((item) => item.containerId === session.containerId) || null
+    );
   }
 
   async function openTerminalSession(containerId) {
@@ -1896,6 +1944,7 @@ function createCollectorRuntime({
     startTerminalSessionLogin,
     openTerminalSession,
     renameTerminalSession,
+    reportTerminalSessionVerification,
     deleteTerminalSession,
     retireCollectionSession,
     reconcileCollectionSessions,
