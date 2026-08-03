@@ -26,7 +26,8 @@ const {
 } = require("../domain/competitor-collection");
 
 const RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
-const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 5 * 24 * 60 * 60 * 1000;
+// 登录态验证由终端每 7 天触发；服务端只投影这项调度事实，不能另设一套周期。
+const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // 管理器模型的执行进度阶段：终端与插件按此词表回报，Web 据以展示任务卡在哪一环。
 const COLLECTION_RUN_PROGRESS_STAGES = new Set([

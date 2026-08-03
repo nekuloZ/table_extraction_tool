@@ -29,7 +29,7 @@ function collectionSessionSelect(whereClause = "") {
       container.mode AS container_mode,
       CASE
         WHEN session.status = 'ready'
-          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '2 minutes')
+          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
           THEN 'offline'
         ELSE session.status
       END AS effective_status,
@@ -59,7 +59,7 @@ function collectionTargetSelect(whereClause = "") {
       session.label AS collection_session_label,
       CASE
         WHEN session.status = 'ready'
-          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '2 minutes')
+          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
           THEN 'offline'
         ELSE session.status
       END AS collection_session_status,
@@ -794,7 +794,7 @@ function createCompetitorCollectionRepository(pool) {
             session.label AS collection_session_label,
             CASE
               WHEN session.status = 'ready'
-                AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '2 minutes')
+                AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
                 THEN 'offline'
               ELSE session.status
             END AS session_status,
