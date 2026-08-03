@@ -32,8 +32,6 @@ const browserSessionContainerLabelInput = document.getElementById("browserSessio
 const createBrowserSessionContainerButton = document.getElementById("createBrowserSessionContainerButton");
 const browserSessionContainerList = document.getElementById("browserSessionContainerList");
 const refreshBrowserSessionButton = document.getElementById("refreshBrowserSessionButton");
-const bindCompetitorCollectionSessionButton = document.getElementById("bindCompetitorCollectionSessionButton");
-const competitorCollectionSessionStatus = document.getElementById("competitorCollectionSessionStatus");
 const liveCommentStatusBadge = document.getElementById("liveCommentStatusBadge");
 const liveCommentBanner = document.getElementById("liveCommentBanner");
 const liveCommentOpenButton = document.getElementById("liveCommentOpenButton");
@@ -57,7 +55,6 @@ let browserSessionContext = {};
 let browserSessionContainers = [];
 let browserSessionStatusData = {};
 const browserSessionOpenChoices = new Map();
-let competitorCollectionBinding = null;
 let scheduleRooms = [];
 let captureProfiles = [
   { id: "qianchuan_material", label: "千川素材页" },
@@ -104,9 +101,6 @@ function renderBrowserSessionStatus(data = {}) {
       ? "请先安装浏览器会话代理，然后刷新此处。"
       : "浏览器会话代理暂不可用，请重新安装后重试。";
   createBrowserSessionContainerButton.disabled = !available || !supportsProfileBootstrap;
-  if (bindCompetitorCollectionSessionButton) {
-    bindCompetitorCollectionSessionButton.disabled = !available || context.mode !== "isolated";
-  }
   if (!containers.length) {
     browserSessionContainerList.innerHTML = available
       ? '<div class="muted">尚未创建独立账号会话。</div>'
@@ -172,36 +166,10 @@ function renderBrowserSessionStatus(data = {}) {
   ].join("");
 }
 
-function renderCompetitorCollectionSessionBinding() {
-  if (!competitorCollectionSessionStatus) return;
-  const bindingMatchesCurrentContainer =
-    competitorCollectionBinding?.collectionSessionId &&
-    browserSessionContext.mode === "isolated" &&
-    String(competitorCollectionBinding.containerId || "") === String(browserSessionContext.containerId || "");
-  if (bindingMatchesCurrentContainer) {
-    competitorCollectionSessionStatus.textContent = `已绑定：${competitorCollectionBinding.label || browserSessionContext.label || "当前会话"} · 会话 #${competitorCollectionBinding.collectionSessionId}`;
-  } else if (browserSessionContext.mode !== "isolated") {
-    competitorCollectionSessionStatus.textContent = "请在独立账号会话窗口中完成登录和绑定。";
-  } else {
-    competitorCollectionSessionStatus.textContent = "登录抖店后，将当前独立会话设为采集会话。";
-  }
-}
-
-async function loadCompetitorCollectionSessionBinding() {
-  try {
-    const statusResponse = await sendRuntimeMessage({ type: "COMPETITOR_COLLECTION_SESSION_STATUS" });
-    competitorCollectionBinding = statusResponse.data || null;
-  } catch (_error) {
-    competitorCollectionBinding = null;
-  }
-  renderCompetitorCollectionSessionBinding();
-}
-
 async function loadBrowserSessionStatus() {
   try {
     const result = await sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" });
     renderBrowserSessionStatus(result.data || {});
-    await loadCompetitorCollectionSessionBinding();
   } catch (error) {
     renderBrowserSessionStatus({
       available: false,
@@ -1009,23 +977,6 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
     setStatus(error.message || "读取浏览器会话失败", "error");
   } finally {
     refreshBrowserSessionButton.disabled = false;
-  }
-});
-
-bindCompetitorCollectionSessionButton?.addEventListener("click", async () => {
-  bindCompetitorCollectionSessionButton.disabled = true;
-  try {
-    const response = await sendRuntimeMessage({
-      type: "COMPETITOR_COLLECTION_SESSION_BIND",
-      payload: { label: browserSessionContext.label || "同行采集会话" },
-    });
-    competitorCollectionBinding = response.data || null;
-    renderCompetitorCollectionSessionBinding();
-    setStatus("同行采集会话已绑定；达人和企业任务将自动选择查询页面。", "success");
-  } catch (error) {
-    setStatus(error.message || "绑定同行采集会话失败", "error");
-  } finally {
-    bindCompetitorCollectionSessionButton.disabled = browserSessionContext.mode !== "isolated";
   }
 });
 
