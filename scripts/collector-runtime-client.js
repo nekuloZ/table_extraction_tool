@@ -126,6 +126,9 @@ function createCollectorRuntimeClient({
     reconcileCollectionSessions(input = {}) {
       return request("/v2/collection-sessions/reconcile", { method: "POST", body: input });
     },
+    flushTerminalSessionOutbox() {
+      return request("/v2/terminal-session-outbox/flush", { method: "POST", body: {} });
+    },
     takeNextCollectionTask(input = {}) {
       return request("/v2/collection-tasks/next", { method: "POST", body: input });
     },

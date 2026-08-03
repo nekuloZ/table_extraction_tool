@@ -535,6 +535,16 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         sendJson(response, 200, { data: await runtime.reconcileCollectionSessions(await readJsonBody(request)) });
         return;
       }
+      if (request.method === "POST" && url.pathname === "/v2/terminal-session-outbox/flush") {
+        const completed = await runtime.flushTerminalSessionOutbox();
+        sendJson(response, 200, {
+          data: {
+            flushedCount: completed.size,
+            pendingCount: runtime.getStatus().pendingTerminalSessionOutbox,
+          },
+        });
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
         sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
         return;
@@ -1671,6 +1681,7 @@ function createCollectorRuntime({
     registerCollectionSession,
     retireCollectionSession,
     reconcileCollectionSessions,
+    flushTerminalSessionOutbox,
     takeNextTask,
     takeNextCollectionTask,
     takeNextCollectionSessionValidation,

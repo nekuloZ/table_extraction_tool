@@ -76,9 +76,9 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "8");
+  assert.equal(health.agent.protocolVersion, "9");
   assert.equal(health.agent.capabilities.profileBootstrap, true);
-  assert.equal(health.agent.capabilities.collectionRetirement, true);
+  assert.equal(health.agent.capabilities.terminalOwnedRetirement, true);
   assert.equal(health.agent.capabilities.collectionSessionReconciliation, true);
   assert.ok(health.agent.actions.includes("beginPairing"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
@@ -161,6 +161,7 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
   ]);
   assert.deepEqual(collectorCalls, [
     "status",
+    "status",
     ["register", { installationId: "install-1" }],
     ["take", { sourceType: "compass" }],
     ["complete", 8, { resultSnapshot: { records: [] }, capturedAt: "2026-07-19T00:00:00.000Z" }],
@@ -179,31 +180,25 @@ test("Native Messaging 协议使用长度前缀 JSON，拒绝无效消息", () =
   assert.throws(() => decodeNativeMessage(Buffer.from("not-json")), /JSON/);
 });
 
-test("本地容器删除后持久化退役待办，采集终端恢复时自动补偿", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "browser-session-retire-"));
-  const pendingRetirePath = path.join(root, "pending-retires.json");
-  let online = false;
-  const retires = [];
+test("Native Host 先请求终端写入退役 tombstone，再删除本地容器", async () => {
+  const calls = [];
   const host = createBrowserSessionNativeHost({
-    agentRoot: root,
-    pendingRetirePath,
     createLauncher() {
       return {
         async deleteContainer(containerId) {
+          calls.push(["delete", containerId]);
           return { id: containerId, label: "吹风机", mode: "isolated" };
         },
       };
     },
     collectorRuntimeClient: {
       async retireCollectionSession(sessionId, input) {
-        retires.push({ sessionId, input });
-        if (!online) throw new Error("采集终端未运行");
-        return { outcome: "retired" };
+        calls.push(["retire", sessionId, input]);
+        return { outcome: "retirement_queued", pending: true };
       },
     },
   });
-  try {
-    const deleted = await host.dispatch({
+  const deleted = await host.dispatch({
       action: "deleteContainer",
       payload: {
         containerId: "container-old",
@@ -216,16 +211,17 @@ test("本地容器删除后持久化退役待办，采集终端恢复时自动�
         },
       },
     });
-    assert.equal(deleted.retirementPending, true);
-    assert.equal(JSON.parse(await fs.readFile(pendingRetirePath, "utf8")).retires.length, 1);
-
-    online = true;
-    assert.deepEqual(await host.dispatch({ action: "flushPendingCollectionRetires" }), { pendingCount: 0, flushed: 1 });
-    assert.equal(retires.length, 2);
-    assert.equal(JSON.parse(await fs.readFile(pendingRetirePath, "utf8")).retires.length, 0);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  assert.equal(deleted.retirementPending, true);
+  assert.deepEqual(calls, [
+    ["retire", 12, {
+      collectionSessionId: 12,
+      expectedContainerId: "container-old",
+      installationId: "install-a",
+      deviceCredential: "credential-a",
+      protocolVersion: 2,
+    }],
+    ["delete", "container-old"],
+  ]);
 });
 
 test("Native Host 健康检查以实际独立容器清单自动触发同行会话对账", async () => {

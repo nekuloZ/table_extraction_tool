@@ -1,5 +1,3 @@
-const fs = require("node:fs");
-const fsPromises = require("node:fs/promises");
 const path = require("node:path");
 
 const { createBrowserSessionLauncher } = require("./browser-session-launcher");
@@ -8,10 +6,10 @@ const { createCollectorRuntimeClient } = require("./collector-runtime-client");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "8";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "9";
 const BROWSER_SESSION_AGENT_CAPABILITIES = Object.freeze({
   profileBootstrap: true,
-  collectionRetirement: true,
+  terminalOwnedRetirement: true,
   collectionSessionReconciliation: true,
 });
 const MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
@@ -49,62 +47,6 @@ function nativeHostError(message) {
   return error;
 }
 
-const PENDING_COLLECTION_RETIRE_VERSION = 1;
-
-function normalizePendingCollectionRetire(input = {}) {
-  const collectionSessionId = Number(input.collectionSessionId);
-  const protocolVersion = Number(input.protocolVersion);
-  const expectedContainerId = String(input.expectedContainerId || "").trim();
-  const installationId = String(input.installationId || "").trim();
-  const deviceCredential = String(input.deviceCredential || "").trim();
-  if (!Number.isInteger(collectionSessionId) || collectionSessionId <= 0
-    || protocolVersion !== 2
-    || !expectedContainerId
-    || !installationId
-    || !deviceCredential) {
-    throw nativeHostError("同行会话退役信息不完整");
-  }
-  return {
-    collectionSessionId,
-    expectedContainerId,
-    installationId,
-    deviceCredential,
-    protocolVersion,
-    createdAt: String(input.createdAt || new Date().toISOString()),
-    retryCount: Math.max(0, Number(input.retryCount) || 0),
-    lastError: String(input.lastError || "").trim().slice(0, 1000),
-  };
-}
-
-function pendingCollectionRetireKey(item = {}) {
-  return `${Number(item.collectionSessionId)}\u001f${String(item.expectedContainerId || "").trim()}`;
-}
-
-async function readPendingCollectionRetires({ pendingRetirePath, fileSystem = fsPromises } = {}) {
-  try {
-    const parsed = JSON.parse(await fileSystem.readFile(pendingRetirePath, "utf8"));
-    if (Number(parsed?.version) !== PENDING_COLLECTION_RETIRE_VERSION) {
-      throw nativeHostError("同行会话退役待办版本不兼容，请更新浏览器会话代理");
-    }
-    return (Array.isArray(parsed?.retires) ? parsed.retires : []).map(normalizePendingCollectionRetire);
-  } catch (error) {
-    if (error?.code === "ENOENT") return [];
-    if (error?.expose) throw error;
-    throw nativeHostError("同行会话退役待办无法读取");
-  }
-}
-
-async function writePendingCollectionRetires({ pendingRetirePath, retires, fileSystem = fsPromises } = {}) {
-  await fileSystem.mkdir(path.dirname(pendingRetirePath), { recursive: true });
-  const temporaryPath = `${pendingRetirePath}.tmp`;
-  await fileSystem.writeFile(
-    temporaryPath,
-    `${JSON.stringify({ version: PENDING_COLLECTION_RETIRE_VERSION, retires }, null, 2)}\n`,
-    "utf8"
-  );
-  await fileSystem.rename(temporaryPath, pendingRetirePath);
-}
-
 function encodeNativeMessage(value) {
   const body = Buffer.from(JSON.stringify(value), "utf8");
   const prefix = Buffer.alloc(4);
@@ -130,8 +72,6 @@ function createBrowserSessionNativeHost({
   createLauncher = createBrowserSessionLauncher,
   loadWorkstationIdentity = loadOrCreateBrowserSessionWorkstationIdentity,
   collectorRuntimeClient = createCollectorRuntimeClient(),
-  pendingRetirePath = path.join(agentRoot, "browser-session-pending-retires.v1.json"),
-  fileSystem = fsPromises,
 } = {}) {
   const launcher = createLauncher({
     configPath: path.join(agentRoot, "browser-session-containers.json"),
@@ -139,37 +79,17 @@ function createBrowserSessionNativeHost({
   });
 
   async function flushPendingCollectionRetires() {
-    const retires = await readPendingCollectionRetires({ pendingRetirePath, fileSystem });
-    const remaining = [];
-    let flushed = 0;
-    for (const retire of retires) {
-      try {
-        if (typeof collectorRuntimeClient.retireCollectionSession !== "function") {
-          throw nativeHostError("采集终端版本过旧，无法确认同行会话退役");
-        }
-        await collectorRuntimeClient.retireCollectionSession(retire.collectionSessionId, retire);
-        flushed += 1;
-      } catch (error) {
-        remaining.push({
-          ...retire,
-          retryCount: retire.retryCount + 1,
-          lastError: String(error?.message || "同行会话退役确认失败").slice(0, 1000),
-        });
-      }
+    if (typeof collectorRuntimeClient.flushTerminalSessionOutbox !== "function") {
+      throw nativeHostError("采集终端版本过旧，无法重放本机会话退役记录");
     }
-    if (remaining.length !== retires.length || remaining.some((item, index) => item !== retires[index])) {
-      await writePendingCollectionRetires({ pendingRetirePath, retires: remaining, fileSystem });
-    }
-    return { pendingCount: remaining.length, flushed };
-  }
-
-  async function enqueueCollectionRetire(input = {}) {
-    const retirement = normalizePendingCollectionRetire(input);
-    const retires = await readPendingCollectionRetires({ pendingRetirePath, fileSystem });
-    const key = pendingCollectionRetireKey(retirement);
-    const next = [...retires.filter((item) => pendingCollectionRetireKey(item) !== key), retirement];
-    await writePendingCollectionRetires({ pendingRetirePath, retires: next, fileSystem });
-    return flushPendingCollectionRetires();
+    const completed = await collectorRuntimeClient.flushTerminalSessionOutbox();
+    const status = typeof collectorRuntimeClient.getStatus === "function"
+      ? await collectorRuntimeClient.getStatus()
+      : {};
+    return {
+      pendingCount: Math.max(0, Number(status.pendingTerminalSessionOutbox) || 0),
+      flushed: Math.max(0, Number(completed?.flushedCount) || 0),
+    };
   }
 
   async function reconcileCollectionSessions() {
@@ -188,7 +108,9 @@ function createBrowserSessionNativeHost({
     const action = String(request.action || "").trim();
     const payload = request.payload && typeof request.payload === "object" ? request.payload : {};
     if (action === "health") {
-      const retirements = await flushPendingCollectionRetires().catch(() => ({ pendingCount: null, flushed: 0 }));
+      const terminalStatus = typeof collectorRuntimeClient.getStatus === "function"
+        ? await collectorRuntimeClient.getStatus().catch(() => null)
+        : null;
       const reconciliation = await reconcileCollectionSessions().catch((error) => ({
         pendingCount: null,
         error: String(error?.message || "同行会话容器核对失败"),
@@ -202,12 +124,11 @@ function createBrowserSessionNativeHost({
           actions: BROWSER_SESSION_AGENT_ACTIONS,
           capabilities: BROWSER_SESSION_AGENT_CAPABILITIES,
         },
-        pendingCollectionRetires: retirements.pendingCount,
+        pendingCollectionRetires: terminalStatus?.pendingTerminalSessionOutbox ?? null,
         collectionSessionReconciliation: reconciliation,
       };
     }
     if (action === "getWorkstationIdentity") {
-      await flushPendingCollectionRetires().catch(() => {});
       try {
         return await loadWorkstationIdentity({
           identityPath: path.join(agentRoot, "workstation-identity.json"),
@@ -222,21 +143,23 @@ function createBrowserSessionNativeHost({
     if (action === "openContainer") return launcher.openContainer(payload);
     if (action === "deleteContainer") {
       const containerId = String(payload.containerId || "").trim();
-      let deleted;
-      try {
-        deleted = await launcher.deleteContainer(containerId);
-      } catch (error) {
-        // 本机 Profile 已删、但写 pendingRetire 时机器异常的情况下，用户重试删除
-        // 仍要能补写远端退役待办，不能因 404 永久留下服务端孤儿会话。
-        if (error?.status !== 404 || !payload.retirement || typeof payload.retirement !== "object") throw error;
-        deleted = { id: containerId, label: "", mode: "isolated", alreadyDeleted: true };
+      if (payload.retirement && typeof payload.retirement === "object") {
+        if (typeof collectorRuntimeClient.retireCollectionSession !== "function") {
+          throw nativeHostError("采集终端版本过旧，无法安全退役同行会话");
+        }
+        // 终端注册表先写 tombstone，完成后才允许删除本机 Profile。Native Host
+        // 不能再维护第二份退役队列，否则断网恢复时会出现状态双写。
+        const retirement = await collectorRuntimeClient.retireCollectionSession(
+          Number(payload.retirement.collectionSessionId),
+          {
+            ...payload.retirement,
+            expectedContainerId: String(payload.retirement.expectedContainerId || containerId).trim(),
+          }
+        );
+        const deleted = await launcher.deleteContainer(containerId);
+        return { ...deleted, retirementPending: retirement?.pending === true };
       }
-      if (!payload.retirement || typeof payload.retirement !== "object") return deleted;
-      const retirement = await enqueueCollectionRetire({
-        ...payload.retirement,
-        expectedContainerId: String(payload.retirement.expectedContainerId || deleted.id).trim(),
-      });
-      return { ...deleted, retirementPending: retirement.pendingCount > 0 };
+      return launcher.deleteContainer(containerId);
     }
     if (action === "flushPendingCollectionRetires") {
       const retirements = await flushPendingCollectionRetires();
@@ -399,10 +322,7 @@ module.exports = {
   decodeNativeMessage,
   encodeNativeMessage,
   nativeHostError,
-  normalizePendingCollectionRetire,
-  readPendingCollectionRetires,
   runNativeHost,
-  writePendingCollectionRetires,
 };
 
 if (require.main === module) {
