@@ -123,6 +123,10 @@ async function bootstrap() {
 
 ipcMain.handle("collector:get-status", () => terminalStatus());
 ipcMain.handle("collector:poll", retryOrPoll);
+ipcMain.handle("collector:create-session", (_event, input) => runtime.createTerminalSession(input || {}));
+ipcMain.handle("collector:start-session-login", (_event, containerId) => runtime.startTerminalSessionLogin(containerId));
+ipcMain.handle("collector:open-session", (_event, containerId) => runtime.openTerminalSession(containerId));
+ipcMain.handle("collector:delete-session", (_event, containerId) => runtime.deleteTerminalSession(containerId));
 ipcMain.handle("collector:open-workbench", async () => {
   const apiBaseUrl = runtime?.getStatus().apiBaseUrl;
   if (apiBaseUrl) await shell.openExternal(apiBaseUrl);

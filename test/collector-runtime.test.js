@@ -396,6 +396,42 @@ test("遗留会话退役暂时失败时停止调度并把 tombstone 留给下次
   }
 });
 
+test("采集终端在本机创建、启动登录并删除未登记的抖店会话", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-terminal-session-"));
+  const actions = [];
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    createContainerId: () => "3f41e583-2f5a-4e48-a455-e7b90c508833",
+    loadWorkstationIdentity: async () => ({
+      id: "workstation-office",
+      label: "运营电脑",
+      credential: "terminal-device-credential",
+    }),
+    browserLauncher: {
+      async createContainer(input) { actions.push(["create", input]); },
+      async openContainer(input) { actions.push(["open", input]); },
+      async deleteContainer(containerId) { actions.push(["delete", containerId]); return { id: containerId }; },
+    },
+    fetchImpl: async (url) => {
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    const created = await runtime.createTerminalSession({ label: "水泵抖店" });
+    assert.equal(created.state, "created");
+    assert.equal(runtime.getStatus().terminalSessions[0].label, "水泵抖店");
+    assert.equal(JSON.stringify(runtime.getStatus()).includes("terminal-device-credential"), false);
+
+    const login = await runtime.startTerminalSessionLogin(created.containerId);
+    assert.equal(login.state, "login_required");
+    await runtime.deleteTerminalSession(created.containerId);
+    assert.equal(runtime.getStatus().terminalSessions.length, 0);
+    assert.deepEqual(actions.map(([action]) => action), ["create", "open", "delete"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("抖店会话满七天后由终端最小化打开轻量验证页，插件只回传登录结论", async () => {
   const requests = [];
   const opened = [];

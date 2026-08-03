@@ -3,6 +3,10 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("collectorTerminal", {
   getStatus: () => ipcRenderer.invoke("collector:get-status"),
   poll: () => ipcRenderer.invoke("collector:poll"),
+  createSession: (input) => ipcRenderer.invoke("collector:create-session", input),
+  startSessionLogin: (containerId) => ipcRenderer.invoke("collector:start-session-login", containerId),
+  openSession: (containerId) => ipcRenderer.invoke("collector:open-session", containerId),
+  deleteSession: (containerId) => ipcRenderer.invoke("collector:delete-session", containerId),
   openWorkbench: () => ipcRenderer.invoke("collector:open-workbench"),
   onStatus(callback) {
     const listener = (_event, status) => callback(status);

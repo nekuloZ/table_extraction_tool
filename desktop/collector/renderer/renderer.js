@@ -1,5 +1,10 @@
 const elements = {
   refresh: document.querySelector("#refresh-button"),
+  addSession: document.querySelector("#add-session-button"),
+  createSessionForm: document.querySelector("#create-session-form"),
+  sessionLabel: document.querySelector("#session-label"),
+  createSessionSubmit: document.querySelector("#create-session-submit"),
+  createSessionCancel: document.querySelector("#create-session-cancel"),
   workbench: document.querySelector("#workbench-button"),
   runtimeStatus: document.querySelector("#runtime-status"),
   endpoint: document.querySelector("#endpoint-value"),
@@ -33,8 +38,20 @@ function runtimeLabel(status) {
 }
 
 function sourceLabel(source) {
-  if (source.collectionSessionId) return "抖店同行采集会话";
-  return source.sourceType === "buyin" ? "精选联盟 / 达人号" : "抖音罗盘 / 企业号";
+  return source.platform === "doudian" ? "抖店同行采集会话" : "本机会话";
+}
+
+function sessionStateLabel(state) {
+  return {
+    created: "待启动登录",
+    login_required: "等待登录",
+    verifying: "验证中",
+    ready: "可采集",
+    busy: "执行中",
+    needs_login: "需要重新登录",
+    retiring: "正在回收",
+    retired: "已回收",
+  }[state] || "状态未知";
 }
 
 function renderList(list, rows, createRow, empty) {
@@ -49,20 +66,38 @@ function sourceRow(source) {
   const name = document.createElement("strong");
   name.textContent = sourceLabel(source);
   const detail = document.createElement("span");
-  detail.textContent = source.collectionSessionId
-    ? `${source.label || "未命名会话"} · 容器 ${source.containerId}`
-    : `${source.accountName} · ${source.containerId}`;
+  detail.textContent = `${source.label || "未命名会话"} · 独立浏览器容器`;
   const state = document.createElement("span");
   state.className = "row-state";
-  if (source.reconciliation?.state === "retiring") {
-    state.textContent = "正在回收";
-  } else if (source.reconciliation?.state === "pending_retirement") {
-    state.textContent = "待回收";
-    state.title = source.reconciliation.errorMessage || "本机容器已缺失，正在等待退役确认";
-  } else {
-    state.textContent = source.activeTask ? `任务 ${source.activeTask.state}` : "空闲";
+  state.textContent = sessionStateLabel(source.state);
+  const actions = document.createElement("span");
+  actions.className = "row-actions";
+  if (["created", "login_required", "needs_login"].includes(source.state)) {
+    const login = document.createElement("button");
+    login.type = "button";
+    login.className = "compact primary";
+    login.dataset.action = "login";
+    login.dataset.containerId = source.containerId;
+    login.textContent = "启动登录";
+    actions.append(login);
   }
-  item.append(name, detail, state);
+  if (!['retiring', 'retired'].includes(source.state)) {
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "compact secondary";
+    open.dataset.action = "open";
+    open.dataset.containerId = source.containerId;
+    open.textContent = "打开";
+    actions.append(open);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "compact danger";
+    remove.dataset.action = "delete";
+    remove.dataset.containerId = source.containerId;
+    remove.textContent = "删除";
+    actions.append(remove);
+  }
+  item.append(name, detail, state, actions);
   return item;
 }
 
@@ -81,10 +116,8 @@ function taskRow(task) {
 }
 
 function render(status) {
-  const value = status || { status: "stopped", collectionSessions: [], activeTasks: [] };
-  const sources = Array.isArray(value.collectionSessions) && value.collectionSessions.length
-    ? value.collectionSessions
-    : Array.isArray(value.sources) ? value.sources : [];
+  const value = status || { status: "stopped", terminalSessions: [], activeTasks: [] };
+  const sources = Array.isArray(value.terminalSessions) ? value.terminalSessions : [];
   const tasks = Array.isArray(value.activeTasks) ? value.activeTasks : [];
   elements.runtimeStatus.textContent = runtimeLabel(value.status);
   elements.runtimeStatus.dataset.state = value.status || "stopped";
@@ -100,6 +133,18 @@ function render(status) {
   renderList(elements.tasksList, tasks, taskRow, elements.tasksEmpty);
 }
 
+function showSessionForm() {
+  elements.createSessionForm.hidden = false;
+  elements.addSession.disabled = true;
+  elements.sessionLabel.focus();
+}
+
+function hideSessionForm() {
+  elements.createSessionForm.hidden = true;
+  elements.addSession.disabled = false;
+  elements.createSessionForm.reset();
+}
+
 async function refresh() {
   elements.refresh.disabled = true;
   elements.refresh.textContent = "刷新中…";
@@ -112,6 +157,42 @@ async function refresh() {
 }
 
 elements.refresh.addEventListener("click", refresh);
+elements.addSession.addEventListener("click", showSessionForm);
+elements.createSessionCancel.addEventListener("click", hideSessionForm);
+elements.createSessionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const label = elements.sessionLabel.value.trim();
+  if (!label) return;
+  elements.createSessionSubmit.disabled = true;
+  try {
+    const session = await window.collectorTerminal.createSession({ label });
+    await window.collectorTerminal.startSessionLogin(session.containerId);
+    hideSessionForm();
+    render(await window.collectorTerminal.getStatus());
+  } catch (error) {
+    elements.error.hidden = false;
+    elements.error.textContent = error?.message || "创建本机会话失败";
+  } finally {
+    elements.createSessionSubmit.disabled = false;
+  }
+});
+elements.sourcesList.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  const { action, containerId } = button.dataset;
+  if (action === "delete" && !window.confirm("删除会清理本机浏览器登录态，确定继续吗？")) return;
+  button.disabled = true;
+  try {
+    if (action === "login") await window.collectorTerminal.startSessionLogin(containerId);
+    if (action === "open") await window.collectorTerminal.openSession(containerId);
+    if (action === "delete") await window.collectorTerminal.deleteSession(containerId);
+    render(await window.collectorTerminal.getStatus());
+  } catch (error) {
+    elements.error.hidden = false;
+    elements.error.textContent = error?.message || "会话操作失败";
+    button.disabled = false;
+  }
+});
 elements.workbench.addEventListener("click", () => window.collectorTerminal.openWorkbench());
 window.collectorTerminal.onStatus(render);
 window.collectorTerminal.getStatus().then(render).catch(() => render(null));

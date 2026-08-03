@@ -399,6 +399,55 @@ function createTerminalSessionRegistry({
     return { session: serializeSession(retired), outboxItem };
   }
 
+  async function setSessionState(containerId, nextState) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
+    if (!existing) return null;
+    const stateTarget = normalizeState(nextState);
+    sessions.set(existing.containerId, {
+      ...existing,
+      state: stateTarget,
+      revision: existing.revision + 1,
+      updatedAt: timestamp(),
+    });
+    state.sessions = Array.from(sessions.values());
+    await persist();
+    return serializeSession(sessions.get(existing.containerId));
+  }
+
+  async function renameSession(containerId, label) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
+    if (!existing) return null;
+    sessions.set(existing.containerId, {
+      ...existing,
+      label: requiredText(label, "会话名称", 120),
+      revision: existing.revision + 1,
+      updatedAt: timestamp(),
+    });
+    state.sessions = Array.from(sessions.values());
+    await persist();
+    return serializeSession(sessions.get(existing.containerId));
+  }
+
+  async function discardUnregisteredSession(containerId) {
+    assertWritable();
+    const normalizedContainerId = requiredText(containerId, "浏览器容器", 160);
+    const sessions = indexSessions();
+    const existing = sessions.get(normalizedContainerId);
+    if (!existing) return false;
+    if (existing.remoteSessionId) {
+      throw registryError("已登记会话必须先退役，不能直接删除", "terminal_session_registry_retirement_required");
+    }
+    sessions.delete(normalizedContainerId);
+    state.sessions = Array.from(sessions.values());
+    state.outbox = state.outbox.filter((item) => text(item.containerId) !== normalizedContainerId);
+    await persist();
+    return true;
+  }
+
   async function enqueue(input = {}) {
     assertWritable();
     const item = normalizeOutboxItem({ ...input, createdAt: input.createdAt || timestamp() });
@@ -577,6 +626,11 @@ function createTerminalSessionRegistry({
     return Array.from(indexSessions().values()).map((session) => ({ ...session }));
   }
 
+  function getExecutionSessionByContainer(containerId) {
+    const session = indexSessions().get(text(containerId));
+    return session ? { ...session } : null;
+  }
+
   function listAttempts() {
     return state.attempts.map(normalizeAttempt).map((attempt) => ({ ...attempt }));
   }
@@ -596,10 +650,14 @@ function createTerminalSessionRegistry({
     getStatus,
     listSessions,
     listExecutionSessions,
+    getExecutionSessionByContainer,
     getSessionByRemoteId,
     upsertSession,
     replaceExecutionSessions,
     retireSession,
+    setSessionState,
+    renameSession,
+    discardUnregisteredSession,
     enqueue,
     listOutbox,
     acknowledgeOutbox,

@@ -128,3 +128,20 @@ test("删除 Profile 前把 retire tombstone 写入持久化 outbox", async () =
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("未登记远端的本机会话可以重命名和安全放弃，不误删远端退役记录", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-local-only-"));
+  const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
+  try {
+    await registry.load();
+    await registry.upsertSession(sessionInput({ remoteSessionId: null, state: "created" }));
+    await registry.renameSession(sessionInput().containerId, "待登录抖店");
+    await registry.setSessionState(sessionInput().containerId, "login_required");
+    assert.equal(registry.listSessions()[0].label, "待登录抖店");
+    assert.equal(registry.listSessions()[0].state, "login_required");
+    assert.equal(await registry.discardUnregisteredSession(sessionInput().containerId), true);
+    assert.equal(registry.listSessions().length, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

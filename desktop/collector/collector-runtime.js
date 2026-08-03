@@ -2,6 +2,7 @@ const fsPromises = require("node:fs/promises");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 
 const {
   createBrowserSessionLauncher,
@@ -9,6 +10,9 @@ const {
 const {
   defaultBrowserSessionAgentRoot,
 } = require("../../scripts/browser-session-agent");
+const {
+  loadOrCreateBrowserSessionWorkstationIdentity,
+} = require("../../scripts/browser-session-workstation");
 const {
   createTerminalSessionRegistry,
   defaultTerminalSessionRegistryPath,
@@ -535,6 +539,27 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         sendJson(response, 200, { data: await runtime.reconcileCollectionSessions(await readJsonBody(request)) });
         return;
       }
+      if (request.method === "POST" && url.pathname === "/v2/terminal-sessions") {
+        sendJson(response, 201, { data: await runtime.createTerminalSession(await readJsonBody(request)) });
+        return;
+      }
+      const terminalSessionMatch = url.pathname.match(/^\/v2\/terminal-sessions\/([^/]+)$/);
+      if (request.method === "POST" && terminalSessionMatch && url.searchParams.get("action") === "login") {
+        sendJson(response, 200, { data: await runtime.startTerminalSessionLogin(decodeURIComponent(terminalSessionMatch[1])) });
+        return;
+      }
+      if (request.method === "POST" && terminalSessionMatch && url.searchParams.get("action") === "open") {
+        sendJson(response, 200, { data: await runtime.openTerminalSession(decodeURIComponent(terminalSessionMatch[1])) });
+        return;
+      }
+      if (request.method === "PATCH" && terminalSessionMatch) {
+        sendJson(response, 200, { data: await runtime.renameTerminalSession(decodeURIComponent(terminalSessionMatch[1]), await readJsonBody(request)) });
+        return;
+      }
+      if (request.method === "DELETE" && terminalSessionMatch) {
+        sendJson(response, 200, { data: await runtime.deleteTerminalSession(decodeURIComponent(terminalSessionMatch[1])) });
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/v2/terminal-session-outbox/flush") {
         const completed = await runtime.flushTerminalSessionOutbox();
         sendJson(response, 200, {
@@ -647,6 +672,8 @@ function createCollectorRuntime({
   acquireLock = acquireCollectorProfileLock,
   terminalSessionRegistry = null,
   terminalOutboxRetryMs = TERMINAL_OUTBOX_RETRY_MS,
+  loadWorkstationIdentity = loadOrCreateBrowserSessionWorkstationIdentity,
+  createContainerId = randomUUID,
   onStateChange = () => {},
   // 目标架构 §12.1：v1 source 执行链路默认关闭（任务领取/tab 监听），
   // 仅保留历史可读与迁移/清理能力；需要回滚时设 COMPETITOR_V1_EXECUTION=on。
@@ -733,6 +760,7 @@ function createCollectorRuntime({
       sessionRegistryRepairRequired: registryStatus.repairRequired,
       pendingCollectionAttempts: registryStatus.attempts,
       pendingTerminalSessionOutbox: registryStatus.outboxCount,
+      terminalSessions: registryStatus.sessions,
     };
   }
 
@@ -1065,6 +1093,104 @@ function createCollectorRuntime({
       }
     }
     return completed;
+  }
+
+  async function requireTerminalSession(containerId) {
+    await ensureSessionRegistryLoaded();
+    const session = sessionRegistry.getExecutionSessionByContainer(requireText(containerId, "浏览器容器", 160));
+    if (!session) throw collectorRuntimeError("本机会话不存在", "collector_runtime_terminal_session_missing", 404);
+    if (["retiring", "retired"].includes(session.state)) {
+      throw collectorRuntimeError("本机会话正在回收，不能继续操作", "collector_runtime_terminal_session_retiring", 409);
+    }
+    return session;
+  }
+
+  async function createTerminalSession(input = {}) {
+    await ensureSessionRegistryLoaded();
+    if (typeof browserLauncher.createContainer !== "function") {
+      throw collectorRuntimeError("采集终端缺少创建浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
+    }
+    const label = requireText(input.label, "会话名称", 120);
+    const identity = await loadWorkstationIdentity();
+    const containerId = String(createContainerId() || "").trim();
+    if (!containerId) throw collectorRuntimeError("无法生成浏览器容器 ID", "collector_runtime_container_id_failed", 500);
+    await browserLauncher.createContainer({ id: containerId, label, mode: "isolated" });
+    try {
+      const created = await sessionRegistry.upsertSession({
+        id: containerId,
+        containerId,
+        platform: "doudian",
+        label,
+        installationId: identity.id,
+        deviceCredential: identity.credential,
+        remoteSessionId: null,
+        state: "created",
+      });
+      notify();
+      return created;
+    } catch (error) {
+      if (typeof browserLauncher.deleteContainer === "function") {
+        await browserLauncher.deleteContainer(containerId).catch(() => {});
+      }
+      throw error;
+    }
+  }
+
+  async function startTerminalSessionLogin(containerId) {
+    const session = await requireTerminalSession(containerId);
+    if (typeof browserLauncher.openContainer !== "function") {
+      throw collectorRuntimeError("采集终端缺少打开浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
+    }
+    await sessionRegistry.setSessionState(session.containerId, "login_required");
+    try {
+      await browserLauncher.openContainer({
+        containerId: session.containerId,
+        url: platformUrlForSessionValidation(),
+      });
+    } catch (error) {
+      await sessionRegistry.setSessionState(session.containerId, "created");
+      throw error;
+    }
+    notify();
+    return sessionRegistry.getSessionByRemoteId(session.remoteSessionId) || {
+      ...sessionRegistry.listSessions().find((item) => item.containerId === session.containerId),
+      state: "login_required",
+    };
+  }
+
+  async function openTerminalSession(containerId) {
+    const session = await requireTerminalSession(containerId);
+    await browserLauncher.openContainer({ containerId: session.containerId, url: platformUrlForSessionValidation() });
+    return sessionRegistry.listSessions().find((item) => item.containerId === session.containerId) || null;
+  }
+
+  async function renameTerminalSession(containerId, input = {}) {
+    await requireTerminalSession(containerId);
+    const renamed = await sessionRegistry.renameSession(containerId, input.label);
+    notify();
+    return renamed;
+  }
+
+  async function deleteTerminalSession(containerId) {
+    const session = await requireTerminalSession(containerId);
+    if (typeof browserLauncher.deleteContainer !== "function") {
+      throw collectorRuntimeError("采集终端缺少删除浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
+    }
+    if (session.remoteSessionId) {
+      const retirement = await retireCollectionSession(session.remoteSessionId, {
+        expectedContainerId: session.containerId,
+        installationId: session.installationId,
+        deviceCredential: session.deviceCredential,
+        protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
+      });
+      const deleted = await browserLauncher.deleteContainer(session.containerId);
+      notify();
+      return { ...deleted, retirementPending: retirement?.pending === true };
+    }
+    const deleted = await browserLauncher.deleteContainer(session.containerId);
+    await sessionRegistry.discardUnregisteredSession(session.containerId);
+    notify();
+    return deleted;
   }
 
   async function dispatchCollectionSessionValidation(session) {
@@ -1679,6 +1805,11 @@ function createCollectorRuntime({
     getStatus,
     registerSource,
     registerCollectionSession,
+    createTerminalSession,
+    startTerminalSessionLogin,
+    openTerminalSession,
+    renameTerminalSession,
+    deleteTerminalSession,
     retireCollectionSession,
     reconcileCollectionSessions,
     flushTerminalSessionOutbox,
