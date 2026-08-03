@@ -29,7 +29,7 @@ const RECOVERY_PRESENTATION = {
 
 export const COLLECTION_TARGET_DRAFT_STORAGE_KEY =
   "table-extraction.competitor-collection-draft.v2";
-const COLLECTION_TARGET_DRAFT_VERSION = 3;
+const COLLECTION_TARGET_DRAFT_VERSION = 4;
 
 export function collectionClassificationLabel(target = {}) {
   const industry = String(target.industry || "").trim() || "待归类";
@@ -117,7 +117,6 @@ export function normalizeCategories(value) {
 export function filterCollectionSessions(sessions = []) {
   return sessions.filter((session) =>
     Number(session?.id) > 0 &&
-    Number(session?.accessAccountId) > 0 &&
     String(session?.containerId || "").trim()
   );
 }
@@ -131,7 +130,6 @@ export function createCollectionTargetDraft(
     industry = "",
     primaryCategory = "",
     subCategory = "",
-    accessAccountId = "",
     collectionSessionId = "",
   } = {}
 ) {
@@ -144,7 +142,6 @@ export function createCollectionTargetDraft(
     industry: target?.industry || String(industry || "").trim(),
     primaryCategory: target?.primaryCategory || String(primaryCategory || "").trim(),
     subCategory: target?.subCategory || String(subCategory || "").trim(),
-    accessAccountId: target?.accessAccountId ? String(target.accessAccountId) : String(accessAccountId || ""),
     collectionSessionId: target?.collectionSessionId
       ? String(target.collectionSessionId)
       : String(collectionSessionId || ""),
@@ -159,7 +156,6 @@ function collectionTargetDraftPayload(draft = {}) {
     industry: String(draft.industry || "").trim(),
     primaryCategory: String(draft.primaryCategory || "").trim(),
     subCategory: String(draft.subCategory || "").trim(),
-    accessAccountId: String(draft.accessAccountId || "").trim(),
     collectionSessionId: String(draft.collectionSessionId || "").trim(),
   };
 }
@@ -214,12 +210,10 @@ export function clearCollectionTargetDraft(storage) {
   removeStoredTargetDraft(storage);
 }
 
-export function validateCollectionTargetDraft(draft, accessAccounts = [], sessions = []) {
+export function validateCollectionTargetDraft(draft, _accessAccounts = [], sessions = []) {
   const douyinAccountId = String(draft?.douyinAccountId || "").trim();
   const targetKind = draft?.targetKind === "enterprise" ? "enterprise" : "creator";
-  const accessAccountId = Number(draft?.accessAccountId);
   const collectionSessionId = Number(draft?.collectionSessionId);
-  const account = accessAccounts.find((item) => Number(item.id) === accessAccountId);
   const session = filterCollectionSessions(sessions).find((item) => Number(item.id) === collectionSessionId);
 
   if (!douyinAccountId) throw new Error("请填写要监控的抖音号");
@@ -227,10 +221,7 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
   if (targetKind === "enterprise" && !name) {
     throw new Error("企业号需要填写与罗盘达人榜单完全一致的账号名");
   }
-  if (!account || account.status !== "active") throw new Error("请选择启用中的抖店访问账号");
-  if (!session || Number(session.accessAccountId) !== accessAccountId) {
-    throw new Error("请选择属于该抖店账号的同行采集会话");
-  }
+  if (!session) throw new Error("请选择可用的抖店同行采集会话");
   if (session.status !== "ready") {
     throw new Error("所选同行采集会话当前" + collectionSessionLabel(session.status) + "，请先在采集电脑处理");
   }
@@ -238,12 +229,8 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
   const primaryCategory = String(draft?.primaryCategory || "").trim();
   const industry = String(draft?.industry || "").trim();
   const subCategory = String(draft?.subCategory || "").trim();
-  const supportedCategories = (account.categories || []).map((item) => String(item).trim());
   if (!industry) throw new Error("请选择或填写所属行业");
   if (!primaryCategory) throw new Error("请选择同行所属品类");
-  if (!supportedCategories.some((item) => item.toLowerCase() === primaryCategory.toLowerCase())) {
-    throw new Error("同行所属品类必须属于所选抖店访问账号的品类范围");
-  }
 
   return {
     douyinAccountId,
@@ -252,7 +239,6 @@ export function validateCollectionTargetDraft(draft, accessAccounts = [], sessio
     industry,
     primaryCategory,
     subCategory,
-    accessAccountId,
     collectionSessionId,
   };
 }
@@ -288,16 +274,8 @@ export function buildCollectionSummary({ targets = [], runs = [], sessions = [],
 }
 
 export function buildCollectionReadiness({ accounts = [], sessions = [], targets = [], runs = [], health = null, now = new Date() } = {}) {
-  const activeAccounts = accounts.filter((account) => account?.status === "active");
   const collectionSessions = filterCollectionSessions(sessions);
   const summary = buildCollectionSummary({ targets, runs, sessions, health, now });
-  if (!activeAccounts.length) {
-    return {
-      key: "needs_account", tone: "warning", title: "还差访问账号",
-      detail: "先登记可登录抖店的访问账号，再绑定独立同行采集会话。",
-      primaryAction: "add_account", primaryLabel: "添加抖店访问账号", summary, collectionSessions,
-    };
-  }
   if (!collectionSessions.length) {
     return {
       key: "needs_session", tone: "warning", title: "还差已登录抖店会话",
@@ -308,7 +286,7 @@ export function buildCollectionReadiness({ accounts = [], sessions = [], targets
   if (!targets.length) {
     return {
       key: "ready_to_add", tone: "info", title: "可以开始添加同行",
-      detail: "输入抖音号后选择目标类型、所属品类、抖店访问账号和负责采集的会话。",
+      detail: "输入抖音号后选择目标类型、所属品类和负责采集的会话。",
       primaryAction: "focus_add", primaryLabel: "添加同行", summary, collectionSessions,
     };
   }
@@ -355,12 +333,14 @@ function sessionHealth(session) {
 }
 
 function accountMatchesTarget(target, accounts) {
-  const account = accounts.find((item) => Number(item?.id) === Number(target?.accessAccountId));
-  if (!account || account.status !== "active") return { account, matches: false };
-  const targetCategory = String(target?.primaryCategory || "").trim().toLowerCase();
-  // 历史目标创建于品类成为必填项之前：提示补齐，但不阻断已经可执行的采集会话。
-  if (!targetCategory) return { account, matches: true, categoryMissing: true };
-  return { account, matches: (account.categories || []).some((category) => String(category).trim().toLowerCase() === targetCategory) };
+  // 访问账号仅为历史数据兼容字段，当前执行资格完全由采集会话决定。
+  void accounts;
+  return {
+    account: null,
+    matches: true,
+    // 旧目标可能尚未填写品类；保留补齐提示，但不再与登录态或访问账号关联。
+    categoryMissing: !String(target?.primaryCategory || "").trim(),
+  };
 }
 
 function resultRecordCount(run) {
@@ -372,7 +352,7 @@ function resultRecordCount(run) {
 
 function targetAction(latestRun, session, accountState) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
-  if (!accountState.account || accountState.account.status !== "active") return { key: "edit", label: "检查账号", reason: "访问账号不可用", priority: 1 };
+  if (accountState.account && accountState.account.status !== "active") return { key: "edit", label: "检查账号", reason: "访问账号不可用", priority: 1 };
   if (!accountState.matches) return { key: "category", label: "检查品类", reason: "所属品类不属于访问账号", priority: 1 };
   if (accountState.categoryMissing) return { key: "manual", label: "立即采集", reason: "待补所属品类", priority: 2 };
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) {

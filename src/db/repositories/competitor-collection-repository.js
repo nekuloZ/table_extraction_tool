@@ -41,7 +41,7 @@ function collectionSessionSelect(whereClause = "") {
           AND active_run.claim_expires_at > NOW()
       ) AS display_busy
     FROM competitor_collection_sessions session
-    JOIN competitor_access_accounts account
+    LEFT JOIN competitor_access_accounts account
       ON account.id = session.access_account_id
     JOIN browser_session_devices device
       ON device.id = session.owner_device_id
@@ -70,7 +70,7 @@ function collectionTargetSelect(whereClause = "") {
       device.status AS session_device_status,
       device.last_seen_at AS session_device_last_seen_at
     FROM competitor_watch_targets target
-    JOIN competitor_access_accounts account
+    LEFT JOIN competitor_access_accounts account
       ON account.id = target.access_account_id
     LEFT JOIN competitor_collection_sessions session
       ON session.id = target.collection_session_id
@@ -99,7 +99,7 @@ function collectionRunSelect(whereClause = "") {
     FROM competitor_collection_runs run
     JOIN competitor_watch_targets target
       ON target.id = run.watch_target_id
-    JOIN competitor_access_accounts account
+    LEFT JOIN competitor_access_accounts account
       ON account.id = target.access_account_id
     LEFT JOIN competitor_collection_sessions session
       ON session.id = run.collection_session_id
@@ -275,6 +275,57 @@ function createCompetitorCollectionRepository(pool) {
 
     async registerOrRebindCollectionSession(input) {
       return withTransaction(pool, async (client) => {
+        // 新流程只以「电脑 + 独立浏览器容器」确认登录态归属，不再把工作台中
+        // 的访问账号名称当作平台登录身份。相同容器重试保持幂等；容器重建则
+        // 显式重新选择会话，避免不可靠的店铺 DOM 识别造成错绑。
+        if (!input.accessAccountId) {
+          const existing = await client.query(
+            `
+              SELECT id
+              FROM competitor_collection_sessions
+              WHERE owner_device_id = $1 AND container_id = $2
+              FOR UPDATE
+            `,
+            [input.deviceId, input.containerId]
+          );
+          const sessionId = existing.rows[0]?.id;
+          if (sessionId) {
+            await client.query(
+              `
+                UPDATE competitor_collection_sessions
+                SET label = $2,
+                    status = 'ready',
+                    verified_at = $3::timestamptz,
+                    last_heartbeat_at = NOW(),
+                    last_error_code = '',
+                    protocol_version = $4,
+                    updated_at = NOW()
+                WHERE id = $1
+              `,
+              [sessionId, input.label, input.verifiedAt, input.protocolVersion]
+            );
+            return getSession(client, sessionId);
+          }
+          const created = await client.query(
+            `
+              INSERT INTO competitor_collection_sessions (
+                access_account_id, owner_device_id, container_id, label, status,
+                verified_at, last_heartbeat_at, protocol_version, legacy_source_scope
+              )
+              VALUES (NULL, $1, $2, $3, 'ready', $4::timestamptz, NOW(), $5, $6::jsonb)
+              RETURNING id
+            `,
+            [
+              input.deviceId,
+              input.containerId,
+              input.label,
+              input.verifiedAt,
+              input.protocolVersion,
+              JSON.stringify(input.legacySourceScope || {}),
+            ]
+          );
+          return getSession(client, created.rows[0]?.id);
+        }
         // 锁住同一账号、同一设备的所有可恢复会话，避免两个并发绑定各自创建一条记录。
         // unbound 是本机容器已清理后的逻辑退役态，不是历史垃圾；重建容器必须复用它，
         // 才能保住既有目标、任务与审计链路。

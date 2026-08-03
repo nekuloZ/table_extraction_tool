@@ -129,13 +129,13 @@ function defaultPendingCollectionReportPath({ agentRoot = defaultBrowserSessionA
 function normalizeCollectionSession(input = {}) {
   const verification = input.verification && typeof input.verification === "object" ? input.verification : {};
   const collectionSessionId = Number(input.collectionSessionId);
-  const accessAccountId = Number(input.accessAccountId);
+  const candidateAccessAccountId = Number(input.accessAccountId);
+  const accessAccountId = Number.isInteger(candidateAccessAccountId) && candidateAccessAccountId > 0
+    ? candidateAccessAccountId
+    : null;
   const protocolVersion = Number(input.protocolVersion || COLLECTION_SESSION_PROTOCOL_VERSION);
   if (!Number.isInteger(collectionSessionId) || collectionSessionId <= 0) {
     throw collectorRuntimeError("同行采集会话 ID 不正确", "collector_runtime_invalid_session");
-  }
-  if (!Number.isInteger(accessAccountId) || accessAccountId <= 0) {
-    throw collectorRuntimeError("抖店访问账号不正确", "collector_runtime_invalid_session");
   }
   if (protocolVersion !== COLLECTION_SESSION_PROTOCOL_VERSION) {
     throw collectorRuntimeError("同行采集终端需要升级", "SESSION_PROTOCOL_MISMATCH", 409);
@@ -150,7 +150,7 @@ function normalizeCollectionSession(input = {}) {
     protocolVersion,
     verification: {
       verifiedAt: requireText(verification.verifiedAt, "抖店登录验证时间", 80),
-      identityFingerprint: requireText(verification.identityFingerprint, "抖店账号指纹", 240),
+      identityFingerprint: normalizeText(verification.identityFingerprint).slice(0, 240) || null,
     },
     validation: {
       state: normalizeCollectionValidationState(input.validation?.state),
@@ -182,7 +182,7 @@ function serializeCollectionSession(session = {}) {
   const normalized = normalizeCollectionSession(session);
   return {
     collectionSessionId: normalized.collectionSessionId,
-    accessAccountId: normalized.accessAccountId,
+    ...(normalized.accessAccountId ? { accessAccountId: normalized.accessAccountId } : {}),
     label: normalized.label,
     containerId: normalized.containerId,
     protocolVersion: normalized.protocolVersion,
@@ -1213,7 +1213,7 @@ function createCollectorRuntime({
     const saved = await request("/api/competitors/collection/sessions", {
       body: {
         ...collectionSessionRequestContext(provisional),
-        accessAccountId: provisional.accessAccountId,
+        ...(provisional.accessAccountId ? { accessAccountId: provisional.accessAccountId } : {}),
         label: provisional.label,
         verification: provisional.verification,
       },

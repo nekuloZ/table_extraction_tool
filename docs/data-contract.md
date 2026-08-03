@@ -38,7 +38,7 @@
 | --- | --- |
 | `targetKind` | `creator` 或 `enterprise`；决定内部页面路由，不是用户可选来源 |
 | `pageRoute` | `creator → buyin`，`enterprise → compass`；写入运行快照供审计 |
-| `collectionSessionId` | 一个独立浏览器容器绑定的抖店同行采集会话；必须属于目标选定的抖店访问账号 |
+| `collectionSessionId` | 一个独立浏览器容器绑定的抖店同行采集会话；是目标的唯一登录态与执行归属 |
 | `status` | `queued → claimed → succeeded / retrying / failed / login_required / missed`；`paused_for_login` 表示同会话待领取任务已暂停 |
 | `claimToken` | 仅用于当前终端完成或失败回传的短期围栏凭据；绝不出现在 Web API 响应 |
 | `snapshotState` | `complete / truncated / none`；`truncated` 表示最小页面证据超过保留上限 |

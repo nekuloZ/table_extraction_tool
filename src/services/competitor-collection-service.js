@@ -273,7 +273,8 @@ function createCompetitorCollectionService({
   async function requireSessionForAccount(sessionId, accessAccountId, { allowDisabled = false, requireReady = false } = {}) {
     const session = await repository.getCollectionSession(sessionId);
     if (!session) throw collectionError("抖店同行采集会话不存在", 404);
-    if (rowNumber(session, "access_account_id") !== Number(accessAccountId)) {
+    // 访问账号是旧配置兼容字段。新会话和新目标均不携带它，只校验会话本身。
+    if (accessAccountId && rowNumber(session, "access_account_id") !== Number(accessAccountId)) {
       throw collectionError("同行采集会话与抖店访问账号不匹配", 409);
     }
     const sessionStatus = rowText(session, "effective_status") || rowText(session, "status");
@@ -401,7 +402,9 @@ function createCompetitorCollectionService({
 
     async registerSession(input = {}) {
       const registration = normalizeSessionRegistration(input);
-      await requireAccessAccount(registration.accessAccountId, { activeOnly: true });
+      if (registration.accessAccountId) {
+        await requireAccessAccount(registration.accessAccountId, { activeOnly: true });
+      }
       const context = await browserSessionContainerService.getAuthorizedContainerContext({
         installationId: input.installationId,
         deviceCredential: input.deviceCredential,
@@ -413,21 +416,25 @@ function createCompetitorCollectionService({
       if (context.connections.length) {
         throw collectionError("新同行采集会话不能复用已有页面连接容器", 409, "SESSION_CONTAINER_CONNECTED");
       }
-      const fingerprint = await repository.ensureCollectionAccountFingerprint({
-        accountId: registration.accessAccountId,
-        identityFingerprint: registration.verification.identityFingerprint,
-        verifiedAt: registration.verification.verifiedAt,
-      });
-      if (fingerprint.status === "conflict") {
-        throw collectionError("此会话已绑定其他抖店账号", 409, "SESSION_ACCOUNT_CONFLICT");
+      if (registration.accessAccountId && registration.verification.identityFingerprint) {
+        const fingerprint = await repository.ensureCollectionAccountFingerprint({
+          accountId: registration.accessAccountId,
+          identityFingerprint: registration.verification.identityFingerprint,
+          verifiedAt: registration.verification.verifiedAt,
+        });
+        if (fingerprint.status === "conflict") {
+          throw collectionError("此会话已绑定其他抖店账号", 409, "SESSION_ACCOUNT_CONFLICT");
+        }
       }
       // 状态机断言（设计 §3.1）：绑定/重绑只允许 unbound/offline/needs_login/disabled → ready
       const existingSessions = typeof repository.listCollectionSessions === "function"
         ? await repository.listCollectionSessions()
         : [];
       const existing = existingSessions
-        .filter((row) => rowNumber(row, "access_account_id") === Number(registration.accessAccountId)
-          && rowText(row, "owner_device_id") === String(context.device.id))
+        .filter((row) => rowText(row, "owner_device_id") === String(context.device.id)
+          && (registration.accessAccountId
+            ? rowNumber(row, "access_account_id") === Number(registration.accessAccountId)
+            : rowText(row, "container_id") === registration.containerId))
         .sort((a, b) => rowNumber(b, "id") - rowNumber(a, "id"))[0];
       assertSessionTransition(existing ? rowText(existing, "status") || "unbound" : "unbound", "ready");
       // 一个抖店访问账号在同一台采集电脑只有一个有效会话。容器重建会改变
@@ -541,8 +548,10 @@ function createCompetitorCollectionService({
 
     async createWatchTarget(input = {}) {
       const target = normalizeWatchTargetInput(input);
-      const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
-      assertTargetCategory(account, target);
+      if (target.accessAccountId) {
+        const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
+        assertTargetCategory(account, target);
+      }
       await requireSessionForAccount(target.collectionSessionId, target.accessAccountId, { requireReady: true });
       return serializeWatchTarget(await repository.createCollectionWatchTarget(target));
     },
@@ -553,8 +562,10 @@ function createCompetitorCollectionService({
       if (!current) throw collectionError("同行目标不存在", 404);
       if (current.deleted_at) throw collectionError("已删除同行目标不能修改", 409);
       const target = normalizeWatchTargetInput(targetInputFromRow(current, input));
-      const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
-      assertTargetCategory(account, target);
+      if (target.accessAccountId) {
+        const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
+        assertTargetCategory(account, target);
+      }
       await requireSessionForAccount(target.collectionSessionId, target.accessAccountId, { requireReady: true });
       return serializeWatchTarget(await repository.updateCollectionWatchTarget(targetId, target));
     },
@@ -656,7 +667,9 @@ function createCompetitorCollectionService({
       const normalizedTargetId = positiveInteger(targetId, "同行目标 ID");
       const target = await repository.getCollectionWatchTarget(normalizedTargetId);
       if (!target || target.deleted_at) throw collectionError("同行目标不存在", 404);
-      await requireAccessAccount(target.access_account_id, { activeOnly: true });
+      if (rowNumber(target, "access_account_id")) {
+        await requireAccessAccount(target.access_account_id, { activeOnly: true });
+      }
       await requireSessionForAccount(target.collection_session_id, target.access_account_id, { requireReady: true });
       const created = await repository.createManualCollectionRun({
         watchTargetId: normalizedTargetId,

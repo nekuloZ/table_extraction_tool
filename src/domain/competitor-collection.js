@@ -207,6 +207,11 @@ function positiveInteger(value, label) {
   return number;
 }
 
+function optionalPositiveInteger(value, label) {
+  if (value === undefined || value === null || value === "") return null;
+  return positiveInteger(value, label);
+}
+
 function normalizeProtocolVersion(value, { required = true } = {}) {
   if (value === undefined || value === null || value === "") {
     if (required) throw collectionError("缺少同行采集协议版本", 409);
@@ -281,7 +286,9 @@ function normalizeWatchTargetInput(input = {}) {
     industry,
     primaryCategory,
     subCategory,
-    accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),
+    // 新流程以独立浏览器会话作为登录态唯一事实。访问账号仅保留给历史记录，
+    // 不再是创建同行目标或会话的前置条件。
+    accessAccountId: optionalPositiveInteger(input.accessAccountId, "抖店访问账号"),
     collectionSessionId: positiveInteger(input.collectionSessionId, "抖店同行采集会话"),
   };
 }
@@ -289,23 +296,19 @@ function normalizeWatchTargetInput(input = {}) {
 function normalizeVerification(value = {}) {
   const verification = value && typeof value === "object" ? value : {};
   const verifiedAt = new Date(verification.verifiedAt);
-  const identityFingerprint = normalizeText(verification.identityFingerprint);
   if (!Number.isFinite(verifiedAt.getTime())) {
     throw collectionError("抖店登录验证时间不正确", 409);
   }
-  if (!identityFingerprint || identityFingerprint.length > 240) {
-    throw collectionError("抖店账号指纹不正确", 409);
-  }
   return {
     verifiedAt,
-    identityFingerprint,
+    identityFingerprint: normalizeText(verification.identityFingerprint).slice(0, 240),
     errorCode: normalizeText(verification.errorCode).slice(0, 80),
   };
 }
 
 function normalizeSessionRegistration(input = {}) {
   return {
-    accessAccountId: positiveInteger(input.accessAccountId, "抖店访问账号"),
+    accessAccountId: optionalPositiveInteger(input.accessAccountId, "抖店访问账号"),
     containerId: requireText(input.containerId, "浏览器容器", 160),
     label: requireText(input.label, "同行采集会话名称", 120),
     protocolVersion: normalizeProtocolVersion(input.protocolVersion),

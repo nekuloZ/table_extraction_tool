@@ -32,7 +32,6 @@ const browserSessionContainerLabelInput = document.getElementById("browserSessio
 const createBrowserSessionContainerButton = document.getElementById("createBrowserSessionContainerButton");
 const browserSessionContainerList = document.getElementById("browserSessionContainerList");
 const refreshBrowserSessionButton = document.getElementById("refreshBrowserSessionButton");
-const competitorCollectionAccountSelect = document.getElementById("competitorCollectionAccount");
 const bindCompetitorCollectionSessionButton = document.getElementById("bindCompetitorCollectionSessionButton");
 const competitorCollectionSessionStatus = document.getElementById("competitorCollectionSessionStatus");
 const liveCommentStatusBadge = document.getElementById("liveCommentStatusBadge");
@@ -58,7 +57,6 @@ let browserSessionContext = {};
 let browserSessionContainers = [];
 let browserSessionStatusData = {};
 const browserSessionOpenChoices = new Map();
-let competitorCollectionAccounts = [];
 let competitorCollectionBinding = null;
 let scheduleRooms = [];
 let captureProfiles = [
@@ -175,14 +173,7 @@ function renderBrowserSessionStatus(data = {}) {
 }
 
 function renderCompetitorCollectionSessionBinding() {
-  if (!competitorCollectionAccountSelect || !competitorCollectionSessionStatus) return;
-  const activeAccounts = competitorCollectionAccounts.filter((item) => item?.status === "active");
-  const selected = String(competitorCollectionBinding?.accessAccountId || competitorCollectionAccountSelect.value || "");
-  competitorCollectionAccountSelect.innerHTML = [
-    '<option value="">请选择抖店访问账号</option>',
-    ...activeAccounts.map((account) => `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name || "未命名账号")}</option>`),
-  ].join("");
-  competitorCollectionAccountSelect.value = activeAccounts.some((item) => String(item.id) === selected) ? selected : "";
+  if (!competitorCollectionSessionStatus) return;
   const bindingMatchesCurrentContainer =
     competitorCollectionBinding?.collectionSessionId &&
     browserSessionContext.mode === "isolated" &&
@@ -192,20 +183,15 @@ function renderCompetitorCollectionSessionBinding() {
   } else if (browserSessionContext.mode !== "isolated") {
     competitorCollectionSessionStatus.textContent = "请在独立账号会话窗口中完成登录和绑定。";
   } else {
-    competitorCollectionSessionStatus.textContent = activeAccounts.length ? "登录抖店后选择账号并绑定当前会话。" : "请先在工作台添加抖店访问账号。";
+    competitorCollectionSessionStatus.textContent = "登录抖店后，将当前独立会话设为采集会话。";
   }
 }
 
 async function loadCompetitorCollectionSessionBinding() {
   try {
-    const [accountsResponse, statusResponse] = await Promise.all([
-      sendRuntimeMessage({ type: "COMPETITOR_COLLECTION_ACCESS_ACCOUNTS" }),
-      sendRuntimeMessage({ type: "COMPETITOR_COLLECTION_SESSION_STATUS" }),
-    ]);
-    competitorCollectionAccounts = Array.isArray(accountsResponse.data) ? accountsResponse.data : [];
+    const statusResponse = await sendRuntimeMessage({ type: "COMPETITOR_COLLECTION_SESSION_STATUS" });
     competitorCollectionBinding = statusResponse.data || null;
   } catch (_error) {
-    competitorCollectionAccounts = [];
     competitorCollectionBinding = null;
   }
   renderCompetitorCollectionSessionBinding();
@@ -1027,16 +1013,11 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
 });
 
 bindCompetitorCollectionSessionButton?.addEventListener("click", async () => {
-  const accessAccountId = Number(competitorCollectionAccountSelect?.value);
-  if (!Number.isInteger(accessAccountId) || accessAccountId <= 0) {
-    setStatus("请选择要绑定的抖店访问账号。", "error");
-    return;
-  }
   bindCompetitorCollectionSessionButton.disabled = true;
   try {
     const response = await sendRuntimeMessage({
       type: "COMPETITOR_COLLECTION_SESSION_BIND",
-      payload: { accessAccountId, label: browserSessionContext.label || "同行采集会话" },
+      payload: { label: browserSessionContext.label || "同行采集会话" },
     });
     competitorCollectionBinding = response.data || null;
     renderCompetitorCollectionSessionBinding();

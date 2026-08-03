@@ -192,6 +192,35 @@ test("v2 抖店会话和 v1 页面来源隔离，任务按 token 回传", async 
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("新抖店同行会话只保存容器与登录验证，不再要求访问账号或页面身份指纹", async () => {
+  const requests = [];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-session-owner-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    fetchImpl: async (url, options = {}) => {
+      requests.push({ url, body: options.body ? JSON.parse(options.body) : {} });
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 45 });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    const session = await runtime.registerCollectionSession({
+      label: "抖店采集会话",
+      containerId: "isolated-doudian",
+      installationId: "install-a",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-08-03T00:00:00.000Z" },
+    });
+    assert.equal(session.collectionSessionId, 45);
+    assert.equal(session.accessAccountId, undefined);
+    assert.equal(requests[0].body.accessAccountId, undefined);
+    assert.equal(requests[0].body.verification.identityFingerprint, null);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("采集终端把已持久化的容器退役请求转发到工作台，且不泄露本机凭据到状态", async () => {
   const requests = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-retire-"));

@@ -13,7 +13,6 @@ import {
   Play,
   Plus,
   RefreshCcw,
-  Settings2,
 } from "lucide-react";
 import { api } from "@/api";
 import { StatusPill } from "../../components/StatusPill";
@@ -41,7 +40,6 @@ import {
   collectionSessionLabel,
   createCollectionTargetDraft,
   filterCollectionSessions,
-  normalizeCategories,
   readCollectionTargetDraft,
   sortCollectionTargetRows,
   validateCollectionTargetDraft,
@@ -89,7 +87,7 @@ function CollectionSessionCard({ session, onRecover }) {
     <div className="rounded-lg border border-ed-border p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-semibold text-ed-ink">{session.accessAccountName || "抖店账号"} · {session.label}</p>
+          <p className="font-semibold text-ed-ink">{session.label}</p>
           <p className="mt-1 text-xs text-ed-muted">{session.deviceLabel || "采集电脑"} · 上次成功 {formatTime(session.lastSuccessAt)}</p>
         </div>
         <StatusPill tone={recovery.tone}>{recovery.label}</StatusPill>
@@ -117,11 +115,9 @@ export function CompetitorCollectionManagement() {
   const [quickDouyinAccountId, setQuickDouyinAccountId] = useState("");
   const [quickEntryError, setQuickEntryError] = useState("");
   const [targetDraft, setTargetDraft] = useState(createCollectionTargetDraft());
-  const [accountDraft, setAccountDraft] = useState({ id: null, name: "", categories: "", status: "active" });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [draftRecovered, setDraftRecovered] = useState(false);
-  const [returnToTargetAfterAccount, setReturnToTargetAfterAccount] = useState(false);
   const [returnToTargetAfterSession, setReturnToTargetAfterSession] = useState(false);
   const [highlightedTargetId, setHighlightedTargetId] = useState(null);
   const [selectedTargetId, setSelectedTargetId] = useState(null);
@@ -143,22 +139,20 @@ export function CompetitorCollectionManagement() {
     }
     if (!background) setError("");
     const requests = [
-      api.get("/api/competitors/collection/access-accounts"),
       api.get("/api/competitors/collection/targets"),
       api.get("/api/competitors/collection/runs?limit=50"),
       api.get("/api/competitors/collection/sessions"),
       api.get("/api/competitors/collection/health"),
     ];
-    const labels = ["访问账号", "同行目标", "任务历史", "同行采集会话", "今日健康摘要"];
+    const labels = ["同行目标", "任务历史", "同行采集会话", "今日健康摘要"];
     const settled = await Promise.allSettled(requests);
     const failures = settled.map((item, index) => item.status === "rejected" ? labels[index] : null).filter(Boolean);
-    const [accounts, targets, runs, sessions] = settled.map((item) =>
+    const [targets, runs, sessions] = settled.map((item) =>
       item.status === "fulfilled" ? responseData(item.value) : null
     );
     const currentData = dataRef.current;
-    const nextHealth = settled[4]?.status === "fulfilled" ? settled[4].value?.data || null : currentData.health;
+    const nextHealth = settled[3]?.status === "fulfilled" ? settled[3].value?.data || null : currentData.health;
     const nextData = {
-      accounts: accounts || currentData.accounts,
       targets: targets || currentData.targets,
       runs: runs || currentData.runs,
       sessions: sessions || currentData.sessions,
@@ -209,8 +203,11 @@ export function CompetitorCollectionManagement() {
     () => [...new Set(data.targets.map((target) => String(target?.industry || "").trim()).filter(Boolean))],
     [data.targets]
   );
-  const selectedAccount = data.accounts.find((item) => String(item.id) === String(targetDraft.accessAccountId));
-  const compatibleSessions = collectionSessions.filter((item) => Number(item.accessAccountId) === Number(targetDraft.accessAccountId));
+  const compatibleSessions = collectionSessions;
+  const categorySuggestions = useMemo(
+    () => [...new Set(data.targets.map((target) => String(target?.primaryCategory || "").trim()).filter(Boolean))],
+    [data.targets]
+  );
 
   useEffect(() => {
     if (drawer?.mode !== "target" || drawer.editing) return;
@@ -257,17 +254,9 @@ export function CompetitorCollectionManagement() {
     openTargetDrawer(null, { douyinAccountId });
   };
 
-  const openAccountDrawer = (account = null, { returnToTarget = false } = {}) => {
-    setFormError("");
-    setAccountDraft({ id: account?.id || null, name: account?.name || "", categories: (account?.categories || []).join("，"), status: account?.status || "active" });
-    setReturnToTargetAfterAccount(returnToTarget);
-    setDrawer({ mode: "account", editing: Boolean(account) });
-  };
-
   const discardTargetDraft = () => {
     clearCollectionTargetDraft(sessionStorageForBrowser());
     setDraftRecovered(false);
-    setReturnToTargetAfterAccount(false);
     setReturnToTargetAfterSession(false);
     setTargetDraft(createCollectionTargetDraft());
   };
@@ -275,16 +264,6 @@ export function CompetitorCollectionManagement() {
   const closeDrawer = () => {
     if (saving) return;
     if (drawer?.mode === "target" && !drawer.editing) discardTargetDraft();
-    setDrawer(null);
-  };
-
-  const closeAccountDrawer = () => {
-    if (saving) return;
-    if (returnToTargetAfterAccount) {
-      setDrawer({ mode: "target", editing: false });
-      setReturnToTargetAfterAccount(false);
-      return;
-    }
     setDrawer(null);
   };
 
@@ -326,9 +305,8 @@ export function CompetitorCollectionManagement() {
   const refreshSessionsAndResume = async () => {
     const nextData = await load({ quiet: true });
     const nextSessions = filterCollectionSessions(nextData?.sessions || []);
-    const hasCompatibleSession = nextSessions.some((session) => Number(session.accessAccountId) === Number(targetDraft.accessAccountId));
-    if (!hasCompatibleSession) {
-      setNotice("暂未检测到该抖店账号的同行采集会话，请确认采集电脑已完成登录和插件绑定。");
+    if (!nextSessions.length) {
+      setNotice("暂未检测到可用的抖店同行采集会话，请确认采集电脑已完成登录和插件绑定。");
       return;
     }
     setReturnToTargetAfterSession(false);
@@ -355,34 +333,6 @@ export function CompetitorCollectionManagement() {
       if (!targetDraft.id) discardTargetDraft();
     } catch (saveError) {
       setFormError(saveError?.message || "保存同行目标失败");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const saveAccount = async () => {
-    const name = accountDraft.name.trim();
-    const categories = normalizeCategories(accountDraft.categories);
-    if (!name) return setFormError("请填写抖店访问账号名称");
-    if (!categories.length) return setFormError("至少添加一个可查询的品类");
-    try {
-      setSaving(true);
-      setFormError("");
-      const payload = { name, categories, status: accountDraft.status };
-      if (accountDraft.id) await api.patch("/api/competitors/collection/access-accounts/" + accountDraft.id, payload);
-      else await api.post("/api/competitors/collection/access-accounts", payload);
-      const nextData = await load({ quiet: true });
-      if (returnToTargetAfterAccount) {
-        setDrawer({ mode: "target", editing: false });
-        setReturnToTargetAfterAccount(false);
-        setNotice("访问账号已保存，请继续选择账号和同行采集会话。");
-      } else {
-        setDrawer(null);
-        setNotice(accountDraft.id ? "访问账号已更新。" : "访问账号已添加。");
-      }
-      if (!nextData?.accounts?.length) setError("访问账号已保存，但刷新账号列表失败，请刷新后继续配置。");
-    } catch (saveError) {
-      setFormError(saveError?.message || "保存访问账号失败");
     } finally {
       setSaving(false);
     }
@@ -415,7 +365,6 @@ export function CompetitorCollectionManagement() {
   };
 
   const handleReadinessAction = () => {
-    if (readiness.primaryAction === "add_account") return openAccountDrawer();
     if (readiness.primaryAction === "show_sessions") return showSessionSetup();
     if (readiness.primaryAction === "show_attention") {
       setTargetFilter("attention");
@@ -568,14 +517,10 @@ export function CompetitorCollectionManagement() {
   const messageClass = error
     ? "border-ed-warning bg-ed-warning-soft text-ed-warning"
     : "border-ed-success bg-ed-success-soft text-ed-success";
-  const drawerTitle = drawer?.mode === "account"
-    ? (drawer.editing ? "编辑访问账号" : "新增访问账号")
-    : drawer?.mode === "recovery"
+  const drawerTitle = drawer?.mode === "recovery"
       ? "恢复同行采集会话"
       : (drawer?.editing ? "编辑同行目标" : "配置同行采集");
-  const drawerDescription = drawer?.mode === "account"
-    ? "配置这个抖店账号可用于查询的品类；不会保存密码或登录态。"
-    : drawer?.mode === "recovery"
+  const drawerDescription = drawer?.mode === "recovery"
       ? "登录、账号验证和终端更新都只在绑定采集电脑执行；本页不接收或展示任何凭据。"
       : "确认查询规则，并选择负责采集的抖店独立会话。登录态只保留在所属采集电脑的浏览器容器里。";
 
@@ -619,7 +564,6 @@ export function CompetitorCollectionManagement() {
             <SecondaryButton onClick={() => load({ quiet: true })} disabled={refreshing}>
               {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新
             </SecondaryButton>
-            <SecondaryButton onClick={() => openAccountDrawer()}><Settings2 className="h-4 w-4" />管理抖店访问账号</SecondaryButton>
             <PrimaryButton onClick={handleReadinessAction}>{readiness.primaryLabel}</PrimaryButton>
           </div>
         </div>
@@ -647,7 +591,7 @@ export function CompetitorCollectionManagement() {
                 aria-describedby="competitor-id-entry-hint"
                 className={INPUT_CLASS}
               />
-              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择行业、一级品类、可选细分品类、抖店访问账号与负责采集的会话。</p>
+              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择行业、一级品类、可选细分品类与负责采集的会话。</p>
             </div>
             <PrimaryButton type="submit"><Plus className="h-4 w-4" />开始配置采集</PrimaryButton>
           </div>
@@ -692,20 +636,14 @@ export function CompetitorCollectionManagement() {
             <div className="grid grid-cols-2 gap-2 border-t border-ed-border p-4"><SecondaryButton onClick={() => openTargetDrawer(selectedTargetRow.target)}>编辑归属</SecondaryButton><PrimaryButton onClick={() => handleTargetAction(selectedTargetRow)} disabled={manualRunTargetId === selectedTargetRow.target.id}>{selectedTargetRow.action.label}</PrimaryButton></div>
           </aside> : null}
         </div> : null}
-        {!loading && !visibleTargetRows.length ? <div className="mt-4"><EmptyPanel title={targetFilter === "attention" ? "当前没有需要处理的同行目标" : "还没有同行目标"} description={targetFilter === "attention" ? "所有目标当前均可继续等待每日计划或查看最新结果。" : "在上方输入同行抖音号后，选择对应抖店账号和已登录的同行采集会话。"} action={targetFilter === "attention" ? <SecondaryButton onClick={() => setTargetFilter("all")}>查看全部同行</SecondaryButton> : null} /></div> : null}
+        {!loading && !visibleTargetRows.length ? <div className="mt-4"><EmptyPanel title={targetFilter === "attention" ? "当前没有需要处理的同行目标" : "还没有同行目标"} description={targetFilter === "attention" ? "所有目标当前均可继续等待每日计划或查看最新结果。" : "在上方输入同行抖音号后，选择行业品类和已登录的同行采集会话。"} action={targetFilter === "attention" ? <SecondaryButton onClick={() => setTargetFilter("all")}>查看全部同行</SecondaryButton> : null} /></div> : null}
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section id="collection-accounts" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
-          <SectionTitle icon={Settings2} title="访问账号" description="一个抖店账号可覆盖多个一级品类；行业与细分品类归属配置在同行目标上。" action={<button type="button" onClick={() => openAccountDrawer()} className="text-sm font-semibold text-ed-primary hover:underline">新增账号</button>} />
-          <div className="mt-4 space-y-3">
-            {data.accounts.length ? data.accounts.map((account) => <div key={account.id} className="flex gap-3 rounded-lg border border-ed-border p-3"><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate font-semibold text-ed-ink">{account.name}</p><StatusPill tone={account.status === "active" ? "success" : "muted"}>{account.status === "active" ? "启用" : "停用"}</StatusPill></div><p className="mt-2 text-xs leading-5 text-ed-muted">{account.categories?.join(" · ") || "未配置品类"}</p></div><button type="button" onClick={() => openAccountDrawer(account)} aria-label={"编辑" + account.name} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ed-ink hover:bg-ed-surface-soft"><Pencil className="h-4 w-4" /></button></div>) : <EmptyPanel title="还没有访问账号" description="添加可登录抖店的访问账号后，才能绑定同行目标。" />}
-          </div>
-        </section>
+      <div>
         <section id="collection-sessions" className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5">
           <SectionTitle icon={Monitor} title="抖店同行采集会话" description="浏览器登录态只保留在采集电脑的独立容器里；达人与企业任务会在同一会话内自动进入对应页面。" action={<StatusPill tone={collectionSessions.length ? "success" : "warning"}>{collectionSessions.length ? "会话可选" : "等待绑定"}</StatusPill>} />
           <div className="mt-4 space-y-3">
-            {collectionSessions.length ? collectionSessions.map((session) => <CollectionSessionCard key={session.id} session={session} onRecover={showSessionRecovery} />) : <EmptyPanel title="暂时没有抖店同行采集会话" description="请在采集电脑创建独立会话并手动登录抖店，然后在插件“账号会话”中绑定当前会话。" />}
+            {collectionSessions.length ? collectionSessions.map((session) => <CollectionSessionCard key={session.id} session={session} onRecover={showSessionRecovery} />) : <EmptyPanel title="暂时没有抖店同行采集会话" description="请在采集电脑创建独立会话并手动登录抖店，然后在插件“账号会话”中设为抖店采集会话。" />}
             {returnToTargetAfterSession ? <div className="flex flex-col gap-2 border-t border-ed-border pt-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-ed-ink-soft">完成绑定后刷新会话，会回到原来的同行配置。</p><PrimaryButton onClick={refreshSessionsAndResume} disabled={refreshing}>{refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新会话并继续配置</PrimaryButton></div> : null}
           </div>
         </section>
@@ -713,16 +651,10 @@ export function CompetitorCollectionManagement() {
       </>
       ) : null}
 
-      <CompetitorTaskDrawer open={Boolean(drawer)} onClose={drawer?.mode === "account" ? closeAccountDrawer : closeDrawer} initialFocusRef={firstFieldRef} title={drawerTitle} description={drawerDescription} panelId="competitor-collection-drawer">
-        {drawer?.mode === "account" ? <div className="space-y-5">
-          <div><FieldLabel required>抖店访问账号名称</FieldLabel><input ref={firstFieldRef} value={accountDraft.name} onChange={(event) => setAccountDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：抖店主账号" className={INPUT_CLASS} /></div>
-          <div><FieldLabel required>可查询品类</FieldLabel><textarea value={accountDraft.categories} onChange={(event) => setAccountDraft((current) => ({ ...current, categories: event.target.value }))} placeholder="智能家居，汽车用品，3C数码家电/电器" rows={4} className="mt-2 w-full rounded-lg border border-ed-border bg-ed-background px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-focus" /><FieldHint>用逗号或换行分隔。每个同行目标都必须从这里选择一个所属品类。</FieldHint></div>
-          <div><FieldLabel>状态</FieldLabel><select value={accountDraft.status} onChange={(event) => setAccountDraft((current) => ({ ...current, status: event.target.value }))} className={INPUT_CLASS}><option value="active">启用</option><option value="inactive">停用</option></select></div>
-          {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
-          <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeAccountDrawer} disabled={saving}>{returnToTargetAfterAccount ? "返回同行配置" : "取消"}</SecondaryButton><PrimaryButton onClick={saveAccount} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}保存账号</PrimaryButton></div>
-        </div> : drawer?.mode === "recovery" ? <div className="space-y-5">
+      <CompetitorTaskDrawer open={Boolean(drawer)} onClose={closeDrawer} initialFocusRef={firstFieldRef} title={drawerTitle} description={drawerDescription} panelId="competitor-collection-drawer">
+        {drawer?.mode === "recovery" ? <div className="space-y-5">
           <div className="rounded-lg border border-ed-border bg-ed-surface p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-ed-ink">{drawer.session.accessAccountName || "抖店账号"} · {drawer.session.label}</p><StatusPill tone={collectionSessionRecovery(drawer.session).tone}>{collectionSessionRecovery(drawer.session).label}</StatusPill></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-ed-ink">{drawer.session.label}</p><StatusPill tone={collectionSessionRecovery(drawer.session).tone}>{collectionSessionRecovery(drawer.session).label}</StatusPill></div>
             <p className="mt-2 text-sm leading-6 text-ed-muted">{collectionSessionRecovery(drawer.session).detail}</p>
             {drawer.session.recovery?.diagnosticCode ? <p className="mt-2 font-mono text-xs text-ed-muted">诊断码：{drawer.session.recovery.diagnosticCode}</p> : null}
           </div>
@@ -735,11 +667,10 @@ export function CompetitorCollectionManagement() {
           <div><FieldLabel required>抖音号</FieldLabel><input ref={firstFieldRef} value={targetDraft.douyinAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, douyinAccountId: event.target.value }))} placeholder="输入抖音号搜索使用的账号 ID" className={INPUT_CLASS} /></div>
           <fieldset><legend className="text-sm font-semibold text-ed-ink">目标类型</legend><div className="mt-2 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "creator" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "creator" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">达人号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入精选联盟按抖音号搜索</p></button><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "enterprise" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "enterprise" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">企业号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入商家罗盘达人榜单搜索</p></button></div></fieldset>
           <div><FieldLabel required={targetDraft.targetKind === "enterprise"}>{targetDraft.targetKind === "enterprise" ? "罗盘账号名" : "账号名（用于辅助匹配）"}</FieldLabel><input value={targetDraft.name} onChange={(event) => setTargetDraft((current) => ({ ...current, name: event.target.value }))} placeholder={targetDraft.targetKind === "enterprise" ? "必须与罗盘达人榜单显示的账号名完全一致" : "例如：锦汐；抖音号搜索失败时会按名称再搜一次"} className={INPUT_CLASS} /><FieldHint>{targetDraft.targetKind === "enterprise" ? "罗盘榜单只能按达人名搜索；若页面显示“暂无数据”，任务会明确回传“按配置账号名未找到”。" : "可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。"}</FieldHint></div>
-          <div><FieldLabel required>抖店访问账号</FieldLabel><select value={targetDraft.accessAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, accessAccountId: event.target.value, primaryCategory: "", collectionSessionId: "" }))} className={INPUT_CLASS}><option value="">请选择访问账号</option>{data.accounts.filter((item) => item.status === "active").map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select>{!data.accounts.some((item) => item.status === "active") ? <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-ed-warning-soft px-3 py-2"><span className="text-xs text-ed-warning">还没有启用中的访问账号。</span><button type="button" onClick={() => openAccountDrawer(null, { returnToTarget: true })} className="text-xs font-semibold text-ed-primary hover:underline">先添加账号</button></div> : null}</div>
           <div><FieldLabel required>所属行业</FieldLabel><input list="competitor-industry-options" value={targetDraft.industry} onChange={(event) => setTargetDraft((current) => ({ ...current, industry: event.target.value }))} placeholder="例如：家居生活" className={INPUT_CLASS} /><datalist id="competitor-industry-options">{industrySuggestions.map((industry) => <option key={industry} value={industry} />)}</datalist><FieldHint>行业用于同行对比的范围、分组与后续细分；历史目标尚未归类时可在这里补齐。</FieldHint></div>
-          <div><FieldLabel required>一级品类</FieldLabel><select value={targetDraft.primaryCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, primaryCategory: event.target.value }))} disabled={!selectedAccount} className={INPUT_CLASS + " disabled:opacity-50"}><option value="">请选择一个一级品类</option>{(selectedAccount?.categories || []).map((category) => <option key={category} value={category}>{category}</option>)}</select><FieldHint>一级品类沿用当前抖店访问账号可查询范围，保证采集路径不变。</FieldHint></div>
+          <div><FieldLabel required>一级品类</FieldLabel><input list="competitor-category-options" value={targetDraft.primaryCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, primaryCategory: event.target.value }))} placeholder="例如：智能家居" className={INPUT_CLASS} /><datalist id="competitor-category-options">{categorySuggestions.map((category) => <option key={category} value={category} />)}</datalist><FieldHint>品类归属于同行目标，用于查询范围、分析分组和后续细分。</FieldHint></div>
           <div><FieldLabel>细分品类</FieldLabel><input value={targetDraft.subCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, subCategory: event.target.value }))} placeholder="可选；例如：智能水泵" className={INPUT_CLASS} /><FieldHint>暂无细分时留空；后续可直接按细分品类筛选与对比。</FieldHint></div>
-          <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value }))} className={INPUT_CLASS}><option value="">请选择该账号的已登录会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "任务只会由这个会话所属电脑领取；达人和企业会自动打开不同查询页面。" : "暂时没有该抖店账号可用的会话，请先在采集电脑创建独立会话、登录并在插件中绑定。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看绑定指引</button> : null}</div>
+          <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value }))} className={INPUT_CLASS}><option value="">请选择已登录会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "任务只会由这个会话所属电脑领取；达人和企业会自动打开不同查询页面。" : "暂时没有可用会话，请先在采集电脑创建独立会话、登录并在插件中设为抖店采集会话。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看绑定指引</button> : null}</div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>
         </div>}

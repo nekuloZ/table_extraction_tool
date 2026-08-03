@@ -59,7 +59,7 @@ function memoryRepository() {
     },
     async listCollectionWatchTargets() { return [...targets.values()]; },
     async getCollectionWatchTarget(id) { return targets.get(Number(id)) || null; },
-    async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, industry: input.industry || "", primary_category: input.primaryCategory, sub_category: input.subCategory || "", access_account_id: input.accessAccountId, access_account_name: account.name, collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
+    async createCollectionWatchTarget(input) { const account = accounts.get(input.accessAccountId); const session = sessions.get(input.collectionSessionId); const row = { id: nextTarget++, douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, industry: input.industry || "", primary_category: input.primaryCategory, sub_category: input.subCategory || "", access_account_id: input.accessAccountId, access_account_name: account?.name || "", collection_session_id: input.collectionSessionId, collection_session_label: session.label, collection_session_status: session.status }; targets.set(row.id, row); return row; },
     async updateCollectionWatchTarget(id, input) { const row = targets.get(Number(id)); if (!row) return null; Object.assign(row, { douyin_account_id: input.douyinAccountId, name: input.name || "", target_kind: input.targetKind, industry: input.industry || "", primary_category: input.primaryCategory, sub_category: input.subCategory || "", access_account_id: input.accessAccountId, collection_session_id: input.collectionSessionId }); return row; },
     async softDeleteCollectionWatchTarget(id) { return targets.delete(Number(id)); },
     async listCollectionRuns() { return [...runs.values()]; },
@@ -170,6 +170,30 @@ test("新同行会话只绑定无页面连接的 isolated 容器", async () => {
   const account = await repository.createCollectionAccessAccount({ name: "抖店 A", status: "active", categories: [] });
   const service = createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext({ connections: [{ id: 1 }] }) });
   await assert.rejects(service.registerSession({ accessAccountId: account.id, containerId: "shared", label: "x", protocolVersion: 2, installationId: "i", deviceCredential: "d", verification: { verifiedAt: "2026-07-19T00:00:00Z", identityFingerprint: "a" } }), (error) => error.code === "SESSION_CONTAINER_CONNECTED");
+});
+
+test("新会话和新同行目标不再要求访问账号或页面身份指纹", async () => {
+  const repository = memoryRepository();
+  const service = createCompetitorCollectionService({ repository, browserSessionContainerService: browserContext() });
+  const session = await service.registerSession({
+    containerId: "isolated-doudian",
+    label: "吹风机 · 抖店",
+    protocolVersion: 2,
+    installationId: "install-a",
+    deviceCredential: "credential-a",
+    verification: { verifiedAt: "2026-08-03T00:00:00.000Z" },
+  });
+  assert.equal(session.accessAccountId, null);
+  const target = await service.createWatchTarget({
+    douyinAccountId: "creator-session-only",
+    targetKind: "creator",
+    industry: "家居生活",
+    primaryCategory: "智能家居",
+    collectionSessionId: session.id,
+  });
+  assert.equal(target.accessAccountId, null);
+  assert.equal(target.collectionSessionId, session.id);
+  assert.equal((await service.createManualRun(target.id)).collectionSessionId, session.id);
 });
 
 test("同一电脑重建容器时保留会话 ID，并迁移遗留目标和待执行任务", async () => {

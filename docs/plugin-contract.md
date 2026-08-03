@@ -275,7 +275,7 @@ CDP 打开达人主页
 ### 5.1 登录态
 
 - 同行采集仅使用插件所在采集电脑的独立浏览器容器；在该容器中登录一次抖店账号，登录态由本机 Chrome Profile 保存。
-- popup 的“绑定当前会话”会先确认容器为独立容器、没有既有页面连接，并检查当前页面属于 `*.jinritemai.com` 且不在登录页；然后把所选抖店访问账号与该会话登记到 runtime 和服务端。
+- popup 的“设为抖店采集会话”会先确认容器为独立容器、没有既有页面连接，并检查当前页面属于受支持的精选联盟/电商罗盘且不在登录页；然后把该会话登记到 runtime 和服务端。
 - 绑定后，插件按运行任务的内部 `pageRoute` 打开 Buyin 或罗盘。用户和 Web 页面都不选择页面来源。
 - Cookie、密码、token、profile 路径、`deviceCredential`、`claimToken` 不能写进扩展 storage、popup DOM 或工作台 API。
 - 插件不读取、不复制、不上传 Cookie。
@@ -429,7 +429,7 @@ content script 会：
 | BROWSER_SESSION_PAIRING_PAGE_DETECTED | 配对页确认后记录该 Profile 的会话标识并跳转平台 |
 | BROWSER_SESSION_CONNECTION_OPEN | 在已绑定连接所属会话中打开已保存的平台 URL |
 | BROWSER_SESSION_CONNECTION_UNBIND | 解除当前连接与浏览器会话的绑定，保留业务连接供后续重新绑定 |
-| `COMPETITOR_COLLECTION_SESSION_BIND` | 验证当前独立容器的抖店登录态，登记“抖店访问账号 → 同行采集会话” |
+| `COMPETITOR_COLLECTION_SESSION_BIND` | 验证当前独立容器的抖店登录态，登记“独立容器 → 同行采集会话” |
 | `COMPETITOR_COLLECTION_SESSION_STATUS` | 读取当前容器的同行会话绑定和终端状态，不返回敏感凭据 |
 | LIVE_DASHBOARD_SOURCE_RESERVE | 预留未绑定的“来源 + 直播间 + 账号”连接，供新建独立会话后完成绑定 |
 | `CAPTURE_IMAGE_CLEANUP_STATUS` | 查询本机截图清理状态 |
@@ -449,7 +449,7 @@ content script 会：
 
 | Native Host 动作 | 扩展传入 | 约束 |
 | --- | --- | --- |
-| `registerCollectionSession` | `accessAccountId + containerId + verifiedAt + identityFingerprint + protocolVersion` | 仅当前独立、无页面连接的抖店容器可登记；指纹只用于抖店账号一致性校验。 |
+| `registerCollectionSession` | `containerId + verifiedAt + protocolVersion` | 仅当前独立、无页面连接且已登录的抖店容器可登记；不读取页面店铺身份作为前置条件。 |
 | `takeNextCollectionTask` | `collectionSessionId + protocolVersion` | 仅领取该同行采集会话的一个任务；返回仅本机可用的 `claimToken`。 |
 | `completeCollectionTask` | `runId + claimToken + resultSnapshot + evidenceSnapshot + capturedAt` | 只上传已验证的结构化结果和最多 `256 KiB` 的最小页面证据。 |
 | `failCollectionTask` | `runId + claimToken + status + errorCode + errorMessage` | 可重试错误只在 12:15 前按服务器策略重试；`login_required` 只暂停当前会话。 |

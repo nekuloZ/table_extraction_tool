@@ -653,29 +653,7 @@ async function readCompetitorCollectionSessionBinding() {
   return binding && typeof binding === "object" ? binding : null;
 }
 
-// 目标架构 §4.3：指纹必须由平台真实登录身份推导 + 加盐哈希。
-// 店铺名低熵可枚举，固定前缀等于可彩虹表反查；salt 随安装生成、仅存本地。
-const IDENTITY_SALT_KEY = "competitor_identity_salt_v1";
-async function collectionIdentitySalt() {
-  const stored = await chrome.storage.local.get([IDENTITY_SALT_KEY]);
-  const existing = String(stored?.[IDENTITY_SALT_KEY] || "").trim();
-  if (existing) return existing;
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  const salt = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  await chrome.storage.local.set({ [IDENTITY_SALT_KEY]: salt });
-  return salt;
-}
-
-async function collectionIdentityFingerprint(realAccountIdentity) {
-  const normalized = String(realAccountIdentity || "").replace(/\s+/g, "").trim().toLowerCase();
-  const salt = await collectionIdentitySalt();
-  const source = new TextEncoder().encode("doudian-real-identity:" + salt + ":" + normalized);
-  const digest = await crypto.subtle.digest("SHA-256", source);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function verifyCurrentDoudianLogin(context, accessAccountId) {
+async function verifyCurrentDoudianLogin(context) {
   if (context.mode !== "isolated") {
     throw new Error("同行采集只能绑定独立浏览器会话，请先创建并在该会话中登录抖店。");
   }
@@ -695,33 +673,19 @@ async function verifyCurrentDoudianLogin(context, accessAccountId) {
   if (pageState?.isLoginPage) {
     throw new Error("当前抖店登录已失效，请先完成登录后再绑定。");
   }
-  // 从受控页面读取真实账号身份（店铺名/账号展示 ID），本地哈希后仅上传 hash。
-  const identityResponse = await sendTabMessage(tab.id, { type: "COLLECT_DOUDIAN_IDENTITY" }).catch(() => null);
-  const realIdentity = String(identityResponse?.identity || "").trim();
-  if (!realIdentity) {
-    throw new Error("未能从当前页面读取抖店账号身份，请确认已打开已登录的精选联盟/罗盘页面后重试。");
-  }
   return {
     verifiedAt: new Date().toISOString(),
-    // 只保存不可逆的真实身份哈希，不传 Cookie、密码、Token 或页面 HTML。
-    identityFingerprint: await collectionIdentityFingerprint(realIdentity),
-    identitySource: String(identityResponse?.identitySource || ""),
   };
 }
 
 async function bindCompetitorCollectionSession(input = {}) {
-  const accessAccountId = Number(input.accessAccountId);
-  if (!Number.isInteger(accessAccountId) || accessAccountId <= 0) {
-    throw new Error("请选择要绑定的抖店访问账号。");
-  }
   const context = await registerBrowserSessionInstallation();
-  const verification = await verifyCurrentDoudianLogin(context, accessAccountId);
+  const verification = await verifyCurrentDoudianLogin(context);
   const client = getBrowserSessionLauncherClient();
   if (typeof client.registerCollectionSession !== "function") {
     throw new Error("浏览器会话代理版本过旧，请重新安装当前插件与代理。");
   }
   const registered = await client.registerCollectionSession({
-    accessAccountId,
     label: String(input.label || context.label || "同行采集会话").trim(),
     containerId: context.containerId,
     installationId: context.installationId,
@@ -731,7 +695,6 @@ async function bindCompetitorCollectionSession(input = {}) {
   });
   const binding = {
     collectionSessionId: Number(registered?.collectionSessionId),
-    accessAccountId,
     containerId: context.containerId,
     label: String(registered?.label || input.label || context.label || "同行采集会话").trim(),
     protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,

@@ -1977,6 +1977,16 @@ WHERE container_id IS NULL
     CREATE INDEX IF NOT EXISTS competitor_collection_run_events_session_idx
     ON competitor_collection_run_events (collection_session_id, occurred_at DESC, id DESC)
   `,
+  `
+    -- 新同行采集流程以独立浏览器会话为登录态唯一事实；访问账号仅保留
+    -- 历史配置兼容，不再强制参与会话或目标的创建。
+    ALTER TABLE competitor_collection_sessions
+      ALTER COLUMN access_account_id DROP NOT NULL
+  `,
+  `
+    ALTER TABLE competitor_watch_targets
+      ALTER COLUMN access_account_id DROP NOT NULL
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [
