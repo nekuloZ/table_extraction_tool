@@ -377,6 +377,15 @@ function createQianchuanDataSheetService({
       const liveSheets = liveDataSheetRepository
         ? await liveDataSheetRepository.listByBusinessDate(businessDate)
         : null;
+      const existingByLiveDataSheetId = new Map(
+        liveSheets?.length && repository.listByLiveDataSheetIds
+          ? (
+              await repository.listByLiveDataSheetIds(
+                liveSheets.map((sheet) => Number(sheet.id))
+              )
+            ).map((sheet) => [Number(sheet.live_data_sheet_id), sheet])
+          : []
+      );
       const scheduleById = new Map(
         scheduleRows.map((row) => [Number(row.id), row])
       );
@@ -410,21 +419,31 @@ function createQianchuanDataSheetService({
           });
           continue;
         }
+        const liveDataSheetId = snapshot.live_data_sheet_id;
         const existing =
-          (snapshot.live_data_sheet_id && repository.getByLiveDataSheetId
-            ? await repository.getByLiveDataSheetId(snapshot.live_data_sheet_id)
+          (liveDataSheetId
+            ? existingByLiveDataSheetId.get(Number(liveDataSheetId)) ||
+              (!repository.listByLiveDataSheetIds && repository.getByLiveDataSheetId
+                ? await repository.getByLiveDataSheetId(liveDataSheetId)
+                : null)
             : null) ||
-          (!snapshot.live_data_sheet_id
+          (!liveDataSheetId
             ? await repository.getByScheduleEntryId(snapshot.schedule_entry_id)
             : null) ||
           null;
         if (!existing) {
-          await repository.createFromSchedule(snapshot);
+          const created = await repository.createFromSchedule(snapshot);
+          if (liveDataSheetId && created) {
+            existingByLiveDataSheetId.set(Number(liveDataSheetId), created);
+          }
         } else if (
           !isScheduleContextOverridden(existing) &&
           scheduleContextChanged(existing, snapshot)
         ) {
-          await repository.updateFromSchedule(existing.id, snapshot);
+          const updated = await repository.updateFromSchedule(existing.id, snapshot);
+          if (liveDataSheetId && updated) {
+            existingByLiveDataSheetId.set(Number(liveDataSheetId), updated);
+          }
         }
       }
 

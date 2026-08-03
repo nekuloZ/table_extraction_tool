@@ -45,6 +45,28 @@ async function upsertQianchuanContext(client, liveSheet) {
   return result.rows[0];
 }
 
+async function assertNoActualSegmentOverlap(
+  client,
+  { scheduleEntryId, range, excludeLiveDataSheetId = null }
+) {
+  if (scheduleEntryId === null || scheduleEntryId === undefined) return;
+  const overlap = await client.query(
+    `
+      SELECT id
+      FROM live_data_sheets
+      WHERE schedule_entry_id = $1
+        AND start_minute < $3
+        AND end_minute > $2
+        AND ($4::bigint IS NULL OR id <> $4)
+      LIMIT 1
+    `,
+    [scheduleEntryId, range.start_minute, range.end_minute, excludeLiveDataSheetId]
+  );
+  if (overlap.rows[0]) {
+    throw repositoryError("实际直播时段不能与同一排班的已有数据单重叠");
+  }
+}
+
 function createLiveActualSegmentRepository(pool) {
   return {
     async updateLiveContextAndSyncQianchuan({
@@ -53,6 +75,27 @@ function createLiveActualSegmentRepository(pool) {
       continuation = null,
     }) {
       return withTransaction(pool, async (client) => {
+        const currentResult = await client.query(
+          `
+            SELECT *
+            FROM live_data_sheets
+            WHERE id = $1 AND ($2::bigint IS NULL OR revision = $2)
+            FOR UPDATE
+          `,
+          [liveDataSheetId, context.expected_revision ?? null]
+        );
+        const current = currentResult.rows[0] || null;
+        if (!current) return null;
+        if (current.schedule_entry_id !== null) {
+          await client.query("SELECT pg_advisory_xact_lock($1)", [
+            Number(current.schedule_entry_id),
+          ]);
+        }
+        await assertNoActualSegmentOverlap(client, {
+          scheduleEntryId: current.schedule_entry_id,
+          range: context,
+          excludeLiveDataSheetId: liveDataSheetId,
+        });
         const updated = await client.query(
           `
             UPDATE live_data_sheets
@@ -120,20 +163,10 @@ function createLiveActualSegmentRepository(pool) {
         await client.query("SELECT pg_advisory_xact_lock($1)", [
           Number(sourceSheet.schedule_entry_id),
         ]);
-        const overlap = await client.query(
-          `
-            SELECT id
-            FROM live_data_sheets
-            WHERE schedule_entry_id = $1
-              AND start_minute < $3
-              AND end_minute > $2
-            LIMIT 1
-          `,
-          [sourceSheet.schedule_entry_id, range.start_minute, range.end_minute]
-        );
-        if (overlap.rows[0]) {
-          throw repositoryError("实际直播时段不能与同一排班的已有数据单重叠");
-        }
+        await assertNoActualSegmentOverlap(client, {
+          scheduleEntryId: sourceSheet.schedule_entry_id,
+          range,
+        });
         const segmentResult = await client.query(
           `
             SELECT COALESCE(MAX(segment_no), 0) + 1 AS next_segment_no

@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const ExcelJS = require("exceljs");
 
 const {
   createLiveDataSheetService,
@@ -628,7 +629,36 @@ test("实际数据单导出只使用实际数据单时段", async () => {
             account_name: "大号",
             start_minute: 760,
             end_minute: 900,
+            context_overridden: true,
             status: "pending",
+          },
+          {
+            id: 9,
+            revision: 1,
+            schedule_entry_id: 1,
+            segment_no: 3,
+            business_date: "2026-06-22",
+            room_name: "直播间 1",
+            host_name: "曾广钰",
+            account_name: "大号",
+            start_minute: 920,
+            end_minute: 960,
+            context_overridden: false,
+            status: "pending",
+          },
+          {
+            id: 10,
+            revision: 1,
+            schedule_entry_id: 1,
+            segment_no: 4,
+            business_date: "2026-06-22",
+            room_name: "直播间 1",
+            host_name: "曾广钰",
+            account_name: "大号",
+            start_minute: 980,
+            end_minute: 1020,
+            context_overridden: true,
+            status: "not_started",
           },
         ];
       },
@@ -642,6 +672,11 @@ test("实际数据单导出只使用实际数据单时段", async () => {
   assert.match(result.filename, /直播实际数据单_2026-06-22至2026-06-22_全部直播间\.xlsx/);
   assert.ok(Buffer.isBuffer(result.buffer));
   assert.ok(result.buffer.length > 0);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  const worksheet = workbook.getWorksheet("实际直播数据");
+  assert.equal(worksheet.getRow(5).getCell(4).value, 2);
+  assert.equal(worksheet.getRow(6).getCell(1).value, null);
 });
 
 test("打开当天列表时自动刷新旧版 OCR 转化率缓存", async () => {

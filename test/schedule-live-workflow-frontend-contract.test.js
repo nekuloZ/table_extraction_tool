@@ -35,6 +35,18 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
   assert.match(detail, /第 \{sheet\.segmentNo/);
   assert.match(detail, /新增续播/);
   assert.match(dialog, /实际时段/);
+  assert.match(dialog, /continuationRange/);
+  assert.match(dialog, /LAST_ACTUAL_MINUTE/);
+});
+
+test("关联直播数据单的千川单在前端只读实际时间", () => {
+  const detail = source("qianchuan-data", "components", "SheetDetail.jsx");
+  const dialog = source("qianchuan-data", "components", "ContextDialog.jsx");
+
+  assert.match(detail, /isLiveLinked/);
+  assert.match(detail, /实际时间已同步自直播数据单/);
+  assert.match(dialog, /实际信息由直播数据单管理/);
+  assert.match(dialog, /请到直播数据单修改/);
 });
 
 test("排班界面提供计划与实际工时并列的日级中控交接面板", () => {

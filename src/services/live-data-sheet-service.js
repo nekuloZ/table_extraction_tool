@@ -639,7 +639,12 @@ function createLiveDataSheetService({
       const rows = await repository.listByDateRange(range.startDate, range.endDate);
       const sheets = rows
         .map(serializeSheet)
-        .filter((sheet) => !range.roomName || sheet.roomName === range.roomName);
+        .filter(
+          (sheet) =>
+            sheet.contextOverridden &&
+            sheet.status !== "not_started" &&
+            (!range.roomName || sheet.roomName === range.roomName)
+        );
       return {
         buffer: await buildActualDataExportWorkbook(sheets, range, {
           generatedAt: now().toISOString(),

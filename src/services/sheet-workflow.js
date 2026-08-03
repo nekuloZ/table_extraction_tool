@@ -597,7 +597,7 @@ function normalizeSheetContextInput(
     !Number.isInteger(context.start_minute) ||
     !Number.isInteger(context.end_minute) ||
     context.start_minute < 0 ||
-    context.start_minute >= 1440 ||
+    context.start_minute >= 2880 ||
     context.end_minute <= context.start_minute ||
     context.end_minute > 2880
   ) {

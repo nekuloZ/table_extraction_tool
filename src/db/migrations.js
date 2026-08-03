@@ -370,7 +370,7 @@ const LIVE_DATA_MIGRATIONS = [
       operator_name TEXT,
       product_name TEXT,
       start_minute SMALLINT NOT NULL
-        CHECK (start_minute >= 0 AND start_minute < 1440),
+        CHECK (start_minute >= 0 AND start_minute < 2880),
       end_minute SMALLINT NOT NULL
         CHECK (end_minute > start_minute AND end_minute <= 2880),
       schedule_notes TEXT,
@@ -532,6 +532,32 @@ const LIVE_DATA_MIGRATIONS = [
     ON live_data_sheets (schedule_entry_id, segment_no)
     WHERE schedule_entry_id IS NOT NULL
   `,
+  `
+    DO $migration$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'live_data_sheets'::regclass
+          AND conname = 'live_data_sheets_start_minute_check'
+          AND pg_get_constraintdef(oid) LIKE '%1440%'
+      ) THEN
+        ALTER TABLE live_data_sheets
+          DROP CONSTRAINT live_data_sheets_start_minute_check;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'live_data_sheets'::regclass
+          AND conname = 'live_data_sheets_start_minute_check'
+      ) THEN
+        ALTER TABLE live_data_sheets
+          ADD CONSTRAINT live_data_sheets_start_minute_check
+          CHECK (start_minute >= 0 AND start_minute < 2880);
+      END IF;
+    END
+    $migration$
+  `,
 ];
 
 const QIANCHUAN_DATA_MIGRATIONS = [
@@ -548,7 +574,7 @@ const QIANCHUAN_DATA_MIGRATIONS = [
       account_name TEXT NOT NULL,
       operator_name TEXT,
       start_minute SMALLINT NOT NULL
-        CHECK (start_minute >= 0 AND start_minute < 1440),
+        CHECK (start_minute >= 0 AND start_minute < 2880),
       end_minute SMALLINT NOT NULL
         CHECK (end_minute > start_minute AND end_minute <= 2880),
       status TEXT NOT NULL DEFAULT 'pending'
@@ -766,6 +792,32 @@ const QIANCHUAN_DATA_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS qianchuan_data_sheets_schedule_entry_idx
     ON qianchuan_data_sheets (schedule_entry_id, id)
     WHERE schedule_entry_id IS NOT NULL
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'qianchuan_data_sheets'::regclass
+          AND conname = 'qianchuan_data_sheets_start_minute_check'
+          AND pg_get_constraintdef(oid) LIKE '%1440%'
+      ) THEN
+        ALTER TABLE qianchuan_data_sheets
+          DROP CONSTRAINT qianchuan_data_sheets_start_minute_check;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'qianchuan_data_sheets'::regclass
+          AND conname = 'qianchuan_data_sheets_start_minute_check'
+      ) THEN
+        ALTER TABLE qianchuan_data_sheets
+          ADD CONSTRAINT qianchuan_data_sheets_start_minute_check
+          CHECK (start_minute >= 0 AND start_minute < 2880);
+      END IF;
+    END
+    $migration$
   `,
 ];
 

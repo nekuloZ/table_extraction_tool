@@ -216,6 +216,33 @@ test("一个计划排班的多个实际直播段分别生成千川数据单", as
   );
 });
 
+test("同步多个实际直播段时批量读取已关联千川数据单", async () => {
+  const repository = createMemoryRepository();
+  let batchIds;
+  repository.listByLiveDataSheetIds = async (ids) => {
+    batchIds = ids;
+    return [];
+  };
+  repository.getByLiveDataSheetId = async () => {
+    throw new Error("不应逐段查询关联千川数据单");
+  };
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return [scheduleRow()]; } },
+    liveDataSheetRepository: {
+      async listByBusinessDate() {
+        return [
+          { id: 11, schedule_entry_id: 1, segment_no: 1, business_date: "2026-06-22", room_name: "直播间 1", host_name: "曾广钰", account_name: "大号", operator_name: "陈豪", start_minute: 600, end_minute: 680 },
+          { id: 12, schedule_entry_id: 1, segment_no: 2, business_date: "2026-06-22", room_name: "直播间 1", host_name: "曾广钰", account_name: "大号", operator_name: "陈豪", start_minute: 760, end_minute: 900 },
+        ];
+      },
+    },
+  });
+
+  await service.ensureDay("2026-06-22");
+  assert.deepEqual(batchIds, [11, 12]);
+});
+
 test("关联直播数据单的千川数据单不允许独立改实际时间", async () => {
   const repository = createMemoryRepository([
     {

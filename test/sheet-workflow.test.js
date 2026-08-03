@@ -509,8 +509,8 @@ test("数据单上下文归一化拒绝缺少核心上下文和无效时段", ()
           room_name: "水泵直播间",
           host_name: "kimi",
           account_name: "小号",
-          start_minute: 1440,
-          end_minute: 1500,
+          start_minute: 2880,
+          end_minute: 2885,
         },
         {}
       ),

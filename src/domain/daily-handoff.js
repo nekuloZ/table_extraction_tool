@@ -21,16 +21,12 @@ function totalMinutes(rows) {
 function splitMinutesByHandoff(rows, handoffMinute) {
   return rows.reduce(
     (total, row) => {
-      const duration = Math.max(
-        0,
-        minute(row, "endMinute", "end_minute") -
-          minute(row, "startMinute", "start_minute")
-      );
-      if (minute(row, "startMinute", "start_minute") < handoffMinute) {
-        total.early += duration;
-      } else {
-        total.late += duration;
-      }
+      const startMinute = minute(row, "startMinute", "start_minute");
+      const endMinute = minute(row, "endMinute", "end_minute");
+      const earlyEnd = Math.min(endMinute, handoffMinute);
+      const lateStart = Math.max(startMinute, handoffMinute);
+      total.early += Math.max(0, earlyEnd - startMinute);
+      total.late += Math.max(0, endMinute - lateStart);
       return total;
     },
     { early: 0, late: 0 }
@@ -83,9 +79,10 @@ function buildDailyHandoffReport({
 
   const overridden = Boolean(handoff?.overridden);
   const effective = {
-    handoffMinute:
-      Number(handoff?.handoff_minute ?? handoff?.handoffMinute) ||
-      automatic.autoHandoffMinute,
+    handoffMinute: (() => {
+      const saved = Number(handoff?.handoff_minute ?? handoff?.handoffMinute);
+      return Number.isFinite(saved) ? saved : automatic.autoHandoffMinute;
+    })(),
     earlyOperator:
       String(handoff?.early_operator ?? handoff?.earlyOperator ?? automatic.earlyOperator),
     lateOperator:

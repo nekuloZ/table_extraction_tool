@@ -100,3 +100,29 @@ test("日级中控交接保留人工覆盖，并拒绝无排班日的覆盖", as
     /当天无排班/
   );
 });
+
+test("日级中控交接按交接点切分跨交接场次，并保留 00:00 覆盖", () => {
+  const report = buildDailyHandoffReport({
+    date: "2026-08-04",
+    scheduleEntries: [
+      { start_minute: 540, end_minute: 1020, operator_name: "陈豪" },
+    ],
+    actualSheets: [
+      { start_minute: 540, end_minute: 1020, context_overridden: true },
+      { start_minute: 600, end_minute: 660, context_overridden: true, status: "not_started" },
+    ],
+    handoff: { handoff_minute: 780, early_operator: "陈豪", late_operator: "陈欣怡" },
+  });
+
+  assert.equal(report.early.plannedMinutes, 240);
+  assert.equal(report.late.plannedMinutes, 240);
+  assert.equal(report.early.actualMinutes, 240);
+  assert.equal(report.late.actualMinutes, 240);
+
+  const midnight = buildDailyHandoffReport({
+    date: "2026-08-04",
+    scheduleEntries: [{ start_minute: 0, end_minute: 120, operator_name: "陈豪" }],
+    handoff: { handoff_minute: 0 },
+  });
+  assert.equal(midnight.effective.handoffMinute, 0);
+});

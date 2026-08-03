@@ -2,6 +2,19 @@ import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { inputToMinute, minuteToInput, timeRange } from "@/lib/date";
 
+const DAY_MINUTES = 1440;
+const LAST_ACTUAL_MINUTE = DAY_MINUTES * 2;
+
+function continuationRange(lastEndMinute, start, end) {
+  const sourceEndMinute = Number(lastEndMinute);
+  const dayBase = Math.floor(sourceEndMinute / DAY_MINUTES) * DAY_MINUTES;
+  let startMinute = dayBase + inputToMinute(start);
+  let endMinute = dayBase + inputToMinute(end);
+  if (startMinute < sourceEndMinute) startMinute += DAY_MINUTES;
+  if (endMinute <= startMinute) endMinute += DAY_MINUTES;
+  return { startMinute, endMinute };
+}
+
 export function ActualSegmentDialog({ isOpen, onClose, sheet, onCreate }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -10,9 +23,9 @@ export function ActualSegmentDialog({ isOpen, onClose, sheet, onCreate }) {
 
   useEffect(() => {
     if (!sheet) return;
-    const nextStart = Number(sheet.endMinute) % 1440;
+    const nextStart = Number(sheet.endMinute);
     setStart(minuteToInput(nextStart));
-    setEnd(minuteToInput((nextStart + 120) % 1440));
+    setEnd(minuteToInput(nextStart + 120));
     setError("");
   }, [sheet, isOpen]);
 
@@ -20,11 +33,17 @@ export function ActualSegmentDialog({ isOpen, onClose, sheet, onCreate }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    let startMinute = inputToMinute(start);
-    let endMinute = inputToMinute(end);
-    if (endMinute <= startMinute) endMinute += 1440;
+    const { startMinute, endMinute } = continuationRange(
+      sheet.endMinute,
+      start,
+      end
+    );
     if (endMinute - startMinute < 5) {
       setError("续播时段至少 5 分钟。");
+      return;
+    }
+    if (endMinute > LAST_ACTUAL_MINUTE) {
+      setError("续播实际结束时间不能晚于次日 24:00。");
       return;
     }
     setSaving(true);

@@ -12,7 +12,7 @@ function normalizeActualSegmentRange(input = {}) {
     !Number.isInteger(startMinute) ||
     !Number.isInteger(endMinute) ||
     startMinute < 0 ||
-    startMinute >= 1440 ||
+    startMinute >= 2880 ||
     endMinute <= startMinute ||
     endMinute > 2880
   ) {

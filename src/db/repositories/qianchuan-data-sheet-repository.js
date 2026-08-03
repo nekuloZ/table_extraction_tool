@@ -80,6 +80,20 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async listByLiveDataSheetIds(liveDataSheetIds = []) {
+      const ids = [...new Set(liveDataSheetIds.map(Number).filter(Number.isInteger))];
+      if (!ids.length) return [];
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE live_data_sheet_id = ANY($1::bigint[])
+        `,
+        [ids]
+      );
+      return result.rows;
+    },
+
     async deleteSheet(id) {
       await pool.query(
         `
@@ -197,6 +211,7 @@ function createQianchuanDataSheetRepository(pool) {
           JSON.stringify(input.calculation_warnings || []),
           input.status,
           id,
+          input.expected_revision ?? null,
         ]
       );
       return result.rows[0] || null;

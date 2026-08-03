@@ -110,6 +110,7 @@ export function SheetDetail({
     confirmLabel,
     resetDisabled,
   } = detailState;
+  const isLiveLinked = Boolean(sheet.liveDataSheetId);
 
   const handleUpload = async (file, errorMessage) => {
     if (errorMessage) {
@@ -215,15 +216,21 @@ export function SheetDetail({
           </div>
           <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
             <SheetNavigationControls {...navigation} />
-            <Button
-              variant="secondary"
-              icon={Edit}
-              onClick={onContextOpen}
-              disabled={isScheduleOrphaned}
-              className="shrink-0 w-full md:w-auto"
-            >
-              调整实际信息
-            </Button>
+            {isLiveLinked ? (
+              <span className="rounded-md border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-muted">
+                实际时间已同步自直播数据单
+              </span>
+            ) : (
+              <Button
+                variant="secondary"
+                icon={Edit}
+                onClick={onContextOpen}
+                disabled={isScheduleOrphaned}
+                className="shrink-0 w-full md:w-auto"
+              >
+                调整实际信息
+              </Button>
+            )}
           </div>
         </div>
         {isScheduleOrphaned && (
