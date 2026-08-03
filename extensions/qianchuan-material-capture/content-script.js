@@ -1,4 +1,5 @@
-const BROWSER_EXTENSION_VERSION = "0.1.84";
+// 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
+const BROWSER_EXTENSION_VERSION = "0.1.90";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -3754,7 +3755,7 @@ function ensureLiveDashboardDrawer() {
   document.getElementById("jarvis-live-dashboard-drawer")?.remove();
   const host = document.createElement("div");
   host.id = "jarvis-live-dashboard-drawer";
-  host.dataset.version = "0.1.89";
+  host.dataset.version = BROWSER_EXTENSION_VERSION;
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
   const shadowRoot = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");

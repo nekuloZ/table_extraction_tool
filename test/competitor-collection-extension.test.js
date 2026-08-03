@@ -56,6 +56,8 @@ test("采集终端安装包内置插件，独立会话能自动加载执行器",
 test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM 写结果", () => {
   const content = readExtensionFile("content-script.js");
 
+  assert.match(content, /const BROWSER_EXTENSION_VERSION = "0\.1\.90"/);
+  assert.match(content, /host\.dataset\.version = BROWSER_EXTENSION_VERSION/);
   assert.match(content, /COLLECTOR_TASK_PING/);
   assert.match(content, /COLLECTOR_TASK_CAPTURE/);
   assert.match(content, /captureCollectorTask/);
