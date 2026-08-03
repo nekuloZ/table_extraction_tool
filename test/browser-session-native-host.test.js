@@ -162,6 +162,7 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
   assert.deepEqual(collectorCalls, [
     "status",
     "status",
+    "status",
     ["register", { installationId: "install-1" }],
     ["take", { sourceType: "compass" }],
     ["complete", 8, { resultSnapshot: { records: [] }, capturedAt: "2026-07-19T00:00:00.000Z" }],

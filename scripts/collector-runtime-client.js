@@ -135,6 +135,9 @@ function createCollectorRuntimeClient({
         body: input,
       });
     },
+    deleteTerminalSession(containerId) {
+      return request(`/v2/terminal-sessions/${encodeURIComponent(String(containerId || ""))}`, { method: "DELETE" });
+    },
     takeNextCollectionTask(input = {}) {
       return request("/v2/collection-tasks/next", { method: "POST", body: input });
     },

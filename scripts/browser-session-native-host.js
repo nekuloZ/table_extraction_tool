@@ -144,6 +144,18 @@ function createBrowserSessionNativeHost({
     if (action === "openContainer") return launcher.openContainer(payload);
     if (action === "deleteContainer") {
       const containerId = String(payload.containerId || "").trim();
+      const terminalStatus = typeof collectorRuntimeClient.getStatus === "function"
+        ? await collectorRuntimeClient.getStatus().catch(() => null)
+        : null;
+      const terminalOwned = Array.isArray(terminalStatus?.terminalSessions)
+        && terminalStatus.terminalSessions.some((session) => String(session?.containerId || "") === containerId);
+      if (terminalOwned) {
+        if (typeof collectorRuntimeClient.deleteTerminalSession !== "function") {
+          throw nativeHostError("采集终端版本过旧，无法安全删除终端管理的抖店会话");
+        }
+        // 本机登录态/Profile 的删除唯一归属终端；插件不再构造 retire 凭据。
+        return collectorRuntimeClient.deleteTerminalSession(containerId);
+      }
       if (payload.retirement && typeof payload.retirement === "object") {
         if (typeof collectorRuntimeClient.retireCollectionSession !== "function") {
           throw nativeHostError("采集终端版本过旧，无法安全退役同行会话");

@@ -63,7 +63,6 @@ const COLLECTOR_TASK_PING_MESSAGE = "COLLECTOR_TASK_PING";
 const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
 const COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
-const COMPETITOR_COLLECTION_SESSION_BINDING_KEY = "competitorCollectionSessionV2";
 const collectorTaskTabs = new Map();
 const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
   "COMPETITOR_STATUS",
@@ -645,67 +644,6 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
     resultSnapshot: capture.resultSnapshot || capture,
     evidenceSnapshot: { pageRoute, pageUrl: tab.url || "", capturedAt: new Date().toISOString() },
   };
-}
-
-async function readCompetitorCollectionSessionBinding() {
-  const stored = await chrome.storage.local.get([COMPETITOR_COLLECTION_SESSION_BINDING_KEY]);
-  const binding = stored?.[COMPETITOR_COLLECTION_SESSION_BINDING_KEY];
-  return binding && typeof binding === "object" ? binding : null;
-}
-
-async function verifyCurrentDoudianLogin(context) {
-  if (context.mode !== "isolated") {
-    throw new Error("同行采集只能绑定独立浏览器会话，请先创建并在该会话中登录抖店。");
-  }
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tab = tabs[0];
-  let url;
-  try {
-    url = new URL(String(tab?.url || ""));
-  } catch (_error) {
-    throw new Error("请先在独立会话中打开已登录的精选联盟或抖音罗盘页面。");
-  }
-  const pageRoute = collectorSourceTypeForUrl(url.href);
-  if (!COLLECTOR_SOURCE_TYPES.has(pageRoute)) {
-    throw new Error("请在独立会话中打开已登录的精选联盟或抖音罗盘页面后再绑定。");
-  }
-  const pageState = await ensureCollectorContentScript(tab);
-  if (pageState?.isLoginPage) {
-    throw new Error("当前抖店登录已失效，请先完成登录后再绑定。");
-  }
-  return {
-    verifiedAt: new Date().toISOString(),
-  };
-}
-
-async function bindCompetitorCollectionSession(input = {}) {
-  const context = await registerBrowserSessionInstallation();
-  const verification = await verifyCurrentDoudianLogin(context);
-  const client = getBrowserSessionLauncherClient();
-  if (typeof client.registerCollectionSession !== "function") {
-    throw new Error("浏览器会话代理版本过旧，请重新安装当前插件与代理。");
-  }
-  const registered = await client.registerCollectionSession({
-    label: String(input.label || context.label || "同行采集会话").trim(),
-    containerId: context.containerId,
-    installationId: context.installationId,
-    deviceCredential: context.deviceCredential,
-    protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
-    verification,
-  });
-  const binding = {
-    collectionSessionId: Number(registered?.collectionSessionId),
-    containerId: context.containerId,
-    label: String(registered?.label || input.label || context.label || "同行采集会话").trim(),
-    protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
-    boundAt: new Date().toISOString(),
-  };
-  if (!Number.isInteger(binding.collectionSessionId) || binding.collectionSessionId <= 0) {
-    throw new Error("同行采集会话绑定失败，请检查采集终端是否正在运行。");
-  }
-  await chrome.storage.local.set({ [COMPETITOR_COLLECTION_SESSION_BINDING_KEY]: binding });
-  await ensureCollectionSessionDispatchAlarm().catch(() => {});
-  return binding;
 }
 
 async function runCollectionSessionTaskForTab(tab) {
@@ -1311,32 +1249,9 @@ async function deleteBrowserSessionContainer(input = {}) {
   if (!containerId) throw new Error("请选择要删除的账号会话");
 
   const client = getBrowserSessionLauncherClient();
-  const [binding, context] = await Promise.all([
-    readCompetitorCollectionSessionBinding(),
-    getBrowserSessionContext(),
-  ]);
-  const retirement = Number(binding?.collectionSessionId) > 0
-    && String(binding?.containerId || "") === containerId
-    && String(context?.containerId || "") === containerId
-    && String(context?.installationId || "")
-    && String(context?.deviceCredential || "")
-    ? {
-      collectionSessionId: Number(binding.collectionSessionId),
-      expectedContainerId: containerId,
-      installationId: String(context.installationId),
-      deviceCredential: String(context.deviceCredential),
-      protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
-    }
-    : null;
   const containers = await client.listContainers();
   const container = containers.find((item) => item.id === containerId);
-  if (!container) {
-    if (!retirement) throw new Error("账号会话不存在或已删除");
-    const recovered = await client.deleteContainer({ containerId, retirement });
-    await chrome.storage.local.remove(COMPETITOR_COLLECTION_SESSION_BINDING_KEY);
-    await ensureCollectionSessionDispatchAlarm().catch(() => {});
-    return recovered;
-  }
+  if (!container) throw new Error("账号会话不存在或已删除");
   if (container.mode !== "isolated") throw new Error("默认共享会话不能删除");
   await BrowserSessionBindingCancellation.prepareContainerDeletion({
     containerId,
@@ -1345,12 +1260,7 @@ async function deleteBrowserSessionContainer(input = {}) {
     cancelReservation: cancelLiveDashboardConnectionReservation,
   });
   try {
-    const deleted = await client.deleteContainer({ containerId, retirement });
-    if (retirement) {
-      await chrome.storage.local.remove(COMPETITOR_COLLECTION_SESSION_BINDING_KEY);
-      await ensureCollectionSessionDispatchAlarm().catch(() => {});
-    }
-    return deleted;
+    return client.deleteContainer({ containerId });
   } catch (error) {
     if (/EBUSY|resource busy|locked/i.test(String(error?.message || error))) {
       throw new Error("该账号会话窗口仍在运行，请先关闭窗口后再删除");
@@ -5893,16 +5803,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } catch (error) {
         sendResponse({ ok: false, error: error.message || "设备登记失败" });
       }
-      return;
-    }
-
-    if (message.type === "COMPETITOR_COLLECTION_SESSION_BIND") {
-      sendResponse({ ok: true, data: await bindCompetitorCollectionSession(message.payload || {}) });
-      return;
-    }
-
-    if (message.type === "COMPETITOR_COLLECTION_SESSION_STATUS") {
-      sendResponse({ ok: true, data: await readCompetitorCollectionSessionBinding() });
       return;
     }
 
