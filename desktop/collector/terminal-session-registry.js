@@ -314,7 +314,7 @@ function createTerminalSessionRegistry({
     if (repairRequired) throw registryError(repairRequired.message, repairRequired.code);
   }
 
-  async function upsertSession(input = {}) {
+  async function upsertSession(input = {}, options = {}) {
     assertWritable();
     const sessions = indexSessions();
     const existing = sessions.get(text(input.containerId));
@@ -328,6 +328,14 @@ function createTerminalSessionRegistry({
     });
     sessions.set(session.containerId, session);
     state.sessions = Array.from(sessions.values());
+    if (options.outbox) {
+      state.outbox.push(normalizeOutboxItem({
+        ...options.outbox,
+        containerId: session.containerId,
+        revision: session.revision,
+        createdAt: timestamp(),
+      }));
+    }
     await persist();
     return serializeSession(session);
   }
@@ -394,42 +402,66 @@ function createTerminalSessionRegistry({
       },
       createdAt: timestamp(),
     });
+    // 已删除的 Profile 不得再因断网期间遗留的投影/状态消息被远端重新创建。
+    // retire 是该容器的最终意图，保留它并丢弃之前尚未送达的中间意图。
+    state.outbox = state.outbox.filter((item) => {
+      const normalized = normalizeOutboxItem(item);
+      return normalized.containerId !== retired.containerId || normalized.operation === "retire";
+    });
     state.outbox.push(outboxItem);
     await persist();
     return { session: serializeSession(retired), outboxItem };
   }
 
-  async function setSessionState(containerId, nextState) {
+  async function setSessionState(containerId, nextState, options = {}) {
     assertWritable();
     const sessions = indexSessions();
     const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
     if (!existing) return null;
     const stateTarget = normalizeState(nextState);
-    sessions.set(existing.containerId, {
+    const updated = {
       ...existing,
       state: stateTarget,
       revision: existing.revision + 1,
       updatedAt: timestamp(),
-    });
+    };
+    sessions.set(existing.containerId, updated);
     state.sessions = Array.from(sessions.values());
+    if (options.outbox) {
+      state.outbox.push(normalizeOutboxItem({
+        ...options.outbox,
+        containerId: updated.containerId,
+        revision: updated.revision,
+        createdAt: timestamp(),
+      }));
+    }
     await persist();
-    return serializeSession(sessions.get(existing.containerId));
+    return serializeSession(updated);
   }
 
-  async function renameSession(containerId, label) {
+  async function renameSession(containerId, label, options = {}) {
     assertWritable();
     const sessions = indexSessions();
     const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
     if (!existing) return null;
-    sessions.set(existing.containerId, {
+    const updated = {
       ...existing,
       label: requiredText(label, "会话名称", 120),
       revision: existing.revision + 1,
       updatedAt: timestamp(),
-    });
+    };
+    sessions.set(existing.containerId, updated);
     state.sessions = Array.from(sessions.values());
+    if (options.outbox) {
+      state.outbox.push(normalizeOutboxItem({
+        ...options.outbox,
+        containerId: updated.containerId,
+        revision: updated.revision,
+        createdAt: timestamp(),
+      }));
+    }
     await persist();
-    return serializeSession(sessions.get(existing.containerId));
+    return serializeSession(updated);
   }
 
   async function discardUnregisteredSession(containerId) {
@@ -564,6 +596,30 @@ function createTerminalSessionRegistry({
     await persist();
   }
 
+  async function acknowledgeSessionProjection({ containerId, outboxId, remoteSessionId } = {}) {
+    assertWritable();
+    const normalizedContainerId = requiredText(containerId, "浏览器容器", 160);
+    const normalizedOutboxId = requiredText(outboxId, "终端同步 ID", 120);
+    const normalizedRemoteSessionId = positiveIntegerOrNull(remoteSessionId);
+    if (!normalizedRemoteSessionId) {
+      throw registryError("远端同行采集会话 ID 不正确", "terminal_session_registry_invalid_outbox");
+    }
+    const outboxItem = state.outbox
+      .map(normalizeOutboxItem)
+      .find((item) => item.id === normalizedOutboxId && item.operation === "upsert");
+    if (!outboxItem || outboxItem.containerId !== normalizedContainerId) return false;
+    const sessions = indexSessions();
+    const session = sessions.get(normalizedContainerId);
+    if (!session || ["retiring", "retired"].includes(session.state)) return false;
+    // remoteSessionId 是服务端投影的回执，不是新的本机业务状态；不递增
+    // revision，避免仅回写 ID 又触发一条冗余 upsert。
+    sessions.set(normalizedContainerId, { ...session, remoteSessionId: normalizedRemoteSessionId });
+    state.sessions = Array.from(sessions.values());
+    state.outbox = state.outbox.filter((item) => text(item.id) !== normalizedOutboxId);
+    await persist();
+    return true;
+  }
+
   function listOutbox() {
     return state.outbox.map(normalizeOutboxItem).map((item) => ({
       ...item,
@@ -661,6 +717,7 @@ function createTerminalSessionRegistry({
     enqueue,
     listOutbox,
     acknowledgeOutbox,
+    acknowledgeSessionProjection,
     markOutboxFailed,
     finalizeRetirement,
     issueAttempt,

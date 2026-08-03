@@ -432,6 +432,74 @@ test("采集终端在本机创建、启动登录并删除未登记的抖店会�
   }
 });
 
+test("终端按容器投影、会话投影顺序发布，并以服务端 ID 回写本地注册表", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-terminal-projection-"));
+  const requests = [];
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    createContainerId: () => "3f41e583-2f5a-4e48-a455-e7b90c508833",
+    loadWorkstationIdentity: async () => ({ id: "workstation-office", credential: "terminal-device-credential" }),
+    browserLauncher: {
+      async createContainer() {},
+      async openContainer() {},
+    },
+    fetchImpl: async (url, options = {}) => {
+      requests.push({ url, body: options.body ? JSON.parse(options.body) : {} });
+      if (url.endsWith("/api/browser-sessions/terminal-containers/project")) return jsonResponse({ container: { id: "3f41e583-2f5a-4e48-a455-e7b90c508833" } });
+      if (url.endsWith("/api/competitors/collection/terminal/sessions/project")) return jsonResponse({ id: 71, status: "needs_login" });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    const created = await runtime.createTerminalSession({ label: "水泵抖店" });
+    await runtime.startTerminalSessionLogin(created.containerId);
+    await runtime.flushTerminalSessionOutbox();
+
+    assert.deepEqual(requests.map((item) => item.url.split("/api").at(-1)), [
+      "/browser-sessions/terminal-containers/project",
+      "/competitors/collection/terminal/sessions/project",
+    ]);
+    assert.equal(requests[0].body.deviceCredential, "terminal-device-credential");
+    assert.equal(requests[1].body.revision, 2);
+    assert.equal(runtime.getStatus().terminalSessions[0].remoteSessionId, 71);
+    assert.equal(runtime.getStatus().pendingTerminalSessionOutbox, 0);
+    assert.equal(JSON.stringify(runtime.getStatus()).includes("terminal-device-credential"), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("兼容期旧会话写入不会整表覆盖新建终端会话", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-registry-no-replace-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    createContainerId: () => "3f41e583-2f5a-4e48-a455-e7b90c508833",
+    loadWorkstationIdentity: async () => ({ id: "workstation-office", credential: "terminal-device-credential" }),
+    browserLauncher: { async createContainer() {}, async openContainer() {} },
+    fetchImpl: async (url) => {
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 44 });
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.createTerminalSession({ label: "新抖店会话" });
+    await runtime.registerCollectionSession({
+      label: "旧抖店会话",
+      containerId: "legacy-isolated-container",
+      installationId: "legacy-installation",
+      deviceCredential: "legacy-device-credential",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-08-03T00:00:00.000Z" },
+    });
+    assert.deepEqual(
+      runtime.getStatus().terminalSessions.map((session) => session.label).sort(),
+      ["新抖店会话", "旧抖店会话"]
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("抖店会话满七天后由终端最小化打开轻量验证页，插件只回传登录结论", async () => {
   const requests = [];
   const opened = [];

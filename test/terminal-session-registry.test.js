@@ -145,3 +145,49 @@ test("未登记远端的本机会话可以重命名和安全放弃，不误删�
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("本机会话变更与投影 outbox 原子落盘，退役会淘汰尚未发送的中间意图", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-projection-"));
+  const registryPath = path.join(root, "terminal-session-registry.v1.json");
+  const registry = createTerminalSessionRegistry({ registryPath });
+  try {
+    await registry.load();
+    await registry.upsertSession(sessionInput({ remoteSessionId: null, state: "created" }), {
+      outbox: { operation: "projection", payload: { deviceId: "chrome-stable" } },
+    });
+    await registry.setSessionState(sessionInput().containerId, "login_required", {
+      outbox: { operation: "upsert", payload: { state: "login_required" } },
+    });
+    const persistedBeforeRetire = JSON.parse(await fs.readFile(registryPath, "utf8"));
+    assert.deepEqual(
+      persistedBeforeRetire.outbox.map((item) => [item.operation, item.revision]),
+      [["projection", 1], ["upsert", 2]]
+    );
+
+    await registry.retireSession(sessionInput().containerId, { remoteSessionId: 44 });
+    assert.deepEqual(registry.listOutbox().map((item) => item.operation), ["retire"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("会话投影确认原子回写远端 ID 并移除对应 outbox", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-projection-ack-"));
+  const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
+  try {
+    await registry.load();
+    await registry.upsertSession(sessionInput({ remoteSessionId: null }), {
+      outbox: { operation: "upsert", payload: { state: "ready" } },
+    });
+    const [outbox] = registry.listOutbox();
+    assert.equal(await registry.acknowledgeSessionProjection({
+      containerId: sessionInput().containerId,
+      outboxId: outbox.id,
+      remoteSessionId: 71,
+    }), true);
+    assert.equal(registry.getSessionByRemoteId(71).containerId, sessionInput().containerId);
+    assert.equal(registry.getStatus().outboxCount, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

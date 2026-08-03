@@ -858,8 +858,11 @@ function createCollectorRuntime({
 
   async function persistCollectionSessions() {
     await ensureSessionRegistryLoaded();
-    await sessionRegistry.replaceExecutionSessions(
-      Array.from(collectionSessions.values()).map((session) => ({
+    // collectionSessions 是兼容期的执行读取视图，不是本机会话目录。
+    // 禁止整表 replace：它会在旧会话验证/回传时删掉刚由终端创建、尚未
+    // 进入旧视图的新会话。注册表只接受按 containerId 的单条更新。
+    for (const session of collectionSessions.values()) {
+      await sessionRegistry.upsertSession({
         ...session,
         id: session.containerId,
         remoteSessionId: session.collectionSessionId,
@@ -868,8 +871,32 @@ function createCollectorRuntime({
         verifiedAt: session.verification?.verifiedAt,
         createdAt: session.registeredAt,
         updatedAt: now().toISOString(),
-      }))
-    );
+      });
+    }
+  }
+
+  function terminalContainerProjectionPayload(session) {
+    return {
+      deviceId: session.installationId,
+      deviceCredential: session.deviceCredential,
+      container: {
+        id: session.containerId,
+        label: session.label,
+        mode: "isolated",
+      },
+    };
+  }
+
+  function terminalSessionProjectionPayload(session) {
+    return {
+      deviceId: session.installationId,
+      deviceCredential: session.deviceCredential,
+      containerId: session.containerId,
+      label: session.label,
+      state: session.state,
+      verifiedAt: session.verifiedAt || undefined,
+      protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
+    };
   }
 
   async function ensureSessionRegistryLoaded() {
@@ -1064,10 +1091,37 @@ function createCollectorRuntime({
       // 变更越过它，避免服务端按 revision 应用时出现倒序。
       const retryNotBefore = Date.parse(item.retryNotBefore || "");
       if (Number.isFinite(retryNotBefore) && retryNotBefore > now().getTime()) break;
-      if (item.operation !== "retire") break;
-      let retirement;
       try {
-        retirement = normalizeCollectionSessionRetirement({
+        if (item.operation === "projection") {
+          const result = await request("/api/browser-sessions/terminal-containers/project", {
+            body: item.payload,
+          });
+          await sessionRegistry.acknowledgeOutbox(item.id);
+          completed.set(item.id, result);
+          continue;
+        }
+        if (item.operation === "upsert") {
+          const result = await request("/api/competitors/collection/terminal/sessions/project", {
+            body: {
+              ...item.payload,
+              containerId: item.containerId,
+              revision: item.revision,
+            },
+          });
+          const remoteSessionId = Number(result?.id);
+          const acknowledged = await sessionRegistry.acknowledgeSessionProjection({
+            containerId: item.containerId,
+            outboxId: item.id,
+            remoteSessionId,
+          });
+          if (!acknowledged) {
+            throw collectorRuntimeError("本机会话已变更，拒绝写入过期的远端会话回执", "collector_runtime_stale_terminal_projection", 409);
+          }
+          completed.set(item.id, result);
+          continue;
+        }
+        if (item.operation !== "retire") break;
+        const retirement = normalizeCollectionSessionRetirement({
           ...item.payload,
           collectionSessionId: item.payload?.remoteSessionId,
           expectedContainerId: item.containerId,
@@ -1125,6 +1179,16 @@ function createCollectorRuntime({
         deviceCredential: identity.credential,
         remoteSessionId: null,
         state: "created",
+      }, {
+        outbox: {
+          operation: "projection",
+          payload: terminalContainerProjectionPayload({
+            containerId,
+            label,
+            installationId: identity.id,
+            deviceCredential: identity.credential,
+          }),
+        },
       });
       notify();
       return created;
@@ -1141,14 +1205,24 @@ function createCollectorRuntime({
     if (typeof browserLauncher.openContainer !== "function") {
       throw collectorRuntimeError("采集终端缺少打开浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
     }
-    await sessionRegistry.setSessionState(session.containerId, "login_required");
+    await sessionRegistry.setSessionState(session.containerId, "login_required", {
+      outbox: {
+        operation: "upsert",
+        payload: terminalSessionProjectionPayload({ ...session, state: "login_required" }),
+      },
+    });
     try {
       await browserLauncher.openContainer({
         containerId: session.containerId,
         url: platformUrlForSessionValidation(),
       });
     } catch (error) {
-      await sessionRegistry.setSessionState(session.containerId, "created");
+      await sessionRegistry.setSessionState(session.containerId, "created", {
+        outbox: {
+          operation: "upsert",
+          payload: terminalSessionProjectionPayload({ ...session, state: "created" }),
+        },
+      });
       throw error;
     }
     notify();
@@ -1165,8 +1239,14 @@ function createCollectorRuntime({
   }
 
   async function renameTerminalSession(containerId, input = {}) {
-    await requireTerminalSession(containerId);
-    const renamed = await sessionRegistry.renameSession(containerId, input.label);
+    const session = await requireTerminalSession(containerId);
+    const label = requireText(input.label, "会话名称", 120);
+    const renamed = await sessionRegistry.renameSession(containerId, label, {
+      outbox: {
+        operation: "upsert",
+        payload: terminalSessionProjectionPayload({ ...session, label }),
+      },
+    });
     notify();
     return renamed;
   }
@@ -1177,15 +1257,22 @@ function createCollectorRuntime({
       throw collectorRuntimeError("采集终端缺少删除浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
     }
     if (session.remoteSessionId) {
-      const retirement = await retireCollectionSession(session.remoteSessionId, {
+      const retirement = await sessionRegistry.retireSession(session.containerId, {
         expectedContainerId: session.containerId,
         installationId: session.installationId,
         deviceCredential: session.deviceCredential,
         protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
       });
       const deleted = await browserLauncher.deleteContainer(session.containerId);
+      collectionSessions.delete(String(session.remoteSessionId));
+      collectionSessionReconciliation.set(String(session.remoteSessionId), {
+        state: "retirement_queued",
+        detectedAt: now().toISOString(),
+        errorMessage: "",
+      });
       notify();
-      return { ...deleted, retirementPending: retirement?.pending === true };
+      const completed = await flushTerminalSessionOutbox();
+      return { ...deleted, retirementPending: !completed.has(retirement.outboxItem.id) };
     }
     const deleted = await browserLauncher.deleteContainer(session.containerId);
     await sessionRegistry.discardUnregisteredSession(session.containerId);
