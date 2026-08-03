@@ -745,6 +745,66 @@ test("同行采集结果上报失败后释放本机任务、持久化并在轮�
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("已退役会话的孤儿结果报告停止重试，不阻塞终端轮询", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-orphaned-report-"));
+  const pendingReportPath = path.join(root, "pending-reports.v2.json");
+  const orphanedSession = {
+    ...collectionSessionRegistration(),
+    collectionSessionId: 44,
+    validation: { state: "ready", retryNotBefore: null },
+    registeredAt: "2026-08-03T00:00:00.000Z",
+  };
+  await fs.writeFile(pendingReportPath, JSON.stringify({
+    version: 1,
+    reports: [{
+      runId: 92,
+      collectionSessionId: 44,
+      session: orphanedSession,
+      claimToken: "claim-92",
+      status: "succeeded",
+      resultSnapshot: { records: [{}] },
+      evidenceSnapshot: {},
+      capturedAt: "2026-08-03T00:00:00.000Z",
+      errorCode: "",
+      errorMessage: "",
+      createdAt: "2026-08-03T00:00:00.000Z",
+      retryCount: 24172,
+      lastError: "抖店同行采集会话不存在",
+    }],
+  }), "utf8");
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    collectionSessionPath: path.join(root, "sessions.v2.json"),
+    pendingCollectionReportPath: pendingReportPath,
+    bridgePort: 0,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url) => {
+      if (url.endsWith("/runs/92/complete")) {
+        return {
+          ok: false,
+          status: 404,
+          async json() {
+            return { error: "抖店同行采集会话不存在" };
+          },
+        };
+      }
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.start();
+    await sleep(20);
+
+    assert.equal(runtime.getStatus().pendingCollectionReports.length, 0);
+    assert.notEqual(runtime.getStatus().lastError?.code, "collection_report_pending");
+    const persisted = JSON.parse(await fs.readFile(pendingReportPath, "utf8"));
+    assert.equal(persisted.reports.length, 0);
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("同行会话空闲时仍通过安装实例心跳维持终端在线，且不上传凭据", async () => {
   const requests = [];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-heartbeat-"));

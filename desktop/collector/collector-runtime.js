@@ -1088,6 +1088,13 @@ function createCollectorRuntime({
     return report?.status === "login_required" && normalizeText(report?.errorCode).toUpperCase() === "SESSION_AUTH_EXPIRED";
   }
 
+  function isOrphanedCollectionReport(report, error) {
+    // 会话已退役后，旧任务报告无法再被服务端归属；继续重报只会永久阻塞终端轮询。
+    return Number(error?.status) === 404
+      && /抖店同行采集会话不存在/.test(normalizeText(error?.message))
+      && Number(report?.collectionSessionId) > 0;
+  }
+
   async function flushPendingCollectionReports() {
     let allReported = true;
     let changed = false;
@@ -1098,6 +1105,11 @@ function createCollectorRuntime({
         if (shouldValidateSessionAfterRun(report)) await dispatchCollectionSessionValidation(report.session);
         changed = true;
       } catch (error) {
+        if (isOrphanedCollectionReport(report, error)) {
+          pendingCollectionReports.delete(key);
+          changed = true;
+          continue;
+        }
         allReported = false;
         report.retryCount += 1;
         report.lastError = normalizeText(error?.message) || "同行采集结果上报失败";
@@ -1108,6 +1120,9 @@ function createCollectorRuntime({
           at: now().toISOString(),
         };
       }
+    }
+    if (!pendingCollectionReports.size && lastError?.code === "collection_report_pending") {
+      lastError = null;
     }
     if (changed) await persistPendingCollectionReports();
     return allReported;
