@@ -390,8 +390,54 @@ test("遗留会话退役暂时失败时停止调度并把 tombstone 留给下次
     assert.equal(retiredRequests.length, 1);
     assert.equal(recoveredRuntime.getStatus().pendingTerminalSessionOutbox, 0);
     const persisted = JSON.parse(await fs.readFile(path.join(root, "terminal-session-registry.v1.json"), "utf8"));
-    assert.equal(persisted.sessions[0].state, "retired");
+    assert.equal(persisted.sessions.length, 0);
   } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("远端会话已不存在时，终端将退役 tombstone 视为完成并移除本地会话", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-retire-missing-"));
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    fetchImpl: async (url) => {
+      if (url.endsWith("/api/competitors/collection/sessions")) return jsonResponse({ id: 77 });
+      if (url.endsWith("/sessions/77/retire")) {
+        return {
+          ok: false,
+          status: 404,
+          async json() {
+            return { error: "抖店同行采集会话不存在" };
+          },
+        };
+      }
+      throw new Error(`unexpected request: ${url}`);
+    },
+  });
+  try {
+    await runtime.registerCollectionSession({
+      accessAccountId: 7,
+      label: "已清理的旧会话",
+      containerId: "container-removed-remotely",
+      installationId: "install-a",
+      deviceCredential: "device-secret",
+      protocolVersion: 2,
+      verification: { verifiedAt: "2026-08-03T00:00:00.000Z", identityFingerprint: "account-a" },
+    });
+
+    const reconciled = await runtime.reconcileCollectionSessions({ containerIds: [] });
+    assert.deepEqual(reconciled, {
+      checkedCount: 1,
+      missingCount: 1,
+      retiredCount: 1,
+      pendingCount: 0,
+      failures: [],
+    });
+    assert.equal(runtime.getStatus().pendingTerminalSessionOutbox, 0);
+    const persisted = JSON.parse(await fs.readFile(path.join(root, "terminal-session-registry.v1.json"), "utf8"));
+    assert.equal(persisted.sessions.length, 0);
+  } finally {
+    await runtime.stop();
     await fs.rm(root, { recursive: true, force: true });
   }
 });

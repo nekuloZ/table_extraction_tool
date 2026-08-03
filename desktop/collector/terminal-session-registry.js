@@ -652,16 +652,9 @@ function createTerminalSessionRegistry({
       .find((item) => item.id === normalizedOutboxId && item.operation === "retire");
     if (!outboxItem || outboxItem.containerId !== normalizedContainerId) return false;
     const sessions = indexSessions();
-    const session = sessions.get(normalizedContainerId);
-    if (session) {
-      sessions.set(normalizedContainerId, {
-        ...session,
-        state: "retired",
-        revision: session.revision + 1,
-        updatedAt: timestamp(),
-      });
-      state.sessions = Array.from(sessions.values());
-    }
+    // 远端退役确认后，本机 Profile 已删除，不再保留无操作入口的“已回收”会话行。
+    sessions.delete(normalizedContainerId);
+    state.sessions = Array.from(sessions.values());
     state.outbox = state.outbox.filter((item) => text(item.id) !== normalizedOutboxId);
     await persist();
     return true;

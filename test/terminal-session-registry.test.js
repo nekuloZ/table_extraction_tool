@@ -122,7 +122,7 @@ test("删除 Profile 前把 retire tombstone 写入持久化 outbox", async () =
       outboxId: retired.outboxItem.id,
     });
     assert.equal(completed, true);
-    assert.equal(registry.listSessions()[0].state, "retired");
+    assert.equal(registry.listSessions().length, 0);
     assert.equal(registry.getStatus().outboxCount, 0);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

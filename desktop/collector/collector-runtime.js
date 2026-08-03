@@ -1156,9 +1156,17 @@ function createCollectorRuntime({
           collectionSessionId: item.payload?.remoteSessionId,
           expectedContainerId: item.containerId,
         });
-        const result = await request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
-          body: retirement,
-        });
+        let result;
+        try {
+          result = await request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
+            body: retirement,
+          });
+        } catch (error) {
+          // 删除是幂等终结操作：远端记录已被清理时，当前 tombstone 的目标已经达成。
+          // 不能把 404 留在 outbox 中无限重试并永久显示“正在回收”。
+          if (Number(error?.status) !== 404) throw error;
+          result = { outcome: "already_absent" };
+        }
         await sessionRegistry.finalizeRetirement({ containerId: item.containerId, outboxId: item.id });
         collectionSessionReconciliation.delete(String(retirement.collectionSessionId));
         completed.set(item.id, result);
