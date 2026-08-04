@@ -13,10 +13,12 @@ function readExtensionFile(name) {
 test("同行采集插件关闭旧本地排程并把任务交给 collector runtime", () => {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   const background = readExtensionFile("background.js");
+  const contentScript = readExtensionFile("content-script.js");
   const client = readExtensionFile("browser-session-launcher-client.js");
 
   assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
-  assert.equal(manifest.version, "0.1.91");
+  assert.equal(manifest.version, "0.1.92");
+  assert.match(contentScript, /BROWSER_EXTENSION_VERSION = "0\.1\.92"/);
   assert.match(background, /COMPETITOR_SCHEDULE_MIGRATION_KEY/);
   assert.match(background, /migrateLegacyCompetitorSchedule\(\)\.catch/);
   assert.doesNotMatch(background.slice(0, background.indexOf("function normalizeBaseUrl")), /restoreCompetitorAlarm\(/);
