@@ -291,6 +291,8 @@ test("排班结束自动提交前刷新页面并准备稳定的最终快照", ()
   assert.match(background, /refreshCaptureTab\(resolution\.tab, executor\)/);
   assert.match(background, /LIVE_DASHBOARD_PREPARE_FINAL_SNAPSHOT/);
   assert.match(contentScript, /prepareLiveDashboardFinalSnapshot/);
+  assert.match(background, /single-tab-script-recovery/);
+  assert.match(background, /registered-tab-script-recovery/);
   assert.match(contentScript, /await enterDashboardFullscreen\(\)/);
   assert.match(contentScript, /fingerprint === previousFingerprint/);
   assert.match(contentScript, /千川业务全屏数据尚未稳定/);
@@ -321,7 +323,7 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
   assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.91");
+  assert.equal(manifest.version, "0.1.92");
 });
 
 test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", () => {

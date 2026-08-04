@@ -13,7 +13,7 @@ aliases:
 # 页面采集插件契约
 
 更新日期：2026-08-03
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.91`
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.92`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。

@@ -2148,6 +2148,12 @@ async function resolveCaptureLabTab(config = {}) {
     ) {
       return { tab: rememberedTab, matchMode: "registered-tab", context };
     }
+    // 排班结束任务会在正式读取快照前刷新并重新注入脚本。已保存且 URL
+    // 仍严格匹配的页面，不应因页面刚恢复、content script 尚未响应而在
+    // “找页面”阶段提前放弃；后续仍由刷新后的 scope 与新快照决定是否提交。
+    if (targetMatched && !context?.ok) {
+      return { tab: rememberedTab, matchMode: "registered-tab-script-recovery", context: null };
+    }
   }
   const candidates = [];
   for (const tab of tabs) {
@@ -2172,6 +2178,9 @@ async function resolveCaptureLabTab(config = {}) {
     if (only?.pageReady) {
       return { tab: only.tab, matchMode: "single-tab-fallback", context: only.context };
     }
+    // 单一候选页没有可供误选的对象。让排班结束流程先刷新并重新注入，
+    // 而不是把短暂的页面脚本延迟直接记为一次错过的自动提交。
+    return { tab: tabs[0], matchMode: "single-tab-script-recovery", context: null };
   }
   return { tab: null, matchMode: candidates.length ? "scope-not-found" : "script-not-ready", context: null };
 }
