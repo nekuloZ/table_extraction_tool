@@ -148,6 +148,28 @@ function handleSchedule(method, pathname, searchParams, body) {
     const created = addScheduleEntry(body);
     return ok(created);
   }
+  if (method === "PATCH" && /^\/api\/schedules\/\d+\/correction$/.test(pathname)) {
+    const id = pathname.split("/")[3];
+    const corrected = updateScheduleEntry(id, {
+      ...body,
+      isLocked: true,
+      isCorrected: true,
+      correctionCount: 1,
+      revision: Number(body?.revision || 1) + 1,
+    });
+    if (!corrected) return notFound();
+    return ok({
+      entry: corrected,
+      correction: {
+        id: Date.now(),
+        scheduleEntryId: Number(id),
+        reason: body?.reason || "",
+      },
+    });
+  }
+  if (method === "GET" && /^\/api\/schedules\/\d+\/corrections$/.test(pathname)) {
+    return ok([]);
+  }
   if (method === "PUT" && pathname.startsWith("/api/schedules/")) {
     const id = pathname.split("/").pop();
     const updated = updateScheduleEntry(id, body);

@@ -4,7 +4,10 @@ const {
   splitHosts,
 } = require("../domain/schedule-parser");
 const { toShanghaiDate } = require("../db");
-const { CONTROL_SHIFT_ASSIGNMENT } = require("../domain/control-shift");
+const {
+  CONTROL_SHIFT_ASSIGNMENT,
+  buildControlShiftReport,
+} = require("../domain/control-shift");
 const { isScheduleEntryLocked } = require("../domain/schedule-lock");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
 const {
@@ -101,6 +104,22 @@ function normalizeEntry(input, { source = "manual" } = {}) {
   };
 }
 
+function normalizeCorrectionReason(value) {
+  const reason = String(value || "").trim();
+  if (reason.length < 2 || reason.length > 300) {
+    throw scheduleError("修正原因请填写 2 到 300 个字符");
+  }
+  return reason;
+}
+
+function requireEntryRevision(value) {
+  const revision = Number(value);
+  if (!Number.isSafeInteger(revision) || revision < 1) {
+    throw scheduleError("排班版本信息缺失，请刷新后重试", 409);
+  }
+  return revision;
+}
+
 function normalizeBusinessDate(value) {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   return String(value || "").slice(0, 10);
@@ -136,13 +155,32 @@ function serializeEntry(row, { referenceTime = new Date() } = {}) {
     accountName: row.account_name || row.accountName || "",
     notes: row.notes || "",
     source: row.source || "manual",
+    lockedAt: row.locked_at ?? row.lockedAt ?? null,
+    correctionCount: Number(row.correction_count ?? row.correctionCount ?? 0),
   };
+  const isLocked = isScheduleEntryLocked(entry, referenceTime);
   return {
     ...entry,
-    isLocked: isScheduleEntryLocked(entry, referenceTime),
-    lockReason: isScheduleEntryLocked(entry, referenceTime)
+    isCorrected: entry.correctionCount > 0,
+    isLocked,
+    lockReason: isLocked
       ? "已开播，排班不可修改"
       : "",
+  };
+}
+
+function serializeCorrection(row) {
+  return {
+    id: Number(row.id),
+    scheduleEntryId: Number(row.schedule_entry_id ?? row.scheduleEntryId),
+    baseRevision: Number(row.base_revision ?? row.baseRevision),
+    correctionRevision: Number(
+      row.correction_revision ?? row.correctionRevision
+    ),
+    reason: String(row.reason || ""),
+    before: row.before_snapshot ?? row.beforeSnapshot ?? {},
+    after: row.after_snapshot ?? row.afterSnapshot ?? {},
+    correctedAt: row.created_at ?? row.createdAt ?? null,
   };
 }
 
@@ -885,6 +923,63 @@ function createScheduleService({
       return updated;
     },
 
+    async correct(id, input) {
+      if (typeof repository.correctEntry !== "function") {
+        throw scheduleError("当前存储层不支持排班修正", 503);
+      }
+      const existing = await repository.getEntry(id);
+      if (!existing) throw scheduleError("排班记录不存在", 404);
+      if (!isScheduleEntryLocked(existing, now())) {
+        throw scheduleError("未开播的排班请使用普通编辑", 409);
+      }
+
+      const revision = requireEntryRevision(input?.revision);
+      const reason = normalizeCorrectionReason(input?.reason);
+      const entry = normalizeEntry(input, {
+        source: existing.source || "manual",
+      });
+      await validateReferences(entry, {
+        allowedInactiveNames: serializeEntry(existing).hostNames,
+      });
+      const overlap = await repository.findOverlap(entry, id);
+      if (overlap) {
+        throw scheduleError("该直播间已有重叠排班");
+      }
+
+      const snapshotDate = normalizeBusinessDate(
+        existing.schedule_date || existing.scheduleDate
+      );
+      const snapshotEntries = await repository.listEntries(snapshotDate);
+      const snapshotReport = buildControlShiftReport({
+        date: snapshotDate,
+        scheduleEntries: snapshotEntries,
+      });
+      const result = await repository.correctEntry(id, {
+        entry,
+        revision,
+        reason,
+        snapshot:
+          snapshotReport.status === "scheduled"
+            ? { date: snapshotDate, ...snapshotReport.shift }
+            : null,
+      });
+      if (!result) throw scheduleError("排班记录不存在", 404);
+
+      return {
+        entry: serializeEntry(result.entry, { referenceTime: now() }),
+        correction: serializeCorrection(result.correction),
+      };
+    },
+
+    async listCorrections(id) {
+      const existing = await repository.getEntry(id);
+      if (!existing) throw scheduleError("排班记录不存在", 404);
+      if (typeof repository.listCorrections !== "function") {
+        throw scheduleError("当前存储层不支持修订记录查询", 503);
+      }
+      return (await repository.listCorrections(id)).map(serializeCorrection);
+    },
+
     async remove(id) {
       const existing = repository.getEntry
         ? await repository.getEntry(id)
@@ -946,8 +1041,10 @@ function createScheduleService({
 module.exports = {
   createScheduleService,
   normalizeEntry,
+  normalizeCorrectionReason,
   scheduleError,
   serializeEntry,
+  serializeCorrection,
   serializeRoom,
   serializeStreamer,
   STREAMER_COOPERATION_STATUSES,

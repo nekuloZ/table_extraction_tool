@@ -61,7 +61,7 @@ function saveErrorMessage(error) {
   return message || "保存失败，请检查填写内容后重试。";
 }
 
-function validateShiftForm(form) {
+function validateShiftForm(form, { requireCorrectionReason = false } = {}) {
   return {
     hostNames: form.hostNames.length !== 1 ? "请选择一位主播" : "",
     accountName: !String(form.accountName || "").trim()
@@ -70,6 +70,10 @@ function validateShiftForm(form) {
     duration:
       Number(form.endMinute) - Number(form.startMinute) < 30
         ? "单场直播至少 30 分钟"
+        : "",
+    correctionReason:
+      requireCorrectionReason && String(form.correctionReason || "").trim().length < 2
+        ? "请填写至少 2 个字符的修正原因"
         : "",
   };
 }
@@ -88,7 +92,9 @@ export function ShiftEditor({
   const [form, setForm] = useState(emptyShift);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [correctionHistory, setCorrectionHistory] = useState([]);
   const isNew = !form.id;
+  const isCorrection = !isNew && Boolean(form.isLocked);
 
   useEffect(() => {
     if (isOpen) {
@@ -97,6 +103,7 @@ export function ShiftEditor({
         ? {
           ...emptyShift,
           ...shift,
+          correctionReason: "",
           roomName: shift.roomName || activeRoom,
         }
         : {
@@ -111,6 +118,26 @@ export function ShiftEditor({
       setForm(nextForm);
     }
   }, [isOpen, shift, activeRoom, selectedDate, rooms]);
+
+  useEffect(() => {
+    if (!isOpen || !shift?.id || !shift?.isLocked) {
+      setCorrectionHistory([]);
+      return undefined;
+    }
+    let active = true;
+    api
+      .get(`/api/schedules/${shift.id}/corrections`)
+      .then((result) => {
+        const rows = result?.data ?? result;
+        if (active) setCorrectionHistory(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setCorrectionHistory([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, shift?.id, shift?.isLocked]);
 
   const updateField = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -178,11 +205,9 @@ export function ShiftEditor({
   };
 
   const handleSave = async () => {
-    if (!isNew && form.isLocked) {
-      setError("已开播，排班不可修改；请在直播数据单调整实际时间。");
-      return;
-    }
-    const nextErrors = validateShiftForm(form);
+    const nextErrors = validateShiftForm(form, {
+      requireCorrectionReason: isCorrection,
+    });
     const firstError = Object.values(nextErrors).find(Boolean);
     if (firstError) {
       setError(firstError);
@@ -193,6 +218,11 @@ export function ShiftEditor({
     try {
       if (isNew) {
         await api.post("/api/schedules", form);
+      } else if (isCorrection) {
+        await api.patch(`/api/schedules/${form.id}/correction`, {
+          ...form,
+          reason: form.correctionReason,
+        });
       } else {
         await api.put(`/api/schedules/${form.id}`, form);
       }
@@ -235,7 +265,9 @@ export function ShiftEditor({
   const selectedDurationTemplate = DURATION_TEMPLATES.find(
     (template) => template.minutes === durationMinutes
   );
-  const validationErrors = validateShiftForm(form);
+  const validationErrors = validateShiftForm(form, {
+    requireCorrectionReason: isCorrection,
+  });
   const hasValidationError = Object.values(validationErrors).some(Boolean);
   return (
     <Dialog open={isOpen} onClose={onClose} static={true}>
@@ -243,6 +275,7 @@ export function ShiftEditor({
         <ShiftEditorHeader
           isNew={isNew}
           durationMinutes={durationMinutes}
+          title={isCorrection ? "修正原排班" : ""}
         />
 
         <div className="space-y-4 mt-4">
@@ -251,9 +284,9 @@ export function ShiftEditor({
               {error}
             </div>
           )}
-          {!isNew && form.isLocked && (
+          {isCorrection && (
             <div role="status" className="rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">
-              已开播，排班已只读。实际开始与结束时间请在直播数据单中调整。
+              已开播，只能修正原计划。实际开始与结束时间请在直播数据单调整；本次保存不会改写实际数据单、实际导出或已发送的飞书计划。
             </div>
           )}
 
@@ -295,13 +328,53 @@ export function ShiftEditor({
             notes={form.notes}
             onNotesChange={(value) => updateField("notes", value)}
           />
+
+          {isCorrection && (
+            <div>
+              <label className="block text-xs font-medium text-ed-muted mb-1">
+                修正原因
+              </label>
+              <textarea
+                value={form.correctionReason || ""}
+                onChange={(event) =>
+                  updateField("correctionReason", event.target.value)
+                }
+                placeholder="例如：录入时选错账号，按当天直播记录更正"
+                rows={3}
+                className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
+                  validationErrors.correctionReason
+                    ? "border-ed-danger"
+                    : "border-ed-border"
+                }`}
+              />
+              {validationErrors.correctionReason && (
+                <p className="mt-2 text-xs text-ed-danger">
+                  {validationErrors.correctionReason}
+                </p>
+              )}
+            </div>
+          )}
+
+          {isCorrection && correctionHistory.length > 0 && (
+            <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3">
+              <div className="text-xs font-medium text-ed-muted">修正历史</div>
+              <ul className="mt-2 space-y-1 text-sm text-ed-ink-soft">
+                {correctionHistory.map((item) => (
+                  <li key={item.id}>
+                    v{item.correctionRevision} · {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         <ShiftEditorActions
           isNew={isNew}
           loading={loading}
           hasValidationError={hasValidationError}
-          locked={!isNew && form.isLocked}
+          locked={false}
+          correction={isCorrection}
           onDelete={handleDelete}
           onClose={onClose}
           onSave={handleSave}

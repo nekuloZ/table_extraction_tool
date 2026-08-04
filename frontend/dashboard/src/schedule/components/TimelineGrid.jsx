@@ -33,6 +33,7 @@ import {
 } from "@/schedule/components/TimelineCards";
 import {
   controlShiftLabel,
+  controlShiftMinuteLabel,
   indexControlShifts,
 } from "@/schedule/lib/control-shifts";
 import {
@@ -268,12 +269,15 @@ export function TimelineGrid({
 
   const handleSegmentPointerDown = (e, segment) => {
     if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
 
     const original = entries.find((entry) => entry.id === segment.id);
     if (!original) return;
-    if (original.isLocked) return;
+    if (original.isLocked) {
+      e.stopPropagation();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
 
     const startPoint = { x: e.clientX, y: e.clientY };
     beginPointerSession(
@@ -565,10 +569,10 @@ export function TimelineGrid({
                   title={controlShiftLabel(controlShift)}
                 >
                   <div className="truncate">
-                    早班 {controlShift.earlyOperator} · {minuteLabel(controlShift.startMinute, { compact: true })}–{minuteLabel(controlShift.handoffMinute, { compact: true })}
+                    早班 {controlShift.earlyOperator} · {controlShiftMinuteLabel(controlShift.startMinute)}–{controlShiftMinuteLabel(controlShift.handoffMinute)}
                   </div>
                   <div className="truncate">
-                    晚班 {controlShift.lateOperator} · {minuteLabel(controlShift.handoffMinute, { compact: true })}–{minuteLabel(controlShift.endMinute, { compact: true })}
+                    晚班 {controlShift.lateOperator} · {controlShiftMinuteLabel(controlShift.handoffMinute)}–{controlShiftMinuteLabel(controlShift.endMinute)}
                   </div>
                 </div>
               )}

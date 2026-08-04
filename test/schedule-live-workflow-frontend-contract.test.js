@@ -10,7 +10,7 @@ function source(...parts) {
   );
 }
 
-test("排班前端将已开播场次显示为只读并阻止修改操作", () => {
+test("排班前端将已开播场次分流到计划修正和实际数据单", () => {
   const cards = source("schedule", "components", "TimelineCards.jsx");
   const actions = source("schedule", "hooks", "useScheduleActions.js");
   const editor = source("schedule", "components", "ShiftEditor.jsx");
@@ -20,7 +20,11 @@ test("排班前端将已开播场次显示为只读并阻止修改操作", () =>
   assert.match(cards, /Lock/);
   assert.match(actions, /hasLockedEntry/);
   assert.match(actions, /直播数据单调整实际时间/);
-  assert.match(editor, /排班已只读/);
+  assert.match(editor, /修正原排班/);
+  assert.match(editor, /实际数据单/);
+  assert.match(editor, /correctionReason/);
+  assert.match(editor, /\/correction/);
+  assert.match(cards, /已修正 v/);
 });
 
 test("直播数据单支持新增实际续播并独立导出实际数据", () => {

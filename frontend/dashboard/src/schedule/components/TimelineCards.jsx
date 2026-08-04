@@ -36,7 +36,7 @@ export function ShiftCard({
   const compactTitle = `${timeText} · ${hostText}`;
   const cardLabel = `${hostText}，${displayTimeText}${
     accountText ? `，${accountText}` : ""
-  }${isLocked ? "，已开播，排班不可修改" : ""}`;
+  }${isLocked ? "，已开播；可修正原排班，实际时间请到直播数据单调整" : ""}`;
 
   return (
     <div
@@ -44,12 +44,11 @@ export function ShiftCard({
       role="button"
        tabIndex={0}
        aria-pressed={isSelected}
-       aria-disabled={isLocked}
        className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden transition-colors select-none shadow-sm ${
          isSelected
            ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
            : isLocked
-             ? "cursor-not-allowed bg-ed-surface-soft border-ed-warning/45"
+             ? "cursor-pointer bg-ed-surface-soft border-ed-warning/45 hover:bg-ed-warning-soft"
              : "cursor-pointer bg-ed-primary/15 border-ed-primary/35 hover:bg-ed-primary/25"
       }`}
       style={{
@@ -66,7 +65,7 @@ export function ShiftCard({
           onKeyboardSelect?.(segment);
           return;
         }
-        if (event.key === "Enter" && !isLocked) {
+        if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
           onDoubleClick?.(segment);
@@ -75,12 +74,12 @@ export function ShiftCard({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-         if (!isLocked) onContextMenu?.(e, segment);
+         onContextMenu?.(e, segment);
       }}
       onDoubleClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-         if (!isLocked) onDoubleClick(segment);
+         onDoubleClick(segment);
       }}
     >
       {isSelected && (
@@ -103,7 +102,7 @@ export function ShiftCard({
         />
       )}
       <div className="text-[11px] font-semibold text-ed-ink truncate">
-        {isLocked ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />已开播</span> : isCompact ? compactTitle : hostText}
+        {isLocked ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />已开播{segment.isCorrected ? ` · 已修正 v${segment.correctionCount}` : ""}</span> : isCompact ? compactTitle : hostText}
       </div>
       {!isCompact && (
         <div className="text-[10px] font-medium text-ed-ink-soft truncate">

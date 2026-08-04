@@ -42,6 +42,7 @@ function scheduleEntryStartAt(entry) {
 }
 
 function isScheduleEntryLocked(entry, now = new Date()) {
+  if (entryValue(entry, "lockedAt", "locked_at")) return true;
   const current = now instanceof Date ? now : new Date(now);
   if (Number.isNaN(current.valueOf())) {
     throw new TypeError("now must be a valid date");

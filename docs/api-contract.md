@@ -188,9 +188,11 @@
 | POST | `/api/schedules/share-day` | 发送当天排班到飞书 |
 | POST | `/api/schedules` | 新增排班 |
 | PUT | `/api/schedules/:id` | 更新排班 |
+| PATCH | `/api/schedules/:id/correction` | 修正已开播排班的计划；须提交当前 `revision` 和 `reason`，不会修改实际数据单、实际导出或飞书快照 |
+| GET | `/api/schedules/:id/corrections` | 获取已开播排班的修订审计链 |
 | DELETE | `/api/schedules/:id` | 删除排班 |
 
-排班查询会返回 `isLocked` 和 `lockReason`。到该场次计划开始时间后，服务端仍会拒绝修改；飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单。
+排班查询会返回 `isLocked`、`lockReason`、`correctionCount` 与 `isCorrected`。到该场次计划开始时间后，服务端仍会拒绝普通修改；已开播场次只能经修正接口保留审计记录，且不会同步实际数据单。飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单；一旦该日期有锁定场次被修正，已生效中控边界以快照为准。
 
 ## 8. 数据对比
 

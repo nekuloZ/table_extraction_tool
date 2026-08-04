@@ -354,3 +354,36 @@ test("排班 API 支持导出 Excel 文件", async () => {
   assert.equal(calls[0].month, "2026-07");
   assert.equal(calls[0].roomName, "水泵直播间");
 });
+
+test("排班 API 支持留痕修正与读取修订历史", async () => {
+  const calls = [];
+  const service = {
+    async correct(id, input) {
+      calls.push(["correct", id, input]);
+      return { entry: { id: Number(id), revision: 2 }, correction: { id: 1 } };
+    },
+    async listCorrections(id) {
+      calls.push(["list", id]);
+      return [{ id: 1, scheduleEntryId: Number(id), reason: "账号录入错误" }];
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .patch("/api/schedules/88/correction")
+    .send({ revision: 1, reason: "账号录入错误" })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.entry.revision, 2));
+  await request(app)
+    .get("/api/schedules/88/corrections")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data[0].reason, "账号录入错误"));
+
+  assert.deepEqual(calls, [
+    ["correct", "88", { revision: 1, reason: "账号录入错误" }],
+    ["list", "88"],
+  ]);
+});

@@ -409,6 +409,32 @@ function createScheduleRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async listCorrections(id) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM schedule_entry_corrections
+          WHERE schedule_entry_id = $1
+          ORDER BY correction_revision DESC, id DESC
+        `,
+        [id]
+      );
+      return result.rows;
+    },
+
+    async listControlShiftSnapshots(startDate, endDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM control_shift_snapshots
+          WHERE schedule_date >= $1 AND schedule_date < $2
+          ORDER BY schedule_date
+        `,
+        [startDate, endDate]
+      );
+      return result.rows;
+    },
+
     async findOverlap(entry, excludeId = null) {
       const result = await pool.query(
         `
@@ -503,6 +529,94 @@ function createScheduleRepository(pool) {
         ]
       );
       return result.rows[0] || null;
+    },
+
+    async correctEntry(id, { entry, revision, reason, snapshot }) {
+      return withTransaction(pool, async (client) => {
+        const currentResult = await client.query(
+          "SELECT * FROM schedule_entries WHERE id = $1 FOR UPDATE",
+          [id]
+        );
+        const current = currentResult.rows[0];
+        if (!current) return null;
+        if (Number(current.revision ?? 1) !== Number(revision)) {
+          throw staleScheduleError();
+        }
+
+        if (snapshot) {
+          await client.query(
+            `
+              INSERT INTO control_shift_snapshots (
+                schedule_date, start_minute, end_minute, handoff_minute,
+                early_operator, late_operator
+              )
+              VALUES ($1, $2, $3, $4, $5, $6)
+              ON CONFLICT (schedule_date) DO NOTHING
+            `,
+            [
+              snapshot.date,
+              snapshot.startMinute,
+              snapshot.endMinute,
+              snapshot.handoffMinute,
+              snapshot.earlyOperator,
+              snapshot.lateOperator,
+            ]
+          );
+        }
+
+        const updatedResult = await client.query(
+          `
+            UPDATE schedule_entries
+            SET
+              schedule_date = $1,
+              room_name = $2,
+              start_minute = $3,
+              end_minute = $4,
+              host_names = $5,
+              account_name = $6,
+              notes = $7,
+              locked_at = COALESCE(locked_at, NOW()),
+              correction_count = correction_count + 1,
+              updated_at = NOW(),
+              revision = revision + 1
+            WHERE id = $8 AND revision = $9
+            RETURNING *
+          `,
+          [
+            entry.scheduleDate,
+            entry.roomName,
+            entry.startMinute,
+            entry.endMinute,
+            JSON.stringify(entry.hostNames || []),
+            entry.accountName || null,
+            entry.notes || null,
+            id,
+            revision,
+          ]
+        );
+        const updated = updatedResult.rows[0];
+        if (!updated) throw staleScheduleError();
+
+        const correctionResult = await client.query(
+          `
+            INSERT INTO schedule_entry_corrections (
+              schedule_entry_id, base_revision, correction_revision,
+              reason, before_snapshot, after_snapshot
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING *
+          `,
+          [
+            id,
+            Number(current.revision ?? 1),
+            Number(updated.revision),
+            reason,
+            JSON.stringify(current),
+            JSON.stringify(updated),
+          ]
+        );
+        return { entry: updated, correction: correctionResult.rows[0] };
+      });
     },
 
     async deleteEntry(id) {

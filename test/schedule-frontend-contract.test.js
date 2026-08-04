@@ -609,6 +609,9 @@ test("班次卡片不再显示单场中控，周视图集中展示日级中控�
   assert.match(controlShifts, /earlyOperator/);
   assert.match(controlShifts, /lateOperator/);
   assert.match(controlShifts, /handoffMinute/);
+  assert.match(controlShifts, /controlShiftMinuteLabel/);
+  assert.match(controlShifts, /次日/);
+  assert.match(timelineGrid, /controlShiftMinuteLabel/);
   assert.match(view, /controlShiftError/);
   assert.match(view, /中控排班读取失败/);
   assert.doesNotMatch(timelineGrid, /\}\s*relative`/);

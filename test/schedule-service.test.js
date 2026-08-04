@@ -239,6 +239,127 @@ test("更新排班账号后立即同步原日期和新日期的数据单", async
   assert.deepEqual(syncedDates, [["2026-07-13", "2026-07-14"]]);
 });
 
+test("已开播排班可留痕修正计划，但不会同步实际数据单且保持锁定", async () => {
+  const syncedDates = [];
+  const calls = [];
+  const existing = {
+    id: 901,
+    revision: 3,
+    schedule_date: "2026-08-04",
+    room_name: "水泵直播间",
+    start_minute: 420,
+    end_minute: 900,
+    host_names: ["主播 A"],
+    account_name: "小号",
+    notes: "原备注",
+    source: "manual",
+  };
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T01:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return existing;
+      },
+      async listEntries() {
+        return [
+          existing,
+          {
+            id: 902,
+            schedule_date: "2026-08-04",
+            room_name: "吹风机直播间",
+            start_minute: 1230,
+            end_minute: 1470,
+          },
+        ];
+      },
+      async findOverlap() {
+        return null;
+      },
+      async correctEntry(id, payload) {
+        calls.push([id, payload]);
+        return {
+          entry: {
+            ...existing,
+            start_minute: payload.entry.startMinute,
+            end_minute: payload.entry.endMinute,
+            account_name: payload.entry.accountName,
+            notes: payload.entry.notes,
+            revision: 4,
+            locked_at: "2026-08-04T01:00:00.000Z",
+            correction_count: 1,
+          },
+          correction: {
+            id: 1,
+            schedule_entry_id: id,
+            base_revision: 3,
+            correction_revision: 4,
+            reason: payload.reason,
+            before_snapshot: existing,
+            after_snapshot: { id, revision: 4 },
+            created_at: "2026-08-04T01:00:00.000Z",
+          },
+        };
+      },
+    },
+    syncDataSheets: async (dates) => syncedDates.push(dates),
+  });
+
+  const result = await service.correct(901, {
+    revision: 3,
+    reason: "账号录入错误",
+    scheduleDate: "2026-08-04",
+    roomName: "水泵直播间",
+    startMinute: 600,
+    endMinute: 720,
+    hostNames: ["主播 A"],
+    accountName: "大号",
+    notes: "已按记录修正",
+  });
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][1].snapshot, {
+    date: "2026-08-04",
+    startMinute: 420,
+    endMinute: 1470,
+    handoffMinute: 945,
+    earlyOperator: "陈豪",
+    lateOperator: "陈欣怡",
+  });
+  assert.deepEqual(syncedDates, []);
+  assert.equal(result.entry.isLocked, true);
+  assert.equal(result.entry.isCorrected, true);
+  assert.equal(result.entry.correctionCount, 1);
+  assert.equal(result.correction.reason, "账号录入错误");
+});
+
+test("未开播排班不能走留痕修正接口", async () => {
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T01:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return {
+          id: 903,
+          revision: 1,
+          schedule_date: "2026-08-04",
+          room_name: "水泵直播间",
+          start_minute: 720,
+          end_minute: 840,
+          host_names: ["主播 A"],
+          account_name: "小号",
+        };
+      },
+      async correctEntry() {
+        throw new Error("不应修正");
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.correct(903, { revision: 1, reason: "录入错误" }),
+    /未开播的排班请使用普通编辑/
+  );
+});
+
 test("服务启动时把直播和千川数据单同步接入排班服务", () => {
   const serverSource = fs.readFileSync(
     path.join(__dirname, "..", "server.js"),

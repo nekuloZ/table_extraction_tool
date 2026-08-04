@@ -16,12 +16,12 @@ function formatDuration(minutes) {
   return `${hours} 小时 ${rest} 分钟`;
 }
 
-export function ShiftEditorHeader({ isNew, durationMinutes }) {
+export function ShiftEditorHeader({ isNew, durationMinutes, title = "" }) {
   return (
     <div className="flex flex-col gap-3 border-b border-ed-border pb-4 sm:flex-row sm:items-start sm:justify-between">
       <div>
         <h2 className="text-lg font-semibold text-ed-ink">
-          {isNew ? "新增排班" : "编辑排班"}
+          {title || (isNew ? "新增排班" : "编辑排班")}
         </h2>
       </div>
       <div className="rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm sm:text-right">
@@ -254,13 +254,14 @@ export function ShiftEditorActions({
   loading,
   hasValidationError,
   locked = false,
+  correction = false,
   onDelete,
   onClose,
   onSave,
 }) {
   return (
     <div className="mt-6 flex flex-col-reverse gap-2 border-t border-ed-border pt-4 sm:flex-row sm:justify-end">
-      {!isNew && (
+      {!isNew && !correction && (
         <Button variant="secondary" color="rose" onClick={onDelete} disabled={locked}>
           删除
         </Button>
@@ -269,7 +270,7 @@ export function ShiftEditorActions({
         取消
       </Button>
       <Button onClick={onSave} loading={loading} disabled={hasValidationError || locked}>
-        保存
+        {correction ? "提交修正" : "保存"}
       </Button>
     </div>
   );

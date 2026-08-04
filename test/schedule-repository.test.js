@@ -121,3 +121,73 @@ test("排班仓库复制空来源日期时不删除目标日期", async () => {
   assert.ok(!statements.some((statement) => statement.startsWith("DELETE FROM schedule_entries")));
   assert.ok(fake.released);
 });
+
+test("排班仓库修正计划在同一事务写快照、当前记录与审计", async () => {
+  const current = {
+    id: 71,
+    revision: 3,
+    schedule_date: "2026-08-04",
+    room_name: "水泵直播间",
+    start_minute: 420,
+    end_minute: 900,
+    host_names: ["主播 A"],
+    account_name: "小号",
+  };
+  const fake = createFakePool((statement) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT * FROM schedule_entries WHERE id = $1 FOR UPDATE")) {
+      return { rows: [current] };
+    }
+    if (statement.startsWith("INSERT INTO control_shift_snapshots")) {
+      return { rows: [] };
+    }
+    if (statement.startsWith("UPDATE schedule_entries")) {
+      return {
+        rows: [
+          {
+            ...current,
+            revision: 4,
+            locked_at: "2026-08-04T01:00:00.000Z",
+            correction_count: 1,
+          },
+        ],
+      };
+    }
+    if (statement.startsWith("INSERT INTO schedule_entry_corrections")) {
+      return { rows: [{ id: 9, schedule_entry_id: 71, correction_revision: 4 }] };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createScheduleRepository(fake.pool);
+
+  const result = await repository.correctEntry(71, {
+    revision: 3,
+    reason: "账号录入错误",
+    entry: {
+      scheduleDate: "2026-08-04",
+      roomName: "水泵直播间",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["主播 A"],
+      accountName: "大号",
+      notes: "更正",
+    },
+    snapshot: {
+      date: "2026-08-04",
+      startMinute: 420,
+      endMinute: 1470,
+      handoffMinute: 945,
+      earlyOperator: "陈豪",
+      lateOperator: "陈欣怡",
+    },
+  });
+
+  assert.equal(result.entry.revision, 4);
+  assert.equal(result.correction.id, 9);
+  const statements = fake.calls.map((call) => call.statement);
+  assert.ok(statements.includes("BEGIN"));
+  assert.ok(statements.some((statement) => statement.startsWith("INSERT INTO control_shift_snapshots")));
+  assert.ok(statements.some((statement) => statement.startsWith("INSERT INTO schedule_entry_corrections")));
+  assert.ok(statements.includes("COMMIT"));
+  assert.ok(fake.released);
+});

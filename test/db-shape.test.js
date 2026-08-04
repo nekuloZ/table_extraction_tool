@@ -47,6 +47,13 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /schedule_streamers_name_lower_uidx/i);
   assert.match(sql, /DROP CONSTRAINT IF EXISTS schedule_entries_end_minute_check/i);
   assert.match(sql, /end_minute <= 2880/i);
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ/i);
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS correction_count INTEGER/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_entry_corrections/i);
+  assert.match(sql, /before_snapshot JSONB NOT NULL/i);
+  assert.match(sql, /after_snapshot JSONB NOT NULL/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS control_shift_snapshots/i);
+  assert.match(sql, /handoff_minute SMALLINT NOT NULL/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS live_data_sheets/i);
   assert.match(sql, /schedule_entry_id BIGINT/i);
   assert.match(sql, /predecessor_sheet_id BIGINT/i);

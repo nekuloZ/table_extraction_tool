@@ -843,6 +843,44 @@ const COLLABORATION_MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 1
   `,
   `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS correction_count INTEGER NOT NULL DEFAULT 0
+        CHECK (correction_count >= 0)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_entry_corrections (
+      id BIGSERIAL PRIMARY KEY,
+      schedule_entry_id BIGINT NOT NULL
+        REFERENCES schedule_entries(id) ON DELETE RESTRICT,
+      base_revision BIGINT NOT NULL,
+      correction_revision BIGINT NOT NULL,
+      reason TEXT NOT NULL,
+      before_snapshot JSONB NOT NULL,
+      after_snapshot JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (schedule_entry_id, correction_revision)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_entry_corrections_entry_idx
+    ON schedule_entry_corrections (schedule_entry_id, correction_revision DESC, id DESC)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS control_shift_snapshots (
+      schedule_date DATE PRIMARY KEY,
+      start_minute SMALLINT NOT NULL CHECK (start_minute >= 0 AND start_minute < 1440),
+      end_minute SMALLINT NOT NULL CHECK (end_minute > start_minute AND end_minute <= 2880),
+      handoff_minute SMALLINT NOT NULL CHECK (handoff_minute >= start_minute AND handoff_minute <= end_minute),
+      early_operator TEXT NOT NULL,
+      late_operator TEXT NOT NULL,
+      captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
     CREATE TABLE IF NOT EXISTS collaboration_audit (
       id BIGSERIAL PRIMARY KEY,
       resource_type TEXT NOT NULL,

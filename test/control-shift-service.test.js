@@ -88,6 +88,37 @@ test("中控班次范围能按数据库 Date 类型的排班日期正确归类",
   assert.equal(report.shift.handoffMinute, 960);
 });
 
+test("中控班次存在已生效快照时不被后续计划修正回算", async () => {
+  const service = createControlShiftService({
+    scheduleRepository: {
+      async listEntriesRange() {
+        return [{ schedule_date: "2026-08-04", start_minute: 600, end_minute: 1200 }];
+      },
+      async listControlShiftSnapshots() {
+        return [
+          {
+            schedule_date: "2026-08-04",
+            start_minute: 420,
+            end_minute: 1470,
+            handoff_minute: 945,
+            early_operator: "陈豪",
+            late_operator: "陈欣怡",
+          },
+        ];
+      },
+    },
+  });
+
+  const [report] = await service.listRange("2026-08-04", "2026-08-05");
+  assert.deepEqual(report.shift, {
+    startMinute: 420,
+    endMinute: 1470,
+    handoffMinute: 945,
+    earlyOperator: "陈豪",
+    lateOperator: "陈欣怡",
+  });
+});
+
 test("中控班次范围拒绝无效和过长日期范围", async () => {
   const service = createControlShiftService({
     scheduleRepository: { async listEntries() { return []; } },

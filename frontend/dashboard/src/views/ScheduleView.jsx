@@ -514,6 +514,25 @@ export function ScheduleView() {
                   }`}
             </button>
           ) : (
+            contextMenuEntry?.isLocked ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleContextEdit}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ed-surface-soft"
+                >
+                  <Pencil className="h-4 w-4 text-ed-muted" />
+                  修正原排班
+                </button>
+                <a
+                  href="/live-data"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-primary hover:bg-ed-surface-soft"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  修改实际时间
+                </a>
+              </>
+            ) : (
             <>
               <button
                 type="button"
@@ -540,6 +559,7 @@ export function ScheduleView() {
                 删除{contextMenuIds.length > 1 ? ` ${contextMenuIds.length} 条` : ""}
               </button>
             </>
+            )
           )}
         </div>
       )}

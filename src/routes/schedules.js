@@ -258,6 +258,31 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.patch("/:id/correction", async (req, res, next) => {
+    try {
+      const data = await service.correct(req.params.id, req.body);
+      await notify(
+        req,
+        data,
+        "schedule_entry",
+        "correction",
+        ["planned_entry", "reason"],
+        req.params.id
+      );
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:id/corrections", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listCorrections(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.delete("/:id", async (req, res, next) => {
     try {
       const data = await service.remove(req.params.id);

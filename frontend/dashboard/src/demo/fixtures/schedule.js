@@ -26,6 +26,10 @@ function shiftForDay(date, roomName, startHour, durationHours, idSeed, options =
     hostNames: [options.hostName || pickHost(roomName)],
     accountName: options.accountName || pickAccount(roomName),
     notes: "",
+    revision: 1,
+    isLocked: Boolean(options.isLocked),
+    correctionCount: 0,
+    isCorrected: false,
   };
 }
 
@@ -56,6 +60,16 @@ export function buildWeekEntries(weekStart) {
         if (startHour >= 23) break;
       }
     });
+
+    if (dayIndex === 0 && rooms[0]) {
+      entries.push(
+        shiftForDay(dateStr, rooms[0], 20, 4.5, id++, {
+          hostName: pickHost(rooms[0]),
+          accountName: pickAccount(rooms[0]),
+          isLocked: true,
+        })
+      );
+    }
   }
 
   return entries;
@@ -76,7 +90,7 @@ export function setScheduleEntries(entries) {
 
 export function addScheduleEntry(entry) {
   const id = Math.max(...currentEntries.map((e) => e.id), 0) + 1;
-  const created = { ...entry, id };
+  const created = { revision: 1, isLocked: false, correctionCount: 0, ...entry, id };
   currentEntries.push(created);
   return created;
 }

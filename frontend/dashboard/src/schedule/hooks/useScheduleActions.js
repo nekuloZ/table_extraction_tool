@@ -85,10 +85,6 @@ export function useScheduleActions({
   const handleEdit = (segment) => {
     const original = entries.find((entry) => entry.id === segment.id);
     if (!original) return;
-    if (original.isLocked) {
-      hasLockedEntry([original.id]);
-      return;
-    }
     setEditingShift(original);
     setEditorOpen(true);
   };
@@ -311,7 +307,7 @@ export function useScheduleActions({
     );
     if (!original) return;
     const width = 176;
-    const height = 132;
+    const height = original.isLocked ? 92 : 132;
     const x = Math.min(event.clientX, window.innerWidth - width - 8);
     const y = Math.min(event.clientY, window.innerHeight - height - 8);
     if (!selectedIds.has(original.id)) {

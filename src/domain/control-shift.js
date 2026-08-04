@@ -26,8 +26,7 @@ function calculateControlShift(scheduleEntries = []) {
   };
 }
 
-function buildControlShiftReport({ date, scheduleEntries = [] } = {}) {
-  const shift = calculateControlShift(scheduleEntries);
+function buildControlShiftReportFromShift({ date, shift } = {}) {
   if (!shift) {
     return {
       date,
@@ -45,8 +44,16 @@ function buildControlShiftReport({ date, scheduleEntries = [] } = {}) {
   };
 }
 
+function buildControlShiftReport({ date, scheduleEntries = [] } = {}) {
+  return buildControlShiftReportFromShift({
+    date,
+    shift: calculateControlShift(scheduleEntries),
+  });
+}
+
 module.exports = {
   CONTROL_SHIFT_ASSIGNMENT,
   buildControlShiftReport,
+  buildControlShiftReportFromShift,
   calculateControlShift,
 };
