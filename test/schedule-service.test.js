@@ -858,12 +858,17 @@ test("导出排班 Excel 支持指定月份和直播间范围", async () => {
   assert.equal(overview.getCell("A11").value, "合计");
   assert.equal(overview.getCell("B11").value, 6);
   const detail = workbook.getWorksheet("排班明细");
+  const comparison = workbook.getWorksheet("计划实际对照");
   assert.ok(detail);
+  assert.ok(comparison);
   assert.equal(detail.getCell("A1").value, "直播排班明细");
   assert.equal(detail.getCell("D5").value, "水泵直播间");
   assert.equal(detail.getCell("G5").value, "21:00-次日01:00");
   assert.equal(detail.getCell("K5").value, "晚间主推");
   assert.equal(detail.getCell("L5").value, "手工");
+  assert.equal(comparison.getCell("I5").value, "第1段 21:00-次日01:00");
+  assert.equal(comparison.getCell("J5").value, 4);
+  assert.equal(comparison.getCell("K5").value, 0);
 });
 
 test("导出排班 Excel 支持自定义日期范围并限制过大区间", async () => {

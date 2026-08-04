@@ -460,6 +460,10 @@ function actualSheetIsRecorded(sheet) {
     && String(sheet.status || "").trim() !== "not_started";
 }
 
+function actualSheetIsNotStarted(sheet) {
+  return String(sheet.status || "").trim() === "not_started";
+}
+
 function actualSegmentText(sheet) {
   return `${minuteText(sheet.startMinute ?? sheet.start_minute)}-${minuteText(
     sheet.endMinute ?? sheet.end_minute
@@ -495,7 +499,7 @@ function addPlanActualComparisonSheet(workbook, entries, range, generatedAt, act
   addTitle(
     sheet,
     "计划与实际直播对照",
-    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 仅统计已保存的实际直播时段 ｜ 生成时间：${generatedAt}`,
+    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 未调整实际时间时按计划时段统计 ｜ 生成时间：${generatedAt}`,
     columnCount
   );
   const headerRow = sheet.getRow(4);
@@ -515,30 +519,39 @@ function addPlanActualComparisonSheet(workbook, entries, range, generatedAt, act
   styleHeader(headerRow);
 
   const rows = entries.map((entry, index) => {
-    const segments = actualSheets
-      .filter((sheetRow) => sameIdentifier(sheetRow.scheduleEntryId ?? sheetRow.schedule_entry_id, entry.id))
+    const linkedSheets = actualSheets.filter((sheetRow) =>
+      sameIdentifier(sheetRow.scheduleEntryId ?? sheetRow.schedule_entry_id, entry.id)
+    );
+    const adjustedSegments = linkedSheets
       .filter(actualSheetIsRecorded)
       .sort((left, right) => {
         const segmentDiff = Number(left.segmentNo ?? left.segment_no ?? 1) - Number(right.segmentNo ?? right.segment_no ?? 1);
         if (segmentDiff) return segmentDiff;
         return Number(left.startMinute ?? left.start_minute) - Number(right.startMinute ?? right.start_minute);
       });
-    const actualMinutes = segments.reduce(
+    const adjustedMinutes = adjustedSegments.reduce(
       (sum, segment) => sum + actualSegmentDuration(segment),
       0
     );
-    const hasActual = segments.length > 0;
+    const planHours = scheduleDurationHours(entry);
+    const hasAdjustedActual = adjustedSegments.length > 0;
+    const markedNotStarted = linkedSheets.some(actualSheetIsNotStarted);
+    const actualMinutes = hasAdjustedActual
+      ? adjustedMinutes
+      : markedNotStarted
+        ? 0
+        : Number(entry.endMinute) - Number(entry.startMinute);
     return {
       index: index + 1,
       entry,
-      planHours: scheduleDurationHours(entry),
-      actualText: hasActual
-        ? segments.map((segment, segmentIndex) => `第${segmentIndex + 1}段 ${actualSegmentText(segment)}`).join("；")
-        : "未录入实际",
-      actualHours: hasActual ? roundHours(actualMinutes) : "",
-      differenceHours: hasActual
-        ? Math.round((actualMinutes / 60 - scheduleDurationHours(entry)) * 100) / 100
-        : "",
+      planHours,
+      actualText: hasAdjustedActual
+        ? adjustedSegments.map((segment, segmentIndex) => `第${segmentIndex + 1}段 ${actualSegmentText(segment)}`).join("；")
+        : markedNotStarted
+          ? "未开播"
+          : `第1段 ${minuteText(entry.startMinute)}-${minuteText(entry.endMinute)}`,
+      actualHours: roundHours(actualMinutes),
+      differenceHours: Math.round((actualMinutes / 60 - planHours) * 100) / 100,
     };
   });
 
