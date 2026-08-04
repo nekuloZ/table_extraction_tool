@@ -68,6 +68,20 @@ test("既有数据单只从详情右上角的编辑数据单入口修改", () =>
   assert.match(view, /title="新建数据单"/);
 });
 
+test("编辑实际数据单从直播间配置读取账号，并保留历史账号", () => {
+  const liveDialog = source("live-data", "components", "ContextDialog.jsx");
+  const qianchuanDialog = source("qianchuan-data", "components", "ContextDialog.jsx");
+  const roomAccounts = source("lib", "roomAccounts.js");
+
+  for (const dialog of [liveDialog, qianchuanDialog]) {
+    assert.match(dialog, /accountOptionsForRoom/);
+    assert.match(dialog, /configuredAccountNames/);
+    assert.doesNotMatch(dialog, /<option value="大号">/);
+    assert.doesNotMatch(dialog, /<option value="小号">/);
+  }
+  assert.match(roomAccounts, /current && !configured\.includes\(current\)/);
+});
+
 test("关联直播数据单的千川单在前端只读实际时间", () => {
   const detail = source("qianchuan-data", "components", "SheetDetail.jsx");
   const dialog = source("qianchuan-data", "components", "ContextDialog.jsx");

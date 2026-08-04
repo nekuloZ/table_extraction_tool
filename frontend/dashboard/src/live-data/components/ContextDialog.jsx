@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { timeRange, minuteToInput, inputToMinute } from "@/lib/date";
+import { accountOptionsForRoom, configuredAccountNames } from "@/lib/roomAccounts";
 import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
 export function ContextDialog({
@@ -51,8 +52,14 @@ export function ContextDialog({
     return roomStreamers;
   })();
 
+  const accountOptions = accountOptionsForRoom(rooms, roomName, accountName);
+
   const handleRoomChange = (value) => {
     setRoomName(value);
+    setAccountName((current) => {
+      const nextAccounts = configuredAccountNames(rooms, value);
+      return nextAccounts.includes(current) ? current : nextAccounts[0] || current;
+    });
     setHostName((current) => {
       const currentStreamer = streamers.find(
         (streamer) => streamer.name === current
@@ -174,8 +181,11 @@ export function ContextDialog({
                       required
                       className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
-                      <option value="大号">大号</option>
-                      <option value="小号">小号</option>
+                      {accountOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="block text-sm">
