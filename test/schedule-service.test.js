@@ -649,20 +649,75 @@ test("发送当天排班到飞书时按开始日期筛选并保留跨日完整�
   );
   const cardText = collectCardText(sent[0].card);
   assert.match(cardText, /共 2 场 · 1 个直播间/);
+  assert.match(cardText, /\*\*中控值班\*\*/);
+  assert.match(cardText, /早班 陈豪 · 10:00-17:30/);
+  assert.match(cardText, /晚班 陈欣怡 · 17:30-次日01:00/);
   assert.match(cardText, /\*\*时段\*\*/);
-  assert.doesNotMatch(cardText, /\*\*中控\*\*/);
-  assert.doesNotMatch(cardText, /陈欣怡/);
   assert.doesNotMatch(cardText, /运营：/);
   assert.match(result.text, /2026-06-29 直播排班/);
   assert.match(result.text, /【直播间 1】/);
   assert.match(result.text, /21:00-次日01:00 主播：曾广钰/);
-  assert.doesNotMatch(result.text, /中控：/);
+  assert.match(result.text, /中控值班：早班 陈豪 · 10:00-17:30；晚班 陈欣怡 · 17:30-次日01:00/);
   assert.doesNotMatch(result.text, /接上日/);
   assert.match(result.text, /10:00-12:00 主播：卢家博/);
   assert.match(result.text, /账号：小号/);
-  assert.doesNotMatch(result.text, /中控：陈欣怡/);
   assert.match(result.text, /备注：重点场/);
   assert.doesNotMatch(result.text, /运营：/);
+});
+
+test("发送飞书排班优先使用已保存的中控人工调整", async () => {
+  const sent = [];
+  const service = createScheduleService({
+    repository: {
+      async listEntries() {
+        return [{
+          id: 1,
+          schedule_date: "2026-08-05",
+          room_name: "水泵直播间",
+          start_minute: 420,
+          end_minute: 1470,
+          host_names: ["kimi"],
+          account_name: "大号",
+        }];
+      },
+      async listControlShiftSnapshots() {
+        return [{
+          schedule_date: "2026-08-05",
+          start_minute: 420,
+          handoff_minute: 945,
+          end_minute: 1470,
+          early_operator: "陈豪",
+          late_operator: "陈欣怡",
+        }];
+      },
+      async listControlShiftOverrides() {
+        return [{
+          schedule_date: "2026-08-05",
+          start_minute: 480,
+          handoff_minute: 960,
+          end_minute: 1500,
+          early_operator: "刘洋",
+          late_operator: "陈豪",
+        }];
+      },
+    },
+    larkMessenger: {
+      async sendInteractiveMessage(payload) {
+        sent.push(payload);
+        return { chatId: "oc_pump", messageId: "om_override" };
+      },
+    },
+  });
+
+  const result = await service.shareDay({
+    date: "2026-08-05",
+    target: { chatId: "oc_pump" },
+  });
+
+  assert.equal(result.controlShift.isManual, true);
+  assert.match(result.text, /中控值班：早班 刘洋 · 08:00-16:00；晚班 陈豪 · 16:00-次日01:00/);
+  assert.match(collectCardText(sent[0].card), /早班 刘洋 · 08:00-16:00/);
+  assert.doesNotMatch(collectCardText(sent[0].card), /陈欣怡/);
 });
 
 test("发送当天排班到飞书时按直播间群配置分开发送", async () => {

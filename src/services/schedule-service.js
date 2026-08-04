@@ -171,17 +171,24 @@ function buildExportControlShiftReports({ range, entries, snapshots, overrides }
   );
   const reports = [];
   for (let date = range.startDate; date <= range.endDate; date = addDays(date, 1)) {
-    const override = overridesByDate.get(date);
-    const snapshot = snapshotsByDate.get(date);
-    if (override) {
-      reports.push(buildManualControlShiftReport({ date, shift: controlShiftFromRecord(override) }));
-    } else if (snapshot) {
-      reports.push(buildControlShiftReportFromShift({ date, shift: controlShiftFromRecord(snapshot) }));
-    } else {
-      reports.push(buildControlShiftReport({ date, scheduleEntries: entriesByDate.get(date) || [] }));
-    }
+    reports.push(buildControlShiftReportForDate({
+      date,
+      entries: entriesByDate.get(date) || [],
+      snapshot: snapshotsByDate.get(date),
+      override: overridesByDate.get(date),
+    }));
   }
   return reports;
+}
+
+function buildControlShiftReportForDate({ date, entries = [], snapshot = null, override = null }) {
+  if (override) {
+    return buildManualControlShiftReport({ date, shift: controlShiftFromRecord(override) });
+  }
+  if (snapshot) {
+    return buildControlShiftReportFromShift({ date, shift: controlShiftFromRecord(snapshot) });
+  }
+  return buildControlShiftReport({ date, scheduleEntries: entries });
 }
 
 function serializeActualExportSheet(row) {
@@ -527,6 +534,24 @@ function createScheduleService({
     if (dates.length) await syncDataSheets(dates);
   }
 
+  async function resolveDayControlShift(date, entries) {
+    const endExclusiveDate = addDays(date, 1);
+    const [snapshots, overrides] = await Promise.all([
+      repository.listControlShiftSnapshots
+        ? repository.listControlShiftSnapshots(date, endExclusiveDate)
+        : Promise.resolve([]),
+      repository.listControlShiftOverrides
+        ? repository.listControlShiftOverrides(date, endExclusiveDate)
+        : Promise.resolve([]),
+    ]);
+    return buildControlShiftReportForDate({
+      date,
+      entries,
+      snapshot: snapshots[0] || null,
+      override: overrides[0] || null,
+    });
+  }
+
   async function prepareStreamer(input, options = {}) {
     const streamer = normalizeStreamer(input, options);
     if (!repository.listRooms) return streamer;
@@ -693,6 +718,7 @@ function createScheduleService({
         throw scheduleError("未配置飞书发送服务", 503);
       }
       const rows = await repository.listEntries(date);
+      const controlShift = await resolveDayControlShift(date, rows);
       const referenceTime = now();
       const entries = rows
         .map((entry) => serializeEntry(entry, { referenceTime }))
@@ -729,8 +755,8 @@ function createScheduleService({
 
       const deliveries = [];
       for (const bucket of buckets) {
-        const text = formatDayScheduleMessage(date, bucket.entries);
-        const card = formatDayScheduleCard(date, bucket.entries);
+        const text = formatDayScheduleMessage(date, bucket.entries, { controlShift });
+        const card = formatDayScheduleCard(date, bucket.entries, { controlShift });
         const sent = larkMessenger.sendInteractiveMessage
           ? await larkMessenger.sendInteractiveMessage({
               chatId: bucket.target.chatId,
@@ -762,8 +788,9 @@ function createScheduleService({
         roomName: roomName || null,
         count: entries.length,
         sentCount: deliveries.length,
-        text: primaryDelivery.text || formatDayScheduleMessage(date, entries),
-        card: primaryDelivery.card || formatDayScheduleCard(date, entries),
+        controlShift,
+        text: primaryDelivery.text || formatDayScheduleMessage(date, entries, { controlShift }),
+        card: primaryDelivery.card || formatDayScheduleCard(date, entries, { controlShift }),
         target: primaryDelivery.target || null,
         messageId: primaryDelivery.messageId || null,
         deliveries,

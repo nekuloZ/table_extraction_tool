@@ -105,9 +105,22 @@ function groupDayScheduleEntries(scheduleDate, entries) {
   return groups;
 }
 
-function formatDayScheduleMessage(scheduleDate, entries) {
+function controlShiftSummary(controlShift) {
+  const shift = controlShift?.shift;
+  if (!shift) return "";
+  const earlyOperator = String(shift.earlyOperator || "").trim() || "待安排";
+  const lateOperator = String(shift.lateOperator || "").trim() || "待安排";
+  const start = minuteText(shift.startMinute);
+  const handoff = minuteText(shift.handoffMinute);
+  const end = minuteText(shift.endMinute);
+  return `早班 ${earlyOperator} · ${start}-${handoff}\n晚班 ${lateOperator} · ${handoff}-${end}`;
+}
+
+function formatDayScheduleMessage(scheduleDate, entries, { controlShift = null } = {}) {
   const groups = groupDayScheduleEntries(scheduleDate, entries);
   const lines = [`${scheduleDate} 直播排班`];
+  const controlSummary = controlShiftSummary(controlShift);
+  if (controlSummary) lines.push("", `中控值班：${controlSummary.replace("\n", "；")}`);
   if (!groups.length) {
     lines.push("", "暂无排班。");
     return lines.join("\n");
@@ -161,7 +174,7 @@ function scheduleTableRow(cells, { header = false } = {}) {
   };
 }
 
-function formatDayScheduleCard(scheduleDate, entries) {
+function formatDayScheduleCard(scheduleDate, entries, { controlShift = null } = {}) {
   const groups = groupDayScheduleEntries(scheduleDate, entries);
   const count = groups.reduce((sum, group) => sum + group.entries.length, 0);
   const elements = [
@@ -173,6 +186,16 @@ function formatDayScheduleCard(scheduleDate, entries) {
       },
     },
   ];
+  const controlSummary = controlShiftSummary(controlShift);
+  if (controlSummary) {
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `**中控值班**\n${controlSummary}`,
+      },
+    });
+  }
 
   if (!groups.length) {
     elements.push({
