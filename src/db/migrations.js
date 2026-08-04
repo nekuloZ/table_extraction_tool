@@ -881,6 +881,17 @@ const COLLABORATION_MIGRATIONS = [
     )
   `,
   `
+    CREATE TABLE IF NOT EXISTS control_shift_overrides (
+      schedule_date DATE PRIMARY KEY,
+      start_minute SMALLINT NOT NULL CHECK (start_minute >= 0 AND start_minute < 1440),
+      end_minute SMALLINT NOT NULL CHECK (end_minute > start_minute AND end_minute <= 2880),
+      handoff_minute SMALLINT NOT NULL CHECK (handoff_minute > start_minute AND handoff_minute < end_minute),
+      early_operator TEXT NOT NULL CHECK (length(trim(early_operator)) > 0),
+      late_operator TEXT NOT NULL CHECK (length(trim(late_operator)) > 0),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
     CREATE TABLE IF NOT EXISTS collaboration_audit (
       id BIGSERIAL PRIMARY KEY,
       resource_type TEXT NOT NULL,

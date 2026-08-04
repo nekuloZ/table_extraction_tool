@@ -241,6 +241,46 @@ test("排班 API 支持按范围读取自动中控班次", async () => {
   assert.deepEqual(calls, [["2026-08-04", "2026-08-11"]]);
 });
 
+test("排班 API 支持人工调整和恢复当天中控班次", async () => {
+  const calls = [];
+  const controlShiftService = {
+    async saveOverride(date, input) {
+      calls.push(["save", date, input]);
+      return { date, isManual: true, shift: input };
+    },
+    async resetOverride(date) {
+      calls.push(["reset", date]);
+      return { date, isManual: false, shift: { earlyOperator: "陈豪" } };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service: {}, controlShiftService }),
+  });
+
+  const payload = {
+    startMinute: 420,
+    handoffMinute: 930,
+    endMinute: 1440,
+    earlyOperator: "王早班",
+    lateOperator: "李晚班",
+  };
+  await request(app)
+    .put("/api/schedules/control-shifts/2026-08-04")
+    .send(payload)
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.isManual, true));
+  await request(app)
+    .delete("/api/schedules/control-shifts/2026-08-04")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.shift.earlyOperator, "陈豪"));
+
+  assert.deepEqual(calls, [
+    ["save", "2026-08-04", payload],
+    ["reset", "2026-08-04"],
+  ]);
+});
+
 test("排班 API 支持按范围和直播间读取月视图数据", async () => {
   const calls = [];
   const service = {

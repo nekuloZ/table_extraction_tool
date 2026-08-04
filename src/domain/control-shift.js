@@ -51,9 +51,18 @@ function buildControlShiftReport({ date, scheduleEntries = [] } = {}) {
   });
 }
 
+function buildManualControlShiftReport({ date, shift } = {}) {
+  return {
+    ...buildControlShiftReportFromShift({ date, shift }),
+    isManual: true,
+    message: "已按人工调整",
+  };
+}
+
 module.exports = {
   CONTROL_SHIFT_ASSIGNMENT,
   buildControlShiftReport,
   buildControlShiftReportFromShift,
+  buildManualControlShiftReport,
   calculateControlShift,
 };

@@ -435,6 +435,60 @@ function createScheduleRepository(pool) {
       return result.rows;
     },
 
+    async listControlShiftOverrides(startDate, endDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM control_shift_overrides
+          WHERE schedule_date >= $1 AND schedule_date < $2
+          ORDER BY schedule_date
+        `,
+        [startDate, endDate]
+      );
+      return result.rows;
+    },
+
+    async upsertControlShiftOverride(override) {
+      const result = await pool.query(
+        `
+          INSERT INTO control_shift_overrides (
+            schedule_date, start_minute, end_minute, handoff_minute,
+            early_operator, late_operator
+          )
+          VALUES ($1, $2, $3, $4, $5, $6)
+          ON CONFLICT (schedule_date) DO UPDATE SET
+            start_minute = EXCLUDED.start_minute,
+            end_minute = EXCLUDED.end_minute,
+            handoff_minute = EXCLUDED.handoff_minute,
+            early_operator = EXCLUDED.early_operator,
+            late_operator = EXCLUDED.late_operator,
+            updated_at = NOW()
+          RETURNING *
+        `,
+        [
+          override.scheduleDate,
+          override.startMinute,
+          override.endMinute,
+          override.handoffMinute,
+          override.earlyOperator,
+          override.lateOperator,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async removeControlShiftOverride(scheduleDate) {
+      const result = await pool.query(
+        `
+          DELETE FROM control_shift_overrides
+          WHERE schedule_date = $1
+          RETURNING *
+        `,
+        [scheduleDate]
+      );
+      return result.rows[0] || null;
+    },
+
     async findOverlap(entry, excludeId = null) {
       const result = await pool.query(
         `

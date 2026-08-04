@@ -119,6 +119,79 @@ test("中控班次存在已生效快照时不被后续计划修正回算", async
   });
 });
 
+test("中控班次允许按日期人工覆盖，并可恢复快照或自动计算", async () => {
+  let override = null;
+  const service = createControlShiftService({
+    scheduleRepository: {
+      async listEntries(date) {
+        assert.equal(date, "2026-08-04");
+        return [{ start_minute: 420, end_minute: 1440 }];
+      },
+      async listEntriesRange() {
+        return [{ schedule_date: "2026-08-04", start_minute: 420, end_minute: 1440 }];
+      },
+      async listControlShiftSnapshots() {
+        return [
+          {
+            schedule_date: "2026-08-04",
+            start_minute: 420,
+            handoff_minute: 930,
+            end_minute: 1440,
+            early_operator: "陈豪",
+            late_operator: "陈欣怡",
+          },
+        ];
+      },
+      async listControlShiftOverrides() {
+        return override ? [override] : [];
+      },
+      async upsertControlShiftOverride(input) {
+        override = { schedule_date: input.scheduleDate, ...input };
+        return override;
+      },
+      async removeControlShiftOverride() {
+        override = null;
+      },
+    },
+  });
+
+  const adjusted = await service.saveOverride("2026-08-04", {
+    startMinute: 450,
+    handoffMinute: 990,
+    endMinute: 1500,
+    earlyOperator: "王早班",
+    lateOperator: "李晚班",
+  });
+  assert.equal(adjusted.isManual, true);
+  assert.equal(adjusted.message, "已按人工调整");
+  assert.deepEqual(adjusted.shift, {
+    startMinute: 450,
+    handoffMinute: 990,
+    endMinute: 1500,
+    earlyOperator: "王早班",
+    lateOperator: "李晚班",
+  });
+
+  const [rangeReport] = await service.listRange("2026-08-04", "2026-08-05");
+  assert.equal(rangeReport.isManual, true);
+  assert.equal(rangeReport.shift.endMinute, 1500);
+
+  const restored = await service.resetOverride("2026-08-04");
+  assert.equal(restored.isManual, undefined);
+  assert.equal(restored.shift.earlyOperator, "陈豪");
+
+  await assert.rejects(
+    service.saveOverride("2026-08-04", {
+      startMinute: 900,
+      handoffMinute: 900,
+      endMinute: 1200,
+      earlyOperator: "王早班",
+      lateOperator: "李晚班",
+    }),
+    /必须依次递增/
+  );
+});
+
 test("中控班次范围拒绝无效和过长日期范围", async () => {
   const service = createControlShiftService({
     scheduleRepository: { async listEntries() { return []; } },

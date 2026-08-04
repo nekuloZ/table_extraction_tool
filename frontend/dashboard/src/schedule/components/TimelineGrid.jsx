@@ -87,6 +87,7 @@ export function TimelineGrid({
   onPasteAnchorChange,
   onSegmentContextMenu,
   onDayContextMenu,
+  onControlShiftEdit,
 }) {
   const gridRef = useRef(null);
   const {
@@ -564,9 +565,12 @@ export function TimelineGrid({
               </div>
               <div className="text-sm font-semibold">{date.slice(5)}</div>
               {controlShift && (
-                <div
-                  className="mt-1 border-t border-ed-border pt-1 text-left text-[10px] font-medium leading-4 text-ed-ink-soft"
-                  title={controlShiftLabel(controlShift)}
+                <button
+                  type="button"
+                  onClick={() => onControlShiftEdit?.({ date, ...controlShift })}
+                  className="mt-1 block w-full border-t border-ed-border pt-1 text-left text-[10px] font-medium leading-4 text-ed-ink-soft transition-colors hover:text-ed-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ed-primary/60"
+                  title={`${controlShiftLabel(controlShift)}；点击调整`}
+                  aria-label={`调整 ${date} 的中控班次`}
                 >
                   <div className="truncate">
                     早班 {controlShift.earlyOperator} · {controlShiftMinuteLabel(controlShift.startMinute)}–{controlShiftMinuteLabel(controlShift.handoffMinute)}
@@ -574,7 +578,10 @@ export function TimelineGrid({
                   <div className="truncate">
                     晚班 {controlShift.lateOperator} · {controlShiftMinuteLabel(controlShift.handoffMinute)}–{controlShiftMinuteLabel(controlShift.endMinute)}
                   </div>
-                </div>
+                  {controlShift.isManual && (
+                    <div className="mt-0.5 text-[9px] text-ed-warning">人工调整</div>
+                  )}
+                </button>
               )}
             </div>
           );

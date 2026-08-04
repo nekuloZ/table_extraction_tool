@@ -212,6 +212,16 @@ const timelineRenderingFile = path.join(
   "lib",
   "timeline-rendering.js"
 );
+const controlShiftEditorFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ControlShiftEditor.jsx"
+);
 const controlShiftsFile = path.join(
   __dirname,
   "..",
@@ -246,6 +256,7 @@ const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
 const timelineCards = fs.readFileSync(timelineCardsFile, "utf8");
 const shiftEditor = fs.readFileSync(shiftEditorFile, "utf8");
 const shiftEditorSections = fs.readFileSync(shiftEditorSectionsFile, "utf8");
+const controlShiftEditor = fs.readFileSync(controlShiftEditorFile, "utf8");
 const scheduleToolbar = fs.readFileSync(scheduleToolbarFile, "utf8");
 const scheduleExportDialog = fs.readFileSync(
   scheduleExportDialogFile,
@@ -615,6 +626,12 @@ test("班次卡片不再显示单场中控，周视图集中展示日级中控�
   assert.match(timelineGrid, /controlShiftMinuteLabel/);
   assert.match(view, /controlShiftError/);
   assert.match(view, /中控排班读取失败/);
+  assert.match(timelineGrid, /onControlShiftEdit/);
+  assert.match(timelineGrid, /人工调整/);
+  assert.match(view, /ControlShiftEditor/);
+  assert.match(controlShiftEditor, /调整中控班次/);
+  assert.match(controlShiftEditor, /恢复自动/);
+  assert.match(controlShiftEditor, /不会修改主播排班或实际数据单/);
   assert.doesNotMatch(timelineGrid, /\}\s*relative`/);
 });
 

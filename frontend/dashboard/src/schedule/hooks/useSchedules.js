@@ -143,6 +143,23 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     loadSchedule();
   }, [loadSchedule]);
 
+  const saveControlShift = useCallback(async (date, payload) => {
+    const { data } = await api.put(
+      `/api/schedules/control-shifts/${encodeURIComponent(date)}`,
+      payload
+    );
+    await loadSchedule({ silent: true });
+    return data;
+  }, [loadSchedule]);
+
+  const resetControlShift = useCallback(async (date) => {
+    const { data } = await api.delete(
+      `/api/schedules/control-shifts/${encodeURIComponent(date)}`
+    );
+    await loadSchedule({ silent: true });
+    return data;
+  }, [loadSchedule]);
+
   const refreshFromRealtime = useCallback(async () => {
     await Promise.all([
       loadSchedule({ silent: true }),
@@ -184,6 +201,8 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     monthDays,
     refresh: loadSchedule,
     refreshDictionaries: loadDictionaries,
+    saveControlShift,
+    resetControlShift,
     ...realtime,
   };
 }

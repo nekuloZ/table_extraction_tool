@@ -179,6 +179,8 @@
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
 | DELETE | `/api/schedules/streamers/:id` | 删除主播 |
 | GET | `/api/schedules/control-shifts?start=YYYY-MM-DD&end=YYYY-MM-DD` | 按当天所有直播间的最早、最晚排班自动返回早班、晚班和交接点，最长 42 天 |
+| PUT | `/api/schedules/control-shifts/:date` | 保存当天中控人工调整（早/晚班人员、开始、交接、结束）；不修改主播排班或实际数据单 |
+| DELETE | `/api/schedules/control-shifts/:date` | 移除当天中控人工调整，恢复中控快照或自动计算 |
 | GET | `/api/schedules/export` | 导出排班 Excel |
 | POST | `/api/schedules/preview-text` | 预览文本排班 |
 | POST | `/api/schedules/preview-file` | 预览文件排班 |
@@ -192,7 +194,7 @@
 | GET | `/api/schedules/:id/corrections` | 获取已开播排班的修订审计链 |
 | DELETE | `/api/schedules/:id` | 删除排班 |
 
-排班查询会返回 `isLocked`、`lockReason`、`correctionCount` 与 `isCorrected`。到该场次计划开始时间后，服务端仍会拒绝普通修改；已开播场次只能经修正接口保留审计记录，且不会同步实际数据单。飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单；一旦该日期有锁定场次被修正，已生效中控边界以快照为准。
+排班查询会返回 `isLocked`、`lockReason`、`correctionCount` 与 `isCorrected`。到该场次计划开始时间后，服务端仍会拒绝普通修改；已开播场次只能经修正接口保留审计记录，且不会同步实际数据单。飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单；中控结果优先级为“人工日期调整 > 已生效中控快照 > 自动计算”。
 
 ## 8. 数据对比
 

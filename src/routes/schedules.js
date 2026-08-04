@@ -92,6 +92,52 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.put("/control-shifts/:date", async (req, res, next) => {
+    try {
+      if (!controlShiftService) {
+        const error = new Error("中控排班服务未启用");
+        error.status = 503;
+        error.expose = true;
+        throw error;
+      }
+      const data = await controlShiftService.saveOverride(req.params.date, req.body);
+      await notify(
+        req,
+        data,
+        "control_shift",
+        "override",
+        ["shift", "isManual"],
+        req.params.date
+      );
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/control-shifts/:date", async (req, res, next) => {
+    try {
+      if (!controlShiftService) {
+        const error = new Error("中控排班服务未启用");
+        error.status = 503;
+        error.expose = true;
+        throw error;
+      }
+      const data = await controlShiftService.resetOverride(req.params.date);
+      await notify(
+        req,
+        data,
+        "control_shift",
+        "reset_override",
+        ["shift", "isManual"],
+        req.params.date
+      );
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/streamers", async (req, res, next) => {
     try {
       const data = await service.createStreamer(req.body);

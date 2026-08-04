@@ -13,6 +13,7 @@ import { ScheduleToolbar } from "@/schedule/components/ScheduleToolbar";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ScheduleMonthGrid } from "@/schedule/components/ScheduleMonthGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
+import { ControlShiftEditor } from "@/schedule/components/ControlShiftEditor";
 import {
   shanghaiDate,
   addDays,
@@ -51,6 +52,8 @@ export function ScheduleView() {
     weekDays,
     refresh,
     refreshDictionaries,
+    saveControlShift,
+    resetControlShift,
   } = useSchedules(selectedDate, { viewMode });
   const dictionaryInitialLoading = dictionaryLoading && rooms.length === 0;
   const dictionaryUnavailable = !dictionaryLoading && rooms.length === 0;
@@ -60,6 +63,7 @@ export function ScheduleView() {
   const activeRoomChatId = activeRoomRecord?.larkChatId || "";
 
   const [helpOpen, setHelpOpen] = useState(false);
+  const [editingControlShift, setEditingControlShift] = useState(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [newRoomName, setNewRoomName] = useState("");
 
@@ -470,6 +474,7 @@ export function ScheduleView() {
                 onPasteAnchorChange={setPasteAnchor}
                 onSegmentContextMenu={handleSegmentContextMenu}
                 onDayContextMenu={handleDayContextMenu}
+                onControlShiftEdit={setEditingControlShift}
               />
             )
           )}
@@ -597,6 +602,14 @@ export function ScheduleView() {
         selectedDate={selectedDate}
         onSaved={refresh}
         onDeleted={refresh}
+      />
+
+      <ControlShiftEditor
+        isOpen={Boolean(editingControlShift)}
+        onClose={() => setEditingControlShift(null)}
+        report={editingControlShift}
+        onSave={saveControlShift}
+        onReset={resetControlShift}
       />
 
       <ScheduleExportDialog
