@@ -238,7 +238,7 @@ export function SheetDetail({
               disabled={isScheduleOrphaned}
               className="shrink-0 w-full md:w-auto"
             >
-              调整实际信息
+              编辑数据单
             </Button>
             <Button
               variant="secondary"

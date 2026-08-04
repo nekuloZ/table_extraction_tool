@@ -122,10 +122,10 @@ export function ContextDialog({
           >
             <Dialog.Panel className="w-full max-w-xl rounded-xl bg-ed-surface p-6 shadow-xl">
               <Dialog.Title className="text-lg font-bold text-ed-ink">
-                调整数据单实际信息
+                编辑数据单
               </Dialog.Title>
               <Dialog.Description className="text-sm text-ed-muted mt-1">
-                此处修改实际直播时间；保存本段实际结束时间后，可返回详情页点击“新增续播”补录下一段。
+                此处维护实际直播信息，保存后影响实际数据导出，不会修改排班或已发送的飞书计划。保存本段实际结束时间后，可新增续播补录下一段。
               </Dialog.Description>
 
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -287,7 +287,7 @@ export function ContextDialog({
                     disabled={saving}
                     className="px-4 py-2 rounded-md bg-ed-primary text-ed-surface text-sm font-medium hover:bg-ed-primary/90 disabled:opacity-50"
                   >
-                    {saving ? "正在保存…" : "保存调整"}
+                    {saving ? "正在保存…" : "保存数据单"}
                   </button>
                 </div>
               </form>

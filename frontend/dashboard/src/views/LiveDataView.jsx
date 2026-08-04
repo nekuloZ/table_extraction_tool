@@ -52,7 +52,6 @@ export function LiveDataView() {
   const [formOpen, setFormOpen] = useState(false);
   const [actualSegmentOpen, setActualSegmentOpen] = useState(false);
   const [exportingActual, setExportingActual] = useState(false);
-  const [editingSheet, setEditingSheet] = useState(null);
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
 
@@ -75,7 +74,6 @@ export function LiveDataView() {
     refreshWithFeedback,
     refreshDictionaries,
     createSheet,
-    updateSheet,
     deleteSheet,
     uploadFile,
     confirmSheet,
@@ -233,12 +231,6 @@ export function LiveDataView() {
   }, []);
 
   const handleCreate = () => {
-    setEditingSheet(null);
-    setFormOpen(true);
-  };
-
-  const handleEdit = (sheet) => {
-    setEditingSheet(sheet);
     setFormOpen(true);
   };
 
@@ -254,13 +246,8 @@ export function LiveDataView() {
 
   const handleFormSubmit = async (data) => {
     try {
-      if (editingSheet) {
-        await updateSheet(editingSheet.id, data);
-        setFeedback({ message: "已更新数据单", mode: "success" });
-      } else {
-        await createSheet(data);
-        setFeedback({ message: "已创建数据单", mode: "success" });
-      }
+      await createSheet(data);
+      setFeedback({ message: "已创建数据单", mode: "success" });
     } catch (err) {
       setFeedback({ message: err.message || "保存失败", mode: "error" });
       throw err;
@@ -508,7 +495,6 @@ export function LiveDataView() {
                 mobileActive={mobilePane === "list"}
                 selectedItemRef={selectedItemRef}
                 onCreate={handleCreate}
-                onEdit={handleEdit}
                 onDelete={handleDelete}
               />
               <SheetDetail
@@ -561,12 +547,12 @@ export function LiveDataView() {
       <SheetFormDialog
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
-        sheet={editingSheet}
+        sheet={null}
         rooms={rooms}
         streamers={streamers}
         accounts={ACCOUNTS}
         onSubmit={handleFormSubmit}
-        title={editingSheet ? "编辑数据单" : "新建数据单"}
+        title="新建数据单"
       />
     </Layout>
   );

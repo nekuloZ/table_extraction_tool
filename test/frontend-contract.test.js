@@ -192,7 +192,7 @@ test("直播和千川数据单统一使用紧凑截图工具条与截图池", ()
   assert.match(qianchuanDetail, /qianchuan_dashboard/);
 });
 
-test("数据单详情支持指标校正、确认、未开播和实际信息调整", () => {
+test("数据单详情支持指标校正、确认、未开播和统一的数据单编辑", () => {
   const detail = readComponent(sheetDetailFile);
   const detailModel = readComponent(sheetDetailModelFile);
   const view = readComponent(viewFile);
@@ -207,7 +207,8 @@ test("数据单详情支持指标校正、确认、未开播和实际信息调�
   assert.match(detail, /重置清零/);
   assert.match(detail, /onReset/);
   assert.match(detail, /resetDisabled/);
-  assert.match(detail, /调整实际信息/);
+  assert.match(detail, /编辑数据单/);
+  assert.doesNotMatch(detail, /调整实际信息/);
   assert.match(view, /ContextDialog/);
   assert.match(view, /NotStartedDialog/);
   assert.match(view, /resetSheet/);

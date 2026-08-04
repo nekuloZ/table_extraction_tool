@@ -2,7 +2,7 @@ import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
 import { buildSheetListModel } from "@/live-data/lib/sheets";
 import { StatusPill } from "@/components/StatusPill";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 
 export function SheetList({
   sheets,
@@ -22,7 +22,6 @@ export function SheetList({
   mobileActive,
   selectedItemRef,
   onCreate,
-  onEdit,
   onDelete,
 }) {
   const { hosts, filteredSheets, progress } = buildSheetListModel(sheets, {
@@ -215,17 +214,6 @@ export function SheetList({
                     </div>
                   </button>
                   <div className="absolute top-2 right-2 hidden items-center gap-1 group-hover:flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEdit?.(sheet);
-                      }}
-                      className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-primary"
-                      aria-label="编辑"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
                     <button
                       type="button"
                       onClick={(e) => {

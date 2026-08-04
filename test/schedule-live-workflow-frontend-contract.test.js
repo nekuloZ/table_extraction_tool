@@ -39,11 +39,28 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
   assert.match(hook, /actual-segments/);
   assert.match(detail, /第 \{sheet\.segmentNo/);
   assert.match(detail, /新增续播/);
-  assert.match(contextDialog, /实际直播时间/);
+  assert.match(contextDialog, /实际直播信息/);
+  assert.match(contextDialog, /编辑数据单/);
+  assert.match(contextDialog, /不会修改排班或已发送的飞书计划/);
+  assert.match(detail, /编辑数据单/);
+  assert.doesNotMatch(detail, /调整实际信息/);
   assert.match(contextDialog, /保存本段实际结束时间后/);
   assert.match(dialog, /实际时段/);
   assert.match(dialog, /continuationRange/);
   assert.match(dialog, /LAST_ACTUAL_MINUTE/);
+});
+
+test("既有数据单只从详情右上角的编辑数据单入口修改", () => {
+  const view = source("views", "LiveDataView.jsx");
+  const list = source("live-data", "components", "SheetList.jsx");
+  const detail = source("live-data", "components", "SheetDetail.jsx");
+
+  assert.match(detail, /onContextOpen/);
+  assert.match(detail, /编辑数据单/);
+  assert.doesNotMatch(list, /onEdit/);
+  assert.doesNotMatch(list, /Pencil/);
+  assert.doesNotMatch(view, /updateSheet/);
+  assert.match(view, /title="新建数据单"/);
 });
 
 test("关联直播数据单的千川单在前端只读实际时间", () => {
