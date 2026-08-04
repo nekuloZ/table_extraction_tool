@@ -148,6 +148,35 @@ function createLarkOpenApiService({
         messageId: data.data?.message_id || null,
       };
     },
+
+    async revokeMessage({ messageId } = {}) {
+      const normalizedMessageId = String(messageId || "").trim();
+      if (!normalizedMessageId) {
+        throw larkError("缺少飞书消息 message_id，无法撤回", 400);
+      }
+      const token = await getTenantAccessToken();
+      const response = await fetchImpl(
+        `https://open.feishu.cn/open-apis/im/v1/messages/${encodeURIComponent(
+          normalizedMessageId
+        )}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json; charset=utf-8",
+          },
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.code !== 0) {
+        throw larkError(`飞书消息撤回失败：${data.msg || response.statusText}`);
+      }
+
+      return {
+        ok: true,
+        messageId: normalizedMessageId,
+      };
+    },
   };
 }
 

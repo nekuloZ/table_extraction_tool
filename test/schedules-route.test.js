@@ -365,6 +365,45 @@ test("排班 API 支持发送当天排班到飞书", async () => {
   });
 });
 
+test("排班 API 支持撤回本次发送的飞书消息", async () => {
+  const calls = [];
+  const service = {
+    async revokeSharedDay(input) {
+      calls.push(input);
+      return {
+        requestedCount: 2,
+        revokedCount: 1,
+        failedCount: 1,
+        deliveries: [
+          { messageId: "om_ok", status: "revoked" },
+          { messageId: "om_failed", status: "failed" },
+        ],
+      };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+  const payload = {
+    deliveries: [
+      { messageId: "om_ok", rooms: ["吹风机直播间"] },
+      { messageId: "om_failed", rooms: ["水泵直播间"] },
+    ],
+  };
+
+  await request(app)
+    .post("/api/schedules/share-day/revoke")
+    .send(payload)
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data.revokedCount, 1);
+      assert.equal(body.data.failedCount, 1);
+    });
+
+  assert.deepEqual(calls, [payload]);
+});
+
 test("排班 API 支持导出 Excel 文件", async () => {
   const calls = [];
   const service = {

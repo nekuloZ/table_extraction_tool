@@ -510,9 +510,17 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(scheduleShareHook, /date: shareDate/);
   assert.match(scheduleShareHook, /target: \{ chatId \}/);
   assert.match(scheduleShareHook, /\/api\/schedules\/share-day/);
+  assert.match(scheduleShareHook, /\/api\/schedules\/share-day\/revoke/);
+  assert.match(scheduleShareHook, /lastShare/);
+  assert.match(scheduleShareHook, /window\.confirm/);
+  assert.match(scheduleShareHook, /failedDeliveries/);
+  assert.match(scheduleShareHook, /recallingSchedule/);
   assert.match(scheduleRoomSettingsHook, /activeRoomRecord\.slotIndex/);
   assert.match(scheduleShareDialog, /发送中…/);
   assert.match(scheduleShareHook, /已发送/);
+  assert.match(view, /撤回本次发送/);
+  assert.match(view, /canRevokeLastShare/);
+  assert.match(view, /撤回中…/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
   assert.doesNotMatch(view, /发送排班到飞书/);

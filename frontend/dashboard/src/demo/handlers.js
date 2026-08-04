@@ -182,8 +182,37 @@ function handleSchedule(method, pathname, searchParams, body) {
     if (!removed) return notFound();
     return ok({ id });
   }
+  if (method === "POST" && pathname === "/api/schedules/share-day/revoke") {
+    const deliveries = Array.isArray(body?.deliveries) ? body.deliveries : [];
+    return ok({
+      requestedCount: deliveries.length,
+      revokedCount: deliveries.length,
+      failedCount: 0,
+      deliveries: deliveries.map((delivery) => ({
+        ...delivery,
+        status: "revoked",
+        error: null,
+      })),
+    });
+  }
   if (method === "POST" && pathname === "/api/schedules/share-day") {
-    return ok({ sent: true });
+    const date = body?.date || getToday();
+    const roomName = body?.roomName || "演示直播间";
+    const entries = getScheduleEntries(date, roomName);
+    const delivery = {
+      messageId: `om_demo_${Date.now()}`,
+      rooms: [roomName],
+      target: { chatId: body?.target?.chatId || "oc_demo", receiveIdType: "chat_id" },
+    };
+    return ok({
+      date,
+      roomName,
+      count: entries.length,
+      sentCount: 1,
+      messageId: delivery.messageId,
+      target: delivery.target,
+      deliveries: [delivery],
+    });
   }
   if (method === "POST" && pathname === "/api/schedules/import") {
     return ok({ imported: 0 });

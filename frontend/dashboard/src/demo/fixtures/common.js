@@ -1,8 +1,8 @@
 export const ROOMS = [
-  { slotIndex: 0, name: "护肤直播间", account: "skincare001", accountNames: ["大号", "小号"], larkChatId: "" },
-  { slotIndex: 1, name: "家居直播间", account: "home001", accountNames: ["大号", "小号"], larkChatId: "" },
-  { slotIndex: 2, name: "美食直播间", account: "food001", accountNames: ["大号"], larkChatId: "" },
-  { slotIndex: 3, name: "综合直播间", account: "general001", accountNames: ["大号", "小号"], larkChatId: "" },
+  { slotIndex: 0, name: "护肤直播间", account: "skincare001", accountNames: ["大号", "小号"], larkChatId: "oc_demo_skincare" },
+  { slotIndex: 1, name: "家居直播间", account: "home001", accountNames: ["大号", "小号"], larkChatId: "oc_demo_home" },
+  { slotIndex: 2, name: "美食直播间", account: "food001", accountNames: ["大号"], larkChatId: "oc_demo_food" },
+  { slotIndex: 3, name: "综合直播间", account: "general001", accountNames: ["大号", "小号"], larkChatId: "oc_demo_general" },
 ];
 
 export const STREAMERS = [

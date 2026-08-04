@@ -275,6 +275,16 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.post("/share-day/revoke", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.revokeSharedDay(req.body),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/operations", async (req, res, next) => {
     try {
       const data = await service.applyOperations(req.body || {});

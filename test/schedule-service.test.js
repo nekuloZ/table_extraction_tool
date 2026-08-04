@@ -843,6 +843,61 @@ test("发送当天排班到飞书时可只发送当前直播间", async () => {
   assert.doesNotMatch(cardText, /吹风机直播间/);
 });
 
+test("撤回本次飞书排班时逐条保留成功和失败结果", async () => {
+  const revoked = [];
+  const service = createScheduleService({
+    repository: {},
+    larkMessenger: {
+      async revokeMessage({ messageId }) {
+        revoked.push(messageId);
+        if (messageId === "om_failed") {
+          throw new Error("飞书消息撤回失败：已超过撤回时限");
+        }
+        return { ok: true, messageId };
+      },
+    },
+  });
+
+  const result = await service.revokeSharedDay({
+    deliveries: [
+      {
+        messageId: "om_ok",
+        rooms: ["吹风机直播间"],
+        target: { chatId: "oc_blower", receiveIdType: "chat_id" },
+      },
+      {
+        messageId: "om_failed",
+        rooms: ["水泵直播间"],
+        target: { chatId: "oc_pump", receiveIdType: "chat_id" },
+      },
+      { messageId: "om_ok", rooms: ["重复消息"] },
+    ],
+  });
+
+  assert.deepEqual(revoked, ["om_ok", "om_failed"]);
+  assert.equal(result.requestedCount, 2);
+  assert.equal(result.revokedCount, 1);
+  assert.equal(result.failedCount, 1);
+  assert.deepEqual(
+    result.deliveries.map((delivery) => [delivery.messageId, delivery.status]),
+    [
+      ["om_ok", "revoked"],
+      ["om_failed", "failed"],
+    ]
+  );
+  assert.equal(result.deliveries[1].rooms[0], "水泵直播间");
+  assert.match(result.deliveries[1].error, /已超过撤回时限/);
+});
+
+test("撤回飞书排班缺少本次消息回执时拒绝请求", async () => {
+  const service = createScheduleService({
+    repository: {},
+    larkMessenger: { async revokeMessage() {} },
+  });
+
+  await assert.rejects(() => service.revokeSharedDay({ deliveries: [] }), /缺少本次发送/);
+});
+
 test("导出排班 Excel 支持指定月份和直播间范围", async () => {
   const calls = [];
   const service = createScheduleService({

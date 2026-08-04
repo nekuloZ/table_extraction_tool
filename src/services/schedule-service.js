@@ -428,6 +428,36 @@ function importGroupSummary(group, rows = []) {
   };
 }
 
+function normalizeRecallDeliveries(value) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw scheduleError("缺少本次发送的飞书消息，无法撤回");
+  }
+
+  const messageIds = new Set();
+  const deliveries = [];
+  for (const delivery of value) {
+    const messageId = String(delivery?.messageId || "").trim();
+    if (!messageId || messageIds.has(messageId)) continue;
+    messageIds.add(messageId);
+    deliveries.push({
+      messageId,
+      rooms: Array.isArray(delivery?.rooms)
+        ? delivery.rooms.map((room) => String(room || "").trim()).filter(Boolean)
+        : [],
+      target: {
+        chatId: String(delivery?.target?.chatId || "").trim() || null,
+        receiveIdType:
+          String(delivery?.target?.receiveIdType || "").trim() || null,
+      },
+    });
+  }
+
+  if (!deliveries.length) {
+    throw scheduleError("本次发送未返回可撤回的飞书消息");
+  }
+  return deliveries;
+}
+
 function createScheduleService({
   repository,
   now = () => new Date(),
@@ -794,6 +824,37 @@ function createScheduleService({
         target: primaryDelivery.target || null,
         messageId: primaryDelivery.messageId || null,
         deliveries,
+      };
+    },
+
+    async revokeSharedDay(input = {}) {
+      if (!larkMessenger?.revokeMessage) {
+        throw scheduleError("未配置飞书撤回服务", 503);
+      }
+      const deliveries = normalizeRecallDeliveries(input?.deliveries);
+      const results = [];
+
+      for (const delivery of deliveries) {
+        try {
+          await larkMessenger.revokeMessage({ messageId: delivery.messageId });
+          results.push({ ...delivery, status: "revoked", error: null });
+        } catch (error) {
+          results.push({
+            ...delivery,
+            status: "failed",
+            error: error?.message || "飞书消息撤回失败，请稍后重试",
+          });
+        }
+      }
+
+      const revokedCount = results.filter(
+        (delivery) => delivery.status === "revoked"
+      ).length;
+      return {
+        requestedCount: results.length,
+        revokedCount,
+        failedCount: results.length - revokedCount,
+        deliveries: results,
       };
     },
 

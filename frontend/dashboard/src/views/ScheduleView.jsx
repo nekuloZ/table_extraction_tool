@@ -177,11 +177,15 @@ export function ScheduleView() {
     shareDate,
     setShareDate,
     sharingSchedule,
+    recallingSchedule,
     shareConfirmOpen,
     setShareConfirmOpen,
     shareFeedback,
+    canRevokeLastShare,
+    lastShareCount,
     openShareConfirm,
     handleShareDaySchedule,
+    handleRevokeLastShare,
   } = useScheduleShare({
     activeRoom,
     activeRoomRecord,
@@ -241,20 +245,35 @@ export function ScheduleView() {
             onOpenExport={openExportDialog}
             onOpenShare={openShareConfirm}
             exportingSchedule={exportingSchedule}
-            sharingSchedule={sharingSchedule}
+            sharingSchedule={sharingSchedule || recallingSchedule}
           />
         </header>
 
         {shareFeedback && (
           <div
             role={shareFeedback.mode === "success" ? "status" : "alert"}
-            className={`mb-3 md:mb-4 rounded-lg border px-4 py-3 text-sm ${
+            className={`mb-3 md:mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
               shareFeedback.mode === "success"
                 ? "border-ed-success/35 bg-ed-success-soft text-ed-success"
-                : "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
+                : shareFeedback.mode === "partial"
+                  ? "border-ed-warning/35 bg-ed-warning-soft text-ed-warning"
+                  : "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
             }`}
           >
-            {shareFeedback.message}
+            <span>{shareFeedback.message}</span>
+            {canRevokeLastShare &&
+              (shareFeedback.mode === "success" || shareFeedback.mode === "partial") && (
+                <button
+                  type="button"
+                  onClick={handleRevokeLastShare}
+                  disabled={recallingSchedule}
+                  className="inline-flex h-8 shrink-0 items-center rounded-md border border-ed-danger/45 bg-ed-surface px-2.5 font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {recallingSchedule
+                    ? "撤回中…"
+                    : `撤回本次发送（${lastShareCount} 条）`}
+                </button>
+              )}
           </div>
         )}
 

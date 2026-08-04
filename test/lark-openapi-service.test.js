@@ -106,3 +106,50 @@ test("飞书 OpenAPI 文本发送缺少 chat_id 时返回可读错误", async ()
     /LARK_SCHEDULE_CHAT_ID/
   );
 });
+
+test("飞书 OpenAPI 可撤回机器人刚发送的消息", async () => {
+  const calls = [];
+  const service = createLarkOpenApiService({
+    appId: "cli_app_id",
+    appSecret: "cli_secret",
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (String(url).includes("/auth/v3/tenant_access_token/internal")) {
+        return jsonResponse({
+          code: 0,
+          tenant_access_token: "tenant-token",
+        });
+      }
+      return jsonResponse({ code: 0, data: {} });
+    },
+  });
+
+  const result = await service.revokeMessage({ messageId: "om_123/with space" });
+
+  assert.deepEqual(result, { ok: true, messageId: "om_123/with space" });
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].url, /\/im\/v1\/messages\/om_123%2Fwith%20space$/);
+  assert.equal(calls[1].init.method, "DELETE");
+  assert.equal(calls[1].init.headers.Authorization, "Bearer tenant-token");
+});
+
+test("飞书 OpenAPI 撤回失败时返回可读错误", async () => {
+  const service = createLarkOpenApiService({
+    appId: "cli_app_id",
+    appSecret: "cli_secret",
+    fetchImpl: async (url) => {
+      if (String(url).includes("/auth/v3/tenant_access_token/internal")) {
+        return jsonResponse({
+          code: 0,
+          tenant_access_token: "tenant-token",
+        });
+      }
+      return jsonResponse({ code: 230001, msg: "message not found" }, false, "Not Found");
+    },
+  });
+
+  await assert.rejects(
+    () => service.revokeMessage({ messageId: "om_missing" }),
+    /飞书消息撤回失败：message not found/
+  );
+});
