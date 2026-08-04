@@ -160,6 +160,13 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     return data;
   }, [loadSchedule]);
 
+  const previewLatestControlShift = useCallback(async (date) => {
+    const { data } = await api.get(
+      `/api/schedules/control-shifts/${encodeURIComponent(date)}/latest`
+    );
+    return data;
+  }, []);
+
   const refreshFromRealtime = useCallback(async () => {
     await Promise.all([
       loadSchedule({ silent: true }),
@@ -203,6 +210,7 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     refreshDictionaries: loadDictionaries,
     saveControlShift,
     resetControlShift,
+    previewLatestControlShift,
     ...realtime,
   };
 }

@@ -106,6 +106,12 @@ function createControlShiftService({ scheduleRepository, now = () => new Date() 
   return {
     get,
 
+    async getLatest(dateInput) {
+      const date = normalizeDate(dateInput || toShanghaiDate(now()));
+      const scheduleEntries = await scheduleRepository.listEntries(date);
+      return buildControlShiftReport({ date, scheduleEntries });
+    },
+
     async saveOverride(dateInput, input) {
       const date = normalizeDate(dateInput);
       const current = await get(date);

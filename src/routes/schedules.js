@@ -92,6 +92,20 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.get("/control-shifts/:date/latest", async (req, res, next) => {
+    try {
+      if (!controlShiftService) {
+        const error = new Error("中控排班服务未启用");
+        error.status = 503;
+        error.expose = true;
+        throw error;
+      }
+      res.json({ data: await controlShiftService.getLatest(req.params.date) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.put("/control-shifts/:date", async (req, res, next) => {
     try {
       if (!controlShiftService) {

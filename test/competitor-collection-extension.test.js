@@ -10,15 +10,19 @@ function readExtensionFile(name) {
   return fs.readFileSync(path.join(extensionRoot, name), "utf8");
 }
 
+const extensionManifest = JSON.parse(readExtensionFile("manifest.json"));
+const extensionVersionPattern = new RegExp(
+  `BROWSER_EXTENSION_VERSION = "${extensionManifest.version.replace(/\./g, "\\.")}"`
+);
+
 test("同行采集插件关闭旧本地排程并把任务交给 collector runtime", () => {
-  const manifest = JSON.parse(readExtensionFile("manifest.json"));
+  const manifest = extensionManifest;
   const background = readExtensionFile("background.js");
   const contentScript = readExtensionFile("content-script.js");
   const client = readExtensionFile("browser-session-launcher-client.js");
 
   assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
-  assert.equal(manifest.version, "0.1.93");
-  assert.match(contentScript, /BROWSER_EXTENSION_VERSION = "0\.1\.93"/);
+  assert.match(contentScript, extensionVersionPattern);
   assert.match(background, /COMPETITOR_SCHEDULE_MIGRATION_KEY/);
   assert.match(background, /migrateLegacyCompetitorSchedule\(\)\.catch/);
   assert.doesNotMatch(background.slice(0, background.indexOf("function normalizeBaseUrl")), /restoreCompetitorAlarm\(/);
@@ -58,7 +62,7 @@ test("采集终端安装包内置插件，独立会话能自动加载执行器",
 test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM 写结果", () => {
   const content = readExtensionFile("content-script.js");
 
-  assert.match(content, /const BROWSER_EXTENSION_VERSION = "0\.1\.93"/);
+  assert.match(content, extensionVersionPattern);
   assert.match(content, /host\.dataset\.version = BROWSER_EXTENSION_VERSION/);
   assert.match(content, /COLLECTOR_TASK_PING/);
   assert.match(content, /COLLECTOR_TASK_CAPTURE/);

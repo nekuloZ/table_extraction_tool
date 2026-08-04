@@ -13,7 +13,7 @@ aliases:
 # 页面采集插件契约
 
 更新日期：2026-08-04
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.93`
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.94`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -105,7 +105,7 @@ aliases:
 - 千川素材默认每 30 分钟采集，可切换为每 1 小时；`half_hourly` 对齐每小时 `00/30` 分，`hourly` 对齐每小时 `00` 分。
 - 普通“采集一次”和定时采集走同一个执行队列和页面 adapter；同一时刻多个执行器串行执行，避免抢占 tab、debugger 或页面资源。
 - 截图采集只用于素材页，使用 CDP `Page.captureScreenshot` 并按固定延迟重试。
-- 罗盘和千川业务全屏不参与普通截图调度：插件每分钟核对一次当前及上一业务日、同直播间同账号的实际数据单；自动提交只在每一实际数据段结束后 1–6 分钟内尝试，并且只使用最近 5 分钟内同步的结构化快照。已标记“未开播”或已完成的数据单不会自动提交。
+- 罗盘和千川业务全屏不参与普通截图调度：插件每分钟核对一次当前及上一业务日、同直播间同账号的实际数据单。自动提交以实际 `sheetId` 为目标，按该连接独立保存的 0–15 分钟延迟触发；目标时刻后 5 分钟内每分钟重试，并且只使用最近 5 分钟内同步的结构化快照。窗口外不补传，转为“需要人工处理”；已标记“未开播”或已完成的数据单不会自动提交。
 - 临时下播仍可由抽屉的“提交本场数据”手动触发。罗盘读到 `live_base_info.live_end_time` 时，千川页面明确出现“主播暂不在播”时，若系统当前时间仍处于对应当前排班，均以 `live_ended` 提前提交一次；“当前排班”始终由系统 `Date.now()` 与排班起止时间决定，不使用页面开播时间推断。
 
 当前定时只依赖浏览器 `chrome.alarms`。浏览器完全退出时不会执行；错过实际数据段结束后 1–6 分钟窗口时不自动追补，需在数据单中手动提交，避免把续播或下一场累计数据写入上一段。
@@ -440,7 +440,9 @@ content script 会：
 | `LIVE_DASHBOARD_STATE_SYNC` | 接收直播大屏结构化快照并按变化节流同步 |
 | `LIVE_DASHBOARD_SCHEDULES_GET` | 读取工作台当日及前一日排班，供罗盘抽屉展示当前和下一场 |
 | `LIVE_DASHBOARD_STATE_GET` | 查询当前标签页对应的直播大屏最新状态 |
-| `LIVE_DASHBOARD_SUBMISSION_GET` | 查询本场排班的结构化提交状态 |
+| `LIVE_DASHBOARD_SUBMISSION_GET` | 查询所选数据连接的自动上传状态、当前实际数据单与最近结果 |
+| `LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE` | 保存所选数据连接的自动上传延迟（0–15 分钟） |
+| `LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW` | 对当前“需要人工处理”的实际数据单发起一次自动上传重试 |
 | `LIVE_DASHBOARD_SUBMIT_NOW` | 手动把当前新鲜 DOM 快照提交到对应直播数据单 |
 | `COMPETITOR_*`（历史命令） | P0-C 起一律返回 `competitor_collection_migrated`，不再开启本地排程、批量补采或直接导入。 |
 

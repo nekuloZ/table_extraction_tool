@@ -119,6 +119,44 @@ test("中控班次存在已生效快照时不被后续计划修正回算", async
   });
 });
 
+test("同步最新排班预览忽略历史快照，只重算当前全部排班边界", async () => {
+  const calls = [];
+  const service = createControlShiftService({
+    scheduleRepository: {
+      async listEntries(date) {
+        calls.push(date);
+        return [
+          { room_name: "水泵直播间", start_minute: 360, end_minute: 720 },
+          { room_name: "吹风机直播间", start_minute: 840, end_minute: 1530 },
+        ];
+      },
+      async listControlShiftSnapshots() {
+        return [
+          {
+            schedule_date: "2026-08-04",
+            start_minute: 420,
+            end_minute: 1440,
+            handoff_minute: 930,
+            early_operator: "旧早班",
+            late_operator: "旧晚班",
+          },
+        ];
+      },
+    },
+  });
+
+  const report = await service.getLatest("2026-08-04");
+  assert.deepEqual(calls, ["2026-08-04"]);
+  assert.equal(report.isManual, undefined);
+  assert.deepEqual(report.shift, {
+    startMinute: 360,
+    endMinute: 1530,
+    handoffMinute: 945,
+    earlyOperator: "陈豪",
+    lateOperator: "陈欣怡",
+  });
+});
+
 test("中控班次允许按日期人工覆盖，并可恢复快照或自动计算", async () => {
   let override = null;
   const service = createControlShiftService({

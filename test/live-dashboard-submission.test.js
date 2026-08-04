@@ -361,3 +361,230 @@ test("手动数据单保留当前和上一业务日同直播间同账号，并�
     endMinute: 720,
   });
 });
+
+test("自动上传按执行器和实际数据单生成稳定 key，不受快照指纹影响", () => {
+  assert.equal(
+    submission.autoSubmissionKey({ executorInstanceId: "executor-1", targetSheetId: 81 }),
+    "auto:executor-1:sheet:81"
+  );
+  assert.notEqual(
+    submission.autoSubmissionKey({ executorInstanceId: "executor-1", targetSheetId: 81 }),
+    submission.autoSubmissionKey({ executorInstanceId: "executor-1", targetSheetId: 82 })
+  );
+  assert.equal(
+    submission.autoUploadScopeKey({
+      profileId: "compass_live_dashboard",
+      roomName: "水泵直播间",
+      accountName: "小小号",
+    }),
+    '["compass_live_dashboard","水泵直播间","小小号"]'
+  );
+});
+
+test("自动上传规划器以实际数据单结束时刻计算跨日目标，并在窗口外转人工处理", () => {
+  const executor = {
+    id: "executor-1",
+    profileId: "compass_live_dashboard",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+  const sheets = [{
+    id: 91,
+    segmentNo: 2,
+    scheduleEntryId: 43,
+    businessDate: "2026-07-10",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    hostName: "甲",
+    startMinute: 23 * 60,
+    endMinute: 24 * 60 + 10,
+    status: "pending",
+  }];
+  const scheduled = submission.planAutoUpload({
+    executor,
+    sheets,
+    delayMinutes: 3,
+    now: new Date("2026-07-11T00:11:00+08:00"),
+  });
+  assert.equal(scheduled.status, "scheduled");
+  assert.equal(scheduled.current.targetAt, "2026-07-10T16:13:00.000Z");
+  assert.equal(scheduled.current.segmentNo, 2);
+
+  const expired = submission.planAutoUpload({
+    executor,
+    sheets,
+    delayMinutes: 3,
+    now: new Date("2026-07-11T00:19:00+08:00"),
+  });
+  assert.equal(expired.status, "attention");
+  assert.equal(expired.queue.attentionCount, 1);
+});
+
+test("自动上传规划器优先最早需处理的数据单，旧记录不阻止续播段", () => {
+  const executor = {
+    id: "executor-1",
+    profileId: "compass_live_dashboard",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+  const sheets = [
+    { id: 100, segmentNo: 1, scheduleEntryId: 43, businessDate: "2026-07-10", roomName: "水泵直播间", accountName: "大号", startMinute: 10 * 60, endMinute: 11 * 60, status: "pending" },
+    { id: 101, segmentNo: 2, scheduleEntryId: 43, businessDate: "2026-07-10", roomName: "水泵直播间", accountName: "大号", startMinute: 11 * 60 + 10, endMinute: 12 * 60, status: "pending" },
+  ];
+  const records = {
+    records: {
+      "auto:executor-1:sheet:100": {
+        autoSubmissionKey: "auto:executor-1:sheet:100",
+        profileId: "compass_live_dashboard",
+        roomName: "水泵直播间",
+        accountName: "大号",
+        targetSheetId: 100,
+        phase: "submitted",
+        updatedAt: "2026-07-10T03:01:00.000Z",
+      },
+    },
+  };
+  const planned = submission.planAutoUpload({
+    executor,
+    sheets,
+    records,
+    now: new Date("2026-07-10T12:07:00+08:00"),
+  });
+  assert.equal(planned.current.sheetId, 101);
+  assert.equal(planned.current.status, "attention");
+  assert.equal(planned.latestResult.targetSheetId, 100);
+});
+
+test("自动上传规划器接受 0 到 15 分钟的边界延迟", () => {
+  const executor = {
+    id: "executor-1",
+    profileId: "compass_live_dashboard",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+  const sheets = [{
+    id: 102,
+    segmentNo: 1,
+    scheduleEntryId: 44,
+    businessDate: "2026-07-10",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    startMinute: 60,
+    endMinute: 120,
+    status: "pending",
+  }];
+  const now = new Date("2026-07-10T02:00:00+08:00");
+
+  const zeroDelay = submission.planAutoUpload({ executor, sheets, delayMinutes: 0, now });
+  const fifteenDelay = submission.planAutoUpload({ executor, sheets, delayMinutes: 15, now });
+  const invalidDelay = submission.planAutoUpload({ executor, sheets, delayMinutes: 16, now });
+
+  assert.equal(zeroDelay.policy.delayMinutes, 0);
+  assert.equal(zeroDelay.current.status, "due_now");
+  assert.equal(fifteenDelay.policy.delayMinutes, 15);
+  assert.equal(fifteenDelay.current.status, "scheduled");
+  assert.equal(fifteenDelay.current.targetAt, "2026-07-09T18:15:00.000Z");
+  assert.equal(invalidDelay.policy.delayMinutes, 1);
+  assert.equal(invalidDelay.policy.source, "default");
+});
+
+test("上传中的数据单使用短租约，扩展重载后不会永久卡住", () => {
+  const executor = {
+    id: "executor-1",
+    profileId: "compass_live_dashboard",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+  const sheets = [{
+    id: 103,
+    segmentNo: 1,
+    scheduleEntryId: 44,
+    businessDate: "2026-07-10",
+    roomName: "水泵直播间",
+    accountName: "大号",
+    startMinute: 60,
+    endMinute: 120,
+    status: "pending",
+  }];
+  const records = {
+    records: {
+      "auto:executor-1:sheet:103": {
+        autoSubmissionKey: "auto:executor-1:sheet:103",
+        profileId: "compass_live_dashboard",
+        roomName: "水泵直播间",
+        accountName: "大号",
+        targetSheetId: 103,
+        phase: "submitting",
+        attemptedAt: "2026-07-09T18:01:00.000Z",
+        leaseExpiresAt: "2026-07-09T18:04:00.000Z",
+      },
+    },
+  };
+
+  const active = submission.planAutoUpload({
+    executor, sheets, records, now: new Date("2026-07-10T02:03:00+08:00"),
+  });
+  const expired = submission.planAutoUpload({
+    executor, sheets, records: {
+      records: {
+        ...records.records,
+        "auto:executor-1:sheet:103": {
+          ...records.records["auto:executor-1:sheet:103"],
+          leaseExpiresAt: "2026-07-09T18:02:00.000Z",
+        },
+      },
+    }, now: new Date("2026-07-10T02:03:00+08:00"),
+  });
+
+  assert.equal(active.current.status, "submitting");
+  assert.equal(expired.current.status, "retrying");
+});
+
+test("自动上传状态按平台、直播间和账号隔离，不串最近结果", () => {
+  const executor = {
+    id: "executor-a",
+    profileId: "compass_live_dashboard",
+    roomName: "水泵直播间",
+    accountName: "大号",
+  };
+  const records = {
+    records: {
+      "auto:executor-a:sheet:104": {
+        autoSubmissionKey: "auto:executor-a:sheet:104",
+        profileId: "compass_live_dashboard",
+        roomName: "水泵直播间",
+        accountName: "大号",
+        targetSheetId: 104,
+        phase: "submitted",
+        updatedAt: "2026-07-09T18:10:00.000Z",
+      },
+      "auto:executor-b:sheet:105": {
+        autoSubmissionKey: "auto:executor-b:sheet:105",
+        profileId: "compass_live_dashboard",
+        roomName: "水泵直播间",
+        accountName: "小号",
+        targetSheetId: 105,
+        phase: "failed",
+        updatedAt: "2026-07-09T18:12:00.000Z",
+      },
+    },
+  };
+  const planned = submission.planAutoUpload({
+    executor,
+    sheets: [{
+      id: 104,
+      businessDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 60,
+      endMinute: 120,
+      status: "pending",
+    }],
+    records,
+    now: new Date("2026-07-10T02:15:00+08:00"),
+  });
+
+  assert.equal(planned.status, "idle");
+  assert.equal(planned.latestResult.targetSheetId, 104);
+  assert.equal(planned.latestResult.phase, "submitted");
+});

@@ -307,9 +307,11 @@ test("电脑身份不再退回浏览器安装实例", () => {
   assert.doesNotMatch(background, /return legacyBrowserSessionWorkstation/);
 });
 
-test("自动提交保存每次尝试并在侧边栏显示时间、结果和失败节点", () => {
+test("自动提交保存运行记录，并在侧边栏提供可操作的状态与重试入口", () => {
   const background = read("background.js");
   const contentScript = read("content-script.js");
+  const popup = read("popup.js");
+  const popupHtml = read("popup.html");
   const manifest = JSON.parse(read("manifest.json"));
 
   assert.match(background, /LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY/);
@@ -318,12 +320,16 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(background, /browser-sessions\/upload-attempts/);
   assert.match(background, /failureNode/);
   assert.match(background, /extensionVersion: browserExtensionVersion\(\)/);
-  assert.match(contentScript, /上次自动尝试/);
-  assert.match(contentScript, /目标结束 /);
-  assert.match(contentScript, /节点 /);
-  assert.match(contentScript, /在线日志未写入/);
-  assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.93");
+  assert.match(contentScript, /当前自动任务/);
+  assert.match(contentScript, /结束后延迟/);
+  assert.match(contentScript, /立即重试/);
+  assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE/);
+  assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW/);
+  assert.match(contentScript, /LIVE_DASHBOARD_DRAWER_OPEN/);
+  assert.match(popupHtml, /liveDashboardAutoUploadCard/);
+  assert.match(popup, /LIVE_DASHBOARD_AUTO_UPLOAD_SUMMARY_GET/);
+  assert.match(popup, /LIVE_DASHBOARD_DRAWER_OPEN/);
+  assert.equal(manifest.version, "0.1.95");
 });
 
 test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", () => {
@@ -335,12 +341,18 @@ test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", ()
   assert.match(contentScript, /@media\(max-width:768px\)\{[^}]*#liveDashboardDrawerPanel\{[^}]*width:100vw/);
   assert.match(contentScript, /drawer-sidebar\{padding:11px 7px\}/);
 });
-test("自动提交仅使用严格到期窗口，不再恢复两小时前的排班", () => {
+test("自动提交以实际数据单为目标，并使用可持久化的延迟策略和运行记录", () => {
   const background = read("background.js");
   const submission = read("live-dashboard-submission.js");
-  assert.match(background, /LiveDashboardSubmission\.dueDataSheets\(dataSheetResult\.sheets, scope, now\)/);
-  assert.match(background, /targetSheet, triggerType: "actual_segment_end"/);
+  assert.match(background, /LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY/);
+  assert.match(background, /LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_V2_KEY/);
+  assert.match(background, /LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE/);
+  assert.match(background, /LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW/);
+  assert.match(background, /LiveDashboardSubmission\.planAutoUpload\(/);
+  assert.match(background, /autoSubmissionKey/);
   assert.match(background, /qianchuan-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/structured-import/);
+  assert.match(submission, /function planAutoUpload/);
+  assert.match(submission, /function autoSubmissionKey/);
   assert.match(submission, /function dueDataSheets/);
   assert.doesNotMatch(background, /recoverableSchedules/);
   assert.doesNotMatch(submission, /SCHEDULE_FINALIZE_RECOVERY_MS/);

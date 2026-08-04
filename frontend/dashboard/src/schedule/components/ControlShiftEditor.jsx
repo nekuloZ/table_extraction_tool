@@ -53,15 +53,19 @@ export function ControlShiftEditor({
   operatorOptions = [],
   onSave,
   onReset,
+  onSync,
 }) {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
     setForm(formFromReport(report));
     setError("");
+    setNotice("");
   }, [isOpen, report]);
 
   const operatorSuggestions = useMemo(
@@ -76,6 +80,30 @@ export function ControlShiftEditor({
   const updateField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
     setError("");
+    setNotice("");
+  };
+
+  const handleSync = async () => {
+    if (!report?.date || typeof onSync !== "function") return;
+    try {
+      setSyncing(true);
+      setError("");
+      const latest = await onSync(report.date);
+      if (!latest?.shift) {
+        throw new Error("当天无排班，无法同步中控时间");
+      }
+      setForm((current) => ({
+        ...current,
+        startTime: minuteToInput(latest.shift.startMinute),
+        handoffTime: minuteToInput(latest.shift.handoffMinute),
+        endTime: minuteToInput(latest.shift.endMinute),
+      }));
+      setNotice("已按最新排班重算开始、交接和结束时间；早班和晚班中控保持不变，确认后保存即可生效。");
+    } catch (syncError) {
+      setError(syncError.message || "同步最新排班失败");
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const handleSave = async (event) => {
@@ -108,6 +136,7 @@ export function ControlShiftEditor({
     if (!window.confirm("恢复自动计算？这一天会重新按最早和最晚排班计算中控班。")) return;
     try {
       setSaving(true);
+      setNotice("");
       await onReset(report.date);
       onClose();
     } catch (resetError) {
@@ -131,6 +160,12 @@ export function ControlShiftEditor({
           {error && (
             <div role="alert" className="rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
               {error}
+            </div>
+          )}
+
+          {notice && (
+            <div role="status" className="rounded-lg border border-ed-info/30 bg-ed-info-soft px-3 py-2 text-sm leading-6 text-ed-info">
+              {notice}
             </div>
           )}
 
@@ -185,23 +220,35 @@ export function ControlShiftEditor({
             </div>
           )}
 
-          <div className="flex flex-wrap justify-end gap-3 border-t border-ed-border pt-4">
-            {report?.isManual && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ed-border pt-4">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={handleReset}
-                disabled={saving}
-                className="mr-auto h-10 rounded-lg border border-ed-warning/45 px-4 text-sm font-semibold text-ed-warning hover:bg-ed-warning-soft disabled:opacity-50"
+                onClick={handleSync}
+                disabled={saving || syncing}
+                className="h-10 rounded-lg border border-ed-info/45 px-4 text-sm font-semibold text-ed-info hover:bg-ed-info-soft disabled:opacity-50"
               >
-                恢复自动
+                {syncing ? "同步中…" : "同步最新排班"}
               </button>
-            )}
-            <button type="button" onClick={onClose} disabled={saving} className="h-10 rounded-lg border border-ed-border px-4 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50">
-              取消
-            </button>
-            <button type="submit" disabled={saving} className="h-10 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-surface hover:opacity-90 disabled:opacity-50">
+              {report?.isManual && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  disabled={saving || syncing}
+                  className="h-10 rounded-lg border border-ed-warning/45 px-4 text-sm font-semibold text-ed-warning hover:bg-ed-warning-soft disabled:opacity-50"
+                >
+                  恢复自动
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={onClose} disabled={saving || syncing} className="h-10 rounded-lg border border-ed-border px-4 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50">
+                取消
+              </button>
+              <button type="submit" disabled={saving || syncing} className="h-10 rounded-lg bg-ed-primary px-4 text-sm font-semibold text-ed-surface hover:opacity-90 disabled:opacity-50">
               {saving ? "保存中…" : "保存中控调整"}
-            </button>
+              </button>
+            </div>
           </div>
         </form>
       </DialogPanel>

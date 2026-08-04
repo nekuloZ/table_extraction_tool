@@ -18,6 +18,10 @@ const labLiveDashboardNotice = document.getElementById("labLiveDashboardNotice")
 const labSetupPanel = document.getElementById("labSetupPanel");
 const currentPageDescription = document.getElementById("currentPageDescription");
 const currentPageBadge = document.getElementById("currentPageBadge");
+const liveDashboardAutoUploadCard = document.getElementById("liveDashboardAutoUploadCard");
+const liveDashboardAutoUploadSummary = document.getElementById("liveDashboardAutoUploadSummary");
+const liveDashboardAutoUploadBadge = document.getElementById("liveDashboardAutoUploadBadge");
+const liveDashboardOpenUploadPanel = document.getElementById("liveDashboardOpenUploadPanel");
 const labIncludeAigcInput = document.getElementById("labIncludeAigc");
 const statusBox = document.getElementById("status");
 const captureLabScheduleBox = document.getElementById("captureLabSchedule");
@@ -532,7 +536,7 @@ async function injectActiveTabScript(tab, profileId = selectedProfileId()) {
 
 async function sendActiveTabMessage(message) {
   const tab = await getActiveTab();
-  const profileId = message.payload?.profileId || selectedProfileId();
+  const profileId = message.payload?.profileId || detectProfileIdForUrl(tab?.url || "") || selectedProfileId();
   try {
     const response = await chrome.tabs.sendMessage(tab.id, message);
     if (!response?.ok) {
@@ -908,6 +912,66 @@ function renderLabControls() {
   updateExecutorNamePreview(materialPage ? matching || {} : {});
 }
 
+function isLiveDashboardTab(tab = currentActiveTab) {
+  const profileId = detectProfileIdForUrl(tab?.url || "");
+  return profileId === "qianchuan_dashboard" || profileId === "compass_live_dashboard";
+}
+
+function autoUploadPopupPresentation(status = "") {
+  const labels = {
+    waiting_end: ["等待本段结束", ""],
+    scheduled: ["等待自动上传", ""],
+    due_now: ["即将上传", "warn"],
+    retrying: ["自动重试中", "warn"],
+    preparing_snapshot: ["正在准备快照", "warn"],
+    waiting_snapshot: ["等待页面数据", "warn"],
+    submitting: ["正在上传", "warn"],
+    submitted: ["上传成功", "good"],
+    protected: ["已人工确认", "good"],
+    attention: ["需要人工处理", "warn"],
+    failed: ["上传失败", "warn"],
+    unready: ["页面尚未就绪", "warn"],
+    unbound: ["尚未绑定", "warn"],
+    idle: ["暂无待上传数据单", ""],
+  };
+  return labels[String(status || "idle")] || ["等待自动上传", ""];
+}
+
+function renderLiveDashboardAutoUploadSummary(data = {}) {
+  if (!liveDashboardAutoUploadCard) return;
+  const autoUpload = data.autoUpload || null;
+  const current = autoUpload?.current || null;
+  const [label, tone] = autoUploadPopupPresentation(current?.status || autoUpload?.status);
+  liveDashboardAutoUploadCard.hidden = false;
+  liveDashboardAutoUploadBadge.className = `badge ${tone}`.trim();
+  liveDashboardAutoUploadBadge.textContent = label;
+  if (!data.connected) {
+    liveDashboardAutoUploadSummary.textContent = "当前页未连接到所选数据源。打开上传面板后可切换连接或查看原因。";
+    return;
+  }
+  if (!current?.sheetId) {
+    liveDashboardAutoUploadSummary.textContent = "当前数据连接暂无待上传的实际数据单；延迟和重试均在上传面板维护。";
+    return;
+  }
+  const segment = Number(current.segmentNo || current.record?.segmentNo) || 1;
+  const sheetId = Number(current.sheetId || current.record?.sheetId);
+  liveDashboardAutoUploadSummary.textContent = `数据单 #${sheetId} · 第${segment}段：${label}。打开上传面板可调整延迟、查看最近结果或在需要时重试。`;
+}
+
+async function loadLiveDashboardAutoUploadSummary() {
+  if (!liveDashboardAutoUploadCard) return;
+  if (!isLiveDashboardTab()) {
+    liveDashboardAutoUploadCard.hidden = true;
+    return;
+  }
+  try {
+    const response = await sendActiveTabMessage({ type: "LIVE_DASHBOARD_AUTO_UPLOAD_SUMMARY_GET", payload: {} });
+    renderLiveDashboardAutoUploadSummary(response.data || {});
+  } catch (_error) {
+    renderLiveDashboardAutoUploadSummary({ connected: false, autoUpload: { status: "unready" } });
+  }
+}
+
 async function loadStatus() {
   currentActiveTab = await getActiveTab().catch(() => currentActiveTab);
   renderCurrentPageContext(currentActiveTab);
@@ -941,6 +1005,7 @@ async function loadStatus() {
   }
   renderCaptureLabSchedule(currentCaptureLabExecutors);
   await loadBrowserSessionStatus().catch(() => {});
+  await loadLiveDashboardAutoUploadSummary();
 }
 
 async function initializeActiveTabProfile() {
@@ -1511,6 +1576,18 @@ liveCommentClearButton?.addEventListener("click", async () => {
     await runLiveCommentAction("LIVE_COMMENT_CLEAR", "已清空采集的评论。");
   } catch (error) {
     setStatus(error.message || "清空评论失败", "error");
+  }
+});
+
+liveDashboardOpenUploadPanel?.addEventListener("click", async () => {
+  liveDashboardOpenUploadPanel.disabled = true;
+  try {
+    await sendActiveTabMessage({ type: "LIVE_DASHBOARD_DRAWER_OPEN", payload: {} });
+    window.close();
+  } catch (error) {
+    setStatus(error.message || "无法打开上传面板", "error");
+  } finally {
+    liveDashboardOpenUploadPanel.disabled = false;
   }
 });
 

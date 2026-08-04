@@ -16,7 +16,6 @@ export function ContextDialog({
   const [roomName, setRoomName] = useState("");
   const [hostName, setHostName] = useState("");
   const [accountName, setAccountName] = useState("大号");
-  const [operatorName, setOperatorName] = useState("");
   const [productName, setProductName] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -32,7 +31,6 @@ export function ContextDialog({
     setRoomName(nextRoomName);
     setHostName(sheet.hostName || roomStreamers[0]?.name || "");
     setAccountName(sheet.accountName || "大号");
-    setOperatorName(sheet.operatorName || "");
     setProductName(sheet.productName || "");
     setStart(minuteToInput(sheet.startMinute));
     setEnd(minuteToInput(sheet.endMinute));
@@ -83,7 +81,6 @@ export function ContextDialog({
           roomName,
           hostName,
           accountName,
-          operatorName,
           productName,
           startMinute,
           endMinute,
@@ -187,17 +184,6 @@ export function ContextDialog({
                         </option>
                       ))}
                     </select>
-                  </label>
-                  <label className="block text-sm">
-                    <span className="block text-xs text-ed-muted mb-1">
-                      直播运营
-                    </span>
-                    <input
-                      type="text"
-                      value={operatorName}
-                      onChange={(e) => setOperatorName(e.target.value)}
-                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-                    />
                   </label>
                   <label className="block text-sm">
                     <span className="block text-xs text-ed-muted mb-1">

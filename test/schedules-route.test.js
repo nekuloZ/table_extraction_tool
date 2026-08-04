@@ -244,6 +244,10 @@ test("排班 API 支持按范围读取自动中控班次", async () => {
 test("排班 API 支持人工调整和恢复当天中控班次", async () => {
   const calls = [];
   const controlShiftService = {
+    async getLatest(date) {
+      calls.push(["latest", date]);
+      return { date, isManual: false, shift: { handoffMinute: 960 } };
+    },
     async saveOverride(date, input) {
       calls.push(["save", date, input]);
       return { date, isManual: true, shift: input };
@@ -266,6 +270,10 @@ test("排班 API 支持人工调整和恢复当天中控班次", async () => {
     lateOperator: "李晚班",
   };
   await request(app)
+    .get("/api/schedules/control-shifts/2026-08-04/latest")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.shift.handoffMinute, 960));
+  await request(app)
     .put("/api/schedules/control-shifts/2026-08-04")
     .send(payload)
     .expect(200)
@@ -276,6 +284,7 @@ test("排班 API 支持人工调整和恢复当天中控班次", async () => {
     .expect(({ body }) => assert.equal(body.data.shift.earlyOperator, "陈豪"));
 
   assert.deepEqual(calls, [
+    ["latest", "2026-08-04"],
     ["save", "2026-08-04", payload],
     ["reset", "2026-08-04"],
   ]);

@@ -5,6 +5,10 @@
 })(typeof globalThis === "object" ? globalThis : self, function createLiveDashboardSubmission() {
   const FINAL_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
   const SCHEDULE_AUTO_SUBMIT_DELAY_MS = 1 * 60 * 1000;
+  const AUTO_UPLOAD_DEFAULT_DELAY_MINUTES = 1;
+  const AUTO_UPLOAD_MAX_DELAY_MINUTES = 15;
+  const AUTO_UPLOAD_RETRY_INTERVAL_MS = 60 * 1000;
+  const AUTO_UPLOAD_SUBMITTING_LEASE_MS = 2 * 60 * 1000;
 
   function normalizeText(value) {
     return String(value || "").trim();
@@ -163,6 +167,194 @@
     };
   }
 
+  function normalizeAutoUploadDelayMinutes(value, fallback = AUTO_UPLOAD_DEFAULT_DELAY_MINUTES) {
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= AUTO_UPLOAD_MAX_DELAY_MINUTES) {
+      return parsed;
+    }
+    return fallback;
+  }
+
+  function isValidAutoUploadDelayMinutes(value) {
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed >= 0 && parsed <= AUTO_UPLOAD_MAX_DELAY_MINUTES;
+  }
+
+  function autoUploadScope(input = {}) {
+    return {
+      profileId: normalizeText(input.profileId),
+      roomName: normalizeText(input.roomName),
+      accountName: normalizeText(input.accountName),
+    };
+  }
+
+  function autoUploadScopeKey(input = {}) {
+    const scope = autoUploadScope(input);
+    return JSON.stringify([scope.profileId, scope.roomName, scope.accountName]);
+  }
+
+  function autoSubmissionKey({ executorInstanceId = "", targetSheetId = null } = {}) {
+    const executorId = normalizeText(executorInstanceId);
+    const sheetId = Number(targetSheetId);
+    return executorId && Number.isInteger(sheetId) && sheetId > 0
+      ? `auto:${executorId}:sheet:${sheetId}`
+      : "";
+  }
+
+  function dataSheetEndAt(sheet = {}) {
+    return scheduleEntryEndAt(scheduleFromDataSheet(sheet) || {});
+  }
+
+  function autoUploadRecordList(records = {}) {
+    const source = Array.isArray(records)
+      ? records
+      : Array.isArray(records?.records)
+        ? records.records
+        : records?.records && typeof records.records === "object"
+          ? Object.values(records.records)
+          : records && typeof records === "object"
+            ? Object.values(records)
+            : [];
+    return source.filter((item) => item && typeof item === "object");
+  }
+
+  function autoUploadRecordMatchesScope(record = {}, scope = {}) {
+    const expected = autoUploadScope(scope);
+    return (
+      normalizeText(record.profileId) === expected.profileId &&
+      normalizeText(record.roomName) === expected.roomName &&
+      normalizeText(record.accountName) === expected.accountName
+    );
+  }
+
+  function autoUploadRecordTime(record = {}) {
+    const value = record?.updatedAt || record?.submittedAt || record?.attemptedAt || "";
+    const parsed = new Date(value).getTime();
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function autoUploadRecordPhase(record = {}) {
+    return normalizeText(record?.phase || record?.status);
+  }
+
+  function latestAutoUploadResult(records = [], scope = {}) {
+    return autoUploadRecordList(records)
+      .filter((record) => autoUploadRecordMatchesScope(record, scope))
+      .filter((record) => ["submitted", "protected", "failed", "waiting_snapshot"].includes(autoUploadRecordPhase(record)))
+      .sort((left, right) => autoUploadRecordTime(right) - autoUploadRecordTime(left))[0] || null;
+  }
+
+  function planAutoUpload({
+    executor = {},
+    sheets = [],
+    records = {},
+    attempts = [],
+    delayMinutes = AUTO_UPLOAD_DEFAULT_DELAY_MINUTES,
+    now = new Date(),
+  } = {}) {
+    const scope = autoUploadScope(executor);
+    const nowMs = now instanceof Date ? now.getTime() : Number(now);
+    const normalizedNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const normalizedDelay = normalizeAutoUploadDelayMinutes(delayMinutes);
+    const delayMs = normalizedDelay * 60 * 1000;
+    const latestResult = latestAutoUploadResult(records, scope);
+    const base = {
+      schemaVersion: 1,
+      scope,
+      policy: {
+        delayMinutes: normalizedDelay,
+        source: isValidAutoUploadDelayMinutes(delayMinutes) ? "saved" : "default",
+      },
+      current: null,
+      latestResult,
+      queue: { pendingCount: 0, attentionCount: 0 },
+    };
+    const executorInstanceId = normalizeText(executor.id || executor.executorInstanceId);
+    if (!scope.profileId || !scope.roomName || !scope.accountName || !executorInstanceId) {
+      return { ...base, status: "unbound" };
+    }
+
+    const recordsByKey = new Map(
+      autoUploadRecordList(records)
+        .filter((record) => autoUploadRecordMatchesScope(record, scope))
+        .map((record) => [normalizeText(record.autoSubmissionKey), record])
+        .filter(([key]) => key)
+    );
+    const attemptsByKey = new Map(
+      (Array.isArray(attempts) ? attempts : [])
+        .filter((attempt) => autoUploadRecordMatchesScope(attempt, scope))
+        .map((attempt) => [normalizeText(attempt.autoSubmissionKey), attempt])
+        .filter(([key]) => key)
+    );
+    const candidates = matchingDataSheets(sheets, scope)
+      .filter((sheet) => !["not_started", "completed"].includes(sheet.status))
+      .map((sheet) => {
+        const endAt = dataSheetEndAt(sheet);
+        if (!endAt) return null;
+        const key = autoSubmissionKey({ executorInstanceId, targetSheetId: sheet.id });
+        const record = recordsByKey.get(key) || null;
+        const attempt = attemptsByKey.get(key) || null;
+        const phase = autoUploadRecordPhase(record);
+        if (["submitted", "protected"].includes(phase)) return null;
+        const endAtMs = endAt.getTime();
+        const targetAtMs = endAtMs + delayMs;
+        const windowEndsAtMs = targetAtMs + FINAL_SNAPSHOT_MAX_AGE_MS;
+        const lastAttemptAtMs = Math.max(autoUploadRecordTime(record), autoUploadRecordTime(attempt));
+        const leaseEndsAtMs = new Date(record?.leaseExpiresAt || "").getTime() ||
+          (phase === "submitting" ? lastAttemptAtMs + AUTO_UPLOAD_SUBMITTING_LEASE_MS : 0);
+        const submittingLeaseActive = phase === "submitting" && leaseEndsAtMs > normalizedNowMs;
+        const nextAttemptAtMs = phase === "failed" || phase === "waiting_snapshot" || (phase === "submitting" && !submittingLeaseActive)
+          ? Math.max(targetAtMs, lastAttemptAtMs + AUTO_UPLOAD_RETRY_INTERVAL_MS)
+          : targetAtMs;
+        let status = "waiting_end";
+        if (submittingLeaseActive) {
+          status = "submitting";
+        } else if (normalizedNowMs > windowEndsAtMs) {
+          status = "attention";
+        } else if (normalizedNowMs < targetAtMs) {
+          status = "scheduled";
+        } else if (phase === "failed" || phase === "waiting_snapshot" || phase === "submitting") {
+          status = "retrying";
+        } else {
+          status = "due_now";
+        }
+        return {
+          sheetId: sheet.id,
+          segmentNo: sheet.segmentNo,
+          scheduleEntryId: sheet.scheduleEntryId,
+          businessDate: sheet.businessDate,
+          hostName: sheet.hostName,
+          startMinute: sheet.startMinute,
+          endMinute: sheet.endMinute,
+          autoSubmissionKey: key,
+          status,
+          record,
+          lastAttempt: attempt,
+          endAt: endAt.toISOString(),
+          targetAt: new Date(targetAtMs).toISOString(),
+          nextAttemptAt: new Date(nextAttemptAtMs).toISOString(),
+          windowEndsAt: new Date(windowEndsAtMs).toISOString(),
+        };
+      })
+      .filter(Boolean);
+    const rank = { attention: 0, retrying: 1, due_now: 1, submitting: 2, scheduled: 3, waiting_end: 4 };
+    candidates.sort((left, right) =>
+      (rank[left.status] ?? 9) - (rank[right.status] ?? 9) ||
+      new Date(left.nextAttemptAt).getTime() - new Date(right.nextAttemptAt).getTime() ||
+      Number(left.sheetId) - Number(right.sheetId)
+    );
+    const current = candidates[0] || null;
+    return {
+      ...base,
+      status: current?.status || "idle",
+      current,
+      queue: {
+        pendingCount: candidates.filter((item) => !["attention", "submitting"].includes(item.status)).length,
+        attentionCount: candidates.filter((item) => item.status === "attention").length,
+      },
+    };
+  }
+
   function submissionKey({ scheduleEntryId, liveRoomId = "", liveStartTime = "" } = {}) {
     return [Number(scheduleEntryId) || "", normalizeText(liveRoomId), normalizeText(liveStartTime)].join("|");
   }
@@ -257,19 +449,30 @@
     return payload;
   }
   return {
+    AUTO_UPLOAD_DEFAULT_DELAY_MINUTES,
+    AUTO_UPLOAD_MAX_DELAY_MINUTES,
+    AUTO_UPLOAD_RETRY_INTERVAL_MS,
+    AUTO_UPLOAD_SUBMITTING_LEASE_MS,
     FINAL_SNAPSHOT_MAX_AGE_MS,
     SCHEDULE_AUTO_SUBMIT_DELAY_MS,
+    autoSubmissionKey,
+    autoUploadScope,
+    autoUploadScopeKey,
     buildStructuredImportPayload,
     closestEndSchedule,
     currentSchedule,
+    dataSheetEndAt,
     dueDataSheets,
     dueSchedules,
     hasSessionEnded,
     isSnapshotFresh,
+    isValidAutoUploadDelayMinutes,
     mapLiveDashboardMetrics,
     matchingDataSheets,
     nextSchedule,
+    normalizeAutoUploadDelayMinutes,
     parseShanghaiDateTime,
+    planAutoUpload,
     recentDataSheets,
     scheduleLookupDates,
     scheduleFromDataSheet,

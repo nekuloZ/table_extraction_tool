@@ -53,6 +53,10 @@ const BROWSER_SESSION_HEARTBEAT_ALARM_NAME = "browser-session-heartbeat";
 const BROWSER_SESSION_HEARTBEAT_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_SUBMISSIONS_KEY = "liveDashboardSubmissions";
 const LIVE_DASHBOARD_SUBMISSION_ATTEMPTS_KEY = "liveDashboardSubmissionAttempts";
+const LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY = "liveDashboardAutoUploadPoliciesV1";
+const LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_V2_KEY = "liveDashboardAutoUploadRecordsV2";
+const LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION = 1;
+const LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_SCHEMA_VERSION = 2;
 const LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY = "liveDashboardFinalizeLastRun";
 const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
@@ -3511,6 +3515,145 @@ async function getLiveDashboardBridgeState(input = {}) {
   return liveDashboardStateForTab(states, input);
 }
 
+function autoUploadError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function liveDashboardAutoUploadScope(executor = {}) {
+  return LiveDashboardSubmission.autoUploadScope({
+    profileId: executor.profileId,
+    roomName: executor.roomName,
+    accountName: executor.accountName,
+  });
+}
+
+async function getLiveDashboardAutoUploadPolicy(executor = {}) {
+  const scope = liveDashboardAutoUploadScope(executor);
+  const scopeKey = LiveDashboardSubmission.autoUploadScopeKey(scope);
+  const result = await chrome.storage.local.get([LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY]);
+  const stored = result[LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY];
+  const value = stored?.schemaVersion === LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION
+    ? stored?.policies?.[scopeKey]
+    : null;
+  const isValid = LiveDashboardSubmission.isValidAutoUploadDelayMinutes(value?.delayMinutes);
+  return {
+    scope,
+    scopeKey,
+    delayMinutes: LiveDashboardSubmission.normalizeAutoUploadDelayMinutes(value?.delayMinutes),
+    source: isValid ? "saved" : "default",
+    updatedAt: isValid ? String(value?.updatedAt || "") : "",
+  };
+}
+
+async function saveLiveDashboardAutoUploadPolicy(input = {}) {
+  const executors = await getCaptureLabExecutors();
+  const executor = executors.find((item) => item.id === input.executorInstanceId);
+  if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
+    throw autoUploadError("auto_upload_unbound", "当前页面没有已绑定的数据大屏账号");
+  }
+  if (!LiveDashboardSubmission.isValidAutoUploadDelayMinutes(input.delayMinutes)) {
+    throw autoUploadError("auto_upload_invalid_delay", "延迟只能设置为 0 到 15 分钟的整数");
+  }
+  const currentStatus = await getLiveDashboardAutoUploadStatusForExecutor(executor);
+  if (currentStatus.current?.status === "submitting") {
+    throw autoUploadError("auto_upload_submitting", "当前实际数据单正在上传，暂不能调整本段延迟");
+  }
+  const scope = liveDashboardAutoUploadScope(executor);
+  const scopeKey = LiveDashboardSubmission.autoUploadScopeKey(scope);
+  const existing = await chrome.storage.local.get([LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY]);
+  const stored = existing[LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY];
+  const policies = stored?.schemaVersion === LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION &&
+    stored?.policies && typeof stored.policies === "object"
+    ? stored.policies
+    : {};
+  const value = {
+    delayMinutes: Number(input.delayMinutes),
+    updatedAt: new Date().toISOString(),
+  };
+  await chrome.storage.local.set({
+    [LIVE_DASHBOARD_AUTO_UPLOAD_POLICIES_KEY]: {
+      schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION,
+      policies: { ...policies, [scopeKey]: value },
+    },
+  });
+  return { scope, scopeKey, ...value, source: "saved" };
+}
+
+async function getLiveDashboardAutoUploadRecords() {
+  const result = await chrome.storage.local.get([LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_V2_KEY]);
+  const stored = result[LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_V2_KEY];
+  if (stored?.schemaVersion !== LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_SCHEMA_VERSION ||
+      !stored?.records || typeof stored.records !== "object") {
+    return { schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_SCHEMA_VERSION, records: {} };
+  }
+  return stored;
+}
+
+async function saveLiveDashboardAutoUploadRecord(key, value = {}) {
+  const current = await getLiveDashboardAutoUploadRecords();
+  const records = {
+    ...current.records,
+    [key]: { ...value, autoSubmissionKey: key },
+  };
+  const compact = Object.fromEntries(
+    Object.entries(records)
+      .sort((left, right) => String(right[1]?.updatedAt || "").localeCompare(String(left[1]?.updatedAt || "")))
+      .slice(0, 240)
+  );
+  const next = {
+    schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_SCHEMA_VERSION,
+    records: compact,
+  };
+  await chrome.storage.local.set({ [LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_V2_KEY]: next });
+  return next.records[key] || null;
+}
+
+function liveDashboardAutoUploadRecord(executor = {}, targetSheet = {}, patch = {}) {
+  const now = new Date().toISOString();
+  const scope = liveDashboardAutoUploadScope(executor);
+  const targetSheetId = Number(targetSheet.id);
+  const autoSubmissionKey = LiveDashboardSubmission.autoSubmissionKey({
+    executorInstanceId: executor.id,
+    targetSheetId,
+  });
+  return {
+    schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_RECORDS_SCHEMA_VERSION,
+    executorInstanceId: String(executor.id || ""),
+    profileId: scope.profileId,
+    roomName: scope.roomName,
+    accountName: scope.accountName,
+    targetSheetId,
+    sheetId: targetSheetId,
+    segmentNo: Number(targetSheet.segmentNo ?? targetSheet.segment_no) || 1,
+    scheduleEntryId: Number(targetSheet.scheduleEntryId ?? targetSheet.schedule_entry_id) || null,
+    autoSubmissionKey,
+    phase: "submitting",
+    attemptedAt: now,
+    updatedAt: now,
+    leaseExpiresAt: new Date(Date.now() + LiveDashboardSubmission.AUTO_UPLOAD_SUBMITTING_LEASE_MS).toISOString(),
+    ...patch,
+  };
+}
+
+function decorateAutoUploadRuntime(plan = {}, { state = null, queue = {} } = {}) {
+  const current = plan.current ? { ...plan.current } : null;
+  if (!current || !["due_now", "retrying"].includes(current.status)) return plan;
+  const active = queue.active || null;
+  const activeForExecutor = active && active.executorInstanceId === current.record?.executorInstanceId;
+  if (activeForExecutor && /finalize|retry/i.test(String(active.label || ""))) {
+    return { ...plan, status: "preparing_snapshot", current: { ...current, status: "preparing_snapshot" } };
+  }
+  if (current.record?.phase === "submitting" || active?.targetSheetId === current.sheetId) {
+    return { ...plan, status: "submitting", current: { ...current, status: "submitting" } };
+  }
+  if (!state) {
+    return { ...plan, status: "unready", current: { ...current, status: "unready" } };
+  }
+  return plan;
+}
+
 
 async function getLiveDashboardSubmissions() {
   const result = await chrome.storage.local.get([LIVE_DASHBOARD_SUBMISSIONS_KEY]);
@@ -3577,7 +3720,7 @@ async function getLiveDashboardFinalizeRun() {
   return result[LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY] || null;
 }
 
-function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now = new Date()) {
+function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now = new Date(), targetSheet = null) {
   const attemptedAt = now.toISOString();
   const scheduledStartAt = LiveDashboardSubmission.scheduleEntryStartAt(schedule)?.toISOString() || "";
   const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "";
@@ -3593,6 +3736,15 @@ function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now 
     roomName: String(executor.roomName || ""),
     accountName: String(executor.accountName || ""),
     scheduleEntryId: Number(schedule.id) || null,
+    sheetId: Number(targetSheet?.id) || null,
+    targetSheetId: Number(targetSheet?.id) || null,
+    segmentNo: Number(targetSheet?.segmentNo ?? targetSheet?.segment_no) || 1,
+    autoSubmissionKey: targetSheet
+      ? LiveDashboardSubmission.autoSubmissionKey({
+        executorInstanceId: executor.id,
+        targetSheetId: targetSheet.id,
+      })
+      : "",
     scheduledStartAt,
     scheduledEndAt,
     triggerType: "schedule_end",
@@ -3761,6 +3913,15 @@ async function findQianchuanDataSheetForSchedule(schedule = {}) {
   return sheet;
 }
 
+async function saveLiveDashboardAutoUploadState(executor, targetSheet, patch = {}) {
+  const base = liveDashboardAutoUploadRecord(executor, targetSheet, {
+    phase: patch.status || patch.phase || "submitting",
+    status: patch.status || patch.phase || "submitting",
+    ...patch,
+  });
+  return saveLiveDashboardAutoUploadRecord(base.autoSubmissionKey, base);
+}
+
 async function submitLiveDashboardSchedule({ executor, schedule, state, triggerType, targetSheet = null, now = new Date() }) {
   let failureNode = "validate_snapshot";
   if (!LiveDashboardSubmission.isSnapshotFresh(state, now)) {
@@ -3784,11 +3945,21 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       failureNode
     );
   }
-  const key = dashboardSubmissionKey(executor, schedule, state, targetSheet);
-  const submissions = await getLiveDashboardSubmissions();
-  const existing = submissions[key];
   const isManual = triggerType === "manual";
-  if (!isManual && (existing?.status === "submitted" || existing?.status === "protected")) {
+  if (!isManual && !targetSheet?.id) {
+    throw autoUploadError("auto_upload_target_unavailable", "当前没有可自动上传的实际数据单");
+  }
+  const key = !isManual
+    ? LiveDashboardSubmission.autoSubmissionKey({
+      executorInstanceId: executor.id,
+      targetSheetId: targetSheet.id,
+    })
+    : dashboardSubmissionKey(executor, schedule, state, targetSheet);
+  const submissions = isManual
+    ? await getLiveDashboardSubmissions()
+    : await getLiveDashboardAutoUploadRecords();
+  const existing = isManual ? submissions[key] : submissions.records?.[key];
+  if (!isManual && ["submitted", "protected", "submitting"].includes(existing?.phase || existing?.status)) {
     return existing;
   }
 
@@ -3799,8 +3970,10 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     snapshot,
     triggerType === "manual" ? submittedAt : scheduledEndAt?.toISOString() || submittedAt
   );
-  await saveLiveDashboardSubmission(key, {
-    key,
+  const saveSubmission = (patch) => isManual
+    ? saveLiveDashboardSubmission(key, { key, ...patch })
+    : saveLiveDashboardAutoUploadState(executor, targetSheet, patch);
+  await saveSubmission({
     status: "submitting",
     scheduleEntryId: Number(schedule.id),
     triggerType,
@@ -3870,8 +4043,7 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     const importResult = savedSheet || {};
     const importedSheet = importResult.sheet || importResult;
     if (importResult.pending) {
-      return await saveLiveDashboardSubmission(key, {
-        key,
+      return await saveSubmission({
         status: "pending",
         sheetId,
         scheduleEntryId: Number(schedule.id),
@@ -3882,8 +4054,7 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       });
     }
     const savedStatus = String(importedSheet?.status || "needs_review");
-    return await saveLiveDashboardSubmission(key, {
-      key,
+    return await saveSubmission({
       status: importResult.protected ? "protected" : "submitted",
       sheetId,
       scheduleEntryId: Number(schedule.id),
@@ -3897,8 +4068,7 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     });
   } catch (error) {
     const errorMessage = liveDashboardSubmissionErrorMessage(error);
-    await saveLiveDashboardSubmission(key, {
-      key,
+    await saveSubmission({
       status: "failed",
       scheduleEntryId: Number(schedule.id),
       triggerType,
@@ -3932,40 +4102,94 @@ async function closestLiveDashboardSchedule(executor, { now = new Date() } = {})
   );
 }
 
+async function getLiveDashboardAutoUploadStatusForExecutor(executor, { now = new Date() } = {}) {
+  const scope = liveDashboardSubmissionScope(executor);
+  const [dataSheetResult, policy, records, attempts, states] = await Promise.all([
+    listRecentDataSheetsForScope({ profileId: executor.profileId, ...scope }),
+    getLiveDashboardAutoUploadPolicy(executor),
+    getLiveDashboardAutoUploadRecords(),
+    getLiveDashboardSubmissionAttempts(),
+    getLiveDashboardBridgeStates(),
+  ]);
+  const plan = LiveDashboardSubmission.planAutoUpload({
+    executor,
+    sheets: dataSheetResult.sheets,
+    records,
+    attempts,
+    delayMinutes: policy.delayMinutes,
+    now,
+  });
+  const state = liveDashboardStateForExecutor(states, executor);
+  return decorateAutoUploadRuntime(plan, {
+    state,
+    queue: captureExecutorQueueState(),
+  });
+}
+
 async function getLiveDashboardSubmissionStatus(input = {}) {
   const executors = await getCaptureLabExecutors();
   const executor = executors.find((item) => item.id === input.executorInstanceId) || null;
   if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
-    return { status: "unbound" };
+    return {
+      schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION,
+      status: "unbound",
+      autoUpload: { schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION, status: "unbound" },
+    };
   }
-  const schedule = await closestLiveDashboardSchedule(executor);
-  const [lastAutomaticAttempt, lastFinalizeRun] = await Promise.all([
-    latestLiveDashboardSubmissionAttempt(executor, schedule),
-    getLiveDashboardFinalizeRun(),
-  ]);
-  const decorate = (value) => ({
-    ...value,
-    lastAutomaticAttempt,
-    lastFinalizeRun,
+  const autoUpload = await getLiveDashboardAutoUploadStatusForExecutor(executor);
+  return {
+    schemaVersion: LIVE_DASHBOARD_AUTO_UPLOAD_SCHEMA_VERSION,
+    status: autoUpload.status,
+    autoUpload,
+    sheetId: autoUpload.current?.sheetId || null,
+    scheduleEntryId: autoUpload.current?.scheduleEntryId || null,
+    segmentNo: autoUpload.current?.segmentNo || null,
+    lastAutomaticAttempt: autoUpload.latestResult || null,
+  };
+}
+
+async function retryLiveDashboardAutoUpload(input = {}) {
+  const executors = await getCaptureLabExecutors();
+  const executor = executors.find((item) => item.id === input.executorInstanceId) || null;
+  if (!executor || !AUTO_FOLLOW_PROFILE_IDS.has(executor.profileId)) {
+    throw autoUploadError("auto_upload_unbound", "当前页面没有已绑定的数据大屏账号");
+  }
+  const autoUpload = await getLiveDashboardAutoUploadStatusForExecutor(executor);
+  if (autoUpload.status !== "attention" || !autoUpload.current?.sheetId) {
+    throw autoUploadError("auto_upload_target_unavailable", "当前没有需要人工重试的实际数据单");
+  }
+  const dataSheetResult = await listRecentDataSheetsForScope({
+    profileId: executor.profileId,
+    ...liveDashboardSubmissionScope(executor),
   });
-  if (!schedule) return decorate({ status: "no_schedule" });
-  const states = await getLiveDashboardBridgeStates();
-  const state = liveDashboardStateForExecutor(states, executor);
-  if (!state) {
-    return decorate({
-      status: lastAutomaticAttempt?.status || "waiting_snapshot",
-      scheduleEntryId: Number(schedule.id),
-      scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
-      errorMessage: lastAutomaticAttempt?.errorMessage || "",
-      failureNode: lastAutomaticAttempt?.failureNode || "",
-    });
+  const targetSheet = dataSheetResult.sheets.find(
+    (sheet) => Number(sheet.id) === Number(autoUpload.current.sheetId)
+  );
+  if (!targetSheet) {
+    throw autoUploadError("auto_upload_target_unavailable", "目标实际数据单已不可用，请刷新后重试");
   }
-  const key = dashboardSubmissionKey(executor, schedule, state);
-  const submissions = await getLiveDashboardSubmissions();
-  return decorate(submissions[key] || lastAutomaticAttempt || {
-    status: "scheduled",
-    scheduleEntryId: Number(schedule.id),
-    scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
+  const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
+  if (!schedule) {
+    throw autoUploadError("auto_upload_target_unavailable", "目标实际数据单缺少排班信息");
+  }
+  let state;
+  try {
+    state = await prepareScheduledLiveDashboardState(executor);
+  } catch (error) {
+    await saveLiveDashboardAutoUploadState(executor, targetSheet, {
+      status: "failed",
+      triggerType: "manual_retry",
+      failureNode: error.failureNode || "prepare_snapshot",
+      errorMessage: error.message || "未能准备最新快照",
+    });
+    throw error;
+  }
+  return submitLiveDashboardSchedule({
+    executor,
+    schedule,
+    state,
+    targetSheet,
+    triggerType: "manual_retry",
   });
 }
 
@@ -4033,34 +4257,30 @@ async function prepareScheduledLiveDashboardState(executor) {
 
 async function runScheduledLiveDashboardSubmissions() {
   const now = new Date();
-  const [executors, states, savedSubmissions] = await Promise.all([
-    getCaptureLabExecutors(),
-    getLiveDashboardBridgeStates(),
-    getLiveDashboardSubmissions(),
-  ]);
+  const executors = await getCaptureLabExecutors();
   const results = [];
   for (const executor of executors.filter((item) => AUTO_FOLLOW_PROFILE_IDS.has(item.profileId))) {
     const scope = liveDashboardSubmissionScope(executor);
-    const dataSheetResult = await listRecentDataSheetsForScope({
-      profileId: executor.profileId,
-      ...scope,
+    const [dataSheetResult, policy, records, attempts] = await Promise.all([
+      listRecentDataSheetsForScope({ profileId: executor.profileId, ...scope }),
+      getLiveDashboardAutoUploadPolicy(executor),
+      getLiveDashboardAutoUploadRecords(),
+      getLiveDashboardSubmissionAttempts(),
+    ]);
+    const autoUpload = LiveDashboardSubmission.planAutoUpload({
+      executor,
+      sheets: dataSheetResult.sheets,
+      records,
+      attempts,
+      delayMinutes: policy.delayMinutes,
+      now,
     });
-    const due = LiveDashboardSubmission.dueDataSheets(dataSheetResult.sheets, scope, now);
-    const previousState = liveDashboardStateForExecutor(states, executor);
-    const pending = due
-      .map((targetSheet) => ({
-        targetSheet,
-        schedule: LiveDashboardSubmission.scheduleFromDataSheet(targetSheet),
-      }))
-      .filter(({ schedule }) => Boolean(schedule))
-      .filter(({ schedule, targetSheet }) => {
-        if (!previousState) return true;
-        const existing = savedSubmissions[
-          dashboardSubmissionKey(executor, schedule, previousState, targetSheet)
-        ];
-        return existing?.status !== "submitted" && existing?.status !== "protected";
-      });
-    if (!pending.length) continue;
+    if (!autoUpload.current || !["due_now", "retrying"].includes(autoUpload.status)) continue;
+    const targetSheet = dataSheetResult.sheets.find(
+      (sheet) => Number(sheet.id) === Number(autoUpload.current.sheetId)
+    );
+    const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
+    if (!targetSheet || !schedule) continue;
     let state = null;
     let prepareError = null;
     try {
@@ -4068,54 +4288,50 @@ async function runScheduledLiveDashboardSubmissions() {
     } catch (error) {
       prepareError = error;
     }
-    const submissions = new Map(
-      pending.map(({ schedule, targetSheet }) => [
-        Number(targetSheet.id),
-        { schedule, targetSheet, triggerType: "actual_segment_end" },
-      ])
-    );
-    for (const { schedule, targetSheet, triggerType } of submissions.values()) {
-      const attempt = createLiveDashboardSubmissionAttempt(executor, schedule, now);
-      await saveLiveDashboardSubmissionAttempt(attempt);
-      if (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
-        const waiting = await finalizeLiveDashboardSubmissionAttempt(attempt, {
-          status: "waiting_snapshot",
-          failureNode: prepareError?.failureNode || "validate_snapshot",
-          errorMessage: prepareError?.message || "刷新后尚未获得新快照",
-          scheduledEndAt:
-            LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
-        });
-        results.push(waiting);
-        continue;
-      }
-      try {
-        const result = await submitLiveDashboardSchedule({
-          executor,
-          schedule,
-          state,
-          targetSheet,
-          triggerType,
-          now,
-        });
-        const finalized = await finalizeLiveDashboardSubmissionAttempt(attempt, {
-          status: result.status || "submitted",
-          sheetId: result.sheetId || null,
-          scheduledEndAt: result.scheduledEndAt || "",
-          snapshotCapturedAt: result.snapshotCapturedAt || state.snapshot?.capturedAt || "",
-          errorMessage: "",
-          failureNode: "",
-        });
-        results.push(finalized);
-      } catch (error) {
-        const failed = await finalizeLiveDashboardSubmissionAttempt(attempt, {
-          status: "failed",
-          failureNode: error.failureNode || "upload_data_sheet",
-          errorMessage: error.message || "直播大屏定时提交失败",
-          scheduledEndAt:
-            LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
-        });
-        results.push(failed);
-      }
+    const attempt = createLiveDashboardSubmissionAttempt(executor, schedule, now, targetSheet);
+    await saveLiveDashboardSubmissionAttempt(attempt);
+    if (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
+      await saveLiveDashboardAutoUploadState(executor, targetSheet, {
+        status: "waiting_snapshot",
+        triggerType: "actual_segment_end",
+        failureNode: prepareError?.failureNode || "validate_snapshot",
+        errorMessage: prepareError?.message || "刷新后尚未获得新快照",
+      });
+      const waiting = await finalizeLiveDashboardSubmissionAttempt(attempt, {
+        status: "waiting_snapshot",
+        failureNode: prepareError?.failureNode || "validate_snapshot",
+        errorMessage: prepareError?.message || "刷新后尚未获得新快照",
+        scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
+      });
+      results.push(waiting);
+      continue;
+    }
+    try {
+      const result = await submitLiveDashboardSchedule({
+        executor,
+        schedule,
+        state,
+        targetSheet,
+        triggerType: "actual_segment_end",
+        now,
+      });
+      const finalized = await finalizeLiveDashboardSubmissionAttempt(attempt, {
+        status: result.status || result.phase || "submitted",
+        sheetId: result.sheetId || targetSheet.id,
+        scheduledEndAt: result.scheduledEndAt || "",
+        snapshotCapturedAt: result.snapshotCapturedAt || state.snapshot?.capturedAt || "",
+        errorMessage: "",
+        failureNode: "",
+      });
+      results.push(finalized);
+    } catch (error) {
+      const failed = await finalizeLiveDashboardSubmissionAttempt(attempt, {
+        status: "failed",
+        failureNode: error.failureNode || "upload_data_sheet",
+        errorMessage: error.message || "直播大屏定时提交失败",
+        scheduledEndAt: LiveDashboardSubmission.scheduleEntryEndAt(schedule)?.toISOString() || "",
+      });
+      results.push(failed);
     }
   }
   return results;
@@ -6056,6 +6272,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === "LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE") {
+      const saved = await saveLiveDashboardAutoUploadPolicy(message.payload || {});
+      sendResponse({
+        ok: true,
+        data: await getLiveDashboardSubmissionStatus({
+          executorInstanceId: message.payload?.executorInstanceId || "",
+          policy: saved,
+        }),
+      });
+      return;
+    }
+
+    if (message.type === "LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW") {
+      const payload = message.payload || {};
+      sendResponse({
+        ok: true,
+        data: await enqueueCaptureExecutorJob(
+          "live-dashboard-auto-upload-retry",
+          () => retryLiveDashboardAutoUpload(payload),
+          {
+            triggerType: "manual_retry",
+            executorInstanceId: payload.executorInstanceId || "",
+            label: "直播大屏自动上传重试",
+          }
+        ),
+      });
+      return;
+    }
+
     if (message.type === "LIVE_DASHBOARD_SUBMIT_NOW") {
       const payload = message.payload || {};
       sendResponse({
@@ -6383,7 +6628,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     sendResponse({ ok: false, error: `未知消息类型: ${String(message.type || "未提供")}` });
   })().catch((error) => {
-    sendResponse({ ok: false, error: error.message || "插件后台处理失败" });
+    sendResponse({
+      ok: false,
+      error: error.message || "插件后台处理失败",
+      ...(error.code ? { errorCode: error.code } : {}),
+    });
   });
 
   return true;

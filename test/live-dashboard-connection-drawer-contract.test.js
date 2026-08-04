@@ -90,3 +90,21 @@ test("未匹配当前页面的数据连接不会展示、缓存或上传字段",
   assert.match(background, /matchStatus: "page_unmatched"/);
   assert.match(background, /未保存或上传本页字段/);
 });
+
+test("自动上传工作区始终以所选连接的实际数据单呈现状态和操作", () => {
+  const contentScript = read("content-script.js");
+
+  assert.match(contentScript, /payload: \{ executorInstanceId: selectedExecutor\.id \}/);
+  assert.match(contentScript, /当前自动任务/);
+  assert.match(contentScript, /结束后延迟/);
+  assert.match(contentScript, /实际数据单 #\$\{sheetId\} · 第\$\{segment\}段/);
+  assert.match(contentScript, /aria-label=\\"自动上传延迟分钟数\\"/);
+  assert.doesNotMatch(contentScript, /aria-label=\\"减少自动上传延迟\\"/);
+  assert.doesNotMatch(contentScript, /aria-label=\\"增加自动上传延迟\\"/);
+  assert.doesNotMatch(contentScript, /auto-upload-delay input::-webkit-inner-spin-button/);
+  assert.match(contentScript, /正在上传，暂不能调整本段延迟/);
+  assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE/);
+  assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW/);
+  assert.match(contentScript, /setLiveDashboardAutoUploadRefresh/);
+  assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_REFRESH_INTERVAL_MS = 30 \* 1000/);
+});

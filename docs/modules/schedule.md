@@ -67,6 +67,7 @@
 - 当天存在排班时，范围取全部直播间的最早 `startMinute` 与最晚 `endMinute`；两者的中点是当天交接点。
 - 早班、晚班人员由集中配置确定；在周视图日期表头点击中控摘要，可按该日期修改早班人、晚班人、开始、交接和结束时间。
 - 人工调整优先于已锁定排班留下的中控快照，快照再优先于自动计算；“恢复自动”会移除人工调整并回到快照或自动结果。
+- 调整弹窗中的“同步最新排班”会忽略快照和人工调整，按当前全部直播间排班重算开始、交接、结束时间；早晚班人员保持当前填写值，用户确认保存后才写入人工调整。
 - 这是覆盖时段，不是工时统计：并行直播不会累加时长，实际直播数据单也不会改变该班次。
 - 当天无排班时不安排中控日班。
 
@@ -108,6 +109,7 @@
 | GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
 | GET | `/api/schedules/range?start=YYYY-MM-DD&end=YYYY-MM-DD&room=直播间` | 获取月视图范围内排班，最长 42 天 |
 | GET | `/api/schedules/control-shifts?start=YYYY-MM-DD&end=YYYY-MM-DD` | 获取中控早晚班和交接点；人工覆盖优先于快照和自动计算 |
+| GET | `/api/schedules/control-shifts/:date/latest` | 预览指定日期当前排班重新计算的中控时段；不写入覆盖或快照 |
 | PUT | `/api/schedules/control-shifts/:date` | 保存当天中控人工调整，字段为早/晚班人员、开始、交接、结束分钟 |
 | DELETE | `/api/schedules/control-shifts/:date` | 移除当天中控人工调整，恢复快照或自动计算 |
 | GET | `/api/schedules/rooms` | 获取直播间槽位 |

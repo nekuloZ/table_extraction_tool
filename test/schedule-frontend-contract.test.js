@@ -630,8 +630,12 @@ test("班次卡片不再显示单场中控，周视图集中展示日级中控�
   assert.match(timelineGrid, /人工调整/);
   assert.match(view, /ControlShiftEditor/);
   assert.match(controlShiftEditor, /调整中控班次/);
+  assert.match(controlShiftEditor, /同步最新排班/);
+  assert.match(controlShiftEditor, /已按最新排班重算开始、交接和结束时间/);
   assert.match(controlShiftEditor, /恢复自动/);
   assert.match(controlShiftEditor, /不会修改主播排班或实际数据单/);
+  assert.match(useSchedules, /control-shifts\/\$\{encodeURIComponent\(date\)\}\/latest/);
+  assert.match(view, /previewLatestControlShift/);
   assert.doesNotMatch(timelineGrid, /\}\s*relative`/);
 });
 

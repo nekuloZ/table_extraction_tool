@@ -59,6 +59,7 @@ test("既有数据单只从详情右上角的编辑数据单入口修改", () =>
   const view = source("views", "LiveDataView.jsx");
   const list = source("live-data", "components", "SheetList.jsx");
   const detail = source("live-data", "components", "SheetDetail.jsx");
+  const contextDialog = source("live-data", "components", "ContextDialog.jsx");
 
   assert.match(detail, /onContextOpen/);
   assert.match(detail, /编辑数据单/);
@@ -66,6 +67,8 @@ test("既有数据单只从详情右上角的编辑数据单入口修改", () =>
   assert.doesNotMatch(list, /Pencil/);
   assert.doesNotMatch(view, /updateSheet/);
   assert.match(view, /title="新建数据单"/);
+  assert.doesNotMatch(contextDialog, /直播运营/);
+  assert.doesNotMatch(contextDialog, /operatorName/);
 });
 
 test("编辑实际数据单从直播间配置读取账号，并保留历史账号", () => {

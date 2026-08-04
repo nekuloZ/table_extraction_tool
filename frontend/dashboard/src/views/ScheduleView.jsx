@@ -54,6 +54,7 @@ export function ScheduleView() {
     refreshDictionaries,
     saveControlShift,
     resetControlShift,
+    previewLatestControlShift,
   } = useSchedules(selectedDate, { viewMode });
   const dictionaryInitialLoading = dictionaryLoading && rooms.length === 0;
   const dictionaryUnavailable = !dictionaryLoading && rooms.length === 0;
@@ -610,6 +611,7 @@ export function ScheduleView() {
         report={editingControlShift}
         onSave={saveControlShift}
         onReset={resetControlShift}
+        onSync={previewLatestControlShift}
       />
 
       <ScheduleExportDialog

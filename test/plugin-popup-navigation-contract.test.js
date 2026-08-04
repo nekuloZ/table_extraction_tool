@@ -26,3 +26,18 @@ test("插件弹窗把数据连接交给页面侧栏，只保留采集和低频�
   assert.doesNotMatch(script, /openCompassButton/);
   assert.doesNotMatch(background, /OPEN_BUSINESS_PAGE/);
 });
+
+test("直播大屏弹窗只读摘要，并把上传控制交回当前页抽屉", () => {
+  const html = read("popup.html");
+  const script = read("popup.js");
+
+  assert.match(html, /id="liveDashboardAutoUploadCard"/);
+  assert.match(html, /打开上传面板/);
+  assert.doesNotMatch(html, /liveDashboardAutoUploadDelay/);
+  assert.match(script, /LIVE_DASHBOARD_AUTO_UPLOAD_SUMMARY_GET/);
+  assert.match(script, /LIVE_DASHBOARD_DRAWER_OPEN/);
+  assert.match(script, /sendActiveTabMessage\(\{ type: "LIVE_DASHBOARD_DRAWER_OPEN"/);
+  assert.match(script, /isLiveDashboardTab/);
+  assert.doesNotMatch(script, /LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE/);
+  assert.doesNotMatch(script, /LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW/);
+});
