@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.1.92";
+const BROWSER_EXTENSION_VERSION = "0.1.93";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -4374,7 +4374,7 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
     showMessage("请选择当前或上一业务日的数据单；手动提交不按时间自动判断。");
     return;
   }
-  showMessage("手动目标：" + targetText + "；自动提交仍按排班结束执行。");
+  showMessage("手动目标：" + targetText + "；自动提交按实际数据单结束执行。");
 }
 
 async function submitLiveDashboardNow() {

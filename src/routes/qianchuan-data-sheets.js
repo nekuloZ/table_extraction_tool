@@ -87,6 +87,22 @@ function createQianchuanDataSheetsRouter({
     }
   });
 
+  router.post("/:id/structured-import", async (req, res, next) => {
+    try {
+      if (!structuredImportService) {
+        const error = new Error("Structured Qianchuan dashboard import is unavailable");
+        error.status = 503;
+        error.expose = true;
+        throw error;
+      }
+      const data = await structuredImportService.importSheet(req.params.id, req.body || {});
+      await notify(req, data.sheet, "structured_import", ["rawMetrics"]);
+      res.status(data.idempotent ? 200 : 201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/:id/dashboard-captures", async (req, res, next) => {
     try {
       if (!structuredImportService?.listSheetEvidence) {

@@ -110,6 +110,7 @@
         ...sheet,
         id: Number(sheet.id),
         scheduleEntryId: Number(sheet.scheduleEntryId ?? sheet.schedule_entry_id) || null,
+        segmentNo: Number(sheet.segmentNo ?? sheet.segment_no) || 1,
         businessDate: normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10),
         roomName: normalizeText(sheet.roomName || sheet.room_name),
         accountName: normalizeText(sheet.accountName || sheet.account_name),
@@ -129,6 +130,22 @@
         left.startMinute - right.startMinute ||
         left.id - right.id
       );
+  }
+
+  function dueDataSheets(
+    sheets = [],
+    scope = {},
+    now = new Date(),
+    graceMs = FINAL_SNAPSHOT_MAX_AGE_MS,
+    delayMs = SCHEDULE_AUTO_SUBMIT_DELAY_MS
+  ) {
+    return matchingDataSheets(sheets, scope)
+      .filter((sheet) => !["not_started", "completed"].includes(sheet.status))
+      .filter((sheet) => {
+        const target = scheduleFromDataSheet(sheet);
+        if (!target) return false;
+        return dueSchedules([target], scope, now, graceMs, delayMs).length > 0;
+      });
   }
 
   function scheduleFromDataSheet(sheet = {}) {
@@ -245,6 +262,7 @@
     buildStructuredImportPayload,
     closestEndSchedule,
     currentSchedule,
+    dueDataSheets,
     dueSchedules,
     hasSessionEnded,
     isSnapshotFresh,

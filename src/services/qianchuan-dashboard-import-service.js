@@ -200,10 +200,12 @@ function createQianchuanDashboardImportService({
       return rows.map(captureEvidence);
     },
 
-    async importSchedule(scheduleEntryId, input = {}) {
-      const sheet = await qianchuanDataSheetRepository.getByScheduleEntryId(scheduleEntryId);
+    async importSheet(sheetOrId, input = {}) {
+      const sheet = sheetOrId && typeof sheetOrId === "object"
+        ? sheetOrId
+        : await qianchuanDataSheetRepository.getSheet(sheetOrId);
       if (!sheet) {
-        throw importError("当前排班尚未生成千川数据单", 409);
+        throw importError("目标千川数据单不存在", 404);
       }
       if (sheet.status === "completed") {
         return {
@@ -223,6 +225,7 @@ function createQianchuanDashboardImportService({
         captureContext: capture.context.captureContext,
         sheet,
       });
+      const scheduleEntryId = Number(sheet.schedule_entry_id ?? sheet.scheduleEntryId);
       const submissionKey = submissionKeyFor(scheduleEntryId, input.submissionKey);
       const baseFingerprint =
         String(input.fingerprint || "").trim() || fingerprintFor(scheduleEntryId, metrics);
@@ -293,6 +296,14 @@ function createQianchuanDashboardImportService({
         await captureRepository.markFailed(record.id, error.message || "千川结构化导入失败");
         throw error;
       }
+    },
+
+    async importSchedule(scheduleEntryId, input = {}) {
+      const sheet = await qianchuanDataSheetRepository.getByScheduleEntryId(scheduleEntryId);
+      if (!sheet) {
+        throw importError("当前排班尚未生成千川数据单", 409);
+      }
+      return this.importSheet(sheet, input);
     },
   };
 }

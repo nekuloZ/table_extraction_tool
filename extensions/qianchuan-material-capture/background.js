@@ -3717,15 +3717,18 @@ function liveDashboardSubmissionErrorMessage(error) {
   }
   return String(error?.message || error || "直播大屏提交失败");
 }
-function dashboardSubmissionKey(executor = {}, schedule = {}, state = {}) {
+function dashboardSubmissionKey(executor = {}, schedule = {}, state = {}, targetSheet = null) {
   const snapshot = state.snapshot || {};
   const isQianchuan = executor.profileId === "qianchuan_dashboard";
+  const targetSheetId = Number(targetSheet?.id) || 0;
   return LiveDashboardSubmission.submissionKey({
     scheduleEntryId: schedule.id,
     liveRoomId: snapshot.context?.liveRoomId || "",
-    // 千川的指标持续变化，没有稳定开播时间时仍必须按同一排班去重。
+    // 没有页面开播时间时，必须按实际数据单去重，不能把续播写回第 1 段。
     liveStartTime: snapshot.session?.liveStartTime || (
-      isQianchuan ? `schedule:${Number(schedule.id) || ""}` : snapshot.contentFingerprint || ""
+      isQianchuan
+        ? `schedule:${Number(schedule.id) || ""}:sheet:${targetSheetId || "default"}`
+        : `${snapshot.contentFingerprint || "snapshot"}:sheet:${targetSheetId || "default"}`
     ),
   });
 }
@@ -3781,7 +3784,7 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       failureNode
     );
   }
-  const key = dashboardSubmissionKey(executor, schedule, state);
+  const key = dashboardSubmissionKey(executor, schedule, state, targetSheet);
   const submissions = await getLiveDashboardSubmissions();
   const existing = submissions[key];
   const isManual = triggerType === "manual";
@@ -3818,14 +3821,14 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
       savedSheet = await requestJson(
-        "/api/qianchuan-data-sheets/schedule/" + encodeURIComponent(schedule.id) + "/structured-import",
+        "/api/qianchuan-data-sheets/" + encodeURIComponent(sheet.id) + "/structured-import",
         {
           method: "POST",
           body: {
             fingerprint: snapshot.contentFingerprint || "",
             submissionKey: isManual
-              ? `schedule:${Number(schedule.id)}:manual:${submittedAt}`
-              : `schedule:${Number(schedule.id)}`,
+              ? `sheet:${sheetId}:manual:${submittedAt}`
+              : `sheet:${sheetId}`,
             forceOverwrite: isManual,
             metrics,
             capture: {
@@ -4030,22 +4033,33 @@ async function prepareScheduledLiveDashboardState(executor) {
 
 async function runScheduledLiveDashboardSubmissions() {
   const now = new Date();
-  const [executors, schedules, states, savedSubmissions] = await Promise.all([
+  const [executors, states, savedSubmissions] = await Promise.all([
     getCaptureLabExecutors(),
-    listTodayScheduleEntries(),
     getLiveDashboardBridgeStates(),
     getLiveDashboardSubmissions(),
   ]);
   const results = [];
   for (const executor of executors.filter((item) => AUTO_FOLLOW_PROFILE_IDS.has(item.profileId))) {
     const scope = liveDashboardSubmissionScope(executor);
-    const due = LiveDashboardSubmission.dueSchedules(schedules, scope, now);
-    const previousState = liveDashboardStateForExecutor(states, executor);
-    const pending = due.filter((schedule) => {
-      if (!previousState) return true;
-      const existing = savedSubmissions[dashboardSubmissionKey(executor, schedule, previousState)];
-      return existing?.status !== "submitted" && existing?.status !== "protected";
+    const dataSheetResult = await listRecentDataSheetsForScope({
+      profileId: executor.profileId,
+      ...scope,
     });
+    const due = LiveDashboardSubmission.dueDataSheets(dataSheetResult.sheets, scope, now);
+    const previousState = liveDashboardStateForExecutor(states, executor);
+    const pending = due
+      .map((targetSheet) => ({
+        targetSheet,
+        schedule: LiveDashboardSubmission.scheduleFromDataSheet(targetSheet),
+      }))
+      .filter(({ schedule }) => Boolean(schedule))
+      .filter(({ schedule, targetSheet }) => {
+        if (!previousState) return true;
+        const existing = savedSubmissions[
+          dashboardSubmissionKey(executor, schedule, previousState, targetSheet)
+        ];
+        return existing?.status !== "submitted" && existing?.status !== "protected";
+      });
     if (!pending.length) continue;
     let state = null;
     let prepareError = null;
@@ -4055,9 +4069,12 @@ async function runScheduledLiveDashboardSubmissions() {
       prepareError = error;
     }
     const submissions = new Map(
-      pending.map((schedule) => [Number(schedule.id), { schedule, triggerType: "schedule_end" }])
+      pending.map(({ schedule, targetSheet }) => [
+        Number(targetSheet.id),
+        { schedule, targetSheet, triggerType: "actual_segment_end" },
+      ])
     );
-    for (const { schedule, triggerType } of submissions.values()) {
+    for (const { schedule, targetSheet, triggerType } of submissions.values()) {
       const attempt = createLiveDashboardSubmissionAttempt(executor, schedule, now);
       await saveLiveDashboardSubmissionAttempt(attempt);
       if (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
@@ -4076,6 +4093,7 @@ async function runScheduledLiveDashboardSubmissions() {
           executor,
           schedule,
           state,
+          targetSheet,
           triggerType,
           now,
         });

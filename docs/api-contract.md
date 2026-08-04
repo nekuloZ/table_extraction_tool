@@ -1,6 +1,6 @@
 # API 契约
 
-更新日期：2026-08-03
+更新日期：2026-08-04
 
 本文档汇总当前后端 API。新增或修改接口时，必须同步更新本文件和对应模块文档。
 
@@ -138,6 +138,8 @@
 | POST | `/api/qianchuan-data-sheets/auto-upload` | 自动上传并挂载千川数据单 |
 | POST | `/api/qianchuan-data-sheets/:id/upload` | 上传当前场次截图 |
 | POST | `/api/qianchuan-data-sheets/:id/import` | 手工导入千川指标 |
+| POST | `/api/qianchuan-data-sheets/:id/structured-import` | 浏览器大屏导入指定实际数据段的结构化千川指标 |
+| POST | `/api/qianchuan-data-sheets/schedule/:scheduleEntryId/structured-import` | 按计划排班导入结构化千川指标的兼容入口；续播采集必须使用数据单 ID 入口 |
 | POST | `/api/qianchuan-data-sheets/:id/confirm` | 保存修正并确认 |
 | POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
 | PATCH | `/api/qianchuan-data-sheets/:id/context` | 仅限未关联直播数据单的历史记录；关联记录的实际时间由直播数据单同步 |

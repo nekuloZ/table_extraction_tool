@@ -34,7 +34,7 @@ test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数�
   assert.match(contentScript, /全屏原始字段/);
   assert.match(contentScript, /当前排班/);
   assert.match(contentScript, /\["compass", "qianchuan"\]\.includes\(source\?\.sourceType\)/);
-  assert.match(background, /qianchuan-data-sheets\/schedule/);
+  assert.match(background, /qianchuan-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/structured-import/);
   assert.match(background, /readyForStructuredImport/);
   assert.match(background, /prepareScheduledLiveDashboardState/);
   assert.match(background, /LIVE_DASHBOARD_PREPARE_FINAL_SNAPSHOT/);

@@ -94,6 +94,74 @@ test("自动提交只允许在排班结束后 1 至 6 分钟内执行", () => {
     0
   );
 });
+
+test("自动提交按实际数据单分段结束时间定位续播段", () => {
+  const sheets = [
+    {
+      id: 81,
+      segmentNo: 1,
+      scheduleEntryId: 43,
+      businessDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      hostName: "甲",
+      startMinute: 13 * 60 + 30,
+      endMinute: 14 * 60 + 20,
+    },
+    {
+      id: 82,
+      segmentNo: 2,
+      scheduleEntryId: 43,
+      businessDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      hostName: "甲",
+      startMinute: 14 * 60 + 30,
+      endMinute: 15 * 60 + 30,
+    },
+  ];
+
+  assert.deepEqual(
+    submission.dueDataSheets(sheets, scope, new Date("2026-07-10T14:21:00+08:00"))
+      .map((sheet) => sheet.id),
+    [81]
+  );
+  assert.deepEqual(
+    submission.dueDataSheets(sheets, scope, new Date("2026-07-10T15:31:00+08:00"))
+      .map((sheet) => sheet.id),
+    [82]
+  );
+});
+
+test("自动提交跳过已标记未开播或已完成的实际数据单", () => {
+  const sheets = [
+    {
+      id: 83,
+      scheduleEntryId: 43,
+      businessDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 13 * 60 + 30,
+      endMinute: 14 * 60 + 20,
+      status: "not_started",
+    },
+    {
+      id: 84,
+      scheduleEntryId: 43,
+      businessDate: "2026-07-10",
+      roomName: "水泵直播间",
+      accountName: "大号",
+      startMinute: 14 * 60 + 30,
+      endMinute: 15 * 60 + 30,
+      status: "completed",
+    },
+  ];
+
+  assert.deepEqual(
+    submission.dueDataSheets(sheets, scope, new Date("2026-07-10T15:31:00+08:00")),
+    []
+  );
+});
 test("手动提交按结束时间选择最近且已经开始的排班", () => {
   const entries = [
     {

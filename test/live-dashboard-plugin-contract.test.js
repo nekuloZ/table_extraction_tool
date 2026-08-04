@@ -62,7 +62,7 @@ test("后台桥接会保留尚未上传的最新变更", () => {
   assert.match(read("background.js"), /pendingUpload/);
 });
 
-test("直播大屏自动提交按排班，手动提交可选择当前或上一业务日同直播间同账号数据单", () => {
+test("直播大屏自动提交按实际数据段，手动提交可选择当前或上一业务日同直播间同账号数据单", () => {
   const background = read("background.js");
   const contentScript = read("content-script.js");
   assert.match(background, /LIVE_DASHBOARD_FINALIZE_ALARM_NAME/);
@@ -76,7 +76,7 @@ test("直播大屏自动提交按排班，手动提交可选择当前或上一�
   assert.match(background, /\/api\/live-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/import/);
   assert.match(contentScript, /提交所选数据单/);
   assert.match(contentScript, /手动提交不按时间自动判断/);
-  assert.match(contentScript, /自动提交仍按排班结束执行/);
+  assert.match(contentScript, /自动提交按实际数据单结束执行/);
   assert.match(contentScript, /LIVE_DASHBOARD_SUBMIT_NOW/);
   assert.match(background, /forceOverwrite: isManual/);
   assert.match(contentScript, /再次覆盖/);
@@ -323,7 +323,7 @@ test("自动提交保存每次尝试并在侧边栏显示时间、结果和失�
   assert.match(contentScript, /节点 /);
   assert.match(contentScript, /在线日志未写入/);
   assert.match(contentScript, /attempt\.logError/);
-  assert.equal(manifest.version, "0.1.92");
+  assert.equal(manifest.version, "0.1.93");
 });
 
 test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", () => {
@@ -338,7 +338,10 @@ test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", ()
 test("自动提交仅使用严格到期窗口，不再恢复两小时前的排班", () => {
   const background = read("background.js");
   const submission = read("live-dashboard-submission.js");
-  assert.match(background, /LiveDashboardSubmission\.dueSchedules\(schedules, scope, now\)/);
+  assert.match(background, /LiveDashboardSubmission\.dueDataSheets\(dataSheetResult\.sheets, scope, now\)/);
+  assert.match(background, /targetSheet, triggerType: "actual_segment_end"/);
+  assert.match(background, /qianchuan-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/structured-import/);
+  assert.match(submission, /function dueDataSheets/);
   assert.doesNotMatch(background, /recoverableSchedules/);
   assert.doesNotMatch(submission, /SCHEDULE_FINALIZE_RECOVERY_MS/);
   assert.doesNotMatch(submission, /recoverableSchedules/);

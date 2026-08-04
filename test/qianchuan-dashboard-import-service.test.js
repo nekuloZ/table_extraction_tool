@@ -336,3 +336,43 @@ test("已有 processing 采集记录时千川并发请求只返回等待，不�
   assert.equal(result.pending, true);
   assert.equal(imported, false);
 });
+
+test("千川结构化导入可按实际续播数据单 ID 写入指定段", async () => {
+  const captures = createCaptureRepository();
+  const calls = [];
+  const service = createQianchuanDashboardImportService({
+    qianchuanDataSheetRepository: {
+      async getSheet(id) {
+        return {
+          id: Number(id),
+          schedule_entry_id: 7,
+          segment_no: 2,
+          room_name: "水泵直播间",
+          account_name: "小号",
+          status: "pending",
+        };
+      },
+      async getByScheduleEntryId() {
+        throw new Error("续播导入不应退回按排班查找第 1 段");
+      },
+    },
+    qianchuanDataSheetService: {
+      async importMetrics(id, input) {
+        calls.push([id, input]);
+        return { id, status: "needs_review" };
+      },
+      async get(id) { return { id, status: "needs_review" }; },
+    },
+    captureRepository: captures,
+  });
+
+  const result = await service.importSheet(82, {
+    submissionKey: "sheet:82",
+    metrics: metrics(),
+    capture: { source: "qianchuan_dashboard", scope: { roomName: "水泵直播间", accountName: "小号" } },
+  });
+
+  assert.equal(result.idempotent, false);
+  assert.deepEqual(calls.map(([id]) => id), [82]);
+  assert.equal(captures.rows[0].qianchuan_data_sheet_id, 82);
+});

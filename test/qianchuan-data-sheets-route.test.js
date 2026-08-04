@@ -64,6 +64,24 @@ test("structured dashboard import routes by schedule entry and keeps idempotent 
   assert.equal(response.body.data.sheet.id, 12);
 });
 
+test("structured dashboard import routes by exact data sheet for actual continuation", async () => {
+  const calls = [];
+  const router = createRouter({}, {
+    async importSheet(id, input) {
+      calls.push([id, input]);
+      return { idempotent: false, sheet: { id: Number(id), status: "needs_review" } };
+    },
+  });
+  const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
+  const response = await request(app)
+    .post("/api/qianchuan-data-sheets/82/structured-import")
+    .send({ fingerprint: "segment-2", metrics: {} });
+
+  assert.equal(response.status, 201);
+  assert.equal(calls[0][0], "82");
+  assert.equal(response.body.data.sheet.id, 82);
+});
+
 
 test("千川数据单 API 返回结构化采集证据", async () => {
   const router = createRouter({}, {
