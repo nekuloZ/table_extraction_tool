@@ -140,9 +140,25 @@ function defaultIsolatedBrowserExecutable() {
   return candidates.find((candidate) => fs.existsSync(candidate)) || "";
 }
 
+function resolveBrowserSessionExtensionRoot({
+  moduleDir = __dirname,
+  resourcesPath = process.resourcesPath,
+  existsSync = fs.existsSync,
+} = {}) {
+  // Electron 的 app.asar 不是浏览器可加载的解压扩展目录。安装版终端把扩展
+  // 放在 resources/extension；本机代理和开发环境仍从脚本旁的 extension 读取。
+  const packagedCandidate = resourcesPath
+    ? path.join(resourcesPath, "extension")
+    : "";
+  if (packagedCandidate && existsSync(path.join(packagedCandidate, "manifest.json"))) {
+    return packagedCandidate;
+  }
+  const candidate = path.join(moduleDir, "extension");
+  return existsSync(path.join(candidate, "manifest.json")) ? candidate : "";
+}
+
 function defaultBrowserSessionExtensionRoot() {
-  const candidate = path.join(__dirname, "extension");
-  return fs.existsSync(candidate) ? candidate : "";
+  return resolveBrowserSessionExtensionRoot();
 }
 
 
@@ -855,6 +871,7 @@ module.exports = {
   defaultLauncherConfigPath,
   defaultIsolatedBrowserExecutable,
   defaultBrowserSessionExtensionRoot,
+  resolveBrowserSessionExtensionRoot,
   defaultProfileRoot,
   isAllowedBrowserSessionUrl,
   launcherError,

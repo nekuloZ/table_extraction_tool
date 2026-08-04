@@ -14,6 +14,12 @@ files:
   - scripts/browser-session-workstation.js
   - scripts/collector-runtime-client.js
   - package.json
+extraResources:
+  # Chrome/Edge 只能读取真实目录，不能从 app.asar 加载 unpacked extension。
+  - from: extensions/qianchuan-material-capture
+    to: extension
+    filter:
+      - "**/*"
 extraMetadata:
   main: desktop/collector/main.js
 win:

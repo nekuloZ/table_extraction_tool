@@ -9,7 +9,21 @@ const {
   createBrowserSessionLauncher,
   createBrowserSessionContainerConfig,
   isAllowedBrowserSessionUrl,
+  resolveBrowserSessionExtensionRoot,
 } = require("../scripts/browser-session-launcher");
+
+test("安装版终端优先使用 resources 外置扩展目录，避免把 app.asar 当作扩展目录", () => {
+  const resourcesPath = path.join("C:", "Program Files", "直播工作台采集终端", "resources");
+  const resolved = resolveBrowserSessionExtensionRoot({
+    moduleDir: path.join(resourcesPath, "app.asar", "scripts"),
+    resourcesPath,
+    existsSync(candidate) {
+      return candidate === path.join(resourcesPath, "extension", "manifest.json");
+    },
+  });
+
+  assert.equal(resolved, path.join(resourcesPath, "extension"));
+});
 
 test("独立容器只由容器 ID 派生受控 user-data-dir", () => {
   const container = createBrowserSessionContainerConfig(
