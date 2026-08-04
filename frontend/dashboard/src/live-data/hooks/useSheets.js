@@ -255,7 +255,6 @@ export function useSheets(selectedDate) {
         {
           startMinute,
           endMinute,
-          expectedRevision: selectedSheet.revision,
         }
       );
       const created = result.data;

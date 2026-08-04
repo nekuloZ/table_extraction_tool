@@ -142,16 +142,16 @@ function createLiveActualSegmentRepository(pool) {
       });
     },
 
-    async createActualSegment({ sourceSheetId, expectedRevision = null, range }) {
+    async createActualSegment({ sourceSheetId, range }) {
       return withTransaction(pool, async (client) => {
         const sourceResult = await client.query(
           `
             SELECT *
             FROM live_data_sheets
-            WHERE id = $1 AND ($2::bigint IS NULL OR revision = $2)
+            WHERE id = $1
             FOR UPDATE
           `,
-          [sourceSheetId, expectedRevision]
+          [sourceSheetId]
         );
         const sourceSheet = sourceResult.rows[0] || null;
         if (!sourceSheet) return null;

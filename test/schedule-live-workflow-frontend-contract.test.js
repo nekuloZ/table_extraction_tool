@@ -37,6 +37,11 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
   assert.match(view, /ActualSegmentDialog/);
   assert.match(view, /导出实际数据/);
   assert.match(hook, /actual-segments/);
+  const createSegment = hook.slice(
+    hook.indexOf("const createActualSegment"),
+    hook.indexOf("const updateContext")
+  );
+  assert.doesNotMatch(createSegment, /expectedRevision/);
   assert.match(detail, /第 \{sheet\.segmentNo/);
   assert.match(detail, /新增续播/);
   assert.match(contextDialog, /实际直播信息/);

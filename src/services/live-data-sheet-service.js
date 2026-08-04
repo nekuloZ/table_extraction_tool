@@ -620,9 +620,6 @@ function createLiveDataSheetService({
       assertActualSegmentDoesNotOverlap(range, segments);
       const created = await actualSegmentRepository.createActualSegment({
         sourceSheetId: sourceSheet.id,
-        expectedRevision: Number.isInteger(input.expectedRevision)
-          ? input.expectedRevision
-          : null,
         range: {
           start_minute: range.startMinute,
           end_minute: range.endMinute,

@@ -225,12 +225,15 @@ test("新建实际续播段在事务内生成下一段次并创建千川数据�
 
   const result = await repository.createActualSegment({
     sourceSheetId: 8,
-    expectedRevision: 3,
     range: { start_minute: 1500, end_minute: 1590 },
   });
 
   assert.equal(result.liveSheet.segment_no, 2);
   assert.equal(result.qianchuanSheet.id, 18);
+  const sourceLock = calls.find(
+    (call) => call.text.includes("SELECT *") && call.text.includes("FOR UPDATE")
+  );
+  assert.deepEqual(sourceLock.params, [8]);
   assert.ok(calls.some((call) => call.text === "SELECT pg_advisory_xact_lock($1)"));
   assert.ok(calls.some((call) => call.text === "COMMIT"));
 });

@@ -522,7 +522,8 @@ test("实际数据单可新增断播后的续播段，并保留同一原排班�
   const result = await service.createActualSegment(8, {
     startMinute: 760,
     endMinute: 900,
-    expectedRevision: 3,
+    // 数据采集可能刚刷新来源数据单；续播创建应按时段互斥，而非来源版本拒绝。
+    expectedRevision: 1,
   });
 
   assert.equal(result.id, 9);
@@ -530,7 +531,6 @@ test("实际数据单可新增断播后的续播段，并保留同一原排班�
   assert.equal(result.segmentNo, 2);
   assert.deepEqual(actualSegmentInput, {
     sourceSheetId: 8,
-    expectedRevision: 3,
     range: { start_minute: 760, end_minute: 900 },
   });
 });
