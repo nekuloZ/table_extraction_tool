@@ -1,3 +1,5 @@
+import { minuteLabel } from "@/lib/date";
+
 export function controlShiftDetails(report) {
   return report?.status === "scheduled" && report.shift ? report.shift : null;
 }
