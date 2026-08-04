@@ -181,7 +181,7 @@
 | GET | `/api/schedules/control-shifts?start=YYYY-MM-DD&end=YYYY-MM-DD` | 按当天所有直播间的最早、最晚排班自动返回早班、晚班和交接点，最长 42 天 |
 | PUT | `/api/schedules/control-shifts/:date` | 保存当天中控人工调整（早/晚班人员、开始、交接、结束）；不修改主播排班或实际数据单 |
 | DELETE | `/api/schedules/control-shifts/:date` | 移除当天中控人工调整，恢复中控快照或自动计算 |
-| GET | `/api/schedules/export` | 导出排班 Excel |
+| GET | `/api/schedules/export` | 导出 Excel 工作簿：排班总览、排班明细、计划实际对照和中控日班；实际分段只统计已保存的实际直播时段，中控人工调整优先 |
 | POST | `/api/schedules/preview-text` | 预览文本排班 |
 | POST | `/api/schedules/preview-file` | 预览文件排班 |
 | POST | `/api/schedules/import` | 导入排班 |

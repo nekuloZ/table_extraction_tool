@@ -903,6 +903,100 @@ test("导出排班 Excel 支持自定义日期范围并限制过大区间", asyn
   );
 });
 
+test("导出排班 Excel 在同一工作簿汇总实际分段和人工中控日班", async () => {
+  const entry = {
+    id: 101,
+    schedule_date: "2026-08-04",
+    room_name: "水泵直播间",
+    start_minute: 1200,
+    end_minute: 1500,
+    host_names: ["kimi"],
+    account_name: "大号",
+    notes: "",
+    source: "manual",
+  };
+  const service = createScheduleService({
+    repository: {
+      async listEntriesRange() {
+        return [entry];
+      },
+      async listControlShiftSnapshots() {
+        return [
+          {
+            schedule_date: "2026-08-04",
+            start_minute: 420,
+            handoff_minute: 930,
+            end_minute: 1470,
+            early_operator: "陈豪",
+            late_operator: "陈欣怡",
+          },
+        ];
+      },
+      async listControlShiftOverrides() {
+        return [
+          {
+            schedule_date: "2026-08-04",
+            start_minute: 480,
+            handoff_minute: 960,
+            end_minute: 1500,
+            early_operator: "刘洋",
+            late_operator: "陈豪",
+          },
+        ];
+      },
+    },
+    liveDataSheetRepository: {
+      async listByDateRange() {
+        return [
+          {
+            schedule_entry_id: 101,
+            segment_no: 1,
+            start_minute: 1200,
+            end_minute: 1320,
+            context_overridden: true,
+            status: "completed",
+          },
+          {
+            schedule_entry_id: 101,
+            segment_no: 2,
+            start_minute: 1410,
+            end_minute: 1530,
+            context_overridden: true,
+            status: "completed",
+          },
+          {
+            schedule_entry_id: 101,
+            segment_no: 3,
+            start_minute: 1530,
+            end_minute: 1560,
+            context_overridden: false,
+            status: "pending",
+          },
+        ];
+      },
+    },
+  });
+
+  const result = await service.exportExcel({
+    mode: "range",
+    startDate: "2026-08-04",
+    endDate: "2026-08-04",
+  });
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  const comparison = workbook.getWorksheet("计划实际对照");
+  const controlShift = workbook.getWorksheet("中控日班");
+  assert.equal(comparison.getCell("I5").value, "第1段 20:00-22:00；第2段 23:30-次日01:30");
+  assert.equal(comparison.getCell("J5").value, 4);
+  assert.equal(comparison.getCell("K5").value, -1);
+  assert.equal(controlShift.getCell("B5").value, "刘洋");
+  assert.equal(controlShift.getCell("C5").value, "08:00-16:00");
+  assert.equal(controlShift.getCell("D5").value, "陈豪");
+  assert.equal(controlShift.getCell("E5").value, "16:00-次日01:00");
+  assert.equal(controlShift.getCell("H5").value, 9);
+});
+
 test("导入按日期和直播间整体替换", async () => {
   const groups = [];
   const service = createScheduleService({

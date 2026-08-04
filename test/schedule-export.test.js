@@ -55,7 +55,7 @@ test("排班导出范围归一化保持纯函数并校验边界", () => {
   );
 });
 
-test("排班导出文件名清理非法字符并生成 Excel 双工作表", async () => {
+test("排班导出文件名清理非法字符并生成计划实际与中控日班工作表", async () => {
   const range = normalizeExportRange({
     mode: "range",
     startDate: "2026-07-03",
@@ -85,7 +85,39 @@ test("排班导出文件名清理非法字符并生成 Excel 双工作表", asyn
       },
     ],
     range,
-    { generatedAt: "2026-07-03 11:00" }
+    {
+      generatedAt: "2026-07-03 11:00",
+      actualSheets: [
+        {
+          scheduleEntryId: 1,
+          segmentNo: 1,
+          startMinute: 1260,
+          endMinute: 1380,
+          contextOverridden: true,
+          status: "completed",
+        },
+        {
+          scheduleEntryId: 1,
+          segmentNo: 2,
+          startMinute: 1440,
+          endMinute: 1530,
+          contextOverridden: true,
+          status: "completed",
+        },
+      ],
+      controlShifts: [
+        {
+          date: "2026-07-03",
+          shift: {
+            startMinute: 420,
+            handoffMinute: 930,
+            endMinute: 1470,
+            earlyOperator: "陈豪",
+            lateOperator: "陈欣怡",
+          },
+        },
+      ],
+    }
   );
 
   assert.ok(buffer.length > 1024);
@@ -93,8 +125,12 @@ test("排班导出文件名清理非法字符并生成 Excel 双工作表", asyn
   await workbook.xlsx.load(buffer);
   const overview = workbook.getWorksheet("排班总览");
   const detail = workbook.getWorksheet("排班明细");
+  const comparison = workbook.getWorksheet("计划实际对照");
+  const controlShift = workbook.getWorksheet("中控日班");
   assert.ok(overview);
   assert.ok(detail);
+  assert.ok(comparison);
+  assert.ok(controlShift);
   assert.equal(overview.getCell("A1").value, "主播工时汇总");
   assert.equal(overview.getCell("A10").value, "卢家博");
   assert.equal(overview.getCell("B10").value, 4);
@@ -102,4 +138,14 @@ test("排班导出文件名清理非法字符并生成 Excel 双工作表", asyn
   assert.equal(detail.getCell("G5").value, "21:00-次日01:00");
   assert.equal(detail.getCell("K5").value, "晚间主推");
   assert.equal(detail.getCell("L5").value, "手工");
+  assert.equal(comparison.getCell("A1").value, "计划与实际直播对照");
+  assert.equal(comparison.getCell("G5").value, "21:00-次日01:00");
+  assert.equal(comparison.getCell("I5").value, "第1段 21:00-23:00；第2段 次日00:00-次日01:30");
+  assert.equal(comparison.getCell("J5").value, 3.5);
+  assert.equal(comparison.getCell("K5").value, -0.5);
+  assert.equal(controlShift.getCell("A1").value, "中控日班");
+  assert.equal(controlShift.getCell("C5").value, "07:00-15:30");
+  assert.equal(controlShift.getCell("E5").value, "15:30-次日00:30");
+  assert.equal(controlShift.getCell("G5").value, 8.5);
+  assert.equal(controlShift.getCell("H5").value, 9);
 });

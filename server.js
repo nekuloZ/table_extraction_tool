@@ -158,6 +158,7 @@ async function start() {
   });
   const scheduleService = createScheduleService({
     repository: database.scheduleRepository,
+    liveDataSheetRepository: database.liveDataSheetRepository,
     scheduleRoomTargets: config.lark.scheduleRoomTargets,
     collaboration: collaborationNotifier,
     syncDataSheets: async (dates) => {

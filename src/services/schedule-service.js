@@ -7,6 +7,8 @@ const { toShanghaiDate } = require("../db");
 const {
   CONTROL_SHIFT_ASSIGNMENT,
   buildControlShiftReport,
+  buildControlShiftReportFromShift,
+  buildManualControlShiftReport,
 } = require("../domain/control-shift");
 const { isScheduleEntryLocked } = require("../domain/schedule-lock");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
@@ -137,6 +139,62 @@ function shanghaiDateTimeText(date = new Date()) {
   })
     .format(date)
     .replace(/\//g, "-");
+}
+
+function controlShiftRecordDate(row) {
+  return normalizeBusinessDate(row?.scheduleDate || row?.schedule_date);
+}
+
+function controlShiftFromRecord(row) {
+  if (!row) return null;
+  return {
+    startMinute: Number(row.startMinute ?? row.start_minute),
+    endMinute: Number(row.endMinute ?? row.end_minute),
+    handoffMinute: Number(row.handoffMinute ?? row.handoff_minute),
+    earlyOperator: String(row.earlyOperator ?? row.early_operator ?? "").trim(),
+    lateOperator: String(row.lateOperator ?? row.late_operator ?? "").trim(),
+  };
+}
+
+function buildExportControlShiftReports({ range, entries, snapshots, overrides }) {
+  const entriesByDate = new Map();
+  for (const entry of entries) {
+    const date = entry.scheduleDate;
+    if (!entriesByDate.has(date)) entriesByDate.set(date, []);
+    entriesByDate.get(date).push(entry);
+  }
+  const snapshotsByDate = new Map(
+    (snapshots || []).map((row) => [controlShiftRecordDate(row), row])
+  );
+  const overridesByDate = new Map(
+    (overrides || []).map((row) => [controlShiftRecordDate(row), row])
+  );
+  const reports = [];
+  for (let date = range.startDate; date <= range.endDate; date = addDays(date, 1)) {
+    const override = overridesByDate.get(date);
+    const snapshot = snapshotsByDate.get(date);
+    if (override) {
+      reports.push(buildManualControlShiftReport({ date, shift: controlShiftFromRecord(override) }));
+    } else if (snapshot) {
+      reports.push(buildControlShiftReportFromShift({ date, shift: controlShiftFromRecord(snapshot) }));
+    } else {
+      reports.push(buildControlShiftReport({ date, scheduleEntries: entriesByDate.get(date) || [] }));
+    }
+  }
+  return reports;
+}
+
+function serializeActualExportSheet(row) {
+  const scheduleEntryId = row.schedule_entry_id ?? row.scheduleEntryId;
+  const parsedScheduleEntryId = Number(scheduleEntryId);
+  return {
+    scheduleEntryId: Number.isSafeInteger(parsedScheduleEntryId) ? parsedScheduleEntryId : null,
+    segmentNo: Number(row.segment_no ?? row.segmentNo ?? 1),
+    startMinute: Number(row.start_minute ?? row.startMinute),
+    endMinute: Number(row.end_minute ?? row.endMinute),
+    status: row.status || "",
+    contextOverridden: row.context_overridden ?? row.contextOverridden ?? false,
+  };
 }
 
 function serializeEntry(row, { referenceTime = new Date() } = {}) {
@@ -369,6 +427,7 @@ function createScheduleService({
   larkMessenger = null,
   scheduleRoomTargets = {},
   syncDataSheets = null,
+  liveDataSheetRepository = null,
 }) {
   const roomTargetMap = normalizeRoomTargetMap(scheduleRoomTargets);
 
@@ -724,15 +783,43 @@ function createScheduleService({
       if (!repository.listEntriesRange) {
         throw scheduleError("当前存储层不支持排班导出", 503);
       }
-      const entries = (
-        await repository.listEntriesRange(
-          range.startDate,
-          range.endExclusiveDate,
-          range.roomName
-        )
-      ).map((entry) => serializeEntry(entry, { referenceTime: current }));
+      const scopedEntriesRequest = repository.listEntriesRange(
+        range.startDate,
+        range.endExclusiveDate,
+        range.roomName
+      );
+      const allEntriesRequest = range.roomName
+        ? repository.listEntriesRange(range.startDate, range.endExclusiveDate, "")
+        : scopedEntriesRequest;
+      const actualSheetsRequest = liveDataSheetRepository?.listByDateRange
+        ? liveDataSheetRepository.listByDateRange(range.startDate, range.endDate)
+        : Promise.resolve([]);
+      const snapshotsRequest = repository.listControlShiftSnapshots
+        ? repository.listControlShiftSnapshots(range.startDate, range.endExclusiveDate)
+        : Promise.resolve([]);
+      const overridesRequest = repository.listControlShiftOverrides
+        ? repository.listControlShiftOverrides(range.startDate, range.endExclusiveDate)
+        : Promise.resolve([]);
+      const [scopedRows, allRows, actualSheetRows, snapshots, overrides] = await Promise.all([
+        scopedEntriesRequest,
+        allEntriesRequest,
+        actualSheetsRequest,
+        snapshotsRequest,
+        overridesRequest,
+      ]);
+      const entries = scopedRows.map((entry) => serializeEntry(entry, { referenceTime: current }));
+      const allEntries = (range.roomName ? allRows : scopedRows).map((entry) =>
+        serializeEntry(entry, { referenceTime: current })
+      );
       const buffer = await buildScheduleExportWorkbook(entries, range, {
         generatedAt: shanghaiDateTimeText(current),
+        actualSheets: actualSheetRows.map(serializeActualExportSheet),
+        controlShifts: buildExportControlShiftReports({
+          range,
+          entries: allEntries,
+          snapshots,
+          overrides,
+        }),
       });
       return {
         filename: formatExportFilename(range),

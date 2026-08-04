@@ -447,7 +447,207 @@ function addDetailSheet(workbook, entries, range, generatedAt) {
   sheet.autoFilter = { from: "A4", to: "L4" };
 }
 
-async function buildScheduleExportWorkbook(entries, range, { generatedAt } = {}) {
+function sameIdentifier(left, right) {
+  if (left === null || left === undefined || right === null || right === undefined) {
+    return false;
+  }
+  return String(left) === String(right);
+}
+
+function actualSheetIsRecorded(sheet) {
+  const overridden = sheet.contextOverridden ?? sheet.context_overridden;
+  return (overridden === true || overridden === 1 || overridden === "1" || overridden === "true")
+    && String(sheet.status || "").trim() !== "not_started";
+}
+
+function actualSegmentText(sheet) {
+  return `${minuteText(sheet.startMinute ?? sheet.start_minute)}-${minuteText(
+    sheet.endMinute ?? sheet.end_minute
+  )}`;
+}
+
+function actualSegmentDuration(sheet) {
+  const startMinute = Number(sheet.startMinute ?? sheet.start_minute);
+  const endMinute = Number(sheet.endMinute ?? sheet.end_minute);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) return 0;
+  return Math.max(0, endMinute - startMinute);
+}
+
+function addPlanActualComparisonSheet(workbook, entries, range, generatedAt, actualSheets) {
+  const sheet = workbook.addWorksheet("计划实际对照", {
+    views: [{ state: "frozen", ySplit: 4 }],
+    properties: { tabColor: { argb: "FF0F766E" } },
+  });
+  const columnCount = 11;
+  sheet.columns = [
+    { width: 8 },
+    { width: 14 },
+    { width: 10 },
+    { width: 20 },
+    { width: 16 },
+    { width: 14 },
+    { width: 23 },
+    { width: 14 },
+    { width: 42 },
+    { width: 14 },
+    { width: 14 },
+  ];
+  addTitle(
+    sheet,
+    "计划与实际直播对照",
+    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 仅统计已保存的实际直播时段 ｜ 生成时间：${generatedAt}`,
+    columnCount
+  );
+  const headerRow = sheet.getRow(4);
+  headerRow.values = [
+    "序号",
+    "日期",
+    "星期",
+    "直播间",
+    "主播",
+    "账号",
+    "计划时段",
+    "计划时长(h)",
+    "实际各段",
+    "实际合计(h)",
+    "时长差异(h)",
+  ];
+  styleHeader(headerRow);
+
+  const rows = entries.map((entry, index) => {
+    const segments = actualSheets
+      .filter((sheetRow) => sameIdentifier(sheetRow.scheduleEntryId ?? sheetRow.schedule_entry_id, entry.id))
+      .filter(actualSheetIsRecorded)
+      .sort((left, right) => {
+        const segmentDiff = Number(left.segmentNo ?? left.segment_no ?? 1) - Number(right.segmentNo ?? right.segment_no ?? 1);
+        if (segmentDiff) return segmentDiff;
+        return Number(left.startMinute ?? left.start_minute) - Number(right.startMinute ?? right.start_minute);
+      });
+    const actualMinutes = segments.reduce(
+      (sum, segment) => sum + actualSegmentDuration(segment),
+      0
+    );
+    const hasActual = segments.length > 0;
+    return {
+      index: index + 1,
+      entry,
+      planHours: scheduleDurationHours(entry),
+      actualText: hasActual
+        ? segments.map((segment, segmentIndex) => `第${segmentIndex + 1}段 ${actualSegmentText(segment)}`).join("；")
+        : "未录入实际",
+      actualHours: hasActual ? roundHours(actualMinutes) : "",
+      differenceHours: hasActual
+        ? Math.round((actualMinutes / 60 - scheduleDurationHours(entry)) * 100) / 100
+        : "",
+    };
+  });
+
+  if (!rows.length) {
+    const emptyRow = sheet.getRow(5);
+    emptyRow.values = ["当前范围暂无排班"];
+    sheet.mergeCells(5, 1, 5, columnCount);
+    styleBodyRow(emptyRow);
+  } else {
+    rows.forEach((item, index) => {
+      const row = sheet.getRow(5 + index);
+      row.values = [
+        item.index,
+        item.entry.scheduleDate,
+        weekdayText(item.entry.scheduleDate),
+        item.entry.roomName,
+        (item.entry.hostNames || []).join("、") || "未选主播",
+        item.entry.accountName || "-",
+        `${minuteText(item.entry.startMinute)}-${minuteText(item.entry.endMinute)}`,
+        item.planHours,
+        item.actualText,
+        item.actualHours,
+        item.differenceHours,
+      ];
+      styleBodyRow(row);
+      row.getCell(8).numFmt = "0.00";
+      if (item.actualHours !== "") {
+        row.getCell(10).numFmt = "0.00";
+        row.getCell(11).numFmt = "+0.00;-0.00;0.00";
+      }
+    });
+  }
+  sheet.autoFilter = { from: "A4", to: "K4" };
+}
+
+function controlShiftValue(shift, camelName, snakeName) {
+  const value = Number(shift?.[camelName] ?? shift?.[snakeName]);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function addControlShiftSheet(workbook, range, generatedAt, controlShifts) {
+  const sheet = workbook.addWorksheet("中控日班", {
+    views: [{ state: "frozen", ySplit: 4 }],
+    properties: { tabColor: { argb: "FF7C3AED" } },
+  });
+  const columnCount = 8;
+  sheet.columns = [
+    { width: 14 },
+    { width: 16 },
+    { width: 22 },
+    { width: 16 },
+    { width: 22 },
+    { width: 16 },
+    { width: 18 },
+    { width: 18 },
+  ];
+  addTitle(
+    sheet,
+    "中控日班",
+    `范围：${range.label} ｜ 按全部直播间排班计算，人工调整优先 ｜ 生成时间：${generatedAt}`,
+    columnCount
+  );
+  const headerRow = sheet.getRow(4);
+  headerRow.values = [
+    "日期",
+    "早班中控",
+    "早班时段",
+    "晚班中控",
+    "晚班时段",
+    "交接时间",
+    "早班计划时长(h)",
+    "晚班计划时长(h)",
+  ];
+  styleHeader(headerRow);
+
+  const reports = new Map((controlShifts || []).map((report) => [report.date, report]));
+  dateRange(range.startDate, range.endDate).forEach((date, index) => {
+    const report = reports.get(date);
+    const shift = report?.shift;
+    const row = sheet.getRow(5 + index);
+    if (!shift) {
+      row.values = [date, "休息", "-", "休息", "-", "-", 0, 0];
+    } else {
+      const startMinute = controlShiftValue(shift, "startMinute", "start_minute");
+      const handoffMinute = controlShiftValue(shift, "handoffMinute", "handoff_minute");
+      const endMinute = controlShiftValue(shift, "endMinute", "end_minute");
+      row.values = [
+        date,
+        shift.earlyOperator ?? shift.early_operator ?? "-",
+        `${minuteText(startMinute)}-${minuteText(handoffMinute)}`,
+        shift.lateOperator ?? shift.late_operator ?? "-",
+        `${minuteText(handoffMinute)}-${minuteText(endMinute)}`,
+        minuteText(handoffMinute),
+        roundHours(Math.max(0, handoffMinute - startMinute)),
+        roundHours(Math.max(0, endMinute - handoffMinute)),
+      ];
+    }
+    styleBodyRow(row);
+    row.getCell(7).numFmt = "0.00";
+    row.getCell(8).numFmt = "0.00";
+  });
+  sheet.autoFilter = { from: "A4", to: "H4" };
+}
+
+async function buildScheduleExportWorkbook(
+  entries,
+  range,
+  { generatedAt, actualSheets = [], controlShifts = [] } = {}
+) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "table-extraction-tool";
   workbook.created = new Date();
@@ -456,6 +656,8 @@ async function buildScheduleExportWorkbook(entries, range, { generatedAt } = {})
   const generatedText = generatedAt || new Date().toISOString();
   addOverviewSheet(workbook, entries, range, generatedText);
   addDetailSheet(workbook, entries, range, generatedText);
+  addPlanActualComparisonSheet(workbook, entries, range, generatedText, actualSheets);
+  addControlShiftSheet(workbook, range, generatedText, controlShifts);
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }
