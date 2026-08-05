@@ -112,8 +112,9 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET / POST / PATCH | `/api/competitors/collection/access-accounts` | 仅兼容历史访问账号及品类记录；新流程不再依赖 |
-| GET / POST / PATCH | `/api/competitors/collection/sessions` | 管理已由插件验证并绑定的“抖店同行采集会话”；`PATCH` 使用 `/:id` |
+| GET | `/api/competitors/collection/sessions` | 只读返回终端投影的抖店同行采集会话；Web 不创建、重绑或修改会话 |
+| POST | `/api/competitors/collection/terminal/sessions/project` | 仅采集终端投影本机独立容器的状态与版本；`created / verifying / busy` 不会改写既有远端登录结论 |
+| POST | `/api/competitors/collection/sessions/:id/validation` | 仅终端上报验证结论；只接受 `ready + ready_page` 或 `needs_login + login_page` |
 | POST | `/api/competitors/collection/sessions/:id/retire` | 仅由已授权终端在本机独立容器删除成功后调用；必须携带 `expectedContainerId`，旧容器延迟事件返回 `STALE_CONTAINER_EVENT` 且不会影响新绑定 |
 | GET / POST / PATCH / DELETE | `/api/competitors/collection/targets` | 管理同行目标；目标仅绑定一个同行采集会话 |
 | GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果；不返回任务领取凭据 |
@@ -124,7 +125,7 @@
 | POST | `/api/competitors/collection/runs/:id/fail` | 采集终端携带 `claimToken` 提交可重试错误、`login_required` 或终止失败 |
 | POST | `/api/competitors/collection/maintenance/evidence-retention` | 删除已超过 90 天保留期的页面证据，不删除运行审计 |
 
-同行目标输入包含 `douyinAccountId`、`targetKind`、`industry`、`primaryCategory`、可选 `subCategory` 和 `collectionSessionId`；`accessAccountId` 仅兼容旧目标，不让 Web 选择 Buyin/罗盘页面来源。`targetKind=creator` 由服务端固定路由到 `buyin`；`targetKind=enterprise` 固定路由到 `compass`，并要求账号名与罗盘达人榜单一致。采集会话必须是采集电脑绑定的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。服务端启动及每分钟执行一次补账：上海时间 12:00–12:14 创建缺失的每日最新历史列表任务；12:15 后仍缺失的任务标记 `missed`，不会自动补抓。独立容器删除采用本机持久化 `pendingRetire` 补偿：远端确认后会话变为 `unbound`，未完成任务暂停；旧账号关联会话可按既有规则重绑，新会话由用户显式重新选择。
+同行目标输入包含 `douyinAccountId`、`targetKind`、`industry`、`primaryCategory`、可选 `subCategory` 和 `collectionSessionId`；不再接收或返回 `accessAccountId`。`targetKind=creator` 由服务端固定路由到 `buyin`；`targetKind=enterprise` 固定路由到 `compass`，并要求账号名与罗盘达人榜单一致。采集会话必须是采集电脑终端登记的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。会话重选时如该目标有 `queued / claimed / running / retrying` 任务，接口返回 `409 TARGET_SESSION_CHANGE_BLOCKED`。独立容器删除采用本机持久化 `pendingRetire` 补偿：远端确认后会话变为 `unbound`，未完成任务暂停；Web 只可让用户重新选择另一条终端已确认可用的会话。
 
 ## 5. 千川数据单
 

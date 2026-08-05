@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import DataTable from "../comparison/components/DataTable";
-import { CompetitorTaskDrawer } from "../competitors/CompetitorTaskDrawer";
 import { CompetitorCollectionManagement } from "../competitors/collection/CompetitorCollectionManagement";
 import {
   buildCompetitorAnalysisSummary,
@@ -19,59 +18,10 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
-  MonitorPlay,
-  MousePointerClick,
-  Play,
   RefreshCcw,
-  Search,
   Trash2,
   Users,
 } from "lucide-react";
-
-const DASHBOARD_BRIDGE_SOURCE = "table-extraction-dashboard";
-const EXTENSION_BRIDGE_SOURCE = "page-capture-extension";
-
-function requestCapturePlugin(type, payload = {}, timeoutMs = 120000) {
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("当前环境不能调用浏览器插件"));
-  }
-  const requestId = `competitor-${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2)}`;
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      window.removeEventListener("message", onMessage);
-      reject(new Error("没有收到插件响应，请确认已安装并刷新页面。"));
-    }, timeoutMs);
-    function onMessage(event) {
-      const data = event.data || {};
-      if (
-        event.source !== window ||
-        data.source !== EXTENSION_BRIDGE_SOURCE ||
-        data.requestId !== requestId
-      ) {
-        return;
-      }
-      window.clearTimeout(timer);
-      window.removeEventListener("message", onMessage);
-      if (!data.ok) {
-        reject(new Error(data.error || "插件调用失败"));
-        return;
-      }
-      resolve(data);
-    }
-    window.addEventListener("message", onMessage);
-    window.postMessage(
-      {
-        source: DASHBOARD_BRIDGE_SOURCE,
-        requestId,
-        type,
-        payload,
-      },
-      "*"
-    );
-  });
-}
 
 function formatNumber(value) {
   if (value === null || value === undefined || value === "") return "-";
@@ -126,8 +76,6 @@ const INVALID_COMPETITOR_NAMES = new Set([
   "达人名称",
   "达人名",
 ]);
-const MAX_PROFILE_DETAIL_BATCH = 50;
-const DEFAULT_COMPETITOR_SCHEDULE_TIME = "03:00";
 
 function isDirtyCompetitorName(value) {
   const name = String(value || "").trim();
@@ -148,11 +96,6 @@ function displayProfileName(profile = {}) {
 
 function profileFollowerText(profile = {}) {
   return profile.followerCount || profile.summary || "";
-}
-
-function normalizeScheduleTime(value) {
-  const text = String(value || "").trim();
-  return /^\d{2}:\d{2}$/.test(text) ? text : DEFAULT_COMPETITOR_SCHEDULE_TIME;
 }
 
 function ProfileAvatar({ src, name, size = "sm" }) {
@@ -341,27 +284,6 @@ function SceneStatusCell({ row }) {
   );
 }
 
-function pluginToneClass(status) {
-  if (status === "online") return "border-ed-success/30 bg-ed-success-soft text-ed-success";
-  if (status === "offline") return "border-ed-danger/30 bg-ed-danger-soft text-ed-danger";
-  if (status === "warn") return "border-ed-warning/30 bg-ed-warning-soft text-ed-warning";
-  return "border-ed-border bg-ed-surface-soft text-ed-muted";
-}
-
-function workflowStepClass(step) {
-  if (step.done) return "border-ed-success/30 bg-ed-success-soft text-ed-success";
-  if (step.active) return "border-ed-info/30 bg-ed-info-soft text-ed-info";
-  if (step.warn) return "border-ed-warning/30 bg-ed-warning-soft text-ed-warning";
-  return "border-ed-border bg-ed-surface-soft text-ed-muted";
-}
-
-function pluginContextMessage(data = {}) {
-  if (data.error) return data.error;
-  if (!data.connected) return "插件已响应，但还没有打开 buyin 页面。";
-  const title = data.pageTitle || data.pageUrl || "";
-  return `${data.label || "buyin 已打开"}${title ? `：${title}` : ""}`;
-}
-
 function EmptyState({ children }) {
   return (
     <div className="rounded-lg border border-dashed border-ed-border bg-ed-surface/70 px-4 py-8 text-center text-sm text-ed-muted">
@@ -413,7 +335,6 @@ function CompetitorAnalysisOverview({ summary, refreshing, refreshedAt }) {
 
 export function CompetitorsView() {
   const [activeTab, setActiveTab] = useState("analysis");
-  const [keyword, setKeyword] = useState("");
   const [profiles, setProfiles] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [collectionTargets, setCollectionTargets] = useState([]);
@@ -424,26 +345,12 @@ export function CompetitorsView() {
   const [industryFilter, setIndustryFilter] = useState("");
   const [primaryCategoryFilter, setPrimaryCategoryFilter] = useState("");
   const [subCategoryFilter, setSubCategoryFilter] = useState("");
-  const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
-  const [pluginBusy, setPluginBusy] = useState("");
-  const [pluginStatus, setPluginStatus] = useState("unknown");
-  const [pluginMessage, setPluginMessage] = useState("");
-  const [pluginContext, setPluginContext] = useState(null);
-  const [competitorSchedule, setCompetitorSchedule] = useState(null);
-  const [competitorScheduleDueCount, setCompetitorScheduleDueCount] = useState(0);
-  const [scheduleBusy, setScheduleBusy] = useState("");
-  const [lastCapture, setLastCapture] = useState(null);
-  const [detailBusyUid, setDetailBusyUid] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
   const [clearingData, setClearingData] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [expandedProfileKeys, setExpandedProfileKeys] = useState(() => new Set());
   const expansionInitializedRef = useRef(false);
-  const keywordInputRef = useRef(null);
-  const [scheduleTimeOfDay, setScheduleTimeOfDay] = useState(
-    DEFAULT_COMPETITOR_SCHEDULE_TIME
-  );
   const [sceneSort, setSceneSort] = useState({
     key: "latestLiveStartedAt",
     direction: "desc",
@@ -454,14 +361,6 @@ export function CompetitorsView() {
   const profileCount = profiles.length;
   const sessionCount = sessions.length;
   const backfillProfiles = profiles.filter(needsCompetitorDetailBackfill);
-  const collectableProfiles = profiles.filter((profile) => profile.profileUrl);
-
-  useEffect(() => {
-    if (competitorSchedule?.timeOfDay) {
-      setScheduleTimeOfDay(normalizeScheduleTime(competitorSchedule.timeOfDay));
-    }
-  }, [competitorSchedule?.timeOfDay]);
-
 
   const competitorRows = useMemo(
     () =>
@@ -638,10 +537,6 @@ export function CompetitorsView() {
   }, [refresh]);
 
   useEffect(() => {
-    checkPlugin();
-  }, []);
-
-  useEffect(() => {
     if (expansionInitializedRef.current || !competitorRows.length) return;
     const defaults = competitorRows
       .filter((group, index) => index < 3 || group.dirtyName || group.issueSessionCount)
@@ -649,80 +544,6 @@ export function CompetitorsView() {
     expansionInitializedRef.current = true;
     setExpandedProfileKeys(new Set(defaults));
   }, [competitorRows]);
-
-  function pluginErrorMessage(err) {
-    const message = err?.message || "";
-    if (message.includes("Extension context invalidated")) {
-      return "浏览器插件刚重载，当前系统页里的旧脚本已失效。请刷新本系统页面后再检测 buyin。";
-    }
-    if (message.includes("没有收到插件响应")) {
-      return "没有检测到浏览器插件，请确认插件已安装并刷新当前页面。";
-    }
-    return message || "插件调用失败";
-  }
-
-  function isPluginConnectionError(err) {
-    const message = err?.message || "";
-    return message.includes("没有收到插件响应") || message.includes("Extension context invalidated");
-  }
-
-  function compactFailureText(value, maxLength = 96) {
-    const text = String(value || "").replace(/\s+/g, " ").trim();
-    if (!text) return "";
-    return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
-  }
-
-  function pluginCaptureMessage(data = {}) {
-    if (data.loginRequired) return "buyin 需要登录，请在打开的页面完成登录后再采集。";
-    const summary = data.summary || {};
-    const profileCount = Number(summary.profileCount) || 0;
-    const sessionCount = Number(summary.sessionCount) || 0;
-    const failedDetailCount = Number(summary.failedDetailCount) || 0;
-    if (data.kind === "profile_detail") {
-      const detailName = data.details?.[0]?.name || data.capture?.payload?.opened?.name || "这个达人";
-      const failure = data.failures?.find((item) => item?.error);
-      if (failure) {
-        return `「${failure.name || detailName}」详情采集失败：${compactFailureText(failure.error)}`;
-      }
-      return `已采集「${detailName}」详情，抓到 ${sessionCount} 场场景分析。`;
-    }
-    if (data.kind === "profile_details") {
-      const successCount = Number(summary.detailProfileCount) || 0;
-      const failureText = failedDetailCount ? `，${failedDetailCount} 个失败` : "";
-      return `已处理 ${profileCount} 个达人详情，成功 ${successCount} 个，抓到 ${sessionCount} 场场景分析${failureText}。`;
-    }
-    if (data.kind === "search_and_detail") {
-      const firstFailure = Array.isArray(data.failures)
-        ? data.failures.find((failure) => failure?.error)
-        : null;
-      const firstFailureText = compactFailureText(firstFailure?.error);
-      const failureText = failedDetailCount
-        ? `，${failedDetailCount} 个达人详情失败${firstFailureText ? `（首个：${firstFailureText}）` : ""}`
-        : "";
-      return `后台采集完成：已导入 ${profileCount} 个同行达人，抓到 ${sessionCount} 场场景分析${failureText}。`;
-    }
-    if (data.kind === "search_list") {
-      return `已导入 ${profileCount} 个同行达人；下一步可采集达人详情。`;
-    }
-    if (!data.imported) return data.message || "当前 buyin 页面没有可导入的数据。";
-    return `已导入 ${profileCount} 个达人、${sessionCount} 场直播记录。`;
-  }
-
-  function competitorScheduleMessage(schedule = competitorSchedule) {
-    if (!schedule) return "定时采集未检测";
-    const lastResult = schedule.lastResult || {};
-    const lastText = schedule.lastRunAt
-      ? `上次 ${formatShortDateTime(schedule.lastRunAt)}：成功 ${
-          lastResult.successCount || 0
-        } 个，新增 ${lastResult.sessionCount || 0} 场`
-      : "尚未执行";
-    if (!schedule.enabled) {
-      return `定时采集未开启 · 待采 ${competitorScheduleDueCount} 个 · ${lastText}`;
-    }
-    return `每天 ${normalizeScheduleTime(schedule.timeOfDay)} 采集 · 待采 ${competitorScheduleDueCount} 个 · 下次 ${formatShortDateTime(
-      schedule.nextRunAt
-    )} · ${lastText}`;
-  }
 
   function profileStatus(profile) {
     if (profile.sessionCount) {
@@ -772,26 +593,16 @@ export function CompetitorsView() {
   function competitorActions(row) {
     const profile = row.isSessionRow ? row.recaptureProfile : row.profile;
     if (!profile) return <span className="text-xs text-ed-muted">无可用操作</span>;
-    const busy = detailBusyUid === profile.uid;
-    const captureDisabled =
-      Boolean(pluginBusy) || Boolean(detailBusyUid) || !profile.profileUrl;
-    const needsAttention = !row.isSessionRow && hasCompetitorAttention(row);
 
     if (row.isSessionRow) {
       return (
         <button
           type="button"
-          onClick={() => captureProfileDetail(profile)}
-          disabled={captureDisabled}
+          onClick={() => setActiveTab("collection")}
           className="inline-flex items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2 py-1 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60"
-          aria-label={`重采 ${displayProfileName(profile)} 的全部场次证据`}
+          aria-label={`前往采集管理，处理 ${displayProfileName(profile)} 的单场证据`}
         >
-          {busy ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCcw className="h-3.5 w-3.5" />
-          )}
-          重采该达人
+          前往采集管理
         </button>
       );
     }
@@ -812,22 +623,10 @@ export function CompetitorsView() {
         ) : null}
         <button
           type="button"
-          onClick={() => captureProfileDetail(profile)}
-          disabled={captureDisabled}
-          aria-label={`${row.sessionCount ? "重采" : "采集"} ${displayProfileName(profile)}`}
-          title={captureDisabled && !profile.profileUrl ? "缺少达人页面，暂时无法采集" : undefined}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold disabled:opacity-60 ${
-            needsAttention
-              ? "border-ed-primary bg-ed-primary text-ed-background hover:opacity-90"
-              : "border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft"
-          }`}
+          onClick={() => setActiveTab("collection")}
+          className="inline-flex items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2 py-1 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
         >
-          {busy ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Play className="h-3.5 w-3.5" />
-          )}
-          {row.sessionCount ? "重采" : "采集"}
+          查看采集配置
         </button>
         {row.hasPersistedProfile ? (
           <button
@@ -847,294 +646,6 @@ export function CompetitorsView() {
         ) : null}
       </span>
     );
-  }
-
-  function retryCaptureFailure(failure) {
-    const profile =
-      profiles.find((item) => item.uid === failure.uid) ||
-      {
-        uid: failure.uid || failure.profileUrl,
-        name: failure.name || "采集失败达人",
-        profileUrl: failure.profileUrl || "",
-        sourceKeyword: failure.uid || "",
-      };
-    return captureProfileDetail(profile);
-  }
-  async function refreshCompetitorSchedule({ silent = false } = {}) {
-    try {
-      const result = await requestCapturePlugin("COMPETITOR_SCHEDULE_STATUS", {}, 5000);
-      const data = result.data || {};
-      setCompetitorSchedule(data.schedule || null);
-      setCompetitorScheduleDueCount(Number(data.dueCount) || 0);
-      return data;
-    } catch (err) {
-      if (!silent) {
-        const message = pluginErrorMessage(err);
-        setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
-        setPluginMessage(message);
-      }
-      return null;
-    }
-  }
-
-  async function checkPlugin() {
-    setPluginBusy("check");
-    setPluginMessage("");
-    try {
-      const result = await requestCapturePlugin("COMPETITOR_STATUS", {}, 5000);
-      const data = result.data || {};
-      setPluginContext(data);
-      setPluginStatus(data.connected && !data.isLoginPage ? "online" : "warn");
-      setPluginMessage(pluginContextMessage(data));
-      await refreshCompetitorSchedule({ silent: true });
-    } catch (err) {
-      setPluginStatus("offline");
-      setPluginMessage(pluginErrorMessage(err));
-      setPluginContext(null);
-      setCompetitorSchedule(null);
-    } finally {
-      setPluginBusy("");
-    }
-  }
-
-  async function openBuyinWithPlugin() {
-    setPluginBusy("open");
-    setPluginMessage("");
-    setLastCapture(null);
-    setError("");
-    try {
-      await requestCapturePlugin("COMPETITOR_OPEN_BUYIN", {}, 8000);
-      setPluginStatus("online");
-      setPluginContext({
-        connected: true,
-        label: "达人广场",
-        pageTitle: "buyin 达人广场",
-      });
-      setPluginMessage("已打开 buyin 达人广场；登录后回到本页点“按抖音号导入第一个达人”。");
-    } catch (err) {
-      const message = pluginErrorMessage(err);
-      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
-      setPluginMessage(message);
-      setError(message);
-    } finally {
-      setPluginBusy("");
-    }
-  }
-
-  async function captureSearchList() {
-    setPluginBusy("searchList");
-    setPluginMessage("");
-    setError("");
-    setNotice("");
-    setLastCapture(null);
-    try {
-      const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
-        keyword,
-        limit: 1,
-        mode: "search_and_detail",
-      }, 180000);
-      const data = result.data || {};
-      const message = pluginCaptureMessage(data);
-      setLastCapture(data);
-      setPluginStatus(data.imported ? "online" : "warn");
-      setPluginMessage(message);
-      if (data.imported) {
-        setNotice(message);
-        await refresh();
-        await checkPlugin();
-      } else {
-        setError(message);
-      }
-    } catch (err) {
-      const message = pluginErrorMessage(err);
-      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
-      setPluginMessage(message);
-      setError(message);
-    } finally {
-      setPluginBusy("");
-    }
-  }
-
-  async function captureProfileDetail(profile) {
-    setDetailBusyUid(profile.uid);
-    setPluginMessage("");
-    setError("");
-    setNotice("");
-    setLastCapture(null);
-    try {
-      const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
-        mode: "profile_detail",
-        keyword: profile.sourceKeyword || keyword,
-        profileUrl: profile.profileUrl,
-        profile,
-      }, 90000);
-      const data = result.data || {};
-      const message = pluginCaptureMessage(data);
-      setLastCapture(data);
-      setPluginStatus(data.imported ? "online" : "warn");
-      setPluginMessage(message);
-      if (data.imported) {
-        setNotice(message);
-        await refresh();
-        await refreshCompetitorSchedule({ silent: true });
-      } else {
-        setError(message);
-      }
-    } catch (err) {
-      const message = pluginErrorMessage(err);
-      const failureCapture = {
-        kind: "profile_detail",
-        imported: false,
-        failures: [
-          {
-            uid: profile.uid,
-            name: profile.name,
-            profileUrl: profile.profileUrl,
-            error: message,
-          },
-        ],
-        summary: {
-          profileCount: 1,
-          sessionCount: 0,
-          detailProfileCount: 0,
-          failedDetailCount: 1,
-        },
-      };
-      setLastCapture(failureCapture);
-      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
-      setPluginMessage(message);
-      setError(message);
-    } finally {
-      setDetailBusyUid("");
-    }
-  }
-
-  async function captureProfileDetails(
-    profilesToCapture,
-    {
-      busyKey = "batchDetail",
-      emptyMessage = "当前没有可采集详情的达人。",
-      limitCount = MAX_PROFILE_DETAIL_BATCH,
-    } = {}
-  ) {
-    const availableTargets = profilesToCapture.filter((profile) => profile.profileUrl);
-    const targets = availableTargets.slice(0, limitCount);
-    if (!targets.length) {
-      setNotice(emptyMessage);
-      return;
-    }
-    setPluginBusy(busyKey);
-    setPluginMessage("");
-    setError("");
-    setNotice("");
-    setLastCapture(null);
-    const details = [];
-    const failures = [];
-    let sessionCount = 0;
-    for (const [index, profile] of targets.entries()) {
-      setDetailBusyUid(profile.uid);
-      setPluginMessage(
-        `正在采集 ${index + 1}/${targets.length}：${displayProfileName(profile)}`
-      );
-      try {
-        const result = await requestCapturePlugin("COMPETITOR_CAPTURE_ACTIVE_TAB", {
-          mode: "profile_detail",
-          keyword: profile.sourceKeyword || keyword,
-          profileUrl: profile.profileUrl,
-          profile,
-        }, 90000);
-        const data = result.data || {};
-        if (data.imported) {
-          details.push(...(data.details || []));
-          sessionCount += Number(data.summary?.sessionCount) || 0;
-        }
-        failures.push(...(data.failures || []));
-      } catch (err) {
-        failures.push({
-          uid: profile.uid,
-          name: profile.name,
-          profileUrl: profile.profileUrl,
-          error: pluginErrorMessage(err),
-        });
-      }
-    }
-    const summary = {
-      profileCount: targets.length,
-      sessionCount,
-      detailProfileCount: details.length,
-      failedDetailCount: failures.length,
-    };
-    const data = {
-      kind: "profile_details",
-      imported: details.length > 0,
-      details,
-      failures,
-      summary,
-    };
-    const message = pluginCaptureMessage(data);
-    setLastCapture(data);
-    setPluginStatus(details.length ? "online" : "warn");
-    const finalMessage =
-      targets.length < availableTargets.length
-        ? `${message} 单次最多处理 ${limitCount} 个达人，剩余可再次点击继续。`
-        : message;
-    setPluginMessage(finalMessage);
-    if (details.length) {
-      setNotice(finalMessage);
-      await refresh();
-      await refreshCompetitorSchedule({ silent: true });
-    }
-    if (!details.length && failures.length) setError(message);
-    setDetailBusyUid("");
-    setPluginBusy("");
-  }
-
-  async function updateAllProfileDetails() {
-    await captureProfileDetails(collectableProfiles, {
-      busyKey: "batchCollectDetails",
-      emptyMessage: "当前没有带详情页 URL 的可采集达人。",
-      limitCount: MAX_PROFILE_DETAIL_BATCH,
-    });
-  }
-
-  async function toggleCompetitorSchedule() {
-    setScheduleBusy(competitorSchedule?.enabled ? "stop" : "start");
-    setError("");
-    setNotice("");
-    try {
-      const messageType = competitorSchedule?.enabled
-        ? "COMPETITOR_SCHEDULE_STOP"
-        : "COMPETITOR_SCHEDULE_START";
-      const result = await requestCapturePlugin(
-        messageType,
-        { timeOfDay: scheduleTimeOfDay },
-        8000
-      );
-      const data = result.data || {};
-      setCompetitorSchedule(data.schedule || null);
-      setCompetitorScheduleDueCount(Number(data.dueCount) || 0);
-      setPluginStatus("online");
-      setPluginMessage(
-        data.schedule?.enabled
-          ? `已开启同行定时采集：插件会在每天 ${scheduleTimeOfDay} 后台采集一批达人详情。`
-          : "已关闭同行定时采集。"
-      );
-    } catch (err) {
-      const message = pluginErrorMessage(err);
-      setPluginStatus(isPluginConnectionError(err) ? "offline" : "warn");
-      setPluginMessage(message);
-      setError(message);
-    } finally {
-      setScheduleBusy("");
-    }
-  }
-
-  async function runCompetitorScheduleOnce() {
-    await captureProfileDetails(collectableProfiles, {
-      busyKey: "runOnce",
-      emptyMessage: "当前没有带详情页 URL 的可采集达人。",
-      limitCount: MAX_PROFILE_DETAIL_BATCH,
-    });
   }
 
   async function deleteProfile(profile) {
@@ -1167,13 +678,11 @@ export function CompetitorsView() {
     setClearingData(true);
     setError("");
     setNotice("");
-    setLastCapture(null);
     try {
       const response = await api.delete("/api/competitors");
       const summary = response.data?.summary || {};
       setProfiles([]);
       setSessions([]);
-      setCompetitorScheduleDueCount(0);
       setExpandedProfileKeys(new Set());
       setNotice(
         `已清空同行数据：${summary.profileCount || 0} 个达人、${
@@ -1205,55 +714,6 @@ export function CompetitorsView() {
   function collapseAllProfiles() {
     setExpandedProfileKeys(new Set());
   }
-
-  const pluginAvailable = pluginStatus === "online" || pluginStatus === "warn";
-  const buyinOpened = pluginAvailable && Boolean(pluginContext?.connected);
-  const buyinLoggedIn = buyinOpened && !pluginContext?.isLoginPage;
-  const detailStepValue = scheduleBusy
-    ? "定时处理中"
-    : competitorSchedule?.enabled
-      ? "后台定时采集"
-      : pluginBusy === "batchDetail" || pluginBusy === "batchCollectDetails"
-        ? "逐个采集"
-        : buyinLoggedIn
-          ? "可逐个采集"
-          : "需先登录";
-  const workflowSteps = [
-    {
-      label: "插件",
-      value: pluginAvailable ? "已响应" : pluginStatus === "offline" ? "未检测" : "待检测",
-      done: pluginAvailable,
-      active: pluginBusy === "check",
-      warn: pluginStatus === "offline",
-    },
-    {
-      label: "buyin 登录",
-      value: buyinLoggedIn ? "可用" : pluginContext?.isLoginPage ? "需登录" : "待打开",
-      done: buyinLoggedIn,
-      active: pluginBusy === "open",
-      warn: Boolean(pluginContext?.isLoginPage),
-    },
-    {
-      label: "详情采集",
-      value: detailStepValue,
-      done: buyinLoggedIn,
-      active:
-        pluginBusy === "batchDetail" ||
-        pluginBusy === "batchCollectDetails" ||
-        Boolean(scheduleBusy) ||
-        Boolean(detailBusyUid),
-      warn: pluginContext?.isLoginPage || (!buyinLoggedIn && buyinOpened),
-    },
-    {
-      label: "系统入库",
-      value: notice ? "已导入" : `${profileCount} 达人 / ${sessionCount} 场`,
-      done: Boolean(notice || profileCount || sessionCount),
-      active: loading,
-    },
-  ];
-  const captureFailures = Array.isArray(lastCapture?.failures)
-    ? lastCapture.failures.filter((failure) => failure?.error)
-    : [];
 
   return (
     <>
@@ -1287,7 +747,6 @@ export function CompetitorsView() {
             <button
               type="button"
               onClick={() => {
-                setTaskDrawerOpen(false);
                 setActiveTab("collection");
               }}
               aria-pressed={activeTab === "collection"}
@@ -1311,7 +770,7 @@ export function CompetitorsView() {
           </div>
         </header>
 
-        {activeTab === "analysis" && !taskDrawerOpen && (notice || error) && (
+        {activeTab === "analysis" && (notice || error) && (
           <div
             className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
               error
@@ -1420,7 +879,6 @@ export function CompetitorsView() {
                     <button
                       type="button"
                       onClick={() => {
-                        setTaskDrawerOpen(false);
                         setActiveTab("collection");
                       }}
                       className="rounded-lg bg-ed-primary px-3 py-2 text-xs font-semibold text-ed-background hover:opacity-90"
@@ -1506,7 +964,7 @@ export function CompetitorsView() {
       </div>
       </Layout>
 
-      <CompetitorTaskDrawer
+      {false && <CompetitorTaskDrawer
         open={taskDrawerOpen && activeTab === "analysis"}
         onClose={() => setTaskDrawerOpen(false)}
         initialFocusRef={keywordInputRef}
@@ -1827,7 +1285,7 @@ export function CompetitorsView() {
             </div>
           </section>
         </div>
-      </CompetitorTaskDrawer>
+      </CompetitorTaskDrawer>}
     </>
   );
 }

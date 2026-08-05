@@ -12,8 +12,8 @@ aliases:
 
 # 页面采集插件契约
 
-更新日期：2026-08-04
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.94`
+更新日期：2026-08-05
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.96`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -174,6 +174,8 @@ aliases:
 
 ### 4.5.1 本机账号会话（当前）
 
+> 抖店同行采集会话以第 5.1 节为准：终端是本机会话 owner，插件不再创建、命名、删除或绑定这类会话。这里关于默认浏览器、罗盘和千川数据连接的兼容约束仍然有效。
+
 浏览器会话代理的首要目标是管理本机 Chrome 登录态，而不是建立远程登录或设备权限系统。
 
 插件账号会话 -> Chrome Native Messaging -> 浏览器会话代理 -> 独立 Chrome user-data-dir -> 罗盘、千川、buyin 登录态。
@@ -275,8 +277,12 @@ CDP 打开达人主页
 ### 5.1 登录态
 
 - 同行采集仅使用插件所在采集电脑的独立浏览器容器；在该容器中登录一次抖店账号，登录态由本机 Chrome Profile 保存。
-- 采集终端创建并持久化抖店独立会话，负责打开登录页、删除本地 Profile，以及向服务端投影会话状态；Web 只读取这份投影并选择“已就绪”会话。
-- 插件不保存会话绑定、不登记访问账号，也不持有服务端会话 ID。当前独立容器打开精选联盟/电商罗盘后，插件只回传 `ready`、`needs_login` 或 `access_restricted` 登录结论；状态未变化时最多每 5 分钟一次。
+- 采集终端是唯一会话 owner：创建默认命名的独立 Profile、打开固定精选联盟登录页、确认本机登录态、删除本地 Profile，并在后台向服务端投影 raw state。Web 只读取可用投影，配置目标、品类和任务；不管理本机 Profile。
+- 终端首次打开抖店 isolated Profile 时，以仅本机、白名单受限的启动标记初始化该 Profile 内插件的容器上下文；插件必须再通过 Native Host 校验容器存在且为 `isolated`。抖店登录成功后平台跳转到 Buyin `dashboard` 属于正常行为，不能据此丢失容器身份或判为未登录。
+- 插件不保存会话绑定、不登记访问账号，也不持有服务端会话 ID。终端下发的确认任务带 `attemptId + revision`；插件只对该批次回传页面证据：`ready_page`、`login_page` 或 `unknown`。过期/缺失批次结果不能改变任何会话状态。
+- 只有精选联盟真实登录页白名单证据可以把 raw state 写为 `needs_login`。`access_restricted`、DOM 不可识别、插件断连和网络异常一律是本机 `unconfirmed`，保留原登录结论，不能向服务端投影登录失效。
+- 显式登录或重新检测的确认窗口是 120 秒；用户首次看到登录页后，终端保持同一批次等待登录完成后的 `ready_page` 回传。每 7 天的后台验证也使用同样的证据规则，但不抢占用户手动登录。
+- 删除始终本机优先：Profile 成功清理后，终端立即从列表隐藏会话并异步写退役 outbox；本机删除失败则保留该会话供用户重试。
 - 终端按运行任务的内部 `pageRoute` 在固定容器中打开 Buyin 或罗盘。用户和 Web 页面都不选择页面来源。
 - Cookie、密码、token、profile 路径、`deviceCredential`、`claimToken` 不能写进扩展 storage、popup DOM 或工作台 API。
 - 插件不读取、不复制、不上传 Cookie。

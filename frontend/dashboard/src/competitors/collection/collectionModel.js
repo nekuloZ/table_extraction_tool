@@ -19,7 +19,7 @@ const SESSION_LABELS = {
 
 const RECOVERY_PRESENTATION = {
   READY: { label: "可执行", detail: "会话已验证，可等待下一次定时采集。", actionLabel: "", tone: "success" },
-  AUTH_REQUIRED: { label: "需要重新登录", detail: "请在指定采集电脑登录抖店并完成插件验证。", actionLabel: "查看登录恢复步骤", tone: "warning" },
+  AUTH_REQUIRED: { label: "需要重新登录", detail: "请在指定采集电脑的采集终端登录抖店，终端会自动确认。", actionLabel: "查看登录恢复步骤", tone: "warning" },
   IDENTITY_MISMATCH: { label: "登录账号不匹配", detail: "请切换到绑定的抖店账号后重新验证，避免错账号采集。", actionLabel: "查看账号切换步骤", tone: "danger" },
   ACCESS_RESTRICTED: { label: "当前账号访问受限", detail: "登录不会解除限制，请查看受限原因或更换可用账号。", actionLabel: "查看受限原因", tone: "warning" },
   ROUTE_UNAVAILABLE: { label: "当前路径未开放", detail: "该会话仍保留；请检查目标类型、所属品类或平台能力。", actionLabel: "查看路径说明", tone: "warning" },
@@ -73,12 +73,12 @@ export function collectionSessionRecoverySteps(session = {}) {
   const recovery = collectionSessionRecovery(session);
   const device = String(session?.deviceLabel || session?.recovery?.terminal?.deviceLabel || "指定采集电脑").trim();
   const actionSteps = {
-    AUTH_REQUIRED: ["在独立浏览器容器中重新登录抖店。", "回到采集插件，重新验证并登记该会话。"],
-    IDENTITY_MISMATCH: ["在独立浏览器容器中切换到已绑定的抖店账号。", "在采集插件重新验证该会话，确认账号匹配后再继续。"],
-    ACCESS_RESTRICTED: ["核对平台给出的访问限制或账号权限提示。", "限制解除前不要反复登录；需要时改用已授权的访问账号。"],
-    ROUTE_UNAVAILABLE: ["核对目标类型、所属品类与平台当前可用路径。", "路径恢复后，在采集插件重新验证会话。"],
-    OFFLINE: ["启动采集终端，并确认网络与浏览器容器仍在运行。", "终端恢复心跳后，在采集插件重新验证会话。"],
-    VERSION_UNSUPPORTED: ["在采集电脑的终端执行检查更新；终端会校验更新签名。", "更新完成后重启终端，并在采集插件重新验证会话。"],
+    AUTH_REQUIRED: ["在独立浏览器容器中重新登录抖店。", "保持终端运行，等待它自动确认会话。"],
+    IDENTITY_MISMATCH: ["在独立浏览器容器中切换到正确的抖店账号。", "保持终端运行，等待它自动确认会话。"],
+    ACCESS_RESTRICTED: ["核对平台给出的访问限制或账号权限提示。", "限制解除前不要反复登录；需要时在终端创建新的独立会话。"],
+    ROUTE_UNAVAILABLE: ["核对目标类型、所属品类与平台当前可用路径。", "路径恢复后由终端下次校验确认。"],
+    OFFLINE: ["启动采集终端，并确认网络与浏览器容器仍在运行。", "终端恢复心跳后刷新本页。"],
+    VERSION_UNSUPPORTED: ["在采集电脑的终端执行检查更新。", "更新完成后重启终端，等待自动确认会话。"],
     READY: ["会话已可执行，无需额外恢复操作。"],
   };
   return [
@@ -210,7 +210,7 @@ export function clearCollectionTargetDraft(storage) {
   removeStoredTargetDraft(storage);
 }
 
-export function validateCollectionTargetDraft(draft, _accessAccounts = [], sessions = []) {
+export function validateCollectionTargetDraft(draft, sessions = []) {
   const douyinAccountId = String(draft?.douyinAccountId || "").trim();
   const targetKind = draft?.targetKind === "enterprise" ? "enterprise" : "creator";
   const collectionSessionId = Number(draft?.collectionSessionId);
@@ -273,13 +273,13 @@ export function buildCollectionSummary({ targets = [], runs = [], sessions = [],
   };
 }
 
-export function buildCollectionReadiness({ accounts = [], sessions = [], targets = [], runs = [], health = null, now = new Date() } = {}) {
+export function buildCollectionReadiness({ sessions = [], targets = [], runs = [], health = null, now = new Date() } = {}) {
   const collectionSessions = filterCollectionSessions(sessions);
   const summary = buildCollectionSummary({ targets, runs, sessions, health, now });
   if (!collectionSessions.length) {
     return {
       key: "needs_session", tone: "warning", title: "还差已登录抖店会话",
-      detail: "请在采集电脑创建独立会话、手动登录抖店，并在插件中绑定为同行采集会话。",
+      detail: "请在采集电脑的采集终端创建独立会话并手动登录抖店；终端会自动确认。",
       primaryAction: "show_sessions", primaryLabel: "查看会话指引", summary, collectionSessions,
     };
   }
@@ -332,17 +332,6 @@ function sessionHealth(session) {
   return { key: "ready", label: "可执行", ready: true, session };
 }
 
-function accountMatchesTarget(target, accounts) {
-  // 访问账号仅为历史数据兼容字段，当前执行资格完全由采集会话决定。
-  void accounts;
-  return {
-    account: null,
-    matches: true,
-    // 旧目标可能尚未填写品类；保留补齐提示，但不再与登录态或访问账号关联。
-    categoryMissing: !String(target?.primaryCategory || "").trim(),
-  };
-}
-
 function resultRecordCount(run) {
   const snapshot = run?.resultSnapshot || {};
   const candidates = [snapshot.recordCount, snapshot.records?.length, snapshot.items?.length, snapshot.rows?.length, snapshot.history?.rowCount];
@@ -350,26 +339,23 @@ function resultRecordCount(run) {
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
-function targetAction(latestRun, session, accountState) {
+function targetAction(latestRun, session, target) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
-  if (accountState.account && accountState.account.status !== "active") return { key: "edit", label: "检查账号", reason: "访问账号不可用", priority: 1 };
-  if (!accountState.matches) return { key: "category", label: "检查品类", reason: "所属品类不属于访问账号", priority: 1 };
-  if (accountState.categoryMissing) return { key: "manual", label: "立即采集", reason: "待补所属品类", priority: 2 };
+  if (!String(target?.primaryCategory || "").trim()) return { key: "edit", label: "补齐品类", reason: "待补所属品类", priority: 1 };
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) {
     return { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 };
   }
   if (["failed", "missed"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: collectionRunLabel(latestRun.status), priority: 2 };
   // 会话就绪、配置正确时始终提供手动采集入口；成功/无任务时作为补抓开关。
-  return { key: "manual", label: "立即采集", reason: latestRun ? "可手动补抓" : "尚未采集", priority: 3 };
+  return { key: "manual", label: "发布补抓", reason: latestRun ? "可发布补抓" : "尚无采集记录", priority: 3 };
 }
 
-export function buildCollectionTargetRows({ targets = [], runs = [], accounts = [], sessions = [] } = {}) {
+export function buildCollectionTargetRows({ targets = [], runs = [], sessions = [] } = {}) {
   const collectionSessions = filterCollectionSessions(sessions);
   return targets.map((target) => {
     const latestRun = latestRunForTarget(target.id, runs);
     const session = sessionHealth(sessionForTarget(target, collectionSessions));
-    const accountState = accountMatchesTarget(target, accounts);
-    const action = targetAction(latestRun, session, accountState);
+    const action = targetAction(latestRun, session, target);
     const recordCount = resultRecordCount(latestRun);
     const lastRunAt = latestRun?.finishedAt || latestRun?.capturedAt || latestRun?.scheduledFor || latestRun?.createdAt || null;
     // 进行中的任务优先展示执行阶段（终端已领取/等待插件接入/插件执行中），让卡点可见。

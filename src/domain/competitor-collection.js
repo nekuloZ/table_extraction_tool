@@ -1,5 +1,4 @@
 const TARGET_KINDS = new Set(["creator", "enterprise"]);
-const ACCESS_ACCOUNT_STATUSES = new Set(["active", "disabled"]);
 const COLLECTION_SESSION_STATUSES = new Set([
   "unbound",
   "ready",
@@ -7,7 +6,13 @@ const COLLECTION_SESSION_STATUSES = new Set([
   "needs_login",
   "disabled",
 ]);
-const SESSION_VALIDATION_STATES = new Set(["ready", "needs_login", "access_restricted"]);
+// 远端登录态只能由终端观察到的明确页面证据改变。未知、受限、DOM 变更等
+// 都是终端本地诊断，不能把共享会话错误降级为 needs_login。
+const SESSION_VALIDATION_STATES = new Set(["ready", "needs_login"]);
+const SESSION_VALIDATION_EVIDENCE = Object.freeze({
+  ready: "ready_page",
+  needs_login: "login_page",
+});
 const RUN_FAILURE_STATUSES = new Set(["failed", "login_required", "retrying"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
 const EVIDENCE_SNAPSHOT_MAX_BYTES = 256 * 1024;
@@ -227,35 +232,8 @@ function normalizeProtocolVersion(value, { required = true } = {}) {
   return version;
 }
 
-function normalizeCategories(value) {
-  const source = Array.isArray(value) ? value : [];
-  const seen = new Set();
-  const categories = [];
-  for (const item of source) {
-    const category = requireText(item, "品类", 80);
-    const key = category.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    categories.push(category);
-  }
-  if (categories.length > 20) throw collectionError("品类数量不能超过 20 个");
-  return categories;
-}
-
 function pageRouteForTargetKind(targetKind) {
   return targetKind === "creator" ? "buyin" : "compass";
-}
-
-function normalizeAccessAccountInput(input = {}) {
-  const status = normalizeText(input.status || "active").toLowerCase();
-  if (!ACCESS_ACCOUNT_STATUSES.has(status)) {
-    throw collectionError("访问账号状态不正确");
-  }
-  return {
-    name: requireText(input.name, "抖店访问账号名称", 120),
-    status,
-    categories: normalizeCategories(input.categories),
-  };
 }
 
 function normalizeWatchTargetInput(input = {}) {
@@ -286,9 +264,6 @@ function normalizeWatchTargetInput(input = {}) {
     industry,
     primaryCategory,
     subCategory,
-    // 新流程以独立浏览器会话作为登录态唯一事实。访问账号仅保留给历史记录，
-    // 不再是创建同行目标或会话的前置条件。
-    accessAccountId: optionalPositiveInteger(input.accessAccountId, "抖店访问账号"),
     collectionSessionId: positiveInteger(input.collectionSessionId, "抖店同行采集会话"),
   };
 }
@@ -306,37 +281,17 @@ function normalizeVerification(value = {}) {
   };
 }
 
-function normalizeSessionRegistration(input = {}) {
-  return {
-    accessAccountId: optionalPositiveInteger(input.accessAccountId, "抖店访问账号"),
-    containerId: requireText(input.containerId, "浏览器容器", 160),
-    label: requireText(input.label, "同行采集会话名称", 120),
-    protocolVersion: normalizeProtocolVersion(input.protocolVersion),
-    verification: normalizeVerification(input.verification),
-    legacySourceScope:
-      input.legacySourceScope && typeof input.legacySourceScope === "object"
-        ? input.legacySourceScope
-        : {},
-  };
-}
-
-function normalizeSessionPatch(input = {}) {
-  const patch = {};
-  if (input.label !== undefined) patch.label = requireText(input.label, "同行采集会话名称", 120);
-  if (input.status !== undefined) {
-    throw collectionError("会话状态只能由采集电脑验证或服务端健康检查更新", 409);
-  }
-  if (!Object.keys(patch).length) throw collectionError("没有可更新的会话字段");
-  return patch;
-}
-
 // 仅允许已绑定的本机采集终端上报非侵入式验证结论；登录凭据与 Cookie 不经过此接口。
 function normalizeSessionValidation(input = {}) {
   const state = normalizeText(input.state).toLowerCase();
   if (!SESSION_VALIDATION_STATES.has(state)) {
     throw collectionError("抖店会话验证状态不正确");
   }
-  return { state };
+  const evidence = normalizeText(input.evidence).toLowerCase();
+  if (evidence !== SESSION_VALIDATION_EVIDENCE[state]) {
+    throw collectionError("抖店会话验证缺少匹配的页面证据", 409, "INVALID_SESSION_VALIDATION_EVIDENCE");
+  }
+  return { state, evidence };
 }
 
 function normalizeRunFailure(input = {}) {
@@ -428,7 +383,6 @@ function isShanghaiBeforeCollectionWindow(date = new Date()) {
 }
 
 module.exports = {
-  ACCESS_ACCOUNT_STATUSES,
   COLLECTION_SCHEDULE_HOUR,
   COLLECTION_SCHEDULE_WINDOW_MINUTES,
   COLLECTION_SESSION_STATUSES,
@@ -441,6 +395,7 @@ module.exports = {
   RUN_OUTCOMES,
   SESSION_TRANSITIONS,
   SESSION_VALIDATION_STATES,
+  SESSION_VALIDATION_EVIDENCE,
   SNAPSHOT_STATES,
   TARGET_KINDS,
   assertRunTransition,
@@ -449,14 +404,11 @@ module.exports = {
   collectionScheduleWindow,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
-  normalizeAccessAccountInput,
   normalizeAvgExecutionSeconds,
   normalizeProtocolVersion,
   normalizeRunCompletion,
   normalizeRunFailure,
   normalizeSessionValidation,
-  normalizeSessionPatch,
-  normalizeSessionRegistration,
   normalizeText,
   normalizeWatchTargetInput,
   outcomeForFailure,

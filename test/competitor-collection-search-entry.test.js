@@ -40,7 +40,7 @@ test("同行采集首页将抖音号入口作为唯一主操作，并把输入�
   );
 });
 
-test("同行采集管理复用共享表格，并保留草稿恢复、前置项返回和创建后的行定位", () => {
+test("同行采集管理复用共享表格，并把会话登录留在采集终端", () => {
   const source = fs.readFileSync(managementFile, "utf-8");
 
   for (const fragment of [
@@ -53,7 +53,7 @@ test("同行采集管理复用共享表格，并保留草稿恢复、前置项�
     'tableId="competitor-collection-targets"',
     "getSubRows={(row) => row.detailRows || []}",
     "setHighlightedTargetId(savedTarget.id)",
-    "刷新会话并继续配置",
+    "刷新可用会话并继续配置",
     "查看待处理",
     "更多同行操作",
     "min-h-11",

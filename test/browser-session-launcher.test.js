@@ -10,6 +10,7 @@ const {
   createBrowserSessionContainerConfig,
   isAllowedBrowserSessionUrl,
   resolveBrowserSessionExtensionRoot,
+  withTerminalSessionBootstrapUrl,
 } = require("../scripts/browser-session-launcher");
 
 test("安装版终端优先使用 resources 外置扩展目录，避免把 app.asar 当作扩展目录", () => {
@@ -88,6 +89,21 @@ test("启动参数只携带受控 profile 与白名单地址", () => {
   );
 });
 
+test("终端抖店会话启动时只在白名单页面携带本机容器标记", () => {
+  const target = new URL(withTerminalSessionBootstrapUrl(
+    "https://buyin.jinritemai.com/dashboard/servicehall/daren-square?from=terminal",
+    "terminal-doudian-1"
+  ));
+  assert.equal(target.hostname, "buyin.jinritemai.com");
+  assert.equal(target.searchParams.get("from"), "terminal");
+  assert.equal(target.searchParams.get("__jarvis_terminal_session"), "1");
+  assert.equal(target.searchParams.get("__jarvis_container_id"), "terminal-doudian-1");
+  assert.throws(
+    () => withTerminalSessionBootstrapUrl("https://example.com/", "terminal-doudian-1"),
+    /白名单/
+  );
+});
+
 test("本机启动器登记容器并用独立 profile 打开白名单页面", async () => {
   const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-"));
   const launches = [];
@@ -148,6 +164,34 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
       },
     ]);
     assert.equal(JSON.stringify(result).includes("userDataDir"), false);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("终端打开独立会话时把容器身份交给该 Profile 内的插件", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-terminal-session-bootstrap-"));
+  const launches = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    isolatedBrowserPath: "C:/Edge/msedge.exe",
+    extensionPath: "C:/BrowserSessionAgent/extension",
+    spawnProcess(_executable, args) {
+      launches.push(args);
+      return { unref() {} };
+    },
+  });
+  try {
+    await launcher.createContainer({ id: "terminal-doudian-1", label: "抖店会话 1" });
+    await launcher.openContainer({
+      containerId: "terminal-doudian-1",
+      url: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square",
+      terminalSessionBootstrap: true,
+    });
+    const target = new URL(launches[0].at(-1));
+    assert.equal(target.searchParams.get("__jarvis_terminal_session"), "1");
+    assert.equal(target.searchParams.get("__jarvis_container_id"), "terminal-doudian-1");
   } finally {
     await fs.rm(temporaryRoot, { recursive: true, force: true });
   }

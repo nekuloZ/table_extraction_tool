@@ -12,30 +12,6 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
-  router.get("/access-accounts", async (req, res, next) => {
-    try {
-      res.json({ data: await service.listAccessAccounts() });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post("/access-accounts", async (req, res, next) => {
-    try {
-      res.status(201).json({ data: await service.createAccessAccount(req.body || {}) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.patch("/access-accounts/:id", async (req, res, next) => {
-    try {
-      res.json({ data: await service.updateAccessAccount(req.params.id, req.body || {}) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   router.get("/sessions", async (req, res, next) => {
     try {
       res.json({ data: await service.listSessions() });
@@ -48,22 +24,6 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
   router.post("/terminal/sessions/project", async (req, res, next) => {
     try {
       res.status(201).json({ data: await service.projectTerminalSession(req.body || {}) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post("/sessions", async (req, res, next) => {
-    try {
-      res.status(201).json({ data: await service.registerSession(req.body || {}) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.patch("/sessions/:id", async (req, res, next) => {
-    try {
-      res.json({ data: await service.updateSession(req.params.id, req.body || {}) });
     } catch (error) {
       next(error);
     }

@@ -8,6 +8,7 @@ if (typeof importScripts === "function") {
   importScripts("live-dashboard-submission.js");
   importScripts("live-dashboard-page-scope.js");
   importScripts("live-comment-store.js");
+  importScripts("terminal-session-page-evidence.js");
 }
 
 const BrowserSessionContext = globalThis.BrowserSessionContext;
@@ -19,6 +20,7 @@ const BrowserSessionBindingCancellation = globalThis.BrowserSessionBindingCancel
 const LiveDashboardSubmission = globalThis.LiveDashboardSubmission;
 const LiveDashboardPageScope = globalThis.LiveDashboardPageScope;
 const LiveCommentStore = globalThis.LiveCommentStore;
+const TerminalSessionPageEvidence = globalThis.TerminalSessionPageEvidence;
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
 const SUPPORTED_WORKBENCH_ORIGINS = new Set([
   "http://159.75.92.235:27890",
@@ -68,9 +70,7 @@ const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
 const COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
 const collectorTaskTabs = new Map();
-// 只回传页面判断结论，不读取或传输 Cookie。状态未变化时最多每 5 分钟一次，避免轮询造成写放大。
-const TERMINAL_SESSION_EVIDENCE_DEBOUNCE_MS = 5 * 60 * 1000;
-const terminalSessionEvidenceByContainer = new Map();
+const terminalSessionBootstrapByTab = new Map();
 const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
   "COMPETITOR_STATUS",
   "COMPETITOR_SCHEDULE_STATUS",
@@ -654,31 +654,31 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
 }
 
 function terminalSessionStateFromPageState(pageState) {
-  if (pageState?.isAccessDenied) return "access_restricted";
-  if (pageState?.isLoginPage) return "needs_login";
-  return "ready";
+  return TerminalSessionPageEvidence.classify(pageState);
 }
 
-async function reportTerminalSessionPageState(client, containerId, tab) {
-  const pageState = await ensureCollectorContentScript(tab);
-  const state = terminalSessionStateFromPageState(pageState);
-  const previous = terminalSessionEvidenceByContainer.get(containerId);
-  const now = Date.now();
-  if (previous?.state === state && now - previous.reportedAt < TERMINAL_SESSION_EVIDENCE_DEBOUNCE_MS) {
-    return { pageState, state, reported: false };
-  }
+function terminalSessionBootstrapPayloadFromUrl(value) {
   try {
-    await client.reportTerminalSessionVerification({
-      containerId,
-      state,
-      observedAt: new Date(now).toISOString(),
-    });
-    terminalSessionEvidenceByContainer.set(containerId, { state, reportedAt: now });
-    return { pageState, state, reported: true };
+    const url = new URL(String(value || ""));
+    if (!COLLECTOR_SOURCE_TYPES.has(collectorSourceTypeForUrl(url.toString()))) return null;
+    if (url.searchParams.get("__jarvis_terminal_session") !== "1") return null;
+    const containerId = String(url.searchParams.get("__jarvis_container_id") || "").trim();
+    return containerId ? { containerId } : null;
   } catch (_error) {
-    // 普通独立会话也会经过此处；未被终端管理时不阻断其他采集能力。
-    return { pageState, state, reported: false };
+    return null;
   }
+}
+
+async function bootstrapTerminalSessionContext(value) {
+  const payload = terminalSessionBootstrapPayloadFromUrl(value);
+  if (!payload) return null;
+  const client = getBrowserSessionLauncherClient();
+  const containers = await client.listContainers();
+  const container = (Array.isArray(containers) ? containers : []).find(
+    (item) => item?.id === payload.containerId && item?.mode === "isolated"
+  );
+  if (!container) throw new Error("终端会话容器不存在或不是独立会话");
+  return saveBrowserSessionContainerContext(container);
 }
 
 async function runCollectionSessionTaskForTab(tab) {
@@ -690,7 +690,6 @@ async function runCollectionSessionTaskForTab(tab) {
   if (context?.mode !== "isolated" || !String(context?.containerId || "")) return null;
   const execution = (async () => {
     const client = getBrowserSessionLauncherClient();
-    await reportTerminalSessionPageState(client, context.containerId, tab);
     let validation = null;
     try {
       validation = await client.takeNextCollectionSessionValidation({
@@ -704,16 +703,23 @@ async function runCollectionSessionTaskForTab(tab) {
     if (validation) {
       try {
         const pageState = await ensureCollectorContentScript(tab);
-        const state = terminalSessionStateFromPageState(pageState);
-        await client.completeCollectionSessionValidation({ state });
+        const evidence = terminalSessionStateFromPageState(pageState);
+        await client.completeCollectionSessionValidation({
+          evidence: evidence.evidence,
+          attemptId: validation.attemptId,
+          revision: validation.revision,
+        });
         // 自动验证页仅用于轻量确认登录态：验证成功后关闭这次后台打开的临时页。
         // 登录失效或权限受限时保留页面，方便用户直接处理账号问题。
-        if (state === "ready" && validation.closeAfterSuccess === true && chrome.tabs?.remove) {
+        if (evidence.evidence === "ready_page" && validation.closeAfterSuccess === true && chrome.tabs?.remove) {
           await chrome.tabs.remove(tab.id).catch(() => {});
         }
       } catch (error) {
         await client.completeCollectionSessionValidation({
           state: "failed",
+          evidence: "unknown",
+          attemptId: validation.attemptId,
+          revision: validation.revision,
           errorCode: "VALIDATION_PAGE_UNAVAILABLE",
           errorMessage: error.message || "无法确认抖店登录态",
         }).catch(() => {});
@@ -5949,6 +5955,14 @@ ensureCollectionSessionDispatchAlarm().catch(() => {});
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   const pageUrl = String(changeInfo?.url || tab?.url || "");
+  const terminalBootstrap = terminalSessionBootstrapPayloadFromUrl(pageUrl);
+  if (terminalBootstrap) {
+    const pending = bootstrapTerminalSessionContext(pageUrl).catch((error) => {
+      console.error("Terminal session context bootstrap failed", error);
+      return null;
+    });
+    terminalSessionBootstrapByTab.set(tabId, pending);
+  }
   const payload = browserSessionPairingPayloadFromUrl(pageUrl);
   if (payload) {
     completeBrowserSessionPairing(payload, { tab: { id: tabId, url: pageUrl } }).catch((error) => {
@@ -5957,8 +5971,13 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   }
 
   if (changeInfo?.status === "complete") {
-    runCollectionSessionTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
-    runCollectorTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
+    Promise.resolve(terminalSessionBootstrapByTab.get(tabId))
+      .catch(() => null)
+      .finally(() => {
+        terminalSessionBootstrapByTab.delete(tabId);
+        runCollectionSessionTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
+        runCollectorTaskForTab({ id: tabId, url: pageUrl, title: tab?.title || "" }).catch(() => {});
+      });
   }
 });
 // ===== 直播评论采集 (live comment capture) =====
@@ -6074,14 +6093,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } catch (error) {
         sendResponse({ ok: false, error: error.message || "设备登记失败" });
       }
-      return;
-    }
-
-    if (message.type === "COMPETITOR_COLLECTION_ACCESS_ACCOUNTS") {
-      sendResponse({
-        ok: true,
-        data: await requestBrowserSessionJson("/api/competitors/collection/access-accounts", { method: "GET" }),
-      });
       return;
     }
 

@@ -21,7 +21,6 @@ function collectionSessionSelect(whereClause = "") {
   return `
     SELECT
       session.*,
-      account.name AS access_account_name,
       device.label AS device_label,
       device.status AS device_status,
       device.last_seen_at AS device_last_seen_at,
@@ -41,8 +40,6 @@ function collectionSessionSelect(whereClause = "") {
           AND active_run.claim_expires_at > NOW()
       ) AS display_busy
     FROM competitor_collection_sessions session
-    LEFT JOIN competitor_access_accounts account
-      ON account.id = session.access_account_id
     JOIN browser_session_devices device
       ON device.id = session.owner_device_id
     JOIN browser_session_containers container
@@ -55,7 +52,6 @@ function collectionTargetSelect(whereClause = "") {
   return `
     SELECT
       target.*,
-      account.name AS access_account_name,
       session.label AS collection_session_label,
       CASE
         WHEN session.status = 'ready'
@@ -70,8 +66,6 @@ function collectionTargetSelect(whereClause = "") {
       device.status AS session_device_status,
       device.last_seen_at AS session_device_last_seen_at
     FROM competitor_watch_targets target
-    LEFT JOIN competitor_access_accounts account
-      ON account.id = target.access_account_id
     LEFT JOIN competitor_collection_sessions session
       ON session.id = target.collection_session_id
     LEFT JOIN browser_session_devices device
@@ -90,17 +84,13 @@ function collectionRunSelect(whereClause = "") {
       target.industry,
       target.primary_category,
       target.sub_category,
-      target.access_account_id,
       target.collection_session_id AS target_collection_session_id,
-      account.name AS access_account_name,
       session.label AS collection_session_label,
       session.owner_device_id AS session_device_id,
       session.container_id AS session_container_id
     FROM competitor_collection_runs run
     JOIN competitor_watch_targets target
       ON target.id = run.watch_target_id
-    LEFT JOIN competitor_access_accounts account
-      ON account.id = target.access_account_id
     LEFT JOIN competitor_collection_sessions session
       ON session.id = run.collection_session_id
     ${whereClause}
@@ -137,8 +127,6 @@ function targetSnapshotSql() {
 function sessionSnapshotSql() {
   return `
     JSONB_BUILD_OBJECT(
-      'accessAccountId', target.access_account_id,
-      'accessAccountName', account.name,
       'collectionSessionId', session.id,
       'collectionSessionLabel', session.label,
       'deviceId', session.owner_device_id,
@@ -307,7 +295,7 @@ function createCompetitorCollectionRepository(pool) {
             `
               UPDATE competitor_collection_sessions
               SET label = $2,
-                  status = $3,
+                  status = COALESCE($3, status),
                   verified_at = CASE WHEN $3 = 'ready' THEN $4::timestamptz ELSE verified_at END,
                   last_heartbeat_at = NOW(),
                   last_error_code = CASE WHEN $3 = 'ready' THEN '' ELSE last_error_code END,
@@ -325,7 +313,7 @@ function createCompetitorCollectionRepository(pool) {
                 access_account_id, owner_device_id, container_id, label, status,
                 verified_at, last_heartbeat_at, protocol_version, terminal_revision, legacy_source_scope
               )
-              VALUES (NULL, $1, $2, $3, $4, $5::timestamptz, NOW(), $6, $7, '{}'::jsonb)
+              VALUES (NULL, $1, $2, $3, COALESCE($4, 'needs_login'), $5::timestamptz, NOW(), $6, $7, '{}'::jsonb)
               RETURNING id
             `,
             [input.deviceId, input.containerId, input.label, input.status, input.verifiedAt, input.protocolVersion, input.revision]
@@ -714,9 +702,9 @@ function createCompetitorCollectionRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO competitor_watch_targets (
-            douyin_account_id, name, target_kind, industry, primary_category, sub_category, access_account_id, collection_session_id
+            douyin_account_id, name, target_kind, industry, primary_category, sub_category, collection_session_id
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          VALUES ($1, $2, $3, $4, $5, $6, $7)
           RETURNING id
         `,
         [
@@ -726,7 +714,6 @@ function createCompetitorCollectionRepository(pool) {
           target.industry,
           target.primaryCategory,
           target.subCategory,
-          target.accessAccountId,
           target.collectionSessionId,
         ]
       );
@@ -743,8 +730,8 @@ function createCompetitorCollectionRepository(pool) {
               industry = $5,
               primary_category = $6,
               sub_category = $7,
-              access_account_id = $8,
-              collection_session_id = $9,
+              access_account_id = NULL,
+              collection_session_id = $8,
               updated_at = NOW()
           WHERE id = $1 AND deleted_at IS NULL
           RETURNING id
@@ -757,7 +744,6 @@ function createCompetitorCollectionRepository(pool) {
           target.industry,
           target.primaryCategory,
           target.subCategory,
-          target.accessAccountId,
           target.collectionSessionId,
         ]
       );
@@ -790,6 +776,21 @@ function createCompetitorCollectionRepository(pool) {
         );
         return true;
       });
+    },
+
+    async hasActiveCollectionRunsForTarget({ targetId }) {
+      const result = await pool.query(
+        `
+          SELECT EXISTS (
+            SELECT 1
+            FROM competitor_collection_runs
+            WHERE watch_target_id = $1
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+          ) AS active
+        `,
+        [Number(targetId)]
+      );
+      return Boolean(result.rows[0]?.active);
     },
 
     async listCollectionRuns({ limit = 50, beforeId = null } = {}) {
@@ -921,12 +922,9 @@ function createCompetitorCollectionRepository(pool) {
             ${targetSnapshotSql()},
             ${sessionSnapshotSql()}
           FROM competitor_watch_targets target
-          JOIN competitor_access_accounts account
-            ON account.id = target.access_account_id
           JOIN competitor_collection_sessions session
             ON session.id = target.collection_session_id
           WHERE target.deleted_at IS NULL
-            AND account.status = 'active'
             AND session.status <> 'unbound'
           ON CONFLICT (watch_target_id, scheduled_for)
             WHERE trigger_type = 'scheduled'
@@ -1028,15 +1026,12 @@ function createCompetitorCollectionRepository(pool) {
             ${targetSnapshotSql()},
             ${sessionSnapshotSql()}
           FROM competitor_watch_targets target
-          JOIN competitor_access_accounts account
-            ON account.id = target.access_account_id
           JOIN competitor_collection_sessions session
             ON session.id = target.collection_session_id
           WHERE target.id = $1
             AND target.collection_session_id = $2
             AND target.deleted_at IS NULL
-            AND account.status = 'active'
-              AND session.status = 'ready'
+            AND session.status = 'ready'
           ON CONFLICT (watch_target_id, collection_session_id)
             WHERE trigger_type = 'manual'
               AND status IN ('queued', 'claimed', 'running', 'retrying')

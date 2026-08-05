@@ -96,7 +96,7 @@ test("损坏的旧 v2 文件停在需修复，不删除或自动重绑", async (
   }
 });
 
-test("删除 Profile 前把 retire tombstone 写入持久化 outbox", async () => {
+test("本机 Profile 删除成功后，终端可持久化 retire tombstone 并完成远端退役", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-outbox-"));
   const registryPath = path.join(root, "terminal-session-registry.v1.json");
   const registry = createTerminalSessionRegistry({ registryPath });

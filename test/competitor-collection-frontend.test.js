@@ -18,45 +18,31 @@ function collectionViewSource() {
     .join("\n");
 }
 
-test("采集管理只使用抖店同行采集会话，不让网页选择 Buyin 或罗盘来源", () => {
+test("采集管理只消费终端投影与业务任务，不让网页读取浏览器连接或调度 dashboard", () => {
   const view = collectionViewSource();
   for (const endpoint of [
     "/api/competitors/collection/sessions",
     "/api/competitors/collection/targets",
     "/api/competitors/collection/health",
     "/api/competitors/collection/runs?limit=50",
-    "/api/competitors/collection/dashboard",
     "/api/competitors/collection/events",
   ]) assert.match(view, new RegExp(endpoint.replace(/[/?]/g, "\\$&")));
   assert.match(view, /抖店同行采集会话/);
   assert.match(view, /达人和企业会自动打开不同查询页面/);
   assert.doesNotMatch(view, /\/api\/browser-sessions\/connections/);
+  assert.doesNotMatch(view, /\/api\/competitors\/collection\/dashboard/);
   assert.doesNotMatch(view, /固定浏览器来源/);
 });
 
-test("同行采集页按设计 §8 拆成三个工作面，默认进入今日调度台", () => {
+test("同行采集页只保留同行目标与运行记录两个工作面，默认进入目标账本", () => {
   const view = fs.readFileSync(managementFile, "utf8");
-  for (const label of ["今日调度台", "同行目标配置", "运行证据"]) {
+  for (const label of ["同行目标", "运行记录"]) {
     assert.match(view, new RegExp(label));
   }
-  assert.match(view, /useState\("today"\)/);
-  assert.match(view, /<TodayDispatchBoard \/>/);
+  assert.match(view, /useState\("targets"\)/);
   assert.match(view, /<RunEvidencePanel \/>/);
   assert.match(view, /role="tablist"/);
-});
-
-test("今日调度台读 dashboard 聚合模型，用 revision 判重并按队列活跃度调整轮询", () => {
-  const view = fs.readFileSync(path.join(collectionDir, "TodayDispatchBoard.jsx"), "utf8");
-  assert.match(view, /DISPATCH_POLL_ACTIVE_MS = 10_000/);
-  assert.match(view, /DISPATCH_POLL_IDLE_MS = 60_000/);
-  assert.match(view, /next\.revision === revisionRef\.current/);
-  assert.match(view, /queuedCount/);
-  assert.match(view, /今日队列已清空/);
-  assert.match(view, /需处理/);
-  assert.match(view, /手动补抓/);
-  assert.match(view, /collectionRecoveryActionLabel/);
-  assert.match(view, /collectionRunEventLabel/);
-  assert.match(view, /estimatedFinishAt/);
+  assert.doesNotMatch(view, /TodayDispatchBoard/);
 });
 
 test("运行证据面按目标列出任务，并用 nextCursor 分页加载事件时间线", () => {
@@ -122,19 +108,19 @@ test("目标草稿只要求 ready 会话，并为每个同行目标选择所属�
   ];
   const creator = model.validateCollectionTargetDraft({
     douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", collectionSessionId: "11",
-  }, [], sessions);
+  }, sessions);
   assert.deepEqual(creator, {
     douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", collectionSessionId: 11,
   });
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "enterprise-1", name: "罗盘企业号", targetKind: "enterprise", industry: "家居生活", collectionSessionId: "11", primaryCategory: "",
-  }, [], sessions), /所属品类/);
+  }, sessions), /所属品类/);
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "enterprise-1", targetKind: "enterprise", industry: "家居生活", collectionSessionId: "11", primaryCategory: "智能家居",
-  }, [], sessions), /罗盘达人榜单完全一致的账号名/);
+  }, sessions), /罗盘达人榜单完全一致的账号名/);
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "creator-2", targetKind: "creator", primaryCategory: "智能家居", collectionSessionId: "12",
-  }, [], sessions), /需要登录/);
+  }, sessions), /需要登录/);
 });
 
 test("草稿只保存目标和会话 ID，不保存终端或登录信息", async () => {
@@ -199,7 +185,7 @@ test("当前会话已恢复时，今日历史登录失败不再计为待处理",
   assert.equal(model.buildCollectionSummary({ runs, sessions: [{ id: 11, status: "needs_login" }], now }).needsAttention, 1);
 });
 
-test("历史目标未配置品类时提示补齐，但不阻断可执行会话的手动采集", async () => {
+test("历史目标未配置品类时优先要求补齐配置", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const [row] = model.buildCollectionTargetRows({
     accounts: [{ id: 7, name: "抖店 A", status: "active", categories: ["智能家居"] }],
@@ -207,7 +193,7 @@ test("历史目标未配置品类时提示补齐，但不阻断可执行会话�
     targets: [{ id: 1, douyinAccountId: "legacy-1", targetKind: "creator", primaryCategory: "", accessAccountId: 7, collectionSessionId: 11 }],
   });
   assert.equal(row.ruleLabel, "待补所属品类");
-  assert.equal(row.action.key, "manual");
+  assert.equal(row.action.key, "edit");
   assert.equal(row.action.reason, "待补所属品类");
 });
 

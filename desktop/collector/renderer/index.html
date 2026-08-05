@@ -3,72 +3,64 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>直播工作台采集终端</title>
+    <title>抖店会话</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <main class="page" aria-labelledby="page-title">
       <header class="page-header">
         <div>
-          <p class="eyebrow">同行定时采集</p>
-          <h1 id="page-title">采集终端</h1>
-          <p class="description">本机负责已绑定抖店同行会话的任务领取与页面打开；数据查看和目标配置仍在网页工作台完成。</p>
+          <p class="eyebrow">采集终端</p>
+          <h1 id="page-title">抖店会话</h1>
+          <p class="description">本机管理抖店登录态；同行目标、品类和采集任务在网页工作台配置。</p>
         </div>
         <div class="header-actions">
           <button id="add-session-button" class="primary" type="button">添加抖店会话</button>
-          <button id="refresh-button" class="primary" type="button">刷新状态</button>
-          <button id="workbench-button" class="secondary" type="button">打开工作台</button>
+          <button id="refresh-button" class="secondary" type="button">刷新</button>
         </div>
       </header>
 
-      <section class="status-card" aria-labelledby="runtime-title">
-        <div class="status-title-row">
-          <h2 id="runtime-title">运行状态</h2>
-          <p id="runtime-status" class="status-badge" aria-live="polite">正在连接</p>
-        </div>
-        <dl class="facts">
-          <div><dt>本机桥接</dt><dd id="endpoint-value">—</dd></div>
-          <div><dt>最近轮询</dt><dd id="poll-value">—</dd></div>
-          <div><dt>本机抖店会话</dt><dd id="source-count">0</dd></div>
-          <div><dt>执行中任务</dt><dd id="task-count">0</dd></div>
-        </dl>
-        <p id="runtime-error" class="error-message" hidden></p>
-      </section>
+      <p id="runtime-status" class="terminal-status" aria-live="polite">正在连接终端</p>
+      <p id="runtime-error" class="error-message" role="alert" hidden></p>
 
-      <section class="panel" aria-labelledby="sources-title">
+      <section class="panel" aria-labelledby="sessions-title">
         <div class="panel-title-row">
           <div>
-            <h2 id="sources-title">抖店会话</h2>
-            <p>一个独立容器保存一个抖店登录态。品类和同行目标只在网页工作台配置。</p>
+            <h2 id="sessions-title">本机抖店会话</h2>
+            <p>每个会话是独立浏览器登录环境。登录完成后，工作台会自动显示可用会话。</p>
           </div>
         </div>
-        <form id="create-session-form" class="create-session-form" hidden>
-          <label for="session-label">会话名称</label>
-          <input id="session-label" name="label" maxlength="120" placeholder="例如：水泵抖店" required />
-          <button id="create-session-submit" class="primary" type="submit">创建并启动登录</button>
-          <button id="create-session-cancel" class="secondary" type="button">取消</button>
-        </form>
         <div id="sources-empty" class="empty-state" hidden>
-          <h3>尚未绑定抖店同行会话</h3>
-          <p>添加会话后启动登录。登录完成后，终端会等待浏览器完成验证。</p>
+          <h3>还没有抖店会话</h3>
+          <p>添加一个会话后，在打开的精选联盟页面完成登录即可。</p>
+          <button id="empty-add-session-button" class="primary" type="button">添加抖店会话</button>
         </div>
         <ul id="sources-list" class="source-list" aria-live="polite"></ul>
       </section>
-
-      <section class="panel" aria-labelledby="tasks-title">
-        <div class="panel-title-row">
-          <div>
-            <h2 id="tasks-title">当前任务</h2>
-            <p>同一电脑串行执行；页面采集由浏览器扩展完成。</p>
-          </div>
-        </div>
-        <div id="tasks-empty" class="empty-state" hidden>
-          <h3>当前没有待执行任务</h3>
-          <p>每天上海时间 12:00 会创建定时任务，也可以在网页工作台发起手动补抓。</p>
-        </div>
-        <ul id="tasks-list" class="task-list" aria-live="polite"></ul>
-      </section>
     </main>
+
+    <dialog id="rename-dialog" aria-labelledby="rename-title">
+      <form id="rename-session-form" method="dialog">
+        <h2 id="rename-title">重命名会话</h2>
+        <label for="rename-session-label">会话名称</label>
+        <input id="rename-session-label" name="label" maxlength="120" required />
+        <div class="dialog-actions">
+          <button id="rename-session-cancel" class="secondary" value="cancel" type="button">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-title">
+      <form id="delete-session-form" method="dialog">
+        <h2 id="delete-title">删除抖店会话？</h2>
+        <p>这会清理此电脑上的抖店登录态，不能恢复。</p>
+        <div class="dialog-actions">
+          <button id="delete-session-cancel" class="secondary" value="cancel" type="button">取消</button>
+          <button class="danger" type="submit">删除会话</button>
+        </div>
+      </form>
+    </dialog>
     <script src="./renderer.js"></script>
   </body>
 </html>

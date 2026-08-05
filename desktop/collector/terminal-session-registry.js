@@ -50,6 +50,31 @@ function positiveIntegerOrNull(value) {
   return Number.isInteger(number) && number > 0 ? number : null;
 }
 
+function normalizeConfirmation(input = {}) {
+  const phase = text(input.phase).toLowerCase() || "idle";
+  if (!new Set(["idle", "confirming", "unconfirmed"]).has(phase)) {
+    throw registryError("终端会话确认状态不正确", "terminal_session_registry_invalid_session");
+  }
+  return {
+    phase,
+    previousState: phase === "idle" ? null : normalizeState(input.previousState || "created"),
+    lastErrorCode: text(input.lastErrorCode).slice(0, 120) || null,
+    updatedAt: optionalIsoTimestamp(input.updatedAt),
+  };
+}
+
+function normalizeDeletion(input = {}) {
+  const phase = text(input.phase).toLowerCase() || "idle";
+  if (!new Set(["idle", "deleting", "failed"]).has(phase)) {
+    throw registryError("终端会话删除状态不正确", "terminal_session_registry_invalid_session");
+  }
+  return {
+    phase,
+    lastErrorCode: text(input.lastErrorCode).slice(0, 120) || null,
+    updatedAt: optionalIsoTimestamp(input.updatedAt),
+  };
+}
+
 function defaultTerminalSessionRegistryPath({ agentRoot }) {
   return path.join(requiredText(agentRoot, "终端目录", 600), "terminal-session-registry.v1.json");
 }
@@ -84,6 +109,8 @@ function normalizeSession(input = {}) {
     remoteSessionId,
     state: normalizeState(input.state),
     verifiedAt: optionalIsoTimestamp(input.verifiedAt ?? input.verification?.verifiedAt),
+    confirmation: normalizeConfirmation(input.confirmation),
+    deletion: normalizeDeletion(input.deletion),
     revision: Math.max(0, Number(input.revision) || 0),
     createdAt: optionalIsoTimestamp(input.createdAt ?? input.registeredAt) || new Date().toISOString(),
     updatedAt: optionalIsoTimestamp(input.updatedAt) || new Date().toISOString(),
@@ -387,6 +414,7 @@ function createTerminalSessionRegistry({
     const retired = {
       ...existing,
       state: "retiring",
+      deletion: normalizeDeletion({ phase: "idle" }),
       revision: existing.revision + 1,
       updatedAt: timestamp(),
     };
@@ -435,6 +463,32 @@ function createTerminalSessionRegistry({
         createdAt: timestamp(),
       }));
     }
+    await persist();
+    return serializeSession(updated);
+  }
+
+  async function setSessionConfirmation(containerId, input = {}) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
+    if (!existing) return null;
+    const confirmation = normalizeConfirmation({ ...input, updatedAt: timestamp() });
+    const updated = { ...existing, confirmation, updatedAt: timestamp() };
+    sessions.set(existing.containerId, updated);
+    state.sessions = Array.from(sessions.values());
+    await persist();
+    return serializeSession(updated);
+  }
+
+  async function setSessionDeletion(containerId, input = {}) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
+    if (!existing) return null;
+    const deletion = normalizeDeletion({ ...input, updatedAt: timestamp() });
+    const updated = { ...existing, deletion, updatedAt: timestamp() };
+    sessions.set(existing.containerId, updated);
+    state.sessions = Array.from(sessions.values());
     await persist();
     return serializeSession(updated);
   }
@@ -705,6 +759,8 @@ function createTerminalSessionRegistry({
     replaceExecutionSessions,
     retireSession,
     setSessionState,
+    setSessionConfirmation,
+    setSessionDeletion,
     renameSession,
     discardUnregisteredSession,
     enqueue,

@@ -20,6 +20,10 @@ const {
 const {
   createCollectionExecutionCoordinator,
 } = require("./collection-execution-coordinator");
+const {
+  nextDefaultTerminalSessionLabel,
+  toTerminalSessionView,
+} = require("./terminal-session-presentation");
 
 const DEFAULT_COLLECTOR_API_BASE_URL = "http://159.75.92.235:27890";
 const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
@@ -27,6 +31,7 @@ const DEFAULT_COLLECTOR_POLL_INTERVAL_MS = 30_000;
 const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
 // 管理器模型：领取任务后，执行器（插件）必须在该时限内接入，否则终端负责恢复。
 const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
+const TERMINAL_SESSION_CONFIRMATION_MS = 120 * 1000;
 const COLLECTION_DISPATCH_RECOVERIES = 1;
 const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
@@ -56,7 +61,7 @@ function normalizeOptionalTimestamp(value) {
 
 function normalizeCollectionValidationState(value, fallback = "ready") {
   const state = normalizeText(value).toLowerCase() || fallback;
-  if (!["ready", "needs_login", "access_restricted", "failed"].includes(state)) {
+  if (!["ready", "needs_login", "failed"].includes(state)) {
     throw collectorRuntimeError("同行会话验证状态不正确", "collector_runtime_invalid_validation");
   }
   return state;
@@ -142,10 +147,6 @@ function defaultPendingCollectionReportPath({ agentRoot = defaultBrowserSessionA
 function normalizeCollectionSession(input = {}) {
   const verification = input.verification && typeof input.verification === "object" ? input.verification : {};
   const collectionSessionId = Number(input.collectionSessionId);
-  const candidateAccessAccountId = Number(input.accessAccountId);
-  const accessAccountId = Number.isInteger(candidateAccessAccountId) && candidateAccessAccountId > 0
-    ? candidateAccessAccountId
-    : null;
   const protocolVersion = Number(input.protocolVersion || COLLECTION_SESSION_PROTOCOL_VERSION);
   if (!Number.isInteger(collectionSessionId) || collectionSessionId <= 0) {
     throw collectorRuntimeError("同行采集会话 ID 不正确", "collector_runtime_invalid_session");
@@ -155,7 +156,6 @@ function normalizeCollectionSession(input = {}) {
   }
   return {
     collectionSessionId,
-    accessAccountId,
     label: requireText(input.label, "同行采集会话名称", 120),
     containerId: requireText(input.containerId, "浏览器容器", 160),
     installationId: requireText(input.installationId, "浏览器安装实例", 160),
@@ -195,7 +195,6 @@ function serializeCollectionSession(session = {}) {
   const normalized = normalizeCollectionSession(session);
   return {
     collectionSessionId: normalized.collectionSessionId,
-    ...(normalized.accessAccountId ? { accessAccountId: normalized.accessAccountId } : {}),
     label: normalized.label,
     containerId: normalized.containerId,
     protocolVersion: normalized.protocolVersion,
@@ -524,19 +523,11 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         sendJson(response, 201, { data: await runtime.registerSource(await readJsonBody(request)) });
         return;
       }
-      if (request.method === "POST" && url.pathname === "/v2/collection-sessions") {
-        sendJson(response, 201, { data: await runtime.registerCollectionSession(await readJsonBody(request)) });
-        return;
-      }
       const collectionRetireMatch = url.pathname.match(/^\/v2\/collection-sessions\/(\d+)\/retire$/);
       if (request.method === "POST" && collectionRetireMatch) {
         sendJson(response, 200, {
           data: await runtime.retireCollectionSession(Number(collectionRetireMatch[1]), await readJsonBody(request)),
         });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/collection-sessions/reconcile") {
-        sendJson(response, 200, { data: await runtime.reconcileCollectionSessions(await readJsonBody(request)) });
         return;
       }
       if (request.method === "POST" && url.pathname === "/v2/terminal-sessions") {
@@ -675,6 +666,7 @@ function createCollectorRuntime({
   pollIntervalMs = DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
   taskTimeoutMs = DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
   dispatchConfirmMs = DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS,
+  terminalSessionConfirmationMs = TERMINAL_SESSION_CONFIRMATION_MS,
   bridgePort = DEFAULT_COLLECTOR_BRIDGE_PORT,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -692,6 +684,9 @@ function createCollectorRuntime({
   if (!browserLauncher || typeof browserLauncher.openContainer !== "function") {
     throw new Error("collector runtime requires browser launcher");
   }
+  if (!Number.isFinite(terminalSessionConfirmationMs) || terminalSessionConfirmationMs <= 0) {
+    throw new Error("collector runtime requires a positive terminal session confirmation timeout");
+  }
 
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
   const sessionRegistry = terminalSessionRegistry || createTerminalSessionRegistry({
@@ -708,6 +703,7 @@ function createCollectorRuntime({
   const activeTasks = new Map();
   let activeCollectionTask = null;
   let activeCollectionValidation = null;
+  const activeTerminalConfirmations = new Map();
   const recentTasks = [];
   let started = false;
   let polling = false;
@@ -769,7 +765,9 @@ function createCollectorRuntime({
       sessionRegistryRepairRequired: registryStatus.repairRequired,
       pendingCollectionAttempts: registryStatus.attempts,
       pendingTerminalSessionOutbox: registryStatus.outboxCount,
-      terminalSessions: registryStatus.sessions,
+      terminalSessions: registryStatus.sessions
+        .filter((session) => !["retiring", "retired"].includes(session.state))
+        .map((session) => ({ ...session, display: toTerminalSessionView(session) })),
     };
   }
 
@@ -990,7 +988,18 @@ function createCollectorRuntime({
       await finishCollectionSessionValidation({
         state: "failed",
         errorCode: "VALIDATION_EXECUTOR_UNAVAILABLE",
-        errorMessage: "会话验证页面未被采集插件确认，15 分钟后再试",
+        errorMessage: "会话验证页面未被采集插件确认，稍后再试",
+        attemptId: activeCollectionValidation.attempt.id,
+        revision: activeCollectionValidation.attempt.revision,
+      });
+    }
+    for (const task of Array.from(activeTerminalConfirmations.values())) {
+      if (Date.parse(task.deadlineAt) > currentTime) continue;
+      await finishTerminalSessionConfirmation(task, {
+        attemptId: task.attempt.id,
+        revision: task.attempt.revision,
+        evidence: "unknown",
+        errorCode: "terminal_session_confirmation_timeout",
       });
     }
   }
@@ -1162,6 +1171,7 @@ function createCollectorRuntime({
           if (!acknowledged) {
             throw collectorRuntimeError("本机会话已变更，拒绝写入过期的远端会话回执", "collector_runtime_stale_terminal_projection", 409);
           }
+          refreshTerminalCollectionSession(item.containerId);
           completed.set(item.id, result);
           continue;
         }
@@ -1212,12 +1222,138 @@ function createCollectorRuntime({
     return session;
   }
 
+  function terminalConfirmationMatches(task, input = {}) {
+    return task
+      && normalizeText(input.attemptId) === task.attempt.id
+      && Number(input.revision) === Number(task.attempt.revision);
+  }
+
+  function terminalSessionIsBusy(containerId) {
+    return activeTerminalConfirmations.has(containerId)
+      || activeCollectionValidation?.session?.containerId === containerId
+      || activeCollectionTask?.session?.containerId === containerId
+      || Array.from(activeTasks.values()).some((task) => task?.source?.containerId === containerId);
+  }
+
+  function terminalPageEvidence(input = {}) {
+    const evidence = normalizeText(input.evidence).toLowerCase();
+    if (evidence === "login_page") return { kind: "login_page", nextState: "needs_login" };
+    if (evidence === "ready_page") return { kind: "ready_page", nextState: "ready" };
+    return { kind: "unknown", nextState: null };
+  }
+
+  async function beginTerminalSessionConfirmation(session, { open = true } = {}) {
+    const active = activeTerminalConfirmations.get(session.containerId);
+    if (active && Date.parse(active.deadlineAt) > now().getTime()) return active;
+    if (active) activeTerminalConfirmations.delete(session.containerId);
+    const attempt = await executionCoordinator.issue({
+      containerId: session.containerId,
+      kind: "terminal_login_confirmation",
+      sessionState: "verifying",
+      attemptTtlMs: terminalSessionConfirmationMs,
+    });
+    const task = {
+      session: { ...session },
+      attempt,
+      state: "opening",
+      startedAt: now().toISOString(),
+      deadlineAt: attempt.expiresAt,
+    };
+    activeTerminalConfirmations.set(session.containerId, task);
+    await sessionRegistry.setSessionConfirmation(session.containerId, {
+      phase: "confirming",
+      previousState: session.state,
+      lastErrorCode: "",
+    });
+    if (!open) return task;
+    try {
+      await browserLauncher.openContainer({
+        containerId: session.containerId,
+        url: platformUrlForSessionValidation(),
+        terminalSessionBootstrap: true,
+      });
+      task.state = "ready";
+      await executionCoordinator.dispatch({ attemptId: attempt.id, revision: attempt.revision });
+      notify();
+      return task;
+    } catch (error) {
+      activeTerminalConfirmations.delete(session.containerId);
+      await executionCoordinator.finalize({ attemptId: attempt.id, revision: attempt.revision });
+      await sessionRegistry.setSessionState(session.containerId, session.state);
+      await sessionRegistry.setSessionConfirmation(session.containerId, {
+        phase: "unconfirmed",
+        previousState: session.state,
+        lastErrorCode: normalizeText(error?.code) || "terminal_session_open_failed",
+      });
+      notify();
+      throw error;
+    }
+  }
+
+  async function finishTerminalSessionConfirmation(task, input = {}) {
+    if (!terminalConfirmationMatches(task, input)) {
+      return { accepted: false, reason: "stale" };
+    }
+    const evidence = terminalPageEvidence(input);
+    const previousState = task.loginPageSeen ? "needs_login" : task.session.state;
+    if (evidence.kind === "login_page") {
+      task.loginPageSeen = true;
+      const current = await requireTerminalSession(task.session.containerId);
+      await sessionRegistry.setSessionState(current.containerId, "needs_login", {
+        outbox: {
+          operation: "upsert",
+          payload: terminalSessionProjectionPayload({ ...current, state: "needs_login" }),
+        },
+      });
+      await sessionRegistry.setSessionConfirmation(current.containerId, {
+        phase: "confirming",
+        previousState,
+        lastErrorCode: "",
+      });
+      // 用户已经看到真实登录页时，Web 也要立即进入相同状态；不能等待下一轮调度轮询。
+      await flushTerminalSessionOutbox();
+      notify();
+      return { accepted: true, state: "needs_login", waitingForLogin: true };
+    }
+    activeTerminalConfirmations.delete(task.session.containerId);
+    await executionCoordinator.finalize({ attemptId: task.attempt.id, revision: task.attempt.revision });
+    if (!evidence.nextState) {
+      await sessionRegistry.setSessionState(task.session.containerId, previousState);
+      await sessionRegistry.setSessionConfirmation(task.session.containerId, {
+        phase: "unconfirmed",
+        previousState,
+        lastErrorCode: normalizeText(input.errorCode) || "terminal_session_unconfirmed",
+      });
+      notify();
+      return { accepted: true, state: "unconfirmed" };
+    }
+    const current = await requireTerminalSession(task.session.containerId);
+    const verifiedAt = evidence.nextState === "ready" ? now().toISOString() : current.verifiedAt;
+    await sessionRegistry.setSessionState(current.containerId, evidence.nextState, {
+      outbox: {
+        operation: "upsert",
+        payload: terminalSessionProjectionPayload({ ...current, state: evidence.nextState, verifiedAt }),
+      },
+    });
+    await sessionRegistry.setSessionConfirmation(current.containerId, { phase: "idle" });
+    const projected = refreshTerminalCollectionSession(current.containerId);
+    // 登录确认是用户直接触发的状态变化，必须在本次回传内投影到 Web。
+    // outbox 失败仍会保留并由后续轮询重试，不让本机已确认状态回滚。
+    await flushTerminalSessionOutbox();
+    notify();
+    return {
+      accepted: true,
+      state: evidence.nextState,
+      session: projected ? serializeCollectionSession(projected) : null,
+    };
+  }
+
   async function createTerminalSession(input = {}) {
     await ensureSessionRegistryLoaded();
     if (typeof browserLauncher.createContainer !== "function") {
       throw collectorRuntimeError("采集终端缺少创建浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
     }
-    const label = requireText(input.label, "会话名称", 120);
+    const label = normalizeText(input.label) || nextDefaultTerminalSessionLabel(sessionRegistry.listSessions());
     const identity = await loadWorkstationIdentity();
     const containerId = String(createContainerId() || "").trim();
     if (!containerId) throw collectorRuntimeError("无法生成浏览器容器 ID", "collector_runtime_container_id_failed", 500);
@@ -1258,54 +1394,27 @@ function createCollectorRuntime({
     if (typeof browserLauncher.openContainer !== "function") {
       throw collectorRuntimeError("采集终端缺少打开浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
     }
-    await sessionRegistry.setSessionState(session.containerId, "login_required", {
-      outbox: {
-        operation: "upsert",
-        payload: terminalSessionProjectionPayload({ ...session, state: "login_required" }),
-      },
-    });
-    try {
-      await browserLauncher.openContainer({
-        containerId: session.containerId,
-        url: platformUrlForSessionValidation(),
-      });
-    } catch (error) {
-      await sessionRegistry.setSessionState(session.containerId, "created", {
-        outbox: {
-          operation: "upsert",
-          payload: terminalSessionProjectionPayload({ ...session, state: "created" }),
-        },
-      });
-      throw error;
+    if (session.deletion?.phase === "deleting") {
+      throw collectorRuntimeError("本机会话正在删除，不能启动登录", "collector_runtime_terminal_session_deleting", 409);
     }
-    notify();
-    return sessionRegistry.getSessionByRemoteId(session.remoteSessionId) || {
-      ...sessionRegistry.listSessions().find((item) => item.containerId === session.containerId),
-      state: "login_required",
-    };
+    await beginTerminalSessionConfirmation(session);
+    return sessionRegistry.listSessions().find((item) => item.containerId === session.containerId) || null;
   }
 
   async function reportTerminalSessionVerification(containerId, input = {}) {
     const session = await requireTerminalSession(containerId);
-    const reportedState = normalizeCollectionValidationState(input.state, "needs_login");
-    const nextState = reportedState === "ready" ? "ready" : "needs_login";
-    const verifiedAt = nextState === "ready" ? now().toISOString() : session.verifiedAt;
-    await sessionRegistry.setSessionState(session.containerId, nextState, {
-      outbox: {
-        operation: "upsert",
-        payload: terminalSessionProjectionPayload({ ...session, state: nextState, verifiedAt }),
-      },
-    });
-    const projected = refreshTerminalCollectionSession(session.containerId);
-    notify();
-    return projected ? serializeCollectionSession(projected) : (
-      sessionRegistry.listSessions().find((item) => item.containerId === session.containerId) || null
-    );
+    const task = activeTerminalConfirmations.get(session.containerId);
+    if (!task) return { accepted: false, reason: "no_active_confirmation" };
+    return finishTerminalSessionConfirmation(task, input);
   }
 
   async function openTerminalSession(containerId) {
     const session = await requireTerminalSession(containerId);
-    await browserLauncher.openContainer({ containerId: session.containerId, url: platformUrlForSessionValidation() });
+    await browserLauncher.openContainer({
+      containerId: session.containerId,
+      url: platformUrlForSessionValidation(),
+      terminalSessionBootstrap: true,
+    });
     return sessionRegistry.listSessions().find((item) => item.containerId === session.containerId) || null;
   }
 
@@ -1327,6 +1436,22 @@ function createCollectorRuntime({
     if (typeof browserLauncher.deleteContainer !== "function") {
       throw collectorRuntimeError("采集终端缺少删除浏览器容器能力", "collector_runtime_launcher_unsupported", 503);
     }
+    if (terminalSessionIsBusy(session.containerId)) {
+      throw collectorRuntimeError("会话正在确认或采集，暂时不能删除", "collector_runtime_terminal_session_busy", 409);
+    }
+    await sessionRegistry.setSessionDeletion(session.containerId, { phase: "deleting" });
+    notify();
+    let deleted;
+    try {
+      deleted = await browserLauncher.deleteContainer(session.containerId);
+    } catch (error) {
+      await sessionRegistry.setSessionDeletion(session.containerId, {
+        phase: "failed",
+        lastErrorCode: normalizeText(error?.code) || "terminal_session_delete_failed",
+      });
+      notify();
+      throw error;
+    }
     if (session.remoteSessionId) {
       const retirement = await sessionRegistry.retireSession(session.containerId, {
         expectedContainerId: session.containerId,
@@ -1334,7 +1459,6 @@ function createCollectorRuntime({
         deviceCredential: session.deviceCredential,
         protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
       });
-      const deleted = await browserLauncher.deleteContainer(session.containerId);
       collectionSessions.delete(String(session.remoteSessionId));
       collectionSessionReconciliation.set(String(session.remoteSessionId), {
         state: "retirement_queued",
@@ -1345,7 +1469,6 @@ function createCollectorRuntime({
       const completed = await flushTerminalSessionOutbox();
       return { ...deleted, retirementPending: !completed.has(retirement.outboxItem.id) };
     }
-    const deleted = await browserLauncher.deleteContainer(session.containerId);
     await sessionRegistry.discardUnregisteredSession(session.containerId);
     notify();
     return deleted;
@@ -1358,6 +1481,7 @@ function createCollectorRuntime({
       containerId: session.containerId,
       remoteSessionId: session.collectionSessionId,
       kind: "validation",
+      attemptTtlMs: terminalSessionConfirmationMs,
     });
     const task = {
       session,
@@ -1366,7 +1490,7 @@ function createCollectorRuntime({
       background: true,
       closeAfterSuccess: true,
       startedAt: now().toISOString(),
-      deadlineAt: new Date(now().getTime() + dispatchConfirmMs).toISOString(),
+      deadlineAt: attempt.expiresAt,
     };
     activeCollectionValidation = task;
     notify();
@@ -1375,6 +1499,7 @@ function createCollectorRuntime({
         containerId: session.containerId,
         url: platformUrlForSessionValidation(),
         background: task.background,
+        terminalSessionBootstrap: true,
       });
       task.state = "ready";
       notify();
@@ -1395,10 +1520,30 @@ function createCollectorRuntime({
   }
 
   async function takeNextCollectionSessionValidation(input = {}) {
+    const requestedContainerId = normalizeText(input.containerId);
+    const terminalTask = activeTerminalConfirmations.get(requestedContainerId);
+    if (terminalTask && ["ready", "validating"].includes(terminalTask.state)) {
+      if (terminalTask.state === "ready") {
+        const accepted = await executionCoordinator.accept({
+          attemptId: terminalTask.attempt.id,
+          revision: terminalTask.attempt.revision,
+        });
+        if (!accepted.accepted) return null;
+        terminalTask.state = "validating";
+      }
+      notify();
+      return {
+        containerId: terminalTask.session.containerId,
+        state: "validating",
+        kind: "terminal_login_confirmation",
+        closeAfterSuccess: false,
+        attemptId: terminalTask.attempt.id,
+        revision: terminalTask.attempt.revision,
+      };
+    }
     const task = activeCollectionValidation;
     if (!task || task.state !== "ready") return null;
     const requestedSessionId = Number(input.collectionSessionId);
-    const requestedContainerId = normalizeText(input.containerId);
     if (
       (Number.isInteger(requestedSessionId) && requestedSessionId !== Number(task.session.collectionSessionId)) ||
       (requestedContainerId && requestedContainerId !== task.session.containerId)
@@ -1420,10 +1565,25 @@ function createCollectorRuntime({
     };
   }
 
-  async function finishCollectionSessionValidation({ state, errorCode = "", errorMessage = "" } = {}) {
+  async function finishCollectionSessionValidation({ state, errorCode = "", errorMessage = "", attemptId, revision, evidence } = {}) {
+    const terminalTask = activeTerminalConfirmations.get(
+      Array.from(activeTerminalConfirmations.values()).find((task) => (
+        normalizeText(attemptId) === task.attempt.id && Number(revision) === Number(task.attempt.revision)
+      ))?.session.containerId || ""
+    );
+    if (terminalTask) {
+      return finishTerminalSessionConfirmation(terminalTask, { attemptId, revision, evidence, errorCode, errorMessage, state });
+    }
     const task = activeCollectionValidation;
     if (!task) return null;
-    const normalizedState = normalizeCollectionValidationState(state);
+    if (!terminalConfirmationMatches(task, { attemptId, revision })) return { accepted: false, reason: "stale" };
+    const normalizedState = evidence === "ready_page"
+      ? "ready"
+      : evidence === "login_page"
+        ? "needs_login"
+        : evidence === "unknown"
+          ? "failed"
+          : normalizeCollectionValidationState(state, "failed");
     activeCollectionValidation = null;
     const session = task.session;
     try {
@@ -1431,11 +1591,12 @@ function createCollectorRuntime({
         attemptId: task.attempt.id,
         revision: task.attempt.revision,
       });
-      if (normalizedState === "ready" || normalizedState === "needs_login" || normalizedState === "access_restricted") {
+      if (normalizedState === "ready" || normalizedState === "needs_login") {
         await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
           body: {
             ...collectionSessionRequestContext(session),
             state: normalizedState,
+            evidence,
           },
         });
       }
@@ -1637,40 +1798,6 @@ function createCollectorRuntime({
     return serializeSource(source);
   }
 
-  async function registerCollectionSession(input = {}) {
-    // 初次绑定时服务端分配 session ID；本机只在登记成功后保存其执行凭据。
-    const provisional = normalizeCollectionSession({
-      ...input,
-      collectionSessionId: Number(input.collectionSessionId) || 1,
-      registeredAt: now().toISOString(),
-    });
-    const saved = await request("/api/competitors/collection/sessions", {
-      body: {
-        ...collectionSessionRequestContext(provisional),
-        ...(provisional.accessAccountId ? { accessAccountId: provisional.accessAccountId } : {}),
-        label: provisional.label,
-        verification: provisional.verification,
-      },
-    });
-    const session = normalizeCollectionSession({
-      ...provisional,
-      collectionSessionId: Number(saved?.id),
-    });
-    if (!Number.isInteger(session.collectionSessionId) || session.collectionSessionId <= 0) {
-      throw collectorRuntimeError("工作台没有返回有效的同行采集会话", "collector_runtime_invalid_session", 502);
-    }
-    for (const [key, existing] of collectionSessions) {
-      if (existing.containerId === session.containerId && key !== String(session.collectionSessionId)) {
-        collectionSessions.delete(key);
-      }
-    }
-    collectionSessions.set(String(session.collectionSessionId), session);
-    collectionSessionReconciliation.delete(String(session.collectionSessionId));
-    await persistCollectionSessions();
-    notify();
-    return serializeCollectionSession(session);
-  }
-
   async function retireCollectionSession(sessionId, input = {}) {
     await ensureSessionRegistryLoaded();
     const retirement = normalizeCollectionSessionRetirement({
@@ -1813,6 +1940,16 @@ function createCollectorRuntime({
       attemptId: task.attempt.id,
       revision: task.attempt.revision,
     };
+  }
+
+  async function reconcileTerminalSessionProfilesAtStartup() {
+    if (typeof browserLauncher.listContainers !== "function") return null;
+    const containers = await browserLauncher.listContainers();
+    const containerIds = (Array.isArray(containers) ? containers : [])
+      .filter((container) => normalizeText(container?.mode) === "isolated")
+      .map((container) => normalizeText(container?.id))
+      .filter(Boolean);
+    return reconcileCollectionSessions({ containerIds });
   }
 
   async function finishTask(runId, { status, resultSnapshot, errorCode = "", errorMessage = "", capturedAt } = {}) {
@@ -1962,7 +2099,6 @@ function createCollectorRuntime({
   const runtime = {
     getStatus,
     registerSource,
-    registerCollectionSession,
     createTerminalSession,
     startTerminalSessionLogin,
     openTerminalSession,
@@ -1971,6 +2107,7 @@ function createCollectorRuntime({
     deleteTerminalSession,
     retireCollectionSession,
     reconcileCollectionSessions,
+    reconcileTerminalSessionProfilesAtStartup,
     flushTerminalSessionOutbox,
     takeNextTask,
     takeNextCollectionTask,
@@ -1994,6 +2131,7 @@ function createCollectorRuntime({
         await ensureSessionRegistryLoaded();
         await executionCoordinator.recover();
         hydrateCollectionSessionsFromRegistry();
+        await reconcileTerminalSessionProfilesAtStartup();
         const savedReports = await readPendingCollectionReports({ pendingReportPath: pendingCollectionReportPath, fileSystem });
         for (const [key, report] of savedReports) pendingCollectionReports.set(key, report);
         endpoint = await bridge.listen(bridgePort);
@@ -2043,6 +2181,16 @@ function createCollectorRuntime({
           state: "failed",
           errorCode: "VALIDATION_RUNTIME_STOPPED",
           errorMessage: "采集终端已停止，会话验证将在下次启动后恢复",
+          attemptId: activeCollectionValidation.attempt.id,
+          revision: activeCollectionValidation.attempt.revision,
+        }).catch(() => {});
+      }
+      for (const task of Array.from(activeTerminalConfirmations.values())) {
+        await finishTerminalSessionConfirmation(task, {
+          attemptId: task.attempt.id,
+          revision: task.attempt.revision,
+          evidence: "unknown",
+          errorCode: "terminal_session_confirmation_stopped",
         }).catch(() => {});
       }
       await bridge.close();
@@ -2063,6 +2211,7 @@ module.exports = {
   DEFAULT_COLLECTOR_POLL_INTERVAL_MS,
   DEFAULT_COLLECTOR_TASK_TIMEOUT_MS,
   DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS,
+  TERMINAL_SESSION_CONFIRMATION_MS,
   COLLECTION_SESSION_PROTOCOL_VERSION,
   SUPPORTED_COLLECTOR_SOURCE_TYPES,
   acquireCollectorProfileLock,

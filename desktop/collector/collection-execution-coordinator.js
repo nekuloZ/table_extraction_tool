@@ -28,12 +28,14 @@ function createCollectionExecutionCoordinator({
 
   async function issue(input = {}) {
     const issuedAt = timestamp();
+    const requestedTtlMs = Number(input.attemptTtlMs);
+    const ttlMs = Number.isFinite(requestedTtlMs) && requestedTtlMs > 0 ? requestedTtlMs : attemptTtlMs;
     return registry.issueAttempt({
       ...input,
       id: createAttemptId(),
       sessionState: input.sessionState || (input.kind === "validation" ? "verifying" : "busy"),
       issuedAt,
-      expiresAt: new Date(Date.parse(issuedAt) + attemptTtlMs).toISOString(),
+      expiresAt: new Date(Date.parse(issuedAt) + ttlMs).toISOString(),
     });
   }
 

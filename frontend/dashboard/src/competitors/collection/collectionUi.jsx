@@ -1,4 +1,4 @@
-// 同行采集工作台的共享展示组件与工具（设计 §8 三工作面复用同一套 ed-* 视觉）。
+// 同行采集工作台的共享展示组件与工具（目标与运行记录复用同一套 ed-* 视觉）。
 export const COLLECTION_INPUT_CLASS =
   "mt-2 h-10 w-full rounded-lg border border-ed-border bg-ed-background px-3 text-sm text-ed-ink outline-none focus:border-ed-focus";
 

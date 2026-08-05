@@ -59,20 +59,18 @@ test("同行达人和场景证据只使用一个父子 DataTable", () => {
   assert.doesNotMatch(view, /<table\b/);
 });
 
-test("合并表保留原达人操作，并将批量采集作用于当前达人库", () => {
+test("合并表保留查看与删除操作，并把采集控制收敛到采集管理", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /captureProfileDetail/);
   assert.match(view, /deleteProfile/);
-  assert.match(view, /采集当前达人/);
   assert.match(view, /打开达人页|达人主页|打开/);
   assert.match(view, /UID：/);
-  assert.match(view, /retryCaptureFailure/);
+  assert.doesNotMatch(view, /const captureProfileDetail|function captureProfileDetail/);
+  assert.doesNotMatch(view, /const retryCaptureFailure|function retryCaptureFailure/);
   assert.match(view, /点击率|峰值在线|平均在线/);
   assert.doesNotMatch(view, /商品标签/);
   assert.doesNotMatch(view, /profileTagEditor/);
   assert.match(view, /aria-busy=\{loading\}/);
-  assert.match(view, /重采该达人/);
   assert.match(view, /部分缺失/);
   assert.match(view, /seconds === null/);
   assert.match(view, /expansionInitializedRef/);

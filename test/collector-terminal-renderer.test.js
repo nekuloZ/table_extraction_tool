@@ -1,0 +1,31 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const rendererRoot = path.join(__dirname, "..", "desktop", "collector", "renderer");
+
+test("终端首屏只呈现抖店会话，不暴露任务调度或原始状态", () => {
+  const html = fs.readFileSync(path.join(rendererRoot, "index.html"), "utf8");
+  const renderer = fs.readFileSync(path.join(rendererRoot, "renderer.js"), "utf8");
+
+  assert.match(html, /<h1[^>]*>抖店会话<\/h1>/);
+  assert.match(html, /添加抖店会话/);
+  assert.match(html, /aria-live="polite"/);
+  assert.match(html, /<dialog id="rename-dialog"/);
+  assert.match(html, /<dialog id="delete-dialog"/);
+  assert.doesNotMatch(html, /当前任务|打开工作台|本机桥接/);
+  assert.match(renderer, /const view = source\.display/);
+  assert.doesNotMatch(renderer, /sessionStateLabel/);
+});
+
+test("终端弹窗支持 Esc 关闭后的焦点恢复，窄窗口会把行操作换行", () => {
+  const renderer = fs.readFileSync(path.join(rendererRoot, "renderer.js"), "utf8");
+  const css = fs.readFileSync(path.join(rendererRoot, "style.css"), "utf8");
+
+  assert.match(renderer, /renameDialog\.addEventListener\("close", restoreDialogFocus\)/);
+  assert.match(renderer, /deleteDialog\.addEventListener\("close", restoreDialogFocus\)/);
+  assert.match(css, /@media \(max-width: 680px\)/);
+  assert.match(css, /\.page-header, \.session-row \{ flex-direction: column; \}/);
+  assert.match(css, /:focus-visible/);
+});

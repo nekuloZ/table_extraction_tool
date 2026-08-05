@@ -1,15 +1,15 @@
 # 同行定时采集
 
-更新日期：2026-08-03
+更新日期：2026-08-05
 
 ## 模块边界
 
-本模块负责“同行目标、抖店同行采集会话和采集任务”的服务端编排。独立浏览器会话是唯一登录态事实；Web 管理目标和会话事实，插件只在采集电脑的已登录独立容器中执行页面操作。
+本模块负责“同行目标、抖店同行采集会话和采集任务”的服务端编排。独立浏览器会话是唯一登录态事实：终端管理本机 Profile 与登录确认，服务端管理目标、品类、任务和结果，插件只在指定容器中执行 DOM 页面操作。
 
 - 达人号固定从 `buyin`（抖音电商精选联盟）查询。
 - 企业号固定从 `compass`（商家视角抖音罗盘）查询，且每个同行目标只选一个主品类；必须配置与“市场 - 达人榜单”显示完全一致的账号名。罗盘搜索框不支持纯数字抖音号。
 - 行业、一级品类和细分品类归属于同行目标；企业号只选择一个一级品类。
-- 每个独立容器登录抖店后可直接登记为“同行采集会话”，随后由同行目标选择。历史访问账号记录只用于兼容旧数据，不再参与新建流程。
+- 每个独立容器登录抖店后，由采集终端登记为“同行采集会话”，随后由同行目标选择。访问账号不再是运行时模型，不参与新建、会话选择或任务创建。
 - 新同行采集会话必须是无既有页面连接的独立容器。Buyin、罗盘、千川和直播实时连接都不是同行会话来源，不能被复用。
 - Web 不选择 Buyin/罗盘来源：达人号由系统路由到 `buyin`，企业号由系统路由到 `compass`。
 - 本模块不保存 Cookie、密码、token 或浏览器 profile 路径；登录态只保留在采集电脑的浏览器容器中。
@@ -30,24 +30,24 @@
 - 同一同行采集会话串行领取；不同会话可以并行。手动任务在同一目标仍有活动手动任务时返回冲突。
 - `login_required` 只暂停同一同行采集会话的待领取任务，不影响其他抖店账号或会话。
 - 独立容器删除成功后，Native Host 先把 `pendingRetire` 写入本机，再请求服务端退役会话。请求携带 `expectedContainerId`：容器一致时会话进入 `unbound`，`queued / claimed / running / retrying` 任务统一暂停为 `paused_for_login + SESSION_CONTAINER_RETIRED` 并释放 claim；容器已重绑时返回 `STALE_CONTAINER_EVENT`，不会影响新容器。
-- 旧账号关联会话在同账号同设备重新绑定时复用带有现存目标的 `unbound` 会话 ID；新会话在容器重建后由用户显式重新选择，避免依赖不可靠的页面身份识别。真实登录失效与权限不足任务仍保持暂停，等待人工恢复。
+- 容器重建后由用户显式重新选择新的终端已确认会话；不按账号名称、页面身份或历史访问账号自动重绑。真实登录页证据才可把会话改为 `needs_login`；权限、DOM 与网络异常只保留为本机诊断，不改写共享会话状态。
 - 删除同行目标为软删除，只取消其尚未领取的任务，已有运行记录保留审计。
 - 运行审计保留 24 个月；最小页面证据保留 90 天，单条最多 `256 KiB`。
 
 ## 服务边界
 
 - `src/routes/competitor-collection.js`：HTTP 请求适配。
-- `src/services/competitor-collection-service.js`：品类、会话绑定、路由、领取围栏与任务状态规则。
+- `src/services/competitor-collection-service.js`：品类、终端会话投影、路由、领取围栏与任务状态规则。
 - `src/services/competitor-collection-scheduler.js`：服务启动和每分钟执行上海时间补账。
-- `src/db/repositories/competitor-collection-repository.js`：账号、目标、任务和原子领取 SQL。
+- `src/db/repositories/competitor-collection-repository.js`：会话、目标、任务和原子领取 SQL。
 
 ## 采集终端边界（P0-B）
 
 - `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、会话凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
-- Electron 只显示终端、同行采集会话、当前任务和错误状态，并通过本地 RPC 调用 runtime；它不直接写 Profile，也不直接处理网页 DOM。
-- runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 将扩展请求转发到该地址；桥接响应绝不返回 `deviceCredential`。Native Host 在每次健康检查和插件心跳时重试本机 `pendingRetire`，并用实际 `isolated` 容器清单对账已登记同行会话：缺失容器进入退役；工作台暂不可达时终端显示“待回收”，下次心跳继续确认，不能伪装为“空闲”。远端确认接口幂等。
+- Electron 只有“抖店会话”列表：创建、打开、可选重命名、删除和登录状态。它不展示任务队列、远端登记、回收、租约或浏览器技术细节，也不直接写 Profile 或处理网页 DOM。
+- runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 原样转发扩展请求，桥接响应绝不返回 `deviceCredential`。终端启动即用实际 `isolated` 容器清单对账；已在本机消失的已登记会话补写 retire tombstone。Profile 本机删除成功后会话立即从终端列表移除，远端退役在后台重试；本机删除失败才留在列表供用户重试。
 - runtime 每次轮询会向服务端发送已登记会话的安装实例心跳，仅包含 `installationId`；这让空闲会话仍能反映采集电脑在线，且不会上传 `deviceCredential`、Cookie 或登录态。
-- 扩展只确认当前容器为独立容器、页面属于精选联盟/电商罗盘且不在登录页，然后登记会话；它不读取店铺 DOM 作为绑定前置条件，不登记 Buyin/罗盘“来源”，也不启用旧的本地同行 alarm。
+- 扩展不创建、删除、命名或绑定同行会话，也不读取店铺 DOM 作为绑定前置条件。它只在终端指定的确认批次内回传 `ready_page`、`login_page` 或 `unknown` 页面证据；只有真实登录页可令终端投影 `needs_login`，权限、DOM 与网络异常只保留为本机未确认诊断。
 - 运行时启动时使用 `collector-runtime.lock` 拒绝第二个控制者；同一浏览器 Profile 被占用时终端显示可重试错误。
 
 ## 页面适配器验证

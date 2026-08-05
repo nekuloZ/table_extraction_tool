@@ -7,13 +7,10 @@ const {
   collectionError,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
-  normalizeAccessAccountInput,
   normalizeAvgExecutionSeconds,
   normalizeProtocolVersion,
   normalizeRunCompletion,
   normalizeRunFailure,
-  normalizeSessionPatch,
-  normalizeSessionRegistration,
   normalizeSessionValidation,
   normalizeText,
   normalizeWatchTargetInput,
@@ -54,19 +51,6 @@ function rowText(row, snakeCase, camelCase = "") {
 function rowNumber(row, snakeCase, camelCase = "") {
   const value = Number(row?.[snakeCase] ?? row?.[camelCase]);
   return Number.isFinite(value) ? value : null;
-}
-
-function serializeAccessAccount(row) {
-  if (!row) return null;
-  return {
-    id: rowNumber(row, "id"),
-    name: rowText(row, "name"),
-    status: rowText(row, "status") || "active",
-    categories: Array.isArray(row.categories) ? row.categories : [],
-    identityVerifiedAt: row.identity_verified_at || row.identityVerifiedAt || null,
-    createdAt: row.created_at || row.createdAt || null,
-    updatedAt: row.updated_at || row.updatedAt || null,
-  };
 }
 
 function collectionRecoveryState({ status, lastErrorCode, protocolVersion }) {
@@ -114,9 +98,13 @@ function normalizeTerminalSessionProjection(input = {}) {
     containerId,
     label: normalizeText(input.label),
     localState,
-    // 远端只保存调度可用性。未完成登录不是服务器自行判断的失效，
-    // 而是终端明确投影的“需要登录”。
-    status: ["ready", "busy"].includes(localState) ? "ready" : "needs_login",
+    // 远端只保存已经明确的登录结论。创建、验证中和执行中都是终端本地过程，
+    // 只能刷新投影版本/心跳，绝不能把既有 ready 会话降级成 needs_login。
+    status: ["ready", "busy"].includes(localState)
+      ? "ready"
+      : ["login_required", "needs_login"].includes(localState)
+        ? "needs_login"
+        : null,
     revision,
     verifiedAt: input.verifiedAt || null,
     protocolVersion: normalizeProtocolVersion(input.protocolVersion),
@@ -131,8 +119,6 @@ function serializeCollectionSession(row) {
   const recoveryState = collectionRecoveryState({ status, lastErrorCode, protocolVersion });
   return {
     id: rowNumber(row, "id"),
-    accessAccountId: rowNumber(row, "access_account_id", "accessAccountId"),
-    accessAccountName: rowText(row, "access_account_name", "accessAccountName"),
     label: rowText(row, "label"),
     deviceId: rowText(row, "owner_device_id", "ownerDeviceId"),
     deviceLabel: rowText(row, "device_label", "deviceLabel"),
@@ -179,8 +165,6 @@ function serializeWatchTarget(row) {
     industry: rowText(row, "industry"),
     primaryCategory: rowText(row, "primary_category", "primaryCategory"),
     subCategory: rowText(row, "sub_category", "subCategory"),
-    accessAccountId: rowNumber(row, "access_account_id", "accessAccountId"),
-    accessAccountName: rowText(row, "access_account_name", "accessAccountName"),
     collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"),
     collectionSessionLabel: rowText(row, "collection_session_label", "collectionSessionLabel"),
     collectionSessionStatus: rowText(row, "collection_session_status", "collectionSessionStatus"),
@@ -235,17 +219,6 @@ function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
   return serialized;
 }
 
-function categoriesOf(account) {
-  return Array.isArray(account?.categories) ? account.categories : [];
-}
-
-function assertTargetCategory(account, target) {
-  const available = new Set(categoriesOf(account).map((item) => String(item).trim().toLowerCase()));
-  if (!available.has(target.primaryCategory.toLowerCase())) {
-    throw collectionError("该抖店访问账号未配置同行目标的品类", 409);
-  }
-}
-
 function targetInputFromRow(row, input = {}) {
   return {
     douyinAccountId: input.douyinAccountId ?? row.douyin_account_id,
@@ -254,7 +227,6 @@ function targetInputFromRow(row, input = {}) {
     industry: input.industry ?? row.industry,
     primaryCategory: input.primaryCategory ?? row.primary_category,
     subCategory: input.subCategory ?? row.sub_category,
-    accessAccountId: input.accessAccountId ?? row.access_account_id,
     collectionSessionId: input.collectionSessionId ?? row.collection_session_id,
   };
 }
@@ -294,22 +266,9 @@ function createCompetitorCollectionService({
     throw new Error("competitor collection requires browser session container service");
   }
 
-  async function requireAccessAccount(id, { activeOnly = false } = {}) {
-    const account = await repository.getCollectionAccessAccount(id);
-    if (!account) throw collectionError("抖店访问账号不存在", 404);
-    if (activeOnly && rowText(account, "status") !== "active") {
-      throw collectionError("抖店访问账号已停用", 409);
-    }
-    return account;
-  }
-
-  async function requireSessionForAccount(sessionId, accessAccountId, { allowDisabled = false, requireReady = false } = {}) {
+  async function requireCollectionSession(sessionId, { allowDisabled = false, requireReady = false } = {}) {
     const session = await repository.getCollectionSession(sessionId);
     if (!session) throw collectionError("抖店同行采集会话不存在", 404);
-    // 访问账号是旧配置兼容字段。新会话和新目标均不携带它，只校验会话本身。
-    if (accessAccountId && rowNumber(session, "access_account_id") !== Number(accessAccountId)) {
-      throw collectionError("同行采集会话与抖店访问账号不匹配", 409);
-    }
     const sessionStatus = rowText(session, "effective_status") || rowText(session, "status");
     if (!allowDisabled && ["unbound", "disabled"].includes(sessionStatus)) {
       throw collectionError("同行采集会话当前不可用", 409);
@@ -405,36 +364,11 @@ function createCompetitorCollectionService({
   }
 
   return {
-    async listAccessAccounts() {
-      return (await repository.listCollectionAccessAccounts()).map(serializeAccessAccount);
-    },
-
-    async createAccessAccount(input = {}) {
-      return serializeAccessAccount(
-        await repository.createCollectionAccessAccount(normalizeAccessAccountInput(input))
-      );
-    },
-
-    async updateAccessAccount(id, input = {}) {
-      const accountId = positiveInteger(id, "抖店访问账号 ID");
-      const current = await requireAccessAccount(accountId);
-      const saved = await repository.updateCollectionAccessAccount(
-        accountId,
-        normalizeAccessAccountInput({
-          name: input.name ?? current.name,
-          status: input.status ?? current.status,
-          categories: input.categories ?? current.categories,
-        })
-      );
-      return serializeAccessAccount(saved);
-    },
-
     async listSessions() {
       return (await repository.listCollectionSessions()).map(serializeCollectionSession);
     },
 
-    // 终端专用登记：不接受 accessAccountId，不经由插件 installationId，
-    // 不允许 Web 用该路径重绑 Profile。业务品类仍由访问账号（后续改名档案）管理。
+    // 终端专用投影：会话是唯一登录态事实；Web 只读，不能重绑或修改它。
     async projectTerminalSession(input = {}) {
       const projection = normalizeTerminalSessionProjection(input);
       if (!projection.containerId || projection.containerId.length > 160) {
@@ -484,71 +418,6 @@ function createCompetitorCollectionService({
       return serializeCollectionSession(result.session);
     },
 
-    async registerSession(input = {}) {
-      const registration = normalizeSessionRegistration(input);
-      if (registration.accessAccountId) {
-        await requireAccessAccount(registration.accessAccountId, { activeOnly: true });
-      }
-      const context = await browserSessionContainerService.getAuthorizedContainerContext({
-        installationId: input.installationId,
-        deviceCredential: input.deviceCredential,
-        containerId: registration.containerId,
-      });
-      if (context.container.mode !== "isolated") {
-        throw collectionError("同行采集会话必须使用独立浏览器容器", 409, "SESSION_REQUIRES_ISOLATED_CONTAINER");
-      }
-      if (context.connections.length) {
-        throw collectionError("新同行采集会话不能复用已有页面连接容器", 409, "SESSION_CONTAINER_CONNECTED");
-      }
-      if (registration.accessAccountId && registration.verification.identityFingerprint) {
-        const fingerprint = await repository.ensureCollectionAccountFingerprint({
-          accountId: registration.accessAccountId,
-          identityFingerprint: registration.verification.identityFingerprint,
-          verifiedAt: registration.verification.verifiedAt,
-        });
-        if (fingerprint.status === "conflict") {
-          throw collectionError("此会话已绑定其他抖店账号", 409, "SESSION_ACCOUNT_CONFLICT");
-        }
-      }
-      // 状态机断言（设计 §3.1）：绑定/重绑只允许 unbound/offline/needs_login/disabled → ready
-      const existingSessions = typeof repository.listCollectionSessions === "function"
-        ? await repository.listCollectionSessions()
-        : [];
-      const existing = existingSessions
-        .filter((row) => rowText(row, "owner_device_id") === String(context.device.id)
-          && (registration.accessAccountId
-            ? rowNumber(row, "access_account_id") === Number(registration.accessAccountId)
-            : rowText(row, "container_id") === registration.containerId))
-        .sort((a, b) => rowNumber(b, "id") - rowNumber(a, "id"))[0];
-      assertSessionTransition(existing ? rowText(existing, "status") || "unbound" : "unbound", "ready");
-      // 一个抖店访问账号在同一台采集电脑只有一个有效会话。容器重建会改变
-      // containerId；此处必须保留原会话 ID 并换绑容器，才能让既有目标与队列
-      // 继续指向可用会话，而不是留下一个表面 ready、实际不存在的旧容器。
-      const bound = await repository.registerOrRebindCollectionSession({
-        accessAccountId: registration.accessAccountId,
-        deviceId: context.device.id,
-        containerId: registration.containerId,
-        label: registration.label,
-        protocolVersion: registration.protocolVersion,
-        verifiedAt: registration.verification.verifiedAt,
-        legacySourceScope: registration.legacySourceScope,
-      });
-      await emitRunEvent({
-        eventType: "session_ready",
-        collectionSessionId: rowNumber(bound, "id"),
-        deviceId: context.device.id,
-        detail: { action: existing ? "rebind" : "bind", containerId: registration.containerId },
-      });
-      return serializeCollectionSession(bound);
-    },
-
-    async updateSession(id, input = {}) {
-      const sessionId = positiveInteger(id, "同行采集会话 ID");
-      const updated = await repository.updateCollectionSession(sessionId, normalizeSessionPatch(input));
-      if (!updated) throw collectionError("抖店同行采集会话不存在", 404);
-      return serializeCollectionSession(updated);
-    },
-
     async retireSession(input = {}) {
       const expectedContainerId = normalizeText(input.expectedContainerId);
       if (!expectedContainerId || expectedContainerId.length > 160) {
@@ -596,20 +465,19 @@ function createCompetitorCollectionService({
           eventType: "session_ready",
           collectionSessionId: session.id,
           deviceId: rowText(session, "owner_device_id"),
-          detail: { action: "validation", from: currentStatus },
+          detail: { action: "validation", from: currentStatus, evidence: validation.evidence },
         });
         return serializeCollectionSession(updated);
       }
 
-      // 独立验证确认登录失效/权限不足：ready → needs_login
+      // 只有 login_page 证据才能确认登录失效并暂停队列。权限页、未知页与
+      // 插件/DOM 故障均应留在终端诊断，绝不能写入共享会话状态。
       assertSessionTransition(currentStatus, "needs_login");
-      const errorCode = validation.state === "access_restricted" ? "ACCOUNT_PERMISSION_DENIED" : "SESSION_AUTH_EXPIRED";
+      const errorCode = "SESSION_AUTH_EXPIRED";
       await repository.pauseCollectionSessionQueue({
         collectionSessionId: session.id,
         errorCode,
-        errorMessage: validation.state === "access_restricted"
-          ? "独立会话验证确认当前账号没有精选联盟访问权限，已停止自动验证"
-          : "独立会话验证确认抖店登录已失效，已停止自动验证",
+        errorMessage: "独立会话验证确认抖店登录已失效，已停止自动验证",
       });
       const updated = await repository.touchCollectionSession({
         id: session.id,
@@ -621,7 +489,7 @@ function createCompetitorCollectionService({
         collectionSessionId: session.id,
         deviceId: rowText(session, "owner_device_id"),
         errorCode,
-        detail: { action: "validation", from: currentStatus, state: validation.state },
+        detail: { action: "validation", from: currentStatus, state: validation.state, evidence: validation.evidence },
       });
       return serializeCollectionSession(updated);
     },
@@ -632,11 +500,7 @@ function createCompetitorCollectionService({
 
     async createWatchTarget(input = {}) {
       const target = normalizeWatchTargetInput(input);
-      if (target.accessAccountId) {
-        const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
-        assertTargetCategory(account, target);
-      }
-      await requireSessionForAccount(target.collectionSessionId, target.accessAccountId, { requireReady: true });
+      await requireCollectionSession(target.collectionSessionId, { requireReady: true });
       return serializeWatchTarget(await repository.createCollectionWatchTarget(target));
     },
 
@@ -646,11 +510,13 @@ function createCompetitorCollectionService({
       if (!current) throw collectionError("同行目标不存在", 404);
       if (current.deleted_at) throw collectionError("已删除同行目标不能修改", 409);
       const target = normalizeWatchTargetInput(targetInputFromRow(current, input));
-      if (target.accessAccountId) {
-        const account = await requireAccessAccount(target.accessAccountId, { activeOnly: true });
-        assertTargetCategory(account, target);
+      if (Number(target.collectionSessionId) !== rowNumber(current, "collection_session_id")) {
+        const active = await repository.hasActiveCollectionRunsForTarget({ targetId });
+        if (active) {
+          throw collectionError("同行目标有执行中的采集任务，完成后再选择新会话", 409, "TARGET_SESSION_CHANGE_BLOCKED");
+        }
       }
-      await requireSessionForAccount(target.collectionSessionId, target.accessAccountId, { requireReady: true });
+      await requireCollectionSession(target.collectionSessionId, { requireReady: true });
       return serializeWatchTarget(await repository.updateCollectionWatchTarget(targetId, target));
     },
 
@@ -751,10 +617,7 @@ function createCompetitorCollectionService({
       const normalizedTargetId = positiveInteger(targetId, "同行目标 ID");
       const target = await repository.getCollectionWatchTarget(normalizedTargetId);
       if (!target || target.deleted_at) throw collectionError("同行目标不存在", 404);
-      if (rowNumber(target, "access_account_id")) {
-        await requireAccessAccount(target.access_account_id, { activeOnly: true });
-      }
-      await requireSessionForAccount(target.collection_session_id, target.access_account_id, { requireReady: true });
+      await requireCollectionSession(target.collection_session_id, { requireReady: true });
       const created = await repository.createManualCollectionRun({
         watchTargetId: normalizedTargetId,
         collectionSessionId: target.collection_session_id,
@@ -1041,7 +904,6 @@ function createCompetitorCollectionService({
 
 module.exports = {
   createCompetitorCollectionService,
-  serializeAccessAccount,
   serializeCollectionRun,
   serializeCollectionSession,
   serializeWatchTarget,

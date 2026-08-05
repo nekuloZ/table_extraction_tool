@@ -41,6 +41,9 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.doesNotMatch(background, /COMPETITOR_COLLECTION_SESSION_BIND/);
   assert.doesNotMatch(background, /competitorCollectionSessionV2/);
   assert.match(background, /runCollectionSessionTaskForTab/);
+  assert.match(background, /terminalSessionBootstrapPayloadFromUrl/);
+  assert.match(background, /bootstrapTerminalSessionContext/);
+  assert.match(background, /terminalSessionBootstrapByTab/);
   assert.doesNotMatch(background, /identityFingerprint/);
   assert.doesNotMatch(background, /accessAccountId/);
   assert.match(client, /takeNextCollectionTask/);

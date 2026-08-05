@@ -1,0 +1,81 @@
+const DISPLAY_STATES = Object.freeze({
+  NOT_LOGGED_IN: "not_logged_in",
+  VERIFYING: "verifying",
+  READY: "ready",
+  NEEDS_LOGIN: "needs_login",
+});
+
+function text(value) {
+  return String(value || "").trim();
+}
+
+function displayForRawState(state) {
+  if (state === "needs_login") return DISPLAY_STATES.NEEDS_LOGIN;
+  if (["created", "login_required"].includes(state)) return DISPLAY_STATES.NOT_LOGGED_IN;
+  if (["retiring", "retired"].includes(state)) return DISPLAY_STATES.VERIFYING;
+  return DISPLAY_STATES.READY;
+}
+
+function sessionDisplayCopy(displayState) {
+  return {
+    [DISPLAY_STATES.NOT_LOGGED_IN]: { label: "未登录", primaryAction: "login", primaryLabel: "登录" },
+    [DISPLAY_STATES.VERIFYING]: { label: "正在确认", primaryAction: "wait", primaryLabel: "正在确认" },
+    [DISPLAY_STATES.READY]: { label: "已登录，可用", primaryAction: "open", primaryLabel: "打开" },
+    [DISPLAY_STATES.NEEDS_LOGIN]: { label: "需重新登录", primaryAction: "login", primaryLabel: "重新登录" },
+  }[displayState];
+}
+
+function toTerminalSessionView(session = {}) {
+  const confirmation = session.confirmation && typeof session.confirmation === "object"
+    ? session.confirmation
+    : {};
+  const deletion = session.deletion && typeof session.deletion === "object"
+    ? session.deletion
+    : {};
+  const rawState = text(session.state).toLowerCase() || "created";
+  const confirmationActive = confirmation.phase === "confirming";
+  const isConfirming = confirmationActive && rawState === "verifying";
+  const displayState = isConfirming ? DISPLAY_STATES.VERIFYING : displayForRawState(rawState);
+  const copy = sessionDisplayCopy(displayState);
+  const unconfirmed = confirmation.phase === "unconfirmed";
+  const deleting = deletion.phase === "deleting";
+  const deleteFailed = deletion.phase === "failed";
+  const isBusy = rawState === "busy" || confirmationActive || ["retiring", "retired"].includes(rawState);
+
+  return {
+    displayState,
+    label: copy.label,
+    primaryAction: confirmationActive && rawState === "needs_login"
+      ? "open"
+      : unconfirmed
+        ? "recheck"
+        : copy.primaryAction,
+    primaryLabel: confirmationActive && rawState === "needs_login"
+      ? "打开登录页"
+      : unconfirmed
+        ? "重新检测"
+        : copy.primaryLabel,
+    primaryDisabled: isConfirming || deleting || ["retiring", "retired"].includes(rawState),
+    canRename: !isBusy && !deleting,
+    canDelete: !isBusy && !deleting,
+    notice: deleteFailed
+      ? "未能删除本机会话，可重试。"
+      : unconfirmed
+        ? "暂时无法确认，可重新检测。"
+        : "",
+  };
+}
+
+function nextDefaultTerminalSessionLabel(sessions = []) {
+  const maximum = (Array.isArray(sessions) ? sessions : []).reduce((current, session) => {
+    const match = /^抖店会话\s+(\d+)$/.exec(text(session?.label));
+    return match ? Math.max(current, Number(match[1])) : current;
+  }, 0);
+  return `抖店会话 ${maximum + 1}`;
+}
+
+module.exports = {
+  DISPLAY_STATES,
+  nextDefaultTerminalSessionLabel,
+  toTerminalSessionView,
+};

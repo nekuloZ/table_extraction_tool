@@ -220,6 +220,16 @@ function isAllowedBrowserSessionUrl(value) {
   }
 }
 
+function withTerminalSessionBootstrapUrl(value, containerId) {
+  const url = new URL(requireText(value, "打开地址"));
+  if (!isAllowedBrowserSessionUrl(url.toString())) {
+    throw launcherError("打开地址不在浏览器容器白名单内");
+  }
+  url.searchParams.set("__jarvis_terminal_session", "1");
+  url.searchParams.set("__jarvis_container_id", normalizeContainerId(containerId));
+  return url.toString();
+}
+
 function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath = "", url, background = false } = {}) {
   const targetUrl = requireText(url, "打开地址");
   if (!isAllowedBrowserSessionUrl(targetUrl)) {
@@ -485,7 +495,7 @@ function createBrowserSessionLauncher({
     return config.containers.map(serializeContainer);
   }
 
-  async function openContainer({ containerId, url, background = false } = {}) {
+  async function openContainer({ containerId, url, background = false, terminalSessionBootstrap = false } = {}) {
     const container = await getStoredContainer(containerId);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
     const executable = normalizeText(container.mode === "isolated" ? isolatedBrowserPath : chromePath);
@@ -498,11 +508,14 @@ function createBrowserSessionLauncher({
     if (container.mode === "isolated") {
       await writeChromeProfileLabel(fileSystem, container.userDataDir, container.label);
     }
+    const targetUrl = terminalSessionBootstrap === true && container.mode === "isolated"
+      ? withTerminalSessionBootstrapUrl(url, container.id)
+      : url;
     const args = buildChromeLaunchArgs({
       mode: container.mode,
       userDataDir: container.userDataDir,
       extensionPath: container.mode === "isolated" ? extensionPath : "",
-      url,
+      url: targetUrl,
       background,
     });
     const process = spawnProcess(executable, args, {
@@ -874,6 +887,7 @@ module.exports = {
   resolveBrowserSessionExtensionRoot,
   defaultProfileRoot,
   isAllowedBrowserSessionUrl,
+  withTerminalSessionBootstrapUrl,
   launcherError,
   normalizeBindingIntent,
   normalizePairingPurpose,

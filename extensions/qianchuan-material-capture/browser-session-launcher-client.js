@@ -297,11 +297,6 @@
           errorMessage: String(input.errorMessage || "").trim(),
         });
       },
-      registerCollectionSession(input = {}) {
-        return request("registerCollectionSession", {
-          session: input.session && typeof input.session === "object" ? input.session : input,
-        });
-      },
       reportTerminalSessionVerification(input = {}) {
         return request("reportTerminalSessionVerification", {
           containerId: String(input.containerId || "").trim(),
