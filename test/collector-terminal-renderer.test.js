@@ -16,6 +16,9 @@ test("终端首屏只呈现抖店会话，不暴露任务调度或原始状态",
   assert.match(html, /<dialog id="delete-dialog"/);
   assert.doesNotMatch(html, /当前任务|打开工作台|本机桥接/);
   assert.match(renderer, /const view = source\.display/);
+  assert.match(renderer, /上次确认未完成/);
+  assert.match(renderer, /等待终端确认/);
+  assert.match(renderer, /工作台同步待重试/);
   assert.doesNotMatch(renderer, /sessionStateLabel/);
 });
 

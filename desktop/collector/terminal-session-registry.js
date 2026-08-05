@@ -450,6 +450,10 @@ function createTerminalSessionRegistry({
     const updated = {
       ...existing,
       state: stateTarget,
+      // 登录确认时间是终端的本机事实；不能只写入 outbox 而在下一次刷新时丢失。
+      verifiedAt: options.verifiedAt === undefined
+        ? existing.verifiedAt
+        : optionalIsoTimestamp(options.verifiedAt),
       revision: existing.revision + 1,
       updatedAt: timestamp(),
     };

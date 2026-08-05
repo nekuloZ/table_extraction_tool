@@ -8,6 +8,7 @@ const {
   acquireCollectorProfileLock,
   createCollectorRuntime,
 } = require("../desktop/collector/collector-runtime");
+const { createTerminalSessionRegistry } = require("../desktop/collector/terminal-session-registry");
 
 function jsonResponse(data, status = 200) {
   return {
@@ -121,6 +122,52 @@ test("登录启动只打开抖店精选联盟入口，并由终端保存确认�
     assert.equal(opened[0].containerId, created.containerId);
     assert.match(opened[0].url, /^https:\/\/buyin\.jinritemai\.com\//);
     assert.equal(runtime.getStatus().terminalSessions[0].state, "verifying");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("旧容器回收重试不会阻塞新抖店会话投影", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-outbox-isolation-"));
+  const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
+  const requests = [];
+  try {
+    await registry.load();
+    await registry.upsertSession({
+      containerId: "old-container", label: "旧会话", installationId: "device-1", deviceCredential: "credential-1",
+      remoteSessionId: 4, state: "ready",
+    });
+    const retired = await registry.retireSession("old-container", { remoteSessionId: 4 });
+    await registry.markOutboxFailed(retired.outboxItem.id, {
+      retryNotBefore: "2099-01-01T00:00:00.000Z",
+      errorMessage: "旧容器已删除",
+    });
+    await registry.upsertSession({
+      containerId: "new-container", label: "新会话", installationId: "device-1", deviceCredential: "credential-1",
+      remoteSessionId: null, state: "created",
+    }, { outbox: { operation: "projection", payload: { deviceId: "device-1" } } });
+    await registry.setSessionState("new-container", "ready", {
+      verifiedAt: "2026-08-05T09:10:00.000Z",
+      outbox: { operation: "upsert", payload: { deviceId: "device-1", deviceCredential: "credential-1", label: "新会话", state: "ready" } },
+    });
+    const runtime = createCollectorRuntime({
+      agentRoot: root,
+      terminalSessionRegistry: registry,
+      browserLauncher: { async openContainer() {} },
+      fetchImpl: async (url, options = {}) => {
+        requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+        return jsonResponse(url.includes("/terminal/sessions/project") ? { id: 19 } : {});
+      },
+    });
+
+    await runtime.flushTerminalSessionOutbox();
+
+    assert.deepEqual(requests.map((item) => item.url.replace("http://159.75.92.235:27890", "")), [
+      "/api/browser-sessions/terminal-containers/project",
+      "/api/competitors/collection/terminal/sessions/project",
+    ]);
+    assert.equal(registry.getSessionByRemoteId(19).containerId, "new-container");
+    assert.deepEqual(registry.listOutbox().map((item) => item.operation), ["retire"]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

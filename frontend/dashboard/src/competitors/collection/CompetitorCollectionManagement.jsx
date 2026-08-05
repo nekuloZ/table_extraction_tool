@@ -514,7 +514,7 @@ export function CompetitorCollectionManagement() {
         </div>
         <div className="mt-5 grid divide-y divide-ed-border border-y border-ed-border sm:grid-cols-4 sm:divide-x sm:divide-y-0">
 <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">今日 {scheduleWindow.start}</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">已完成 / 已监控目标</p></div>
-          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">抖店采集会话</p><p className="mt-1 text-lg font-bold text-ed-ink">{collectionSessions.length}</p><p className="mt-1 text-xs text-ed-muted">独立容器中的已登录会话</p></div>
+          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">抖店采集会话</p><p className="mt-1 text-lg font-bold text-ed-ink">{compatibleSessions.length} / {collectionSessions.length}</p><p className="mt-1 text-xs text-ed-muted">可用 / 已登记的独立会话</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">需处理</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.needsAttention}</p><p className="mt-1 text-xs text-ed-muted">失败、需登录或已错过</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">最近更新</p><p className="mt-1 text-sm font-semibold text-ed-ink">{summary.latestRun ? formatTime(summary.latestRun.finishedAt || summary.latestRun.createdAt || summary.latestRun.scheduledFor) : "尚无任务"}</p><p className="mt-1 text-xs text-ed-muted">每日记录不会被补抓覆盖</p></div>
         </div>

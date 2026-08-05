@@ -394,6 +394,29 @@ function createBrowserSessionContainerService({
     };
   }
 
+  async function getAuthorizedTerminalDeviceContext(input = {}) {
+    const deviceId = normalizeDeviceId(input.deviceId);
+    const credential = String(input.deviceCredential || "").trim();
+    if (!credential) {
+      throw browserSessionError("当前电脑缺少授权凭据，请重新连接采集终端", 409);
+    }
+    const device = await repository.getDevice(deviceId);
+    if (!device) throw browserSessionError("当前电脑尚未登记", 409);
+    if (!browserSessionCredentialMatches(credential, device.credential_hash || device.credentialHash)) {
+      throw browserSessionError("当前电脑授权凭据无效", 401);
+    }
+    if (String(device.status || "pending") !== "authorized") {
+      throw browserSessionError(
+        String(device.status || "pending") === "revoked"
+          ? "当前电脑授权已被撤销"
+          : "当前电脑等待运营授权",
+        409
+      );
+    }
+    await repository.touchDevice(deviceId);
+    return { device: serializeDevice(device, { now }) };
+  }
+
   return {
     async registerInstallation(input = {}) {
       const container = normalizeContainer(input.container);
@@ -768,37 +791,21 @@ function createBrowserSessionContainerService({
     // 终端投影不依赖插件安装实例。设备凭据只保存在本机终端/Native Host；
     // Web 与插件都不能借此修改容器归属或登录态。
     async getAuthorizedTerminalContainerContext(input = {}) {
-      const deviceId = normalizeDeviceId(input.deviceId);
-      const credential = String(input.deviceCredential || "").trim();
-      if (!credential) {
-        throw browserSessionError("当前电脑缺少授权凭据，请重新连接采集终端", 409);
-      }
-      const device = await repository.getDevice(deviceId);
-      if (!device) {
-        throw browserSessionError("当前电脑尚未登记", 409);
-      }
-      if (!browserSessionCredentialMatches(credential, device.credential_hash || device.credentialHash)) {
-        throw browserSessionError("当前电脑授权凭据无效", 401);
-      }
-      if (String(device.status || "pending") !== "authorized") {
-        throw browserSessionError(
-          String(device.status || "pending") === "revoked"
-            ? "当前电脑授权已被撤销"
-            : "当前电脑等待运营授权",
-          409
-        );
-      }
+      const { device } = await getAuthorizedTerminalDeviceContext(input);
       const containerId = String(input.containerId || "").trim();
       if (!containerId) throw browserSessionError("缺少浏览器容器 ID");
       const container = await repository.getContainer(containerId);
       if (!container) throw browserSessionError("浏览器容器尚未投影到服务端", 409);
-      await repository.touchDevice(deviceId);
       return {
-        device: serializeDevice(device, { now }),
+        device,
         container: serializeContainer(container),
         connections: await getContainerConnections(containerId),
       };
     },
+
+    // tombstone 与任务回传由本机终端负责；它们只校验电脑归属，不能反向
+    // 依赖已经删除的 Chrome 容器或插件安装实例。
+    getAuthorizedTerminalDeviceContext,
 
     async projectTerminalContainer(input = {}) {
       const deviceId = normalizeDeviceId(input.deviceId);

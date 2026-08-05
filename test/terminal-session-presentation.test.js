@@ -11,10 +11,12 @@ test("终端会话展示层把内部状态收敛为四种用户状态", () => {
     [{ state: "created" }, "not_logged_in", "login"],
     [{ state: "login_required" }, "not_logged_in", "login"],
     [{ state: "verifying", confirmation: { phase: "confirming" } }, "verifying", "wait"],
+    [{ state: "verifying" }, "verifying", "wait"],
     [{ state: "ready" }, "ready", "open"],
     [{ state: "busy" }, "ready", "open"],
     [{ state: "needs_login" }, "needs_login", "login"],
     [{ state: "retiring" }, "verifying", "wait"],
+    [{ state: "unknown" }, "verifying", "wait"],
   ];
   for (const [session, displayState, primaryAction] of cases) {
     const view = toTerminalSessionView(session);

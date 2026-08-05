@@ -33,8 +33,19 @@ function formatTime(value) {
   }).format(date);
 }
 
-function terminalStatusLabel(status) {
-  return status === "running" ? "终端已连接" : "终端暂未连接";
+function terminalStatusLabel(status = {}) {
+  if (status.status !== "running") return "终端暂未连接";
+  const pending = Number(status.pendingTerminalSessionOutbox) || 0;
+  if (!pending) return "终端已连接 · 工作台已同步";
+  const reason = String(status.lastError?.message || status.lastCollectionHeartbeatError?.message || "等待下一次自动重试").trim();
+  return `终端已连接 · 工作台同步待重试（${pending} 项）：${reason}`;
+}
+
+function sessionMetaLabel(source = {}, view = {}) {
+  const timestamp = formatTime(source.verifiedAt || source.confirmation?.updatedAt);
+  if (view.displayState === "ready") return `最近确认 ${timestamp}`;
+  if (source.confirmation?.phase === "unconfirmed") return `上次确认未完成 ${timestamp}`;
+  return `等待终端确认 ${timestamp}`;
 }
 
 function showError(error) {
@@ -85,7 +96,7 @@ function sessionRow(source) {
   state.textContent = view.label;
   const meta = document.createElement("span");
   meta.className = "session-meta";
-  meta.textContent = `最近确认 ${formatTime(source.verifiedAt || source.confirmation?.updatedAt)}`;
+  meta.textContent = sessionMetaLabel(source, view);
   content.append(title, state, meta);
   if (view.notice) {
     const notice = document.createElement("p");
@@ -132,7 +143,7 @@ function sessionRow(source) {
 
 function render(status) {
   currentStatus = status || { status: "stopped", terminalSessions: [] };
-  elements.runtimeStatus.textContent = terminalStatusLabel(currentStatus.status);
+  elements.runtimeStatus.textContent = terminalStatusLabel(currentStatus);
   const sessions = Array.isArray(currentStatus.terminalSessions) ? currentStatus.terminalSessions : [];
   renderList(sessions);
 }

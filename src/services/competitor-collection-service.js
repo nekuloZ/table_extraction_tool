@@ -282,7 +282,7 @@ function createCompetitorCollectionService({
     return session;
   }
 
-  async function requireAuthorizedSessionContext(input = {}) {
+  async function requireAuthorizedTerminalSessionContext(input = {}) {
     const sessionId = positiveInteger(input.collectionSessionId, "抖店同行采集会话");
     const protocolVersion = normalizeProtocolVersion(input.protocolVersion);
     const session = await repository.getCollectionSession(sessionId);
@@ -290,10 +290,9 @@ function createCompetitorCollectionService({
     if (rowNumber(session, "protocol_version") !== protocolVersion) {
       throw collectionError("采集器需要升级", 409, "SESSION_PROTOCOL_MISMATCH");
     }
-    const context = await browserSessionContainerService.getAuthorizedContainerContext({
-      installationId: input.installationId,
+    const context = await browserSessionContainerService.getAuthorizedTerminalDeviceContext({
+      deviceId: input.deviceId || input.installationId,
       deviceCredential: input.deviceCredential,
-      containerId: rowText(session, "container_id"),
     });
     if (String(context.device.id) !== rowText(session, "owner_device_id")) {
       throw collectionError("同行采集会话属于另一台电脑", 409);
@@ -423,7 +422,7 @@ function createCompetitorCollectionService({
       if (!expectedContainerId || expectedContainerId.length > 160) {
         throw collectionError("待清理浏览器容器不正确");
       }
-      const { session } = await requireAuthorizedSessionContext(input);
+      const { session } = await requireAuthorizedTerminalSessionContext(input);
       // 退役是生命周期终结：ready/offline/needs_login → unbound（设计 §3.1）
       assertSessionTransition(
         rowText(session, "effective_status") || rowText(session, "status") || "ready",
@@ -451,7 +450,7 @@ function createCompetitorCollectionService({
 
     async reportSessionValidation(input = {}) {
       const validation = normalizeSessionValidation(input);
-      const { session } = await requireAuthorizedSessionContext(input);
+      const { session } = await requireAuthorizedTerminalSessionContext(input);
       const currentStatus = rowText(session, "effective_status") || rowText(session, "status") || "unbound";
       if (validation.state === "ready") {
         // 只有真实登录验证成功才能恢复 ready（设计 §3.1）
@@ -637,7 +636,7 @@ function createCompetitorCollectionService({
     },
 
     async claimNextRun(input = {}) {
-      const { session, context } = await requireAuthorizedSessionContext(input);
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
       const claimed = await repository.claimNextCollectionRun({
         deviceId: context.device.id,
         collectionSessionId: session.id,
@@ -665,7 +664,7 @@ function createCompetitorCollectionService({
       const runId = positiveInteger(id, "采集任务 ID");
       const claimToken = normalizeText(input.claimToken);
       if (!claimToken) throw collectionError("缺少任务领取凭据", 409, "STALE_CLAIM_TOKEN");
-      const { session, context } = await requireAuthorizedSessionContext(input);
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
       const currentRun = await repository.getCollectionRun(runId);
       if (!currentRun) throw collectionError("采集任务不存在", 404);
       if (rowNumber(currentRun, "collection_session_id") !== Number(session.id)) {
@@ -772,7 +771,7 @@ function createCompetitorCollectionService({
       const failure = normalizeRunFailure(input);
       const currentRun = await repository.getCollectionRun(runId);
       if (!currentRun) throw collectionError("采集任务不存在", 404);
-      const { session, context } = await requireAuthorizedSessionContext(input);
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
       if (rowNumber(currentRun, "collection_session_id") !== Number(session.id)) {
         throw collectionError("采集任务不属于当前同行采集会话", 409, "STALE_CLAIM_TOKEN");
       }
@@ -837,7 +836,7 @@ function createCompetitorCollectionService({
       }
       const currentRun = await repository.getCollectionRun(runId);
       if (!currentRun) throw collectionError("采集任务不存在", 404);
-      const { session, context } = await requireAuthorizedSessionContext(input);
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
       if (rowNumber(currentRun, "collection_session_id") !== Number(session.id)) {
         throw collectionError("采集任务不属于当前同行采集会话", 409, "STALE_CLAIM_TOKEN");
       }

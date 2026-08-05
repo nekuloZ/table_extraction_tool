@@ -68,6 +68,13 @@ function createRepository() {
         if (run.collection_session_id === Number(collectionSessionId) && run.status === "queued") run.status = "paused_for_login";
       }
     },
+    async retireCollectionSession({ collectionSessionId, expectedContainerId }) {
+      const session = sessions.get(Number(collectionSessionId));
+      if (!session) return { outcome: "missing", session: null, pausedRunCount: 0 };
+      if (session.container_id !== expectedContainerId) return { outcome: "stale_container", session, pausedRunCount: 0 };
+      session.status = "unbound";
+      return { outcome: "retired", session, pausedRunCount: 0 };
+    },
     async appendRunEvent(event) { events.push(event); return event; },
     async createCollectionWatchTarget(input) {
       const session = sessions.get(Number(input.collectionSessionId));
@@ -127,6 +134,7 @@ function browserContext({ connections = [] } = {}) {
   const context = { device: { id: DEVICE_ID, label: "运营电脑" }, container: { mode: "isolated" }, connections };
   return {
     async getAuthorizedTerminalContainerContext() { return context; },
+    async getAuthorizedTerminalDeviceContext() { return { device: context.device }; },
     async getAuthorizedContainerContext() { return context; },
   };
 }
@@ -178,6 +186,19 @@ test("服务端只接受状态与页面证据的固定配对", async () => {
   await service.reportSessionValidation({ ...context, state: "needs_login", evidence: "login_page" });
   assert.equal(repository.sessions.get(session.id).status, "needs_login");
   assert.equal(repository.events.at(-1).eventType, "session_needs_login");
+});
+
+test("终端退役只校验电脑归属，不依赖已删除容器的插件登记", async () => {
+  const { repository, service, session } = await setup();
+  const retired = await service.retireSession({
+    collectionSessionId: session.id,
+    installationId: DEVICE_ID,
+    deviceCredential: "credential-1",
+    protocolVersion: 2,
+    expectedContainerId: CONTAINER_A,
+  });
+  assert.equal(retired.outcome, "retired");
+  assert.equal(repository.sessions.get(session.id).status, "unbound");
 });
 
 test("同行目标不再依赖访问账号，手动补抓只依赖已确认可用的会话", async () => {

@@ -146,6 +146,22 @@ test("未登记远端的本机会话可以重命名和安全放弃，不误删�
   }
 });
 
+test("登录确认写入本机 verifiedAt，重启后仍可展示真实确认时间", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-verified-at-"));
+  const registryPath = path.join(root, "terminal-session-registry.v1.json");
+  const registry = createTerminalSessionRegistry({ registryPath });
+  try {
+    await registry.load();
+    await registry.upsertSession(sessionInput({ remoteSessionId: null, state: "verifying", verifiedAt: null }));
+    await registry.setSessionState(sessionInput().containerId, "ready", {
+      verifiedAt: "2026-08-05T09:10:32.000Z",
+    });
+    assert.equal(registry.listSessions()[0].verifiedAt, "2026-08-05T09:10:32.000Z");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("本机会话变更与投影 outbox 原子落盘，退役会淘汰尚未发送的中间意图", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-projection-"));
   const registryPath = path.join(root, "terminal-session-registry.v1.json");

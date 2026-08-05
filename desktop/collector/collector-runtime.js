@@ -1140,11 +1140,16 @@ function createCollectorRuntime({
   async function flushTerminalSessionOutbox() {
     await ensureSessionRegistryLoaded();
     const completed = new Map();
+    const blockedContainers = new Set();
     for (const item of sessionRegistry.listOutbox()) {
-      // outbox 必须按写入顺序重放；较老 tombstone 未确认时不能让较新的
-      // 变更越过它，避免服务端按 revision 应用时出现倒序。
+      // 同一容器必须按写入顺序重放；但一个已删除容器的 tombstone 不能阻塞
+      // 另一独立会话的首次投影，否则本机已登录状态永远无法同步到工作台。
+      if (blockedContainers.has(item.containerId)) continue;
       const retryNotBefore = Date.parse(item.retryNotBefore || "");
-      if (Number.isFinite(retryNotBefore) && retryNotBefore > now().getTime()) break;
+      if (Number.isFinite(retryNotBefore) && retryNotBefore > now().getTime()) {
+        blockedContainers.add(item.containerId);
+        continue;
+      }
       try {
         if (item.operation === "projection") {
           const result = await request("/api/browser-sessions/terminal-containers/project", {
@@ -1206,7 +1211,7 @@ function createCollectorRuntime({
           message: errorMessage,
           at: now().toISOString(),
         };
-        break;
+        blockedContainers.add(item.containerId);
       }
     }
     return completed;
@@ -1330,6 +1335,7 @@ function createCollectorRuntime({
     const current = await requireTerminalSession(task.session.containerId);
     const verifiedAt = evidence.nextState === "ready" ? now().toISOString() : current.verifiedAt;
     await sessionRegistry.setSessionState(current.containerId, evidence.nextState, {
+      verifiedAt,
       outbox: {
         operation: "upsert",
         payload: terminalSessionProjectionPayload({ ...current, state: evidence.nextState, verifiedAt }),

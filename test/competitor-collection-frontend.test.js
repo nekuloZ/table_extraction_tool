@@ -28,6 +28,7 @@ test("采集管理只消费终端投影与业务任务，不让网页读取浏�
     "/api/competitors/collection/events",
   ]) assert.match(view, new RegExp(endpoint.replace(/[/?]/g, "\\$&")));
   assert.match(view, /抖店同行采集会话/);
+  assert.match(view, /可用 \/ 已登记的独立会话/);
   assert.match(view, /达人和企业会自动打开不同查询页面/);
   assert.doesNotMatch(view, /\/api\/browser-sessions\/connections/);
   assert.doesNotMatch(view, /\/api\/competitors\/collection\/dashboard/);

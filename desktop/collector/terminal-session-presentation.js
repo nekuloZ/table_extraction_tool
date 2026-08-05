@@ -10,10 +10,11 @@ function text(value) {
 }
 
 function displayForRawState(state) {
+  if (["ready", "busy"].includes(state)) return DISPLAY_STATES.READY;
   if (state === "needs_login") return DISPLAY_STATES.NEEDS_LOGIN;
   if (["created", "login_required"].includes(state)) return DISPLAY_STATES.NOT_LOGGED_IN;
-  if (["retiring", "retired"].includes(state)) return DISPLAY_STATES.VERIFYING;
-  return DISPLAY_STATES.READY;
+  // 未确认、回收中或无法识别的本机状态都不能冒充为“已登录，可用”。
+  return DISPLAY_STATES.VERIFYING;
 }
 
 function sessionDisplayCopy(displayState) {
