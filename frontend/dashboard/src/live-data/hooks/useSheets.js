@@ -242,7 +242,6 @@ export function useSheets(selectedDate) {
       await api.patch(`/api/live-data-sheets/${selectedSheet.id}/actual-info`, {
         context,
         continuation,
-        expectedRevision: selectedSheet.revision,
       });
       await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },

@@ -232,9 +232,13 @@ async function syncAutomaticContinuationLinks({
     const previousPredecessorId =
       row.predecessor_sheet_id ?? row.predecessorSheetId ?? null;
     const predecessor = findAutomaticPredecessor(row, candidates);
+    const nextPredecessorId = predecessor?.id || null;
+    if (Number(previousPredecessorId || 0) === Number(nextPredecessorId || 0)) {
+      continue;
+    }
     const updated = await repository.updateContinuation(
       row.id,
-      predecessor?.id || null
+      nextPredecessorId
     );
     const newPredecessorId =
       updated?.predecessor_sheet_id ??

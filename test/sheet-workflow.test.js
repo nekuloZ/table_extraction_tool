@@ -932,6 +932,18 @@ test("数据单日同步统一更新自动接播前序链接", async () => {
   assert.deepEqual(changed, [
     { id: 2, previousPredecessorId: null, newPredecessorId: 1 },
   ]);
+
+  updates.length = 0;
+  await syncAutomaticContinuationLinks({
+    repository: {
+      async updateContinuation(id, predecessorSheetId) {
+        updates.push({ id, predecessorSheetId });
+      },
+    },
+    rows,
+    candidates: rows,
+  });
+  assert.deepEqual(updates, []);
 });
 
 test("数据单排序统一按开播时间和直播间", () => {
