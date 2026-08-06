@@ -205,6 +205,76 @@ function createLiveActualSegmentRepository(pool) {
         return { liveSheet, qianchuanSheet };
       });
     },
+
+    async deleteActualSegment({ liveDataSheetId }) {
+      return withTransaction(pool, async (client) => {
+        const currentResult = await client.query(
+          `
+            SELECT *
+            FROM live_data_sheets
+            WHERE id = $1
+            FOR UPDATE
+          `,
+          [liveDataSheetId]
+        );
+        const current = currentResult.rows[0] || null;
+        if (!current) return null;
+        if (Number(current.segment_no || 1) <= 1) {
+          throw repositoryError("排班生成的主数据单不能删除");
+        }
+        if (current.schedule_entry_id !== null) {
+          await client.query("SELECT pg_advisory_xact_lock($1)", [
+            Number(current.schedule_entry_id),
+          ]);
+        }
+
+        const liveDependent = await client.query(
+          `
+            SELECT id
+            FROM live_data_sheets
+            WHERE predecessor_sheet_id = $1
+            LIMIT 1
+          `,
+          [current.id]
+        );
+        if (liveDependent.rows[0]) {
+          throw repositoryError("该续播数据单仍被后续数据单引用，请先处理后续续播");
+        }
+
+        const qianchuanDependent = await client.query(
+          `
+            SELECT child.id
+            FROM qianchuan_data_sheets AS child
+            JOIN qianchuan_data_sheets AS current_qianchuan
+              ON current_qianchuan.id = child.predecessor_sheet_id
+            WHERE current_qianchuan.live_data_sheet_id = $1
+            LIMIT 1
+          `,
+          [current.id]
+        );
+        if (qianchuanDependent.rows[0]) {
+          throw repositoryError("该续播数据单仍被后续千川数据引用，请先处理后续续播");
+        }
+
+        // 千川数据单由这条续播数据单派生；先删派生数据，避免外键置空后留下孤儿记录。
+        await client.query(
+          `
+            DELETE FROM qianchuan_data_sheets
+            WHERE live_data_sheet_id = $1
+          `,
+          [current.id]
+        );
+        const deleted = await client.query(
+          `
+            DELETE FROM live_data_sheets
+            WHERE id = $1
+            RETURNING *
+          `,
+          [current.id]
+        );
+        return deleted.rows[0] || null;
+      });
+    },
   };
 }
 

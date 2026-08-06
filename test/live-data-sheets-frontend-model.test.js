@@ -51,6 +51,14 @@ const sampleSheets = [
   },
 ];
 
+test("只有手动新增的续播数据单可以删除", async () => {
+  const { canDeleteActualSegment } = await import(modelUrl);
+
+  assert.equal(canDeleteActualSegment({ segmentNo: 1 }), false);
+  assert.equal(canDeleteActualSegment({ segment_no: 1 }), false);
+  assert.equal(canDeleteActualSegment({ segmentNo: 2 }), true);
+});
+
 test("直播数据单前端模型按完成和未开播统计当天进度", async () => {
   const { buildDayProgress } = await import(modelUrl);
 

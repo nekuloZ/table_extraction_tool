@@ -1,6 +1,6 @@
 import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
-import { buildSheetListModel } from "@/live-data/lib/sheets";
+import { buildSheetListModel, canDeleteActualSegment } from "@/live-data/lib/sheets";
 import { StatusPill } from "@/components/StatusPill";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -173,6 +173,7 @@ export function SheetList({
             {filteredSheets.map((sheet) => {
               const status = STATUS_META[sheet.status] || STATUS_META.pending;
               const selected = Number(sheet.id) === Number(selectedId);
+              const canDelete = canDeleteActualSegment(sheet);
               return (
                 <div
                   key={sheet.id}
@@ -213,19 +214,22 @@ export function SheetList({
                       {sheet.operatorName || "运营未填写"}
                     </div>
                   </button>
-                  <div className="absolute top-2 right-2 hidden items-center gap-1 group-hover:flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete?.(sheet);
-                      }}
-                      className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-danger"
-                      aria-label="删除"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {canDelete && (
+                    <div className="absolute top-2 right-2 hidden items-center gap-1 group-hover:flex">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDelete?.(sheet);
+                        }}
+                        className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-danger"
+                        aria-label="删除续播数据单"
+                        title="删除续播数据单"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}

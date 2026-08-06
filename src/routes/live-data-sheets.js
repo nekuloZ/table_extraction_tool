@@ -244,6 +244,16 @@ function createLiveDataSheetsRouter({ service, autoUploadService, config, collab
     }
   });
 
+  router.delete("/:id/actual-segment", async (req, res, next) => {
+    try {
+      const data = await service.deleteActualSegment(req.params.id);
+      await notify(req, data, "delete_actual_segment", ["segmentNo"]);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.patch("/:id/continuation", async (req, res, next) => {
     try {
       const data = await service.setContinuation(req.params.id, req.body);

@@ -74,7 +74,7 @@ export function LiveDataView() {
     refreshWithFeedback,
     refreshDictionaries,
     createSheet,
-    deleteSheet,
+    deleteActualSegment,
     uploadFile,
     confirmSheet,
     markNotStarted,
@@ -234,13 +234,13 @@ export function LiveDataView() {
     setFormOpen(true);
   };
 
-  const handleDelete = async (sheet) => {
-    if (!window.confirm(`确定删除 ${sheet.hostName} ${timeRange(sheet)} 的数据单吗？`)) return;
+  const handleDeleteActualSegment = async (sheet) => {
+    if (!window.confirm(`确定删除第 ${sheet.segmentNo} 段续播数据单吗？关联的千川续播数据也会删除。`)) return;
     try {
-      await deleteSheet(sheet.id);
-      setFeedback({ message: "已删除数据单", mode: "success" });
+      await deleteActualSegment(sheet.id);
+      setFeedback({ message: "已删除续播数据单", mode: "success" });
     } catch (err) {
-      setFeedback({ message: err.message || "删除失败", mode: "error" });
+      setFeedback({ message: err.message || "删除续播数据单失败", mode: "error" });
     }
   };
 
@@ -495,7 +495,7 @@ export function LiveDataView() {
                 mobileActive={mobilePane === "list"}
                 selectedItemRef={selectedItemRef}
                 onCreate={handleCreate}
-                onDelete={handleDelete}
+                onDelete={handleDeleteActualSegment}
               />
               <SheetDetail
                 sheet={selectedSheet}

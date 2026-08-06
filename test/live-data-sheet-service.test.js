@@ -567,6 +567,44 @@ test("实际数据单续播段拒绝与已有段次重叠", async () => {
   );
 });
 
+test("只能删除手动新增的续播数据单，并交给续播事务清理派生数据", async () => {
+  const primary = {
+    id: 8,
+    schedule_entry_id: 1,
+    segment_no: 1,
+    status: "pending",
+  };
+  const actualSegment = {
+    ...primary,
+    id: 9,
+    segment_no: 2,
+  };
+  const rows = [primary, actualSegment];
+  const deletedInputs = [];
+  const service = createLiveDataSheetService({
+    repository: {
+      async getSheet(id) {
+        return rows.find((row) => Number(row.id) === Number(id)) || null;
+      },
+    },
+    scheduleRepository: {},
+    actualSegmentRepository: {
+      async deleteActualSegment(input) {
+        deletedInputs.push(input);
+        return actualSegment;
+      },
+    },
+  });
+
+  await assert.rejects(() => service.deleteActualSegment(8), /主数据单不能删除/);
+  assert.deepEqual(await service.deleteActualSegment(9), {
+    id: 9,
+    segmentNo: 2,
+    deleted: true,
+  });
+  assert.deepEqual(deletedInputs, [{ liveDataSheetId: 9 }]);
+});
+
 test("修改直播数据单实际时间时，同步调用千川事务写入", async () => {
   const rows = [
     {

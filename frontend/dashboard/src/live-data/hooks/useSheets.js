@@ -182,10 +182,11 @@ export function useSheets(selectedDate) {
     [loadDay]
   );
 
-  const deleteSheet = useCallback(
+  const deleteActualSegment = useCallback(
     async (id) => {
-      await api.delete(`/api/live-data-sheets/${id}`);
+      const result = await api.delete(`/api/live-data-sheets/${id}/actual-segment`);
       await loadDay({ preserveSelection: false });
+      return result.data;
     },
     [loadDay]
   );
@@ -309,7 +310,7 @@ export function useSheets(selectedDate) {
     ...realtime,
     createSheet,
     updateSheet,
-    deleteSheet,
+    deleteActualSegment,
     uploadFile,
     confirmSheet,
     markNotStarted,

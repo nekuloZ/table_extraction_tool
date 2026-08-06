@@ -631,6 +631,27 @@ function createLiveDataSheetService({
       return serializeSheet(await getRequiredSheet(created.liveSheet.id));
     },
 
+    async deleteActualSegment(id) {
+      if (!actualSegmentRepository?.deleteActualSegment) {
+        throw sheetError("实际数据单分段能力不可用，请先完成数据库迁移", 503);
+      }
+      const sheet = await getRequiredSheet(id);
+      if (Number(sheet.segment_no ?? sheet.segmentNo ?? 1) <= 1) {
+        throw sheetError("排班生成的主数据单不能删除", 409);
+      }
+      const deleted = await actualSegmentRepository.deleteActualSegment({
+        liveDataSheetId: sheet.id,
+      });
+      if (!deleted) {
+        throw sheetError("此数据单已被其他人删除，请先同步", 409);
+      }
+      return {
+        id: Number(deleted.id),
+        segmentNo: Number(deleted.segment_no ?? deleted.segmentNo ?? 1),
+        deleted: true,
+      };
+    },
+
     async exportActual(input = {}) {
       const range = normalizeExportRange(input, now());
       const rows = await repository.listByDateRange(range.startDate, range.endDate);

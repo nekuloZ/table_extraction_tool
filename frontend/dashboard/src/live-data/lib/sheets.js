@@ -4,6 +4,10 @@ export function isProcessedSheet(sheet) {
   return PROCESSED_SHEET_STATUSES.has(sheet?.status);
 }
 
+export function canDeleteActualSegment(sheet) {
+  return Number(sheet?.segmentNo ?? sheet?.segment_no ?? 1) > 1;
+}
+
 export function buildDayProgress(sheets = []) {
   const activeSheets = sheets.filter((sheet) => !sheet.isScheduleOrphaned);
   const total = activeSheets.length;

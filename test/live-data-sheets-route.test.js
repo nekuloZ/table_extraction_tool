@@ -160,6 +160,10 @@ test("数据单 API 支持新增实际续播段和导出实际数据", async () 
         calls.push(["segment", id, input]);
         return { id: 9, segmentNo: 2 };
       },
+      async deleteActualSegment(id) {
+        calls.push(["delete-segment", id]);
+        return { id: Number(id), segmentNo: 2, deleted: true };
+      },
       async exportActual(input) {
         calls.push(["export", input]);
         return { filename: "直播实际数据单.xlsx", buffer: Buffer.from("xlsx") };
@@ -172,12 +176,17 @@ test("数据单 API 支持新增实际续播段和导出实际数据", async () 
     .send({ startMinute: 760, endMinute: 900 });
   const exportResponse = await request(app)
     .get("/api/live-data-sheets/export?month=2026-06");
+  const deleteResponse = await request(app)
+    .delete("/api/live-data-sheets/9/actual-segment");
 
   assert.equal(segmentResponse.status, 201);
   assert.equal(segmentResponse.body.data.segmentNo, 2);
   assert.equal(exportResponse.status, 200);
+  assert.equal(deleteResponse.status, 200);
+  assert.equal(deleteResponse.body.data.deleted, true);
   assert.match(exportResponse.headers["content-disposition"], /attachment/);
   assert.deepEqual(calls[0], ["segment", "8", { startMinute: 760, endMinute: 900 }]);
   assert.equal(calls[1][0], "export");
   assert.equal(calls[1][1].month, "2026-06");
+  assert.deepEqual(calls[2], ["delete-segment", "9"]);
 });
