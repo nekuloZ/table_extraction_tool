@@ -1046,7 +1046,7 @@ function createScheduleService({
         }
       }
       assertScheduleEntriesEditable(
-        [...previousRows, ...normalizedUpdates, ...normalizedCreates]
+        [...previousRows, ...normalizedUpdates]
       );
 
       const result = await repository.applyOperations({
@@ -1070,7 +1070,6 @@ function createScheduleService({
     async create(input) {
       const entry = normalizeEntry(input);
       await validateReferences(entry);
-      assertScheduleEntriesEditable([entry]);
       const overlap = await repository.findOverlap(entry);
       if (overlap) {
         throw scheduleError("该直播间已有重叠排班");

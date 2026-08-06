@@ -1663,7 +1663,7 @@ function scheduleInput(overrides = {}) {
   };
 }
 
-test("计划开播后服务端拒绝新增、编辑和删除排班", async () => {
+test("计划开播后仍可补录缺失排班，但既有排班不能普通编辑或删除", async () => {
   const calls = [];
   const existing = lockedScheduleEntry();
   const service = createScheduleService({
@@ -1675,8 +1675,19 @@ test("计划开播后服务端拒绝新增、编辑和删除排班", async () =>
       async findOverlap() {
         return null;
       },
-      async createEntry() {
+      async createEntry(entry) {
         calls.push("create");
+        return lockedScheduleEntry({
+          id: 2,
+          schedule_date: entry.scheduleDate,
+          room_name: entry.roomName,
+          start_minute: entry.startMinute,
+          end_minute: entry.endMinute,
+          host_names: entry.hostNames,
+          account_name: entry.accountName,
+          operator_name: entry.operatorName,
+          notes: entry.notes,
+        });
       },
       async updateEntry() {
         calls.push("update");
@@ -1688,7 +1699,6 @@ test("计划开播后服务端拒绝新增、编辑和删除排班", async () =>
   });
 
   for (const action of [
-    () => service.create(scheduleInput()),
     () => service.update(1, scheduleInput()),
     () => service.remove(1),
   ]) {
@@ -1699,7 +1709,56 @@ test("计划开播后服务端拒绝新增、编辑和删除排班", async () =>
     });
   }
 
-  assert.deepEqual(calls, []);
+  const created = await service.create(
+    scheduleInput({ startMinute: 720, endMinute: 840 })
+  );
+  assert.equal(created.id, 2);
+  assert.equal(created.scheduleDate, "2026-08-04");
+  assert.deepEqual(calls, ["create"]);
+});
+
+test("批量操作允许只新增漏排班，但仍拒绝变更已开播排班", async () => {
+  const locked = lockedScheduleEntry();
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T02:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return locked;
+      },
+      async applyOperations(input) {
+        return {
+          updated: [],
+          created: input.creates.map((entry, index) =>
+            lockedScheduleEntry({
+              id: index + 2,
+              schedule_date: entry.scheduleDate,
+              room_name: entry.roomName,
+              start_minute: entry.startMinute,
+              end_minute: entry.endMinute,
+              host_names: entry.hostNames,
+              account_name: entry.accountName,
+              operator_name: entry.operatorName,
+              notes: entry.notes,
+            })
+          ),
+          deleted: [],
+        };
+      },
+    },
+  });
+
+  const result = await service.applyOperations({
+    creates: [scheduleInput({ startMinute: 720, endMinute: 840 })],
+  });
+  assert.equal(result.created.length, 1);
+
+  await assert.rejects(
+    service.applyOperations({
+      updates: [{ ...scheduleInput(), id: 1, revision: 1 }],
+      creates: [scheduleInput({ startMinute: 720, endMinute: 840 })],
+    }),
+    /已开播，排班不可修改/
+  );
 });
 
 test("批量、导入与复制遇到已开播场次时整体拒绝", async () => {
@@ -1729,13 +1788,6 @@ test("批量、导入与复制遇到已开播场次时整体拒绝", async () =>
     },
   });
 
-  await assert.rejects(
-    service.applyOperations({
-      updates: [{ ...scheduleInput(), id: 1, revision: 1 }],
-      creates: [scheduleInput({ startMinute: 720, endMinute: 840 })],
-    }),
-    /已开播，排班不可修改/
-  );
   await assert.rejects(
     service.importGroups([
       {
