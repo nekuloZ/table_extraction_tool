@@ -144,9 +144,15 @@ function resolveBrowserSessionExtensionRoot({
   moduleDir = __dirname,
   resourcesPath = process.resourcesPath,
   existsSync = fs.existsSync,
+  localAppData = process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(),
 } = {}) {
-  // Electron 的 app.asar 不是浏览器可加载的解压扩展目录。安装版终端把扩展
-  // 放在 resources/extension；本机代理和开发环境仍从脚本旁的 extension 读取。
+  // 本机代理目录是用户实际安装的扩展唯一来源。终端内置资源只做首次安装的兜底，
+  // 否则旧终端会在启动独立会话时重新加载过期的内置扩展。
+  const installedCandidate = path.join(localAppData, "BrowserSessionAgent", "extension");
+  if (existsSync(path.join(installedCandidate, "manifest.json"))) {
+    return installedCandidate;
+  }
+  // Electron 的 app.asar 不是浏览器可加载的解压扩展目录。
   const packagedCandidate = resourcesPath
     ? path.join(resourcesPath, "extension")
     : "";

@@ -26,6 +26,18 @@ test("安装版终端优先使用 resources 外置扩展目录，避免把 app.a
   assert.equal(resolved, path.join(resourcesPath, "extension"));
 });
 
+test("终端优先使用本机已安装的扩展，避免旧终端资源覆盖新插件", () => {
+  const localAppData = "C:\\Users\\operator\\AppData\\Local";
+  const installed = path.join(localAppData, "BrowserSessionAgent", "extension", "manifest.json");
+  const resolved = resolveBrowserSessionExtensionRoot({
+    moduleDir: "D:\\collector\\resources\\app.asar\\scripts",
+    resourcesPath: "D:\\collector\\resources",
+    localAppData,
+    existsSync(candidate) { return candidate === installed; },
+  });
+  assert.equal(resolved, path.dirname(installed));
+});
+
 test("独立容器只由容器 ID 派生受控 user-data-dir", () => {
   const container = createBrowserSessionContainerConfig(
     {

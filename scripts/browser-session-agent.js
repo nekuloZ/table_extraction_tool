@@ -21,6 +21,46 @@ const BROWSER_SESSION_AGENT_FILES = [
 const BROWSER_SESSION_EXTENSION_ID = "oikdmngndeilgcoajemmdhandikajcoo";
 const BROWSER_SESSION_EXTENSION_DIRECTORY = "extension";
 
+function compareVersionParts(left, right) {
+  const leftParts = String(left || "").replace(/^v/i, "").split(".");
+  const rightParts = String(right || "").replace(/^v/i, "").split(".");
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const leftPart = Number(leftParts[index] || 0);
+    const rightPart = Number(rightParts[index] || 0);
+    if (!Number.isInteger(leftPart) || !Number.isInteger(rightPart)) return 0;
+    if (leftPart !== rightPart) return leftPart > rightPart ? 1 : -1;
+  }
+  return 0;
+}
+
+async function readBrowserSessionExtensionVersion(extensionRoot, fileSystem = fsPromises) {
+  if (typeof fileSystem.readFile !== "function") return "";
+  try {
+    const manifest = JSON.parse(await fileSystem.readFile(path.join(extensionRoot, "manifest.json"), "utf8"));
+    return typeof manifest?.version === "string" ? manifest.version.trim() : "";
+  } catch (_error) {
+    return "";
+  }
+}
+
+async function installBrowserSessionExtension({ extension, fileSystem = fsPromises } = {}) {
+  if (!extension?.source || !extension?.destination) throw new Error("浏览器会话代理安装缺少插件目录");
+  if (typeof fileSystem.cp !== "function") {
+    throw new Error("浏览器会话代理安装失败，当前运行时不支持复制内置插件");
+  }
+  const [sourceVersion, installedVersion] = await Promise.all([
+    readBrowserSessionExtensionVersion(extension.source, fileSystem),
+    readBrowserSessionExtensionVersion(extension.destination, fileSystem),
+  ]);
+  // 本机目录是唯一的已安装扩展来源。旧终端/旧安装包绝不能把新扩展降级。
+  if (sourceVersion && installedVersion && compareVersionParts(installedVersion, sourceVersion) > 0) {
+    return { action: "reused", sourceVersion, installedVersion };
+  }
+  await fileSystem.cp(extension.source, extension.destination, { recursive: true, force: true });
+  return { action: "copied", sourceVersion, installedVersion };
+}
+
 function defaultBrowserSessionAgentRoot({
   localAppData = process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(),
 } = {}) {
@@ -177,10 +217,7 @@ async function installBrowserSessionAgent({
   for (const file of plan.files) {
     copiedFiles.push(await copyBrowserSessionAgentFile(file, fileSystem));
   }
-  if (typeof fileSystem.cp !== "function") {
-    throw new Error("浏览器会话代理安装失败，当前运行时不支持复制内置插件");
-  }
-  await fileSystem.cp(plan.extension.source, plan.extension.destination, { recursive: true, force: true });
+  const extension = await installBrowserSessionExtension({ extension: plan.extension, fileSystem });
   await fileSystem.writeFile(
     plan.nativeHost.commandPath,
     browserSessionNativeHostCommandScript(),
@@ -217,6 +254,7 @@ async function installBrowserSessionAgent({
     hostName: plan.nativeHost.name,
     extensionId: BROWSER_SESSION_EXTENSION_ID,
     extensionRoot: plan.extension.destination,
+    extension,
     runtimeReused: copiedFiles.some((file) => file.name === "node.exe" && file.reused),
   };
 }
@@ -283,6 +321,7 @@ module.exports = {
   BROWSER_SESSION_EXTENSION_ID,
   BROWSER_SESSION_EXTENSION_DIRECTORY,
   BROWSER_SESSION_NATIVE_HOST_NAME,
+  compareVersionParts,
   browserSessionNativeHostCommandScript,
   browserSessionNativeHostManifest,
   buildBrowserSessionAgentInstallPlan,
@@ -290,6 +329,8 @@ module.exports = {
   copyBrowserSessionAgentFile,
   defaultBrowserSessionAgentRoot,
   installBrowserSessionAgent,
+  installBrowserSessionExtension,
+  readBrowserSessionExtensionVersion,
   repairBrowserSessionContainerConfig,
   runCli,
   startLegacyBrowserSessionAgent,

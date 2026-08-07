@@ -11,6 +11,7 @@ const {
   browserSessionNativeHostCommandScript,
   browserSessionNativeHostManifest,
   buildBrowserSessionAgentInstallPlan,
+  installBrowserSessionExtension,
   installBrowserSessionAgent,
   repairBrowserSessionContainerConfig,
 } = require("../scripts/browser-session-agent");
@@ -133,6 +134,23 @@ test("安装更新遇到被占用的内置 Node 时复用现有运行时", async
 
   assert.equal(result.runtimeReused, true);
   assert.equal(copied.length, 5);
+});
+
+test("旧安装包不会用内置扩展降级本机已安装的新版本", async () => {
+  const copiedExtensions = [];
+  const result = await installBrowserSessionExtension({
+    extension: { source: "D:\\old\\extension", destination: "C:\\agent\\extension" },
+    fileSystem: {
+      async readFile(file) {
+        return file.startsWith("D:\\old")
+          ? JSON.stringify({ version: "0.2.6" })
+          : JSON.stringify({ version: "0.2.8" });
+      },
+      async cp(...args) { copiedExtensions.push(args); },
+    },
+  });
+  assert.deepEqual(result, { action: "reused", sourceVersion: "0.2.6", installedVersion: "0.2.8" });
+  assert.equal(copiedExtensions.length, 0);
 });
 
 test("修复容器配置会备份无效 JSON 并保留 Profile 目录", async () => {
