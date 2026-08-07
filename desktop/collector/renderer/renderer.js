@@ -34,7 +34,10 @@ function formatTime(value) {
 }
 
 function terminalStatusLabel(status = {}) {
-  if (status.status !== "running") return "终端暂未连接";
+  if (status.status !== "running") {
+    const reason = String(status.lastError?.message || "终端暂未连接").trim();
+    return `终端未连接：${reason}`;
+  }
   const pending = Number(status.pendingTerminalSessionOutbox) || 0;
   if (!pending) return "终端已连接 · 工作台已同步";
   const reason = String(status.lastError?.message || status.lastCollectionHeartbeatError?.message || "等待下一次自动重试").trim();
@@ -144,6 +147,11 @@ function sessionRow(source) {
 function render(status) {
   currentStatus = status || { status: "stopped", terminalSessions: [] };
   elements.runtimeStatus.textContent = terminalStatusLabel(currentStatus);
+  if (currentStatus.status !== "running" && currentStatus.lastError?.message) {
+    showError(currentStatus.lastError);
+  } else {
+    clearError();
+  }
   const sessions = Array.isArray(currentStatus.terminalSessions) ? currentStatus.terminalSessions : [];
   renderList(sessions);
 }

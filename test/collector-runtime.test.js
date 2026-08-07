@@ -7,6 +7,7 @@ const test = require("node:test");
 const {
   acquireCollectorProfileLock,
   createCollectorRuntime,
+  readPendingCollectionReports,
 } = require("../desktop/collector/collector-runtime");
 const { createTerminalSessionRegistry } = require("../desktop/collector/terminal-session-registry");
 
@@ -64,6 +65,39 @@ test("Profile lock 阻止两个终端同时接管同一本机配置", async () =
     );
   } finally {
     await release();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("旧协议待重报记录会被忽略，不阻塞终端重启", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-legacy-pending-"));
+  const pendingReportPath = path.join(root, "collector-runtime-pending-reports.v2.json");
+  await fs.writeFile(
+    pendingReportPath,
+    JSON.stringify({
+      version: 1,
+      reports: [{
+        runId: 91,
+        claimToken: "legacy-claim",
+        status: "failed",
+        session: {
+          collectionSessionId: 7,
+          label: "旧会话",
+          containerId: "legacy-container",
+          installationId: "legacy-installation",
+          deviceCredential: "local-only",
+          protocolVersion: 2,
+        },
+      }],
+    }),
+    "utf8"
+  );
+  try {
+    const reports = await readPendingCollectionReports({ pendingReportPath });
+    assert.equal(reports.size, 0);
+    const saved = JSON.parse(await fs.readFile(pendingReportPath, "utf8"));
+    assert.equal(saved.reports.length, 1);
+  } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
 });

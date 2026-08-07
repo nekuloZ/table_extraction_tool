@@ -399,8 +399,18 @@ async function readPendingCollectionReports({ pendingReportPath, fileSystem = fs
     }
     const reports = new Map();
     for (const item of Array.isArray(parsed?.reports) ? parsed.reports : []) {
-      const report = normalizePendingCollectionReport(item);
-      reports.set(pendingCollectionReportKey(report), report);
+      try {
+        const report = normalizePendingCollectionReport(item);
+        reports.set(pendingCollectionReportKey(report), report);
+      } catch (error) {
+        // 待重报结果携带旧会话协议时，claim 和会话身份都已不能安全复用。
+        // 它只能作为历史残留被忽略，绝不能阻塞本机终端重新启动。
+        // 不在启动阶段改写文件，避免旧终端仍退出中时发生 Windows 文件锁冲突。
+        if (error?.code === "SESSION_PROTOCOL_MISMATCH") {
+          continue;
+        }
+        throw error;
+      }
     }
     return reports;
   } catch (error) {
