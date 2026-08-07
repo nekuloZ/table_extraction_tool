@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.2";
+const BROWSER_EXTENSION_VERSION = "0.2.3";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -680,6 +680,28 @@ function setNativeInputValue(input, value) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function inputTextValue(input) {
+  return normalizeInlineText(input?.isContentEditable ? input.textContent : input?.value);
+}
+
+// Buyin 的搜索框由前端框架受控；派发 input 事件后，必须等框架回写稳定，
+// 否则紧接着点击“搜索”会使用上一次关键词或空值。
+async function waitForInputValueSettled(input, expectedValue, timeoutMs = 5000) {
+  const expected = normalizeInlineText(expectedValue);
+  const startedAt = Date.now();
+  let stableSince = 0;
+  while (Date.now() - startedAt < timeoutMs) {
+    if (input?.isConnected && inputTextValue(input) === expected) {
+      if (!stableSince) stableSince = Date.now();
+      if (Date.now() - stableSince >= 500) return true;
+    } else {
+      stableSince = 0;
+    }
+    await wait(80);
+  }
+  return false;
+}
+
 function closestClickable(element) {
   return (
     element?.closest?.(
@@ -787,6 +809,16 @@ function findBuyinSearchButton() {
   return ["搜索", "查询"].map(findTextAction).find(Boolean) || null;
 }
 
+async function waitForBuyinSearchButton(timeoutMs = 8000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const button = findBuyinSearchButton();
+    if (button && !button.disabled && button.getAttribute("aria-disabled") !== "true") return button;
+    await wait(120);
+  }
+  return null;
+}
+
 function findBuyinSearchDropdownItem(keyword) {
   const keywordLower = normalizeInlineText(keyword).toLowerCase();
   const selectors = [
@@ -862,16 +894,31 @@ async function runBuyinSearch(keyword) {
     input.scrollIntoView({ block: "center", inline: "center" });
     input.focus();
     setNativeInputValue(input, "");
-    await wait(80);
+    await waitForInputValueSettled(input, "");
     setNativeInputValue(input, safeKeyword);
-    await wait(300);
+    const inputReady = await waitForInputValueSettled(input, safeKeyword);
+    if (!inputReady) {
+      return {
+        searched: true,
+        keyword: safeKeyword,
+        clicked: false,
+        changed: false,
+        matched: false,
+        inputReady: false,
+        firstItemName: "",
+        firstItemUid: "",
+        firstItemAwemeId: "",
+        firstItemDouyinAccountId: "",
+        itemCount: 0,
+      };
+    }
 
     dispatchKeyboardEnter(input);
-    await wait(500);
+    await wait(400);
     const dropdownItem = findBuyinSearchDropdownItem(safeKeyword);
     const dropdownClicked = dropdownItem ? clickElement(dropdownItem) : false;
-    await wait(300);
-    const clicked = dropdownClicked || clickElement(findBuyinSearchButton());
+    const searchButton = await waitForBuyinSearchButton();
+    const clicked = dropdownClicked || clickElement(searchButton);
     const changed = await waitForBuyinSearchResult(previousSignature);
     if (!changed) await wait(2500);
     const items = collectBuyinDarenList(5, safeKeyword);

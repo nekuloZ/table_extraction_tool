@@ -90,6 +90,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /await collectCompassCategoryCapability\(\)/);
   assert.match(content, /captureCollectorTask/);
   assert.match(content, /captureBuyinCompetitor/);
+  assert.match(content, /function waitForInputValueSettled\(input, expectedValue, timeoutMs = 5000\)/);
+  assert.match(content, /await waitForInputValueSettled\(input, safeKeyword\)/);
+  assert.match(content, /async function waitForBuyinSearchButton\(timeoutMs = 8000\)/);
   assert.match(content, /isCompassCompetitorRankPage/);
   assert.match(content, /compassDomDiagnostic/);
   assert.match(content, /COMPASS_RANK_REQUIRED_HEADERS/);
