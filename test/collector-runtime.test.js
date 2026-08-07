@@ -161,6 +161,17 @@ test("登录启动只打开抖店精选联盟入口，并由终端保存确认�
   }
 });
 
+test("企业号查询打开罗盘时会 bootstrap 抖店会话上下文", () => {
+  const source = require("node:fs").readFileSync(
+    path.join(__dirname, "..", "desktop", "collector", "collector-runtime.js"),
+    "utf8"
+  );
+  const start = source.indexOf("async function claimIdentityLookupForCollectionSession");
+  const end = source.indexOf("async function claimForSource", start);
+  const body = source.slice(start, end);
+  assert.match(body, /platformUrlForIdentityLookup\(\)[\s\S]{0,220}terminalSessionBootstrap:\s*true/);
+});
+
 test("终端显式确认类目：首次初始化平台目录，后续只读取罗盘店铺叶子类目", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-category-validation-"));
   const opened = [];

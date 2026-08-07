@@ -1889,7 +1889,13 @@ function createCollectorRuntime({
     activeIdentityLookupTask = task;
     notify();
     try {
-      await browserLauncher.openContainer({ containerId: session.containerId, url: platformUrlForIdentityLookup() });
+      // 企业号查询同样必须显式 bootstrap 容器上下文；否则新开的罗盘页里的插件
+      // 不知道自己属于哪个抖店会话，任务会一直停在“已领取”。
+      await browserLauncher.openContainer({
+        containerId: session.containerId,
+        url: platformUrlForIdentityLookup(),
+        terminalSessionBootstrap: true,
+      });
       task.state = "ready";
       notify();
       return task;
