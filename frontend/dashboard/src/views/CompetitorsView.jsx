@@ -319,7 +319,8 @@ export function CompetitorsView() {
   const [lastRefreshedAt, setLastRefreshedAt] = useState(null);
   const [showAttentionOnly, setShowAttentionOnly] = useState(false);
   const [platformCategoryFilter, setPlatformCategoryFilter] = useState("");
-  const [analysisSegmentFilter, setAnalysisSegmentFilter] = useState("");
+  // API 兼容字段仍叫 analysisSegment；界面统一称为“实际品类”。
+  const [actualCategoryFilter, setActualCategoryFilter] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
   const [clearingData, setClearingData] = useState(false);
   const [error, setError] = useState("");
@@ -367,15 +368,15 @@ export function CompetitorsView() {
     () =>
       filterCompetitorClassificationRows(competitorRows, {
         platformCategoryNodeId: platformCategoryFilter,
-        analysisSegment: analysisSegmentFilter,
+        analysisSegment: actualCategoryFilter,
       }),
-    [analysisSegmentFilter, competitorRows, platformCategoryFilter]
+    [actualCategoryFilter, competitorRows, platformCategoryFilter]
   );
   const visibleCompetitorRows = useMemo(
     () => showAttentionOnly ? filterCompetitorAttentionRows(classificationRows) : classificationRows,
     [classificationRows, showAttentionOnly]
   );
-  const analysisSegmentOptions = useMemo(
+  const actualCategoryOptions = useMemo(
     () =>
       [
         ...new Set(
@@ -416,7 +417,7 @@ export function CompetitorsView() {
     },
     {
       key: "classification",
-      label: "行业 / 品类",
+      label: "平台类目 / 实际品类",
       mono: false,
       width: 190,
       truncate: false,
@@ -790,23 +791,10 @@ export function CompetitorsView() {
                 value={platformCategoryFilter}
                 onChange={(value) => {
                   setPlatformCategoryFilter(value);
-                  setAnalysisSegmentFilter("");
+                  setActualCategoryFilter("");
                 }}
               />
-              {competitorRows.some((row) => !row.platformCategoryNodeIds?.length) ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlatformCategoryFilter((current) => current === "__unclassified__" ? "" : "__unclassified__");
-                    setAnalysisSegmentFilter("");
-                  }}
-                  aria-pressed={platformCategoryFilter === "__unclassified__"}
-                  className="inline-flex h-9 items-center rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
-                >
-                  未归类（历史）
-                </button>
-              ) : null}
-              <select value={analysisSegmentFilter} onChange={(event) => setAnalysisSegmentFilter(event.target.value)} className="h-9 max-w-48 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部分析细分</option>{analysisSegmentOptions.map((segment) => <option key={segment} value={segment}>{segment}</option>)}</select>
+              <select value={actualCategoryFilter} onChange={(event) => setActualCategoryFilter(event.target.value)} aria-label="按实际品类筛选" className="h-9 max-w-48 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部实际品类</option>{actualCategoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}</select>
             </div>
           </div>
         </section>

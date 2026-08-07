@@ -48,7 +48,7 @@ test("同行达人和场景证据只使用一个父子 DataTable", () => {
   assert.match(view, /getSubRows/);
   for (const label of [
     "抖音号",
-    "行业 / 品类",
+    "平台类目 / 实际品类",
     "完整状态",
     "最近开播",
     "场景 / 成交",
@@ -102,10 +102,10 @@ test("同行分析按判断优先展示最近直播、概览和待处理入口",
   assert.match(view, /待补详情/);
   assert.match(view, /默认按最近开播排序/);
   assert.doesNotMatch(view, /管理同行配置/);
-  assert.match(view, /全部分析细分/);
+  assert.match(view, /全部实际品类/);
   assert.match(view, /platformCategoryFilter/);
   assert.match(view, /PlatformCategoryCascade/);
-  assert.match(view, /未归类（历史）/);
+  assert.doesNotMatch(view, /aria-pressed=\{platformCategoryFilter === "__unclassified__"\}/);
   assert.match(view, /hasExpandedVisibleProfiles/);
   assert.match(view, /filterCompetitorClassificationRows/);
   assert.match(view, /hasSuccessfullyLoaded/);
