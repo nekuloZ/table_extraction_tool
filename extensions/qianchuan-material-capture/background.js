@@ -712,7 +712,9 @@ async function runCollectionSessionTaskForTab(tab) {
             type: COLLECTOR_SESSION_CATEGORY_EVIDENCE_MESSAGE,
           });
           if (!categoryResponse?.ok) {
-            throw new Error(categoryResponse?.error || "无法读取抖店类目确认信息");
+            const error = new Error(categoryResponse?.error || "无法读取抖店类目确认信息");
+            error.code = pageRoute === "buyin" ? "CATEGORY_CATALOG_UNAVAILABLE" : "CATEGORY_CAPABILITY_UNAVAILABLE";
+            throw error;
           }
           categoryEvidence = categoryResponse.data || null;
         }
@@ -733,7 +735,7 @@ async function runCollectionSessionTaskForTab(tab) {
           evidence: "unknown",
           attemptId: validation.attemptId,
           revision: validation.revision,
-          errorCode: "VALIDATION_PAGE_UNAVAILABLE",
+          errorCode: error?.code || "VALIDATION_PAGE_UNAVAILABLE",
           errorMessage: error.message || "无法确认抖店登录态",
         }).catch(() => {});
       }

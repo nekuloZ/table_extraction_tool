@@ -82,7 +82,12 @@ function createRepository() {
         session.capability_checked_at = input.capabilitySnapshot.checkedAt.toISOString();
         session.supported_leaf_ids = input.capabilitySnapshot.supportedLeafIds;
       }
-      return { outcome: "confirmed", catalogVersion: session.capability_catalog_version, capabilityRevision: session.capability_revision, session };
+      return {
+        outcome: input.validation.state === "ready" && input.catalogSnapshot && !input.capabilitySnapshot ? "catalog_synced" : "confirmed",
+        catalogVersion: session.capability_catalog_version || (input.catalogSnapshot ? "buyin-test-catalog" : null),
+        capabilityRevision: session.capability_revision,
+        session,
+      };
     },
     async getPlatformCategoryPath({ catalogVersion, leafId }) {
       if (catalogVersion !== "buyin-test-catalog" || leafId !== "1000001345") return [];
@@ -282,6 +287,30 @@ test("服务端只接受状态与页面证据的固定配对", async () => {
   await service.reportSessionValidation({ ...context, loginEvidence: { state: "needs_login", evidence: "login_page" } });
   assert.equal(repository.sessions.get(session.id).status, "needs_login");
   assert.equal(repository.events.at(-1).eventType, "session_needs_login");
+});
+
+test("平台完整目录可先同步，罗盘叶子类目仍由后续确认写入", async () => {
+  const repository = createRepository();
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    now: () => new Date("2026-08-05T04:05:00.000Z"),
+  });
+  const session = await service.projectTerminalSession(terminalInput());
+
+  const catalogOnly = await service.reportSessionValidation(confirmationInput(session.id, {
+    capabilitySnapshot: undefined,
+  }));
+  assert.equal(catalogOnly.confirmation.outcome, "catalog_synced");
+  assert.equal(repository.sessions.get(session.id).capability_revision, undefined);
+
+  const capability = await service.reportSessionValidation(confirmationInput(session.id, {
+    terminalRevision: 3,
+    confirmationAttemptId: "attempt-0002",
+    catalogSnapshot: undefined,
+  }));
+  assert.equal(capability.confirmation.outcome, "confirmed");
+  assert.equal(repository.sessions.get(session.id).capability_revision, 1);
 });
 
 test("同一确认版本只接受同一个 attempt，旧 revision 不覆盖新的能力投影", async () => {

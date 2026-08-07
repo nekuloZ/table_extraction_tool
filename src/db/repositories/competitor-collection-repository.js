@@ -830,7 +830,7 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows[0] ? getSession(pool, id) : null;
     },
 
-    // v3 登录确认、完整目录与店铺范围在同一事务写入。revision/attempt 是
+    // v3 将平台公共目录与店铺叶子范围分两步写入。revision/attempt 是
     // 幂等栅栏：终端重放不会覆盖更新的确认，也不会制造两份能力投影。
     async confirmCollectionSessionValidation(input) {
       return withTransaction(pool, async (client) => {
@@ -866,44 +866,46 @@ function createCompetitorCollectionRepository(pool) {
           if (!catalogVersion) {
             return { outcome: "catalog_unavailable", session: await getSession(client, session.id) };
           }
-          if (!await platformCatalogContainsLeaves(client, catalogVersion, input.capabilitySnapshot.supportedLeafIds)) {
-            return { outcome: "invalid_category_capability", session: await getSession(client, session.id) };
+          if (input.capabilitySnapshot) {
+            if (!await platformCatalogContainsLeaves(client, catalogVersion, input.capabilitySnapshot.supportedLeafIds)) {
+              return { outcome: "invalid_category_capability", session: await getSession(client, session.id) };
+            }
+            const capabilityFingerprint = createHash("sha256")
+              .update(JSON.stringify({
+                catalogVersion,
+                state: input.capabilitySnapshot.state,
+                supportedLeafIds: [...input.capabilitySnapshot.supportedLeafIds].sort(),
+              }))
+              .digest("hex");
+            const capability = await client.query(
+              `
+                INSERT INTO competitor_collection_session_capabilities (
+                  collection_session_id, catalog_version, capability_state, capability_revision,
+                  capability_fingerprint, checked_at, supported_leaf_ids, failure_code, updated_at
+                )
+                VALUES ($1, $2, $3, 1, $4, $5::timestamptz, $6::jsonb, '', NOW())
+                ON CONFLICT (collection_session_id) DO UPDATE
+                SET catalog_version = EXCLUDED.catalog_version,
+                    capability_state = EXCLUDED.capability_state,
+                    capability_revision = competitor_collection_session_capabilities.capability_revision + 1,
+                    capability_fingerprint = EXCLUDED.capability_fingerprint,
+                    checked_at = EXCLUDED.checked_at,
+                    supported_leaf_ids = EXCLUDED.supported_leaf_ids,
+                    failure_code = '',
+                    updated_at = NOW()
+                RETURNING capability_revision
+              `,
+              [
+                session.id,
+                catalogVersion,
+                input.capabilitySnapshot.state,
+                capabilityFingerprint,
+                input.capabilitySnapshot.checkedAt.toISOString(),
+                JSON.stringify(input.capabilitySnapshot.supportedLeafIds),
+              ]
+            );
+            capabilityRevision = Number(capability.rows[0]?.capability_revision || 0);
           }
-          const capabilityFingerprint = createHash("sha256")
-            .update(JSON.stringify({
-              catalogVersion,
-              state: input.capabilitySnapshot.state,
-              supportedLeafIds: [...input.capabilitySnapshot.supportedLeafIds].sort(),
-            }))
-            .digest("hex");
-          const capability = await client.query(
-            `
-              INSERT INTO competitor_collection_session_capabilities (
-                collection_session_id, catalog_version, capability_state, capability_revision,
-                capability_fingerprint, checked_at, supported_leaf_ids, failure_code, updated_at
-              )
-              VALUES ($1, $2, $3, 1, $4, $5::timestamptz, $6::jsonb, '', NOW())
-              ON CONFLICT (collection_session_id) DO UPDATE
-              SET catalog_version = EXCLUDED.catalog_version,
-                  capability_state = EXCLUDED.capability_state,
-                  capability_revision = competitor_collection_session_capabilities.capability_revision + 1,
-                  capability_fingerprint = EXCLUDED.capability_fingerprint,
-                  checked_at = EXCLUDED.checked_at,
-                  supported_leaf_ids = EXCLUDED.supported_leaf_ids,
-                  failure_code = '',
-                  updated_at = NOW()
-              RETURNING capability_revision
-            `,
-            [
-              session.id,
-              catalogVersion,
-              input.capabilitySnapshot.state,
-              capabilityFingerprint,
-              input.capabilitySnapshot.checkedAt.toISOString(),
-              JSON.stringify(input.capabilitySnapshot.supportedLeafIds),
-            ]
-          );
-          capabilityRevision = Number(capability.rows[0]?.capability_revision || 0);
         }
 
         const needsLogin = input.validation.state === "needs_login";
@@ -941,7 +943,7 @@ function createCompetitorCollectionRepository(pool) {
           [session.id, needsLogin ? "needs_login" : "ready", input.protocolVersion, input.terminalRevision, input.confirmationAttemptId]
         );
         return {
-          outcome: "confirmed",
+          outcome: input.validation.state === "ready" && !input.capabilitySnapshot ? "catalog_synced" : "confirmed",
           catalogVersion,
           capabilityRevision,
           session: await getSession(client, session.id),

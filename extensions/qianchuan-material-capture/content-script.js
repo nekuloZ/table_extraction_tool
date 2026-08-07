@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.1.98";
+const BROWSER_EXTENSION_VERSION = "0.1.99";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -43,6 +43,8 @@ const OPTIONAL_MATERIAL_TABS = new Set(["aigc"]);
 const MATERIAL_TABLE_STABLE_ATTEMPTS = 18;
 const MATERIAL_TABLE_STABLE_INTERVAL_MS = 700;
 const BUYIN_SCENE_TABLE_MAX_PAGES = 20;
+const COMPASS_CATEGORY_CAPABILITY_ATTEMPTS = 10;
+const COMPASS_CATEGORY_CAPABILITY_RETRY_MS = 1000;
 const LIVE_DASHBOARD_BRIDGE_INTERVAL_MS = 30 * 1000;
 const LIVE_DASHBOARD_STATUS_REFRESH_INTERVAL_MS = 60 * 1000;
 const LIVE_DASHBOARD_AUTO_UPLOAD_REFRESH_INTERVAL_MS = 30 * 1000;
@@ -509,7 +511,7 @@ async function collectBuyinCategoryCatalog() {
 
 // 电商罗盘只负责当前店铺的范围。页面级联的 data-path-key 与精选联盟共用
 // 平台节点 ID；这里只输出最后一级叶子，不上传 DOM 或账户信息。
-function collectCompassCategoryCapability() {
+function readCompassCategoryCapability() {
   if (!isCompassCompetitorRankPage() || isCompassLoginPage()) throw new Error("电商罗盘未处于已登录达人榜单页");
   const pathKeys = [...document.querySelectorAll("[data-path-key]")]
     .map((node) => categoryText(node.getAttribute("data-path-key")))
@@ -524,6 +526,23 @@ function collectCompassCategoryCapability() {
     supportedLeafIds: [leafId],
     checkedAt: new Date().toISOString(),
   };
+}
+
+async function collectCompassCategoryCapability() {
+  let lastError = null;
+  // 罗盘是 SPA；tabs.onUpdated 的 complete 早于级联类目控件的挂载。
+  // 等待实际 DOM，而不是仅凭页面地址就把这次确认标记为失败。
+  for (let attempt = 1; attempt <= COMPASS_CATEGORY_CAPABILITY_ATTEMPTS; attempt += 1) {
+    try {
+      return readCompassCategoryCapability();
+    } catch (error) {
+      lastError = error;
+      if (attempt < COMPASS_CATEGORY_CAPABILITY_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, COMPASS_CATEGORY_CAPABILITY_RETRY_MS));
+      }
+    }
+  }
+  throw lastError || new Error("电商罗盘未读取到店铺类目范围");
 }
 
 function isWorkbenchCompetitorPage() {
@@ -6094,7 +6113,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     Promise.resolve()
       .then(async () => {
         if (isBuyinPage()) return { kind: "catalog", catalogSnapshot: await collectBuyinCategoryCatalog() };
-        if (isCompassCompetitorRankPage()) return { kind: "capability", capabilitySnapshot: collectCompassCategoryCapability() };
+        if (isCompassCompetitorRankPage()) return { kind: "capability", capabilitySnapshot: await collectCompassCategoryCapability() };
         throw new Error("当前页面不是同行会话类目确认页");
       })
       .then((data) => sendResponse({ ok: true, data }))

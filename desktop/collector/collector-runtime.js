@@ -1689,7 +1689,18 @@ function createCollectorRuntime({
         if (categoryEvidence?.kind !== "catalog" || !categoryEvidence.catalogSnapshot) {
           throw collectorRuntimeError("精选联盟类目目录读取失败", "CATEGORY_CATALOG_UNAVAILABLE");
         }
-        task.categoryEvidence.catalogSnapshot = categoryEvidence.catalogSnapshot;
+        // 目录是全平台公共数据，先单独落库。这样罗盘下一页暂未渲染或读取失败时，
+        // 已成功取得的完整目录不会跟着整次确认一起丢失。
+        await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
+          body: {
+            ...collectionSessionRequestContext(session),
+            terminalRevision: task.attempt.revision,
+            confirmationAttemptId: task.attempt.id,
+            loginEvidence: { state: "ready", evidence: evidence || "ready_page" },
+            catalogSnapshot: categoryEvidence.catalogSnapshot,
+          },
+        });
+        task.categoryEvidence = {};
         const opened = await openCollectionSessionCapabilityValidation(task);
         return {
           collectionSessionId: session.collectionSessionId,

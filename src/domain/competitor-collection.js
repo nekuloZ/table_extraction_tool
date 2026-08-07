@@ -379,7 +379,13 @@ function normalizeSessionConfirmation(input = {}) {
   // 首次初始化目录时仍可携带快照，随后会话只确认自身罗盘叶子类目。
   const hasCatalogSnapshot = input.catalogSnapshot && typeof input.catalogSnapshot === "object";
   const catalogSnapshot = hasCatalogSnapshot ? normalizeCategoryCatalogSnapshot(input.catalogSnapshot) : null;
-  const capabilitySnapshot = normalizeCategoryCapabilitySnapshot(input.capabilitySnapshot);
+  // 首次确认分为两个真实页面步骤：先在精选联盟同步平台公共目录，再在罗盘
+  // 确认当前店铺的叶子类目。目录同步不能因为第二页暂未渲染而被回滚丢失。
+  const hasCapabilitySnapshot = input.capabilitySnapshot && typeof input.capabilitySnapshot === "object";
+  if (!hasCapabilitySnapshot && !catalogSnapshot) {
+    throw collectionError("登录确认需要平台类目目录或店铺类目范围");
+  }
+  const capabilitySnapshot = hasCapabilitySnapshot ? normalizeCategoryCapabilitySnapshot(input.capabilitySnapshot) : null;
   return {
     validation,
     terminalRevision,

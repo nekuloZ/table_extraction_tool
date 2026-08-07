@@ -239,25 +239,23 @@ test("终端显式确认类目：首次初始化平台目录，后续只读取�
     assert.equal(capabilityTask.validationStep, "capability");
     assert.match(opened.at(-1).url, /compass\.jinritemai\.com\/shop\/chance\/rank-talent/);
 
+    // 真实故障路径：罗盘 SPA 尚未挂载类目 DOM 时，目录已经完成单独同步，
+    // 会话只应保持待确认，而不能把已获取的完整目录一并丢弃。
     await runtime.finishCollectionSessionValidation({
       attemptId: capabilityTask.attemptId,
       revision: capabilityTask.revision,
-      evidence: "ready_page",
-      categoryEvidence: {
-        kind: "capability",
-        capabilitySnapshot: {
-          source: "compass_rank_talent",
-          state: "category_confirmed",
-          supportedLeafIds: ["1000001345"],
-          checkedAt: new Date(clock).toISOString(),
-        },
-      },
+      state: "failed",
+      evidence: "unknown",
+      errorCode: "CATEGORY_CAPABILITY_UNAVAILABLE",
+      errorMessage: "电商罗盘未读取到店铺类目范围",
     });
 
-    const confirmation = requests.find((item) => item.url.includes("/collection/sessions/41/validation"));
-    assert.equal(confirmation.body.loginEvidence.state, "ready");
-    assert.equal(confirmation.body.catalogSnapshot.nodes.length, 4);
-    assert.deepEqual(confirmation.body.capabilitySnapshot.supportedLeafIds, ["1000001345"]);
+    const confirmations = requests.filter((item) => item.url.includes("/collection/sessions/41/validation"));
+    assert.equal(confirmations.length, 1);
+    assert.equal(confirmations[0].body.loginEvidence.state, "ready");
+    assert.equal(confirmations[0].body.catalogSnapshot.nodes.length, 4);
+    assert.equal(confirmations[0].body.capabilitySnapshot, undefined);
+    assert.equal(runtime.getStatus().terminalSessions[0].categoryConfirmation.state, "unconfirmed");
 
     // 已有全局目录时，不再重新打开精选联盟或重复上传目录快照。
     catalogAvailable = true;
@@ -282,9 +280,10 @@ test("终端显式确认类目：首次初始化平台目录，后续只读取�
         },
       },
     });
-    const confirmations = requests.filter((item) => item.url.includes("/collection/sessions/41/validation"));
-    assert.equal(confirmations.length, 2);
-    assert.equal(confirmations[1].body.catalogSnapshot, undefined);
+    const secondRoundConfirmations = requests.filter((item) => item.url.includes("/collection/sessions/41/validation"));
+    assert.equal(secondRoundConfirmations.length, 2);
+    assert.equal(secondRoundConfirmations[1].body.catalogSnapshot, undefined);
+    assert.deepEqual(secondRoundConfirmations[1].body.capabilitySnapshot.supportedLeafIds, ["1000001345"]);
     assert.equal(
       requests.some((item) => item.url.includes("/api/browser-sessions/heartbeat")),
       false,
