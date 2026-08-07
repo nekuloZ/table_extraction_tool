@@ -20,7 +20,9 @@ const SESSION_CAPABILITY_STATES = new Set([
 ]);
 const CATEGORY_CATALOG_SOURCE = "buyin_daren_square";
 const CATEGORY_CAPABILITY_SOURCE = "compass_rank_talent";
-const MAX_CATEGORY_CATALOG_NODES = 5000;
+// 真实精选联盟完整目录当前约 7,651 个节点；上限只用于防御异常响应，
+// 不能低于平台的完整公开目录，否则会把有效目录误判为无效。
+const MAX_CATEGORY_CATALOG_NODES = 10000;
 const MAX_CATEGORY_CAPABILITY_LEAVES = 1000;
 const RUN_FAILURE_STATUSES = new Set(["failed", "login_required", "retrying"]);
 const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 3;

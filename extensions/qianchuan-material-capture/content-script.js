@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.0";
+const BROWSER_EXTENSION_VERSION = "0.2.1";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -395,7 +395,9 @@ function isCompassLoginPage() {
 }
 
 const CATEGORY_PATH_SEPARATOR = "__RC_CASCADER_SPLIT__";
-const CATEGORY_CATALOG_MAX_NODES = 5000;
+// 精选联盟真实完整目录已超过 7,600 节点；10,000 是异常保护，不能截断
+// 正常平台目录，否则后续罗盘叶子无法与完整目录正确关联。
+const CATEGORY_CATALOG_MAX_NODES = 10000;
 const BUYIN_CATEGORY_CATALOG_ATTEMPTS = 3;
 const BUYIN_CATEGORY_CATALOG_RETRY_MS = 1000;
 
@@ -439,7 +441,7 @@ function normalizeBuyinCategoryNodes(value, { parentId = null, level = 1, output
   if (!Array.isArray(value)) return output;
   for (const candidate of value) {
     // 深层递归到达上限后会返回到父级循环；必须在追加前再次检查，
-    // 否则每层父级都会多写一个节点，导致服务端拒绝 > 5000 的目录快照。
+    // 否则每层父级都会多写一个节点，导致服务端拒绝超过统一安全上限的目录快照。
     if (output.length >= CATEGORY_CATALOG_MAX_NODES) return output;
     const id = categoryValue(candidate);
     const name = categoryLabel(candidate);

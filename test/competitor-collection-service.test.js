@@ -313,6 +313,28 @@ test("平台完整目录可先同步，罗盘叶子类目仍由后续确认写�
   assert.equal(repository.sessions.get(session.id).capability_revision, 1);
 });
 
+test("精选联盟真实完整目录规模可同步，不能以历史 5000 节点上限截断", async () => {
+  const repository = createRepository();
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+  });
+  const session = await service.projectTerminalSession(terminalInput());
+  const nodes = Array.from({ length: 7651 }, (_, index) => ({
+    id: `catalog-${index + 1}`,
+    parentId: null,
+    name: `平台类目 ${index + 1}`,
+    level: 1,
+  }));
+
+  const result = await service.reportSessionValidation(confirmationInput(session.id, {
+    catalogSnapshot: { source: "buyin_daren_square", nodes },
+    capabilitySnapshot: undefined,
+  }));
+
+  assert.equal(result.confirmation.outcome, "catalog_synced");
+});
+
 test("同一确认版本只接受同一个 attempt，旧 revision 不覆盖新的能力投影", async () => {
   const { repository, service, session } = await setup();
   const sameAttempt = await service.reportSessionValidation(confirmationInput(session.id));
