@@ -10,6 +10,11 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   const calls = [];
   const service = {
     async listSessions() { calls.push(["sessions"]); return [{ id: 11, label: "水泵抖店", status: "ready" }]; },
+    async createIdentityLookup(input) { calls.push(["identity-create", input]); return { id: 31, status: "queued", ...input }; },
+    async getIdentityLookup(id) { calls.push(["identity-get", id]); return { id: Number(id), status: "queued" }; },
+    async claimNextIdentityLookup(input) { calls.push(["identity-claim", input]); return null; },
+    async completeIdentityLookup(id, input) { calls.push(["identity-complete", id, input]); return { id: Number(id), status: "succeeded" }; },
+    async failIdentityLookup(id, input) { calls.push(["identity-fail", id, input]); return { id: Number(id), status: "failed" }; },
     async getSessionCategoryCatalog(id) { calls.push(["session-categories", id]); return { catalogVersion: "buyin-test", nodes: [], supportedLeafIds: [] }; },
     async projectTerminalSession(input) { calls.push(["terminal-project", input]); return { id: 11, ...input }; },
     async retireSession(input) { calls.push(["retire", input]); return { outcome: "retired" }; },
@@ -36,6 +41,11 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   await request(app).patch("/api/competitors/collection/sessions/11").send({}).expect(404);
   await request(app).get("/api/competitors/collection/sessions").expect(200);
   await request(app).get("/api/competitors/collection/sessions/11/categories").expect(200);
+  await request(app).post("/api/competitors/collection/identity-lookups").send({ requestId: "lookup-1", accountName: "无线水泵厂商", collectionSessionId: 11 }).expect(201);
+  await request(app).get("/api/competitors/collection/identity-lookups/31").expect(200);
+  await request(app).post("/api/competitors/collection/identity-lookups/claim").send({ collectionSessionId: 11 }).expect(200);
+  await request(app).post("/api/competitors/collection/identity-lookups/31/complete").send({ candidates: [] }).expect(200);
+  await request(app).post("/api/competitors/collection/identity-lookups/31/fail").send({ errorCode: "timeout" }).expect(200);
   await request(app)
     .post("/api/competitors/collection/terminal/sessions/project")
     .send({ containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833", revision: 1 })
@@ -58,5 +68,10 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   assert.deepEqual(calls.find((item) => item[0] === "validation"), ["validation", {
     state: "ready", evidence: "ready_page", collectionSessionId: "11",
   }]);
+  assert.deepEqual(calls.find((item) => item[0] === "identity-create"), ["identity-create", {
+    requestId: "lookup-1", accountName: "无线水泵厂商", collectionSessionId: 11,
+  }]);
+  assert.equal(calls.find((item) => item[0] === "identity-get")[1], "31");
+  assert.equal(calls.find((item) => item[0] === "identity-complete")[1], "31");
   assert.equal(calls.find((item) => item[0] === "manual")[1], "9");
 });

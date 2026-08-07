@@ -272,6 +272,51 @@ function targetInputFromRow(row, input = {}) {
   };
 }
 
+function serializeIdentityLookup(row, { includeClaimToken = false } = {}) {
+  if (!row) return null;
+  const serialized = {
+    id: rowNumber(row, "id"),
+    requestId: rowText(row, "request_id", "requestId"),
+    collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"),
+    accountName: rowText(row, "account_name", "accountName"),
+    status: rowText(row, "status"),
+    candidates: Array.isArray(row.candidates) ? row.candidates : [],
+    errorCode: rowText(row, "error_code", "errorCode") || null,
+    errorMessage: rowText(row, "error_message", "errorMessage") || null,
+    expiresAt: row.expires_at || row.expiresAt || null,
+    completedAt: row.completed_at || row.completedAt || null,
+    createdAt: row.created_at || row.createdAt || null,
+    updatedAt: row.updated_at || row.updatedAt || null,
+  };
+  if (includeClaimToken) serialized.claimToken = rowText(row, "claim_token", "claimToken");
+  return serialized;
+}
+
+function normalizeIdentityCandidates(value) {
+  if (!Array.isArray(value) || value.length > 20) {
+    throw collectionError("企业号候选结果不正确", 409, "INVALID_IDENTITY_CANDIDATES");
+  }
+  const seen = new Set();
+  return value.map((candidate, index) => {
+    const item = candidate && typeof candidate === "object" ? candidate : {};
+    const canonicalPlatformUid = normalizeText(item.canonicalPlatformUid).slice(0, 120);
+    const name = normalizeText(item.name).slice(0, 120);
+    if (!canonicalPlatformUid || !name) {
+      throw collectionError(`企业号候选 ${index + 1} 缺少稳定 UID 或名称`, 409, "INVALID_IDENTITY_CANDIDATE");
+    }
+    if (seen.has(canonicalPlatformUid)) return null;
+    seen.add(canonicalPlatformUid);
+    return {
+      canonicalPlatformUid,
+      name,
+      followerCount: normalizeText(item.followerCount).slice(0, 60),
+      brand: normalizeText(item.brand).slice(0, 120),
+      organization: normalizeText(item.organization).slice(0, 120),
+      profileUrl: normalizeText(item.profileUrl).slice(0, 500),
+    };
+  }).filter(Boolean);
+}
+
 function retryAtFor(run, current) {
   const deadline = new Date(run?.retry_deadline_at || run?.retryDeadlineAt || "");
   const attempt = Math.max(0, Number(run?.attempt_count || run?.attemptCount || 1) - 1);
@@ -477,6 +522,75 @@ function createCompetitorCollectionService({
   return {
     async listSessions() {
       return (await repository.listCollectionSessions()).map(serializeCollectionSession);
+    },
+
+    async createIdentityLookup(input = {}) {
+      const requestId = normalizeText(input.requestId).slice(0, 120);
+      const accountName = normalizeText(input.accountName).slice(0, 120);
+      const collectionSessionId = positiveInteger(input.collectionSessionId, "抖店同行采集会话");
+      if (!requestId || !accountName) throw collectionError("请输入企业号账号名后再查询", 409, "IDENTITY_LOOKUP_INPUT_REQUIRED");
+      await requireCollectionSession(collectionSessionId, { requireReady: true });
+      const existing = await repository.getIdentityLookupByRequestId(requestId);
+      if (existing) {
+        if (Number(existing.collection_session_id) !== collectionSessionId || rowText(existing, "account_name") !== accountName) {
+          throw collectionError("查询请求与原始输入不一致，请重新查询", 409, "IDENTITY_LOOKUP_REQUEST_CONFLICT");
+        }
+        return serializeIdentityLookup(existing);
+      }
+      const created = await repository.createIdentityLookup({
+        requestId,
+        collectionSessionId,
+        accountName,
+        expiresAt: new Date(now().getTime() + 30 * 60 * 1000).toISOString(),
+      });
+      return serializeIdentityLookup(created);
+    },
+
+    async getIdentityLookup(id) {
+      const lookup = await repository.getIdentityLookup(positiveInteger(id, "身份查询 ID"));
+      if (!lookup) throw collectionError("企业号查询不存在", 404, "IDENTITY_LOOKUP_NOT_FOUND");
+      return serializeIdentityLookup(lookup);
+    },
+
+    async claimNextIdentityLookup(input = {}) {
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
+      const lookup = await repository.claimNextIdentityLookup({
+        deviceId: context.device.id,
+        collectionSessionId: session.id,
+        claimTtlSeconds,
+        now: now(),
+      });
+      return serializeIdentityLookup(lookup, { includeClaimToken: true });
+    },
+
+    async completeIdentityLookup(id, input = {}) {
+      const lookupId = positiveInteger(id, "身份查询 ID");
+      const claimToken = normalizeText(input.claimToken);
+      if (!claimToken) throw collectionError("缺少身份查询领取凭据", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      const { context } = await requireAuthorizedTerminalSessionContext(input);
+      const saved = await repository.completeIdentityLookup({
+        id: lookupId,
+        deviceId: context.device.id,
+        claimToken,
+        candidates: normalizeIdentityCandidates(input.candidates),
+      });
+      if (!saved) throw collectionError("身份查询已过期或不属于当前终端", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      return serializeIdentityLookup(saved);
+    },
+
+    async failIdentityLookup(id, input = {}) {
+      const lookupId = positiveInteger(id, "身份查询 ID");
+      const claimToken = normalizeText(input.claimToken);
+      const { context } = await requireAuthorizedTerminalSessionContext(input);
+      const saved = await repository.failIdentityLookup({
+        id: lookupId,
+        deviceId: context.device.id,
+        claimToken,
+        errorCode: normalizeText(input.errorCode).slice(0, 80) || "IDENTITY_LOOKUP_FAILED",
+        errorMessage: normalizeText(input.errorMessage).slice(0, 1000) || "企业号查询失败",
+      });
+      if (!saved) throw collectionError("身份查询已过期或不属于当前终端", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      return serializeIdentityLookup(saved);
     },
 
     async getPlatformCategoryCatalogStatus() {

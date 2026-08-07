@@ -49,6 +49,8 @@ const INPUT_CLASS = COLLECTION_INPUT_CLASS;
 const formatTime = formatCollectionTime;
 const MANUAL_RUN_STATUS_POLL_INTERVAL_MS = 3_000;
 const MANUAL_RUN_STATUS_POLL_ATTEMPTS = 30;
+const IDENTITY_LOOKUP_POLL_INTERVAL_MS = 2_000;
+const IDENTITY_LOOKUP_POLL_ATTEMPTS = 60;
 const ACTIVE_RUN_STATUSES = new Set(["queued", "claimed", "running", "retrying"]);
 
 // 业务工作台只保留目标账本与运行记录；终端拥有会话管理和登录态。
@@ -90,6 +92,8 @@ export function CompetitorCollectionManagement() {
   const [targetDraft, setTargetDraft] = useState(createCollectionTargetDraft());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [identityLookup, setIdentityLookup] = useState(null);
+  const [identityLookupPollsRemaining, setIdentityLookupPollsRemaining] = useState(0);
   const [categoryCatalog, setCategoryCatalog] = useState(null);
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [categoryError, setCategoryError] = useState("");
@@ -235,19 +239,33 @@ export function CompetitorCollectionManagement() {
     return () => window.clearTimeout(timer);
   }, [data.runs, manualRunStatusPollsRemaining]);
 
+  useEffect(() => {
+    if (drawer?.mode !== "target" || !identityLookup?.id || !identityLookupPollsRemaining || !["queued", "claimed"].includes(identityLookup.status)) return undefined;
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.get("/api/competitors/collection/identity-lookups/" + identityLookup.id);
+        setIdentityLookup(response?.data || null);
+      } catch (lookupError) {
+        setFormError(lookupError?.message || "企业号查询状态读取失败，请重新查询");
+        setIdentityLookupPollsRemaining(0);
+        return;
+      }
+      setIdentityLookupPollsRemaining((remaining) => Math.max(0, remaining - 1));
+    }, IDENTITY_LOOKUP_POLL_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [drawer?.mode, identityLookup, identityLookupPollsRemaining]);
+
   const openTargetDrawer = (target = null, options = {}) => {
     setFormError("");
     setTargetDraft(options.draft || createCollectionTargetDraft(target, options));
+    setIdentityLookup(null);
+    setIdentityLookupPollsRemaining(0);
     setDrawer({ mode: "target", editing: Boolean(target) });
   };
 
   const startTargetSetup = (event) => {
     event.preventDefault();
     const douyinAccountId = quickDouyinAccountId.trim();
-    if (!douyinAccountId) {
-      setQuickEntryError("请输入要添加的同行抖音号，再继续配置采集。");
-      return;
-    }
     setQuickEntryError("");
     openTargetDrawer(null, { douyinAccountId });
   };
@@ -262,6 +280,8 @@ export function CompetitorCollectionManagement() {
   const closeDrawer = () => {
     if (saving) return;
     if (drawer?.mode === "target" && !drawer.editing) discardTargetDraft();
+    setIdentityLookup(null);
+    setIdentityLookupPollsRemaining(0);
     setDrawer(null);
   };
 
@@ -316,6 +336,36 @@ export function CompetitorCollectionManagement() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const beginEnterpriseIdentityLookup = async () => {
+    const accountName = String(targetDraft.name || "").trim();
+    const collectionSessionId = Number(targetDraft.collectionSessionId);
+    if (!accountName || !collectionSessionId) {
+      setFormError("请先填写罗盘账号名并选择已确认会话，再查询同名候选。");
+      return;
+    }
+    try {
+      setFormError("");
+      setIdentityLookup(null);
+      const requestId = typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : "identity-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      const response = await api.post("/api/competitors/collection/identity-lookups", { requestId, accountName, collectionSessionId });
+      setIdentityLookup(response?.data || null);
+      setIdentityLookupPollsRemaining(IDENTITY_LOOKUP_POLL_ATTEMPTS);
+    } catch (lookupError) {
+      setFormError(lookupError?.message || "无法创建企业号查询");
+    }
+  };
+
+  const selectEnterpriseCandidate = (candidate) => {
+    setTargetDraft((current) => ({
+      ...current,
+      douyinAccountId: candidate.canonicalPlatformUid,
+      name: candidate.name,
+    }));
+    setNotice("已选择实际企业号身份，可继续选择类目后保存。");
   };
 
   const createManualRun = async (target) => {
@@ -554,7 +604,7 @@ export function CompetitorCollectionManagement() {
         <form onSubmit={startTargetSetup} noValidate>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
             <div className="min-w-0 flex-1">
-              <FieldLabel required>添加同行抖音号</FieldLabel>
+              <FieldLabel>预填抖音号（可选）</FieldLabel>
               <input
                 ref={quickEntryRef}
                 value={quickDouyinAccountId}
@@ -562,17 +612,17 @@ export function CompetitorCollectionManagement() {
                   setQuickDouyinAccountId(event.target.value);
                   if (quickEntryError) setQuickEntryError("");
                 }}
-                placeholder="输入要监控的同行抖音号"
+                placeholder="达人号可先填；企业号下一步按罗盘账号名查询"
                 aria-describedby="competitor-id-entry-hint"
                 className={INPUT_CLASS}
               />
-              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择已确认的抖店会话，再从该店可用的平台类目中选择归属。</p>
+              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">达人号可预填抖音号；企业号将在下一步按罗盘账号名查询并人工选择实际账号。</p>
             </div>
-            <PrimaryButton type="submit"><Plus className="h-4 w-4" />开始配置采集</PrimaryButton>
+            <PrimaryButton type="submit"><Plus className="h-4 w-4" />开始配置</PrimaryButton>
           </div>
           {quickEntryError ? <p role="alert" className="mt-3 rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{quickEntryError}</p> : null}
         </form>
-        {draftRecovered ? <div className="mt-4 flex flex-col gap-3 border-t border-ed-border pt-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-ed-ink-soft">已恢复未完成的同行配置：{targetDraft.douyinAccountId}</p><div className="flex gap-2"><SecondaryButton onClick={discardTargetDraft}>取消并清除</SecondaryButton><PrimaryButton onClick={() => openTargetDrawer(null, { draft: targetDraft })}>继续配置</PrimaryButton></div></div> : null}
+        {draftRecovered ? <div className="mt-4 flex flex-col gap-3 border-t border-ed-border pt-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-ed-ink-soft">已恢复未完成的同行配置：{targetDraft.name || targetDraft.douyinAccountId || "未命名目标"}</p><div className="flex gap-2"><SecondaryButton onClick={discardTargetDraft}>取消并清除</SecondaryButton><PrimaryButton onClick={() => openTargetDrawer(null, { draft: targetDraft })}>继续配置</PrimaryButton></div></div> : null}
       </section>
 
       {notice || error ? <div className={"flex items-start gap-2 rounded-lg border px-3 py-2 text-sm " + messageClass}>
@@ -620,14 +670,15 @@ export function CompetitorCollectionManagement() {
 
       <CompetitorTaskDrawer open={Boolean(drawer)} onClose={closeDrawer} initialFocusRef={firstFieldRef} title={drawerTitle} description={drawerDescription} panelId="competitor-collection-drawer">
         <div className="space-y-5">
-          <div><FieldLabel required>抖音号</FieldLabel><input ref={firstFieldRef} value={targetDraft.douyinAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, douyinAccountId: event.target.value }))} placeholder="输入抖音号搜索使用的账号 ID" className={INPUT_CLASS} /></div>
-          <fieldset><legend className="text-sm font-semibold text-ed-ink">目标类型</legend><div className="mt-2 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "creator" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "creator" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">达人号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入精选联盟按抖音号搜索</p></button><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "enterprise" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "enterprise" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">企业号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入商家罗盘达人榜单搜索</p></button></div></fieldset>
-          <div><FieldLabel required={targetDraft.targetKind === "enterprise"}>{targetDraft.targetKind === "enterprise" ? "罗盘账号名" : "账号名（用于辅助匹配）"}</FieldLabel><input value={targetDraft.name} onChange={(event) => setTargetDraft((current) => ({ ...current, name: event.target.value }))} placeholder={targetDraft.targetKind === "enterprise" ? "必须与罗盘达人榜单显示的账号名完全一致" : "例如：锦汐；抖音号搜索失败时会按名称再搜一次"} className={INPUT_CLASS} /><FieldHint>{targetDraft.targetKind === "enterprise" ? "罗盘榜单只能按达人名搜索；若页面显示“暂无数据”，任务会明确回传“按配置账号名未找到”。" : "可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。"}</FieldHint></div>
-          <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value, platformCategoryPath: null }))} className={INPUT_CLASS}><option value="">请选择已确认会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "会话决定由哪台采集电脑执行；平台类目范围由该抖店的电商罗盘确认。" : "暂时没有类目已确认的会话，请在采集电脑的采集终端登录抖店并等待确认完成。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看终端操作说明</button> : null}</div>
+          {targetDraft.targetKind !== "enterprise" ? <div><FieldLabel required>抖音号</FieldLabel><input ref={firstFieldRef} value={targetDraft.douyinAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, douyinAccountId: event.target.value }))} placeholder="输入抖音号搜索使用的账号 ID" className={INPUT_CLASS} /></div> : null}
+          <fieldset><legend className="text-sm font-semibold text-ed-ink">目标类型</legend><div className="mt-2 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => { setIdentityLookup(null); setTargetDraft((current) => ({ ...current, targetKind: "creator" })); }} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "creator" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">达人号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入精选联盟按抖音号搜索</p></button><button type="button" onClick={() => { setIdentityLookup(null); setTargetDraft((current) => ({ ...current, targetKind: "enterprise", douyinAccountId: current.targetKind === "enterprise" ? current.douyinAccountId : "" })); }} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "enterprise" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">企业号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入商家罗盘达人榜单搜索</p></button></div></fieldset>
+          <div><FieldLabel required={targetDraft.targetKind === "enterprise"}>{targetDraft.targetKind === "enterprise" ? "罗盘账号名" : "账号名（用于辅助匹配）"}</FieldLabel><input value={targetDraft.name} onChange={(event) => { setTargetDraft((current) => ({ ...current, name: event.target.value, ...(current.targetKind === "enterprise" ? { douyinAccountId: "" } : {}) })); setIdentityLookup(null); }} placeholder={targetDraft.targetKind === "enterprise" ? "必须与罗盘达人榜单显示的账号名完全一致" : "例如：锦汐；抖音号搜索失败时会按名称再搜一次"} className={INPUT_CLASS} /><FieldHint>{targetDraft.targetKind === "enterprise" ? "罗盘只能按账号名搜索。查询后必须人工选择实际账号，不能按第一条结果直接保存。" : "可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。"}</FieldHint></div>
+          <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => { setIdentityLookup(null); setIdentityLookupPollsRemaining(0); setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value, platformCategoryPath: null, ...(current.targetKind === "enterprise" ? { douyinAccountId: "" } : {}) })); }} className={INPUT_CLASS}><option value="">请选择已确认会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "会话决定由哪台采集电脑执行；平台类目范围由该抖店的电商罗盘确认。" : "暂时没有类目已确认的会话，请在采集电脑的采集终端登录抖店并等待确认完成。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看终端操作说明</button> : null}</div>
+          {targetDraft.targetKind === "enterprise" ? <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-ed-ink">确认实际企业号</p><p className="mt-1 text-xs text-ed-muted">终端将在已选会话的罗盘中搜索，并返回同名候选。</p></div><SecondaryButton onClick={beginEnterpriseIdentityLookup} disabled={!targetDraft.name.trim() || !targetDraft.collectionSessionId || ["queued", "claimed"].includes(identityLookup?.status)}>{["queued", "claimed"].includes(identityLookup?.status) ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{identityLookup?.status === "failed" ? "重新查询" : "查询账号"}</SecondaryButton></div>{identityLookup?.status === "succeeded" && !identityLookup.candidates?.length ? <p role="status" className="mt-3 text-sm text-ed-muted">未找到该账号名，请核对罗盘榜单中的展示名称。</p> : null}{identityLookup?.status === "failed" ? <p role="alert" className="mt-3 text-sm text-ed-danger">{identityLookup.errorMessage || "查询失败，请重新查询。"}</p> : null}{identityLookup?.candidates?.length ? <div className="mt-3 grid gap-2">{identityLookup.candidates.map((candidate) => { const selected = targetDraft.douyinAccountId === candidate.canonicalPlatformUid; return <button key={candidate.canonicalPlatformUid} type="button" onClick={() => selectEnterpriseCandidate(candidate)} className={(selected ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border bg-ed-surface") + " rounded-lg border p-3 text-left"} aria-pressed={selected}><p className="font-semibold text-ed-ink">{candidate.name}{selected ? " · 已选择" : ""}</p><p className="mt-1 text-xs text-ed-muted">UID {candidate.canonicalPlatformUid} · 粉丝 {candidate.followerCount || "-"}{candidate.brand ? " · " + candidate.brand : ""}</p></button>; })}</div> : null}</div> : null}
           <div><FieldLabel required>平台类目</FieldLabel><select value={targetDraft.platformCategoryPath?.leafId || ""} onChange={(event) => setTargetDraft((current) => ({ ...current, platformCategoryPath: platformCategoryPathFromLeaf(categoryCatalog || {}, event.target.value) }))} className={INPUT_CLASS} disabled={!targetDraft.collectionSessionId || categoryLoading || !categoryOptions.length}><option value="">{categoryLoading ? "正在读取该店可用类目…" : "请选择可用平台类目"}</option>{categoryOptions.map((option) => <option key={option.leafId} value={option.leafId}>{option.label}</option>)}</select><FieldHint>{categoryError ? categoryError : categoryOptions.length ? "目录来自精选联盟；这里只显示当前抖店在电商罗盘可用的末级类目。" : "请先选择会话，系统会读取该店已确认的类目范围。"}</FieldHint></div>
           <div><FieldLabel>分析细分（可选）</FieldLabel><input value={targetDraft.analysisSegment} onChange={(event) => setTargetDraft((current) => ({ ...current, analysisSegment: event.target.value }))} placeholder="仅用于后续内部对比细分，不影响平台采集" className={INPUT_CLASS} /><FieldHint>平台类目是唯一采集归属；此字段只作内部分析备注。</FieldHint></div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
-          <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>
+          <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving || (targetDraft.targetKind === "enterprise" && !targetDraft.douyinAccountId)}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>
         </div>
       </CompetitorTaskDrawer>
     </div>

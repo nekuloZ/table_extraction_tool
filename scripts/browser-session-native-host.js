@@ -36,10 +36,13 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "registerCollectionSession",
   "reportTerminalSessionVerification",
   "takeNextCollectionTask",
+  "takeNextIdentityLookupTask",
   "takeNextCollectionSessionValidation",
   "completeCollectionSessionValidation",
   "completeCollectionTask",
   "failCollectionTask",
+  "completeIdentityLookupTask",
+  "failIdentityLookupTask",
 ];
 
 function nativeHostError(message) {
@@ -247,6 +250,9 @@ function createBrowserSessionNativeHost({
     if (action === "takeNextCollectionTask") {
       return collectorRuntimeClient.takeNextCollectionTask(payload.session || payload);
     }
+    if (action === "takeNextIdentityLookupTask") {
+      return collectorRuntimeClient.takeNextIdentityLookupTask(payload.session || payload);
+    }
     if (action === "takeNextCollectionSessionValidation") {
       return collectorRuntimeClient.takeNextCollectionSessionValidation(payload.session || payload);
     }
@@ -263,6 +269,15 @@ function createBrowserSessionNativeHost({
     if (action === "failCollectionTask") {
       return collectorRuntimeClient.failCollectionTask(payload.runId, {
         status: payload.status,
+        errorCode: payload.errorCode,
+        errorMessage: payload.errorMessage,
+      });
+    }
+    if (action === "completeIdentityLookupTask") {
+      return collectorRuntimeClient.completeIdentityLookupTask(payload.lookupId, { candidates: payload.candidates || [] });
+    }
+    if (action === "failIdentityLookupTask") {
+      return collectorRuntimeClient.failIdentityLookupTask(payload.lookupId, {
         errorCode: payload.errorCode,
         errorMessage: payload.errorMessage,
       });

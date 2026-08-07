@@ -51,6 +51,11 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.match(client, /takeNextCollectionTask/);
   assert.match(client, /completeCollectionTask/);
   assert.match(client, /failCollectionTask/);
+  assert.match(client, /takeNextIdentityLookupTask/);
+  assert.match(client, /completeIdentityLookupTask/);
+  assert.match(client, /failIdentityLookupTask/);
+  assert.match(contentScript, /collectCompassIdentityCandidates/);
+  assert.match(background, /resolveCompassIdentityCandidates/);
   assert.match(background, /validation\.closeAfterSuccess === true/);
   assert.match(background, /chrome\.tabs\?\.remove/);
   assert.doesNotMatch(background, /cookie\s*:/i);
@@ -98,6 +103,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /COMPASS_RANK_REQUIRED_HEADERS/);
   assert.match(content, /function captureCompassCompetitor/);
   assert.match(content, /function openCompassCompetitorDetail/);
+  assert.match(content, /function collectCompassIdentityCandidates/);
+  assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);
+  assert.match(content, /IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE/);
   assert.match(content, /aurora-table-measure-row/);
   assert.match(content, /headers\.indexOf\("账号"\)/);
   assert.match(content, /达人名/);

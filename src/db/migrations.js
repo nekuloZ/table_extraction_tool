@@ -2246,6 +2246,33 @@ WHERE container_id IS NULL
     ON competitor_watch_targets (canonical_platform_uid)
     WHERE deleted_at IS NULL AND canonical_platform_uid <> ''
   `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_identity_lookups (
+      id BIGSERIAL PRIMARY KEY,
+      request_id TEXT NOT NULL UNIQUE,
+      collection_session_id BIGINT NOT NULL
+        REFERENCES competitor_collection_sessions(id) ON DELETE RESTRICT,
+      account_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'claimed', 'succeeded', 'failed', 'expired')),
+      candidates JSONB NOT NULL DEFAULT '[]'::jsonb,
+      error_code TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      executor_device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE SET NULL,
+      claim_token TEXT,
+      claimed_at TIMESTAMPTZ,
+      claim_expires_at TIMESTAMPTZ,
+      expires_at TIMESTAMPTZ NOT NULL,
+      completed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_identity_lookups_claim_idx
+    ON competitor_identity_lookups (collection_session_id, status, expires_at, id)
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

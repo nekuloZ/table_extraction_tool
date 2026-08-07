@@ -10,9 +10,11 @@ function createRepository() {
   let nextSessionId = 1;
   let nextTargetId = 1;
   let nextRunId = 1;
+  let nextIdentityLookupId = 1;
   const sessions = new Map();
   const targets = new Map();
   const runs = new Map();
+  const identityLookups = new Map();
   const events = [];
   const touchCalls = [];
 
@@ -20,9 +22,53 @@ function createRepository() {
     sessions,
     targets,
     runs,
+    identityLookups,
     events,
     touchCalls,
     async getCollectionSession(id) { return sessions.get(Number(id)) || null; },
+    async getIdentityLookup(id) { return identityLookups.get(Number(id)) || null; },
+    async getIdentityLookupByRequestId(requestId) {
+      return [...identityLookups.values()].find((row) => row.request_id === requestId) || null;
+    },
+    async createIdentityLookup(input) {
+      const row = {
+        id: nextIdentityLookupId++,
+        request_id: input.requestId,
+        collection_session_id: Number(input.collectionSessionId),
+        account_name: input.accountName,
+        status: "queued",
+        candidates: [],
+        expires_at: input.expiresAt,
+        created_at: "2026-08-05T04:05:00.000Z",
+        updated_at: "2026-08-05T04:05:00.000Z",
+      };
+      identityLookups.set(row.id, row);
+      return row;
+    },
+    async claimNextIdentityLookup(input) {
+      const row = [...identityLookups.values()].find((item) => item.collection_session_id === Number(input.collectionSessionId) && item.status === "queued");
+      if (!row) return null;
+      row.status = "claimed";
+      row.executor_device_id = input.deviceId;
+      row.claim_token = `claim-${row.id}`;
+      return row;
+    },
+    async completeIdentityLookup(input) {
+      const row = identityLookups.get(Number(input.id));
+      if (!row || row.status !== "claimed" || row.executor_device_id !== input.deviceId || row.claim_token !== input.claimToken) return null;
+      row.status = "succeeded";
+      row.candidates = input.candidates;
+      row.completed_at = "2026-08-05T04:06:00.000Z";
+      return row;
+    },
+    async failIdentityLookup(input) {
+      const row = identityLookups.get(Number(input.id));
+      if (!row || row.status !== "claimed" || row.executor_device_id !== input.deviceId || row.claim_token !== input.claimToken) return null;
+      row.status = "failed";
+      row.error_code = input.errorCode;
+      row.error_message = input.errorMessage;
+      return row;
+    },
     async listCollectionSessions() { return [...sessions.values()]; },
     async upsertTerminalCollectionSession(input) {
       const current = [...sessions.values()].find((row) => row.container_id === input.containerId) || null;
@@ -413,4 +459,45 @@ test("有活跃任务时禁止切换目标会话，避免任务改投", async ()
     service.updateWatchTarget(target.id, { collectionSessionId: second.id }),
     (error) => error.code === "TARGET_SESSION_CHANGE_BLOCKED"
   );
+});
+
+test("企业号查询由服务端排队、终端领取，并只返回可人工选择的稳定 UID 候选", async () => {
+  const { service, session } = await setup();
+  const created = await service.createIdentityLookup({
+    requestId: "enterprise-lookup-1",
+    accountName: "无线水泵厂商",
+    collectionSessionId: session.id,
+  });
+  assert.equal(created.status, "queued");
+  assert.equal("claimToken" in created, false);
+
+  const idempotent = await service.createIdentityLookup({
+    requestId: "enterprise-lookup-1",
+    accountName: "无线水泵厂商",
+    collectionSessionId: session.id,
+  });
+  assert.equal(idempotent.id, created.id);
+
+  const terminalContext = {
+    collectionSessionId: session.id,
+    installationId: DEVICE_ID,
+    deviceCredential: "credential-1",
+    protocolVersion: 3,
+  };
+  const claimed = await service.claimNextIdentityLookup(terminalContext);
+  assert.equal(claimed.id, created.id);
+  assert.equal(claimed.claimToken, "claim-1");
+
+  const completed = await service.completeIdentityLookup(created.id, {
+    ...terminalContext,
+    claimToken: claimed.claimToken,
+    candidates: [
+      { canonicalPlatformUid: "uid-1", name: "无线水泵厂商", followerCount: "12万" },
+      { canonicalPlatformUid: "uid-1", name: "重复候选" },
+      { canonicalPlatformUid: "uid-2", name: "无线水泵厂商", brand: "示例品牌" },
+    ],
+  });
+  assert.equal(completed.status, "succeeded");
+  assert.deepEqual(completed.candidates.map((candidate) => candidate.canonicalPlatformUid), ["uid-1", "uid-2"]);
+  assert.equal("claimToken" in completed, false);
 });

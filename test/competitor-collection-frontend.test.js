@@ -129,6 +129,17 @@ test("目标草稿只允许选择会话已确认的平台叶子类目", async ()
   }, sessions), /需要登录/);
 });
 
+test("企业号在抽屉中必须查询并人工选择稳定 UID，关闭或切换会话会清空旧候选", () => {
+  const view = fs.readFileSync(managementFile, "utf8");
+
+  assert.match(view, /identity-lookups/);
+  assert.match(view, /查询后必须人工选择实际账号/);
+  assert.match(view, /确认实际企业号/);
+  assert.match(view, /targetDraft\.targetKind === "enterprise" && !targetDraft\.douyinAccountId/);
+  assert.match(view, /setIdentityLookup\(null\); setIdentityLookupPollsRemaining\(0\);/);
+  assert.match(view, /drawer\?\.mode !== "target"/);
+});
+
 test("会话目录的 checkedAt 必须写入同行目标的 confirmedAt", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const path = model.platformCategoryPathFromLeaf({

@@ -313,6 +313,11 @@
           session: input.session && typeof input.session === "object" ? input.session : input,
         });
       },
+      takeNextIdentityLookupTask(input = {}) {
+        return request("takeNextIdentityLookupTask", {
+          session: input.session && typeof input.session === "object" ? input.session : input,
+        });
+      },
       takeNextCollectionSessionValidation(input = {}) {
         return request("takeNextCollectionSessionValidation", {
           session: input.session && typeof input.session === "object" ? input.session : input,
@@ -335,6 +340,19 @@
         return request("failCollectionTask", {
           runId: Number(input.runId),
           status: String(input.status || "failed").trim(),
+          errorCode: String(input.errorCode || "").trim(),
+          errorMessage: String(input.errorMessage || "").trim(),
+        });
+      },
+      completeIdentityLookupTask(input = {}) {
+        return request("completeIdentityLookupTask", {
+          lookupId: Number(input.lookupId),
+          candidates: Array.isArray(input.candidates) ? input.candidates : [],
+        });
+      },
+      failIdentityLookupTask(input = {}) {
+        return request("failIdentityLookupTask", {
+          lookupId: Number(input.lookupId),
           errorCode: String(input.errorCode || "").trim(),
           errorMessage: String(input.errorMessage || "").trim(),
         });

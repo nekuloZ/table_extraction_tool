@@ -37,7 +37,27 @@ function classificationForTarget(sourceKeyword, classificationsByDouyinId = {}) 
   const value = key && classificationsByDouyinId && typeof classificationsByDouyinId === "object"
     ? classificationsByDouyinId[key]
     : null;
+  const platformCategoryPath =
+    value?.platformCategoryPath && typeof value.platformCategoryPath === "object"
+      ? value.platformCategoryPath
+      : null;
+  const platformCategoryNodes = Array.isArray(platformCategoryPath?.nodes)
+    ? platformCategoryPath.nodes
+        .map((node) => ({
+          id: textValue(node?.id),
+          parentId: textValue(node?.parentId) || null,
+          name: textValue(node?.name),
+          level: Number(node?.level) || null,
+        }))
+        .filter((node) => node.id && node.name)
+    : [];
+
   return {
+    platformCategoryPath,
+    platformCategoryNodes,
+    platformCategoryNodeIds: platformCategoryNodes.map((node) => node.id),
+    analysisSegment: textValue(value?.analysisSegment),
+    // 历史目标未迁移到平台目录时仍可查看；新筛选优先使用 platformCategoryNodes。
     industry: textValue(value?.industry),
     primaryCategory: textValue(value?.primaryCategory),
     subCategory: textValue(value?.subCategory),
@@ -45,6 +65,15 @@ function classificationForTarget(sourceKeyword, classificationsByDouyinId = {}) 
 }
 
 export function competitorClassificationLabel(row = {}) {
+  const categoryNames = Array.isArray(row.platformCategoryNodes)
+    ? row.platformCategoryNodes.map((node) => textValue(node?.name)).filter(Boolean)
+    : Array.isArray(row.platformCategoryPath?.nodes)
+      ? row.platformCategoryPath.nodes.map((node) => textValue(node?.name)).filter(Boolean)
+      : [];
+  if (categoryNames.length) {
+    const category = categoryNames.join(" / ");
+    return row.analysisSegment ? `${category} · ${row.analysisSegment}` : category;
+  }
   const industry = textValue(row.industry) || "待归类";
   const primaryCategory = textValue(row.primaryCategory) || "未配置一级品类";
   const subCategory = textValue(row.subCategory);
@@ -230,6 +259,10 @@ function createSessionRow(session, parentKey, index, recaptureProfile, classific
     rawSession: session,
     recaptureProfile,
     profileLabel: session.liveStartedAt || `session-${stableId}`,
+    platformCategoryPath: classification.platformCategoryPath || null,
+    platformCategoryNodes: classification.platformCategoryNodes || [],
+    platformCategoryNodeIds: classification.platformCategoryNodeIds || [],
+    analysisSegment: classification.analysisSegment || "",
     industry: classification.industry || "",
     primaryCategory: classification.primaryCategory || "",
     subCategory: classification.subCategory || "",
@@ -401,6 +434,10 @@ export function buildCompetitorTableRows({
         profileUrl: profile.profileUrl || seedSession?.profileUrl || "",
         sourceKeyword:
           profile.sourceKeyword || seedSession?.sourceKeyword || "",
+        platformCategoryPath: classification.platformCategoryPath,
+        platformCategoryNodes: classification.platformCategoryNodes,
+        platformCategoryNodeIds: classification.platformCategoryNodeIds,
+        analysisSegment: classification.analysisSegment,
         industry: classification.industry,
         primaryCategory: classification.primaryCategory,
         subCategory: classification.subCategory,
@@ -468,9 +505,20 @@ export function filterCompetitorAttentionRows(rows = []) {
   return normalizeArray(rows).filter(hasCompetitorAttention);
 }
 
-export function filterCompetitorClassificationRows(rows = [], { industry = "", primaryCategory = "", subCategory = "" } = {}) {
+export function filterCompetitorClassificationRows(
+  rows = [],
+  { platformCategoryNodeId = "", analysisSegment = "", industry = "", primaryCategory = "", subCategory = "" } = {}
+) {
+  const expectedNodeId = textValue(platformCategoryNodeId);
+  const expectedSegment = textValue(analysisSegment).toLowerCase();
   const expected = [industry, primaryCategory, subCategory].map((value) => textValue(value).toLowerCase());
   return normalizeArray(rows).filter((row) => {
+    const nodeIds = Array.isArray(row.platformCategoryNodeIds)
+      ? row.platformCategoryNodeIds.map((value) => textValue(value))
+      : [];
+    if (expectedNodeId === "__unclassified__" && nodeIds.length) return false;
+    if (expectedNodeId && expectedNodeId !== "__unclassified__" && !nodeIds.includes(expectedNodeId)) return false;
+    if (expectedSegment && expectedSegment !== textValue(row.analysisSegment).toLowerCase()) return false;
     const actual = [row.industry, row.primaryCategory, row.subCategory].map((value) => textValue(value).toLowerCase());
     return expected.every((value, index) => {
       if (!value) return true;

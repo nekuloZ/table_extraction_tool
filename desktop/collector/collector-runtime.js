@@ -27,7 +27,7 @@ const {
 
 const DEFAULT_COLLECTOR_API_BASE_URL = "http://159.75.92.235:27890";
 const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
-const DEFAULT_COLLECTOR_POLL_INTERVAL_MS = 30_000;
+const DEFAULT_COLLECTOR_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_COLLECTOR_TASK_TIMEOUT_MS = 12 * 60 * 1000;
 // 管理器模型：领取任务后，执行器（插件）必须在该时限内接入，否则终端负责恢复。
 const DEFAULT_COLLECTION_DISPATCH_CONFIRM_MS = 90 * 1000;
@@ -455,6 +455,10 @@ function platformUrlForSessionValidation() {
   return BUYIN_CATEGORY_CATALOG_URL;
 }
 
+function platformUrlForIdentityLookup() {
+  return "https://compass.jinritemai.com/shop/chance/rank-talent";
+}
+
 function platformUrlForCollectionValidationStep(step) {
   if (step === "catalog") return BUYIN_CATEGORY_CATALOG_URL;
   if (step === "capability") return COMPASS_CATEGORY_CAPABILITY_URL;
@@ -591,6 +595,10 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
         sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
         return;
       }
+      if (request.method === "POST" && url.pathname === "/v2/identity-lookups/next") {
+        sendJson(response, 200, { data: await runtime.takeNextIdentityLookupTask(await readJsonBody(request)) });
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/v2/collection-sessions/validation/next") {
         sendJson(response, 200, { data: await runtime.takeNextCollectionSessionValidation(await readJsonBody(request)) });
         return;
@@ -610,6 +618,20 @@ function createCollectorRuntimeBridge({ runtime } = {}) {
       if (request.method === "POST" && collectionFailMatch) {
         sendJson(response, 200, {
           data: await runtime.failCollectionTask(Number(collectionFailMatch[1]), await readJsonBody(request)),
+        });
+        return;
+      }
+      const identityCompleteMatch = url.pathname.match(/^\/v2\/identity-lookups\/(\d+)\/complete$/);
+      if (request.method === "POST" && identityCompleteMatch) {
+        sendJson(response, 200, {
+          data: await runtime.completeIdentityLookupTask(Number(identityCompleteMatch[1]), await readJsonBody(request)),
+        });
+        return;
+      }
+      const identityFailMatch = url.pathname.match(/^\/v2\/identity-lookups\/(\d+)\/fail$/);
+      if (request.method === "POST" && identityFailMatch) {
+        sendJson(response, 200, {
+          data: await runtime.failIdentityLookupTask(Number(identityFailMatch[1]), await readJsonBody(request)),
         });
         return;
       }
@@ -719,6 +741,7 @@ function createCollectorRuntime({
   const pendingCollectionReports = new Map();
   const activeTasks = new Map();
   let activeCollectionTask = null;
+  let activeIdentityLookupTask = null;
   let activeCollectionValidation = null;
   const activeTerminalConfirmations = new Map();
   const recentTasks = [];
@@ -767,6 +790,14 @@ function createCollectorRuntime({
       activeTasks: [
         ...Array.from(activeTasks.values()).map(serializeTask),
         ...(activeCollectionTask ? [serializeTask(activeCollectionTask)] : []),
+        ...(activeIdentityLookupTask ? [{
+          id: Number(activeIdentityLookupTask.lookup.id),
+          kind: "identity_lookup",
+          accountName: activeIdentityLookupTask.lookup.accountName,
+          state: activeIdentityLookupTask.state,
+          startedAt: activeIdentityLookupTask.startedAt,
+          deadlineAt: activeIdentityLookupTask.deadlineAt,
+        }] : []),
       ],
       pendingCollectionReports: Array.from(pendingCollectionReports.values()).map(
         serializePendingCollectionReport
@@ -991,6 +1022,12 @@ function createCollectorRuntime({
         errorMessage: "会话验证页面未被采集插件确认，稍后再试",
         attemptId: activeCollectionValidation.attempt.id,
         revision: activeCollectionValidation.attempt.revision,
+      });
+    }
+    if (activeIdentityLookupTask?.deadlineAt && Date.parse(activeIdentityLookupTask.deadlineAt) <= currentTime) {
+      await failIdentityLookupTask(Number(activeIdentityLookupTask.lookup.id), {
+        errorCode: "IDENTITY_LOOKUP_TIMEOUT",
+        errorMessage: "采集终端等待罗盘候选查询结果超时",
       });
     }
     for (const task of Array.from(activeTerminalConfirmations.values())) {
@@ -1774,7 +1811,7 @@ function createCollectorRuntime({
   }
 
   async function claimForCollectionSession(session) {
-    if (activeCollectionTask || activeTasks.size) return null;
+    if (activeCollectionTask || activeIdentityLookupTask || activeTasks.size) return null;
     const run = await request("/api/competitors/collection/runs/claim", {
       body: collectionSessionRequestContext(session),
     });
@@ -1820,6 +1857,46 @@ function createCollectorRuntime({
         status: "retrying",
         errorCode: task.errorCode,
         errorMessage: task.errorMessage,
+      });
+      return null;
+    }
+  }
+
+  async function claimIdentityLookupForCollectionSession(session) {
+    if (activeCollectionTask || activeIdentityLookupTask || activeTasks.size) return null;
+    const lookup = await request("/api/competitors/collection/identity-lookups/claim", {
+      body: collectionSessionRequestContext(session),
+    });
+    if (!lookup) return null;
+    if (Number(lookup.collectionSessionId) !== Number(session.collectionSessionId) || !normalizeText(lookup.claimToken)) {
+      throw collectorRuntimeError("工作台返回的身份查询会话或领取凭据不匹配", "collector_runtime_identity_lookup_mismatch", 409);
+    }
+    await ensureSessionRegistryLoaded();
+    const attempt = await executionCoordinator.issue({
+      containerId: session.containerId,
+      remoteSessionId: session.collectionSessionId,
+      runId: Number(lookup.id),
+      kind: "identity_lookup",
+    });
+    const task = {
+      lookup,
+      session,
+      attempt,
+      state: "opening",
+      startedAt: now().toISOString(),
+      deadlineAt: new Date(now().getTime() + taskTimeoutMs).toISOString(),
+    };
+    activeIdentityLookupTask = task;
+    notify();
+    try {
+      await browserLauncher.openContainer({ containerId: session.containerId, url: platformUrlForIdentityLookup() });
+      task.state = "ready";
+      notify();
+      return task;
+    } catch (error) {
+      await failIdentityLookupTask(Number(lookup.id), {
+        errorCode: "RUNTIME_UNAVAILABLE",
+        errorMessage: normalizeText(error?.message) || "无法打开罗盘企业号查询页面",
       });
       return null;
     }
@@ -1896,8 +1973,9 @@ function createCollectorRuntime({
           if (await claimForSource(source)) break;
         }
       }
-      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size) {
+      if (!activeCollectionValidation && !activeCollectionTask && !activeIdentityLookupTask && !activeTasks.size) {
         for (const session of collectionSessions.values()) {
+          if (await claimIdentityLookupForCollectionSession(session)) break;
           if (await claimForCollectionSession(session)) break;
         }
       }
@@ -2075,6 +2153,70 @@ function createCollectorRuntime({
     };
   }
 
+  async function takeNextIdentityLookupTask(input = {}) {
+    const task = activeIdentityLookupTask;
+    if (!task || task.state !== "ready") return null;
+    const requestedSessionId = Number(input.collectionSessionId);
+    const requestedContainerId = normalizeText(input.containerId);
+    const reportedProtocol = Number(input.protocolVersion);
+    if (
+      (Number.isInteger(requestedSessionId) && requestedSessionId !== Number(task.session.collectionSessionId)) ||
+      (requestedContainerId && requestedContainerId !== task.session.containerId) ||
+      normalizeText(input.pageRoute).toLowerCase() !== "compass"
+    ) return null;
+    if (Number.isFinite(reportedProtocol) && reportedProtocol !== COLLECTION_SESSION_PROTOCOL_VERSION) {
+      await failIdentityLookupTask(Number(task.lookup.id), {
+        errorCode: "needs_upgrade",
+        errorMessage: `采集插件协议版本 v${reportedProtocol} 与终端要求的 v${COLLECTION_SESSION_PROTOCOL_VERSION} 不符，请升级采集插件后重试`,
+      });
+      return null;
+    }
+    const accepted = await executionCoordinator.accept({ attemptId: task.attempt.id, revision: task.attempt.revision });
+    if (!accepted.accepted) return null;
+    task.state = "collecting";
+    notify();
+    return { ...task.lookup, attemptId: task.attempt.id, revision: task.attempt.revision };
+  }
+
+  async function completeIdentityLookupTask(lookupId, input = {}) {
+    const task = activeIdentityLookupTask;
+    if (!task || Number(task.lookup.id) !== Number(lookupId)) {
+      throw collectorRuntimeError("企业号查询不存在或已结束", "collector_runtime_identity_lookup_not_found", 404);
+    }
+    await executionCoordinator.finalize({ attemptId: task.attempt.id, revision: task.attempt.revision });
+    const saved = await request(`/api/competitors/collection/identity-lookups/${Number(lookupId)}/complete`, {
+      body: {
+        ...collectionSessionRequestContext(task.session),
+        claimToken: task.lookup.claimToken,
+      candidates: Array.isArray(input.candidates) ? input.candidates : [],
+    },
+    });
+    activeIdentityLookupTask = null;
+    task.state = "succeeded";
+    pushRecent({ run: task.lookup, ...task });
+    notify();
+    return saved;
+  }
+
+  async function failIdentityLookupTask(lookupId, input = {}) {
+    const task = activeIdentityLookupTask;
+    if (!task || Number(task.lookup.id) !== Number(lookupId)) return null;
+    await executionCoordinator.finalize({ attemptId: task.attempt.id, revision: task.attempt.revision });
+    const saved = await request(`/api/competitors/collection/identity-lookups/${Number(lookupId)}/fail`, {
+      body: {
+        ...collectionSessionRequestContext(task.session),
+        claimToken: task.lookup.claimToken,
+        errorCode: normalizeText(input.errorCode) || "IDENTITY_LOOKUP_FAILED",
+      errorMessage: normalizeText(input.errorMessage) || "企业号查询失败",
+    },
+    });
+    activeIdentityLookupTask = null;
+    task.state = "failed";
+    pushRecent({ run: task.lookup, ...task });
+    notify();
+    return saved;
+  }
+
   async function reconcileTerminalSessionProfilesAtStartup() {
     if (typeof browserLauncher.listContainers !== "function") return null;
     const containers = await browserLauncher.listContainers();
@@ -2245,11 +2387,14 @@ function createCollectorRuntime({
     flushTerminalSessionOutbox,
     takeNextTask,
     takeNextCollectionTask,
+    takeNextIdentityLookupTask,
     takeNextCollectionSessionValidation,
     completeTask,
     completeCollectionTask,
+    completeIdentityLookupTask,
     failTask,
     failCollectionTask,
+    failIdentityLookupTask,
     finishCollectionSessionValidation,
     poll,
     async start() {

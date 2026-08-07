@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.3";
+const BROWSER_EXTENSION_VERSION = "0.2.4";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -4591,6 +4591,39 @@ function liveDashboardAutoUploadStatusPresentation(status = "") {
   return labels[value] || ["等待自动上传", ""];
 }
 
+async function collectCompassIdentityCandidates(accountName) {
+  if (!isCompassCompetitorRankPage() || isCompassLoginPage()) {
+    throw new Error("电商罗盘未处于已登录达人榜单页");
+  }
+  const query = normalizeInlineText(accountName);
+  if (!query) throw new Error("缺少企业号账号名");
+  await searchCompassRankByName(query);
+  const rankTable = compassRankTable();
+  const accountColumnIndex = rankTable?.headers.indexOf("账号") ?? -1;
+  if (!rankTable?.table || accountColumnIndex < 0) throw new Error("罗盘达人榜单未返回账号列");
+  const expected = compassComparableText(query);
+  const rows = Array.from(rankTable.table.querySelectorAll("tbody tr"))
+    .filter((row) => !row.classList.contains("aurora-table-measure-row"));
+  return rows.map((row, rowIndex) => {
+    const cells = Array.from(row.querySelectorAll("td")).map(cellText);
+    if (compassComparableText(compassAccountName(cells[accountColumnIndex])) !== expected) return null;
+    return { rowIndex, ...compassRankRecord(rankTable.headers, cells) };
+  }).filter(Boolean);
+}
+
+async function openCompassIdentityCandidate(rowIndex) {
+  const rankTable = compassRankTable();
+  const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
+    .filter((row) => !row.classList.contains("aurora-table-measure-row"));
+  const row = rows[Number(rowIndex)];
+  const detailButton = Array.from(row?.querySelectorAll("button, a") || []).find(
+    (element) => normalizeInlineText(element.textContent) === "查看详情"
+  );
+  if (!detailButton) throw new Error("罗盘候选未找到“查看详情”入口");
+  clickElement(detailButton);
+  return { rowIndex: Number(rowIndex) };
+}
+
 function liveDashboardAutoUploadTaskText(current = {}, delayMinutes = 1) {
   const segment = Number(current.segmentNo || current.record?.segmentNo) || 1;
   const sheetId = Number(current.sheetId || current.record?.sheetId) || 0;
@@ -6220,6 +6253,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((error) =>
         sendResponse({ ok: false, error: error.message || "无法打开罗盘达人详情" })
       );
+    return true;
+  }
+
+  if (message?.type === "IDENTITY_LOOKUP_SEARCH_COMPASS") {
+    collectCompassIdentityCandidates(message.payload?.accountName)
+      .then((candidates) => sendResponse({ ok: true, data: { candidates } }))
+      .catch((error) => sendResponse({ ok: false, error: error.message || "无法查询罗盘企业号" }));
+    return true;
+  }
+
+  if (message?.type === "IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE") {
+    openCompassIdentityCandidate(message.payload?.rowIndex)
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((error) => sendResponse({ ok: false, error: error.message || "无法打开罗盘企业号详情" }));
     return true;
   }
 

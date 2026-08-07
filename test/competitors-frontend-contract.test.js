@@ -21,6 +21,14 @@ const modelFile = path.join(
   "competitors",
   "competitorTableModel.js"
 );
+const categoryCascadeFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "PlatformCategoryCascade.jsx"
+);
 const fixtureFile = path.join(
   root,
   "frontend",
@@ -83,7 +91,7 @@ test("同行分析按判断优先展示最近直播、概览和待处理入口",
 
   assert.match(view, /同行直播证据/);
   assert.match(view, /同行概览/);
-  assert.match(view, /数据完整率/);
+  assert.match(view, /完整率/);
   assert.match(view, /列表刷新于/);
   assert.match(view, /只看待处理/);
   assert.match(view, /前往采集管理/);
@@ -93,10 +101,12 @@ test("同行分析按判断优先展示最近直播、概览和待处理入口",
   assert.match(view, /needsCompetitorDetailBackfill\(row\)/);
   assert.match(view, /待补详情/);
   assert.match(view, /默认按最近开播排序/);
-  assert.match(view, /管理同行配置/);
-  assert.match(view, /全部行业/);
-  assert.match(view, /全部一级品类/);
-  assert.match(view, /全部细分品类/);
+  assert.doesNotMatch(view, /管理同行配置/);
+  assert.match(view, /全部分析细分/);
+  assert.match(view, /platformCategoryFilter/);
+  assert.match(view, /PlatformCategoryCascade/);
+  assert.match(view, /未归类（历史）/);
+  assert.match(view, /hasExpandedVisibleProfiles/);
   assert.match(view, /filterCompetitorClassificationRows/);
   assert.match(view, /hasSuccessfullyLoaded/);
   assert.match(view, /hasInitialLoadError/);
@@ -123,6 +133,51 @@ test("同行分析只读取同行目标的行业层级，未匹配历史保持�
   assert.equal(competitorClassificationLabel(legacy), "待归类 / 未配置一级品类");
   assert.deepEqual(filterCompetitorClassificationRows(rows, { industry: "家居生活" }).map((row) => row.uid), ["mapped"]);
   assert.deepEqual(filterCompetitorClassificationRows(rows, { industry: "__unclassified__" }).map((row) => row.uid), ["legacy"]);
+});
+
+test("平台类目级联不固定层级，支持父级选择、窄屏列表和 Esc 关闭", () => {
+  const cascade = fs.readFileSync(categoryCascadeFile, "utf8");
+
+  assert.match(cascade, /buildPlatformCategoryTree/);
+  assert.match(cascade, /tree\.pathFor\(nodeId\)/);
+  assert.match(cascade, /全部平台类目/);
+  assert.match(cascade, /选择任一级平台类目，父级会包含其后代/);
+  assert.match(cascade, /event\.key === "Escape"/);
+  assert.match(cascade, /flex-col[\s\S]*sm:flex-row/);
+});
+
+test("同行分析优先使用已确认的平台类目路径，并可按任意目录层级筛选", async () => {
+  const { buildCompetitorTableRows, competitorClassificationLabel, filterCompetitorClassificationRows } = await import(pathToFileURL(modelFile).href);
+  const rows = buildCompetitorTableRows({
+    profiles: [{ uid: "catalogued", name: "平台类目达人", sourceKeyword: "douyin-catalogued" }],
+    sessions: [],
+    classificationsByDouyinId: {
+      "douyin-catalogued": {
+        platformCategoryPath: {
+          catalogVersion: "buyin-v1",
+          leafId: "hardware",
+          nodes: [
+            { id: "home", name: "智能家居", level: 1 },
+            { id: "tools", parentId: "home", name: "五金/工具", level: 2 },
+            { id: "hardware", parentId: "tools", name: "机电五金", level: 3 },
+          ],
+        },
+        analysisSegment: "水泵",
+        industry: "过期行业",
+      },
+    },
+  });
+  const row = rows[0];
+  assert.equal(competitorClassificationLabel(row), "智能家居 / 五金/工具 / 机电五金 · 水泵");
+  assert.deepEqual(row.platformCategoryNodeIds, ["home", "tools", "hardware"]);
+  assert.deepEqual(
+    filterCompetitorClassificationRows(rows, { platformCategoryNodeId: "tools" }).map((item) => item.uid),
+    ["catalogued"]
+  );
+  assert.deepEqual(
+    filterCompetitorClassificationRows(rows, { platformCategoryNodeId: "home", analysisSegment: "水泵" }).map((item) => item.uid),
+    ["catalogued"]
+  );
 });
 
 test("同行 demo fixture 覆盖完整、待补详情、缺字段和空筛选，并保持确定性", () => {

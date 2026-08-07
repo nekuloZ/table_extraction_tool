@@ -3,6 +3,7 @@ import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import DataTable from "../comparison/components/DataTable";
 import { CompetitorCollectionManagement } from "../competitors/collection/CompetitorCollectionManagement";
+import { PlatformCategoryCascade } from "../competitors/PlatformCategoryCascade";
 import {
   buildCompetitorAnalysisSummary,
   buildCompetitorTableRows,
@@ -292,43 +293,18 @@ function EmptyState({ children }) {
   );
 }
 
-function AnalysisMetric({ label, value, note }) {
-  return (
-    <div className="min-w-0 border-b border-ed-border px-3 py-3 sm:border-b-0 sm:border-r last:border-r-0">
-      <p className="text-xs font-medium text-ed-muted">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums text-ed-ink">{value}</p>
-      {note ? <p className="mt-1 text-[11px] text-ed-muted">{note}</p> : null}
-    </div>
-  );
-}
-
 function CompetitorAnalysisOverview({ summary, refreshing, refreshedAt }) {
   return (
-    <section className="bg-ed-surface" aria-label="同行概览">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ed-border px-3 py-2">
-        <div>
-          <h2 className="text-sm font-semibold text-ed-ink">同行概览</h2>
-          <p className="mt-0.5 text-xs text-ed-muted">只汇总当前范围内已保存的达人档案与单场证据。</p>
-        </div>
-        <span className="inline-flex items-center gap-1.5 text-xs text-ed-muted" role="status">
-          {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          列表刷新于 {refreshedAt ? formatShortDateTime(refreshedAt) : "-"}
-        </span>
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4">
-        <AnalysisMetric label="达人档案" value={formatNumber(summary.profileCount)} />
-        <AnalysisMetric label="单场证据" value={formatNumber(summary.sessionCount)} />
-        <AnalysisMetric
-          label="数据完整率"
-          value={formatPercent(summary.completeRate)}
-          note={summary.sessionCount ? `${summary.completeSessionCount} 场字段完整` : "暂无单场证据"}
-        />
-        <AnalysisMetric
-          label="待处理"
-          value={formatNumber(summary.attentionProfileCount)}
-          note={summary.attentionProfileCount ? "需查看缺失、待补详情或名称异常" : "当前范围无需处理"}
-        />
-      </div>
+    <section className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-ed-border bg-ed-surface px-3 py-2.5" aria-label="同行概览">
+      <h2 className="text-sm font-semibold text-ed-ink">同行概览</h2>
+      <span className="text-xs text-ed-ink-soft">达人 {formatNumber(summary.profileCount)}</span>
+      <span className="text-xs text-ed-ink-soft">单场证据 {formatNumber(summary.sessionCount)}</span>
+      <span className="text-xs text-ed-ink-soft">完整率 {formatPercent(summary.completeRate)}</span>
+      <span className="text-xs text-ed-ink-soft">待处理 {formatNumber(summary.attentionProfileCount)}</span>
+      <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ed-muted" role="status">
+        {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        列表刷新于 {refreshedAt ? formatShortDateTime(refreshedAt) : "-"}
+      </span>
     </section>
   );
 }
@@ -342,9 +318,8 @@ export function CompetitorsView() {
   const [hasSuccessfullyLoaded, setHasSuccessfullyLoaded] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState(null);
   const [showAttentionOnly, setShowAttentionOnly] = useState(false);
-  const [industryFilter, setIndustryFilter] = useState("");
-  const [primaryCategoryFilter, setPrimaryCategoryFilter] = useState("");
-  const [subCategoryFilter, setSubCategoryFilter] = useState("");
+  const [platformCategoryFilter, setPlatformCategoryFilter] = useState("");
+  const [analysisSegmentFilter, setAnalysisSegmentFilter] = useState("");
   const [deletingUid, setDeletingUid] = useState("");
   const [clearingData, setClearingData] = useState(false);
   const [error, setError] = useState("");
@@ -389,24 +364,33 @@ export function CompetitorsView() {
     [competitorRows]
   );
   const classificationRows = useMemo(
-    () => filterCompetitorClassificationRows(competitorRows, { industry: industryFilter, primaryCategory: primaryCategoryFilter, subCategory: subCategoryFilter }),
-    [competitorRows, industryFilter, primaryCategoryFilter, subCategoryFilter]
+    () =>
+      filterCompetitorClassificationRows(competitorRows, {
+        platformCategoryNodeId: platformCategoryFilter,
+        analysisSegment: analysisSegmentFilter,
+      }),
+    [analysisSegmentFilter, competitorRows, platformCategoryFilter]
   );
   const visibleCompetitorRows = useMemo(
     () => showAttentionOnly ? filterCompetitorAttentionRows(classificationRows) : classificationRows,
     [classificationRows, showAttentionOnly]
   );
-  const industryOptions = useMemo(
-    () => [...new Set(competitorRows.map((row) => row.industry).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")),
-    [competitorRows]
+  const analysisSegmentOptions = useMemo(
+    () =>
+      [
+        ...new Set(
+          filterCompetitorClassificationRows(competitorRows, {
+            platformCategoryNodeId: platformCategoryFilter,
+          })
+            .map((row) => row.analysisSegment)
+            .filter(Boolean)
+        ),
+      ].sort((left, right) => left.localeCompare(right, "zh-CN")),
+    [competitorRows, platformCategoryFilter]
   );
-  const primaryCategoryOptions = useMemo(
-    () => [...new Set(classificationRows.map((row) => row.primaryCategory).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")),
-    [classificationRows]
-  );
-  const subCategoryOptions = useMemo(
-    () => [...new Set(classificationRows.map((row) => row.subCategory).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")),
-    [classificationRows]
+  const hasExpandedVisibleProfiles = useMemo(
+    () => visibleCompetitorRows.some((row) => expandedProfileKeys.has(row.key)),
+    [expandedProfileKeys, visibleCompetitorRows]
   );
   const isInitialLoading = loading && !hasSuccessfullyLoaded;
   const hasInitialLoadError = Boolean(error) && !hasSuccessfullyLoaded;
@@ -797,20 +781,32 @@ export function CompetitorsView() {
               <Users className="h-4 w-4 text-ed-primary" />
               <div>
                 <h2 className="text-sm font-semibold text-ed-ink">同行直播证据</h2>
-                <p className="mt-0.5 text-xs text-ed-muted">默认按最近开播排序；行业层级来自同行目标，未归类的历史证据会明确保留。</p>
+                <p className="mt-0.5 text-xs text-ed-muted">默认按最近开播排序；平台类目来自已确认的抖店会话，未归类历史证据会明确保留。</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select value={industryFilter} onChange={(event) => { setIndustryFilter(event.target.value); setPrimaryCategoryFilter(""); setSubCategoryFilter(""); }} className="h-9 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部行业</option>{competitorRows.some((row) => !row.industry) ? <option value="__unclassified__">未归类</option> : null}{industryOptions.map((industry) => <option key={industry} value={industry}>{industry}</option>)}</select>
-              <select value={primaryCategoryFilter} onChange={(event) => { setPrimaryCategoryFilter(event.target.value); setSubCategoryFilter(""); }} className="h-9 max-w-44 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部一级品类</option>{primaryCategoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}</select>
-              <select value={subCategoryFilter} onChange={(event) => setSubCategoryFilter(event.target.value)} className="h-9 max-w-44 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink" disabled={!primaryCategoryFilter || primaryCategoryFilter === "__unclassified__"}><option value="">全部细分品类</option>{subCategoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}</select>
-              <button
-                type="button"
-                onClick={() => setActiveTab("collection")}
-                className="inline-flex h-9 items-center justify-center rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
-              >
-                管理同行配置
-              </button>
+              <PlatformCategoryCascade
+                rows={competitorRows}
+                value={platformCategoryFilter}
+                onChange={(value) => {
+                  setPlatformCategoryFilter(value);
+                  setAnalysisSegmentFilter("");
+                }}
+              />
+              {competitorRows.some((row) => !row.platformCategoryNodeIds?.length) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlatformCategoryFilter((current) => current === "__unclassified__" ? "" : "__unclassified__");
+                    setAnalysisSegmentFilter("");
+                  }}
+                  aria-pressed={platformCategoryFilter === "__unclassified__"}
+                  className="inline-flex h-9 items-center rounded-lg border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+                >
+                  未归类（历史）
+                </button>
+              ) : null}
+              <select value={analysisSegmentFilter} onChange={(event) => setAnalysisSegmentFilter(event.target.value)} className="h-9 max-w-48 rounded-lg border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink"><option value="">全部分析细分</option>{analysisSegmentOptions.map((segment) => <option key={segment} value={segment}>{segment}</option>)}</select>
             </div>
           </div>
         </section>
@@ -898,22 +894,13 @@ export function CompetitorsView() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {visibleCompetitorRows.length ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={expandAllProfiles}
-                        className="rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
-                      >
-                        展开全部
-                      </button>
-                      <button
-                        type="button"
-                        onClick={collapseAllProfiles}
-                        className="rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
-                      >
-                        折叠全部
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={hasExpandedVisibleProfiles ? collapseAllProfiles : expandAllProfiles}
+                      className="rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+                    >
+                      {hasExpandedVisibleProfiles ? "折叠全部" : "展开全部"}
+                    </button>
                   ) : null}
                 </div>
               </div>

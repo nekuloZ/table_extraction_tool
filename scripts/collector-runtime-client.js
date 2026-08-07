@@ -141,6 +141,9 @@ function createCollectorRuntimeClient({
     takeNextCollectionTask(input = {}) {
       return request("/v2/collection-tasks/next", { method: "POST", body: input });
     },
+    takeNextIdentityLookupTask(input = {}) {
+      return request("/v2/identity-lookups/next", { method: "POST", body: input });
+    },
     takeNextCollectionSessionValidation(input = {}) {
       return request("/v2/collection-sessions/validation/next", { method: "POST", body: input });
     },
@@ -152,6 +155,12 @@ function createCollectorRuntimeClient({
     },
     failCollectionTask(runId, input = {}) {
       return request(`/v2/collection-tasks/${Number(runId)}/fail`, { method: "POST", body: input });
+    },
+    completeIdentityLookupTask(lookupId, input = {}) {
+      return request(`/v2/identity-lookups/${Number(lookupId)}/complete`, { method: "POST", body: input });
+    },
+    failIdentityLookupTask(lookupId, input = {}) {
+      return request(`/v2/identity-lookups/${Number(lookupId)}/fail`, { method: "POST", body: input });
     },
   };
 }

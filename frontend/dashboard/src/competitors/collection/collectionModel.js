@@ -234,7 +234,7 @@ export function readCollectionTargetDraft(storage) {
       return null;
     }
     const draft = collectionTargetDraftPayload(stored.draft);
-    if (!draft.douyinAccountId) {
+    if (!draft.douyinAccountId && !draft.name) {
       removeStoredTargetDraft(storage);
       return null;
     }
@@ -248,7 +248,7 @@ export function readCollectionTargetDraft(storage) {
 export function writeCollectionTargetDraft(storage, draft) {
   try {
     const payload = collectionTargetDraftPayload(draft);
-    if (!payload.douyinAccountId) {
+    if (!payload.douyinAccountId && !payload.name) {
       removeStoredTargetDraft(storage);
       return false;
     }

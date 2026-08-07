@@ -654,6 +654,30 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
   };
 }
 
+async function resolveCompassIdentityCandidates(tab, candidates = []) {
+  const resolved = [];
+  for (const candidate of candidates.slice(0, 10)) {
+    const detail = await resolveCompassDetailProfileUrl(tab, () => sendTabMessage(tab.id, {
+      type: "IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE",
+      payload: { rowIndex: candidate.rowIndex },
+    }).then((response) => {
+      if (!response?.ok) throw new Error(response?.error || "无法打开罗盘企业号详情");
+      return response.data;
+    }));
+    const uid = new URL(detail.profileUrl).searchParams.get("uid") || "";
+    if (!uid) continue;
+    resolved.push({
+      canonicalPlatformUid: uid,
+      name: String(candidate.accountName || "").trim(),
+      followerCount: String(candidate.followerCount || "").trim(),
+      brand: String(candidate.brand || "").trim(),
+      organization: String(candidate.organization || "").trim(),
+      profileUrl: detail.profileUrl,
+    });
+  }
+  return resolved;
+}
+
 function terminalSessionStateFromPageState(pageState) {
   return TerminalSessionPageEvidence.classify(pageState);
 }
@@ -740,6 +764,31 @@ async function runCollectionSessionTaskForTab(tab) {
         }).catch(() => {});
       }
       return validation;
+    }
+    const identityLookup = await client.takeNextIdentityLookupTask({
+      containerId: context.containerId,
+      pageRoute,
+      protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
+      pluginVersion: String(chrome.runtime?.getManifest?.()?.version || ""),
+    });
+    if (identityLookup) {
+      try {
+        if (pageRoute !== "compass") throw new Error("企业号查询必须在电商罗盘达人榜单页执行");
+        const response = await sendTabMessage(tab.id, {
+          type: "IDENTITY_LOOKUP_SEARCH_COMPASS",
+          payload: { accountName: identityLookup.accountName },
+        });
+        if (!response?.ok) throw new Error(response?.error || "罗盘企业号查询失败");
+        const candidates = await resolveCompassIdentityCandidates(tab, response.data?.candidates || []);
+        await client.completeIdentityLookupTask({ lookupId: identityLookup.id, candidates });
+      } catch (error) {
+        await client.failIdentityLookupTask({
+          lookupId: identityLookup.id,
+          errorCode: error?.code || "IDENTITY_LOOKUP_FAILED",
+          errorMessage: error.message || "罗盘企业号查询失败",
+        }).catch(() => {});
+      }
+      return identityLookup;
     }
     const task = await client.takeNextCollectionTask({
       containerId: context.containerId,

@@ -20,6 +20,46 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
+  router.post("/identity-lookups", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.createIdentityLookup(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/identity-lookups/:id", async (req, res, next) => {
+    try {
+      res.json({ data: await service.getIdentityLookup(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/identity-lookups/claim", async (req, res, next) => {
+    try {
+      res.json({ data: await service.claimNextIdentityLookup(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/identity-lookups/:id/complete", async (req, res, next) => {
+    try {
+      res.json({ data: await service.completeIdentityLookup(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/identity-lookups/:id/fail", async (req, res, next) => {
+    try {
+      res.json({ data: await service.failIdentityLookup(req.params.id, req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // 平台完整目录属于精选联盟公共数据；终端只据此决定首次是否需要初始化，
   // 不会为每一个抖店会话重复读取并写入同一棵目录树。
   router.get("/platform-category-catalog", async (req, res, next) => {

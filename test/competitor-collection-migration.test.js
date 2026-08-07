@@ -35,3 +35,14 @@ test("v3 迁移将完整目录、店铺类目能力和同行目标身份分别�
   assert.match(sql, /canonical_platform_uid TEXT NOT NULL DEFAULT ''/);
   assert.match(sql, /competitor_watch_targets_active_canonical_uid_unique_idx/);
 });
+
+test("企业号候选查询作为一次性服务端任务持久化，不落入浏览器会话状态", () => {
+  const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
+  const sql = competitors.migrations.join("\n");
+
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_identity_lookups/);
+  assert.match(sql, /request_id TEXT NOT NULL UNIQUE/);
+  assert.match(sql, /collection_session_id BIGINT NOT NULL\s+REFERENCES competitor_collection_sessions/);
+  assert.match(sql, /candidates JSONB NOT NULL DEFAULT '\[\]'::jsonb/);
+  assert.match(sql, /competitor_identity_lookups_claim_idx/);
+});
