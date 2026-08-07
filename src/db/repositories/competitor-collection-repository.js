@@ -1105,7 +1105,9 @@ function createCompetitorCollectionRepository(pool) {
           `
             UPDATE competitor_identity_lookups
             SET status = 'claimed', executor_device_id = $2, claim_token = md5(random()::text || clock_timestamp()::text),
-                claimed_at = $3, claim_expires_at = $3 + ($4::text || ' seconds')::interval, updated_at = NOW()
+                claimed_at = $3::timestamptz,
+                claim_expires_at = $3::timestamptz + ($4::text || ' seconds')::interval,
+                updated_at = NOW()
             WHERE id = $1
             RETURNING *
           `,

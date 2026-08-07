@@ -89,3 +89,35 @@ test("领取按设备串行并写入 run 级 claim token", async () => {
   assert.equal(run.claim_token, "token-a");
   assert.equal(fake.released, true);
 });
+
+test("企业号查询领取显式绑定时间参数类型，避免 PostgreSQL 将其推断为 interval", async () => {
+  const now = "2026-08-07T15:10:00.000Z";
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("UPDATE competitor_identity_lookups SET status = 'expired'")) {
+      assert.deepEqual(params, [now]);
+      return { rows: [] };
+    }
+    if (statement.startsWith("SELECT id FROM competitor_identity_lookups")) {
+      assert.deepEqual(params, [6, now]);
+      return { rows: [{ id: 44 }] };
+    }
+    if (statement.startsWith("UPDATE competitor_identity_lookups SET status = 'claimed'")) {
+      assert.match(statement, /claimed_at = \$3::timestamptz/i);
+      assert.match(statement, /claim_expires_at = \$3::timestamptz \+ \(\$4::text \|\| ' seconds'\)::interval/i);
+      assert.deepEqual(params, [44, "device-1", now, 300]);
+      return { rows: [{ id: 44, status: "claimed", executor_device_id: "device-1" }] };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+
+  const claimed = await createCompetitorCollectionRepository(fake.pool).claimNextIdentityLookup({
+    deviceId: "device-1",
+    collectionSessionId: 6,
+    claimTtlSeconds: 300,
+    now,
+  });
+
+  assert.equal(claimed.id, 44);
+  assert.equal(fake.released, true);
+});
