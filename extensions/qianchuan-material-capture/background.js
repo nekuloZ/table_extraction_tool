@@ -98,6 +98,7 @@ const HEAVY_CAPTURE_TAB_SETTLE_MS = 1800;
 const CAPTURE_EXECUTOR_GAP_MS = 1200;
 const HEAVY_CAPTURE_EXECUTOR_GAP_MS = 3200;
 const SCREENSHOT_RETRY_DELAYS_MS = [1200, 2000, 3200, 5000];
+const COMPASS_DETAIL_RESPONSE_BODY_RETRY_DELAYS_MS = [0, 250, 750, 1500];
 const SCREENSHOT_FOCUS_SETTLE_MS = 600;
 const COMPETITOR_CDP_SETTLE_MS = 1500;
 const DEBUGGER_PROTOCOL_VERSION = "1.3";
@@ -477,6 +478,23 @@ function compassDetailProfileUrlFromResponse(response = {}) {
   return parsed.toString();
 }
 
+async function readCompassDetailProfileUrl(tabId, requestId) {
+  let lastError = null;
+  for (const delayMs of COMPASS_DETAIL_RESPONSE_BODY_RETRY_DELAYS_MS) {
+    if (delayMs > 0) await wait(delayMs);
+    try {
+      const response = await sendDebuggerCommand(tabId, "Network.getResponseBody", { requestId });
+      return compassDetailProfileUrlFromResponse(response);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  const unavailable = new Error("罗盘详情跳转已完成，但页面响应暂不可读；请重试采集");
+  unavailable.code = "compass_detail_response_unavailable";
+  unavailable.cause = lastError;
+  throw unavailable;
+}
+
 async function resolveCompassDetailProfileUrl(tab, trigger) {
   if (!tab?.id) throw new Error("没有找到罗盘榜单标签页");
   let attached = false;
@@ -508,12 +526,9 @@ async function resolveCompassDetailProfileUrl(tab, trigger) {
           return;
         }
         if (method !== "Network.loadingFinished" || !detailRequestId || String(params.requestId || "") !== detailRequestId) return;
-        sendDebuggerCommand(tab.id, "Network.getResponseBody", { requestId: detailRequestId })
-          .then((response) => finish(resolve, compassDetailProfileUrlFromResponse(response)))
-          .catch(() => finish(reject, Object.assign(
-            new Error("罗盘详情跳转已完成，但页面响应暂不可读；请重试采集"),
-            { code: "compass_detail_response_unavailable" }
-          )));
+        readCompassDetailProfileUrl(tab.id, detailRequestId)
+          .then((profileUrl) => finish(resolve, profileUrl))
+          .catch((error) => finish(reject, error));
       };
       chrome.debugger.onEvent.addListener(listener);
       timeoutId = setTimeout(
