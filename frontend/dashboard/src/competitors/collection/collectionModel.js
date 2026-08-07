@@ -80,7 +80,8 @@ export function platformCategoryPathFromLeaf(catalog = {}, leafId = "") {
     catalogVersion: String(catalog.catalogVersion || ""),
     nodes: option.nodes.map((node) => ({ id: String(node.id), parentId: node.parentId ? String(node.parentId) : null, name: String(node.name), level: Number(node.level) })),
     leafId: option.leafId,
-    confirmedAt: catalog.confirmedAt || "",
+    // 会话目录接口的确认事实字段是 checkedAt；兼容旧草稿的 confirmedAt。
+    confirmedAt: catalog.checkedAt || catalog.confirmedAt || "",
   };
 }
 
