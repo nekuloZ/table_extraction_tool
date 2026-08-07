@@ -135,11 +135,12 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /errorCode: "login_required"/);
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
   assert.match(readExtensionFile("background.js"), /COLLECTOR_TASK_OPEN_COMPASS_DETAIL/);
-  assert.match(readExtensionFile("background.js"), /Network\.getResponseBody/);
-  assert.match(readExtensionFile("background.js"), /Network\.loadingFinished/);
-  assert.match(readExtensionFile("background.js"), /COMPASS_DETAIL_RESPONSE_BODY_RETRY_DELAYS_MS/);
-  assert.match(readExtensionFile("background.js"), /async function readCompassDetailProfileUrl/);
-  assert.match(readExtensionFile("background.js"), /compass_detail_response_unavailable/);
+  assert.match(readExtensionFile("background.js"), /Fetch\.enable/);
+  assert.match(readExtensionFile("background.js"), /Fetch\.requestPaused/);
+  assert.match(readExtensionFile("background.js"), /Fetch\.getResponseBody/);
+  assert.match(readExtensionFile("background.js"), /Fetch\.continueRequest/);
+  assert.match(readExtensionFile("background.js"), /Fetch\.disable/);
+  assert.match(readExtensionFile("background.js"), /async function readCompassDetailProfileUrlFromFetch/);
   assert.match(readExtensionFile("background.js"), /BUYIN_COMPETITOR_CAPTURE/);
 });
 

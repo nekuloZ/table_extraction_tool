@@ -495,6 +495,11 @@ async function readCompassDetailProfileUrl(tabId, requestId) {
   throw unavailable;
 }
 
+async function readCompassDetailProfileUrlFromFetch(tabId, requestId) {
+  const response = await sendDebuggerCommand(tabId, "Fetch.getResponseBody", { requestId });
+  return compassDetailProfileUrlFromResponse(response);
+}
+
 async function resolveCompassDetailProfileUrl(tab, trigger) {
   if (!tab?.id) throw new Error("没有找到罗盘榜单标签页");
   let attached = false;
@@ -502,11 +507,17 @@ async function resolveCompassDetailProfileUrl(tab, trigger) {
   let timeoutId = null;
   let triggerResult = null;
   let triggerPromise = null;
-  let detailRequestId = "";
   try {
     await attachDebugger(tab.id);
     attached = true;
-    await sendDebuggerCommand(tab.id, "Network.enable");
+    // Network.getResponseBody 在 loadingFinished 之后偶发 -32000：浏览器可能已回收
+    // 该接口体。Fetch 在 response 阶段暂停同一条请求，能在回收前读取官方 URL。
+    await sendDebuggerCommand(tab.id, "Fetch.enable", {
+      patterns: [{
+        urlPattern: "*business_api/home/buyin_author_skip*",
+        requestStage: "Response",
+      }],
+    });
     const profileUrl = await new Promise((resolve, reject) => {
       const finish = (callback, value) => {
         if (timeoutId) clearTimeout(timeoutId);
@@ -516,19 +527,21 @@ async function resolveCompassDetailProfileUrl(tab, trigger) {
       };
       listener = (source, method, params = {}) => {
         if (source?.tabId !== tab.id) return;
-        if (method === "Network.responseReceived") {
-          const responseUrl = String(params.response?.url || "");
-          if (/\/business_api\/home\/buyin_author_skip(?:\?|$)/.test(responseUrl)) {
-            // responseReceived 只代表响应头已到达。此时读 body 会间歇性触发 CDP -32000，
-            // 必须等待同一请求完成，避免把可重试的 Chrome 资源时序误报为采集失败。
-            detailRequestId = String(params.requestId || "");
+        if (method !== "Fetch.requestPaused" || !params.responseStatusCode) return;
+        const responseUrl = String(params.request?.url || "");
+        if (!/\/business_api\/home\/buyin_author_skip(?:\?|$)/.test(responseUrl)) return;
+        const requestId = String(params.requestId || "");
+        if (!requestId) return;
+        (async () => {
+          try {
+            const resolvedUrl = await readCompassDetailProfileUrlFromFetch(tab.id, requestId);
+            await sendDebuggerCommand(tab.id, "Fetch.continueRequest", { requestId });
+            finish(resolve, resolvedUrl);
+          } catch (error) {
+            await sendDebuggerCommand(tab.id, "Fetch.continueRequest", { requestId }).catch(() => {});
+            finish(reject, error);
           }
-          return;
-        }
-        if (method !== "Network.loadingFinished" || !detailRequestId || String(params.requestId || "") !== detailRequestId) return;
-        readCompassDetailProfileUrl(tab.id, detailRequestId)
-          .then((profileUrl) => finish(resolve, profileUrl))
-          .catch((error) => finish(reject, error));
+        })();
       };
       chrome.debugger.onEvent.addListener(listener);
       timeoutId = setTimeout(
@@ -544,6 +557,7 @@ async function resolveCompassDetailProfileUrl(tab, trigger) {
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
     if (listener) chrome.debugger.onEvent.removeListener(listener);
+    if (attached) await sendDebuggerCommand(tab.id, "Fetch.disable").catch(() => {});
     if (attached) await detachDebugger(tab.id);
   }
 }
