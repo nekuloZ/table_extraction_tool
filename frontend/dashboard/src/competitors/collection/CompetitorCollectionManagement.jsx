@@ -245,6 +245,9 @@ export function CompetitorCollectionManagement() {
       try {
         const response = await api.get("/api/competitors/collection/identity-lookups/" + identityLookup.id);
         setIdentityLookup(response?.data || null);
+        // 查询状态已能从服务端读到时，之前短暂的网关/轮询错误不再代表当前状态。
+        // 真正的任务失败会由 identityLookup.errorMessage 在同一区域单独呈现。
+        setFormError("");
       } catch (lookupError) {
         setFormError(lookupError?.message || "企业号查询状态读取失败，请重新查询");
         setIdentityLookupPollsRemaining(0);
