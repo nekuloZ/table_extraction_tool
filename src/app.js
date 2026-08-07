@@ -33,7 +33,9 @@ function createApp({
       originAgentCluster: false,
     })
   );
-  app.use(express.json({ limit: "1mb" }));
+  // 精选联盟完整类目目录由终端一次性归一化后上传。该公共快照会超过默认
+  // 1 MB，而普通业务接口仍只接受 JSON；将上限收敛为当前目录快照所需的 3 MB。
+  app.use(express.json({ limit: "3mb" }));
   app.use((req, res, next) => {
     req.collaborationAudit = createAuditContext(
       req,
@@ -144,6 +146,9 @@ function createApp({
     if (!error.status || error.status >= 500) console.error(error);
     res.status(error.status || 500).json({
       error: error.expose ? error.message : "Internal server error",
+      // 终端需要可判定的失败码来决定是否重试，不能把 body-parser 等边界
+      // 错误全部压扁成 collector_runtime_api_rejected。
+      ...(error.code || error.type ? { code: error.code || error.type } : {}),
     });
   });
 

@@ -72,6 +72,16 @@ test("不通过静态目录公开服务端源码", async () => {
   assert.equal(response.status, 404);
 });
 
+test("平台完整类目快照可通过 JSON 解析边界", async () => {
+  // 精选联盟目录是一次性上报的公共快照；这里保持在 1 MB 以上，避免以后
+  // 把全局 JSON 限制误改回默认值而只在真实终端上暴露为“API 拒绝”。
+  const response = await request(buildApp())
+    .post("/__category-catalog-body-limit_probe")
+    .send({ catalogSnapshot: { payload: "x".repeat(1_200_000) } });
+
+  assert.equal(response.status, 404);
+});
+
 test("直播模块提供排班、主播和直播数据子路由", async () => {
   const app = createApp({ config: { trustProxy: false } });
 
