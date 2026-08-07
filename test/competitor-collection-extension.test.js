@@ -104,6 +104,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /COMPASS_RANK_REQUIRED_HEADERS/);
   assert.match(content, /function captureCompassCompetitor/);
   assert.match(content, /function openCompassCompetitorDetail/);
+  assert.match(content, /async function waitForCompassRankResultsSettled\(previousSignature, timeoutMs = 12000\)/);
+  assert.match(content, /await waitForInputValueSettled\(input, query\)/);
+  assert.match(content, /罗盘搜索结果未刷新完成，未进入详情采集/);
   assert.match(content, /function collectCompassIdentityCandidates/);
   assert.match(content, /requestCompassIdentityCandidatesFromMainWorld/);
   assert.match(content, /COMPASS_IDENTITY_LOOKUP_REQUEST_EVENT/);
@@ -124,7 +127,7 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /aurora-table-measure-row/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /headers\.indexOf\("账号"\)/);
   assert.match(content, /达人名/);
-  assert.match(content, /errorCode: "target_not_found"/);
+  assert.match(content, /"target_not_found"/);
   assert.match(content, /snapshotState: "records"/);
   assert.match(background, /详情页只属于实际采集阶段/);
   assert.match(background, /candidate\.name \|\| candidate\.accountName/);

@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.11";
+const BROWSER_EXTENSION_VERSION = "0.2.12";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -1961,7 +1961,35 @@ async function waitForCompassRankSearchInput(timeoutMs = 15000) {
 }
 
 function compassRankIsEmpty() {
-  return normalizeInlineText(document.body?.innerText || "").includes("暂无数据");
+  const rankTable = compassRankTable();
+  if (!rankTable?.table) return false;
+  const scope =
+    rankTable.table.closest("[class*='table'], [role='grid']") ||
+    rankTable.table.parentElement;
+  return Array.from(scope?.querySelectorAll("*") || []).some(
+    (element) => normalizeInlineText(element.textContent) === "暂无数据"
+  );
+}
+
+async function waitForCompassRankResultsSettled(previousSignature, timeoutMs = 12000) {
+  const startedAt = Date.now();
+  let signature = previousSignature;
+  let changedAt = 0;
+  while (Date.now() - startedAt < timeoutMs) {
+    await wait(250);
+    if (compassRankIsEmpty()) return { empty: true, timedOut: false };
+    const currentSignature = compassRankSignature();
+    if (currentSignature !== signature) {
+      signature = currentSignature;
+      changedAt = Date.now();
+    }
+    // 罗盘会先清空旧榜单再异步渲染。等新榜单稳定后再定位“查看详情”，
+    // 不能在输入事件刚发出时读取上一轮搜索结果。
+    if (signature && changedAt && Date.now() - changedAt >= 800) {
+      return { empty: false, timedOut: false };
+    }
+  }
+  return { empty: false, timedOut: true };
 }
 
 async function searchCompassRankByName(name) {
@@ -1971,16 +1999,13 @@ async function searchCompassRankByName(name) {
   if (!input) throw new Error("罗盘达人榜单未找到按达人名搜索框");
   const previousSignature = compassRankSignature();
   setNativeInputValue(input, query);
+  if (!await waitForInputValueSettled(input, query)) {
+    throw new Error("罗盘搜索框未完成关键词更新");
+  }
+  await wait(200);
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
   input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < 12000) {
-    await wait(400);
-    if (compassRankIsEmpty()) return { searched: true, query, empty: true };
-    const currentSignature = compassRankSignature();
-    if (currentSignature && currentSignature !== previousSignature) return { searched: true, query, empty: false };
-  }
-  return { searched: true, query, empty: false, timedOut: true };
+  return { searched: true, query, ...await waitForCompassRankResultsSettled(previousSignature) };
 }
 
 function compassAccountName(value) {
@@ -2011,21 +2036,26 @@ function compassRankRecord(headers, cells) {
 // 罗盘榜单 DOM 不把 author_id 写进 data-* 或链接；它保留在当前行的
 // React record 中。只读取这一行的公开榜单字段，避免打开详情页再依赖
 // 不稳定的 CDP response body。
-function compassAuthorFromRow(row) {
-  const seed = row?.querySelector?.("button, a, td") || row;
-  const fiberKey = Object.keys(seed || {}).find((key) => key.startsWith("__reactFiber$"));
-  let fiber = fiberKey ? seed[fiberKey] : null;
-  for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
-    const author = fiber.memoizedProps?.record?.author;
-    if (!author || typeof author !== "object") continue;
-    const canonicalPlatformUid = normalizeInlineText(author.author_id);
-    if (!canonicalPlatformUid) continue;
-    return {
-      canonicalPlatformUid,
-      shortId: normalizeInlineText(author.short_id),
-      accountName: normalizeInlineText(author.nick_name),
-      followerCount: normalizeInlineText(author.fans_cnt),
-    };
+function compassAuthorFromRow(row, expectedAccountName) {
+  const expected = compassComparableText(expectedAccountName);
+  const seeds = [row, ...row?.querySelectorAll?.("*") || []];
+  for (const seed of seeds) {
+    const fiberKey = Object.keys(seed || {}).find((key) => key.startsWith("__reactFiber$"));
+    let fiber = fiberKey ? seed[fiberKey] : null;
+    for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
+      const author = fiber.memoizedProps?.record?.author;
+      if (!author || typeof author !== "object") continue;
+      const canonicalPlatformUid = normalizeInlineText(author.author_id);
+      if (!canonicalPlatformUid) continue;
+      const candidate = {
+        canonicalPlatformUid,
+        shortId: normalizeInlineText(author.short_id),
+        accountName: normalizeInlineText(author.nick_name),
+        followerCount: normalizeInlineText(author.fans_cnt),
+      };
+      if (expected && compassComparableText(candidate.accountName) !== expected) continue;
+      return candidate;
+    }
   }
   return null;
 }
@@ -2033,7 +2063,7 @@ function compassAuthorFromRow(row) {
 function compassRankRecordFromRow(headers, row) {
   const cells = Array.from(row?.querySelectorAll?.("td") || []).map(cellText);
   const record = compassRankRecord(headers, cells);
-  const author = compassAuthorFromRow(row);
+  const author = compassAuthorFromRow(row, record.accountName);
   return {
     ...record,
     ...(author || {}),
@@ -2073,8 +2103,10 @@ async function captureCompassCompetitor(target) {
     .find((item) => item.matched);
   if (!matched) {
     return {
-      errorCode: "target_not_found",
-      errorMessage: search.empty
+      errorCode: search.timedOut ? "search_not_settled" : "target_not_found",
+      errorMessage: search.timedOut
+        ? "罗盘搜索结果未刷新完成，未进入详情采集"
+        : search.empty
         ? "罗盘按达人名“" + accountName + "”搜索返回“暂无数据”，未找到该账号名"
         : "罗盘搜索结果中没有与配置账号名完全一致的企业号",
       diagnostic: {
