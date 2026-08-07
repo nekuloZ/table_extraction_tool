@@ -143,6 +143,22 @@ test("会话目录的 checkedAt 必须写入同行目标的 confirmedAt", async 
   assert.equal(path.confirmedAt, "2026-08-07T10:57:00.000Z");
 });
 
+test("保存旧目标时用当前会话目录补齐缺失的类目确认时间", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const path = model.refreshPlatformCategoryPath({ leafId: "1000001145", confirmedAt: "" }, {
+    catalogVersion: "buyin-test",
+    checkedAt: "2026-08-07T11:10:08.188Z",
+    nodes: [
+      { id: "7", parentId: null, name: "智能家居", level: 1 },
+      { id: "1000001142", parentId: "7", name: "五金/工具", level: 2 },
+      { id: "1000001145", parentId: "1000001142", name: "机电五金", level: 3 },
+    ],
+  });
+
+  assert.equal(path.confirmedAt, "2026-08-07T11:10:08.188Z");
+  assert.equal(path.catalogVersion, "buyin-test");
+});
+
 test("草稿只保存目标和会话 ID，不保存终端或登录信息", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const values = new Map();

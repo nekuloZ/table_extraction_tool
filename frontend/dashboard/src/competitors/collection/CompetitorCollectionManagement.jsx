@@ -39,6 +39,7 @@ import {
   readCollectionTargetDraft,
   sortCollectionTargetRows,
   platformCategoryPathFromLeaf,
+  refreshPlatformCategoryPath,
   validateCollectionTargetDraft,
   writeCollectionTargetDraft,
 } from "./collectionModel";
@@ -293,7 +294,11 @@ export function CompetitorCollectionManagement() {
     try {
       setSaving(true);
       setFormError("");
-      const payload = validateCollectionTargetDraft(targetDraft, data.sessions);
+      const normalizedDraft = {
+        ...targetDraft,
+        platformCategoryPath: refreshPlatformCategoryPath(targetDraft.platformCategoryPath, categoryCatalog || {}),
+      };
+      const payload = validateCollectionTargetDraft(normalizedDraft, data.sessions);
       const response = targetDraft.id
         ? await api.patch("/api/competitors/collection/targets/" + targetDraft.id, payload)
         : await api.post("/api/competitors/collection/targets", payload);

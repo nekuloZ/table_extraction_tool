@@ -85,6 +85,14 @@ export function platformCategoryPathFromLeaf(catalog = {}, leafId = "") {
   };
 }
 
+// 编辑既有目标时，草稿可能来自早期接口，缺少确认时间。保存前按当前会话目录
+// 重建路径，避免用户必须重新手动切换一次同一个类目。
+export function refreshPlatformCategoryPath(path = null, catalog = {}) {
+  const leafId = String(path?.leafId || "").trim();
+  if (!leafId) return path;
+  return platformCategoryPathFromLeaf(catalog, leafId) || path;
+}
+
 export function collectionTargetKindLabel(targetKind) {
   return targetKind === "enterprise" ? "企业号" : "达人号";
 }
