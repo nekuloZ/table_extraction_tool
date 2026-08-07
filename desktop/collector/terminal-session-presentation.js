@@ -34,6 +34,9 @@ function toTerminalSessionView(session = {}) {
     ? session.deletion
     : {};
   const rawState = text(session.state).toLowerCase() || "created";
+  const categoryConfirmation = session.categoryConfirmation && typeof session.categoryConfirmation === "object"
+    ? session.categoryConfirmation
+    : {};
   const confirmationActive = confirmation.phase === "confirming";
   const isConfirming = confirmationActive && rawState === "verifying";
   const displayState = isConfirming ? DISPLAY_STATES.VERIFYING : displayForRawState(rawState);
@@ -43,26 +46,45 @@ function toTerminalSessionView(session = {}) {
   const deleteFailed = deletion.phase === "failed";
   const isBusy = rawState === "busy" || confirmationActive || ["retiring", "retired"].includes(rawState);
 
+  const categoryConfirmed = categoryConfirmation.state === "confirmed";
+  const categoryConfirming = categoryConfirmation.state === "confirming";
+  const readyNeedsCategoryConfirmation = displayState === DISPLAY_STATES.READY && !categoryConfirmed;
   return {
     displayState,
-    label: copy.label,
+    label: categoryConfirming
+      ? "正在确认类目"
+      : categoryConfirmed && displayState === DISPLAY_STATES.READY
+        ? "已确认，可采集"
+        : readyNeedsCategoryConfirmation
+          ? "已登录，待确认类目"
+          : copy.label,
     primaryAction: confirmationActive && rawState === "needs_login"
       ? "open"
-      : unconfirmed
-        ? "recheck"
-        : copy.primaryAction,
+      : categoryConfirming
+        ? "wait"
+        : unconfirmed
+          ? "recheck"
+          : readyNeedsCategoryConfirmation
+            ? "confirm_category"
+            : copy.primaryAction,
     primaryLabel: confirmationActive && rawState === "needs_login"
       ? "打开登录页"
-      : unconfirmed
-        ? "重新检测"
-        : copy.primaryLabel,
-    primaryDisabled: isConfirming || deleting || ["retiring", "retired"].includes(rawState),
+      : categoryConfirming
+        ? "正在确认"
+        : unconfirmed
+          ? "重新检测"
+          : readyNeedsCategoryConfirmation
+            ? "确认可采集类目"
+            : copy.primaryLabel,
+    primaryDisabled: isConfirming || categoryConfirming || deleting || ["retiring", "retired"].includes(rawState),
     canRename: !isBusy && !deleting,
     canDelete: !isBusy && !deleting,
     notice: deleteFailed
       ? "未能删除本机会话，可重试。"
       : unconfirmed
         ? "暂时无法确认，可重新检测。"
+        : readyNeedsCategoryConfirmation
+          ? "登录已确认；点击后读取当前店铺在电商罗盘可用的叶子类目。"
         : "",
   };
 }

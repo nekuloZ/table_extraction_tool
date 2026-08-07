@@ -75,6 +75,22 @@ function normalizeDeletion(input = {}) {
   };
 }
 
+function normalizeCategoryConfirmation(input = {}) {
+  const state = text(input.state).toLowerCase() || "unconfirmed";
+  if (!new Set(["unconfirmed", "confirming", "confirmed"]).has(state)) {
+    throw registryError("会话类目确认状态不正确", "terminal_session_registry_invalid_session");
+  }
+  const leafIds = Array.isArray(input.leafIds)
+    ? [...new Set(input.leafIds.map((value) => text(value)).filter(Boolean))]
+    : [];
+  return {
+    state,
+    leafIds,
+    updatedAt: optionalIsoTimestamp(input.updatedAt),
+    lastErrorCode: text(input.lastErrorCode).slice(0, 120) || null,
+  };
+}
+
 function defaultTerminalSessionRegistryPath({ agentRoot }) {
   return path.join(requiredText(agentRoot, "终端目录", 600), "terminal-session-registry.v1.json");
 }
@@ -110,6 +126,7 @@ function normalizeSession(input = {}) {
     state: normalizeState(input.state),
     verifiedAt: optionalIsoTimestamp(input.verifiedAt ?? input.verification?.verifiedAt),
     confirmation: normalizeConfirmation(input.confirmation),
+    categoryConfirmation: normalizeCategoryConfirmation(input.categoryConfirmation),
     deletion: normalizeDeletion(input.deletion),
     revision: Math.max(0, Number(input.revision) || 0),
     createdAt: optionalIsoTimestamp(input.createdAt ?? input.registeredAt) || new Date().toISOString(),
@@ -484,6 +501,19 @@ function createTerminalSessionRegistry({
     return serializeSession(updated);
   }
 
+  async function setSessionCategoryConfirmation(containerId, input = {}) {
+    assertWritable();
+    const sessions = indexSessions();
+    const existing = sessions.get(requiredText(containerId, "浏览器容器", 160));
+    if (!existing) return null;
+    const categoryConfirmation = normalizeCategoryConfirmation({ ...input, updatedAt: timestamp() });
+    const updated = { ...existing, categoryConfirmation, updatedAt: timestamp() };
+    sessions.set(existing.containerId, updated);
+    state.sessions = Array.from(sessions.values());
+    await persist();
+    return serializeSession(updated);
+  }
+
   async function setSessionDeletion(containerId, input = {}) {
     assertWritable();
     const sessions = indexSessions();
@@ -764,6 +794,7 @@ function createTerminalSessionRegistry({
     retireSession,
     setSessionState,
     setSessionConfirmation,
+    setSessionCategoryConfirmation,
     setSessionDeletion,
     renameSession,
     discardUnregisteredSession,

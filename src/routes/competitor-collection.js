@@ -20,6 +20,16 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
+  // 平台完整目录属于精选联盟公共数据；终端只据此决定首次是否需要初始化，
+  // 不会为每一个抖店会话重复读取并写入同一棵目录树。
+  router.get("/platform-category-catalog", async (req, res, next) => {
+    try {
+      res.json({ data: await service.getPlatformCategoryCatalogStatus() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // 创建抽屉只在选中会话后读取目录交集；会话列表始终保持轻量，避免 10 秒
   // 摘要轮询把完整类目树重复拉回浏览器。
   router.get("/sessions/:id/categories", async (req, res, next) => {

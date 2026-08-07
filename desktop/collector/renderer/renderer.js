@@ -46,7 +46,8 @@ function terminalStatusLabel(status = {}) {
 
 function sessionMetaLabel(source = {}, view = {}) {
   const timestamp = formatTime(source.verifiedAt || source.confirmation?.updatedAt);
-  if (view.displayState === "ready") return `最近确认 ${timestamp}`;
+  if (view.displayState === "ready" && source.categoryConfirmation?.state === "confirmed") return `类目确认 ${timestamp}`;
+  if (view.displayState === "ready") return `登录确认 ${timestamp}`;
   if (source.confirmation?.phase === "unconfirmed") return `上次确认未完成 ${timestamp}`;
   return `等待终端确认 ${timestamp}`;
 }
@@ -262,6 +263,7 @@ elements.sourcesList.addEventListener("click", async (event) => {
   try {
     clearError();
     if (action === "login" || action === "recheck") await window.collectorTerminal.startSessionLogin(source.containerId);
+    if (action === "confirm_category") await window.collectorTerminal.confirmSessionCategory(source.containerId);
     if (action === "open") await window.collectorTerminal.openSession(source.containerId);
     render(await window.collectorTerminal.getStatus());
   } catch (error) {

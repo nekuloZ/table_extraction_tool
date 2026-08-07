@@ -479,6 +479,20 @@ function createCompetitorCollectionService({
       return (await repository.listCollectionSessions()).map(serializeCollectionSession);
     },
 
+    async getPlatformCategoryCatalogStatus() {
+      if (typeof repository.getLatestPlatformCategoryCatalog !== "function") {
+        throw collectionError("服务端尚不支持平台类目目录", 503);
+      }
+      const catalog = await repository.getLatestPlatformCategoryCatalog();
+      return {
+        available: Boolean(catalog?.catalog_version),
+        catalogVersion: rowText(catalog, "catalog_version") || null,
+        source: rowText(catalog, "source") || null,
+        updatedAt: catalog?.created_at || null,
+        nodeCount: Number(catalog?.node_count || 0),
+      };
+    },
+
     async getSessionCategoryCatalog(sessionId) {
       const session = await requireCollectionSession(sessionId, { requireReady: true });
       if (typeof repository.getCollectionSessionCategoryCatalog !== "function") {
@@ -591,6 +605,12 @@ function createCompetitorCollectionService({
         capabilitySnapshot: confirmation.capabilitySnapshot,
       });
       if (result.outcome === "missing") throw collectionError("抖店同行采集会话不存在", 404);
+      if (result.outcome === "catalog_unavailable") {
+        throw collectionError("平台类目目录尚未初始化，请在终端重新确认可采集类目", 409, "catalog_unavailable");
+      }
+      if (result.outcome === "invalid_category_capability") {
+        throw collectionError("电商罗盘返回的类目不在当前平台目录中，请重新确认", 409, "invalid_category_capability");
+      }
       if (result.outcome === "confirmation_conflict") {
         throw collectionError("同一终端确认版本的数据不一致，请刷新终端状态后重试", 409, "confirmation_conflict");
       }

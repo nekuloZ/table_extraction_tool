@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("collectorTerminal", {
   poll: () => ipcRenderer.invoke("collector:poll"),
   createSession: (input) => ipcRenderer.invoke("collector:create-session", input),
   startSessionLogin: (containerId) => ipcRenderer.invoke("collector:start-session-login", containerId),
+  confirmSessionCategory: (containerId) => ipcRenderer.invoke("collector:confirm-session-category", containerId),
   openSession: (containerId) => ipcRenderer.invoke("collector:open-session", containerId),
   renameSession: (containerId, input) => ipcRenderer.invoke("collector:rename-session", containerId, input),
   deleteSession: (containerId) => ipcRenderer.invoke("collector:delete-session", containerId),

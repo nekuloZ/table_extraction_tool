@@ -161,10 +161,11 @@ test("登录启动只打开抖店精选联盟入口，并由终端保存确认�
   }
 });
 
-test("会话验证先收集精选联盟完整目录，再收集罗盘店铺可用类目，最后原子上报", async () => {
+test("终端显式确认类目：首次初始化平台目录，后续只读取罗盘店铺叶子类目", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-category-validation-"));
   const opened = [];
   const requests = [];
+  let catalogAvailable = false;
   let clock = Date.parse("2026-08-07T00:00:00.000Z");
   const runtime = createCollectorRuntime({
     agentRoot: root,
@@ -178,6 +179,7 @@ test("会话验证先收集精选联盟完整目录，再收集罗盘店铺可�
       requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
       if (url.includes("/terminal/sessions/project")) return jsonResponse({ id: 41 });
       if (url.includes("/terminal-containers/project")) return jsonResponse({ id: "isolated-category-validation" });
+      if (url.includes("/platform-category-catalog")) return jsonResponse({ available: catalogAvailable });
       if (url.includes("/runs/claim")) return jsonResponse(null);
       return jsonResponse({});
     },
@@ -197,8 +199,7 @@ test("会话验证先收集精选联盟完整目录，再收集罗盘店铺可�
       evidence: "ready_page",
     });
 
-    clock += 8 * 24 * 60 * 60 * 1000;
-    await runtime.poll();
+    await runtime.startTerminalSessionCategoryConfirmation(created.containerId);
     const catalogTask = await runtime.takeNextCollectionSessionValidation({
       containerId: created.containerId,
       pageRoute: "buyin",
@@ -257,6 +258,33 @@ test("会话验证先收集精选联盟完整目录，再收集罗盘店铺可�
     assert.equal(confirmation.body.loginEvidence.state, "ready");
     assert.equal(confirmation.body.catalogSnapshot.nodes.length, 4);
     assert.deepEqual(confirmation.body.capabilitySnapshot.supportedLeafIds, ["1000001345"]);
+
+    // 已有全局目录时，不再重新打开精选联盟或重复上传目录快照。
+    catalogAvailable = true;
+    await runtime.startTerminalSessionCategoryConfirmation(created.containerId);
+    const secondTask = await runtime.takeNextCollectionSessionValidation({
+      containerId: created.containerId,
+      pageRoute: "compass",
+      protocolVersion: 3,
+    });
+    assert.equal(secondTask.validationStep, "capability");
+    await runtime.finishCollectionSessionValidation({
+      attemptId: secondTask.attemptId,
+      revision: secondTask.revision,
+      evidence: "ready_page",
+      categoryEvidence: {
+        kind: "capability",
+        capabilitySnapshot: {
+          source: "compass_rank_talent",
+          state: "category_confirmed",
+          supportedLeafIds: ["1000001345"],
+          checkedAt: new Date(clock).toISOString(),
+        },
+      },
+    });
+    const confirmations = requests.filter((item) => item.url.includes("/collection/sessions/41/validation"));
+    assert.equal(confirmations.length, 2);
+    assert.equal(confirmations[1].body.catalogSnapshot, undefined);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

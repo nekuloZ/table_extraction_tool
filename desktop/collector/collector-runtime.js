@@ -1358,6 +1358,10 @@ function createCollectorRuntime({
         previousState,
         lastErrorCode: "",
       });
+      await sessionRegistry.setSessionCategoryConfirmation(current.containerId, {
+        state: "unconfirmed",
+        lastErrorCode: "SESSION_AUTH_EXPIRED",
+      });
       // 用户已经看到真实登录页时，Web 也要立即进入相同状态；不能等待下一轮调度轮询。
       await flushTerminalSessionOutbox();
       notify();
@@ -1385,6 +1389,10 @@ function createCollectorRuntime({
       },
     });
     await sessionRegistry.setSessionConfirmation(current.containerId, { phase: "idle" });
+    if (evidence.nextState === "ready") {
+      // 重新登录后店铺身份可能已切换，旧的罗盘类目确认不能继续冒充当前能力。
+      await sessionRegistry.setSessionCategoryConfirmation(current.containerId, { state: "unconfirmed", lastErrorCode: "" });
+    }
     const projected = refreshTerminalCollectionSession(current.containerId);
     // 登录确认是用户直接触发的状态变化，必须在本次回传内投影到 Web。
     // outbox 失败仍会保留并由后续轮询重试，不让本机已确认状态回滚。
@@ -1467,6 +1475,31 @@ function createCollectorRuntime({
     return sessionRegistry.listSessions().find((item) => item.containerId === session.containerId) || null;
   }
 
+  async function startTerminalSessionCategoryConfirmation(containerId) {
+    const terminalSession = await requireTerminalSession(containerId);
+    if (terminalSession.state !== "ready") {
+      throw collectorRuntimeError("请先完成抖店登录确认，再确认可采集类目", "collector_runtime_terminal_session_not_ready", 409);
+    }
+    if (terminalSessionIsBusy(terminalSession.containerId)) {
+      throw collectorRuntimeError("会话正在处理，暂时不能确认类目", "collector_runtime_terminal_session_busy", 409);
+    }
+    // 新会话必须先取得服务端投影 ID；不让用户在终端与 Web 两边猜状态。
+    await flushTerminalSessionOutbox();
+    const current = await requireTerminalSession(terminalSession.containerId);
+    if (!current.remoteSessionId) {
+      throw collectorRuntimeError("会话正在登记到工作台，请稍后刷新后重试", "collector_runtime_terminal_session_unprojected", 409);
+    }
+    const session = collectionSessionFromTerminalSession(current);
+    const catalog = await request("/api/competitors/collection/platform-category-catalog", { method: "GET" });
+    await sessionRegistry.setSessionCategoryConfirmation(current.containerId, { state: "confirming", lastErrorCode: "" });
+    notify();
+    return dispatchCollectionSessionValidation(session, {
+      phase: catalog?.available ? "capability" : "catalog",
+      background: false,
+      closeAfterSuccess: false,
+    });
+  }
+
   async function renameTerminalSession(containerId, input = {}) {
     const session = await requireTerminalSession(containerId);
     const label = requireText(input.label, "会话名称", 120);
@@ -1523,7 +1556,11 @@ function createCollectorRuntime({
     return deleted;
   }
 
-  async function dispatchCollectionSessionValidation(session) {
+  async function dispatchCollectionSessionValidation(session, {
+    phase = "catalog",
+    background = true,
+    closeAfterSuccess = true,
+  } = {}) {
     if (activeCollectionValidation || activeCollectionTask || activeTasks.size) return null;
     await ensureSessionRegistryLoaded();
     const attempt = await executionCoordinator.issue({
@@ -1535,11 +1572,11 @@ function createCollectorRuntime({
     const task = {
       session,
       attempt,
-      phase: "catalog",
+      phase,
       categoryEvidence: {},
       state: "opening",
-      background: true,
-      closeAfterSuccess: true,
+      background,
+      closeAfterSuccess,
       startedAt: now().toISOString(),
       deadlineAt: attempt.expiresAt,
     };
@@ -1724,6 +1761,18 @@ function createCollectorRuntime({
           : null,
       };
       if (normalizedState === "ready") session.verification.verifiedAt = now().toISOString();
+      if (normalizedState === "ready") {
+        await sessionRegistry.setSessionCategoryConfirmation(session.containerId, {
+          state: "confirmed",
+          leafIds: task.categoryEvidence.capabilitySnapshot?.supportedLeafIds || [],
+          lastErrorCode: "",
+        });
+      } else {
+        await sessionRegistry.setSessionCategoryConfirmation(session.containerId, {
+          state: "unconfirmed",
+          lastErrorCode: normalizedState === "needs_login" ? "SESSION_AUTH_EXPIRED" : errorCode,
+        });
+      }
       await persistCollectionSessions();
       lastError = normalizedState === "failed" ? {
         code: errorCode || "collector_session_validation_failed",
@@ -1734,6 +1783,10 @@ function createCollectorRuntime({
       return { collectionSessionId: session.collectionSessionId, state: normalizedState };
     } catch (error) {
       activeCollectionValidation = null;
+      await sessionRegistry.setSessionCategoryConfirmation(session.containerId, {
+        state: "unconfirmed",
+        lastErrorCode: normalizeText(error?.code) || "CATEGORY_CONFIRMATION_FAILED",
+      });
       session.validation = {
         state: "failed",
         retryNotBefore: new Date(now().getTime() + COLLECTION_SESSION_VALIDATION_RETRY_MS).toISOString(),
@@ -1867,15 +1920,7 @@ function createCollectorRuntime({
         lastPollAt = now().toISOString();
         return getStatus();
       }
-      // 同一采集电脑始终串行：v1 兼容来源与 v2 抖店会话也不能同时领取。
-      if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size) {
-        for (const session of collectionSessions.values()) {
-          if (isCollectionSessionValidationDue(session, now())) {
-            await dispatchCollectionSessionValidation(session);
-            break;
-          }
-        }
-      }
+      // 类目确认是用户在终端显式发起的动作；轮询不再自动打开抖店 / 罗盘页面。
       if (!activeCollectionValidation && !activeCollectionTask && !activeTasks.size && v1ExecutionEnabled) {
         for (const source of sources.values()) {
           if (await claimForSource(source)) break;
@@ -2152,7 +2197,7 @@ function createCollectorRuntime({
       task.state = status;
       pushRecent(task);
       notify();
-      if (shouldValidateSessionAfterRun(report)) await dispatchCollectionSessionValidation(report.session);
+      // 采集完成不再自动弹出验证页面；登录和类目确认都由终端用户主动触发。
       return saved;
     } catch (error) {
       task.state = "report_pending";
@@ -2219,6 +2264,7 @@ function createCollectorRuntime({
     registerSource,
     createTerminalSession,
     startTerminalSessionLogin,
+    startTerminalSessionCategoryConfirmation,
     openTerminalSession,
     renameTerminalSession,
     reportTerminalSessionVerification,

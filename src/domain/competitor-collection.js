@@ -375,15 +375,11 @@ function normalizeSessionConfirmation(input = {}) {
   if (validation.state === "needs_login") {
     return { validation, terminalRevision, confirmationAttemptId, catalogSnapshot: null, capabilitySnapshot: null };
   }
-  const catalogSnapshot = normalizeCategoryCatalogSnapshot(input.catalogSnapshot);
+  // 精选联盟目录是平台级公共数据，不再要求每一个抖店会话重复上报。
+  // 首次初始化目录时仍可携带快照，随后会话只确认自身罗盘叶子类目。
+  const hasCatalogSnapshot = input.catalogSnapshot && typeof input.catalogSnapshot === "object";
+  const catalogSnapshot = hasCatalogSnapshot ? normalizeCategoryCatalogSnapshot(input.catalogSnapshot) : null;
   const capabilitySnapshot = normalizeCategoryCapabilitySnapshot(input.capabilitySnapshot);
-  const nodesById = new Map(catalogSnapshot.nodes.map((node) => [node.id, node]));
-  const parentIds = new Set(catalogSnapshot.nodes.map((node) => node.parentId).filter(Boolean));
-  for (const leafId of capabilitySnapshot.supportedLeafIds) {
-    if (!nodesById.has(leafId) || parentIds.has(leafId)) {
-      throw collectionError("会话可用类目必须是目录中的叶子节点", 409, "INVALID_CATEGORY_CAPABILITY");
-    }
-  }
   return {
     validation,
     terminalRevision,

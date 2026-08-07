@@ -164,6 +164,69 @@ function sessionSnapshotSql() {
 }
 
 function createCompetitorCollectionRepository(pool) {
+  async function latestPlatformCategoryCatalog(executor = pool) {
+    const result = await executor.query(`
+      SELECT catalog.catalog_version, catalog.source, catalog.created_at,
+             COUNT(node.node_id)::integer AS node_count
+      FROM competitor_platform_category_catalogs catalog
+      LEFT JOIN competitor_platform_category_nodes node
+        ON node.catalog_version = catalog.catalog_version
+      GROUP BY catalog.catalog_version, catalog.source, catalog.created_at
+      ORDER BY catalog.created_at DESC, catalog.catalog_version DESC
+      LIMIT 1
+    `);
+    return result.rows[0] || null;
+  }
+
+  async function upsertPlatformCategoryCatalog(executor, snapshot) {
+    const fingerprint = catalogFingerprint(snapshot.nodes);
+    const catalogVersion = catalogVersionForFingerprint(fingerprint);
+    await executor.query(
+      `
+        INSERT INTO competitor_platform_category_catalogs (catalog_version, source, fingerprint)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (fingerprint) DO UPDATE SET fingerprint = EXCLUDED.fingerprint
+      `,
+      [catalogVersion, snapshot.source, fingerprint]
+    );
+    await executor.query(
+      `
+        INSERT INTO competitor_platform_category_nodes (
+          catalog_version, node_id, parent_node_id, name, level
+        )
+        SELECT $1, node.id, node."parentId", node.name, node.level
+        FROM jsonb_to_recordset($2::jsonb) AS node(
+          id TEXT, "parentId" TEXT, name TEXT, level INTEGER
+        )
+        ON CONFLICT (catalog_version, node_id) DO UPDATE
+        SET parent_node_id = EXCLUDED.parent_node_id,
+            name = EXCLUDED.name,
+            level = EXCLUDED.level
+      `,
+      [catalogVersion, JSON.stringify(snapshot.nodes)]
+    );
+    return catalogVersion;
+  }
+
+  async function platformCatalogContainsLeaves(executor, catalogVersion, leafIds) {
+    const result = await executor.query(
+      `
+        SELECT node.node_id
+        FROM competitor_platform_category_nodes node
+        WHERE node.catalog_version = $1
+          AND node.node_id = ANY($2::text[])
+          AND NOT EXISTS (
+            SELECT 1
+            FROM competitor_platform_category_nodes child
+            WHERE child.catalog_version = node.catalog_version
+              AND child.parent_node_id = node.node_id
+          )
+      `,
+      [catalogVersion, leafIds]
+    );
+    return result.rows.length === leafIds.length;
+  }
+
   async function getAccount(executor, id) {
     const result = await executor.query(
       `${collectionAccountSelect("WHERE account.id = $1")} LIMIT 1`,
@@ -278,6 +341,10 @@ function createCompetitorCollectionRepository(pool) {
 
     async getCollectionSession(id) {
       return getSession(pool, id);
+    },
+
+    async getLatestPlatformCategoryCatalog() {
+      return latestPlatformCategoryCatalog();
     },
 
     async getPlatformCategoryPath({ catalogVersion, leafId }) {
@@ -792,32 +859,16 @@ function createCompetitorCollectionRepository(pool) {
         let catalogVersion = null;
         let capabilityRevision = null;
         if (input.validation.state === "ready") {
-          const fingerprint = catalogFingerprint(input.catalogSnapshot.nodes);
-          catalogVersion = catalogVersionForFingerprint(fingerprint);
-          await client.query(
-            `
-              INSERT INTO competitor_platform_category_catalogs (catalog_version, source, fingerprint)
-              VALUES ($1, $2, $3)
-              ON CONFLICT (fingerprint) DO UPDATE SET fingerprint = EXCLUDED.fingerprint
-            `,
-            [catalogVersion, input.catalogSnapshot.source, fingerprint]
-          );
-          await client.query(
-            `
-              INSERT INTO competitor_platform_category_nodes (
-                catalog_version, node_id, parent_node_id, name, level
-              )
-              SELECT $1, node.id, node."parentId", node.name, node.level
-              FROM jsonb_to_recordset($2::jsonb) AS node(
-                id TEXT, "parentId" TEXT, name TEXT, level INTEGER
-              )
-              ON CONFLICT (catalog_version, node_id) DO UPDATE
-              SET parent_node_id = EXCLUDED.parent_node_id,
-                  name = EXCLUDED.name,
-                  level = EXCLUDED.level
-            `,
-            [catalogVersion, JSON.stringify(input.catalogSnapshot.nodes)]
-          );
+          // 平台目录只初始化或更新一次；会话后续确认只复用最新全局目录。
+          catalogVersion = input.catalogSnapshot
+            ? await upsertPlatformCategoryCatalog(client, input.catalogSnapshot)
+            : (await latestPlatformCategoryCatalog(client))?.catalog_version || null;
+          if (!catalogVersion) {
+            return { outcome: "catalog_unavailable", session: await getSession(client, session.id) };
+          }
+          if (!await platformCatalogContainsLeaves(client, catalogVersion, input.capabilitySnapshot.supportedLeafIds)) {
+            return { outcome: "invalid_category_capability", session: await getSession(client, session.id) };
+          }
           const capabilityFingerprint = createHash("sha256")
             .update(JSON.stringify({
               catalogVersion,
