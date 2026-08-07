@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.6";
+const BROWSER_EXTENSION_VERSION = "0.2.7";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -51,6 +51,10 @@ const LIVE_DASHBOARD_AUTO_UPLOAD_REFRESH_INTERVAL_MS = 30 * 1000;
 const LIVE_DASHBOARD_BRIDGE_DEBOUNCE_MS = 1200;
 const LIVE_DASHBOARD_BASE_INFO_EVENT = "qianchuan-live-base-info";
 const QIANCHUAN_DASHBOARD_NETWORK_EVENT = "qianchuan-dashboard-network";
+const COMPASS_IDENTITY_LOOKUP_REQUEST_EVENT = "compass-identity-lookup-request";
+const COMPASS_IDENTITY_LOOKUP_RESPONSE_EVENT = "compass-identity-lookup-response";
+const COMPASS_IDENTITY_LOOKUP_REQUEST_ATTRIBUTE = "data-compass-identity-lookup-request";
+const COMPASS_IDENTITY_LOOKUP_RESPONSE_ATTRIBUTE = "data-compass-identity-lookup-response";
 let liveDashboardBridgeTimer = null;
 let liveDashboardBridgeObserver = null;
 let liveDashboardBridgeDebounce = null;
@@ -4636,19 +4640,41 @@ async function collectCompassIdentityCandidates(accountName) {
   }
   const query = normalizeInlineText(accountName);
   if (!query) throw new Error("缺少企业号账号名");
-  await searchCompassRankByName(query);
-  const rankTable = compassRankTable();
-  const accountColumnIndex = rankTable?.headers.indexOf("账号") ?? -1;
-  if (!rankTable?.table || accountColumnIndex < 0) throw new Error("罗盘达人榜单未返回账号列");
-  const expected = compassComparableText(query);
-  const rows = Array.from(rankTable.table.querySelectorAll("tbody tr"))
-    .filter((row) => !row.classList.contains("aurora-table-measure-row"));
-  return rows.map((row, rowIndex) => {
-    const record = compassRankRecordFromRow(rankTable.headers, row);
-    if (compassComparableText(record.accountName) !== expected) return null;
-    if (!record.canonicalPlatformUid) return null;
-    return { rowIndex, ...record };
-  }).filter(Boolean);
+  // React 的 author_id 对隔离世界不可见。通过 MAIN world bridge 只读取当前榜单行的
+  // 公开候选字段，避免“表格有结果却回传空数组”。
+  return requestCompassIdentityCandidatesFromMainWorld(query);
+}
+
+function requestCompassIdentityCandidatesFromMainWorld(accountName, timeoutMs = 15000) {
+  const root = document.documentElement;
+  if (!root) return Promise.reject(new Error("罗盘页面尚未就绪"));
+  const requestId = `compass-identity-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("罗盘候选读取超时，请确认页面采集插件已重新加载"));
+    }, timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      document.removeEventListener(COMPASS_IDENTITY_LOOKUP_RESPONSE_EVENT, onResponse);
+    };
+    const onResponse = () => {
+      let response = {};
+      try {
+        response = JSON.parse(root.getAttribute(COMPASS_IDENTITY_LOOKUP_RESPONSE_ATTRIBUTE) || "{}");
+      } catch {}
+      if (response.requestId !== requestId) return;
+      cleanup();
+      if (response.error) {
+        reject(new Error(String(response.error)));
+        return;
+      }
+      resolve(Array.isArray(response.candidates) ? response.candidates : []);
+    };
+    document.addEventListener(COMPASS_IDENTITY_LOOKUP_RESPONSE_EVENT, onResponse);
+    root.setAttribute(COMPASS_IDENTITY_LOOKUP_REQUEST_ATTRIBUTE, JSON.stringify({ requestId, accountName }));
+    document.dispatchEvent(new CustomEvent(COMPASS_IDENTITY_LOOKUP_REQUEST_EVENT));
+  });
 }
 
 async function openCompassIdentityCandidate(rowIndex) {

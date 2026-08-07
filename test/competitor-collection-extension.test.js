@@ -105,12 +105,17 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /function captureCompassCompetitor/);
   assert.match(content, /function openCompassCompetitorDetail/);
   assert.match(content, /function collectCompassIdentityCandidates/);
+  assert.match(content, /requestCompassIdentityCandidatesFromMainWorld/);
+  assert.match(content, /COMPASS_IDENTITY_LOOKUP_REQUEST_EVENT/);
   assert.match(content, /function compassAuthorFromRow/);
   assert.match(content, /author\.author_id/);
+  assert.match(readExtensionFile("manifest.json"), /compass-identity-main-bridge\.js/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /__reactFiber\$/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /author\.author_id/);
   assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);
   assert.match(content, /IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE/);
   assert.match(content, /aurora-table-measure-row/);
-  assert.match(content, /headers\.indexOf\("账号"\)/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /headers\.indexOf\("账号"\)/);
   assert.match(content, /达人名/);
   assert.match(content, /errorCode: "target_not_found"/);
   assert.match(content, /snapshotState: "records"/);
