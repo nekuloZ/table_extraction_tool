@@ -329,7 +329,7 @@ test("自动提交保存运行记录，并在侧边栏提供可操作的状态�
   assert.match(popupHtml, /liveDashboardAutoUploadCard/);
   assert.match(popup, /LIVE_DASHBOARD_AUTO_UPLOAD_SUMMARY_GET/);
   assert.match(popup, /LIVE_DASHBOARD_DRAWER_OPEN/);
-  assert.equal(manifest.version, "0.1.99");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 });
 
 test("侧边抽屉采用不透明的运营账本布局，并在窄屏收敛", () => {

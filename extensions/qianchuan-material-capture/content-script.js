@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.1.99";
+const BROWSER_EXTENSION_VERSION = "0.2.0";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -438,12 +438,14 @@ function categoryChildren(node) {
 function normalizeBuyinCategoryNodes(value, { parentId = null, level = 1, output = [], seen = new Set() } = {}) {
   if (!Array.isArray(value)) return output;
   for (const candidate of value) {
+    // 深层递归到达上限后会返回到父级循环；必须在追加前再次检查，
+    // 否则每层父级都会多写一个节点，导致服务端拒绝 > 5000 的目录快照。
+    if (output.length >= CATEGORY_CATALOG_MAX_NODES) return output;
     const id = categoryValue(candidate);
     const name = categoryLabel(candidate);
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
     output.push({ id, parentId, name, level });
-    if (output.length >= CATEGORY_CATALOG_MAX_NODES) return output;
     normalizeBuyinCategoryNodes(categoryChildren(candidate), {
       parentId: id,
       level: level + 1,

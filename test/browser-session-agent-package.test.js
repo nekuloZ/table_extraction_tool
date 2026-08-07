@@ -4,7 +4,10 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { createBrowserSessionAgentBundle } = require("../scripts/package-browser-session-agent");
+const {
+  BROWSER_SESSION_AGENT_PACKAGE_VERSION,
+  createBrowserSessionAgentBundle,
+} = require("../scripts/package-browser-session-agent");
 
 test("浏览器会话代理发布包内含 Native Host、内置运行时和一键安装入口", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "browser-session-agent-package-"));
@@ -53,7 +56,10 @@ test("浏览器会话代理发布包内含 Native Host、内置运行时和一�
     assert.match(installer, /chcp 65001/);
     assert.match(installer, /更新成功/);
     assert.match(installer, /pause/);
-    assert.equal(await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"), "3.6.16\n");
+    assert.equal(
+      await fs.readFile(path.join(outputRoot, "VERSION.txt"), "utf8"),
+      `${BROWSER_SESSION_AGENT_PACKAGE_VERSION}\n`
+    );
     assert.match(await fs.readFile(path.join(outputRoot, "repair-browser-session-config.cmd"), "utf8"), /--repair-container-config/);
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /NativeMessagingHosts/);
     assert.match(await fs.readFile(path.join(outputRoot, "uninstall-browser-session-agent.cmd"), "utf8"), /Microsoft\\Edge\\NativeMessagingHosts/);
