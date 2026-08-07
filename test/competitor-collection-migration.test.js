@@ -44,6 +44,7 @@ test("历史达人分类只按 run 已确认的目标 UID 回填，绝不按展�
   assert.match(sql, /run\.result_snapshot #>> '\{profile,uid\}'/);
   assert.match(sql, /target\.canonical_platform_uid = run\.target_snapshot ->> 'douyinAccountId'/);
   assert.match(sql, /SET\s+douyin_account_id = matched\.canonical_platform_uid/);
+  assert.match(sql, /COALESCE\(profile\.douyin_account_id, ''\) = ''/);
   assert.doesNotMatch(sql, /target\.name = profile\.name/);
 });
 

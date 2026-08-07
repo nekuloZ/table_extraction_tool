@@ -2291,7 +2291,7 @@ WHERE container_id IS NULL
         ON target.canonical_platform_uid = run.target_snapshot ->> 'douyinAccountId'
         AND target.deleted_at IS NULL
       WHERE run.status = 'succeeded'
-        AND profile.douyin_account_id = ''
+        AND COALESCE(profile.douyin_account_id, '') = ''
         AND target.canonical_platform_uid <> ''
       ORDER BY profile.uid, run.captured_at DESC NULLS LAST, run.id DESC
     )
@@ -2301,7 +2301,7 @@ WHERE container_id IS NULL
       source_keyword = matched.canonical_platform_uid,
       updated_at = NOW()
     FROM matched_profiles matched
-    WHERE profile.douyin_account_id = ''
+    WHERE COALESCE(profile.douyin_account_id, '') = ''
       AND profile.uid = matched.uid
       AND NOT EXISTS (
         SELECT 1
