@@ -24,14 +24,14 @@ const modelFile = path.join(
   "collectionModel.js"
 );
 
-test("同行采集首页将抖音号入口作为唯一主操作，并把输入带入配置抽屉", async () => {
+test("同行采集首页允许达人号预填，并让企业号在抽屉内按名称确认身份", async () => {
   const source = fs.readFileSync(managementFile, "utf-8");
   const model = await import(pathToFileURL(modelFile).href);
 
-  assert.match(source, /同行抖音号/);
-  assert.match(source, /开始配置采集/);
+  assert.match(source, /预填抖音号（可选）/);
+  assert.match(source, /开始配置/);
   assert.match(source, /onSubmit=\{startTargetSetup\}/);
-  assert.match(source, /请输入要添加的同行抖音号/);
+  assert.match(source, /企业号下一步按罗盘账号名查询/);
   assert.match(source, /openTargetDrawer\(null, \{ douyinAccountId \}\)/);
 
   assert.equal(

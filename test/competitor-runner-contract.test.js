@@ -9,11 +9,12 @@ function readRepoFile(...parts) {
   return fs.readFileSync(path.join(repoRoot, ...parts), "utf8");
 }
 
-test("同行数据页只展示证据，并跳转到采集配置而不直接控制插件", () => {
+test("同行数据页只展示证据，并通过轻量页签进入采集配置而不直接控制插件", () => {
   const view = readRepoFile("frontend", "dashboard", "src", "views", "CompetitorsView.jsx");
   assert.match(view, /同行直播证据/);
   assert.match(view, /默认按最近开播排序/);
-  assert.match(view, /管理同行配置/);
+  assert.match(view, /采集管理/);
+  assert.doesNotMatch(view, /管理同行配置/);
   assert.match(view, /tableId="competitor-analysis"/);
   assert.match(view, /api\.get\("\/api\/competitors\/profiles"\)/);
   assert.doesNotMatch(view, /function requestCapturePlugin/);
