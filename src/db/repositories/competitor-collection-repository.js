@@ -208,23 +208,19 @@ function createCompetitorCollectionRepository(pool) {
     return catalogVersion;
   }
 
-  async function platformCatalogContainsLeaves(executor, catalogVersion, leafIds) {
+  // 电商罗盘返回的是店铺可用类目“范围”。它通常是精选联盟目录的叶子，
+  // 但平台也会把可继续展开的中间节点作为店铺范围返回；不能因此拒绝真实登录态。
+  async function platformCatalogContainsCategoryScopes(executor, catalogVersion, categoryIds) {
     const result = await executor.query(
       `
         SELECT node.node_id
         FROM competitor_platform_category_nodes node
         WHERE node.catalog_version = $1
           AND node.node_id = ANY($2::text[])
-          AND NOT EXISTS (
-            SELECT 1
-            FROM competitor_platform_category_nodes child
-            WHERE child.catalog_version = node.catalog_version
-              AND child.parent_node_id = node.node_id
-          )
       `,
-      [catalogVersion, leafIds]
+      [catalogVersion, categoryIds]
     );
-    return result.rows.length === leafIds.length;
+    return result.rows.length === categoryIds.length;
   }
 
   async function getAccount(executor, id) {
@@ -867,7 +863,7 @@ function createCompetitorCollectionRepository(pool) {
             return { outcome: "catalog_unavailable", session: await getSession(client, session.id) };
           }
           if (input.capabilitySnapshot) {
-            if (!await platformCatalogContainsLeaves(client, catalogVersion, input.capabilitySnapshot.supportedLeafIds)) {
+            if (!await platformCatalogContainsCategoryScopes(client, catalogVersion, input.capabilitySnapshot.supportedLeafIds)) {
               return { outcome: "invalid_category_capability", session: await getSession(client, session.id) };
             }
             const capabilityFingerprint = createHash("sha256")
