@@ -15,6 +15,10 @@
     return String(value || "").replace(/\s+/g, " ").trim();
   }
 
+  function comparable(value) {
+    return text(value).replace(/[\s\u00a0]/g, "").toLowerCase();
+  }
+
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -40,7 +44,7 @@
     };
   }
 
-  function authorFromReactRow(row) {
+  function authorFromReactRow(row, visible) {
     // 榜单的 React fiber 会落在不同层级的单元格或其子节点，不能只取第一格。
     // 逐节点向上寻找 record.author，避免“列表可见却没有候选 ID”。
     const seeds = [row, ...row.querySelectorAll("*")];
@@ -52,12 +56,16 @@
         if (!author || typeof author !== "object") continue;
         const canonicalPlatformUid = text(author.author_id);
         if (!canonicalPlatformUid) continue;
-        return {
+        const candidate = {
           canonicalPlatformUid,
           shortId: text(author.short_id),
           name: text(author.nick_name),
           followerCount: text(author.fans_cnt),
         };
+        // React fiber 可能在表格嵌套节点上沿用父组件的 record。只接受与当前
+        // 可见账号行一致的数据，防止把其它榜单行的 Author ID 错配进候选列表。
+        if (comparable(candidate.name) !== comparable(visible.name)) continue;
+        return candidate;
       }
     }
     return null;
@@ -71,12 +79,12 @@
       .map((row) => {
         const visible = accountFromCells(current.headers, row);
         if (!visible.name) return null;
-        const author = authorFromReactRow(row);
+        const author = authorFromReactRow(row, visible);
         if (!author?.canonicalPlatformUid) return null;
         return {
           ...author,
-          name: author.name || visible.name,
-          followerCount: author.followerCount || visible.followerCount,
+          name: visible.name,
+          followerCount: visible.followerCount || author.followerCount,
         };
       })
       .filter(Boolean);
