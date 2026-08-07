@@ -22,20 +22,66 @@ const RECOVERY_PRESENTATION = {
   AUTH_REQUIRED: { label: "需要重新登录", detail: "请在指定采集电脑的采集终端登录抖店，终端会自动确认。", actionLabel: "查看登录恢复步骤", tone: "warning" },
   IDENTITY_MISMATCH: { label: "登录账号不匹配", detail: "请切换到绑定的抖店账号后重新验证，避免错账号采集。", actionLabel: "查看账号切换步骤", tone: "danger" },
   ACCESS_RESTRICTED: { label: "当前账号访问受限", detail: "登录不会解除限制，请查看受限原因或更换可用账号。", actionLabel: "查看受限原因", tone: "warning" },
-  ROUTE_UNAVAILABLE: { label: "当前路径未开放", detail: "该会话仍保留；请检查目标类型、所属品类或平台能力。", actionLabel: "查看路径说明", tone: "warning" },
+  ROUTE_UNAVAILABLE: { label: "当前路径未开放", detail: "该会话仍保留；请检查目标类型、平台类目或平台能力。", actionLabel: "查看路径说明", tone: "warning" },
   OFFLINE: { label: "采集电脑离线", detail: "请确认指定采集电脑与终端在线后再刷新验证。", actionLabel: "查看终端检查步骤", tone: "warning" },
   VERSION_UNSUPPORTED: { label: "采集器需升级", detail: "请在指定采集电脑检查更新，完成后重新验证会话。", actionLabel: "查看终端更新步骤", tone: "warning" },
 };
 
 export const COLLECTION_TARGET_DRAFT_STORAGE_KEY =
   "table-extraction.competitor-collection-draft.v2";
-const COLLECTION_TARGET_DRAFT_VERSION = 4;
+const COLLECTION_TARGET_DRAFT_VERSION = 5;
+
+function platformCategoryNodes(value = {}) {
+  return Array.isArray(value?.nodes) ? value.nodes : [];
+}
+
+function legacyClassification(target = {}) {
+  const industry = String(target.industry || "").trim();
+  const primaryCategory = String(target.primaryCategory || "").trim();
+  const subCategory = String(target.subCategory || "").trim();
+  const values = [industry, primaryCategory, subCategory]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean);
+  if (!values.length) return "待归类";
+  return industry ? values.join(" / ") : ["待归类", ...values].join(" / ");
+}
 
 export function collectionClassificationLabel(target = {}) {
-  const industry = String(target.industry || "").trim() || "待归类";
-  const primaryCategory = String(target.primaryCategory || "").trim() || "待补一级品类";
-  const subCategory = String(target.subCategory || "").trim();
-  return subCategory ? industry + " / " + primaryCategory + " / " + subCategory : industry + " / " + primaryCategory;
+  const names = platformCategoryNodes(target.platformCategoryPath)
+    .map((node) => String(node?.name || "").trim())
+    .filter(Boolean);
+  return names.length ? names.join(" / ") : legacyClassification(target);
+}
+
+export function collectionCategoryOptions(catalog = {}) {
+  const nodes = platformCategoryNodes(catalog);
+  const byId = new Map(nodes.map((node) => [String(node?.id || ""), node]));
+  const parentIds = new Set(nodes.map((node) => String(node?.parentId || "")).filter(Boolean));
+  return nodes
+    .filter((node) => node?.id && !parentIds.has(String(node.id)))
+    .map((leaf) => {
+      const path = [];
+      const seen = new Set();
+      let node = leaf;
+      while (node?.id && !seen.has(String(node.id))) {
+        path.unshift(node);
+        seen.add(String(node.id));
+        node = node.parentId ? byId.get(String(node.parentId)) : null;
+      }
+      return { leafId: String(leaf.id), label: path.map((item) => item.name).join(" / "), nodes: path };
+    })
+    .sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
+}
+
+export function platformCategoryPathFromLeaf(catalog = {}, leafId = "") {
+  const option = collectionCategoryOptions(catalog).find((item) => item.leafId === String(leafId));
+  if (!option) return null;
+  return {
+    catalogVersion: String(catalog.catalogVersion || ""),
+    nodes: option.nodes.map((node) => ({ id: String(node.id), parentId: node.parentId ? String(node.parentId) : null, name: String(node.name), level: Number(node.level) })),
+    leafId: option.leafId,
+    confirmedAt: catalog.confirmedAt || "",
+  };
 }
 
 export function collectionTargetKindLabel(targetKind) {
@@ -76,7 +122,7 @@ export function collectionSessionRecoverySteps(session = {}) {
     AUTH_REQUIRED: ["在独立浏览器容器中重新登录抖店。", "保持终端运行，等待它自动确认会话。"],
     IDENTITY_MISMATCH: ["在独立浏览器容器中切换到正确的抖店账号。", "保持终端运行，等待它自动确认会话。"],
     ACCESS_RESTRICTED: ["核对平台给出的访问限制或账号权限提示。", "限制解除前不要反复登录；需要时在终端创建新的独立会话。"],
-    ROUTE_UNAVAILABLE: ["核对目标类型、所属品类与平台当前可用路径。", "路径恢复后由终端下次校验确认。"],
+    ROUTE_UNAVAILABLE: ["核对目标类型、平台类目与平台当前可用路径。", "路径恢复后由终端下次校验确认。"],
     OFFLINE: ["启动采集终端，并确认网络与浏览器容器仍在运行。", "终端恢复心跳后刷新本页。"],
     VERSION_UNSUPPORTED: ["在采集电脑的终端执行检查更新。", "更新完成后重启终端，等待自动确认会话。"],
     READY: ["会话已可执行，无需额外恢复操作。"],
@@ -121,27 +167,29 @@ export function filterCollectionSessions(sessions = []) {
   );
 }
 
+export function isCollectionSessionReady(session = {}) {
+  return session?.status === "ready" && session?.readiness?.isReady !== false;
+}
+
 export function createCollectionTargetDraft(
   target = null,
   {
     douyinAccountId = "",
     name = "",
     targetKind = "creator",
-    industry = "",
-    primaryCategory = "",
-    subCategory = "",
+    platformCategoryPath = null,
+    analysisSegment = "",
     collectionSessionId = "",
   } = {}
 ) {
   const resolvedTargetKind = target?.targetKind || (targetKind === "enterprise" ? "enterprise" : "creator");
   return {
     id: target?.id || null,
-    douyinAccountId: target?.douyinAccountId || String(douyinAccountId || "").trim(),
+    douyinAccountId: target?.canonicalPlatformUid || target?.douyinAccountId || String(douyinAccountId || "").trim(),
     name: target?.name || String(name || "").trim(),
     targetKind: resolvedTargetKind,
-    industry: target?.industry || String(industry || "").trim(),
-    primaryCategory: target?.primaryCategory || String(primaryCategory || "").trim(),
-    subCategory: target?.subCategory || String(subCategory || "").trim(),
+    platformCategoryPath: target?.platformCategoryPath || platformCategoryPath || null,
+    analysisSegment: target?.analysisSegment || String(analysisSegment || "").trim(),
     collectionSessionId: target?.collectionSessionId
       ? String(target.collectionSessionId)
       : String(collectionSessionId || ""),
@@ -153,9 +201,8 @@ function collectionTargetDraftPayload(draft = {}) {
     douyinAccountId: String(draft.douyinAccountId || "").trim(),
     name: String(draft.name || "").trim(),
     targetKind: draft.targetKind === "enterprise" ? "enterprise" : "creator",
-    industry: String(draft.industry || "").trim(),
-    primaryCategory: String(draft.primaryCategory || "").trim(),
-    subCategory: String(draft.subCategory || "").trim(),
+    platformCategoryPath: draft.platformCategoryPath && typeof draft.platformCategoryPath === "object" ? draft.platformCategoryPath : null,
+    analysisSegment: String(draft.analysisSegment || "").trim(),
     collectionSessionId: String(draft.collectionSessionId || "").trim(),
   };
 }
@@ -222,23 +269,21 @@ export function validateCollectionTargetDraft(draft, sessions = []) {
     throw new Error("企业号需要填写与罗盘达人榜单完全一致的账号名");
   }
   if (!session) throw new Error("请选择可用的抖店同行采集会话");
-  if (session.status !== "ready") {
+  if (!isCollectionSessionReady(session)) {
     throw new Error("所选同行采集会话当前" + collectionSessionLabel(session.status) + "，请先在采集电脑处理");
   }
 
-  const primaryCategory = String(draft?.primaryCategory || "").trim();
-  const industry = String(draft?.industry || "").trim();
-  const subCategory = String(draft?.subCategory || "").trim();
-  if (!industry) throw new Error("请选择或填写所属行业");
-  if (!primaryCategory) throw new Error("请选择同行所属品类");
+  const platformCategoryPath = draft?.platformCategoryPath;
+  if (!platformCategoryPath?.leafId || !platformCategoryNodes(platformCategoryPath).length) {
+    throw new Error("请选择当前抖店可用的平台类目");
+  }
 
   return {
-    douyinAccountId,
+    canonicalPlatformUid: douyinAccountId,
     name,
     targetKind,
-    industry,
-    primaryCategory,
-    subCategory,
+    platformCategoryPath,
+    analysisSegment: String(draft?.analysisSegment || "").trim(),
     collectionSessionId,
   };
 }
@@ -286,7 +331,7 @@ export function buildCollectionReadiness({ sessions = [], targets = [], runs = [
   if (!targets.length) {
     return {
       key: "ready_to_add", tone: "info", title: "可以开始添加同行",
-      detail: "输入抖音号后选择目标类型、所属品类和负责采集的会话。",
+      detail: "输入抖音号后选择目标类型、已确认会话及其可用的平台类目。",
       primaryAction: "focus_add", primaryLabel: "添加同行", summary, collectionSessions,
     };
   }
@@ -328,7 +373,7 @@ function sessionForTarget(target, sessions) {
 
 function sessionHealth(session) {
   if (!session) return { key: "session_missing", label: "会话需重新绑定", ready: false };
-  if (session.status !== "ready") return { key: session.status || "session_missing", label: collectionSessionLabel(session.status), ready: false, session };
+  if (!isCollectionSessionReady(session)) return { key: session.status || "session_missing", label: collectionSessionLabel(session.status), ready: false, session };
   return { key: "ready", label: "可执行", ready: true, session };
 }
 
@@ -341,7 +386,7 @@ function resultRecordCount(run) {
 
 function targetAction(latestRun, session, target) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
-  if (!String(target?.primaryCategory || "").trim()) return { key: "edit", label: "补齐品类", reason: "待补所属品类", priority: 1 };
+  if (!target?.platformCategoryPath?.leafId) return { key: "edit", label: "补齐品类", reason: "待补平台类目", priority: 1 };
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) {
     return { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 };
   }
@@ -367,7 +412,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], sessions = 
       target,
       targetLabel: target.douyinAccountId,
       targetKindLabel: collectionTargetKindLabel(target.targetKind),
-      ruleLabel: target.primaryCategory || "待补所属品类",
+      ruleLabel: collectionClassificationLabel(target),
       classificationLabel: collectionClassificationLabel(target),
       sessionLabel: session.session?.label || target.collectionSessionLabel || "未绑定会话",
       sessionHealthLabel: session.label,

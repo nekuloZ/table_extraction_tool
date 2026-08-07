@@ -20,6 +20,16 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
+  // 创建抽屉只在选中会话后读取目录交集；会话列表始终保持轻量，避免 10 秒
+  // 摘要轮询把完整类目树重复拉回浏览器。
+  router.get("/sessions/:id/categories", async (req, res, next) => {
+    try {
+      res.json({ data: await service.getSessionCategoryCatalog(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // 终端专用投影：设备凭据校验发生在 service；Web 不经由此接口创建/重绑会话。
   router.post("/terminal/sessions/project", async (req, res, next) => {
     try {

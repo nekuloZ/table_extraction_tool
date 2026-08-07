@@ -41,6 +41,8 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.doesNotMatch(background, /COMPETITOR_COLLECTION_SESSION_BIND/);
   assert.doesNotMatch(background, /competitorCollectionSessionV2/);
   assert.match(background, /runCollectionSessionTaskForTab/);
+  assert.match(background, /COMPETITOR_COLLECTION_PROTOCOL_VERSION = 3/);
+  assert.match(background, /COLLECTOR_SESSION_CATEGORY_EVIDENCE_MESSAGE/);
   assert.match(background, /terminalSessionBootstrapPayloadFromUrl/);
   assert.match(background, /bootstrapTerminalSessionContext/);
   assert.match(background, /terminalSessionBootstrapByTab/);
@@ -69,6 +71,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /host\.dataset\.version = BROWSER_EXTENSION_VERSION/);
   assert.match(content, /COLLECTOR_TASK_PING/);
   assert.match(content, /COLLECTOR_TASK_CAPTURE/);
+  assert.match(content, /COLLECTOR_SESSION_CATEGORY_EVIDENCE/);
+  assert.match(content, /collectBuyinCategoryCatalog/);
+  assert.match(content, /collectCompassCategoryCapability/);
   assert.match(content, /captureCollectorTask/);
   assert.match(content, /captureBuyinCompetitor/);
   assert.match(content, /isCompassCompetitorRankPage/);

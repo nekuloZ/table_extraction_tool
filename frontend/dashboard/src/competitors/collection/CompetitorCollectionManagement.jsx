@@ -31,11 +31,14 @@ import {
   buildCollectionSummary,
   buildCollectionTargetRows,
   clearCollectionTargetDraft,
+  collectionCategoryOptions,
   collectionSessionLabel,
+  isCollectionSessionReady,
   createCollectionTargetDraft,
   filterCollectionSessions,
   readCollectionTargetDraft,
   sortCollectionTargetRows,
+  platformCategoryPathFromLeaf,
   validateCollectionTargetDraft,
   writeCollectionTargetDraft,
 } from "./collectionModel";
@@ -86,6 +89,9 @@ export function CompetitorCollectionManagement() {
   const [targetDraft, setTargetDraft] = useState(createCollectionTargetDraft());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [categoryCatalog, setCategoryCatalog] = useState(null);
+  const [categoryLoading, setCategoryLoading] = useState(false);
+  const [categoryError, setCategoryError] = useState("");
   const [draftRecovered, setDraftRecovered] = useState(false);
   const [returnToTargetAfterSession, setReturnToTargetAfterSession] = useState(false);
   const [highlightedTargetId, setHighlightedTargetId] = useState(null);
@@ -168,24 +174,43 @@ export function CompetitorCollectionManagement() {
     () => visibleTargetRows.find((row) => Number(row.target?.id) === Number(selectedTargetId)) || visibleTargetRows[0] || null,
     [selectedTargetId, visibleTargetRows]
   );
-  const industrySuggestions = useMemo(
-    () => [...new Set(data.targets.map((target) => String(target?.industry || "").trim()).filter(Boolean))],
-    [data.targets]
-  );
   const compatibleSessions = useMemo(
-    () => collectionSessions.filter((session) => session.status === "ready"),
+    () => collectionSessions.filter(isCollectionSessionReady),
     [collectionSessions]
   );
-  const categorySuggestions = useMemo(
-    () => [...new Set(data.targets.map((target) => String(target?.primaryCategory || "").trim()).filter(Boolean))],
-    [data.targets]
-  );
+  const categoryOptions = useMemo(() => collectionCategoryOptions(categoryCatalog || {}), [categoryCatalog]);
 
   useEffect(() => {
     if (drawer?.mode !== "target" || drawer.editing) return;
     writeCollectionTargetDraft(sessionStorageForBrowser(), targetDraft);
     setDraftRecovered(false);
   }, [drawer?.editing, drawer?.mode, targetDraft]);
+
+  useEffect(() => {
+    const sessionId = Number(targetDraft.collectionSessionId);
+    if (drawer?.mode !== "target" || !sessionId) {
+      setCategoryCatalog(null);
+      setCategoryError("");
+      return undefined;
+    }
+    let cancelled = false;
+    setCategoryLoading(true);
+    setCategoryError("");
+    api.get("/api/competitors/collection/sessions/" + sessionId + "/categories")
+      .then((response) => {
+        if (!cancelled) setCategoryCatalog(response?.data || null);
+      })
+      .catch((loadError) => {
+        if (!cancelled) {
+          setCategoryCatalog(null);
+          setCategoryError(loadError?.message || "当前会话的类目范围尚未确认");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCategoryLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [drawer?.mode, targetDraft.collectionSessionId]);
 
   useEffect(() => {
     if (!highlightedTargetId) return undefined;
@@ -364,7 +389,7 @@ export function CompetitorCollectionManagement() {
     },
     {
       key: "classificationLabel",
-      label: "行业 / 品类",
+      label: "平台类目",
       width: 205,
       truncate: false,
       format: (value, row) => row.isEvidence ? <span className="text-xs text-ed-muted">—</span> : <span className="text-xs leading-5 text-ed-ink-soft">{value}</span>,
@@ -536,7 +561,7 @@ export function CompetitorCollectionManagement() {
                 aria-describedby="competitor-id-entry-hint"
                 className={INPUT_CLASS}
               />
-              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择行业、一级品类、可选细分品类与负责采集的会话。</p>
+              <p id="competitor-id-entry-hint" className="mt-1 text-xs leading-5 text-ed-muted">下一步选择已确认的抖店会话，再从该店可用的平台类目中选择归属。</p>
             </div>
             <PrimaryButton type="submit"><Plus className="h-4 w-4" />开始配置采集</PrimaryButton>
           </div>
@@ -550,7 +575,7 @@ export function CompetitorCollectionManagement() {
       </div> : null}
 
       <section id="collection-targets" className="rounded-xl border border-ed-border bg-ed-surface p-4 sm:p-5">
-        <SectionTitle icon={Link2} title="同行目标账本" description="按需要处理优先排序；行业 / 一级品类 / 细分品类、会话当前状态和任务证据保持在同一行。" action={<div className="flex items-center gap-2"><button type="button" onClick={() => setTargetFilter(targetFilter === "attention" ? "all" : "attention")} className="text-sm font-semibold text-ed-primary hover:underline">{targetFilter === "attention" ? "查看全部" : "查看待处理"}</button><StatusPill tone="neutral">{data.targets.length} 个目标</StatusPill></div>} />
+        <SectionTitle icon={Link2} title="同行目标账本" description="按需要处理优先排序；平台类目、会话当前状态和任务证据保持在同一行。" action={<div className="flex items-center gap-2"><button type="button" onClick={() => setTargetFilter(targetFilter === "attention" ? "all" : "attention")} className="text-sm font-semibold text-ed-primary hover:underline">{targetFilter === "attention" ? "查看全部" : "查看待处理"}</button><StatusPill tone="neutral">{data.targets.length} 个目标</StatusPill></div>} />
         {loading ? <div className="flex items-center justify-center gap-2 py-12 text-sm text-ed-muted"><Loader2 className="h-4 w-4 animate-spin" />正在加载采集配置…</div> : null}
         {!loading && visibleTargetRows.length ? <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
           <DataTable
@@ -576,12 +601,12 @@ export function CompetitorCollectionManagement() {
               <p className="text-xs font-semibold tracking-wide text-ed-accent">当前目标检查器</p>
               <div className="mt-2 flex items-center justify-between gap-3"><p className="truncate font-semibold text-ed-ink">{selectedTargetRow.targetLabel}</p><StatusPill tone={selectedTargetRow.sessionHealthKey === "ready" ? "success" : "warning"}>{selectedTargetRow.sessionHealthLabel}</StatusPill></div>
             </div>
-            <dl className="divide-y divide-ed-border text-sm"><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">行业层级</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.classificationLabel}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">绑定会话</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.sessionLabel}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">最新任务</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.latestRunLabel} · {selectedTargetRow.lastRunAt ? formatTime(selectedTargetRow.lastRunAt) : "尚无记录"}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">下一步</dt><dd className="min-w-0 break-words text-ed-ink-soft">{nextScheduleLabel(selectedTargetRow)}</dd></div></dl>
+            <dl className="divide-y divide-ed-border text-sm"><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">平台类目</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.classificationLabel}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">绑定会话</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.sessionLabel}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">最新任务</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.latestRunLabel} · {selectedTargetRow.lastRunAt ? formatTime(selectedTargetRow.lastRunAt) : "尚无记录"}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">下一步</dt><dd className="min-w-0 break-words text-ed-ink-soft">{nextScheduleLabel(selectedTargetRow)}</dd></div></dl>
             <div className="m-4 rounded-lg border border-ed-border bg-ed-surface-soft p-3"><StatusPill tone={selectedTargetRow.sessionHealthKey === "ready" ? "success" : "warning"}>会话当前真相</StatusPill><p className="mt-2 text-xs leading-5 text-ed-muted">当前会话状态独立于历史任务结果；会话已恢复为可执行时，旧的登录失败不会阻断补抓。</p></div>
             <div className="grid grid-cols-2 gap-2 border-t border-ed-border p-4"><SecondaryButton onClick={() => openTargetDrawer(selectedTargetRow.target)}>编辑归属</SecondaryButton><PrimaryButton onClick={() => handleTargetAction(selectedTargetRow)} disabled={manualRunTargetId === selectedTargetRow.target.id}>{selectedTargetRow.action.label}</PrimaryButton></div>
           </aside> : null}
         </div> : null}
-        {!loading && !visibleTargetRows.length ? <div className="mt-4"><EmptyPanel title={targetFilter === "attention" ? "当前没有需要处理的同行目标" : "还没有同行目标"} description={targetFilter === "attention" ? "所有目标当前均可继续等待每日计划或查看最新结果。" : "在上方输入同行抖音号后，选择行业品类和已登录的同行采集会话。"} action={targetFilter === "attention" ? <SecondaryButton onClick={() => setTargetFilter("all")}>查看全部同行</SecondaryButton> : null} /></div> : null}
+        {!loading && !visibleTargetRows.length ? <div className="mt-4"><EmptyPanel title={targetFilter === "attention" ? "当前没有需要处理的同行目标" : "还没有同行目标"} description={targetFilter === "attention" ? "所有目标当前均可继续等待每日计划或查看最新结果。" : "在上方输入同行抖音号后，选择已确认会话及其可用的平台类目。"} action={targetFilter === "attention" ? <SecondaryButton onClick={() => setTargetFilter("all")}>查看全部同行</SecondaryButton> : null} /></div> : null}
       </section>
 
       {returnToTargetAfterSession ? <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5"><p className="text-sm text-ed-ink-soft">在采集电脑的采集终端完成登录后，刷新可用会话以继续当前配置。</p><div className="mt-3"><PrimaryButton onClick={refreshSessionsAndResume} disabled={refreshing}>{refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新可用会话并继续配置</PrimaryButton></div></section> : null}
@@ -593,10 +618,9 @@ export function CompetitorCollectionManagement() {
           <div><FieldLabel required>抖音号</FieldLabel><input ref={firstFieldRef} value={targetDraft.douyinAccountId} onChange={(event) => setTargetDraft((current) => ({ ...current, douyinAccountId: event.target.value }))} placeholder="输入抖音号搜索使用的账号 ID" className={INPUT_CLASS} /></div>
           <fieldset><legend className="text-sm font-semibold text-ed-ink">目标类型</legend><div className="mt-2 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "creator" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "creator" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">达人号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入精选联盟按抖音号搜索</p></button><button type="button" onClick={() => setTargetDraft((current) => ({ ...current, targetKind: "enterprise" }))} className={"rounded-lg border p-3 text-left " + (targetDraft.targetKind === "enterprise" ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border")}><p className="font-semibold text-ed-ink">企业号</p><p className="mt-1 text-xs text-ed-muted">系统会在会话内进入商家罗盘达人榜单搜索</p></button></div></fieldset>
           <div><FieldLabel required={targetDraft.targetKind === "enterprise"}>{targetDraft.targetKind === "enterprise" ? "罗盘账号名" : "账号名（用于辅助匹配）"}</FieldLabel><input value={targetDraft.name} onChange={(event) => setTargetDraft((current) => ({ ...current, name: event.target.value }))} placeholder={targetDraft.targetKind === "enterprise" ? "必须与罗盘达人榜单显示的账号名完全一致" : "例如：锦汐；抖音号搜索失败时会按名称再搜一次"} className={INPUT_CLASS} /><FieldHint>{targetDraft.targetKind === "enterprise" ? "罗盘榜单只能按达人名搜索；若页面显示“暂无数据”，任务会明确回传“按配置账号名未找到”。" : "可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。"}</FieldHint></div>
-          <div><FieldLabel required>所属行业</FieldLabel><input list="competitor-industry-options" value={targetDraft.industry} onChange={(event) => setTargetDraft((current) => ({ ...current, industry: event.target.value }))} placeholder="例如：家居生活" className={INPUT_CLASS} /><datalist id="competitor-industry-options">{industrySuggestions.map((industry) => <option key={industry} value={industry} />)}</datalist><FieldHint>行业用于同行对比的范围、分组与后续细分；历史目标尚未归类时可在这里补齐。</FieldHint></div>
-          <div><FieldLabel required>一级品类</FieldLabel><input list="competitor-category-options" value={targetDraft.primaryCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, primaryCategory: event.target.value }))} placeholder="例如：智能家居" className={INPUT_CLASS} /><datalist id="competitor-category-options">{categorySuggestions.map((category) => <option key={category} value={category} />)}</datalist><FieldHint>品类归属于同行目标，用于查询范围、分析分组和后续细分。</FieldHint></div>
-          <div><FieldLabel>细分品类</FieldLabel><input value={targetDraft.subCategory} onChange={(event) => setTargetDraft((current) => ({ ...current, subCategory: event.target.value }))} placeholder="可选；例如：智能水泵" className={INPUT_CLASS} /><FieldHint>暂无细分时留空；后续可直接按细分品类筛选与对比。</FieldHint></div>
-          <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value }))} className={INPUT_CLASS}><option value="">请选择已登录会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "任务只会由这个会话所属电脑领取；达人和企业会自动打开不同查询页面。" : "暂时没有已确认可用的会话，请在采集电脑的采集终端创建独立会话并登录抖店。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看终端操作说明</button> : null}</div>
+          <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value, platformCategoryPath: null }))} className={INPUT_CLASS}><option value="">请选择已确认会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "会话决定由哪台采集电脑执行；平台类目范围由该抖店的电商罗盘确认。" : "暂时没有类目已确认的会话，请在采集电脑的采集终端登录抖店并等待确认完成。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看终端操作说明</button> : null}</div>
+          <div><FieldLabel required>平台类目</FieldLabel><select value={targetDraft.platformCategoryPath?.leafId || ""} onChange={(event) => setTargetDraft((current) => ({ ...current, platformCategoryPath: platformCategoryPathFromLeaf(categoryCatalog || {}, event.target.value) }))} className={INPUT_CLASS} disabled={!targetDraft.collectionSessionId || categoryLoading || !categoryOptions.length}><option value="">{categoryLoading ? "正在读取该店可用类目…" : "请选择可用平台类目"}</option>{categoryOptions.map((option) => <option key={option.leafId} value={option.leafId}>{option.label}</option>)}</select><FieldHint>{categoryError ? categoryError : categoryOptions.length ? "目录来自精选联盟；这里只显示当前抖店在电商罗盘可用的末级类目。" : "请先选择会话，系统会读取该店已确认的类目范围。"}</FieldHint></div>
+          <div><FieldLabel>分析细分（可选）</FieldLabel><input value={targetDraft.analysisSegment} onChange={(event) => setTargetDraft((current) => ({ ...current, analysisSegment: event.target.value }))} placeholder="仅用于后续内部对比细分，不影响平台采集" className={INPUT_CLASS} /><FieldHint>平台类目是唯一采集归属；此字段只作内部分析备注。</FieldHint></div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>
         </div>

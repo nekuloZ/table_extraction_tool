@@ -127,6 +127,107 @@ test("登录启动只打开抖店精选联盟入口，并由终端保存确认�
   }
 });
 
+test("会话验证先收集精选联盟完整目录，再收集罗盘店铺可用类目，最后原子上报", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-category-validation-"));
+  const opened = [];
+  const requests = [];
+  let clock = Date.parse("2026-08-07T00:00:00.000Z");
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    now: () => new Date(clock),
+    createContainerId: () => "isolated-category-validation",
+    browserLauncher: {
+      async createContainer() {},
+      async openContainer(input) { opened.push(input); },
+    },
+    fetchImpl: async (url, options = {}) => {
+      requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+      if (url.includes("/terminal/sessions/project")) return jsonResponse({ id: 41 });
+      if (url.includes("/terminal-containers/project")) return jsonResponse({ id: "isolated-category-validation" });
+      if (url.includes("/runs/claim")) return jsonResponse(null);
+      return jsonResponse({});
+    },
+  });
+  try {
+    const created = await runtime.createTerminalSession({ label: "类目验证抖店" });
+    await runtime.flushTerminalSessionOutbox();
+    await runtime.startTerminalSessionLogin(created.containerId);
+    const loginTask = await runtime.takeNextCollectionSessionValidation({
+      containerId: created.containerId,
+      pageRoute: "buyin",
+      protocolVersion: 3,
+    });
+    await runtime.finishCollectionSessionValidation({
+      attemptId: loginTask.attemptId,
+      revision: loginTask.revision,
+      evidence: "ready_page",
+    });
+
+    clock += 8 * 24 * 60 * 60 * 1000;
+    await runtime.poll();
+    const catalogTask = await runtime.takeNextCollectionSessionValidation({
+      containerId: created.containerId,
+      pageRoute: "buyin",
+      protocolVersion: 3,
+    });
+    assert.equal(catalogTask.validationStep, "catalog");
+    assert.match(opened.at(-1).url, /buyin\.jinritemai\.com/);
+
+    await runtime.finishCollectionSessionValidation({
+      attemptId: catalogTask.attemptId,
+      revision: catalogTask.revision,
+      evidence: "ready_page",
+      categoryEvidence: {
+        kind: "catalog",
+        catalogSnapshot: {
+          source: "buyin_daren_square",
+          nodes: [
+            { id: "7", parentId: null, name: "智能家居", depth: 1 },
+            { id: "1000001142", parentId: "7", name: "五金/工具", depth: 2 },
+            { id: "1000001145", parentId: "1000001142", name: "机电五金", depth: 3 },
+            { id: "1000001345", parentId: "1000001145", name: "泵", depth: 4 },
+          ],
+        },
+      },
+    });
+
+    assert.equal(await runtime.takeNextCollectionSessionValidation({
+      containerId: created.containerId,
+      pageRoute: "buyin",
+      protocolVersion: 3,
+    }), null);
+    const capabilityTask = await runtime.takeNextCollectionSessionValidation({
+      containerId: created.containerId,
+      pageRoute: "compass",
+      protocolVersion: 3,
+    });
+    assert.equal(capabilityTask.validationStep, "capability");
+    assert.match(opened.at(-1).url, /compass\.jinritemai\.com\/shop\/chance\/rank-talent/);
+
+    await runtime.finishCollectionSessionValidation({
+      attemptId: capabilityTask.attemptId,
+      revision: capabilityTask.revision,
+      evidence: "ready_page",
+      categoryEvidence: {
+        kind: "capability",
+        capabilitySnapshot: {
+          source: "compass_rank_talent",
+          state: "category_confirmed",
+          supportedLeafIds: ["1000001345"],
+          checkedAt: new Date(clock).toISOString(),
+        },
+      },
+    });
+
+    const confirmation = requests.find((item) => item.url.includes("/collection/sessions/41/validation"));
+    assert.equal(confirmation.body.loginEvidence.state, "ready");
+    assert.equal(confirmation.body.catalogSnapshot.nodes.length, 4);
+    assert.deepEqual(confirmation.body.capabilitySnapshot.supportedLeafIds, ["1000001345"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("旧容器回收重试不会阻塞新抖店会话投影", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-outbox-isolation-"));
   const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });

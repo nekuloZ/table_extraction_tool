@@ -10,6 +10,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   const calls = [];
   const service = {
     async listSessions() { calls.push(["sessions"]); return [{ id: 11, label: "水泵抖店", status: "ready" }]; },
+    async getSessionCategoryCatalog(id) { calls.push(["session-categories", id]); return { catalogVersion: "buyin-test", nodes: [], supportedLeafIds: [] }; },
     async projectTerminalSession(input) { calls.push(["terminal-project", input]); return { id: 11, ...input }; },
     async retireSession(input) { calls.push(["retire", input]); return { outcome: "retired" }; },
     async reportSessionValidation(input) { calls.push(["validation", input]); return { id: 11, status: input.state }; },
@@ -34,6 +35,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   await request(app).post("/api/competitors/collection/sessions").send({}).expect(404);
   await request(app).patch("/api/competitors/collection/sessions/11").send({}).expect(404);
   await request(app).get("/api/competitors/collection/sessions").expect(200);
+  await request(app).get("/api/competitors/collection/sessions/11/categories").expect(200);
   await request(app)
     .post("/api/competitors/collection/terminal/sessions/project")
     .send({ containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833", revision: 1 })
@@ -52,6 +54,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   assert.deepEqual(calls.find((item) => item[0] === "terminal-project"), ["terminal-project", {
     containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833", revision: 1,
   }]);
+  assert.deepEqual(calls.find((item) => item[0] === "session-categories"), ["session-categories", "11"]);
   assert.deepEqual(calls.find((item) => item[0] === "validation"), ["validation", {
     state: "ready", evidence: "ready_page", collectionSessionId: "11",
   }]);

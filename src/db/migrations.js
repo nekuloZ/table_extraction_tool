@@ -2183,9 +2183,68 @@ WHERE container_id IS NULL
     $migration$
   `,
   `
-    CREATE UNIQUE INDEX IF NOT EXISTS competitor_collection_sessions_active_container_unique_idx
+  CREATE UNIQUE INDEX IF NOT EXISTS competitor_collection_sessions_active_container_unique_idx
     ON competitor_collection_sessions (container_id)
     WHERE status <> 'unbound'
+  `,
+  `
+    -- v3：完整平台类目目录由精选联盟快照生成版本；电商罗盘只上报
+    -- 当前店铺可用叶子范围。两种真相分别持久化，避免把权限误写成登录态。
+    CREATE TABLE IF NOT EXISTS competitor_platform_category_catalogs (
+      catalog_version TEXT PRIMARY KEY,
+      source TEXT NOT NULL CHECK (source = 'buyin_daren_square'),
+      fingerprint TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_platform_category_nodes (
+      catalog_version TEXT NOT NULL
+        REFERENCES competitor_platform_category_catalogs(catalog_version) ON DELETE CASCADE,
+      node_id TEXT NOT NULL,
+      parent_node_id TEXT,
+      name TEXT NOT NULL,
+      level INTEGER NOT NULL CHECK (level > 0),
+      PRIMARY KEY (catalog_version, node_id)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_platform_category_nodes_parent_idx
+    ON competitor_platform_category_nodes (catalog_version, parent_node_id, name, node_id)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS competitor_collection_session_capabilities (
+      collection_session_id BIGINT PRIMARY KEY
+        REFERENCES competitor_collection_sessions(id) ON DELETE CASCADE,
+      catalog_version TEXT
+        REFERENCES competitor_platform_category_catalogs(catalog_version) ON DELETE RESTRICT,
+      capability_state TEXT NOT NULL DEFAULT 'category_failed'
+        CHECK (capability_state IN ('category_confirmed', 'category_unavailable', 'category_failed')),
+      capability_revision BIGINT NOT NULL DEFAULT 0,
+      capability_fingerprint TEXT NOT NULL DEFAULT '',
+      checked_at TIMESTAMPTZ,
+      supported_leaf_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+      failure_code TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    ALTER TABLE competitor_collection_sessions
+      ADD COLUMN IF NOT EXISTS confirmation_attempt_id TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    ALTER TABLE competitor_watch_targets
+      ADD COLUMN IF NOT EXISTS canonical_platform_uid TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS platform_category_path JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ADD COLUMN IF NOT EXISTS platform_category_leaf_id TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS platform_category_catalog_version TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS capability_revision BIGINT NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS analysis_segment TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS competitor_watch_targets_active_canonical_uid_unique_idx
+    ON competitor_watch_targets (canonical_platform_uid)
+    WHERE deleted_at IS NULL AND canonical_platform_uid <> ''
   `,
 ];
 

@@ -1,6 +1,6 @@
 # 同行定时采集
 
-更新日期：2026-08-05
+更新日期：2026-08-07
 
 ## 模块边界
 
@@ -8,7 +8,7 @@
 
 - 达人号固定从 `buyin`（抖音电商精选联盟）查询。
 - 企业号固定从 `compass`（商家视角抖音罗盘）查询，且每个同行目标只选一个主品类；必须配置与“市场 - 达人榜单”显示完全一致的账号名。罗盘搜索框不支持纯数字抖音号。
-- 行业、一级品类和细分品类归属于同行目标；企业号只选择一个一级品类。
+- 同行目标保存一个已确认的平台类目叶子路径和可选 `analysisSegment`；不再使用“行业 / 一级品类 / 细分品类”三个自由文本字段。完整目录由精选联盟 `daren-square` 确认，当前店铺可用范围由电商罗盘 `rank-talent` 确认；Web 只可选择两者交集中的叶子类目。
 - 每个独立容器登录抖店后，由采集终端登记为“同行采集会话”，随后由同行目标选择。访问账号不再是运行时模型，不参与新建、会话选择或任务创建。
 - 新同行采集会话必须是无既有页面连接的独立容器。Buyin、罗盘、千川和直播实时连接都不是同行会话来源，不能被复用。
 - Web 不选择 Buyin/罗盘来源：达人号由系统路由到 `buyin`，企业号由系统路由到 `compass`。
@@ -37,7 +37,7 @@
 ## 服务边界
 
 - `src/routes/competitor-collection.js`：HTTP 请求适配。
-- `src/services/competitor-collection-service.js`：品类、终端会话投影、路由、领取围栏与任务状态规则。
+- `src/services/competitor-collection-service.js`：平台类目目录/能力投影、终端会话投影、路由、领取围栏与任务状态规则。
 - `src/services/competitor-collection-scheduler.js`：服务启动和每分钟执行上海时间补账。
 - `src/db/repositories/competitor-collection-repository.js`：会话、目标、任务和原子领取 SQL。
 
@@ -47,7 +47,7 @@
 - Electron 只有“抖店会话”列表：创建、打开、可选重命名、删除和登录状态。它不展示任务队列、远端登记、回收、租约或浏览器技术细节，也不直接写 Profile 或处理网页 DOM。
 - runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 原样转发扩展请求，桥接响应绝不返回 `deviceCredential`。终端启动即用实际 `isolated` 容器清单对账；已在本机消失的已登记会话补写 retire tombstone。Profile 本机删除成功后会话立即从终端列表移除，远端退役在后台重试；本机删除失败才留在列表供用户重试。
 - runtime 每次轮询会向服务端发送已登记会话的安装实例心跳，仅包含 `installationId`；这让空闲会话仍能反映采集电脑在线，且不会上传 `deviceCredential`、Cookie 或登录态。
-- 扩展不创建、删除、命名或绑定同行会话，也不读取店铺 DOM 作为绑定前置条件。它只在终端指定的确认批次内回传 `ready_page`、`login_page` 或 `unknown` 页面证据；只有真实登录页可令终端投影 `needs_login`，权限、DOM 与网络异常只保留为本机未确认诊断。
+- 扩展不创建、删除、命名或绑定同行会话。它只在终端指定的确认批次内回传 `ready_page`、`login_page` 或 `unknown` 页面证据；会话已登录时，另以白名单快照读取精选联盟目录与电商罗盘可用叶子。只有真实登录页可令终端投影 `needs_login`，权限、DOM 与网络异常只保留为本机未确认诊断。
 - 运行时启动时使用 `collector-runtime.lock` 拒绝第二个控制者；同一浏览器 Profile 被占用时终端显示可重试错误。
 
 ## 页面适配器验证

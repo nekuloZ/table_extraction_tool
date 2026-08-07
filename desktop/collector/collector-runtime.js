@@ -38,7 +38,9 @@ const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
 const COLLECTION_TERMINAL_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 const TERMINAL_OUTBOX_RETRY_MS = 5 * 60 * 1000;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
-const COLLECTION_SESSION_PROTOCOL_VERSION = 2;
+const COLLECTION_SESSION_PROTOCOL_VERSION = 3;
+const BUYIN_CATEGORY_CATALOG_URL = "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
+const COMPASS_CATEGORY_CAPABILITY_URL = "https://compass.jinritemai.com/shop/chance/rank-talent";
 const PENDING_COLLECTION_REPORT_VERSION = 1;
 
 function collectorRuntimeError(message, code = "collector_runtime_error", status = 400) {
@@ -440,8 +442,14 @@ function platformUrlForRun(run = {}) {
 }
 
 function platformUrlForSessionValidation() {
-  // 只打开已存在的精选联盟入口，让平台自行续期滑动会话；不读取或导出 Cookie。
-  return "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
+  // 终端登录确认只需要一个稳定的抖店入口；不会读取或导出 Cookie。
+  return BUYIN_CATEGORY_CATALOG_URL;
+}
+
+function platformUrlForCollectionValidationStep(step) {
+  if (step === "catalog") return BUYIN_CATEGORY_CATALOG_URL;
+  if (step === "capability") return COMPASS_CATEGORY_CAPABILITY_URL;
+  throw collectorRuntimeError("同行会话类目验证步骤不正确", "collector_runtime_invalid_validation_step");
 }
 
 function isCollectionSessionValidationDue(session = {}, current = new Date()) {
@@ -1492,6 +1500,8 @@ function createCollectorRuntime({
     const task = {
       session,
       attempt,
+      phase: "catalog",
+      categoryEvidence: {},
       state: "opening",
       background: true,
       closeAfterSuccess: true,
@@ -1503,7 +1513,7 @@ function createCollectorRuntime({
     try {
       await browserLauncher.openContainer({
         containerId: session.containerId,
-        url: platformUrlForSessionValidation(),
+        url: platformUrlForCollectionValidationStep(task.phase),
         background: task.background,
         terminalSessionBootstrap: true,
       });
@@ -1512,6 +1522,7 @@ function createCollectorRuntime({
       return {
         collectionSessionId: session.collectionSessionId,
         state: task.state,
+        phase: task.phase,
         attemptId: attempt.id,
         revision: attempt.revision,
       };
@@ -1527,6 +1538,14 @@ function createCollectorRuntime({
 
   async function takeNextCollectionSessionValidation(input = {}) {
     const requestedContainerId = normalizeText(input.containerId);
+    const reportedProtocol = Number(input.protocolVersion);
+    if (Number.isFinite(reportedProtocol) && reportedProtocol !== COLLECTION_SESSION_PROTOCOL_VERSION) {
+      throw collectorRuntimeError(
+        `采集插件协议版本 v${reportedProtocol} 与终端要求的 v${COLLECTION_SESSION_PROTOCOL_VERSION} 不符，请升级采集插件后重试`,
+        "SESSION_PROTOCOL_MISMATCH",
+        409
+      );
+    }
     const terminalTask = activeTerminalConfirmations.get(requestedContainerId);
     if (terminalTask && ["ready", "validating"].includes(terminalTask.state)) {
       if (terminalTask.state === "ready") {
@@ -1554,6 +1573,9 @@ function createCollectorRuntime({
       (Number.isInteger(requestedSessionId) && requestedSessionId !== Number(task.session.collectionSessionId)) ||
       (requestedContainerId && requestedContainerId !== task.session.containerId)
     ) return null;
+    const requestedPageRoute = normalizeText(input.pageRoute).toLowerCase();
+    const expectedPageRoute = task.phase === "catalog" ? "buyin" : "compass";
+    if (requestedPageRoute && requestedPageRoute !== expectedPageRoute) return null;
     task.state = "validating";
     const accepted = await executionCoordinator.accept({
       attemptId: task.attempt.id,
@@ -1565,13 +1587,48 @@ function createCollectorRuntime({
       collectionSessionId: task.session.collectionSessionId,
       containerId: task.session.containerId,
       state: task.state,
+      kind: "collection_session_category_validation",
+      validationStep: task.phase,
       closeAfterSuccess: task.closeAfterSuccess,
       attemptId: task.attempt.id,
       revision: task.attempt.revision,
     };
   }
 
-  async function finishCollectionSessionValidation({ state, errorCode = "", errorMessage = "", attemptId, revision, evidence } = {}) {
+  async function openCollectionSessionCapabilityValidation(task) {
+    const attempt = await executionCoordinator.issue({
+      containerId: task.session.containerId,
+      remoteSessionId: task.session.collectionSessionId,
+      kind: "validation",
+      attemptTtlMs: terminalSessionConfirmationMs,
+    });
+    task.attempt = attempt;
+    task.phase = "capability";
+    task.state = "opening";
+    task.deadlineAt = attempt.expiresAt;
+    try {
+      await browserLauncher.openContainer({
+        containerId: task.session.containerId,
+        url: platformUrlForCollectionValidationStep(task.phase),
+        background: task.background,
+        terminalSessionBootstrap: true,
+      });
+      task.state = "ready";
+      notify();
+      return true;
+    } catch (error) {
+      await finishCollectionSessionValidation({
+        state: "failed",
+        errorCode: "VALIDATION_RUNTIME_UNAVAILABLE",
+        errorMessage: normalizeText(error?.message) || "无法打开电商罗盘确认店铺类目范围",
+        attemptId: attempt.id,
+        revision: attempt.revision,
+      });
+      return false;
+    }
+  }
+
+  async function finishCollectionSessionValidation({ state, errorCode = "", errorMessage = "", attemptId, revision, evidence, categoryEvidence } = {}) {
     const terminalTask = activeTerminalConfirmations.get(
       Array.from(activeTerminalConfirmations.values()).find((task) => (
         normalizeText(attemptId) === task.attempt.id && Number(revision) === Number(task.attempt.revision)
@@ -1590,19 +1647,38 @@ function createCollectorRuntime({
         : evidence === "unknown"
           ? "failed"
           : normalizeCollectionValidationState(state, "failed");
-    activeCollectionValidation = null;
     const session = task.session;
     try {
       await executionCoordinator.finalize({
         attemptId: task.attempt.id,
         revision: task.attempt.revision,
       });
+      if (normalizedState === "ready" && task.phase === "catalog") {
+        if (categoryEvidence?.kind !== "catalog" || !categoryEvidence.catalogSnapshot) {
+          throw collectorRuntimeError("精选联盟类目目录读取失败", "CATEGORY_CATALOG_UNAVAILABLE");
+        }
+        task.categoryEvidence.catalogSnapshot = categoryEvidence.catalogSnapshot;
+        const opened = await openCollectionSessionCapabilityValidation(task);
+        return {
+          collectionSessionId: session.collectionSessionId,
+          state: opened ? "waiting_capability" : "failed",
+        };
+      }
+      if (normalizedState === "ready" && task.phase === "capability") {
+        if (categoryEvidence?.kind !== "capability" || !categoryEvidence.capabilitySnapshot) {
+          throw collectorRuntimeError("电商罗盘店铺类目范围读取失败", "CATEGORY_CAPABILITY_UNAVAILABLE");
+        }
+        task.categoryEvidence.capabilitySnapshot = categoryEvidence.capabilitySnapshot;
+      }
+      activeCollectionValidation = null;
       if (normalizedState === "ready" || normalizedState === "needs_login") {
         await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
           body: {
             ...collectionSessionRequestContext(session),
-            state: normalizedState,
-            evidence,
+            terminalRevision: task.attempt.revision,
+            confirmationAttemptId: task.attempt.id,
+            loginEvidence: { state: normalizedState, evidence },
+            ...(normalizedState === "ready" ? task.categoryEvidence : {}),
           },
         });
       }
@@ -1622,6 +1698,7 @@ function createCollectorRuntime({
       notify();
       return { collectionSessionId: session.collectionSessionId, state: normalizedState };
     } catch (error) {
+      activeCollectionValidation = null;
       session.validation = {
         state: "failed",
         retryNotBefore: new Date(now().getTime() + COLLECTION_SESSION_VALIDATION_RETRY_MS).toISOString(),

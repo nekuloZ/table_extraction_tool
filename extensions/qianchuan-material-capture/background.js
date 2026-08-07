@@ -67,8 +67,9 @@ const CONTENT_SCRIPT_FILE = "content-script.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
 const COLLECTOR_TASK_PING_MESSAGE = "COLLECTOR_TASK_PING";
 const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
+const COLLECTOR_SESSION_CATEGORY_EVIDENCE_MESSAGE = "COLLECTOR_SESSION_CATEGORY_EVIDENCE";
 const COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
-const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
+const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 3;
 const collectorTaskTabs = new Map();
 const terminalSessionBootstrapByTab = new Map();
 const LEGACY_COMPETITOR_MESSAGE_TYPES = new Set([
@@ -694,6 +695,7 @@ async function runCollectionSessionTaskForTab(tab) {
     try {
       validation = await client.takeNextCollectionSessionValidation({
         containerId: context.containerId,
+        pageRoute,
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
       });
     } catch (error) {
@@ -704,10 +706,21 @@ async function runCollectionSessionTaskForTab(tab) {
       try {
         const pageState = await ensureCollectorContentScript(tab);
         const evidence = terminalSessionStateFromPageState(pageState);
+        let categoryEvidence = null;
+        if (evidence.evidence === "ready_page" && validation.kind === "collection_session_category_validation") {
+          const categoryResponse = await sendTabMessage(tab.id, {
+            type: COLLECTOR_SESSION_CATEGORY_EVIDENCE_MESSAGE,
+          });
+          if (!categoryResponse?.ok) {
+            throw new Error(categoryResponse?.error || "无法读取抖店类目确认信息");
+          }
+          categoryEvidence = categoryResponse.data || null;
+        }
         await client.completeCollectionSessionValidation({
           evidence: evidence.evidence,
           attemptId: validation.attemptId,
           revision: validation.revision,
+          ...(categoryEvidence ? { categoryEvidence } : {}),
         });
         // 自动验证页仅用于轻量确认登录态：验证成功后关闭这次后台打开的临时页。
         // 登录失效或权限受限时保留页面，方便用户直接处理账号问题。

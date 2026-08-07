@@ -26,6 +26,9 @@ async function main() {
         competitor_collection_run_events,
         competitor_collection_runs,
         competitor_watch_targets,
+        competitor_collection_session_capabilities,
+        competitor_platform_category_nodes,
+        competitor_platform_category_catalogs,
         competitor_collection_sessions,
         competitor_access_account_categories,
         competitor_access_accounts,
@@ -50,7 +53,7 @@ async function main() {
       deviceId: "gate-device",
       containerId: "gate-container-a",
       label: "PG Gate 抖店会话",
-      protocolVersion: 2,
+      protocolVersion: 3,
     };
 
     const created = await repository.upsertTerminalCollectionSession({
@@ -62,13 +65,35 @@ async function main() {
     assert.equal(created.outcome, "created");
     assert.equal(created.session.status, "needs_login");
 
-    const ready = await repository.upsertTerminalCollectionSession({
-      ...baseProjection,
-      status: "ready",
-      verifiedAt: now.toISOString(),
-      revision: 2,
+    const categoryNodes = [
+      { id: "7", parentId: null, name: "智能家居", level: 1 },
+      { id: "1000001142", parentId: "7", name: "五金/工具", level: 2 },
+      { id: "1000001145", parentId: "1000001142", name: "机电五金", level: 3 },
+      { id: "1000001345", parentId: "1000001145", name: "泵", level: 4 },
+    ];
+    const ready = await repository.confirmCollectionSessionValidation({
+      collectionSessionId: created.session.id,
+      protocolVersion: 3,
+      terminalRevision: 2,
+      confirmationAttemptId: "gate-confirmation-v3",
+      validation: { state: "ready", evidence: "ready_page" },
+      catalogSnapshot: { source: "buyin_daren_square", nodes: categoryNodes },
+      capabilitySnapshot: {
+        source: "compass_rank_talent",
+        state: "category_confirmed",
+        supportedLeafIds: ["1000001345"],
+        checkedAt: now,
+      },
     });
+    assert.equal(ready.outcome, "confirmed");
     assert.equal(ready.session.status, "ready");
+    assert.ok(ready.catalogVersion, "v3 confirmation must create a catalog version");
+    assert.ok(ready.capabilityRevision > 0, "v3 confirmation must create a capability revision");
+    const availableCategories = await repository.getCollectionSessionCategoryCatalog({
+      collectionSessionId: ready.session.id,
+    });
+    assert.deepEqual(availableCategories.capability.supported_leaf_ids, ["1000001345"]);
+    assert.equal(availableCategories.nodes.length, categoryNodes.length);
 
     const transient = await repository.upsertTerminalCollectionSession({
       ...baseProjection,
@@ -79,12 +104,17 @@ async function main() {
     assert.equal(transient.session.status, "ready", "verification or busy projection must not downgrade ready");
 
     const target = await repository.createCollectionWatchTarget({
-      douyinAccountId: "gate-creator",
+      canonicalPlatformUid: "gate-creator",
       name: "PG Gate 达人",
       targetKind: "creator",
-      industry: "家电",
-      primaryCategory: "智能家居",
-      subCategory: "",
+      platformCategoryPath: {
+        catalogVersion: ready.catalogVersion,
+        confirmedAt: now.toISOString(),
+        leafId: "1000001345",
+        nodes: categoryNodes,
+      },
+      capabilityRevision: ready.capabilityRevision,
+      analysisSegment: "水泵",
       collectionSessionId: ready.session.id,
     });
     assert.equal(target.access_account_id ?? null, null, "target must not require a legacy access account");

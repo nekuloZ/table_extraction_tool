@@ -20,6 +20,7 @@ import {
 import {
   collectionProjectionLabel,
   collectionProjectionTone,
+  collectionClassificationLabel,
   collectionRunEventLabel,
   collectionRunEventTone,
   collectionRunLabel,
@@ -156,13 +157,13 @@ export function RunEvidencePanel() {
             >
               {targets.map((target) => (
                 <option key={target.id} value={target.id}>
-                  {target.douyinAccountId}{[target.industry, target.subCategory].filter(Boolean).length ? "（" + [target.industry, target.subCategory].filter(Boolean).join(" / ") + "）" : ""}
+                  {target.douyinAccountId}（{collectionClassificationLabel(target)}）
                 </option>
               ))}
             </select>
             {selectedTarget ? (
               <p className="mt-1 text-xs leading-5 text-ed-muted">
-                {[selectedTarget.industry || "待归类", selectedTarget.primaryCategory, selectedTarget.subCategory].filter(Boolean).join(" / ")} · 会话 {selectedTarget.collectionSessionLabel || "未绑定"}
+                {collectionClassificationLabel(selectedTarget)} · 会话 {selectedTarget.collectionSessionLabel || "未绑定"}
               </p>
             ) : null}
           </div>

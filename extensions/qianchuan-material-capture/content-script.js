@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.1.96";
+const BROWSER_EXTENSION_VERSION = "0.1.97";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -390,6 +390,100 @@ function isCompassCompetitorRankPage() {
 
 function isCompassLoginPage() {
   return isCompassPage() && (/login|passport/i.test(location.href) || document.title.includes("登录"));
+}
+
+const CATEGORY_PATH_SEPARATOR = "__RC_CASCADER_SPLIT__";
+const CATEGORY_CATALOG_MAX_NODES = 5000;
+
+function categoryText(value) {
+  return String(value || "").trim();
+}
+
+function categoryValue(node) {
+  if (!node || typeof node !== "object") return "";
+  return categoryText(node.value || node.id || node.cate_id || node.category_id || node.code);
+}
+
+function categoryLabel(node) {
+  if (!node || typeof node !== "object") return "";
+  return categoryText(node.label || node.name || node.cate_name || node.category_name || node.title);
+}
+
+function categoryChildren(node) {
+  if (!node || typeof node !== "object") return [];
+  return [node.children, node.child_list, node.sub_categories, node.category_children]
+    .find((value) => Array.isArray(value)) || [];
+}
+
+// 精选联盟只提供完整目录。此处从同源接口读取后立即归一化为节点，绝不把
+// 原始响应、Cookie 或页面文本传给终端和服务端。
+function normalizeBuyinCategoryNodes(value, { parentId = null, level = 1, output = [], seen = new Set() } = {}) {
+  if (!Array.isArray(value)) return output;
+  for (const candidate of value) {
+    const id = categoryValue(candidate);
+    const name = categoryLabel(candidate);
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    output.push({ id, parentId, name, level });
+    if (output.length >= CATEGORY_CATALOG_MAX_NODES) return output;
+    normalizeBuyinCategoryNodes(categoryChildren(candidate), {
+      parentId: id,
+      level: level + 1,
+      output,
+      seen,
+    });
+  }
+  return output;
+}
+
+function findBuyinCategoryRoot(value, depth = 0) {
+  if (depth > 5 || !value) return [];
+  if (Array.isArray(value)) {
+    if (value.some((item) => categoryValue(item) && categoryLabel(item))) return value;
+    for (const item of value) {
+      const found = findBuyinCategoryRoot(item, depth + 1);
+      if (found.length) return found;
+    }
+    return [];
+  }
+  if (typeof value !== "object") return [];
+  for (const child of Object.values(value)) {
+    const found = findBuyinCategoryRoot(child, depth + 1);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+async function collectBuyinCategoryCatalog() {
+  if (!isBuyinPage() || isBuyinLoginPage()) throw new Error("精选联盟未处于已登录页面");
+  const response = await fetch("/square_pc_api/square/filter?type=1&req_scene=1", {
+    credentials: "include",
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`精选联盟类目目录请求失败 (${response.status})`);
+  const root = findBuyinCategoryRoot(await response.json());
+  const nodes = normalizeBuyinCategoryNodes(root);
+  if (!nodes.length) throw new Error("精选联盟类目目录格式无法识别");
+  return { source: "buyin_daren_square", nodes };
+}
+
+// 电商罗盘只负责当前店铺的范围。页面级联的 data-path-key 与精选联盟共用
+// 平台节点 ID；这里只输出最后一级叶子，不上传 DOM 或账户信息。
+function collectCompassCategoryCapability() {
+  if (!isCompassCompetitorRankPage() || isCompassLoginPage()) throw new Error("电商罗盘未处于已登录达人榜单页");
+  const pathKeys = [...document.querySelectorAll("[data-path-key]")]
+    .map((node) => categoryText(node.getAttribute("data-path-key")))
+    .filter((value) => value.includes(CATEGORY_PATH_SEPARATOR));
+  const pathKey = pathKeys.sort((left, right) => right.length - left.length)[0] || "";
+  const ids = pathKey.split(CATEGORY_PATH_SEPARATOR).map(categoryText).filter(Boolean);
+  const leafId = ids.at(-1) || "";
+  if (!leafId) throw new Error("电商罗盘未读取到店铺类目范围");
+  return {
+    source: "compass_rank_talent",
+    state: "category_confirmed",
+    supportedLeafIds: [leafId],
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 function isWorkbenchCompetitorPage() {
@@ -5953,6 +6047,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       isAccessDenied: isBuyinAccessDenied(),
       isWorkbenchMismatch: isBuyinWorkbenchMismatch(),
     });
+    return true;
+  }
+
+  if (message?.type === "COLLECTOR_SESSION_CATEGORY_EVIDENCE") {
+    Promise.resolve()
+      .then(async () => {
+        if (isBuyinPage()) return { kind: "catalog", catalogSnapshot: await collectBuyinCategoryCatalog() };
+        if (isCompassCompetitorRankPage()) return { kind: "capability", capabilitySnapshot: collectCompassCategoryCapability() };
+        throw new Error("当前页面不是同行会话类目确认页");
+      })
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((error) => sendResponse({ ok: false, error: error.message || "类目证据读取失败" }));
     return true;
   }
 

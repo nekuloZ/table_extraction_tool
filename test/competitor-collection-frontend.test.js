@@ -29,7 +29,8 @@ test("采集管理只消费终端投影与业务任务，不让网页读取浏�
   ]) assert.match(view, new RegExp(endpoint.replace(/[/?]/g, "\\$&")));
   assert.match(view, /抖店同行采集会话/);
   assert.match(view, /可用 \/ 已登记的独立会话/);
-  assert.match(view, /达人和企业会自动打开不同查询页面/);
+  assert.match(view, /平台类目范围由该抖店的电商罗盘确认/);
+  assert.match(view, /\/api\/competitors\/collection\/sessions\/" \+ sessionId \+ "\/categories/);
   assert.doesNotMatch(view, /\/api\/browser-sessions\/connections/);
   assert.doesNotMatch(view, /\/api\/competitors\/collection\/dashboard/);
   assert.doesNotMatch(view, /固定浏览器来源/);
@@ -101,26 +102,30 @@ test("手动采集创建后原位显示排队状态，并在有限时间内静�
   assert.match(view, /setManualRunStatusPollsRemaining\(MANUAL_RUN_STATUS_POLL_ATTEMPTS\)/);
 });
 
-test("目标草稿只要求 ready 会话，并为每个同行目标选择所属品类", async () => {
+test("目标草稿只允许选择会话已确认的平台叶子类目", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const sessions = [
     { id: 11, containerId: "container-a", label: "运营电脑 A", status: "ready" },
     { id: 12, containerId: "container-b", label: "登录失效", status: "needs_login" },
   ];
+  const platformCategoryPath = {
+    catalogVersion: "buyin-test", leafId: "pump", confirmedAt: "2026-08-07T00:00:00.000Z",
+    nodes: [{ id: "home", parentId: null, name: "智能家居", level: 1 }, { id: "pump", parentId: "home", name: "泵", level: 2 }],
+  };
   const creator = model.validateCollectionTargetDraft({
-    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", collectionSessionId: "11",
+    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", platformCategoryPath, analysisSegment: "水泵", collectionSessionId: "11",
   }, sessions);
   assert.deepEqual(creator, {
-    douyinAccountId: "creator-1", name: "锦汐", targetKind: "creator", industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵", collectionSessionId: 11,
+    canonicalPlatformUid: "creator-1", name: "锦汐", targetKind: "creator", platformCategoryPath, analysisSegment: "水泵", collectionSessionId: 11,
   });
   assert.throws(() => model.validateCollectionTargetDraft({
-    douyinAccountId: "enterprise-1", name: "罗盘企业号", targetKind: "enterprise", industry: "家居生活", collectionSessionId: "11", primaryCategory: "",
-  }, sessions), /所属品类/);
+    douyinAccountId: "enterprise-1", name: "罗盘企业号", targetKind: "enterprise", collectionSessionId: "11",
+  }, sessions), /平台类目/);
   assert.throws(() => model.validateCollectionTargetDraft({
-    douyinAccountId: "enterprise-1", targetKind: "enterprise", industry: "家居生活", collectionSessionId: "11", primaryCategory: "智能家居",
+    douyinAccountId: "enterprise-1", targetKind: "enterprise", collectionSessionId: "11", platformCategoryPath,
   }, sessions), /罗盘达人榜单完全一致的账号名/);
   assert.throws(() => model.validateCollectionTargetDraft({
-    douyinAccountId: "creator-2", targetKind: "creator", primaryCategory: "智能家居", collectionSessionId: "12",
+    douyinAccountId: "creator-2", targetKind: "creator", platformCategoryPath, collectionSessionId: "12",
   }, sessions), /需要登录/);
 });
 
@@ -129,15 +134,15 @@ test("草稿只保存目标和会话 ID，不保存终端或登录信息", async
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
   assert.equal(model.writeCollectionTargetDraft(storage, {
-    douyinAccountId: "enterprise-1001", targetKind: "enterprise", primaryCategory: "智能家居", collectionSessionId: "11", deviceCredential: "must-not-persist",
+    douyinAccountId: "enterprise-1001", targetKind: "enterprise", collectionSessionId: "11", platformCategoryPath: { leafId: "pump", nodes: [] }, deviceCredential: "must-not-persist",
   }), true);
   const stored = JSON.parse(values.get(model.COLLECTION_TARGET_DRAFT_STORAGE_KEY));
-  assert.equal(stored.version, 4);
-  assert.deepEqual(Object.keys(stored.draft).sort(), ["collectionSessionId", "douyinAccountId", "industry", "name", "primaryCategory", "subCategory", "targetKind"]);
+  assert.equal(stored.version, 5);
+  assert.deepEqual(Object.keys(stored.draft).sort(), ["analysisSegment", "collectionSessionId", "douyinAccountId", "name", "platformCategoryPath", "targetKind"]);
   assert.equal(model.readCollectionTargetDraft(storage).collectionSessionId, "11");
 });
 
-test("行业层级保留历史待归类并支持未来细分", async () => {
+test("平台类目路径优先展示，并保留历史待归类", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   assert.equal(model.collectionClassificationLabel({ primaryCategory: "智能家居" }), "待归类 / 智能家居");
   assert.equal(model.collectionClassificationLabel({ industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵" }), "家居生活 / 智能家居 / 智能水泵");
@@ -157,7 +162,7 @@ test("健康状态和目标行都以会话为执行边界", async () => {
   assert.equal(model.buildCollectionReadiness({ accounts: [account], sessions: [session] }).key, "ready_to_add");
   const rows = model.buildCollectionTargetRows({
     accounts: [account], sessions: [session],
-    targets: [{ id: 1, douyinAccountId: "enterprise-1", targetKind: "enterprise", primaryCategory: "智能家居", accessAccountId: 7, collectionSessionId: 11 }],
+    targets: [{ id: 1, douyinAccountId: "enterprise-1", targetKind: "enterprise", platformCategoryPath: { leafId: "pump", nodes: [{ id: "pump", name: "泵" }] }, accessAccountId: 7, collectionSessionId: 11 }],
     runs: [{ id: 21, watchTargetId: 1, status: "succeeded", finishedAt: "2026-07-19T00:10:00.000Z", resultSnapshot: { records: [{}, {}] } }],
   });
   assert.equal(rows[0].sessionHealthLabel, "可执行");
@@ -172,7 +177,7 @@ test("当前 ready 会话覆盖历史登录错误，目标可直接补抓", asyn
   assert.equal(model.collectionSessionRecovery(session).state, "READY");
   const [row] = model.buildCollectionTargetRows({
     accounts: [account], sessions: [session],
-    targets: [{ id: 1, douyinAccountId: "creator-1", targetKind: "creator", primaryCategory: "智能家居", accessAccountId: 7, collectionSessionId: 11 }],
+    targets: [{ id: 1, douyinAccountId: "creator-1", targetKind: "creator", platformCategoryPath: { leafId: "pump", nodes: [{ id: "pump", name: "泵" }] }, accessAccountId: 7, collectionSessionId: 11 }],
     runs: [{ id: 21, watchTargetId: 1, status: "login_required", finishedAt: "2026-07-22T23:33:00.000Z" }],
   });
   assert.deepEqual(row.action, { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 });
@@ -193,9 +198,9 @@ test("历史目标未配置品类时优先要求补齐配置", async () => {
     sessions: [{ id: 11, accessAccountId: 7, containerId: "container-a", label: "运营电脑 A", status: "ready" }],
     targets: [{ id: 1, douyinAccountId: "legacy-1", targetKind: "creator", primaryCategory: "", accessAccountId: 7, collectionSessionId: 11 }],
   });
-  assert.equal(row.ruleLabel, "待补所属品类");
+  assert.equal(row.ruleLabel, "待归类");
   assert.equal(row.action.key, "edit");
-  assert.equal(row.action.reason, "待补所属品类");
+  assert.equal(row.action.reason, "待补平台类目");
 });
 
 test("会话恢复状态为每种原因给出不同的唯一操作", async () => {

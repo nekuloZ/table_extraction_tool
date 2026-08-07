@@ -61,6 +61,53 @@ function createRepository() {
       if (input.lastErrorCode) session.last_error_code = input.lastErrorCode;
       return session;
     },
+    async confirmCollectionSessionValidation(input) {
+      const session = sessions.get(Number(input.collectionSessionId));
+      if (!session) return { outcome: "missing", session: null };
+      if (session.terminal_revision > input.terminalRevision) return { outcome: "stale", session };
+      if (session.terminal_revision === input.terminalRevision) {
+        return {
+          outcome: session.confirmation_attempt_id === input.confirmationAttemptId ? "idempotent" : "confirmation_conflict",
+          session,
+        };
+      }
+      session.terminal_revision = input.terminalRevision;
+      session.confirmation_attempt_id = input.confirmationAttemptId;
+      session.protocol_version = input.protocolVersion;
+      session.status = input.validation.state === "needs_login" ? "needs_login" : "ready";
+      if (input.capabilitySnapshot) {
+        session.capability_catalog_version = "buyin-test-catalog";
+        session.capability_state = input.capabilitySnapshot.state;
+        session.capability_revision = (session.capability_revision || 0) + 1;
+        session.capability_checked_at = input.capabilitySnapshot.checkedAt.toISOString();
+        session.supported_leaf_ids = input.capabilitySnapshot.supportedLeafIds;
+      }
+      return { outcome: "confirmed", catalogVersion: session.capability_catalog_version, capabilityRevision: session.capability_revision, session };
+    },
+    async getPlatformCategoryPath({ catalogVersion, leafId }) {
+      if (catalogVersion !== "buyin-test-catalog" || leafId !== "1000001345") return [];
+      return [
+        { node_id: "7", parent_node_id: null, name: "智能家居", level: 1 },
+        { node_id: "1000001142", parent_node_id: "7", name: "五金/工具", level: 2 },
+        { node_id: "1000001145", parent_node_id: "1000001142", name: "机电五金", level: 3 },
+        { node_id: "1000001345", parent_node_id: "1000001145", name: "泵", level: 4 },
+      ];
+    },
+    async getCollectionSessionCategoryCatalog({ collectionSessionId }) {
+      const session = sessions.get(Number(collectionSessionId));
+      return {
+        capability: {
+          catalog_version: session?.capability_catalog_version || null,
+          capability_revision: session?.capability_revision || 0,
+          checked_at: session?.capability_checked_at || null,
+          supported_leaf_ids: session?.supported_leaf_ids || [],
+        },
+        nodes: await this.getPlatformCategoryPath({
+          catalogVersion: session?.capability_catalog_version,
+          leafId: "1000001345",
+        }),
+      };
+    },
     async pauseCollectionSessionQueue({ collectionSessionId, errorCode }) {
       const session = sessions.get(Number(collectionSessionId));
       if (session) Object.assign(session, { status: "needs_login", last_error_code: errorCode });
@@ -80,12 +127,12 @@ function createRepository() {
       const session = sessions.get(Number(input.collectionSessionId));
       const row = {
         id: nextTargetId++,
-        douyin_account_id: input.douyinAccountId,
+        douyin_account_id: input.canonicalPlatformUid,
+        canonical_platform_uid: input.canonicalPlatformUid,
         name: input.name || "",
         target_kind: input.targetKind,
-        industry: input.industry || "",
-        primary_category: input.primaryCategory,
-        sub_category: input.subCategory || "",
+        platform_category_path: input.platformCategoryPath,
+        analysis_segment: input.analysisSegment || "",
         collection_session_id: Number(input.collectionSessionId),
         collection_session_label: session?.label || "",
         collection_session_status: session?.status || "",
@@ -98,12 +145,12 @@ function createRepository() {
       const row = targets.get(Number(id));
       if (!row) return null;
       Object.assign(row, {
-        douyin_account_id: input.douyinAccountId,
+        douyin_account_id: input.canonicalPlatformUid,
+        canonical_platform_uid: input.canonicalPlatformUid,
         name: input.name || "",
         target_kind: input.targetKind,
-        industry: input.industry || "",
-        primary_category: input.primaryCategory,
-        sub_category: input.subCategory || "",
+        platform_category_path: input.platformCategoryPath,
+        analysis_segment: input.analysisSegment || "",
         collection_session_id: Number(input.collectionSessionId),
       });
       return row;
@@ -147,8 +194,56 @@ function terminalInput(overrides = {}) {
     label: "水泵抖店",
     state: "ready",
     revision: 1,
-    protocolVersion: 2,
+    protocolVersion: 3,
     verifiedAt: "2026-08-05T04:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function confirmationInput(collectionSessionId, overrides = {}) {
+  return {
+    collectionSessionId,
+    installationId: DEVICE_ID,
+    deviceCredential: "credential-1",
+    protocolVersion: 3,
+    terminalRevision: 2,
+    confirmationAttemptId: "attempt-0001",
+    loginEvidence: { state: "ready", evidence: "ready_page" },
+    catalogSnapshot: {
+      source: "buyin_daren_square",
+      nodes: [
+        { id: "7", parentId: null, name: "智能家居", level: 1 },
+        { id: "1000001142", parentId: "7", name: "五金/工具", level: 2 },
+        { id: "1000001145", parentId: "1000001142", name: "机电五金", level: 3 },
+        { id: "1000001345", parentId: "1000001145", name: "泵", level: 4 },
+      ],
+    },
+    capabilitySnapshot: {
+      source: "compass_rank_talent",
+      state: "category_confirmed",
+      supportedLeafIds: ["1000001345"],
+      checkedAt: "2026-08-05T04:04:00.000Z",
+    },
+    ...overrides,
+  };
+}
+
+function targetInput(collectionSessionId, overrides = {}) {
+  return {
+    canonicalPlatformUid: "44566369745",
+    targetKind: "creator",
+    platformCategoryPath: {
+      catalogVersion: "buyin-test-catalog",
+      confirmedAt: "2026-08-05T04:04:00.000Z",
+      leafId: "1000001345",
+      nodes: [
+        { id: "7", parentId: null, name: "智能家居", level: 1 },
+        { id: "1000001142", parentId: "7", name: "五金/工具", level: 2 },
+        { id: "1000001145", parentId: "1000001142", name: "机电五金", level: 3 },
+        { id: "1000001345", parentId: "1000001145", name: "泵", level: 4 },
+      ],
+    },
+    collectionSessionId,
     ...overrides,
   };
 }
@@ -161,6 +256,7 @@ async function setup() {
     now: () => new Date("2026-08-05T04:05:00.000Z"),
   });
   const session = await service.projectTerminalSession(terminalInput());
+  await service.reportSessionValidation(confirmationInput(session.id));
   return { repository, service, session };
 }
 
@@ -180,12 +276,59 @@ test("验证中投影只刷新版本，不能把已就绪会话降级为需要�
 
 test("服务端只接受状态与页面证据的固定配对", async () => {
   const { repository, service, session } = await setup();
-  const context = { collectionSessionId: session.id, protocolVersion: 2, installationId: "install-1", deviceCredential: "credential-1" };
-  await assert.rejects(service.reportSessionValidation({ ...context, state: "needs_login", evidence: "unknown" }), (error) => error.code === "INVALID_SESSION_VALIDATION_EVIDENCE");
+  const context = { collectionSessionId: session.id, protocolVersion: 3, installationId: DEVICE_ID, deviceCredential: "credential-1", terminalRevision: 3, confirmationAttemptId: "attempt-0002" };
+  await assert.rejects(service.reportSessionValidation({ ...context, loginEvidence: { state: "needs_login", evidence: "unknown" } }), (error) => error.code === "INVALID_SESSION_VALIDATION_EVIDENCE");
   assert.equal(repository.sessions.get(session.id).status, "ready");
-  await service.reportSessionValidation({ ...context, state: "needs_login", evidence: "login_page" });
+  await service.reportSessionValidation({ ...context, loginEvidence: { state: "needs_login", evidence: "login_page" } });
   assert.equal(repository.sessions.get(session.id).status, "needs_login");
   assert.equal(repository.events.at(-1).eventType, "session_needs_login");
+});
+
+test("同一确认版本只接受同一个 attempt，旧 revision 不覆盖新的能力投影", async () => {
+  const { repository, service, session } = await setup();
+  const sameAttempt = await service.reportSessionValidation(confirmationInput(session.id));
+  assert.equal(sameAttempt.confirmation.outcome, "idempotent");
+  await assert.rejects(
+    service.reportSessionValidation(confirmationInput(session.id, { confirmationAttemptId: "attempt-conflict" })),
+    (error) => error.code === "confirmation_conflict"
+  );
+  const stale = await service.reportSessionValidation(confirmationInput(session.id, {
+    terminalRevision: 1,
+    confirmationAttemptId: "attempt-stale",
+  }));
+  assert.equal(stale.confirmation.outcome, "stale");
+  assert.equal(repository.sessions.get(session.id).capability_revision, 1);
+});
+
+test("同行目标必须使用当前会话已确认的目录版本与叶子类目", async () => {
+  const { service, session } = await setup();
+  await assert.rejects(
+    service.createWatchTarget(targetInput(session.id, {
+      platformCategoryPath: { ...targetInput(session.id).platformCategoryPath, catalogVersion: "buyin-stale" },
+    })),
+    (error) => error.code === "category_catalog_stale"
+  );
+  await assert.rejects(
+    service.createWatchTarget(targetInput(session.id, {
+      platformCategoryPath: {
+        ...targetInput(session.id).platformCategoryPath,
+        leafId: "other-leaf",
+        nodes: [
+          ...targetInput(session.id).platformCategoryPath.nodes.slice(0, -1),
+          { id: "other-leaf", parentId: "1000001145", name: "其他叶子", level: 4 },
+        ],
+      },
+    })),
+    (error) => error.code === "category_unavailable"
+  );
+});
+
+test("会话目录接口只返回当前店铺可用叶子及其祖先路径", async () => {
+  const { service, session } = await setup();
+  const catalog = await service.getSessionCategoryCatalog(session.id);
+  assert.equal(catalog.catalogVersion, "buyin-test-catalog");
+  assert.deepEqual(catalog.supportedLeafIds, ["1000001345"]);
+  assert.deepEqual(catalog.nodes.map((node) => node.id), ["7", "1000001142", "1000001145", "1000001345"]);
 });
 
 test("终端退役只校验电脑归属，不依赖已删除容器的插件登记", async () => {
@@ -194,7 +337,7 @@ test("终端退役只校验电脑归属，不依赖已删除容器的插件登�
     collectionSessionId: session.id,
     installationId: DEVICE_ID,
     deviceCredential: "credential-1",
-    protocolVersion: 2,
+    protocolVersion: 3,
     expectedContainerId: CONTAINER_A,
   });
   assert.equal(retired.outcome, "retired");
@@ -203,13 +346,7 @@ test("终端退役只校验电脑归属，不依赖已删除容器的插件登�
 
 test("同行目标不再依赖访问账号，手动补抓只依赖已确认可用的会话", async () => {
   const { service, session } = await setup();
-  const target = await service.createWatchTarget({
-    douyinAccountId: "44566369745",
-    targetKind: "creator",
-    industry: "家居生活",
-    primaryCategory: "智能家居",
-    collectionSessionId: session.id,
-  });
+  const target = await service.createWatchTarget(targetInput(session.id));
   const run = await service.createManualRun(target.id);
   assert.equal(run.triggerType, "manual");
   assert.equal(run.collectionSessionId, session.id);
@@ -219,13 +356,7 @@ test("同行目标不再依赖访问账号，手动补抓只依赖已确认可�
 test("有活跃任务时禁止切换目标会话，避免任务改投", async () => {
   const { repository, service, session } = await setup();
   const second = await service.projectTerminalSession(terminalInput({ containerId: CONTAINER_B, label: "备用抖店", revision: 1 }));
-  const target = await service.createWatchTarget({
-    douyinAccountId: "44566369745",
-    targetKind: "creator",
-    industry: "家居生活",
-    primaryCategory: "智能家居",
-    collectionSessionId: session.id,
-  });
+  const target = await service.createWatchTarget(targetInput(session.id));
   repository.runs.set(99, { id: 99, watch_target_id: target.id, collection_session_id: session.id, status: "running" });
   await assert.rejects(
     service.updateWatchTarget(target.id, { collectionSessionId: second.id }),

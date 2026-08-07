@@ -510,37 +510,47 @@ function handleCompetitors(method, pathname) {
 }
 
 function collectionDemoData() {
-  const connections = getBrowserSessionConnections();
-  const compass = connections.find((item) => item.sourceType === "compass");
-  const buyin = connections.find((item) => item.sourceType === "buyin");
   const businessDate = shanghaiBusinessDate();
   const todayAtSeven = new Date();
   todayAtSeven.setHours(7, 0, 0, 0);
+  const platformCategoryPath = {
+    catalogVersion: "demo-buyin-catalog-v1",
+    confirmedAt: new Date().toISOString(),
+    leafId: "1000001345",
+    nodes: [
+      { id: "7", parentId: null, name: "智能家居", level: 1 },
+      { id: "1000001142", parentId: "7", name: "五金/工具", level: 2 },
+      { id: "1000001145", parentId: "1000001142", name: "机电五金", level: 3 },
+      { id: "1000001345", parentId: "1000001145", name: "泵", level: 4 },
+    ],
+  };
+  const sessions = [{
+    id: 11,
+    containerId: "demo-douyin-shop-session",
+    label: "水泵抖店",
+    deviceLabel: "演示采集电脑",
+    status: "ready",
+    readiness: { isReady: true },
+  }];
 
   const targets = [
     {
       id: 101,
-      douyinAccountId: "智能家居严选",
+      douyinAccountId: "enterprise-demo-101",
       targetKind: "enterprise",
-      primaryCategory: "智能家居",
-      accessAccountId: 1,
-      accessAccountName: "智能家居旗舰店",
-      sourceType: "compass",
-      deviceId: compass?.ownerDeviceId,
-      containerId: compass?.containerId,
-      browserConnection: compass,
+      name: "智能家居严选",
+      collectionSessionId: 11,
+      collectionSessionLabel: "水泵抖店",
+      platformCategoryPath,
     },
     {
       id: 102,
       douyinAccountId: "居家好物研究所",
       targetKind: "creator",
-      primaryCategory: "",
-      accessAccountId: 1,
-      accessAccountName: "智能家居旗舰店",
-      sourceType: "buyin",
-      deviceId: buyin?.ownerDeviceId,
-      containerId: buyin?.containerId,
-      browserConnection: buyin,
+      collectionSessionId: 11,
+      collectionSessionLabel: "水泵抖店",
+      platformCategoryPath,
+      analysisSegment: "水泵竞品",
     },
   ];
 
@@ -553,6 +563,14 @@ function collectionDemoData() {
         status: "active",
       },
     ],
+    sessions,
+    categoryCatalog: {
+      catalogVersion: platformCategoryPath.catalogVersion,
+      capabilityRevision: 1,
+      checkedAt: platformCategoryPath.confirmedAt,
+      supportedLeafIds: [platformCategoryPath.leafId],
+      nodes: platformCategoryPath.nodes,
+    },
     targets,
     runs: [
       {
@@ -586,6 +604,9 @@ function handleCompetitorCollection(method, pathname) {
   if (pathname === "/api/competitors/collection/access-accounts") return ok(data.accounts);
   if (pathname === "/api/competitors/collection/targets") return ok(data.targets);
   if (pathname === "/api/competitors/collection/runs") return ok(data.runs);
+  if (pathname === "/api/competitors/collection/sessions") return ok(data.sessions);
+  if (pathname === "/api/competitors/collection/health") return ok({ scheduleWindow: { start: "12:00", end: "12:15", label: "12:00–12:15" }, counts: {} });
+  if (/^\/api\/competitors\/collection\/sessions\/\d+\/categories$/.test(pathname)) return ok(data.categoryCatalog);
   return null;
 }
 

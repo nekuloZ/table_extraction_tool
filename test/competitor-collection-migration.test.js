@@ -23,3 +23,15 @@ test("终端会话迁移要求活跃容器唯一并持久化单调 revision", ()
   assert.match(sql, /competitor_collection_sessions_active_container_unique_idx/);
   assert.match(sql, /active container mapping is not unique/);
 });
+
+test("v3 迁移将完整目录、店铺类目能力和同行目标身份分别持久化", () => {
+  const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
+  const sql = competitors.migrations.join("\n");
+
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_platform_category_catalogs/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_platform_category_nodes/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS competitor_collection_session_capabilities/);
+  assert.match(sql, /confirmation_attempt_id TEXT NOT NULL DEFAULT ''/);
+  assert.match(sql, /canonical_platform_uid TEXT NOT NULL DEFAULT ''/);
+  assert.match(sql, /competitor_watch_targets_active_canonical_uid_unique_idx/);
+});

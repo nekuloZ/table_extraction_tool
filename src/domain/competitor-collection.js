@@ -13,8 +13,17 @@ const SESSION_VALIDATION_EVIDENCE = Object.freeze({
   ready: "ready_page",
   needs_login: "login_page",
 });
+const SESSION_CAPABILITY_STATES = new Set([
+  "category_confirmed",
+  "category_unavailable",
+  "category_failed",
+]);
+const CATEGORY_CATALOG_SOURCE = "buyin_daren_square";
+const CATEGORY_CAPABILITY_SOURCE = "compass_rank_talent";
+const MAX_CATEGORY_CATALOG_NODES = 5000;
+const MAX_CATEGORY_CAPABILITY_LEAVES = 1000;
 const RUN_FAILURE_STATUSES = new Set(["failed", "login_required", "retrying"]);
-const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 2;
+const COMPETITOR_COLLECTION_PROTOCOL_VERSION = 3;
 const EVIDENCE_SNAPSHOT_MAX_BYTES = 256 * 1024;
 const COLLECTION_SCHEDULE_HOUR = 12;
 const COLLECTION_SCHEDULE_WINDOW_MINUTES = 15;
@@ -241,31 +250,95 @@ function normalizeWatchTargetInput(input = {}) {
   if (!TARGET_KINDS.has(targetKind)) {
     throw collectionError("同行类型只支持 creator 或 enterprise");
   }
-  const primaryCategory = normalizeText(input.primaryCategory);
-  if (!primaryCategory) {
-    throw collectionError("同行目标必须选择一个品类");
-  }
-  if (primaryCategory.length > 80) throw collectionError("主品类过长");
-  // 行业与细分品类是同行分析的归属维度；主品类仍保留为抖店查询的既有口径。
-  // 允许旧终端和历史目标不携带这两个字段，避免一次 UI 升级阻断既有采集任务。
-  const industry = normalizeText(input.industry);
-  const subCategory = normalizeText(input.subCategory);
-  if (industry.length > 80) throw collectionError("行业过长");
-  if (subCategory.length > 80) throw collectionError("细分品类过长");
   const name = normalizeText(input.name);
   if (name.length > 120) throw collectionError("账号名过长");
   if (targetKind === "enterprise" && !name) {
     throw collectionError("企业号需要填写与罗盘达人榜单一致的账号名");
   }
   return {
-    douyinAccountId: requireText(input.douyinAccountId, "抖音号", 120),
+    canonicalPlatformUid: requireText(input.canonicalPlatformUid || input.douyinAccountId, "实际抖音账号", 120),
     name,
     targetKind,
-    industry,
-    primaryCategory,
-    subCategory,
+    platformCategoryPath: normalizePlatformCategoryPath(input.platformCategoryPath),
+    analysisSegment: normalizeText(input.analysisSegment).slice(0, 120),
     collectionSessionId: positiveInteger(input.collectionSessionId, "抖店同行采集会话"),
   };
+}
+
+function normalizeCategoryNode(value = {}, index = 0) {
+  const node = value && typeof value === "object" ? value : {};
+  const id = requireText(node.id, `目录节点 ${index + 1} ID`, 120);
+  const parentId = normalizeText(node.parentId);
+  const name = requireText(node.name, `目录节点 ${index + 1} 名称`, 120);
+  const level = positiveInteger(node.level, `目录节点 ${index + 1} 层级`);
+  return { id, parentId: parentId || null, name, level };
+}
+
+function normalizeCategoryCatalogSnapshot(value = {}) {
+  const snapshot = value && typeof value === "object" ? value : {};
+  if (normalizeText(snapshot.source) !== CATEGORY_CATALOG_SOURCE) {
+    throw collectionError("平台类目目录来源不正确", 409, "INVALID_CATEGORY_CATALOG_SOURCE");
+  }
+  if (!Array.isArray(snapshot.nodes) || !snapshot.nodes.length || snapshot.nodes.length > MAX_CATEGORY_CATALOG_NODES) {
+    throw collectionError("平台类目目录节点数量不正确", 409, "INVALID_CATEGORY_CATALOG");
+  }
+  const nodes = snapshot.nodes.map(normalizeCategoryNode);
+  const byId = new Map();
+  for (const node of nodes) {
+    if (byId.has(node.id)) throw collectionError("平台类目目录存在重复节点", 409, "DUPLICATE_CATEGORY_NODE");
+    byId.set(node.id, node);
+  }
+  for (const node of nodes) {
+    if (node.parentId && !byId.has(node.parentId)) {
+      throw collectionError("平台类目目录父节点不存在", 409, "INVALID_CATEGORY_PARENT");
+    }
+  }
+  return { source: CATEGORY_CATALOG_SOURCE, nodes };
+}
+
+function normalizeCategoryCapabilitySnapshot(value = {}) {
+  const snapshot = value && typeof value === "object" ? value : {};
+  if (normalizeText(snapshot.source) !== CATEGORY_CAPABILITY_SOURCE) {
+    throw collectionError("会话类目范围来源不正确", 409, "INVALID_CATEGORY_CAPABILITY_SOURCE");
+  }
+  const state = normalizeText(snapshot.state).toLowerCase();
+  if (!SESSION_CAPABILITY_STATES.has(state)) {
+    throw collectionError("会话类目范围状态不正确", 409, "INVALID_CATEGORY_CAPABILITY_STATE");
+  }
+  const leaves = Array.isArray(snapshot.supportedLeafIds) ? snapshot.supportedLeafIds : [];
+  if (leaves.length > MAX_CATEGORY_CAPABILITY_LEAVES) {
+    throw collectionError("会话可用类目过多", 409, "INVALID_CATEGORY_CAPABILITY");
+  }
+  const supportedLeafIds = [...new Set(leaves.map((item) => requireText(item, "可用类目 ID", 120)))];
+  if (state === "category_confirmed" && !supportedLeafIds.length) {
+    throw collectionError("已确认的会话必须至少包含一个可用类目", 409, "INVALID_CATEGORY_CAPABILITY");
+  }
+  if (state !== "category_confirmed" && supportedLeafIds.length) {
+    throw collectionError("未确认的会话不能携带可用类目", 409, "INVALID_CATEGORY_CAPABILITY");
+  }
+  const checkedAt = new Date(snapshot.checkedAt);
+  if (!Number.isFinite(checkedAt.getTime())) {
+    throw collectionError("会话类目确认时间不正确", 409, "INVALID_CATEGORY_CAPABILITY");
+  }
+  return { source: CATEGORY_CAPABILITY_SOURCE, state, supportedLeafIds, checkedAt };
+}
+
+function normalizePlatformCategoryPath(value = {}) {
+  const path = value && typeof value === "object" ? value : {};
+  const catalogVersion = requireText(path.catalogVersion, "平台类目目录版本", 160);
+  if (!Array.isArray(path.nodes) || !path.nodes.length) {
+    throw collectionError("同行目标必须选择一个平台类目", 409, "MISSING_PLATFORM_CATEGORY");
+  }
+  const nodes = path.nodes.map(normalizeCategoryNode);
+  const leafId = requireText(path.leafId, "平台类目叶子节点", 120);
+  if (nodes[nodes.length - 1]?.id !== leafId) {
+    throw collectionError("平台类目叶子节点不正确", 409, "INVALID_PLATFORM_CATEGORY_PATH");
+  }
+  const confirmedAt = new Date(path.confirmedAt);
+  if (!Number.isFinite(confirmedAt.getTime())) {
+    throw collectionError("平台类目确认时间不正确", 409, "INVALID_PLATFORM_CATEGORY_PATH");
+  }
+  return { catalogVersion, nodes, leafId, confirmedAt };
 }
 
 function normalizeVerification(value = {}) {
@@ -283,15 +356,41 @@ function normalizeVerification(value = {}) {
 
 // 仅允许已绑定的本机采集终端上报非侵入式验证结论；登录凭据与 Cookie 不经过此接口。
 function normalizeSessionValidation(input = {}) {
-  const state = normalizeText(input.state).toLowerCase();
+  const source = input.loginEvidence && typeof input.loginEvidence === "object" ? input.loginEvidence : input;
+  const state = normalizeText(source.state).toLowerCase();
   if (!SESSION_VALIDATION_STATES.has(state)) {
     throw collectionError("抖店会话验证状态不正确");
   }
-  const evidence = normalizeText(input.evidence).toLowerCase();
+  const evidence = normalizeText(source.evidence).toLowerCase();
   if (evidence !== SESSION_VALIDATION_EVIDENCE[state]) {
     throw collectionError("抖店会话验证缺少匹配的页面证据", 409, "INVALID_SESSION_VALIDATION_EVIDENCE");
   }
   return { state, evidence };
+}
+
+function normalizeSessionConfirmation(input = {}) {
+  const validation = normalizeSessionValidation(input);
+  const terminalRevision = positiveInteger(input.terminalRevision, "终端确认版本");
+  const confirmationAttemptId = requireText(input.confirmationAttemptId, "确认请求 ID", 120);
+  if (validation.state === "needs_login") {
+    return { validation, terminalRevision, confirmationAttemptId, catalogSnapshot: null, capabilitySnapshot: null };
+  }
+  const catalogSnapshot = normalizeCategoryCatalogSnapshot(input.catalogSnapshot);
+  const capabilitySnapshot = normalizeCategoryCapabilitySnapshot(input.capabilitySnapshot);
+  const nodesById = new Map(catalogSnapshot.nodes.map((node) => [node.id, node]));
+  const parentIds = new Set(catalogSnapshot.nodes.map((node) => node.parentId).filter(Boolean));
+  for (const leafId of capabilitySnapshot.supportedLeafIds) {
+    if (!nodesById.has(leafId) || parentIds.has(leafId)) {
+      throw collectionError("会话可用类目必须是目录中的叶子节点", 409, "INVALID_CATEGORY_CAPABILITY");
+    }
+  }
+  return {
+    validation,
+    terminalRevision,
+    confirmationAttemptId,
+    catalogSnapshot,
+    capabilitySnapshot,
+  };
 }
 
 function normalizeRunFailure(input = {}) {
@@ -385,6 +484,8 @@ function isShanghaiBeforeCollectionWindow(date = new Date()) {
 module.exports = {
   COLLECTION_SCHEDULE_HOUR,
   COLLECTION_SCHEDULE_WINDOW_MINUTES,
+  CATEGORY_CAPABILITY_SOURCE,
+  CATEGORY_CATALOG_SOURCE,
   COLLECTION_SESSION_STATUSES,
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
   DEFAULT_AVG_EXECUTION_SECONDS,
@@ -394,6 +495,7 @@ module.exports = {
   RUN_FAILURE_STATUSES,
   RUN_OUTCOMES,
   SESSION_TRANSITIONS,
+  SESSION_CAPABILITY_STATES,
   SESSION_VALIDATION_STATES,
   SESSION_VALIDATION_EVIDENCE,
   SNAPSHOT_STATES,
@@ -405,7 +507,11 @@ module.exports = {
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
   normalizeAvgExecutionSeconds,
+  normalizeCategoryCapabilitySnapshot,
+  normalizeCategoryCatalogSnapshot,
   normalizeProtocolVersion,
+  normalizePlatformCategoryPath,
+  normalizeSessionConfirmation,
   normalizeRunCompletion,
   normalizeRunFailure,
   normalizeSessionValidation,

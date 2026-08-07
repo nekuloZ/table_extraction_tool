@@ -11,7 +11,7 @@ const {
   normalizeProtocolVersion,
   normalizeRunCompletion,
   normalizeRunFailure,
-  normalizeSessionValidation,
+  normalizeSessionConfirmation,
   normalizeText,
   normalizeWatchTargetInput,
   outcomeForFailure,
@@ -73,6 +73,8 @@ function recoveryActionFor(state) {
     ROUTE_UNAVAILABLE: "review_route",
     OFFLINE: "check_terminal",
     VERSION_UNSUPPORTED: "update_terminal",
+    CATEGORY_UNAVAILABLE: "select_another_session",
+    CATEGORY_CONFIRMING: "wait_for_confirmation",
     READY: "none",
   }[state] || "none";
 }
@@ -82,6 +84,29 @@ function nextSessionValidationAt(verifiedAt, recoveryState) {
   const verified = new Date(verifiedAt);
   if (!Number.isFinite(verified.getTime())) return null;
   return new Date(verified.getTime() + COLLECTION_SESSION_VALIDATION_INTERVAL_MS).toISOString();
+}
+
+// 登录与类目能力各自有独立投影；这里只有服务端可以把二者收敛为可执行结论。
+// Web、终端、插件都不得自行通过“最近成功”或展示文本推导 isReady。
+function collectionSessionReadiness(row) {
+  const status = rowText(row, "effective_status") || rowText(row, "status");
+  const protocolVersion = rowNumber(row, "protocol_version", "protocolVersion");
+  const capabilityState = rowText(row, "capability_state", "capabilityState");
+  const supportedLeafIds = row?.supported_leaf_ids ?? row?.supportedLeafIds ?? [];
+  const leafCount = Array.isArray(supportedLeafIds) ? supportedLeafIds.length : 0;
+  if (protocolVersion !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) {
+    return { isReady: false, code: "needs_upgrade", leafCount };
+  }
+  if (status !== "ready") {
+    return { isReady: false, code: status === "needs_login" ? "login_required" : "session_not_ready", leafCount };
+  }
+  if (capabilityState === "category_confirmed" && leafCount > 0) {
+    return { isReady: true, code: "ready", leafCount };
+  }
+  if (capabilityState === "category_unavailable") {
+    return { isReady: false, code: "category_unavailable", leafCount };
+  }
+  return { isReady: false, code: "category_confirming", leafCount };
 }
 
 function normalizeTerminalSessionProjection(input = {}) {
@@ -116,7 +141,12 @@ function serializeCollectionSession(row) {
   const status = rowText(row, "effective_status") || rowText(row, "status") || "ready";
   const lastErrorCode = rowText(row, "last_error_code", "lastErrorCode");
   const protocolVersion = rowNumber(row, "protocol_version", "protocolVersion");
-  const recoveryState = collectionRecoveryState({ status, lastErrorCode, protocolVersion });
+  const readiness = collectionSessionReadiness(row);
+  const recoveryState = readiness.code === "category_unavailable"
+    ? "CATEGORY_UNAVAILABLE"
+    : readiness.code === "category_confirming"
+      ? "CATEGORY_CONFIRMING"
+      : collectionRecoveryState({ status, lastErrorCode, protocolVersion });
   return {
     id: rowNumber(row, "id"),
     label: rowText(row, "label"),
@@ -131,6 +161,18 @@ function serializeCollectionSession(row) {
     lastSuccessAt: row.last_success_at || row.lastSuccessAt || null,
     lastErrorCode,
     displayBusy: Boolean(row.display_busy ?? row.displayBusy),
+    readiness: {
+      isReady: readiness.isReady,
+      code: readiness.code,
+    },
+    capability: {
+      catalogVersion: rowText(row, "capability_catalog_version", "capabilityCatalogVersion") || null,
+      state: rowText(row, "capability_state", "capabilityState") || "category_failed",
+      revision: rowNumber(row, "capability_revision", "capabilityRevision") || 0,
+      checkedAt: row.capability_checked_at || row.capabilityCheckedAt || null,
+      supportedLeafCount: readiness.leafCount,
+      failureCode: rowText(row, "capability_failure_code", "capabilityFailureCode") || null,
+    },
     createdAt: row.created_at || row.createdAt || null,
     updatedAt: row.updated_at || row.updatedAt || null,
     validation: {
@@ -160,11 +202,11 @@ function serializeWatchTarget(row) {
   return {
     id: rowNumber(row, "id"),
     douyinAccountId: rowText(row, "douyin_account_id", "douyinAccountId"),
+    canonicalPlatformUid: rowText(row, "canonical_platform_uid", "canonicalPlatformUid") || rowText(row, "douyin_account_id", "douyinAccountId"),
     name: rowText(row, "name", "targetName") || rowText(row, "target_name", "targetName"),
     targetKind,
-    industry: rowText(row, "industry"),
-    primaryCategory: rowText(row, "primary_category", "primaryCategory"),
-    subCategory: rowText(row, "sub_category", "subCategory"),
+    platformCategoryPath: row.platform_category_path || row.platformCategoryPath || {},
+    analysisSegment: rowText(row, "analysis_segment", "analysisSegment"),
     collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"),
     collectionSessionLabel: rowText(row, "collection_session_label", "collectionSessionLabel"),
     collectionSessionStatus: rowText(row, "collection_session_status", "collectionSessionStatus"),
@@ -221,12 +263,11 @@ function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
 
 function targetInputFromRow(row, input = {}) {
   return {
-    douyinAccountId: input.douyinAccountId ?? row.douyin_account_id,
+    canonicalPlatformUid: input.canonicalPlatformUid ?? input.douyinAccountId ?? row.canonical_platform_uid ?? row.douyin_account_id,
     name: input.name ?? row.name ?? row.target_name,
     targetKind: input.targetKind ?? row.target_kind,
-    industry: input.industry ?? row.industry,
-    primaryCategory: input.primaryCategory ?? row.primary_category,
-    subCategory: input.subCategory ?? row.sub_category,
+    platformCategoryPath: input.platformCategoryPath ?? row.platform_category_path,
+    analysisSegment: input.analysisSegment ?? row.analysis_segment,
     collectionSessionId: input.collectionSessionId ?? row.collection_session_id,
   };
 }
@@ -273,21 +314,92 @@ function createCompetitorCollectionService({
     if (!allowDisabled && ["unbound", "disabled"].includes(sessionStatus)) {
       throw collectionError("同行采集会话当前不可用", 409);
     }
-    if (requireReady && sessionStatus !== "ready") {
-      throw collectionError("同行采集会话未就绪，请先在采集电脑恢复登录或连接", 409);
+    const readiness = collectionSessionReadiness(session);
+    if (requireReady && !readiness.isReady) {
+      const messageByCode = {
+        login_required: "同行采集会话需要重新登录",
+        category_unavailable: "该抖店账号没有可查询的平台类目",
+        category_confirming: "同行采集会话正在确认店铺类目范围",
+        needs_upgrade: "采集器需要升级",
+      };
+      throw collectionError(messageByCode[readiness.code] || "同行采集会话未就绪", 409, readiness.code);
     }
-    if (rowNumber(session, "protocol_version") !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) {
+    if (!requireReady && rowNumber(session, "protocol_version") !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) {
       throw collectionError("采集器需要升级", 409, "SESSION_PROTOCOL_MISMATCH");
     }
     return session;
   }
 
-  async function requireAuthorizedTerminalSessionContext(input = {}) {
+  async function bindTargetCategoryToSession(target, session) {
+    const catalogVersion = rowText(session, "capability_catalog_version", "capabilityCatalogVersion");
+    const capabilityRevision = rowNumber(session, "capability_revision", "capabilityRevision") || 0;
+    const supportedLeafIds = session.supported_leaf_ids ?? session.supportedLeafIds ?? [];
+    if (target.platformCategoryPath.catalogVersion !== catalogVersion) {
+      throw collectionError("平台类目目录已更新，请重新选择类目", 409, "category_catalog_stale");
+    }
+    if (!Array.isArray(supportedLeafIds) || !supportedLeafIds.includes(target.platformCategoryPath.leafId)) {
+      throw collectionError("当前抖店会话不能查询该平台类目", 409, "category_unavailable");
+    }
+    if (typeof repository.getPlatformCategoryPath !== "function") {
+      throw collectionError("服务端尚不支持平台类目目录", 503);
+    }
+    const rows = await repository.getPlatformCategoryPath({
+      catalogVersion,
+      leafId: target.platformCategoryPath.leafId,
+    });
+    if (!rows.length || rows[rows.length - 1]?.node_id !== target.platformCategoryPath.leafId) {
+      throw collectionError("平台类目已不存在，请重新选择", 409, "category_catalog_stale");
+    }
+    return {
+      ...target,
+      capabilityRevision,
+      platformCategoryPath: {
+        catalogVersion,
+        confirmedAt: session.capability_checked_at || session.capabilityCheckedAt || now().toISOString(),
+        leafId: target.platformCategoryPath.leafId,
+        nodes: rows.map((row) => ({
+          id: row.node_id,
+          parentId: row.parent_node_id || null,
+          name: row.name,
+          level: Number(row.level),
+        })),
+      },
+    };
+  }
+
+  function categoryCatalogDto({ capability, nodes }) {
+    const supportedLeafIds = capability?.supported_leaf_ids ?? capability?.supportedLeafIds ?? [];
+    const byId = new Map(nodes.map((node) => [String(node.node_id), node]));
+    const visibleIds = new Set();
+    for (const leafId of supportedLeafIds) {
+      let current = byId.get(String(leafId));
+      while (current && !visibleIds.has(String(current.node_id))) {
+        visibleIds.add(String(current.node_id));
+        current = current.parent_node_id ? byId.get(String(current.parent_node_id)) : null;
+      }
+    }
+    return {
+      catalogVersion: rowText(capability, "catalog_version", "catalogVersion") || null,
+      capabilityRevision: rowNumber(capability, "capability_revision", "capabilityRevision") || 0,
+      checkedAt: capability?.checked_at || capability?.checkedAt || null,
+      supportedLeafIds: Array.isArray(supportedLeafIds) ? supportedLeafIds : [],
+      nodes: nodes
+        .filter((node) => visibleIds.has(String(node.node_id)))
+        .map((node) => ({
+          id: String(node.node_id),
+          parentId: node.parent_node_id ? String(node.parent_node_id) : null,
+          name: rowText(node, "name"),
+          level: Number(node.level),
+        })),
+    };
+  }
+
+  async function requireAuthorizedTerminalSessionContext(input = {}, { allowProtocolUpgrade = false } = {}) {
     const sessionId = positiveInteger(input.collectionSessionId, "抖店同行采集会话");
     const protocolVersion = normalizeProtocolVersion(input.protocolVersion);
     const session = await repository.getCollectionSession(sessionId);
     if (!session) throw collectionError("抖店同行采集会话不存在", 404);
-    if (rowNumber(session, "protocol_version") !== protocolVersion) {
+    if (!allowProtocolUpgrade && rowNumber(session, "protocol_version") !== protocolVersion) {
       throw collectionError("采集器需要升级", 409, "SESSION_PROTOCOL_MISMATCH");
     }
     const context = await browserSessionContainerService.getAuthorizedTerminalDeviceContext({
@@ -365,6 +477,19 @@ function createCompetitorCollectionService({
   return {
     async listSessions() {
       return (await repository.listCollectionSessions()).map(serializeCollectionSession);
+    },
+
+    async getSessionCategoryCatalog(sessionId) {
+      const session = await requireCollectionSession(sessionId, { requireReady: true });
+      if (typeof repository.getCollectionSessionCategoryCatalog !== "function") {
+        throw collectionError("服务端尚不支持平台类目目录", 503);
+      }
+      const catalog = await repository.getCollectionSessionCategoryCatalog({ collectionSessionId: session.id });
+      const dto = categoryCatalogDto(catalog);
+      if (!dto.catalogVersion || !dto.nodes.length || !dto.supportedLeafIds.length) {
+        throw collectionError("当前会话没有可用的平台类目", 409, "category_unavailable");
+      }
+      return dto;
     },
 
     // 终端专用投影：会话是唯一登录态事实；Web 只读，不能重绑或修改它。
@@ -449,48 +574,44 @@ function createCompetitorCollectionService({
     },
 
     async reportSessionValidation(input = {}) {
-      const validation = normalizeSessionValidation(input);
-      const { session } = await requireAuthorizedTerminalSessionContext(input);
+      const confirmation = normalizeSessionConfirmation(input);
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input, { allowProtocolUpgrade: true });
       const currentStatus = rowText(session, "effective_status") || rowText(session, "status") || "unbound";
-      if (validation.state === "ready") {
-        // 只有真实登录验证成功才能恢复 ready（设计 §3.1）
-        assertSessionTransition(currentStatus, "ready");
-        const updated = await repository.touchCollectionSession({
-          id: session.id,
-          protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
-          verifiedAt: now().toISOString(),
-        });
-        await emitRunEvent({
-          eventType: "session_ready",
-          collectionSessionId: session.id,
-          deviceId: rowText(session, "owner_device_id"),
-          detail: { action: "validation", from: currentStatus, evidence: validation.evidence },
-        });
-        return serializeCollectionSession(updated);
+      assertSessionTransition(currentStatus, confirmation.validation.state === "ready" ? "ready" : "needs_login");
+      if (typeof repository.confirmCollectionSessionValidation !== "function") {
+        throw collectionError("服务端尚不支持同行会话 v3 确认", 503);
       }
-
-      // 只有 login_page 证据才能确认登录失效并暂停队列。权限页、未知页与
-      // 插件/DOM 故障均应留在终端诊断，绝不能写入共享会话状态。
-      assertSessionTransition(currentStatus, "needs_login");
-      const errorCode = "SESSION_AUTH_EXPIRED";
-      await repository.pauseCollectionSessionQueue({
+      const result = await repository.confirmCollectionSessionValidation({
         collectionSessionId: session.id,
-        errorCode,
-        errorMessage: "独立会话验证确认抖店登录已失效，已停止自动验证",
-      });
-      const updated = await repository.touchCollectionSession({
-        id: session.id,
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
-        lastErrorCode: errorCode,
+        terminalRevision: confirmation.terminalRevision,
+        confirmationAttemptId: confirmation.confirmationAttemptId,
+        validation: confirmation.validation,
+        catalogSnapshot: confirmation.catalogSnapshot,
+        capabilitySnapshot: confirmation.capabilitySnapshot,
       });
-      await emitRunEvent({
-        eventType: "session_needs_login",
-        collectionSessionId: session.id,
-        deviceId: rowText(session, "owner_device_id"),
-        errorCode,
-        detail: { action: "validation", from: currentStatus, state: validation.state, evidence: validation.evidence },
-      });
-      return serializeCollectionSession(updated);
+      if (result.outcome === "missing") throw collectionError("抖店同行采集会话不存在", 404);
+      if (result.outcome === "confirmation_conflict") {
+        throw collectionError("同一终端确认版本的数据不一致，请刷新终端状态后重试", 409, "confirmation_conflict");
+      }
+      if (["confirmed", "idempotent"].includes(result.outcome)) {
+        await emitRunEvent({
+          eventType: confirmation.validation.state === "ready" ? "session_ready" : "session_needs_login",
+          collectionSessionId: session.id,
+          deviceId: context.device.id,
+          errorCode: confirmation.validation.state === "needs_login" ? "SESSION_AUTH_EXPIRED" : "",
+          detail: {
+            action: "validation",
+            outcome: result.outcome,
+            from: currentStatus,
+            evidence: confirmation.validation.evidence,
+            terminalRevision: confirmation.terminalRevision,
+            catalogVersion: result.catalogVersion || "",
+            capabilityRevision: result.capabilityRevision || "",
+          },
+        });
+      }
+      return { ...serializeCollectionSession(result.session), confirmation: { outcome: result.outcome } };
     },
 
     async listWatchTargets({ includeDeleted = false } = {}) {
@@ -499,8 +620,16 @@ function createCompetitorCollectionService({
 
     async createWatchTarget(input = {}) {
       const target = normalizeWatchTargetInput(input);
-      await requireCollectionSession(target.collectionSessionId, { requireReady: true });
-      return serializeWatchTarget(await repository.createCollectionWatchTarget(target));
+      const session = await requireCollectionSession(target.collectionSessionId, { requireReady: true });
+      const normalizedTarget = await bindTargetCategoryToSession(target, session);
+      try {
+        return serializeWatchTarget(await repository.createCollectionWatchTarget(normalizedTarget));
+      } catch (error) {
+        if (error?.code === "23505") {
+          throw collectionError("该实际抖音账号已有同行目标，请编辑已有目标", 409, "duplicate_competitor_target");
+        }
+        throw error;
+      }
     },
 
     async updateWatchTarget(id, input = {}) {
@@ -515,8 +644,16 @@ function createCompetitorCollectionService({
           throw collectionError("同行目标有执行中的采集任务，完成后再选择新会话", 409, "TARGET_SESSION_CHANGE_BLOCKED");
         }
       }
-      await requireCollectionSession(target.collectionSessionId, { requireReady: true });
-      return serializeWatchTarget(await repository.updateCollectionWatchTarget(targetId, target));
+      const session = await requireCollectionSession(target.collectionSessionId, { requireReady: true });
+      const normalizedTarget = await bindTargetCategoryToSession(target, session);
+      try {
+        return serializeWatchTarget(await repository.updateCollectionWatchTarget(targetId, normalizedTarget));
+      } catch (error) {
+        if (error?.code === "23505") {
+          throw collectionError("该实际抖音账号已有同行目标，请编辑已有目标", 409, "duplicate_competitor_target");
+        }
+        throw error;
+      }
     },
 
     async deleteWatchTarget(id) {

@@ -1,4 +1,16 @@
 const { withTransaction } = require("./transaction");
+const { createHash } = require("node:crypto");
+
+function catalogFingerprint(nodes = []) {
+  const canonical = nodes
+    .map((node) => ({ id: node.id, parentId: node.parentId || null, name: node.name, level: Number(node.level) }))
+    .sort((left, right) => left.id.localeCompare(right.id));
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+}
+
+function catalogVersionForFingerprint(fingerprint) {
+  return `buyin-${fingerprint.slice(0, 24)}`;
+}
 
 function collectionAccountSelect(whereClause = "") {
   return `
@@ -26,6 +38,13 @@ function collectionSessionSelect(whereClause = "") {
       device.last_seen_at AS device_last_seen_at,
       container.label AS container_label,
       container.mode AS container_mode,
+      capability.catalog_version AS capability_catalog_version,
+      capability.capability_state,
+      capability.capability_revision,
+      capability.capability_fingerprint,
+      capability.checked_at AS capability_checked_at,
+      capability.supported_leaf_ids,
+      capability.failure_code AS capability_failure_code,
       CASE
         WHEN session.status = 'ready'
           AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
@@ -44,6 +63,8 @@ function collectionSessionSelect(whereClause = "") {
       ON device.id = session.owner_device_id
     JOIN browser_session_containers container
       ON container.id = session.container_id
+    LEFT JOIN competitor_collection_session_capabilities capability
+      ON capability.collection_session_id = session.id
     ${whereClause}
   `;
 }
@@ -61,7 +82,11 @@ function collectionTargetSelect(whereClause = "") {
       END AS collection_session_status,
       session.owner_device_id AS session_device_id,
       session.container_id AS session_container_id,
-      session.protocol_version AS session_protocol_version,
+    session.protocol_version AS session_protocol_version,
+    session.confirmation_attempt_id AS session_confirmation_attempt_id,
+    capability.catalog_version AS session_capability_catalog_version,
+    capability.capability_state AS session_capability_state,
+    capability.capability_revision AS session_capability_revision,
       device.label AS session_device_label,
       device.status AS session_device_status,
       device.last_seen_at AS session_device_last_seen_at
@@ -70,6 +95,8 @@ function collectionTargetSelect(whereClause = "") {
       ON session.id = target.collection_session_id
     LEFT JOIN browser_session_devices device
       ON device.id = session.owner_device_id
+    LEFT JOIN competitor_collection_session_capabilities capability
+      ON capability.collection_session_id = session.id
     ${whereClause}
   `;
 }
@@ -253,6 +280,53 @@ function createCompetitorCollectionRepository(pool) {
       return getSession(pool, id);
     },
 
+    async getPlatformCategoryPath({ catalogVersion, leafId }) {
+      const result = await pool.query(
+        `
+          WITH RECURSIVE path AS (
+            SELECT catalog_version, node_id, parent_node_id, name, level
+            FROM competitor_platform_category_nodes
+            WHERE catalog_version = $1 AND node_id = $2
+            UNION ALL
+            SELECT parent.catalog_version, parent.node_id, parent.parent_node_id, parent.name, parent.level
+            FROM competitor_platform_category_nodes parent
+            JOIN path child
+              ON child.catalog_version = parent.catalog_version
+             AND child.parent_node_id = parent.node_id
+          )
+          SELECT node_id, parent_node_id, name, level
+          FROM path
+          ORDER BY level, node_id
+        `,
+        [catalogVersion, leafId]
+      );
+      return result.rows;
+    },
+
+    async getCollectionSessionCategoryCatalog({ collectionSessionId }) {
+      const capability = await pool.query(
+        `
+          SELECT catalog_version, capability_state, capability_revision, checked_at,
+                 supported_leaf_ids, failure_code
+          FROM competitor_collection_session_capabilities
+          WHERE collection_session_id = $1
+        `,
+        [collectionSessionId]
+      );
+      const projection = capability.rows[0] || null;
+      if (!projection?.catalog_version) return { capability: projection, nodes: [] };
+      const nodes = await pool.query(
+        `
+          SELECT node_id, parent_node_id, name, level
+          FROM competitor_platform_category_nodes
+          WHERE catalog_version = $1
+          ORDER BY level, name, node_id
+        `,
+        [projection.catalog_version]
+      );
+      return { capability: projection, nodes: nodes.rows };
+    },
+
     async getCollectionSessionByContainer({ deviceId, containerId }) {
       const result = await pool.query(
         `${collectionSessionSelect("WHERE session.owner_device_id = $1 AND session.container_id = $2")} LIMIT 1`,
@@ -268,7 +342,7 @@ function createCompetitorCollectionRepository(pool) {
         await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [String(input.containerId)]);
         const existingResult = await client.query(
           `
-            SELECT id, owner_device_id, status, terminal_revision
+            SELECT id, owner_device_id, status, protocol_version, terminal_revision
             FROM competitor_collection_sessions
             WHERE container_id = $1
             ORDER BY id DESC
@@ -286,7 +360,11 @@ function createCompetitorCollectionRepository(pool) {
         if (existing && Number(existing.terminal_revision || 0) > Number(input.revision || 0)) {
           return { outcome: "stale", session: await getSession(client, existing.id) };
         }
-        if (existing && Number(existing.terminal_revision || 0) === Number(input.revision || 0)) {
+        if (
+          existing
+          && Number(existing.terminal_revision || 0) === Number(input.revision || 0)
+          && Number(existing.protocol_version || 0) === Number(input.protocolVersion || 0)
+        ) {
           return { outcome: "idempotent", session: await getSession(client, existing.id) };
         }
         let sessionId = existing?.id;
@@ -685,6 +763,141 @@ function createCompetitorCollectionRepository(pool) {
       return result.rows[0] ? getSession(pool, id) : null;
     },
 
+    // v3 登录确认、完整目录与店铺范围在同一事务写入。revision/attempt 是
+    // 幂等栅栏：终端重放不会覆盖更新的确认，也不会制造两份能力投影。
+    async confirmCollectionSessionValidation(input) {
+      return withTransaction(pool, async (client) => {
+        const locked = await client.query(
+          `
+            SELECT id, status, protocol_version, terminal_revision, confirmation_attempt_id
+            FROM competitor_collection_sessions
+            WHERE id = $1
+            FOR UPDATE
+          `,
+          [input.collectionSessionId]
+        );
+        const session = locked.rows[0] || null;
+        if (!session) return { outcome: "missing", session: null };
+        const currentRevision = Number(session.terminal_revision || 0);
+        if (currentRevision > input.terminalRevision) {
+          return { outcome: "stale", session: await getSession(client, session.id) };
+        }
+        if (currentRevision === input.terminalRevision && Number(session.protocol_version || 0) === Number(input.protocolVersion || 0)) {
+          return {
+            outcome: session.confirmation_attempt_id === input.confirmationAttemptId ? "idempotent" : "confirmation_conflict",
+            session: await getSession(client, session.id),
+          };
+        }
+
+        let catalogVersion = null;
+        let capabilityRevision = null;
+        if (input.validation.state === "ready") {
+          const fingerprint = catalogFingerprint(input.catalogSnapshot.nodes);
+          catalogVersion = catalogVersionForFingerprint(fingerprint);
+          await client.query(
+            `
+              INSERT INTO competitor_platform_category_catalogs (catalog_version, source, fingerprint)
+              VALUES ($1, $2, $3)
+              ON CONFLICT (fingerprint) DO UPDATE SET fingerprint = EXCLUDED.fingerprint
+            `,
+            [catalogVersion, input.catalogSnapshot.source, fingerprint]
+          );
+          await client.query(
+            `
+              INSERT INTO competitor_platform_category_nodes (
+                catalog_version, node_id, parent_node_id, name, level
+              )
+              SELECT $1, node.id, node."parentId", node.name, node.level
+              FROM jsonb_to_recordset($2::jsonb) AS node(
+                id TEXT, "parentId" TEXT, name TEXT, level INTEGER
+              )
+              ON CONFLICT (catalog_version, node_id) DO UPDATE
+              SET parent_node_id = EXCLUDED.parent_node_id,
+                  name = EXCLUDED.name,
+                  level = EXCLUDED.level
+            `,
+            [catalogVersion, JSON.stringify(input.catalogSnapshot.nodes)]
+          );
+          const capabilityFingerprint = createHash("sha256")
+            .update(JSON.stringify({
+              catalogVersion,
+              state: input.capabilitySnapshot.state,
+              supportedLeafIds: [...input.capabilitySnapshot.supportedLeafIds].sort(),
+            }))
+            .digest("hex");
+          const capability = await client.query(
+            `
+              INSERT INTO competitor_collection_session_capabilities (
+                collection_session_id, catalog_version, capability_state, capability_revision,
+                capability_fingerprint, checked_at, supported_leaf_ids, failure_code, updated_at
+              )
+              VALUES ($1, $2, $3, 1, $4, $5::timestamptz, $6::jsonb, '', NOW())
+              ON CONFLICT (collection_session_id) DO UPDATE
+              SET catalog_version = EXCLUDED.catalog_version,
+                  capability_state = EXCLUDED.capability_state,
+                  capability_revision = competitor_collection_session_capabilities.capability_revision + 1,
+                  capability_fingerprint = EXCLUDED.capability_fingerprint,
+                  checked_at = EXCLUDED.checked_at,
+                  supported_leaf_ids = EXCLUDED.supported_leaf_ids,
+                  failure_code = '',
+                  updated_at = NOW()
+              RETURNING capability_revision
+            `,
+            [
+              session.id,
+              catalogVersion,
+              input.capabilitySnapshot.state,
+              capabilityFingerprint,
+              input.capabilitySnapshot.checkedAt.toISOString(),
+              JSON.stringify(input.capabilitySnapshot.supportedLeafIds),
+            ]
+          );
+          capabilityRevision = Number(capability.rows[0]?.capability_revision || 0);
+        }
+
+        const needsLogin = input.validation.state === "needs_login";
+        if (needsLogin) {
+          await client.query(
+            `
+              UPDATE competitor_collection_runs
+              SET status = 'paused_for_login',
+                  error_code = 'SESSION_AUTH_EXPIRED',
+                  error_message = '独立会话验证确认抖店登录已失效，等待重新登录',
+                  executor_device_id = NULL,
+                  claim_token = NULL,
+                  claim_expires_at = NULL,
+                  next_attempt_at = NULL,
+                  updated_at = NOW()
+              WHERE collection_session_id = $1
+                AND status IN ('queued', 'claimed', 'running', 'retrying')
+            `,
+            [session.id]
+          );
+        }
+        await client.query(
+          `
+            UPDATE competitor_collection_sessions
+            SET status = $2,
+                verified_at = CASE WHEN $2 = 'ready' THEN NOW() ELSE verified_at END,
+                last_heartbeat_at = NOW(),
+                last_error_code = CASE WHEN $2 = 'needs_login' THEN 'SESSION_AUTH_EXPIRED' ELSE '' END,
+                protocol_version = $3,
+                terminal_revision = $4,
+                confirmation_attempt_id = $5,
+                updated_at = NOW()
+            WHERE id = $1
+          `,
+          [session.id, needsLogin ? "needs_login" : "ready", input.protocolVersion, input.terminalRevision, input.confirmationAttemptId]
+        );
+        return {
+          outcome: "confirmed",
+          catalogVersion,
+          capabilityRevision,
+          session: await getSession(client, session.id),
+        };
+      });
+    },
+
     async listCollectionWatchTargets({ includeDeleted = false } = {}) {
       const result = await pool.query(
         `${collectionTargetSelect(
@@ -702,18 +915,23 @@ function createCompetitorCollectionRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO competitor_watch_targets (
-            douyin_account_id, name, target_kind, industry, primary_category, sub_category, collection_session_id
+            douyin_account_id, canonical_platform_uid, name, target_kind,
+            industry, primary_category, sub_category,
+            platform_category_path, platform_category_leaf_id, platform_category_catalog_version,
+            capability_revision, analysis_segment, collection_session_id
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
+          VALUES ($1, $1, $2, $3, '', '', '', $4::jsonb, $5, $6, $7, $8, $9)
           RETURNING id
         `,
         [
-          target.douyinAccountId,
+          target.canonicalPlatformUid,
           target.name,
           target.targetKind,
-          target.industry,
-          target.primaryCategory,
-          target.subCategory,
+          JSON.stringify(target.platformCategoryPath),
+          target.platformCategoryPath.leafId,
+          target.platformCategoryPath.catalogVersion,
+          target.capabilityRevision,
+          target.analysisSegment,
           target.collectionSessionId,
         ]
       );
@@ -725,25 +943,33 @@ function createCompetitorCollectionRepository(pool) {
         `
           UPDATE competitor_watch_targets
           SET douyin_account_id = $2,
+              canonical_platform_uid = $2,
               name = $3,
               target_kind = $4,
-              industry = $5,
-              primary_category = $6,
-              sub_category = $7,
+              industry = '',
+              primary_category = '',
+              sub_category = '',
+              platform_category_path = $5::jsonb,
+              platform_category_leaf_id = $6,
+              platform_category_catalog_version = $7,
+              capability_revision = $8,
+              analysis_segment = $9,
               access_account_id = NULL,
-              collection_session_id = $8,
+              collection_session_id = $10,
               updated_at = NOW()
           WHERE id = $1 AND deleted_at IS NULL
           RETURNING id
         `,
         [
           id,
-          target.douyinAccountId,
+          target.canonicalPlatformUid,
           target.name,
           target.targetKind,
-          target.industry,
-          target.primaryCategory,
-          target.subCategory,
+          JSON.stringify(target.platformCategoryPath),
+          target.platformCategoryPath.leafId,
+          target.platformCategoryPath.catalogVersion,
+          target.capabilityRevision,
+          target.analysisSegment,
           target.collectionSessionId,
         ]
       );
