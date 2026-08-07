@@ -114,6 +114,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /author\.author_id/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(candidate\.name\) !== comparable\(visible\.name\)/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /const seeds = \[row, \.\.\.row\.querySelectorAll\("\*"\)\]/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /async function waitForRankResultsSettled\(beforeSignature, timeoutMs = 12000\)/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /await sleep\(700\)/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /await waitForRankResultsSettled\(beforeSignature\)/);
   assert.doesNotMatch(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(visible\.name\) !== expected/);
   assert.match(background, /\[identity-lookup\] completed/);
   assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);

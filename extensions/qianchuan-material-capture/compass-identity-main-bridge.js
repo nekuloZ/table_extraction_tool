@@ -90,6 +90,35 @@
       .filter(Boolean);
   }
 
+  function rankTableSignature() {
+    const current = rankTable();
+    if (!current) return "";
+    return Array.from(current.table.querySelectorAll("tbody tr"))
+      .filter((row) => !row.classList.contains("aurora-table-measure-row"))
+      .map((row) => text(row.innerText))
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  async function waitForRankResultsSettled(beforeSignature, timeoutMs = 12000) {
+    const startedAt = Date.now();
+    let signature = beforeSignature;
+    let changedAt = 0;
+    while (Date.now() - startedAt < timeoutMs) {
+      await sleep(250);
+      const nextSignature = rankTableSignature();
+      if (nextSignature !== signature) {
+        signature = nextSignature;
+        changedAt = Date.now();
+      }
+      // 罗盘会先清空旧榜单、再异步渲染新数据。只在新表格稳定一段时间后读取，
+      // 避免输入刚完成就把上一轮搜索结果回传给工作台。
+      if (signature && changedAt && Date.now() - changedAt >= 800) return true;
+      if (changedAt && text(document.body?.innerText).includes("暂无数据")) return true;
+    }
+    return false;
+  }
+
   async function searchAndRead(accountName) {
     const query = text(accountName);
     const input = Array.from(document.querySelectorAll("input[type='text'], input:not([type])"))
@@ -97,19 +126,17 @@
     if (!input) throw new Error("罗盘达人榜单未找到按达人名搜索框");
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     if (!setter) throw new Error("罗盘搜索框不可写入");
+    const beforeSignature = rankTableSignature();
     setter.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    // 等待 React 接收 input 事件及页面的防抖逻辑完成，再触发搜索。
+    await sleep(700);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
-
-    const startedAt = Date.now();
-    while (Date.now() - startedAt < 12000) {
-      await sleep(300);
-      const candidates = readCandidates();
-      if (candidates.length) return candidates;
-      if (text(document.body?.innerText).includes("暂无数据")) return [];
+    if (!await waitForRankResultsSettled(beforeSignature)) {
+      throw new Error("罗盘搜索结果未刷新完成，请稍后重试");
     }
-    return [];
+    return readCandidates();
   }
 
   function publish(payload) {
