@@ -675,7 +675,8 @@ async function resolveCompassIdentityCandidates(tab, candidates = []) {
   // 仍会因详情响应暂不可读而整次失败；详情页只属于实际采集阶段。
   return candidates.slice(0, 20).map((candidate) => ({
     canonicalPlatformUid: String(candidate.canonicalPlatformUid || "").trim(),
-    name: String(candidate.accountName || "").trim(),
+    // MAIN world bridge 使用 name；保留 accountName 兼容已加载的旧 bridge。
+    name: String(candidate.name || candidate.accountName || "").trim(),
     followerCount: String(candidate.followerCount || "").trim(),
     shortId: String(candidate.shortId || "").trim(),
     brand: String(candidate.brand || "").trim(),

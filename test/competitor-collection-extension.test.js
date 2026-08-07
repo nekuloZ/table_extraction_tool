@@ -123,6 +123,7 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /errorCode: "target_not_found"/);
   assert.match(content, /snapshotState: "records"/);
   assert.match(background, /详情页只属于实际采集阶段/);
+  assert.match(background, /candidate\.name \|\| candidate\.accountName/);
   assert.doesNotMatch(content, /errorCode: "dom_adapter_unverified"/);
   assert.match(content, /errorCode: "login_required"/);
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
