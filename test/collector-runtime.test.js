@@ -307,3 +307,45 @@ test("旧容器回收重试不会阻塞新抖店会话投影", async () => {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("旧终端遗留的本机 ready 会话会在启动后自动补登记到服务端", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-ready-session-migration-"));
+  const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
+  const requests = [];
+  try {
+    await registry.load();
+    await registry.upsertSession({
+      containerId: "69ec06ce-2720-4aab-b3af-a2e299e6ab6b",
+      label: "抖店会话 2",
+      installationId: "device-1",
+      deviceCredential: "credential-1",
+      remoteSessionId: null,
+      state: "ready",
+    });
+    const runtime = createCollectorRuntime({
+      agentRoot: root,
+      terminalSessionRegistry: registry,
+      bridgePort: 0,
+      browserLauncher: {
+        async openContainer() {},
+        async listContainers() {
+          return [{ id: "69ec06ce-2720-4aab-b3af-a2e299e6ab6b", mode: "isolated" }];
+        },
+      },
+      fetchImpl: async (url, options = {}) => {
+        requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+        return jsonResponse(url.includes("/terminal/sessions/project") ? { id: 29 } : {});
+      },
+    });
+    await runtime.start();
+    await runtime.flushTerminalSessionOutbox();
+
+    const projection = requests.find((item) => item.url.includes("/terminal/sessions/project"));
+    assert.equal(projection.body.containerId, "69ec06ce-2720-4aab-b3af-a2e299e6ab6b");
+    assert.equal(projection.body.state, "ready");
+    assert.equal(registry.getSessionByRemoteId(29).label, "抖店会话 2");
+    await runtime.stop();
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

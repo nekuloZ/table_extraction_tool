@@ -942,6 +942,31 @@ function createCollectorRuntime({
     }
   }
 
+  async function enqueueLegacyReadyTerminalSessionProjections() {
+    const pendingUpsertContainers = new Set(
+      sessionRegistry.listOutbox()
+        .filter((item) => item.operation === "upsert")
+        .map((item) => item.containerId)
+    );
+    for (const session of sessionRegistry.listExecutionSessions()) {
+      // 旧终端曾经只落本机 ready 状态，没有为服务端创建同行会话。
+      // 仅补投影已经确认过登录的会话；created/verifying 必须继续等待正常登录流程。
+      if (
+        session.remoteSessionId ||
+        pendingUpsertContainers.has(session.containerId) ||
+        !["ready", "needs_login"].includes(session.state)
+      ) {
+        continue;
+      }
+      await sessionRegistry.setSessionState(session.containerId, session.state, {
+        outbox: {
+          operation: "upsert",
+          payload: terminalSessionProjectionPayload(session),
+        },
+      });
+    }
+  }
+
   function collectionSessionFromTerminalSession(stored) {
     if (!stored?.remoteSessionId || ["retiring", "retired"].includes(stored.state)) return null;
     const validationState = stored.state === "ready" ? "ready" : "needs_login";
@@ -2224,6 +2249,7 @@ function createCollectorRuntime({
         await ensureSessionRegistryLoaded();
         await executionCoordinator.recover();
         hydrateCollectionSessionsFromRegistry();
+        await enqueueLegacyReadyTerminalSessionProjections();
         await reconcileTerminalSessionProfilesAtStartup();
         const savedReports = await readPendingCollectionReports({ pendingReportPath: pendingCollectionReportPath, fileSystem });
         for (const [key, report] of savedReports) pendingCollectionReports.set(key, report);
