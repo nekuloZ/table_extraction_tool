@@ -33,10 +33,18 @@ export function ShiftCard({
   const displayTimeText = segment.continuation ? originalTimeText : timeText;
   const hostText = segment.hostNames?.join(", ") || "未选主播";
   const accountText = String(segment.accountName || "").trim();
-  const compactTitle = `${timeText} · ${hostText}`;
+  const compactTitle = isLocked
+    ? `${hostText} · ${displayTimeText}`
+    : `${displayTimeText} · ${hostText}`;
   const cardLabel = `${hostText}，${displayTimeText}${
     accountText ? `，${accountText}` : ""
-  }${isLocked ? "，已开播；可修正原排班，实际时间请到直播数据单调整" : ""}`;
+  }${
+    isLocked
+      ? `，已开播${
+          segment.isCorrected ? `，已修正 v${segment.correctionCount}` : ""
+        }；可修正原排班，实际时间请到直播数据单调整`
+      : ""
+  }`;
 
   return (
     <div
@@ -101,29 +109,25 @@ export function ShiftCard({
           onPointerDown={(e) => onResizePointerDown(e, segment, "end")}
         />
       )}
-      <div className="text-[11px] font-semibold text-ed-ink truncate">
-        {isLocked ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />已开播{segment.isCorrected ? ` · 已修正 v${segment.correctionCount}` : ""}</span> : isCompact ? compactTitle : hostText}
+      <div className="flex min-w-0 items-center gap-1 text-[13px] font-semibold leading-tight text-ed-ink">
+        {isLocked && (
+          <Lock
+            className="h-3.5 w-3.5 shrink-0 text-ed-warning"
+            aria-label="已锁定排班"
+          />
+        )}
+        <span className="truncate">{isCompact ? compactTitle : hostText}</span>
       </div>
       {!isCompact && (
-        <div className="text-[10px] font-medium text-ed-ink-soft truncate">
+        <div className="text-[11px] font-medium text-ed-ink-soft truncate">
           {segment.continuation && (
             <span className="text-ed-muted">接上日 · </span>
           )}
           {displayTimeText}
         </div>
       )}
-      {isCompact && !segment.continuation && (
-        <div className="text-[10px] leading-tight text-ed-ink-soft truncate">
-          {hostText}
-        </div>
-      )}
-      {isCompact && segment.continuation && (
-        <div className="text-[10px] leading-tight text-ed-muted truncate">
-          接上日 · {displayTimeText}
-        </div>
-      )}
       {showMeta && accountText && (
-        <div className="text-[10px] leading-tight text-ed-muted truncate">
+        <div className="text-[11px] leading-tight text-ed-muted truncate">
           {accountText}
         </div>
       )}

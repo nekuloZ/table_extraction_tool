@@ -27,6 +27,17 @@ test("排班前端将已开播场次分流到计划修正和实际数据单", ()
   assert.match(cards, /已修正 v/);
 });
 
+test("已锁定时间块保留排班信息，仅以锁图标标识并提高文字可读性", () => {
+  const cards = source("schedule", "components", "TimelineCards.jsx");
+
+  assert.match(cards, /isLocked && \(\s*<Lock/);
+  assert.match(cards, /isCompact \? compactTitle : hostText/);
+  assert.match(cards, /\? `\$\{hostText\} · \$\{displayTimeText\}`/);
+  assert.doesNotMatch(cards, /isLocked \? <span/);
+  assert.match(cards, /text-\[13px\]/);
+  assert.match(cards, /text-\[11px\]/);
+});
+
 test("直播数据单支持新增实际续播并独立导出实际数据", () => {
   const view = source("views", "LiveDataView.jsx");
   const hook = source("live-data", "hooks", "useSheets.js");
