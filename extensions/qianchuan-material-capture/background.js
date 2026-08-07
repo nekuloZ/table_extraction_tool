@@ -779,6 +779,11 @@ async function runCollectionSessionTaskForTab(tab) {
     if (identityLookup) {
       try {
         if (pageRoute !== "compass") throw new Error("企业号查询必须在电商罗盘达人榜单页执行");
+        console.info("[identity-lookup] dispatch", {
+          lookupId: identityLookup.id,
+          tabId: tab.id,
+          queryLength: String(identityLookup.accountName || "").trim().length,
+        });
         const response = await sendTabMessage(tab.id, {
           type: "IDENTITY_LOOKUP_SEARCH_COMPASS",
           payload: { accountName: identityLookup.accountName },
@@ -786,7 +791,15 @@ async function runCollectionSessionTaskForTab(tab) {
         if (!response?.ok) throw new Error(response?.error || "罗盘企业号查询失败");
         const candidates = await resolveCompassIdentityCandidates(tab, response.data?.candidates || []);
         await client.completeIdentityLookupTask({ lookupId: identityLookup.id, candidates });
+        console.info("[identity-lookup] completed", {
+          lookupId: identityLookup.id,
+          candidateCount: candidates.length,
+        });
       } catch (error) {
+        console.error("[identity-lookup] failed", {
+          lookupId: identityLookup.id,
+          message: error?.message || "罗盘企业号查询失败",
+        });
         await client.failIdentityLookupTask({
           lookupId: identityLookup.id,
           errorCode: error?.code || "IDENTITY_LOOKUP_FAILED",

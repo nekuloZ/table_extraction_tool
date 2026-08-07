@@ -133,7 +133,7 @@ test("企业号在抽屉中必须查询并人工选择稳定 UID，关闭或切�
   const view = fs.readFileSync(managementFile, "utf8");
 
   assert.match(view, /identity-lookups/);
-  assert.match(view, /查询后必须人工选择实际账号/);
+  assert.match(view, /由你按账号名、粉丝数和 Author ID 选择实际账号/);
   assert.match(view, /确认实际企业号/);
   assert.match(view, /targetDraft\.targetKind === "enterprise" && !targetDraft\.douyinAccountId/);
   assert.match(view, /setIdentityLookup\(null\); setIdentityLookupPollsRemaining\(0\);/);

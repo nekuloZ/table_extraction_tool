@@ -15,10 +15,6 @@
     return String(value || "").replace(/\s+/g, " ").trim();
   }
 
-  function comparable(value) {
-    return text(value).replace(/\s+/g, "").toLowerCase();
-  }
-
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -45,33 +41,36 @@
   }
 
   function authorFromReactRow(row) {
-    const seed = row.querySelector("button, a, td") || row;
-    const fiberKey = Object.keys(seed || {}).find((key) => key.startsWith("__reactFiber$"));
-    let fiber = fiberKey ? seed[fiberKey] : null;
-    for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
-      const author = fiber.memoizedProps?.record?.author;
-      if (!author || typeof author !== "object") continue;
-      const canonicalPlatformUid = text(author.author_id);
-      if (!canonicalPlatformUid) continue;
-      return {
-        canonicalPlatformUid,
-        shortId: text(author.short_id),
-        name: text(author.nick_name),
-        followerCount: text(author.fans_cnt),
-      };
+    // 榜单的 React fiber 会落在不同层级的单元格或其子节点，不能只取第一格。
+    // 逐节点向上寻找 record.author，避免“列表可见却没有候选 ID”。
+    const seeds = [row, ...row.querySelectorAll("*")];
+    for (const seed of seeds) {
+      const fiberKey = Object.keys(seed || {}).find((key) => key.startsWith("__reactFiber$"));
+      let fiber = fiberKey ? seed[fiberKey] : null;
+      for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
+        const author = fiber.memoizedProps?.record?.author;
+        if (!author || typeof author !== "object") continue;
+        const canonicalPlatformUid = text(author.author_id);
+        if (!canonicalPlatformUid) continue;
+        return {
+          canonicalPlatformUid,
+          shortId: text(author.short_id),
+          name: text(author.nick_name),
+          followerCount: text(author.fans_cnt),
+        };
+      }
     }
     return null;
   }
 
-  function readCandidates(accountName) {
+  function readCandidates() {
     const current = rankTable();
     if (!current) return [];
-    const expected = comparable(accountName);
     return Array.from(current.table.querySelectorAll("tbody tr"))
       .filter((row) => !row.classList.contains("aurora-table-measure-row"))
       .map((row) => {
         const visible = accountFromCells(current.headers, row);
-        if (comparable(visible.name) !== expected) return null;
+        if (!visible.name) return null;
         const author = authorFromReactRow(row);
         if (!author?.canonicalPlatformUid) return null;
         return {
@@ -98,7 +97,7 @@
     const startedAt = Date.now();
     while (Date.now() - startedAt < 12000) {
       await sleep(300);
-      const candidates = readCandidates(query);
+      const candidates = readCandidates();
       if (candidates.length) return candidates;
       if (text(document.body?.innerText).includes("暂无数据")) return [];
     }

@@ -112,6 +112,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("manifest.json"), /compass-identity-main-bridge\.js/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /__reactFiber\$/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /author\.author_id/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /const seeds = \[row, \.\.\.row\.querySelectorAll\("\*"\)\]/);
+  assert.doesNotMatch(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(visible\.name\) !== expected/);
+  assert.match(background, /\[identity-lookup\] completed/);
   assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);
   assert.match(content, /IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE/);
   assert.match(content, /aurora-table-measure-row/);
