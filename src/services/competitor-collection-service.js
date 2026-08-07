@@ -310,6 +310,7 @@ function normalizeIdentityCandidates(value) {
       canonicalPlatformUid,
       name,
       followerCount: normalizeText(item.followerCount).slice(0, 60),
+      shortId: normalizeText(item.shortId).slice(0, 60),
       brand: normalizeText(item.brand).slice(0, 120),
       organization: normalizeText(item.organization).slice(0, 120),
       profileUrl: normalizeText(item.profileUrl).slice(0, 500),

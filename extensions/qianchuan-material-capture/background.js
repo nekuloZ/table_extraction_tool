@@ -670,27 +670,17 @@ async function captureCollectorTaskForTab(tab, task, pageRoute) {
 }
 
 async function resolveCompassIdentityCandidates(tab, candidates = []) {
-  const resolved = [];
-  for (const candidate of candidates.slice(0, 10)) {
-    const detail = await resolveCompassDetailProfileUrl(tab, () => sendTabMessage(tab.id, {
-      type: "IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE",
-      payload: { rowIndex: candidate.rowIndex },
-    }).then((response) => {
-      if (!response?.ok) throw new Error(response?.error || "无法打开罗盘企业号详情");
-      return response.data;
-    }));
-    const uid = new URL(detail.profileUrl).searchParams.get("uid") || "";
-    if (!uid) continue;
-    resolved.push({
-      canonicalPlatformUid: uid,
-      name: String(candidate.accountName || "").trim(),
-      followerCount: String(candidate.followerCount || "").trim(),
-      brand: String(candidate.brand || "").trim(),
-      organization: String(candidate.organization || "").trim(),
-      profileUrl: detail.profileUrl,
-    });
-  }
-  return resolved;
+  // 身份确认只需要罗盘榜单公开的 author_id、名称和粉丝数。
+  // 过去这里逐条打开“查看详情”再经 CDP 读取响应，导致候选列表已出现时
+  // 仍会因详情响应暂不可读而整次失败；详情页只属于实际采集阶段。
+  return candidates.slice(0, 20).map((candidate) => ({
+    canonicalPlatformUid: String(candidate.canonicalPlatformUid || "").trim(),
+    name: String(candidate.accountName || "").trim(),
+    followerCount: String(candidate.followerCount || "").trim(),
+    shortId: String(candidate.shortId || "").trim(),
+    brand: String(candidate.brand || "").trim(),
+    organization: String(candidate.organization || "").trim(),
+  })).filter((candidate) => candidate.canonicalPlatformUid && candidate.name);
 }
 
 function terminalSessionStateFromPageState(pageState) {

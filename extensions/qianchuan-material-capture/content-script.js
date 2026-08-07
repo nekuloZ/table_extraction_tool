@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.5";
+const BROWSER_EXTENSION_VERSION = "0.2.6";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -2004,6 +2004,51 @@ function compassRankRecord(headers, cells) {
   };
 }
 
+// 罗盘榜单 DOM 不把 author_id 写进 data-* 或链接；它保留在当前行的
+// React record 中。只读取这一行的公开榜单字段，避免打开详情页再依赖
+// 不稳定的 CDP response body。
+function compassAuthorFromRow(row) {
+  const seed = row?.querySelector?.("button, a, td") || row;
+  const fiberKey = Object.keys(seed || {}).find((key) => key.startsWith("__reactFiber$"));
+  let fiber = fiberKey ? seed[fiberKey] : null;
+  for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
+    const author = fiber.memoizedProps?.record?.author;
+    if (!author || typeof author !== "object") continue;
+    const canonicalPlatformUid = normalizeInlineText(author.author_id);
+    if (!canonicalPlatformUid) continue;
+    return {
+      canonicalPlatformUid,
+      shortId: normalizeInlineText(author.short_id),
+      accountName: normalizeInlineText(author.nick_name),
+      followerCount: normalizeInlineText(author.fans_cnt),
+    };
+  }
+  return null;
+}
+
+function compassRankRecordFromRow(headers, row) {
+  const cells = Array.from(row?.querySelectorAll?.("td") || []).map(cellText);
+  const record = compassRankRecord(headers, cells);
+  const author = compassAuthorFromRow(row);
+  return {
+    ...record,
+    ...(author || {}),
+    accountName: author?.accountName || record.accountName,
+    followerCount: author?.followerCount || record.followerCount,
+  };
+}
+
+function compassTargetMatchesRow(target, row, headers) {
+  const record = compassRankRecordFromRow(headers, row);
+  const targetId = normalizeInlineText(target?.douyinAccountId);
+  if (targetId && record.canonicalPlatformUid === targetId) return { matched: true, record };
+  const targetName = compassComparableText(target?.name);
+  return {
+    matched: Boolean(targetName && compassComparableText(record.accountName) === targetName),
+    record,
+  };
+}
+
 async function captureCompassCompetitor(target) {
   if (!isCompassCompetitorRankPage()) {
     return { errorCode: "page_context_lost", errorMessage: "同行任务未打开商家视角罗盘的市场-达人榜单页面" };
@@ -2017,14 +2062,12 @@ async function captureCompassCompetitor(target) {
   }
   const search = await searchCompassRankByName(accountName);
   const rankTable = compassRankTable();
-  const rows = compassRankRows(rankTable);
-  const expected = compassComparableText(accountName);
-  // 真实页面当前“账号”是第二列，但以表头索引读取，避免罗盘调整可选列后错位采集。
-  const accountColumnIndex = rankTable?.headers.indexOf("账号") ?? -1;
-  const matchedCells = rows.find((cells) =>
-    accountColumnIndex >= 0 && compassComparableText(compassAccountName(cells[accountColumnIndex])) === expected
-  );
-  if (!matchedCells) {
+  const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
+    .filter((row) => !row.classList.contains("aurora-table-measure-row"));
+  // 新建目标优先按罗盘 author_id 精确命中；旧目标未保存 author_id 时才按名称兼容。
+  const matched = rows.map((row) => ({ row, ...compassTargetMatchesRow(target, row, rankTable?.headers || []) }))
+    .find((item) => item.matched);
+  if (!matched) {
     return {
       errorCode: "target_not_found",
       errorMessage: search.empty
@@ -2036,7 +2079,7 @@ async function captureCompassCompetitor(target) {
       },
     };
   }
-  const record = compassRankRecord(rankTable.headers, matchedCells);
+  const record = matched.record;
   return {
     resultSnapshot: {
       schemaVersion: 1,
@@ -2064,7 +2107,7 @@ async function captureCompassCompetitor(target) {
         { title: "成交件数", num: record.dealCount || "-", desc: "榜单区间" },
         { title: "粉丝数", num: record.followerCount || "-", desc: "账号公开信息" },
       ] },
-      history: { headers: rankTable.headers, rows: [matchedCells], rowCount: 1 },
+      history: { headers: rankTable.headers, rows: [Array.from(matched.row.querySelectorAll("td")).map(cellText)], rowCount: 1 },
       records: [record],
       recordCount: 1,
     },
@@ -2077,13 +2120,9 @@ async function openCompassCompetitorDetail(target) {
   const captured = await captureCompassCompetitor(target);
   if (captured.errorCode) return captured;
   const rankTable = compassRankTable();
-  const accountColumnIndex = rankTable?.headers.indexOf("账号") ?? -1;
-  const expected = compassComparableText(target.name);
-  const matchedRow = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || []).find((row) => {
-    if (row.classList.contains("aurora-table-measure-row")) return false;
-    const cells = Array.from(row.querySelectorAll("td")).map(cellText);
-    return accountColumnIndex >= 0 && compassComparableText(compassAccountName(cells[accountColumnIndex])) === expected;
-  });
+  const matchedRow = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
+    .filter((row) => !row.classList.contains("aurora-table-measure-row"))
+    .find((row) => compassTargetMatchesRow(target, row, rankTable?.headers || []).matched);
   const detailButton = Array.from(matchedRow?.querySelectorAll("button, a") || []).find(
     (element) => normalizeInlineText(element.textContent) === "查看详情"
   );
@@ -4605,9 +4644,10 @@ async function collectCompassIdentityCandidates(accountName) {
   const rows = Array.from(rankTable.table.querySelectorAll("tbody tr"))
     .filter((row) => !row.classList.contains("aurora-table-measure-row"));
   return rows.map((row, rowIndex) => {
-    const cells = Array.from(row.querySelectorAll("td")).map(cellText);
-    if (compassComparableText(compassAccountName(cells[accountColumnIndex])) !== expected) return null;
-    return { rowIndex, ...compassRankRecord(rankTable.headers, cells) };
+    const record = compassRankRecordFromRow(rankTable.headers, row);
+    if (compassComparableText(record.accountName) !== expected) return null;
+    if (!record.canonicalPlatformUid) return null;
+    return { rowIndex, ...record };
   }).filter(Boolean);
 }
 

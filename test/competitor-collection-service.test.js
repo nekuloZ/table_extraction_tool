@@ -492,12 +492,13 @@ test("企业号查询由服务端排队、终端领取，并只返回可人工�
     ...terminalContext,
     claimToken: claimed.claimToken,
     candidates: [
-      { canonicalPlatformUid: "uid-1", name: "无线水泵厂商", followerCount: "12万" },
+      { canonicalPlatformUid: "uid-1", name: "无线水泵厂商", followerCount: "12万", shortId: "28242643835" },
       { canonicalPlatformUid: "uid-1", name: "重复候选" },
       { canonicalPlatformUid: "uid-2", name: "无线水泵厂商", brand: "示例品牌" },
     ],
   });
   assert.equal(completed.status, "succeeded");
   assert.deepEqual(completed.candidates.map((candidate) => candidate.canonicalPlatformUid), ["uid-1", "uid-2"]);
+  assert.equal(completed.candidates[0].shortId, "28242643835");
   assert.equal("claimToken" in completed, false);
 });

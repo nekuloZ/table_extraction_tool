@@ -71,6 +71,7 @@ test("采集终端安装包内置插件，独立会话能自动加载执行器",
 
 test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM 写结果", () => {
   const content = readExtensionFile("content-script.js");
+  const background = readExtensionFile("background.js");
 
   assert.match(content, extensionVersionPattern);
   assert.match(content, /host\.dataset\.version = BROWSER_EXTENSION_VERSION/);
@@ -104,6 +105,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /function captureCompassCompetitor/);
   assert.match(content, /function openCompassCompetitorDetail/);
   assert.match(content, /function collectCompassIdentityCandidates/);
+  assert.match(content, /function compassAuthorFromRow/);
+  assert.match(content, /author\.author_id/);
   assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);
   assert.match(content, /IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE/);
   assert.match(content, /aurora-table-measure-row/);
@@ -111,6 +114,7 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /达人名/);
   assert.match(content, /errorCode: "target_not_found"/);
   assert.match(content, /snapshotState: "records"/);
+  assert.match(background, /详情页只属于实际采集阶段/);
   assert.doesNotMatch(content, /errorCode: "dom_adapter_unverified"/);
   assert.match(content, /errorCode: "login_required"/);
   assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
