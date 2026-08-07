@@ -285,6 +285,47 @@ test("终端显式确认类目：首次初始化平台目录，后续只读取�
     const confirmations = requests.filter((item) => item.url.includes("/collection/sessions/41/validation"));
     assert.equal(confirmations.length, 2);
     assert.equal(confirmations[1].body.catalogSnapshot, undefined);
+    assert.equal(
+      requests.some((item) => item.url.includes("/api/browser-sessions/heartbeat")),
+      false,
+      "终端会话不能复用插件安装实例心跳"
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("旧协议的终端退役 tombstone 会按当前协议重放", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-retire-protocol-"));
+  const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
+  const requests = [];
+  try {
+    await registry.load();
+    await registry.upsertSession({
+      containerId: "legacy-container", label: "旧抖店会话", installationId: "device-1", deviceCredential: "credential-1",
+      remoteSessionId: 4, state: "ready",
+    });
+    await registry.retireSession("legacy-container", {
+      installationId: "device-1",
+      deviceCredential: "credential-1",
+      protocolVersion: 2,
+    });
+    const runtime = createCollectorRuntime({
+      agentRoot: root,
+      terminalSessionRegistry: registry,
+      browserLauncher: { async openContainer() {} },
+      fetchImpl: async (url, options = {}) => {
+        requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+        return jsonResponse({ outcome: "retired" });
+      },
+    });
+
+    await runtime.flushTerminalSessionOutbox();
+
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/sessions\/4\/retire$/);
+    assert.equal(requests[0].body.protocolVersion, 3);
+    assert.equal(registry.listOutbox().length, 0);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

@@ -73,6 +73,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /COLLECTOR_TASK_CAPTURE/);
   assert.match(content, /COLLECTOR_SESSION_CATEGORY_EVIDENCE/);
   assert.match(content, /collectBuyinCategoryCatalog/);
+  assert.match(content, /BUYIN_CATEGORY_CATALOG_ATTEMPTS\s*=\s*3/);
+  assert.match(content, /bestBuyinCategoryRoot/);
+  assert.match(content, /精选联盟未返回可识别的类目目录/);
   assert.match(content, /collectCompassCategoryCapability/);
   assert.match(content, /captureCollectorTask/);
   assert.match(content, /captureBuyinCompetitor/);

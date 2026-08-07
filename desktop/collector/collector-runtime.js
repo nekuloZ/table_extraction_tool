@@ -35,7 +35,6 @@ const TERMINAL_SESSION_CONFIRMATION_MS = 120 * 1000;
 const COLLECTION_DISPATCH_RECOVERIES = 1;
 const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
-const COLLECTION_TERMINAL_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 const TERMINAL_OUTBOX_RETRY_MS = 5 * 60 * 1000;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 3;
@@ -730,9 +729,6 @@ function createCollectorRuntime({
   let endpoint = null;
   let lastPollAt = null;
   let lastError = null;
-  let lastCollectionHeartbeatAt = null;
-  let lastCollectionHeartbeatError = null;
-  let lastCollectionHeartbeatAttemptAt = null;
   let sessionRegistryLoaded = false;
 
   function notify() {
@@ -778,8 +774,6 @@ function createCollectorRuntime({
       recentTasks: [...recentTasks],
       lastPollAt,
       lastError,
-      lastCollectionHeartbeatAt,
-      lastCollectionHeartbeatError,
       sessionRegistryRepairRequired: registryStatus.repairRequired,
       pendingCollectionAttempts: registryStatus.attempts,
       pendingTerminalSessionOutbox: registryStatus.outboxCount,
@@ -838,43 +832,6 @@ function createCollectorRuntime({
       collectionSessionId: session.collectionSessionId,
       protocolVersion: session.protocolVersion,
     };
-  }
-
-  async function heartbeatCollectionSessions() {
-    const currentTime = now();
-    if (
-      lastCollectionHeartbeatAttemptAt &&
-      currentTime.getTime() - Date.parse(lastCollectionHeartbeatAttemptAt) < COLLECTION_TERMINAL_HEARTBEAT_INTERVAL_MS
-    ) {
-      return;
-    }
-    lastCollectionHeartbeatAttemptAt = currentTime.toISOString();
-    const installationIds = new Set(
-      Array.from(collectionSessions.values())
-        .map((session) => normalizeText(session.installationId))
-        .filter(Boolean)
-    );
-    if (!installationIds.size) return;
-    let failures = 0;
-    for (const installationId of installationIds) {
-      try {
-        // 复用浏览器安装实例心跳，仅上报公开 installationId；登录态和电脑凭据不离开终端。
-        await request("/api/browser-sessions/heartbeat", {
-          body: { installationId },
-        });
-      } catch (error) {
-        failures += 1;
-        lastCollectionHeartbeatError = {
-          code: normalizeText(error?.code) || "collector_collection_heartbeat_failed",
-          message: normalizeText(error?.message) || "同行采集终端心跳失败",
-          at: now().toISOString(),
-        };
-      }
-    }
-    if (failures < installationIds.size) {
-      lastCollectionHeartbeatAt = currentTime.toISOString();
-      if (!failures) lastCollectionHeartbeatError = null;
-    }
   }
 
   async function persistSources() {
@@ -1226,6 +1183,9 @@ function createCollectorRuntime({
         if (item.operation !== "retire") break;
         const retirement = normalizeCollectionSessionRetirement({
           ...item.payload,
+          // 旧 v2 tombstone 的职责仍然只是退役本机已删除的容器；不能因为
+          // 终端已升级而永久卡在“采集器需要升级”。发送时统一到当前协议。
+          protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
           collectionSessionId: item.payload?.remoteSessionId,
           expectedContainerId: item.containerId,
         });
@@ -1914,7 +1874,6 @@ function createCollectorRuntime({
     polling = true;
     try {
       await expireTimedOutTasks();
-      await heartbeatCollectionSessions();
       await flushTerminalSessionOutbox();
       if (!(await flushPendingCollectionReports())) {
         lastPollAt = now().toISOString();

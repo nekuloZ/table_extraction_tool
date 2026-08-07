@@ -40,7 +40,7 @@ function terminalStatusLabel(status = {}) {
   }
   const pending = Number(status.pendingTerminalSessionOutbox) || 0;
   if (!pending) return "终端已连接 · 工作台已同步";
-  const reason = String(status.lastError?.message || status.lastCollectionHeartbeatError?.message || "等待下一次自动重试").trim();
+  const reason = String(status.lastError?.message || "等待下一次自动重试").trim();
   return `终端已连接 · 工作台同步待重试（${pending} 项）：${reason}`;
 }
 

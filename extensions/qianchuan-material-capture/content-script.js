@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.1.97";
+const BROWSER_EXTENSION_VERSION = "0.1.98";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -394,6 +394,8 @@ function isCompassLoginPage() {
 
 const CATEGORY_PATH_SEPARATOR = "__RC_CASCADER_SPLIT__";
 const CATEGORY_CATALOG_MAX_NODES = 5000;
+const BUYIN_CATEGORY_CATALOG_ATTEMPTS = 3;
+const BUYIN_CATEGORY_CATALOG_RETRY_MS = 1000;
 
 function categoryText(value) {
   return String(value || "").trim();
@@ -401,17 +403,31 @@ function categoryText(value) {
 
 function categoryValue(node) {
   if (!node || typeof node !== "object") return "";
-  return categoryText(node.value || node.id || node.cate_id || node.category_id || node.code);
+  return categoryText(
+    node.value || node.id || node.cate_id || node.category_id || node.categoryId ||
+    node.cateId || node.categoryCode || node.code
+  );
 }
 
 function categoryLabel(node) {
   if (!node || typeof node !== "object") return "";
-  return categoryText(node.label || node.name || node.cate_name || node.category_name || node.title);
+  return categoryText(
+    node.label || node.name || node.cate_name || node.category_name || node.categoryName ||
+    node.cateName || node.title
+  );
 }
 
 function categoryChildren(node) {
   if (!node || typeof node !== "object") return [];
-  return [node.children, node.child_list, node.sub_categories, node.category_children]
+  return [
+    node.children,
+    node.child_list,
+    node.children_list,
+    node.sub_categories,
+    node.sub_category_list,
+    node.category_children,
+    node.category_list,
+  ]
     .find((value) => Array.isArray(value)) || [];
 }
 
@@ -436,35 +452,59 @@ function normalizeBuyinCategoryNodes(value, { parentId = null, level = 1, output
   return output;
 }
 
-function findBuyinCategoryRoot(value, depth = 0) {
-  if (depth > 5 || !value) return [];
+function buyinCategoryTreeScore(nodes) {
+  const normalized = normalizeBuyinCategoryNodes(nodes);
+  if (!normalized.length) return 0;
+  // 接口响应同时包含排序、筛选等数组。完整目录节点多且存在父子关系，
+  // 不能继续沿用“找到第一个像类目的数组就返回”的脆弱判断。
+  const branchCount = normalized.filter((node) => node.parentId).length;
+  return normalized.length + branchCount * 100;
+}
+
+function findBuyinCategoryRoot(value, depth = 0, candidates = []) {
+  if (depth > 8 || !value) return candidates;
   if (Array.isArray(value)) {
-    if (value.some((item) => categoryValue(item) && categoryLabel(item))) return value;
-    for (const item of value) {
-      const found = findBuyinCategoryRoot(item, depth + 1);
-      if (found.length) return found;
+    if (value.some((item) => categoryValue(item) && categoryLabel(item))) {
+      candidates.push(value);
     }
-    return [];
+    for (const item of value) findBuyinCategoryRoot(item, depth + 1, candidates);
+    return candidates;
   }
-  if (typeof value !== "object") return [];
-  for (const child of Object.values(value)) {
-    const found = findBuyinCategoryRoot(child, depth + 1);
-    if (found.length) return found;
-  }
-  return [];
+  if (typeof value !== "object") return candidates;
+  for (const child of Object.values(value)) findBuyinCategoryRoot(child, depth + 1, candidates);
+  return candidates;
+}
+
+function bestBuyinCategoryRoot(value) {
+  return findBuyinCategoryRoot(value)
+    .map((nodes) => ({ nodes, score: buyinCategoryTreeScore(nodes) }))
+    .sort((left, right) => right.score - left.score)[0]?.nodes || [];
+}
+
+function delayCategoryCatalogRetry() {
+  return new Promise((resolve) => setTimeout(resolve, BUYIN_CATEGORY_CATALOG_RETRY_MS));
 }
 
 async function collectBuyinCategoryCatalog() {
   if (!isBuyinPage() || isBuyinLoginPage()) throw new Error("精选联盟未处于已登录页面");
-  const response = await fetch("/square_pc_api/square/filter?type=1&req_scene=1", {
-    credentials: "include",
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`精选联盟类目目录请求失败 (${response.status})`);
-  const root = findBuyinCategoryRoot(await response.json());
-  const nodes = normalizeBuyinCategoryNodes(root);
-  if (!nodes.length) throw new Error("精选联盟类目目录格式无法识别");
-  return { source: "buyin_daren_square", nodes };
+  let lastError = null;
+  for (let attempt = 1; attempt <= BUYIN_CATEGORY_CATALOG_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch("/square_pc_api/square/filter?type=1&req_scene=1", {
+        credentials: "include",
+        headers: { accept: "application/json" },
+      });
+      if (!response.ok) throw new Error(`精选联盟类目目录请求失败 (${response.status})`);
+      const root = bestBuyinCategoryRoot(await response.json());
+      const nodes = normalizeBuyinCategoryNodes(root);
+      if (!nodes.length) throw new Error("精选联盟未返回可识别的类目目录");
+      return { source: "buyin_daren_square", nodes };
+    } catch (error) {
+      lastError = error;
+      if (attempt < BUYIN_CATEGORY_CATALOG_ATTEMPTS) await delayCategoryCatalogRetry();
+    }
+  }
+  throw lastError || new Error("精选联盟类目目录读取失败");
 }
 
 // 电商罗盘只负责当前店铺的范围。页面级联的 data-path-key 与精选联盟共用
