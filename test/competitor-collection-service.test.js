@@ -1,6 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { createCompetitorCollectionService } = require("../src/services/competitor-collection-service");
+const {
+  createCompetitorCollectionService,
+  projectionPayloadForCollectionRun,
+} = require("../src/services/competitor-collection-service");
 
 const DEVICE_ID = "device-1";
 const CONTAINER_A = "11111111-1111-4111-8111-111111111111";
@@ -448,6 +451,27 @@ test("同行目标不再依赖访问账号，手动补抓只依赖已确认可�
   assert.equal(run.triggerType, "manual");
   assert.equal(run.collectionSessionId, session.id);
   assert.equal("accessAccountId" in target, false);
+});
+
+test("采集投影以 run 固化的抖音号作为分类身份，不能被页面空值覆盖", () => {
+  const projection = projectionPayloadForCollectionRun(
+    {
+      target_snapshot: {
+        watchTargetId: 7,
+        douyinAccountId: "57896331355",
+      },
+    },
+    {
+      search: { keyword: "无线水泵工厂店" },
+      profile: { uid: "buyin-uid", name: "无线水泵工厂店", douyinAccountId: "" },
+      overview: { cards: [] },
+      history: { headers: [], rows: [] },
+    }
+  );
+
+  assert.equal(projection.keyword, "57896331355");
+  assert.equal(projection.opened.douyinAccountId, "57896331355");
+  assert.equal(projection.opened.name, "无线水泵工厂店");
 });
 
 test("有活跃任务时禁止切换目标会话，避免任务改投", async () => {

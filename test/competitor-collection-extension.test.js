@@ -112,6 +112,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /COMPASS_IDENTITY_LOOKUP_REQUEST_EVENT/);
   assert.match(content, /function compassAuthorFromRow/);
   assert.match(content, /author\.author_id/);
+  assert.match(content, /const avatar = imageUrlFromElement\(row\?\.querySelector\?\.\("img"\)\)/);
+  assert.match(content, /avatar: record\.avatar \|\| ""/);
   assert.match(readExtensionFile("manifest.json"), /compass-identity-main-bridge\.js/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /__reactFiber\$/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /author\.author_id/);
@@ -141,6 +143,11 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("background.js"), /Fetch\.continueRequest/);
   assert.match(readExtensionFile("background.js"), /Fetch\.disable/);
   assert.match(readExtensionFile("background.js"), /async function readCompassDetailProfileUrlFromFetch/);
+  assert.match(readExtensionFile("background.js"), /function isBuyinDarenProfileUrl/);
+  assert.match(readExtensionFile("background.js"), /xdLogin/);
+  assert.match(readExtensionFile("background.js"), /async function waitForCompassDetailProfileTab/);
+  assert.match(readExtensionFile("background.js"), /罗盘实际返回的是 xdLogin 包装地址/);
+  assert.match(readExtensionFile("background.js"), /const detailPageUrl = String\(readyTab\.url \|\| ""\)/);
   assert.match(readExtensionFile("background.js"), /BUYIN_COMPETITOR_CAPTURE/);
 });
 

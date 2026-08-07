@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.13";
+const BROWSER_EXTENSION_VERSION = "0.2.15";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -2064,11 +2064,15 @@ function compassRankRecordFromRow(headers, row) {
   const cells = Array.from(row?.querySelectorAll?.("td") || []).map(cellText);
   const record = compassRankRecord(headers, cells);
   const author = compassAuthorFromRow(row, record.accountName);
+  // 罗盘榜单的头像只存在于当前行 img，不在 React 的 author record 内。
+  // 先随榜单记录回传，详情页的 DOM 读取失败时仍能写入达人档案。
+  const avatar = imageUrlFromElement(row?.querySelector?.("img"));
   return {
     ...record,
     ...(author || {}),
     accountName: author?.accountName || record.accountName,
     followerCount: author?.followerCount || record.followerCount,
+    avatar,
   };
 }
 
@@ -2134,6 +2138,7 @@ async function captureCompassCompetitor(target) {
         uid: "compass:" + normalizeInlineText(target.douyinAccountId),
         profileUrl: location.href,
         name: record.accountName,
+        avatar: record.avatar || "",
         followerCount: record.followerCount,
         summary: "罗盘达人榜单 · 排名 " + (record.rank || "-") + " · " + (record.paymentAmount || "用户支付金额未公开"),
       },

@@ -36,6 +36,17 @@ test("v3 迁移将完整目录、店铺类目能力和同行目标身份分别�
   assert.match(sql, /competitor_watch_targets_active_canonical_uid_unique_idx/);
 });
 
+test("历史达人分类只按 run 已确认的目标 UID 回填，绝不按展示名匹配", () => {
+  const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
+  const sql = competitors.migrations.join("\n");
+
+  assert.match(sql, /WITH matched_profiles AS/);
+  assert.match(sql, /run\.result_snapshot #>> '\{profile,uid\}'/);
+  assert.match(sql, /target\.canonical_platform_uid = run\.target_snapshot ->> 'douyinAccountId'/);
+  assert.match(sql, /SET\s+douyin_account_id = matched\.canonical_platform_uid/);
+  assert.doesNotMatch(sql, /target\.name = profile\.name/);
+});
+
 test("企业号候选查询作为一次性服务端任务持久化，不落入浏览器会话状态", () => {
   const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
   const sql = competitors.migrations.join("\n");

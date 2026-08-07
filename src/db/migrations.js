@@ -2273,6 +2273,43 @@ WHERE container_id IS NULL
     CREATE INDEX IF NOT EXISTS competitor_identity_lookups_claim_idx
     ON competitor_identity_lookups (collection_session_id, status, expires_at, id)
   `,
+  // 旧版达人采集只保存展示名，导致前端无法通过目标的抖音号找到分类。
+  // 仅使用已完成 run 中保存的 profile UID 和仍启用的目标 UID 回填，绝不按名称猜测，
+  // 因此同名账号不会串到错误的“平台类目 / 实际品类”。
+  `
+    WITH matched_profiles AS (
+      SELECT DISTINCT ON (profile.uid)
+        profile.uid,
+        target.canonical_platform_uid
+      FROM competitor_profiles profile
+      JOIN competitor_collection_runs run
+        ON COALESCE(
+          run.result_snapshot #>> '{profile,uid}',
+          run.result_snapshot #>> '{profile,author_base,uid}'
+        ) = profile.uid
+      JOIN competitor_watch_targets target
+        ON target.canonical_platform_uid = run.target_snapshot ->> 'douyinAccountId'
+        AND target.deleted_at IS NULL
+      WHERE run.status = 'succeeded'
+        AND profile.douyin_account_id = ''
+        AND target.canonical_platform_uid <> ''
+      ORDER BY profile.uid, run.captured_at DESC NULLS LAST, run.id DESC
+    )
+    UPDATE competitor_profiles profile
+    SET
+      douyin_account_id = matched.canonical_platform_uid,
+      source_keyword = matched.canonical_platform_uid,
+      updated_at = NOW()
+    FROM matched_profiles matched
+    WHERE profile.douyin_account_id = ''
+      AND profile.uid = matched.uid
+      AND NOT EXISTS (
+        SELECT 1
+        FROM competitor_profiles occupied
+        WHERE occupied.uid <> profile.uid
+          AND occupied.douyin_account_id = matched.canonical_platform_uid
+      )
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

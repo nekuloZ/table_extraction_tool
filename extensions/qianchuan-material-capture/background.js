@@ -462,20 +462,58 @@ async function captureBuyinCollectorTask(tab, task) {
   return { resultSnapshot: collectorBuyinResultSnapshot(task, searchCapture, detailCapture) };
 }
 
+function isBuyinDarenProfileUrl(value) {
+  try {
+    const url = new URL(String(value || ""), "https://buyin.jinritemai.com");
+    return (
+      url.hostname === "buyin.jinritemai.com" &&
+      url.pathname.startsWith("/dashboard/servicehall/daren-profile") &&
+      Boolean(url.searchParams.get("uid"))
+    );
+  } catch (_error) {
+    return false;
+  }
+}
+
 function compassDetailProfileUrlFromResponse(response = {}) {
   let body = String(response.body || "");
   if (response.base64Encoded) body = atob(body);
   const payload = JSON.parse(body);
   const profileUrl = String(payload?.data?.URL || "").trim();
   const parsed = new URL(profileUrl);
-  if (
-    parsed.hostname !== "buyin.jinritemai.com" ||
-    !parsed.pathname.startsWith("/dashboard/servicehall/daren-profile") ||
-    !parsed.searchParams.get("uid")
-  ) {
+  if (isBuyinDarenProfileUrl(parsed.toString())) return parsed.toString();
+
+  // 罗盘实际返回的是 xdLogin 包装地址。它携带一次性登录态交接参数，
+  // 直接提取 target_url 会丢失交接；必须完整保留该 URL 后再等待最终详情页。
+  const targetUrl = parsed.searchParams.get("target_url");
+  const isLoginBridge =
+    parsed.hostname === "buyin.jinritemai.com" &&
+    parsed.pathname === "/index/xdLogin/" &&
+    isBuyinDarenProfileUrl(targetUrl);
+  if (!isLoginBridge) {
     throw new Error("罗盘详情入口未返回可验证的精选联盟达人主页");
   }
   return parsed.toString();
+}
+
+async function waitForCompassDetailProfileTab(tabId, timeoutMs = 45 * 1000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastTab = null;
+  while (Date.now() < deadline) {
+    const current = await chrome.tabs.get(tabId).catch(() => null);
+    if (!current?.id) break;
+    lastTab = current;
+    if (current.status === "complete" && isBuyinDarenProfileUrl(current.url)) return current;
+    await wait(500);
+  }
+  const finalUrl = String(lastTab?.url || "");
+  const error = new Error(
+    finalUrl.includes("buyin.jinritemai.com")
+      ? "罗盘详情跳转未落到达人主页，请确认抖店登录态后重试"
+      : "罗盘详情跳转后离开精选联盟达人主页，请确认抖店登录态后重试"
+  );
+  error.code = "compass_detail_redirect_unresolved";
+  throw error;
 }
 
 async function readCompassDetailProfileUrl(tabId, requestId) {
@@ -608,19 +646,21 @@ async function captureCompassCollectorTask(tab, task) {
       }
       return response.data?.detail || {};
     });
-    const profileUrl = resolvedDetail.profileUrl;
-    detailTab = await chrome.tabs.create({ url: profileUrl, active: false, windowId: tab.windowId });
-    const readyTab = await waitForTabComplete(detailTab.id, 30 * 1000);
-    await ensureCollectorContentScript(readyTab || detailTab);
-    const uid = new URL(profileUrl).searchParams.get("uid") || "";
-    const detailResponse = await sendTabMessage((readyTab || detailTab).id, {
+    const detailEntryUrl = resolvedDetail.profileUrl;
+    // 保留罗盘返回的 xdLogin URL，让抖店完成一次性登录态交接；不可直接跳 target_url。
+    detailTab = await chrome.tabs.create({ url: detailEntryUrl, active: false, windowId: tab.windowId });
+    const readyTab = await waitForCompassDetailProfileTab(detailTab.id);
+    const detailPageUrl = String(readyTab.url || "");
+    await ensureCollectorContentScript(readyTab);
+    const uid = new URL(detailPageUrl).searchParams.get("uid") || "";
+    const detailResponse = await sendTabMessage(readyTab.id, {
       type: "BUYIN_COMPETITOR_CAPTURE",
       payload: {
         keyword: String(collectorTaskTarget(task).name || ""),
         profile: {
           ...(resolvedDetail.detail?.profile || {}),
           uid,
-          profileUrl,
+          profileUrl: detailPageUrl,
         },
       },
     });
@@ -637,11 +677,11 @@ async function captureCompassCollectorTask(tab, task) {
       };
     }
     return {
-      resultSnapshot: collectorCompassResultSnapshot(task, resolvedDetail.detail || {}, detailCapture, profileUrl),
+      resultSnapshot: collectorCompassResultSnapshot(task, resolvedDetail.detail || {}, detailCapture, detailPageUrl),
       evidenceSnapshot: {
         pageRoute: "compass",
         pageUrl: tab.url || "",
-        detailPageUrl: profileUrl,
+        detailPageUrl,
         capturedAt: new Date().toISOString(),
       },
     };

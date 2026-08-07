@@ -53,6 +53,29 @@ function rowNumber(row, snakeCase, camelCase = "") {
   return Number.isFinite(value) ? value : null;
 }
 
+// 采集目标是分类的唯一归属。页面 DOM 返回的抖音号可能为空或滞后，
+// 投影时必须以 run 固化的目标身份覆盖，避免资料库只留下展示名而失去分类关联。
+function projectionPayloadForCollectionRun(run = {}, resultSnapshot = {}) {
+  const target = run?.target_snapshot || run?.targetSnapshot || {};
+  const targetDouyinAccountId = rowText(target, "douyinAccountId", "douyinAccountId");
+  const profile = resultSnapshot?.profile && typeof resultSnapshot.profile === "object"
+    ? resultSnapshot.profile
+    : {};
+  const search = resultSnapshot?.search && typeof resultSnapshot.search === "object"
+    ? resultSnapshot.search
+    : {};
+
+  return {
+    keyword: targetDouyinAccountId || rowText(search, "keyword") || rowText(resultSnapshot?.target, "douyinAccountId"),
+    // 目标已在创建时由用户确认；不能让页面采集到的空值把它冲掉。
+    opened: targetDouyinAccountId
+      ? { ...profile, douyinAccountId: targetDouyinAccountId }
+      : profile,
+    overview: resultSnapshot?.overview || {},
+    sceneTable: resultSnapshot?.history || {},
+  };
+}
+
 function collectionRecoveryState({ status, lastErrorCode, protocolVersion }) {
   const errorCode = String(lastErrorCode || "").toUpperCase();
   if (Number(protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return "VERSION_UNSUPPORTED";
@@ -992,12 +1015,9 @@ function createCompetitorCollectionService({
       let projectionStatus = completion.snapshotState === "no_data" ? "skipped_no_data" : (willProject ? "pending" : "skipped_no_profile");
       if (willProject && competitorService) {
         try {
-          await competitorService.importPayload({
-            keyword: input.resultSnapshot.search?.keyword || input.resultSnapshot.target?.douyinAccountId || "",
-            opened: input.resultSnapshot.profile,
-            overview: input.resultSnapshot.overview,
-            sceneTable: input.resultSnapshot.history,
-          });
+          await competitorService.importPayload(
+            projectionPayloadForCollectionRun(currentRun, input.resultSnapshot)
+          );
           projectionStatus = "succeeded";
         } catch (importError) {
           projectionStatus = "failed";
@@ -1175,6 +1195,7 @@ function createCompetitorCollectionService({
 
 module.exports = {
   createCompetitorCollectionService,
+  projectionPayloadForCollectionRun,
   serializeCollectionRun,
   serializeCollectionSession,
   serializeWatchTarget,
