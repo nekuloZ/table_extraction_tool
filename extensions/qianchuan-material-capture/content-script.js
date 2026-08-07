@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.1";
+const BROWSER_EXTENSION_VERSION = "0.2.2";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -513,16 +513,20 @@ async function collectBuyinCategoryCatalog() {
   throw lastError || new Error("精选联盟类目目录读取失败");
 }
 
-// 电商罗盘只负责当前店铺的范围。页面级联的 data-path-key 与精选联盟共用
-// 平台节点 ID；这里只输出最后一级叶子，不上传 DOM 或账户信息。
-function readCompassCategoryCapability() {
-  if (!isCompassCompetitorRankPage() || isCompassLoginPage()) throw new Error("电商罗盘未处于已登录达人榜单页");
-  const pathKeys = [...document.querySelectorAll("[data-path-key]")]
+// 电商罗盘只负责当前店铺的范围。Aurora 级联控件在收起时会移除菜单项，
+// 因此必须从展开后的、已选中的 menuitemcheckbox 读取平台节点 ID。
+// 这里只输出最后一级叶子，不上传 DOM 或账户信息。
+function compassCategoryLeafId() {
+  const selectedPathKeys = [...document.querySelectorAll("li[role='menuitemcheckbox'][aria-checked='true'][data-path-key]")]
     .map((node) => categoryText(node.getAttribute("data-path-key")))
     .filter((value) => value.includes(CATEGORY_PATH_SEPARATOR));
-  const pathKey = pathKeys.sort((left, right) => right.length - left.length)[0] || "";
-  const ids = pathKey.split(CATEGORY_PATH_SEPARATOR).map(categoryText).filter(Boolean);
-  const leafId = ids.at(-1) || "";
+  const pathKey = selectedPathKeys.sort((left, right) => right.length - left.length)[0] || "";
+  return pathKey.split(CATEGORY_PATH_SEPARATOR).map(categoryText).filter(Boolean).at(-1) || "";
+}
+
+function readCompassCategoryCapability() {
+  if (!isCompassCompetitorRankPage() || isCompassLoginPage()) throw new Error("电商罗盘未处于已登录达人榜单页");
+  const leafId = compassCategoryLeafId();
   if (!leafId) throw new Error("电商罗盘未读取到店铺类目范围");
   return {
     source: "compass_rank_talent",
@@ -532,18 +536,38 @@ function readCompassCategoryCapability() {
   };
 }
 
+async function openCompassCategoryMenuIfNeeded() {
+  const input = document.querySelector("#_manual__category[role='combobox']");
+  if (!input) throw new Error("电商罗盘类目控件尚未加载");
+  if (input.getAttribute("aria-expanded") === "true") return false;
+
+  const trigger = input.closest(".aurora-cascader") || input.parentElement;
+  trigger?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  trigger?.click();
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  return true;
+}
+
+function closeCompassCategoryMenu() {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+}
+
 async function collectCompassCategoryCapability() {
   let lastError = null;
   // 罗盘是 SPA；tabs.onUpdated 的 complete 早于级联类目控件的挂载。
   // 等待实际 DOM，而不是仅凭页面地址就把这次确认标记为失败。
   for (let attempt = 1; attempt <= COMPASS_CATEGORY_CAPABILITY_ATTEMPTS; attempt += 1) {
+    let openedByCollector = false;
     try {
+      if (!compassCategoryLeafId()) openedByCollector = await openCompassCategoryMenuIfNeeded();
       return readCompassCategoryCapability();
     } catch (error) {
       lastError = error;
       if (attempt < COMPASS_CATEGORY_CAPABILITY_ATTEMPTS) {
         await new Promise((resolve) => setTimeout(resolve, COMPASS_CATEGORY_CAPABILITY_RETRY_MS));
       }
+    } finally {
+      if (openedByCollector) closeCompassCategoryMenu();
     }
   }
   throw lastError || new Error("电商罗盘未读取到店铺类目范围");
