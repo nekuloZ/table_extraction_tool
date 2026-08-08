@@ -55,6 +55,7 @@ test("运行证据面按目标列出任务，并用 nextCursor 分页加载事�
   assert.match(view, /加载更多/);
   assert.match(view, /collectionRunOutcomeLabel/);
   assert.match(view, /collectionProjectionLabel/);
+  assert.match(view, /collectionRunResultPresentation/);
   assert.match(view, /手动补抓/);
 });
 
@@ -84,11 +85,35 @@ test("读模型标签映射覆盖恢复动作、需处理原因、事件、业�
   assert.equal(model.collectionRunOutcomeLabel("completed", "records"), "已取得证据");
   assert.equal(model.collectionRunOutcomeLabel("completed", "no_data"), "平台暂无数据");
   assert.equal(model.collectionRunOutcomeLabel("blocked"), "需处理");
-  assert.equal(model.collectionRunOutcomeLabel("failed"), "失败");
+  assert.equal(model.collectionRunOutcomeLabel("failed"), "采集失败");
   assert.equal(model.collectionRunOutcomeLabel("retryable"), "重试中");
   assert.equal(model.collectionProjectionLabel("succeeded"), "已入库");
   assert.equal(model.collectionProjectionLabel("failed"), "投影失败");
   assert.equal(model.collectionProjectionLabel("skipped_no_data"), "空结果跳过");
+  assert.equal(model.collectionProjectionLabel("skipped_no_profile"), "未生成档案");
+  assert.deepEqual(model.collectionRunResultPresentation({
+    status: "failed", errorCode: "PARSE_FAILED",
+    errorMessage: "Cannot access contents of the page. Extension manifest must request permission to access the respective host.",
+  }), {
+    title: "插件没有当前页面的访问权限",
+    detail: "请重新加载最新版插件，并确认扩展已允许访问当前平台页面后再重试。",
+    tone: "warning",
+  });
+  assert.deepEqual(model.collectionRunResultPresentation({
+    status: "failed", errorCode: "PARSE_FAILED",
+    errorMessage: "A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received",
+  }), {
+    title: "插件与页面通信中断",
+    detail: "请重新加载插件并刷新当前页面，然后重新采集。",
+    tone: "warning",
+  });
+  assert.deepEqual(model.collectionRunResultPresentation({
+    status: "succeeded", projectionStatus: "skipped_no_profile",
+  }), {
+    title: "未生成达人档案",
+    detail: "原始采集证据已保存，但页面没有返回可入库的达人档案。",
+    tone: "muted",
+  });
 });
 
 test("手动采集创建后原位显示排队状态，并在有限时间内静默刷新任务状态", () => {

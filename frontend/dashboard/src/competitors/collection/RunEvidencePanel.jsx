@@ -27,6 +27,7 @@ import {
   collectionRunOutcomeLabel,
   collectionRunOutcomeTone,
   collectionRunTone,
+  collectionRunResultPresentation,
 } from "./collectionModel";
 
 const EMPTY_TARGETS = [];
@@ -203,6 +204,7 @@ export function RunEvidencePanel() {
             <div className="mt-4 space-y-2">
               {targetRuns.map((run) => {
                 const selected = Number(run.id) === Number(selectedRunId);
+                const result = collectionRunResultPresentation(run);
                 return (
                   <button
                     key={run.id}
@@ -218,9 +220,9 @@ export function RunEvidencePanel() {
                       {run.projectionStatus ? <StatusPill tone={collectionProjectionTone(run.projectionStatus)}>{collectionProjectionLabel(run.projectionStatus)}</StatusPill> : null}
                     </div>
                     <p className="mt-1 text-xs leading-5 text-ed-muted">
-                      {run.triggerType === "manual" ? "手动补抓" : "每日定时"} · {formatCollectionTime(runTime(run))}{run.errorCode ? " · " + run.errorCode : ""}
+                      {run.triggerType === "manual" ? "手动补抓" : "每日定时"} · {formatCollectionTime(runTime(run))}
                     </p>
-                    {run.errorMessage ? <p className="mt-1 break-words text-xs leading-5 text-ed-muted">{run.errorMessage}</p> : null}
+                    {result ? <p className={(result.tone === "danger" ? "text-ed-danger" : result.tone === "warning" ? "text-ed-warning" : "text-ed-muted") + " mt-1 break-words text-xs leading-5"}><span className="font-semibold">{result.title}：</span>{result.detail}</p> : null}
                   </button>
                 );
               })}
@@ -244,12 +246,17 @@ export function RunEvidencePanel() {
                 <ol className="space-y-2">
                   {events.map((event) => (
                     <li key={event.id} className="rounded-lg border border-ed-border px-3 py-2 text-sm">
+                      {(() => {
+                        const result = event.errorCode ? collectionRunResultPresentation({ outcome: event.outcome, errorCode: event.errorCode, snapshotState: event.payload?.snapshotState }) : null;
+                        return <>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-ed-muted">{formatCollectionTime(event.occurredAt)}</span>
                         <StatusPill tone={collectionRunEventTone(event.eventType)}>{collectionRunEventLabel(event.eventType)}</StatusPill>
                         {event.outcome ? <span className="text-xs text-ed-muted">{collectionRunOutcomeLabel(event.outcome, event.payload?.snapshotState)}</span> : null}
                       </div>
-                      {event.errorCode ? <p className="mt-1 font-mono text-xs text-ed-muted">{event.errorCode}</p> : null}
+                      {result ? <p className="mt-1 text-xs leading-5 text-ed-muted" title={event.errorCode}>{result.title}：{result.detail}</p> : null}
+                        </>;
+                      })()}
                     </li>
                   ))}
                 </ol>

@@ -440,7 +440,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], sessions = 
         targetLabel: "任务 #" + latestRun.id,
         sessionLabel: target.collectionSessionLabel || "同行采集会话",
         latestLabel: [latestRun.claimedAt ? "领取 " + latestRun.claimedAt : "未领取", latestRun.finishedAt ? "完成 " + latestRun.finishedAt : "未完成", recordCount === null ? "未返回条数" : "入库 " + recordCount + " 条"].join(" · "),
-        nextLabel: latestRun.errorMessage || latestRun.errorCode || "无错误信息",
+        nextLabel: collectionRunResultPresentation(latestRun)?.detail || "本次任务没有额外诊断信息",
       }] : [],
     };
   });
@@ -540,7 +540,18 @@ export function collectionDashboardTargetState(state) {
 export function collectionRunOutcomeLabel(outcome, snapshotState) {
   if (outcome === "completed") return snapshotState === "no_data" ? "平台暂无数据" : "已取得证据";
   if (outcome === "blocked") return "需处理";
-  if (outcome === "failed") return "失败";
+  if (outcome === "failed") {
+    const labels = {
+      target_not_found: "未找到目标",
+      target_kind_mismatch: "目标类型不匹配",
+      category_scope_mismatch: "类目范围不匹配",
+      parse_failed: "页面解析失败",
+      executor_unavailable: "采集电脑不可用",
+      network_timeout: "页面响应超时",
+      adapter_unclassified_failure: "页面采集异常",
+    };
+    return labels[snapshotState] || "采集失败";
+  }
   if (outcome === "retryable") return "重试中";
   return outcome || "—";
 }
@@ -557,6 +568,7 @@ const PROJECTION_STATUS_LABELS = {
   succeeded: "已入库",
   failed: "投影失败",
   skipped_no_data: "空结果跳过",
+  skipped_no_profile: "未生成档案",
   pending: "待入库",
 };
 
@@ -568,4 +580,107 @@ export function collectionProjectionTone(status) {
   if (status === "succeeded") return "success";
   if (status === "failed") return "danger";
   return "muted";
+}
+
+// 运行记录来自终端、插件和服务端。这里是工作台唯一的用户可读翻译层：
+// 任务卡不泄漏浏览器内部错误或协议码，排障仍可在事件详情中通过 title 取得原码。
+export function collectionRunResultPresentation(run = {}) {
+  const errorCode = String(run?.errorCode || "").trim().toUpperCase();
+  const errorMessage = String(run?.errorMessage || "").trim();
+  const snapshotState = String(run?.snapshotState || "").trim().toLowerCase();
+  const message = errorMessage.toLowerCase();
+
+  if (run?.projectionStatus === "skipped_no_profile") {
+    return {
+      title: "未生成达人档案",
+      detail: "原始采集证据已保存，但页面没有返回可入库的达人档案。",
+      tone: "muted",
+    };
+  }
+  if (run?.projectionStatus === "skipped_no_data") {
+    return {
+      title: "平台暂无可采集数据",
+      detail: "本次页面没有返回可保存的记录，系统未创建空档案。",
+      tone: "muted",
+    };
+  }
+  if (run?.projectionStatus === "failed") {
+    return {
+      title: "证据已取得，入库未完成",
+      detail: "页面数据已回传，但写入资料库时失败；请稍后重试或查看事件时间线。",
+      tone: "danger",
+    };
+  }
+
+  if (errorCode === "TARGET_KIND_MISMATCH" || snapshotState === "target_kind_mismatch") {
+    return {
+      title: "该账号更像企业号",
+      detail: "精选联盟没有找到该抖音号对应的店铺。请改为企业号，并填写罗盘榜单中的店铺名后再查询。",
+      tone: "warning",
+    };
+  }
+  if (errorCode === "CATEGORY_SCOPE_MISMATCH" || snapshotState === "category_scope_mismatch") {
+    return {
+      title: "当前店铺类目范围不匹配",
+      detail: "罗盘没有在当前抖店可用类目范围内找到该企业号；请核对平台类目或更换匹配的抖店会话。",
+      tone: "warning",
+    };
+  }
+  if (errorCode === "TARGET_NOT_FOUND" || snapshotState === "target_not_found") {
+    return {
+      title: "当前榜单未找到目标",
+      detail: "请确认展示名称与当前榜单一致，并等待搜索结果完全刷新后重试。",
+      tone: "warning",
+    };
+  }
+  if (errorCode === "SEARCH_NOT_SETTLED" || message.includes("搜索结果未刷新")) {
+    return {
+      title: "搜索结果尚未加载完成",
+      detail: "页面仍在刷新，系统没有进入详情采集。请等待榜单稳定后重新采集。",
+      tone: "warning",
+    };
+  }
+  if (message.includes("manifest must request permission") || message.includes("cannot access contents of the page")) {
+    return {
+      title: "插件没有当前页面的访问权限",
+      detail: "请重新加载最新版插件，并确认扩展已允许访问当前平台页面后再重试。",
+      tone: "warning",
+    };
+  }
+  if (message.includes("listener indicated an asynchronous response") || message.includes("message channel closed")) {
+    return {
+      title: "插件与页面通信中断",
+      detail: "请重新加载插件并刷新当前页面，然后重新采集。",
+      tone: "warning",
+    };
+  }
+  if (errorCode === "PARSE_FAILED" || snapshotState === "parse_failed") {
+    return {
+      title: "页面数据暂时无法解析",
+      detail: "请刷新目标页面并重新加载插件后重试；若仍失败，请在事件时间线中查看诊断信息。",
+      tone: "danger",
+    };
+  }
+  if (errorCode === "EXECUTOR_UNAVAILABLE" || snapshotState === "executor_unavailable") {
+    return {
+      title: "采集电脑暂时不可用",
+      detail: "请确认采集终端、浏览器和插件仍在线，然后重新采集。",
+      tone: "warning",
+    };
+  }
+  if (errorCode === "NETWORK_TIMEOUT" || snapshotState === "network_timeout") {
+    return {
+      title: "页面响应超时",
+      detail: "请确认网络稳定、页面已加载完成后重新采集。",
+      tone: "warning",
+    };
+  }
+  if (run?.status === "failed" || run?.outcome === "failed") {
+    return {
+      title: "采集未完成",
+      detail: "本次任务没有取得可用结果。请刷新页面和插件后重试。",
+      tone: "danger",
+    };
+  }
+  return null;
 }
