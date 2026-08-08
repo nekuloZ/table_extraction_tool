@@ -127,7 +127,7 @@ test("手动采集创建后原位显示排队状态，并在有限时间内静�
   assert.match(view, /setManualRunStatusPollsRemaining\(MANUAL_RUN_STATUS_POLL_ATTEMPTS\)/);
 });
 
-test("目标草稿只允许选择会话已确认的平台叶子类目", async () => {
+test("目标草稿只能使用会话已确认的平台叶子类目", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const sessions = [
     { id: 11, containerId: "container-a", label: "运营电脑 A", status: "ready" },
@@ -152,6 +152,14 @@ test("目标草稿只允许选择会话已确认的平台叶子类目", async ()
   assert.throws(() => model.validateCollectionTargetDraft({
     douyinAccountId: "creator-2", targetKind: "creator", platformCategoryPath, collectionSessionId: "12",
   }, sessions), /需要登录/);
+});
+
+test("目标抽屉把平台类目作为会话确认范围只读展示，不允许人工单选", () => {
+  const view = fs.readFileSync(managementFile, "utf8");
+  assert.match(view, /会话可搜索的平台类目/);
+  assert.match(view, /由所选抖店会话的电商罗盘确认并自动带入，不可手动修改/);
+  assert.match(view, /platformCategoryPath: confirmedPath/);
+  assert.doesNotMatch(view, /<select value=\{targetDraft\.platformCategoryPath\?\.leafId/);
 });
 
 test("企业号在抽屉中必须查询并人工选择稳定 UID，关闭或切换会话会清空旧候选", () => {

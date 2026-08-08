@@ -184,6 +184,10 @@ export function CompetitorCollectionManagement() {
     [collectionSessions]
   );
   const categoryOptions = useMemo(() => collectionCategoryOptions(categoryCatalog || {}), [categoryCatalog]);
+  const confirmedCategoryScopeLabel = useMemo(
+    () => categoryOptions.map((option) => option.label).join("；"),
+    [categoryOptions]
+  );
 
   useEffect(() => {
     if (drawer?.mode !== "target" || drawer.editing) return;
@@ -216,6 +220,25 @@ export function CompetitorCollectionManagement() {
       });
     return () => { cancelled = true; };
   }, [drawer?.mode, targetDraft.collectionSessionId]);
+
+  // 平台类目是所选抖店会话在电商罗盘中确认的可搜索范围，不是用户为同行目标
+  // 人工选择的标签。当前一个抖店会话对应一个确认叶子类目，读取成功后自动写入。
+  useEffect(() => {
+    if (drawer?.mode !== "target" || categoryLoading || !categoryCatalog || categoryOptions.length !== 1) return;
+    const confirmedPath = platformCategoryPathFromLeaf(categoryCatalog, categoryOptions[0].leafId);
+    if (!confirmedPath) return;
+    setTargetDraft((current) => {
+      if (
+        String(current.collectionSessionId) !== String(targetDraft.collectionSessionId)
+        || (
+          current.platformCategoryPath?.leafId === confirmedPath.leafId
+          && current.platformCategoryPath?.catalogVersion === confirmedPath.catalogVersion
+          && current.platformCategoryPath?.confirmedAt === confirmedPath.confirmedAt
+        )
+      ) return current;
+      return { ...current, platformCategoryPath: confirmedPath };
+    });
+  }, [categoryCatalog, categoryLoading, categoryOptions, drawer?.mode, targetDraft.collectionSessionId]);
 
   useEffect(() => {
     if (!highlightedTargetId) return undefined;
@@ -678,7 +701,7 @@ export function CompetitorCollectionManagement() {
           <div><FieldLabel required={targetDraft.targetKind === "enterprise"}>{targetDraft.targetKind === "enterprise" ? "罗盘账号名" : "账号名（用于辅助匹配）"}</FieldLabel><input value={targetDraft.name} onChange={(event) => { setTargetDraft((current) => ({ ...current, name: event.target.value, ...(current.targetKind === "enterprise" ? { douyinAccountId: "" } : {}) })); setIdentityLookup(null); }} placeholder={targetDraft.targetKind === "enterprise" ? "例如：无线水泵工厂；用于搜索候选账号" : "例如：锦汐；抖音号搜索失败时会按名称再搜一次"} className={INPUT_CLASS} /><FieldHint>{targetDraft.targetKind === "enterprise" ? "罗盘只能按账号名搜索。系统会返回当前搜索结果，由你按账号名、粉丝数和 Author ID 选择实际账号。" : "可选。填写后采集插件会优先用抖音号搜索，未匹配时再用账号名兜底。"}</FieldHint></div>
           <div><FieldLabel required>同行采集会话</FieldLabel><select value={targetDraft.collectionSessionId} onChange={(event) => { setIdentityLookup(null); setIdentityLookupPollsRemaining(0); setTargetDraft((current) => ({ ...current, collectionSessionId: event.target.value, platformCategoryPath: null, ...(current.targetKind === "enterprise" ? { douyinAccountId: "" } : {}) })); }} className={INPUT_CLASS}><option value="">请选择已确认会话</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.deviceLabel || "采集电脑"} · {collectionSessionLabel(session.status)}</option>)}</select><FieldHint>{compatibleSessions.length ? "会话决定由哪台采集电脑执行；平台类目范围由该抖店的电商罗盘确认。" : "暂时没有类目已确认的会话，请在采集电脑的采集终端登录抖店并等待确认完成。"}</FieldHint>{!compatibleSessions.length ? <button type="button" onClick={showSessionSetup} className="mt-2 text-xs font-semibold text-ed-primary hover:underline">查看终端操作说明</button> : null}</div>
           {targetDraft.targetKind === "enterprise" ? <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-ed-ink">确认实际企业号</p><p className="mt-1 text-xs text-ed-muted">终端将在已选会话的罗盘中搜索，并返回当前结果中的账户名、粉丝数与罗盘 Author ID。</p></div><SecondaryButton onClick={beginEnterpriseIdentityLookup} disabled={!targetDraft.name.trim() || !targetDraft.collectionSessionId || ["queued", "claimed"].includes(identityLookup?.status)}>{["queued", "claimed"].includes(identityLookup?.status) ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{identityLookup?.status === "failed" ? "重新查询" : "查询账号"}</SecondaryButton></div>{identityLookup?.status === "succeeded" && !identityLookup.candidates?.length ? <p role="status" className="mt-3 text-sm text-ed-muted">罗盘没有返回可选择的账号；请确认搜索结果已加载后重试。</p> : null}{identityLookup?.status === "failed" ? <p role="alert" className="mt-3 text-sm text-ed-danger">{identityLookup.errorMessage || "查询失败，请重新查询。"}</p> : null}{identityLookup?.candidates?.length ? <div className="mt-3 grid gap-2">{identityLookup.candidates.map((candidate) => { const selected = targetDraft.douyinAccountId === candidate.canonicalPlatformUid; return <button key={candidate.canonicalPlatformUid} type="button" onClick={() => selectEnterpriseCandidate(candidate)} className={(selected ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border bg-ed-surface") + " rounded-lg border p-3 text-left"} aria-pressed={selected}><p className="font-semibold text-ed-ink">{candidate.name}{selected ? " · 已选择" : ""}</p><p className="mt-1 text-xs text-ed-muted">罗盘 Author ID {candidate.canonicalPlatformUid} · 粉丝 {candidate.followerCount || "-"}{candidate.shortId ? " · 抖音号 " + candidate.shortId : ""}{candidate.brand ? " · " + candidate.brand : ""}</p></button>; })}</div> : null}</div> : null}
-          <div><FieldLabel required>平台类目</FieldLabel><select value={targetDraft.platformCategoryPath?.leafId || ""} onChange={(event) => setTargetDraft((current) => ({ ...current, platformCategoryPath: platformCategoryPathFromLeaf(categoryCatalog || {}, event.target.value) }))} className={INPUT_CLASS} disabled={!targetDraft.collectionSessionId || categoryLoading || !categoryOptions.length}><option value="">{categoryLoading ? "正在读取该店可用类目…" : "请选择可用平台类目"}</option>{categoryOptions.map((option) => <option key={option.leafId} value={option.leafId}>{option.label}</option>)}</select><FieldHint>{categoryError ? categoryError : categoryOptions.length ? "目录来自精选联盟；这里只显示当前抖店在电商罗盘可用的末级类目。" : "请先选择会话，系统会读取该店已确认的类目范围。"}</FieldHint></div>
+          <div><FieldLabel required>会话可搜索的平台类目</FieldLabel><div className="mt-2 min-h-10 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink">{!targetDraft.collectionSessionId ? "请先选择同行采集会话" : categoryLoading ? "正在读取该抖店会话已确认的类目范围…" : categoryError ? "该会话尚未确认可搜索的平台类目" : confirmedCategoryScopeLabel || "该会话尚未确认可搜索的平台类目"}</div><FieldHint>{categoryError || (categoryOptions.length > 1 ? "当前会话确认了多个可搜索类目，暂不能自动归属同行目标；请先在终端核对该抖店会话的类目范围。" : "由所选抖店会话的电商罗盘确认并自动带入，不可手动修改。")}</FieldHint></div>
           <div><FieldLabel>实际品类（可选）</FieldLabel><input value={targetDraft.analysisSegment} onChange={(event) => setTargetDraft((current) => ({ ...current, analysisSegment: event.target.value }))} placeholder="例如：无线水泵" className={INPUT_CLASS} /><FieldHint>平台类目是唯一采集归属；实际品类由人工填写，只用于内部分析与筛选，不影响平台采集。</FieldHint></div>
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving || (targetDraft.targetKind === "enterprise" && !targetDraft.douyinAccountId)}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>

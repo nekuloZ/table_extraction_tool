@@ -284,7 +284,7 @@ export function validateCollectionTargetDraft(draft, sessions = []) {
 
   const platformCategoryPath = draft?.platformCategoryPath;
   if (!platformCategoryPath?.leafId || !platformCategoryNodes(platformCategoryPath).length) {
-    throw new Error("请选择当前抖店可用的平台类目");
+    throw new Error("所选抖店会话尚未确认可搜索的平台类目");
   }
 
   return {
