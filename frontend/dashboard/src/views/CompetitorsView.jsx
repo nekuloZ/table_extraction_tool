@@ -635,7 +635,7 @@ export function CompetitorsView() {
 
   async function deleteProfile(profile) {
     const name = profile.name || "这个同行达人";
-    if (!window.confirm(`确认删除「${name}」？已抓到的同行场次也会一起删除。`)) {
+    if (!window.confirm(`确认删除「${name}」？对应的同行目标、未执行采集任务和已抓到的同行场次都会一起删除。`)) {
       return;
     }
     setDeletingUid(profile.uid);

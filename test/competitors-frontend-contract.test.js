@@ -84,6 +84,7 @@ test("合并表保留查看与删除操作，并把采集控制收敛到采集�
   assert.match(view, /expansionInitializedRef/);
   assert.match(view, /row\.hasPersistedProfile/);
   assert.match(view, /aria-label=\{`删除/);
+  assert.match(view, /对应的同行目标、未执行采集任务和已抓到的同行场次都会一起删除/);
 });
 
 test("同行分析按判断优先展示最近直播、概览和待处理入口", () => {

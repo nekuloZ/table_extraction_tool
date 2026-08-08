@@ -52,6 +52,23 @@ function mergeManualTags(...values) {
   return tags.slice(0, 8);
 }
 
+async function withTransaction(pool, operation) {
+  // 单元测试的轻量 repository 只有 query；生产 pg pool 才需要显式事务。
+  if (typeof pool.connect !== "function") return operation(pool);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await operation(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 function createCompetitorRepository(pool) {
   async function existingLiveKeyForNaturalSession(session) {
     if (!session.profileUid || !session.liveStartedAt) return "";
@@ -515,15 +532,59 @@ function createCompetitorRepository(pool) {
     },
 
     async deleteProfile(uid) {
-      const result = await pool.query(
-        `
-          DELETE FROM competitor_profiles
-          WHERE uid = $1
-          RETURNING uid
-        `,
-        [uid]
-      );
-      return result.rowCount > 0;
+      return withTransaction(pool, async (client) => {
+        const profileResult = await client.query(
+          `
+            SELECT uid, douyin_account_id
+            FROM competitor_profiles
+            WHERE uid = $1
+            FOR UPDATE
+          `,
+          [uid]
+        );
+        const profile = profileResult.rows[0];
+        if (!profile) return false;
+
+        const douyinAccountId = String(profile.douyin_account_id || "").trim();
+        if (douyinAccountId) {
+          const targets = await client.query(
+            `
+              UPDATE competitor_watch_targets
+              SET deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW()
+              WHERE deleted_at IS NULL
+                AND (canonical_platform_uid = $1 OR douyin_account_id = $1)
+              RETURNING id
+            `,
+            [douyinAccountId]
+          );
+          const targetIds = targets.rows.map((row) => Number(row.id)).filter(Number.isFinite);
+          if (targetIds.length) {
+            await client.query(
+              `
+                UPDATE competitor_collection_runs
+                SET status = 'cancelled',
+                    error_code = 'TARGET_DELETED',
+                    error_message = '同行目标已删除',
+                    finished_at = NOW(),
+                    updated_at = NOW()
+                WHERE watch_target_id = ANY($1::bigint[])
+                  AND status IN ('queued', 'retrying', 'paused_for_login')
+              `,
+              [targetIds]
+            );
+          }
+        }
+
+        const deleted = await client.query(
+          `
+            DELETE FROM competitor_profiles
+            WHERE uid = $1
+            RETURNING uid
+          `,
+          [uid]
+        );
+        return deleted.rowCount > 0;
+      });
     },
 
     async clearAllData() {
