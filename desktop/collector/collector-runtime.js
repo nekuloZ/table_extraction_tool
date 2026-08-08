@@ -1722,21 +1722,29 @@ function createCollectorRuntime({
         attemptId: task.attempt.id,
         revision: task.attempt.revision,
       });
+      // 远端以终端会话 revision 做幂等栅栏；attempt.revision 只在本次执行
+      // 租约内递增，二者不能混用。否则会话已经投影到较新 revision 时，
+      // 服务端会把类目确认误判为旧消息，而终端仍会把 HTTP 200 当作成功。
+      const currentTerminalSession = await requireTerminalSession(session.containerId);
+      const terminalRevision = currentTerminalSession.revision;
       if (normalizedState === "ready" && task.phase === "catalog") {
         if (categoryEvidence?.kind !== "catalog" || !categoryEvidence.catalogSnapshot) {
           throw collectorRuntimeError("精选联盟类目目录读取失败", "CATEGORY_CATALOG_UNAVAILABLE");
         }
         // 目录是全平台公共数据，先单独落库。这样罗盘下一页暂未渲染或读取失败时，
         // 已成功取得的完整目录不会跟着整次确认一起丢失。
-        await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
+        const reported = await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
           body: {
             ...collectionSessionRequestContext(session),
-            terminalRevision: task.attempt.revision,
+            terminalRevision,
             confirmationAttemptId: task.attempt.id,
             loginEvidence: { state: "ready", evidence: evidence || "ready_page" },
             catalogSnapshot: categoryEvidence.catalogSnapshot,
           },
         });
+        if (reported?.confirmation?.outcome === "stale") {
+          throw collectorRuntimeError("工作台拒绝了过期的类目目录确认，请重新确认可采集类目", "CATEGORY_CONFIRMATION_STALE", 409);
+        }
         task.categoryEvidence = {};
         const opened = await openCollectionSessionCapabilityValidation(task);
         return {
@@ -1752,15 +1760,18 @@ function createCollectorRuntime({
       }
       activeCollectionValidation = null;
       if (normalizedState === "ready" || normalizedState === "needs_login") {
-        await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
+        const reported = await request(`/api/competitors/collection/sessions/${Number(session.collectionSessionId)}/validation`, {
           body: {
             ...collectionSessionRequestContext(session),
-            terminalRevision: task.attempt.revision,
+            terminalRevision,
             confirmationAttemptId: task.attempt.id,
             loginEvidence: { state: normalizedState, evidence },
             ...(normalizedState === "ready" ? task.categoryEvidence : {}),
           },
         });
+        if (reported?.confirmation?.outcome === "stale") {
+          throw collectorRuntimeError("工作台拒绝了过期的类目确认，请重新确认可采集类目", "CATEGORY_CONFIRMATION_STALE", 409);
+        }
       }
       session.validation = {
         state: normalizedState,

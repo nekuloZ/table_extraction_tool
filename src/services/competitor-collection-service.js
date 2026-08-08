@@ -699,7 +699,9 @@ function createCompetitorCollectionService({
       if (!expectedContainerId || expectedContainerId.length > 160) {
         throw collectionError("待清理浏览器容器不正确");
       }
-      const { session } = await requireAuthorizedTerminalSessionContext(input);
+      // 退役是本机已删除容器的终结事件。允许 v2 记录由 v3 终端清理，
+      // 否则旧协议遗留项会永久停在 outbox 并干扰“可用会话”统计。
+      const { session } = await requireAuthorizedTerminalSessionContext(input, { allowProtocolUpgrade: true });
       // 退役是生命周期终结：ready/offline/needs_login → unbound（设计 §3.1）
       assertSessionTransition(
         rowText(session, "effective_status") || rowText(session, "status") || "ready",

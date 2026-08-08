@@ -266,6 +266,7 @@ test("终端显式确认类目：首次初始化平台目录，后续只读取�
     assert.equal(confirmations[0].body.loginEvidence.state, "ready");
     assert.equal(confirmations[0].body.catalogSnapshot.nodes.length, 4);
     assert.equal(confirmations[0].body.capabilitySnapshot, undefined);
+    assert.ok(confirmations[0].body.terminalRevision > catalogTask.revision, "validation must use the terminal session revision, not the attempt revision");
     assert.equal(runtime.getStatus().terminalSessions[0].categoryConfirmation.state, "unconfirmed");
 
     // 已有全局目录时，不再重新打开精选联盟或重复上传目录快照。
@@ -295,6 +296,7 @@ test("终端显式确认类目：首次初始化平台目录，后续只读取�
     assert.equal(secondRoundConfirmations.length, 2);
     assert.equal(secondRoundConfirmations[1].body.catalogSnapshot, undefined);
     assert.deepEqual(secondRoundConfirmations[1].body.capabilitySnapshot.supportedLeafIds, ["1000001345"]);
+    assert.ok(secondRoundConfirmations[1].body.terminalRevision > secondTask.revision, "capability confirmation must use the terminal session revision");
     assert.equal(
       requests.some((item) => item.url.includes("/api/browser-sessions/heartbeat")),
       false,

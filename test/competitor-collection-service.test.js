@@ -444,6 +444,22 @@ test("终端退役只校验电脑归属，不依赖已删除容器的插件登�
   assert.equal(repository.sessions.get(session.id).status, "unbound");
 });
 
+test("新版终端可以退役旧协议遗留会话，避免 tombstone 无限重试", async () => {
+  const { repository, service, session } = await setup();
+  repository.sessions.get(session.id).protocol_version = 2;
+
+  const retired = await service.retireSession({
+    collectionSessionId: session.id,
+    installationId: DEVICE_ID,
+    deviceCredential: "credential-1",
+    protocolVersion: 3,
+    expectedContainerId: CONTAINER_A,
+  });
+
+  assert.equal(retired.outcome, "retired");
+  assert.equal(repository.sessions.get(session.id).status, "unbound");
+});
+
 test("同行目标不再依赖访问账号，手动补抓只依赖已确认可用的会话", async () => {
   const { service, session } = await setup();
   const target = await service.createWatchTarget(targetInput(session.id));
