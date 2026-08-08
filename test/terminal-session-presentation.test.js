@@ -43,6 +43,18 @@ test("未确认与删除失败只改变展示操作，不改写原始登录状�
   assert.match(deletionFailed.notice, /删除/);
 });
 
+test("已可采集会话不会被残留登录确认记录锁住重命名", () => {
+  const view = toTerminalSessionView({
+    state: "ready",
+    confirmation: { phase: "confirming" },
+    categoryConfirmation: { state: "confirmed" },
+  });
+
+  assert.equal(view.label, "已确认，可采集");
+  assert.equal(view.canRename, true);
+  assert.equal(view.canDelete, false);
+});
+
 test("默认抖店会话名称只取当前最大序号，不复用已删除名称", () => {
   assert.equal(nextDefaultTerminalSessionLabel([]), "抖店会话 1");
   assert.equal(nextDefaultTerminalSessionLabel([

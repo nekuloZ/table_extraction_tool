@@ -45,6 +45,9 @@ function toTerminalSessionView(session = {}) {
   const deleting = deletion.phase === "deleting";
   const deleteFailed = deletion.phase === "failed";
   const isBusy = rawState === "busy" || confirmationActive || ["retiring", "retired"].includes(rawState);
+  // 登录确认记录可能因终端重启停留在 confirming；当会话已经 ready 时，
+  // 它不应阻止仅修改本地显示名称的操作。
+  const renameLocked = ["busy", "verifying", "retiring", "retired"].includes(rawState);
 
   const categoryConfirmed = categoryConfirmation.state === "confirmed";
   const categoryConfirming = categoryConfirmation.state === "confirming";
@@ -77,7 +80,7 @@ function toTerminalSessionView(session = {}) {
             ? "确认可采集类目"
             : copy.primaryLabel,
     primaryDisabled: isConfirming || categoryConfirming || deleting || ["retiring", "retired"].includes(rawState),
-    canRename: !isBusy && !deleting,
+    canRename: !renameLocked && !deleting,
     canDelete: !isBusy && !deleting,
     notice: deleteFailed
       ? "未能删除本机会话，可重试。"
