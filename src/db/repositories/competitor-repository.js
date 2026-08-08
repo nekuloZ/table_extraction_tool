@@ -1,3 +1,5 @@
+const { withTransaction } = require("./transaction");
+
 function dateText(value) {
   if (!value) return "";
   if (typeof value === "string") return value.slice(0, 10);
@@ -50,23 +52,6 @@ function mergeManualTags(...values) {
       tags.push(value.slice(0, 40));
     });
   return tags.slice(0, 8);
-}
-
-async function withTransaction(pool, operation) {
-  // 单元测试的轻量 repository 只有 query；生产 pg pool 才需要显式事务。
-  if (typeof pool.connect !== "function") return operation(pool);
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await operation(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
 }
 
 function createCompetitorRepository(pool) {
