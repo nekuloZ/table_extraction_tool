@@ -56,6 +56,9 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.match(client, /failIdentityLookupTask/);
   assert.match(contentScript, /collectCompassIdentityCandidates/);
   assert.match(background, /resolveCompassIdentityCandidates/);
+  assert.match(background, /async function ensureCompassIdentityMainBridge\(tab\)/);
+  assert.match(background, /world: "MAIN"/);
+  assert.match(background, /await ensureCollectorContentScript\(tab\);\s*await ensureCompassIdentityMainBridge\(tab\);/);
   assert.match(background, /validation\.closeAfterSuccess === true/);
   assert.match(background, /chrome\.tabs\?\.remove/);
   assert.doesNotMatch(background, /cookie\s*:/i);

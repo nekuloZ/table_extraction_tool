@@ -64,6 +64,7 @@ const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_BRIDGE_UPLOAD_INTERVAL_MS = 30 * 1000;
 const CONTENT_SCRIPT_FILE = "content-script.js";
+const COMPASS_IDENTITY_MAIN_BRIDGE_FILE = "compass-identity-main-bridge.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
 const COLLECTOR_TASK_PING_MESSAGE = "COLLECTOR_TASK_PING";
 const COLLECTOR_TASK_CAPTURE_MESSAGE = "COLLECTOR_TASK_CAPTURE";
@@ -279,6 +280,21 @@ async function ensureCollectorContentScript(tab) {
   });
   await wait(500);
   return sendTabMessage(tab.id, { type: COLLECTOR_TASK_PING_MESSAGE });
+}
+
+// 静态 MAIN world script 只会在页面导航时注入。扩展刚更新而罗盘页一直
+// 未刷新的情况下，企业号查询仍需显式补注入，否则 content script 的事件会
+// 没有接收端，界面只会停在“查询账号”。桥本身是幂等的，可安全重复执行。
+async function ensureCompassIdentityMainBridge(tab) {
+  if (!tab?.id) throw new Error("没有找到可执行企业号查询的罗盘页面");
+  if (!chrome.scripting?.executeScript) {
+    throw new Error("当前插件没有 scripting 权限，请在 chrome://extensions 重新加载扩展。");
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    world: "MAIN",
+    files: [COMPASS_IDENTITY_MAIN_BRIDGE_FILE],
+  });
 }
 
 function collectorRunId(task = {}) {
@@ -855,6 +871,8 @@ async function runCollectionSessionTaskForTab(tab) {
     if (identityLookup) {
       try {
         if (pageRoute !== "compass") throw new Error("企业号查询必须在电商罗盘达人榜单页执行");
+        await ensureCollectorContentScript(tab);
+        await ensureCompassIdentityMainBridge(tab);
         console.info("[identity-lookup] dispatch", {
           lookupId: identityLookup.id,
           tabId: tab.id,
