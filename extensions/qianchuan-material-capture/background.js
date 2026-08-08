@@ -382,6 +382,18 @@ async function captureBuyinCollectorTask(tab, task) {
   if (!searchResponse?.ok) throw new Error(searchResponse?.error || "Buyin 同行页面采集失败");
   const searchCapture = searchResponse.data || {};
   if (searchCapture.loginRequired || searchCapture.errorCode) return { failure: collectorTaskFailure(searchCapture) };
+  if (searchCapture.capture?.kind === "creator_not_found") {
+    const result = searchCapture.capture?.payload || {};
+    return {
+      failure: {
+        status: "failed",
+        errorCode: "TARGET_KIND_MISMATCH",
+        errorMessage:
+          result.message ||
+          "精选联盟未返回可确认的对应达人；该账号可能是企业号，请改为企业号并填写罗盘榜单店铺名",
+      },
+    };
+  }
   if (searchCapture.capture?.kind === "search_empty") {
     const empty = searchCapture.capture?.payload || {};
     // 平台正常响应但搜索无数据：成功完成 + completed/no_data（目标架构 §3.2）
@@ -431,7 +443,16 @@ async function captureBuyinCollectorTask(tab, task) {
       ? searchPayload.items.find((item) => String(item?.profileUrl || "").trim())
       : null;
   if (!profile?.profileUrl) {
-    // 未找到可打开的达人详情页：成功完成 + completed/no_data
+    if (String(collectorTaskTarget(task).targetKind || "").toLowerCase() === "creator") {
+      return {
+        failure: {
+          status: "failed",
+          errorCode: "TARGET_KIND_MISMATCH",
+          errorMessage: "精选联盟未返回可打开且可确认的达人详情；该账号可能是企业号，请改为企业号并填写罗盘榜单店铺名",
+        },
+      };
+    }
+    // 仅保留旧的无目标类型任务的 no_data 兼容语义。
     return {
       noDataSnapshot: collectorBuyinNoDataSnapshot(
         task,

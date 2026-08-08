@@ -4,6 +4,10 @@ const {
   createCompetitorCollectionService,
   projectionPayloadForCollectionRun,
 } = require("../src/services/competitor-collection-service");
+const {
+  normalizeRunFailure,
+  outcomeForFailure,
+} = require("../src/domain/competitor-collection");
 
 const DEVICE_ID = "device-1";
 const CONTAINER_A = "11111111-1111-4111-8111-111111111111";
@@ -541,4 +545,15 @@ test("企业号查询由服务端排队、终端领取，并只返回可人工�
   assert.deepEqual(completed.candidates.map((candidate) => candidate.canonicalPlatformUid), ["uid-1", "uid-2"]);
   assert.equal(completed.candidates[0].shortId, "28242643835");
   assert.equal("claimToken" in completed, false);
+});
+
+test("目标类型与罗盘类目范围不匹配都是终态业务失败", () => {
+  for (const errorCode of ["TARGET_KIND_MISMATCH", "CATEGORY_SCOPE_MISMATCH"]) {
+    const failure = normalizeRunFailure({ errorCode });
+    assert.equal(failure.status, "failed");
+    assert.equal(failure.retryable, false);
+    assert.equal(outcomeForFailure(errorCode, failure.status).outcome, "failed");
+  }
+  assert.equal(outcomeForFailure("TARGET_KIND_MISMATCH", "failed").snapshotState, "target_kind_mismatch");
+  assert.equal(outcomeForFailure("CATEGORY_SCOPE_MISMATCH", "failed").snapshotState, "category_scope_mismatch");
 });

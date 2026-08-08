@@ -97,8 +97,13 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /captureCollectorTask/);
   assert.match(content, /captureBuyinCompetitor/);
   assert.match(content, /function waitForInputValueSettled\(input, expectedValue, timeoutMs = 5000\)/);
+  assert.match(content, /async function waitForBuyinSearchPageReady\(timeoutMs = 20000\)/);
+  assert.match(content, /const input = await waitForBuyinSearchPageReady\(\)/);
   assert.match(content, /await waitForInputValueSettled\(input, safeKeyword\)/);
   assert.match(content, /async function waitForBuyinSearchButton\(timeoutMs = 8000\)/);
+  assert.match(content, /async function waitForBuyinSearchResult\(previousSignature, timeoutMs = 12000\)/);
+  assert.match(content, /Date\.now\(\) - changedAt >= 1000/);
+  assert.match(content, /kind: "creator_not_found"/);
   assert.match(content, /isCompassCompetitorRankPage/);
   assert.match(content, /compassDomDiagnostic/);
   assert.match(content, /COMPASS_RANK_REQUIRED_HEADERS/);
@@ -129,7 +134,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /aurora-table-measure-row/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /headers\.indexOf\("账号"\)/);
   assert.match(content, /达人名/);
-  assert.match(content, /"target_not_found"/);
+  assert.match(content, /errorCode: search\.timedOut \? "search_not_settled" : "category_scope_mismatch"/);
+  assert.match(background, /errorCode: "TARGET_KIND_MISMATCH"/);
   assert.match(content, /snapshotState: "records"/);
   assert.match(background, /详情页只属于实际采集阶段/);
   assert.match(background, /candidate\.name \|\| candidate\.accountName/);

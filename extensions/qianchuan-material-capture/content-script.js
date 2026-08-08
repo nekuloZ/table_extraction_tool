@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.15";
+const BROWSER_EXTENSION_VERSION = "0.2.16";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -813,6 +813,31 @@ function findBuyinSearchButton() {
   return ["搜索", "查询"].map(findTextAction).find(Boolean) || null;
 }
 
+// 页面 `complete` 不代表 Buyin 的 React 搜索区已经可用。先等输入框和按钮
+// 同时稳定，避免把关键词写进旧页面实例后立刻触发上一轮搜索。
+async function waitForBuyinSearchPageReady(timeoutMs = 20000) {
+  const startedAt = Date.now();
+  let stableSince = 0;
+  while (Date.now() - startedAt < timeoutMs) {
+    const input = findBuyinSearchInput();
+    const button = findBuyinSearchButton();
+    const ready =
+      document.readyState !== "loading" &&
+      Boolean(input?.isConnected) &&
+      Boolean(button?.isConnected) &&
+      !button.disabled &&
+      button.getAttribute("aria-disabled") !== "true";
+    if (ready) {
+      if (!stableSince) stableSince = Date.now();
+      if (Date.now() - stableSince >= 800) return input;
+    } else {
+      stableSince = 0;
+    }
+    await wait(120);
+  }
+  return null;
+}
+
 async function waitForBuyinSearchButton(timeoutMs = 8000) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
@@ -875,22 +900,57 @@ function buyinListSignature() {
     .join("|");
 }
 
+function buyinSearchIsEmpty() {
+  const candidates = Array.from(
+    document.querySelectorAll(
+      ".auxo-empty, .ant-empty, [class*='empty'], [class*='Empty']"
+    )
+  );
+  return candidates.some((element) => {
+    if (!isVisible(element)) return false;
+    return /暂无数据|未找到.*达人|没有相关达人/.test(
+      normalizeInlineText(element.textContent)
+    );
+  });
+}
+
 async function waitForBuyinSearchResult(previousSignature, timeoutMs = 12000) {
   const startedAt = Date.now();
+  let currentSignature = previousSignature;
+  let changedAt = 0;
+  let emptySince = 0;
   while (Date.now() - startedAt < timeoutMs) {
-    await wait(500);
-    const currentSignature = buyinListSignature();
-    if (currentSignature && currentSignature !== previousSignature) return true;
+    await wait(250);
+    if (buyinSearchIsEmpty()) {
+      if (!emptySince) emptySince = Date.now();
+      if (Date.now() - emptySince >= 900) {
+        return { changed: true, empty: true, settled: true };
+      }
+      continue;
+    }
+    emptySince = 0;
+    const nextSignature = buyinListSignature();
+    if (nextSignature && nextSignature !== previousSignature) {
+      if (nextSignature !== currentSignature) {
+        currentSignature = nextSignature;
+        changedAt = Date.now();
+      }
+      // 列表会经历清空、骨架、首行和完整行的多次渲染；最后一次变化后
+      // 再静默 1 秒，才允许读取候选与点击详情。
+      if (changedAt && Date.now() - changedAt >= 1000) {
+        return { changed: true, empty: false, settled: true };
+      }
+    }
   }
-  return false;
+  return { changed: false, empty: false, settled: false };
 }
 
 async function runBuyinSearch(keyword) {
   const safeKeyword = normalizeInlineText(keyword);
   if (!safeKeyword) return { searched: false, keyword: "" };
-  const input = await waitForBuyinSearchInput();
+  const input = await waitForBuyinSearchPageReady();
   if (!input) {
-    throw new Error(`未找到达人广场搜索输入框：${buyinSearchDebugText()}`);
+    throw new Error(`达人广场搜索区尚未准备完成：${buyinSearchDebugText()}`);
   }
 
   async function attemptSearch() {
@@ -898,7 +958,9 @@ async function runBuyinSearch(keyword) {
     input.scrollIntoView({ block: "center", inline: "center" });
     input.focus();
     setNativeInputValue(input, "");
-    await waitForInputValueSettled(input, "");
+    if (!await waitForInputValueSettled(input, "")) {
+      return { searched: true, keyword: safeKeyword, clicked: false, changed: false, settled: false, empty: false, inputReady: false, itemCount: 0 };
+    }
     setNativeInputValue(input, safeKeyword);
     const inputReady = await waitForInputValueSettled(input, safeKeyword);
     if (!inputReady) {
@@ -907,6 +969,8 @@ async function runBuyinSearch(keyword) {
         keyword: safeKeyword,
         clicked: false,
         changed: false,
+        settled: false,
+        empty: false,
         matched: false,
         inputReady: false,
         firstItemName: "",
@@ -917,21 +981,24 @@ async function runBuyinSearch(keyword) {
       };
     }
 
+    // Buyin 会对输入做异步防抖；输入稳定后再留出一小段时间，让查询状态进入页面模型。
+    await wait(650);
     dispatchKeyboardEnter(input);
-    await wait(400);
+    await wait(450);
     const dropdownItem = findBuyinSearchDropdownItem(safeKeyword);
     const dropdownClicked = dropdownItem ? clickElement(dropdownItem) : false;
     const searchButton = await waitForBuyinSearchButton();
     const clicked = dropdownClicked || clickElement(searchButton);
-    const changed = await waitForBuyinSearchResult(previousSignature);
-    if (!changed) await wait(2500);
+    const result = await waitForBuyinSearchResult(previousSignature);
     const items = collectBuyinDarenList(5, safeKeyword);
     const matched = items.some((item) => item.matched);
     return {
       searched: true,
       keyword: safeKeyword,
       clicked,
-      changed,
+      changed: result.changed,
+      settled: result.settled,
+      empty: result.empty,
       matched,
       firstItemName: items[0]?.name || "",
       firstItemUid: items[0]?.uid || "",
@@ -942,8 +1009,8 @@ async function runBuyinSearch(keyword) {
   }
 
   const firstAttempt = await attemptSearch();
-  // 搜索触发后，以列表是否真正更新为准；抖音号字段名不固定，matched 只作提示。
-  if (firstAttempt.changed) return firstAttempt;
+  // 搜索触发后，以结果列表（或空态）稳定为准；抖音号字段名不固定，matched 只作提示。
+  if (firstAttempt.changed && firstAttempt.settled) return firstAttempt;
 
   // 首次列表未更新时重试一次，常用于 Ant Design Select 搜索未真正触发的情况
   await wait(800);
@@ -1698,7 +1765,7 @@ async function runBuyinSearchAndEvaluate(keyword) {
   const selectedItem = matchedItem || items[0] || null;
 
   // 1. 搜索触发但列表没刷新：直接失败，不进错人。
-  if (keyword && searchResult.searched && !searchResult.changed) {
+  if (keyword && searchResult.searched && (!searchResult.changed || !searchResult.settled)) {
     return {
       kind: "search_not_ready",
       extensionVersion: BROWSER_EXTENSION_VERSION,
@@ -1728,7 +1795,7 @@ async function runBuyinSearchAndEvaluate(keyword) {
   }
 
   // 3. 列表刷新了且有匹配项，用匹配项；没有 keyword 时用第一项。
-  if (keyword && searchResult.searched && !items.length) {
+  if (keyword && searchResult.searched && (searchResult.empty || !items.length)) {
     return {
       kind: "search_empty",
       extensionVersion: BROWSER_EXTENSION_VERSION,
@@ -1794,6 +1861,7 @@ async function captureBuyinCompetitor(payload = {}) {
   }
   const keyword = normalizeInlineText(payload.keyword);
   const fallbackName = normalizeInlineText(payload.name);
+  const targetKind = normalizeInlineText(payload.targetKind).toLowerCase();
   if (isBuyinDarenProfilePage()) {
     return collectBuyinProfileDetail(keyword, payload.profile || {});
   }
@@ -1810,8 +1878,23 @@ async function captureBuyinCompetitor(payload = {}) {
   const primaryResult = await runBuyinSearchAndEvaluate(keyword);
   if (primaryResult.kind === "search_list") return primaryResult;
 
-  // 抖音号搜索未命中且填写了账号名时，用账号名兜底再搜一次。
+  // 达人号只按抖音号确认，不能为了“搜到一些相似名字”再退回店铺名并误采。
+  // Buyin 没有返回可确认的对应达人时，交由运营改建企业号目标并填写罗盘店铺名。
+  if (targetKind === "creator" && ["search_mismatch", "search_empty"].includes(primaryResult.kind)) {
+    const result = primaryResult.payload || {};
+    return {
+      kind: "creator_not_found",
+      extensionVersion: BROWSER_EXTENSION_VERSION,
+      payload: {
+        ...result,
+        message: `精选联盟按抖音号“${keyword}”未返回可确认的对应达人/店铺。该账号可能是企业号；请改为企业号并填写罗盘榜单中的店铺名。`,
+      },
+    };
+  }
+
+  // 旧目标缺少目标类型时才保留账号名兜底，避免升级后把达人号错误采成同名店铺。
   if (
+    !targetKind &&
     fallbackName &&
     fallbackName !== keyword &&
     ["search_mismatch", "search_empty"].includes(primaryResult.kind)
@@ -2107,12 +2190,12 @@ async function captureCompassCompetitor(target) {
     .find((item) => item.matched);
   if (!matched) {
     return {
-      errorCode: search.timedOut ? "search_not_settled" : "target_not_found",
+      errorCode: search.timedOut ? "search_not_settled" : "category_scope_mismatch",
       errorMessage: search.timedOut
         ? "罗盘搜索结果未刷新完成，未进入详情采集"
         : search.empty
-        ? "罗盘按达人名“" + accountName + "”搜索返回“暂无数据”，未找到该账号名"
-        : "罗盘搜索结果中没有与配置账号名完全一致的企业号",
+        ? "罗盘按店铺名“" + accountName + "”搜索返回“暂无数据”。当前抖店会话的一级、二级类目范围不一致，请换同类目会话后重试"
+        : "罗盘当前类目范围内没有与配置店铺名完全一致的企业号，请换同一级、二级类目的抖店会话后重试",
       diagnostic: {
         ...compassDomDiagnostic(),
         search: { query: accountName, empty: Boolean(search.empty), timedOut: Boolean(search.timedOut) },
@@ -2192,6 +2275,7 @@ async function captureCollectorTask(payload = {}) {
     const capture = await captureBuyinCompetitor({
       keyword: target.douyinAccountId,
       name: target.name,
+      targetKind: target.targetKind,
       profile: payload.profile || {},
     });
     return {
