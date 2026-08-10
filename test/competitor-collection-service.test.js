@@ -373,6 +373,9 @@ function createCompletionRepository({ status = "claimed" } = {}) {
     collection_session_id: 1,
     executor_device_id: DEVICE_ID,
     claim_token: "claim-72",
+    trigger_type: "scheduled",
+    late_report_claim_token: status === "missed" ? "claim-72" : "",
+    terminal_report_claim_token: "",
     target_snapshot: { douyinAccountId: "57896331355" },
     projection_status: "",
   };
@@ -393,6 +396,7 @@ function createCompletionRepository({ status = "claimed" } = {}) {
       completedLateClaims.push(Boolean(input.allowLateMissedClaim));
       Object.assign(run, {
         status: "succeeded",
+        terminal_report_claim_token: input.claimToken,
         result_snapshot: input.resultSnapshot,
         snapshot_state: input.snapshotState,
         projection_status: input.projectionStatus,
@@ -404,6 +408,7 @@ function createCompletionRepository({ status = "claimed" } = {}) {
       failedLateClaims.push(Boolean(input.allowLateMissedClaim));
       Object.assign(run, {
         status: input.status,
+        terminal_report_claim_token: input.status === "retrying" ? "" : input.claimToken,
         error_code: input.errorCode,
         error_message: input.errorMessage,
         outcome: input.outcome,
@@ -587,6 +592,24 @@ test("同行目标不再依赖访问账号，手动补抓只依赖已确认可�
   assert.equal("accessAccountId" in target, false);
 });
 
+test("手动补抓的幂等返回不会重复写入 run_queued 事件", async () => {
+  const { repository, service, session } = await setup();
+  const target = await service.createWatchTarget(targetInput(session.id));
+  const createManual = repository.createManualCollectionRun.bind(repository);
+  let existing = null;
+  repository.createManualCollectionRun = async (input) => {
+    if (existing) return { run: { ...existing }, created: false };
+    existing = await createManual(input);
+    return { run: { ...existing }, created: true };
+  };
+
+  const first = await service.createManualRun(target.id);
+  const second = await service.createManualRun(target.id);
+
+  assert.equal(first.id, second.id);
+  assert.equal(repository.events.filter((event) => event.eventType === "run_queued").length, 1);
+});
+
 test("采集投影以 run 固化的抖音号作为分类身份，不能被页面空值覆盖", () => {
   const projection = projectionPayloadForCollectionRun(
     {
@@ -670,6 +693,8 @@ test("目标类型与罗盘类目范围不匹配都是终态业务失败", () =>
   }
   assert.equal(outcomeForFailure("TARGET_KIND_MISMATCH", "failed").snapshotState, "target_kind_mismatch");
   assert.equal(outcomeForFailure("CATEGORY_SCOPE_MISMATCH", "failed").snapshotState, "category_scope_mismatch");
+  assert.equal(outcomeForFailure("TERMINAL_OFFLINE", "failed").outcome, "failed");
+  assert.equal(outcomeForFailure("TERMINAL_OFFLINE", "missed").outcome, "failed");
 });
 
 test("投影部分失败后可由显式重试幂等重放，跳过态不能进入 repair", async () => {
@@ -731,6 +756,18 @@ test("完成 run 时先原子持久化 pending，重复 complete 不重复导入
   const duplicate = await service.completeRun(72, input);
   assert.equal(duplicate.projectionStatus, "succeeded");
   assert.equal(imports, 1);
+
+  await assert.rejects(
+    service.failRun(72, {
+      collectionSessionId: 1,
+      protocolVersion: 3,
+      deviceCredential: "credential-1",
+      claimToken: "claim-72",
+      status: "failed",
+      errorCode: "PARSE_FAILED",
+    }),
+    (error) => error.code === "TERMINAL_REPORT_CONFLICT"
+  );
 });
 
 test("同一 claim 的 missed 任务接受迟到成功回传并收敛为 succeeded", async () => {

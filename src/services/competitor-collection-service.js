@@ -347,6 +347,15 @@ function normalizeIdentityCandidates(value) {
 }
 
 function retryAtFor(run, current) {
+  if (rowText(run, "trigger_type", "triggerType") === "manual") {
+    // 手动补抓最多两次领取。下一轮开始时间仍沿用现有退避；repository 再以
+    // max(服务器操作时间, nextAttemptAt) + 5 分钟写入独立 claim deadline。
+    const claimedAttempts = Math.max(0, rowNumber(run, "attempt_count", "attemptCount"));
+    if (claimedAttempts >= 2) return null;
+    const attempt = Math.max(0, claimedAttempts - 1);
+    const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+    return new Date(current.getTime() + delay);
+  }
   const deadline = new Date(run?.retry_deadline_at || run?.retryDeadlineAt || "");
   const attempt = Math.max(0, Number(run?.attempt_count || run?.attemptCount || 1) - 1);
   const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
@@ -500,9 +509,15 @@ function createCompetitorCollectionService({
   // 终端会把网络失败的最终回传落盘后重试。若服务端已经落库、但响应在链路中
   // 丢失，同一 claim 的重放应确认既有结果，而不是把终端永久卡在待回传状态。
   function isIdempotentRunReport(run, { deviceId, claimToken, status }) {
+    if (
+      status === "retrying"
+      && rowText(run, "status") === "retrying"
+      && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
+      && rowText(run, "claim_token", "claimToken") === claimToken
+    ) return true;
     return rowText(run, "status") === status
       && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
-      && rowText(run, "claim_token", "claimToken") === claimToken;
+      && rowText(run, "terminal_report_claim_token", "terminalReportClaimToken") === claimToken;
   }
 
   // 终端已经拿到的任务可能在网络回传前被调度器标记 missed。
@@ -510,14 +525,19 @@ function createCompetitorCollectionService({
   // 不允许借此恢复 retrying，避免过期任务重新进入调度。
   function isLateMissedRunReport(run, { deviceId, claimToken }) {
     return rowText(run, "status") === "missed"
+      && rowText(run, "trigger_type", "triggerType") === "scheduled"
       && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
-      && rowText(run, "claim_token", "claimToken") === claimToken;
+      && rowText(run, "late_report_claim_token", "lateReportClaimToken") === claimToken;
   }
 
   function isFinalRunReportConflict(run, { deviceId, claimToken }) {
     return ["succeeded", "failed", "missed", "login_required", "cancelled"].includes(rowText(run, "status"))
       && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
-      && rowText(run, "claim_token", "claimToken") === claimToken;
+      && rowText(run, "terminal_report_claim_token", "terminalReportClaimToken") === claimToken;
+  }
+
+  function isTerminalRun(run) {
+    return ["succeeded", "failed", "missed", "login_required", "cancelled"].includes(rowText(run, "status"));
   }
 
   // run 事件时间线（目标架构 §5.1）：只追加，payload 在此统一脱敏——
@@ -972,8 +992,19 @@ function createCompetitorCollectionService({
       if (!Number.isFinite(date.getTime())) throw collectionError("定时采集时间不正确");
       const scheduledFor = scheduledForShanghaiCollection(date);
       const retryDeadlineAt = retryDeadlineForShanghaiCollection(date);
+      // 每分钟 tick 在 12:00 之前也必须收敛手动任务；deadline 由 repository
+      // 使用数据库时间原子处理，并同时落对应的自动状态事件。
+      const beforeReconciliation = typeof repository.reconcileCollectionRunDeadlines === "function"
+        ? await repository.reconcileCollectionRunDeadlines()
+        : { missed: 0, retrying: 0, failed: 0 };
       if (isShanghaiBeforeCollectionWindow(date)) {
-        return { scheduledFor, created: 0, queued: 0, missed: 0 };
+        return {
+          scheduledFor,
+          created: 0,
+          queued: 0,
+          missed: beforeReconciliation.missed || 0,
+          automaticTransitions: beforeReconciliation,
+        };
       }
       // 目标架构 §7：12:00 是建单时间不是硬失败线；12:15 后补建的单正常排队，
       // missed 只由会话级 execution_sla_at 触发（markExpiredCollectionRuns）。
@@ -996,12 +1027,19 @@ function createCompetitorCollectionService({
       for (const sessionId of sessionIds) {
         await recomputeSessionSla(sessionId);
       }
-      const expired = await repository.markExpiredCollectionRuns({ now: date });
+      const afterReconciliation = typeof repository.reconcileCollectionRunDeadlines === "function"
+        ? await repository.reconcileCollectionRunDeadlines()
+        : { missed: await repository.markExpiredCollectionRuns({ now: date }), retrying: 0, failed: 0 };
       return {
         scheduledFor,
         created: created.length,
         queued: created.filter((run) => rowText(run, "status") === "queued").length,
-        missed: created.filter((run) => rowText(run, "status") === "missed").length + expired,
+        missed: (beforeReconciliation.missed || 0) + (afterReconciliation.missed || 0),
+        automaticTransitions: {
+          missed: (beforeReconciliation.missed || 0) + (afterReconciliation.missed || 0),
+          retrying: (beforeReconciliation.retrying || 0) + (afterReconciliation.retrying || 0),
+          failed: (beforeReconciliation.failed || 0) + (afterReconciliation.failed || 0),
+        },
       };
     },
 
@@ -1034,21 +1072,26 @@ function createCompetitorCollectionService({
       const target = await repository.getCollectionWatchTarget(normalizedTargetId);
       if (!target || target.deleted_at) throw collectionError("同行目标不存在", 404);
       await requireCollectionSession(target.collection_session_id, { requireReady: true });
-      const created = await repository.createManualCollectionRun({
+      const creation = await repository.createManualCollectionRun({
         watchTargetId: normalizedTargetId,
         collectionSessionId: target.collection_session_id,
         scheduledFor: now(),
         businessDate: toShanghaiDate(now()),
       });
+      // repository 新协议返回 { run, created }，但保留对旧实现/测试替身的兼容。
+      const created = creation?.run || creation;
+      const inserted = creation?.run ? Boolean(creation.created) : Boolean(created);
       if (!created) throw collectionError("同行采集会话当前不可用", 409);
       await recomputeSessionSla(target.collection_session_id);
-      await emitRunEvent({
-        runId: rowNumber(created, "id"),
-        eventType: "run_queued",
-        targetId: normalizedTargetId,
-        collectionSessionId: target.collection_session_id,
-        detail: { triggerType: "manual", businessDate: toShanghaiDate(now()) },
-      });
+      if (inserted) {
+        await emitRunEvent({
+          runId: rowNumber(created, "id"),
+          eventType: "run_queued",
+          targetId: normalizedTargetId,
+          collectionSessionId: target.collection_session_id,
+          detail: { triggerType: "manual", businessDate: toShanghaiDate(now()) },
+        });
+      }
       return serializeCollectionRun(created);
     },
 
@@ -1105,6 +1148,9 @@ function createCompetitorCollectionService({
       })) {
         throw collectionError("采集结果与服务端最终状态冲突，请人工核对", 409, "TERMINAL_REPORT_CONFLICT");
       }
+      if (!lateMissedReport && isTerminalRun(currentRun)) {
+        throw collectionError("采集任务已由其它终端或过期领取结果收敛", 409, "STALE_CLAIM_TOKEN");
+      }
       if (!lateMissedReport) assertRunTransition(rowText(currentRun, "status"), "succeeded");
       // 受控 Outcome（目标架构 §3.2）：completed/records 与 completed/no_data 都是成功完成
       const completion = normalizeRunCompletion({
@@ -1134,6 +1180,10 @@ function createCompetitorCollectionService({
         allowLateMissedClaim: lateMissedReport,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
+      const acceptedLateReport = lateMissedReport || (
+        rowText(row, "trigger_type", "triggerType") === "scheduled"
+        && rowText(row, "late_report_claim_token", "lateReportClaimToken") === claimToken
+      );
       await repository.touchCollectionSession({
         id: session.id,
         protocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
@@ -1146,7 +1196,7 @@ function createCompetitorCollectionService({
         collectionSessionId: session.id,
         deviceId: context.device.id,
         outcome: "completed",
-        detail: { snapshotState: completion.snapshotState, lateReport: lateMissedReport || undefined },
+        detail: { snapshotState: completion.snapshotState, lateReport: acceptedLateReport || undefined },
       });
       // run 成功与资料库投影分离。保存 pending 后再领取 lease，崩溃和重复上报可安全重放。
       const projection = willProject ? await attemptProjection({ runId }) : { run: row };
@@ -1183,7 +1233,9 @@ function createCompetitorCollectionService({
       }
       let status = failure.status;
       const retryAt = status === "retrying" ? retryAtFor(currentRun, now()) : null;
-      if (status === "retrying" && !retryAt) status = "missed";
+      if (status === "retrying" && !retryAt) {
+        status = rowText(currentRun, "trigger_type", "triggerType") === "manual" ? "failed" : "missed";
+      }
       if (isIdempotentRunReport(currentRun, {
         deviceId: context.device.id,
         claimToken,
@@ -1201,10 +1253,12 @@ function createCompetitorCollectionService({
       })) {
         throw collectionError("采集结果与服务端最终状态冲突，请人工核对", 409, "TERMINAL_REPORT_CONFLICT");
       }
+      if (!lateMissedReport && isTerminalRun(currentRun)) {
+        throw collectionError("采集任务已由其它终端或过期领取结果收敛", 409, "STALE_CLAIM_TOKEN");
+      }
       if (!lateMissedReport) assertRunTransition(rowText(currentRun, "status"), status);
-      // missed 是终态（重试窗口已过），不能再标 retryable outcome（eng-review M5）
+      // failed / missed 是终态，不能再标 retryable outcome。
       const failureOutcome = outcomeForFailure(failure.errorCode, status);
-      if (status === "missed") failureOutcome.outcome = "failed";
       const row = await repository.failCollectionRun({
         runId,
         deviceId: context.device.id,
@@ -1218,6 +1272,10 @@ function createCompetitorCollectionService({
         allowLateMissedClaim: lateMissedReport,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
+      const acceptedLateReport = lateMissedReport || (
+        rowText(row, "trigger_type", "triggerType") === "scheduled"
+        && rowText(row, "late_report_claim_token", "lateReportClaimToken") === claimToken
+      );
       await emitRunEvent({
         runId,
         eventType: status === "retrying" ? "run_retrying" : (status === "missed" ? "run_missed" : "run_failed"),
@@ -1229,7 +1287,7 @@ function createCompetitorCollectionService({
         detail: {
           snapshotState: failureOutcome.snapshotState,
           message: failure.errorMessage,
-          lateReport: lateMissedReport || undefined,
+          lateReport: acceptedLateReport || undefined,
         },
       });
       await recomputeSessionSla(session.id);

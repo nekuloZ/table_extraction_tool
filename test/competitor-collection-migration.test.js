@@ -69,3 +69,16 @@ test("投影恢复状态持久化 lease、冷却时间和有界 repair 索引", 
   assert.match(sql, /projection_attempt_count INTEGER NOT NULL DEFAULT 0/);
   assert.match(sql, /competitor_collection_runs_projection_repair_idx/);
 });
+
+test("状态机收敛迁移持久化双截止、迟到收据和窄索引", () => {
+  const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
+  const sql = competitors.migrations.join("\n");
+
+  assert.match(sql, /claim_deadline_at TIMESTAMPTZ/);
+  assert.match(sql, /late_report_claim_token TEXT NOT NULL DEFAULT ''/);
+  assert.match(sql, /terminal_report_claim_token TEXT NOT NULL DEFAULT ''/);
+  assert.match(sql, /competitor_collection_runs_manual_claim_deadline_idx/);
+  assert.match(sql, /trigger_type = 'manual'\s+AND status IN \('queued', 'retrying'\)/);
+  assert.match(sql, /competitor_collection_runs_scheduled_execution_sla_idx/);
+  assert.match(sql, /trigger_type = 'scheduled'\s+AND status IN \('queued', 'claimed', 'running', 'retrying'\)/);
+});

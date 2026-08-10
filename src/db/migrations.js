@@ -2168,6 +2168,29 @@ WHERE container_id IS NULL
     ON competitor_collection_run_events (collection_session_id, occurred_at DESC, id DESC)
   `,
   `
+    -- 采集任务双截止与回传收据（状态机收敛）：
+    -- 每日任务保留会话 SLA；手动补抓使用独立 claimDeadline，不会在 12:00 规则中误过期。
+    -- 两个 receipt 只服务于服务端围栏，绝不经 Web 读模型返回。
+    ALTER TABLE competitor_collection_runs
+    ADD COLUMN IF NOT EXISTS claim_deadline_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS late_report_claim_token TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS terminal_report_claim_token TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_manual_claim_deadline_idx
+    ON competitor_collection_runs (claim_deadline_at, id)
+    WHERE trigger_type = 'manual'
+      AND status IN ('queued', 'retrying')
+      AND claim_deadline_at IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_scheduled_execution_sla_idx
+    ON competitor_collection_runs (execution_sla_at, id)
+    WHERE trigger_type = 'scheduled'
+      AND status IN ('queued', 'claimed', 'running', 'retrying')
+      AND execution_sla_at IS NOT NULL
+  `,
+  `
     -- 新同行采集流程以独立浏览器会话为登录态唯一事实；访问账号仅保留
     -- 历史配置兼容，不再强制参与会话或目标的创建。
     ALTER TABLE competitor_collection_sessions

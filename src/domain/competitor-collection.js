@@ -57,10 +57,10 @@ const ERROR_CATALOG = Object.freeze({
 });
 
 const RUN_TRANSITIONS = Object.freeze({
-  queued: new Set(["claimed", "missed", "cancelled", "paused_for_login"]),
+  queued: new Set(["claimed", "failed", "missed", "cancelled", "paused_for_login"]),
   claimed: new Set(["running", "succeeded", "failed", "retrying", "login_required", "missed"]),
   running: new Set(["succeeded", "failed", "retrying", "login_required", "missed"]),
-  retrying: new Set(["claimed", "missed", "cancelled", "paused_for_login"]),
+  retrying: new Set(["claimed", "failed", "missed", "cancelled", "paused_for_login"]),
   succeeded: new Set(),
   failed: new Set(),
   missed: new Set(),
@@ -141,9 +141,13 @@ function normalizeRunCompletion(input = {}) {
 
 function outcomeForFailure(errorCode, status) {
   const snapshotState = snapshotStateForErrorCode(errorCode);
-  const outcome = status === "login_required"
-    ? "blocked"
-    : OUTCOME_BY_SNAPSHOT_STATE[snapshotState] || "failed";
+  // 状态机终态优先于错误目录：例如 TERMINAL_OFFLINE 本身可重试，
+  // 但预算耗尽或人工已将 run 收敛为 failed/missed 时，工作台不能再显示 retryable。
+  const outcome = ["failed", "missed"].includes(status)
+    ? "failed"
+    : status === "login_required"
+      ? "blocked"
+      : OUTCOME_BY_SNAPSHOT_STATE[snapshotState] || "failed";
   return { outcome, snapshotState };
 }
 

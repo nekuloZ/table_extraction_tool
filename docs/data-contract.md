@@ -39,15 +39,18 @@
 | `targetKind` | `creator` 或 `enterprise`；决定内部页面路由，不是用户可选来源 |
 | `pageRoute` | `creator → buyin`，`enterprise → compass`；写入运行快照供审计 |
 | `collectionSessionId` | 一个独立浏览器容器绑定的抖店同行采集会话；是目标的唯一登录态与执行归属 |
-| `status` | `queued → claimed → succeeded / retrying / failed / login_required / missed`；`paused_for_login` 表示同会话待领取任务已暂停 |
+| `status` | `queued → claimed → running → succeeded / retrying / failed / login_required / missed`；`dispatched` 进度才把 `claimed` 推进到 `running`，`paused_for_login` 表示同会话待领取任务已暂停 |
 | `projectionStatus` | `pending / processing / succeeded / failed / skipped_no_data / skipped_no_profile`；与 `status` 独立，表示已固化结果能否完成资料库投影 |
 | `queueEnteredAt` | 任务进入所属会话队列的时间；同一会话按该顺序串行执行 |
 | `executionSlaAt` | 按会话队位与近期平均执行耗时计算的执行截止；仅每日任务超过自己的截止仍未完成时进入 `missed` |
+| `claimDeadlineAt` | 仅服务端持久化的手动补抓等待截止；不通过 Web API 返回，也不受每日 12:00 SLA 影响 |
 | `claimToken` | 仅用于当前终端完成或失败回传的短期围栏凭据；绝不出现在 Web API 响应 |
 | `snapshotState` | `complete / truncated / none`；`truncated` 表示最小页面证据超过保留上限 |
 | `evidenceState` | `available / expired / none`；到期清理不改变运行结果 |
 
-每日补账按上海时区执行：12:00 创建当日缺失任务，12:15 后才发现的任务仍会正常入所属会话队列；不再把 12:15 作为全局失败线。每个会话按队位和近期平均执行耗时计算各自的 `executionSlaAt`，每日任务超过自己的时限仍未完成才记为 `missed`，当天不再自动补抓。手动采集与当天同一目标的活动手动任务去重。
+每日补账按上海时区执行：12:00 创建当日缺失任务，12:15 后才发现的任务仍会正常入所属会话队列；不再把 12:15 作为全局失败线。每个会话按队位和近期平均执行耗时计算各自的 `executionSlaAt`，每日任务超过自己的时限仍未完成才记为 `missed`，当天不再自动补抓。手动采集与当天同一目标的活动手动任务去重，并使用独立的 5 分钟 `claimDeadlineAt`：领取租约第一次过期会自动重排一次，第二次或等待截止则以 `TERMINAL_OFFLINE` 收敛为 `failed`。
+
+每日任务跨过 `executionSlaAt` 时，服务器仅在该时刻仍持有有效 lease 的情况下冻结对应的迟到回传 token；同一终端可凭此一次性提交最终成功或失败。终端回传收据只保存在服务端：同一终态回传幂等返回既有结果，不同终态返回 `TERMINAL_REPORT_CONFLICT`，旧 token 返回 `STALE_CLAIM_TOKEN`。
 
 `status=succeeded` 表示采集结果和证据已经保存；只有 `projectionStatus=succeeded` 才表示资料库投影完成。若投影失败，原始证据仍可追溯，工作台允许执行“重试入库”，不会重新触发页面采集。
 

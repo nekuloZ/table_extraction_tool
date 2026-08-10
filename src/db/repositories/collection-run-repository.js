@@ -5,12 +5,226 @@ const {
   targetSnapshotSql,
 } = require("./competitor-collection-repository-support");
 
-function createCollectionRunRepository(pool) {  async function getRun(executor, id) {
+function createCollectionRunRepository(pool) {
+  const MAX_MANUAL_CLAIM_ATTEMPTS = 2;
+
+  async function getRun(executor, id) {
     const result = await executor.query(
       `${collectionRunSelect("WHERE run.id = $1")} LIMIT 1`,
       [id]
     );
     return result.rows[0] || null;
+  }
+
+  async function databaseOperationTime(client) {
+    const result = await client.query("SELECT clock_timestamp() AS operation_time");
+    return result.rows[0]?.operation_time || new Date();
+  }
+
+  async function appendAutomaticRunEvent(client, run, eventType, operationTime, {
+    outcome = "",
+    errorCode = "",
+    payload = {},
+  } = {}) {
+    await client.query(
+      `
+        INSERT INTO competitor_collection_run_events (
+          run_id, event_type, occurred_at, target_id, collection_session_id,
+          device_id, outcome, error_code, payload
+        )
+        VALUES ($1, $2, $3::timestamptz, $4, $5, $6, $7, $8, $9::jsonb)
+      `,
+      [
+        run.id,
+        eventType,
+        operationTime,
+        run.watch_target_id,
+        run.collection_session_id,
+        run.executor_device_id || "",
+        outcome,
+        errorCode,
+        JSON.stringify(payload),
+      ]
+    );
+  }
+
+  async function appendAutomaticRunEvents(client, rows, eventType, operationTime, options) {
+    for (const run of rows) {
+      await appendAutomaticRunEvent(client, run, eventType, operationTime, options(run));
+    }
+  }
+
+  // 任何会改变“可领取 / 可回传”判定的入口都先调用本函数。它使用同一个
+  // PostgreSQL clock_timestamp 和同一个事务写状态与事件，避免 scheduler、claim、
+  // report 三条链路各自判定造成的幽灵 queued / 重复事件。
+  async function reconcileCollectionRunDeadlinesInTransaction(client, operationTime) {
+    // 兼容滚动升级中旧代码创建的手动 run：第一次看到时由服务器补齐独立等待窗口。
+    await client.query(
+      `
+        UPDATE competitor_collection_runs run
+        SET claim_deadline_at = GREATEST(
+              $1::timestamptz,
+              COALESCE(run.next_attempt_at, $1::timestamptz)
+            ) + INTERVAL '5 minutes',
+            updated_at = NOW()
+        WHERE run.trigger_type = 'manual'
+          AND run.status IN ('queued', 'retrying')
+          AND run.claim_deadline_at IS NULL
+      `,
+      [operationTime]
+    );
+
+    // 每日任务到自己的 SLA 后必须先收敛。只冻结“在 SLA 那一刻仍持有有效
+    // claim”的 token；早已过 lease 的旧终端不能借 missed 状态迟到写回。
+    const scheduledMissed = await client.query(
+      `
+        UPDATE competitor_collection_runs run
+        SET status = 'missed',
+            error_code = 'SESSION_SLA_EXCEEDED',
+            error_message = '超过该会话预计执行时限，当天不再自动补抓',
+            outcome = 'failed',
+            snapshot_state = 'executor_unavailable',
+            finished_at = $1::timestamptz,
+            claim_expires_at = NULL,
+            late_report_claim_token = CASE
+              WHEN run.status IN ('claimed', 'running')
+                AND run.claim_expires_at > run.execution_sla_at
+                THEN run.claim_token
+              ELSE ''
+            END,
+            updated_at = NOW()
+        WHERE run.trigger_type = 'scheduled'
+          AND run.status IN ('queued', 'claimed', 'running', 'retrying')
+          AND run.execution_sla_at IS NOT NULL
+          AND run.execution_sla_at <= $1::timestamptz
+        RETURNING run.*
+      `,
+      [operationTime]
+    );
+    await appendAutomaticRunEvents(client, scheduledMissed.rows, "run_missed", operationTime, (run) => ({
+      outcome: "failed",
+      errorCode: "SESSION_SLA_EXCEEDED",
+      payload: {
+        reason: "execution_sla_exceeded",
+        lateReportEligible: Boolean(run.late_report_claim_token),
+      },
+    }));
+
+    // 尚未跨过每日 SLA 的 scheduled lease 失效可以重新入队；跨过 SLA 的已在上一步
+    // 固化为 missed，因而不会再被重新激活。
+    const scheduledRetried = await client.query(
+      `
+        UPDATE competitor_collection_runs run
+        SET status = 'retrying',
+            error_code = 'TERMINAL_OFFLINE',
+            error_message = '终端领取租约过期，已重新排队',
+            outcome = 'retryable',
+            snapshot_state = 'executor_unavailable',
+            next_attempt_at = $1::timestamptz,
+            claim_expires_at = NULL,
+            progress = '',
+            updated_at = NOW()
+        WHERE run.trigger_type = 'scheduled'
+          AND run.status IN ('claimed', 'running')
+          AND run.claim_expires_at IS NOT NULL
+          AND run.claim_expires_at <= $1::timestamptz
+          AND (run.execution_sla_at IS NULL OR run.execution_sla_at > $1::timestamptz)
+        RETURNING run.*
+      `,
+      [operationTime]
+    );
+    await appendAutomaticRunEvents(client, scheduledRetried.rows, "run_retrying", operationTime, () => ({
+      outcome: "retryable",
+      errorCode: "TERMINAL_OFFLINE",
+      payload: { reason: "claim_lease_expired" },
+    }));
+
+    // 手动补抓最多允许一次服务器自动重新入队。第二次 lease 失效改为明确失败，
+    // 不让单个离线终端留下永不结束的任务。
+    const manualRetried = await client.query(
+      `
+        UPDATE competitor_collection_runs run
+        SET status = 'retrying',
+            error_code = 'TERMINAL_OFFLINE',
+            error_message = '终端领取租约过期，已自动重新排队一次',
+            outcome = 'retryable',
+            snapshot_state = 'executor_unavailable',
+            next_attempt_at = $1::timestamptz,
+            claim_deadline_at = $1::timestamptz + INTERVAL '5 minutes',
+            claim_expires_at = NULL,
+            progress = '',
+            updated_at = NOW()
+        WHERE run.trigger_type = 'manual'
+          AND run.status IN ('claimed', 'running')
+          AND run.claim_expires_at IS NOT NULL
+          AND run.claim_expires_at <= $1::timestamptz
+          AND run.attempt_count < $2::integer
+        RETURNING run.*
+      `,
+      [operationTime, MAX_MANUAL_CLAIM_ATTEMPTS]
+    );
+    await appendAutomaticRunEvents(client, manualRetried.rows, "run_retrying", operationTime, () => ({
+      outcome: "retryable",
+      errorCode: "TERMINAL_OFFLINE",
+      payload: { reason: "claim_lease_expired", automaticRetry: true },
+    }));
+
+    const manualLeaseFailed = await client.query(
+      `
+        UPDATE competitor_collection_runs run
+        SET status = 'failed',
+            error_code = 'TERMINAL_OFFLINE',
+            error_message = '终端领取租约再次过期，手动补抓已停止',
+            outcome = 'failed',
+            snapshot_state = 'executor_unavailable',
+            finished_at = $1::timestamptz,
+            claim_expires_at = NULL,
+            progress = '',
+            updated_at = NOW()
+        WHERE run.trigger_type = 'manual'
+          AND run.status IN ('claimed', 'running')
+          AND run.claim_expires_at IS NOT NULL
+          AND run.claim_expires_at <= $1::timestamptz
+          AND run.attempt_count >= $2::integer
+        RETURNING run.*
+      `,
+      [operationTime, MAX_MANUAL_CLAIM_ATTEMPTS]
+    );
+    await appendAutomaticRunEvents(client, manualLeaseFailed.rows, "run_failed", operationTime, () => ({
+      outcome: "failed",
+      errorCode: "TERMINAL_OFFLINE",
+      payload: { reason: "claim_lease_expired", automaticRetryExhausted: true },
+    }));
+
+    const manualDeadlineFailed = await client.query(
+      `
+        UPDATE competitor_collection_runs run
+        SET status = 'failed',
+            error_code = 'TERMINAL_OFFLINE',
+            error_message = '手动补抓在等待窗口内未被终端领取',
+            outcome = 'failed',
+            snapshot_state = 'executor_unavailable',
+            finished_at = $1::timestamptz,
+            updated_at = NOW()
+        WHERE run.trigger_type = 'manual'
+          AND run.status IN ('queued', 'retrying')
+          AND run.claim_deadline_at IS NOT NULL
+          AND run.claim_deadline_at <= $1::timestamptz
+        RETURNING run.*
+      `,
+      [operationTime]
+    );
+    await appendAutomaticRunEvents(client, manualDeadlineFailed.rows, "run_failed", operationTime, () => ({
+      outcome: "failed",
+      errorCode: "TERMINAL_OFFLINE",
+      payload: { reason: "claim_deadline_exceeded" },
+    }));
+
+    return {
+      missed: scheduledMissed.rows.length,
+      retrying: scheduledRetried.rows.length + manualRetried.rows.length,
+      failed: manualLeaseFailed.rows.length + manualDeadlineFailed.rows.length,
+    };
   }
 
   return {
@@ -178,25 +392,21 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
       return rows.rows;
     },
 
-    async markExpiredCollectionRuns({ now }) {
-      const result = await pool.query(
-        `
-          UPDATE competitor_collection_runs
-          SET status = 'missed',
-              error_code = 'SESSION_SLA_EXCEEDED',
-              error_message = '超过该会话预计执行时限，当天不再自动补抓',
-              finished_at = $1::timestamptz,
-              claim_expires_at = NULL,
-              updated_at = NOW()
-          WHERE trigger_type = 'scheduled'
-            AND status IN ('queued', 'claimed', 'running', 'retrying')
-            AND execution_sla_at IS NOT NULL
-            AND execution_sla_at <= $1::timestamptz
-          RETURNING id
-        `,
-        [now]
-      );
-      return result.rowCount;
+    async reconcileCollectionRunDeadlines() {
+      return withTransaction(pool, async (client) => {
+        const operationTime = await databaseOperationTime(client);
+        const transitions = await reconcileCollectionRunDeadlinesInTransaction(client, operationTime);
+        return { operationTime, ...transitions };
+      });
+    },
+
+    // 兼容旧调用方；实际实现与领取、结果回传共享同一个 deadline 收敛器。
+    async markExpiredCollectionRuns() {
+      return withTransaction(pool, async (client) => {
+        const operationTime = await databaseOperationTime(client);
+        const transitions = await reconcileCollectionRunDeadlinesInTransaction(client, operationTime);
+        return transitions.missed;
+      });
     },
 
     // 会话近 7 天成功 run 的平均执行耗时（秒）：SLA 估算样本（目标架构 §7）
@@ -261,7 +471,8 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
         `
           INSERT INTO competitor_collection_runs (
             watch_target_id, collection_session_id, page_route, trigger_type,
-            scheduled_for, business_date, status, queue_entered_at, target_snapshot, source_snapshot
+            scheduled_for, business_date, status, queue_entered_at, claim_deadline_at,
+            target_snapshot, source_snapshot
           )
           SELECT
             target.id,
@@ -272,6 +483,7 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
             $4::date,
             'queued',
             $3::timestamptz,
+            clock_timestamp() + INTERVAL '5 minutes',
             ${targetSnapshotSql()},
             ${sessionSnapshotSql()}
           FROM competitor_watch_targets target
@@ -285,11 +497,15 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
             WHERE trigger_type = 'manual'
               AND status IN ('queued', 'claimed', 'running', 'retrying')
             DO UPDATE SET updated_at = competitor_collection_runs.updated_at
-          RETURNING id
+          RETURNING id, (xmax = 0) AS created
         `,
         [watchTargetId, collectionSessionId, scheduledFor, businessDate]
       );
-      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+      if (!result.rows[0]) return null;
+      return {
+        run: await getRun(pool, result.rows[0].id),
+        created: Boolean(result.rows[0].created),
+      };
     },
 
     async claimNextCollectionRun({ deviceId, collectionSessionId, claimTtlSeconds, now }) {
@@ -299,22 +515,8 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
           `SELECT pg_advisory_xact_lock(hashtext($1 || ':' || $2::text))`,
           [String(deviceId), String(collectionSessionId)]
         );
-        await client.query(
-          `
-            UPDATE competitor_collection_runs
-            SET status = 'missed',
-                error_code = 'SESSION_SLA_EXCEEDED',
-                error_message = '超过该会话预计执行时限，当天不再自动补抓',
-                finished_at = $1::timestamptz,
-                claim_expires_at = NULL,
-                updated_at = NOW()
-            WHERE trigger_type = 'scheduled'
-              AND status IN ('queued', 'claimed', 'running', 'retrying')
-              AND execution_sla_at IS NOT NULL
-              AND execution_sla_at <= $1::timestamptz
-          `,
-          [now]
-        );
+        const operationTime = await databaseOperationTime(client);
+        await reconcileCollectionRunDeadlinesInTransaction(client, operationTime);
         const result = await client.query(
           `
             WITH candidate AS (
@@ -331,9 +533,11 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
                 AND target.deleted_at IS NULL
                 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
                 AND (
-                  run.trigger_type = 'manual'
-                  OR run.execution_sla_at IS NULL
-                  OR run.execution_sla_at > $3::timestamptz
+                  (run.trigger_type = 'manual' AND run.claim_deadline_at > $3::timestamptz)
+                  OR (
+                    run.trigger_type = 'scheduled'
+                    AND (run.execution_sla_at IS NULL OR run.execution_sla_at > $3::timestamptz)
+                  )
                 )
                 AND NOT EXISTS (
                   SELECT 1
@@ -359,58 +563,75 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
             WHERE run.id = candidate.id
             RETURNING run.id
           `,
-          [deviceId, collectionSessionId, now, claimTtlSeconds]
+          [deviceId, collectionSessionId, operationTime, claimTtlSeconds]
         );
         return result.rows[0] ? getRun(client, result.rows[0].id) : null;
       });
     },
 
-    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState, projectionStatus, projectionError, allowLateMissedClaim = false }) {
-      const result = await pool.query(
-        `
-          UPDATE competitor_collection_runs run
-          SET status = 'succeeded',
-              result_snapshot = $4::jsonb,
-              evidence_snapshot = $5::jsonb,
-              evidence_state = $6,
-              evidence_expires_at = NOW() + INTERVAL '90 days',
-              outcome = COALESCE(NULLIF($7, ''), outcome),
-              snapshot_state = COALESCE(NULLIF($8, ''), snapshot_state),
-              projection_status = COALESCE(NULLIF($11, ''), projection_status),
-              projection_error = CASE WHEN $12 <> '' THEN $12 ELSE projection_error END,
-              error_code = CASE WHEN $9 <> '' THEN $9 ELSE '' END,
-              error_message = CASE WHEN $9 <> '' THEN '排障证据已截断' ELSE '' END,
-              captured_at = $10::timestamptz,
-              finished_at = NOW(),
-              claim_expires_at = NULL,
-              progress = 'reported',
-              updated_at = NOW()
-          WHERE run.id = $1
-            AND run.executor_device_id = $2
-            AND run.claim_token = $3
-            AND (
-              (run.status IN ('claimed', 'running') AND run.claim_expires_at > NOW())
-              OR ($13::boolean AND run.status = 'missed')
-            )
-          RETURNING run.id
-        `,
-        [
-          runId,
-          deviceId,
-          claimToken,
-          JSON.stringify(resultSnapshot || {}),
-          JSON.stringify(evidenceSnapshot || {}),
-          evidenceState || 'none',
-          outcome || '',
-          snapshotState || resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
-          evidenceErrorCode || '',
-          capturedAt,
-          projectionStatus || '',
-          projectionError || '',
-          Boolean(allowLateMissedClaim),
-        ]
-      );
-      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState, projectionStatus, projectionError }) {
+      return withTransaction(pool, async (client) => {
+        const operationTime = await databaseOperationTime(client);
+        await reconcileCollectionRunDeadlinesInTransaction(client, operationTime);
+        const result = await client.query(
+          `
+            UPDATE competitor_collection_runs run
+            SET status = 'succeeded',
+                result_snapshot = $4::jsonb,
+                evidence_snapshot = $5::jsonb,
+                evidence_state = $6,
+                evidence_expires_at = $13::timestamptz + INTERVAL '90 days',
+                outcome = COALESCE(NULLIF($7, ''), outcome),
+                snapshot_state = COALESCE(NULLIF($8, ''), snapshot_state),
+                projection_status = COALESCE(NULLIF($11, ''), projection_status),
+                projection_error = CASE WHEN $12 <> '' THEN $12 ELSE projection_error END,
+                error_code = CASE WHEN $9 <> '' THEN $9 ELSE '' END,
+                error_message = CASE WHEN $9 <> '' THEN '排障证据已截断' ELSE '' END,
+                captured_at = $10::timestamptz,
+                finished_at = $13::timestamptz,
+                claim_expires_at = NULL,
+                terminal_report_claim_token = $3,
+                progress = 'reported',
+                updated_at = NOW()
+            WHERE run.id = $1
+              AND run.executor_device_id = $2
+              AND (
+                (
+                  run.claim_token = $3
+                  AND run.status IN ('claimed', 'running')
+                  AND run.claim_expires_at > $13::timestamptz
+                  AND (
+                    run.trigger_type = 'manual'
+                    OR run.execution_sla_at IS NULL
+                    OR run.execution_sla_at > $13::timestamptz
+                  )
+                )
+                OR (
+                  run.trigger_type = 'scheduled'
+                  AND run.status = 'missed'
+                  AND run.late_report_claim_token = $3
+                )
+              )
+            RETURNING run.id
+          `,
+          [
+            runId,
+            deviceId,
+            claimToken,
+            JSON.stringify(resultSnapshot || {}),
+            JSON.stringify(evidenceSnapshot || {}),
+            evidenceState || 'none',
+            outcome || '',
+            snapshotState || resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
+            evidenceErrorCode || '',
+            capturedAt,
+            projectionStatus || '',
+            projectionError || '',
+            operationTime,
+          ]
+        );
+        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
+      });
     },
 
     // 投影状态（目标架构 §4.2）：run 本体保持成功，投影结果独立记录
@@ -508,40 +729,71 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },
 
-    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState, allowLateMissedClaim = false }) {
-      const result = await pool.query(
-        `
-          UPDATE competitor_collection_runs run
-          SET status = $4,
-              error_code = $5,
-              error_message = $6,
-              next_attempt_at = $7::timestamptz,
-              outcome = COALESCE(NULLIF($8, ''), outcome),
-              snapshot_state = COALESCE(NULLIF($9, ''), snapshot_state),
-              finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE NOW() END,
-              claim_expires_at = NULL,
-              updated_at = NOW()
-          WHERE run.id = $1
-            AND run.executor_device_id = $2
-            AND run.claim_token = $3
-            AND (
-              (run.status IN ('claimed', 'running') AND run.claim_expires_at > NOW())
-              OR ($10::boolean AND run.status = 'missed')
-            )
-          RETURNING run.id
-        `,
-        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '', Boolean(allowLateMissedClaim)]
-      );
-      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState }) {
+      return withTransaction(pool, async (client) => {
+        const operationTime = await databaseOperationTime(client);
+        await reconcileCollectionRunDeadlinesInTransaction(client, operationTime);
+        const result = await client.query(
+          `
+            UPDATE competitor_collection_runs run
+            SET status = $4,
+                error_code = $5,
+                error_message = $6,
+                next_attempt_at = $7::timestamptz,
+                outcome = COALESCE(NULLIF($8, ''), outcome),
+                snapshot_state = COALESCE(NULLIF($9, ''), snapshot_state),
+                finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE $10::timestamptz END,
+                claim_expires_at = NULL,
+                claim_deadline_at = CASE
+                  WHEN $4 = 'retrying' AND run.trigger_type = 'manual'
+                    THEN GREATEST(COALESCE($7::timestamptz, $10::timestamptz), $10::timestamptz)
+                      + INTERVAL '5 minutes'
+                  ELSE run.claim_deadline_at
+                END,
+                terminal_report_claim_token = CASE
+                  WHEN $4 = 'retrying' THEN run.terminal_report_claim_token
+                  ELSE $3
+                END,
+                updated_at = NOW()
+            WHERE run.id = $1
+              AND run.executor_device_id = $2
+              AND (
+                (
+                  run.claim_token = $3
+                  AND run.status IN ('claimed', 'running')
+                  AND run.claim_expires_at > $10::timestamptz
+                  AND (
+                    run.trigger_type = 'manual'
+                    OR run.execution_sla_at IS NULL
+                    OR run.execution_sla_at > $10::timestamptz
+                  )
+                )
+                OR (
+                  $4 <> 'retrying'
+                  AND run.trigger_type = 'scheduled'
+                  AND run.status = 'missed'
+                  AND run.late_report_claim_token = $3
+                )
+              )
+            RETURNING run.id
+          `,
+          [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '', operationTime]
+        );
+        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
+      });
     },
 
-    // 管理器模型的执行进度回报：只推进阶段与执行器信息，不改任务状态。
+    // dispatched 是终端实际开始执行的唯一边界：claimed -> running；其余进度只补充阶段。
     // progress 记录任务卡在哪一环，executor_info 记录上报时的插件版本/协议。
     async updateCollectionRunProgress({ runId, deviceId, claimToken, progress, executorInfo }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
-          SET progress = $4,
+          SET status = CASE
+                WHEN $4 = 'dispatched' AND run.status = 'claimed' THEN 'running'
+                ELSE run.status
+              END,
+              progress = $4,
               executor_info = CASE WHEN $5::jsonb = '{}'::jsonb THEN executor_info ELSE $5::jsonb END,
               updated_at = NOW()
           WHERE run.id = $1

@@ -75,11 +75,16 @@ test("领取按采集会话串行并写入 run 级 claim token", async () => {
       assert.match(statement, /hashtext\(\$1 \|\| ':' \|\| \$2::text\)/i);
       return { rows: [] };
     }
-    if (statement.startsWith("UPDATE competitor_collection_runs SET status = 'missed'")) return { rows: [] };
+    if (statement === "SELECT clock_timestamp() AS operation_time") return { rows: [{ operation_time: now }] };
+    if (statement.startsWith("UPDATE competitor_collection_runs run SET claim_deadline_at")) return { rows: [] };
+    if (statement.startsWith("UPDATE competitor_collection_runs run SET status = 'missed'")) return { rows: [] };
+    if (statement.startsWith("UPDATE competitor_collection_runs run SET status = 'retrying'")) return { rows: [] };
+    if (statement.startsWith("UPDATE competitor_collection_runs run SET status = 'failed'")) return { rows: [] };
     if (statement.startsWith("WITH candidate AS")) {
       assert.deepEqual(params, ["device-1", 11, now, 900]);
       assert.match(statement, /active_run\.collection_session_id = \$2/i);
-      assert.match(statement, /run\.trigger_type = 'manual'\s+OR\s+run\.execution_sla_at IS NULL/i);
+      assert.match(statement, /run\.claim_deadline_at > \$3::timestamptz/i);
+      assert.match(statement, /run\.trigger_type = 'scheduled'/i);
       assert.match(statement, /claim_token = md5/i);
       assert.match(statement, /FOR UPDATE OF run SKIP LOCKED/i);
       return { rows: [{ id: 82 }] };

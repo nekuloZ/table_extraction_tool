@@ -1,6 +1,6 @@
 # 同行定时采集
 
-更新日期：2026-08-07
+更新日期：2026-08-10
 
 ## 模块边界
 
@@ -21,12 +21,14 @@
   -> 12:00 scheduled queued（12:15 后补建仍正常入队）
   -> collector claim（会话级串行）
   -> claimed
+  -> dispatched / running
   -> succeeded | retrying | failed | login_required | missed
 ```
 
 - 定时任务按 `watchTargetId + businessDate` 幂等创建；服务启动或每分钟补账不会产生重复任务。
-- 上海时间 12:00 创建当天缺失任务；12:15 后补建的任务仍会进入所属会话队列。每条每日任务按会话队位与近期平均执行耗时计算 `execution_sla_at`，只有超过自身时限仍未完成才标记 `missed`，当天不再自动补抓。
-- 每个运行记录使用 `executorDeviceId + claimExpiresAt + claimToken` 作为领取租约和围栏。完成/失败必须携带同一 `claimToken`，避免过期终端覆盖新结果。
+- 上海时间 12:00 创建当天缺失任务；12:15 后补建的任务仍会进入所属会话队列。每条每日任务按会话队位与近期平均执行耗时计算 `execution_sla_at`，只有超过自身时限仍未完成才标记 `missed`，当天不再自动补抓。跨 SLA 时只冻结在 SLA 当刻仍有效的 `claimToken`，允许该终端一次迟到终态回传；早已失效或重领后的 token 一律拒绝。
+- 手动补抓使用独立的 5 分钟 `claim_deadline_at`，不受每日 SLA 影响；同一目标活动手动任务唯一。领取租约第一次过期自动重排一次并刷新等待截止，第二次租约过期或等待截止均以 `TERMINAL_OFFLINE + failed` 收敛。
+- 每个运行记录使用 `executorDeviceId + claimExpiresAt + claimToken` 作为领取租约和围栏。完成/失败会写服务端私有的终态回传收据：相同终态幂等，不同终态为 `TERMINAL_REPORT_CONFLICT`，旧 token 为 `STALE_CLAIM_TOKEN`。`dispatched` 是唯一将 `claimed` 迁移为 `running` 的进度阶段。
 - 同一同行采集会话串行领取；不同会话可以并行。手动任务在同一目标仍有活动手动任务时返回冲突。
 - `run.status=succeeded` 表示页面结果和最小证据已固化；`projection_status=succeeded` 才表示资料库投影完成。投影失败时原始证据仍保留，可在工作台执行“重试入库”，不会重新打开第三方页面。
 - `login_required` 只暂停同一同行采集会话的待领取任务，不影响其他抖店账号或会话。
@@ -65,7 +67,7 @@ npm run verify:competitor-collection:postgres
 ```
 
 - 脚本只接受 `localhost` / `127.0.0.1` 的 `table_extraction_gate*` 数据库，拒绝生产地址或普通库名。
-- 它会执行全量迁移，并验证“12:00 定时建任务 → 幂等补账 → 容器退役暂停任务 → unbound 重绑恢复 → 旧容器事件围栏 → 会话 claim → 带 token 完成”这条真实 SQL 路径。
+- 它会执行全量迁移，并验证“手动双击去重 → 手动截止 / 二次租约收敛 → scheduled SLA 的迟到回传 → 重领后的旧 token 拒绝 → 12:00 定时建任务 → 容器退役暂停任务 → unbound 重绑恢复”这条真实 SQL 路径。
 - 门禁库必须是可丢弃的隔离实例；禁止用生产数据库执行。
 
 ## 新功能添加指南

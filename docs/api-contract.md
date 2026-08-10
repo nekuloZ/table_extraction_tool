@@ -117,7 +117,7 @@
 | POST | `/api/competitors/collection/sessions/:id/validation` | 仅终端上报验证结论；只接受 `ready + ready_page` 或 `needs_login + login_page` |
 | POST | `/api/competitors/collection/sessions/:id/retire` | 仅由已授权终端在本机独立容器删除成功后调用；必须携带 `expectedContainerId`，旧容器延迟事件返回 `STALE_CONTAINER_EVENT` 且不会影响新绑定 |
 | GET / POST / PATCH / DELETE | `/api/competitors/collection/targets` | 管理同行目标；目标仅绑定一个同行采集会话 |
-| GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果；返回独立的 `status`（采集执行）与 `projectionStatus`（资料库投影），以及活动任务的 `executionSlaAt`；不返回任务领取凭据 |
+| GET | `/api/competitors/collection/runs?limit=50` | 查询采集任务与审计结果；返回独立的 `status`（采集执行）与 `projectionStatus`（资料库投影），以及活动每日任务的 `executionSlaAt`；不返回手动截止、回传收据或任务领取凭据 |
 | GET | `/api/competitors/collection/health?businessDate=YYYY-MM-DD` | 返回当天每个目标的 `succeeded / pending / missing / needs_login / needs_upgrade` 摘要 |
 | POST | `/api/competitors/collection/targets/:id/manual-runs` | 在所绑定同行会话可用时创建一次手动任务 |
 | POST | `/api/competitors/collection/runs/:id/retry-projection` | 仅 `status=succeeded` 且 `projectionStatus=failed` 的任务可立即重试资料库投影；跳过态和采集失败不能重试入库 |
@@ -128,7 +128,7 @@
 
 同行目标输入包含 `douyinAccountId`、`targetKind`、`industry`、`primaryCategory`、可选 `subCategory` 和 `collectionSessionId`；不再接收或返回 `accessAccountId`。`targetKind=creator` 由服务端固定路由到 `buyin`；`targetKind=enterprise` 固定路由到 `compass`，并要求账号名与罗盘达人榜单一致。采集会话必须是采集电脑终端登记的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。会话重选时如该目标有 `queued / claimed / running / retrying` 任务，接口返回 `409 TARGET_SESSION_CHANGE_BLOCKED`。独立容器删除采用本机持久化 `pendingRetire` 补偿：远端确认后会话变为 `unbound`，未完成任务暂停；Web 只可让用户重新选择另一条终端已确认可用的会话。
 
-`status=succeeded` 只表示终端已把页面结果和最小证据固化；资料库是否已可查询由 `projectionStatus` 单独表示。`projectionStatus=failed` 时，Web 只展示“重试入库”，不能把它误写成重新采集。每天 12:00 负责创建定时任务；每条任务的 `executionSlaAt` 由所属会话的排队顺序和近期执行耗时计算，未在自己的时限内完成的每日任务才会标记 `missed`，不是所有任务在 12:15 统一超时。
+`status=succeeded` 只表示终端已把页面结果和最小证据固化；资料库是否已可查询由 `projectionStatus` 单独表示。`projectionStatus=failed` 时，Web 只展示“重试入库”，不能把它误写成重新采集。每天 12:00 负责创建定时任务；每条任务的 `executionSlaAt` 由所属会话的排队顺序和近期执行耗时计算，未在自己的时限内完成的每日任务才会标记 `missed`，不是所有任务在 12:15 统一超时。手动任务使用服务端私有的 5 分钟领取截止；该字段及迟到/终态回传收据不扩展现有 Web API。
 
 ## 5. 千川数据单
 

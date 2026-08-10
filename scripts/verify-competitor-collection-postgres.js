@@ -159,21 +159,24 @@ async function main() {
 
     const scheduledFor = new Date(now);
     scheduledFor.setSeconds(0, 0);
-    const manual = await repository.createManualCollectionRun({
+    const manualCreation = await repository.createManualCollectionRun({
       watchTargetId: target.id,
       collectionSessionId: ready.session.id,
       scheduledFor,
       businessDate: now.toISOString().slice(0, 10),
     });
+    const manual = manualCreation?.run;
     assert.equal(manual.status, "queued");
+    assert.equal(manualCreation?.created, true);
     assert.equal(await repository.hasActiveCollectionRunsForTarget({ targetId: target.id }), true);
 
-    const secondManual = await repository.createManualCollectionRun({
+    const secondManualCreation = await repository.createManualCollectionRun({
       watchTargetId: secondTarget.id,
       collectionSessionId: readySecondSession.session.id,
       scheduledFor,
       businessDate: now.toISOString().slice(0, 10),
     });
+    const secondManual = secondManualCreation?.run;
     assert.equal(secondManual.status, "queued");
 
     const claimed = await repository.claimNextCollectionRun({
@@ -239,12 +242,180 @@ async function main() {
     });
     assert.equal(projected?.projection_status, "succeeded");
 
-    const queuedBeforeRetire = await repository.createManualCollectionRun({
+    // 状态机门禁：重复点击手动补抓只能产生一条活动任务和一条排队语义。
+    const [manualA, manualB] = await Promise.all([
+      repository.createManualCollectionRun({
+        watchTargetId: target.id,
+        collectionSessionId: ready.session.id,
+        scheduledFor: new Date(),
+        businessDate: now.toISOString().slice(0, 10),
+      }),
+      repository.createManualCollectionRun({
+        watchTargetId: target.id,
+        collectionSessionId: ready.session.id,
+        scheduledFor: new Date(),
+        businessDate: now.toISOString().slice(0, 10),
+      }),
+    ]);
+    assert.equal(manualA?.run?.id, manualB?.run?.id, "并发手动补抓必须收敛到同一活动任务");
+    assert.equal(Number(Boolean(manualA?.created)) + Number(Boolean(manualB?.created)), 1, "只允许一次实际建单");
+    const manualDeadlineRun = manualA.run;
+    await pool.query(
+      "UPDATE competitor_collection_runs SET claim_deadline_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+      [manualDeadlineRun.id]
+    );
+    const manualDeadlineTransitions = await repository.reconcileCollectionRunDeadlines();
+    assert.equal(manualDeadlineTransitions.failed, 1, "手动任务在等待窗口结束后必须自动失败");
+    const expiredManual = await repository.getCollectionRun(manualDeadlineRun.id);
+    assert.equal(expiredManual.status, "failed");
+    assert.equal(expiredManual.error_code, "TERMINAL_OFFLINE");
+
+    // 手动任务允许一次 lease 自动重排；第二次 lease 失效必须终态失败。
+    const leaseManualCreation = await repository.createManualCollectionRun({
+      watchTargetId: target.id,
+      collectionSessionId: ready.session.id,
+      scheduledFor: new Date(),
+      businessDate: now.toISOString().slice(0, 10),
+    });
+    const firstLeaseClaim = await repository.claimNextCollectionRun({
+      deviceId: "gate-device",
+      collectionSessionId: ready.session.id,
+      claimTtlSeconds: 300,
+      now: new Date(),
+    });
+    assert.equal(firstLeaseClaim?.id, leaseManualCreation?.run?.id);
+    await pool.query("UPDATE competitor_collection_runs SET claim_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1", [firstLeaseClaim.id]);
+    const firstLeaseTransitions = await repository.reconcileCollectionRunDeadlines();
+    assert.equal(firstLeaseTransitions.retrying, 1);
+    const retriedManual = await repository.getCollectionRun(firstLeaseClaim.id);
+    assert.equal(retriedManual.status, "retrying");
+    assert.ok(retriedManual.claim_deadline_at, "自动重排的手动任务必须拥有新的独立截止");
+    const secondLeaseClaim = await repository.claimNextCollectionRun({
+      deviceId: "gate-device",
+      collectionSessionId: ready.session.id,
+      claimTtlSeconds: 300,
+      now: new Date(),
+    });
+    assert.equal(secondLeaseClaim?.id, firstLeaseClaim.id);
+    const dispatched = await repository.updateCollectionRunProgress({
+      runId: secondLeaseClaim.id,
+      deviceId: "gate-device",
+      claimToken: secondLeaseClaim.claim_token,
+      progress: "dispatched",
+      executorInfo: { pluginVersion: "gate" },
+    });
+    assert.equal(dispatched?.status, "running", "dispatched 必须把 claimed 推进为 running");
+    await pool.query("UPDATE competitor_collection_runs SET claim_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1", [secondLeaseClaim.id]);
+    const secondLeaseTransitions = await repository.reconcileCollectionRunDeadlines();
+    assert.equal(secondLeaseTransitions.failed, 1);
+    assert.equal((await repository.getCollectionRun(secondLeaseClaim.id)).status, "failed");
+
+    // scheduled 的 SLA 先收敛为 missed；仅 SLA 时仍持有有效 lease 的 token 能迟到回传。
+    const scheduledRows = await repository.createScheduledCollectionRuns({
+      scheduledFor: new Date(now.getTime() + 60_000),
+      businessDate: now.toISOString().slice(0, 10),
+      retryDeadlineAt: new Date(now.getTime() + 15 * 60_000),
+      now: new Date(),
+    });
+    const scheduledRun = scheduledRows.find((run) => run.collection_session_id === ready.session.id && run.watch_target_id === target.id);
+    assert.ok(scheduledRun, "gate 必须得到会话 A 的 scheduled run");
+    await pool.query("UPDATE competitor_collection_runs SET execution_sla_at = NOW() + INTERVAL '5 minutes' WHERE id = $1", [scheduledRun.id]);
+    const scheduledClaim = await repository.claimNextCollectionRun({
+      deviceId: "gate-device",
+      collectionSessionId: ready.session.id,
+      claimTtlSeconds: 600,
+      now: new Date(),
+    });
+    assert.equal(scheduledClaim?.id, scheduledRun.id);
+    await pool.query("UPDATE competitor_collection_runs SET execution_sla_at = NOW() - INTERVAL '1 second' WHERE id = $1", [scheduledClaim.id]);
+    const slaTransitions = await repository.reconcileCollectionRunDeadlines();
+    assert.equal(slaTransitions.missed, 1);
+    const missedScheduled = await repository.getCollectionRun(scheduledClaim.id);
+    assert.equal(missedScheduled.status, "missed");
+    assert.equal(missedScheduled.late_report_claim_token, scheduledClaim.claim_token);
+    const lateCompleted = await repository.completeCollectionRun({
+      runId: scheduledClaim.id,
+      deviceId: "gate-device",
+      claimToken: scheduledClaim.claim_token,
+      resultSnapshot: { snapshotState: "records", profile: { uid: "gate-late", name: "迟到回传" } },
+      evidenceSnapshot: {},
+      evidenceState: "available",
+      evidenceErrorCode: "",
+      capturedAt: new Date(),
+      outcome: "completed",
+      snapshotState: "records",
+      projectionStatus: "pending",
+    });
+    assert.equal(lateCompleted?.status, "succeeded");
+    assert.equal(lateCompleted?.terminal_report_claim_token, scheduledClaim.claim_token);
+    const missedEvents = await pool.query(
+      "SELECT event_type FROM competitor_collection_run_events WHERE run_id = $1 ORDER BY id",
+      [scheduledClaim.id]
+    );
+    assert.ok(missedEvents.rows.some((row) => row.event_type === "run_missed"), "SLA 收敛必须在同一事务写入 run_missed 事件");
+
+    // lease 在 SLA 前过期时可重领；旧 token 在新领取后绝不能覆盖新的执行。
+    const secondScheduledRows = await repository.createScheduledCollectionRuns({
+      scheduledFor: new Date(now.getTime() + 120_000),
+      businessDate: now.toISOString().slice(0, 10),
+      retryDeadlineAt: new Date(now.getTime() + 20 * 60_000),
+      now: new Date(),
+    });
+    const secondScheduled = secondScheduledRows.find((run) => run.collection_session_id === ready.session.id && run.watch_target_id === target.id);
+    assert.ok(secondScheduled);
+    await pool.query("UPDATE competitor_collection_runs SET execution_sla_at = NOW() + INTERVAL '10 minutes' WHERE id = $1", [secondScheduled.id]);
+    const oldClaim = await repository.claimNextCollectionRun({
+      deviceId: "gate-device",
+      collectionSessionId: ready.session.id,
+      claimTtlSeconds: 300,
+      now: new Date(),
+    });
+    assert.equal(oldClaim?.id, secondScheduled.id);
+    await pool.query("UPDATE competitor_collection_runs SET claim_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1", [oldClaim.id]);
+    const oldLeaseTransitions = await repository.reconcileCollectionRunDeadlines();
+    assert.equal(oldLeaseTransitions.retrying, 1);
+    const reboundClaim = await repository.claimNextCollectionRun({
+      deviceId: "gate-device",
+      collectionSessionId: ready.session.id,
+      claimTtlSeconds: 300,
+      now: new Date(),
+    });
+    assert.equal(reboundClaim?.id, oldClaim.id);
+    assert.notEqual(reboundClaim.claim_token, oldClaim.claim_token);
+    const staleCompletion = await repository.completeCollectionRun({
+      runId: oldClaim.id,
+      deviceId: "gate-device",
+      claimToken: oldClaim.claim_token,
+      resultSnapshot: { snapshotState: "records" },
+      evidenceSnapshot: {},
+      evidenceState: "available",
+      evidenceErrorCode: "",
+      capturedAt: new Date(),
+      outcome: "completed",
+      snapshotState: "records",
+      projectionStatus: "pending",
+    });
+    assert.equal(staleCompletion, null, "旧 claim token 不能在重领后覆盖 run");
+    const reboundFailed = await repository.failCollectionRun({
+      runId: reboundClaim.id,
+      deviceId: "gate-device",
+      claimToken: reboundClaim.claim_token,
+      status: "failed",
+      errorCode: "PARSE_FAILED",
+      errorMessage: "gate cleanup",
+      nextAttemptAt: null,
+      outcome: "failed",
+      snapshotState: "parse_failed",
+    });
+    assert.equal(reboundFailed?.status, "failed");
+
+    const queuedBeforeRetireCreation = await repository.createManualCollectionRun({
       watchTargetId: target.id,
       collectionSessionId: ready.session.id,
       scheduledFor,
       businessDate: now.toISOString().slice(0, 10),
     });
+    const queuedBeforeRetire = queuedBeforeRetireCreation?.run;
     const retired = await repository.retireCollectionSession({
       collectionSessionId: ready.session.id,
       expectedContainerId: "gate-container-a",
