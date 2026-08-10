@@ -247,10 +247,13 @@ test("P1：服务端入口和直播工作台状态带均已接入", () => {
   const root = path.join(__dirname, "..");
   const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
   const app = fs.readFileSync(path.join(root, "src", "app.js"), "utf8");
-  const bridge = fs.readFileSync(
-    path.join(root, "extensions", "qianchuan-material-capture", "background.js"),
-    "utf8"
-  );
+  const bridge = [
+    fs.readFileSync(path.join(root, "extensions", "qianchuan-material-capture", "background.js"), "utf8"),
+    fs.readFileSync(
+      path.join(root, "extensions", "qianchuan-material-capture", "live-dashboard-bridge-controller.js"),
+      "utf8"
+    ),
+  ].join("\n");
   const view = fs.readFileSync(
     path.join(root, "frontend", "dashboard", "src", "views", "LiveDataView.jsx"),
     "utf8"

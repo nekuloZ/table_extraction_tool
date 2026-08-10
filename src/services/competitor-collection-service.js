@@ -23,6 +23,8 @@ const {
 } = require("../domain/competitor-collection");
 
 const RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
+const PROJECTION_RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
+const PROJECTION_LEASE_TTL_SECONDS = 5 * 60;
 // 登录态验证由终端每 7 天触发；服务端只投影这项调度事实，不能另设一套周期。
 const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -264,6 +266,9 @@ function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
     snapshotState: rowText(row, "snapshot_state", "snapshotState"),
     projectionStatus: rowText(row, "projection_status", "projectionStatus"),
     projectionError: rowText(row, "projection_error", "projectionError"),
+    projectionAttemptCount: rowNumber(row, "projection_attempt_count", "projectionAttemptCount") || 0,
+    projectionRetryAfter: row.projection_retry_after || row.projectionRetryAfter || null,
+    projectionLeaseExpiresAt: row.projection_lease_expires_at || row.projectionLeaseExpiresAt || null,
     queueEnteredAt: row.queue_entered_at || row.queueEnteredAt || null,
     executionSlaAt: row.execution_sla_at || row.executionSlaAt || null,
     errorCode: rowText(row, "error_code", "errorCode"),
@@ -348,6 +353,17 @@ function retryAtFor(run, current) {
   const candidate = new Date(current.getTime() + delay);
   if (!Number.isFinite(deadline.getTime()) || candidate.getTime() >= deadline.getTime()) return null;
   return candidate;
+}
+
+function projectionRetryAtFor(run, current) {
+  const attempt = Math.max(1, rowNumber(run, "projection_attempt_count", "projectionAttemptCount") || 1);
+  const delay = PROJECTION_RETRY_DELAYS_MS[Math.min(attempt - 1, PROJECTION_RETRY_DELAYS_MS.length - 1)];
+  return new Date(current.getTime() + delay).toISOString();
+}
+
+function hasProjectionPayload(run = {}) {
+  const resultSnapshot = run.result_snapshot || run.resultSnapshot || {};
+  return Boolean(resultSnapshot.profile && typeof resultSnapshot.profile === "object" && Object.keys(resultSnapshot.profile).length);
 }
 
 function healthState(row) {
@@ -541,6 +557,71 @@ function createCompetitorCollectionService({
       collectionSessionId: sessionId,
       avgExecutionSeconds: normalizeAvgExecutionSeconds(avg),
     });
+  }
+
+  async function finalizeClaimedProjection(run) {
+    const runId = rowNumber(run, "id");
+    const leaseToken = rowText(run, "projection_lease_token", "projectionLeaseToken");
+    if (!runId || !leaseToken || typeof repository.finishCollectionRunProjection !== "function") return null;
+
+    try {
+      if (!competitorService || typeof competitorService.importPayload !== "function") {
+        throw new Error("competitor profile import service is unavailable");
+      }
+      await competitorService.importPayload(
+        projectionPayloadForCollectionRun(run, run.result_snapshot || run.resultSnapshot || {})
+      );
+      const saved = await repository.finishCollectionRunProjection({
+        runId,
+        leaseToken,
+        projectionStatus: "succeeded",
+      });
+      if (saved) {
+        await emitRunEvent({
+          runId,
+          eventType: "projection_succeeded",
+          targetId: rowNumber(run, "watch_target_id"),
+          collectionSessionId: rowNumber(run, "collection_session_id"),
+          outcome: "completed",
+        });
+      }
+      return saved;
+    } catch (error) {
+      const projectionError = String(error?.message || error).slice(0, 500);
+      const saved = await repository.finishCollectionRunProjection({
+        runId,
+        leaseToken,
+        projectionStatus: "failed",
+        projectionError,
+        projectionRetryAfter: projectionRetryAtFor(run, now()),
+      });
+      if (saved) {
+        await emitRunEvent({
+          runId,
+          eventType: "projection_failed",
+          targetId: rowNumber(run, "watch_target_id"),
+          collectionSessionId: rowNumber(run, "collection_session_id"),
+          outcome: "failed",
+          errorCode: error?.code || "PROJECTION_FAILED",
+          detail: { message: projectionError },
+        });
+      }
+      return saved;
+    }
+  }
+
+  async function attemptProjection({ runId = null, force = false } = {}) {
+    if (typeof repository.claimNextRepairableProjection !== "function") {
+      return { claimed: false, run: runId ? await repository.getCollectionRun(runId) : null };
+    }
+    const claimed = await repository.claimNextRepairableProjection({
+      runId,
+      force,
+      now: now(),
+      leaseTtlSeconds: PROJECTION_LEASE_TTL_SECONDS,
+    });
+    if (!claimed) return { claimed: false, run: runId ? await repository.getCollectionRun(runId) : null };
+    return { claimed: true, run: await finalizeClaimedProjection(claimed) };
   }
 
   return {
@@ -909,6 +990,30 @@ function createCompetitorCollectionService({
       };
     },
 
+    async repairPendingProjections({ limit = 10, deadlineAt = null } = {}) {
+      const max = Math.max(1, Math.min(50, Number(limit) || 10));
+      const deadline = deadlineAt ? new Date(deadlineAt) : null;
+      let attempted = 0;
+      let succeeded = 0;
+      let failed = 0;
+      let stoppedByDeadline = false;
+
+      while (attempted < max) {
+        if (deadline && Number.isFinite(deadline.getTime()) && now().getTime() >= deadline.getTime()) {
+          stoppedByDeadline = true;
+          break;
+        }
+        const result = await attemptProjection();
+        if (!result.claimed) break;
+        attempted += 1;
+        const status = rowText(result.run, "projection_status", "projectionStatus");
+        if (status === "succeeded") succeeded += 1;
+        if (status === "failed") failed += 1;
+      }
+
+      return { attempted, succeeded, failed, stoppedByDeadline };
+    },
+
     async createManualRun(targetId) {
       const normalizedTargetId = positiveInteger(targetId, "同行目标 ID");
       const target = await repository.getCollectionWatchTarget(normalizedTargetId);
@@ -972,7 +1077,8 @@ function createCompetitorCollectionService({
         claimToken,
         status: "succeeded",
       })) {
-        return serializeCollectionRun(currentRun);
+        const projection = await attemptProjection({ runId });
+        return serializeCollectionRun(projection.run || await repository.getCollectionRun(runId));
       }
       assertRunTransition(rowText(currentRun, "status"), "succeeded");
       // 受控 Outcome（目标架构 §3.2）：completed/records 与 completed/no_data 都是成功完成
@@ -984,6 +1090,10 @@ function createCompetitorCollectionService({
           input.resultSnapshot?.snapshot_state,
       });
       const evidence = truncateEvidenceSnapshot(input.evidenceSnapshot || {});
+      const willProject = completion.snapshotState !== "no_data" && hasProjectionPayload({ resultSnapshot: input.resultSnapshot || {} });
+      const initialProjectionStatus = completion.snapshotState === "no_data"
+        ? "skipped_no_data"
+        : (willProject ? "pending" : "skipped_no_profile");
       const row = await repository.completeCollectionRun({
         runId,
         deviceId: context.device.id,
@@ -995,6 +1105,7 @@ function createCompetitorCollectionService({
         capturedAt: input.capturedAt || now(),
         outcome: completion.outcome,
         snapshotState: completion.snapshotState,
+        projectionStatus: initialProjectionStatus,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
       await repository.touchCollectionSession({
@@ -1011,51 +1122,26 @@ function createCompetitorCollectionService({
         outcome: "completed",
         detail: { snapshotState: completion.snapshotState },
       });
-      // 投影到达人库（目标架构 §4.2）：run 保持成功，投影结果独立记录并生成待处理事件
-      const willProject = completion.snapshotState !== "no_data"
-        && Boolean(input.resultSnapshot?.profile && Object.keys(input.resultSnapshot.profile).length);
-      let projectionStatus = completion.snapshotState === "no_data" ? "skipped_no_data" : (willProject ? "pending" : "skipped_no_profile");
-      if (willProject && competitorService) {
-        try {
-          await competitorService.importPayload(
-            projectionPayloadForCollectionRun(currentRun, input.resultSnapshot)
-          );
-          projectionStatus = "succeeded";
-        } catch (importError) {
-          projectionStatus = "failed";
-          if (typeof repository.setCollectionRunProjection === "function") {
-            await repository.setCollectionRunProjection({
-              runId,
-              projectionStatus: "failed",
-              projectionError: String(importError?.message || importError).slice(0, 500),
-            });
-          }
-          await emitRunEvent({
-            runId,
-            eventType: "projection_failed",
-            targetId: rowNumber(currentRun, "watch_target_id"),
-            collectionSessionId: session.id,
-            deviceId: context.device.id,
-            outcome: "failed",
-            errorCode: importError?.code || "PROJECTION_FAILED",
-            detail: { message: String(importError?.message || importError).slice(0, 300) },
-          });
-        }
-      }
-      if (projectionStatus !== "failed" && typeof repository.setCollectionRunProjection === "function") {
-        await repository.setCollectionRunProjection({ runId, projectionStatus });
-      }
-      if (projectionStatus === "succeeded") {
-        await emitRunEvent({
-          runId,
-          eventType: "projection_succeeded",
-          targetId: rowNumber(currentRun, "watch_target_id"),
-          collectionSessionId: session.id,
-          outcome: "completed",
-        });
-      }
+      // run 成功与资料库投影分离。保存 pending 后再领取 lease，崩溃和重复上报可安全重放。
+      const projection = willProject ? await attemptProjection({ runId }) : { run: row };
       await recomputeSessionSla(session.id);
-      return serializeCollectionRun(row);
+      return serializeCollectionRun(projection.run || await repository.getCollectionRun(runId));
+    },
+
+    async retryProjection(id) {
+      const runId = positiveInteger(id, "采集任务 ID");
+      const run = await repository.getCollectionRun(runId);
+      if (!run) throw collectionError("采集任务不存在", 404);
+      if (
+        rowText(run, "status") !== "succeeded"
+        || rowText(run, "projection_status", "projectionStatus") !== "failed"
+        || !hasProjectionPayload(run)
+      ) {
+        throw collectionError("当前任务不能重试资料库投影", 409, "PROJECTION_NOT_RETRYABLE");
+      }
+      const result = await attemptProjection({ runId, force: true });
+      if (!result.claimed) throw collectionError("资料库投影正在由其它任务处理", 409, "PROJECTION_RETRY_IN_PROGRESS");
+      return serializeCollectionRun(result.run || await repository.getCollectionRun(runId));
     },
 
     async failRun(id, input = {}) {

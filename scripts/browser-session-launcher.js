@@ -54,9 +54,10 @@ function runExecutable(file, args, { execFile = childProcess.execFile } = {}) {
   });
 }
 
-async function closeChromeProfileProcesses(userDataDir, {
+async function findChromeProfileProcessIds(userDataDir, {
   execFile = childProcess.execFile,
   platform = process.platform,
+  strict = false,
 } = {}) {
   if (platform !== "win32") return [];
   const encodedPath = Buffer.from(String(userDataDir || ""), "utf8").toString("base64");
@@ -72,15 +73,25 @@ async function closeChromeProfileProcesses(userDataDir, {
     ({ stdout } = await runExecutable("powershell.exe", [
       "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand,
     ], { execFile }));
-  } catch (_error) {
+  } catch (error) {
+    if (strict) {
+      throw launcherError(`无法确认账号会话是否已关闭：${error?.message || "process_check_failed"}`, 503);
+    }
     return [];
   }
-  const processIds = [...new Set(
+  return [...new Set(
     String(stdout)
       .split(/\s+/)
       .map(Number)
       .filter((processId) => Number.isInteger(processId) && processId > 0)
   )];
+}
+
+async function closeChromeProfileProcesses(userDataDir, options = {}) {
+  const {
+    execFile = childProcess.execFile,
+  } = options;
+  const processIds = await findChromeProfileProcessIds(userDataDir, options);
   for (const processId of processIds) {
     try {
       await runExecutable("taskkill.exe", ["/PID", String(processId), "/T", "/F"], { execFile });
@@ -89,6 +100,54 @@ async function closeChromeProfileProcesses(userDataDir, {
     }
   }
   return processIds;
+}
+
+const REGENERABLE_PROFILE_CACHE_DIRECTORIES = Object.freeze([
+  ["Default", "Cache"],
+  ["Default", "Code Cache"],
+  ["Default", "GPUCache"],
+  ["Default", "Media Cache"],
+  ["Default", "Service Worker", "CacheStorage"],
+  ["Default", "Service Worker", "ScriptCache"],
+  ["Default", "Shared Dictionary"],
+  ["ShaderCache"],
+  ["GrShaderCache"],
+  ["DawnGraphiteCache"],
+  ["component_crx_cache"],
+]);
+
+function profileCacheTargets(userDataDir) {
+  return REGENERABLE_PROFILE_CACHE_DIRECTORIES.map((segments) => ({
+    relativePath: segments.join("/"),
+    absolutePath: path.join(userDataDir, ...segments),
+  }));
+}
+
+async function getPathSize(fileSystem, targetPath) {
+  let stat;
+  try {
+    stat = await fileSystem.lstat(targetPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") return 0;
+    throw error;
+  }
+  if (!stat.isDirectory()) return stat.size;
+  const children = await fileSystem.readdir(targetPath, { withFileTypes: true });
+  let size = 0;
+  for (const child of children) {
+    size += await getPathSize(fileSystem, path.join(targetPath, child.name));
+  }
+  return size;
+}
+
+async function hasActiveProfileLock(fileSystem, userDataDir) {
+  try {
+    await fileSystem.lstat(path.join(userDataDir, "SingletonLock"));
+    return true;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
 }
 function normalizeText(value) {
   return String(value || "").trim();
@@ -501,7 +560,13 @@ function createBrowserSessionLauncher({
     return config.containers.map(serializeContainer);
   }
 
-  async function openContainer({ containerId, url, background = false, terminalSessionBootstrap = false } = {}) {
+  async function openContainer({
+    containerId,
+    url,
+    background = false,
+    terminalSessionBootstrap = false,
+    refreshExtension = false,
+  } = {}) {
     const container = await getStoredContainer(containerId);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
     const executable = normalizeText(container.mode === "isolated" ? isolatedBrowserPath : chromePath);
@@ -513,6 +578,15 @@ function createBrowserSessionLauncher({
     }
     if (container.mode === "isolated") {
       await writeChromeProfileLabel(fileSystem, container.userDataDir, container.label);
+      // 解压扩展的文件被替换后，已运行的 Chromium 不会重新读取它。只在终端
+      // 明确要求刷新时关闭此独立 Profile；Cookies 和 Profile 本身不会删除。
+      if (refreshExtension) {
+        const closedProcessIds = await closeChromeProfileProcesses(container.userDataDir, {
+          execFile,
+          platform,
+        });
+        if (closedProcessIds.length) await delay(800);
+      }
     }
     const targetUrl = terminalSessionBootstrap === true && container.mode === "isolated"
       ? withTerminalSessionBootstrapUrl(url, container.id)
@@ -534,6 +608,7 @@ function createBrowserSessionLauncher({
       container: serializeContainer(container),
       launchedAt: new Date().toISOString(),
       background: Boolean(background),
+      extensionRefreshed: Boolean(refreshExtension && container.mode === "isolated"),
     };
   }
 
@@ -566,6 +641,55 @@ function createBrowserSessionLauncher({
     delete config.bindingIntents[id];
     await writeConfig(config);
     return serializeContainer(container);
+  }
+
+  async function clearContainerCache(containerId) {
+    const id = normalizeContainerId(containerId);
+    const config = await readConfig();
+    const container = config.containers.find((item) => item.id === id) || null;
+    if (!container) throw launcherError("账号会话不存在或已删除", 404);
+    if (container.mode !== "isolated") {
+      throw launcherError("默认共享会话不能清理独立 Profile 缓存");
+    }
+
+    const processIds = await findChromeProfileProcessIds(container.userDataDir, {
+      execFile,
+      platform,
+      strict: true,
+    });
+    if (processIds.length || await hasActiveProfileLock(fileSystem, container.userDataDir)) {
+      throw launcherError("账号会话窗口仍在运行，请先关闭窗口后再清理缓存", 409);
+    }
+
+    let clearedBytes = 0;
+    const clearedDirectories = [];
+    for (const target of profileCacheTargets(container.userDataDir)) {
+      let size = 0;
+      try {
+        size = await getPathSize(fileSystem, target.absolutePath);
+        await fileSystem.rm(target.absolutePath, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 400,
+        });
+      } catch (error) {
+        if (["EBUSY", "EPERM", "ENOTEMPTY"].includes(error?.code)) {
+          throw launcherError("账号会话缓存仍被浏览器占用，请关闭窗口后重试", 409);
+        }
+        throw launcherError(`清理账号会话缓存失败：${error?.code || error?.message || "unknown_error"}`, 500);
+      }
+      if (size > 0) {
+        clearedBytes += size;
+        clearedDirectories.push(target.relativePath);
+      }
+    }
+
+    return {
+      container: serializeContainer(container),
+      clearedBytes,
+      clearedDirectories,
+    };
   }
 
   async function beginPairing({
@@ -777,6 +901,11 @@ function createBrowserSessionLauncher({
       sendJson(response, 201, { data: await registerSharedContainer(await readJsonBody(request)) });
       return;
     }
+    const cacheMatch = pathname.match(/^\/v1\/containers\/([^/]+)\/cache$/);
+    if (request.method === "DELETE" && cacheMatch) {
+      sendJson(response, 200, { data: await clearContainerCache(decodeURIComponent(cacheMatch[1])) });
+      return;
+    }
     const deleteMatch = pathname.match(/^\/v1\/containers\/([^/]+)$/);
     if (request.method === "DELETE" && deleteMatch) {
       sendJson(response, 200, { data: await deleteContainer(decodeURIComponent(deleteMatch[1])) });
@@ -818,6 +947,7 @@ function createBrowserSessionLauncher({
   return {
     beginPairing,
     cancelBindingIntent,
+    clearContainerCache,
     createContainer,
     deleteContainer,
     getStoredContainer,
@@ -893,6 +1023,9 @@ module.exports = {
   resolveBrowserSessionExtensionRoot,
   defaultProfileRoot,
   isAllowedBrowserSessionUrl,
+  findChromeProfileProcessIds,
+  getPathSize,
+  hasActiveProfileLock,
   withTerminalSessionBootstrapUrl,
   launcherError,
   normalizeBindingIntent,

@@ -5,12 +5,19 @@ const test = require("node:test");
 
 const root = path.join(__dirname, "..");
 const extension = path.join(root, "extensions", "qianchuan-material-capture");
-const read = (name) => fs.readFileSync(path.join(extension, name), "utf8");
+const readRaw = (name) => fs.readFileSync(path.join(extension, name), "utf8");
+const read = (name) =>
+  name === "content-script.js"
+    ? [readRaw(name), readRaw("capture-lab-page-adapter.js"), readRaw("live-dashboard-page-adapter.js")].join("\n")
+    : readRaw(name);
 
 test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数据抽屉", () => {
   const manifest = JSON.parse(read("manifest.json"));
-  const background = read("background.js");
-  const contentScript = read("content-script.js");
+  const background = [
+    read("background.js"),
+    read("live-dashboard-auto-submission-controller.js"),
+  ].join("\n");
+  const contentScript = [read("content-script.js"), read("capture-lab-page-adapter.js")].join("\n");
 
   const mainWorld = manifest.content_scripts.find((entry) =>
     entry.js.includes("qianchuan-dashboard-network-bridge.js")
@@ -44,12 +51,12 @@ test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数�
 
 test("千川大屏不再进入截图定时或手动任务", () => {
   const background = read("background.js");
+  const capturePageController = read("capture-page-controller.js");
+  const schedulerController = read("capture-lab-scheduler-controller.js");
   const scheduledStart = background.indexOf("async function runScheduledCaptureLab()");
   const scheduled = background.slice(scheduledStart, scheduledStart + 1800);
-  const manualStart = background.indexOf("async function runCaptureLabExecutorOnce");
-  const manual = background.slice(manualStart, manualStart + 1200);
 
   assert.ok(scheduledStart >= 0);
-  assert.match(scheduled, /AUTO_FOLLOW_PROFILE_IDS\.has\(executor\.profileId\)/);
-  assert.match(manual, /数据大屏不再走截图采集/);
+  assert.match(schedulerController, /autoFollowProfileIds\.has\(executor\.profileId\)/);
+  assert.match(capturePageController, /数据大屏不再走截图采集/);
 });

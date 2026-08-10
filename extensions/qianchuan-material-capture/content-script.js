@@ -1,8 +1,19 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.17";
+const BROWSER_EXTENSION_VERSION = "0.2.19";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
+const ContentPageStateApi = globalThis.ContentPageState;
+const CaptureLabPageAdapterApi = globalThis.CaptureLabPageAdapter;
+const LiveDashboardPageAdapterApi = globalThis.LiveDashboardPageAdapter;
+const CompassCompetitorPageAdapterApi = globalThis.CompassCompetitorPageAdapter;
+const BuyinSearchPageAdapterApi = globalThis.BuyinSearchPageAdapter;
+const BuyinProfilePageAdapterApi = globalThis.BuyinProfilePageAdapter;
+const BuyinCandidatePageAdapterApi = globalThis.BuyinCandidatePageAdapter;
+const BuyinCaptureCoordinatorApi = globalThis.BuyinCaptureCoordinator;
+const CompetitorCategoryPageAdapterApi = globalThis.CompetitorCategoryPageAdapter;
+const CompetitorPageMessageControllerApi = globalThis.CompetitorPageMessageController;
+const contentPageState = ContentPageStateApi.create({ document, location, URL });
 const LIVE_DASHBOARD_BINDING_WIZARD_STORAGE_KEY = "liveDashboardBindingWizard";
 const LIVE_DASHBOARD_BINDING_WIZARD_POLL_MS = 2 * 1000;
 const LIVE_DASHBOARD_BINDING_WIZARD_TIMEOUT_MS = 10 * 60 * 1000;
@@ -55,6 +66,10 @@ const COMPASS_IDENTITY_LOOKUP_REQUEST_EVENT = "compass-identity-lookup-request";
 const COMPASS_IDENTITY_LOOKUP_RESPONSE_EVENT = "compass-identity-lookup-response";
 const COMPASS_IDENTITY_LOOKUP_REQUEST_ATTRIBUTE = "data-compass-identity-lookup-request";
 const COMPASS_IDENTITY_LOOKUP_RESPONSE_ATTRIBUTE = "data-compass-identity-lookup-response";
+const BUYIN_IDENTITY_LOOKUP_REQUEST_EVENT = "buyin-identity-lookup-request";
+const BUYIN_IDENTITY_LOOKUP_RESPONSE_EVENT = "buyin-identity-lookup-response";
+const BUYIN_IDENTITY_LOOKUP_REQUEST_ATTRIBUTE = "data-buyin-identity-lookup-request";
+const BUYIN_IDENTITY_LOOKUP_RESPONSE_ATTRIBUTE = "data-buyin-identity-lookup-response";
 let liveDashboardBridgeTimer = null;
 let liveDashboardBridgeObserver = null;
 let liveDashboardBridgeDebounce = null;
@@ -197,6 +212,117 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const captureLabPageAdapter = CaptureLabPageAdapterApi.create({
+  document,
+  window,
+  wait,
+  isQianchuanDashboardPage,
+  tabLabels: TAB_LABELS,
+  materialColumns: MATERIAL_COLUMNS,
+  defaultMaterialColumns: DEFAULT_MATERIAL_COLUMNS,
+  optionalMaterialTabs: OPTIONAL_MATERIAL_TABS,
+  materialTableStableAttempts: MATERIAL_TABLE_STABLE_ATTEMPTS,
+  materialTableStableIntervalMs: MATERIAL_TABLE_STABLE_INTERVAL_MS,
+});
+
+const liveDashboardPageAdapter = LiveDashboardPageAdapterApi.create({
+  document,
+  location,
+  globalObject: globalThis,
+  wait,
+  sendRuntimeMessage,
+  isQianchuanDashboardPage,
+  isCompassLiveDashboardPage,
+  liveDashboardDataScope,
+  renderLiveDashboardDrawer,
+  enterDashboardFullscreen,
+  getBridgeSnapshot: () => liveDashboardBridgeSnapshot,
+  setBridgeSnapshot: (snapshot) => { liveDashboardBridgeSnapshot = snapshot; },
+  getBridgeDebounce: () => liveDashboardBridgeDebounce,
+  setBridgeDebounce: (timer) => { liveDashboardBridgeDebounce = timer; },
+  bridgeDebounceMs: LIVE_DASHBOARD_BRIDGE_DEBOUNCE_MS,
+});
+
+const compassCompetitorPageAdapter = CompassCompetitorPageAdapterApi.create({
+  document,
+  location,
+  KeyboardEvent,
+  wait,
+  normalizeInlineText,
+  cellText,
+  setNativeInputValue,
+  waitForInputValueSettled,
+  clickElement,
+  imageUrlFromElement,
+  isCompassCompetitorRankPage,
+  compassDomDiagnostic,
+});
+
+const buyinSearchPageAdapter = BuyinSearchPageAdapterApi.create({
+  document,
+  location,
+  wait,
+  normalizeInlineText,
+  isVisible,
+  findTextAction,
+  setNativeInputValue,
+  waitForInputValueSettled,
+  dispatchKeyboardEnter,
+  clickElement,
+  collectBuyinDarenList,
+});
+
+const buyinCandidatePageAdapter = BuyinCandidatePageAdapterApi.create({
+  document,
+  normalizeInlineText,
+  normalizeImageUrl,
+  isUsableImageUrl,
+  imageUrlFromElement,
+  buyinProfileUrl,
+});
+
+const buyinProfilePageAdapter = BuyinProfilePageAdapterApi.create({
+  document,
+  location,
+  URL,
+  wait,
+  normalizeInlineText,
+  isVisible,
+  closestClickable,
+  clickElement,
+  collectBuyinProfileAvatar,
+  extensionVersion: BROWSER_EXTENSION_VERSION,
+  buyinMetricValues: BUYIN_METRIC_VALUES,
+  buyinTargetMetrics: BUYIN_TARGET_METRICS,
+  buyinSceneTableMaxPages: BUYIN_SCENE_TABLE_MAX_PAGES,
+});
+
+const buyinCaptureCoordinator = BuyinCaptureCoordinatorApi.create({
+  document,
+  location,
+  normalizeInlineText,
+  runBuyinSearch,
+  requestBuyinIdentityCandidatesFromMainWorld,
+  collectBuyinDarenList,
+  collectBuyinProfileDetail,
+  isBuyinPage,
+  isBuyinLoginPage,
+  isBuyinAccessDenied,
+  isBuyinWorkbenchMismatch,
+  isBuyinDarenProfilePage,
+  isBuyinDarenSquarePage,
+  extensionVersion: BROWSER_EXTENSION_VERSION,
+});
+
+const competitorPageMessageController = CompetitorPageMessageControllerApi.create({
+  document, location, isBuyinPage, isBuyinDarenSquarePage, isBuyinDarenProfilePage,
+  isBuyinLoginPage, isBuyinAccessDenied, isBuyinWorkbenchMismatch,
+  isCompassCompetitorRankPage, isCompassLoginPage, collectBuyinCategoryCatalog,
+  collectCompassCategoryCapability, collectDoudianAccountIdentity, captureCollectorTask,
+  collectorTaskTarget, openCompassCompetitorDetail, collectCompassIdentityCandidates,
+  openCompassIdentityCandidate, captureBuyinCompetitor,
+});
+
 function normalizeRuntimeMessageError(error) {
   const message = String(error?.message || error || "插件消息处理失败");
   return new Error(
@@ -227,175 +353,59 @@ function sendRuntimeMessage(message) {
 }
 
 function isQianchuanCapturePage() {
-  return (
-    isQianchuanMaterialPage() ||
-    isQianchuanDashboardPage() ||
-    isCompassLiveDashboardPage()
-  );
+  return contentPageState.isQianchuanCapturePage();
 }
 
 function isQianchuanMaterialPage() {
-  return (
-    location.hostname === "qianchuan.jinritemai.com" &&
-    location.pathname.startsWith("/uni-prom/detail")
-  );
+  return contentPageState.isQianchuanMaterialPage();
 }
 
 function isQianchuanDashboardPage() {
-  return (
-    location.hostname === "qianchuan.jinritemai.com" &&
-    location.pathname.startsWith("/board-next")
-  );
+  return contentPageState.isQianchuanDashboardPage();
 }
 
 function isCompassLiveDashboardPage() {
-  return (
-    location.hostname === "compass.jinritemai.com" &&
-    location.pathname.startsWith("/screen/live/talent")
-  );
+  return contentPageState.isCompassLiveDashboardPage();
 }
 
 function isShopBusinessPage() {
-  return location.hostname === "fxg.jinritemai.com";
+  return contentPageState.isShopBusinessPage();
 }
 
 function isLiveDashboardRuntimePage(sourceType, pageUrl = location.href) {
-  try {
-    const url = new URL(String(pageUrl || ""));
-    if (sourceType === "compass") {
-      return (
-        url.protocol === "https:" &&
-        url.hostname === "compass.jinritemai.com" &&
-        url.pathname.startsWith("/screen/live/talent")
-      );
-    }
-    if (sourceType === "qianchuan") {
-      return (
-        url.protocol === "https:" &&
-        url.hostname === "qianchuan.jinritemai.com" &&
-        url.pathname.startsWith("/board-next")
-      );
-    }
-    return sourceType === "shop" && url.protocol === "https:" && url.hostname === "fxg.jinritemai.com";
-  } catch (_error) {
-    return false;
-  }
+  return contentPageState.isLiveDashboardRuntimePage(sourceType, pageUrl);
 }
 
 function isManagedDataConnectionPage() {
-  return [
-    "compass.jinritemai.com",
-    "qianchuan.jinritemai.com",
-    "buyin.jinritemai.com",
-    "fxg.jinritemai.com",
-  ].includes(location.hostname);
-}
-
-function captureContextText(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/\s+/g, "")
-    .replace(/[|·•:：/\\()[\]{}]/g, "");
-}
-
-function sameNonEmptySearchParam(current, target, key) {
-  const currentValue = current.searchParams.get(key);
-  const targetValue = target.searchParams.get(key);
-  return Boolean(currentValue) && currentValue === targetValue;
-}
-
-function sameCompassAccountScope(currentUrl, boundUrl) {
-  try {
-    const current = new URL(currentUrl);
-    const target = new URL(boundUrl);
-    if (current.hostname !== target.hostname) return false;
-    const sameAnchor =
-      sameNonEmptySearchParam(current, target, "anchorId") ||
-      sameNonEmptySearchParam(current, target, "anchor_id");
-    const sameAccount =
-      sameNonEmptySearchParam(current, target, "aavid") ||
-      sameNonEmptySearchParam(current, target, "account_id");
-    return sameAnchor || sameAccount;
-  } catch {
-    return false;
-  }
+  return contentPageState.isManagedDataConnectionPage();
 }
 
 function captureContextSnapshot(expected = {}) {
-  const url = new URL(location.href);
-  const bodyText = captureContextText(document.body?.innerText || "");
-  const titleText = captureContextText(document.title || "");
-  const visibleText = bodyText + titleText;
-  const roomName = String(expected.roomName || "").trim();
-  const accountName = String(expected.accountName || "").trim();
-  const boundPageUrl = String(expected.pageUrl || "").trim();
-  const liveRoomId =
-    url.searchParams.get("live_room_id") ||
-    url.searchParams.get("liveRoomId") ||
-    url.searchParams.get("room_id") ||
-    url.searchParams.get("roomId") ||
-    "";
-  const anchorId = url.searchParams.get("anchorId") || url.searchParams.get("anchor_id") || "";
-  const accountId = url.searchParams.get("aavid") || url.searchParams.get("account_id") || "";
-  const roomMatched = !roomName || visibleText.includes(captureContextText(roomName));
-  const hasAccountParams = Boolean(anchorId || accountId);
-  const accountMatched =
-    !accountName ||
-    visibleText.includes(captureContextText(accountName)) ||
-    (boundPageUrl && sameCompassAccountScope(url.href, boundPageUrl)) ||
-    (!boundPageUrl && hasAccountParams);
-  const profileId = isQianchuanDashboardPage()
-    ? "qianchuan_dashboard"
-    : isCompassLiveDashboardPage()
-      ? "compass_live_dashboard"
-      : isQianchuanMaterialPage()
-        ? "qianchuan_material"
-        : "";
-  return {
-    profileId,
-    pageUrl: location.href,
-    pageTitle: document.title,
-    pageReady: document.readyState !== "loading" && Boolean(document.body),
-    liveRoomId,
-    anchorId,
-    accountId,
-    contextKey: [profileId, liveRoomId, anchorId, accountId].filter(Boolean).join("|"),
-    scope: {
-      roomMatched,
-      accountMatched,
-      scopeMatched: roomMatched && accountMatched,
-    },
-  };
+  return contentPageState.captureContextSnapshot(expected);
 }
 
 function isBuyinPage() {
-  return location.hostname === "buyin.jinritemai.com";
+  return contentPageState.isBuyinPage();
 }
 
 function isBuyinDarenSquarePage() {
-  return (
-    isBuyinPage() &&
-    location.pathname.startsWith("/dashboard/servicehall/daren-square")
-  );
+  return contentPageState.isBuyinDarenSquarePage();
 }
 
 function isBuyinDarenProfilePage() {
-  return (
-    isBuyinPage() &&
-    location.pathname.startsWith("/dashboard/servicehall/daren-profile")
-  );
+  return contentPageState.isBuyinDarenProfilePage();
 }
 
 function isCompassPage() {
-  return location.hostname === "compass.jinritemai.com";
+  return contentPageState.isCompassPage();
 }
 
 function isCompassCompetitorRankPage() {
-  return isCompassPage() && location.pathname.startsWith("/shop/chance/rank-talent");
+  return contentPageState.isCompassCompetitorRankPage();
 }
 
 function isCompassLoginPage() {
-  return isCompassPage() && (/login|passport/i.test(location.href) || document.title.includes("登录"));
+  return contentPageState.isCompassLoginPage();
 }
 
 const CATEGORY_PATH_SEPARATOR = "__RC_CASCADER_SPLIT__";
@@ -405,176 +415,27 @@ const CATEGORY_CATALOG_MAX_NODES = 10000;
 const BUYIN_CATEGORY_CATALOG_ATTEMPTS = 3;
 const BUYIN_CATEGORY_CATALOG_RETRY_MS = 1000;
 
-function categoryText(value) {
-  return String(value || "").trim();
-}
-
-function categoryValue(node) {
-  if (!node || typeof node !== "object") return "";
-  return categoryText(
-    node.value || node.id || node.cate_id || node.category_id || node.categoryId ||
-    node.cateId || node.categoryCode || node.code
-  );
-}
-
-function categoryLabel(node) {
-  if (!node || typeof node !== "object") return "";
-  return categoryText(
-    node.label || node.name || node.cate_name || node.category_name || node.categoryName ||
-    node.cateName || node.title
-  );
-}
-
-function categoryChildren(node) {
-  if (!node || typeof node !== "object") return [];
-  return [
-    node.children,
-    node.child_list,
-    node.children_list,
-    node.sub_categories,
-    node.sub_category_list,
-    node.category_children,
-    node.category_list,
-  ]
-    .find((value) => Array.isArray(value)) || [];
-}
-
-// 精选联盟只提供完整目录。此处从同源接口读取后立即归一化为节点，绝不把
-// 原始响应、Cookie 或页面文本传给终端和服务端。
-function normalizeBuyinCategoryNodes(value, { parentId = null, level = 1, output = [], seen = new Set() } = {}) {
-  if (!Array.isArray(value)) return output;
-  for (const candidate of value) {
-    // 深层递归到达上限后会返回到父级循环；必须在追加前再次检查，
-    // 否则每层父级都会多写一个节点，导致服务端拒绝超过统一安全上限的目录快照。
-    if (output.length >= CATEGORY_CATALOG_MAX_NODES) return output;
-    const id = categoryValue(candidate);
-    const name = categoryLabel(candidate);
-    if (!id || !name || seen.has(id)) continue;
-    seen.add(id);
-    output.push({ id, parentId, name, level });
-    normalizeBuyinCategoryNodes(categoryChildren(candidate), {
-      parentId: id,
-      level: level + 1,
-      output,
-      seen,
-    });
-  }
-  return output;
-}
-
-function buyinCategoryTreeScore(nodes) {
-  const normalized = normalizeBuyinCategoryNodes(nodes);
-  if (!normalized.length) return 0;
-  // 接口响应同时包含排序、筛选等数组。完整目录节点多且存在父子关系，
-  // 不能继续沿用“找到第一个像类目的数组就返回”的脆弱判断。
-  const branchCount = normalized.filter((node) => node.parentId).length;
-  return normalized.length + branchCount * 100;
-}
-
-function findBuyinCategoryRoot(value, depth = 0, candidates = []) {
-  if (depth > 8 || !value) return candidates;
-  if (Array.isArray(value)) {
-    if (value.some((item) => categoryValue(item) && categoryLabel(item))) {
-      candidates.push(value);
-    }
-    for (const item of value) findBuyinCategoryRoot(item, depth + 1, candidates);
-    return candidates;
-  }
-  if (typeof value !== "object") return candidates;
-  for (const child of Object.values(value)) findBuyinCategoryRoot(child, depth + 1, candidates);
-  return candidates;
-}
-
-function bestBuyinCategoryRoot(value) {
-  return findBuyinCategoryRoot(value)
-    .map((nodes) => ({ nodes, score: buyinCategoryTreeScore(nodes) }))
-    .sort((left, right) => right.score - left.score)[0]?.nodes || [];
-}
-
-function delayCategoryCatalogRetry() {
-  return new Promise((resolve) => setTimeout(resolve, BUYIN_CATEGORY_CATALOG_RETRY_MS));
-}
+const competitorCategoryPageAdapter = CompetitorCategoryPageAdapterApi.create({
+  document,
+  fetch,
+  isBuyinPage,
+  isBuyinLoginPage,
+  isCompassCompetitorRankPage,
+  isCompassLoginPage,
+  categoryPathSeparator: CATEGORY_PATH_SEPARATOR,
+  categoryCatalogMaxNodes: CATEGORY_CATALOG_MAX_NODES,
+  buyinCategoryCatalogAttempts: BUYIN_CATEGORY_CATALOG_ATTEMPTS,
+  buyinCategoryCatalogRetryMs: BUYIN_CATEGORY_CATALOG_RETRY_MS,
+  compassCategoryCapabilityAttempts: COMPASS_CATEGORY_CAPABILITY_ATTEMPTS,
+  compassCategoryCapabilityRetryMs: COMPASS_CATEGORY_CAPABILITY_RETRY_MS,
+});
 
 async function collectBuyinCategoryCatalog() {
-  if (!isBuyinPage() || isBuyinLoginPage()) throw new Error("精选联盟未处于已登录页面");
-  let lastError = null;
-  for (let attempt = 1; attempt <= BUYIN_CATEGORY_CATALOG_ATTEMPTS; attempt += 1) {
-    try {
-      const response = await fetch("/square_pc_api/square/filter?type=1&req_scene=1", {
-        credentials: "include",
-        headers: { accept: "application/json" },
-      });
-      if (!response.ok) throw new Error(`精选联盟类目目录请求失败 (${response.status})`);
-      const root = bestBuyinCategoryRoot(await response.json());
-      const nodes = normalizeBuyinCategoryNodes(root);
-      if (!nodes.length) throw new Error("精选联盟未返回可识别的类目目录");
-      return { source: "buyin_daren_square", nodes };
-    } catch (error) {
-      lastError = error;
-      if (attempt < BUYIN_CATEGORY_CATALOG_ATTEMPTS) await delayCategoryCatalogRetry();
-    }
-  }
-  throw lastError || new Error("精选联盟类目目录读取失败");
-}
-
-// 电商罗盘只负责当前店铺的范围。Aurora 级联控件在收起时会移除菜单项，
-// 因此必须从展开后的、已选中的 menuitemcheckbox 读取平台节点 ID。
-// 这里只输出最后一级叶子，不上传 DOM 或账户信息。
-function compassCategoryLeafId() {
-  const selectedPathKeys = [...document.querySelectorAll("li[role='menuitemcheckbox'][aria-checked='true'][data-path-key]")]
-    .map((node) => categoryText(node.getAttribute("data-path-key")))
-    .filter((value) => value.includes(CATEGORY_PATH_SEPARATOR));
-  const pathKey = selectedPathKeys.sort((left, right) => right.length - left.length)[0] || "";
-  return pathKey.split(CATEGORY_PATH_SEPARATOR).map(categoryText).filter(Boolean).at(-1) || "";
-}
-
-function readCompassCategoryCapability() {
-  if (!isCompassCompetitorRankPage() || isCompassLoginPage()) throw new Error("电商罗盘未处于已登录达人榜单页");
-  const leafId = compassCategoryLeafId();
-  if (!leafId) throw new Error("电商罗盘未读取到店铺类目范围");
-  return {
-    source: "compass_rank_talent",
-    state: "category_confirmed",
-    supportedLeafIds: [leafId],
-    checkedAt: new Date().toISOString(),
-  };
-}
-
-async function openCompassCategoryMenuIfNeeded() {
-  const input = document.querySelector("#_manual__category[role='combobox']");
-  if (!input) throw new Error("电商罗盘类目控件尚未加载");
-  if (input.getAttribute("aria-expanded") === "true") return false;
-
-  const trigger = input.closest(".aurora-cascader") || input.parentElement;
-  trigger?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-  trigger?.click();
-  await new Promise((resolve) => setTimeout(resolve, 120));
-  return true;
-}
-
-function closeCompassCategoryMenu() {
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+  return competitorCategoryPageAdapter.collectBuyinCategoryCatalog();
 }
 
 async function collectCompassCategoryCapability() {
-  let lastError = null;
-  // 罗盘是 SPA；tabs.onUpdated 的 complete 早于级联类目控件的挂载。
-  // 等待实际 DOM，而不是仅凭页面地址就把这次确认标记为失败。
-  for (let attempt = 1; attempt <= COMPASS_CATEGORY_CAPABILITY_ATTEMPTS; attempt += 1) {
-    let openedByCollector = false;
-    try {
-      if (!compassCategoryLeafId()) openedByCollector = await openCompassCategoryMenuIfNeeded();
-      return readCompassCategoryCapability();
-    } catch (error) {
-      lastError = error;
-      if (attempt < COMPASS_CATEGORY_CAPABILITY_ATTEMPTS) {
-        await new Promise((resolve) => setTimeout(resolve, COMPASS_CATEGORY_CAPABILITY_RETRY_MS));
-      }
-    } finally {
-      if (openedByCollector) closeCompassCategoryMenu();
-    }
-  }
-  throw lastError || new Error("电商罗盘未读取到店铺类目范围");
+  return competitorCategoryPageAdapter.collectCompassCategoryCapability();
 }
 
 function isWorkbenchCompetitorPage() {
@@ -651,22 +512,16 @@ function normalizeInlineText(value) {
 }
 
 function isBuyinLoginPage() {
-  return /login|passport/i.test(location.href) || document.title.includes("登录");
+  return contentPageState.isBuyinLoginPage();
 }
 
 function isBuyinWorkbenchMismatch() {
   // 这是“当前账号/工作台类型不匹配”，不是已登录会话失效。
-  const bodyText = document.body?.innerText || "";
-  return bodyText.includes("该链接不属于作者工作台") && bodyText.includes("确认重新登录");
+  return contentPageState.isBuyinWorkbenchMismatch();
 }
 
 function isBuyinAccessDenied() {
-  const bodyText = document.body?.innerText || "";
-  return (
-    bodyText.includes("您已被关闭推广") ||
-    bodyText.includes("暂未入驻达人广场") ||
-    bodyText.includes("无法使用平台功能")
-  );
+  return contentPageState.isBuyinAccessDenied();
 }
 
 function setNativeInputValue(input, value) {
@@ -733,142 +588,6 @@ function findTextAction(text) {
   return null;
 }
 
-function buyinSearchCandidateText(element) {
-  const wrapper = element.closest?.(
-    ".auxo-input-affix-wrapper, .auxo-select, .auxo-form-item, .auxo-space, td, div"
-  );
-  return normalizeInlineText(
-    [
-      element.placeholder,
-      element.getAttribute("aria-label"),
-      element.getAttribute("title"),
-      element.getAttribute("data-placeholder"),
-      wrapper?.textContent,
-    ].join(" ")
-  );
-}
-
-function findBuyinSearchInput() {
-  const selectors = [
-    'input[placeholder*="搜索"]',
-    'input[placeholder*="达人"]',
-    'input[placeholder*="昵称"]',
-    'input[placeholder*="关键词"]',
-    'input[aria-label*="搜索"]',
-    'input[role="combobox"]',
-    "textarea",
-    '[contenteditable="true"]',
-    ".auxo-select-selection-search-input",
-    ".auxo-input",
-    "input",
-  ];
-  const elements = selectors.flatMap((selector) =>
-    Array.from(document.querySelectorAll(selector))
-  );
-  const visibleCandidates = Array.from(new Set(elements)).filter((element) => {
-    const tagName = element.tagName?.toLowerCase();
-    if (tagName === "input" && element.type === "hidden") return false;
-    return isVisible(element) || element.id === "rc_select_0";
-  });
-  const idInput = document.querySelector("#rc_select_0, [id^='rc_select_']");
-  const candidates =
-    idInput && !visibleCandidates.includes(idInput)
-      ? [idInput, ...visibleCandidates.filter((input) => input !== idInput)]
-      : visibleCandidates;
-  return (
-    candidates.find((element) =>
-      /搜索|达人|请输入|昵称|关键词|厂商/.test(
-        buyinSearchCandidateText(element)
-      )
-    ) ||
-    candidates[0] ||
-    null
-  );
-}
-
-async function waitForBuyinSearchInput(timeoutMs = 20000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    const input = findBuyinSearchInput();
-    if (input) return input;
-    await wait(500);
-  }
-  return null;
-}
-
-function buyinSearchDebugText() {
-  return normalizeInlineText(
-    [
-      `url=${location.href}`,
-      `title=${document.title}`,
-      `ready=${document.readyState}`,
-      `inputs=${document.querySelectorAll("input").length}`,
-      `rows=${document.querySelectorAll("tr[data-row-key]").length}`,
-      normalizeInlineText(document.body?.innerText || "").slice(0, 160),
-    ].join(" | ")
-  );
-}
-
-function findBuyinSearchButton() {
-  return ["搜索", "查询"].map(findTextAction).find(Boolean) || null;
-}
-
-// 页面 `complete` 不代表 Buyin 的 React 搜索区已经可用。先等输入框和按钮
-// 同时稳定，避免把关键词写进旧页面实例后立刻触发上一轮搜索。
-async function waitForBuyinSearchPageReady(timeoutMs = 20000) {
-  const startedAt = Date.now();
-  let stableSince = 0;
-  while (Date.now() - startedAt < timeoutMs) {
-    const input = findBuyinSearchInput();
-    const button = findBuyinSearchButton();
-    const ready =
-      document.readyState !== "loading" &&
-      Boolean(input?.isConnected) &&
-      Boolean(button?.isConnected) &&
-      !button.disabled &&
-      button.getAttribute("aria-disabled") !== "true";
-    if (ready) {
-      if (!stableSince) stableSince = Date.now();
-      if (Date.now() - stableSince >= 800) return input;
-    } else {
-      stableSince = 0;
-    }
-    await wait(120);
-  }
-  return null;
-}
-
-async function waitForBuyinSearchButton(timeoutMs = 8000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    const button = findBuyinSearchButton();
-    if (button && !button.disabled && button.getAttribute("aria-disabled") !== "true") return button;
-    await wait(120);
-  }
-  return null;
-}
-
-function findBuyinSearchDropdownItem(keyword) {
-  const keywordLower = normalizeInlineText(keyword).toLowerCase();
-  const selectors = [
-    ".auxo-select-item",
-    ".ant-select-item",
-    ".auxo-select-dropdown-menu-item",
-    ".ant-select-dropdown-menu-item",
-    "[class*='select-item-option']",
-  ];
-  const items = selectors.flatMap((selector) =>
-    Array.from(document.querySelectorAll(selector))
-  );
-  return (
-    Array.from(new Set(items)).find((item) => {
-      if (!isVisible(item)) return false;
-      const text = normalizeInlineText(item.textContent).toLowerCase();
-      return text && text.includes(keywordLower);
-    }) || null
-  );
-}
-
 function dispatchKeyboardEnter(element) {
   for (const type of ["keydown", "keypress", "keyup"]) {
     element.dispatchEvent(
@@ -894,127 +613,8 @@ function clickElement(element) {
   return true;
 }
 
-function buyinListSignature() {
-  return collectBuyinDarenList(20)
-    .map((item) => `${item.uid}:${item.name}`)
-    .join("|");
-}
-
-function buyinSearchIsEmpty() {
-  const candidates = Array.from(
-    document.querySelectorAll(
-      ".auxo-empty, .ant-empty, [class*='empty'], [class*='Empty']"
-    )
-  );
-  return candidates.some((element) => {
-    if (!isVisible(element)) return false;
-    return /暂无数据|未找到.*达人|没有相关达人/.test(
-      normalizeInlineText(element.textContent)
-    );
-  });
-}
-
-async function waitForBuyinSearchResult(previousSignature, timeoutMs = 12000) {
-  const startedAt = Date.now();
-  let currentSignature = previousSignature;
-  let changedAt = 0;
-  let emptySince = 0;
-  while (Date.now() - startedAt < timeoutMs) {
-    await wait(250);
-    if (buyinSearchIsEmpty()) {
-      if (!emptySince) emptySince = Date.now();
-      if (Date.now() - emptySince >= 900) {
-        return { changed: true, empty: true, settled: true };
-      }
-      continue;
-    }
-    emptySince = 0;
-    const nextSignature = buyinListSignature();
-    if (nextSignature && nextSignature !== previousSignature) {
-      if (nextSignature !== currentSignature) {
-        currentSignature = nextSignature;
-        changedAt = Date.now();
-      }
-      // 列表会经历清空、骨架、首行和完整行的多次渲染；最后一次变化后
-      // 再静默 1 秒，才允许读取候选与点击详情。
-      if (changedAt && Date.now() - changedAt >= 1000) {
-        return { changed: true, empty: false, settled: true };
-      }
-    }
-  }
-  return { changed: false, empty: false, settled: false };
-}
-
 async function runBuyinSearch(keyword) {
-  const safeKeyword = normalizeInlineText(keyword);
-  if (!safeKeyword) return { searched: false, keyword: "" };
-  const input = await waitForBuyinSearchPageReady();
-  if (!input) {
-    throw new Error(`达人广场搜索区尚未准备完成：${buyinSearchDebugText()}`);
-  }
-
-  async function attemptSearch() {
-    const previousSignature = buyinListSignature();
-    input.scrollIntoView({ block: "center", inline: "center" });
-    input.focus();
-    setNativeInputValue(input, "");
-    if (!await waitForInputValueSettled(input, "")) {
-      return { searched: true, keyword: safeKeyword, clicked: false, changed: false, settled: false, empty: false, inputReady: false, itemCount: 0 };
-    }
-    setNativeInputValue(input, safeKeyword);
-    const inputReady = await waitForInputValueSettled(input, safeKeyword);
-    if (!inputReady) {
-      return {
-        searched: true,
-        keyword: safeKeyword,
-        clicked: false,
-        changed: false,
-        settled: false,
-        empty: false,
-        matched: false,
-        inputReady: false,
-        firstItemName: "",
-        firstItemUid: "",
-        firstItemAwemeId: "",
-        firstItemDouyinAccountId: "",
-        itemCount: 0,
-      };
-    }
-
-    // Buyin 会对输入做异步防抖；输入稳定后再留出一小段时间，让查询状态进入页面模型。
-    await wait(650);
-    dispatchKeyboardEnter(input);
-    await wait(450);
-    const dropdownItem = findBuyinSearchDropdownItem(safeKeyword);
-    const dropdownClicked = dropdownItem ? clickElement(dropdownItem) : false;
-    const searchButton = await waitForBuyinSearchButton();
-    const clicked = dropdownClicked || clickElement(searchButton);
-    const result = await waitForBuyinSearchResult(previousSignature);
-    const items = collectBuyinDarenList(5, safeKeyword);
-    const matched = items.some((item) => item.matched);
-    return {
-      searched: true,
-      keyword: safeKeyword,
-      clicked,
-      changed: result.changed,
-      settled: result.settled,
-      empty: result.empty,
-      matched,
-      firstItemName: items[0]?.name || "",
-      firstItemUid: items[0]?.uid || "",
-      firstItemAwemeId: items[0]?.awemeId || "",
-      firstItemDouyinAccountId: items[0]?.douyinAccountId || "",
-      itemCount: items.length,
-    };
-  }
-
-  const firstAttempt = await attemptSearch();
-  // 搜索触发后，以结果列表（或空态）稳定为准；抖音号字段名不固定，matched 只作提示。
-  if (firstAttempt.changed && firstAttempt.settled) return firstAttempt;
-
-  // 首次列表未更新时重试一次，常用于 Ant Design Select 搜索未真正触发的情况
-  await wait(800);
-  return attemptSearch();
+  return buyinSearchPageAdapter.runBuyinSearch(keyword);
 }
 
 function buyinProfileUrl(uid) {
@@ -1063,856 +663,20 @@ function imageUrlFromElement(element) {
   return candidates.map(normalizeImageUrl).find(isUsableImageUrl) || "";
 }
 
-function isBuyinAuthorRecord(value, rowUid = "") {
-  const base = value?.author_base;
-  if (!base || typeof base !== "object") return false;
-  return !rowUid || base.uid === rowUid || Boolean(base.nickname || base.avatar);
-}
-
-function findBuyinAuthorRecord(value, rowUid = "") {
-  const queue = [value];
-  const seen = new WeakSet();
-  let inspected = 0;
-  while (queue.length && inspected < 160) {
-    const current = queue.shift();
-    if (!current || typeof current !== "object" || seen.has(current)) continue;
-    seen.add(current);
-    inspected += 1;
-    if (isBuyinAuthorRecord(current, rowUid)) return current;
-    [
-      current.props?.record,
-      current.record,
-      current.memoizedProps,
-      current.pendingProps,
-      current.props,
-      current.ref?.current,
-      current.children,
-    ].forEach((item) => {
-      if (!item) return;
-      if (Array.isArray(item)) {
-        item.forEach((child) => queue.push(child));
-        return;
-      }
-      queue.push(item);
-    });
-  }
-  return null;
-}
-
-function buyinAuthorRecordFromRow(row, uid = "") {
-  if (!row) return null;
-  for (const key of Object.keys(row)) {
-    if (!key.startsWith("__react")) continue;
-    const record = findBuyinAuthorRecord(row[key], uid);
-    if (record) return record;
-  }
-  return null;
-}
-
-function buyinAuthorRecordFromPage(uid = "") {
-  const candidates = Array.from(
-    document.querySelectorAll(
-      [
-        '[class*="info-card"]',
-        '[class*="info-wrapper"]',
-        '[class*="profile"]',
-        '[class*="avatar"]',
-        ".auxo-dorami-info-card",
-        "img",
-      ].join(",")
-    )
-  ).slice(0, 160);
-
-  for (const element of candidates) {
-    for (const key of Object.keys(element)) {
-      if (!key.startsWith("__react")) continue;
-      const record = findBuyinAuthorRecord(element[key], uid);
-      if (record) return record;
-    }
-  }
-  return null;
-}
-
-function buyinAuthorAvatarFromRecord(record = {}) {
-  const base = record?.author_base || {};
-  return normalizeImageUrl(base.avatar) || normalizeImageUrl(base.avatar_big) || "";
-}
-
-function buyinProfileAvatarFromMeta() {
-  const selectors = [
-    'meta[property="og:image"]',
-    'meta[property="og:image:secure_url"]',
-    'meta[name="twitter:image"]',
-    'link[rel~="image_src"]',
-  ];
-  return (
-    selectors
-      .map((selector) => document.querySelector(selector))
-      .map((element) => element?.content || element?.href || "")
-      .map(normalizeImageUrl)
-      .find(isUsableImageUrl) || ""
-  );
-}
-
-function buyinProfileAvatarFromImage() {
-  const selectors = [
-    'img[alt*="达人头像"]',
-    'img[alt*="头像"]',
-    '[class*="avatar"] img',
-    '[class*="Avatar"] img',
-    '[class*="info-card"] img',
-    '[class*="info-wrapper"] img',
-    ".auxo-dorami-info-card img",
-    'img[src*="avatar"]',
-    'img[src*="aweme"]',
-    'img[src*="douyinpic"]',
-  ];
-  return (
-    selectors
-      .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
-      .map(imageUrlFromElement)
-      .find(isUsableImageUrl) || ""
-  );
-}
-
 function collectBuyinProfileAvatar(sourceProfile = {}, uid = "") {
-  const pageRecord = buyinAuthorRecordFromPage(uid);
-  return (
-    [
-      sourceProfile.avatar,
-      buyinAuthorAvatarFromRecord(pageRecord),
-      buyinProfileAvatarFromImage(),
-      buyinProfileAvatarFromMeta(),
-    ]
-      .map(normalizeImageUrl)
-      .find(isUsableImageUrl) || ""
-  );
+  return buyinCandidatePageAdapter.collectBuyinProfileAvatar(sourceProfile, uid);
 }
 
-function buyinDouyinAccountIdFromCells(cells, authorBaseId = "") {
-  const normalizedCells = cells.map(normalizeInlineText).filter(Boolean);
-  // 达人广场列表中，抖音号常以 @xxx 形式出现在单元格文本里
-  const atMatch = normalizedCells.find((text) => /^@[A-Za-z0-9_.-]{2,30}$/.test(text));
-  if (atMatch) return atMatch.replace(/^@/, "");
-  if (authorBaseId) return authorBaseId;
-  // 兜底：找一个看起来像短 ID 的单元格文本，但避免纯数字（那是 uid）
-  const shortId = normalizedCells.find(
-    (text) => /^[A-Za-z][A-Za-z0-9_.-]{1,29}$/.test(text) && !/^\d+$/.test(text)
-  );
-  return shortId || "";
-}
-
-function collectBuyinDarenList(limit = 20, keyword = "") {
-  const rows = Array.from(document.querySelectorAll("tr.auxo-table-row, tr")).filter(
-    (row) => row.getAttribute("data-row-key")
-  );
-  const normalizedKeyword = normalizeInlineText(keyword);
-  const keywordLower = normalizedKeyword.toLowerCase();
-  return rows.slice(0, Math.max(1, Number(limit) || 20)).map((row, index) => {
-    const rowUid = row.getAttribute("data-row-key") || "";
-    const record = buyinAuthorRecordFromRow(row, rowUid);
-    const authorBase = record?.author_base || {};
-    const nameElement =
-      row.querySelector(".index-module__title___MZNea") ||
-      row.querySelector(".auxo-dorami-info-card-title-content span");
-    const avatarElement = row.querySelector('img[alt="达人头像"], img');
-    const cells = Array.from(row.querySelectorAll("td"))
-      .map((cell) => normalizeInlineText(cell.textContent))
-      .filter(Boolean);
-    // DOM 优先：Ant Design 列表的 data-row-key 就是 uid；React props 里的 author_base 字段名不稳定，只做 fallback。
-    const uid = rowUid || authorBase.uid || "";
-    const awemeId = normalizeInlineText(authorBase.aweme_id);
-    const authorBaseDouyinAccountId = normalizeInlineText(
-      authorBase.aweme_id ||
-        authorBase.awemeId ||
-        authorBase.unique_id ||
-        authorBase.short_id ||
-        authorBase.douyin_id ||
-        authorBase.account_id ||
-        record?.aweme_id ||
-        record?.awemeId ||
-        record?.unique_id ||
-        record?.short_id ||
-        record?.account_id ||
-        ""
-    );
-    const douyinAccountId = buyinDouyinAccountIdFromCells(cells, authorBaseDouyinAccountId);
-    // 昵称优先读可见 DOM，而不是 author_base.nickname；避免 React 属性为空时 name 丢失。
-    const name = normalizeInlineText(nameElement?.textContent || authorBase.nickname || "");
-    const matched = Boolean(
-      normalizedKeyword &&
-        (name.toLowerCase().includes(keywordLower) ||
-          uid === normalizedKeyword ||
-          awemeId === normalizedKeyword ||
-          douyinAccountId === normalizedKeyword ||
-          cells.some((cell) => cell.toLowerCase().includes(keywordLower)))
-    );
-    return {
-      index,
-      uid,
-      awemeId,
-      douyinAccountId,
-      name,
-      summary: buyinFollowerCountText(authorBase, cells),
-      followerCount: buyinFollowerCountText(authorBase, cells),
-      avatar:
-        [buyinAuthorAvatarFromRecord(record), imageUrlFromElement(avatarElement)]
-          .map(normalizeImageUrl)
-          .find(isUsableImageUrl) || "",
-      profileUrl: uid ? buyinProfileUrl(uid) : "",
-      matched,
-    };
-  });
-}
-
-function formatBuyinFollowerNumber(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0) return "";
-  if (number >= 100000000) {
-    return `${Number((number / 100000000).toFixed(2))}亿`;
-  }
-  if (number >= 10000) {
-    return `${Number((number / 10000).toFixed(2))}万`;
-  }
-  return new Intl.NumberFormat("zh-CN").format(Math.round(number));
-}
-
-function buyinFollowerCountText(authorBase = {}, cells = []) {
-  const numeric = [
-    authorBase.follower_count,
-    authorBase.fans_count,
-    authorBase.fans_num,
-    authorBase.followers,
-    authorBase.followerNum,
-    authorBase.fansNum,
-  ]
-    .map(formatBuyinFollowerNumber)
-    .find(Boolean);
-  if (numeric) return numeric;
-  return (
-    cells.find((cell) => /粉丝/.test(cell))?.replace(/粉丝/g, "").trim() ||
-    cells.find((cell) => /^\d+(?:\.\d+)?[万亿]?$/.test(cell)) ||
-    cells[1] ||
-    ""
-  );
-}
-
-function buyinUidFromLocation() {
-  try {
-    return new URL(location.href).searchParams.get("uid") || "";
-  } catch {
-    return "";
-  }
-}
-
-function isInvalidBuyinProfileName(value) {
-  const text = normalizeInlineText(value);
-  return (
-    !text ||
-    text === "达人主页" ||
-    text === "达人昵称" ||
-    text === "达人名称" ||
-    text === "达人名" ||
-    text === "详情" ||
-    text === "添加达人库" ||
-    text === "在线沟通" ||
-    /^(首页|推商品|找达人|管合作|看数据)$/.test(text) ||
-    /粉丝|履约分|带货评价|关联企业|签约机构|达人简介/.test(text)
-  );
-}
-
-function inferBuyinProfileName() {
-  const selectors = [
-    '[class*="info-card"] [class*="title"]',
-    '[class*="info-wrapper"] [class*="title"]',
-    ".auxo-dorami-info-card-title-content span",
-    ".index-module__title___MZNea",
-    "h1",
-    "h2",
-  ];
-  const candidates = selectors
-    .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
-    .map((element) => normalizeInlineText(element.textContent))
-    .filter((text) => !isInvalidBuyinProfileName(text));
-  if (candidates[0]) return candidates[0];
-
-  const infoText =
-    document.querySelector('[class*="info-card"]')?.innerText ||
-    document.querySelector('[class*="info-wrapper"]')?.innerText ||
-    "";
-  const line = String(infoText)
-    .split(/\n+/)
-    .map(normalizeInlineText)
-    .find((text) => !isInvalidBuyinProfileName(text) && text.length <= 40);
-  if (line) return line;
-
-  const title = normalizeInlineText(document.title).replace(/[-_].*$/, "");
-  return isInvalidBuyinProfileName(title) ? "" : title;
-}
-
-function collectBuyinOverview() {
-  const overview = {};
-  const matchItems = Array.from(
-    document.querySelectorAll(
-      '[class*="index-module__match-data-item"], [class*="index-module__match-data-highlight"]'
-    )
-  );
-  overview.match = matchItems.map((element) => normalizeInlineText(element.textContent)).filter(Boolean);
-  const cards = Array.from(
-    document.querySelectorAll('[class*="index-module__detail-data-container"]')
-  );
-  overview.cards = cards.map((card) => {
-    const title = card.querySelector(".card-title");
-    const num = card.querySelector('[class*="index-module__detail-data-num"]');
-    const desc = card.querySelector('[class*="index-module__detail-data-desc"]');
-    return {
-      title: normalizeInlineText(title?.textContent),
-      num: normalizeInlineText(num?.textContent),
-      desc: normalizeInlineText(desc?.textContent),
-    };
-  });
-  overview.baseInfo = Array.from(
-    document.querySelectorAll('[class*="auxo-dorami-info-card"]')
-  )
-    .map((element) => normalizeInlineText(element.textContent))
-    .filter((text) => text.length > 0 && text.length < 300);
-  return overview;
-}
-
-function findBuyinSceneAnalysisTab() {
-  const selectors = ['[role="tab"]', "a", "button"];
-  const candidates = selectors.flatMap((selector) =>
-    Array.from(document.querySelectorAll(selector))
-  );
-  const visibleCandidates = Array.from(new Set(candidates)).filter(isVisible);
-  return (
-    visibleCandidates.find(
-      (element) => normalizeInlineText(element.textContent) === "场景分析"
-    ) ||
-    visibleCandidates.find((element) =>
-      normalizeInlineText(element.textContent).includes("场景分析")
-    ) ||
-    null
-  );
-}
-
-async function waitForBuyinSceneAnalysisTab(timeoutMs = 15000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    const tab = findBuyinSceneAnalysisTab();
-    if (tab) return tab;
-    await wait(500);
-  }
-  return null;
-}
-
-function buyinProfileDebugText() {
-  const visibleTabs = Array.from(document.querySelectorAll('[role="tab"], button'))
-    .map((element) => normalizeInlineText(element.textContent))
-    .filter(Boolean)
-    .slice(0, 12)
-    .join(" / ");
-  return normalizeInlineText(
-    [
-      `url=${location.href}`,
-      `title=${document.title}`,
-      `ready=${document.readyState}`,
-      `tabs=${visibleTabs || "-"}`,
-      normalizeInlineText(document.body?.innerText || "").slice(0, 160),
-    ].join(" | ")
-  );
-}
-
-async function waitForBuyinSceneAnalysisReady(timeoutMs = 15000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    const pageText = normalizeInlineText(document.body?.innerText || "");
-    const hasLiveSelector = Boolean(
-      document.querySelector('input[type="radio"][value="2"]')
-    );
-    if (hasLiveSelector && pageText.includes("数据详情")) return true;
-    await wait(500);
-  }
-  return false;
-}
-
-async function clickBuyinSceneAnalysis() {
-  const tab = await waitForBuyinSceneAnalysisTab();
-  if (!tab) {
-    throw new Error(`未找到场景分析 tab：${buyinProfileDebugText()}`);
-  }
-  clickElement(tab);
-  const ready = await waitForBuyinSceneAnalysisReady();
-  if (!ready) {
-    throw new Error(`场景分析区域未加载完成：${buyinProfileDebugText()}`);
-  }
-}
-
-function findBuyinLiveSceneRadio() {
-  return Array.from(document.querySelectorAll('input[type="radio"]')).find(
-    (radio) =>
-      radio.value === "2" &&
-      normalizeInlineText(radio.closest("label")?.textContent) === "直播"
-  );
-}
-
-async function selectBuyinLiveSceneType() {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < 12000) {
-    const radio = findBuyinLiveSceneRadio();
-    if (radio?.checked) {
-      await wait(1000);
-      return true;
-    }
-    if (radio) {
-      clickElement(radio.closest("label") || radio);
-      await wait(2000);
-      const refreshed = findBuyinLiveSceneRadio();
-      if (refreshed?.checked) return true;
-    }
-    await wait(500);
-  }
-  throw new Error(`未能切换到直播场景分析：${buyinProfileDebugText()}`);
-}
-
-function buyinMetricCheckbox(value) {
-  return Array.from(document.querySelectorAll('input[type="checkbox"]')).find(
-    (checkbox) => checkbox.value === value
-  );
-}
-
-function buyinCheckedMetricValues() {
-  return BUYIN_METRIC_VALUES.filter((value) => buyinMetricCheckbox(value)?.checked);
-}
-
-async function selectBuyinTargetMetrics() {
-  const clickBox = (checkbox) => {
-    const label = checkbox.closest("label");
-    const inner =
-      checkbox.parentElement &&
-      checkbox.parentElement.querySelector(".auxo-checkbox-inner");
-    clickElement(label || inner || checkbox);
-  };
-  for (let round = 0; round < 6; round += 1) {
-    let changed = 0;
-    for (const value of BUYIN_METRIC_VALUES) {
-      if (BUYIN_TARGET_METRICS.includes(value)) continue;
-      const checkbox = buyinMetricCheckbox(value);
-      if (checkbox?.checked) {
-        clickBox(checkbox);
-        changed += 1;
-        await wait(500);
-      }
-    }
-    for (const value of BUYIN_TARGET_METRICS) {
-      const checkbox = buyinMetricCheckbox(value);
-      if (checkbox && !checkbox.checked) {
-        clickBox(checkbox);
-        changed += 1;
-        await wait(700);
-      }
-    }
-    const checked = buyinCheckedMetricValues();
-    const targetReady = BUYIN_TARGET_METRICS.every((value) => checked.includes(value));
-    const extraChecked = checked.some((value) => !BUYIN_TARGET_METRICS.includes(value));
-    if (targetReady && !extraChecked) break;
-    if (changed === 0) break;
-    await wait(500);
-  }
-  await wait(1500);
-}
-
-function collectBuyinSceneTable() {
-  const tables = Array.from(document.querySelectorAll("table"));
-  const dataTable = tables.reduce((best, table) => {
-    const rows = table.querySelectorAll("tbody tr").length;
-    return rows > (best ? best.rows : 0) ? { element: table, rows } : best;
-  }, null);
-  if (!dataTable) return { headers: [], rowCount: 0, rows: [], element: null };
-  const table = dataTable.element;
-  const headers = Array.from(table.querySelectorAll("thead th, th")).map((header) =>
-    normalizeInlineText(header.textContent)
-  );
-  const rows = Array.from(table.querySelectorAll("tbody tr"))
-    .map((row) =>
-      Array.from(row.querySelectorAll("td")).map((cell) =>
-        normalizeInlineText(cell.textContent)
-      )
-    )
-    .filter((row) => row.length > 1 && !row.join("").includes("暂无数据"));
-  return { headers, rowCount: rows.length, rows, element: table };
-}
-
-function buyinSceneTableSignature(tableData = collectBuyinSceneTable()) {
-  return tableData.rows
-    .map((row) => row.join("\u0001"))
-    .join("\u0002");
-}
-
-function isDisabledBuyinPaginationElement(element) {
-  if (!element) return true;
-  const disabledScope = element.closest?.(
-    '[aria-disabled="true"], .auxo-pagination-disabled, .ant-pagination-disabled, [class*="disabled"]'
-  );
-  return (
-    element.disabled ||
-    element.getAttribute("aria-disabled") === "true" ||
-    element.classList.contains("auxo-pagination-disabled") ||
-    /disabled/i.test(element.className || "") ||
-    Boolean(disabledScope)
-  );
-}
-
-function paginationScoreFromTable(pagination, tableElement) {
-  if (!tableElement) return 0;
-  const tableRect = tableElement.getBoundingClientRect();
-  const rect = pagination.getBoundingClientRect();
-  const tableCenter = (tableRect.left + tableRect.right) / 2;
-  const paginationCenter = (rect.left + rect.right) / 2;
-  const beforePenalty = rect.bottom < tableRect.top ? 100000 : 0;
-  return (
-    beforePenalty +
-    Math.abs(rect.top - tableRect.bottom) +
-    Math.abs(paginationCenter - tableCenter) / 10
-  );
-}
-
-function buyinSceneTablePaginationScopes(tableElement = null) {
-  const paginations = Array.from(
-    document.querySelectorAll(
-      ".auxo-pagination, .ant-pagination, [class*='pagination']"
-    )
-  )
-    .filter(isVisible)
-    .sort(
-      (a, b) =>
-        paginationScoreFromTable(a, tableElement) -
-        paginationScoreFromTable(b, tableElement)
-    );
-  return paginations.length ? paginations : [document];
-}
-
-function findBuyinSceneTableNextButton(tableElement = null) {
-  const scopes = buyinSceneTablePaginationScopes(tableElement);
-  const selectors = [
-    ".auxo-pagination-next",
-    ".ant-pagination-next",
-    '[title="下一页"]',
-    '[aria-label="Next Page"]',
-    '[aria-label*="下一页"]',
-    "button",
-    "li",
-  ];
-
-  for (const scope of scopes) {
-    const candidates = selectors.flatMap((selector) =>
-      Array.from(scope.querySelectorAll(selector))
-    );
-    const next = Array.from(new Set(candidates)).find((element) => {
-      if (!isVisible(element)) return false;
-      const text = normalizeInlineText(element.textContent);
-      const label = normalizeInlineText(
-        [
-          element.getAttribute("aria-label"),
-          element.getAttribute("title"),
-          element.getAttribute("class"),
-        ].join(" ")
-      );
-      return (
-        (text === "下一页" ||
-          text === ">" ||
-          text === "›" ||
-          /下一页|Next|pagination-next/.test(label)) &&
-        !isDisabledBuyinPaginationElement(element) &&
-        !isDisabledBuyinPaginationElement(closestClickable(element))
-      );
-    });
-    if (next) return closestClickable(next);
-  }
-  return null;
-}
-
-function findBuyinSceneTablePageButton(tableElement = null, pageNumber = 1) {
-  const scopes = buyinSceneTablePaginationScopes(tableElement);
-  const itemSelectors = [
-    `.auxo-pagination-item-${pageNumber}`,
-    `.ant-pagination-item-${pageNumber}`,
-    `[title="${pageNumber}"]`,
-  ];
-
-  for (const scope of scopes) {
-    const candidates = itemSelectors.flatMap((selector) =>
-      Array.from(scope.querySelectorAll(selector))
-    );
-    const item = Array.from(new Set(candidates)).find((element) => {
-      if (!isVisible(element)) return false;
-      if (/active/i.test(element.className || "")) return false;
-      return normalizeInlineText(element.textContent) === String(pageNumber);
-    });
-    if (!item || isDisabledBuyinPaginationElement(item)) continue;
-    return closestClickable(item.querySelector("a,button") || item);
-  }
-  return null;
-}
-
-async function waitForBuyinSceneTableChange(previousSignature, timeoutMs = 10000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    await wait(500);
-    const current = buyinSceneTableSignature();
-    if (current && current !== previousSignature) return true;
-  }
-  return false;
-}
-
-async function resetBuyinSceneTableToFirstPage() {
-  const current = collectBuyinSceneTable();
-  const firstButton = findBuyinSceneTablePageButton(current.element, 1);
-  if (!firstButton) return false;
-  const previousSignature = buyinSceneTableSignature(current);
-  clickElement(firstButton);
-  return waitForBuyinSceneTableChange(previousSignature, 8000);
-}
-
-async function collectBuyinSceneTablePages(maxPages = BUYIN_SCENE_TABLE_MAX_PAGES) {
-  const pages = [];
-  const rows = [];
-  const rowKeys = new Set();
-  let headers = [];
-
-  await resetBuyinSceneTableToFirstPage();
-
-  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
-    const current = collectBuyinSceneTable();
-    if (current.headers.length) headers = current.headers;
-    const newRows = current.rows.filter((row) => {
-      const key = row.join("\u0001");
-      if (!key || rowKeys.has(key)) return false;
-      rowKeys.add(key);
-      return true;
-    });
-    rows.push(...newRows);
-    pages.push({
-      pageIndex: pageIndex + 1,
-      rowCount: current.rows.length,
-      newRowCount: newRows.length,
-    });
-
-    const nextButton = findBuyinSceneTableNextButton(current.element);
-    if (!nextButton || isDisabledBuyinPaginationElement(nextButton)) break;
-    const previousSignature = buyinSceneTableSignature(current);
-    clickElement(nextButton);
-    const changed = await waitForBuyinSceneTableChange(previousSignature);
-    if (!changed) break;
-  }
-
-  return {
-    headers,
-    rowCount: rows.length,
-    rows,
-    pageCount: pages.length,
-    pages,
-  };
+function collectBuyinDarenList(limit = 20, keyword = "", identityCandidates = []) {
+  return buyinCandidatePageAdapter.collectBuyinDarenList(limit, keyword, identityCandidates);
 }
 
 async function collectBuyinProfileDetail(keyword = "", sourceProfile = {}) {
-  const uid = buyinUidFromLocation();
-  if (!uid) throw new Error("当前达人详情页缺少 uid");
-  const sourceProfileUrl = sourceProfile.profileUrl || sourceProfile.profile_url || "";
-  const expectedUid = String(sourceProfile.uid || "").trim() ||
-    (sourceProfileUrl.match(/[?&]uid=([^&]+)/)?.[1] || "");
-  if (expectedUid && expectedUid !== uid) {
-    throw new Error(
-      `达人详情页 uid 不匹配：搜索结果是 ${expectedUid}，当前页面是 ${uid}，可能打开了错误的达人页，请重试。`
-    );
-  }
-  const sourceName = normalizeInlineText(sourceProfile.name);
-  const inferredName = inferBuyinProfileName();
-  const opened = {
-    uid,
-    profileUrl: sourceProfile.profileUrl || sourceProfile.profile_url || location.href,
-    name: isInvalidBuyinProfileName(sourceName) ? inferredName : sourceName,
-    summary: normalizeInlineText(sourceProfile.summary),
-    followerCount: normalizeInlineText(sourceProfile.followerCount || sourceProfile.summary),
-    avatar: collectBuyinProfileAvatar(sourceProfile, uid),
-    // 抖音号是跨采集稳定的达人身份；buyin uid 每次会话轮换，不能作为档案归属键。
-    douyinAccountId: normalizeInlineText(sourceProfile.douyinAccountId),
-  };
-  const overview = collectBuyinOverview();
-  await clickBuyinSceneAnalysis();
-  await selectBuyinLiveSceneType();
-  await selectBuyinTargetMetrics();
-  const sceneTable = await collectBuyinSceneTablePages();
-  return {
-    kind: "profile_detail",
-    extensionVersion: BROWSER_EXTENSION_VERSION,
-    payload: {
-      keyword: normalizeInlineText(keyword),
-      opened,
-      overview,
-      sceneTable,
-    },
-  };
-}
-
-async function runBuyinSearchAndEvaluate(keyword) {
-  const limit = 1;
-  const searchResult = keyword
-    ? await runBuyinSearch(keyword)
-    : { searched: false, keyword: "" };
-  const items = collectBuyinDarenList(limit, keyword);
-  const matchedItem = items.find((item) => item.matched);
-  const selectedItem = matchedItem || items[0] || null;
-
-  // 1. 搜索触发但列表没刷新：直接失败，不进错人。
-  if (keyword && searchResult.searched && (!searchResult.changed || !searchResult.settled)) {
-    return {
-      kind: "search_not_ready",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      payload: {
-        keyword,
-        search: searchResult,
-        count: items.length,
-        items,
-        message: `搜索“${keyword}”后列表未刷新（搜索按钮${searchResult.clicked ? "已点击" : "未点到"}），未能确认目标达人。当前列表第一项是“${selectedItem?.name || "未知"}”。请检查页面是否加载完成，或手动在达人广场搜索确认。`,
-      },
-    };
-  }
-
-  // 2. 列表刷新了，但没有任何一行匹配关键词：说明搜索没生效或关键词不对，失败。
-  if (keyword && searchResult.searched && items.length && !matchedItem) {
-    return {
-      kind: "search_mismatch",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      payload: {
-        keyword,
-        search: searchResult,
-        count: items.length,
-        items,
-        message: `搜索“${keyword}”后列表已刷新，但没有找到明显匹配的达人（搜索按钮${searchResult.clicked ? "已点击" : "未点到"}）。当前列表第一项是“${selectedItem?.name || "未知"}”。请检查关键词是否正确，或换用 Buyin 详情页 URL 直接采集。`,
-      },
-    };
-  }
-
-  // 3. 列表刷新了且有匹配项，用匹配项；没有 keyword 时用第一项。
-  if (keyword && searchResult.searched && (searchResult.empty || !items.length)) {
-    return {
-      kind: "search_empty",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      payload: {
-        keyword,
-        search: searchResult,
-        count: 0,
-        items: [],
-        message: `搜索“${keyword}”后没有返回任何达人结果，请检查抖音号/昵称是否输入正确。`,
-      },
-    };
-  }
-  return {
-    kind: "search_list",
-    extensionVersion: BROWSER_EXTENSION_VERSION,
-    payload: {
-      keyword,
-      search: searchResult,
-      count: items.length,
-      items,
-      selectedItem,
-    },
-  };
+  return buyinProfilePageAdapter.collectBuyinProfileDetail(keyword, sourceProfile);
 }
 
 async function captureBuyinCompetitor(payload = {}) {
-  if (!isBuyinPage()) throw new Error("当前页面不是 buyin 页面");
-  if (isBuyinLoginPage()) {
-    return {
-      kind: "login_required",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      loginRequired: true,
-      errorCode: "SESSION_AUTH_EXPIRED",
-      pageState: "actual_login",
-      pageUrl: location.href,
-      pageTitle: document.title,
-      message: "精选联盟要求重新登录，请在绑定的独立浏览器会话中完成登录。",
-    };
-  }
-  if (isBuyinAccessDenied()) {
-    return {
-      kind: "access_restricted",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      loginRequired: false,
-      errorCode: "ACCOUNT_PERMISSION_DENIED",
-      pageState: "access_denied",
-      pageUrl: location.href,
-      pageTitle: document.title,
-      message: "当前账号没有精选联盟/达人广场访问权限；会话登录态未被判定为失效。",
-    };
-  }
-  if (isBuyinWorkbenchMismatch()) {
-    return {
-      kind: "route_unavailable",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      loginRequired: false,
-      errorCode: "TARGET_ROUTE_UNAVAILABLE",
-      pageState: "workbench_mismatch",
-      pageUrl: location.href,
-      pageTitle: document.title,
-      message: "当前账号工作台不支持达人广场路由；会话登录态未被判定为失效。",
-    };
-  }
-  const keyword = normalizeInlineText(payload.keyword);
-  const fallbackName = normalizeInlineText(payload.name);
-  const targetKind = normalizeInlineText(payload.targetKind).toLowerCase();
-  if (isBuyinDarenProfilePage()) {
-    return collectBuyinProfileDetail(keyword, payload.profile || {});
-  }
-  if (!isBuyinDarenSquarePage()) {
-    return {
-      kind: "unsupported",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      pageUrl: location.href,
-      pageTitle: document.title,
-      message: "请打开 buyin 达人广场或达人详情页后再采集。",
-    };
-  }
-
-  const primaryResult = await runBuyinSearchAndEvaluate(keyword);
-  if (primaryResult.kind === "search_list") return primaryResult;
-
-  // 达人号只按抖音号确认，不能为了“搜到一些相似名字”再退回店铺名并误采。
-  // Buyin 没有返回可确认的对应达人时，交由运营改建企业号目标并填写罗盘店铺名。
-  if (targetKind === "creator" && ["search_mismatch", "search_empty"].includes(primaryResult.kind)) {
-    const result = primaryResult.payload || {};
-    return {
-      kind: "creator_not_found",
-      extensionVersion: BROWSER_EXTENSION_VERSION,
-      payload: {
-        ...result,
-        message: `精选联盟按抖音号“${keyword}”未返回可确认的对应达人/店铺。该账号可能是企业号；请改为企业号并填写罗盘榜单中的店铺名。`,
-      },
-    };
-  }
-
-  // 旧目标缺少目标类型时才保留账号名兜底，避免升级后把达人号错误采成同名店铺。
-  if (
-    !targetKind &&
-    fallbackName &&
-    fallbackName !== keyword &&
-    ["search_mismatch", "search_empty"].includes(primaryResult.kind)
-  ) {
-    const fallbackResult = await runBuyinSearchAndEvaluate(fallbackName);
-    if (fallbackResult.kind === "search_list") {
-      return {
-        ...fallbackResult,
-        payload: {
-          ...fallbackResult.payload,
-          fallbackFrom: keyword,
-          fallbackBy: "name",
-        },
-      };
-    }
-  }
-
-  return primaryResult;
+  return buyinCaptureCoordinator.captureBuyinCompetitor(payload);
 }
 
 function collectorTaskTarget(payload = {}) {
@@ -1994,275 +758,16 @@ function compassDomDiagnostic() {
   };
 }
 
-// 真实页面采样（2026-07-23）：商家视角罗盘「市场 - 达人榜单」使用 aurora table，
-// 搜索框只接受达人名称。这里以表头而不是 CSS hash 识别页面，避免把其他罗盘表格误采集。
-const COMPASS_RANK_REQUIRED_HEADERS = new Set(["排名", "账号", "品牌", "机构"]);
-
-function compassComparableText(value) {
-  return normalizeInlineText(value).replace(/\s+/g, "").toLowerCase();
-}
-
 function compassRankTable() {
-  for (const table of Array.from(document.querySelectorAll("table"))) {
-    const headers = Array.from(table.querySelectorAll("thead th, thead [role='columnheader']"))
-      .map(cellText)
-      .filter(Boolean);
-    if (headers.length && Array.from(COMPASS_RANK_REQUIRED_HEADERS).every((name) => headers.includes(name))) {
-      return { table, headers };
-    }
-  }
-  return null;
-}
-
-function compassRankRows(rankTable = compassRankTable()) {
-  if (!rankTable?.table) return [];
-  return Array.from(rankTable.table.querySelectorAll("tbody tr"))
-    .filter((row) => !row.classList.contains("aurora-table-measure-row"))
-    .map((row) => Array.from(row.querySelectorAll("td")).map(cellText))
-    .filter((cells) => cells.length === rankTable.headers.length && cells.some(Boolean));
-}
-
-function compassRankSignature() {
-  const rankTable = compassRankTable();
-  if (!rankTable) return "";
-  return [rankTable.headers.join("|"), ...compassRankRows(rankTable).slice(0, 3).map((row) => row.join("|"))].join("||");
-}
-
-function findCompassRankSearchInput() {
-  return Array.from(document.querySelectorAll("input[type='text'], input:not([type])"))
-    .find((input) => String(input.placeholder || "").includes("达人名"));
-}
-
-async function waitForCompassRankSearchInput(timeoutMs = 15000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    const input = findCompassRankSearchInput();
-    if (input) return input;
-    await wait(300);
-  }
-  return null;
-}
-
-function compassRankIsEmpty() {
-  const rankTable = compassRankTable();
-  if (!rankTable?.table) return false;
-  const scope =
-    rankTable.table.closest("[class*='table'], [role='grid']") ||
-    rankTable.table.parentElement;
-  return Array.from(scope?.querySelectorAll("*") || []).some(
-    (element) => normalizeInlineText(element.textContent) === "暂无数据"
-  );
-}
-
-async function waitForCompassRankResultsSettled(previousSignature, timeoutMs = 12000) {
-  const startedAt = Date.now();
-  let signature = previousSignature;
-  let changedAt = 0;
-  while (Date.now() - startedAt < timeoutMs) {
-    await wait(250);
-    if (compassRankIsEmpty()) return { empty: true, timedOut: false };
-    const currentSignature = compassRankSignature();
-    if (currentSignature !== signature) {
-      signature = currentSignature;
-      changedAt = Date.now();
-    }
-    // 罗盘会先清空旧榜单再异步渲染。等新榜单稳定后再定位“查看详情”，
-    // 不能在输入事件刚发出时读取上一轮搜索结果。
-    if (signature && changedAt && Date.now() - changedAt >= 800) {
-      return { empty: false, timedOut: false };
-    }
-  }
-  return { empty: false, timedOut: true };
-}
-
-async function searchCompassRankByName(name) {
-  const query = normalizeInlineText(name);
-  if (!query) return { searched: false, query: "" };
-  const input = await waitForCompassRankSearchInput();
-  if (!input) throw new Error("罗盘达人榜单未找到按达人名搜索框");
-  const previousSignature = compassRankSignature();
-  setNativeInputValue(input, query);
-  if (!await waitForInputValueSettled(input, query)) {
-    throw new Error("罗盘搜索框未完成关键词更新");
-  }
-  await wait(200);
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
-  input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
-  return { searched: true, query, ...await waitForCompassRankResultsSettled(previousSignature) };
-}
-
-function compassAccountName(value) {
-  return normalizeInlineText(value).replace(/\s*粉丝数[:：].*$/u, "").trim();
-}
-
-function compassFollowerCount(value) {
-  return normalizeInlineText(value).match(/粉丝数[:：]\s*([^\s]+)/u)?.[1] || "";
-}
-
-function compassRankRecord(headers, cells) {
-  const fields = Object.fromEntries(headers.map((header, index) => [header, cells[index] || ""]));
-  const account = fields["账号"] || "";
-  return {
-    rank: fields["排名"] || "",
-    accountName: compassAccountName(account),
-    followerCount: compassFollowerCount(account),
-    brand: fields["品牌"] || "",
-    organization: fields["机构"] || "",
-    paymentAmount: fields["用户支付金额"] || "",
-    dealCount: fields["成交件数"] || "",
-    productClicks: fields["商品点击次数"] || "",
-    paymentGrowth: fields["用户支付金额增速"] || "",
-    fields,
-  };
-}
-
-// 罗盘榜单 DOM 不把 author_id 写进 data-* 或链接；它保留在当前行的
-// React record 中。只读取这一行的公开榜单字段，避免打开详情页再依赖
-// 不稳定的 CDP response body。
-function compassAuthorFromRow(row, expectedAccountName) {
-  const expected = compassComparableText(expectedAccountName);
-  const seeds = [row, ...row?.querySelectorAll?.("*") || []];
-  for (const seed of seeds) {
-    const fiberKey = Object.keys(seed || {}).find((key) => key.startsWith("__reactFiber$"));
-    let fiber = fiberKey ? seed[fiberKey] : null;
-    for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
-      const author = fiber.memoizedProps?.record?.author;
-      if (!author || typeof author !== "object") continue;
-      const canonicalPlatformUid = normalizeInlineText(author.author_id);
-      if (!canonicalPlatformUid) continue;
-      const candidate = {
-        canonicalPlatformUid,
-        shortId: normalizeInlineText(author.short_id),
-        accountName: normalizeInlineText(author.nick_name),
-        followerCount: normalizeInlineText(author.fans_cnt),
-      };
-      if (expected && compassComparableText(candidate.accountName) !== expected) continue;
-      return candidate;
-    }
-  }
-  return null;
-}
-
-function compassRankRecordFromRow(headers, row) {
-  const cells = Array.from(row?.querySelectorAll?.("td") || []).map(cellText);
-  const record = compassRankRecord(headers, cells);
-  const author = compassAuthorFromRow(row, record.accountName);
-  // 罗盘榜单的头像只存在于当前行 img，不在 React 的 author record 内。
-  // 先随榜单记录回传，详情页的 DOM 读取失败时仍能写入达人档案。
-  const avatar = imageUrlFromElement(row?.querySelector?.("img"));
-  return {
-    ...record,
-    ...(author || {}),
-    accountName: author?.accountName || record.accountName,
-    followerCount: author?.followerCount || record.followerCount,
-    avatar,
-  };
-}
-
-function compassTargetMatchesRow(target, row, headers) {
-  const record = compassRankRecordFromRow(headers, row);
-  const targetId = normalizeInlineText(target?.douyinAccountId);
-  if (targetId && record.canonicalPlatformUid === targetId) return { matched: true, record };
-  const targetName = compassComparableText(target?.name);
-  return {
-    matched: Boolean(targetName && compassComparableText(record.accountName) === targetName),
-    record,
-  };
+  return compassCompetitorPageAdapter.compassRankTable();
 }
 
 async function captureCompassCompetitor(target) {
-  if (!isCompassCompetitorRankPage()) {
-    return { errorCode: "page_context_lost", errorMessage: "同行任务未打开商家视角罗盘的市场-达人榜单页面" };
-  }
-  const accountName = normalizeInlineText(target.name);
-  if (!accountName) {
-    return {
-      errorCode: "target_name_required",
-      errorMessage: "企业号需要填写与罗盘榜单完全一致的账号名；罗盘不支持按纯数字抖音号搜索",
-    };
-  }
-  const search = await searchCompassRankByName(accountName);
-  const rankTable = compassRankTable();
-  const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
-    .filter((row) => !row.classList.contains("aurora-table-measure-row"));
-  // 新建目标优先按罗盘 author_id 精确命中；旧目标未保存 author_id 时才按名称兼容。
-  const matched = rows.map((row) => ({ row, ...compassTargetMatchesRow(target, row, rankTable?.headers || []) }))
-    .find((item) => item.matched);
-  if (!matched) {
-    return {
-      errorCode: search.timedOut ? "search_not_settled" : "category_scope_mismatch",
-      errorMessage: search.timedOut
-        ? "罗盘搜索结果未刷新完成，未进入详情采集"
-        : search.empty
-        ? "罗盘按店铺名“" + accountName + "”搜索返回“暂无数据”。当前抖店会话的一级、二级类目范围不一致，请换同类目会话后重试"
-        : "罗盘当前类目范围内没有与配置店铺名完全一致的企业号，请换同一级、二级类目的抖店会话后重试",
-      diagnostic: {
-        ...compassDomDiagnostic(),
-        search: { query: accountName, empty: Boolean(search.empty), timedOut: Boolean(search.timedOut) },
-      },
-    };
-  }
-  const record = matched.record;
-  return {
-    resultSnapshot: {
-      schemaVersion: 1,
-      snapshotState: "records",
-      sourceType: "compass",
-      pageRoute: "compass",
-      target: {
-        douyinAccountId: target.douyinAccountId,
-        targetKind: target.targetKind,
-        name: accountName,
-      },
-      capturedAt: new Date().toISOString(),
-      search: { query: accountName, searched: Boolean(search.searched) },
-      profile: {
-        // 罗盘榜单不公开 Buyin uid；用目标抖音号作为稳定的企业号归属键。
-        uid: "compass:" + normalizeInlineText(target.douyinAccountId),
-        profileUrl: location.href,
-        name: record.accountName,
-        avatar: record.avatar || "",
-        followerCount: record.followerCount,
-        summary: "罗盘达人榜单 · 排名 " + (record.rank || "-") + " · " + (record.paymentAmount || "用户支付金额未公开"),
-      },
-      overview: { cards: [
-        { title: "排名", num: record.rank || "-", desc: "罗盘达人榜单" },
-        { title: "用户支付金额", num: record.paymentAmount || "-", desc: "榜单区间" },
-        { title: "成交件数", num: record.dealCount || "-", desc: "榜单区间" },
-        { title: "粉丝数", num: record.followerCount || "-", desc: "账号公开信息" },
-      ] },
-      history: { headers: rankTable.headers, rows: [Array.from(matched.row.querySelectorAll("td")).map(cellText)], rowCount: 1 },
-      records: [record],
-      recordCount: 1,
-    },
-  };
+  return compassCompetitorPageAdapter.captureCompassCompetitor(target);
 }
 
-// 详情 URL 由罗盘页面在点击后向平台请求，不能从抖音号或榜单文本猜测。
-// 此处只负责精确定位并触发真实按钮；后台通过 CDP 读取该次请求返回的官方 URL。
 async function openCompassCompetitorDetail(target) {
-  const captured = await captureCompassCompetitor(target);
-  if (captured.errorCode) return captured;
-  const rankTable = compassRankTable();
-  const matchedRow = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
-    .filter((row) => !row.classList.contains("aurora-table-measure-row"))
-    .find((row) => compassTargetMatchesRow(target, row, rankTable?.headers || []).matched);
-  const detailButton = Array.from(matchedRow?.querySelectorAll("button, a") || []).find(
-    (element) => normalizeInlineText(element.textContent) === "查看详情"
-  );
-  if (!detailButton) {
-    return {
-      errorCode: "detail_entry_not_found",
-      errorMessage: "罗盘榜单已找到企业号，但未找到“查看详情”入口",
-    };
-  }
-  clickElement(detailButton);
-  return {
-    detail: {
-      rankRecord: captured.resultSnapshot.records[0],
-      profile: captured.resultSnapshot.profile,
-    },
-  };
+  return compassCompetitorPageAdapter.openCompassCompetitorDetail(target);
 }
 
 async function captureCollectorTask(payload = {}) {
@@ -2355,1049 +860,60 @@ function pageMatchesTask(task = {}) {
 }
 
 function visibleText(element) {
-  return Array.from(element.querySelectorAll("*"))
-    .filter((node) => {
-      const style = window.getComputedStyle(node);
-      return style.display !== "none" && style.visibility !== "hidden";
-    })
-    .map((node) => node.textContent)
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return captureLabPageAdapter.visibleText(element);
 }
 
 function isVisible(element) {
-  if (!element) return false;
-  const rect = element.getBoundingClientRect();
-  const style = window.getComputedStyle(element);
-  return (
-    rect.width > 0 &&
-    rect.height > 0 &&
-    style.display !== "none" &&
-    style.visibility !== "hidden"
-  );
+  return captureLabPageAdapter.isVisible(element);
 }
 
 function cellText(cell) {
-  return String(cell?.innerText || cell?.textContent || "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return captureLabPageAdapter.cellText(cell);
 }
 
 function comparableText(value) {
-  return String(value || "")
-    .replace(/[↑↓↕▲▼△▽]/g, "")
-    .replace(/\s+/g, "")
-    .trim();
-}
-
-function columnsForTab(tabType) {
-  return MATERIAL_COLUMNS[tabType] || DEFAULT_MATERIAL_COLUMNS;
-}
-
-function materialInfoLabelsForTab(tabType) {
-  if (tabType === "live_room") return ["直播间画面"];
-  if (tabType === "aigc") return ["AIGC素材", "AIGC"];
-  return ["视频"];
+  return captureLabPageAdapter.comparableText(value);
 }
 
 function isOptionalMaterialTab(tabType) {
-  return OPTIONAL_MATERIAL_TABS.has(tabType);
-}
-
-function isSummaryOnlyMaterialTab(tabType) {
-  return tabType === "aigc";
-}
-
-function materialTabNotFoundMessage(tabType) {
-  const label = TAB_LABELS[tabType]?.[0] || tabType;
-  return `没有找到${label}标签`;
+  return captureLabPageAdapter.isOptionalMaterialTab(tabType);
 }
 
 function isMaterialTabNotFoundError(error, tabType) {
-  return String(error?.message || "").includes(materialTabNotFoundMessage(tabType));
+  return captureLabPageAdapter.isMaterialTabNotFoundError(error, tabType);
 }
 
 function materialTabEmptyMessage(tabType) {
-  const label = TAB_LABELS[tabType]?.[0] || tabType;
-  return `${label}没有识别到汇总行或素材表格`;
-}
-
-function headerColumnsFromCells(cells, tabType) {
-  const normalized = cells.map(comparableText);
-  const findExact = (labels) => {
-    const labelSet = new Set(labels.map(comparableText));
-    return normalized.findIndex((text) => labelSet.has(text));
-  };
-  const findMatched = (labels, reject = []) => {
-    const normalizedLabels = labels.map(comparableText);
-    const normalizedReject = reject.map(comparableText);
-    return normalized.findIndex((text) => {
-      if (!text) return false;
-      if (normalizedReject.some((label) => text.includes(label))) return false;
-      return normalizedLabels.some((label) => text === label || text.includes(label));
-    });
-  };
-
-  const detected = {};
-  const assign = (key, index) => {
-    if (index >= 0) detected[key] = index;
-  };
-  const firstFound = (...indexes) =>
-    indexes.find((index) => Number.isInteger(index) && index >= 0) ?? -1;
-
-  assign(
-    "materialInfo",
-    firstFound(
-      findExact(materialInfoLabelsForTab(tabType)),
-      findMatched(materialInfoLabelsForTab(tabType), ["素材建议", "素材追投"])
-    )
-  );
-  assign("reviewStatus", findExact(["审核状态"]));
-  assign("materialSuggestion", findExact(["素材建议"]));
-  assign("tags", findExact(["标签"]));
-  assign("legacyVideoData", findMatched(["视频追投(旧版数据)", "视频追投旧版数据", "视频追投"]));
-  assign("chaseStatus", findExact(["素材追投"]));
-  assign("videoType", findExact(["视频类型"]));
-  assign("createdAt", findExact(["创建时间"]));
-  assign("impressions", findMatched(["整体展现次数", "整体展示次数", "展现次数", "展示次数", "曝光次数"]));
-  assign("clicks", findMatched(["整体点击次数", "点击次数"], ["点击率"]));
-  assign("clickRate", findMatched(["整体点击率", "点击率"], ["点击次数"]));
-  assign("conversionRate", findMatched(["整体转化率", "转化率"]));
-  assign("orders", findMatched(["整体成交订单数", "成交订单数"]));
-  assign("revenueShare", findMatched(["整体成交金额占比", "成交金额占比"]));
-  assign("revenue", findMatched(["整体成交金额", "成交金额"], ["占比"]));
-  assign("spendShare", findMatched(["整体消耗占比", "消耗占比"]));
-  assign("spend", findMatched(["整体消耗(元)", "整体消耗", "消耗(元)", "消耗"], ["占比"]));
-  assign("baseSpend", findMatched(["基础消耗"]));
-  assign("payRoi", findMatched(["整体支付ROI", "支付ROI"]));
-  assign("averageOrderValue", findMatched(["客单价"]));
-  assign("costPerOrder", findMatched(["整体成交订单成本", "成交订单成本"]));
-  assign("actualPayAmount", findMatched(["用户实际支付金额", "实际支付金额"]));
-  assign("cpm", findMatched(["整体千次展现费用", "千次展现费用"]));
-  assign("clickCost", findMatched(["整体点击单价", "点击单价"]));
-  assign("thousandImpressionRevenue", findExact(["千次展现成交金额"]));
-  assign("thousandImpressionOrders", findExact(["千次展现成交订单"]));
-  assign("netRoi", findMatched(["净成交ROI"]));
-  assign("netRevenue", findMatched(["净成交金额"]));
-  assign("netOrders", findMatched(["净成交订单数"]));
-  assign("netCostPerOrder", findMatched(["净成交订单成本"]));
-  assign("netSettlementRate", findMatched(["净成交金额结算率"]));
-  assign("oneHourRefundRate", findMatched(["1小时内退款率", "1小时退款率", "1H退款率"]));
-  assign("newFans", findMatched(["新增粉丝数"]));
-  assign("comments", findMatched(["直播间评论次数", "评论次数"]));
-  assign("likes", findMatched(["直播间点赞次数", "点赞次数"]));
-
-  const metricCount = Object.keys(detected).filter((key) => key !== "materialInfo").length;
-  if (metricCount < 3) return null;
-  return detected;
-}
-
-function headerColumnsFromRows(rows, tabType) {
-  for (const row of rows) {
-    const cells = row.cells || row;
-    const columns = headerColumnsFromCells(cells, tabType);
-    if (columns) return columns;
-  }
-  return null;
-}
-
-function materialInfoIndex(cells, columns) {
-  const fixed = Number(columns?.materialInfo);
-  if (Number.isFinite(fixed) && splitMaterialInfo(cells[fixed])) return fixed;
-  return cells.findIndex((cell) => Boolean(splitMaterialInfo(cell)));
-}
-
-function splitMaterialInfo(value) {
-  const text = String(value || "").replace(/\s+/g, " ").trim();
-  const match = text.match(/素材\s*ID[:：]\s*([0-9A-Za-z_-]+)/i);
-  if (!match) return null;
-  return {
-    materialId: match[1],
-    title: text.slice(0, match.index).trim(),
-  };
-}
-
-function hashText(value) {
-  const text = String(value || "");
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-}
-
-function valueAt(cells, key, columns, offset = 0) {
-  const index = columns?.[key];
-  if (!Number.isFinite(index)) return "";
-  const actualIndex = index + offset;
-  if (actualIndex < 0) return "";
-  return cells[actualIndex] || "";
-}
-
-function recordWithMetricCells(cells, tabType, material, offset, columnsOverride) {
-  const columns = columnsOverride || columnsForTab(tabType);
-
-  return {
-    tabType,
-    materialId: material.materialId,
-    title: material.title,
-    reviewStatus: valueAt(cells, "reviewStatus", columns, offset),
-    materialSuggestion: valueAt(cells, "materialSuggestion", columns, offset),
-    tags: valueAt(cells, "tags", columns, offset),
-    legacyVideoData: valueAt(cells, "legacyVideoData", columns, offset),
-    chaseStatus: valueAt(cells, "chaseStatus", columns, offset),
-    videoType: valueAt(cells, "videoType", columns, offset),
-    createdAt: valueAt(cells, "createdAt", columns, offset),
-    impressions: valueAt(cells, "impressions", columns, offset),
-    clicks: valueAt(cells, "clicks", columns, offset),
-    clickRate: valueAt(cells, "clickRate", columns, offset),
-    conversionRate: valueAt(cells, "conversionRate", columns, offset),
-    orders: valueAt(cells, "orders", columns, offset),
-    revenue: valueAt(cells, "revenue", columns, offset),
-    revenueShare: valueAt(cells, "revenueShare", columns, offset),
-    spend: valueAt(cells, "spend", columns, offset),
-    spendShare: valueAt(cells, "spendShare", columns, offset),
-    baseSpend: valueAt(cells, "baseSpend", columns, offset),
-    cpm: valueAt(cells, "cpm", columns, offset),
-    clickCost: valueAt(cells, "clickCost", columns, offset),
-    payRoi: valueAt(cells, "payRoi", columns, offset),
-    actualPayAmount: valueAt(cells, "actualPayAmount", columns, offset),
-    averageOrderValue: valueAt(cells, "averageOrderValue", columns, offset),
-    costPerOrder: valueAt(cells, "costPerOrder", columns, offset),
-    thousandImpressionRevenue: valueAt(
-      cells,
-      "thousandImpressionRevenue",
-      columns,
-      offset
-    ),
-    thousandImpressionOrders: valueAt(
-      cells,
-      "thousandImpressionOrders",
-      columns,
-      offset
-    ),
-    netRoi: valueAt(cells, "netRoi", columns, offset),
-    netRevenue: valueAt(cells, "netRevenue", columns, offset),
-    netOrders: valueAt(cells, "netOrders", columns, offset),
-    netCostPerOrder: valueAt(cells, "netCostPerOrder", columns, offset),
-    netSettlementRate: valueAt(cells, "netSettlementRate", columns, offset),
-    oneHourRefundRate: valueAt(cells, "oneHourRefundRate", columns, offset),
-    newFans: valueAt(cells, "newFans", columns, offset),
-    comments: valueAt(cells, "comments", columns, offset),
-    likes: valueAt(cells, "likes", columns, offset),
-    rawCells: cells,
-  };
-}
-
-function recordFromVideoCells(cells, tabType, columnsOverride) {
-  if (!columnsOverride) return null;
-  const columns = columnsOverride;
-  const infoIndex = materialInfoIndex(cells, columns);
-  if (infoIndex < 0) return null;
-
-  const material = splitMaterialInfo(cells[infoIndex]);
-  if (!material) return null;
-  const offset = infoIndex - Number(columns.materialInfo || 0);
-  return recordWithMetricCells(cells, tabType, material, offset, columns);
-}
-
-function isSummaryOrHeaderRow(cells) {
-  const text = comparableText(cells.join(" "));
-  if (!text) return true;
-  if (/^共\d+/.test(text) || /条记录$/.test(text)) return true;
-  return /^(视频|直播间画面|操作|审核状态|素材建议|标签|创建时间|整体展现)/.test(
-    text
-  );
-}
-
-function cleanLiveRoomTitle(value) {
-  const text = String(value || "").replace(/\s+/g, " ").trim();
-  const compact = comparableText(text);
-  if (!compact || compact === "-" || compact === "—") return "";
-  if (/^\d+(\.\d+)?%?$/.test(compact)) return "";
-  if (/^(分析|追投|编辑|操作|审核通过|未追投|已暂停|自选投放视频)$/.test(compact)) {
-    return "";
-  }
-  if (
-    /^(直播间画面|视频|审核状态|素材建议|标签|创建时间|整体|基础|用户|成交|消耗|ROI|千次)/.test(
-      compact
-    )
-  ) {
-    return "";
-  }
-  if (/^共\d+/.test(compact) || /条记录$/.test(compact)) return "";
-  return text;
-}
-
-function liveRoomMaterialInfo(cells, columns) {
-  const idIndex = materialInfoIndex(cells, columns);
-  if (idIndex >= 0) {
-    const material = splitMaterialInfo(cells[idIndex]);
-    if (material) return { ...material, index: idIndex, generated: false };
-  }
-
-  const fixed = Number(columns?.materialInfo);
-  if (Number.isFinite(fixed)) {
-    const fixedTitle = cleanLiveRoomTitle(cells[fixed]);
-    if (fixedTitle) {
-      return {
-        index: fixed,
-        materialId: `live_room:${hashText(fixedTitle)}`,
-        title: fixedTitle,
-        generated: true,
-      };
-    }
-  }
-
-  const index = cells.findIndex((cell) => cleanLiveRoomTitle(cell));
-  if (index < 0) return null;
-  const title = cleanLiveRoomTitle(cells[index]);
-  return {
-    index,
-    materialId: `live_room:${hashText(title || cells.join("|"))}`,
-    title,
-    generated: true,
-  };
-}
-
-function recordFromLiveRoomCells(cells, tabType, columnsOverride) {
-  if (!columnsOverride) return null;
-  if (isSummaryOrHeaderRow(cells)) return null;
-  const columns = columnsOverride;
-  const material = liveRoomMaterialInfo(cells, columns);
-  if (!material) return null;
-  const offset = material.index - Number(columns.materialInfo || 0);
-  const record = recordWithMetricCells(cells, tabType, material, offset, columns);
-  record.materialIdSource = material.generated ? "generated_from_live_room" : "native";
-  return record;
-}
-
-function recordFromMaterialCells(cells, tabType, columnsOverride) {
-  if (!columnsOverride) return null;
-  if (tabType === "aigc") return null;
-  if (tabType === "live_room") {
-    return recordFromLiveRoomCells(cells, tabType, columnsOverride);
-  }
-  return recordFromVideoCells(cells, tabType, columnsOverride);
-}
-
-function rowCellsFromTable(table) {
-  return Array.from(table.querySelectorAll("tbody tr, tr, [role='row'], .ovui-tr"))
-    .filter(isVisible)
-    .map((row) =>
-      Array.from(
-        row.querySelectorAll(
-          "td,th,[role='cell'],[role='columnheader'],.ovui-td,.ovui-th"
-        )
-      ).map(cellText)
-    )
-    .filter((cells) => cells.some(Boolean));
-}
-
-function materialRowsFromTable(table, tabType) {
-  const rows = rowCellsFromTable(table);
-  const columns = headerColumnsFromRows(rows, tabType);
-  if (!columns) return [];
-  return rows.filter((cells) => Boolean(recordFromMaterialCells(cells, tabType, columns)));
-}
-
-function collectTableFragmentRows() {
-  const rows = Array.from(document.querySelectorAll("table tr, [role='row'], .ovui-tr"))
-    .filter(isVisible)
-    .map((row) => {
-      const rect = row.getBoundingClientRect();
-      const cells = Array.from(
-        row.querySelectorAll(
-          "td,th,[role='cell'],[role='columnheader'],.ovui-td,.ovui-th"
-        )
-      )
-        .map(cellText);
-      return {
-        cells,
-        left: rect.left,
-        top: rect.top,
-        centerY: rect.top + rect.height / 2,
-      };
-    })
-    .filter((row) => row.cells.some(Boolean));
-
-  const groups = [];
-  rows
-    .sort((left, right) => left.centerY - right.centerY || left.left - right.left)
-    .forEach((row) => {
-      const group = groups.find(
-        (item) => Math.abs(item.centerY - row.centerY) <= 4
-      );
-      if (group) {
-        group.parts.push(row);
-        group.centerY =
-          (group.centerY * (group.parts.length - 1) + row.centerY) /
-          group.parts.length;
-        return;
-      }
-      groups.push({ centerY: row.centerY, parts: [row] });
-    });
-
-  return groups.map((group) => {
-    const cells = group.parts
-      .sort((left, right) => left.left - right.left)
-      .flatMap((part) => part.cells);
-    return {
-      cells,
-      partCount: group.parts.length,
-      maxColumnCount: cells.length,
-    };
-  });
-}
-
-function recordsFromCellsRows(rows, tabType, columnsOverride = null) {
-  const columns = columnsOverride || headerColumnsFromRows(rows, tabType);
-  if (!columns) return [];
-  return rows
-    .map((row) => recordFromMaterialCells(row.cells || row, tabType, columns))
-    .filter(Boolean);
-}
-
-function summaryLabelPattern(tabType) {
-  if (tabType === "live_room") return /^共\s*\d+\s*(个)?(直播间画面|直播间)/;
-  if (tabType === "aigc") {
-    return /^(共\s*\d+\s*(个)?(AIGC素材|AIGC)|AIGC动态创意.*素材集合)$/i;
-  }
-  return /^共\s*\d+\s*(个)?视频/;
-}
-
-function isTabSummaryRow(cells, tabType) {
-  return tabSummaryLabelIndex(cells, tabType) >= 0;
-}
-
-function tabSummaryLabelIndex(cells, tabType) {
-  if (!Array.isArray(cells)) return -1;
-  return cells.findIndex((cell) =>
-    summaryLabelPattern(tabType).test(comparableText(cell))
-  );
-}
-
-function totalItemsFromSummaryLabel(value) {
-  const match = String(value || "").match(/共\s*(\d+)/);
-  return match ? Number(match[1]) : null;
-}
-
-function aigcTotalItemsFromBanners() {
-  const text = visibleText(document.body);
-  const match = text.match(/AIGC动态创意为您提升在投素材数\s*(\d+)\s*条/);
-  return match ? Number(match[1]) : null;
-}
-
-function totalItemsFromTabSummary(tabType, label) {
-  const labelTotal = totalItemsFromSummaryLabel(label);
-  if (Number.isFinite(labelTotal)) return labelTotal;
-  if (tabType === "aigc") return aigcTotalItemsFromBanners() || 1;
-  return labelTotal;
-}
-
-function isMetricLikeCell(value) {
-  const text = comparableText(value);
-  return /^[-—]?$/.test(text) || /^[￥¥]?\d[\d,]*(\.\d+)?%?$/.test(text);
-}
-
-function firstSummaryMetricIndex(cells, labelIndex) {
-  for (let index = labelIndex + 1; index < cells.length; index += 1) {
-    const value = comparableText(cells[index]);
-    if (!value) continue;
-    if (!isMetricLikeCell(value)) continue;
-
-    const nextValues = cells
-      .slice(index + 1, index + 5)
-      .filter((cell) => comparableText(cell));
-    const metricLikeNextCount = nextValues.filter(isMetricLikeCell).length;
-    if (metricLikeNextCount >= 2) return index;
-  }
-  return -1;
-}
-
-function summaryMetricColumnsFromCells(cells, labelIndex) {
-  const start = firstSummaryMetricIndex(cells, labelIndex);
-  if (start < 0) return null;
-  return {
-    materialInfo: labelIndex,
-    impressions: start,
-    clicks: start + 1,
-    clickRate: start + 2,
-    conversionRate: start + 3,
-    orders: start + 4,
-    revenue: start + 5,
-    revenueShare: start + 6,
-    spend: start + 7,
-    spendShare: start + 8,
-    baseSpend: start + 9,
-    payRoi: start + 10,
-    costPerOrder: start + 11,
-    actualPayAmount: start + 12,
-    cpm: start + 13,
-    clickCost: start + 14,
-    netRoi: start + 20,
-    netRevenue: start + 21,
-    netOrders: start + 22,
-    netCostPerOrder: start + 23,
-    netSettlementRate: start + 24,
-    oneHourRefundRate: start + 25,
-  };
-}
-
-function tabSummaryFromCells(cells, tabType, columns) {
-  if (!columns || !isTabSummaryRow(cells, tabType)) return null;
-  const labelIndex = tabSummaryLabelIndex(cells, tabType);
-  if (labelIndex < 0) return null;
-  const label = String(cells[labelIndex] || "").trim();
-  if (tabType === "aigc") {
-    const offset = labelIndex - Number(columns.materialInfo || 0);
-    const summary = recordWithMetricCells(
-      cells,
-      tabType,
-      {
-        materialId: null,
-        title: label,
-      },
-      offset,
-      columns
-    );
-    return {
-      ...summary,
-      totalItems: totalItemsFromTabSummary(tabType, label),
-      label,
-      rawCells: cells,
-    };
-  }
-  const summaryColumns = summaryMetricColumnsFromCells(cells, labelIndex);
-  if (!summaryColumns) return null;
-  const summary = recordWithMetricCells(
-    cells,
-    tabType,
-    {
-      materialId: null,
-      title: label,
-    },
-    0,
-    summaryColumns
-  );
-  return {
-    ...summary,
-    totalItems: totalItemsFromSummaryLabel(label),
-    label,
-    rawCells: cells,
-  };
-}
-
-function collectTabSummary(tabType) {
-  const rows = collectTableFragmentRows();
-  const columns =
-    headerColumnsFromRows(rows, tabType) ||
-    (tabType === "aigc" ? columnsForTab(tabType) : null);
-  if (!columns) return null;
-  for (const row of rows) {
-    const cells = row.cells || row;
-    const summary = tabSummaryFromCells(cells, tabType, columns);
-    if (summary) return summary;
-  }
-  return null;
+  return captureLabPageAdapter.materialTabEmptyMessage(tabType);
 }
 
 function collectMaterialRecords(tabType) {
-  const tables = Array.from(document.querySelectorAll("table,.ovui-table"));
-  const fragmentRows = collectTableFragmentRows();
-  const fragmentRecords = recordsFromCellsRows(fragmentRows, tabType);
-  if (fragmentRecords.length) {
-    return {
-      records: fragmentRecords,
-      meta: {
-        source: "table_fragments",
-        tableCount: tables.length,
-        tableIndex: null,
-        rowCount: fragmentRows.length,
-        maxColumnCount: fragmentRows.reduce(
-          (max, row) => Math.max(max, row.maxColumnCount || 0),
-          0
-        ),
-        pageTextPreview: visibleText(document.body).slice(0, 500),
-      },
-    };
-  }
-
-  const candidates = tables
-    .map((table, tableIndex) => {
-      const cellsRows = rowCellsFromTable(table);
-      const columns = headerColumnsFromRows(cellsRows, tabType);
-      const records = recordsFromCellsRows(cellsRows, tabType, columns);
-      return {
-        tableIndex,
-        records,
-        rowCount: cellsRows.length,
-        maxColumnCount: cellsRows.reduce(
-          (max, cells) => Math.max(max, cells.length),
-          0
-        ),
-      };
-    })
-    .filter((candidate) => candidate.records.length);
-  const best = candidates.sort(
-    (left, right) => right.records.length - left.records.length
-  )[0];
-  // 这里不能再用整页 visible text 兜底。
-  // 千川页面未加载完成或 DOM 结构不匹配时，整页文案会被误识别成素材行，
-  // 造成“39 条全 0”的污染数据。宁可失败，也不要保存假数据。
-  const fallbackRecords = [];
-  return {
-    records: best?.records || fallbackRecords,
-    meta: {
-      source: best ? "table" : "none",
-      tableCount: tables.length,
-      tableIndex: best?.tableIndex ?? null,
-      rowCount: best?.rowCount || fallbackRecords.length || 0,
-      maxColumnCount: best?.maxColumnCount || 0,
-      pageTextPreview: visibleText(document.body).slice(0, 500),
-    },
-  };
+  return captureLabPageAdapter.collectMaterialRecords(tabType);
 }
 
-function materialRecordKey(record) {
-  return [
-    record.tabType || "",
-    record.materialId || "",
-    comparableText(record.title || ""),
-  ].join("::");
-}
-
-function dedupeMaterialRecords(records) {
-  const byKey = new Map();
-  for (const record of records) {
-    const key = materialRecordKey(record);
-    if (!key.replace(/:/g, "")) continue;
-    if (!byKey.has(key)) {
-      byKey.set(key, record);
-    }
-  }
-  return Array.from(byKey.values());
-}
-
-function materialPageSignature(records) {
-  return records.map(materialRecordKey).join("|");
-}
-
-function paginationRoot() {
-  return (
-    Array.from(document.querySelectorAll(".oc-table-pagination,.ovui-pagination"))
-      .filter(isVisible)
-      .at(-1) || document
-  );
-}
-
-function isDisabledPaginationControl(element) {
-  if (!element) return true;
-  const ariaDisabled = String(element.getAttribute?.("aria-disabled") || "");
-  const className = String(element.className || "");
-  return Boolean(
-    element.disabled ||
-      ariaDisabled === "true" ||
-      /disabled|disable|forbid|ban/i.test(className) ||
-      element.closest?.("[disabled],[aria-disabled='true'],[class*='disabled']")
-  );
-}
-
-function pageNumberFromElement(element) {
-  const text = comparableText(cellText(element));
-  if (!/^\d+$/.test(text)) return null;
-  return Number(text);
-}
-
-function currentMaterialPageNumber() {
-  const root = paginationRoot();
-  const active = Array.from(
-    root.querySelectorAll(
-      ".ovui-page-turner__item-active,[class*='page'][class*='active'],[aria-current='page']"
-    )
-  )
-    .filter(isVisible)
-    .map(pageNumberFromElement)
-    .find((value) => Number.isInteger(value));
-  return active || 1;
-}
-
-function nextMaterialPageButton() {
-  const root = paginationRoot();
-  const current = currentMaterialPageNumber();
-  const candidates = Array.from(
-    root.querySelectorAll("button,a,[role='button'],.ovui-page-turner__item")
-  ).filter((element) => isVisible(element) && !isDisabledPaginationControl(element));
-  const nextNumber = candidates.find(
-    (element) => pageNumberFromElement(element) === current + 1
-  );
-  if (nextNumber) return nextNumber;
-
-  return candidates.find((element) => {
-    const text = comparableText(
-      [
-        cellText(element),
-        element.getAttribute?.("aria-label"),
-        element.getAttribute?.("title"),
-        element.className,
-      ].join(" ")
-    ).toLowerCase();
-    return (
-      /下一页|下一|next|pageright|right|arrowright/.test(text) ||
-      text === ">" ||
-      text === "›" ||
-      text === "»"
-    );
-  });
-}
-
-async function clickMaterialPage(pageNumber) {
-  const root = paginationRoot();
-  const target = Array.from(
-    root.querySelectorAll("button,a,[role='button'],.ovui-page-turner__item")
-  )
-    .filter(isVisible)
-    .find((element) => pageNumberFromElement(element) === pageNumber);
-  if (!target) return false;
-  target.scrollIntoView({ block: "center", inline: "center" });
-  target.click();
-  await wait(1200);
-  return true;
-}
-
-async function clickNextMaterialPage() {
-  const beforePage = currentMaterialPageNumber();
-  const target = nextMaterialPageButton();
-  if (!target) {
-    return {
-      moved: false,
-      reason: "no_next_page_control",
-      beforePage,
-      afterPage: beforePage,
-    };
-  }
-  target.scrollIntoView({ block: "center", inline: "center" });
-  target.click();
-  await wait(1200);
-  const afterPage = currentMaterialPageNumber();
-  return {
-    moved: true,
-    reason: afterPage === beforePage ? "clicked_next_but_page_number_unchanged" : "",
-    beforePage,
-    afterPage,
-  };
-}
-
-function findClickableByText(labels) {
-  const candidates = Array.from(
-    document.querySelectorAll(
-      "button,a,[role='tab'],[role='button'],th,td,span,div"
-    )
-  ).filter(isVisible);
-  return (
-    candidates.find((element) =>
-      labels.some((label) => cellText(element) === label)
-    ) ||
-    candidates.find((element) =>
-      labels.some((label) => cellText(element).includes(label))
-    )
-  );
-}
-
-function findMaterialTypeTabByText(labels) {
-  const candidates = Array.from(
-    document.querySelectorAll(
-      ".ovui-radio-group .ovui-radio-item,.ovui-radio-item,[role='tab'],[role='radio']"
-    )
-  ).filter(isVisible);
-  const matches = (element) => {
-    const text = comparableText(cellText(element));
-    return labels.some((label) => text === comparableText(label));
-  };
-  return candidates.find(matches) || null;
-}
-
-function activeMaterialTypeTabText() {
-  const active = Array.from(
-    document.querySelectorAll(
-      ".ovui-radio-item--checked,.ovui-radio-item[aria-checked='true'],[role='tab'][aria-selected='true'],[role='radio'][aria-checked='true']"
-    )
-  ).find(isVisible);
-  return comparableText(cellText(active));
+function collectTabSummary(tabType) {
+  return captureLabPageAdapter.collectTabSummary(tabType);
 }
 
 async function clickMaterialTypeTab(tabType) {
-  const labels = TAB_LABELS[tabType] || [tabType];
-  const normalizedLabels = labels.map(comparableText);
-  const activeText = activeMaterialTypeTabText();
-  if (normalizedLabels.includes(activeText)) return true;
-
-  const target = findMaterialTypeTabByText(labels);
-  if (!target) return false;
-  target.click();
-  await wait(1000);
-
-  const nextActiveText = activeMaterialTypeTabText();
-  return normalizedLabels.includes(nextActiveText);
+  return captureLabPageAdapter.clickMaterialTypeTab(tabType);
 }
 
 async function clickByText(labels) {
-  const target = findClickableByText(labels);
-  if (!target) return false;
-  target.click();
-  await wait(900);
-  return true;
-}
-
-const DASHBOARD_MODULE_FULLSCREEN_ICON = 'iconpark-icon[name="oc-icon-full-screen"]';
-const DASHBOARD_MODULE_EXIT_FULLSCREEN_ICON = 'iconpark-icon[name="oc-icon-off-screen"]';
-
-function isDashboardPageLevelControl(element) {
-  return Boolean(
-    element?.closest?.(
-      ".header-op,.op-item,.board-common-button,[class*='header-op']"
-    )
-  );
-}
-
-function dashboardModuleIconControl(icon) {
-  if (!isVisible(icon) || isDashboardPageLevelControl(icon)) return null;
-  const control =
-    icon.closest?.(".board-common-icon-container-content") ||
-    icon.closest?.(".board-common-icon-container") ||
-    icon.closest?.(".custom-icon-op-wrapper") ||
-    icon;
-  if (!isVisible(control) || isDashboardPageLevelControl(control)) return null;
-  return control;
-}
-
-function dashboardModuleIconControls(selector) {
-  return Array.from(document.querySelectorAll(selector))
-    .map((icon) => {
-      const control = dashboardModuleIconControl(icon);
-      if (!control) return null;
-      const rect = control.getBoundingClientRect();
-      return { element: control, rect };
-    })
-    .filter(Boolean)
-    .sort(
-      (left, right) =>
-        left.rect.top - right.rect.top ||
-        right.rect.left - left.rect.left
-    );
-}
-
-function dashboardModuleFullscreenButton() {
-  const [candidate] = dashboardModuleIconControls(DASHBOARD_MODULE_FULLSCREEN_ICON);
-  if (!candidate) return null;
-  return {
-    element: candidate.element,
-    strategy: "module-icon:oc-icon-full-screen:first-visible",
-  };
-}
-
-function dashboardModuleExitFullscreenButtons() {
-  return dashboardModuleIconControls(DASHBOARD_MODULE_EXIT_FULLSCREEN_ICON);
-}
-
-function clickDashboardModuleControl(element) {
-  if (typeof element?.click !== "function") {
-    throw new Error("千川大屏数据模块全屏按钮不可点击");
-  }
-  // 侧边抽屉可能覆盖同一屏幕坐标；直接点击已定位的 DOM 控件，避免坐标重新命中抽屉。
-  element.click();
-}
-
-function isDashboardModuleFullscreenLike() {
-  return dashboardModuleExitFullscreenButtons().length > 0;
-}
-
-async function waitForDashboardModuleFullscreen(attempts = 12) {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (isDashboardModuleFullscreenLike()) return true;
-    await wait(300);
-  }
-  return false;
-}
-
-function reloadPageAfterCapture(delayMs = 1200) {
-  window.setTimeout(() => {
-    window.location.reload();
-  }, delayMs);
-  return {
-    reloadScheduled: true,
-    delayMs,
-  };
+  return captureLabPageAdapter.clickByText(labels);
 }
 
 async function enterDashboardFullscreen() {
-  if (!isQianchuanDashboardPage()) {
-    throw new Error("请先打开千川大屏页面。");
-  }
-  if (isDashboardModuleFullscreenLike()) {
-    return {
-      clicked: false,
-      alreadyFullscreen: true,
-      strategy: "module-icon:already-fullscreen",
-      moduleFullscreenLike: true,
-    };
-  }
-
-  const target = dashboardModuleFullscreenButton();
-  if (!target?.element) {
-    throw new Error(
-      "没有找到千川大屏数据模块内的「全屏」按钮：需要可见的 iconpark-icon[name='oc-icon-full-screen']，且不能是页面右上角全屏。"
-    );
-  }
-  clickDashboardModuleControl(target.element);
-  const moduleFullscreenLike = await waitForDashboardModuleFullscreen();
-  if (!moduleFullscreenLike) {
-    throw new Error(
-      `已点击千川大屏数据模块全屏按钮，但没有检测到 oc-icon-off-screen，策略：${target.strategy}`
-    );
-  }
-  return {
-    clicked: true,
-    strategy: target.strategy,
-    moduleFullscreenLike,
-  };
+  return captureLabPageAdapter.enterDashboardFullscreen();
 }
 
-async function waitForRecords(tabType, attempts = 12) {
-  let latest = {
-    ...collectMaterialRecords(tabType),
-    tabSummary: collectTabSummary(tabType),
-  };
-  let previousSignature = "";
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const result = collectMaterialRecords(tabType);
-    const tabSummary = collectTabSummary(tabType);
-    latest = {
-      ...result,
-      tabSummary,
-    };
-
-    const hasData = result.records.length || tabSummary;
-    const signature = hasData
-      ? materialTableStableSignature(result.records, tabSummary)
-      : "";
-    if (signature && signature === previousSignature) return latest;
-
-    previousSignature = signature;
-    await wait(hasData ? MATERIAL_TABLE_STABLE_INTERVAL_MS : 500);
-  }
-  return latest;
-}
-
-function materialTableStableSignature(records = [], tabSummary = null) {
-  const summaryCells = Array.isArray(tabSummary?.rawCells)
-    ? tabSummary.rawCells.join("|")
-    : "";
-  const recordSignature = records
-    .slice(0, 8)
-    .map((record) =>
-      [
-        record.materialId,
-        record.title,
-        record.impressions,
-        record.clicks,
-        record.orders,
-        record.revenue,
-        record.spend,
-      ].join(":")
-    )
-    .join("|");
-  return `${records.length}:${summaryCells}:${recordSignature}`;
+function reloadPageAfterCapture(delayMs = 1200) {
+  return captureLabPageAdapter.reloadPageAfterCapture(delayMs);
 }
 
 async function collectAllMaterialPages(tabType) {
-  const collectedRecords = [];
-  const pages = [];
-  let tabSummary = null;
-  let previousSignature = "";
-  let stopReason = "";
-  const maxPages = 20;
-
-  if (isSummaryOnlyMaterialTab(tabType)) {
-    const result = await waitForRecords(tabType, MATERIAL_TABLE_STABLE_ATTEMPTS);
-    const summary = result.tabSummary || collectTabSummary(tabType);
-    return {
-      records: [],
-      tabSummary: summary,
-      meta: {
-        source: "summary_only",
-        pageCount: 1,
-        pages: [
-          {
-            page: 1,
-            recordCount: 0,
-            hasTabSummary: Boolean(summary),
-            source: result.meta?.source || "",
-          },
-        ],
-        stopReason: "summary_only_tab",
-        tableCount: result.meta?.tableCount,
-        tableIndex: result.meta?.tableIndex ?? null,
-        rowCount: result.meta?.rowCount || 0,
-        maxColumnCount: result.meta?.maxColumnCount || 0,
-        pageTextPreview: visibleText(document.body).slice(0, 500),
-      },
-    };
-  }
-
-  await clickMaterialPage(1);
-
-  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
-    const currentPage = currentMaterialPageNumber();
-    const result = await waitForRecords(tabType, MATERIAL_TABLE_STABLE_ATTEMPTS);
-    const records = result.records || [];
-    const signature = materialPageSignature(records);
-    const summary = result.tabSummary || collectTabSummary(tabType);
-    if (!tabSummary && summary) tabSummary = summary;
-
-    pages.push({
-      page: currentPage,
-      recordCount: records.length,
-      source: result.meta?.source || "",
-      signature,
-    });
-    collectedRecords.push(...records);
-
-    if (pageIndex > 0 && signature && signature === previousSignature) {
-      stopReason = "duplicated_page_signature";
-      break;
-    }
-    previousSignature = signature;
-
-    const moveResult = await clickNextMaterialPage();
-    pages[pages.length - 1].nextPage = moveResult;
-    if (!moveResult.moved) {
-      stopReason = moveResult.reason || "no_next_page";
-      break;
-    }
-  }
-  if (!stopReason && pages.length >= maxPages) {
-    stopReason = "max_pages_reached";
-  }
-
-  return {
-    records: dedupeMaterialRecords(collectedRecords),
-    tabSummary,
-    meta: {
-      source: "all_pages",
-      pageCount: pages.length,
-      pages,
-      stopReason,
-      tableCount: pages.length ? undefined : 0,
-      rowCount: collectedRecords.length,
-      maxColumnCount: 0,
-      pageTextPreview: visibleText(document.body).slice(0, 500),
-    },
-  };
+  return captureLabPageAdapter.collectAllMaterialPages(tabType);
 }
-
 let statusPanelHideTimer = null;
 let statusPanelVersion = 0;
 
@@ -4798,6 +2314,34 @@ function requestCompassIdentityCandidatesFromMainWorld(accountName, timeoutMs = 
   });
 }
 
+function requestBuyinIdentityCandidatesFromMainWorld(timeoutMs = 3000) {
+  const root = document.documentElement;
+  if (!root) return Promise.resolve([]);
+  const requestId = `buyin-identity-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve([]);
+    }, timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      document.removeEventListener(BUYIN_IDENTITY_LOOKUP_RESPONSE_EVENT, onResponse);
+    };
+    const onResponse = () => {
+      let response = {};
+      try {
+        response = JSON.parse(root.getAttribute(BUYIN_IDENTITY_LOOKUP_RESPONSE_ATTRIBUTE) || "{}");
+      } catch {}
+      if (response.requestId !== requestId) return;
+      cleanup();
+      resolve(Array.isArray(response.candidates) ? response.candidates : []);
+    };
+    document.addEventListener(BUYIN_IDENTITY_LOOKUP_RESPONSE_EVENT, onResponse);
+    root.setAttribute(BUYIN_IDENTITY_LOOKUP_REQUEST_ATTRIBUTE, JSON.stringify({ requestId }));
+    document.dispatchEvent(new CustomEvent(BUYIN_IDENTITY_LOOKUP_REQUEST_EVENT));
+  });
+}
+
 async function openCompassIdentityCandidate(rowIndex) {
   const rankTable = compassRankTable();
   const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
@@ -6136,111 +3680,23 @@ function renderLiveDashboardDrawer(snapshot, { status = "reading", error = "" } 
   });
   refs.metrics.appendChild(metricFragment);
   renderLiveDashboardBinding();
-}function currentLiveDashboardBridge() {
-  if (isQianchuanDashboardPage()) {
-    return {
-      bridge: globalThis.QianchuanDashboardBridge,
-      read: "readQianchuanDashboardSnapshot",
-      shouldPublish: "shouldPublishQianchuanDashboardSnapshot",
-    };
-  }
-  if (isCompassLiveDashboardPage()) {
-    return {
-      bridge: globalThis.LiveDashboardBridge,
-      read: "readLiveDashboardSnapshot",
-      shouldPublish: "shouldPublishLiveDashboardSnapshot",
-    };
-  }
-  return null;
+}
+
+function currentLiveDashboardBridge() {
+  return liveDashboardPageAdapter.currentLiveDashboardBridge();
 }
 
 async function syncLiveDashboardState() {
-  const adapter = currentLiveDashboardBridge();
-  if (!adapter?.bridge?.[adapter.read]) return null;
-  const dataScope = liveDashboardDataScope();
-  if (!dataScope.matched) {
-    liveDashboardBridgeSnapshot = null;
-    renderLiveDashboardDrawer(null, { status: "error", error: dataScope.message });
-    return { ok: true, data: { matched: false, matchStatus: "page_unmatched", lastUploadError: dataScope.message } };
-  }
-  const snapshot = adapter.bridge[adapter.read](document, {
-    pageUrl: location.href,
-    capturedAt: new Date().toISOString(),
-  });
-  const changed =
-    !liveDashboardBridgeSnapshot ||
-    !adapter.bridge[adapter.shouldPublish] ||
-    adapter.bridge[adapter.shouldPublish](liveDashboardBridgeSnapshot, snapshot);
-  liveDashboardBridgeSnapshot = snapshot;
-  renderLiveDashboardDrawer(snapshot, { status: "reading" });
-  try {
-    const response = await sendRuntimeMessage({
-      type: "LIVE_DASHBOARD_STATE_SYNC",
-      payload: {
-        ...snapshot,
-        pageTitle: document.title,
-        changed,
-      },
-    });
-    const bridgeState = response?.data || {};
-    if (bridgeState.matched === false) {
-      liveDashboardBridgeSnapshot = null;
-      renderLiveDashboardDrawer(null, { status: "error", error: bridgeState.lastUploadError || "当前页面未匹配数据连接，未读取字段。" });
-      return response;
-    }
-    renderLiveDashboardDrawer(snapshot, {
-      status: bridgeState.lastUploadStatus === "failed" ? "error" : "success",
-      error: bridgeState.lastUploadError || "",
-    });
-    return response;
-  } catch (error) {
-    renderLiveDashboardDrawer(snapshot, {
-      status: "error",
-      error: error.message || "直播大屏同步失败",
-    });
-    throw error;
-  }
+  return liveDashboardPageAdapter.syncLiveDashboardState();
 }
 
 function scheduleLiveDashboardStateSync() {
-  if (liveDashboardBridgeDebounce) clearTimeout(liveDashboardBridgeDebounce);
-  liveDashboardBridgeDebounce = setTimeout(() => {
-    liveDashboardBridgeDebounce = null;
-    syncLiveDashboardState().catch(() => {});
-  }, LIVE_DASHBOARD_BRIDGE_DEBOUNCE_MS);
+  return liveDashboardPageAdapter.scheduleLiveDashboardStateSync();
 }
 
-async function prepareLiveDashboardFinalSnapshot({ attempts = 20, intervalMs = 500 } = {}) {
-  const adapter = currentLiveDashboardBridge();
-  if (!adapter) throw new Error("当前页面不是可采集的数据大屏");
-
-  if (isQianchuanDashboardPage()) {
-    await enterDashboardFullscreen();
-  }
-
-  let previousFingerprint = "";
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    await syncLiveDashboardState();
-    const snapshot = liveDashboardBridgeSnapshot;
-    const metricCount = Object.keys(snapshot?.metrics || {}).length;
-    const complete = isQianchuanDashboardPage()
-      ? snapshot?.completeness?.readyForStructuredImport === true
-      : metricCount > 0;
-    const fingerprint = String(snapshot?.contentFingerprint || "");
-    if (complete && fingerprint && fingerprint === previousFingerprint) {
-      return snapshot;
-    }
-    previousFingerprint = complete ? fingerprint : "";
-    await wait(intervalMs);
-  }
-
-  if (isQianchuanDashboardPage()) {
-    const present = Number(liveDashboardBridgeSnapshot?.completeness?.requiredPresent) || 0;
-    throw new Error(`千川业务全屏数据尚未稳定（${present}/36），稍后自动重试`);
-  }
-  throw new Error("抖音罗盘刷新后的数据尚未稳定，稍后自动重试");
+async function prepareLiveDashboardFinalSnapshot(options = {}) {
+  return liveDashboardPageAdapter.prepareLiveDashboardFinalSnapshot(options);
 }
-
 function setupLiveDashboardStateSync() {
   if (!isManagedDataConnectionPage()) return;
   ensureLiveDashboardDrawer();
@@ -6390,72 +3846,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === "COLLECTOR_TASK_PING") {
-    sendResponse({
-      ok: true,
-      pageUrl: location.href,
-      pageTitle: document.title,
-      isBuyinPage: isBuyinPage(),
-      isCompassCompetitorRankPage: isCompassCompetitorRankPage(),
-      isLoginPage: isBuyinLoginPage() || isCompassLoginPage(),
-      isAccessDenied: isBuyinAccessDenied(),
-      isWorkbenchMismatch: isBuyinWorkbenchMismatch(),
-    });
-    return true;
-  }
+  if (competitorPageMessageController.handle(message, sendResponse)) return true;
 
-  if (message?.type === "COLLECTOR_SESSION_CATEGORY_EVIDENCE") {
-    Promise.resolve()
-      .then(async () => {
-        if (isBuyinPage()) return { kind: "catalog", catalogSnapshot: await collectBuyinCategoryCatalog() };
-        if (isCompassCompetitorRankPage()) return { kind: "capability", capabilitySnapshot: await collectCompassCategoryCapability() };
-        throw new Error("当前页面不是同行会话类目确认页");
-      })
-      .then((data) => sendResponse({ ok: true, data }))
-      .catch((error) => sendResponse({ ok: false, error: error.message || "类目证据读取失败" }));
-    return true;
-  }
-
-  if (message?.type === "COLLECT_DOUDIAN_IDENTITY") {
-    try {
-      sendResponse({ ok: true, ...collectDoudianAccountIdentity() });
-    } catch (error) {
-      sendResponse({ ok: false, error: error.message || "身份读取失败" });
-    }
-    return true;
-  }
-
-  if (message?.type === "COLLECTOR_TASK_CAPTURE") {
-    captureCollectorTask(message.payload || {})
-      .then((data) => sendResponse({ ok: true, data }))
-      .catch((error) =>
-        sendResponse({ ok: false, error: error.message || "同行任务页面采集失败" })
-      );
-    return true;
-  }
-
-  if (message?.type === "COLLECTOR_TASK_OPEN_COMPASS_DETAIL") {
-    openCompassCompetitorDetail(collectorTaskTarget(message.payload || {}))
-      .then((data) => sendResponse({ ok: true, data }))
-      .catch((error) =>
-        sendResponse({ ok: false, error: error.message || "无法打开罗盘达人详情" })
-      );
-    return true;
-  }
-
-  if (message?.type === "IDENTITY_LOOKUP_SEARCH_COMPASS") {
-    collectCompassIdentityCandidates(message.payload?.accountName)
-      .then((candidates) => sendResponse({ ok: true, data: { candidates } }))
-      .catch((error) => sendResponse({ ok: false, error: error.message || "无法查询罗盘企业号" }));
-    return true;
-  }
-
-  if (message?.type === "IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE") {
-    openCompassIdentityCandidate(message.payload?.rowIndex)
-      .then((data) => sendResponse({ ok: true, data }))
-      .catch((error) => sendResponse({ ok: false, error: error.message || "无法打开罗盘企业号详情" }));
-    return true;
-  }
 
   if (message?.type === "QIANCHUAN_CAPTURE_CONTEXT_PING") {
     sendResponse({ ok: true, ...captureContextSnapshot(message.payload || {}) });
@@ -6478,28 +3870,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((snapshot) => sendResponse({ ok: true, data: snapshot }))
       .catch((error) =>
         sendResponse({ ok: false, error: error.message || "最终数据准备失败" })
-      );
-    return true;
-  }
-
-  if (message?.type === "BUYIN_COMPETITOR_PING") {
-    sendResponse({
-      ok: true,
-      pageUrl: location.href,
-      pageTitle: document.title,
-      isBuyinPage: isBuyinPage(),
-      isBuyinDarenSquarePage: isBuyinDarenSquarePage(),
-      isBuyinDarenProfilePage: isBuyinDarenProfilePage(),
-      isLoginPage: isBuyinPage() && isBuyinLoginPage(),
-    });
-    return true;
-  }
-
-  if (message?.type === "BUYIN_COMPETITOR_CAPTURE") {
-    captureBuyinCompetitor(message.payload || {})
-      .then((result) => sendResponse({ ok: true, data: result }))
-      .catch((error) =>
-        sendResponse({ ok: false, error: error.message || "同行采集失败" })
       );
     return true;
   }

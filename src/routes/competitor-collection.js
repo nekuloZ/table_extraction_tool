@@ -200,6 +200,14 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
+  router.post("/runs/:id/retry-projection", async (req, res, next) => {
+    try {
+      res.json({ data: await service.retryProjection(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/runs/:id/fail", async (req, res, next) => {
     try {
       res.json({ data: await service.failRun(req.params.id, req.body || {}) });

@@ -24,6 +24,7 @@ import {
   collectionRunEventLabel,
   collectionRunEventTone,
   collectionRunLabel,
+  collectionRunSlaPresentation,
   collectionRunOutcomeLabel,
   collectionRunOutcomeTone,
   collectionRunTone,
@@ -41,7 +42,7 @@ function runTime(run) {
   return run?.finishedAt || run?.scheduledFor || run?.createdAt || null;
 }
 
-export function RunEvidencePanel() {
+export function RunEvidencePanel({ initialTargetId = "" }) {
   const [targets, setTargets] = useState(EMPTY_TARGETS);
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -51,6 +52,7 @@ export function RunEvidencePanel() {
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [selectedRunId, setSelectedRunId] = useState(null);
   const [manualRunning, setManualRunning] = useState(false);
+  const [projectionRetryingRunId, setProjectionRetryingRunId] = useState(null);
   const [events, setEvents] = useState([]);
   const [eventsCursor, setEventsCursor] = useState(null);
   const [eventsLoading, setEventsLoading] = useState(false);
@@ -76,6 +78,14 @@ export function RunEvidencePanel() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!initialTargetId || !targets.some((target) => String(target.id) === String(initialTargetId))) return;
+    setSelectedTargetId(String(initialTargetId));
+    setSelectedRunId(null);
+    setEvents([]);
+    setEventsCursor(null);
+  }, [initialTargetId, targets]);
 
   const selectedTarget = useMemo(
     () => targets.find((target) => String(target.id) === String(selectedTargetId)) || targets[0] || null,
@@ -130,6 +140,28 @@ export function RunEvidencePanel() {
       setError(runError?.message || "创建手动补抓任务失败");
     } finally {
       setManualRunning(false);
+    }
+  };
+
+  const retryProjection = async () => {
+    if (!selectedRun || selectedRun.projectionStatus !== "failed") return;
+    try {
+      setProjectionRetryingRunId(selectedRun.id);
+      setError("");
+      setNotice("");
+      const response = await api.post("/api/competitors/collection/runs/" + selectedRun.id + "/retry-projection", {});
+      const updatedRun = response?.data || null;
+      if (updatedRun?.id) {
+        setRuns((current) => current.map((run) => Number(run.id) === Number(updatedRun.id) ? updatedRun : run));
+      }
+      setNotice(updatedRun?.projectionStatus === "succeeded"
+        ? "资料库投影已重试并完成。"
+        : "资料库投影暂未完成，系统会按冷却时间继续修复。");
+      await loadEvents(selectedRun.id);
+    } catch (retryError) {
+      setError(retryError?.message || "重试资料库投影失败");
+    } finally {
+      setProjectionRetryingRunId(null);
     }
   };
 
@@ -205,6 +237,7 @@ export function RunEvidencePanel() {
               {targetRuns.map((run) => {
                 const selected = Number(run.id) === Number(selectedRunId);
                 const result = collectionRunResultPresentation(run);
+                const sla = collectionRunSlaPresentation(run);
                 return (
                   <button
                     key={run.id}
@@ -222,6 +255,7 @@ export function RunEvidencePanel() {
                     <p className="mt-1 text-xs leading-5 text-ed-muted">
                       {run.triggerType === "manual" ? "手动补抓" : "每日定时"} · {formatCollectionTime(runTime(run))}
                     </p>
+                    {sla ? <p className="mt-1 text-xs leading-5 text-ed-muted"><span className="font-semibold">{sla.title}：</span>{sla.deadlineAt ? formatCollectionTime(sla.deadlineAt) + " 前；" : ""}{sla.detail}</p> : null}
                     {result ? <p className={(result.tone === "danger" ? "text-ed-danger" : result.tone === "warning" ? "text-ed-warning" : "text-ed-muted") + " mt-1 break-words text-xs leading-5"}><span className="font-semibold">{result.title}：</span>{result.detail}</p> : null}
                   </button>
                 );
@@ -237,7 +271,11 @@ export function RunEvidencePanel() {
               icon={FileSearch}
               title={selectedRun ? "任务 #" + selectedRun.id + " 事件时间线" : "事件时间线"}
               description="按时间顺序还原领取、打开页面、插件接入、采集、回传与投影全过程。"
-              action={eventsCursor ? <StatusPill tone="info">还有更多</StatusPill> : null}
+              action={selectedRun?.projectionStatus === "failed" ? (
+                <SecondaryButton onClick={retryProjection} disabled={projectionRetryingRunId === selectedRun.id}>
+                  {projectionRetryingRunId === selectedRun.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}重试入库
+                </SecondaryButton>
+              ) : (eventsCursor ? <StatusPill tone="info">还有更多</StatusPill> : null)}
             />
             {!selectedRun ? (
               <div className="mt-4"><EmptyPanel title="先选择一个任务" description="点击左侧任务行后，这里会显示该任务的完整事件时间线。" /></div>

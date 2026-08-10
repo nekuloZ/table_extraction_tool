@@ -318,6 +318,104 @@ async function setup() {
   return { repository, service, session };
 }
 
+function createProjectionRepository({ projectionStatus = "failed" } = {}) {
+  const run = {
+    id: 71,
+    status: "succeeded",
+    watch_target_id: 9,
+    collection_session_id: 1,
+    target_snapshot: { douyinAccountId: "44566369745" },
+    result_snapshot: {
+      profile: { uid: "buyin-71", name: "无线水泵工厂店" },
+      overview: { cards: [] },
+      history: { rows: [] },
+    },
+    projection_status: projectionStatus,
+    projection_error: projectionStatus === "failed" ? "sessions import failed" : "",
+    projection_attempt_count: 0,
+    projection_retry_after: "2026-08-05T04:10:00.000Z",
+  };
+  const events = [];
+
+  return {
+    run,
+    events,
+    async getCollectionRun(id) { return Number(id) === run.id ? { ...run } : null; },
+    async claimNextRepairableProjection({ runId, force }) {
+      if (Number(runId) !== run.id || run.status !== "succeeded") return null;
+      const eligible = run.projection_status === "pending"
+        || run.projection_status === "processing"
+        || (run.projection_status === "failed" && Boolean(force));
+      if (!eligible) return null;
+      run.projection_status = "processing";
+      run.projection_lease_token = "lease-" + (run.projection_attempt_count + 1);
+      run.projection_attempt_count += 1;
+      run.projection_retry_after = null;
+      return { ...run };
+    },
+    async finishCollectionRunProjection(input) {
+      if (input.leaseToken !== run.projection_lease_token || run.projection_status !== "processing") return null;
+      run.projection_status = input.projectionStatus;
+      run.projection_error = input.projectionError || "";
+      run.projection_retry_after = input.projectionRetryAfter || null;
+      run.projection_lease_token = "";
+      return { ...run };
+    },
+    async appendRunEvent(event) { events.push(event); return event; },
+  };
+}
+
+function createCompletionRepository() {
+  const run = {
+    id: 72,
+    status: "claimed",
+    watch_target_id: 10,
+    collection_session_id: 1,
+    executor_device_id: DEVICE_ID,
+    claim_token: "claim-72",
+    target_snapshot: { douyinAccountId: "57896331355" },
+    projection_status: "",
+  };
+  const completedProjectionStatuses = [];
+  return {
+    run,
+    completedProjectionStatuses,
+    async getCollectionSession(id) {
+      return Number(id) === 1 ? { id: 1, owner_device_id: DEVICE_ID, protocol_version: 3, status: "ready" } : null;
+    },
+    async getCollectionRun(id) { return Number(id) === run.id ? { ...run } : null; },
+    async completeCollectionRun(input) {
+      completedProjectionStatuses.push(input.projectionStatus);
+      Object.assign(run, {
+        status: "succeeded",
+        result_snapshot: input.resultSnapshot,
+        snapshot_state: input.snapshotState,
+        projection_status: input.projectionStatus,
+        outcome: input.outcome,
+      });
+      return { ...run };
+    },
+    async claimNextRepairableProjection({ runId }) {
+      if (Number(runId) !== run.id || run.projection_status !== "pending") return null;
+      run.projection_status = "processing";
+      run.projection_lease_token = "lease-72";
+      run.projection_attempt_count = 1;
+      return { ...run };
+    },
+    async finishCollectionRunProjection(input) {
+      if (input.leaseToken !== run.projection_lease_token) return null;
+      run.projection_status = input.projectionStatus;
+      run.projection_error = input.projectionError || "";
+      run.projection_lease_token = "";
+      return { ...run };
+    },
+    async touchCollectionSession() {},
+    async appendRunEvent() {},
+    async avgExecutionSecondsForSession() { return null; },
+    async recomputeCollectionSessionSla() {},
+  };
+}
+
 test("会话只能由终端投影，且必须是未连接的独立容器", async () => {
   const service = createCompetitorCollectionService({
     repository: createRepository(),
@@ -556,4 +654,65 @@ test("目标类型与罗盘类目范围不匹配都是终态业务失败", () =>
   }
   assert.equal(outcomeForFailure("TARGET_KIND_MISMATCH", "failed").snapshotState, "target_kind_mismatch");
   assert.equal(outcomeForFailure("CATEGORY_SCOPE_MISMATCH", "failed").snapshotState, "category_scope_mismatch");
+});
+
+test("投影部分失败后可由显式重试幂等重放，跳过态不能进入 repair", async () => {
+  const repository = createProjectionRepository();
+  let imports = 0;
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    competitorService: {
+      async importPayload() {
+        imports += 1;
+        if (imports === 1) throw new Error("sessions import failed");
+      },
+    },
+    now: () => new Date("2026-08-05T04:05:00.000Z"),
+  });
+
+  const first = await service.retryProjection(71);
+  assert.equal(first.projectionStatus, "failed");
+  assert.match(first.projectionError, /sessions import failed/);
+  assert.ok(first.projectionRetryAfter);
+
+  const second = await service.retryProjection(71);
+  assert.equal(second.projectionStatus, "succeeded");
+  assert.equal(imports, 2);
+  assert.deepEqual(repository.events.map((event) => event.eventType), ["projection_failed", "projection_succeeded"]);
+
+  repository.run.projection_status = "skipped_no_data";
+  await assert.rejects(service.retryProjection(71), (error) => error.code === "PROJECTION_NOT_RETRYABLE");
+});
+
+test("完成 run 时先原子持久化 pending，重复 complete 不重复导入", async () => {
+  const repository = createCompletionRepository();
+  let imports = 0;
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    competitorService: { async importPayload() { imports += 1; } },
+    now: () => new Date("2026-08-05T04:05:00.000Z"),
+  });
+  const input = {
+    collectionSessionId: 1,
+    protocolVersion: 3,
+    deviceCredential: "credential-1",
+    claimToken: "claim-72",
+    snapshotState: "records",
+    resultSnapshot: {
+      profile: { uid: "buyin-72", name: "无线水泵工厂店" },
+      overview: { cards: [] },
+      history: { rows: [] },
+    },
+  };
+
+  const completed = await service.completeRun(72, input);
+  assert.deepEqual(repository.completedProjectionStatuses, ["pending"]);
+  assert.equal(completed.projectionStatus, "succeeded");
+  assert.equal(imports, 1);
+
+  const duplicate = await service.completeRun(72, input);
+  assert.equal(duplicate.projectionStatus, "succeeded");
+  assert.equal(imports, 1);
 });

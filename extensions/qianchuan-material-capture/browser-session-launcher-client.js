@@ -96,6 +96,11 @@
           })
         );
       },
+      clearContainerCache(input = {}) {
+        return request(`/v1/containers/${encodeURIComponent(String(input.containerId || "").trim())}/cache`, {
+          method: "DELETE",
+        });
+      },
       beginPairing(containerId) {
         return request(`/v1/containers/${encodeURIComponent(String(containerId || "").trim())}/pair`, {
           method: "POST",
@@ -167,7 +172,7 @@
               reject(
                 nativeRequestError(
                   unsupportedAction
-                    ? "浏览器会话代理版本过旧，无法打开已有会话。请运行最新安装包中的 install-browser-session-agent.cmd 更新后重试。"
+                    ? "浏览器会话代理版本过旧，请运行最新安装包中的 install-browser-session-agent.cmd 更新后重试。"
                     : response.error || "浏览器会话代理请求失败",
                   unsupportedAction
                     ? "browser_session_agent_outdated"
@@ -224,6 +229,11 @@
         return serializeContainer(
           await request("deleteContainer", payload)
         );
+      },
+      clearContainerCache(input = {}) {
+        return request("clearContainerCache", {
+          containerId: String(input.containerId || "").trim(),
+        });
       },
       flushPendingCollectionRetires() {
         return request("flushPendingCollectionRetires");

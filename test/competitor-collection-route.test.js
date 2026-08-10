@@ -28,6 +28,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
     async createManualRun(id) { calls.push(["manual", id]); return { id: 4, watchTargetId: Number(id), triggerType: "manual" }; },
     async claimNextRun(input) { calls.push(["claim", input]); return null; },
     async completeRun(id, input) { calls.push(["complete", id, input]); return { id: Number(id), status: "succeeded" }; },
+    async retryProjection(id) { calls.push(["projection-retry", id]); return { id: Number(id), status: "succeeded", projectionStatus: "succeeded" }; },
     async failRun(id, input) { calls.push(["fail", id, input]); return { id: Number(id), status: "failed" }; },
     async clearExpiredEvidence() { return { cleared: 0 }; },
   };
@@ -58,6 +59,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   await request(app).post("/api/competitors/collection/targets").send({ douyinAccountId: "douyin-1" }).expect(201);
   await request(app).post("/api/competitors/collection/targets/9/manual-runs").expect(201);
   await request(app).post("/api/competitors/collection/runs/claim").send({}).expect(200);
+  await request(app).post("/api/competitors/collection/runs/4/retry-projection").send({}).expect(200);
   await request(app).get("/api/competitors/collection/health").expect(200);
 
   assert.deepEqual(calls.find((item) => item[0] === "targets"), ["targets", { includeDeleted: true }]);
@@ -74,4 +76,5 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   assert.equal(calls.find((item) => item[0] === "identity-get")[1], "31");
   assert.equal(calls.find((item) => item[0] === "identity-complete")[1], "31");
   assert.equal(calls.find((item) => item[0] === "manual")[1], "9");
+  assert.equal(calls.find((item) => item[0] === "projection-retry")[1], "4");
 });

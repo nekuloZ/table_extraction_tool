@@ -42,7 +42,7 @@ test("同行采集页只保留同行目标与运行记录两个工作面，默�
     assert.match(view, new RegExp(label));
   }
   assert.match(view, /useState\("targets"\)/);
-  assert.match(view, /<RunEvidencePanel \/>/);
+  assert.match(view, /<RunEvidencePanel initialTargetId=\{evidenceTargetId\} \/>/);
   assert.match(view, /role="tablist"/);
   assert.doesNotMatch(view, /TodayDispatchBoard/);
 });
@@ -56,7 +56,10 @@ test("运行证据面按目标列出任务，并用 nextCursor 分页加载事�
   assert.match(view, /collectionRunOutcomeLabel/);
   assert.match(view, /collectionProjectionLabel/);
   assert.match(view, /collectionRunResultPresentation/);
+  assert.match(view, /collectionRunSlaPresentation/);
   assert.match(view, /手动补抓/);
+  assert.match(view, /retry-projection/);
+  assert.match(view, /重试入库/);
 });
 
 test("读模型标签映射覆盖恢复动作、需处理原因、事件、业务结果与投影状态", async () => {
@@ -88,9 +91,12 @@ test("读模型标签映射覆盖恢复动作、需处理原因、事件、业�
   assert.equal(model.collectionRunOutcomeLabel("failed"), "采集失败");
   assert.equal(model.collectionRunOutcomeLabel("retryable"), "重试中");
   assert.equal(model.collectionProjectionLabel("succeeded"), "已入库");
+  assert.equal(model.collectionProjectionLabel("processing"), "入库中");
   assert.equal(model.collectionProjectionLabel("failed"), "投影失败");
   assert.equal(model.collectionProjectionLabel("skipped_no_data"), "空结果跳过");
   assert.equal(model.collectionProjectionLabel("skipped_no_profile"), "未生成档案");
+  assert.equal(model.collectionRunLabel("succeeded"), "采集完成");
+  assert.equal(model.collectionRunLabel("missed"), "超时未执行");
   assert.deepEqual(model.collectionRunResultPresentation({
     status: "failed", errorCode: "PARSE_FAILED",
     errorMessage: "Cannot access contents of the page. Extension manifest must request permission to access the respective host.",
@@ -116,6 +122,33 @@ test("读模型标签映射覆盖恢复动作、需处理原因、事件、业�
   });
 });
 
+test("会话级 SLA 与资料库投影失败在工作台有各自可操作语义", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  assert.deepEqual(model.collectionRunSlaPresentation({
+    status: "queued",
+    executionSlaAt: "2026-08-09T04:10:00.000Z",
+  }), {
+    title: "会话执行时限",
+    detail: "按同一会话的排队顺序执行；超过时限仍未完成的每日任务会标记为“超时未执行”。",
+    deadlineAt: "2026-08-09T04:10:00.000Z",
+    tone: "info",
+  });
+  assert.equal(model.collectionRunSlaPresentation({ status: "succeeded" }), null);
+
+  const now = new Date("2026-08-09T12:30:00+08:00");
+  const summary = model.buildCollectionSummary({
+    runs: [{
+      id: 1, collectionSessionId: 11, triggerType: "scheduled", businessDate: "2026-08-09",
+      status: "succeeded", projectionStatus: "failed",
+    }],
+    sessions: [{ id: 11, status: "ready" }],
+    now,
+  });
+  assert.equal(summary.scheduledDone, 1);
+  assert.equal(summary.needsAttention, 1);
+  assert.match(model.collectionRunResultPresentation({ projectionStatus: "failed" }).detail, /重试入库/);
+});
+
 test("手动采集创建后原位显示排队状态，并在有限时间内静默刷新任务状态", () => {
   const view = fs.readFileSync(managementFile, "utf8");
 
@@ -125,6 +158,20 @@ test("手动采集创建后原位显示排队状态，并在有限时间内静�
   assert.match(view, /runs: \[createdRun, \.\.\.currentData\.runs\.filter/);
   assert.match(view, /load\(\{ quiet: true, background: true \}\)/);
   assert.match(view, /setManualRunStatusPollsRemaining\(MANUAL_RUN_STATUS_POLL_ATTEMPTS\)/);
+});
+
+test("资料库投影失败会进入对应任务的重试入口，不会诱导重新采集", async () => {
+  const view = fs.readFileSync(managementFile, "utf8");
+  assert.match(view, /setEvidenceTargetId\(String\(row\.target\.id\)\)/);
+  assert.match(view, /<RunEvidencePanel initialTargetId=\{evidenceTargetId\} \/>/);
+
+  const model = await import(pathToFileURL(modelFile).href);
+  const [row] = model.buildCollectionTargetRows({
+    targets: [{ id: 1, douyinAccountId: "creator-1", platformCategoryPath: { leafId: "pump", nodes: [{ id: "pump", name: "泵" }] }, collectionSessionId: 11 }],
+    sessions: [{ id: 11, containerId: "container-a", status: "ready" }],
+    runs: [{ id: 2, watchTargetId: 1, status: "succeeded", projectionStatus: "failed" }],
+  });
+  assert.deepEqual(row.action, { key: "evidence", label: "处理入库失败", reason: "资料库投影失败", priority: 2 });
 });
 
 test("目标草稿只能使用会话已确认的平台叶子类目", async () => {
@@ -171,6 +218,16 @@ test("企业号在抽屉中必须查询并人工选择稳定 UID，关闭或切�
   assert.match(view, /targetDraft\.targetKind === "enterprise" && !targetDraft\.douyinAccountId/);
   assert.match(view, /setIdentityLookup\(null\); setIdentityLookupPollsRemaining\(0\);/);
   assert.match(view, /drawer\?\.mode !== "target"/);
+});
+
+test("达人号无法从数字抖音号确认时提示补充达人名，而不误判企业号", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const presentation = model.collectionRunResultPresentation({
+    errorCode: "TARGET_IDENTITY_UNCONFIRMED",
+  });
+
+  assert.equal(presentation.title, "无法确认达人身份");
+  assert.match(presentation.detail, /名称完全一致且唯一/);
 });
 
 test("会话目录的 checkedAt 必须写入同行目标的 confirmedAt", async () => {

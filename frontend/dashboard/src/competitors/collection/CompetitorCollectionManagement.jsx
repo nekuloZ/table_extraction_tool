@@ -73,14 +73,17 @@ function resultCountLabel(recordCount) {
 }
 
 function nextScheduleLabel(row) {
+  if (row.latestRun?.projectionStatus === "failed") return "资料库投影失败，请打开运行记录重试入库";
   if (row.action.key === "evidence" && row.latestRun?.status === "succeeded") return "明日 12:00 计划采集";
   if (row.latestRun?.status === "claimed") return "正在采集，等待结果";
+  if (row.latestRunSla?.deadlineAt) return "会话队列预计在 " + formatTime(row.latestRunSla.deadlineAt) + " 前完成";
   if (row.latestRun?.status === "queued") return "任务已排队，等待终端领取";
   return row.nextLabel;
 }
 
 export function CompetitorCollectionManagement() {
   const [activeSurface, setActiveSurface] = useState("targets");
+  const [evidenceTargetId, setEvidenceTargetId] = useState("");
   const [data, setData] = useState(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -434,6 +437,11 @@ export function CompetitorCollectionManagement() {
     if (row.action.key === "manual") return createManualRun(row.target);
     if (row.action.key === "category" || row.action.key === "edit") return openTargetDrawer(row.target);
     if (row.action.key === "session") return showSessionSetup();
+    if (row.action.key === "evidence") {
+      setEvidenceTargetId(String(row.target.id));
+      setActiveSurface("evidence");
+      return;
+    }
     setSelectedTargetId(row.target.id);
   };
 
@@ -504,6 +512,7 @@ export function CompetitorCollectionManagement() {
           <StatusPill tone={row.latestRunTone}>{value}</StatusPill>
           <span className="mt-1 block text-xs text-ed-muted">{row.lastRunAt ? formatTime(row.lastRunAt) : "等待首次任务"}</span>
           {row.latestRun ? <span className="mt-1 block text-xs text-ed-muted">{resultCountLabel(row.recordCount)}</span> : null}
+          {row.latestRunSla?.deadlineAt ? <span className="mt-1 block text-xs text-ed-muted">会话时限 {formatTime(row.latestRunSla.deadlineAt)}</span> : null}
         </span>
       ),
     },
@@ -597,7 +606,7 @@ export function CompetitorCollectionManagement() {
         })}
       </div>
 
-      {activeSurface === "evidence" ? <RunEvidencePanel /> : null}
+      {activeSurface === "evidence" ? <RunEvidencePanel initialTargetId={evidenceTargetId} /> : null}
 
       {activeSurface === "targets" ? (
       <>
@@ -619,9 +628,9 @@ export function CompetitorCollectionManagement() {
           </div>
         </div>
         <div className="mt-5 grid divide-y divide-ed-border border-y border-ed-border sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-<div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">今日 {scheduleWindow.start}</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">已完成 / 已监控目标</p></div>
+<div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">今日 {scheduleWindow.start}</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">采集完成 / 已监控目标</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">抖店采集会话</p><p className="mt-1 text-lg font-bold text-ed-ink">{compatibleSessions.length} / {collectionSessions.length}</p><p className="mt-1 text-xs text-ed-muted">可用 / 已登记的独立会话</p></div>
-          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">需处理</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.needsAttention}</p><p className="mt-1 text-xs text-ed-muted">失败、需登录或已错过</p></div>
+          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">需处理</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.needsAttention}</p><p className="mt-1 text-xs text-ed-muted">失败、需登录、超时或入库未完成</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">最近更新</p><p className="mt-1 text-sm font-semibold text-ed-ink">{summary.latestRun ? formatTime(summary.latestRun.finishedAt || summary.latestRun.createdAt || summary.latestRun.scheduledFor) : "尚无任务"}</p><p className="mt-1 text-xs text-ed-muted">每日记录不会被补抓覆盖</p></div>
         </div>
       </section>

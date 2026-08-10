@@ -1,5 +1,5 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
-const CONTENT_SCRIPT_FILE = "content-script.js";
+const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
 const RUNTIME_MESSAGE_TIMEOUT_MS = 4000;
 const CAPTURE_RUN_MESSAGE_TIMEOUT_MS = 120000;
 const RECEIVER_MISSING_RE =
@@ -50,8 +50,6 @@ const liveCommentExportMdButton = document.getElementById("liveCommentExportMdBu
 const liveCommentExportTxtButton = document.getElementById("liveCommentExportTxtButton");
 const liveCommentClearButton = document.getElementById("liveCommentClearButton");
 const liveCommentFoot = document.getElementById("liveCommentFoot");
-const competitorManualInput = document.getElementById("competitorManualInput");
-const competitorManualCaptureButton = document.getElementById("competitorManualCaptureButton");
 let currentCaptureLabExecutors = [];
 let currentCaptureExecutorQueue = { running: false, pending: 0, active: null };
 let currentActiveTab = null;
@@ -84,6 +82,12 @@ function setStatus(message, tone = "") {
   statusBox.className = `status ${tone}`.trim();
 }
 
+function formatCacheSize(bytes) {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(value >= 1024 * 1024 * 1024 ? 2 : 0)} MB`;
+}
+
 function renderBrowserSessionStatus(data = {}) {
   const context = data.context || {};
   const containers = Array.isArray(data.containers) ? data.containers : [];
@@ -97,8 +101,11 @@ function renderBrowserSessionStatus(data = {}) {
   browserSessionStatusBadge.textContent = available ? "已连接" : "需安装";
   browserSessionContextBox.textContent = `当前：${contextLabel} · ${contextMode}`;
   const supportsProfileBootstrap = Boolean(data.agent?.capabilities?.profileBootstrap);
-  browserSessionLauncherStatusBox.textContent = available && supportsProfileBootstrap
-    ? "独立会话只保存在这台电脑；首次打开会先确认独立登录环境。"
+  const supportsProfileCacheCleanup = Boolean(data.agent?.capabilities?.profileCacheCleanup);
+  browserSessionLauncherStatusBox.textContent = available && supportsProfileBootstrap && supportsProfileCacheCleanup
+    ? "独立会话只保存在这台电脑；关闭会话后可清理可再生缓存，登录态会保留。"
+    : available && supportsProfileBootstrap
+      ? "浏览器会话代理版本过旧，请重新加载插件并运行最新安装包。"
     : available
       ? "浏览器会话代理版本过旧，请重新加载插件并运行最新安装包。"
     : data.errorCode === "browser_session_agent_not_installed"
@@ -136,6 +143,11 @@ function renderBrowserSessionStatus(data = {}) {
       : current && isolated
         ? '<span class="session-fixed">请从其他会话删除</span>'
         : '<span class="session-fixed">默认会话不可删除</span>';
+    const cacheControl = isolated && !current && supportsProfileCacheCleanup
+      ? `<button class="secondary" type="button" data-browser-session-clear-cache-id="${id}" data-browser-session-label="${label}">清理缓存</button>`
+      : current && isolated
+        ? '<span class="session-fixed">关闭后可从其他会话清理缓存</span>'
+        : "";
     return [
       `<div class="instance-item session-item ${isolated ? "is-isolated" : "is-shared"}${current ? " is-current" : ""}">`,
       '<div class="instance-head">',
@@ -146,6 +158,7 @@ function renderBrowserSessionStatus(data = {}) {
       isolated ? '<div class="session-actions">' : '<div class="session-actions session-actions-fixed">',
       isolated ? `<button class="secondary" type="button" data-browser-session-open-id="${id}">打开会话</button>` : "",
       isolated ? `<button class="secondary" type="button" data-browser-session-rename-id="${id}" data-browser-session-label="${label}">重命名</button>` : "",
+      cacheControl,
       deleteControl,
       "</div>",
       choiceControl,
@@ -529,7 +542,7 @@ async function injectActiveTabScript(tab, profileId = selectedProfileId()) {
   }
   await chrome.scripting.executeScript({
     target: { tabId: tab.id },
-    files: [CONTENT_SCRIPT_FILE],
+    files: CONTENT_SCRIPT_FILES,
   });
   await wait(500);
 }
@@ -1045,50 +1058,20 @@ refreshBrowserSessionButton?.addEventListener("click", async () => {
   }
 });
 
-competitorManualCaptureButton?.addEventListener("click", async () => {
-  const input = String(competitorManualInput?.value || "").trim();
-  if (!input) {
-    setStatus("请输入抖音号/昵称，或 Buyin 达人详情页 URL。", "error");
-    return;
-  }
-  competitorManualCaptureButton.disabled = true;
-  setStatus("正在启动同行手动采集…");
-  try {
-    const response = await sendRuntimeMessage(
-      {
-        type: "COMPETITOR_MANUAL_CAPTURE",
-        payload: { input },
-      },
-      { timeoutMs: CAPTURE_RUN_MESSAGE_TIMEOUT_MS }
-    );
-    const data = response.data || {};
-    if (data.loginRequired) {
-      setStatus("Buyin 需要登录，请先在独立会话中登录抖店/精选联盟后再试。", "error");
-      return;
-    }
-    if (data.imported === false && (data.failures?.length || data.message)) {
-      setStatus(data.message || data.failures?.[0]?.error || "手动采集失败", "error");
-      return;
-    }
-    const summary = data.summary || {};
-    const count = summary.successCount || summary.detailProfileCount || data.details?.length || 0;
-    setStatus(`手动采集完成，成功 ${count} 个达人。`, "success");
-  } catch (error) {
-    setStatus(error.message || "手动采集失败", "error");
-  } finally {
-    competitorManualCaptureButton.disabled = false;
-  }
-});
-
 browserSessionContainerList?.addEventListener("click", async (event) => {
   const openButton = event.target.closest("[data-browser-session-open-id], [data-browser-session-open-selected-id]");
   const renameButton = event.target.closest("[data-browser-session-rename-id]");
   const deleteButton = event.target.closest("[data-browser-session-delete-id]");
-  const button = openButton || renameButton || deleteButton;
+  const cacheClearButton = event.target.closest("[data-browser-session-clear-cache-id]");
+  const button = openButton || renameButton || deleteButton || cacheClearButton;
   if (!button || button.disabled) return;
   if (deleteButton) {
     const label = String(deleteButton.dataset.browserSessionLabel || "该账号会话").trim();
     if (!window.confirm(`删除“${label}”账号会话？系统会先关闭这个会话窗口，再清理本机登录状态；其他浏览器会话不会受影响。`)) return;
+  }
+  if (cacheClearButton) {
+    const label = String(cacheClearButton.dataset.browserSessionLabel || "该账号会话").trim();
+    if (!window.confirm(`清理“${label}”的可再生浏览器缓存？请先关闭该会话窗口。Cookie、登录态、扩展和配置不会删除。`)) return;
   }
   if (renameButton) {
     const currentLabel = String(renameButton.dataset.browserSessionLabel || "").trim();
@@ -1119,6 +1102,21 @@ browserSessionContainerList?.addEventListener("click", async (event) => {
   }
   button.disabled = true;
   try {
+
+    if (cacheClearButton) {
+      const response = await sendRuntimeMessage({
+        type: "BROWSER_SESSION_CONTAINER_CLEAR_CACHE",
+        payload: { containerId: String(cacheClearButton.dataset.browserSessionClearCacheId || "").trim() },
+      });
+      const clearedBytes = Number(response.data?.clearedBytes) || 0;
+      setStatus(
+        clearedBytes > 0
+          ? `已清理 ${formatCacheSize(clearedBytes)} 浏览器缓存；登录态已保留。`
+          : "没有可清理的浏览器缓存；登录态已保留。",
+        "success"
+      );
+      return;
+    }
 
     if (deleteButton) {
       await sendRuntimeMessage({

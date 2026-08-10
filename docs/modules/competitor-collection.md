@@ -18,16 +18,17 @@
 
 ```text
 每分钟 + 服务启动补账
-  -> 12:00–12:14 scheduled queued
+  -> 12:00 scheduled queued（12:15 后补建仍正常入队）
   -> collector claim（会话级串行）
   -> claimed
   -> succeeded | retrying | failed | login_required | missed
 ```
 
 - 定时任务按 `watchTargetId + businessDate` 幂等创建；服务启动或每分钟补账不会产生重复任务。
-- 上海时间 12:00–12:14 创建当天缺失任务；12:15 后仍缺失或尚未领取的定时任务标记 `missed`，不会自动补抓。
+- 上海时间 12:00 创建当天缺失任务；12:15 后补建的任务仍会进入所属会话队列。每条每日任务按会话队位与近期平均执行耗时计算 `execution_sla_at`，只有超过自身时限仍未完成才标记 `missed`，当天不再自动补抓。
 - 每个运行记录使用 `executorDeviceId + claimExpiresAt + claimToken` 作为领取租约和围栏。完成/失败必须携带同一 `claimToken`，避免过期终端覆盖新结果。
 - 同一同行采集会话串行领取；不同会话可以并行。手动任务在同一目标仍有活动手动任务时返回冲突。
+- `run.status=succeeded` 表示页面结果和最小证据已固化；`projection_status=succeeded` 才表示资料库投影完成。投影失败时原始证据仍保留，可在工作台执行“重试入库”，不会重新打开第三方页面。
 - `login_required` 只暂停同一同行采集会话的待领取任务，不影响其他抖店账号或会话。
 - 独立容器删除成功后，Native Host 先把 `pendingRetire` 写入本机，再请求服务端退役会话。请求携带 `expectedContainerId`：容器一致时会话进入 `unbound`，`queued / claimed / running / retrying` 任务统一暂停为 `paused_for_login + SESSION_CONTAINER_RETIRED` 并释放 claim；容器已重绑时返回 `STALE_CONTAINER_EVENT`，不会影响新容器。
 - 容器重建后由用户显式重新选择新的终端已确认会话；不按账号名称、页面身份或历史访问账号自动重绑。真实登录页证据才可把会话改为 `needs_login`；权限、DOM 与网络异常只保留为本机诊断，不改写共享会话状态。

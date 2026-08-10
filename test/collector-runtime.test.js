@@ -21,6 +21,37 @@ function jsonResponse(data, status = 200) {
   };
 }
 
+async function createReadyTerminalSessionRegistry(root, sessions) {
+  const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
+  await registry.load();
+  for (const session of sessions) {
+    await registry.upsertSession({
+      containerId: session.containerId,
+      label: session.label,
+      installationId: "device-1",
+      deviceCredential: "credential-1",
+      remoteSessionId: session.collectionSessionId,
+      state: "ready",
+    });
+  }
+  return registry;
+}
+
+function withTimeout(promise, message, timeoutMs = 5_000) {
+  let timeout = null;
+  const deadline = new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(new Error(typeof message === "function" ? message() : message)), timeoutMs);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timeout));
+}
+
+function readCollectorRuntimeSource(...names) {
+  return names.map((name) => require("node:fs").readFileSync(
+    path.join(__dirname, "..", "desktop", "collector", name),
+    "utf8"
+  )).join("\n");
+}
+
 test("v1 页面来源执行默认关闭，不能作为同行采集会话入口", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-v1-gate-"));
   const runtime = createCollectorRuntime({
@@ -162,14 +193,165 @@ test("登录启动只打开抖店精选联盟入口，并由终端保存确认�
 });
 
 test("企业号查询打开罗盘时会 bootstrap 抖店会话上下文", () => {
-  const source = require("node:fs").readFileSync(
-    path.join(__dirname, "..", "desktop", "collector", "collector-runtime.js"),
-    "utf8"
-  );
+  const source = readCollectorRuntimeSource("collection-dispatcher.js");
   const start = source.indexOf("async function claimIdentityLookupForCollectionSession");
   const end = source.indexOf("async function claimForSource", start);
   const body = source.slice(start, end);
   assert.match(body, /platformUrlForIdentityLookup\(\)[\s\S]{0,220}terminalSessionBootstrap:\s*true/);
+});
+
+test("扩展升级后，同行采集会话首次打开会请求刷新该独立 Profile", () => {
+  const source = readCollectorRuntimeSource("collector-runtime.js", "collection-dispatcher.js");
+  assert.match(source, /refreshExtensionBeforeNextCollectionRun/);
+  assert.match(source, /async function openCollectionContainer\(session, input = \{\}\)/);
+  const start = source.indexOf("async function claimForCollectionSession");
+  const end = source.indexOf("async function claimIdentityLookupForCollectionSession", start);
+  assert.match(source.slice(start, end), /openCollectionContainer\(session,[\s\S]{0,180}platformUrlForRun\(run\)/);
+});
+
+test("独立采集会话在同一轮轮询并行分派，且每个会话只暴露一个 activeWork", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-session-parallel-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 11, containerId: "session-11", label: "会话 11" },
+    { collectionSessionId: 12, containerId: "session-12", label: "会话 12" },
+  ]);
+  const opened = [];
+  let identityClaims = 0;
+  let runClaims = 0;
+  let signalInitialDispatch;
+  const initialDispatch = new Promise((resolve) => { signalInitialDispatch = resolve; });
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    browserLauncher: {
+      async openContainer(input) {
+        opened.push(input);
+        if (opened.length === 2) signalInitialDispatch();
+      },
+    },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) {
+        identityClaims += 1;
+        return jsonResponse(Number(body.collectionSessionId) === 11 ? {
+          id: 301,
+          collectionSessionId: 11,
+          claimToken: "identity-301",
+          accountName: "同行企业号",
+        } : null);
+      }
+      if (url.includes("/runs/claim")) {
+        runClaims += 1;
+        return jsonResponse(Number(body.collectionSessionId) === 12 ? {
+          id: 302,
+          collectionSessionId: 12,
+          claimToken: "run-302",
+          pageRoute: "buyin",
+          targetSnapshot: { targetKind: "creator" },
+        } : null);
+      }
+      return jsonResponse({});
+    },
+  });
+  try {
+    await runtime.start();
+    await withTimeout(initialDispatch, () => `会话并行分派超时（opened=${opened.length}, identityClaims=${identityClaims}, runClaims=${runClaims}）`);
+
+    assert.deepEqual(opened.map((item) => item.containerId).sort(), ["session-11", "session-12"]);
+    const workBySession = new Map(runtime.getStatus().collectionSessions.map((session) => [session.collectionSessionId, session.activeWork]));
+    assert.equal(workBySession.get(11).kind, "identity_lookup");
+    assert.equal(workBySession.get(12).kind, "collect");
+    assert.equal(runtime.getStatus().activeTasks.length, 2);
+
+    const initialClaimCounts = { identityClaims, runClaims };
+    await runtime.poll();
+    assert.deepEqual(
+      { identityClaims, runClaims },
+      initialClaimCounts,
+      "已有 activeWork 的会话不能在下一轮领取第二个 collect 或 identity lookup"
+    );
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("一个会话的待上报结果失败不会阻塞另一个会话领取", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-pending-isolation-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 21, containerId: "session-21", label: "会话 21" },
+    { collectionSessionId: 22, containerId: "session-22", label: "会话 22" },
+  ]);
+  const opened = [];
+  let allowSecondSessionClaim = false;
+  let firstSessionClaimed = false;
+  let signalFirstDispatch;
+  let signalSecondDispatch;
+  const firstDispatch = new Promise((resolve) => { signalFirstDispatch = resolve; });
+  const secondDispatch = new Promise((resolve) => { signalSecondDispatch = resolve; });
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    browserLauncher: {
+      async openContainer(input) {
+        opened.push(input);
+        if (input.containerId === "session-21") signalFirstDispatch();
+        if (input.containerId === "session-22") signalSecondDispatch();
+      },
+    },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) return jsonResponse(null);
+      if (url.includes("/runs/claim")) {
+        if (Number(body.collectionSessionId) === 21 && !firstSessionClaimed) {
+          firstSessionClaimed = true;
+          return jsonResponse({
+            id: 401,
+            collectionSessionId: 21,
+            claimToken: "run-401",
+            pageRoute: "buyin",
+            targetSnapshot: { targetKind: "creator" },
+          });
+        }
+        if (Number(body.collectionSessionId) === 22 && allowSecondSessionClaim) {
+          return jsonResponse({
+            id: 402,
+            collectionSessionId: 22,
+            claimToken: "run-402",
+            pageRoute: "buyin",
+            targetSnapshot: { targetKind: "creator" },
+          });
+        }
+        return jsonResponse(null);
+      }
+      if (url.includes("/runs/401/complete")) return jsonResponse({}, 503);
+      return jsonResponse({});
+    },
+  });
+  try {
+    await runtime.start();
+    await withTimeout(firstDispatch, "首个会话未领取任务");
+    const reported = await runtime.completeCollectionTask(401, {
+      resultSnapshot: { profile: { uid: "creator-401" } },
+      evidenceSnapshot: {},
+    });
+    assert.equal(reported.status, "report_pending");
+    assert.equal(runtime.getStatus().pendingCollectionReports.length, 1);
+
+    allowSecondSessionClaim = true;
+    await runtime.poll();
+    await withTimeout(secondDispatch, "待上报失败阻塞了另一会话领取");
+
+    assert.equal(opened.some((item) => item.containerId === "session-22"), true);
+    const pending = runtime.getStatus().pendingCollectionReports;
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].collectionSessionId, 21);
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test("终端显式确认类目：首次初始化平台目录，后续只读取罗盘店铺叶子类目", async () => {

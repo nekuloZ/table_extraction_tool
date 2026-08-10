@@ -58,3 +58,14 @@ test("企业号候选查询作为一次性服务端任务持久化，不落入�
   assert.match(sql, /candidates JSONB NOT NULL DEFAULT '\[\]'::jsonb/);
   assert.match(sql, /competitor_identity_lookups_claim_idx/);
 });
+
+test("投影恢复状态持久化 lease、冷却时间和有界 repair 索引", () => {
+  const competitors = MIGRATION_GROUPS.find((group) => group.name === "competitors");
+  const sql = competitors.migrations.join("\n");
+
+  assert.match(sql, /projection_lease_token TEXT NOT NULL DEFAULT ''/);
+  assert.match(sql, /projection_lease_expires_at TIMESTAMPTZ/);
+  assert.match(sql, /projection_retry_after TIMESTAMPTZ/);
+  assert.match(sql, /projection_attempt_count INTEGER NOT NULL DEFAULT 0/);
+  assert.match(sql, /competitor_collection_runs_projection_repair_idx/);
+});

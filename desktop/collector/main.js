@@ -11,6 +11,11 @@ const {
 } = require("electron");
 
 const { createCollectorRuntime } = require("./collector-runtime");
+const {
+  compareVersionParts,
+  defaultBrowserSessionAgentRoot,
+  installBrowserSessionExtension,
+} = require("../../scripts/browser-session-agent");
 
 let mainWindow = null;
 let tray = null;
@@ -18,6 +23,26 @@ let runtime = null;
 let quitting = false;
 let shutdownStarted = false;
 let startupError = null;
+
+function bundledExtensionRoot() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "extension")
+    : path.join(__dirname, "..", "..", "extensions", "qianchuan-material-capture");
+}
+
+async function syncBundledExtension() {
+  const result = await installBrowserSessionExtension({
+    extension: {
+      source: bundledExtensionRoot(),
+      destination: path.join(defaultBrowserSessionAgentRoot(), "extension"),
+    },
+  });
+  return {
+    ...result,
+    refreshRequired: result.action === "copied" &&
+      compareVersionParts(result.sourceVersion, result.installedVersion) > 0,
+  };
+}
 
 function trayIcon() {
   return nativeImage.createFromDataURL(
@@ -109,7 +134,17 @@ async function retryOrPoll() {
 }
 
 async function bootstrap() {
-  runtime = createCollectorRuntime({ onStateChange: publishStatus });
+  let extensionUpdate = null;
+  try {
+    extensionUpdate = await syncBundledExtension();
+  } catch (error) {
+    // 同步失败不能让已安装的采集终端完全无法启动；实际错误会在后续打开会话时显示。
+    console.error("同步内置页面采集扩展失败", error);
+  }
+  runtime = createCollectorRuntime({
+    onStateChange: publishStatus,
+    refreshExtensionBeforeNextCollectionRun: Boolean(extensionUpdate?.refreshRequired),
+  });
   await startRuntime();
   createWindow();
   createTray();

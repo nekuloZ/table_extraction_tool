@@ -21,7 +21,7 @@ test('插件 manifest 保留后台采集、截图清理和受信本机配对所�
 });
 
 test('大屏自动跟随和素材严格匹配职责没有混淆', () => {
-  const background = read('background.js');
+  const background = [read('background.js'), read('capture-tab-locator.js')].join('\n');
   assert.match(background, /normalizeFollowMode/);
   assert.match(background, /rememberedTabId/);
   assert.match(background, /registered-tab/);
@@ -34,7 +34,7 @@ test('大屏自动跟随和素材严格匹配职责没有混淆', () => {
 });
 
 test('截图清理只围绕插件登记的下载记录', () => {
-  const background = read('background.js');
+  const background = [read('background.js'), read('capture-image-maintenance-controller.js')].join('\n');
   assert.match(background, /CAPTURE_DOWNLOAD_REGISTRY_KEY/);
   assert.match(background, /IMAGE_CLEANUP_ALARM_NAME/);
   assert.match(background, /removeDownloadedFile/);
@@ -62,4 +62,6 @@ test("插件设置提供独立浏览器容器的状态和创建入口", () => {
   assert.match(popup, /browserSessionContainerList/);
   assert.match(script, /BROWSER_SESSION_LAUNCHER_STATUS/);
   assert.match(script, /BROWSER_SESSION_CONTAINER_CREATE/);
+  assert.match(script, /BROWSER_SESSION_CONTAINER_CLEAR_CACHE/);
+  assert.match(script, /profileCacheCleanup/);
 });

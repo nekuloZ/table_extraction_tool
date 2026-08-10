@@ -37,6 +37,10 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
           calls.push(["delete", containerId]);
           return { id: containerId, label: "水泵大号", mode: "isolated" };
         },
+        async clearContainerCache(containerId) {
+          calls.push(["clearCache", containerId]);
+          return { container: { id: containerId }, clearedBytes: 3145728, clearedDirectories: ["Default/Cache"] };
+        },
         async beginPairing(input) {
           calls.push(["beginPairing", input]);
           return { container: { id: input.containerId }, pairingUrl: input.targetUrl + "?__jarvis_pairing_code=once" };
@@ -76,11 +80,13 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
 
   assert.equal(BROWSER_SESSION_NATIVE_HOST_NAME, "com.jarvis.browser_session_agent");
   const health = await host.dispatch({ action: "health" });
-  assert.equal(health.agent.protocolVersion, "9");
+  assert.equal(health.agent.protocolVersion, "10");
   assert.equal(health.agent.capabilities.profileBootstrap, true);
+  assert.equal(health.agent.capabilities.profileCacheCleanup, true);
   assert.equal(health.agent.capabilities.terminalOwnedRetirement, true);
   assert.equal(health.agent.capabilities.collectionSessionReconciliation, true);
   assert.ok(health.agent.actions.includes("beginPairing"));
+  assert.ok(health.agent.actions.includes("clearContainerCache"));
   assert.ok(health.agent.actions.includes("getWorkstationIdentity"));
   assert.ok(health.agent.actions.includes("takeCollectorTask"));
   assert.ok(health.agent.actions.includes("registerCollectionSession"));
@@ -104,6 +110,10 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
   assert.deepEqual(
     await host.dispatch({ action: "deleteContainer", payload: { containerId: "session-pump-main" } }),
     { id: "session-pump-main", label: "水泵大号", mode: "isolated" }
+  );
+  assert.deepEqual(
+    await host.dispatch({ action: "clearContainerCache", payload: { containerId: "session-pump-main" } }),
+    { container: { id: "session-pump-main" }, clearedBytes: 3145728, clearedDirectories: ["Default/Cache"] }
   );
   assert.equal(
     (await host.dispatch({
@@ -152,6 +162,7 @@ test("浏览器会话 Native Host 暴露本机账号会话与采集运行时桥�
     ["open", { containerId: "session-pump-main", url: "https://compass.jinritemai.com/" }],
     "list",
     ["delete", "session-pump-main"],
+    ["clearCache", "session-pump-main"],
     ["beginPairing", {
       containerId: "session-pump-main",
       targetUrl: "https://compass.jinritemai.com/",

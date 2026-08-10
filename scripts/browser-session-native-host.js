@@ -6,9 +6,10 @@ const { createCollectorRuntimeClient } = require("./collector-runtime-client");
 
 const BROWSER_SESSION_AGENT_NAME = "浏览器会话代理";
 const BROWSER_SESSION_NATIVE_HOST_NAME = "com.jarvis.browser_session_agent";
-const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "9";
+const BROWSER_SESSION_AGENT_PROTOCOL_VERSION = "10";
 const BROWSER_SESSION_AGENT_CAPABILITIES = Object.freeze({
   profileBootstrap: true,
+  profileCacheCleanup: true,
   terminalOwnedRetirement: true,
   collectionSessionReconciliation: true,
 });
@@ -21,6 +22,7 @@ const BROWSER_SESSION_AGENT_ACTIONS = [
   "registerSharedContainer",
   "openContainer",
   "deleteContainer",
+  "clearContainerCache",
   "flushPendingCollectionRetires",
   "reconcileCollectionSessions",
   "beginPairing",
@@ -145,6 +147,9 @@ function createBrowserSessionNativeHost({
     if (action === "createContainer") return launcher.createContainer(payload);
     if (action === "registerSharedContainer") return launcher.registerSharedContainer(payload);
     if (action === "openContainer") return launcher.openContainer(payload);
+    if (action === "clearContainerCache") {
+      return launcher.clearContainerCache(String(payload.containerId || "").trim());
+    }
     if (action === "deleteContainer") {
       const containerId = String(payload.containerId || "").trim();
       const terminalStatus = typeof collectorRuntimeClient.getStatus === "function"

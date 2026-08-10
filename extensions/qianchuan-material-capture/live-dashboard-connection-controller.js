@@ -1,0 +1,350 @@
+// 直播大屏连接 controller：管理工作台连接、浏览器容器归属及运行页面 URL。
+// 指标快照和提交由上层大屏采集域负责，避免连接状态与采集数据生命周期混杂。
+(function initLiveDashboardConnectionController(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.LiveDashboardConnectionController = api;
+})(typeof globalThis === "object" ? globalThis : self, function createLiveDashboardConnectionControllerApi() {
+  function create(dependencies = {}) {
+    const {
+      BrowserSessionContext,
+      getBrowserSessionDeviceStatus,
+      getBrowserSessionLauncherClient,
+      isLiveDashboardRuntimePage,
+      normalizeLiveDashboardDataSource,
+      registerBrowserSessionInstallation,
+      requestJson,
+      saveBrowserSessionDeviceStatus,
+      updateCurrentBrowserSessionBindingIntent,
+    } = dependencies;
+
+    function liveDashboardSourceFromConnection(connection = {}) {
+      const sourceType = String(connection.sourceType || "").trim();
+      if (!["compass", "qianchuan", "shop"].includes(sourceType)) return null;
+      return normalizeLiveDashboardDataSource({
+        connectionId: connection.connectionId,
+        sourceType,
+        roomName: connection.roomName,
+        accountName: connection.accountName,
+        containerId: connection.containerId,
+        bindingStatus: connection.bindingStatus,
+        container: connection.container,
+        pageUrl: connection.pageUrl,
+        pageUpdatedAt: connection.pageUpdatedAt,
+        updatedAt: connection.pageUpdatedAt,
+      });
+    }
+
+    function browserSessionWorkbenchError(error) {
+      if (Number(error?.status) === 404) {
+        const next = new Error("工作台尚未部署浏览器会话代理接口，请更新工作台后重试。");
+        next.code = "workbench_browser_session_api_unavailable";
+        next.status = 404;
+        return next;
+      }
+      return error;
+    }
+
+    function classifyBrowserSessionError(error) {
+      const message = String(error?.message || error || "");
+      if (/等待运营授权/.test(message)) return "device_pending";
+      if (/已被撤销/.test(message)) return "device_revoked";
+      if (/没有有效采集租约/.test(message)) return "lease_missing";
+      if (/正由另一台已授权设备采集/.test(message)) return "lease_conflict";
+      if (/该数据连接已归属另一个浏览器容器|当前浏览器容器不属于此数据连接|当前浏览器容器不属于此连接/.test(message)) {
+        return "container_mismatch";
+      }
+      if (/工作台尚未部署浏览器会话代理接口/.test(message)) return "workbench_api_unavailable";
+      return "unknown";
+    }
+
+    function browserSessionErrorMessage(error) {
+      const code = classifyBrowserSessionError(error);
+      const messages = {
+        device_pending: "当前设备等待运营授权，请联系运营在「设备授权」页面授权。",
+        device_revoked: "当前设备已被运营撤销，无法继续提交数据。",
+        lease_missing: "当前设备没有有效采集租约，请在目标页面点击「连接当前页」后重试。",
+        lease_conflict: "该连接正被另一台已授权设备采集，请等待对方租约过期或联系运营迁移连接。",
+        container_mismatch: "当前浏览器容器不属于此连接，请打开已分配浏览器。",
+        workbench_api_unavailable: "工作台尚未部署浏览器会话代理接口，请更新工作台后重试。",
+      };
+      return messages[code] || String(error?.message || error || "浏览器会话请求失败");
+    }
+
+    async function requestBrowserSessionJson(path, options) {
+      try {
+        return await requestJson(path, options);
+      } catch (error) {
+        throw browserSessionWorkbenchError(error);
+      }
+    }
+
+    async function getLiveDashboardConnectionSources() {
+      const context = await registerBrowserSessionInstallation();
+      const connections = await requestBrowserSessionJson("/api/browser-sessions/connections/owned", {
+        method: "POST",
+        body: {
+          installationId: context.installationId,
+          deviceCredential: context.deviceCredential,
+        },
+      });
+      return (Array.isArray(connections) ? connections : [])
+        .map(liveDashboardSourceFromConnection)
+        .filter(Boolean)
+        .sort((left, right) =>
+          String(right.pageUpdatedAt || right.updatedAt || "").localeCompare(
+            String(left.pageUpdatedAt || left.updatedAt || "")
+          )
+        );
+    }
+
+    async function getLiveDashboardDataSources() {
+      return getLiveDashboardConnectionSources();
+    }
+
+    async function claimLiveDashboardConnection(source = {}) {
+      const context = await registerBrowserSessionInstallation();
+      const boundSource = BrowserSessionContext.attachCurrentContainer(source, context);
+      const captureContext = BrowserSessionContext.buildCaptureContext(boundSource, context, {
+        includeDeviceCredential: true,
+      });
+      try {
+        const connection = await requestBrowserSessionJson("/api/browser-sessions/connections", {
+          method: "POST",
+          body: {
+            ...captureContext,
+            ...(String(source.reservationToken || "").trim()
+              ? { reservationToken: String(source.reservationToken).trim() }
+              : {}),
+            ...(source.reservationRequired === true ? { reservationRequired: true } : {}),
+          },
+        });
+        const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
+          method: "POST",
+          body: captureContext,
+        });
+        await saveBrowserSessionDeviceStatus({
+          status: "claimed",
+          device: (await getBrowserSessionDeviceStatus()).device,
+          error: null,
+        });
+        return { source: boundSource, captureContext, connection, lease };
+      } catch (error) {
+        const deviceStatus = await getBrowserSessionDeviceStatus();
+        await saveBrowserSessionDeviceStatus({
+          status: "error",
+          device: deviceStatus.device,
+          error: {
+            code: classifyBrowserSessionError(error),
+            message: browserSessionErrorMessage(error),
+            rawMessage: String(error?.message || error || ""),
+          },
+        });
+        throw error;
+      }
+    }
+
+    async function reserveLiveDashboardConnection(input = {}) {
+      const source = normalizeLiveDashboardDataSource(input);
+      if (!source.roomName || !source.accountName) {
+        throw new Error("请选择系统直播间和账号后再创建独立会话");
+      }
+      const context = await registerBrowserSessionInstallation();
+      const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/reserve", {
+        method: "POST",
+        body: {
+          sourceType: source.sourceType,
+          roomName: source.roomName,
+          accountName: source.accountName,
+          installationId: context.installationId,
+          deviceCredential: context.deviceCredential,
+        },
+      });
+      return {
+        source: {
+          ...liveDashboardSourceFromConnection(connection),
+          reservationToken: String(connection.reservationToken || "").trim(),
+        },
+        sources: await getLiveDashboardConnectionSources(),
+      };
+    }
+
+    async function cancelLiveDashboardConnectionReservation(input = {}) {
+      const source = normalizeLiveDashboardDataSource(input);
+      const reservationToken = String(input.reservationToken || "").trim();
+      if (!source.roomName || !source.accountName) {
+        throw new Error("待取消的数据连接信息不完整");
+      }
+      const context = await registerBrowserSessionInstallation();
+      return requestBrowserSessionJson("/api/browser-sessions/connections/reservations/cancel", {
+        method: "POST",
+        body: {
+          sourceType: source.sourceType,
+          roomName: source.roomName,
+          accountName: source.accountName,
+          installationId: context.installationId,
+          deviceCredential: context.deviceCredential,
+          ...(reservationToken ? { reservationToken } : {}),
+        },
+      });
+    }
+
+    async function openLiveDashboardConnection(input = {}) {
+      const sourceId = String(input.sourceId || "").trim();
+      const sources = await getLiveDashboardConnectionSources();
+      const source = sources.find((item) => item.id === sourceId) || null;
+      if (!source) throw new Error("数据连接不存在或已更新");
+      if (source.bindingStatus === "unbound" || !source.sessionContainerId) {
+        throw new Error("该连接尚未绑定浏览器会话，请在对应账号会话中连接当前页");
+      }
+      if (!source.pageUrl) {
+        throw new Error("该连接尚未保存直播大屏网址，请先在对应页面连接当前页");
+      }
+      const container = source.sessionContainer || {};
+      if (!container.id || !container.mode) {
+        throw new Error("该连接缺少浏览器容器信息");
+      }
+      const client = getBrowserSessionLauncherClient();
+      let containerId = container.id;
+      if (container.mode === "shared") {
+        const sharedContainer = await client.registerSharedContainer({
+          id: container.id,
+          label: container.label || "默认浏览器",
+        });
+        containerId = sharedContainer.id;
+      }
+      return client.openContainer({
+        containerId,
+        url: source.pageUrl,
+      });
+    }
+
+    async function migrateLiveDashboardConnection(input = {}) {
+      const sourceId = String(input.sourceId || "").trim();
+      const targetContainerId = String(input.targetContainerId || "").trim();
+      if (!sourceId || !targetContainerId) {
+        throw new Error("请选择要迁移到的浏览器容器");
+      }
+      const sources = await getLiveDashboardConnectionSources();
+      const source = sources.find((item) => item.id === sourceId) || null;
+      if (!source) throw new Error("数据连接不存在或已更新");
+      const context = await registerBrowserSessionInstallation();
+      if (source.sessionContainerId !== context.containerId) {
+        throw new Error("请在该连接当前归属的浏览器容器中执行迁移");
+      }
+      const captureContext = BrowserSessionContext.buildCaptureContext(source, context);
+      const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/migrate", {
+        method: "POST",
+        body: {
+          ...captureContext,
+          targetContainerId,
+        },
+      });
+      return {
+        source: liveDashboardSourceFromConnection(connection),
+        sources: await getLiveDashboardConnectionSources(),
+      };
+    }
+
+    async function unbindLiveDashboardConnection(input = {}) {
+      const sourceId = String(input.sourceId || "").trim();
+      const sources = await getLiveDashboardConnectionSources();
+      const source = sources.find((item) => item.id === sourceId) || null;
+      if (!source) throw new Error("数据连接不存在或已更新");
+      if (source.bindingStatus === "unbound") return { source, sources };
+      const context = await registerBrowserSessionInstallation();
+      if (source.sessionContainerId !== context.containerId) {
+        throw new Error("请先打开该连接所属的浏览器会话，再解除绑定");
+      }
+      const captureContext = BrowserSessionContext.buildCaptureContext(source, context);
+      const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/unbind", {
+        method: "POST",
+        body: captureContext,
+      });
+      return {
+        source: liveDashboardSourceFromConnection(connection),
+        sources: await getLiveDashboardConnectionSources(),
+      };
+    }
+
+    async function deleteLiveDashboardConnection(input = {}) {
+      const sourceId = String(input.sourceId || "").trim();
+      const sources = await getLiveDashboardConnectionSources();
+      const source = sources.find((item) => item.id === sourceId) || null;
+      if (!source) throw new Error("数据连接不存在或已更新");
+      const query = new URLSearchParams({
+        sourceType: source.sourceType,
+        roomName: source.roomName,
+        accountName: source.accountName,
+      });
+      const connection = await requestBrowserSessionJson(
+        "/api/browser-sessions/connections?" + query.toString(),
+        { method: "DELETE" }
+      );
+      return {
+        source: liveDashboardSourceFromConnection(connection),
+        sources: await getLiveDashboardConnectionSources(),
+      };
+    }
+
+    async function syncLiveDashboardConnectionPage(source = {}, pageUrl) {
+      const context = await registerBrowserSessionInstallation();
+      const boundSource = BrowserSessionContext.attachCurrentContainer(source, context);
+      const captureContext = BrowserSessionContext.buildCaptureContext(boundSource, context);
+      const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/page", {
+        method: "POST",
+        body: {
+          ...captureContext,
+          pageUrl,
+        },
+      });
+      await updateCurrentBrowserSessionBindingIntent({
+        status: "ready",
+        pageUrl: String(connection.pageUrl || pageUrl || ""),
+        errorCode: "",
+        errorMessage: "",
+      });
+      return {
+        source: liveDashboardSourceFromConnection(connection),
+        captureContext,
+        connection,
+      };
+    }
+
+    async function saveLiveDashboardDataSource(input = {}) {
+      const draftSource = normalizeLiveDashboardDataSource(input);
+      if (!draftSource.roomName || !draftSource.accountName) {
+        throw new Error("请选择系统直播间和账号后再保存来源。");
+      }
+      const claimed = await claimLiveDashboardConnection(draftSource);
+      let connection = claimed.connection;
+      if (isLiveDashboardRuntimePage(draftSource.sourceType, input.pageUrl)) {
+        connection = (await syncLiveDashboardConnectionPage(draftSource, input.pageUrl)).connection;
+      }
+      const source = liveDashboardSourceFromConnection(connection);
+      const sources = await getLiveDashboardConnectionSources();
+      return { source, sources };
+    }
+
+    return {
+      browserSessionErrorMessage,
+      browserSessionWorkbenchError,
+      cancelLiveDashboardConnectionReservation,
+      claimLiveDashboardConnection,
+      classifyBrowserSessionError,
+      deleteLiveDashboardConnection,
+      getLiveDashboardConnectionSources,
+      getLiveDashboardDataSources,
+      liveDashboardSourceFromConnection,
+      migrateLiveDashboardConnection,
+      openLiveDashboardConnection,
+      requestBrowserSessionJson,
+      reserveLiveDashboardConnection,
+      saveLiveDashboardDataSource,
+      syncLiveDashboardConnectionPage,
+      unbindLiveDashboardConnection,
+    };
+  }
+
+  return { create };
+});

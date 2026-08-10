@@ -6,7 +6,7 @@ const {
   BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.31";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.32";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
@@ -84,6 +84,7 @@ function browserSessionAgentReadme() {
     "每台电脑只需在工作台授权一次；同一电脑上的其他浏览器和 Profile 自动继承授权。",
     "首次安装后请让运营进入“电脑授权”页面处理待授权电脑。",
     "独立会话可在插件中删除，删除会清理该会话的本机登录态。若提示会话正在使用，请先关闭对应 Chrome 窗口。",
+    "关闭独立会话窗口后，可从其他会话的账号会话列表点击“清理缓存”。该操作只删除可再生缓存，保留 Cookie、登录态、扩展和 Profile 配置。",
     "更新：先重新加载默认浏览器中的页面采集插件，再运行最新安装包的 install-browser-session-agent.cmd。已有独立 Profile 和登录态不会被清理。",
     "若插件提示“浏览器容器本机配置无法读取”，请双击 repair-browser-session-config.cmd。异常配置会先备份；独立 Profile 和登录态不会被删除，但需要重新登记容器。",
     "",

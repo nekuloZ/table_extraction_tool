@@ -2,11 +2,11 @@ const RUN_LABELS = {
   queued: "等待采集",
   claimed: "采集中",
   retrying: "正在重试",
-  succeeded: "已完成",
+  succeeded: "采集完成",
   failed: "采集失败",
   login_required: "需要登录",
   paused_for_login: "等待重新登录",
-  missed: "已错过",
+  missed: "超时未执行",
 };
 
 const SESSION_LABELS = {
@@ -107,6 +107,27 @@ export function collectionRunTone(status) {
   if (["login_required", "paused_for_login", "missed"].includes(status)) return "warning";
   if (status === "failed") return "danger";
   return "muted";
+}
+
+// executionSlaAt 是同一采集会话内按队位计算的执行截止，不是所有目标共用的 12:15 截止。
+// 它只解释仍在执行链路中的 run；终态任务仍以实际 finishedAt 为准。
+export function collectionRunSlaPresentation(run = {}) {
+  if (!["queued", "claimed", "running", "retrying"].includes(String(run?.status || ""))) return null;
+  const deadlineAt = run?.executionSlaAt || run?.execution_sla_at || null;
+  if (!deadlineAt) {
+    return {
+      title: "会话队列",
+      detail: "任务已入队，正在计算该会话的预计完成时间。",
+      deadlineAt: null,
+      tone: "info",
+    };
+  }
+  return {
+    title: "会话执行时限",
+    detail: "按同一会话的排队顺序执行；超过时限仍未完成的每日任务会标记为“超时未执行”。",
+    deadlineAt,
+    tone: "info",
+  };
 }
 
 export function collectionSessionLabel(status) {
@@ -313,6 +334,7 @@ export function buildCollectionSummary({ targets = [], runs = [], sessions = [],
   const todayRuns = runs.filter((run) => run.triggerType === "scheduled" && run.businessDate === businessDate);
   const scheduledDone = todayRuns.filter((run) => run.status === "succeeded").length;
   const needsAttention = todayRuns.filter((run) => {
+    if (run.projectionStatus === "failed") return true;
     if (!["failed", "login_required", "paused_for_login", "missed"].includes(run.status)) return false;
     const currentSession = sessions.find((session) => Number(session?.id) === Number(run?.collectionSessionId));
     return !(["login_required", "paused_for_login"].includes(run.status) && currentSession?.status === "ready");
@@ -347,7 +369,7 @@ export function buildCollectionReadiness({ sessions = [], targets = [], runs = [
   if (summary.needsAttention) {
     return {
       key: "needs_attention", tone: "warning", title: summary.needsAttention + " 个目标需要处理",
-      detail: "请优先处理需要登录、采集失败或错过的每日任务。",
+      detail: "请优先处理需要登录、采集失败、超时或资料库投影失败的每日任务。",
       primaryAction: "show_attention", primaryLabel: "查看待处理", summary, collectionSessions,
     };
   }
@@ -360,7 +382,7 @@ export function buildCollectionReadiness({ sessions = [], targets = [], runs = [
   }
   return {
     key: "completed", tone: "success", title: "今日定时采集已完成",
-    detail: "最近一批历史列表已保存；可继续添加同行或查看任务时间线。",
+    detail: "页面证据已回传；资料库是否已完成投影请查看每条任务的入库状态。",
     primaryAction: "focus_add", primaryLabel: "添加同行", summary, collectionSessions,
   };
 }
@@ -396,6 +418,9 @@ function resultRecordCount(run) {
 function targetAction(latestRun, session, target) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
   if (!target?.platformCategoryPath?.leafId) return { key: "edit", label: "补齐品类", reason: "待补平台类目", priority: 1 };
+  if (latestRun?.status === "succeeded" && latestRun?.projectionStatus === "failed") {
+    return { key: "evidence", label: "处理入库失败", reason: "资料库投影失败", priority: 2 };
+  }
   if (["login_required", "paused_for_login"].includes(latestRun?.status)) {
     return { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 };
   }
@@ -429,6 +454,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], sessions = 
       latestRun,
       latestRunLabel: latestRun ? collectionRunLabel(latestRun.status) : "尚无任务记录",
       latestRunTone: latestRun ? collectionRunTone(latestRun.status) : "muted",
+      latestRunSla: collectionRunSlaPresentation(latestRun),
       lastRunAt,
       recordCount,
       nextLabel: activeProgress || action.reason,
@@ -544,6 +570,7 @@ export function collectionRunOutcomeLabel(outcome, snapshotState) {
     const labels = {
       target_not_found: "未找到目标",
       target_kind_mismatch: "目标类型不匹配",
+      target_identity_unconfirmed: "无法确认达人身份",
       category_scope_mismatch: "类目范围不匹配",
       parse_failed: "页面解析失败",
       executor_unavailable: "采集电脑不可用",
@@ -570,6 +597,7 @@ const PROJECTION_STATUS_LABELS = {
   skipped_no_data: "空结果跳过",
   skipped_no_profile: "未生成档案",
   pending: "待入库",
+  processing: "入库中",
 };
 
 export function collectionProjectionLabel(status) {
@@ -579,6 +607,7 @@ export function collectionProjectionLabel(status) {
 export function collectionProjectionTone(status) {
   if (status === "succeeded") return "success";
   if (status === "failed") return "danger";
+  if (["pending", "processing"].includes(status)) return "info";
   return "muted";
 }
 
@@ -607,15 +636,18 @@ export function collectionRunResultPresentation(run = {}) {
   if (run?.projectionStatus === "failed") {
     return {
       title: "证据已取得，入库未完成",
-      detail: "页面数据已回传，但写入资料库时失败；请稍后重试或查看事件时间线。",
+      detail: "页面数据已回传，但写入资料库时失败；打开本任务的运行记录后可选择“重试入库”。",
       tone: "danger",
     };
   }
 
-  if (errorCode === "TARGET_KIND_MISMATCH" || snapshotState === "target_kind_mismatch") {
+  if (
+    ["TARGET_IDENTITY_UNCONFIRMED", "TARGET_KIND_MISMATCH"].includes(errorCode) ||
+    ["target_identity_unconfirmed", "target_kind_mismatch"].includes(snapshotState)
+  ) {
     return {
-      title: "该账号更像企业号",
-      detail: "精选联盟没有找到该抖音号对应的店铺。请改为企业号，并填写罗盘榜单中的店铺名后再查询。",
+      title: "无法确认达人身份",
+      detail: "精选联盟没有回显可确认的抖音号。请补充准确达人名；系统会仅在名称完全一致且唯一时用它辅助确认。",
       tone: "warning",
     };
   }

@@ -94,6 +94,36 @@ test("插件通过 Native Messaging 删除独立账号会话", async () => {
   assert.deepEqual(requests[0].payload, { containerId: "session-pump-small" });
 });
 
+test("插件通过 Native Messaging 清理已关闭独立会话的可再生缓存", async () => {
+  const requests = [];
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          requests.push(message);
+          callback({
+            id: message.id,
+            ok: true,
+            data: {
+              container: { id: "session-pump-small", label: "水泵小号", mode: "isolated" },
+              clearedBytes: 1048576,
+              clearedDirectories: ["Default/Cache"],
+            },
+          });
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(await client.clearContainerCache({ containerId: "session-pump-small" }), {
+    container: { id: "session-pump-small", label: "水泵小号", mode: "isolated" },
+    clearedBytes: 1048576,
+    clearedDirectories: ["Default/Cache"],
+  });
+  assert.equal(requests[0].action, "clearContainerCache");
+  assert.deepEqual(requests[0].payload, { containerId: "session-pump-small" });
+});
+
 test("插件通过 Native Messaging 发起并确认独立账号会话配对", async () => {
   const requests = [];
   const client = createBrowserSessionAgentClient({

@@ -5,6 +5,10 @@ const assert = require("node:assert/strict");
 
 const extension = path.join(__dirname, "..", "extensions", "qianchuan-material-capture");
 const read = (name) => fs.readFileSync(path.join(extension, name), "utf8");
+const readBrowserSessionSources = () =>
+  [read("background.js"), read("browser-session-controller.js")].join("\n");
+const readLiveDashboardBridgeSources = () =>
+  [read("background.js"), read("live-dashboard-bridge-controller.js")].join("\n");
 
 test("数据连接抽屉按连接而非浏览器会话导航", () => {
   const contentScript = read("content-script.js");
@@ -47,13 +51,13 @@ test("数据连接侧栏按直播间收纳，并将当前页固定在顶部", ()
 
 test("账号会话只负责打开、重命名和删除本机 Chrome Profile，不提供假切换", () => {
   const popup = read("popup.js");
-  const background = read("background.js");
+  const browserSessionSources = readBrowserSessionSources();
   assert.doesNotMatch(popup, /data-browser-session-use-id/);
   assert.doesNotMatch(popup, /切换到此会话/);
   assert.match(popup, /打开会话/);
   assert.match(popup, /会话 \$\{sessionCode\}/);
   assert.match(popup, /请从其他会话删除/);
-  assert.match(background, /不能在当前浏览器中切换账号会话，请打开目标会话窗口/);
+  assert.match(browserSessionSources, /不能在当前浏览器中切换账号会话，请打开目标会话窗口/);
 });
 
 test("抖店同行采集不再作为直播看板数据连接", () => {
@@ -78,7 +82,7 @@ test("抖店同行采集不再作为直播看板数据连接", () => {
 test("未匹配当前页面的数据连接不会展示、缓存或上传字段", () => {
   const manifest = JSON.parse(read("manifest.json"));
   const contentScript = read("content-script.js");
-  const background = read("background.js");
+  const bridgeSources = readLiveDashboardBridgeSources();
 
   assert.ok(
     manifest.content_scripts.some((entry) => entry.js.includes("live-dashboard-page-scope.js"))
@@ -87,8 +91,8 @@ test("未匹配当前页面的数据连接不会展示、缓存或上传字段",
   assert.match(contentScript, /当前页面不属于所选数据连接，未读取字段/);
   assert.match(contentScript, /未读取也不展示字段/);
   assert.match(contentScript, /sameDashboardPageUrl/);
-  assert.match(background, /matchStatus: "page_unmatched"/);
-  assert.match(background, /未保存或上传本页字段/);
+  assert.match(bridgeSources, /matchStatus: "page_unmatched"/);
+  assert.match(bridgeSources, /未保存或上传本页字段/);
 });
 
 test("自动上传工作区始终以所选连接的实际数据单呈现状态和操作", () => {

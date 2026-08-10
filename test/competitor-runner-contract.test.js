@@ -33,13 +33,17 @@ test("同行对比后端不再暴露旧版采集任务入口", () => {
   assert.doesNotMatch(service, /createRun/);
 });
 
-test("插件只执行终端分派的页面任务，不维护同行会话绑定", () => {
+test("插件只执行终端分派的页面任务，旧同行直采消息统一迁移", () => {
   const background = readRepoFile("extensions", "qianchuan-material-capture", "background.js");
   const manifest = JSON.parse(readRepoFile("extensions", "qianchuan-material-capture", "manifest.json"));
   assert.ok(manifest.host_permissions.includes("https://buyin.jinritemai.com/*"));
   assert.match(background, /BUYIN_COMPETITOR_DEFAULT_PAGE/);
+  assert.match(background, /LEGACY_COMPETITOR_MESSAGE_TYPES/);
   assert.match(background, /COMPETITOR_OPEN_BUYIN/);
   assert.match(background, /COMPETITOR_CAPTURE_ACTIVE_TAB/);
+  assert.match(background, /COMPETITOR_MANUAL_CAPTURE/);
+  assert.doesNotMatch(background, /message\.type === "COMPETITOR_CAPTURE_ACTIVE_TAB"/);
+  assert.doesNotMatch(background, /message\.type === "COMPETITOR_MANUAL_CAPTURE"/);
   assert.doesNotMatch(background, /COMPETITOR_COLLECTION_ACCESS_ACCOUNTS/);
   assert.doesNotMatch(background, /registerCollectionSession/);
 });

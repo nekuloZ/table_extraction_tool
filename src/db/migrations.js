@@ -2104,7 +2104,11 @@ WHERE container_id IS NULL
     ADD COLUMN IF NOT EXISTS queue_entered_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS execution_sla_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS projection_status TEXT NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS projection_error TEXT NOT NULL DEFAULT ''
+    ADD COLUMN IF NOT EXISTS projection_error TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS projection_lease_token TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS projection_lease_expires_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS projection_retry_after TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS projection_attempt_count INTEGER NOT NULL DEFAULT 0
   `,
   `
     -- 存量回填：入队时间取创建时间；已成功 run 的投影视为完成，no_data 视为跳过
@@ -2121,6 +2125,18 @@ WHERE container_id IS NULL
     END
     WHERE projection_status = ''
       AND status IN ('succeeded', 'failed', 'missed', 'login_required')
+  `,
+  `
+    -- 投影修复只扫描已完成且存在资料快照的候选，避免历史 run 全表扫描。
+    CREATE INDEX IF NOT EXISTS competitor_collection_runs_projection_repair_idx
+    ON competitor_collection_runs (
+      projection_status,
+      projection_retry_after,
+      projection_lease_expires_at,
+      id
+    )
+    WHERE status = 'succeeded'
+      AND projection_status IN ('pending', 'failed', 'processing')
   `,
   `
     -- run 事件时间线（目标架构 §5.1）：只追加，run 行保存当前摘要

@@ -1,0 +1,249 @@
+function createCollectionReportOutbox({
+  pendingCollectionReports,
+  pendingReportPath,
+  writePendingCollectionReports,
+  fileSystem,
+  request,
+  collectionSessionRequestContext,
+  now,
+  normalizeText,
+  dispatchCollectionSessionValidation,
+  setLastError,
+  getLastError,
+  normalizePendingCollectionReport,
+  pendingCollectionReportKey,
+  findActiveSessionWork,
+  executionCoordinator,
+  clearDispatchConfirm,
+  clearActiveSessionWork,
+  pushRecent,
+  notify,
+} = {}) {
+  async function persistPendingCollectionReports() {
+    await writePendingCollectionReports({
+      pendingReportPath,
+      reports: pendingCollectionReports,
+      fileSystem,
+    });
+  }
+
+  async function reportCollectionProgress(task, progress, executorInfo = {}) {
+    const claimToken = normalizeText(task?.run?.claimToken || task?.run?.claim_token);
+    if (!claimToken) return;
+    try {
+      await request(`/api/competitors/collection/runs/${Number(task.run.id)}/progress`, {
+        body: {
+          ...collectionSessionRequestContext(task.session),
+          claimToken,
+          progress,
+          executorInfo,
+        },
+      });
+    } catch (_error) {
+      // 进度回报是观测旁路，失败绝不影响采集主流程。
+    }
+  }
+
+  async function sendCollectionReport(report) {
+    const context = collectionSessionRequestContext(report.session);
+    if (report.status === "succeeded") {
+      return request(`/api/competitors/collection/runs/${report.runId}/complete`, {
+        body: {
+          ...context,
+          claimToken: report.claimToken,
+          resultSnapshot: report.resultSnapshot,
+          evidenceSnapshot: report.evidenceSnapshot,
+          capturedAt: report.capturedAt || now().toISOString(),
+        },
+      });
+    }
+    return request(`/api/competitors/collection/runs/${report.runId}/fail`, {
+      body: {
+        ...context,
+        claimToken: report.claimToken,
+        status: report.status,
+        errorCode: report.errorCode,
+        errorMessage: report.errorMessage,
+      },
+    });
+  }
+
+  function shouldValidateSessionAfterRun(report) {
+    return report?.status === "login_required" && normalizeText(report?.errorCode).toUpperCase() === "SESSION_AUTH_EXPIRED";
+  }
+
+  function isOrphanedCollectionReport(report, error) {
+    return Number(error?.status) === 404
+      && /抖店同行采集会话不存在/.test(normalizeText(error?.message))
+      && Number(report?.collectionSessionId) > 0;
+  }
+
+  async function flushPendingCollectionReports() {
+    let changed = false;
+    const failedSessionIds = new Set();
+    const reportsBySession = new Map();
+    for (const entry of pendingCollectionReports) {
+      const [key, report] = entry;
+      const sessionId = String(report.collectionSessionId);
+      const reports = reportsBySession.get(sessionId) || [];
+      reports.push([key, report]);
+      reportsBySession.set(sessionId, reports);
+    }
+
+    await Promise.allSettled(Array.from(reportsBySession.entries()).map(async ([sessionId, reports]) => {
+      for (const [key, report] of reports) {
+        try {
+          await sendCollectionReport(report);
+          pendingCollectionReports.delete(key);
+          changed = true;
+          if (shouldValidateSessionAfterRun(report)) {
+            try {
+              await dispatchCollectionSessionValidation(report.session);
+            } catch (error) {
+              setLastError({
+                code: normalizeText(error?.code) || "collection_session_validation_dispatch_failed",
+                message: normalizeText(error?.message) || "采集完成后的会话验证启动失败",
+                at: now().toISOString(),
+              });
+            }
+          }
+        } catch (error) {
+          if (isOrphanedCollectionReport(report, error)) {
+            pendingCollectionReports.delete(key);
+            changed = true;
+            continue;
+          }
+          failedSessionIds.add(sessionId);
+          report.retryCount += 1;
+          report.lastError = normalizeText(error?.message) || "同行采集结果上报失败";
+          changed = true;
+          setLastError({
+            code: "collection_report_pending",
+            message: report.lastError,
+            at: now().toISOString(),
+          });
+          break;
+        }
+      }
+    }));
+    if (!pendingCollectionReports.size && getLastError()?.code === "collection_report_pending") {
+      setLastError(null);
+    }
+    if (changed) await persistPendingCollectionReports();
+    return {
+      failedSessionIds: Array.from(failedSessionIds),
+      pendingSessionIds: Array.from(new Set(
+        Array.from(pendingCollectionReports.values()).map((report) => String(report.collectionSessionId))
+      )),
+    };
+  }
+
+  async function finishCollectionTask(runId, {
+    status,
+    resultSnapshot,
+    evidenceSnapshot,
+    errorCode = "",
+    errorMessage = "",
+    capturedAt,
+  } = {}) {
+    const id = Number(runId);
+    const task = findActiveSessionWork((item) => (
+      item.kind === "collect" && Number(item.run.id) === id
+    ));
+    if (!task || Number(task.run.id) !== id) {
+      const error = new Error("同行采集任务不存在或已结束");
+      error.code = "collector_runtime_task_not_found";
+      error.status = 404;
+      error.expose = true;
+      throw error;
+    }
+    const report = normalizePendingCollectionReport({
+      runId: id,
+      session: task.session,
+      claimToken: normalizeText(task.run.claimToken || task.run.claim_token),
+      status,
+      resultSnapshot,
+      evidenceSnapshot,
+      capturedAt,
+      errorCode,
+      errorMessage,
+      createdAt: now().toISOString(),
+    });
+    task.errorCode = errorCode;
+    task.errorMessage = errorMessage;
+    await executionCoordinator.finalize({
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
+    });
+    clearDispatchConfirm(task);
+    clearActiveSessionWork(task);
+    try {
+      const saved = await sendCollectionReport(report);
+      task.state = status;
+      pushRecent(task);
+      notify();
+      return saved;
+    } catch (error) {
+      task.state = "report_pending";
+      pendingCollectionReports.set(pendingCollectionReportKey(report), report);
+      let persisted = true;
+      try {
+        await persistPendingCollectionReports();
+      } catch (persistError) {
+        persisted = false;
+        setLastError({
+          code: "collection_report_persist_failed",
+          message: normalizeText(persistError?.message) || "同行采集结果无法写入待重报文件",
+          at: now().toISOString(),
+        });
+      }
+      if (persisted) {
+        setLastError({
+          code: "collection_report_pending",
+          message: normalizeText(error?.message) || "同行采集结果上报失败，终端将稍后重报",
+          at: now().toISOString(),
+        });
+      }
+      pushRecent(task);
+      notify();
+      return { id, status: "report_pending" };
+    }
+  }
+
+  async function completeCollectionTask(runId, input = {}) {
+    return finishCollectionTask(runId, {
+      status: "succeeded",
+      resultSnapshot: input.resultSnapshot || {},
+      evidenceSnapshot: input.evidenceSnapshot || {},
+      capturedAt: input.capturedAt,
+    });
+  }
+
+  async function failCollectionTask(runId, input = {}) {
+    const status = normalizeText(input.status || "failed").toLowerCase();
+    if (!["failed", "login_required", "retrying"].includes(status)) {
+      const error = new Error("同行采集失败状态不正确");
+      error.code = "collector_runtime_invalid_failure";
+      error.status = 400;
+      error.expose = true;
+      throw error;
+    }
+    return finishCollectionTask(runId, {
+      status,
+      errorCode: input.errorCode,
+      errorMessage: input.errorMessage,
+    });
+  }
+
+  return {
+    persistPendingCollectionReports,
+    reportCollectionProgress,
+    sendCollectionReport,
+    flushPendingCollectionReports,
+    finishCollectionTask,
+    completeCollectionTask,
+    failCollectionTask,
+  };
+}
+
+module.exports = { createCollectionReportOutbox };

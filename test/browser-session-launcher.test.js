@@ -181,6 +181,39 @@ test("本机启动器登记容器并用独立 profile 打开白名单页面", as
   }
 });
 
+test("扩展升级时仅重启当前独立 Profile，使 Chromium 重新加载解压扩展", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-extension-refresh-"));
+  const calls = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    isolatedBrowserPath: "C:/Edge/msedge.exe",
+    platform: "win32",
+    delay: async () => {},
+    execFile(file, args, _options, callback) {
+      calls.push({ file, args });
+      if (file === "powershell.exe") return callback(null, "2468\n", "");
+      return callback(null, "", "");
+    },
+    spawnProcess() {
+      return { unref() {} };
+    },
+  });
+
+  try {
+    await launcher.createContainer({ id: "container-extension-refresh", label: "扩展刷新会话" });
+    const opened = await launcher.openContainer({
+      containerId: "container-extension-refresh",
+      url: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square",
+      refreshExtension: true,
+    });
+    assert.equal(opened.extensionRefreshed, true);
+    assert.deepEqual(calls.find((call) => call.file === "taskkill.exe")?.args, ["/PID", "2468", "/T", "/F"]);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
 test("终端打开独立会话时把容器身份交给该 Profile 内的插件", async () => {
   const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-terminal-session-bootstrap-"));
   const launches = [];
@@ -510,6 +543,104 @@ test("删除独立账号会话会同步清理配置和本机登录 Profile，默
     ]);
     await assert.rejects(() => fs.stat(profilePath), /ENOENT/);
     await assert.rejects(() => launcher.deleteContainer("shared-default-browser"), /默认共享会话不能删除/);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("关闭的独立会话只清理可再生缓存并保留登录态与 Profile 配置", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-cache-"));
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    platform: "linux",
+  });
+
+  try {
+    await launcher.registerSharedContainer();
+    await launcher.createContainer({ id: "container-cache-safe", label: "缓存测试会话" });
+    const profilePath = path.join(temporaryRoot, "profiles", "container-cache-safe");
+    const cacheFile = path.join(profilePath, "Default", "Cache", "cache.bin");
+    const componentCacheFile = path.join(profilePath, "component_crx_cache", "component.bin");
+    const cookieFile = path.join(profilePath, "Default", "Cookies");
+    const localStorageFile = path.join(profilePath, "Default", "Local Storage", "leveldb", "state");
+    const provenanceFile = path.join(profilePath, "ProvenanceData", "state");
+    await Promise.all([
+      fs.mkdir(path.dirname(cacheFile), { recursive: true }),
+      fs.mkdir(path.dirname(componentCacheFile), { recursive: true }),
+      fs.mkdir(path.dirname(cookieFile), { recursive: true }),
+      fs.mkdir(path.dirname(localStorageFile), { recursive: true }),
+      fs.mkdir(path.dirname(provenanceFile), { recursive: true }),
+    ]);
+    await Promise.all([
+      fs.writeFile(cacheFile, Buffer.alloc(1024, 1)),
+      fs.writeFile(componentCacheFile, Buffer.alloc(2048, 2)),
+      fs.writeFile(cookieFile, "login-state"),
+      fs.writeFile(localStorageFile, "local-state"),
+      fs.writeFile(provenanceFile, "provenance-state"),
+    ]);
+
+    const cleared = await launcher.clearContainerCache("container-cache-safe");
+    assert.deepEqual(cleared.container, {
+      id: "container-cache-safe",
+      label: "缓存测试会话",
+      mode: "isolated",
+    });
+    assert.equal(cleared.clearedBytes, 3072);
+    assert.deepEqual(cleared.clearedDirectories.sort(), ["Default/Cache", "component_crx_cache"]);
+    await assert.rejects(() => fs.stat(cacheFile), /ENOENT/);
+    await assert.rejects(() => fs.stat(componentCacheFile), /ENOENT/);
+    assert.equal(await fs.readFile(cookieFile, "utf8"), "login-state");
+    assert.equal(await fs.readFile(localStorageFile, "utf8"), "local-state");
+    assert.equal(await fs.readFile(provenanceFile, "utf8"), "provenance-state");
+    await assert.rejects(() => launcher.clearContainerCache("shared-default-browser"), /默认共享会话/);
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("缓存清理遇到仍在运行的 Profile 只拒绝，不会关闭浏览器进程", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-cache-running-"));
+  const processCalls = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    platform: "win32",
+    execFile(file, args, _options, callback) {
+      processCalls.push([file, args]);
+      callback(null, file === "powershell.exe" ? "4321\n" : "", "");
+    },
+  });
+
+  try {
+    await launcher.createContainer({ id: "container-cache-running", label: "运行中的会话" });
+    const cacheFile = path.join(temporaryRoot, "profiles", "container-cache-running", "Default", "Cache", "cache.bin");
+    await fs.mkdir(path.dirname(cacheFile), { recursive: true });
+    await fs.writeFile(cacheFile, "cache");
+    await assert.rejects(
+      () => launcher.clearContainerCache("container-cache-running"),
+      /窗口仍在运行/
+    );
+    assert.deepEqual(processCalls.map(([file]) => file), ["powershell.exe"]);
+    assert.equal(await fs.readFile(cacheFile, "utf8"), "cache");
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("缓存清理遇到 SingletonLock 时拒绝操作", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-cache-lock-"));
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    platform: "linux",
+  });
+
+  try {
+    await launcher.createContainer({ id: "container-cache-lock", label: "锁定会话" });
+    const profilePath = path.join(temporaryRoot, "profiles", "container-cache-lock");
+    await fs.writeFile(path.join(profilePath, "SingletonLock"), "locked");
+    await assert.rejects(() => launcher.clearContainerCache("container-cache-lock"), /窗口仍在运行/);
   } finally {
     await fs.rm(temporaryRoot, { recursive: true, force: true });
   }

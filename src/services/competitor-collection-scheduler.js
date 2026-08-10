@@ -11,9 +11,22 @@ function createCompetitorCollectionScheduler({
   }
 
   let timer = null;
+  let tickInFlight = false;
 
   async function tick() {
-    return service.reconcileScheduledRuns({ current: now() });
+    if (tickInFlight) return { skipped: "tick_in_flight" };
+    tickInFlight = true;
+    try {
+      const reconciliation = await service.reconcileScheduledRuns({ current: now() });
+      if (typeof service.repairPendingProjections !== "function") return reconciliation;
+      const repair = await service.repairPendingProjections({
+        limit: 10,
+        deadlineAt: new Date(now().getTime() + 20_000),
+      });
+      return { ...reconciliation, projectionRepair: repair };
+    } finally {
+      tickInFlight = false;
+    }
   }
 
   function start() {

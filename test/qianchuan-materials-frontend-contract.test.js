@@ -446,7 +446,10 @@ test("千川数据页不再承载过时的千川账号链接配置", () => {
 });
 
 test("千川素材插件按真实表格固定列位精确抽取", () => {
-  const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
+  const contentScript = [
+    fs.readFileSync(extensionContentScriptFile, "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionContentScriptFile), "capture-lab-page-adapter.js"), "utf8"),
+  ].join("\n");
 
   assert.match(contentScript, /MATERIAL_COLUMNS/);
   assert.match(contentScript, /aigc:\s*\["AIGC"\]/);
@@ -519,7 +522,10 @@ test("千川素材插件按真实表格固定列位精确抽取", () => {
 });
 
 test("千川素材插件只在千川推广详情页自动触发", () => {
-  const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
+  const contentScript = [
+    fs.readFileSync(path.join(path.dirname(extensionContentScriptFile), "content-page-state.js"), "utf8"),
+    fs.readFileSync(extensionContentScriptFile, "utf8"),
+  ].join("\n");
   const manifest = fs.readFileSync(extensionManifestFile, "utf8");
 
   assert.match(contentScript, /hostname === "qianchuan\.jinritemai\.com"/);
@@ -542,8 +548,24 @@ test("千川素材插件只在千川推广详情页自动触发", () => {
 });
 
 test("千川素材插件提供页面采集执行器并按 profile 直传业务模块", () => {
-  const contentScript = fs.readFileSync(extensionContentScriptFile, "utf8");
-  const background = fs.readFileSync(extensionBackgroundFile, "utf8");
+  const contentScript = [
+    fs.readFileSync(extensionContentScriptFile, "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionContentScriptFile), "capture-lab-page-adapter.js"), "utf8"),
+  ].join("\n");
+  const background = [
+    fs.readFileSync(extensionBackgroundFile, "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "capture-execution-queue-controller.js"), "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "live-dashboard-bridge-controller.js"), "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "live-dashboard-auto-submission-controller.js"), "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "capture-page-controller.js"), "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "capture-upload-controller.js"), "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "browser-capture-controller.js"), "utf8"),
+    fs.readFileSync(path.join(path.dirname(extensionBackgroundFile), "capture-lab-scheduler-controller.js"), "utf8"),
+  ].join("\n");
+  const captureJobQueue = fs.readFileSync(
+    path.join(path.dirname(extensionBackgroundFile), "capture-job-queue.js"),
+    "utf8"
+  );
   const manifest = fs.readFileSync(extensionManifestFile, "utf8");
   const popup = fs.readFileSync(extensionPopupFile, "utf8");
   const popupScript = fs.readFileSync(extensionPopupScriptFile, "utf8");
@@ -624,7 +646,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /assertCaptureScope\(captureScope\(input\), "采集上传"\)/);
   assert.doesNotMatch(background, /未知直播间/);
   assert.doesNotMatch(background, /未知账号/);
-  assert.match(background, /activeCaptureExecutorJob\?\.executorInstanceId === executorInstanceId/);
+  assert.match(background, /return captureJobQueue\.isInternalScreenshotRequest\(input\)/);
+  assert.match(captureJobQueue, /activeJob\?\.executorInstanceId === executorInstanceId/);
   assert.match(background, /return captureScreenshotToLocal\(sender, input\)/);
   assert.match(manifest, /"debugger"/);
   assert.match(background, /DEBUGGER_PROTOCOL_VERSION/);

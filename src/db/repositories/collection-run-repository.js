@@ -1,0 +1,663 @@
+const { withTransaction } = require("./transaction");
+const {
+  collectionRunSelect,
+  sessionSnapshotSql,
+  targetSnapshotSql,
+} = require("./competitor-collection-repository-support");
+
+function createCollectionRunRepository(pool) {  async function getRun(executor, id) {
+    const result = await executor.query(
+      `${collectionRunSelect("WHERE run.id = $1")} LIMIT 1`,
+      [id]
+    );
+    return result.rows[0] || null;
+  }
+
+  return {
+    async hasActiveCollectionRunsForTarget({ targetId }) {
+      const result = await pool.query(
+        `
+          SELECT EXISTS (
+            SELECT 1
+            FROM competitor_collection_runs
+            WHERE watch_target_id = $1
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+          ) AS active
+        `,
+        [Number(targetId)]
+      );
+      return Boolean(result.rows[0]?.active);
+    },
+
+    async listCollectionRuns({ limit = 50, beforeId = null } = {}) {
+      const normalizedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+      const result = await pool.query(
+        `${collectionRunSelect(
+          "WHERE ($2::bigint IS NULL OR run.id < $2::bigint)"
+        )} ORDER BY run.id DESC LIMIT $1`,
+        [normalizedLimit, beforeId ? Number(beforeId) : null]
+      );
+      return result.rows;
+    },
+
+    // dashboard 读模型（目标架构 §5.2）：某会话待执行队列，按入队顺序
+    async listQueuedCollectionRuns({ collectionSessionId = null } = {}) {
+      const conditions = ["run.status IN ('queued', 'retrying')"];
+      const params = [];
+      if (collectionSessionId) {
+        params.push(Number(collectionSessionId));
+        conditions.push(`run.collection_session_id = $${params.length}`);
+      }
+      const result = await pool.query(
+        `${collectionRunSelect(`WHERE ${conditions.join(" AND ")}`)} ORDER BY run.collection_session_id, run.queue_entered_at NULLS LAST, run.scheduled_for, run.id`,
+        params
+      );
+      return result.rows;
+    },
+
+    // dashboard revision：跨表最新更新时间的最大值，任何变化都会推进 revision
+    async collectionRevision() {
+      const result = await pool.query(
+        `
+          SELECT GREATEST(
+            (SELECT MAX(updated_at) FROM competitor_collection_runs),
+            (SELECT MAX(updated_at) FROM competitor_collection_sessions),
+            (SELECT MAX(updated_at) FROM competitor_watch_targets),
+            (SELECT MAX(created_at) FROM competitor_collection_run_events)
+          ) AS revision
+        `
+      );
+      return result.rows[0]?.revision || null;
+    },
+
+    async getCollectionRun(id) {
+      return getRun(pool, id);
+    },
+
+    async listCollectionHealth({ businessDate }) {
+      const result = await pool.query(
+        `
+          WITH latest AS (
+            SELECT DISTINCT ON (run.watch_target_id)
+              run.*
+            FROM competitor_collection_runs run
+            WHERE run.business_date = $1::date
+              AND run.trigger_type = 'scheduled'
+            ORDER BY run.watch_target_id, run.created_at DESC, run.id DESC
+          )
+          SELECT
+            target.id AS watch_target_id,
+            target.douyin_account_id,
+            target.target_kind,
+            target.primary_category,
+            session.id AS collection_session_id,
+            session.label AS collection_session_label,
+            CASE
+              WHEN session.status = 'ready'
+                AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
+                THEN 'offline'
+              ELSE session.status
+            END AS session_status,
+            session.protocol_version,
+            device.label AS device_label,
+            device.status AS device_status,
+            device.last_seen_at,
+            latest.id AS run_id,
+            latest.status AS run_status,
+            latest.error_code,
+            latest.error_message,
+            latest.scheduled_for,
+            latest.finished_at
+          FROM competitor_watch_targets target
+          JOIN competitor_collection_sessions session
+            ON session.id = target.collection_session_id
+          JOIN browser_session_devices device
+            ON device.id = session.owner_device_id
+          LEFT JOIN latest ON latest.watch_target_id = target.id
+          WHERE target.deleted_at IS NULL
+          ORDER BY session.label, target.id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
+    async countCollectionManualRuns({ businessDate }) {
+      const result = await pool.query(
+        `
+          SELECT status, COUNT(*)::integer AS count
+          FROM competitor_collection_runs
+          WHERE business_date = $1::date
+            AND trigger_type = 'manual'
+          GROUP BY status
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
+    // 目标架构 §7：12:00 是建单时间不是硬失败线；建单即入队，SLA 由 recompute 计算
+    async createScheduledCollectionRuns({ scheduledFor, businessDate, retryDeadlineAt, now }) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_collection_runs (
+            watch_target_id, collection_session_id, page_route, trigger_type,
+            scheduled_for, business_date, status, retry_deadline_at, queue_entered_at,
+            target_snapshot, source_snapshot
+          )
+          SELECT
+            target.id,
+            session.id,
+            CASE WHEN target.target_kind = 'creator' THEN 'buyin' ELSE 'compass' END,
+            'scheduled',
+            $1::timestamptz,
+            $2::date,
+            'queued',
+            $3::timestamptz,
+            $4::timestamptz,
+            ${targetSnapshotSql()},
+            ${sessionSnapshotSql()}
+          FROM competitor_watch_targets target
+          JOIN competitor_collection_sessions session
+            ON session.id = target.collection_session_id
+          WHERE target.deleted_at IS NULL
+            AND session.status <> 'unbound'
+          ON CONFLICT (watch_target_id, scheduled_for)
+            WHERE trigger_type = 'scheduled'
+            DO NOTHING
+          RETURNING id
+        `,
+        [scheduledFor, businessDate, retryDeadlineAt, now]
+      );
+      if (!result.rows.length) return [];
+      const ids = result.rows.map((row) => row.id);
+      const rows = await pool.query(
+        `${collectionRunSelect("WHERE run.id = ANY($1::bigint[])")} ORDER BY run.id`,
+        [ids]
+      );
+      return rows.rows;
+    },
+
+    async markExpiredCollectionRuns({ now }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET status = 'missed',
+              error_code = 'SESSION_SLA_EXCEEDED',
+              error_message = '超过该会话预计执行时限，当天不再自动补抓',
+              finished_at = $1::timestamptz,
+              claim_expires_at = NULL,
+              updated_at = NOW()
+          WHERE trigger_type = 'scheduled'
+            AND status IN ('queued', 'claimed', 'running', 'retrying')
+            AND execution_sla_at IS NOT NULL
+            AND execution_sla_at <= $1::timestamptz
+          RETURNING id
+        `,
+        [now]
+      );
+      return result.rowCount;
+    },
+
+    // 会话近 7 天成功 run 的平均执行耗时（秒）：SLA 估算样本（目标架构 §7）
+    async avgExecutionSecondsForSession({ collectionSessionId }) {
+      const result = await pool.query(
+        `
+          SELECT AVG(EXTRACT(EPOCH FROM (captured_at - claimed_at))) AS avg_seconds
+          FROM competitor_collection_runs
+          WHERE collection_session_id = $1
+            AND status = 'succeeded'
+            AND claimed_at IS NOT NULL
+            AND captured_at IS NOT NULL
+            AND captured_at > claimed_at
+            AND captured_at >= NOW() - INTERVAL '7 days'
+        `,
+        [Number(collectionSessionId)]
+      );
+      const value = Number(result.rows[0]?.avg_seconds);
+      return Number.isFinite(value) && value > 0 ? value : null;
+    },
+
+    // 重算某会话待执行队列的 SLA：按入队顺序逐个累加平均耗时（目标架构 §7）
+    async recomputeCollectionSessionSla({ collectionSessionId, avgExecutionSeconds }) {
+      const avg = Number(avgExecutionSeconds) > 0 ? Number(avgExecutionSeconds) : 300;
+      await pool.query(
+        `
+          WITH queued AS (
+            SELECT
+              id,
+              queue_entered_at,
+              ROW_NUMBER() OVER (ORDER BY queue_entered_at NULLS LAST, scheduled_for, id) AS position
+            FROM competitor_collection_runs
+            WHERE collection_session_id = $1
+              AND status IN ('queued', 'retrying')
+          )
+          UPDATE competitor_collection_runs run
+          SET execution_sla_at = queued.queue_entered_at
+                + (queued.position * $2::double precision * INTERVAL '1 second'),
+              updated_at = NOW()
+          FROM queued
+          WHERE run.id = queued.id
+        `,
+        [Number(collectionSessionId), avg]
+      );
+    },
+
+    async createManualCollectionRun({ watchTargetId, collectionSessionId, scheduledFor, businessDate }) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_collection_runs (
+            watch_target_id, collection_session_id, page_route, trigger_type,
+            scheduled_for, business_date, status, queue_entered_at, target_snapshot, source_snapshot
+          )
+          SELECT
+            target.id,
+            session.id,
+            CASE WHEN target.target_kind = 'creator' THEN 'buyin' ELSE 'compass' END,
+            'manual',
+            $3::timestamptz,
+            $4::date,
+            'queued',
+            $3::timestamptz,
+            ${targetSnapshotSql()},
+            ${sessionSnapshotSql()}
+          FROM competitor_watch_targets target
+          JOIN competitor_collection_sessions session
+            ON session.id = target.collection_session_id
+          WHERE target.id = $1
+            AND target.collection_session_id = $2
+            AND target.deleted_at IS NULL
+            AND session.status = 'ready'
+          ON CONFLICT (watch_target_id, collection_session_id)
+            WHERE trigger_type = 'manual'
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+            DO UPDATE SET updated_at = competitor_collection_runs.updated_at
+          RETURNING id
+        `,
+        [watchTargetId, collectionSessionId, scheduledFor, businessDate]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    async claimNextCollectionRun({ deviceId, collectionSessionId, claimTtlSeconds, now }) {
+      return withTransaction(pool, async (client) => {
+        // 同一设备的不同独立 Profile 可以并行；同一 Profile 仍由事务锁串行领取。
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext($1 || ':' || $2::text))`,
+          [String(deviceId), String(collectionSessionId)]
+        );
+        await client.query(
+          `
+            UPDATE competitor_collection_runs
+            SET status = 'missed',
+                error_code = 'SESSION_SLA_EXCEEDED',
+                error_message = '超过该会话预计执行时限，当天不再自动补抓',
+                finished_at = $1::timestamptz,
+                claim_expires_at = NULL,
+                updated_at = NOW()
+            WHERE trigger_type = 'scheduled'
+              AND status IN ('queued', 'claimed', 'running', 'retrying')
+              AND execution_sla_at IS NOT NULL
+              AND execution_sla_at <= $1::timestamptz
+          `,
+          [now]
+        );
+        const result = await client.query(
+          `
+            WITH candidate AS (
+              SELECT run.id
+              FROM competitor_collection_runs run
+              JOIN competitor_collection_sessions session
+                ON session.id = run.collection_session_id
+              JOIN competitor_watch_targets target
+                ON target.id = run.watch_target_id
+              WHERE run.status IN ('queued', 'retrying')
+                AND run.collection_session_id = $2
+                AND session.owner_device_id = $1
+                AND session.status = 'ready'
+                AND target.deleted_at IS NULL
+                AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
+                AND (run.execution_sla_at IS NULL OR run.execution_sla_at > $3::timestamptz)
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM competitor_collection_runs active_run
+                  WHERE active_run.collection_session_id = $2
+                    AND active_run.status IN ('claimed', 'running')
+                    AND active_run.claim_expires_at > $3::timestamptz
+                )
+              ORDER BY run.queue_entered_at NULLS LAST, run.scheduled_for, run.id
+              FOR UPDATE OF run SKIP LOCKED
+              LIMIT 1
+            )
+            UPDATE competitor_collection_runs run
+            SET status = 'claimed',
+                executor_device_id = $1,
+                claimed_at = $3::timestamptz,
+                claim_expires_at = $3::timestamptz + ($4::integer * INTERVAL '1 second'),
+                claim_token = md5(random()::text || clock_timestamp()::text || run.id::text),
+                attempt_count = run.attempt_count + 1,
+                progress = 'claimed',
+                updated_at = NOW()
+            FROM candidate
+            WHERE run.id = candidate.id
+            RETURNING run.id
+          `,
+          [deviceId, collectionSessionId, now, claimTtlSeconds]
+        );
+        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
+      });
+    },
+
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState, projectionStatus, projectionError }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs run
+          SET status = 'succeeded',
+              result_snapshot = $4::jsonb,
+              evidence_snapshot = $5::jsonb,
+              evidence_state = $6,
+              evidence_expires_at = NOW() + INTERVAL '90 days',
+              outcome = COALESCE(NULLIF($7, ''), outcome),
+              snapshot_state = COALESCE(NULLIF($8, ''), snapshot_state),
+              projection_status = COALESCE(NULLIF($11, ''), projection_status),
+              projection_error = CASE WHEN $12 <> '' THEN $12 ELSE projection_error END,
+              error_code = CASE WHEN $9 <> '' THEN $9 ELSE '' END,
+              error_message = CASE WHEN $9 <> '' THEN '排障证据已截断' ELSE '' END,
+              captured_at = $10::timestamptz,
+              finished_at = NOW(),
+              claim_expires_at = NULL,
+              progress = 'reported',
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.status IN ('claimed', 'running')
+            AND run.executor_device_id = $2
+            AND run.claim_token = $3
+            AND run.claim_expires_at > NOW()
+          RETURNING run.id
+        `,
+        [
+          runId,
+          deviceId,
+          claimToken,
+          JSON.stringify(resultSnapshot || {}),
+          JSON.stringify(evidenceSnapshot || {}),
+          evidenceState || 'none',
+          outcome || '',
+          snapshotState || resultSnapshot?.snapshotState || resultSnapshot?.snapshot_state || '',
+          evidenceErrorCode || '',
+          capturedAt,
+          projectionStatus || '',
+          projectionError || '',
+        ]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    // 投影状态（目标架构 §4.2）：run 本体保持成功，投影结果独立记录
+    async setCollectionRunProjection({ runId, projectionStatus, projectionError = "" }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET projection_status = $2,
+              projection_error = $3,
+              updated_at = NOW()
+          WHERE id = $1
+          RETURNING id
+        `,
+        [Number(runId), String(projectionStatus || ""), String(projectionError || "").slice(0, 500)]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    // 投影是外部副作用，只能做到至少一次。lease 保护状态条件写，资料库 upsert
+    // 负责容忍过期 worker 的重复导入。
+    async claimNextRepairableProjection({ now, leaseTtlSeconds = 300, force = false, runId = null } = {}) {
+      return withTransaction(pool, async (client) => {
+        const result = await client.query(
+          `
+            WITH candidate AS (
+              SELECT run.id
+              FROM competitor_collection_runs run
+              WHERE run.status = 'succeeded'
+                AND jsonb_typeof(run.result_snapshot -> 'profile') = 'object'
+                AND run.result_snapshot -> 'profile' <> '{}'::jsonb
+                AND ($4::bigint IS NULL OR run.id = $4::bigint)
+                AND (
+                  run.projection_status = 'pending'
+                  OR (
+                    run.projection_status = 'failed'
+                    AND (
+                      $3::boolean
+                      OR run.projection_retry_after IS NULL
+                      OR run.projection_retry_after <= $1::timestamptz
+                    )
+                  )
+                  OR (
+                    run.projection_status = 'processing'
+                    AND (
+                      run.projection_lease_expires_at IS NULL
+                      OR run.projection_lease_expires_at <= $1::timestamptz
+                    )
+                  )
+                )
+              ORDER BY run.projection_retry_after NULLS FIRST, run.finished_at NULLS LAST, run.id
+              FOR UPDATE OF run SKIP LOCKED
+              LIMIT 1
+            )
+            UPDATE competitor_collection_runs run
+            SET projection_status = 'processing',
+                projection_error = '',
+                projection_lease_token = md5(random()::text || clock_timestamp()::text || run.id::text),
+                projection_lease_expires_at = $1::timestamptz + ($2::integer * INTERVAL '1 second'),
+                projection_retry_after = NULL,
+                projection_attempt_count = run.projection_attempt_count + 1,
+                updated_at = NOW()
+            FROM candidate
+            WHERE run.id = candidate.id
+            RETURNING run.id
+          `,
+          [now, leaseTtlSeconds, Boolean(force), runId ? Number(runId) : null]
+        );
+        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
+      });
+    },
+
+    async finishCollectionRunProjection({ runId, leaseToken, projectionStatus, projectionError = "", projectionRetryAfter = null }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs run
+          SET projection_status = $3,
+              projection_error = $4,
+              projection_retry_after = $5::timestamptz,
+              projection_lease_token = '',
+              projection_lease_expires_at = NULL,
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.projection_status = 'processing'
+            AND run.projection_lease_token = $2
+          RETURNING run.id
+        `,
+        [
+          Number(runId),
+          String(leaseToken || ''),
+          String(projectionStatus || ''),
+          String(projectionError || '').slice(0, 500),
+          projectionRetryAfter,
+        ]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs run
+          SET status = $4,
+              error_code = $5,
+              error_message = $6,
+              next_attempt_at = $7::timestamptz,
+              outcome = COALESCE(NULLIF($8, ''), outcome),
+              snapshot_state = COALESCE(NULLIF($9, ''), snapshot_state),
+              finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE NOW() END,
+              claim_expires_at = NULL,
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.status IN ('claimed', 'running')
+            AND run.executor_device_id = $2
+            AND run.claim_token = $3
+            AND run.claim_expires_at > NOW()
+          RETURNING run.id
+        `,
+        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '']
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    // 管理器模型的执行进度回报：只推进阶段与执行器信息，不改任务状态。
+    // progress 记录任务卡在哪一环，executor_info 记录上报时的插件版本/协议。
+    async updateCollectionRunProgress({ runId, deviceId, claimToken, progress, executorInfo }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs run
+          SET progress = $4,
+              executor_info = CASE WHEN $5::jsonb = '{}'::jsonb THEN executor_info ELSE $5::jsonb END,
+              updated_at = NOW()
+          WHERE run.id = $1
+            AND run.status IN ('claimed', 'running')
+            AND run.executor_device_id = $2
+            AND run.claim_token = $3
+            AND run.claim_expires_at > NOW()
+          RETURNING run.id
+        `,
+        [runId, deviceId, claimToken, progress, JSON.stringify(executorInfo || {})]
+      );
+      return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
+    },
+
+    async pauseCollectionSessionQueue({ collectionSessionId, errorCode, errorMessage }) {
+      const result = await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET status = 'paused_for_login',
+              error_code = $2,
+              error_message = $3,
+              finished_at = NOW(),
+              updated_at = NOW()
+          WHERE collection_session_id = $1
+            AND status IN ('queued', 'retrying')
+        `,
+        [collectionSessionId, errorCode, errorMessage]
+      );
+      await pool.query(
+        `
+          UPDATE competitor_collection_sessions
+          SET status = 'needs_login', last_error_code = $2, updated_at = NOW()
+          WHERE id = $1
+        `,
+        [collectionSessionId, errorCode]
+      );
+      return result.rowCount;
+    },
+
+    async clearExpiredCollectionEvidence({ limit = 200 }) {
+      const result = await pool.query(
+        `
+          WITH expired AS (
+            SELECT id
+            FROM competitor_collection_runs
+            WHERE evidence_state IN ('available', 'truncated')
+              AND evidence_expires_at <= NOW()
+            ORDER BY evidence_expires_at, id
+            LIMIT $1
+            FOR UPDATE SKIP LOCKED
+          )
+          UPDATE competitor_collection_runs run
+          SET evidence_snapshot = '{}'::jsonb,
+              evidence_state = 'expired',
+              updated_at = NOW()
+          FROM expired
+          WHERE run.id = expired.id
+          RETURNING run.id
+        `,
+        [Math.max(1, Math.min(1000, Number(limit) || 200))]
+      );
+      return result.rowCount;
+    },
+
+    // run 事件时间线（目标架构 §5.1）：只追加，不更新不删除。
+    // payload 必须在调用方完成脱敏（禁止 Cookie、凭据、页面全文）。
+    async appendRunEvent({
+      runId = null,
+      eventType,
+      occurredAt = null,
+      targetId = null,
+      collectionSessionId = null,
+      deviceId = "",
+      adapter = "",
+      outcome = "",
+      errorCode = "",
+      payload = {},
+    }) {
+      const result = await pool.query(
+        `
+          INSERT INTO competitor_collection_run_events (
+            run_id, event_type, occurred_at, target_id, collection_session_id,
+            device_id, adapter, outcome, error_code, payload
+          )
+          VALUES ($1, $2, COALESCE($3::timestamptz, NOW()), $4, $5, $6, $7, $8, $9, $10::jsonb)
+          RETURNING *
+        `,
+        [
+          runId,
+          String(eventType || "").slice(0, 60),
+          occurredAt,
+          targetId,
+          collectionSessionId,
+          String(deviceId || "").slice(0, 160),
+          String(adapter || "").slice(0, 40),
+          String(outcome || "").slice(0, 40),
+          String(errorCode || "").slice(0, 80),
+          JSON.stringify(payload || {}),
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    // cursor 分页（目标架构 §5.2）：cursor = 上一页最后一条的 id
+    async listRunEvents({ runId = null, targetId = null, collectionSessionId = null, beforeId = null, limit = 50 } = {}) {
+      const conditions = [];
+      const params = [];
+      if (runId) {
+        params.push(Number(runId));
+        conditions.push(`run_id = $${params.length}`);
+      }
+      if (targetId) {
+        params.push(Number(targetId));
+        conditions.push(`target_id = $${params.length}`);
+      }
+      if (collectionSessionId) {
+        params.push(Number(collectionSessionId));
+        conditions.push(`collection_session_id = $${params.length}`);
+      }
+      if (beforeId) {
+        params.push(Number(beforeId));
+        conditions.push(`id < $${params.length}`);
+      }
+      params.push(Math.max(1, Math.min(200, Number(limit) || 50)));
+      const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM competitor_collection_run_events
+          ${where}
+          ORDER BY id DESC
+          LIMIT $${params.length}
+        `,
+        params
+      );
+      return result.rows;
+    },
+  };
+}
+
+module.exports = { createCollectionRunRepository };

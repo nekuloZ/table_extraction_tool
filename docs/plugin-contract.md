@@ -13,7 +13,7 @@ aliases:
 # 页面采集插件契约
 
 更新日期：2026-08-05
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.1.97`
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.2.19`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -63,6 +63,42 @@ aliases:
 | `content-script.js` | 页面识别、点击页面控件、提取表格和分页数据 | 决定最终业务指标、决定归属、直接写数据库 |
 | 工作台 API | 校验 payload、归属、去重、保存和查询 | 直接操作用户浏览器 |
 | 页面前端 | 任务配置与结果展示 | 自己重新计算插件或后端已经确定的业务口径 |
+
+### 2.1 后台模块加载与消息分派
+
+`background.js` 是 MV3 service worker 的装载、生命周期和分派入口。经典脚本的顺序由开头的 `importScripts(...)` 明确固定；每个新模块使用 IIFE，只通过命名的 `globalThis` API 暴露 factory，不能自行注册第二个 `chrome.runtime.onMessage` listener。
+
+- `BackgroundDispatcher` 是唯一消息监听入口。新业务以消息类型显式注册；尚未迁出的路由保留在兼容 fallback，迁移时不得新增隐式 listener。
+- 直播大屏、执行器/采集、图片维护、浏览器会话和已迁移同行消息均由 dispatcher 显式注册；兼容 fallback 只返回未知消息错误，不再承载业务路由。
+- `CollectorTaskRunner` 只负责同行任务的来源登记、会话 bootstrap、领取、轮询和回报；Buyin/Compass 的页面 DOM/CDP 采集通过显式执行器依赖调用。
+- `CollectorPageCaptureController` 只负责 Buyin/Compass 页面的脚本注入、抖音号搜索结果确认、详情页跳转和最小证据快照；任务领取、重试和服务端回报不在此模块。
+- `BrowserCaptureController` 只负责 CDP debugger 生命周期、截图与窗口聚焦重试；不读取业务页面、不决定采集范围，也不调用工作台接口。
+- `CaptureTabLocator` 只负责依据 URL、页面语义和连接范围定位唯一采集 tab，并明确返回歧义或脚本未就绪；不持久化执行器、不刷新页面，也不上传采集结果。
+- `CaptureImageMaintenanceController` 只负责截图下载登记、按采集范围保留最新文件、过期清理和每日 alarm 恢复；不决定截图时机，也不处理业务上传。
+- `CaptureExecutionQueueController` 只负责串行队列、活跃采集步骤和截图任务范围；不读页面、不上传，也不持久化排程配置。
+- `CaptureExecutorController` 只负责本机执行器凭据、登记、心跳、任务领取以及成功/失败回报；不处理正式业务上传字段或图片。
+- `CaptureUploadController` 只负责上传范围校验、扩展元数据、截图 multipart 编码及正式/实验采集入口选择；请求发送、浏览器会话上传日志与页面采集仍由调用方显式注入。
+- `BrowserSessionController` 只负责本机容器、配对、设备登记与心跳；直播大屏连接的领取、迁移和提交通过显式依赖调用，仍保留在上层连接域。
+- `LiveDashboardConnectionController` 只负责连接的预留、认领、解绑、迁移、运行 URL 同步与租约；不读取直播指标快照，也不提交数据单。
+- `LiveDashboardBridgeController` 只负责大屏快照的页面匹配、运行目标同步、变化上传与本机状态裁剪；未匹配连接的页面不得保存或上传字段。
+- `LiveDashboardAutoSubmissionController` 只负责编排自动提交策略、数据单定位、最终快照、尝试留痕、手动重试与告警恢复；页面刷新、脚本注入和消息发送均由上层显式注入。
+- `CapturePageController` 只负责页面截图、刷新、脚本注入、连通性检测和单次采集执行；排程、账号范围和上传策略由创建方显式注入。
+- `CaptureLabSchedulerController` 只负责执行器规范化、去重、持久化、启停和 MV3 闹钟调度；页面实际采集、页面定位和状态读取均由创建方显式注入。
+- `CompetitorCollectionController` 只负责 Buyin 页面采集、同行数据导入和每日回填计划；CDP、页面脚本、工作台请求与队列状态均由创建方显式注入。
+- `CaptureJobQueue` 只管理串行执行、活跃任务和截图范围，不读取页面或调用工作台 API。
+- `LiveCommentController` 只协调评论 store、`storage.local` 和下载器，三者由创建方显式注入。
+- `ContentPageState` 只根据 URL、标题与可见文本识别页面类型、登录状态和连接范围；DOM 采集、抽屉 UI 与消息分派继续保留在 `content-script.js`。
+- `CompassCompetitorPageAdapter` 只负责罗盘达人榜单的 DOM 搜索、抖音号/账号名精确匹配与“查看详情”入口；页面任务分派、登录判断和 Buyin 采集仍由 `content-script.js` 协调。
+- `BuyinSearchPageAdapter` 只负责达人广场搜索区就绪、关键词输入、结果稳定和首轮候选读取；达人档案/场景表读取及任务结果归并仍由 `content-script.js` 协调。
+- `BuyinProfilePageAdapter` 只负责达人详情页的公开概览、直播场景筛选、指标选择和分页表格读取；身份候选解析、搜索结果归并及页面任务分派仍由 `content-script.js` 协调。
+- `BuyinCandidatePageAdapter` 只负责 Buyin 列表行、React 公开字段和头像中的候选身份解析；候选唯一性判断及任务错误语义仍由 `content-script.js` 协调。
+- `BuyinCaptureCoordinator` 只负责根据当前页面状态组织 Buyin 搜索、唯一候选判断和达人名辅助确认；不直接监听扩展消息。
+- `CompetitorCategoryPageAdapter` 只负责读取 Buyin 完整类目目录和罗盘当前店铺叶子类目；不判断消息类型。
+- `CompetitorPageMessageController` 只分派同行任务、类目证据、身份查询和达人详情相关的页面消息，并回传统一响应；不读取 DOM、不持有任务状态，也不处理千川或大屏消息。
+- `CaptureLabPageAdapter` 只负责千川素材表格解析、分页与模块级全屏操作；不持有采集运行状态，也不发送扩展消息。
+- `LiveDashboardPageAdapter` 只负责直播大屏快照读取、稳定性判定和同步；抽屉 UI 与扩展消息监听仍由入口协调。
+
+模块修改必须同步维护：dispatcher 注册合同测试、`importScripts` 装载顺序测试，以及 service worker 本机启动 smoke。这样可防止 MV3 worker 因加载顺序或全局符号缺失而在浏览器中静默失效。
 
 ## 3. 当前能力矩阵
 
@@ -187,6 +223,7 @@ aliases:
 - 插件账号会话列表固定分为“默认浏览器”和“独立账号会话”：默认浏览器就是当前 Chrome Profile，固定保留且不可删除；独立账号会话使用受控 `user-data-dir`，只能通过打开对应窗口使用。
 - 插件可以新建会话、打开已有会话，以及在该会话中打开罗盘、千川或抖店；不能在当前 Chrome 窗口切换到另一个会话。账号会话不自动改写数据连接归属。
 - 独立账号会话可从插件删除；删除会先移除本机配置，再清理该会话的本机登录 Profile。当前正在使用的会话不可删除；若 Chrome 仍占用该独立 Profile，先关闭对应窗口再删除。
+- 独立账号会话可在关闭窗口后清理可再生缓存。Native Host 必须同时确认没有匹配的浏览器进程和 `SingletonLock`，任一检查无法确认时拒绝操作，绝不为清缓存强制关闭浏览器。只允许删除标准 HTTP/Code/GPU/Service Worker 缓存、shader 缓存和 `component_crx_cache`；Cookie、`Login Data`、Local Storage、扩展、Profile 配置及 `ProvenanceData` 必须保留。
 - 新建独立会话后，代理会直接打开所选平台官网。首次使用时在新 Chrome Profile 中加载页面采集插件一次并刷新页面，插件会确认该物理 Profile；登录正确账号后，在侧栏选择预留连接并点击“连接当前页”。
 - 预留连接返回一次性 `reservationToken`，它只在插件、Native Host 与工作台之间传递，并随本机绑定向导状态持久化以支持失败恢复。认领与取消都必须原子匹配该 token；取消会保留不可认领围栏，重新预留生成新 token，因而取消、重新预留或删除容器后，已经打开的旧配对页不能重新创建绑定，也不能取消后一次预留。
 - `beginPairing` 在启动窗口前已持久化本机 intent。启动窗口失败时，侧栏仍须保存并展示同一 Profile 的向导，重试只能复用该 `containerId`，不能新建第二个 Profile。
@@ -428,6 +465,7 @@ content script 会：
 | BROWSER_SESSION_CONTAINER_CREATE | 本机新建独立账号会话；可由后续配对流程打开窗口 |
 | BROWSER_SESSION_CONTAINER_USE | 旧兼容消息：拒绝在当前 Chrome 窗口假切换会话 |
 | BROWSER_SESSION_CONTAINER_OPEN | 用指定账号会话打开罗盘、千川或抖店 |
+| BROWSER_SESSION_CONTAINER_CLEAR_CACHE | 仅在独立会话窗口已关闭时清理可再生 Profile 缓存，保留登录态和配置 |
 | BROWSER_SESSION_CONTAINER_BEGIN_PAIRING | 打开独立会话的配对页，确认实际 Chrome Profile |
 | BROWSER_SESSION_BINDING_STATUS | 合并 Native Host 配对意图与服务端连接事实，返回七态向导视图 |
 | BROWSER_SESSION_BINDING_RETRY | 在同一个独立 Profile 中恢复过期配对或失败认领，不新建会话 |
@@ -465,7 +503,7 @@ content script 会：
 
 每次插件启动都会清除遗留 `competitorSchedule` 和 `COMPETITOR_ALARM_NAME`：旧 `COMPETITOR_*` 命令一律拒绝，以保证服务器是唯一正式排程入口。扩展只登记当前容器的抖店同行采集会话；只有 runtime 已领取并按内部路由打开页面的任务才会被读取。
 
-Buyin 已复用既有真实页面流程：按抖音号搜索，打开第一个可验证达人详情页，再保存场景分析中的可见直播历史表及页面证据。罗盘只识别到“市场-达人榜单”页面和登录失效；未取得目标容器真实 DOM 样本前固定回传 `dom_adapter_unverified`，不能凭猜测选择器或伪造结果完成任务。登录失效则回传 `login_required`，仅暂停同一精确来源。
+Buyin 已复用既有真实页面流程：必须依次等待搜索区就绪、输入值稳定、搜索结果稳定，再按抖音号精确确认达人并打开详情页，最后保存场景分析中的可见直播历史表及页面证据。达人号没有可确认结果时返回 `TARGET_KIND_MISMATCH`，提示改为企业号并填写店铺名，不能按同名店铺兜底。企业号在罗盘按店铺名搜索不到精确结果时返回 `CATEGORY_SCOPE_MISMATCH`，表示当前抖店会话的一级、二级类目范围不一致；两类错误都不改变登录态且不自动重试。罗盘只识别到“市场-达人榜单”页面和登录失效；未取得目标容器真实 DOM 样本前固定回传 `dom_adapter_unverified`，不能凭猜测选择器或伪造结果完成任务。登录失效则回传 `login_required`，仅暂停同一精确来源。
 
 ## 9. 失败状态和排障
 

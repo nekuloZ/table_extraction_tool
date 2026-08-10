@@ -29,9 +29,29 @@ test("直播评论采集在 manifest 正确接线", () => {
   assert.equal(isolatedEntry.world, undefined);
   const storeIndex = isolatedEntry.js.indexOf("live-comment-store.js");
   const collectorIndex = isolatedEntry.js.indexOf("live-comment-collector.js");
+  const pageStateIndex = isolatedEntry.js.indexOf("content-page-state.js");
+  const captureLabAdapterIndex = isolatedEntry.js.indexOf("capture-lab-page-adapter.js");
+  const liveDashboardAdapterIndex = isolatedEntry.js.indexOf("live-dashboard-page-adapter.js");
+  const competitorMessageControllerIndex = isolatedEntry.js.indexOf("competitor-page-message-controller.js");
+  const competitorCategoryAdapterIndex = isolatedEntry.js.indexOf("competitor-category-page-adapter.js");
+  const compassAdapterIndex = isolatedEntry.js.indexOf("compass-competitor-page-adapter.js");
+  const buyinCandidateAdapterIndex = isolatedEntry.js.indexOf("buyin-candidate-page-adapter.js");
+  const buyinSearchAdapterIndex = isolatedEntry.js.indexOf("buyin-search-page-adapter.js");
+  const buyinProfileAdapterIndex = isolatedEntry.js.indexOf("buyin-profile-page-adapter.js");
+  const buyinCaptureCoordinatorIndex = isolatedEntry.js.indexOf("buyin-capture-coordinator.js");
   const contentScriptIndex = isolatedEntry.js.indexOf("content-script.js");
   assert.ok(storeIndex >= 0 && storeIndex < contentScriptIndex);
   assert.ok(collectorIndex >= 0 && collectorIndex < contentScriptIndex);
+  assert.ok(pageStateIndex >= 0 && pageStateIndex < contentScriptIndex);
+  assert.ok(captureLabAdapterIndex >= 0 && captureLabAdapterIndex < contentScriptIndex);
+  assert.ok(liveDashboardAdapterIndex >= 0 && liveDashboardAdapterIndex < contentScriptIndex);
+  assert.ok(competitorMessageControllerIndex >= 0 && competitorMessageControllerIndex < contentScriptIndex);
+  assert.ok(competitorCategoryAdapterIndex >= 0 && competitorCategoryAdapterIndex < contentScriptIndex);
+  assert.ok(compassAdapterIndex >= 0 && compassAdapterIndex < contentScriptIndex);
+  assert.ok(buyinCandidateAdapterIndex >= 0 && buyinCandidateAdapterIndex < contentScriptIndex);
+  assert.ok(buyinSearchAdapterIndex >= 0 && buyinSearchAdapterIndex < contentScriptIndex);
+  assert.ok(buyinProfileAdapterIndex >= 0 && buyinProfileAdapterIndex < contentScriptIndex);
+  assert.ok(buyinCaptureCoordinatorIndex >= 0 && buyinCaptureCoordinatorIndex < contentScriptIndex);
 });
 
 test("直播评论 bridge 拦截评论接口并持久包装 fetch/XHR", () => {
@@ -56,7 +76,10 @@ test("collector 监听事件并转发评论批次给 background", () => {
 
 test("background 引入 store 并分发评论采集消息", () => {
   const background = read("background.js");
+  const controller = read("live-comment-controller.js");
   assert.match(background, /importScripts\("live-comment-store\.js"\)/);
+  assert.match(background, /importScripts\("live-comment-controller\.js"\)/);
+  assert.match(background, /backgroundMessageDispatcher\.registerMany/);
   for (const type of [
     "LIVE_COMMENT_BATCH",
     "LIVE_COMMENT_START",
@@ -68,11 +91,11 @@ test("background 引入 store 并分发评论采集消息", () => {
     assert.ok(background.includes(type), `background 缺少消息类型 ${type}`);
   }
   // STATUS 透出最新评论时间，供 popup 展示活性信号 (lastReceivedAt)
-  assert.match(background, /lastReceivedAt/);
-  // 导出复用现有 downloadDataUrl，文件名带时间戳 (export via downloadDataUrl)
-  assert.match(background, /downloadDataUrl/);
-  assert.match(background, /live-comments-/);
-  assert.match(background, /encodeURIComponent/);
+  assert.match(controller, /lastReceivedAt/);
+  // 导出通过显式注入的下载器，文件名带时间戳 (export via injected downloadDataUrl)
+  assert.match(controller, /downloadDataUrl/);
+  assert.match(controller, /live-comments-/);
+  assert.match(controller, /encodeURIComponent/);
 });
 
 test("popup 提供重设计后的直播评论采集卡片", () => {

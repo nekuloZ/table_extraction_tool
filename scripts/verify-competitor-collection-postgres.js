@@ -18,7 +18,7 @@ function gateConnectionString() {
 }
 
 async function main() {
-  const pool = new Pool({ connectionString: gateConnectionString(), max: 1 });
+  const pool = new Pool({ connectionString: gateConnectionString(), max: 3 });
   try {
     await migrate(pool);
     await pool.query(`
@@ -119,6 +119,44 @@ async function main() {
     });
     assert.equal(target.access_account_id ?? null, null, "target must not require a legacy access account");
 
+    const secondSession = await repository.upsertTerminalCollectionSession({
+      ...baseProjection,
+      containerId: "gate-container-b",
+      label: "PG Gate 抖店会话 B",
+      status: "ready",
+      verifiedAt: now.toISOString(),
+      revision: 1,
+    });
+    const readySecondSession = await repository.confirmCollectionSessionValidation({
+      collectionSessionId: secondSession.session.id,
+      protocolVersion: 3,
+      terminalRevision: 2,
+      confirmationAttemptId: "gate-confirmation-v3-b",
+      validation: { state: "ready", evidence: "ready_page" },
+      catalogSnapshot: { source: "buyin_daren_square", nodes: categoryNodes },
+      capabilitySnapshot: {
+        source: "compass_rank_talent",
+        state: "category_confirmed",
+        supportedLeafIds: ["1000001345"],
+        checkedAt: now,
+      },
+    });
+    assert.equal(readySecondSession.session.status, "ready");
+    const secondTarget = await repository.createCollectionWatchTarget({
+      canonicalPlatformUid: "gate-creator-b",
+      name: "PG Gate 达人 B",
+      targetKind: "creator",
+      platformCategoryPath: {
+        catalogVersion: readySecondSession.catalogVersion,
+        confirmedAt: now.toISOString(),
+        leafId: "1000001345",
+        nodes: categoryNodes,
+      },
+      capabilityRevision: readySecondSession.capabilityRevision,
+      analysisSegment: "水泵",
+      collectionSessionId: readySecondSession.session.id,
+    });
+
     const scheduledFor = new Date(now);
     scheduledFor.setSeconds(0, 0);
     const manual = await repository.createManualCollectionRun({
@@ -130,6 +168,14 @@ async function main() {
     assert.equal(manual.status, "queued");
     assert.equal(await repository.hasActiveCollectionRunsForTarget({ targetId: target.id }), true);
 
+    const secondManual = await repository.createManualCollectionRun({
+      watchTargetId: secondTarget.id,
+      collectionSessionId: readySecondSession.session.id,
+      scheduledFor,
+      businessDate: now.toISOString().slice(0, 10),
+    });
+    assert.equal(secondManual.status, "queued");
+
     const claimed = await repository.claimNextCollectionRun({
       deviceId: "gate-device",
       collectionSessionId: ready.session.id,
@@ -138,17 +184,60 @@ async function main() {
     });
     assert.equal(claimed?.status, "claimed");
     assert.ok(claimed?.claim_token, "the real database must issue a claim token");
+    const secondClaimed = await repository.claimNextCollectionRun({
+      deviceId: "gate-device",
+      collectionSessionId: readySecondSession.session.id,
+      claimTtlSeconds: 300,
+      now,
+    });
+    assert.equal(secondClaimed?.id, secondManual.id, "同一终端的另一独立会话必须可并行领取");
+    assert.ok(secondClaimed?.claim_token, "第二个会话必须拥有独立 claim token");
     const completed = await repository.completeCollectionRun({
       runId: claimed.id,
       deviceId: "gate-device",
       claimToken: claimed.claim_token,
-      resultSnapshot: { snapshotState: "records", recordCount: 1 },
+      resultSnapshot: {
+        snapshotState: "records",
+        profile: { uid: "gate-profile", name: "PG Gate 达人" },
+        overview: { cards: [] },
+        history: { rows: [] },
+      },
       evidenceSnapshot: { source: "postgres-gate" },
       evidenceState: "available",
       evidenceErrorCode: "",
       capturedAt: now,
+      projectionStatus: "pending",
     });
     assert.equal(completed?.status, "succeeded");
+    assert.equal(completed?.projection_status, "pending");
+
+    const firstProjectionLease = await repository.claimNextRepairableProjection({
+      now,
+      leaseTtlSeconds: 300,
+    });
+    assert.equal(firstProjectionLease?.projection_status, "processing");
+    assert.ok(firstProjectionLease?.projection_lease_token, "repair must issue a lease token");
+    const failedProjection = await repository.finishCollectionRunProjection({
+      runId: firstProjectionLease.id,
+      leaseToken: firstProjectionLease.projection_lease_token,
+      projectionStatus: "failed",
+      projectionError: "gate partial import failure",
+      projectionRetryAfter: new Date(now.getTime() - 1_000).toISOString(),
+    });
+    assert.equal(failedProjection?.projection_status, "failed");
+
+    const reclaimedProjection = await repository.claimNextRepairableProjection({
+      now,
+      leaseTtlSeconds: 300,
+    });
+    assert.equal(reclaimedProjection?.id, completed.id);
+    assert.notEqual(reclaimedProjection?.projection_lease_token, firstProjectionLease.projection_lease_token);
+    const projected = await repository.finishCollectionRunProjection({
+      runId: reclaimedProjection.id,
+      leaseToken: reclaimedProjection.projection_lease_token,
+      projectionStatus: "succeeded",
+    });
+    assert.equal(projected?.projection_status, "succeeded");
 
     const queuedBeforeRetire = await repository.createManualCollectionRun({
       watchTargetId: target.id,
@@ -181,7 +270,7 @@ async function main() {
       revision: 1,
     });
     assert.equal(replacement.session.status, "ready");
-    assert.notEqual(replacement.session.id, ready.session.id, "new container creates a new session instead of implicit rebind");
+    assert.equal(replacement.session.id, readySecondSession.session.id, "已有独立容器只能更新自己的会话，不能隐式重绑旧会话");
     assert.equal((await repository.getCollectionWatchTarget(target.id)).collection_session_id, ready.session.id);
     console.log("competitor-collection PostgreSQL gate passed");
   } finally {

@@ -10,6 +10,28 @@ function readExtensionFile(name) {
   return fs.readFileSync(path.join(extensionRoot, name), "utf8");
 }
 
+function readCompetitorPageSources() {
+  return [
+    "content-script.js",
+    "capture-lab-page-adapter.js",
+    "competitor-page-message-controller.js",
+    "competitor-category-page-adapter.js",
+    "compass-competitor-page-adapter.js",
+    "buyin-candidate-page-adapter.js",
+    "buyin-search-page-adapter.js",
+    "buyin-profile-page-adapter.js",
+    "buyin-capture-coordinator.js",
+  ].map(readExtensionFile).join("\n");
+}
+
+function readBackgroundSources() {
+  return [
+    "background.js",
+    "collector-page-capture-controller.js",
+    "collector-task-runner.js",
+  ].map(readExtensionFile).join("\n");
+}
+
 const extensionManifest = JSON.parse(readExtensionFile("manifest.json"));
 const extensionVersionPattern = new RegExp(
   `BROWSER_EXTENSION_VERSION = "${extensionManifest.version.replace(/\./g, "\\.")}"`
@@ -17,8 +39,8 @@ const extensionVersionPattern = new RegExp(
 
 test("同行采集插件关闭旧本地排程并把任务交给 collector runtime", () => {
   const manifest = extensionManifest;
-  const background = readExtensionFile("background.js");
-  const contentScript = readExtensionFile("content-script.js");
+  const background = readBackgroundSources();
+  const contentScript = readCompetitorPageSources();
   const client = readExtensionFile("browser-session-launcher-client.js");
 
   assert.equal(manifest.key.startsWith("MIIBIjAN"), true);
@@ -64,17 +86,49 @@ test("同行采集插件关闭旧本地排程并把任务交给 collector runtim
   assert.doesNotMatch(background, /cookie\s*:/i);
 });
 
+test("插件不再提供同行直采入口，工作台是唯一手动建单路径", () => {
+  const background = readBackgroundSources();
+  const popupHtml = readExtensionFile("popup.html");
+  const popup = readExtensionFile("popup.js");
+  const route = fs.readFileSync(
+    path.join(__dirname, "..", "src", "routes", "competitor-collection.js"),
+    "utf8"
+  );
+
+  assert.doesNotMatch(popupHtml, /同行手动采集/);
+  assert.doesNotMatch(popupHtml, /competitorManual/);
+  assert.doesNotMatch(popup, /competitorManual/);
+  assert.doesNotMatch(popup, /COMPETITOR_MANUAL_CAPTURE/);
+  assert.match(
+    background,
+    /LEGACY_COMPETITOR_MESSAGE_TYPES\s*=\s*new Set\(\[[\s\S]*"COMPETITOR_MANUAL_CAPTURE"/
+  );
+  assert.match(
+    background,
+    /LEGACY_COMPETITOR_MESSAGE_TYPES\s*=\s*new Set\(\[[\s\S]*"COMPETITOR_CAPTURE_ACTIVE_TAB"/
+  );
+  assert.doesNotMatch(background, /message\.type === "COMPETITOR_MANUAL_CAPTURE"/);
+  assert.doesNotMatch(background, /message\.type === "COMPETITOR_CAPTURE_ACTIVE_TAB"/);
+  assert.match(route, /router\.post\("\/targets\/:id\/manual-runs"/);
+});
+
 test("采集终端安装包内置插件，独立会话能自动加载执行器", () => {
   const builderConfig = fs.readFileSync(collectorBuilderConfigPath, "utf8");
+  const collectorMain = fs.readFileSync(
+    path.join(__dirname, "..", "desktop", "collector", "main.js"),
+    "utf8"
+  );
 
   assert.match(builderConfig, /from: extensions\/qianchuan-material-capture/);
   assert.match(builderConfig, /to: scripts\/extension/);
   assert.match(builderConfig, /filter:\s*\n\s*- "\*\*\/\*"/);
+  assert.match(collectorMain, /syncBundledExtension/);
+  assert.match(collectorMain, /refreshExtensionBeforeNextCollectionRun/);
 });
 
 test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM 写结果", () => {
-  const content = readExtensionFile("content-script.js");
-  const background = readExtensionFile("background.js");
+  const content = readCompetitorPageSources();
+  const background = readBackgroundSources();
 
   assert.match(content, extensionVersionPattern);
   assert.match(content, /host\.dataset\.version = BROWSER_EXTENSION_VERSION/);
@@ -99,6 +153,17 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /await collectCompassCategoryCapability\(\)/);
   assert.match(content, /captureCollectorTask/);
   assert.match(content, /captureBuyinCompetitor/);
+  assert.match(content, /requestBuyinIdentityCandidatesFromMainWorld/);
+  assert.match(content, /identityValues\.includes\(normalizedKeyword\)/);
+  assert.match(content, /const limit = 20;/);
+  assert.match(background, /async function ensureBuyinIdentityMainBridge\(tab\)/);
+  assert.match(background, /BUYIN_IDENTITY_MAIN_BRIDGE_FILE/);
+  const buyinIdentityBridge = extensionManifest.content_scripts.find((entry) =>
+    entry.js?.includes("buyin-identity-main-bridge.js")
+  );
+  assert.equal(buyinIdentityBridge?.world, "MAIN");
+  assert.match(readExtensionFile("buyin-identity-main-bridge.js"), /__reactFiber\$/);
+  assert.match(readExtensionFile("buyin-identity-main-bridge.js"), /authorBase\.author_id/);
   assert.match(content, /function waitForInputValueSettled\(input, expectedValue, timeoutMs = 5000\)/);
   assert.match(content, /async function waitForBuyinSearchPageReady\(timeoutMs = 20000\)/);
   assert.match(content, /const input = await waitForBuyinSearchPageReady\(\)/);
@@ -107,6 +172,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /async function waitForBuyinSearchResult\(previousSignature, timeoutMs = 12000\)/);
   assert.match(content, /Date\.now\(\) - changedAt >= 1000/);
   assert.match(content, /kind: "creator_not_found"/);
+  assert.match(content, /runBuyinSearchAndEvaluate\(fallbackName, \{ exactNameOnly: true \}\)/);
+  assert.match(content, /fallbackBy: "exact_creator_name"/);
+  assert.match(content, /normalizeInlineText\(item\.name\)\.toLowerCase\(\) === normalizedKeyword/);
   assert.match(content, /isCompassCompetitorRankPage/);
   assert.match(content, /compassDomDiagnostic/);
   assert.match(content, /COMPASS_RANK_REQUIRED_HEADERS/);
@@ -138,31 +206,31 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /headers\.indexOf\("账号"\)/);
   assert.match(content, /达人名/);
   assert.match(content, /errorCode: search\.timedOut \? "search_not_settled" : "category_scope_mismatch"/);
-  assert.match(background, /errorCode: "TARGET_KIND_MISMATCH"/);
+  assert.match(background, /errorCode: "TARGET_IDENTITY_UNCONFIRMED"/);
   assert.match(content, /snapshotState: "records"/);
   assert.match(background, /详情页只属于实际采集阶段/);
   assert.match(background, /candidate\.name \|\| candidate\.accountName/);
   assert.doesNotMatch(content, /errorCode: "dom_adapter_unverified"/);
   assert.match(content, /errorCode: "login_required"/);
-  assert.match(readExtensionFile("background.js"), /collectorDiagnosticSummary/);
-  assert.match(readExtensionFile("background.js"), /COLLECTOR_TASK_OPEN_COMPASS_DETAIL/);
-  assert.match(readExtensionFile("background.js"), /Fetch\.enable/);
-  assert.match(readExtensionFile("background.js"), /Fetch\.requestPaused/);
-  assert.match(readExtensionFile("background.js"), /Fetch\.getResponseBody/);
-  assert.match(readExtensionFile("background.js"), /Fetch\.continueRequest/);
-  assert.match(readExtensionFile("background.js"), /Fetch\.disable/);
-  assert.match(readExtensionFile("background.js"), /async function readCompassDetailProfileUrlFromFetch/);
-  assert.match(readExtensionFile("background.js"), /function isBuyinDarenProfileUrl/);
-  assert.match(readExtensionFile("background.js"), /xdLogin/);
-  assert.match(readExtensionFile("background.js"), /async function waitForCompassDetailProfileTab/);
-  assert.match(readExtensionFile("background.js"), /罗盘实际返回的是 xdLogin 包装地址/);
-  assert.match(readExtensionFile("background.js"), /const detailPageUrl = String\(readyTab\.url \|\| ""\)/);
-  assert.match(readExtensionFile("background.js"), /BUYIN_COMPETITOR_CAPTURE/);
+  assert.match(readBackgroundSources(), /collectorDiagnosticSummary/);
+  assert.match(readBackgroundSources(), /COLLECTOR_TASK_OPEN_COMPASS_DETAIL/);
+  assert.match(readBackgroundSources(), /Fetch\.enable/);
+  assert.match(readBackgroundSources(), /Fetch\.requestPaused/);
+  assert.match(readBackgroundSources(), /Fetch\.getResponseBody/);
+  assert.match(readBackgroundSources(), /Fetch\.continueRequest/);
+  assert.match(readBackgroundSources(), /Fetch\.disable/);
+  assert.match(readBackgroundSources(), /async function readCompassDetailProfileUrlFromFetch/);
+  assert.match(readBackgroundSources(), /function isBuyinDarenProfileUrl/);
+  assert.match(readBackgroundSources(), /xdLogin/);
+  assert.match(readBackgroundSources(), /async function waitForCompassDetailProfileTab/);
+  assert.match(readBackgroundSources(), /罗盘实际返回的是 xdLogin 包装地址/);
+  assert.match(readBackgroundSources(), /const detailPageUrl = String\(readyTab\.url \|\| ""\)/);
+  assert.match(readBackgroundSources(), /BUYIN_COMPETITOR_CAPTURE/);
 });
 
 test("精选联盟权限或工作台路由异常不能伪装成会话登录失效", () => {
-  const content = readExtensionFile("content-script.js");
-  const background = readExtensionFile("background.js");
+  const content = readCompetitorPageSources();
+  const background = readBackgroundSources();
 
   assert.match(content, /function isBuyinWorkbenchMismatch\(\)/);
   assert.match(content, /errorCode: "SESSION_AUTH_EXPIRED"/);
@@ -173,7 +241,7 @@ test("精选联盟权限或工作台路由异常不能伪装成会话登录失�
 });
 
 test("同行采集会话任务缺少 target.sourceType 时按页面路由补齐", () => {
-  const background = readExtensionFile("background.js");
+  const background = readBackgroundSources();
 
   assert.match(background, /function collectorTaskWithPageSourceType\(task, pageRoute\)/);
   assert.match(background, /sourceType: String\(pageRoute \|\| ""\)\.trim\(\)/);
@@ -183,7 +251,7 @@ test("同行采集会话任务缺少 target.sourceType 时按页面路由补齐"
 });
 
 test("管理器模型：插件被动响应分派并上报执行器版本", () => {
-  const background = readExtensionFile("background.js");
+  const background = readBackgroundSources();
   const content = readExtensionFile("content-script.js");
 
   assert.match(background, /COLLECTION_SESSION_DISPATCH_ALARM/);
