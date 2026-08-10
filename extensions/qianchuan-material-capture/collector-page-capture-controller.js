@@ -73,6 +73,12 @@
       return task?.target && typeof task.target === "object" ? task.target : {};
     }
 
+    function canRetryCollectionTask(task = {}) {
+      // 只有服务端创建的定时任务带有 retry deadline；手动补抓没有这个窗口，
+      // 不能上报 retrying，否则服务端会把它归为 missed。
+      return String(task?.triggerType || task?.trigger_type || "").trim().toLowerCase() === "scheduled";
+    }
+
     // 同行采集会话任务的服务端快照只有 pageRoute，没有 target.sourceType；
     // content script 按 target.sourceType 分发适配器，这里用页面实际路由补齐，避免 unsupported_source。
     function collectorTaskWithPageSourceType(task, pageRoute) {
@@ -194,7 +200,7 @@
           failure: {
             // 定时任务刚打开达人广场时，Buyin 可能还在跳转/渲染搜索区。把它
             // 放回会话队列由既有退避策略重试，不能把一次页面未稳定当作终态失败。
-            status: "retrying",
+            status: canRetryCollectionTask(task) ? "retrying" : "failed",
             errorCode: "SEARCH_PAGE_NOT_READY",
             errorMessage: notReady.message || "按抖音号搜索后列表未刷新，请稍后重试",
           },
@@ -217,7 +223,7 @@
           failure: {
             // content script 已接入但页面仍未落到达人广场时，通常是刚打开
             // 独立容器后的重定向或 SPA 路由尚未稳定。此时保留页面信息并重试。
-            status: pageContextUnavailable ? "retrying" : "failed",
+            status: pageContextUnavailable && canRetryCollectionTask(task) ? "retrying" : "failed",
             errorCode: pageContextUnavailable ? "PAGE_CONTEXT_NOT_READY" : "UNEXPECTED_CAPTURE_RESULT",
             errorMessage: String(
               capture.message ||
