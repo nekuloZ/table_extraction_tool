@@ -192,8 +192,10 @@
         const notReady = searchCapture.capture?.payload || {};
         return {
           failure: {
-            status: "failed",
-            errorCode: "search_not_ready",
+            // 定时任务刚打开达人广场时，Buyin 可能还在跳转/渲染搜索区。把它
+            // 放回会话队列由既有退避策略重试，不能把一次页面未稳定当作终态失败。
+            status: "retrying",
+            errorCode: "SEARCH_PAGE_NOT_READY",
             errorMessage: notReady.message || "按抖音号搜索后列表未刷新，请稍后重试",
           },
         };
@@ -209,11 +211,20 @@
         };
       }
       if (searchCapture.capture?.kind !== "search_list") {
+        const capture = searchCapture.capture || {};
+        const pageContextUnavailable = capture.kind === "unsupported";
         return {
           failure: {
-            status: "failed",
-            errorCode: "unexpected_capture_result",
-            errorMessage: "Buyin 达人广场未返回搜索结果",
+            // content script 已接入但页面仍未落到达人广场时，通常是刚打开
+            // 独立容器后的重定向或 SPA 路由尚未稳定。此时保留页面信息并重试。
+            status: pageContextUnavailable ? "retrying" : "failed",
+            errorCode: pageContextUnavailable ? "PAGE_CONTEXT_NOT_READY" : "UNEXPECTED_CAPTURE_RESULT",
+            errorMessage: String(
+              capture.message ||
+              (pageContextUnavailable
+                ? "Buyin 页面尚未进入达人广场，系统将稍后重试"
+                : "Buyin 达人广场未返回搜索结果")
+            ).slice(0, 1000),
           },
         };
       }
