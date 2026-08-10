@@ -69,10 +69,19 @@ async function getCollectorSystemInfo({
       message: "采集终端尚未连接工作台，定时任务无法由本机领取。",
     });
   }
-  if (runtimeStatus.lastError?.message) {
+  if (runtimeStatus.lastError?.message && runtimeStatus.lastError?.code !== "collection_report_conflict") {
     warnings.push({
       code: "terminal_runtime_error",
       message: `终端最近一次错误：${normalizeText(runtimeStatus.lastError.message)}`,
+    });
+  }
+  const collectionReportConflicts = Array.isArray(runtimeStatus.collectionReportConflicts)
+    ? runtimeStatus.collectionReportConflicts.length
+    : 0;
+  if (collectionReportConflicts) {
+    warnings.push({
+      code: "collection_report_conflict",
+      message: `有 ${collectionReportConflicts} 条采集结果与服务端最终状态冲突，已停止自动重试，等待人工核对。`,
     });
   }
   return {
@@ -97,6 +106,7 @@ async function getCollectorSystemInfo({
       pendingCollectionReports: Array.isArray(runtimeStatus.pendingCollectionReports)
         ? runtimeStatus.pendingCollectionReports.length
         : 0,
+      collectionReportConflicts,
     },
     warnings,
   };

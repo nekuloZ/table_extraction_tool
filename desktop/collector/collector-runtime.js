@@ -357,6 +357,10 @@ function pendingCollectionReportKey(report = {}) {
   ].join("\u001f");
 }
 
+function normalizeCollectionReportDeliveryState(value) {
+  return normalizeText(value).toLowerCase() === "conflict" ? "conflict" : "pending";
+}
+
 function normalizePendingCollectionReport(input = {}) {
   const runId = Number(input.runId);
   const status = normalizeText(input.status).toLowerCase();
@@ -384,6 +388,9 @@ function normalizePendingCollectionReport(input = {}) {
     createdAt: normalizeText(input.createdAt) || new Date().toISOString(),
     retryCount: Math.max(0, Number(input.retryCount) || 0),
     lastError: normalizeText(input.lastError).slice(0, 1000),
+    lastErrorCode: normalizeText(input.lastErrorCode).slice(0, 80),
+    deliveryState: normalizeCollectionReportDeliveryState(input.deliveryState),
+    conflictAt: normalizeText(input.conflictAt) || null,
   };
 }
 
@@ -396,6 +403,9 @@ function serializePendingCollectionReport(report = {}) {
     createdAt: normalized.createdAt,
     retryCount: normalized.retryCount,
     lastError: normalized.lastError || null,
+    lastErrorCode: normalized.lastErrorCode || null,
+    deliveryState: normalized.deliveryState,
+    conflictAt: normalized.conflictAt,
   };
 }
 
@@ -900,9 +910,12 @@ function createCollectorRuntime({
         ...Array.from(activeTasks.values()).map(serializeTask),
         ...Array.from(activeSessionWork.values()).map(serializeActiveSessionWork),
       ],
-      pendingCollectionReports: Array.from(pendingCollectionReports.values()).map(
-        serializePendingCollectionReport
-      ),
+      pendingCollectionReports: Array.from(pendingCollectionReports.values())
+        .filter((report) => report.deliveryState !== "conflict")
+        .map(serializePendingCollectionReport),
+      collectionReportConflicts: Array.from(pendingCollectionReports.values())
+        .filter((report) => report.deliveryState === "conflict")
+        .map(serializePendingCollectionReport),
       recentTasks: [...recentTasks],
       lastPollAt,
       lastError,

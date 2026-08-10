@@ -78,12 +78,27 @@ function createCollectionReportOutbox({
       && Number(report?.collectionSessionId) > 0;
   }
 
+  // 服务端明确说明同一领取凭据已落到不同终态时，继续重报不会改变结果。
+  // 保留本机证据供人工核对，但必须停止无限重试，避免一条历史任务污染终端健康状态。
+  function isCollectionReportConflict(error) {
+    const code = normalizeText(error?.code).toUpperCase();
+    return code === "TERMINAL_REPORT_CONFLICT" || code === "STALE_CLAIM_TOKEN";
+  }
+
+  function markCollectionReportConflict(report, error) {
+    report.deliveryState = "conflict";
+    report.lastErrorCode = normalizeText(error?.code).slice(0, 80);
+    report.lastError = normalizeText(error?.message) || "采集结果与服务端最终状态冲突";
+    report.conflictAt = now().toISOString();
+  }
+
   async function flushPendingCollectionReports() {
     let changed = false;
     const failedSessionIds = new Set();
     const reportsBySession = new Map();
     for (const entry of pendingCollectionReports) {
       const [key, report] = entry;
+      if (report.deliveryState === "conflict") continue;
       const sessionId = String(report.collectionSessionId);
       const reports = reportsBySession.get(sessionId) || [];
       reports.push([key, report]);
@@ -113,8 +128,19 @@ function createCollectionReportOutbox({
             changed = true;
             continue;
           }
+          if (isCollectionReportConflict(error)) {
+            markCollectionReportConflict(report, error);
+            changed = true;
+            setLastError({
+              code: "collection_report_conflict",
+              message: `采集结果 #${report.runId} 与服务端最终状态冲突，已停止自动重试，等待人工核对。`,
+              at: now().toISOString(),
+            });
+            continue;
+          }
           failedSessionIds.add(sessionId);
           report.retryCount += 1;
+          report.lastErrorCode = normalizeText(error?.code).slice(0, 80);
           report.lastError = normalizeText(error?.message) || "同行采集结果上报失败";
           changed = true;
           setLastError({
@@ -126,14 +152,20 @@ function createCollectionReportOutbox({
         }
       }
     }));
-    if (!pendingCollectionReports.size && getLastError()?.code === "collection_report_pending") {
+    const hasPendingReports = Array.from(pendingCollectionReports.values())
+      .some((report) => report.deliveryState !== "conflict");
+    const hasConflicts = Array.from(pendingCollectionReports.values())
+      .some((report) => report.deliveryState === "conflict");
+    if (!hasPendingReports && !hasConflicts && ["collection_report_pending", "collection_report_conflict"].includes(getLastError()?.code)) {
       setLastError(null);
     }
     if (changed) await persistPendingCollectionReports();
     return {
       failedSessionIds: Array.from(failedSessionIds),
       pendingSessionIds: Array.from(new Set(
-        Array.from(pendingCollectionReports.values()).map((report) => String(report.collectionSessionId))
+        Array.from(pendingCollectionReports.values())
+          .filter((report) => report.deliveryState !== "conflict")
+          .map((report) => String(report.collectionSessionId))
       )),
     };
   }

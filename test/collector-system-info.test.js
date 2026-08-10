@@ -23,6 +23,7 @@ test("系统信息会标记从 worktree 启动的终端，并展示采集协议�
       lastPollAt: "2026-08-10T09:00:00.000Z",
       pendingTerminalSessionOutbox: 1,
       pendingCollectionReports: [{ id: "pending-1" }],
+      collectionReportConflicts: [{ id: "conflict-1" }],
     },
     fileSystem: {
       async readFile(file) {
@@ -45,7 +46,9 @@ test("系统信息会标记从 worktree 启动的终端，并展示采集协议�
   assert.equal(info.collection.protocolVersion, 3);
   assert.equal(info.collection.status, "connected");
   assert.equal(info.collection.pendingCollectionReports, 1);
+  assert.equal(info.collection.collectionReportConflicts, 1);
   assert.match(info.warnings[0].message, /worktree/);
+  assert.ok(info.warnings.some((warning) => warning.code === "collection_report_conflict"));
 });
 
 test("已打包且不在 worktree 的终端被标记为发布安装包", () => {

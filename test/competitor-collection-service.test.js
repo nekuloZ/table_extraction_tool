@@ -365,10 +365,10 @@ function createProjectionRepository({ projectionStatus = "failed" } = {}) {
   };
 }
 
-function createCompletionRepository() {
+function createCompletionRepository({ status = "claimed" } = {}) {
   const run = {
     id: 72,
-    status: "claimed",
+    status,
     watch_target_id: 10,
     collection_session_id: 1,
     executor_device_id: DEVICE_ID,
@@ -377,21 +377,37 @@ function createCompletionRepository() {
     projection_status: "",
   };
   const completedProjectionStatuses = [];
+  const completedLateClaims = [];
+  const failedLateClaims = [];
   return {
     run,
     completedProjectionStatuses,
+    completedLateClaims,
+    failedLateClaims,
     async getCollectionSession(id) {
       return Number(id) === 1 ? { id: 1, owner_device_id: DEVICE_ID, protocol_version: 3, status: "ready" } : null;
     },
     async getCollectionRun(id) { return Number(id) === run.id ? { ...run } : null; },
     async completeCollectionRun(input) {
       completedProjectionStatuses.push(input.projectionStatus);
+      completedLateClaims.push(Boolean(input.allowLateMissedClaim));
       Object.assign(run, {
         status: "succeeded",
         result_snapshot: input.resultSnapshot,
         snapshot_state: input.snapshotState,
         projection_status: input.projectionStatus,
         outcome: input.outcome,
+      });
+      return { ...run };
+    },
+    async failCollectionRun(input) {
+      failedLateClaims.push(Boolean(input.allowLateMissedClaim));
+      Object.assign(run, {
+        status: input.status,
+        error_code: input.errorCode,
+        error_message: input.errorMessage,
+        outcome: input.outcome,
+        snapshot_state: input.snapshotState,
       });
       return { ...run };
     },
@@ -715,4 +731,59 @@ test("完成 run 时先原子持久化 pending，重复 complete 不重复导入
   const duplicate = await service.completeRun(72, input);
   assert.equal(duplicate.projectionStatus, "succeeded");
   assert.equal(imports, 1);
+});
+
+test("同一 claim 的 missed 任务接受迟到成功回传并收敛为 succeeded", async () => {
+  const repository = createCompletionRepository({ status: "missed" });
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    competitorService: { async importPayload() {} },
+    now: () => new Date("2026-08-05T04:05:00.000Z"),
+  });
+
+  const completed = await service.completeRun(72, {
+    collectionSessionId: 1,
+    protocolVersion: 3,
+    deviceCredential: "credential-1",
+    claimToken: "claim-72",
+    snapshotState: "records",
+    resultSnapshot: { profile: { uid: "buyin-72", name: "无线水泵工厂店" } },
+  });
+
+  assert.equal(completed.status, "succeeded");
+  assert.deepEqual(repository.completedLateClaims, [true]);
+});
+
+test("同一 claim 的 missed 任务接受迟到终态失败，但不恢复 retrying", async () => {
+  const repository = createCompletionRepository({ status: "missed" });
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    now: () => new Date("2026-08-05T04:05:00.000Z"),
+  });
+  const context = {
+    collectionSessionId: 1,
+    protocolVersion: 3,
+    deviceCredential: "credential-1",
+    claimToken: "claim-72",
+  };
+
+  const failed = await service.failRun(72, {
+    ...context,
+    status: "failed",
+    errorCode: "TARGET_KIND_MISMATCH",
+    errorMessage: "没有唯一匹配达人",
+  });
+  assert.equal(failed.status, "failed");
+  assert.deepEqual(repository.failedLateClaims, [true]);
+
+  repository.run.status = "missed";
+  const expiredRetry = await service.failRun(72, {
+    ...context,
+    status: "retrying",
+    errorCode: "NETWORK_TIMEOUT",
+  });
+  assert.equal(expiredRetry.status, "missed");
+  assert.deepEqual(repository.failedLateClaims, [true]);
 });

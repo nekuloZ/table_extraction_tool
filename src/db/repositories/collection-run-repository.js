@@ -348,7 +348,7 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
       });
     },
 
-    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState, projectionStatus, projectionError }) {
+    async completeCollectionRun({ runId, deviceId, claimToken, resultSnapshot, evidenceSnapshot, evidenceState, evidenceErrorCode, capturedAt, outcome, snapshotState, projectionStatus, projectionError, allowLateMissedClaim = false }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
@@ -369,10 +369,12 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
               progress = 'reported',
               updated_at = NOW()
           WHERE run.id = $1
-            AND run.status IN ('claimed', 'running')
             AND run.executor_device_id = $2
             AND run.claim_token = $3
-            AND run.claim_expires_at > NOW()
+            AND (
+              (run.status IN ('claimed', 'running') AND run.claim_expires_at > NOW())
+              OR ($13::boolean AND run.status = 'missed')
+            )
           RETURNING run.id
         `,
         [
@@ -388,6 +390,7 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
           capturedAt,
           projectionStatus || '',
           projectionError || '',
+          Boolean(allowLateMissedClaim),
         ]
       );
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
@@ -488,7 +491,7 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },
 
-    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState }) {
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState, allowLateMissedClaim = false }) {
       const result = await pool.query(
         `
           UPDATE competitor_collection_runs run
@@ -502,13 +505,15 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
               claim_expires_at = NULL,
               updated_at = NOW()
           WHERE run.id = $1
-            AND run.status IN ('claimed', 'running')
             AND run.executor_device_id = $2
             AND run.claim_token = $3
-            AND run.claim_expires_at > NOW()
+            AND (
+              (run.status IN ('claimed', 'running') AND run.claim_expires_at > NOW())
+              OR ($10::boolean AND run.status = 'missed')
+            )
           RETURNING run.id
         `,
-        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '']
+        [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '', Boolean(allowLateMissedClaim)]
       );
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },

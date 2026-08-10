@@ -95,6 +95,7 @@ function renderSystemInfo(info) {
     ["上次轮询", formatTime(collection.lastPollAt)],
     ["待同步通知", `${Number(collection.pendingTerminalSessionOutbox) || 0} 项`],
     ["待提交采集结果", `${Number(collection.pendingCollectionReports) || 0} 项`],
+    ["待人工核对结果", `${Number(collection.collectionReportConflicts) || 0} 项`],
   ]);
   elements.systemInfoStatus.textContent = `已读取 ${formatTime(info?.checkedAt)}`;
 }

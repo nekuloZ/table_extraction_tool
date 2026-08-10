@@ -505,6 +505,21 @@ function createCompetitorCollectionService({
       && rowText(run, "claim_token", "claimToken") === claimToken;
   }
 
+  // 终端已经拿到的任务可能在网络回传前被调度器标记 missed。
+  // 同一电脑、同一 claim 的最终结果仍是该次执行的权威事实，应当一次性收敛；
+  // 不允许借此恢复 retrying，避免过期任务重新进入调度。
+  function isLateMissedRunReport(run, { deviceId, claimToken }) {
+    return rowText(run, "status") === "missed"
+      && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
+      && rowText(run, "claim_token", "claimToken") === claimToken;
+  }
+
+  function isFinalRunReportConflict(run, { deviceId, claimToken }) {
+    return ["succeeded", "failed", "missed", "login_required", "cancelled"].includes(rowText(run, "status"))
+      && rowText(run, "executor_device_id", "executorDeviceId") === String(deviceId)
+      && rowText(run, "claim_token", "claimToken") === claimToken;
+  }
+
   // run 事件时间线（目标架构 §5.1）：只追加，payload 在此统一脱敏——
   // 只保留业务字段，禁止 Cookie、凭据、页面全文。
   async function emitRunEvent({
@@ -1080,7 +1095,17 @@ function createCompetitorCollectionService({
         const projection = await attemptProjection({ runId });
         return serializeCollectionRun(projection.run || await repository.getCollectionRun(runId));
       }
-      assertRunTransition(rowText(currentRun, "status"), "succeeded");
+      const lateMissedReport = isLateMissedRunReport(currentRun, {
+        deviceId: context.device.id,
+        claimToken,
+      });
+      if (!lateMissedReport && isFinalRunReportConflict(currentRun, {
+        deviceId: context.device.id,
+        claimToken,
+      })) {
+        throw collectionError("采集结果与服务端最终状态冲突，请人工核对", 409, "TERMINAL_REPORT_CONFLICT");
+      }
+      if (!lateMissedReport) assertRunTransition(rowText(currentRun, "status"), "succeeded");
       // 受控 Outcome（目标架构 §3.2）：completed/records 与 completed/no_data 都是成功完成
       const completion = normalizeRunCompletion({
         ...input,
@@ -1106,6 +1131,7 @@ function createCompetitorCollectionService({
         outcome: completion.outcome,
         snapshotState: completion.snapshotState,
         projectionStatus: initialProjectionStatus,
+        allowLateMissedClaim: lateMissedReport,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
       await repository.touchCollectionSession({
@@ -1120,7 +1146,7 @@ function createCompetitorCollectionService({
         collectionSessionId: session.id,
         deviceId: context.device.id,
         outcome: "completed",
-        detail: { snapshotState: completion.snapshotState },
+        detail: { snapshotState: completion.snapshotState, lateReport: lateMissedReport || undefined },
       });
       // run 成功与资料库投影分离。保存 pending 后再领取 lease，崩溃和重复上报可安全重放。
       const projection = willProject ? await attemptProjection({ runId }) : { run: row };
@@ -1165,7 +1191,17 @@ function createCompetitorCollectionService({
       })) {
         return serializeCollectionRun(currentRun);
       }
-      assertRunTransition(rowText(currentRun, "status"), status);
+      const lateMissedReport = status !== "retrying" && isLateMissedRunReport(currentRun, {
+        deviceId: context.device.id,
+        claimToken,
+      });
+      if (!lateMissedReport && isFinalRunReportConflict(currentRun, {
+        deviceId: context.device.id,
+        claimToken,
+      })) {
+        throw collectionError("采集结果与服务端最终状态冲突，请人工核对", 409, "TERMINAL_REPORT_CONFLICT");
+      }
+      if (!lateMissedReport) assertRunTransition(rowText(currentRun, "status"), status);
       // missed 是终态（重试窗口已过），不能再标 retryable outcome（eng-review M5）
       const failureOutcome = outcomeForFailure(failure.errorCode, status);
       if (status === "missed") failureOutcome.outcome = "failed";
@@ -1179,6 +1215,7 @@ function createCompetitorCollectionService({
         nextAttemptAt: retryAt,
         outcome: failureOutcome.outcome,
         snapshotState: failureOutcome.snapshotState,
+        allowLateMissedClaim: lateMissedReport,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
       await emitRunEvent({
@@ -1189,7 +1226,11 @@ function createCompetitorCollectionService({
         deviceId: context.device.id,
         outcome: failureOutcome.outcome,
         errorCode: failure.errorCode,
-        detail: { snapshotState: failureOutcome.snapshotState, message: failure.errorMessage },
+        detail: {
+          snapshotState: failureOutcome.snapshotState,
+          message: failure.errorMessage,
+          lateReport: lateMissedReport || undefined,
+        },
       });
       await recomputeSessionSla(session.id);
       // 单目标采集只能记录目标自身的失败证据，不能直接修改共享会话。

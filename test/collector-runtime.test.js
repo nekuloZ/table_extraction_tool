@@ -21,6 +21,16 @@ function jsonResponse(data, status = 200) {
   };
 }
 
+function jsonErrorResponse(error, code, status = 409) {
+  return {
+    ok: false,
+    status,
+    async json() {
+      return { error, code };
+    },
+  };
+}
+
 async function createReadyTerminalSessionRegistry(root, sessions) {
   const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
   await registry.load();
@@ -348,6 +358,65 @@ test("一个会话的待上报结果失败不会阻塞另一个会话领取", as
     const pending = runtime.getStatus().pendingCollectionReports;
     assert.equal(pending.length, 1);
     assert.equal(pending[0].collectionSessionId, 21);
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("服务端确认结果冲突后，终端保留证据但停止无限重报", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-report-conflict-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 31, containerId: "session-31", label: "会话 31" },
+  ]);
+  let claimed = false;
+  let completeRequests = 0;
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) return jsonResponse(null);
+      if (url.includes("/runs/claim")) {
+        if (claimed || Number(body.collectionSessionId) !== 31) return jsonResponse(null);
+        claimed = true;
+        return jsonResponse({
+          id: 551,
+          collectionSessionId: 31,
+          claimToken: "run-551",
+          pageRoute: "buyin",
+          targetSnapshot: { targetKind: "creator" },
+        });
+      }
+      if (url.includes("/runs/551/complete")) {
+        completeRequests += 1;
+        return jsonErrorResponse("采集结果与服务端最终状态冲突，请人工核对", "TERMINAL_REPORT_CONFLICT");
+      }
+      return jsonResponse({});
+    },
+  });
+  try {
+    await runtime.start();
+    const reported = await runtime.completeCollectionTask(551, {
+      resultSnapshot: { profile: { uid: "creator-551" } },
+      evidenceSnapshot: { source: "test" },
+    });
+    assert.equal(reported.status, "report_pending");
+    assert.equal(runtime.getStatus().pendingCollectionReports.length, 1);
+
+    await runtime.poll();
+    let status = runtime.getStatus();
+    assert.equal(status.pendingCollectionReports.length, 0);
+    assert.equal(status.collectionReportConflicts.length, 1);
+    assert.equal(status.collectionReportConflicts[0].lastErrorCode, "TERMINAL_REPORT_CONFLICT");
+    assert.equal(status.lastError.code, "collection_report_conflict");
+
+    await runtime.poll();
+    status = runtime.getStatus();
+    assert.equal(status.collectionReportConflicts.length, 1);
+    assert.equal(completeRequests, 2, "冲突记录只能发送初次回传和一次确认，不得继续重试");
   } finally {
     await runtime.stop();
     await fs.rm(root, { recursive: true, force: true });
