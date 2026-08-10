@@ -18,6 +18,7 @@ const BROWSER_SESSION_AGENT_FILES = [
   "browser-session-workstation.js",
   "collector-runtime-client.js",
 ];
+const BROWSER_SESSION_AGENT_METADATA_FILES = ["VERSION.txt"];
 const BROWSER_SESSION_EXTENSION_ID = "oikdmngndeilgcoajemmdhandikajcoo";
 const BROWSER_SESSION_EXTENSION_DIRECTORY = "extension";
 
@@ -161,7 +162,7 @@ function buildBrowserSessionAgentInstallPlan({
         },
       ],
     },
-    files: BROWSER_SESSION_AGENT_FILES.map((name) => ({
+    files: [...BROWSER_SESSION_AGENT_FILES, ...BROWSER_SESSION_AGENT_METADATA_FILES].map((name) => ({
       name,
       source: name === "node.exe" ? nodeExecutable : path.join(packageRoot, name),
       destination: path.join(agentRoot, name),
@@ -317,6 +318,7 @@ async function runCli(argv = process.argv.slice(2)) {
 
 module.exports = {
   BROWSER_SESSION_AGENT_FILES,
+  BROWSER_SESSION_AGENT_METADATA_FILES,
   BROWSER_SESSION_AGENT_NAME,
   BROWSER_SESSION_EXTENSION_ID,
   BROWSER_SESSION_EXTENSION_DIRECTORY,

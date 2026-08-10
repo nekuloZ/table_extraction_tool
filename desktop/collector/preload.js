@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("collectorTerminal", {
   getStatus: () => ipcRenderer.invoke("collector:get-status"),
+  getSystemInfo: () => ipcRenderer.invoke("collector:get-system-info"),
   poll: () => ipcRenderer.invoke("collector:poll"),
   createSession: (input) => ipcRenderer.invoke("collector:create-session", input),
   startSessionLogin: (containerId) => ipcRenderer.invoke("collector:start-session-login", containerId),

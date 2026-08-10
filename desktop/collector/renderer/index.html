@@ -12,30 +12,62 @@
         <div>
           <p class="eyebrow">采集终端</p>
           <h1 id="page-title">抖店会话</h1>
-          <p class="description">本机管理抖店登录态；同行目标、品类和采集任务在网页工作台配置。</p>
+          <p id="page-description" class="description">本机管理抖店登录态；同行目标、品类和采集任务在网页工作台配置。</p>
         </div>
         <div class="header-actions">
           <button id="add-session-button" class="primary" type="button">添加抖店会话</button>
           <button id="refresh-button" class="secondary" type="button">刷新</button>
+          <button id="system-info-button" class="secondary" type="button">系统信息</button>
         </div>
       </header>
 
       <p id="runtime-status" class="terminal-status" aria-live="polite">正在连接终端</p>
       <p id="runtime-error" class="error-message" role="alert" hidden></p>
 
-      <section class="panel" aria-labelledby="sessions-title">
-        <div class="panel-title-row">
-          <div>
-            <h2 id="sessions-title">本机抖店会话</h2>
-            <p>每个会话是独立浏览器登录环境。登录完成后，工作台会自动显示可用会话。</p>
+      <section id="sessions-page" aria-labelledby="sessions-title">
+        <section class="panel">
+          <div class="panel-title-row">
+            <div>
+              <h2 id="sessions-title">本机抖店会话</h2>
+              <p>每个会话是独立浏览器登录环境。登录完成后，工作台会自动显示可用会话。</p>
+            </div>
           </div>
+          <div id="sources-empty" class="empty-state" hidden>
+            <h3>还没有抖店会话</h3>
+            <p>添加一个会话后，在打开的精选联盟页面完成登录即可。</p>
+            <button id="empty-add-session-button" class="primary" type="button">添加抖店会话</button>
+          </div>
+          <ul id="sources-list" class="source-list" aria-live="polite"></ul>
+        </section>
+      </section>
+
+      <section id="system-info-page" hidden aria-labelledby="system-info-title">
+        <div class="panel system-info-panel">
+          <div class="panel-title-row">
+            <div>
+              <h2 id="system-info-title">系统信息</h2>
+              <p>用于确认当前运行的终端、浏览器会话代理和页面采集插件是否为正确版本。</p>
+            </div>
+            <button id="system-info-refresh-button" class="secondary" type="button">刷新信息</button>
+          </div>
+          <p id="system-info-status" class="terminal-status" aria-live="polite">尚未读取</p>
+          <div id="system-info-warnings" class="system-info-warnings" role="alert" hidden></div>
+          <div class="system-info-grid">
+            <section class="system-info-section" aria-labelledby="terminal-info-title">
+              <h3 id="terminal-info-title">采集终端</h3>
+              <dl id="terminal-info-list" class="system-info-list"></dl>
+            </section>
+            <section class="system-info-section" aria-labelledby="agent-info-title">
+              <h3 id="agent-info-title">浏览器会话代理</h3>
+              <dl id="agent-info-list" class="system-info-list"></dl>
+            </section>
+            <section class="system-info-section" aria-labelledby="connection-info-title">
+              <h3 id="connection-info-title">工作台连接</h3>
+              <dl id="connection-info-list" class="system-info-list"></dl>
+            </section>
+          </div>
+          <p class="system-info-note">系统信息不展示登录态、电脑凭据或采集数据。</p>
         </div>
-        <div id="sources-empty" class="empty-state" hidden>
-          <h3>还没有抖店会话</h3>
-          <p>添加一个会话后，在打开的精选联盟页面完成登录即可。</p>
-          <button id="empty-add-session-button" class="primary" type="button">添加抖店会话</button>
-        </div>
-        <ul id="sources-list" class="source-list" aria-live="polite"></ul>
       </section>
     </main>
 

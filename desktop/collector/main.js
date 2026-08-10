@@ -11,6 +11,7 @@ const {
 } = require("electron");
 
 const { createCollectorRuntime } = require("./collector-runtime");
+const { getCollectorSystemInfo } = require("./system-info");
 const {
   compareVersionParts,
   defaultBrowserSessionAgentRoot,
@@ -157,6 +158,10 @@ async function bootstrap() {
 }
 
 ipcMain.handle("collector:get-status", () => terminalStatus());
+ipcMain.handle("collector:get-system-info", () => getCollectorSystemInfo({
+  app,
+  runtimeStatus: terminalStatus(),
+}));
 ipcMain.handle("collector:poll", retryOrPoll);
 ipcMain.handle("collector:create-session", (_event, input) => runtime.createTerminalSession(input || {}));
 ipcMain.handle("collector:start-session-login", (_event, containerId) => runtime.startTerminalSessionLogin(containerId));

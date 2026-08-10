@@ -32,3 +32,16 @@ test("终端弹窗支持 Esc 关闭后的焦点恢复，窄窗口会把行操作
   assert.match(css, /\.page-header, \.session-row \{ flex-direction: column; \}/);
   assert.match(css, /:focus-visible/);
 });
+
+test("终端提供系统信息页，用于确认运行来源和版本兼容性", () => {
+  const html = fs.readFileSync(path.join(rendererRoot, "index.html"), "utf8");
+  const renderer = fs.readFileSync(path.join(rendererRoot, "renderer.js"), "utf8");
+
+  assert.match(html, /id="system-info-page"/);
+  assert.match(renderer, /getSystemInfo/);
+  assert.match(renderer, /终端版本/);
+  assert.match(renderer, /页面采集插件/);
+  assert.match(renderer, /采集协议/);
+  assert.match(renderer, /运行来源/);
+  assert.match(renderer, /setPage\("system"\)/);
+});

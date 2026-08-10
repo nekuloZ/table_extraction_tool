@@ -1,9 +1,20 @@
 const elements = {
+  pageTitle: document.querySelector("#page-title"),
+  pageDescription: document.querySelector("#page-description"),
   refresh: document.querySelector("#refresh-button"),
   addSession: document.querySelector("#add-session-button"),
   emptyAddSession: document.querySelector("#empty-add-session-button"),
+  systemInfoButton: document.querySelector("#system-info-button"),
   runtimeStatus: document.querySelector("#runtime-status"),
   error: document.querySelector("#runtime-error"),
+  sessionsPage: document.querySelector("#sessions-page"),
+  systemInfoPage: document.querySelector("#system-info-page"),
+  systemInfoRefresh: document.querySelector("#system-info-refresh-button"),
+  systemInfoStatus: document.querySelector("#system-info-status"),
+  systemInfoWarnings: document.querySelector("#system-info-warnings"),
+  terminalInfoList: document.querySelector("#terminal-info-list"),
+  agentInfoList: document.querySelector("#agent-info-list"),
+  connectionInfoList: document.querySelector("#connection-info-list"),
   sourcesList: document.querySelector("#sources-list"),
   sourcesEmpty: document.querySelector("#sources-empty"),
   renameDialog: document.querySelector("#rename-dialog"),
@@ -16,6 +27,7 @@ const elements = {
 };
 
 let currentStatus = null;
+let currentPage = "sessions";
 let dialogTarget = null;
 let lastTrigger = null;
 
@@ -31,6 +43,76 @@ function formatTime(value) {
     minute: "2-digit",
     hour12: false,
   }).format(date);
+}
+
+function formatVersion(value, fallback = "未确认") {
+  return String(value || "").trim() || fallback;
+}
+
+function renderInfoList(list, rows) {
+  list.replaceChildren();
+  for (const [label, value] of rows) {
+    const row = document.createElement("div");
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = formatVersion(value);
+    row.append(term, description);
+    list.append(row);
+  }
+}
+
+function renderSystemInfo(info) {
+  const warnings = Array.isArray(info?.warnings) ? info.warnings : [];
+  elements.systemInfoWarnings.replaceChildren();
+  elements.systemInfoWarnings.hidden = warnings.length === 0;
+  if (warnings.length) {
+    const list = document.createElement("ul");
+    for (const warning of warnings) {
+      const item = document.createElement("li");
+      item.textContent = warning?.message || "系统信息存在无法确认的项目。";
+      list.append(item);
+    }
+    elements.systemInfoWarnings.append(list);
+  }
+  const terminal = info?.terminal || {};
+  const agent = info?.browserSessionAgent || {};
+  const collection = info?.collection || {};
+  renderInfoList(elements.terminalInfoList, [
+    ["终端版本", terminal.version],
+    ["运行来源", terminal.source?.label],
+    ["运行路径", terminal.executablePath],
+  ]);
+  renderInfoList(elements.agentInfoList, [
+    ["代理版本", agent.version],
+    ["页面采集插件", agent.extensionVersion],
+    ["安装路径", agent.rootPath],
+  ]);
+  renderInfoList(elements.connectionInfoList, [
+    ["采集协议", `v${formatVersion(collection.protocolVersion)}`],
+    ["工作台", collection.workbenchUrl],
+    ["连接状态", collection.status === "connected" ? "已连接" : "未连接"],
+    ["上次轮询", formatTime(collection.lastPollAt)],
+    ["待同步通知", `${Number(collection.pendingTerminalSessionOutbox) || 0} 项`],
+    ["待提交采集结果", `${Number(collection.pendingCollectionReports) || 0} 项`],
+  ]);
+  elements.systemInfoStatus.textContent = `已读取 ${formatTime(info?.checkedAt)}`;
+}
+
+function setPage(page) {
+  currentPage = page;
+  const showingSystemInfo = page === "system";
+  elements.sessionsPage.hidden = showingSystemInfo;
+  elements.systemInfoPage.hidden = !showingSystemInfo;
+  elements.runtimeStatus.hidden = showingSystemInfo;
+  elements.error.hidden = showingSystemInfo || !currentStatus?.lastError?.message;
+  elements.addSession.hidden = showingSystemInfo;
+  elements.refresh.hidden = showingSystemInfo;
+  elements.pageTitle.textContent = showingSystemInfo ? "系统信息" : "抖店会话";
+  elements.pageDescription.textContent = showingSystemInfo
+    ? "确认当前终端是否来自正确的安装包，以及浏览器会话代理、插件和协议版本。"
+    : "本机管理抖店登录态；同行目标、品类和采集任务在网页工作台配置。";
+  elements.systemInfoButton.textContent = showingSystemInfo ? "会话管理" : "系统信息";
 }
 
 function terminalStatusLabel(status = {}) {
@@ -157,6 +239,22 @@ function render(status) {
   renderList(sessions);
 }
 
+async function refreshSystemInfo() {
+  elements.systemInfoRefresh.disabled = true;
+  elements.systemInfoRefresh.textContent = "读取中…";
+  elements.systemInfoStatus.textContent = "正在读取本机版本和连接状态…";
+  try {
+    renderSystemInfo(await window.collectorTerminal.getSystemInfo());
+  } catch (error) {
+    elements.systemInfoWarnings.hidden = false;
+    elements.systemInfoWarnings.textContent = error?.message || "系统信息读取失败";
+    elements.systemInfoStatus.textContent = "读取失败";
+  } finally {
+    elements.systemInfoRefresh.disabled = false;
+    elements.systemInfoRefresh.textContent = "刷新信息";
+  }
+}
+
 function sessionByContainerId(containerId) {
   return (currentStatus?.terminalSessions || []).find((session) => session.containerId === containerId) || null;
 }
@@ -210,6 +308,15 @@ function restoreDialogFocus() {
 elements.refresh.addEventListener("click", refresh);
 elements.addSession.addEventListener("click", createSession);
 elements.emptyAddSession?.addEventListener("click", createSession);
+elements.systemInfoButton.addEventListener("click", async () => {
+  if (currentPage === "system") {
+    setPage("sessions");
+    return;
+  }
+  setPage("system");
+  await refreshSystemInfo();
+});
+elements.systemInfoRefresh.addEventListener("click", refreshSystemInfo);
 elements.renameCancel.addEventListener("click", () => closeDialog(elements.renameDialog));
 elements.deleteCancel.addEventListener("click", () => closeDialog(elements.deleteDialog));
 elements.renameDialog.addEventListener("close", restoreDialogFocus);
