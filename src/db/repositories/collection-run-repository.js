@@ -218,9 +218,21 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
       return Number.isFinite(value) && value > 0 ? value : null;
     },
 
-    // 重算某会话待执行队列的 SLA：按入队顺序逐个累加平均耗时（目标架构 §7）
+    // 重算某会话每日定时队列的 SLA：手动补抓不应因终端暂时离线而过期。
     async recomputeCollectionSessionSla({ collectionSessionId, avgExecutionSeconds }) {
       const avg = Number(avgExecutionSeconds) > 0 ? Number(avgExecutionSeconds) : 300;
+      await pool.query(
+        `
+          UPDATE competitor_collection_runs
+          SET execution_sla_at = NULL,
+              updated_at = NOW()
+          WHERE collection_session_id = $1
+            AND trigger_type = 'manual'
+            AND status IN ('queued', 'retrying')
+            AND execution_sla_at IS NOT NULL
+        `,
+        [Number(collectionSessionId)]
+      );
       await pool.query(
         `
           WITH queued AS (
@@ -230,6 +242,7 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
               ROW_NUMBER() OVER (ORDER BY queue_entered_at NULLS LAST, scheduled_for, id) AS position
             FROM competitor_collection_runs
             WHERE collection_session_id = $1
+              AND trigger_type = 'scheduled'
               AND status IN ('queued', 'retrying')
           )
           UPDATE competitor_collection_runs run
@@ -317,7 +330,11 @@ function createCollectionRunRepository(pool) {  async function getRun(executor, 
                 AND session.status = 'ready'
                 AND target.deleted_at IS NULL
                 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
-                AND (run.execution_sla_at IS NULL OR run.execution_sla_at > $3::timestamptz)
+                AND (
+                  run.trigger_type = 'manual'
+                  OR run.execution_sla_at IS NULL
+                  OR run.execution_sla_at > $3::timestamptz
+                )
                 AND NOT EXISTS (
                   SELECT 1
                   FROM competitor_collection_runs active_run

@@ -79,6 +79,7 @@ test("领取按采集会话串行并写入 run 级 claim token", async () => {
     if (statement.startsWith("WITH candidate AS")) {
       assert.deepEqual(params, ["device-1", 11, now, 900]);
       assert.match(statement, /active_run\.collection_session_id = \$2/i);
+      assert.match(statement, /run\.trigger_type = 'manual'\s+OR\s+run\.execution_sla_at IS NULL/i);
       assert.match(statement, /claim_token = md5/i);
       assert.match(statement, /FOR UPDATE OF run SKIP LOCKED/i);
       return { rows: [{ id: 82 }] };
@@ -89,6 +90,29 @@ test("领取按采集会话串行并写入 run 级 claim token", async () => {
   const run = await createCompetitorCollectionRepository(fake.pool).claimNextCollectionRun({ deviceId: "device-1", collectionSessionId: 11, claimTtlSeconds: 900, now });
   assert.equal(run.claim_token, "token-a");
   assert.equal(fake.released, true);
+});
+
+test("会话 SLA 只约束每日定时任务，并清除历史手动补抓的 SLA", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, params = []) {
+      const statement = String(sql).replace(/\s+/g, " ").trim();
+      calls.push({ statement, params });
+      return { rows: [] };
+    },
+  };
+
+  await createCompetitorCollectionRepository(pool).recomputeCollectionSessionSla({
+    collectionSessionId: 11,
+    avgExecutionSeconds: 300,
+  });
+
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].statement, /SET execution_sla_at = NULL/i);
+  assert.match(calls[0].statement, /trigger_type = 'manual'/i);
+  assert.deepEqual(calls[0].params, [11]);
+  assert.match(calls[1].statement, /trigger_type = 'scheduled'/i);
+  assert.deepEqual(calls[1].params, [11, 300]);
 });
 
 test("企业号查询领取显式绑定时间参数类型，避免 PostgreSQL 将其推断为 interval", async () => {
