@@ -619,6 +619,83 @@ test("服务端拒绝旧成功回执的结果契约时，终端改报失败而�
   }
 });
 
+test("历史契约冲突回执在服务端已有新终态时会清理，不永久显示人工核对", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-frozen-contract-rejection-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 33, containerId: "session-33", label: "会话 33" },
+  ]);
+  let claimed = false;
+  const initialRuntime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) return jsonResponse(null);
+      if (url.includes("/runs/claim")) {
+        if (claimed || Number(body.collectionSessionId) !== 33) return jsonResponse(null);
+        claimed = true;
+        return jsonResponse({
+          id: 553,
+          collectionSessionId: 33,
+          claimToken: "run-553",
+          pageRoute: "buyin",
+          targetSnapshot: { douyinAccountId: "55300000001", targetKind: "creator" },
+        });
+      }
+      if (url.includes("/runs/553/complete")) {
+        return jsonErrorResponse("采集结果不符合 v1 契约：history.completeness 必须为 complete", "PARSE_CONTRACT_VIOLATION");
+      }
+      return jsonResponse({});
+    },
+  });
+  const pendingPath = path.join(root, "collector-runtime-pending-reports.v2.json");
+  try {
+    await initialRuntime.start();
+    await initialRuntime.completeCollectionTask(553, {
+      resultSnapshot: validBuyinResultSnapshot("55300000001", "creator-553"),
+      evidenceSnapshot: { source: "test" },
+    });
+    await initialRuntime.stop();
+
+    const persisted = JSON.parse(await fs.readFile(pendingPath, "utf8"));
+    persisted.reports[0].deliveryState = "conflict";
+    persisted.reports[0].lastErrorCode = "PARSE_CONTRACT_VIOLATION";
+    persisted.reports[0].lastError = "采集结果不符合 v1 契约：history.completeness 必须为 complete";
+    await fs.writeFile(pendingPath, JSON.stringify(persisted), "utf8");
+
+    let failureRequests = 0;
+    const recoveryRuntime = createCollectorRuntime({
+      agentRoot: root,
+      bridgePort: 0,
+      terminalSessionRegistry: registry,
+      browserLauncher: { async openContainer() {} },
+      fetchImpl: async (url) => {
+        if (url.includes("/identity-lookups/claim")) return jsonResponse(null);
+        if (url.includes("/runs/553/fail")) {
+          failureRequests += 1;
+          return jsonErrorResponse("采集结果与服务端最终状态冲突，请人工核对", "TERMINAL_REPORT_CONFLICT");
+        }
+        return jsonResponse(null);
+      },
+    });
+    try {
+      await recoveryRuntime.start();
+      await recoveryRuntime.poll();
+      const status = recoveryRuntime.getStatus();
+      assert.equal(failureRequests, 1);
+      assert.equal(status.pendingCollectionReports.length, 0);
+      assert.equal(status.collectionReportConflicts.length, 0);
+    } finally {
+      await recoveryRuntime.stop();
+    }
+  } finally {
+    await initialRuntime.stop().catch(() => {});
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("终端显式确认类目：首次初始化平台目录，后续只读取罗盘店铺叶子类目", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-category-validation-"));
   const opened = [];

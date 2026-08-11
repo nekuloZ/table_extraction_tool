@@ -109,6 +109,11 @@ function createCollectionReportOutbox({
     return true;
   }
 
+  function isFrozenContractRejectedReport(report) {
+    return report?.deliveryState === "conflict"
+      && normalizeText(report?.lastErrorCode).toUpperCase() === "PARSE_CONTRACT_VIOLATION";
+  }
+
   function markCollectionReportConflict(report, error) {
     report.deliveryState = "conflict";
     report.lastErrorCode = normalizeText(error?.code).slice(0, 80);
@@ -119,6 +124,28 @@ function createCollectionReportOutbox({
   async function flushPendingCollectionReports() {
     let changed = false;
     const failedSessionIds = new Set();
+    const frozenContractRejectedReports = Array.from(pendingCollectionReports.values())
+      .filter(isFrozenContractRejectedReport);
+    if (frozenContractRejectedReports.length) {
+      for (const report of frozenContractRejectedReports) {
+        downgradeRejectedSuccessReport(report, { message: report.lastError });
+      }
+      // 旧终端已把这类记录写成 conflict；先持久化为失败回执，随后才能安全尝试收口。
+      try {
+        await persistPendingCollectionReports();
+        changed = true;
+      } catch (error) {
+        setLastError({
+          code: "collection_report_persist_failed",
+          message: normalizeText(error?.message) || "同行采集结果无法写入待重报文件",
+          at: now().toISOString(),
+        });
+        return {
+          failedSessionIds: [],
+          pendingSessionIds: frozenContractRejectedReports.map((report) => String(report.collectionSessionId)),
+        };
+      }
+    }
     const reportsWaitingForPersistence = Array.from(pendingCollectionReports.values())
       .filter((report) => report.deliveryState === "persist_failed");
     if (reportsWaitingForPersistence.length) {
@@ -193,6 +220,13 @@ function createCollectionReportOutbox({
             continue;
           }
           if (isCollectionReportConflict(error)) {
+            // 这条回执已因契约不合格被降级；冲突说明服务端已有新的权威终态，
+            // 继续保留旧的不合格成功结果只会让系统信息永久报警。
+            if (normalizeText(report.errorCode).toUpperCase() === "PARSE_CONTRACT_VIOLATION") {
+              pendingCollectionReports.delete(key);
+              changed = true;
+              continue;
+            }
             markCollectionReportConflict(report, error);
             changed = true;
             setLastError({
