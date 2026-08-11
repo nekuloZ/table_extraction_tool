@@ -36,3 +36,32 @@ test("罗盘同行适配器在错误页面或缺少企业号时不触发 DOM 搜
     }
   );
 });
+
+test("企业号执行只匹配人工确认的罗盘 Author ID，不按同名回退", async () => {
+  const cell = (textContent) => ({ textContent });
+  const row = {
+    querySelectorAll(selector) {
+      if (selector === "td") return [cell("1"), cell("同名店 粉丝数：12万"), cell("品牌"), cell("机构")];
+      return [];
+    },
+    querySelector() { return null; },
+    __reactFiber$test: { memoizedProps: { record: { author: {
+      author_id: "author-right", nick_name: "同名店", fans_cnt: "12万",
+    } } } },
+  };
+  const adapter = CompassCompetitorPageAdapter.create({
+    document: { querySelectorAll: () => [] },
+    normalizeInlineText: (value) => String(value || "").trim(),
+    cellText: (element) => String(element?.textContent || "").trim(),
+    imageUrlFromElement: () => "",
+  });
+
+  assert.equal(
+    adapter.compassTargetMatchesRow({ douyinAccountId: "author-other", name: "同名店" }, row, ["排名", "账号", "品牌", "机构"]).matched,
+    false
+  );
+  assert.equal(
+    adapter.compassTargetMatchesRow({ douyinAccountId: "author-right", name: "另一名称" }, row, ["排名", "账号", "品牌", "机构"]).matched,
+    true
+  );
+});

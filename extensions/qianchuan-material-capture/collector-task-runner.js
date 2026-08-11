@@ -264,7 +264,7 @@
           } else {
             await client.completeCollectionTask({
               runId,
-              resultSnapshot: outcome.resultSnapshot,
+              resultSnapshot: outcome.noDataSnapshot || outcome.resultSnapshot,
               evidenceSnapshot: outcome.evidenceSnapshot,
             });
           }

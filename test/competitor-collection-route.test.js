@@ -24,6 +24,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
     async updateWatchTarget(id, input) { calls.push(["target-update", id, input]); return { id: Number(id), ...input }; },
     async deleteWatchTarget(id) { calls.push(["target-delete", id]); return { id: Number(id), deleted: true }; },
     async listRuns(input) { calls.push(["runs", input]); return []; },
+    async listTargetRuns(id, input) { calls.push(["target-runs", id, input]); return { runs: [{ id: 8, watchTargetId: Number(id) }], nextCursor: null }; },
     async listDailyHealth() { return { businessDate: "2026-08-05", counts: {}, targets: [] }; },
     async createManualRun(id) { calls.push(["manual", id]); return { id: 4, watchTargetId: Number(id), triggerType: "manual" }; },
     async claimNextRun(input) { calls.push(["claim", input]); return null; },
@@ -34,7 +35,13 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   };
   const app = createApp({
     config: { trustProxy: false },
-    competitorsRouter: createCompetitorsRouter({ service: {}, collectionRouter: createCompetitorCollectionRouter({ service }) }),
+    competitorsRouter: createCompetitorsRouter({
+      service: {},
+      collectionRouter: createCompetitorCollectionRouter({
+        service,
+        readModel: { async dashboard(query) { calls.push(["dashboard", query]); return { revision: "revision-1", targets: [] }; } },
+      }),
+    }),
   });
 
   await request(app).get("/api/competitors/collection/access-accounts").expect(404);
@@ -56,6 +63,8 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
     .send({ state: "ready", evidence: "ready_page" })
     .expect(200);
   await request(app).get("/api/competitors/collection/targets?includeDeleted=true").expect(200);
+  await request(app).get("/api/competitors/collection/dashboard?businessDate=2026-08-10").expect(200);
+  await request(app).get("/api/competitors/collection/targets/9/runs?limit=20&cursor=8").expect(200);
   await request(app).post("/api/competitors/collection/targets").send({ douyinAccountId: "douyin-1" }).expect(201);
   await request(app).post("/api/competitors/collection/targets/9/manual-runs").expect(201);
   await request(app).post("/api/competitors/collection/runs/claim").send({}).expect(200);
@@ -63,6 +72,12 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   await request(app).get("/api/competitors/collection/health").expect(200);
 
   assert.deepEqual(calls.find((item) => item[0] === "targets"), ["targets", { includeDeleted: true }]);
+  const dashboardCall = calls.find((item) => item[0] === "dashboard");
+  assert.equal(dashboardCall[0], "dashboard");
+  assert.deepEqual({ ...dashboardCall[1] }, { businessDate: "2026-08-10" });
+  const targetRunsCall = calls.find((item) => item[0] === "target-runs");
+  assert.deepEqual(targetRunsCall.slice(0, 2), ["target-runs", "9"]);
+  assert.deepEqual({ ...targetRunsCall[2] }, { limit: "20", cursor: "8" });
   assert.deepEqual(calls.find((item) => item[0] === "terminal-project"), ["terminal-project", {
     containerId: "3f41e583-2f5a-4e48-a455-e7b90c508833", revision: 1,
   }]);

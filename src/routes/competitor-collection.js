@@ -128,6 +128,14 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
+  router.get("/targets/:id/runs", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listTargetRuns(req.params.id, req.query || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/targets", async (req, res, next) => {
     try {
       res.status(201).json({ data: await service.createWatchTarget(req.body || {}) });

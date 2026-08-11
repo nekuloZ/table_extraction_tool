@@ -33,9 +33,10 @@ import {
 
 const EMPTY_TARGETS = [];
 const EVENTS_PAGE_SIZE = 20;
+const RUNS_PAGE_SIZE = 20;
 
-function responseData(response) {
-  return Array.isArray(response?.data) ? response.data : [];
+function dashboardTargets(response) {
+  return Array.isArray(response?.data?.targets) ? response.data.targets : [];
 }
 
 function runTime(run) {
@@ -57,35 +58,66 @@ export function RunEvidencePanel({ initialTargetId = "" }) {
   const [eventsCursor, setEventsCursor] = useState(null);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [eventsError, setEventsError] = useState("");
+  const [runsCursor, setRunsCursor] = useState(null);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [runsError, setRunsError] = useState("");
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
     else setRefreshing(true);
-    const [targetsResult, runsResult] = await Promise.allSettled([
-      api.get("/api/competitors/collection/targets"),
-      api.get("/api/competitors/collection/runs?limit=50"),
-    ]);
-    const failures = [];
-    if (targetsResult.status === "fulfilled") setTargets(responseData(targetsResult.value));
-    else failures.push("同行目标");
-    if (runsResult.status === "fulfilled") setRuns(responseData(runsResult.value));
-    else failures.push("任务列表");
-    setError(failures.length ? "部分信息暂时不可用：" + failures.join("、") : "");
-    setLoading(false);
-    setRefreshing(false);
+    try {
+      const response = await api.get("/api/competitors/collection/dashboard");
+      setTargets(dashboardTargets(response));
+      setError("");
+    } catch (loadError) {
+      setError(loadError?.message || "运行证据总览读取失败");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  const loadTargetRuns = useCallback(async (targetId, { cursor = null, append = false } = {}) => {
+    if (!targetId) return;
+    setRunsLoading(true);
+    setRunsError("");
+    try {
+      const query = "limit=" + RUNS_PAGE_SIZE + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+      const response = await api.get("/api/competitors/collection/targets/" + encodeURIComponent(targetId) + "/runs?" + query);
+      const data = response?.data || {};
+      const page = Array.isArray(data.runs) ? data.runs : [];
+      setRuns((current) => (append ? [...current, ...page] : page));
+      setRunsCursor(data.nextCursor || null);
+    } catch (runsLoadError) {
+      setRunsError(runsLoadError?.message || "任务列表读取失败");
+    } finally {
+      setRunsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!initialTargetId || !targets.some((target) => String(target.id) === String(initialTargetId))) return;
-    setSelectedTargetId(String(initialTargetId));
+  const selectTarget = useCallback((targetId) => {
+    if (!targetId) return;
+    setSelectedTargetId(String(targetId));
+    setRuns([]);
+    setRunsCursor(null);
+    setRunsError("");
     setSelectedRunId(null);
     setEvents([]);
     setEventsCursor(null);
-  }, [initialTargetId, targets]);
+    loadTargetRuns(targetId);
+  }, [loadTargetRuns]);
+
+  useEffect(() => {
+    const preferredTargetId = initialTargetId && targets.some((target) => String(target.id) === String(initialTargetId))
+      ? String(initialTargetId)
+      : (targets.some((target) => String(target.id) === String(selectedTargetId)) ? selectedTargetId : targets[0]?.id);
+    if (!preferredTargetId || String(preferredTargetId) === String(selectedTargetId)) return;
+    selectTarget(preferredTargetId);
+  }, [initialTargetId, loadTargetRuns, selectTarget, selectedTargetId, targets]);
 
   const selectedTarget = useMemo(
     () => targets.find((target) => String(target.id) === String(selectedTargetId)) || targets[0] || null,
@@ -93,8 +125,7 @@ export function RunEvidencePanel({ initialTargetId = "" }) {
   );
   const targetRuns = useMemo(() => {
     if (!selectedTarget) return [];
-    return runs
-      .filter((run) => Number(run.watchTargetId) === Number(selectedTarget.id))
+    return [...runs]
       .sort((left, right) => new Date(runTime(right) || 0) - new Date(runTime(left) || 0));
   }, [runs, selectedTarget]);
   const selectedRun = useMemo(
@@ -136,6 +167,7 @@ export function RunEvidencePanel({ initialTargetId = "" }) {
       await api.post("/api/competitors/collection/targets/" + selectedTarget.id + "/manual-runs", {});
       setNotice("已创建手动补抓任务，终端会在可用时领取。");
       await load({ quiet: true });
+      await loadTargetRuns(selectedTarget.id);
     } catch (runError) {
       setError(runError?.message || "创建手动补抓任务失败");
     } finally {
@@ -180,12 +212,7 @@ export function RunEvidencePanel({ initialTargetId = "" }) {
             <select
               id="run-evidence-target"
               value={selectedTarget ? String(selectedTarget.id) : ""}
-              onChange={(event) => {
-                setSelectedTargetId(event.target.value);
-                setSelectedRunId(null);
-                setEvents([]);
-                setEventsCursor(null);
-              }}
+              onChange={(event) => selectTarget(event.target.value)}
               className={COLLECTION_INPUT_CLASS}
             >
               {targets.map((target) => (
@@ -261,9 +288,20 @@ export function RunEvidencePanel({ initialTargetId = "" }) {
                 );
               })}
               {!targetRuns.length ? (
-                <EmptyPanel title="该目标尚无任务" description="每日定时窗口会生成任务，也可以先发起一次手动补抓。" />
+                runsLoading ? null : <EmptyPanel title="该目标尚无任务" description="每日定时窗口会生成任务，也可以先发起一次手动补抓。" />
               ) : null}
             </div>
+            {runsLoading ? (
+              <div className="mt-3 flex items-center justify-center gap-2 text-sm text-ed-muted"><Loader2 className="h-4 w-4 animate-spin" />正在读取任务…</div>
+            ) : null}
+            {runsError ? <p role="alert" className="mt-3 rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{runsError}</p> : null}
+            {runsCursor ? (
+              <div className="mt-4 flex justify-center">
+                <SecondaryButton onClick={() => loadTargetRuns(selectedTarget.id, { cursor: runsCursor, append: true })} disabled={runsLoading}>
+                  {runsLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <History className="h-4 w-4" />}加载更多任务
+                </SecondaryButton>
+              </div>
+            ) : null}
           </section>
 
           <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5 xl:sticky xl:top-4" aria-label="事件时间线">

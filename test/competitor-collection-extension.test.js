@@ -154,7 +154,7 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /captureCollectorTask/);
   assert.match(content, /captureBuyinCompetitor/);
   assert.match(content, /requestBuyinIdentityCandidatesFromMainWorld/);
-  assert.match(content, /identityValues\.includes\(normalizedKeyword\)/);
+  assert.match(content, /stableIdentityValues\.includes\(normalizedKeyword\)/);
   assert.match(content, /const limit = 20;/);
   assert.match(background, /async function ensureBuyinIdentityMainBridge\(tab\)/);
   assert.match(background, /BUYIN_IDENTITY_MAIN_BRIDGE_FILE/);

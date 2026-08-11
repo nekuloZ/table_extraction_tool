@@ -1,3 +1,7 @@
+const {
+  validateCollectionResultSnapshot,
+} = require("../../src/domain/competitor-collection-result");
+
 function createCollectionReportOutbox({
   pendingCollectionReports,
   pendingReportPath,
@@ -82,7 +86,9 @@ function createCollectionReportOutbox({
   // 保留本机证据供人工核对，但必须停止无限重试，避免一条历史任务污染终端健康状态。
   function isCollectionReportConflict(error) {
     const code = normalizeText(error?.code).toUpperCase();
-    return code === "TERMINAL_REPORT_CONFLICT" || code === "STALE_CLAIM_TOKEN";
+    return code === "TERMINAL_REPORT_CONFLICT"
+      || code === "STALE_CLAIM_TOKEN"
+      || code === "PARSE_CONTRACT_VIOLATION";
   }
 
   function markCollectionReportConflict(report, error) {
@@ -95,10 +101,40 @@ function createCollectionReportOutbox({
   async function flushPendingCollectionReports() {
     let changed = false;
     const failedSessionIds = new Set();
+    const reportsWaitingForPersistence = Array.from(pendingCollectionReports.values())
+      .filter((report) => report.deliveryState === "persist_failed");
+    if (reportsWaitingForPersistence.length) {
+      try {
+        // 不把尚未落盘的内存结果直接发送给服务端。先成功写入 outbox，崩溃后才能
+        // 用同一 claim 安全重放；随后才允许释放当前会话继续领取任务。
+        await persistPendingCollectionReports();
+        for (const report of reportsWaitingForPersistence) {
+          report.deliveryState = "pending";
+          const task = findActiveSessionWork((item) => (
+            item.kind === "collect" && item.pendingCollectionReport === report
+          ));
+          if (!task) continue;
+          task.pendingCollectionReport = null;
+          await releaseCollectionTaskAfterDurable(task, "report_pending");
+          pushRecent(task);
+        }
+        changed = true;
+      } catch (error) {
+        setLastError({
+          code: "collection_report_persist_failed",
+          message: normalizeText(error?.message) || "同行采集结果无法写入待重报文件",
+          at: now().toISOString(),
+        });
+        return {
+          failedSessionIds: [],
+          pendingSessionIds: reportsWaitingForPersistence.map((report) => String(report.collectionSessionId)),
+        };
+      }
+    }
     const reportsBySession = new Map();
     for (const entry of pendingCollectionReports) {
       const [key, report] = entry;
-      if (report.deliveryState === "conflict") continue;
+      if (report.deliveryState !== "pending") continue;
       const sessionId = String(report.collectionSessionId);
       const reports = reportsBySession.get(sessionId) || [];
       reports.push([key, report]);
@@ -153,7 +189,7 @@ function createCollectionReportOutbox({
       }
     }));
     const hasPendingReports = Array.from(pendingCollectionReports.values())
-      .some((report) => report.deliveryState !== "conflict");
+      .some((report) => report.deliveryState === "pending");
     const hasConflicts = Array.from(pendingCollectionReports.values())
       .some((report) => report.deliveryState === "conflict");
     if (!hasPendingReports && !hasConflicts && ["collection_report_pending", "collection_report_conflict"].includes(getLastError()?.code)) {
@@ -203,46 +239,83 @@ function createCollectionReportOutbox({
     });
     task.errorCode = errorCode;
     task.errorMessage = errorMessage;
-    await executionCoordinator.finalize({
-      attemptId: task.attempt.id,
-      revision: task.attempt.revision,
-    });
-    clearDispatchConfirm(task);
-    clearActiveSessionWork(task);
+    const reportKey = pendingCollectionReportKey(report);
+    pendingCollectionReports.set(reportKey, report);
+    try {
+      await persistPendingCollectionReports();
+    } catch (persistError) {
+      report.deliveryState = "persist_failed";
+      task.pendingCollectionReport = report;
+      task.state = "report_persist_failed";
+      setLastError({
+        code: "collection_report_persist_failed",
+        message: normalizeText(persistError?.message) || "同行采集结果无法写入待重报文件",
+        at: now().toISOString(),
+      });
+      notify();
+      return { id, status: "report_persist_failed" };
+    }
+
+    await releaseCollectionTaskAfterDurable(task, "report_reporting");
     try {
       const saved = await sendCollectionReport(report);
+      pendingCollectionReports.delete(reportKey);
+      try {
+        await persistPendingCollectionReports();
+      } catch (persistError) {
+        // 服务端已确认；删除回写失败只会在下次启动时安全重放同一 claim，不能把
+        // 已确认结果重新显示成发送失败。
+        setLastError({
+          code: "collection_report_ack_persist_failed",
+          message: normalizeText(persistError?.message) || "采集结果确认后无法清理待重报文件",
+          at: now().toISOString(),
+        });
+      }
       task.state = status;
       pushRecent(task);
       notify();
       return saved;
     } catch (error) {
       task.state = "report_pending";
-      pendingCollectionReports.set(pendingCollectionReportKey(report), report);
-      let persisted = true;
-      try {
-        await persistPendingCollectionReports();
-      } catch (persistError) {
-        persisted = false;
-        setLastError({
-          code: "collection_report_persist_failed",
-          message: normalizeText(persistError?.message) || "同行采集结果无法写入待重报文件",
-          at: now().toISOString(),
-        });
-      }
-      if (persisted) {
-        setLastError({
-          code: "collection_report_pending",
-          message: normalizeText(error?.message) || "同行采集结果上报失败，终端将稍后重报",
-          at: now().toISOString(),
-        });
-      }
+      setLastError({
+        code: "collection_report_pending",
+        message: normalizeText(error?.message) || "同行采集结果上报失败，终端将稍后重报",
+        at: now().toISOString(),
+      });
       pushRecent(task);
       notify();
       return { id, status: "report_pending" };
     }
   }
 
+  async function releaseCollectionTaskAfterDurable(task, state) {
+    await executionCoordinator.finalize({
+      attemptId: task.attempt.id,
+      revision: task.attempt.revision,
+    });
+    clearDispatchConfirm(task);
+    clearActiveSessionWork(task);
+    task.state = state;
+  }
+
   async function completeCollectionTask(runId, input = {}) {
+    const task = findActiveSessionWork((item) => (
+      item.kind === "collect" && Number(item.run.id) === Number(runId)
+    ));
+    const resultContract = validateCollectionResultSnapshot({
+      run: task?.run,
+      resultSnapshot: input.resultSnapshot || {},
+      snapshotState: input.resultSnapshot?.snapshotState || input.resultSnapshot?.snapshot_state,
+    });
+    if (!resultContract.ok) {
+      return finishCollectionTask(runId, {
+        status: String(task?.run?.triggerType || task?.run?.trigger_type || "").toLowerCase() === "scheduled"
+          ? "retrying"
+          : "failed",
+        errorCode: resultContract.code,
+        errorMessage: resultContract.message,
+      });
+    }
     return finishCollectionTask(runId, {
       status: "succeeded",
       resultSnapshot: input.resultSnapshot || {},

@@ -24,15 +24,30 @@ function createIdentityLookupRepository(pool) {  return {
       return result.rows[0] || null;
     },
 
-    async claimNextIdentityLookup({ deviceId, collectionSessionId, claimTtlSeconds, now }) {
+    // 任何读/写入口都可调用。时间以 PostgreSQL NOW() 为准，避免终端时钟、
+    // Node 进程时间或前端轮询是否仍在运行决定查询会不会释放。
+    async expireIdentityLookups() {
+      const result = await pool.query(
+        `
+          UPDATE competitor_identity_lookups
+          SET status = 'expired', error_code = 'IDENTITY_LOOKUP_EXPIRED',
+              error_message = '企业号查询已过期，请重新查询', completed_at = NOW(), updated_at = NOW()
+          WHERE status IN ('queued', 'claimed') AND expires_at <= NOW()
+          RETURNING *
+        `
+      );
+      return result.rows;
+    },
+
+    async claimNextIdentityLookup({ deviceId, collectionSessionId, claimTtlSeconds }) {
       return withTransaction(pool, async (client) => {
         await client.query(
           `
             UPDATE competitor_identity_lookups
-            SET status = 'expired', updated_at = NOW()
-            WHERE status IN ('queued', 'claimed') AND expires_at <= $1
-          `,
-          [now]
+          SET status = 'expired', error_code = 'IDENTITY_LOOKUP_EXPIRED',
+              error_message = '企业号查询已过期，请重新查询', completed_at = NOW(), updated_at = NOW()
+            WHERE status IN ('queued', 'claimed') AND expires_at <= NOW()
+          `
         );
         const candidate = await client.query(
           `
@@ -40,12 +55,12 @@ function createIdentityLookupRepository(pool) {  return {
             FROM competitor_identity_lookups
             WHERE collection_session_id = $1
               AND status = 'queued'
-              AND expires_at > $2
+              AND expires_at > NOW()
             ORDER BY id
             FOR UPDATE SKIP LOCKED
             LIMIT 1
           `,
-          [collectionSessionId, now]
+          [collectionSessionId]
         );
         const id = candidate.rows[0]?.id;
         if (!id) return null;
@@ -53,13 +68,13 @@ function createIdentityLookupRepository(pool) {  return {
           `
             UPDATE competitor_identity_lookups
             SET status = 'claimed', executor_device_id = $2, claim_token = md5(random()::text || clock_timestamp()::text),
-                claimed_at = $3::timestamptz,
-                claim_expires_at = $3::timestamptz + ($4::text || ' seconds')::interval,
+                claimed_at = NOW(),
+                claim_expires_at = NOW() + ($3::text || ' seconds')::interval,
                 updated_at = NOW()
             WHERE id = $1
             RETURNING *
           `,
-          [id, deviceId, now, Number(claimTtlSeconds)]
+          [id, deviceId, Number(claimTtlSeconds)]
         );
         return result.rows[0] || null;
       });
@@ -86,6 +101,7 @@ function createIdentityLookupRepository(pool) {  return {
           UPDATE competitor_identity_lookups
           SET status = 'failed', error_code = $4, error_message = $5, completed_at = NOW(), updated_at = NOW()
           WHERE id = $1 AND status = 'claimed' AND executor_device_id = $2 AND claim_token = $3
+            AND expires_at > NOW() AND claim_expires_at > NOW()
           RETURNING *
         `,
         [id, deviceId, claimToken, errorCode, errorMessage]

@@ -100,3 +100,60 @@ test("手动补抓没有重试窗口，页面未就绪时仍保留明确失败",
   assert.equal(outcome.failure.status, "failed");
   assert.equal(outcome.failure.errorCode, "PAGE_CONTEXT_NOT_READY");
 });
+
+test("达人历史分页不完整时，定时任务明确重试而不把部分数据回传成功", async () => {
+  const controller = CollectorPageCaptureController.create({
+    buyinIdentityMainBridgeFile: "buyin-identity-main-bridge.js",
+    chrome: {
+      scripting: { executeScript: async () => {} },
+      tabs: { update: async () => ({ id: 2 }) },
+    },
+    collectorTaskCaptureMessage: "COLLECTOR_TASK_CAPTURE",
+    collectorTaskPingMessage: "COLLECTOR_TASK_PING",
+    sendTabMessage: async (_tabId, message) => {
+      if (message.type === "COLLECTOR_TASK_PING") return { ok: true };
+      if (message.payload?.profile) {
+        return {
+          ok: true,
+          data: {
+            capture: {
+              kind: "profile_detail",
+              payload: {
+                sceneTable: {
+                  headers: ["日期"],
+                  rows: [["2026-08-05"]],
+                  rowCount: 1,
+                  completeness: "incomplete",
+                  completenessReason: "page_limit",
+                },
+              },
+            },
+          },
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          capture: {
+            kind: "search_list",
+            payload: { selectedItem: { profileUrl: "https://buyin.example/daren-profile?uid=1" } },
+          },
+        },
+      };
+    },
+    waitForTabComplete: async () => ({ id: 2 }),
+  });
+
+  const outcome = await controller.captureBuyinCollectorTask(
+    { id: 1 },
+    { id: 32181, triggerType: "scheduled", target: { douyinAccountId: "28553792959", targetKind: "creator" } }
+  );
+
+  assert.deepEqual(outcome, {
+    failure: {
+      status: "retrying",
+      errorCode: "HISTORY_PAGINATION_INCOMPLETE",
+      errorMessage: "达人直播历史分页未完整采集（page_limit），未将部分数据标记为成功。",
+    },
+  });
+});

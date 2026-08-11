@@ -40,13 +40,17 @@
 ## 服务边界
 
 - `src/routes/competitor-collection.js`：HTTP 请求适配。
-- `src/services/competitor-collection-service.js`：平台类目目录/能力投影、终端会话投影、路由、领取围栏与任务状态规则。
+- `src/services/competitor-collection-service.js`：会话、身份查询、目标、任务、投影与维护操作的业务编排；不承担 DTO 翻译。
+- `src/services/competitor-collection-presentation.js`：会话/任务/目标/身份查询 DTO、恢复状态、重试时间和健康摘要的唯一翻译层。
+- `src/services/competitor-collection-read-model.js`：在单个数据库快照中组成当前目标账本；历史任务和事件不混入账本。
 - `src/services/competitor-collection-scheduler.js`：服务启动和每分钟执行上海时间补账。
-- `src/db/repositories/competitor-collection-repository.js`：会话、目标、任务和原子领取 SQL。
+- `src/db/repositories/competitor-collection-repository.js`：会话、目标、任务仓储的兼容 facade。
+- `src/db/repositories/collection-run-event-repository.js`：运行事件的追加与 cursor 查询，和任务状态写入分离。
 
 ## 采集终端边界（P0-B）
 
-- `desktop/collector/collector-runtime.js` 是唯一的本机 Profile、会话凭据、服务器领取和浏览器启动 owner；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
+- `desktop/collector/collector-runtime.js` 是本机 Profile、会话凭据、服务器领取和浏览器启动的装配入口；它复用 `BrowserSessionAgent` 的既有容器与本机身份文件。
+- `collector-runtime-storage.js`、`collector-runtime-bridge.js`、`collector-runtime-recovery.js`、`collector-runtime-polling.js` 分别负责本机持久化、127.0.0.1 bridge、终态回传恢复与轮询次序；不得在 runtime 中再复制这些规则。
 - Electron 只有“抖店会话”列表：创建、登录、确认可采集类目、打开、可选重命名和删除。登录确认成功后，由用户点击“确认可采集类目”；终端只在全局目录缺失时先初始化一次精选联盟目录，随后打开罗盘读取当前店铺叶子类目。它不展示任务队列、远端登记、回收、租约或浏览器技术细节，也不直接写 Profile 或处理网页 DOM。
 - runtime 只在 `127.0.0.1:17892` 提供桥接。Native Host 原样转发扩展请求，桥接响应绝不返回 `deviceCredential`。终端启动即用实际 `isolated` 容器清单对账；已在本机消失的已登记会话补写 retire tombstone。Profile 本机删除成功后会话立即从终端列表移除，远端退役在后台重试；本机删除失败才留在列表供用户重试。
 - runtime 每次轮询会向服务端发送已登记会话的安装实例心跳，仅包含 `installationId`；这让空闲会话仍能反映采集电脑在线，且不会上传 `deviceCredential`、Cookie 或登录态。
@@ -62,6 +66,10 @@
 除单元测试外，发布前还应在隔离 PostgreSQL 中执行一次真实迁移和状态机门禁：
 
 ```powershell
+# 推荐：自动创建并清理无数据卷的本机 PostgreSQL gate
+npm run verify:competitor-collection:postgres:local
+
+# 已有本地 gate 数据库时，使用显式连接串入口
 $env:POSTGRES_GATE_URL = "postgresql://<user>:<password>@127.0.0.1:<port>/table_extraction_gate"
 npm run verify:competitor-collection:postgres
 ```

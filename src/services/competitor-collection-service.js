@@ -1,9 +1,12 @@
 const { toShanghaiDate } = require("../db/time");
+const collectionPresentation = require("./competitor-collection-presentation");
+const {
+  validateCollectionResultSnapshot,
+} = require("../domain/competitor-collection-result");
 const {
   COMPETITOR_COLLECTION_PROTOCOL_VERSION,
   assertRunTransition,
   assertSessionTransition,
-  collectionScheduleWindow,
   collectionError,
   isShanghaiBeforeCollectionWindow,
   isShanghaiCollectionWindow,
@@ -15,379 +18,29 @@ const {
   normalizeText,
   normalizeWatchTargetInput,
   outcomeForFailure,
-  pageRouteForTargetKind,
   positiveInteger,
   retryDeadlineForShanghaiCollection,
   scheduledForShanghaiCollection,
   truncateEvidenceSnapshot,
 } = require("../domain/competitor-collection");
 
-const RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
-const PROJECTION_RETRY_DELAYS_MS = [60_000, 3 * 60_000, 5 * 60_000];
 const PROJECTION_LEASE_TTL_SECONDS = 5 * 60;
-// 登录态验证由终端每 7 天触发；服务端只投影这项调度事实，不能另设一套周期。
-const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
-// 管理器模型的执行进度阶段：终端与插件按此词表回报，Web 据以展示任务卡在哪一环。
-const COLLECTION_RUN_PROGRESS_STAGES = new Set([
-  "claimed",
-  "environment_ready",
-  "dispatched",
-  "capturing",
-  "reported",
-]);
-const TERMINAL_SESSION_STATES = new Set([
-  "created",
-  "login_required",
-  "verifying",
-  "ready",
-  "busy",
-  "needs_login",
-]);
-const TERMINAL_CONTAINER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function rowText(row, snakeCase, camelCase = "") {
-  return String(row?.[snakeCase] ?? row?.[camelCase] ?? "").trim();
-}
 
-function rowNumber(row, snakeCase, camelCase = "") {
-  const value = Number(row?.[snakeCase] ?? row?.[camelCase]);
-  return Number.isFinite(value) ? value : null;
-}
 
-// 采集目标是分类的唯一归属。页面 DOM 返回的抖音号可能为空或滞后，
-// 投影时必须以 run 固化的目标身份覆盖，避免资料库只留下展示名而失去分类关联。
-function projectionPayloadForCollectionRun(run = {}, resultSnapshot = {}) {
-  const target = run?.target_snapshot || run?.targetSnapshot || {};
-  const targetDouyinAccountId = rowText(target, "douyinAccountId", "douyinAccountId");
-  const profile = resultSnapshot?.profile && typeof resultSnapshot.profile === "object"
-    ? resultSnapshot.profile
-    : {};
-  const search = resultSnapshot?.search && typeof resultSnapshot.search === "object"
-    ? resultSnapshot.search
-    : {};
 
-  return {
-    keyword: targetDouyinAccountId || rowText(search, "keyword") || rowText(resultSnapshot?.target, "douyinAccountId"),
-    // 目标已在创建时由用户确认；不能让页面采集到的空值把它冲掉。
-    opened: targetDouyinAccountId
-      ? { ...profile, douyinAccountId: targetDouyinAccountId }
-      : profile,
-    overview: resultSnapshot?.overview || {},
-    sceneTable: resultSnapshot?.history || {},
-  };
-}
 
-function collectionRecoveryState({ status, lastErrorCode, protocolVersion }) {
-  const errorCode = String(lastErrorCode || "").toUpperCase();
-  if (Number(protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) return "VERSION_UNSUPPORTED";
-  if (status === "offline") return "OFFLINE";
-  // 当前验证已恢复为 ready 时，历史失败诊断不能继续覆盖当前可执行状态。
-  if (status === "ready") return "READY";
-  if (["ACCESS_RESTRICTED", "ACCOUNT_PERMISSION_DENIED"].includes(errorCode)) return "ACCESS_RESTRICTED";
-  if (["ROUTE_UNAVAILABLE", "TARGET_ROUTE_UNAVAILABLE", "IDENTITY_MISMATCH"].includes(errorCode)) return errorCode === "TARGET_ROUTE_UNAVAILABLE" ? "ROUTE_UNAVAILABLE" : errorCode;
-  if (status === "needs_login" || ["LOGIN_REQUIRED", "SESSION_AUTH_EXPIRED", "AUTH_REQUIRED"].includes(errorCode)) return "AUTH_REQUIRED";
-  return "READY";
-}
 
-function recoveryActionFor(state) {
-  return {
-    AUTH_REQUIRED: "reauthenticate",
-    IDENTITY_MISMATCH: "switch_account",
-    ACCESS_RESTRICTED: "review_access",
-    ROUTE_UNAVAILABLE: "review_route",
-    OFFLINE: "check_terminal",
-    VERSION_UNSUPPORTED: "update_terminal",
-    CATEGORY_UNAVAILABLE: "select_another_session",
-    CATEGORY_CONFIRMING: "wait_for_confirmation",
-    READY: "none",
-  }[state] || "none";
-}
 
-function nextSessionValidationAt(verifiedAt, recoveryState) {
-  if (recoveryState !== "READY" || !verifiedAt) return null;
-  const verified = new Date(verifiedAt);
-  if (!Number.isFinite(verified.getTime())) return null;
-  return new Date(verified.getTime() + COLLECTION_SESSION_VALIDATION_INTERVAL_MS).toISOString();
-}
 
-// 登录与类目能力各自有独立投影；这里只有服务端可以把二者收敛为可执行结论。
-// Web、终端、插件都不得自行通过“最近成功”或展示文本推导 isReady。
-function collectionSessionReadiness(row) {
-  const status = rowText(row, "effective_status") || rowText(row, "status");
-  const protocolVersion = rowNumber(row, "protocol_version", "protocolVersion");
-  const capabilityState = rowText(row, "capability_state", "capabilityState");
-  const supportedLeafIds = row?.supported_leaf_ids ?? row?.supportedLeafIds ?? [];
-  const leafCount = Array.isArray(supportedLeafIds) ? supportedLeafIds.length : 0;
-  if (protocolVersion !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) {
-    return { isReady: false, code: "needs_upgrade", leafCount };
-  }
-  if (status !== "ready") {
-    return { isReady: false, code: status === "needs_login" ? "login_required" : "session_not_ready", leafCount };
-  }
-  if (capabilityState === "category_confirmed" && leafCount > 0) {
-    return { isReady: true, code: "ready", leafCount };
-  }
-  if (capabilityState === "category_unavailable") {
-    return { isReady: false, code: "category_unavailable", leafCount };
-  }
-  return { isReady: false, code: "category_confirming", leafCount };
-}
 
-function normalizeTerminalSessionProjection(input = {}) {
-  const localState = normalizeText(input.state).toLowerCase();
-  if (!TERMINAL_SESSION_STATES.has(localState)) {
-    throw collectionError("终端会话状态不正确", 409, "INVALID_TERMINAL_SESSION_STATE");
-  }
-  const revision = positiveInteger(input.revision, "终端会话版本");
-  const containerId = normalizeText(input.containerId);
-  if (!TERMINAL_CONTAINER_ID_PATTERN.test(containerId)) {
-    throw collectionError("终端浏览器容器 ID 必须是全局 UUID", 409, "INVALID_TERMINAL_CONTAINER_ID");
-  }
-  return {
-    containerId,
-    label: normalizeText(input.label),
-    localState,
-    // 远端只保存已经明确的登录结论。创建、验证中和执行中都是终端本地过程，
-    // 只能刷新投影版本/心跳，绝不能把既有 ready 会话降级成 needs_login。
-    status: ["ready", "busy"].includes(localState)
-      ? "ready"
-      : ["login_required", "needs_login"].includes(localState)
-        ? "needs_login"
-        : null,
-    revision,
-    verifiedAt: input.verifiedAt || null,
-    protocolVersion: normalizeProtocolVersion(input.protocolVersion),
-  };
-}
 
-function serializeCollectionSession(row) {
-  if (!row) return null;
-  const status = rowText(row, "effective_status") || rowText(row, "status") || "ready";
-  const lastErrorCode = rowText(row, "last_error_code", "lastErrorCode");
-  const protocolVersion = rowNumber(row, "protocol_version", "protocolVersion");
-  const readiness = collectionSessionReadiness(row);
-  const recoveryState = readiness.code === "category_unavailable"
-    ? "CATEGORY_UNAVAILABLE"
-    : readiness.code === "category_confirming"
-      ? "CATEGORY_CONFIRMING"
-      : collectionRecoveryState({ status, lastErrorCode, protocolVersion });
-  return {
-    id: rowNumber(row, "id"),
-    label: rowText(row, "label"),
-    deviceId: rowText(row, "owner_device_id", "ownerDeviceId"),
-    deviceLabel: rowText(row, "device_label", "deviceLabel"),
-    containerId: rowText(row, "container_id", "containerId"),
-    containerLabel: rowText(row, "container_label", "containerLabel"),
-    status,
-    protocolVersion,
-    verifiedAt: row.verified_at || row.verifiedAt || null,
-    lastHeartbeatAt: row.last_heartbeat_at || row.lastHeartbeatAt || null,
-    lastSuccessAt: row.last_success_at || row.lastSuccessAt || null,
-    lastErrorCode,
-    displayBusy: Boolean(row.display_busy ?? row.displayBusy),
-    readiness: {
-      isReady: readiness.isReady,
-      code: readiness.code,
-    },
-    capability: {
-      catalogVersion: rowText(row, "capability_catalog_version", "capabilityCatalogVersion") || null,
-      state: rowText(row, "capability_state", "capabilityState") || "category_failed",
-      revision: rowNumber(row, "capability_revision", "capabilityRevision") || 0,
-      checkedAt: row.capability_checked_at || row.capabilityCheckedAt || null,
-      supportedLeafCount: readiness.leafCount,
-      failureCode: rowText(row, "capability_failure_code", "capabilityFailureCode") || null,
-    },
-    createdAt: row.created_at || row.createdAt || null,
-    updatedAt: row.updated_at || row.updatedAt || null,
-    validation: {
-      intervalHours: COLLECTION_SESSION_VALIDATION_INTERVAL_MS / (60 * 60 * 1000),
-      lastValidatedAt: row.verified_at || row.verifiedAt || null,
-      nextValidationAt: nextSessionValidationAt(row.verified_at || row.verifiedAt || null, recoveryState),
-    },
-    recovery: {
-      state: recoveryState,
-      action: recoveryActionFor(recoveryState),
-      diagnosticCode: recoveryState === "READY" ? null : lastErrorCode || null,
-      identityVerifiedAt: row.verified_at || row.verifiedAt || null,
-      terminal: {
-        deviceLabel: rowText(row, "device_label", "deviceLabel"),
-        status: rowText(row, "device_status", "deviceStatus") || "unknown",
-        lastHeartbeatAt: row.last_heartbeat_at || row.lastHeartbeatAt || null,
-        protocolVersion,
-        requiredProtocolVersion: COMPETITOR_COLLECTION_PROTOCOL_VERSION,
-      },
-    },
-  };
-}
 
-function serializeWatchTarget(row) {
-  if (!row) return null;
-  const targetKind = rowText(row, "target_kind", "targetKind");
-  return {
-    id: rowNumber(row, "id"),
-    douyinAccountId: rowText(row, "douyin_account_id", "douyinAccountId"),
-    canonicalPlatformUid: rowText(row, "canonical_platform_uid", "canonicalPlatformUid") || rowText(row, "douyin_account_id", "douyinAccountId"),
-    name: rowText(row, "name", "targetName") || rowText(row, "target_name", "targetName"),
-    targetKind,
-    platformCategoryPath: row.platform_category_path || row.platformCategoryPath || {},
-    analysisSegment: rowText(row, "analysis_segment", "analysisSegment"),
-    collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"),
-    collectionSessionLabel: rowText(row, "collection_session_label", "collectionSessionLabel"),
-    collectionSessionStatus: rowText(row, "collection_session_status", "collectionSessionStatus"),
-    pageRoute: targetKind ? pageRouteForTargetKind(targetKind) : "",
-    deletedAt: row.deleted_at || row.deletedAt || null,
-    createdAt: row.created_at || row.createdAt || null,
-    updatedAt: row.updated_at || row.updatedAt || null,
-  };
-}
 
-function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
-  if (!row) return null;
-  const serialized = {
-    id: rowNumber(row, "id"),
-    watchTargetId: rowNumber(row, "watch_target_id", "watchTargetId"),
-    collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"),
-    collectionSessionLabel: rowText(row, "collection_session_label", "collectionSessionLabel"),
-    pageRoute: rowText(row, "page_route", "pageRoute"),
-    triggerType: rowText(row, "trigger_type", "triggerType"),
-    scheduledFor: row.scheduled_for || row.scheduledFor || null,
-    businessDate: rowText(row, "business_date", "businessDate"),
-    status: rowText(row, "status"),
-    attemptCount: rowNumber(row, "attempt_count", "attemptCount") || 0,
-    nextAttemptAt: row.next_attempt_at || row.nextAttemptAt || null,
-    retryDeadlineAt: row.retry_deadline_at || row.retryDeadlineAt || null,
-    executorDeviceId: rowText(row, "executor_device_id", "executorDeviceId"),
-    targetSnapshot: row.target_snapshot || row.targetSnapshot || {},
-    sourceSnapshot: row.source_snapshot || row.sourceSnapshot || {},
-    resultSnapshot: row.result_snapshot || row.resultSnapshot || {},
-    evidenceState: rowText(row, "evidence_state", "evidenceState") || "none",
-    outcome: rowText(row, "outcome"),
-    snapshotState: rowText(row, "snapshot_state", "snapshotState"),
-    projectionStatus: rowText(row, "projection_status", "projectionStatus"),
-    projectionError: rowText(row, "projection_error", "projectionError"),
-    projectionAttemptCount: rowNumber(row, "projection_attempt_count", "projectionAttemptCount") || 0,
-    projectionRetryAfter: row.projection_retry_after || row.projectionRetryAfter || null,
-    projectionLeaseExpiresAt: row.projection_lease_expires_at || row.projectionLeaseExpiresAt || null,
-    queueEnteredAt: row.queue_entered_at || row.queueEnteredAt || null,
-    executionSlaAt: row.execution_sla_at || row.executionSlaAt || null,
-    errorCode: rowText(row, "error_code", "errorCode"),
-    errorMessage: rowText(row, "error_message", "errorMessage"),
-    progress: rowText(row, "progress"),
-    executorInfo: row.executor_info && typeof row.executor_info === "object" ? row.executor_info : row.executorInfo || {},
-    claimedAt: row.claimed_at || row.claimedAt || null,
-    claimExpiresAt: row.claim_expires_at || row.claimExpiresAt || null,
-    capturedAt: row.captured_at || row.capturedAt || null,
-    finishedAt: row.finished_at || row.finishedAt || null,
-    createdAt: row.created_at || row.createdAt || null,
-    updatedAt: row.updated_at || row.updatedAt || null,
-  };
-  // 领取凭据只交给本机运行器，绝不能经由 Web 列表或详情接口暴露。
-  if (includeClaimToken) {
-    serialized.claimToken = rowText(row, "claim_token", "claimToken");
-  }
-  return serialized;
-}
 
-function targetInputFromRow(row, input = {}) {
-  return {
-    canonicalPlatformUid: input.canonicalPlatformUid ?? input.douyinAccountId ?? row.canonical_platform_uid ?? row.douyin_account_id,
-    name: input.name ?? row.name ?? row.target_name,
-    targetKind: input.targetKind ?? row.target_kind,
-    platformCategoryPath: input.platformCategoryPath ?? row.platform_category_path,
-    analysisSegment: input.analysisSegment ?? row.analysis_segment,
-    collectionSessionId: input.collectionSessionId ?? row.collection_session_id,
-  };
-}
 
-function serializeIdentityLookup(row, { includeClaimToken = false } = {}) {
-  if (!row) return null;
-  const serialized = {
-    id: rowNumber(row, "id"),
-    requestId: rowText(row, "request_id", "requestId"),
-    collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"),
-    accountName: rowText(row, "account_name", "accountName"),
-    status: rowText(row, "status"),
-    candidates: Array.isArray(row.candidates) ? row.candidates : [],
-    errorCode: rowText(row, "error_code", "errorCode") || null,
-    errorMessage: rowText(row, "error_message", "errorMessage") || null,
-    expiresAt: row.expires_at || row.expiresAt || null,
-    completedAt: row.completed_at || row.completedAt || null,
-    createdAt: row.created_at || row.createdAt || null,
-    updatedAt: row.updated_at || row.updatedAt || null,
-  };
-  if (includeClaimToken) serialized.claimToken = rowText(row, "claim_token", "claimToken");
-  return serialized;
-}
 
-function normalizeIdentityCandidates(value) {
-  if (!Array.isArray(value) || value.length > 20) {
-    throw collectionError("企业号候选结果不正确", 409, "INVALID_IDENTITY_CANDIDATES");
-  }
-  const seen = new Set();
-  return value.map((candidate, index) => {
-    const item = candidate && typeof candidate === "object" ? candidate : {};
-    const canonicalPlatformUid = normalizeText(item.canonicalPlatformUid).slice(0, 120);
-    const name = normalizeText(item.name).slice(0, 120);
-    if (!canonicalPlatformUid || !name) {
-      throw collectionError(`企业号候选 ${index + 1} 缺少稳定 UID 或名称`, 409, "INVALID_IDENTITY_CANDIDATE");
-    }
-    if (seen.has(canonicalPlatformUid)) return null;
-    seen.add(canonicalPlatformUid);
-    return {
-      canonicalPlatformUid,
-      name,
-      followerCount: normalizeText(item.followerCount).slice(0, 60),
-      shortId: normalizeText(item.shortId).slice(0, 60),
-      brand: normalizeText(item.brand).slice(0, 120),
-      organization: normalizeText(item.organization).slice(0, 120),
-      profileUrl: normalizeText(item.profileUrl).slice(0, 500),
-    };
-  }).filter(Boolean);
-}
-
-function retryAtFor(run, current) {
-  if (rowText(run, "trigger_type", "triggerType") === "manual") {
-    // 手动补抓最多两次领取。下一轮开始时间仍沿用现有退避；repository 再以
-    // max(服务器操作时间, nextAttemptAt) + 5 分钟写入独立 claim deadline。
-    const claimedAttempts = Math.max(0, rowNumber(run, "attempt_count", "attemptCount"));
-    if (claimedAttempts >= 2) return null;
-    const attempt = Math.max(0, claimedAttempts - 1);
-    const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
-    return new Date(current.getTime() + delay);
-  }
-  const deadline = new Date(run?.retry_deadline_at || run?.retryDeadlineAt || "");
-  const attempt = Math.max(0, Number(run?.attempt_count || run?.attemptCount || 1) - 1);
-  const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
-  const candidate = new Date(current.getTime() + delay);
-  if (!Number.isFinite(deadline.getTime()) || candidate.getTime() >= deadline.getTime()) return null;
-  return candidate;
-}
-
-function projectionRetryAtFor(run, current) {
-  const attempt = Math.max(1, rowNumber(run, "projection_attempt_count", "projectionAttemptCount") || 1);
-  const delay = PROJECTION_RETRY_DELAYS_MS[Math.min(attempt - 1, PROJECTION_RETRY_DELAYS_MS.length - 1)];
-  return new Date(current.getTime() + delay).toISOString();
-}
-
-function hasProjectionPayload(run = {}) {
-  const resultSnapshot = run.result_snapshot || run.resultSnapshot || {};
-  return Boolean(resultSnapshot.profile && typeof resultSnapshot.profile === "object" && Object.keys(resultSnapshot.profile).length);
-}
-
-function healthState(row) {
-  const status = rowText(row, "run_status", "runStatus");
-  const sessionStatus = rowText(row, "session_status", "sessionStatus");
-  if (sessionStatus === "needs_login" || status === "login_required" || status === "paused_for_login") {
-    return "needs_login";
-  }
-  if (Number(row.protocol_version ?? row.protocolVersion) !== COMPETITOR_COLLECTION_PROTOCOL_VERSION) {
-    return "needs_upgrade";
-  }
-  if (status === "succeeded") return "succeeded";
-  if (!status || status === "missed" || status === "failed") return "missing";
-  return "pending";
-}
 
 function createCompetitorCollectionService({
   repository,
@@ -400,6 +53,27 @@ function createCompetitorCollectionService({
   if (!browserSessionContainerService) {
     throw new Error("competitor collection requires browser session container service");
   }
+  // 编排服务只依赖 DTO / 状态翻译契约；序列化细节独立维护，避免任务流修改牵连 Web 输出。
+  const {
+    COLLECTION_RUN_PROGRESS_STAGES,
+    collectionRecoveryState,
+    collectionSessionReadiness,
+    hasProjectionPayload,
+    normalizeIdentityCandidates,
+    normalizeTerminalSessionProjection,
+    projectionPayloadForCollectionRun,
+    projectionRetryAtFor,
+    recoveryActionFor,
+    retryAtFor,
+    rowNumber,
+    rowText,
+    serializeCollectionRun,
+    serializeCollectionSession,
+    serializeDailyCollectionHealth,
+    serializeIdentityLookup,
+    serializeWatchTarget,
+    targetInputFromRow,
+  } = collectionPresentation;
 
   async function requireCollectionSession(sessionId, { allowDisabled = false, requireReady = false } = {}) {
     const session = await repository.getCollectionSession(sessionId);
@@ -536,6 +210,14 @@ function createCompetitorCollectionService({
       && rowText(run, "terminal_report_claim_token", "terminalReportClaimToken") === claimToken;
   }
 
+  // 身份查询和采集 run 一样可能在“服务端已落库、响应丢失”后重放。claim token
+  // 在查询终态仍保留，因此无需额外表字段即可把同一领取回执收敛为成功。
+  function isIdempotentIdentityLookupReport(lookup, { deviceId, claimToken, status }) {
+    return rowText(lookup, "status") === status
+      && rowText(lookup, "executor_device_id", "executorDeviceId") === String(deviceId)
+      && rowText(lookup, "claim_token", "claimToken") === claimToken;
+  }
+
   function isTerminalRun(run) {
     return ["succeeded", "failed", "missed", "login_required", "cancelled"].includes(rowText(run, "status"));
   }
@@ -659,6 +341,11 @@ function createCompetitorCollectionService({
     return { claimed: true, run: await finalizeClaimedProjection(claimed) };
   }
 
+  async function expireIdentityLookups() {
+    if (typeof repository.expireIdentityLookups !== "function") return [];
+    return repository.expireIdentityLookups();
+  }
+
   return {
     async listSessions() {
       return (await repository.listCollectionSessions()).map(serializeCollectionSession);
@@ -670,6 +357,7 @@ function createCompetitorCollectionService({
       const collectionSessionId = positiveInteger(input.collectionSessionId, "抖店同行采集会话");
       if (!requestId || !accountName) throw collectionError("请输入企业号账号名后再查询", 409, "IDENTITY_LOOKUP_INPUT_REQUIRED");
       await requireCollectionSession(collectionSessionId, { requireReady: true });
+      await expireIdentityLookups();
       const existing = await repository.getIdentityLookupByRequestId(requestId);
       if (existing) {
         if (Number(existing.collection_session_id) !== collectionSessionId || rowText(existing, "account_name") !== accountName) {
@@ -687,18 +375,20 @@ function createCompetitorCollectionService({
     },
 
     async getIdentityLookup(id) {
-      const lookup = await repository.getIdentityLookup(positiveInteger(id, "身份查询 ID"));
+      const lookupId = positiveInteger(id, "身份查询 ID");
+      await expireIdentityLookups();
+      const lookup = await repository.getIdentityLookup(lookupId);
       if (!lookup) throw collectionError("企业号查询不存在", 404, "IDENTITY_LOOKUP_NOT_FOUND");
       return serializeIdentityLookup(lookup);
     },
 
     async claimNextIdentityLookup(input = {}) {
       const { session, context } = await requireAuthorizedTerminalSessionContext(input);
+      await expireIdentityLookups();
       const lookup = await repository.claimNextIdentityLookup({
         deviceId: context.device.id,
         collectionSessionId: session.id,
         claimTtlSeconds,
-        now: now(),
       });
       return serializeIdentityLookup(lookup, { includeClaimToken: true });
     },
@@ -707,21 +397,52 @@ function createCompetitorCollectionService({
       const lookupId = positiveInteger(id, "身份查询 ID");
       const claimToken = normalizeText(input.claimToken);
       if (!claimToken) throw collectionError("缺少身份查询领取凭据", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
-      const { context } = await requireAuthorizedTerminalSessionContext(input);
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
+      await expireIdentityLookups();
+      const current = await repository.getIdentityLookup(lookupId);
+      if (!current) throw collectionError("企业号查询不存在", 404, "IDENTITY_LOOKUP_NOT_FOUND");
+      if (rowNumber(current, "collection_session_id") !== Number(session.id)) {
+        throw collectionError("身份查询不属于当前同行采集会话", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      }
+      if (isIdempotentIdentityLookupReport(current, {
+        deviceId: context.device.id,
+        claimToken,
+        status: "succeeded",
+      })) return serializeIdentityLookup(current);
       const saved = await repository.completeIdentityLookup({
         id: lookupId,
         deviceId: context.device.id,
         claimToken,
         candidates: normalizeIdentityCandidates(input.candidates),
       });
-      if (!saved) throw collectionError("身份查询已过期或不属于当前终端", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      if (!saved) {
+        const settled = await repository.getIdentityLookup(lookupId);
+        if (isIdempotentIdentityLookupReport(settled, {
+          deviceId: context.device.id,
+          claimToken,
+          status: "succeeded",
+        })) return serializeIdentityLookup(settled);
+        throw collectionError("身份查询已过期或不属于当前终端", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      }
       return serializeIdentityLookup(saved);
     },
 
     async failIdentityLookup(id, input = {}) {
       const lookupId = positiveInteger(id, "身份查询 ID");
       const claimToken = normalizeText(input.claimToken);
-      const { context } = await requireAuthorizedTerminalSessionContext(input);
+      if (!claimToken) throw collectionError("缺少身份查询领取凭据", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
+      await expireIdentityLookups();
+      const current = await repository.getIdentityLookup(lookupId);
+      if (!current) throw collectionError("企业号查询不存在", 404, "IDENTITY_LOOKUP_NOT_FOUND");
+      if (rowNumber(current, "collection_session_id") !== Number(session.id)) {
+        throw collectionError("身份查询不属于当前同行采集会话", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      }
+      if (isIdempotentIdentityLookupReport(current, {
+        deviceId: context.device.id,
+        claimToken,
+        status: "failed",
+      })) return serializeIdentityLookup(current);
       const saved = await repository.failIdentityLookup({
         id: lookupId,
         deviceId: context.device.id,
@@ -729,7 +450,15 @@ function createCompetitorCollectionService({
         errorCode: normalizeText(input.errorCode).slice(0, 80) || "IDENTITY_LOOKUP_FAILED",
         errorMessage: normalizeText(input.errorMessage).slice(0, 1000) || "企业号查询失败",
       });
-      if (!saved) throw collectionError("身份查询已过期或不属于当前终端", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      if (!saved) {
+        const settled = await repository.getIdentityLookup(lookupId);
+        if (isIdempotentIdentityLookupReport(settled, {
+          deviceId: context.device.id,
+          claimToken,
+          status: "failed",
+        })) return serializeIdentityLookup(settled);
+        throw collectionError("身份查询已过期或不属于当前终端", 409, "STALE_IDENTITY_LOOKUP_CLAIM");
+      }
       return serializeIdentityLookup(saved);
     },
 
@@ -943,6 +672,24 @@ function createCompetitorCollectionService({
       return (await repository.listCollectionRuns({ limit, beforeId })).map(serializeCollectionRun);
     },
 
+    // 历史任务不会随当前账本一并拉取。按目标 cursor 分页既避免“最近 50 条”
+    // 把旧目标挤掉，也让工作台刷新只读取当前事实。
+    async listTargetRuns(targetId, query = {}) {
+      const normalizedTargetId = positiveInteger(targetId, "同行目标 ID");
+      const limit = Math.max(1, Math.min(200, Number(query.limit) || 50));
+      const rows = await repository.listCollectionRuns({
+        targetId: normalizedTargetId,
+        beforeId: query.cursor ? positiveInteger(query.cursor, "任务游标") : null,
+        limit: limit + 1,
+      });
+      const hasMore = rows.length > limit;
+      const runs = rows.slice(0, limit).map(serializeCollectionRun);
+      return {
+        runs,
+        nextCursor: hasMore ? String(runs[runs.length - 1]?.id || "") || null : null,
+      };
+    },
+
     async listDailyHealth({ businessDate = toShanghaiDate(now()) } = {}) {
       const [rows, manualRows] = await Promise.all([
         repository.listCollectionHealth({ businessDate }),
@@ -950,41 +697,12 @@ function createCompetitorCollectionService({
           ? repository.countCollectionManualRuns({ businessDate })
           : Promise.resolve([]),
       ]);
-      const targets = rows.map((row) => ({
-        watchTargetId: rowNumber(row, "watch_target_id"),
-        douyinAccountId: rowText(row, "douyin_account_id"),
-        targetKind: rowText(row, "target_kind"),
-        primaryCategory: rowText(row, "primary_category"),
-        collectionSessionId: rowNumber(row, "collection_session_id"),
-        collectionSessionLabel: rowText(row, "collection_session_label"),
-        state: healthState(row),
-        runId: rowNumber(row, "run_id"),
-        runStatus: rowText(row, "run_status"),
-        errorCode: rowText(row, "error_code"),
-        errorMessage: rowText(row, "error_message"),
-        scheduledFor: row.scheduled_for || null,
-        finishedAt: row.finished_at || null,
-      }));
-      const counts = targets.reduce((summary, item) => {
-        summary[item.state] = (summary[item.state] || 0) + 1;
-        return summary;
-      }, {});
-      const manualCounts = manualRows.reduce((summary, row) => {
-        const status = rowText(row, "status") || "unknown";
-        summary[status] = Number(row?.count || 0);
-        return summary;
-      }, {});
-      const computedAt = now().toISOString();
-      return {
+      return serializeDailyCollectionHealth({
         businessDate,
-        scheduleWindow: collectionScheduleWindow(),
-        computedAt,
-        scheduled: { counts, targets },
-        manual: { counts: manualCounts },
-        // 保留 v2 既有字段，前端可分批迁移到 scheduled/manual 分组。
-        counts,
-        targets,
-      };
+        rows,
+        manualRows,
+        computedAt: now().toISOString(),
+      });
     },
 
     async reconcileScheduledRuns({ current = now() } = {}) {
@@ -1152,6 +870,17 @@ function createCompetitorCollectionService({
         throw collectionError("采集任务已由其它终端或过期领取结果收敛", 409, "STALE_CLAIM_TOKEN");
       }
       if (!lateMissedReport) assertRunTransition(rowText(currentRun, "status"), "succeeded");
+      const resultContract = validateCollectionResultSnapshot({
+        run: currentRun,
+        resultSnapshot: input.resultSnapshot,
+        snapshotState:
+          input.snapshotState ||
+          input.resultSnapshot?.snapshotState ||
+          input.resultSnapshot?.snapshot_state,
+      });
+      if (!resultContract.ok) {
+        throw collectionError(resultContract.message, 409, resultContract.code);
+      }
       // 受控 Outcome（目标架构 §3.2）：completed/records 与 completed/no_data 都是成功完成
       const completion = normalizeRunCompletion({
         ...input,
@@ -1382,8 +1111,9 @@ function createCompetitorCollectionService({
 
 module.exports = {
   createCompetitorCollectionService,
-  projectionPayloadForCollectionRun,
-  serializeCollectionRun,
-  serializeCollectionSession,
-  serializeWatchTarget,
+  projectionPayloadForCollectionRun: collectionPresentation.projectionPayloadForCollectionRun,
+  serializeCollectionRun: collectionPresentation.serializeCollectionRun,
+  serializeCollectionSession: collectionPresentation.serializeCollectionSession,
+  serializeWatchTarget: collectionPresentation.serializeWatchTarget,
+  serializeDailyCollectionHealth: collectionPresentation.serializeDailyCollectionHealth,
 };

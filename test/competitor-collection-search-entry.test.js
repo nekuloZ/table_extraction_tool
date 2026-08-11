@@ -23,6 +23,15 @@ const modelFile = path.join(
   "collection",
   "collectionModel.js"
 );
+const ledgerFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "collection",
+  "CollectionTargetLedger.jsx"
+);
 
 test("同行采集首页允许达人号预填，并让企业号在抽屉内按名称确认身份", async () => {
   const source = fs.readFileSync(managementFile, "utf-8");
@@ -41,10 +50,14 @@ test("同行采集首页允许达人号预填，并让企业号在抽屉内按�
 });
 
 test("同行采集管理复用共享表格，并把会话登录留在采集终端", () => {
-  const source = fs.readFileSync(managementFile, "utf-8");
+  const source = [
+    fs.readFileSync(managementFile, "utf-8"),
+    fs.readFileSync(ledgerFile, "utf-8"),
+  ].join("\n");
 
   for (const fragment of [
     'import DataTable from "../../comparison/components/DataTable"',
+    "CollectionTargetLedger",
     "buildCollectionReadiness",
     "buildCollectionTargetRows",
     "readCollectionTargetDraft",

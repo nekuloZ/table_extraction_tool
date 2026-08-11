@@ -31,6 +31,22 @@ function jsonErrorResponse(error, code, status = 409) {
   };
 }
 
+function validBuyinResultSnapshot(douyinAccountId, uid) {
+  return {
+    schemaVersion: 1,
+    sourceType: "buyin",
+    target: { douyinAccountId, targetKind: "creator" },
+    profile: { uid },
+    history: {
+      headers: ["日期"],
+      rows: [{ date: "2026-08-05" }],
+      rowCount: 1,
+      completeness: "complete",
+    },
+    recordCount: 1,
+  };
+}
+
 async function createReadyTerminalSessionRegistry(root, sessions) {
   const registry = createTerminalSessionRegistry({ registryPath: path.join(root, "terminal-session-registry.v1.json") });
   await registry.load();
@@ -322,7 +338,7 @@ test("一个会话的待上报结果失败不会阻塞另一个会话领取", as
             collectionSessionId: 21,
             claimToken: "run-401",
             pageRoute: "buyin",
-            targetSnapshot: { targetKind: "creator" },
+            targetSnapshot: { douyinAccountId: "40100000001", targetKind: "creator" },
           });
         }
         if (Number(body.collectionSessionId) === 22 && allowSecondSessionClaim) {
@@ -331,7 +347,7 @@ test("一个会话的待上报结果失败不会阻塞另一个会话领取", as
             collectionSessionId: 22,
             claimToken: "run-402",
             pageRoute: "buyin",
-            targetSnapshot: { targetKind: "creator" },
+            targetSnapshot: { douyinAccountId: "40200000002", targetKind: "creator" },
           });
         }
         return jsonResponse(null);
@@ -344,7 +360,7 @@ test("一个会话的待上报结果失败不会阻塞另一个会话领取", as
     await runtime.start();
     await withTimeout(firstDispatch, "首个会话未领取任务");
     const reported = await runtime.completeCollectionTask(401, {
-      resultSnapshot: { profile: { uid: "creator-401" } },
+      resultSnapshot: validBuyinResultSnapshot("40100000001", "creator-401"),
       evidenceSnapshot: {},
     });
     assert.equal(reported.status, "report_pending");
@@ -358,6 +374,121 @@ test("一个会话的待上报结果失败不会阻塞另一个会话领取", as
     const pending = runtime.getStatus().pendingCollectionReports;
     assert.equal(pending.length, 1);
     assert.equal(pending[0].collectionSessionId, 21);
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("采集结果无法落盘时不发送也不释放唯一的内存证据", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-report-persist-failed-"));
+  const pendingCollectionReportPath = path.join(root, "pending-collection-reports.json");
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 61, containerId: "session-61", label: "会话 61" },
+  ]);
+  const fileSystem = Object.create(fs);
+  fileSystem.rename = async (from, to) => {
+    if (to === pendingCollectionReportPath) throw new Error("模拟磁盘写入失败");
+    return fs.rename(from, to);
+  };
+  let claimed = false;
+  let completeRequests = 0;
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    pendingCollectionReportPath,
+    fileSystem,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) return jsonResponse(null);
+      if (url.includes("/runs/claim")) {
+        if (claimed || Number(body.collectionSessionId) !== 61) return jsonResponse(null);
+        claimed = true;
+        return jsonResponse({
+          id: 601,
+          collectionSessionId: 61,
+          claimToken: "run-601",
+          pageRoute: "buyin",
+          targetSnapshot: { douyinAccountId: "60100000001", targetKind: "creator" },
+        });
+      }
+      if (url.includes("/runs/601/complete")) completeRequests += 1;
+      return jsonResponse({});
+    },
+  });
+  try {
+    await runtime.start();
+    const result = await runtime.completeCollectionTask(601, {
+      resultSnapshot: validBuyinResultSnapshot("60100000001", "creator-601"),
+    });
+    assert.equal(result.status, "report_persist_failed");
+    assert.equal(completeRequests, 0, "落盘失败前不得向服务端发送结果");
+    const session = runtime.getStatus().collectionSessions.find((item) => item.collectionSessionId === 61);
+    assert.equal(session.activeWork.state, "report_persist_failed");
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("企业号查询回执先落盘，网络失败后以同一 claim 自动重放", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-identity-outbox-"));
+  const pendingIdentityLookupReportPath = path.join(root, "pending-identity-lookups.json");
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 71, containerId: "session-71", label: "会话 71" },
+  ]);
+  let claimed = false;
+  let completeRequests = 0;
+  let durableBeforePost = false;
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    pendingIdentityLookupReportPath,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) {
+        if (claimed || Number(body.collectionSessionId) !== 71) return jsonResponse(null);
+        claimed = true;
+        return jsonResponse({
+          id: 701,
+          collectionSessionId: 71,
+          claimToken: "identity-701",
+          accountName: "水泵店",
+        });
+      }
+      if (url.includes("/runs/claim")) return jsonResponse(null);
+      if (url.includes("/identity-lookups/701/complete")) {
+        completeRequests += 1;
+        const persisted = JSON.parse(await fs.readFile(pendingIdentityLookupReportPath, "utf8"));
+        durableBeforePost = persisted.reports.some((report) => report.lookupId === 701 && report.claimToken === "identity-701");
+        return completeRequests === 1 ? jsonResponse({}, 503) : jsonResponse({ id: 701, status: "succeeded" });
+      }
+      return jsonResponse({});
+    },
+  });
+  try {
+    await runtime.start();
+    const task = await runtime.takeNextIdentityLookupTask({
+      collectionSessionId: 71,
+      containerId: "session-71",
+      pageRoute: "compass",
+      protocolVersion: 3,
+    });
+    assert.equal(task.id, 701);
+    const reported = await runtime.completeIdentityLookupTask(701, {
+      candidates: [{ canonicalPlatformUid: "enterprise-701", name: "水泵店" }],
+    });
+    assert.equal(reported.status, "report_pending");
+    assert.equal(durableBeforePost, true);
+    assert.equal(runtime.getStatus().pendingIdentityLookupReports.length, 1);
+
+    await runtime.poll();
+    assert.equal(completeRequests, 2);
+    assert.equal(runtime.getStatus().pendingIdentityLookupReports.length, 0);
   } finally {
     await runtime.stop();
     await fs.rm(root, { recursive: true, force: true });
@@ -387,7 +518,7 @@ test("服务端确认结果冲突后，终端保留证据但停止无限重报",
           collectionSessionId: 31,
           claimToken: "run-551",
           pageRoute: "buyin",
-          targetSnapshot: { targetKind: "creator" },
+          targetSnapshot: { douyinAccountId: "55100000001", targetKind: "creator" },
         });
       }
       if (url.includes("/runs/551/complete")) {
@@ -400,7 +531,7 @@ test("服务端确认结果冲突后，终端保留证据但停止无限重报",
   try {
     await runtime.start();
     const reported = await runtime.completeCollectionTask(551, {
-      resultSnapshot: { profile: { uid: "creator-551" } },
+      resultSnapshot: validBuyinResultSnapshot("55100000001", "creator-551"),
       evidenceSnapshot: { source: "test" },
     });
     assert.equal(reported.status, "report_pending");

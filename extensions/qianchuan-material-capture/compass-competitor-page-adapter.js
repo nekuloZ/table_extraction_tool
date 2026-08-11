@@ -189,10 +189,10 @@
     function compassTargetMatchesRow(target, row, headers) {
       const record = compassRankRecordFromRow(headers, row);
       const targetId = normalizeInlineText(target?.douyinAccountId);
-      if (targetId && record.canonicalPlatformUid === targetId) return { matched: true, record };
-      const targetName = compassComparableText(target?.name);
       return {
-        matched: Boolean(targetName && compassComparableText(record.accountName) === targetName),
+        // 企业号在创建时由人工从候选中确认罗盘 Author ID。执行阶段绝不能因为
+        // 同名就回退到首行，否则会把另一个企业号的历史写进当前目标。
+        matched: Boolean(targetId && record.canonicalPlatformUid === targetId),
         record,
       };
     }
@@ -200,6 +200,13 @@
     async function captureCompassCompetitor(target) {
       if (!isCompassCompetitorRankPage()) {
         return { errorCode: "page_context_lost", errorMessage: "同行任务未打开商家视角罗盘的市场-达人榜单页面" };
+      }
+      const canonicalPlatformUid = normalizeInlineText(target?.douyinAccountId);
+      if (!canonicalPlatformUid) {
+        return {
+          errorCode: "TARGET_IDENTITY_UNCONFIRMED",
+          errorMessage: "企业号尚未确认罗盘 Author ID，请在工作台重新查询并人工选择对应账号。",
+        };
       }
       const accountName = normalizeInlineText(target.name);
       if (!accountName) {
@@ -212,7 +219,7 @@
       const rankTable = compassRankTable();
       const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
         .filter((row) => !row.classList.contains("aurora-table-measure-row"));
-      // 新建目标优先按罗盘 author_id 精确命中；旧目标未保存 author_id 时才按名称兼容。
+      // 查询仍以名称触发罗盘筛选，但执行匹配只认已确认的 Author ID。
       const matched = rows.map((row) => ({ row, ...compassTargetMatchesRow(target, row, rankTable?.headers || []) }))
         .find((item) => item.matched);
       if (!matched) {
@@ -258,7 +265,13 @@
             { title: "成交件数", num: record.dealCount || "-", desc: "榜单区间" },
             { title: "粉丝数", num: record.followerCount || "-", desc: "账号公开信息" },
           ] },
-          history: { headers: rankTable.headers, rows: [Array.from(matched.row.querySelectorAll("td")).map(cellText)], rowCount: 1 },
+          history: {
+            headers: rankTable.headers,
+            rows: [Array.from(matched.row.querySelectorAll("td")).map(cellText)],
+            rowCount: 1,
+            completeness: "complete",
+            completenessReason: "single_rank_row",
+          },
           records: [record],
           recordCount: 1,
         },
@@ -295,6 +308,7 @@
     return {
       compassRankTable,
       captureCompassCompetitor,
+      compassTargetMatchesRow,
       openCompassCompetitorDetail,
     };
   }

@@ -1,4 +1,5 @@
 const { withTransaction } = require("./transaction");
+const { createCollectionRunEventRepository } = require("./collection-run-event-repository");
 const {
   collectionRunSelect,
   sessionSnapshotSql,
@@ -228,6 +229,7 @@ function createCollectionRunRepository(pool) {
   }
 
   return {
+    ...createCollectionRunEventRepository(pool),
     async hasActiveCollectionRunsForTarget({ targetId }) {
       const result = await pool.query(
         `
@@ -243,13 +245,21 @@ function createCollectionRunRepository(pool) {
       return Boolean(result.rows[0]?.active);
     },
 
-    async listCollectionRuns({ limit = 50, beforeId = null } = {}) {
+    async listCollectionRuns({ limit = 50, beforeId = null, targetId = null } = {}) {
       const normalizedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+      const conditions = [];
+      const params = [normalizedLimit];
+      if (beforeId) {
+        params.push(Number(beforeId));
+        conditions.push(`run.id < $${params.length}::bigint`);
+      }
+      if (targetId) {
+        params.push(Number(targetId));
+        conditions.push(`run.watch_target_id = $${params.length}::bigint`);
+      }
       const result = await pool.query(
-        `${collectionRunSelect(
-          "WHERE ($2::bigint IS NULL OR run.id < $2::bigint)"
-        )} ORDER BY run.id DESC LIMIT $1`,
-        [normalizedLimit, beforeId ? Number(beforeId) : null]
+        `${collectionRunSelect(conditions.length ? `WHERE ${conditions.join(" AND ")}` : "")} ORDER BY run.id DESC LIMIT $1`,
+        params
       );
       return result.rows;
     },
@@ -858,79 +868,6 @@ function createCollectionRunRepository(pool) {
       return result.rowCount;
     },
 
-    // run 事件时间线（目标架构 §5.1）：只追加，不更新不删除。
-    // payload 必须在调用方完成脱敏（禁止 Cookie、凭据、页面全文）。
-    async appendRunEvent({
-      runId = null,
-      eventType,
-      occurredAt = null,
-      targetId = null,
-      collectionSessionId = null,
-      deviceId = "",
-      adapter = "",
-      outcome = "",
-      errorCode = "",
-      payload = {},
-    }) {
-      const result = await pool.query(
-        `
-          INSERT INTO competitor_collection_run_events (
-            run_id, event_type, occurred_at, target_id, collection_session_id,
-            device_id, adapter, outcome, error_code, payload
-          )
-          VALUES ($1, $2, COALESCE($3::timestamptz, NOW()), $4, $5, $6, $7, $8, $9, $10::jsonb)
-          RETURNING *
-        `,
-        [
-          runId,
-          String(eventType || "").slice(0, 60),
-          occurredAt,
-          targetId,
-          collectionSessionId,
-          String(deviceId || "").slice(0, 160),
-          String(adapter || "").slice(0, 40),
-          String(outcome || "").slice(0, 40),
-          String(errorCode || "").slice(0, 80),
-          JSON.stringify(payload || {}),
-        ]
-      );
-      return result.rows[0] || null;
-    },
-
-    // cursor 分页（目标架构 §5.2）：cursor = 上一页最后一条的 id
-    async listRunEvents({ runId = null, targetId = null, collectionSessionId = null, beforeId = null, limit = 50 } = {}) {
-      const conditions = [];
-      const params = [];
-      if (runId) {
-        params.push(Number(runId));
-        conditions.push(`run_id = $${params.length}`);
-      }
-      if (targetId) {
-        params.push(Number(targetId));
-        conditions.push(`target_id = $${params.length}`);
-      }
-      if (collectionSessionId) {
-        params.push(Number(collectionSessionId));
-        conditions.push(`collection_session_id = $${params.length}`);
-      }
-      if (beforeId) {
-        params.push(Number(beforeId));
-        conditions.push(`id < $${params.length}`);
-      }
-      params.push(Math.max(1, Math.min(200, Number(limit) || 50)));
-      const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM competitor_collection_run_events
-          ${where}
-          ORDER BY id DESC
-          LIMIT $${params.length}
-        `,
-        params
-      );
-      return result.rows;
-    },
   };
 }
 

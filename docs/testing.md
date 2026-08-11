@@ -36,6 +36,26 @@ node --test test\qianchuan-materials.test.js test\qianchuan-material-repository.
 node --test test\qianchuan-materials-frontend-contract.test.js
 ```
 
+### 同行采集
+
+```powershell
+node --test test\competitor-collection-*.test.js test\collector-runtime.test.js test\collector-runtime-split-contract.test.js test\collector-page-capture-controller.test.js test\competitor-page-message-controller.test.js test\compass-competitor-page-adapter.test.js test\buyin-candidate-page-adapter.test.js test\terminal-session-registry.test.js test\collector-system-info.test.js test\background-module-contract.test.js
+npm run build:dashboard
+```
+
+涉及 PostgreSQL 领取、投影、SLA 或迁移时，还必须在可丢弃的本地 gate 数据库执行：
+
+```powershell
+# 推荐：自动创建无数据卷的本机 PostgreSQL，验证结束后自动删除
+npm run verify:competitor-collection:postgres:local
+
+# 已有本地可丢弃数据库时，才使用显式连接串入口
+$env:POSTGRES_GATE_URL = "postgresql://<user>:<password>@127.0.0.1:<port>/table_extraction_gate"
+npm run verify:competitor-collection:postgres
+```
+
+gate 只接受 `localhost` / `127.0.0.1` 的 `table_extraction_gate*` 数据库，严禁指向生产库。
+
 ### 数据对比和主播详情
 
 ```powershell

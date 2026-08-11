@@ -34,6 +34,7 @@ function createCollectionDispatcher({
   serializeTask,
   failCollectionTask,
   reportCollectionProgress,
+  completeIdentityLookupTask,
   failIdentityLookupTask,
   pushRecent,
 } = {}) {
@@ -520,49 +521,6 @@ function createCollectionDispatcher({
     task.state = "collecting";
     notify();
     return { ...task.lookup, attemptId: task.attempt.id, revision: task.attempt.revision };
-  }
-
-  async function completeIdentityLookupTask(lookupId, input = {}) {
-    const task = findActiveSessionWork((item) => (
-      item.kind === "identity_lookup" && Number(item.lookup.id) === Number(lookupId)
-    ));
-    if (!task || Number(task.lookup.id) !== Number(lookupId)) {
-      throw collectorRuntimeError("企业号查询不存在或已结束", "collector_runtime_identity_lookup_not_found", 404);
-    }
-    await executionCoordinator.finalize({ attemptId: task.attempt.id, revision: task.attempt.revision });
-    const saved = await request(`/api/competitors/collection/identity-lookups/${Number(lookupId)}/complete`, {
-      body: {
-        ...collectionSessionRequestContext(task.session),
-        claimToken: task.lookup.claimToken,
-        candidates: Array.isArray(input.candidates) ? input.candidates : [],
-      },
-    });
-    clearActiveSessionWork(task);
-    task.state = "succeeded";
-    pushRecent({ run: task.lookup, ...task });
-    notify();
-    return saved;
-  }
-
-  async function failIdentityLookupTask(lookupId, input = {}) {
-    const task = findActiveSessionWork((item) => (
-      item.kind === "identity_lookup" && Number(item.lookup.id) === Number(lookupId)
-    ));
-    if (!task || Number(task.lookup.id) !== Number(lookupId)) return null;
-    await executionCoordinator.finalize({ attemptId: task.attempt.id, revision: task.attempt.revision });
-    const saved = await request(`/api/competitors/collection/identity-lookups/${Number(lookupId)}/fail`, {
-      body: {
-        ...collectionSessionRequestContext(task.session),
-        claimToken: task.lookup.claimToken,
-        errorCode: normalizeText(input.errorCode) || "IDENTITY_LOOKUP_FAILED",
-        errorMessage: normalizeText(input.errorMessage) || "企业号查询失败",
-      },
-    });
-    clearActiveSessionWork(task);
-    task.state = "failed";
-    pushRecent({ run: task.lookup, ...task });
-    notify();
-    return saved;
   }
 
   return {

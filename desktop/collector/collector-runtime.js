@@ -1,6 +1,4 @@
 const fsPromises = require("node:fs/promises");
-const http = require("node:http");
-const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
@@ -27,6 +25,21 @@ const {
   createCollectionReportOutbox,
 } = require("./collection-report-outbox");
 const {
+  createIdentityLookupReportOutbox,
+} = require("./identity-lookup-report-outbox");
+const {
+  createCollectorRuntimeBridge,
+} = require("./collector-runtime-bridge");
+const {
+  createCollectorRuntimeStorage,
+} = require("./collector-runtime-storage");
+const {
+  createCollectorRuntimeRecovery,
+} = require("./collector-runtime-recovery");
+const {
+  createCollectorRuntimePolling,
+} = require("./collector-runtime-polling");
+const {
   nextDefaultTerminalSessionLabel,
   toTerminalSessionView,
 } = require("./terminal-session-presentation");
@@ -49,7 +62,6 @@ const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 3;
 const BUYIN_CATEGORY_CATALOG_URL = "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
 const COMPASS_CATEGORY_CAPABILITY_URL = "https://compass.jinritemai.com/shop/chance/rank-talent";
-const PENDING_COLLECTION_REPORT_VERSION = 1;
 
 function collectorRuntimeError(message, code = "collector_runtime_error", status = 400) {
   const error = new Error(message);
@@ -152,6 +164,10 @@ function defaultCollectionSessionPath({ agentRoot = defaultBrowserSessionAgentRo
 
 function defaultPendingCollectionReportPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
   return path.join(agentRoot, "collector-runtime-pending-reports.v2.json");
+}
+
+function defaultPendingIdentityLookupReportPath({ agentRoot = defaultBrowserSessionAgentRoot() } = {}) {
+  return path.join(agentRoot, "collector-runtime-pending-identity-lookups.v1.json");
 }
 
 function normalizeCollectionSession(input = {}) {
@@ -278,77 +294,6 @@ async function acquireCollectorProfileLock({
   };
 }
 
-async function readCollectorSources({ sourcePath, fileSystem = fsPromises } = {}) {
-  try {
-    const parsed = JSON.parse(await fileSystem.readFile(sourcePath, "utf8"));
-    const entries = Array.isArray(parsed?.sources) ? parsed.sources : [];
-    const sources = new Map();
-    for (const item of entries) {
-      const source = normalizeCollectorSource(item);
-      sources.set(sourceKey(source), source);
-    }
-    return sources;
-  } catch (error) {
-    if (error?.code === "ENOENT") return new Map();
-    if (error?.name === "SyntaxError" || error?.code === "collector_runtime_invalid_input") {
-      throw collectorRuntimeError(
-        "采集终端来源配置损坏，请重新在已登录会话中绑定",
-        "collector_runtime_sources_invalid"
-      );
-    }
-    throw error;
-  }
-}
-
-async function writeCollectorSources({ sourcePath, sources, fileSystem = fsPromises } = {}) {
-  await fileSystem.mkdir(path.dirname(sourcePath), { recursive: true });
-  const contents = JSON.stringify(
-    {
-      version: 1,
-      sources: Array.from(sources.values()),
-    },
-    null,
-    2
-  ) + "\n";
-  const temporaryPath = `${sourcePath}.tmp`;
-  await fileSystem.writeFile(temporaryPath, contents, "utf8");
-  await fileSystem.rename(temporaryPath, sourcePath);
-}
-
-async function readCollectionSessions({ sessionPath, fileSystem = fsPromises } = {}) {
-  try {
-    const parsed = JSON.parse(await fileSystem.readFile(sessionPath, "utf8"));
-    if (Number(parsed?.version) !== COLLECTION_SESSION_PROTOCOL_VERSION) {
-      throw collectorRuntimeError("同行采集会话配置版本不兼容，请重新绑定", "SESSION_PROTOCOL_MISMATCH", 409);
-    }
-    const entries = Array.isArray(parsed?.sessions) ? parsed.sessions : [];
-    const sessions = new Map();
-    for (const item of entries) {
-      const session = normalizeCollectionSession(item);
-      sessions.set(String(session.collectionSessionId), session);
-    }
-    return sessions;
-  } catch (error) {
-    if (error?.code === "ENOENT") return new Map();
-    if (error?.name === "SyntaxError" || error?.code === "collector_runtime_invalid_session") {
-      throw collectorRuntimeError("同行采集会话配置损坏，请重新在已登录会话中绑定", "collector_runtime_sessions_invalid");
-    }
-    throw error;
-  }
-}
-
-async function writeCollectionSessions({ sessionPath, sessions, fileSystem = fsPromises } = {}) {
-  await fileSystem.mkdir(path.dirname(sessionPath), { recursive: true });
-  const contents = JSON.stringify(
-    { version: COLLECTION_SESSION_PROTOCOL_VERSION, sessions: Array.from(sessions.values()) },
-    null,
-    2
-  ) + "\n";
-  const temporaryPath = `${sessionPath}.tmp`;
-  await fileSystem.writeFile(temporaryPath, contents, "utf8");
-  await fileSystem.rename(temporaryPath, sessionPath);
-}
-
 function pendingCollectionReportKey(report = {}) {
   return [
     Number(report.collectionSessionId),
@@ -358,7 +303,9 @@ function pendingCollectionReportKey(report = {}) {
 }
 
 function normalizeCollectionReportDeliveryState(value) {
-  return normalizeText(value).toLowerCase() === "conflict" ? "conflict" : "pending";
+  const state = normalizeText(value).toLowerCase();
+  if (["conflict", "persist_failed"].includes(state)) return state;
+  return "pending";
 }
 
 function normalizePendingCollectionReport(input = {}) {
@@ -409,49 +356,6 @@ function serializePendingCollectionReport(report = {}) {
   };
 }
 
-async function readPendingCollectionReports({ pendingReportPath, fileSystem = fsPromises } = {}) {
-  try {
-    const parsed = JSON.parse(await fileSystem.readFile(pendingReportPath, "utf8"));
-    if (Number(parsed?.version) !== PENDING_COLLECTION_REPORT_VERSION) {
-      throw collectorRuntimeError("待重报同行任务版本不兼容", "collector_runtime_pending_reports_invalid");
-    }
-    const reports = new Map();
-    for (const item of Array.isArray(parsed?.reports) ? parsed.reports : []) {
-      try {
-        const report = normalizePendingCollectionReport(item);
-        reports.set(pendingCollectionReportKey(report), report);
-      } catch (error) {
-        // 待重报结果携带旧会话协议时，claim 和会话身份都已不能安全复用。
-        // 它只能作为历史残留被忽略，绝不能阻塞本机终端重新启动。
-        // 不在启动阶段改写文件，避免旧终端仍退出中时发生 Windows 文件锁冲突。
-        if (error?.code === "SESSION_PROTOCOL_MISMATCH") {
-          continue;
-        }
-        throw error;
-      }
-    }
-    return reports;
-  } catch (error) {
-    if (error?.code === "ENOENT") return new Map();
-    if (error?.name === "SyntaxError" || error?.code === "collector_runtime_invalid_pending_report") {
-      throw collectorRuntimeError("待重报同行任务文件损坏，请检查采集终端目录", "collector_runtime_pending_reports_invalid");
-    }
-    throw error;
-  }
-}
-
-async function writePendingCollectionReports({ pendingReportPath, reports, fileSystem = fsPromises } = {}) {
-  await fileSystem.mkdir(path.dirname(pendingReportPath), { recursive: true });
-  const contents = JSON.stringify(
-    { version: PENDING_COLLECTION_REPORT_VERSION, reports: Array.from(reports.values()) },
-    null,
-    2
-  ) + "\n";
-  const temporaryPath = `${pendingReportPath}.tmp`;
-  await fileSystem.writeFile(temporaryPath, contents, "utf8");
-  await fileSystem.rename(temporaryPath, pendingReportPath);
-}
-
 function platformUrlForRun(run = {}) {
   const pageRoute = normalizeText(run.pageRoute || run.page_route).toLowerCase();
   const target = run.targetSnapshot || run.target_snapshot || {};
@@ -472,6 +376,64 @@ function platformUrlForRun(run = {}) {
 function platformUrlForSessionValidation() {
   // 终端登录确认只需要一个稳定的抖店入口；不会读取或导出 Cookie。
   return BUYIN_CATEGORY_CATALOG_URL;
+}
+
+function pendingIdentityLookupReportKey(report = {}) {
+  return [
+    Number(report.collectionSessionId),
+    Number(report.lookupId),
+    normalizeText(report.claimToken),
+  ].join("\u001f");
+}
+
+function normalizePendingIdentityLookupReport(input = {}) {
+  const lookupId = Number(input.lookupId);
+  const status = normalizeText(input.status).toLowerCase();
+  if (!Number.isInteger(lookupId) || lookupId <= 0) {
+    throw collectorRuntimeError("待重报企业号查询 ID 不正确", "collector_runtime_invalid_pending_identity_lookup_report");
+  }
+  if (!normalizeText(input.claimToken)) {
+    throw collectorRuntimeError("待重报企业号查询缺少领取凭据", "collector_runtime_invalid_pending_identity_lookup_report");
+  }
+  if (!["succeeded", "failed"].includes(status)) {
+    throw collectorRuntimeError("待重报企业号查询状态不正确", "collector_runtime_invalid_pending_identity_lookup_report");
+  }
+  const session = normalizeCollectionSession(input.session);
+  const candidates = Array.isArray(input.candidates) ? input.candidates : [];
+  if (candidates.length > 20 || candidates.some((candidate) => !candidate || typeof candidate !== "object" || Array.isArray(candidate))) {
+    throw collectorRuntimeError("待重报企业号查询候选不正确", "collector_runtime_invalid_pending_identity_lookup_report");
+  }
+  return {
+    lookupId,
+    collectionSessionId: session.collectionSessionId,
+    session,
+    claimToken: normalizeText(input.claimToken),
+    status,
+    candidates: status === "succeeded" ? candidates : [],
+    errorCode: normalizeText(input.errorCode).slice(0, 80),
+    errorMessage: normalizeText(input.errorMessage).slice(0, 1000),
+    createdAt: normalizeText(input.createdAt) || new Date().toISOString(),
+    retryCount: Math.max(0, Number(input.retryCount) || 0),
+    lastError: normalizeText(input.lastError).slice(0, 1000),
+    lastErrorCode: normalizeText(input.lastErrorCode).slice(0, 80),
+    deliveryState: normalizeCollectionReportDeliveryState(input.deliveryState),
+    conflictAt: normalizeText(input.conflictAt) || null,
+  };
+}
+
+function serializePendingIdentityLookupReport(report = {}) {
+  const normalized = normalizePendingIdentityLookupReport(report);
+  return {
+    lookupId: normalized.lookupId,
+    collectionSessionId: normalized.collectionSessionId,
+    status: normalized.status,
+    createdAt: normalized.createdAt,
+    retryCount: normalized.retryCount,
+    lastError: normalized.lastError || null,
+    lastErrorCode: normalized.lastErrorCode || null,
+    deliveryState: normalized.deliveryState,
+    conflictAt: normalized.conflictAt,
+  };
 }
 
 function platformUrlForIdentityLookup() {
@@ -520,190 +482,53 @@ function asSafeEvidenceSnapshot(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-async function readJsonBody(request, maxBytes = 1024 * 1024) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > maxBytes) throw collectorRuntimeError("本机采集桥接请求过大", "collector_runtime_request_too_large", 413);
-    chunks.push(chunk);
-  }
-  if (!chunks.length) return {};
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch (_error) {
-    throw collectorRuntimeError("本机采集桥接请求不是有效 JSON", "collector_runtime_invalid_json");
-  }
-}
-
-function sendJson(response, status, body) {
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
+// 兼容既有模块导出；真正的文件读写统一委托给 storage，runtime 不再持有
+// JSON 文件格式与原子写入细节。
+function runtimeStorage({ fileSystem = fsPromises } = {}) {
+  return createCollectorRuntimeStorage({
+    fileSystem,
+    normalizeCollectorSource,
+    normalizeCollectionSession,
+    normalizePendingCollectionReport,
+    normalizePendingIdentityLookupReport,
+    sourceKey,
+    pendingCollectionReportKey,
+    pendingIdentityLookupReportKey,
+    collectorRuntimeError,
+    collectionSessionProtocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
   });
-  response.end(JSON.stringify(body));
 }
 
-function createCollectorRuntimeBridge({ runtime } = {}) {
-  if (!runtime) throw new Error("collector runtime bridge requires runtime");
-  let server = null;
+async function readCollectorSources({ sourcePath, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).readSources({ sourcePath });
+}
 
-  async function handle(request, response) {
-    try {
-      const url = new URL(request.url || "/", "http://127.0.0.1");
-      if (request.method === "GET" && url.pathname === "/health") {
-        sendJson(response, 200, { data: { status: "ok", runtime: runtime.getStatus() } });
-        return;
-      }
-      if (request.method === "GET" && url.pathname === "/v1/status") {
-        sendJson(response, 200, { data: runtime.getStatus() });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v1/sources") {
-        sendJson(response, 201, { data: await runtime.registerSource(await readJsonBody(request)) });
-        return;
-      }
-      const collectionRetireMatch = url.pathname.match(/^\/v2\/collection-sessions\/(\d+)\/retire$/);
-      if (request.method === "POST" && collectionRetireMatch) {
-        sendJson(response, 200, {
-          data: await runtime.retireCollectionSession(Number(collectionRetireMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/terminal-sessions") {
-        sendJson(response, 201, { data: await runtime.createTerminalSession(await readJsonBody(request)) });
-        return;
-      }
-      const terminalSessionMatch = url.pathname.match(/^\/v2\/terminal-sessions\/([^/]+)$/);
-      if (request.method === "POST" && terminalSessionMatch && url.searchParams.get("action") === "login") {
-        sendJson(response, 200, { data: await runtime.startTerminalSessionLogin(decodeURIComponent(terminalSessionMatch[1])) });
-        return;
-      }
-      if (request.method === "POST" && terminalSessionMatch && url.searchParams.get("action") === "open") {
-        sendJson(response, 200, { data: await runtime.openTerminalSession(decodeURIComponent(terminalSessionMatch[1])) });
-        return;
-      }
-      if (request.method === "POST" && terminalSessionMatch && url.searchParams.get("action") === "verification") {
-        sendJson(response, 200, {
-          data: await runtime.reportTerminalSessionVerification(
-            decodeURIComponent(terminalSessionMatch[1]),
-            await readJsonBody(request)
-          ),
-        });
-        return;
-      }
-      if (request.method === "PATCH" && terminalSessionMatch) {
-        sendJson(response, 200, { data: await runtime.renameTerminalSession(decodeURIComponent(terminalSessionMatch[1]), await readJsonBody(request)) });
-        return;
-      }
-      if (request.method === "DELETE" && terminalSessionMatch) {
-        sendJson(response, 200, { data: await runtime.deleteTerminalSession(decodeURIComponent(terminalSessionMatch[1])) });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/terminal-session-outbox/flush") {
-        const completed = await runtime.flushTerminalSessionOutbox();
-        sendJson(response, 200, {
-          data: {
-            flushedCount: completed.size,
-            pendingCount: runtime.getStatus().pendingTerminalSessionOutbox,
-          },
-        });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
-        sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/identity-lookups/next") {
-        sendJson(response, 200, { data: await runtime.takeNextIdentityLookupTask(await readJsonBody(request)) });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/collection-sessions/validation/next") {
-        sendJson(response, 200, { data: await runtime.takeNextCollectionSessionValidation(await readJsonBody(request)) });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v2/collection-sessions/validation/complete") {
-        sendJson(response, 200, { data: await runtime.finishCollectionSessionValidation(await readJsonBody(request)) });
-        return;
-      }
-      const collectionCompleteMatch = url.pathname.match(/^\/v2\/collection-tasks\/(\d+)\/complete$/);
-      if (request.method === "POST" && collectionCompleteMatch) {
-        sendJson(response, 200, {
-          data: await runtime.completeCollectionTask(Number(collectionCompleteMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      const collectionFailMatch = url.pathname.match(/^\/v2\/collection-tasks\/(\d+)\/fail$/);
-      if (request.method === "POST" && collectionFailMatch) {
-        sendJson(response, 200, {
-          data: await runtime.failCollectionTask(Number(collectionFailMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      const identityCompleteMatch = url.pathname.match(/^\/v2\/identity-lookups\/(\d+)\/complete$/);
-      if (request.method === "POST" && identityCompleteMatch) {
-        sendJson(response, 200, {
-          data: await runtime.completeIdentityLookupTask(Number(identityCompleteMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      const identityFailMatch = url.pathname.match(/^\/v2\/identity-lookups\/(\d+)\/fail$/);
-      if (request.method === "POST" && identityFailMatch) {
-        sendJson(response, 200, {
-          data: await runtime.failIdentityLookupTask(Number(identityFailMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      if (request.method === "POST" && url.pathname === "/v1/tasks/next") {
-        sendJson(response, 200, { data: await runtime.takeNextTask(await readJsonBody(request)) });
-        return;
-      }
-      const completeMatch = url.pathname.match(/^\/v1\/tasks\/(\d+)\/complete$/);
-      if (request.method === "POST" && completeMatch) {
-        sendJson(response, 200, {
-          data: await runtime.completeTask(Number(completeMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      const failMatch = url.pathname.match(/^\/v1\/tasks\/(\d+)\/fail$/);
-      if (request.method === "POST" && failMatch) {
-        sendJson(response, 200, {
-          data: await runtime.failTask(Number(failMatch[1]), await readJsonBody(request)),
-        });
-        return;
-      }
-      sendJson(response, 404, { error: "本机采集桥接接口不存在", errorCode: "collector_runtime_not_found" });
-    } catch (error) {
-      sendJson(response, error.status || 500, {
-        error: error.expose ? error.message : "本机采集终端执行失败",
-        errorCode: normalizeText(error.code) || "collector_runtime_failed",
-      });
-    }
-  }
+async function writeCollectorSources({ sourcePath, sources, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).writeSources({ sourcePath, sources });
+}
 
-  return {
-    async listen(port = DEFAULT_COLLECTOR_BRIDGE_PORT) {
-      if (server) {
-        const address = server.address();
-        return { host: "127.0.0.1", port: address?.port || port };
-      }
-      server = http.createServer(handle);
-      return new Promise((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(port, "127.0.0.1", () => {
-          server.off("error", reject);
-          const address = server.address();
-          resolve({ host: "127.0.0.1", port: address?.port || port });
-        });
-      });
-    },
-    async close() {
-      if (!server) return;
-      const active = server;
-      server = null;
-      await new Promise((resolve, reject) => active.close((error) => (error ? reject(error) : resolve())));
-    },
-  };
+async function readCollectionSessions({ sessionPath, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).readCollectionSessions({ sessionPath });
+}
+
+async function writeCollectionSessions({ sessionPath, sessions, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).writeCollectionSessions({ sessionPath, sessions });
+}
+
+async function readPendingCollectionReports({ pendingReportPath, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).readPendingCollectionReports({ pendingReportPath });
+}
+
+async function writePendingCollectionReports({ pendingReportPath, reports, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).writePendingCollectionReports({ pendingReportPath, reports });
+}
+
+async function readPendingIdentityLookupReports({ pendingReportPath, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).readPendingIdentityLookupReports({ pendingReportPath });
+}
+
+async function writePendingIdentityLookupReports({ pendingReportPath, reports, fileSystem = fsPromises } = {}) {
+  return runtimeStorage({ fileSystem }).writePendingIdentityLookupReports({ pendingReportPath, reports });
 }
 
 function createCollectorRuntime({
@@ -713,6 +538,7 @@ function createCollectorRuntime({
   collectionSessionPath = defaultCollectionSessionPath({ agentRoot }),
   terminalSessionRegistryPath = defaultTerminalSessionRegistryPath({ agentRoot }),
   pendingCollectionReportPath = defaultPendingCollectionReportPath({ agentRoot }),
+  pendingIdentityLookupReportPath = defaultPendingIdentityLookupReportPath({ agentRoot }),
   profileLockPath = defaultCollectorProfileLockPath({ agentRoot }),
   browserLauncher = createBrowserSessionLauncher({
     configPath: path.join(agentRoot, "browser-session-containers.json"),
@@ -750,6 +576,18 @@ function createCollectorRuntime({
   }
 
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  const storage = createCollectorRuntimeStorage({
+    fileSystem,
+    normalizeCollectorSource,
+    normalizeCollectionSession,
+    normalizePendingCollectionReport,
+    normalizePendingIdentityLookupReport,
+    sourceKey,
+    pendingCollectionReportKey,
+    pendingIdentityLookupReportKey,
+    collectorRuntimeError,
+    collectionSessionProtocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
+  });
   const sessionRegistry = terminalSessionRegistry || createTerminalSessionRegistry({
     registryPath: terminalSessionRegistryPath,
     legacySessionPath: collectionSessionPath,
@@ -761,6 +599,7 @@ function createCollectorRuntime({
   const collectionSessions = new Map();
   const collectionSessionReconciliation = new Map();
   const pendingCollectionReports = new Map();
+  const pendingIdentityLookupReports = new Map();
   const activeTasks = new Map();
   // 每个独立浏览器 Profile 只有一个执行单元；不同 Profile 可以并行。
   // 不把 collect / identity lookup / validation 分成三套状态，避免 UI 或清理
@@ -769,11 +608,10 @@ function createCollectorRuntime({
   const activeTerminalConfirmations = new Map();
   const recentTasks = [];
   let started = false;
-  let polling = false;
+  let pollingController = null;
   let pollTimer = null;
   let releaseProfileLock = null;
   let endpoint = null;
-  let lastPollAt = null;
   let lastError = null;
   let sessionRegistryLoaded = false;
   const extensionRefreshPendingSessions = new Set();
@@ -916,8 +754,14 @@ function createCollectorRuntime({
       collectionReportConflicts: Array.from(pendingCollectionReports.values())
         .filter((report) => report.deliveryState === "conflict")
         .map(serializePendingCollectionReport),
+      pendingIdentityLookupReports: Array.from(pendingIdentityLookupReports.values())
+        .filter((report) => report.deliveryState !== "conflict")
+        .map(serializePendingIdentityLookupReport),
+      identityLookupReportConflicts: Array.from(pendingIdentityLookupReports.values())
+        .filter((report) => report.deliveryState === "conflict")
+        .map(serializePendingIdentityLookupReport),
       recentTasks: [...recentTasks],
-      lastPollAt,
+      lastPollAt: pollingController?.getLastPollAt() || null,
       lastError,
       sessionRegistryRepairRequired: registryStatus.repairRequired,
       pendingCollectionAttempts: registryStatus.attempts,
@@ -980,7 +824,7 @@ function createCollectorRuntime({
   }
 
   async function persistSources() {
-    await writeCollectorSources({ sourcePath, sources, fileSystem });
+    await storage.writeSources({ sourcePath, sources });
   }
 
   async function persistCollectionSessions() {
@@ -1096,145 +940,12 @@ function createCollectorRuntime({
     return session;
   }
 
-  async function expireTimedOutTasks() {
-    const currentTime = now().getTime();
-    const timedOut = Array.from(activeTasks.values()).filter(
-      (task) => task.deadlineAt && Date.parse(task.deadlineAt) <= currentTime
-    );
-    for (const task of timedOut) {
-      await failTask(Number(task.run.id), {
-        status: "failed",
-        errorCode: "timeout",
-        errorMessage: "采集终端等待页面采集结果超时",
-      });
-    }
-    const timedOutSessionWork = Array.from(activeSessionWork.values()).filter(
-      (task) => task.deadlineAt && Date.parse(task.deadlineAt) <= currentTime
-    );
-    for (const task of timedOutSessionWork) {
-      if (task.kind === "collect") {
-        await failCollectionTask(Number(task.run.id), {
-          status: "retrying",
-          errorCode: "RUNTIME_UNAVAILABLE",
-          errorMessage: "采集终端等待页面采集结果超时",
-        });
-        continue;
-      }
-      if (task.kind === "validation") {
-        await finishCollectionSessionValidation({
-          state: "failed",
-          errorCode: "VALIDATION_EXECUTOR_UNAVAILABLE",
-          errorMessage: "会话验证页面未被采集插件确认，稍后再试",
-          attemptId: task.attempt.id,
-          revision: task.attempt.revision,
-        });
-        continue;
-      }
-      if (task.kind === "identity_lookup") {
-        await failIdentityLookupTask(Number(task.lookup.id), {
-          errorCode: "IDENTITY_LOOKUP_TIMEOUT",
-          errorMessage: "采集终端等待罗盘候选查询结果超时",
-        });
-      }
-    }
-    for (const task of Array.from(activeTerminalConfirmations.values())) {
-      if (Date.parse(task.deadlineAt) > currentTime) continue;
-      await finishTerminalSessionConfirmation(task, {
-        attemptId: task.attempt.id,
-        revision: task.attempt.revision,
-        evidence: "unknown",
-        errorCode: "terminal_session_confirmation_timeout",
-      });
-    }
-  }
-
-  async function flushTerminalSessionOutbox() {
-    await ensureSessionRegistryLoaded();
-    const completed = new Map();
-    const blockedContainers = new Set();
-    for (const item of sessionRegistry.listOutbox()) {
-      // 同一容器必须按写入顺序重放；但一个已删除容器的 tombstone 不能阻塞
-      // 另一独立会话的首次投影，否则本机已登录状态永远无法同步到工作台。
-      if (blockedContainers.has(item.containerId)) continue;
-      const retryNotBefore = Date.parse(item.retryNotBefore || "");
-      if (Number.isFinite(retryNotBefore) && retryNotBefore > now().getTime()) {
-        blockedContainers.add(item.containerId);
-        continue;
-      }
-      try {
-        if (item.operation === "projection") {
-          const result = await request("/api/browser-sessions/terminal-containers/project", {
-            body: item.payload,
-          });
-          await sessionRegistry.acknowledgeOutbox(item.id);
-          completed.set(item.id, result);
-          continue;
-        }
-        if (item.operation === "upsert") {
-          const result = await request("/api/competitors/collection/terminal/sessions/project", {
-            body: {
-              ...item.payload,
-              containerId: item.containerId,
-              revision: item.revision,
-            },
-          });
-          const remoteSessionId = Number(result?.id);
-          const acknowledged = await sessionRegistry.acknowledgeSessionProjection({
-            containerId: item.containerId,
-            outboxId: item.id,
-            remoteSessionId,
-          });
-          if (!acknowledged) {
-            throw collectorRuntimeError("本机会话已变更，拒绝写入过期的远端会话回执", "collector_runtime_stale_terminal_projection", 409);
-          }
-          refreshTerminalCollectionSession(item.containerId);
-          completed.set(item.id, result);
-          continue;
-        }
-        if (item.operation !== "retire") break;
-        const retirement = normalizeCollectionSessionRetirement({
-          ...item.payload,
-          // 旧 v2 tombstone 的职责仍然只是退役本机已删除的容器；不能因为
-          // 终端已升级而永久卡在“采集器需要升级”。发送时统一到当前协议。
-          protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
-          collectionSessionId: item.payload?.remoteSessionId,
-          expectedContainerId: item.containerId,
-        });
-        let result;
-        try {
-          result = await request(`/api/competitors/collection/sessions/${retirement.collectionSessionId}/retire`, {
-            body: retirement,
-          });
-        } catch (error) {
-          // 删除是幂等终结操作：远端记录已被清理时，当前 tombstone 的目标已经达成。
-          // 不能把 404 留在 outbox 中无限重试并永久显示“正在回收”。
-          if (Number(error?.status) !== 404) throw error;
-          result = { outcome: "already_absent" };
-        }
-        await sessionRegistry.finalizeRetirement({ containerId: item.containerId, outboxId: item.id });
-        collectionSessionReconciliation.delete(String(retirement.collectionSessionId));
-        completed.set(item.id, result);
-      } catch (error) {
-        const errorMessage = normalizeText(error?.message) || "缺失容器退役确认失败";
-        await sessionRegistry.markOutboxFailed(item.id, {
-          retryNotBefore: new Date(now().getTime() + terminalOutboxRetryMs).toISOString(),
-          errorMessage,
-        });
-        lastError = {
-          code: normalizeText(error?.code) || "terminal_session_outbox_pending",
-          message: errorMessage,
-          at: now().toISOString(),
-        };
-        blockedContainers.add(item.containerId);
-      }
-    }
-    return completed;
-  }
-
   // runtime 只装配跨模块依赖；三个 controller 不直接持有全局运行状态。
   let terminalSessionController;
   let collectionDispatcher;
   let collectionReportOutbox;
+  let identityLookupReportOutbox;
+  let recoveryController;
   const setRuntimeLastError = (value) => {
     lastError = value;
   };
@@ -1252,11 +963,19 @@ function createCollectorRuntime({
   const finishCollectionTask = (...args) => collectionReportOutbox.finishCollectionTask(...args);
   const completeCollectionTask = (...args) => collectionReportOutbox.completeCollectionTask(...args);
   const failCollectionTask = (...args) => collectionReportOutbox.failCollectionTask(...args);
+  const persistPendingIdentityLookupReports = (...args) => identityLookupReportOutbox.persistPendingIdentityLookupReports(...args);
+  const sendIdentityLookupReport = (...args) => identityLookupReportOutbox.sendIdentityLookupReport(...args);
+  const flushPendingIdentityLookupReports = (...args) => identityLookupReportOutbox.flushPendingIdentityLookupReports(...args);
+  const finishIdentityLookupTask = (...args) => identityLookupReportOutbox.finishIdentityLookupTask(...args);
+  const completeIdentityLookupTask = (...args) => identityLookupReportOutbox.completeIdentityLookupTask(...args);
+  const failIdentityLookupTask = (...args) => identityLookupReportOutbox.failIdentityLookupTask(...args);
+  const expireTimedOutTasks = (...args) => recoveryController.expireTimedOutTasks(...args);
+  const flushTerminalSessionOutbox = (...args) => recoveryController.flushTerminalSessionOutbox(...args);
 
   collectionReportOutbox = createCollectionReportOutbox({
     pendingCollectionReports,
     pendingReportPath: pendingCollectionReportPath,
-    writePendingCollectionReports,
+    writePendingCollectionReports: storage.writePendingCollectionReports,
     fileSystem,
     request,
     collectionSessionRequestContext,
@@ -1273,6 +992,49 @@ function createCollectorRuntime({
     clearActiveSessionWork,
     pushRecent,
     notify,
+  });
+
+  identityLookupReportOutbox = createIdentityLookupReportOutbox({
+    pendingIdentityLookupReports,
+    pendingReportPath: pendingIdentityLookupReportPath,
+    writePendingIdentityLookupReports: storage.writePendingIdentityLookupReports,
+    fileSystem,
+    request,
+    collectionSessionRequestContext,
+    now,
+    normalizeText,
+    setLastError: setRuntimeLastError,
+    getLastError: () => lastError,
+    normalizePendingIdentityLookupReport,
+    pendingIdentityLookupReportKey,
+    findActiveSessionWork,
+    executionCoordinator,
+    clearActiveSessionWork,
+    pushRecent,
+    notify,
+  });
+
+  recoveryController = createCollectorRuntimeRecovery({
+    now,
+    activeTasks,
+    activeSessionWork,
+    activeTerminalConfirmations,
+    failTask,
+    failCollectionTask,
+    failIdentityLookupTask,
+    finishCollectionSessionValidation,
+    finishTerminalSessionConfirmation,
+    ensureSessionRegistryLoaded,
+    sessionRegistry,
+    request,
+    normalizeText,
+    collectorRuntimeError,
+    normalizeCollectionSessionRetirement,
+    collectionSessionProtocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION,
+    refreshTerminalCollectionSession,
+    collectionSessionReconciliation,
+    terminalOutboxRetryMs,
+    setLastError: setRuntimeLastError,
   });
 
   terminalSessionController = createTerminalSessionController({
@@ -1342,6 +1104,8 @@ function createCollectorRuntime({
     serializeTask,
     failCollectionTask,
     reportCollectionProgress,
+    completeIdentityLookupTask,
+    failIdentityLookupTask,
     pushRecent,
   });
 
@@ -1360,8 +1124,6 @@ function createCollectorRuntime({
     claimIdentityLookupForCollectionSession,
     takeNextCollectionTask,
     takeNextIdentityLookupTask,
-    completeIdentityLookupTask,
-    failIdentityLookupTask,
   } = collectionDispatcher;
 
   async function claimForSource(source) {
@@ -1419,54 +1181,28 @@ function createCollectorRuntime({
     }
   }
 
-  async function poll() {
-    if (polling) return getStatus();
-    polling = true;
-    try {
-      let sessionDispatchFailed = false;
-      await expireTimedOutTasks();
-      await flushTerminalSessionOutbox();
-      await flushPendingCollectionReports();
-      // 类目确认是用户在终端显式发起的动作；轮询不再自动打开抖店 / 罗盘页面。
-      if (!activeSessionWork.size && !activeTasks.size && v1ExecutionEnabled) {
-        for (const source of sources.values()) {
-          if (await claimForSource(source)) break;
-        }
-      }
-      if (!activeTasks.size) {
-        const availableSessions = Array.from(collectionSessions.values()).filter(
-          (session) => !getActiveSessionWork(session)
-        );
-        const dispatched = await Promise.allSettled(availableSessions.map(async (session) => {
-          const identityLookup = await claimIdentityLookupForCollectionSession(session);
-          return identityLookup || claimForCollectionSession(session);
-        }));
-        for (let index = 0; index < dispatched.length; index += 1) {
-          const result = dispatched[index];
-          if (result.status !== "rejected") continue;
-          sessionDispatchFailed = true;
-          const session = availableSessions[index];
-          lastError = {
-            code: normalizeText(result.reason?.code) || "collector_runtime_session_dispatch_failed",
-            message: normalizeText(result.reason?.message) || `采集会话「${session.label}」领取失败`,
-            at: now().toISOString(),
-          };
-        }
-      }
-      lastPollAt = now().toISOString();
-      if (!sessionDispatchFailed && !pendingCollectionReports.size) lastError = null;
-    } catch (error) {
-      lastError = {
-        code: normalizeText(error?.code) || "collector_runtime_poll_failed",
-        message: normalizeText(error?.message) || "采集终端轮询失败",
-        at: now().toISOString(),
-      };
-    } finally {
-      polling = false;
-      notify();
-    }
-    return getStatus();
-  }
+  pollingController = createCollectorRuntimePolling({
+    getStatus,
+    now,
+    expireTimedOutTasks,
+    flushTerminalSessionOutbox,
+    flushPendingCollectionReports,
+    flushPendingIdentityLookupReports,
+    sources,
+    activeSessionWork,
+    activeTasks,
+    v1ExecutionEnabled,
+    claimForSource,
+    collectionSessions,
+    getActiveSessionWork,
+    claimIdentityLookupForCollectionSession,
+    claimForCollectionSession,
+    hasPendingReports: () => pendingCollectionReports.size || pendingIdentityLookupReports.size,
+    setLastError: setRuntimeLastError,
+    clearLastError: () => { lastError = null; },
+    notify,
+  });
+  const poll = (...args) => pollingController.poll(...args);
 
   async function registerSource(input = {}) {
     if (!v1ExecutionEnabled) {
@@ -1680,15 +1416,19 @@ function createCollectorRuntime({
         now,
       });
       try {
-        const savedSources = await readCollectorSources({ sourcePath, fileSystem });
+        const savedSources = await storage.readSources({ sourcePath });
         for (const [key, source] of savedSources) sources.set(key, source);
         await ensureSessionRegistryLoaded();
         await executionCoordinator.recover();
         hydrateCollectionSessionsFromRegistry();
         await enqueueLegacyReadyTerminalSessionProjections();
         await reconcileTerminalSessionProfilesAtStartup();
-        const savedReports = await readPendingCollectionReports({ pendingReportPath: pendingCollectionReportPath, fileSystem });
+        const savedReports = await storage.readPendingCollectionReports({ pendingReportPath: pendingCollectionReportPath });
         for (const [key, report] of savedReports) pendingCollectionReports.set(key, report);
+        const savedIdentityLookupReports = await storage.readPendingIdentityLookupReports({
+          pendingReportPath: pendingIdentityLookupReportPath,
+        });
+        for (const [key, report] of savedIdentityLookupReports) pendingIdentityLookupReports.set(key, report);
         endpoint = await bridge.listen(bridgePort);
         started = true;
         // 启动承诺应包含首轮恢复和领取；否则 stop/临时目录清理可能与仍在运行的
@@ -1724,6 +1464,7 @@ function createCollectorRuntime({
       }
       for (const task of Array.from(activeSessionWork.values())) {
         if (task.kind === "collect") {
+          if (task.state === "report_persist_failed") continue;
           try {
             await failCollectionTask(Number(task.run.id), {
               status: "retrying",
@@ -1746,6 +1487,7 @@ function createCollectorRuntime({
           continue;
         }
         if (task.kind === "identity_lookup") {
+          if (task.state === "identity_report_persist_failed") continue;
           await failIdentityLookupTask(Number(task.lookup.id), {
             errorCode: "IDENTITY_LOOKUP_RUNTIME_STOPPED",
             errorMessage: "采集终端已停止",
@@ -1787,6 +1529,7 @@ module.exports = {
   createCollectorRuntimeBridge,
   defaultCollectorProfileLockPath,
   defaultPendingCollectionReportPath,
+  defaultPendingIdentityLookupReportPath,
   defaultCollectionSessionPath,
   defaultCollectorSourcePath,
   normalizeApiBaseUrl,
@@ -1798,11 +1541,14 @@ module.exports = {
   readCollectorSources,
   readCollectionSessions,
   readPendingCollectionReports,
+  readPendingIdentityLookupReports,
   serializeCollectionSession,
   serializePendingCollectionReport,
+  serializePendingIdentityLookupReport,
   serializeSource,
   sourceKey,
   writeCollectorSources,
   writeCollectionSessions,
   writePendingCollectionReports,
+  writePendingIdentityLookupReports,
 };

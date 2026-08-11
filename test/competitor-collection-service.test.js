@@ -318,6 +318,30 @@ async function setup() {
   return { repository, service, session };
 }
 
+test("同行目标任务历史按 target + cursor 分页，不受全局最近任务数量影响", async () => {
+  const repository = createRepository();
+  const calls = [];
+  repository.listCollectionRuns = async (input) => {
+    calls.push(input);
+    return [
+      { id: 30, watch_target_id: 9, collection_session_id: 1, status: "succeeded", trigger_type: "scheduled" },
+      { id: 29, watch_target_id: 9, collection_session_id: 1, status: "failed", trigger_type: "manual" },
+      { id: 28, watch_target_id: 9, collection_session_id: 1, status: "queued", trigger_type: "manual" },
+    ];
+  };
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+  });
+
+  const page = await service.listTargetRuns(9, { limit: "2", cursor: "31" });
+
+  assert.deepEqual(calls, [{ targetId: 9, beforeId: 31, limit: 3 }]);
+  assert.deepEqual(page.runs.map((run) => run.id), [30, 29]);
+  assert.equal(page.nextCursor, "29");
+  await assert.rejects(service.listTargetRuns(9, { cursor: "bad" }), /任务游标/);
+});
+
 function createProjectionRepository({ projectionStatus = "failed" } = {}) {
   const run = {
     id: 71,
@@ -374,9 +398,10 @@ function createCompletionRepository({ status = "claimed" } = {}) {
     executor_device_id: DEVICE_ID,
     claim_token: "claim-72",
     trigger_type: "scheduled",
+    page_route: "buyin",
     late_report_claim_token: status === "missed" ? "claim-72" : "",
     terminal_report_claim_token: "",
-    target_snapshot: { douyinAccountId: "57896331355" },
+    target_snapshot: { douyinAccountId: "57896331355", targetKind: "creator" },
     projection_status: "",
   };
   const completedProjectionStatuses = [];
@@ -434,6 +459,24 @@ function createCompletionRepository({ status = "claimed" } = {}) {
     async appendRunEvent() {},
     async avgExecutionSecondsForSession() { return null; },
     async recomputeCollectionSessionSla() {},
+  };
+}
+
+function validBuyinResultSnapshot({
+  douyinAccountId = "57896331355",
+  targetKind = "creator",
+  snapshotState = "records",
+} = {}) {
+  const rows = snapshotState === "no_data" ? [] : [{ date: "2026-08-05", revenue: "100" }];
+  return {
+    schemaVersion: 1,
+    snapshotState,
+    sourceType: "buyin",
+    target: { douyinAccountId, targetKind },
+    profile: snapshotState === "no_data" ? {} : { uid: "buyin-72", name: "无线水泵工厂店" },
+    overview: { cards: [] },
+    history: { headers: ["日期", "成交额"], rows, rowCount: rows.length, completeness: "complete" },
+    recordCount: rows.length,
   };
 }
 
@@ -682,6 +725,37 @@ test("企业号查询由服务端排队、终端领取，并只返回可人工�
   assert.deepEqual(completed.candidates.map((candidate) => candidate.canonicalPlatformUid), ["uid-1", "uid-2"]);
   assert.equal(completed.candidates[0].shortId, "28242643835");
   assert.equal("claimToken" in completed, false);
+
+  const replayed = await service.completeIdentityLookup(created.id, {
+    ...terminalContext,
+    claimToken: claimed.claimToken,
+    candidates: [{ canonicalPlatformUid: "uid-1", name: "无线水泵厂商" }],
+  });
+  assert.equal(replayed.status, "succeeded");
+  assert.deepEqual(replayed.candidates.map((candidate) => candidate.canonicalPlatformUid), ["uid-1", "uid-2"]);
+});
+
+test("读取企业号查询时由服务端主动标记过期，工作台可以直接重新查询", async () => {
+  const { repository, service, session } = await setup();
+  const created = await service.createIdentityLookup({
+    requestId: "enterprise-lookup-expired", accountName: "无线水泵厂商", collectionSessionId: session.id,
+  });
+  let expires = 0;
+  repository.expireIdentityLookups = async () => {
+    expires += 1;
+    const lookup = repository.identityLookups.get(created.id);
+    lookup.status = "expired";
+    lookup.error_code = "IDENTITY_LOOKUP_EXPIRED";
+    lookup.error_message = "企业号查询已过期，请重新查询";
+    lookup.completed_at = "2026-08-05T04:35:00.000Z";
+    return [lookup];
+  };
+
+  const lookup = await service.getIdentityLookup(created.id);
+  assert.equal(expires, 1);
+  assert.equal(lookup.status, "expired");
+  assert.equal(lookup.errorCode, "IDENTITY_LOOKUP_EXPIRED");
+  assert.match(lookup.errorMessage, /重新查询/);
 });
 
 test("目标类型与罗盘类目范围不匹配都是终态业务失败", () => {
@@ -741,11 +815,7 @@ test("完成 run 时先原子持久化 pending，重复 complete 不重复导入
     deviceCredential: "credential-1",
     claimToken: "claim-72",
     snapshotState: "records",
-    resultSnapshot: {
-      profile: { uid: "buyin-72", name: "无线水泵工厂店" },
-      overview: { cards: [] },
-      history: { rows: [] },
-    },
+    resultSnapshot: validBuyinResultSnapshot(),
   };
 
   const completed = await service.completeRun(72, input);
@@ -785,11 +855,42 @@ test("同一 claim 的 missed 任务接受迟到成功回传并收敛为 succeed
     deviceCredential: "credential-1",
     claimToken: "claim-72",
     snapshotState: "records",
-    resultSnapshot: { profile: { uid: "buyin-72", name: "无线水泵工厂店" } },
+    resultSnapshot: validBuyinResultSnapshot(),
   });
 
   assert.equal(completed.status, "succeeded");
   assert.deepEqual(repository.completedLateClaims, [true]);
+});
+
+test("完成 run 时服务端拒绝路由、身份或结构不一致的结果契约", async () => {
+  const repository = createCompletionRepository();
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    now: () => new Date("2026-08-05T04:05:00.000Z"),
+  });
+  const input = {
+    collectionSessionId: 1,
+    protocolVersion: 3,
+    deviceCredential: "credential-1",
+    claimToken: "claim-72",
+    snapshotState: "records",
+    resultSnapshot: validBuyinResultSnapshot({ douyinAccountId: "not-the-frozen-target" }),
+  };
+
+  await assert.rejects(
+    service.completeRun(72, input),
+    (error) => error.code === "PARSE_CONTRACT_VIOLATION"
+  );
+  assert.equal(repository.run.status, "claimed");
+
+  await assert.rejects(
+    service.completeRun(72, {
+      ...input,
+      resultSnapshot: { ...validBuyinResultSnapshot(), sourceType: "compass" },
+    }),
+    (error) => error.code === "PARSE_CONTRACT_VIOLATION"
+  );
 });
 
 test("同一 claim 的 missed 任务接受迟到终态失败，但不恢复 retrying", async () => {

@@ -3,6 +3,49 @@ const test = require("node:test");
 const { createCompetitorCollectionRepository } = require("../src/db/repositories/competitor-collection-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+test("当前账本在 REPEATABLE READ 只读事务中一次读取目标、会话、健康与最新任务", async () => {
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement === "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY") return { rows: [] };
+    if (statement === "SELECT CURRENT_TIMESTAMP AS computed_at") return { rows: [{ computed_at: "2026-08-10T04:00:00.000Z" }] };
+    if (statement.startsWith("SELECT target.*")) return { rows: [{ id: 1 }] };
+    if (statement.startsWith("SELECT session.*")) return { rows: [{ id: 11 }] };
+    if (statement.startsWith("SELECT run.*") && statement.includes("DISTINCT ON (latest_run.watch_target_id)")) return { rows: [{ id: 81 }] };
+    if (statement.startsWith("WITH latest AS")) {
+      assert.deepEqual(params, ["2026-08-10"]);
+      return { rows: [{ watch_target_id: 1, run_id: 81 }] };
+    }
+    if (statement.startsWith("SELECT status, COUNT(*)::integer AS count")) {
+      assert.deepEqual(params, ["2026-08-10"]);
+      return { rows: [{ status: "succeeded", count: 1 }] };
+    }
+    if (statement.startsWith("SELECT run.*") && statement.includes("run.status IN ('queued', 'retrying')")) return { rows: [{ id: 82 }] };
+    if (statement.startsWith("SELECT GREATEST(")) return { rows: [{ revision: "2026-08-10T04:00:01.000Z" }] };
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+
+  const dashboard = await createCompetitorCollectionRepository(fake.pool).readCollectionDashboard({
+    businessDate: "2026-08-10",
+  });
+
+  assert.deepEqual(dashboard, {
+    targets: [{ id: 1 }],
+    sessions: [{ id: 11 }],
+    latestRuns: [{ id: 81 }],
+    health: [{ watch_target_id: 1, run_id: 81 }],
+    manualCounts: [{ status: "succeeded", count: 1 }],
+    queuedRuns: [{ id: 82 }],
+    revision: "2026-08-10T04:00:01.000Z",
+    computedAt: "2026-08-10T04:00:00.000Z",
+  });
+  assert.deepEqual(fake.calls.slice(0, 3).map((call) => call.statement), [
+    "BEGIN",
+    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    "SELECT CURRENT_TIMESTAMP AS computed_at",
+  ]);
+  assert.equal(fake.released, true);
+});
+
 test("罗盘确认的店铺类目范围允许是精选联盟目录的中间节点", async () => {
   const session = { id: 6, status: "ready", protocol_version: 3, terminal_revision: 1, confirmation_attempt_id: "attempt-1" };
   const fake = createFakePool((statement, params) => {
@@ -120,22 +163,23 @@ test("会话 SLA 只约束每日定时任务，并清除历史手动补抓的 SL
   assert.deepEqual(calls[1].params, [11, 300]);
 });
 
-test("企业号查询领取显式绑定时间参数类型，避免 PostgreSQL 将其推断为 interval", async () => {
-  const now = "2026-08-07T15:10:00.000Z";
+test("企业号查询领取和过期回收以 PostgreSQL 数据库时钟为准", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (statement.startsWith("UPDATE competitor_identity_lookups SET status = 'expired'")) {
-      assert.deepEqual(params, [now]);
+      assert.match(statement, /expires_at <= NOW\(\)/i);
+      assert.deepEqual(params, []);
       return { rows: [] };
     }
     if (statement.startsWith("SELECT id FROM competitor_identity_lookups")) {
-      assert.deepEqual(params, [6, now]);
+      assert.match(statement, /expires_at > NOW\(\)/i);
+      assert.deepEqual(params, [6]);
       return { rows: [{ id: 44 }] };
     }
     if (statement.startsWith("UPDATE competitor_identity_lookups SET status = 'claimed'")) {
-      assert.match(statement, /claimed_at = \$3::timestamptz/i);
-      assert.match(statement, /claim_expires_at = \$3::timestamptz \+ \(\$4::text \|\| ' seconds'\)::interval/i);
-      assert.deepEqual(params, [44, "device-1", now, 300]);
+      assert.match(statement, /claimed_at = NOW\(\)/i);
+      assert.match(statement, /claim_expires_at = NOW\(\) \+ \(\$3::text \|\| ' seconds'\)::interval/i);
+      assert.deepEqual(params, [44, "device-1", 300]);
       return { rows: [{ id: 44, status: "claimed", executor_device_id: "device-1" }] };
     }
     throw new Error(`unexpected sql: ${statement}`);
@@ -145,7 +189,6 @@ test("企业号查询领取显式绑定时间参数类型，避免 PostgreSQL �
     deviceId: "device-1",
     collectionSessionId: 6,
     claimTtlSeconds: 300,
-    now,
   });
 
   assert.equal(claimed.id, 44);

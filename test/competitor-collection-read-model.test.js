@@ -87,3 +87,56 @@ test("dashboard 聚合：revision、队列队位、attention、会话恢复、�
 
   assert.equal(dash.recentEvents.length, 1);
 });
+
+test("dashboard 正式路径在同一 repository snapshot 中构建当前账本，不再读取全局历史任务", async () => {
+  let snapshotCalls = 0;
+  const readModel = createCompetitorCollectionReadModel({
+    service: {
+      async listDailyHealth() { throw new Error("snapshot path must not call listDailyHealth"); },
+      async listSessions() { throw new Error("snapshot path must not call listSessions"); },
+      async listRunEvents() { throw new Error("snapshot path must not call listRunEvents"); },
+    },
+    repository: {
+      async readCollectionDashboard({ businessDate }) {
+        snapshotCalls += 1;
+        assert.equal(businessDate, "2026-07-25");
+        return {
+          revision: "2026-07-25T04:05:00.000Z",
+          computedAt: "2026-07-25T04:06:00.000Z",
+          targets: [{
+            id: 1, douyin_account_id: "daren-a", canonical_platform_uid: "daren-a", name: "达人 A",
+            target_kind: "creator", platform_category_path: {}, collection_session_id: 11,
+            collection_session_label: "运营电脑 A", collection_session_status: "ready",
+          }],
+          sessions: [{
+            id: 11, label: "运营电脑 A", status: "ready", protocol_version: 3,
+            capability_state: "category_confirmed", supported_leaf_ids: ["pump"],
+          }],
+          latestRuns: [{
+            id: 82, watch_target_id: 1, collection_session_id: 11, trigger_type: "scheduled",
+            status: "succeeded", target_snapshot: { douyinAccountId: "daren-a" },
+          }],
+          health: [{
+            watch_target_id: 1, douyin_account_id: "daren-a", target_kind: "creator",
+            collection_session_id: 11, collection_session_label: "运营电脑 A", session_status: "ready",
+            protocol_version: 3, run_id: 82, run_status: "succeeded",
+          }],
+          manualCounts: [{ status: "succeeded", count: 1 }],
+          queuedRuns: [],
+        };
+      },
+    },
+    now: () => new Date("2026-07-25T04:07:00.000Z"),
+  });
+
+  const dash = await readModel.dashboard({ businessDate: "2026-07-25" });
+
+  assert.equal(snapshotCalls, 1);
+  assert.equal(dash.revision, "2026-07-25T04:05:00.000Z");
+  assert.equal(dash.computedAt, "2026-07-25T04:06:00.000Z");
+  assert.equal(dash.targets[0].douyinAccountId, "daren-a");
+  assert.equal(dash.latestRuns[0].id, 82);
+  assert.deepEqual(dash.today.counts, { succeeded: 1 });
+  assert.deepEqual(dash.today.manualCounts, { succeeded: 1 });
+  assert.deepEqual(dash.recentEvents, []);
+});

@@ -35,6 +35,7 @@ const ERROR_CATALOG = Object.freeze({
   RUNTIME_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
   EXECUTOR_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
   NETWORK_TIMEOUT: { retryable: true, terminal: false, userAction: false },
+  HISTORY_PAGINATION_INCOMPLETE: { retryable: true, terminal: false, userAction: false },
   LOGIN_REQUIRED: { retryable: false, terminal: true, userAction: true },
   SESSION_AUTH_EXPIRED: { retryable: false, terminal: true, userAction: true },
   AUTH_REQUIRED: { retryable: false, terminal: true, userAction: true },
@@ -50,6 +51,7 @@ const ERROR_CATALOG = Object.freeze({
   CATEGORY_SCOPE_MISMATCH: { retryable: false, terminal: true, userAction: true },
   DOM_ADAPTER_UNVERIFIED: { retryable: false, terminal: true, userAction: true },
   PARSE_FAILED: { retryable: false, terminal: true, userAction: false },
+  PARSE_CONTRACT_VIOLATION: { retryable: false, terminal: true, userAction: false },
   SESSION_PROTOCOL_MISMATCH: { retryable: false, terminal: true, userAction: true },
   SESSION_ACCOUNT_CONFLICT: { retryable: false, terminal: true, userAction: true },
   STALE_CLAIM_TOKEN: { retryable: false, terminal: true, userAction: false },
@@ -82,6 +84,7 @@ const SNAPSHOT_STATES = new Set([
   "parse_failed",
   "executor_unavailable",
   "network_timeout",
+  "history_incomplete",
   "adapter_unclassified_failure",
 ]);
 
@@ -98,12 +101,14 @@ const SNAPSHOT_STATE_BY_ERROR_CODE = Object.freeze({
   TARGET_KIND_MISMATCH: "target_kind_mismatch",
   CATEGORY_SCOPE_MISMATCH: "category_scope_mismatch",
   PARSE_FAILED: "parse_failed",
+  PARSE_CONTRACT_VIOLATION: "parse_failed",
   DOM_ADAPTER_UNVERIFIED: "parse_failed",
   EXECUTOR_UNAVAILABLE: "executor_unavailable",
   RUNTIME_UNAVAILABLE: "executor_unavailable",
   TERMINAL_OFFLINE: "executor_unavailable",
   PLUGIN_UNAVAILABLE: "executor_unavailable",
   NETWORK_TIMEOUT: "network_timeout",
+  HISTORY_PAGINATION_INCOMPLETE: "history_incomplete",
 });
 
 const OUTCOME_BY_SNAPSHOT_STATE = Object.freeze({
@@ -118,6 +123,7 @@ const OUTCOME_BY_SNAPSHOT_STATE = Object.freeze({
   adapter_unclassified_failure: "failed",
   executor_unavailable: "retryable",
   network_timeout: "retryable",
+  history_incomplete: "retryable",
 });
 
 function snapshotStateForErrorCode(errorCode) {

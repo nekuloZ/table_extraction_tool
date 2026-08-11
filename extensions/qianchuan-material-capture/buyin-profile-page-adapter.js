@@ -403,10 +403,13 @@
       const rows = [];
       const rowKeys = new Set();
       let headers = [];
-    
+      let completeness = "complete";
+      let completenessReason = "last_page";
+      const pageLimit = Math.max(1, Number(maxPages) || 1);
+
       await resetBuyinSceneTableToFirstPage();
-    
-      for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+
+      for (let pageIndex = 0; pageIndex < pageLimit; pageIndex += 1) {
         const current = collectBuyinSceneTable();
         if (current.headers.length) headers = current.headers;
         const newRows = current.rows.filter((row) => {
@@ -424,18 +427,29 @@
     
         const nextButton = findBuyinSceneTableNextButton(current.element);
         if (!nextButton || isDisabledBuyinPaginationElement(nextButton)) break;
+        if (pageIndex + 1 >= pageLimit) {
+          completeness = "incomplete";
+          completenessReason = "page_limit";
+          break;
+        }
         const previousSignature = buyinSceneTableSignature(current);
         clickElement(nextButton);
         const changed = await waitForBuyinSceneTableChange(previousSignature);
-        if (!changed) break;
+        if (!changed) {
+          completeness = "incomplete";
+          completenessReason = "page_transition_timeout";
+          break;
+        }
       }
-    
+
       return {
         headers,
         rowCount: rows.length,
         rows,
         pageCount: pages.length,
         pages,
+        completeness,
+        completenessReason,
       };
     }
     

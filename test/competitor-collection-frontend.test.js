@@ -18,13 +18,12 @@ function collectionViewSource() {
     .join("\n");
 }
 
-test("采集管理只消费终端投影与业务任务，不让网页读取浏览器连接或调度 dashboard", () => {
+test("采集管理消费一致性账本与按目标分页的任务历史，不让网页读取浏览器连接", () => {
   const view = collectionViewSource();
   for (const endpoint of [
     "/api/competitors/collection/sessions",
     "/api/competitors/collection/targets",
-    "/api/competitors/collection/health",
-    "/api/competitors/collection/runs?limit=50",
+    "/api/competitors/collection/dashboard",
     "/api/competitors/collection/events",
   ]) assert.match(view, new RegExp(endpoint.replace(/[/?]/g, "\\$&")));
   assert.match(view, /抖店同行采集会话/);
@@ -32,7 +31,7 @@ test("采集管理只消费终端投影与业务任务，不让网页读取浏�
   assert.match(view, /平台类目范围由该抖店的电商罗盘确认/);
   assert.match(view, /\/api\/competitors\/collection\/sessions\/" \+ sessionId \+ "\/categories/);
   assert.doesNotMatch(view, /\/api\/browser-sessions\/connections/);
-  assert.doesNotMatch(view, /\/api\/competitors\/collection\/dashboard/);
+  assert.doesNotMatch(view, /\/api\/competitors\/collection\/runs\?limit=50/);
   assert.doesNotMatch(view, /固定浏览器来源/);
 });
 
@@ -47,8 +46,10 @@ test("同行采集页只保留同行目标与运行记录两个工作面，默�
   assert.doesNotMatch(view, /TodayDispatchBoard/);
 });
 
-test("运行证据面按目标列出任务，并用 nextCursor 分页加载事件时间线", () => {
+test("运行证据面按目标分页加载任务与事件时间线", () => {
   const view = fs.readFileSync(path.join(collectionDir, "RunEvidencePanel.jsx"), "utf8");
+  assert.match(view, /targets\/" \+ encodeURIComponent\(targetId\) \+ "\/runs\?/);
+  assert.match(view, /RUNS_PAGE_SIZE = 20/);
   assert.match(view, /runId=/);
   assert.match(view, /cursor=/);
   assert.match(view, /nextCursor/);
@@ -218,6 +219,13 @@ test("企业号在抽屉中必须查询并人工选择稳定 UID，关闭或切�
   assert.match(view, /targetDraft\.targetKind === "enterprise" && !targetDraft\.douyinAccountId/);
   assert.match(view, /setIdentityLookup\(null\); setIdentityLookupPollsRemaining\(0\);/);
   assert.match(view, /drawer\?\.mode !== "target"/);
+});
+
+test("企业号查询以服务端过期状态释放轮询锁定，并提示直接重新查询", () => {
+  const view = fs.readFileSync(managementFile, "utf8");
+  assert.match(view, /IDENTITY_LOOKUP_POLL_ATTEMPTS = 900/);
+  assert.match(view, /identityLookup\?\.status === "expired"/);
+  assert.match(view, /企业号查询已过期，请重新查询/);
 });
 
 test("达人号无法从数字抖音号确认时提示补充达人名，而不误判企业号", async () => {

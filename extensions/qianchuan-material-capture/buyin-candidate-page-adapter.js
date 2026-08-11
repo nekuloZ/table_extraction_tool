@@ -146,11 +146,9 @@
       const atMatch = normalizedCells.find((text) => /^@[A-Za-z0-9_.-]{2,30}$/.test(text));
       if (atMatch) return atMatch.replace(/^@/, "");
       if (authorBaseId) return authorBaseId;
-      // 兜底：找一个看起来像短 ID 的单元格文本，但避免纯数字（那是 uid）
-      const shortId = normalizedCells.find(
-        (text) => /^[A-Za-z][A-Za-z0-9_.-]{1,29}$/.test(text) && !/^\d+$/.test(text)
-      );
-      return shortId || "";
+      // 没有明确 @ 标识时，不能把任意单元格猜成抖音号。此处返回空值，交由
+      // React 公开 identity 字段或“完全同名且唯一”的第二次查询处理。
+      return "";
     }
     
     function collectBuyinDarenList(limit = 20, keyword = "", identityCandidates = []) {
@@ -158,7 +156,6 @@
         (row) => row.getAttribute("data-row-key")
       );
       const normalizedKeyword = normalizeInlineText(keyword);
-      const keywordLower = normalizedKeyword.toLowerCase();
       const identitiesByRowKey = new Map(
         (Array.isArray(identityCandidates) ? identityCandidates : [])
           .map((candidate) => [normalizeInlineText(candidate?.rowKey), candidate])
@@ -200,15 +197,14 @@
         const identityValues = Array.isArray(bridgeIdentity.identityValues)
           ? bridgeIdentity.identityValues.map(normalizeInlineText).filter(Boolean)
           : [];
-        const matched = Boolean(
-          normalizedKeyword &&
-            (name.toLowerCase().includes(keywordLower) ||
-              uid === normalizedKeyword ||
-              awemeId === normalizedKeyword ||
-              douyinAccountId === normalizedKeyword ||
-              identityValues.includes(normalizedKeyword) ||
-              cells.some((cell) => cell.toLowerCase().includes(keywordLower)))
-        );
+        const stableIdentityValues = Array.from(new Set([
+          awemeId,
+          douyinAccountId,
+          ...identityValues,
+        ].map(normalizeInlineText).filter(Boolean)));
+        // 数值抖音号只能和公开 identity 字段完全相等。Buyin uid、昵称和任意
+        // 单元格都可能碰巧包含同一段数字，不能被当成目标身份。
+        const matched = Boolean(normalizedKeyword && stableIdentityValues.includes(normalizedKeyword));
         return {
           index,
           uid,

@@ -2,28 +2,23 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Ellipsis,
   History,
   Link2,
   Loader2,
-  Pencil,
-  Play,
   Plus,
   RefreshCcw,
 } from "lucide-react";
 import { api } from "@/api";
 import { StatusPill } from "../../components/StatusPill";
-import DataTable from "../../comparison/components/DataTable";
 import { CompetitorTaskDrawer } from "../CompetitorTaskDrawer";
 import { RunEvidencePanel } from "./RunEvidencePanel";
+import { CollectionTargetLedger } from "./CollectionTargetLedger";
 import {
   COLLECTION_INPUT_CLASS,
-  EmptyPanel,
   FieldHint,
   FieldLabel,
   PrimaryButton,
   SecondaryButton,
-  SectionTitle,
   formatCollectionTime,
 } from "./collectionUi";
 import {
@@ -44,13 +39,15 @@ import {
   writeCollectionTargetDraft,
 } from "./collectionModel";
 
-const EMPTY_DATA = { targets: [], runs: [], sessions: [], health: null };
+const EMPTY_DATA = { targets: [], runs: [], sessions: [], health: null, revision: null, computedAt: null };
 const INPUT_CLASS = COLLECTION_INPUT_CLASS;
 const formatTime = formatCollectionTime;
 const MANUAL_RUN_STATUS_POLL_INTERVAL_MS = 3_000;
 const MANUAL_RUN_STATUS_POLL_ATTEMPTS = 30;
 const IDENTITY_LOOKUP_POLL_INTERVAL_MS = 2_000;
-const IDENTITY_LOOKUP_POLL_ATTEMPTS = 60;
+// 与服务端 30 分钟 TTL 对齐。查询由单个抽屉触发，2 秒一次的轻量状态读取
+// 能在终端离线恢复或数据库主动标记 expired 后立即解除“查询中”锁定。
+const IDENTITY_LOOKUP_POLL_ATTEMPTS = 900;
 const ACTIVE_RUN_STATUSES = new Set(["queued", "claimed", "running", "retrying"]);
 
 // 业务工作台只保留目标账本与运行记录；终端拥有会话管理和登录态。
@@ -59,26 +56,29 @@ const WORK_SURFACES = [
   { key: "evidence", label: "运行记录", icon: History },
 ];
 
-function responseData(response) {
-  return Array.isArray(response?.data) ? response.data : [];
+function dashboardData(value = {}) {
+  return {
+    targets: Array.isArray(value.targets) ? value.targets : [],
+    // 当前账本只携带每个目标的一条最新任务。历史任务必须进入运行证据面
+    // 按目标翻页，不能被全局最近 50 条截断。
+    runs: Array.isArray(value.latestRuns) ? value.latestRuns : [],
+    sessions: Array.isArray(value.sessions) ? value.sessions : [],
+    health: {
+      businessDate: value.businessDate || "",
+      scheduleWindow: value.schedule || null,
+      counts: value.today?.counts || {},
+      manual: { counts: value.today?.manualCounts || {} },
+      targets: Array.isArray(value.today?.targets) ? value.today.targets : [],
+      attentionTargetCount: Number(value.today?.attentionTargetCount || 0),
+    },
+    revision: value.revision || null,
+    computedAt: value.computedAt || null,
+  };
 }
 
 function sessionStorageForBrowser() {
   if (typeof window === "undefined") return null;
   return window.sessionStorage;
-}
-
-function resultCountLabel(recordCount) {
-  return Number.isFinite(recordCount) ? "入库 " + recordCount + " 条" : "未返回入库条数";
-}
-
-function nextScheduleLabel(row) {
-  if (row.latestRun?.projectionStatus === "failed") return "资料库投影失败，请打开运行记录重试入库";
-  if (row.action.key === "evidence" && row.latestRun?.status === "succeeded") return "明日 12:00 计划采集";
-  if (row.latestRun?.status === "claimed") return "正在采集，等待结果";
-  if (row.latestRunSla?.deadlineAt) return "会话队列预计在 " + formatTime(row.latestRunSla.deadlineAt) + " 前完成";
-  if (row.latestRun?.status === "queued") return "任务已排队，等待终端领取";
-  return row.nextLabel;
 }
 
 export function CompetitorCollectionManagement() {
@@ -121,35 +121,21 @@ export function CompetitorCollectionManagement() {
       else setLoading(true);
     }
     if (!background) setError("");
-    const requests = [
-      api.get("/api/competitors/collection/targets"),
-      api.get("/api/competitors/collection/runs?limit=50"),
-      api.get("/api/competitors/collection/sessions"),
-      api.get("/api/competitors/collection/health"),
-    ];
-    const labels = ["同行目标", "任务历史", "同行采集会话", "今日健康摘要"];
-    const settled = await Promise.allSettled(requests);
-    const failures = settled.map((item, index) => item.status === "rejected" ? labels[index] : null).filter(Boolean);
-    const [targets, runs, sessions] = settled.map((item) =>
-      item.status === "fulfilled" ? responseData(item.value) : null
-    );
-    const currentData = dataRef.current;
-    const nextHealth = settled[3]?.status === "fulfilled" ? settled[3].value?.data || null : currentData.health;
-    const nextData = {
-      targets: targets || currentData.targets,
-      runs: runs || currentData.runs,
-      sessions: sessions || currentData.sessions,
-      health: nextHealth,
-    };
-    if (revision !== loadRevisionRef.current) return dataRef.current;
-    dataRef.current = nextData;
-    setData(nextData);
-    if (failures.length) setError("部分信息暂时不可用：" + failures.join("、") + "。可先处理其余配置。");
+    try {
+      const response = await api.get("/api/competitors/collection/dashboard");
+      const nextData = dashboardData(response?.data || {});
+      if (revision !== loadRevisionRef.current) return dataRef.current;
+      dataRef.current = nextData;
+      setData(nextData);
+    } catch (loadError) {
+      if (revision !== loadRevisionRef.current) return dataRef.current;
+      setError(loadError?.message || "同行采集当前账本读取失败，请重试。");
+    }
     if (!background) {
       setLoading(false);
       setRefreshing(false);
     }
-    return nextData;
+    return dataRef.current;
   };
 
   useEffect(() => {
@@ -457,128 +443,6 @@ export function CompetitorCollectionManagement() {
     }
   };
 
-  const targetColumns = [
-    {
-      key: "targetLabel",
-      label: "同行目标",
-      width: 230,
-      fixed: true,
-      fixedLocked: true,
-      truncate: false,
-      format: (value, row) => row.isEvidence ? (
-        <span className="text-xs text-ed-muted">{value}</span>
-      ) : (
-        <span className="min-w-0">
-          <span className="block truncate font-semibold text-ed-ink">{value}</span>
-          <span className="mt-1 flex flex-wrap gap-1.5 text-xs text-ed-muted">
-            <StatusPill tone="neutral">{row.targetKindLabel}</StatusPill>
-          </span>
-        </span>
-      ),
-    },
-    {
-      key: "classificationLabel",
-      label: "平台类目",
-      width: 205,
-      truncate: false,
-      format: (value, row) => row.isEvidence ? <span className="text-xs text-ed-muted">—</span> : <span className="text-xs leading-5 text-ed-ink-soft">{value}</span>,
-    },
-    {
-      key: "sessionLabel",
-      label: "同行采集会话",
-      width: 215,
-      truncate: false,
-      format: (value, row) => row.isEvidence ? (
-        <span className="break-words text-xs text-ed-muted">{value}</span>
-      ) : (
-        <span className="min-w-0">
-          <span className="block truncate font-medium text-ed-ink">{value}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ed-muted">
-            <span>抖店独立登录态</span>
-            <StatusPill tone={row.sessionHealthKey === "ready" ? "success" : "warning"}>{row.sessionHealthLabel}</StatusPill>
-          </span>
-        </span>
-      ),
-    },
-    {
-      key: "latestRunLabel",
-      label: "最新采集",
-      width: 205,
-      truncate: false,
-      format: (value, row) => row.isEvidence ? (
-        <span className="break-words text-xs leading-5 text-ed-muted">{row.latestLabel}</span>
-      ) : (
-        <span className="min-w-0">
-          <StatusPill tone={row.latestRunTone}>{value}</StatusPill>
-          <span className="mt-1 block text-xs text-ed-muted">{row.lastRunAt ? formatTime(row.lastRunAt) : "等待首次任务"}</span>
-          {row.latestRun ? <span className="mt-1 block text-xs text-ed-muted">{resultCountLabel(row.recordCount)}</span> : null}
-          {row.latestRunSla?.deadlineAt ? <span className="mt-1 block text-xs text-ed-muted">会话时限 {formatTime(row.latestRunSla.deadlineAt)}</span> : null}
-        </span>
-      ),
-    },
-    {
-      key: "nextLabel",
-      label: "计划与下一步",
-      width: 220,
-      truncate: false,
-      format: (value, row) => row.isEvidence ? (
-        <span className="break-words text-xs leading-5 text-ed-muted">{value}</span>
-      ) : (
-        <span className="break-words text-sm leading-5 text-ed-ink-soft">{nextScheduleLabel(row)}</span>
-      ),
-    },
-    {
-      key: "actionLabel",
-      label: "操作",
-      width: 170,
-      sortable: false,
-      mono: false,
-      truncate: false,
-      format: (value, row) => {
-        if (row.isEvidence) {
-          return row.evidenceUrl ? (
-            <a className="text-xs font-semibold text-ed-primary hover:underline" href={row.evidenceUrl} target="_blank" rel="noreferrer">打开证据链接</a>
-          ) : (
-            <button type="button" onClick={() => setSelectedTargetId(row.target?.id || null)} className="text-xs font-semibold text-ed-primary hover:underline">查看任务证据</button>
-          );
-        }
-        const isManualRunning = manualRunTargetId === row.target.id;
-        const menuOpen = actionMenuTargetId === row.target.id;
-        return (
-          <span className="relative flex flex-wrap justify-end gap-1">
-            <button
-              type="button"
-              onClick={() => handleTargetAction(row)}
-              disabled={isManualRunning}
-              aria-busy={isManualRunning || undefined}
-              aria-label={row.action.label + " 同行 " + row.target.douyinAccountId}
-              className="inline-flex min-h-11 items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60"
-            >
-              {isManualRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              {row.action.label}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActionMenuTargetId(menuOpen ? null : row.target.id)}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-label={"更多同行操作 " + row.target.douyinAccountId}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-ed-border text-ed-ink hover:bg-ed-surface-soft"
-            >
-              <Ellipsis className="h-4 w-4" />
-            </button>
-            {menuOpen ? (
-              <span role="menu" className="absolute right-0 top-10 z-30 w-28 rounded-lg border border-ed-border bg-ed-surface p-1 shadow-lg">
-                <button type="button" role="menuitem" onClick={() => { setActionMenuTargetId(null); openTargetDrawer(row.target); }} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs text-ed-ink hover:bg-ed-surface-soft"><Pencil className="h-3.5 w-3.5" />编辑同行</button>
-                <button type="button" role="menuitem" onClick={() => { setActionMenuTargetId(null); setSelectedTargetId(row.target.id); }} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs text-ed-ink hover:bg-ed-surface-soft"><History className="h-3.5 w-3.5" />查看证据</button>
-                <button type="button" role="menuitem" onClick={() => deleteTarget(row.target)} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs text-ed-danger hover:bg-ed-danger-soft">删除同行</button>
-              </span>
-            ) : null}
-          </span>
-        );
-      },
-    },
-  ];
   const messageClass = error
     ? "border-ed-warning bg-ed-warning-soft text-ed-warning"
     : "border-ed-success bg-ed-success-soft text-ed-success";
@@ -664,40 +528,25 @@ export function CompetitorCollectionManagement() {
         {error ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}<span>{error || notice}</span>
       </div> : null}
 
-      <section id="collection-targets" className="rounded-xl border border-ed-border bg-ed-surface p-4 sm:p-5">
-        <SectionTitle icon={Link2} title="同行目标账本" description="按需要处理优先排序；平台类目、会话当前状态和任务证据保持在同一行。" action={<div className="flex items-center gap-2"><button type="button" onClick={() => setTargetFilter(targetFilter === "attention" ? "all" : "attention")} className="text-sm font-semibold text-ed-primary hover:underline">{targetFilter === "attention" ? "查看全部" : "查看待处理"}</button><StatusPill tone="neutral">{data.targets.length} 个目标</StatusPill></div>} />
-        {loading ? <div className="flex items-center justify-center gap-2 py-12 text-sm text-ed-muted"><Loader2 className="h-4 w-4 animate-spin" />正在加载采集配置…</div> : null}
-        {!loading && visibleTargetRows.length ? <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-          <DataTable
-            tableId="competitor-collection-targets"
-            columns={targetColumns}
-            rows={visibleTargetRows}
-            sortKey={targetSort.key}
-            sortDirection={targetSort.direction}
-            onSort={(key) => setTargetSort((current) => ({ key, direction: current.key === key && current.direction === "asc" ? "desc" : "asc" }))}
-            getSubRows={(row) => row.detailRows || []}
-            getRowKey={(row) => row.rowKey}
-            getRowClassName={(row) => [
-              Number(row.target?.id) === Number(highlightedTargetId) ? "bg-ed-success-soft/70 outline outline-2 outline-ed-success/30" : "",
-              Number(row.target?.id) === Number(selectedTargetRow?.target?.id) ? "bg-ed-surface-soft" : "",
-            ].join(" ")}
-            onRowActivate={(row) => {
-              if (!row.isEvidence && row.target?.id) setSelectedTargetId(row.target.id);
-            }}
-            emptyText={targetFilter === "attention" ? "当前没有需要处理的同行目标" : "还没有同行目标"}
-          />
-          {selectedTargetRow ? <aside className="rounded-lg border border-ed-border bg-ed-surface xl:sticky xl:top-4">
-            <div className="border-b border-ed-border px-4 py-3">
-              <p className="text-xs font-semibold tracking-wide text-ed-accent">当前目标检查器</p>
-              <div className="mt-2 flex items-center justify-between gap-3"><p className="truncate font-semibold text-ed-ink">{selectedTargetRow.targetLabel}</p><StatusPill tone={selectedTargetRow.sessionHealthKey === "ready" ? "success" : "warning"}>{selectedTargetRow.sessionHealthLabel}</StatusPill></div>
-            </div>
-            <dl className="divide-y divide-ed-border text-sm"><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">平台类目</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.classificationLabel}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">绑定会话</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.sessionLabel}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">最新任务</dt><dd className="min-w-0 break-words text-ed-ink-soft">{selectedTargetRow.latestRunLabel} · {selectedTargetRow.lastRunAt ? formatTime(selectedTargetRow.lastRunAt) : "尚无记录"}</dd></div><div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 px-4 py-3"><dt className="text-ed-muted">下一步</dt><dd className="min-w-0 break-words text-ed-ink-soft">{nextScheduleLabel(selectedTargetRow)}</dd></div></dl>
-            <div className="m-4 rounded-lg border border-ed-border bg-ed-surface-soft p-3"><StatusPill tone={selectedTargetRow.sessionHealthKey === "ready" ? "success" : "warning"}>会话当前真相</StatusPill><p className="mt-2 text-xs leading-5 text-ed-muted">当前会话状态独立于历史任务结果；会话已恢复为可执行时，旧的登录失败不会阻断补抓。</p></div>
-            <div className="grid grid-cols-2 gap-2 border-t border-ed-border p-4"><SecondaryButton onClick={() => openTargetDrawer(selectedTargetRow.target)}>编辑归属</SecondaryButton><PrimaryButton onClick={() => handleTargetAction(selectedTargetRow)} disabled={manualRunTargetId === selectedTargetRow.target.id}>{selectedTargetRow.action.label}</PrimaryButton></div>
-          </aside> : null}
-        </div> : null}
-        {!loading && !visibleTargetRows.length ? <div className="mt-4"><EmptyPanel title={targetFilter === "attention" ? "当前没有需要处理的同行目标" : "还没有同行目标"} description={targetFilter === "attention" ? "所有目标当前均可继续等待每日计划或查看最新结果。" : "在上方输入同行抖音号后，选择已确认会话及其可用的平台类目。"} action={targetFilter === "attention" ? <SecondaryButton onClick={() => setTargetFilter("all")}>查看全部同行</SecondaryButton> : null} /></div> : null}
-      </section>
+      <CollectionTargetLedger
+        actionMenuTargetId={actionMenuTargetId}
+        data={data}
+        deleteTarget={deleteTarget}
+        formatTime={formatTime}
+        handleTargetAction={handleTargetAction}
+        highlightedTargetId={highlightedTargetId}
+        loading={loading}
+        manualRunTargetId={manualRunTargetId}
+        openTargetDrawer={openTargetDrawer}
+        selectedTargetRow={selectedTargetRow}
+        setActionMenuTargetId={setActionMenuTargetId}
+        setSelectedTargetId={setSelectedTargetId}
+        setTargetFilter={setTargetFilter}
+        setTargetSort={setTargetSort}
+        targetFilter={targetFilter}
+        targetSort={targetSort}
+        visibleTargetRows={visibleTargetRows}
+      />
 
       {returnToTargetAfterSession ? <section className="rounded-xl border border-ed-border bg-ed-surface p-4 shadow-sm sm:p-5"><p className="text-sm text-ed-ink-soft">在采集电脑的采集终端完成登录后，刷新可用会话以继续当前配置。</p><div className="mt-3"><PrimaryButton onClick={refreshSessionsAndResume} disabled={refreshing}>{refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}刷新可用会话并继续配置</PrimaryButton></div></section> : null}
       </>
@@ -712,6 +561,7 @@ export function CompetitorCollectionManagement() {
           {targetDraft.targetKind === "enterprise" ? <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-ed-ink">确认实际企业号</p><p className="mt-1 text-xs text-ed-muted">终端将在已选会话的罗盘中搜索，并返回当前结果中的账户名、粉丝数与罗盘 Author ID。</p></div><SecondaryButton onClick={beginEnterpriseIdentityLookup} disabled={!targetDraft.name.trim() || !targetDraft.collectionSessionId || ["queued", "claimed"].includes(identityLookup?.status)}>{["queued", "claimed"].includes(identityLookup?.status) ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{identityLookup?.status === "failed" ? "重新查询" : "查询账号"}</SecondaryButton></div>{identityLookup?.status === "succeeded" && !identityLookup.candidates?.length ? <p role="status" className="mt-3 text-sm text-ed-muted">罗盘没有返回可选择的账号；请确认搜索结果已加载后重试。</p> : null}{identityLookup?.status === "failed" ? <p role="alert" className="mt-3 text-sm text-ed-danger">{identityLookup.errorMessage || "查询失败，请重新查询。"}</p> : null}{identityLookup?.candidates?.length ? <div className="mt-3 grid gap-2">{identityLookup.candidates.map((candidate) => { const selected = targetDraft.douyinAccountId === candidate.canonicalPlatformUid; return <button key={candidate.canonicalPlatformUid} type="button" onClick={() => selectEnterpriseCandidate(candidate)} className={(selected ? "border-ed-primary bg-ed-primary-soft" : "border-ed-border bg-ed-surface") + " rounded-lg border p-3 text-left"} aria-pressed={selected}><p className="font-semibold text-ed-ink">{candidate.name}{selected ? " · 已选择" : ""}</p><p className="mt-1 text-xs text-ed-muted">罗盘 Author ID {candidate.canonicalPlatformUid} · 粉丝 {candidate.followerCount || "-"}{candidate.shortId ? " · 抖音号 " + candidate.shortId : ""}{candidate.brand ? " · " + candidate.brand : ""}</p></button>; })}</div> : null}</div> : null}
           <div><FieldLabel required>会话可搜索的平台类目</FieldLabel><div className="mt-2 min-h-10 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-ink">{!targetDraft.collectionSessionId ? "请先选择同行采集会话" : categoryLoading ? "正在读取该抖店会话已确认的类目范围…" : categoryError ? "该会话尚未确认可搜索的平台类目" : confirmedCategoryScopeLabel || "该会话尚未确认可搜索的平台类目"}</div><FieldHint>{categoryError || (categoryOptions.length > 1 ? "当前会话确认了多个可搜索类目，暂不能自动归属同行目标；请先在终端核对该抖店会话的类目范围。" : "由所选抖店会话的电商罗盘确认并自动带入，不可手动修改。")}</FieldHint></div>
           <div><FieldLabel>实际品类（可选）</FieldLabel><input value={targetDraft.analysisSegment} onChange={(event) => setTargetDraft((current) => ({ ...current, analysisSegment: event.target.value }))} placeholder="例如：无线水泵" className={INPUT_CLASS} /><FieldHint>平台类目是唯一采集归属；实际品类由人工填写，只用于内部分析与筛选，不影响平台采集。</FieldHint></div>
+          {identityLookup?.status === "expired" ? <p role="status" className="rounded-lg bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">{identityLookup.errorMessage || "企业号查询已过期，请重新查询。"}</p> : null}
           {formError ? <p className="rounded-lg bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">{formError}</p> : null}
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving || (targetDraft.targetKind === "enterprise" && !targetDraft.douyinAccountId)}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>
         </div>

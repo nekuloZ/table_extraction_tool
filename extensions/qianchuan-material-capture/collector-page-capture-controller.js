@@ -123,6 +123,15 @@
       };
     }
 
+    function collectorHistoryIncompleteFailure(task = {}, sceneTable = {}) {
+      const reason = String(sceneTable.completenessReason || "unknown");
+      return {
+        status: canRetryCollectionTask(task) ? "retrying" : "failed",
+        errorCode: "HISTORY_PAGINATION_INCOMPLETE",
+        errorMessage: `达人直播历史分页未完整采集（${reason}），未将部分数据标记为成功。`,
+      };
+    }
+
     function collectorBuyinResultSnapshot(task = {}, searchCapture = {}, detailCapture = {}) {
       const target = collectorTaskTarget(task);
       return {
@@ -158,7 +167,13 @@
         noDataReason: String(reason || "").slice(0, 500),
         profile: {},
         overview: {},
-        history: { headers: [], rows: [], rowCount: 0 },
+        history: {
+          headers: [],
+          rows: [],
+          rowCount: 0,
+          completeness: "complete",
+          completenessReason: "no_data",
+        },
         recordCount: 0,
       };
     }
@@ -277,6 +292,10 @@
             errorMessage: "Buyin 达人详情页未返回直播历史列表",
           },
         };
+      }
+      const sceneTable = detailCapture.capture?.payload?.sceneTable || {};
+      if (sceneTable.completeness !== "complete") {
+        return { failure: collectorHistoryIncompleteFailure(task, sceneTable) };
       }
       return { resultSnapshot: collectorBuyinResultSnapshot(task, searchCapture, detailCapture) };
     }
@@ -475,6 +494,10 @@
             },
           };
         }
+        const sceneTable = detailCapture.payload?.sceneTable || {};
+        if (sceneTable.completeness !== "complete") {
+          return { failure: collectorHistoryIncompleteFailure(task, sceneTable) };
+        }
         return {
           resultSnapshot: collectorCompassResultSnapshot(task, resolvedDetail.detail || {}, detailCapture, detailPageUrl),
           evidenceSnapshot: {
@@ -526,6 +549,7 @@
       captureBuyinCollectorTask,
       captureCollectorTaskForTab,
       collectorTaskFailure,
+      collectorHistoryIncompleteFailure,
       ensureCollectorContentScript,
       ensureCompassIdentityMainBridge,
     };
