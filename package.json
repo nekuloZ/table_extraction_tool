@@ -1,6 +1,6 @@
 {
   "name": "table-extraction-dashboard",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "description": "Tencent OCR dashboard with global snapshot history and growth comparison",
   "main": "server.js",
   "scripts": {

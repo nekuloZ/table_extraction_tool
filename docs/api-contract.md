@@ -127,7 +127,7 @@
 | POST | `/api/competitors/collection/runs/:id/retry-projection` | 仅 `status=succeeded` 且 `projectionStatus=failed` 的任务可立即重试资料库投影；跳过态和采集失败不能重试入库 |
 | POST | `/api/competitors/collection/runs/claim` | 采集终端以 `installationId + deviceCredential + collectionSessionId + protocolVersion` 原子领取下一任务 |
 | POST | `/api/competitors/collection/runs/:id/complete` | 采集终端携带 `claimToken`、`resultSnapshot`、`evidenceSnapshot` 和 `capturedAt` 提交结果 |
-| POST | `/api/competitors/collection/runs/:id/fail` | 采集终端携带 `claimToken` 提交可重试错误、`login_required` 或终止失败 |
+| POST | `/api/competitors/collection/runs/:id/fail` | 采集终端携带 `claimToken`、失败状态和可选脱敏 `evidenceSnapshot` 提交；证据最多 `256 KiB`，保留 90 天 |
 | POST | `/api/competitors/collection/maintenance/evidence-retention` | 删除已超过 90 天保留期的页面证据，不删除运行审计 |
 
 同行目标输入包含稳定 `canonicalPlatformUid`（兼容字段 `douyinAccountId`）、`name`、`targetKind`、会话已确认的 `platformCategoryPath`、可选 `analysisSegment` 和 `collectionSessionId`；不再接收或返回 `accessAccountId`。`targetKind=creator` 由服务端固定路由到 `buyin`，数值抖音号只按明确身份字段精确匹配，名称仅允许完全相等且唯一时辅助确认；`targetKind=enterprise` 固定路由到 `compass`，先按账号名查询、由用户选择稳定 UID 后才允许执行。采集会话必须是采集电脑终端登记的独立浏览器容器，且容器没有既有页面连接；它不能复用千川、罗盘或直播实时链路。会话重选时如该目标有 `queued / claimed / running / retrying` 任务，接口返回 `409 TARGET_SESSION_CHANGE_BLOCKED`。独立容器删除采用本机持久化 `pendingRetire` 补偿：远端确认后会话变为 `unbound`，未完成任务暂停；Web 只可让用户重新选择另一条终端已确认可用的会话。
@@ -273,6 +273,6 @@ P2.1 的正式名称为“浏览器会话代理”。`GET /health` 可额外返�
 | `reconcileCollectionSessions` | `POST /v2/collection-sessions/reconcile` | Native Host 发送实际存在的独立容器 ID；终端退役本地登记但已缺失的容器，会话凭据不回显 |
 | `takeNextCollectionTask` | `POST /v2/collection-tasks/next` | 仅领取当前同行采集会话的一个任务，返回本机专用 `claimToken` |
 | `completeCollectionTask` | `POST /v2/collection-tasks/:id/complete` | 使用 `claimToken` 回传采集结果和截断后的页面证据 |
-| `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败；可重试错误由终端在 12:15 前重试 |
+| `failCollectionTask` | `POST /v2/collection-tasks/:id/fail` | 使用 `claimToken` 回传失败和可选最小证据；可重试错误由终端在 12:15 前重试 |
 
 `deviceCredential`、`claimToken`、Cookie、密码、token 和浏览器 profile 路径都只能留在本机可信链路，不能进入 DOM payload、Electron renderer 或 Web 页面。`claimToken` 不在任务列表、健康接口或审计记录中回显。runtime 未启动时 Native Host 返回 `collector_runtime_offline`；终端、插件和服务端的协议版本不一致时返回 `SESSION_PROTOCOL_MISMATCH`，旧 Native Host 不支持这些动作时沿用 `browser_session_agent_outdated`。

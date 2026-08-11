@@ -68,6 +68,7 @@ function createCollectionReportOutbox({
         status: report.status,
         errorCode: report.errorCode,
         errorMessage: report.errorMessage,
+        evidenceSnapshot: report.evidenceSnapshot,
       },
     });
   }
@@ -399,6 +400,7 @@ function createCollectionReportOutbox({
       status,
       errorCode: input.errorCode,
       errorMessage: input.errorMessage,
+      evidenceSnapshot: input.evidenceSnapshot || {},
     });
   }
 

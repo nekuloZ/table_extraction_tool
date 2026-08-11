@@ -33,13 +33,10 @@ test("Buyin 尚未进入达人广场时，将定时采集放回队列重试", as
     { id: 32179, triggerType: "scheduled", target: { douyinAccountId: "28553792959" } }
   );
 
-  assert.deepEqual(outcome, {
-    failure: {
-      status: "retrying",
-      errorCode: "PAGE_CONTEXT_NOT_READY",
-      errorMessage: "请打开 buyin 达人广场或达人详情页后再采集。",
-    },
-  });
+  assert.equal(outcome.failure.status, "retrying");
+  assert.equal(outcome.failure.errorCode, "PAGE_CONTEXT_NOT_READY");
+  assert.equal(outcome.failure.errorMessage, "请打开 buyin 达人广场或达人详情页后再采集。");
+  assert.equal(outcome.failure.evidenceSnapshot.sourceType, "buyin");
 });
 
 test("Buyin 搜索区未稳定时，定时采集改为可退避重试", async () => {
@@ -65,13 +62,52 @@ test("Buyin 搜索区未稳定时，定时采集改为可退避重试", async ()
     { id: 32179, triggerType: "scheduled", target: { douyinAccountId: "28553792959" } }
   );
 
-  assert.deepEqual(outcome, {
-    failure: {
-      status: "retrying",
-      errorCode: "SEARCH_PAGE_NOT_READY",
-      errorMessage: "搜索区仍在加载",
-    },
+  assert.equal(outcome.failure.status, "retrying");
+  assert.equal(outcome.failure.errorCode, "SEARCH_PAGE_NOT_READY");
+  assert.equal(outcome.failure.errorMessage, "搜索区仍在加载");
+  assert.equal(outcome.failure.evidenceSnapshot.searches.primary.kind, "search_not_ready");
+});
+
+test("Buyin 搜索在等待期仍为空时，定时采集保留证据并退避重试", async () => {
+  const controller = CollectorPageCaptureController.create({
+    buyinIdentityMainBridgeFile: "buyin-identity-main-bridge.js",
+    chrome: { scripting: { executeScript: async () => {} } },
+    collectorTaskCaptureMessage: "COLLECTOR_TASK_CAPTURE",
+    sendTabMessage: async () => ({
+      ok: true,
+      data: {
+        pageUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square",
+        pageTitle: "达人广场",
+        capturedAt: "2026-08-11T05:10:00.000Z",
+        capture: {
+          kind: "creator_not_found",
+          payload: {
+            retryableSearchEmpty: true,
+            message: "搜索结果为空",
+            diagnostic: {
+              primarySearch: {
+                kind: "search_empty",
+                keyword: "61488535860",
+                search: { searched: true, clicked: true, changed: true, settled: true, empty: true, timedOut: true, waitedMs: 12000 },
+                candidates: [],
+              },
+            },
+          },
+        },
+      },
+    }),
   });
+
+  const outcome = await controller.captureBuyinCollectorTask(
+    { id: 1 },
+    { id: 32182, triggerType: "scheduled", target: { douyinAccountId: "61488535860", targetKind: "creator" } }
+  );
+
+  assert.equal(outcome.failure.status, "retrying");
+  assert.equal(outcome.failure.errorCode, "SEARCH_RESULT_EMPTY_UNCONFIRMED");
+  assert.equal(outcome.failure.evidenceSnapshot.searches.primary.empty, true);
+  assert.equal(outcome.failure.evidenceSnapshot.searches.primary.waitedMs, 12000);
+  assert.equal(outcome.failure.evidenceSnapshot.searchPage.title, "达人广场");
 });
 
 test("手动补抓没有重试窗口，页面未就绪时仍保留明确失败", async () => {

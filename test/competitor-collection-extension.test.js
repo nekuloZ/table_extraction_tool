@@ -170,7 +170,9 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /await waitForInputValueSettled\(input, safeKeyword\)/);
   assert.match(content, /async function waitForBuyinSearchButton\(timeoutMs = 8000\)/);
   assert.match(content, /async function waitForBuyinSearchResult\(previousSignature, timeoutMs = 12000\)/);
-  assert.match(content, /Date\.now\(\) - changedAt >= 1000/);
+  assert.match(content, /now\(\) - changedAt >= 1000/);
+  assert.match(content, /if \(!emptySince\) emptySince = now\(\);/);
+  assert.match(content, /emptyStable = emptySince && now\(\) - emptySince >= 900/);
   assert.match(content, /kind: "creator_not_found"/);
   assert.match(content, /runBuyinSearchAndEvaluate\(fallbackName, \{ exactNameOnly: true \}\)/);
   assert.match(content, /fallbackBy: "exact_creator_name"/);
@@ -207,6 +209,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /达人名/);
   assert.match(content, /errorCode: search\.timedOut \? "search_not_settled" : "category_scope_mismatch"/);
   assert.match(background, /errorCode: "TARGET_IDENTITY_UNCONFIRMED"/);
+  assert.match(background, /SEARCH_RESULT_EMPTY_UNCONFIRMED/);
+  assert.match(background, /collectorBuyinSearchEvidence/);
   assert.match(content, /snapshotState: "records"/);
   assert.match(background, /详情页只属于实际采集阶段/);
   assert.match(background, /candidate\.name \|\| candidate\.accountName/);

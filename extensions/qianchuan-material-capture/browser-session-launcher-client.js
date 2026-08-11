@@ -352,6 +352,9 @@
           status: String(input.status || "failed").trim(),
           errorCode: String(input.errorCode || "").trim(),
           errorMessage: String(input.errorMessage || "").trim(),
+          evidenceSnapshot: input.evidenceSnapshot && typeof input.evidenceSnapshot === "object"
+            ? input.evidenceSnapshot
+            : {},
         });
       },
       completeIdentityLookupTask(input = {}) {

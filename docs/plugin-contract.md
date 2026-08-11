@@ -12,8 +12,8 @@ aliases:
 
 # 页面采集插件契约
 
-更新日期：2026-08-05
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.2.22`
+更新日期：2026-08-11
+当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.2.23`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -499,11 +499,11 @@ content script 会：
 | `registerCollectionSession` | `containerId + verifiedAt + protocolVersion` | 仅当前独立、无页面连接且已登录的抖店容器可登记；不读取页面店铺身份作为前置条件。 |
 | `takeNextCollectionTask` | `collectionSessionId + protocolVersion` | 仅领取该同行采集会话的一个任务；返回仅本机可用的 `claimToken`。 |
 | `completeCollectionTask` | `runId + claimToken + resultSnapshot + evidenceSnapshot + capturedAt` | 只上传已验证的结构化结果和最多 `256 KiB` 的最小页面证据。 |
-| `failCollectionTask` | `runId + claimToken + status + errorCode + errorMessage` | 可重试错误只在 12:15 前按服务器策略重试；`login_required` 只暂停当前会话。 |
+| `failCollectionTask` | `runId + claimToken + status + errorCode + errorMessage + evidenceSnapshot?` | 可重试错误只在 12:15 前按服务器策略重试；失败证据最多 `256 KiB` 且只保留 90 天；`login_required` 只暂停当前会话。 |
 
 每次插件启动都会清除遗留 `competitorSchedule` 和 `COMPETITOR_ALARM_NAME`：旧 `COMPETITOR_*` 命令一律拒绝，以保证服务器是唯一正式排程入口。扩展只登记当前容器的抖店同行采集会话；只有 runtime 已领取并按内部路由打开页面的任务才会被读取。
 
-Buyin 已复用既有真实页面流程：必须依次等待搜索区就绪、输入值稳定、搜索结果稳定，再按抖音号精确确认达人并打开详情页，最后保存场景分析中的可见直播历史表及页面证据。达人号没有可确认结果时返回 `TARGET_KIND_MISMATCH`，提示改为企业号并填写店铺名，不能按同名店铺兜底。企业号在罗盘按店铺名搜索不到精确结果时返回 `CATEGORY_SCOPE_MISMATCH`，表示当前抖店会话的一级、二级类目范围不一致；两类错误都不改变登录态且不自动重试。罗盘只识别到“市场-达人榜单”页面和登录失效；未取得目标容器真实 DOM 样本前固定回传 `dom_adapter_unverified`，不能凭猜测选择器或伪造结果完成任务。登录失效则回传 `login_required`，仅暂停同一精确来源。
+Buyin 已复用既有真实页面流程：必须依次等待搜索区就绪、输入值稳定、搜索结果稳定，再按抖音号精确确认达人并打开详情页，最后保存场景分析中的可见直播历史表及页面证据。搜索后短暂出现“暂无数据”只表示中间渲染态，必须继续等待；整个等待期仍为空时，定时任务以 `SEARCH_RESULT_EMPTY_UNCONFIRMED` 留下脱敏搜索诊断并退避，不能误报 `TARGET_IDENTITY_UNCONFIRMED`。存在实际候选却无法以抖音号或唯一完全同名确认时，才返回 `TARGET_IDENTITY_UNCONFIRMED`，不能按同名店铺兜底。企业号在罗盘按店铺名搜索不到精确结果时返回 `CATEGORY_SCOPE_MISMATCH`，表示当前抖店会话的一级、二级类目范围不一致；这些错误都不改变登录态。罗盘只识别到“市场-达人榜单”页面和登录失效；未取得目标容器真实 DOM 样本前固定回传 `dom_adapter_unverified`，不能凭猜测选择器或伪造结果完成任务。登录失效则回传 `login_required`，仅暂停同一精确来源。
 
 ## 9. 失败状态和排障
 

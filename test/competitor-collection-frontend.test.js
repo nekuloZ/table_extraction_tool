@@ -249,6 +249,20 @@ test("达人号无法从数字抖音号确认时提示补充达人名，而不�
   assert.match(presentation.detail, /名称完全一致且唯一/);
 });
 
+test("搜索短暂空态在定时重试时不展示为达人身份不匹配", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const presentation = model.collectionRunResultPresentation({
+    status: "retrying",
+    outcome: "retryable",
+    errorCode: "SEARCH_RESULT_EMPTY_UNCONFIRMED",
+  });
+
+  assert.equal(presentation.title, "搜索结果仍在刷新");
+  assert.match(presentation.detail, /自动重试/);
+  assert.match(presentation.detail, /请勿重新绑定会话/);
+  assert.equal(presentation.tone, "info");
+});
+
 test("会话目录的 checkedAt 必须写入同行目标的 confirmedAt", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const path = model.platformCategoryPathFromLeaf({

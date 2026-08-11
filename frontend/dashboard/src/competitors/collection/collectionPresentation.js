@@ -142,6 +142,16 @@ export function collectionRunResultPresentation(run = {}) {
   if (run?.projectionStatus === "skipped_no_profile") return { title: "未生成达人档案", detail: "原始采集证据已保存，但页面没有返回可入库的达人档案。", tone: "muted" };
   if (run?.projectionStatus === "skipped_no_data") return { title: "平台暂无可采集数据", detail: "本次页面没有返回可保存的记录，系统未创建空档案。", tone: "muted" };
   if (run?.projectionStatus === "failed") return { title: "证据已取得，入库未完成", detail: "页面数据已回传，但写入资料库时失败；打开本任务的运行记录后可选择“重试入库”。", tone: "danger" };
+  if (["SEARCH_RESULT_EMPTY_UNCONFIRMED", "SEARCH_PAGE_NOT_READY", "PAGE_CONTEXT_NOT_READY"].includes(errorCode)) {
+    const retrying = run?.status === "retrying" || run?.outcome === "retryable";
+    return {
+      title: "搜索结果仍在刷新",
+      detail: retrying
+        ? "精选联盟尚未返回稳定结果，系统会在当前会话内自动重试；请勿重新绑定会话。"
+        : "精选联盟在等待期内仍未返回稳定结果，请稍后重新发起补抓。",
+      tone: "info",
+    };
+  }
   if (["TARGET_IDENTITY_UNCONFIRMED", "TARGET_KIND_MISMATCH"].includes(errorCode) || ["target_identity_unconfirmed", "target_kind_mismatch"].includes(snapshotState)) return { title: "无法确认达人身份", detail: "精选联盟没有回显可确认的抖音号。请补充准确达人名；系统会仅在名称完全一致且唯一时用它辅助确认。", tone: "warning" };
   if (errorCode === "CATEGORY_SCOPE_MISMATCH" || snapshotState === "category_scope_mismatch") return { title: "当前店铺类目范围不匹配", detail: "罗盘没有在当前抖店可用类目范围内找到该企业号；请核对平台类目或更换匹配的抖店会话。", tone: "warning" };
   if (errorCode === "TARGET_NOT_FOUND" || snapshotState === "target_not_found") return { title: "当前榜单未找到目标", detail: "请确认展示名称与当前榜单一致，并等待搜索结果完全刷新后重试。", tone: "warning" };

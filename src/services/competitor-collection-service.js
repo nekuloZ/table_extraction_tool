@@ -988,6 +988,11 @@ function createCompetitorCollectionService({
       if (!lateMissedReport) assertRunTransition(rowText(currentRun, "status"), status);
       // failed / missed 是终态，不能再标 retryable outcome。
       const failureOutcome = outcomeForFailure(failure.errorCode, status);
+      const hasEvidenceSnapshot = input.evidenceSnapshot
+        && typeof input.evidenceSnapshot === "object"
+        && !Array.isArray(input.evidenceSnapshot)
+        && Object.keys(input.evidenceSnapshot).length > 0;
+      const evidence = hasEvidenceSnapshot ? truncateEvidenceSnapshot(input.evidenceSnapshot) : null;
       const row = await repository.failCollectionRun({
         runId,
         deviceId: context.device.id,
@@ -998,6 +1003,8 @@ function createCompetitorCollectionService({
         nextAttemptAt: retryAt,
         outcome: failureOutcome.outcome,
         snapshotState: failureOutcome.snapshotState,
+        evidenceSnapshot: evidence?.snapshot,
+        evidenceState: evidence?.state,
         allowLateMissedClaim: lateMissedReport,
       });
       if (!row) throw collectionError("采集任务已过期或不属于当前终端", 409, "STALE_CLAIM_TOKEN");
@@ -1016,6 +1023,7 @@ function createCompetitorCollectionService({
         detail: {
           snapshotState: failureOutcome.snapshotState,
           message: failure.errorMessage,
+          evidenceState: evidence?.state,
           lateReport: acceptedLateReport || undefined,
         },
       });

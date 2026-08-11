@@ -22,6 +22,39 @@
       extensionVersion,
     } = dependencies;
 
+    // 失败证据只保留本次搜索是否稳定、结果数和公开达人标识；不回传 DOM、Cookie 或详情 URL。
+    function searchAttemptDiagnostic(result = {}) {
+      const payload = result?.payload && typeof result.payload === "object" ? result.payload : {};
+      const search = payload.search && typeof payload.search === "object" ? payload.search : {};
+      const candidates = (Array.isArray(payload.items) ? payload.items : [])
+        .slice(0, 5)
+        .map((item) => ({
+          name: normalizeInlineText(item?.name).slice(0, 120),
+          uid: String(item?.uid || "").slice(0, 120),
+          awemeId: String(item?.awemeId || "").slice(0, 120),
+          douyinAccountId: String(item?.douyinAccountId || "").slice(0, 120),
+        }));
+      return {
+        kind: String(result?.kind || "").slice(0, 80),
+        keyword: normalizeInlineText(payload.keyword || search.keyword).slice(0, 120),
+        search: {
+          searched: Boolean(search.searched),
+          clicked: Boolean(search.clicked),
+          changed: Boolean(search.changed),
+          settled: Boolean(search.settled),
+          empty: Boolean(search.empty),
+          timedOut: Boolean(search.timedOut),
+          waitedMs: Number(search.waitedMs) || 0,
+          inputReady: search.inputReady !== false,
+          itemCount: Number(search.itemCount) || candidates.length,
+          firstItemName: normalizeInlineText(search.firstItemName).slice(0, 120),
+          firstItemUid: String(search.firstItemUid || "").slice(0, 120),
+        },
+        candidateCount: Number(payload.count) || candidates.length,
+        candidates,
+      };
+    }
+
     async function runBuyinSearchAndEvaluate(keyword, options = {}) {
       const exactNameOnly = options.exactNameOnly === true;
       const normalizedKeyword = normalizeInlineText(keyword).toLowerCase();
@@ -161,8 +194,9 @@
       // 数字抖音号优先精确匹配；部分页面不会回显该字段时，允许用工作台保存的
       // 达人名做“完全一致且唯一”的辅助确认，避免采集任意相似名称的第一条结果。
       if (targetKind === "creator" && ["search_mismatch", "search_empty"].includes(primaryResult.kind)) {
+        let fallbackResult = null;
         if (fallbackName && fallbackName !== keyword) {
-          const fallbackResult = await runBuyinSearchAndEvaluate(fallbackName, { exactNameOnly: true });
+          fallbackResult = await runBuyinSearchAndEvaluate(fallbackName, { exactNameOnly: true });
           if (fallbackResult.kind === "search_list") {
             return {
               ...fallbackResult,
@@ -175,6 +209,8 @@
           }
         }
         const result = primaryResult.payload || {};
+        const fallbackHadConcreteCandidates = fallbackResult?.kind === "search_mismatch";
+        const retryableSearchEmpty = primaryResult.kind === "search_empty" && !fallbackHadConcreteCandidates;
         const nameHint = fallbackName
           ? `达人名“${fallbackName}”也未返回唯一的完全匹配结果。`
           : "请在工作台为该达人补充准确的达人名后重试。";
@@ -183,6 +219,11 @@
           extensionVersion: extensionVersion,
           payload: {
             ...result,
+            retryableSearchEmpty,
+            diagnostic: {
+              primarySearch: searchAttemptDiagnostic(primaryResult),
+              fallbackSearch: fallbackResult ? searchAttemptDiagnostic(fallbackResult) : undefined,
+            },
             message: `精选联盟按抖音号“${keyword}”未返回可确认的对应达人。${nameHint} 系统只会使用完全一致且唯一的达人名辅助确认。`,
           },
         };

@@ -17,6 +17,7 @@
       dispatchKeyboardEnter,
       clickElement,
       collectBuyinDarenList,
+      now = () => Date.now(),
     } = dependencies;
 
     function buyinSearchCandidateText(element) {
@@ -82,9 +83,9 @@
     // 页面 `complete` 不代表 Buyin 的 React 搜索区已经可用。先等输入框和按钮
     // 同时稳定，避免把关键词写进旧页面实例后立刻触发上一轮搜索。
     async function waitForBuyinSearchPageReady(timeoutMs = 20000) {
-      const startedAt = Date.now();
+      const startedAt = now();
       let stableSince = 0;
-      while (Date.now() - startedAt < timeoutMs) {
+      while (now() - startedAt < timeoutMs) {
         const input = findBuyinSearchInput();
         const button = findBuyinSearchButton();
         const ready =
@@ -94,8 +95,8 @@
           !button.disabled &&
           button.getAttribute("aria-disabled") !== "true";
         if (ready) {
-          if (!stableSince) stableSince = Date.now();
-          if (Date.now() - stableSince >= 800) return input;
+          if (!stableSince) stableSince = now();
+          if (now() - stableSince >= 800) return input;
         } else {
           stableSince = 0;
         }
@@ -105,8 +106,8 @@
     }
 
     async function waitForBuyinSearchButton(timeoutMs = 8000) {
-      const startedAt = Date.now();
-      while (Date.now() - startedAt < timeoutMs) {
+      const startedAt = now();
+      while (now() - startedAt < timeoutMs) {
         const button = findBuyinSearchButton();
         if (button && !button.disabled && button.getAttribute("aria-disabled") !== "true") return button;
         await wait(120);
@@ -146,15 +147,16 @@
     }
 
     async function waitForBuyinSearchResult(previousSignature, timeoutMs = 12000) {
-      const startedAt = Date.now();
+      const startedAt = now();
       let currentSignature = previousSignature;
       let changedAt = 0;
       let emptySince = 0;
-      while (Date.now() - startedAt < timeoutMs) {
+      while (now() - startedAt < timeoutMs) {
         await wait(250);
         if (buyinSearchIsEmpty()) {
-          if (!emptySince) emptySince = Date.now();
-          if (Date.now() - emptySince >= 900) return { changed: true, empty: true, settled: true };
+          // Buyin 搜索会先清空旧列表并短暂渲染“暂无数据”，随后才填入异步结果。
+          // 因此空态不能作为早退条件；只有整个等待窗口仍持续为空，才认定无结果。
+          if (!emptySince) emptySince = now();
           continue;
         }
         emptySince = 0;
@@ -162,16 +164,23 @@
         if (nextSignature && nextSignature !== previousSignature) {
           if (nextSignature !== currentSignature) {
             currentSignature = nextSignature;
-            changedAt = Date.now();
+            changedAt = now();
           }
           // 列表会经历清空、骨架、首行和完整行的多次渲染；最后一次变化后
           // 再静默 1 秒，才允许读取候选与点击详情。
-          if (changedAt && Date.now() - changedAt >= 1000) {
-            return { changed: true, empty: false, settled: true };
+          if (changedAt && now() - changedAt >= 1000) {
+            return { changed: true, empty: false, settled: true, timedOut: false, waitedMs: now() - startedAt };
           }
         }
       }
-      return { changed: false, empty: false, settled: false };
+      const emptyStable = emptySince && now() - emptySince >= 900;
+      return {
+        changed: Boolean(emptyStable),
+        empty: Boolean(emptyStable),
+        settled: Boolean(emptyStable),
+        timedOut: true,
+        waitedMs: now() - startedAt,
+      };
     }
 
     async function runBuyinSearch(keyword) {
@@ -226,6 +235,8 @@
           changed: result.changed,
           settled: result.settled,
           empty: result.empty,
+          timedOut: result.timedOut,
+          waitedMs: result.waitedMs,
           matched,
           firstItemName: items[0]?.name || "",
           firstItemUid: items[0]?.uid || "",

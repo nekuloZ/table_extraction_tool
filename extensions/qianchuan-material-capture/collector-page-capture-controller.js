@@ -123,6 +123,54 @@
       };
     }
 
+    // 失败证据用于工作台复盘，保持为紧凑的公开搜索元数据，绝不保存页面 HTML、Cookie 或详情页 URL。
+    function collectorBuyinSearchAttemptEvidence(attempt = {}) {
+      const search = attempt?.search && typeof attempt.search === "object" ? attempt.search : {};
+      const candidates = Array.isArray(attempt?.candidates) ? attempt.candidates : [];
+      return {
+        kind: String(attempt?.kind || "").slice(0, 80),
+        keyword: String(attempt?.keyword || search.keyword || "").slice(0, 120),
+        searched: Boolean(search.searched),
+        clicked: Boolean(search.clicked),
+        changed: Boolean(search.changed),
+        settled: Boolean(search.settled),
+        empty: Boolean(search.empty),
+        timedOut: Boolean(search.timedOut),
+        waitedMs: Number(search.waitedMs) || 0,
+        itemCount: Number(search.itemCount) || candidates.length,
+        candidates: candidates.slice(0, 5).map((item) => ({
+          name: String(item?.name || "").slice(0, 120),
+          uid: String(item?.uid || "").slice(0, 120),
+          awemeId: String(item?.awemeId || "").slice(0, 120),
+          douyinAccountId: String(item?.douyinAccountId || "").slice(0, 120),
+        })),
+      };
+    }
+
+    function collectorBuyinSearchEvidence(searchCapture = {}, payload = {}) {
+      const diagnostic = payload?.diagnostic && typeof payload.diagnostic === "object" ? payload.diagnostic : {};
+      const primary = diagnostic.primarySearch || {
+        kind: searchCapture.capture?.kind || "",
+        keyword: payload.keyword,
+        search: payload.search,
+        candidates: payload.items,
+      };
+      const fallback = diagnostic.fallbackSearch;
+      return {
+        schemaVersion: 1,
+        sourceType: "buyin",
+        capturedAt: searchCapture.capturedAt || new Date().toISOString(),
+        searchPage: {
+          url: String(searchCapture.pageUrl || "").slice(0, 1000),
+          title: String(searchCapture.pageTitle || "").slice(0, 240),
+        },
+        searches: {
+          primary: collectorBuyinSearchAttemptEvidence(primary),
+          ...(fallback ? { fallback: collectorBuyinSearchAttemptEvidence(fallback) } : {}),
+        },
+      };
+    }
+
     function collectorHistoryIncompleteFailure(task = {}, sceneTable = {}) {
       const reason = String(sceneTable.completenessReason || "unknown");
       return {
@@ -189,13 +237,17 @@
       if (searchCapture.loginRequired || searchCapture.errorCode) return { failure: collectorTaskFailure(searchCapture) };
       if (searchCapture.capture?.kind === "creator_not_found") {
         const result = searchCapture.capture?.payload || {};
+        const retryableSearchEmpty = Boolean(result.retryableSearchEmpty);
         return {
           failure: {
-            status: "failed",
-            errorCode: "TARGET_IDENTITY_UNCONFIRMED",
+            status: retryableSearchEmpty && canRetryCollectionTask(task) ? "retrying" : "failed",
+            errorCode: retryableSearchEmpty ? "SEARCH_RESULT_EMPTY_UNCONFIRMED" : "TARGET_IDENTITY_UNCONFIRMED",
             errorMessage:
-              result.message ||
+              (retryableSearchEmpty
+                ? "精选联盟搜索结果在等待期内仍为空，无法确认达人身份，系统将稍后重试。"
+                : result.message) ||
               "精选联盟未能确认与目标抖音号匹配的达人，请补充准确达人名后重试",
+            evidenceSnapshot: collectorBuyinSearchEvidence(searchCapture, result),
           },
         };
       }
@@ -218,6 +270,7 @@
             status: canRetryCollectionTask(task) ? "retrying" : "failed",
             errorCode: "SEARCH_PAGE_NOT_READY",
             errorMessage: notReady.message || "按抖音号搜索后列表未刷新，请稍后重试",
+            evidenceSnapshot: collectorBuyinSearchEvidence(searchCapture, notReady),
           },
         };
       }
@@ -246,6 +299,7 @@
                 ? "Buyin 页面尚未进入达人广场，系统将稍后重试"
                 : "Buyin 达人广场未返回搜索结果")
             ).slice(0, 1000),
+            evidenceSnapshot: collectorBuyinSearchEvidence(searchCapture, capture.payload || {}),
           },
         };
       }

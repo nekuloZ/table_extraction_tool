@@ -40,3 +40,12 @@ test("本机 gate 命令使用 Docker 自动端口和一次性容器，不依赖
     assert.ok(source.includes(fragment), "missing " + fragment);
   }
 });
+
+test("PostgreSQL gate 覆盖失败回传的最小页面证据", () => {
+  const root = path.join(__dirname, "..");
+  const source = fs.readFileSync(path.join(root, "scripts", "verify-competitor-collection-postgres.js"), "utf-8");
+
+  assert.match(source, /repository\.failCollectionRun\(/);
+  assert.match(source, /evidenceSnapshot: \{ sourceType: "buyin"/);
+  assert.match(source, /assert\.equal\(reboundFailed\?\.evidence_state, "available"\)/);
+});

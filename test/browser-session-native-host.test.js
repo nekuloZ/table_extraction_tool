@@ -236,6 +236,41 @@ test("Native Host 先请求终端写入退役 tombstone，再删除本地容器"
   ]);
 });
 
+test("Native Host 将新版同行失败证据转交给终端运行时", async () => {
+  const calls = [];
+  const host = createBrowserSessionNativeHost({
+    createLauncher() { return {}; },
+    collectorRuntimeClient: {
+      async failCollectionTask(runId, input) {
+        calls.push({ runId, input });
+        return { id: runId, status: input.status };
+      },
+    },
+  });
+
+  const result = await host.dispatch({
+    action: "failCollectionTask",
+    payload: {
+      runId: 74,
+      status: "retrying",
+      errorCode: "SEARCH_RESULT_EMPTY_UNCONFIRMED",
+      errorMessage: "搜索结果仍为空",
+      evidenceSnapshot: { sourceType: "buyin", searches: { primary: { empty: true } } },
+    },
+  });
+
+  assert.deepEqual(result, { id: 74, status: "retrying" });
+  assert.deepEqual(calls, [{
+    runId: 74,
+    input: {
+      status: "retrying",
+      errorCode: "SEARCH_RESULT_EMPTY_UNCONFIRMED",
+      errorMessage: "搜索结果仍为空",
+      evidenceSnapshot: { sourceType: "buyin", searches: { primary: { empty: true } } },
+    },
+  }]);
+});
+
 test("Native Host 健康检查以实际独立容器清单自动触发同行会话对账", async () => {
   const reconciliations = [];
   const host = createBrowserSessionNativeHost({

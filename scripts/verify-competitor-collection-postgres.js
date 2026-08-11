@@ -406,8 +406,15 @@ async function main() {
       nextAttemptAt: null,
       outcome: "failed",
       snapshotState: "parse_failed",
+      evidenceSnapshot: { sourceType: "buyin", searches: { primary: { empty: true, waitedMs: 12000 } } },
+      evidenceState: "available",
     });
     assert.equal(reboundFailed?.status, "failed");
+    assert.deepEqual(reboundFailed?.evidence_snapshot, {
+      sourceType: "buyin",
+      searches: { primary: { empty: true, waitedMs: 12000 } },
+    });
+    assert.equal(reboundFailed?.evidence_state, "available");
 
     const queuedBeforeRetireCreation = await repository.createManualCollectionRun({
       watchTargetId: target.id,

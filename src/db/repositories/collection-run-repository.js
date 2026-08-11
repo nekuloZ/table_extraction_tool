@@ -739,7 +739,7 @@ function createCollectionRunRepository(pool) {
       return result.rows[0] ? getRun(pool, result.rows[0].id) : null;
     },
 
-    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState }) {
+    async failCollectionRun({ runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome, snapshotState, evidenceSnapshot, evidenceState }) {
       return withTransaction(pool, async (client) => {
         const operationTime = await databaseOperationTime(client);
         await reconcileCollectionRunDeadlinesInTransaction(client, operationTime);
@@ -752,11 +752,14 @@ function createCollectionRunRepository(pool) {
                 next_attempt_at = $7::timestamptz,
                 outcome = COALESCE(NULLIF($8, ''), outcome),
                 snapshot_state = COALESCE(NULLIF($9, ''), snapshot_state),
-                finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE $10::timestamptz END,
+                evidence_snapshot = CASE WHEN $11 <> '' THEN $10::jsonb ELSE run.evidence_snapshot END,
+                evidence_state = CASE WHEN $11 <> '' THEN $11 ELSE run.evidence_state END,
+                evidence_expires_at = CASE WHEN $11 <> '' THEN $12::timestamptz + INTERVAL '90 days' ELSE run.evidence_expires_at END,
+                finished_at = CASE WHEN $4 = 'retrying' THEN NULL ELSE $12::timestamptz END,
                 claim_expires_at = NULL,
                 claim_deadline_at = CASE
                   WHEN $4 = 'retrying' AND run.trigger_type = 'manual'
-                    THEN GREATEST(COALESCE($7::timestamptz, $10::timestamptz), $10::timestamptz)
+                    THEN GREATEST(COALESCE($7::timestamptz, $12::timestamptz), $12::timestamptz)
                       + INTERVAL '5 minutes'
                   ELSE run.claim_deadline_at
                 END,
@@ -771,11 +774,11 @@ function createCollectionRunRepository(pool) {
                 (
                   run.claim_token = $3
                   AND run.status IN ('claimed', 'running')
-                  AND run.claim_expires_at > $10::timestamptz
+                  AND run.claim_expires_at > $12::timestamptz
                   AND (
                     run.trigger_type = 'manual'
                     OR run.execution_sla_at IS NULL
-                    OR run.execution_sla_at > $10::timestamptz
+                    OR run.execution_sla_at > $12::timestamptz
                   )
                 )
                 OR (
@@ -787,7 +790,20 @@ function createCollectionRunRepository(pool) {
               )
             RETURNING run.id
           `,
-          [runId, deviceId, claimToken, status, errorCode, errorMessage, nextAttemptAt, outcome || '', snapshotState || '', operationTime]
+          [
+            runId,
+            deviceId,
+            claimToken,
+            status,
+            errorCode,
+            errorMessage,
+            nextAttemptAt,
+            outcome || '',
+            snapshotState || '',
+            JSON.stringify(evidenceSnapshot || {}),
+            evidenceState || '',
+            operationTime,
+          ]
         );
         return result.rows[0] ? getRun(client, result.rows[0].id) : null;
       });

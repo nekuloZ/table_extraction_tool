@@ -407,11 +407,13 @@ function createCompletionRepository({ status = "claimed" } = {}) {
   const completedProjectionStatuses = [];
   const completedLateClaims = [];
   const failedLateClaims = [];
+  const failedEvidenceSnapshots = [];
   return {
     run,
     completedProjectionStatuses,
     completedLateClaims,
     failedLateClaims,
+    failedEvidenceSnapshots,
     async getCollectionSession(id) {
       return Number(id) === 1 ? { id: 1, owner_device_id: DEVICE_ID, protocol_version: 3, status: "ready" } : null;
     },
@@ -431,6 +433,7 @@ function createCompletionRepository({ status = "claimed" } = {}) {
     },
     async failCollectionRun(input) {
       failedLateClaims.push(Boolean(input.allowLateMissedClaim));
+      failedEvidenceSnapshots.push({ snapshot: input.evidenceSnapshot, state: input.evidenceState });
       Object.assign(run, {
         status: input.status,
         terminal_report_claim_token: input.status === "retrying" ? "" : input.claimToken,
@@ -924,4 +927,37 @@ test("同一 claim 的 missed 任务接受迟到终态失败，但不恢复 retr
   });
   assert.equal(expiredRetry.status, "missed");
   assert.deepEqual(repository.failedLateClaims, [true]);
+});
+
+test("失败回传会持久化受限的 Buyin 搜索诊断证据", async () => {
+  const repository = createCompletionRepository();
+  const service = createCompetitorCollectionService({
+    repository,
+    browserSessionContainerService: browserContext(),
+    now: () => new Date("2026-08-11T05:12:00.000Z"),
+  });
+
+  await service.failRun(72, {
+    collectionSessionId: 1,
+    protocolVersion: 3,
+    deviceCredential: "credential-1",
+    claimToken: "claim-72",
+    status: "retrying",
+    errorCode: "SEARCH_RESULT_EMPTY_UNCONFIRMED",
+    errorMessage: "搜索结果在等待期内仍为空",
+    evidenceSnapshot: {
+      schemaVersion: 1,
+      sourceType: "buyin",
+      searches: { primary: { empty: true, waitedMs: 12000 } },
+    },
+  });
+
+  assert.deepEqual(repository.failedEvidenceSnapshots, [{
+    snapshot: {
+      schemaVersion: 1,
+      sourceType: "buyin",
+      searches: { primary: { empty: true, waitedMs: 12000 } },
+    },
+    state: "available",
+  }]);
 });

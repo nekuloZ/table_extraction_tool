@@ -36,6 +36,9 @@ const ERROR_CATALOG = Object.freeze({
   EXECUTOR_UNAVAILABLE: { retryable: true, terminal: false, userAction: false },
   NETWORK_TIMEOUT: { retryable: true, terminal: false, userAction: false },
   HISTORY_PAGINATION_INCOMPLETE: { retryable: true, terminal: false, userAction: false },
+  SEARCH_PAGE_NOT_READY: { retryable: true, terminal: false, userAction: false },
+  PAGE_CONTEXT_NOT_READY: { retryable: true, terminal: false, userAction: false },
+  SEARCH_RESULT_EMPTY_UNCONFIRMED: { retryable: true, terminal: false, userAction: false },
   LOGIN_REQUIRED: { retryable: false, terminal: true, userAction: true },
   SESSION_AUTH_EXPIRED: { retryable: false, terminal: true, userAction: true },
   AUTH_REQUIRED: { retryable: false, terminal: true, userAction: true },
@@ -48,6 +51,7 @@ const ERROR_CATALOG = Object.freeze({
   PLUGIN_UNAVAILABLE: { retryable: true, terminal: false, userAction: true },
   TARGET_NOT_FOUND: { retryable: false, terminal: true, userAction: true },
   TARGET_KIND_MISMATCH: { retryable: false, terminal: true, userAction: true },
+  TARGET_IDENTITY_UNCONFIRMED: { retryable: false, terminal: true, userAction: true },
   CATEGORY_SCOPE_MISMATCH: { retryable: false, terminal: true, userAction: true },
   DOM_ADAPTER_UNVERIFIED: { retryable: false, terminal: true, userAction: true },
   PARSE_FAILED: { retryable: false, terminal: true, userAction: false },
@@ -109,6 +113,10 @@ const SNAPSHOT_STATE_BY_ERROR_CODE = Object.freeze({
   PLUGIN_UNAVAILABLE: "executor_unavailable",
   NETWORK_TIMEOUT: "network_timeout",
   HISTORY_PAGINATION_INCOMPLETE: "history_incomplete",
+  SEARCH_PAGE_NOT_READY: "network_timeout",
+  PAGE_CONTEXT_NOT_READY: "network_timeout",
+  SEARCH_RESULT_EMPTY_UNCONFIRMED: "network_timeout",
+  TARGET_IDENTITY_UNCONFIRMED: "target_kind_mismatch",
 });
 
 const OUTCOME_BY_SNAPSHOT_STATE = Object.freeze({

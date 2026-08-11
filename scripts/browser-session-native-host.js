@@ -276,6 +276,7 @@ function createBrowserSessionNativeHost({
         status: payload.status,
         errorCode: payload.errorCode,
         errorMessage: payload.errorMessage,
+        evidenceSnapshot: payload.evidenceSnapshot,
       });
     }
     if (action === "completeIdentityLookupTask") {

@@ -246,3 +246,33 @@ test("插件通过 Native Messaging 只把同行任务交给本机采集运行�
     },
   });
 });
+
+test("新版同行失败回传保留最小搜索诊断证据", async () => {
+  const requests = [];
+  const client = createBrowserSessionAgentClient({
+    chromeApi: {
+      runtime: {
+        sendNativeMessage(_hostName, message, callback) {
+          requests.push(message);
+          callback({ id: message.id, ok: true, data: { ok: true } });
+        },
+      },
+    },
+  });
+
+  await client.failCollectionTask({
+    runId: 73,
+    status: "retrying",
+    errorCode: "SEARCH_RESULT_EMPTY_UNCONFIRMED",
+    errorMessage: "搜索结果仍为空",
+    evidenceSnapshot: { sourceType: "buyin", searches: { primary: { empty: true } } },
+  });
+
+  assert.deepEqual(requests[0].payload, {
+    runId: 73,
+    status: "retrying",
+    errorCode: "SEARCH_RESULT_EMPTY_UNCONFIRMED",
+    errorMessage: "搜索结果仍为空",
+    evidenceSnapshot: { sourceType: "buyin", searches: { primary: { empty: true } } },
+  });
+});
