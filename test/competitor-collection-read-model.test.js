@@ -110,7 +110,7 @@ test("dashboard 正式路径在同一 repository snapshot 中构建当前账本�
           }],
           sessions: [{
             id: 11, label: "运营电脑 A", status: "ready", protocol_version: 3,
-            capability_state: "category_confirmed", supported_leaf_ids: ["pump"],
+            container_id: "container-a", capability_state: "category_confirmed", supported_leaf_ids: ["pump"],
           }],
           latestRuns: [{
             id: 82, watch_target_id: 1, collection_session_id: 11, trigger_type: "scheduled",
@@ -136,6 +136,10 @@ test("dashboard 正式路径在同一 repository snapshot 中构建当前账本�
   assert.equal(dash.computedAt, "2026-07-25T04:06:00.000Z");
   assert.equal(dash.targets[0].douyinAccountId, "daren-a");
   assert.equal(dash.latestRuns[0].id, 82);
+  assert.equal(dash.sessions[0].id, 11);
+  assert.equal(dash.sessions[0].sessionId, 11);
+  assert.equal(dash.sessions[0].containerId, "container-a");
+  assert.equal(dash.sessions[0].readiness.isReady, true);
   assert.deepEqual(dash.today.counts, { succeeded: 1 });
   assert.deepEqual(dash.today.manualCounts, { succeeded: 1 });
   assert.deepEqual(dash.recentEvents, []);

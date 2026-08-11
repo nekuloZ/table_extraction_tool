@@ -175,6 +175,17 @@ test("资料库投影失败会进入对应任务的重试入口，不会诱导�
   assert.deepEqual(row.action, { key: "evidence", label: "处理入库失败", reason: "资料库投影失败", priority: 2 });
 });
 
+test("当前账本保留会话身份字段时，不把已就绪会话误报为需重新绑定", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const [row] = model.buildCollectionTargetRows({
+    targets: [{ id: 1, douyinAccountId: "creator-1", platformCategoryPath: { leafId: "pump", nodes: [{ id: "pump", name: "泵" }] }, collectionSessionId: 11 }],
+    sessions: [{ id: 11, sessionId: 11, containerId: "container-a", status: "ready", readiness: { isReady: true } }],
+    runs: [],
+  });
+  assert.equal(row.sessionHealthLabel, "可执行");
+  assert.equal(row.action.key, "manual");
+});
+
 test("目标草稿只能使用会话已确认的平台叶子类目", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const sessions = [

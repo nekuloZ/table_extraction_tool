@@ -87,8 +87,26 @@ function createCollectionReportOutbox({
   function isCollectionReportConflict(error) {
     const code = normalizeText(error?.code).toUpperCase();
     return code === "TERMINAL_REPORT_CONFLICT"
-      || code === "STALE_CLAIM_TOKEN"
-      || code === "PARSE_CONTRACT_VIOLATION";
+      || code === "STALE_CLAIM_TOKEN";
+  }
+
+  // 契约拒绝发生在服务端写入终态之前；它不是“服务端已有另一份最终结果”。
+  // 老版本终端留下的 succeeded 回执在这里要改报失败，避免 run 永远停在 running。
+  function downgradeRejectedSuccessReport(report, error) {
+    if (report.status !== "succeeded") return false;
+    const detail = normalizeText(error?.message) || "服务端拒绝了不完整的采集结果";
+    report.status = "failed";
+    report.resultSnapshot = {};
+    report.evidenceSnapshot = {};
+    report.capturedAt = null;
+    report.errorCode = "PARSE_CONTRACT_VIOLATION";
+    report.errorMessage = `采集结果未通过服务端契约校验：${detail}`.slice(0, 1000);
+    report.retryCount = 0;
+    report.lastErrorCode = "";
+    report.lastError = "";
+    report.deliveryState = "pending";
+    report.conflictAt = null;
+    return true;
   }
 
   function markCollectionReportConflict(report, error) {
@@ -162,6 +180,16 @@ function createCollectionReportOutbox({
           if (isOrphanedCollectionReport(report, error)) {
             pendingCollectionReports.delete(key);
             changed = true;
+            continue;
+          }
+          if (normalizeText(error?.code).toUpperCase() === "PARSE_CONTRACT_VIOLATION"
+            && downgradeRejectedSuccessReport(report, error)) {
+            changed = true;
+            setLastError({
+              code: "collection_report_pending",
+              message: `采集结果 #${report.runId} 未通过服务端契约校验，已改为失败回传。`,
+              at: now().toISOString(),
+            });
             continue;
           }
           if (isCollectionReportConflict(error)) {

@@ -554,6 +554,71 @@ test("服务端确认结果冲突后，终端保留证据但停止无限重报",
   }
 });
 
+test("服务端拒绝旧成功回执的结果契约时，终端改报失败而不永久冻结", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-contract-rejection-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 32, containerId: "session-32", label: "会话 32" },
+  ]);
+  let claimed = false;
+  let completeRequests = 0;
+  let failureRequest = null;
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    bridgePort: 0,
+    terminalSessionRegistry: registry,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : {};
+      if (url.includes("/identity-lookups/claim")) return jsonResponse(null);
+      if (url.includes("/runs/claim")) {
+        if (claimed || Number(body.collectionSessionId) !== 32) return jsonResponse(null);
+        claimed = true;
+        return jsonResponse({
+          id: 552,
+          collectionSessionId: 32,
+          claimToken: "run-552",
+          pageRoute: "buyin",
+          targetSnapshot: { douyinAccountId: "55200000001", targetKind: "creator" },
+        });
+      }
+      if (url.includes("/runs/552/complete")) {
+        completeRequests += 1;
+        return jsonErrorResponse("采集结果不符合 v1 契约：history.completeness 必须为 complete", "PARSE_CONTRACT_VIOLATION");
+      }
+      if (url.includes("/runs/552/fail")) {
+        failureRequest = body;
+        return jsonResponse({});
+      }
+      return jsonResponse({});
+    },
+  });
+  try {
+    await runtime.start();
+    const reported = await runtime.completeCollectionTask(552, {
+      resultSnapshot: validBuyinResultSnapshot("55200000001", "creator-552"),
+      evidenceSnapshot: { source: "test" },
+    });
+    assert.equal(reported.status, "report_pending");
+
+    await runtime.poll();
+    let status = runtime.getStatus();
+    assert.equal(status.collectionReportConflicts.length, 0);
+    assert.equal(status.pendingCollectionReports.length, 1);
+    assert.equal(status.pendingCollectionReports[0].status, "failed");
+
+    await runtime.poll();
+    status = runtime.getStatus();
+    assert.equal(status.pendingCollectionReports.length, 0);
+    assert.equal(status.collectionReportConflicts.length, 0);
+    assert.equal(completeRequests, 2);
+    assert.equal(failureRequest.status, "failed");
+    assert.equal(failureRequest.errorCode, "PARSE_CONTRACT_VIOLATION");
+  } finally {
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("终端显式确认类目：首次初始化平台目录，后续只读取罗盘店铺叶子类目", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-category-validation-"));
   const opened = [];

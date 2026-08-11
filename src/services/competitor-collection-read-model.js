@@ -81,10 +81,15 @@ function buildDashboard({
         estimatedFinishAt: run.executionSlaAt || null,
       }));
     return {
+      // dashboard 同时供目标账本与会话选择器消费，必须保留完整的会话身份字段。
+      // 仅返回 sessionId 会让前端把已就绪会话误判为“需重新绑定”。
+      id: Number(session.id),
       sessionId: Number(session.id),
       label: session.label || session.containerLabel || `会话 ${session.id}`,
       status: session.status,
       deviceLabel: session.deviceLabel || "",
+      containerId: session.containerId || "",
+      readiness: session.readiness || null,
       queuedCount: queued.length,
       queued,
       eta: queued.length ? queued[queued.length - 1].estimatedFinishAt : null,
