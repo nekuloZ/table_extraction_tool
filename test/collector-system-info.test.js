@@ -29,7 +29,7 @@ test("系统信息会标记从 worktree 启动的终端，并展示采集协议�
       async readFile(file) {
         if (file === path.join(agentRoot, "VERSION.txt")) return "3.6.35\n";
         if (file === path.join(agentRoot, "extension", "manifest.json")) {
-          return JSON.stringify({ version: "0.2.21" });
+          return JSON.stringify({ version: "0.2.22" });
         }
         const error = new Error("not found");
         error.code = "ENOENT";
@@ -42,7 +42,7 @@ test("系统信息会标记从 worktree 启动的终端，并展示采集协议�
   assert.equal(info.terminal.version, "1.0.14");
   assert.equal(info.terminal.source.code, "worktree");
   assert.equal(info.browserSessionAgent.version, "3.6.35");
-  assert.equal(info.browserSessionAgent.extensionVersion, "0.2.21");
+  assert.equal(info.browserSessionAgent.extensionVersion, "0.2.22");
   assert.equal(info.collection.protocolVersion, 3);
   assert.equal(info.collection.status, "connected");
   assert.equal(info.collection.pendingCollectionReports, 1);
