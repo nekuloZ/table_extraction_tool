@@ -4,11 +4,11 @@ import { CooperationStatusSelect } from "@/streamers/components/StreamerStatusBa
 export function StreamerCreateForm({
   rooms,
   name,
-  roomName,
+  roomId,
   status,
   creating,
   onNameChange,
-  onRoomNameChange,
+  onRoomIdChange,
   onStatusChange,
   onSubmit,
   onClose,
@@ -51,13 +51,13 @@ export function StreamerCreateForm({
         <label className="text-sm">
           <span className="mb-1 block text-xs text-ed-muted">所属直播间</span>
           <select
-            value={roomName}
-            onChange={(event) => onRoomNameChange(event.target.value)}
+            value={roomId}
+            onChange={(event) => onRoomIdChange(event.target.value)}
             required
             className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           >
             {rooms.map((room) => (
-              <option key={room.slotIndex} value={room.name}>
+              <option key={room.slotIndex} value={room.slotIndex}>
                 {room.name}
               </option>
             ))}

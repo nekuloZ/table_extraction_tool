@@ -1,65 +1,101 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  isHiredStreamer,
   normalizeRoomSelection,
   streamerStage,
 } from "@/streamers/lib/roster";
 
+function roomIdsFromStreamer(streamer, rooms) {
+  const configuredIds = Array.isArray(streamer?.roomIds)
+    ? streamer.roomIds.map(Number).filter(Number.isSafeInteger)
+    : [];
+  if (configuredIds.length) return [...new Set(configuredIds)];
+  const names = new Set(normalizeRoomSelection(streamer, rooms));
+  return rooms
+    .filter((room) => names.has(room.name))
+    .map((room) => Number(room.slotIndex))
+    .filter(Number.isSafeInteger);
+}
+
+function draftFingerprint({ name, roomIds, cooperationStatus, notes }) {
+  return JSON.stringify({
+    name: String(name || ""),
+    roomIds: [...roomIds].map(Number).sort((left, right) => left - right),
+    cooperationStatus: String(cooperationStatus || ""),
+    notes: String(notes || ""),
+  });
+}
+
 export function useStreamerDraft(streamer, rooms) {
   const [name, setName] = useState(streamer.name);
-  const [roomNames, setRoomNames] = useState(() =>
-    normalizeRoomSelection(streamer, rooms)
-  );
+  const [roomIds, setRoomIds] = useState(() => roomIdsFromStreamer(streamer, rooms));
   const [cooperationStatus, setCooperationStatus] = useState(
     streamerStage(streamer)
   );
   const [notes, setNotes] = useState(streamer.notes || "");
-  const [isActive, setIsActive] = useState(() => isHiredStreamer(streamer));
+  const initialDraftRef = useRef(null);
 
-  useEffect(() => {
-    setName(streamer.name);
-    setRoomNames(normalizeRoomSelection(streamer, rooms));
-    setCooperationStatus(streamerStage(streamer));
-    setNotes(streamer.notes || "");
-    setIsActive(isHiredStreamer(streamer));
-  }, [streamer, rooms]);
-
-  const payload = () => ({
-    name,
-    roomNames,
-    cooperationStatus,
-    notes,
-    isActive,
-  });
-
-  const resetDraft = () => {
-    setName(streamer.name);
-    setRoomNames(normalizeRoomSelection(streamer, rooms));
-    setCooperationStatus(streamerStage(streamer));
-    setNotes(streamer.notes || "");
-    setIsActive(isHiredStreamer(streamer));
+  const resetToStreamer = () => {
+    const nextDraft = {
+      name: streamer.name,
+      roomIds: roomIdsFromStreamer(streamer, rooms),
+      cooperationStatus: streamerStage(streamer),
+      notes: streamer.notes || "",
+    };
+    setName(nextDraft.name);
+    setRoomIds(nextDraft.roomIds);
+    setCooperationStatus(nextDraft.cooperationStatus);
+    setNotes(nextDraft.notes);
+    initialDraftRef.current = draftFingerprint(nextDraft);
   };
 
-  const toggleRoom = (roomName) => {
-    setRoomNames((prev) =>
-      prev.includes(roomName)
-        ? prev.filter((item) => item !== roomName)
-        : [...prev, roomName]
+  useEffect(() => {
+    resetToStreamer();
+  }, [streamer?.id]);
+
+  const payload = () => ({
+    expectedRevision: streamer.revision,
+    name,
+    roomIds,
+    cooperationStatus,
+    notes,
+  });
+
+  const resetDraft = resetToStreamer;
+  const markSaved = () => {
+    initialDraftRef.current = draftFingerprint({
+      name,
+      roomIds,
+      cooperationStatus,
+      notes,
+    });
+  };
+  const isDirty =
+    initialDraftRef.current !== null &&
+    initialDraftRef.current !==
+      draftFingerprint({ name, roomIds, cooperationStatus, notes });
+
+  const toggleRoom = (roomId) => {
+    const normalizedId = Number(roomId);
+    setRoomIds((prev) =>
+      prev.includes(normalizedId)
+        ? prev.filter((item) => item !== normalizedId)
+        : [...prev, normalizedId]
     );
   };
 
   return {
     name,
     setName,
-    roomNames,
+    roomIds,
+    setRoomIds,
     cooperationStatus,
     setCooperationStatus,
     notes,
     setNotes,
-    isActive,
-    setIsActive,
     payload,
     resetDraft,
+    markSaved,
+    isDirty,
     toggleRoom,
   };
 }

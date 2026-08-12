@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Download,
   HelpCircle,
+  History,
+  Plus,
   Send,
   Settings,
   Table2,
@@ -22,6 +24,8 @@ export function ScheduleToolbar({
   onOpenRoomSettings,
   onOpenExport,
   onOpenShare,
+  onOpenShareRecords,
+  onOpenNew,
   exportingSchedule,
   sharingSchedule,
 }) {
@@ -90,6 +94,9 @@ export function ScheduleToolbar({
       <Button variant="secondary" onClick={onCurrentWeek}>
         {isMonthView ? "本月" : "本周"}
       </Button>
+      <Button onClick={onOpenNew} icon={Plus}>
+        新增班次
+      </Button>
       <Button variant="secondary" onClick={onOpenHelp} icon={HelpCircle}>
         快捷操作
       </Button>
@@ -110,7 +117,10 @@ export function ScheduleToolbar({
         disabled={sharingSchedule}
         icon={Send}
       >
-        {sharingSchedule ? "发送中…" : "发送当前直播间"}
+        {sharingSchedule ? "创建记录中…" : "外发排班"}
+      </Button>
+      <Button variant="secondary" onClick={onOpenShareRecords} icon={History}>
+        外发记录
       </Button>
     </div>
   );

@@ -1,9 +1,5 @@
 const { toShanghaiDate } = require("../db");
-const {
-  buildControlShiftReport,
-  buildControlShiftReportFromShift,
-  buildManualControlShiftReport,
-} = require("../domain/control-shift");
+const { resolveControlShift } = require("../domain/control-shift-resolver");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
 
 const MAX_RANGE_DAYS = 42;
@@ -39,16 +35,6 @@ function storedScheduleDate(record) {
   return value instanceof Date ? toShanghaiDate(value) : normalizeDate(value);
 }
 
-function storedShift(record) {
-  return {
-    startMinute: Number(record.start_minute ?? record.startMinute),
-    endMinute: Number(record.end_minute ?? record.endMinute),
-    handoffMinute: Number(record.handoff_minute ?? record.handoffMinute),
-    earlyOperator: String(record.early_operator ?? record.earlyOperator ?? ""),
-    lateOperator: String(record.late_operator ?? record.lateOperator ?? ""),
-  };
-}
-
 function manualShift(input = {}) {
   const startMinute = Number(input.startMinute ?? input.start_minute);
   const handoffMinute = Number(input.handoffMinute ?? input.handoff_minute);
@@ -75,32 +61,21 @@ function manualShift(input = {}) {
 function createControlShiftService({ scheduleRepository, now = () => new Date() }) {
   async function get(dateInput) {
     const date = normalizeDate(dateInput || toShanghaiDate(now()));
-    if (scheduleRepository.listControlShiftOverrides) {
-      const overrides = await scheduleRepository.listControlShiftOverrides(
-        date,
-        addDays(date, 1)
-      );
-      if (overrides[0]) {
-        return buildManualControlShiftReport({
-          date,
-          shift: storedShift(overrides[0]),
-        });
-      }
-    }
-    if (scheduleRepository.listControlShiftSnapshots) {
-      const snapshots = await scheduleRepository.listControlShiftSnapshots(
-        date,
-        addDays(date, 1)
-      );
-      if (snapshots[0]) {
-        return buildControlShiftReportFromShift({
-          date,
-          shift: storedShift(snapshots[0]),
-        });
-      }
-    }
-    const scheduleEntries = await scheduleRepository.listEntries(date);
-    return buildControlShiftReport({ date, scheduleEntries });
+    const [scheduleEntries, snapshots, overrides] = await Promise.all([
+      scheduleRepository.listEntries(date),
+      scheduleRepository.listControlShiftSnapshots
+        ? scheduleRepository.listControlShiftSnapshots(date, addDays(date, 1))
+        : Promise.resolve([]),
+      scheduleRepository.listControlShiftOverrides
+        ? scheduleRepository.listControlShiftOverrides(date, addDays(date, 1))
+        : Promise.resolve([]),
+    ]);
+    return resolveControlShift({
+      date,
+      scheduleEntries,
+      snapshot: snapshots[0] || null,
+      override: overrides[0] || null,
+    });
   }
 
   return {
@@ -109,7 +84,7 @@ function createControlShiftService({ scheduleRepository, now = () => new Date() 
     async getLatest(dateInput) {
       const date = normalizeDate(dateInput || toShanghaiDate(now()));
       const scheduleEntries = await scheduleRepository.listEntries(date);
-      return buildControlShiftReport({ date, scheduleEntries });
+      return resolveControlShift({ date, scheduleEntries });
     },
 
     async saveOverride(dateInput, input) {
@@ -126,9 +101,9 @@ function createControlShiftService({ scheduleRepository, now = () => new Date() 
         scheduleDate: date,
         ...shift,
       });
-      return buildManualControlShiftReport({
+      return resolveControlShift({
         date,
-        shift: storedShift(record || { scheduleDate: date, ...shift }),
+        override: record || { scheduleDate: date, ...shift },
       });
     },
 
@@ -172,20 +147,12 @@ function createControlShiftService({ scheduleRepository, now = () => new Date() 
       return days.map((date) => {
         const override = overridesByDate.get(date);
         const snapshot = snapshotsByDate.get(date);
-        return override
-          ? buildManualControlShiftReport({
-              date,
-              shift: storedShift(override),
-            })
-          : snapshot
-          ? buildControlShiftReportFromShift({
-              date,
-              shift: storedShift(snapshot),
-            })
-          : buildControlShiftReport({
-              date,
-              scheduleEntries: entriesByDate.get(date) || [],
-            });
+        return resolveControlShift({
+          date,
+          scheduleEntries: entriesByDate.get(date) || [],
+          snapshot,
+          override,
+        });
       });
     },
   };

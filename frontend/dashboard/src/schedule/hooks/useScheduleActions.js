@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
+import { scheduleRecovery } from "@/lib/api-recovery";
 import { useScheduleKeyboardShortcuts } from "@/schedule/hooks/useScheduleKeyboardShortcuts";
 import {
   SNAP_MINUTES as SCHEDULE_TIME_STEP_MINUTES,
@@ -53,6 +54,15 @@ export function useScheduleActions({
 
   const showOperationFeedback = (message, mode = "success") => {
     setOperationFeedback({ message, mode });
+  };
+
+  const recoverScheduleOperation = async (error) => {
+    const recovery = scheduleRecovery(error);
+    showOperationFeedback(recovery.message, "error");
+    if (recovery.action === "refresh") {
+      await refresh({ silent: true });
+    }
+    return recovery;
   };
 
   const hasLockedEntry = (idsInput) => {
@@ -115,12 +125,13 @@ export function useScheduleActions({
       refresh();
       setSelectedIds(new Set());
     } catch (err) {
-      alert(
-        plan.shiftedEntries.length
-          ? `${err.message}；已尝试自动顺延，请检查周边排班。`
-          : err.message
-      );
-      refresh();
+      const recovery = await recoverScheduleOperation(err);
+      if (plan.shiftedEntries.length && recovery.code === "UNKNOWN") {
+        showOperationFeedback(
+          `${recovery.message} 自动顺延未保存，请核对周边排班。`,
+          "error"
+        );
+      }
     }
   };
 
@@ -150,8 +161,7 @@ export function useScheduleActions({
       refresh();
       setSelectedIds(new Set());
     } catch (err) {
-      alert(err.message);
-      refresh();
+      await recoverScheduleOperation(err);
     }
   };
   const copyEntriesByIds = (idsInput) => {
@@ -174,14 +184,14 @@ export function useScheduleActions({
     if (!clipboardTemplate) return;
     const targetAnchor = anchorOverride || pasteAnchor;
     if (!targetAnchor) {
-      alert("请先把鼠标移到要粘贴的空白时间点");
+      showOperationFeedback("请先把鼠标移到要粘贴的空白时间点。", "error");
       return;
     }
     const plan = reflowCopiedEntries(clipboardTemplate, targetAnchor, entries, {
       roomName: activeRoom,
     });
     if (plan.blockedReason === "target_occupied") {
-      alert("鼠标位置已有排班，不能粘贴到时间块内部");
+      showOperationFeedback("鼠标位置已有排班，不能粘贴到时间块内部。", "error");
       return;
     }
     if (plan.blockedReason || savingPaste) return;
@@ -217,7 +227,7 @@ export function useScheduleActions({
           : `已粘贴 ${plan.createdEntries.length} 个时间块。`
       );
     } catch (err) {
-      alert(err.message);
+      await recoverScheduleOperation(err);
     } finally {
       setSavingPaste(false);
     }
@@ -240,7 +250,7 @@ export function useScheduleActions({
       showOperationFeedback("已撤销上一次操作。");
       refresh();
     } catch (err) {
-      alert(err.message);
+      await recoverScheduleOperation(err);
     }
   };
 
@@ -265,7 +275,7 @@ export function useScheduleActions({
       setSelectedIds(new Set());
       showOperationFeedback(`已删除 ${ids.length} 条排班。`);
     } catch (err) {
-      alert(err.message);
+      await recoverScheduleOperation(err);
     }
   };
 
@@ -374,12 +384,6 @@ export function useScheduleActions({
   }, [entries]);
 
   useEffect(() => {
-    if (!operationFeedback) return undefined;
-    const timer = window.setTimeout(() => setOperationFeedback(null), 2600);
-    return () => window.clearTimeout(timer);
-  }, [operationFeedback]);
-
-  useEffect(() => {
     if (!contextMenu) return undefined;
     const close = () => setContextMenu(null);
     window.addEventListener("click", close);
@@ -403,6 +407,7 @@ export function useScheduleActions({
     savingPaste,
     operationFeedback,
     showOperationFeedback,
+    clearOperationFeedback: () => setOperationFeedback(null),
     contextMenu,
     contextMenuEntry,
     contextMenuIds,

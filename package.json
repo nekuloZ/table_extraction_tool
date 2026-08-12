@@ -19,6 +19,10 @@
     "package:collector": "electron-builder --config desktop/collector/electron-builder.yml --win --x64",
     "verify:competitor-collection:postgres": "node scripts/verify-competitor-collection-postgres.js",
     "verify:competitor-collection:postgres:local": "node scripts/run-competitor-collection-postgres-gate.js",
+    "verify:postgres:local": "node scripts/run-postgres-gate.js scripts/verify-wave-0-postgres-gate.js",
+    "verify:wave-1:schedule-write-integrity:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-schedule-write-integrity.js",
+    "verify:wave-1:schedule-projection-recovery:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-schedule-projection-recovery.js",
+    "verify:wave-1:streamer-identity:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-streamer-identity.js",
     "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
     "verify:frontend-design": "node scripts/verify-frontend-design.js --full"
   },

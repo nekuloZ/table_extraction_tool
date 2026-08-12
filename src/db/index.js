@@ -36,6 +36,12 @@ const {
   createScheduleRepository,
 } = require("./repositories/schedule-repository");
 const {
+  createScheduleShareRepository,
+} = require("./repositories/schedule-share-repository");
+const {
+  createScheduleReadinessRepository,
+} = require("./repositories/schedule-readiness-repository");
+const {
   createDailyHandoffRepository,
 } = require("./repositories/daily-handoff-repository");
 const {
@@ -64,6 +70,8 @@ function createDatabase({ connectionString, pool } = {}) {
     pool: databasePool,
     repository: createSnapshotRepository(databasePool),
     scheduleRepository: createScheduleRepository(databasePool),
+    scheduleShareRepository: createScheduleShareRepository(databasePool),
+    scheduleReadinessRepository: createScheduleReadinessRepository(databasePool),
     dailyHandoffRepository: createDailyHandoffRepository(databasePool),
     liveDataSheetRepository: createLiveDataSheetRepository(databasePool),
     liveActualSegmentRepository: createLiveActualSegmentRepository(databasePool),
@@ -105,6 +113,8 @@ module.exports = {
   createQianchuanPlanRepository,
   createQuickReplyRepository,
   createScheduleRepository,
+  createScheduleShareRepository,
+  createScheduleReadinessRepository,
   createDailyHandoffRepository,
   createSnapshotRepository,
   migrate,

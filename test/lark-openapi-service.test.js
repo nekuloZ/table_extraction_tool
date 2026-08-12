@@ -15,12 +15,23 @@ function jsonResponse(body, ok = true, statusText = "OK") {
   };
 }
 
+test("飞书 OpenAPI 明确暴露外部能力是否已配置", () => {
+  assert.equal(
+    createLarkOpenApiService({ appId: "", appSecret: "" }).isConfigured,
+    false
+  );
+  assert.equal(
+    createLarkOpenApiService({ appId: "cli_app_id", appSecret: "cli_secret" })
+      .isConfigured,
+    true
+  );
+});
+
 test("飞书 OpenAPI 文本发送先取 tenant token 再发送消息", async () => {
   const calls = [];
   const service = createLarkOpenApiService({
     appId: "cli_app_id",
     appSecret: "cli_secret",
-    defaultChatId: "oc_default",
     fetchImpl: async (url, init) => {
       calls.push({ url: String(url), init });
       if (String(url).includes("/auth/v3/tenant_access_token/internal")) {
@@ -34,19 +45,20 @@ test("飞书 OpenAPI 文本发送先取 tenant token 再发送消息", async () 
   });
 
   const result = await service.sendTextMessage({
+    chatId: "oc_room_1",
     text: "2026-06-29 直播排班",
     idempotencyKey: "schedule-test",
   });
 
   assert.equal(result.messageId, "om_123");
-  assert.equal(result.chatId, "oc_default");
+  assert.equal(result.chatId, "oc_room_1");
   assert.equal(calls.length, 2);
   assert.equal(JSON.parse(calls[0].init.body).app_id, "cli_app_id");
   assert.match(calls[1].url, /receive_id_type=chat_id/);
   assert.equal(calls[1].init.headers.Authorization, "Bearer tenant-token");
 
   const payload = JSON.parse(calls[1].init.body);
-  assert.equal(payload.receive_id, "oc_default");
+  assert.equal(payload.receive_id, "oc_room_1");
   assert.equal(payload.msg_type, "text");
   assert.equal(JSON.parse(payload.content).text, "2026-06-29 直播排班");
   assert.equal(payload.uuid, "schedule-test");
@@ -57,7 +69,6 @@ test("飞书 OpenAPI 卡片发送使用 interactive 消息", async () => {
   const service = createLarkOpenApiService({
     appId: "cli_app_id",
     appSecret: "cli_secret",
-    defaultChatId: "oc_default",
     fetchImpl: async (url, init) => {
       calls.push({ url: String(url), init });
       if (String(url).includes("/auth/v3/tenant_access_token/internal")) {
@@ -78,6 +89,7 @@ test("飞书 OpenAPI 卡片发送使用 interactive 消息", async () => {
     elements: [],
   };
   const result = await service.sendInteractiveMessage({
+    chatId: "oc_room_1",
     card,
     idempotencyKey: "schedule-card-test",
   });
@@ -86,7 +98,7 @@ test("飞书 OpenAPI 卡片发送使用 interactive 消息", async () => {
   assert.equal(calls.length, 2);
 
   const payload = JSON.parse(calls[1].init.body);
-  assert.equal(payload.receive_id, "oc_default");
+  assert.equal(payload.receive_id, "oc_room_1");
   assert.equal(payload.msg_type, "interactive");
   assert.deepEqual(JSON.parse(payload.content), card);
   assert.equal(payload.uuid, "schedule-card-test");
@@ -103,7 +115,7 @@ test("飞书 OpenAPI 文本发送缺少 chat_id 时返回可读错误", async ()
 
   await assert.rejects(
     () => service.sendTextMessage({ text: "hello" }),
-    /LARK_SCHEDULE_CHAT_ID/
+    (error) => error.code === "LARK_TARGET_MISSING"
   );
 });
 
@@ -150,6 +162,6 @@ test("飞书 OpenAPI 撤回失败时返回可读错误", async () => {
 
   await assert.rejects(
     () => service.revokeMessage({ messageId: "om_missing" }),
-    /飞书消息撤回失败：message not found/
+    (error) => error.code === "LARK_REVOKE_REJECTED"
   );
 });

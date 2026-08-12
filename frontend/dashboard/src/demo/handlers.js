@@ -108,6 +108,20 @@ function handleSchedule(method, pathname, searchParams, body) {
   if (method === "GET" && pathname === "/api/schedules/streamers") {
     return ok(STREAMERS);
   }
+  if (method === "GET" && pathname === "/api/schedules/streamers/identity-issues") {
+    return ok([
+      {
+        id: 901,
+        scheduleEntryId: 901,
+        scheduleDate: getToday(),
+        roomName: ROOMS[0]?.name || "演示直播间",
+        hostNameSnapshot: "演示历史主播",
+        candidateStreamerIds: [STREAMERS[0]?.id].filter(Boolean),
+        reason: "legacy_qualified_name",
+        status: "pending",
+      },
+    ]);
+  }
   if (method === "GET" && pathname === "/api/schedules/week") {
     const start = searchParams.get("start");
     const room = searchParams.get("room");
@@ -127,6 +141,37 @@ function handleSchedule(method, pathname, searchParams, body) {
         searchParams.get("end")
       )
     );
+  }
+  if (method === "GET" && pathname === "/api/schedules/projections") {
+    return ok([
+      {
+        businessDate: getToday(),
+        projectionType: "live",
+        status: "pending",
+        code: "PROJECTION_PENDING",
+        generation: 1,
+        attemptCount: 0,
+      },
+      {
+        businessDate: getToday(),
+        projectionType: "qianchuan",
+        status: "failed",
+        code: "PROJECTION_FAILED",
+        generation: 1,
+        attemptCount: 1,
+      },
+    ]);
+  }
+  if (method === "POST" && /^\/api\/schedules\/projections\/[^/]+\/[^/]+\/retry$/.test(pathname)) {
+    const [, , , , businessDate, projectionType] = pathname.split("/");
+    return ok({
+      businessDate,
+      projectionType,
+      status: "pending",
+      code: "PROJECTION_PENDING",
+      generation: 2,
+      attemptCount: 0,
+    });
   }
   if (method === "POST" && pathname === "/api/schedules/rooms") {
     const room = addRoom(body);

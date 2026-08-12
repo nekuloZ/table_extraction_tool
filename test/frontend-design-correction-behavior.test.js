@@ -71,17 +71,18 @@ test("主播 desktop/mobile 视图偏好使用独立 key 且 storage 失败可�
   );
 });
 
-test("主播首屏移除 KPI 行，计数进入筛选且创建后不强制切换视图", () => {
+test("主播首屏移除 KPI 行，计数进入筛选且宽屏进入三栏工作台", () => {
   const view = readSource("src", "views", "StreamersView.jsx");
 
-  assert.match(view, /@\/streamers\/lib\/viewPreference/);
   assert.doesNotMatch(view, /SummaryTile/);
   assert.match(view, /rosterFilterOptions/);
   assert.match(view, /hiredCount/);
   assert.match(view, /attentionCount/);
   assert.match(view, /archivedCount/);
-  assert.doesNotMatch(view, /setViewMode\(["']gallery["']\)/);
-  assert.match(view, /handleViewModeChange/);
+  assert.match(view, /StreamerSelectionList/);
+  assert.match(view, /isWideScreen/);
+  assert.match(view, /embedded/);
+  assert.doesNotMatch(view, /ViewModeToggle/);
 });
 
 test("素材 latest request gate 会取消旧请求且只允许最新请求提交", async () => {

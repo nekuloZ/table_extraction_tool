@@ -1,14 +1,34 @@
+function readinessTone(issue) {
+  return issue?.severity === "warning"
+    ? "border-ed-warning/35 bg-ed-warning-soft text-ed-warning"
+    : "border-ed-danger/35 bg-ed-danger-soft text-ed-danger";
+}
+
 export function ScheduleShareDialog({
   isOpen,
   activeRoom,
-  activeRoomChatId,
+  activeRoomRecord,
   shareDate,
   onShareDateChange,
+  readiness,
+  readinessLoading,
+  readinessError,
   sharingSchedule,
   onClose,
+  onRefreshReadiness,
+  onConfigureRoom,
   onSubmit,
 }) {
   if (!isOpen) return null;
+
+  const issues = Array.isArray(readiness?.issues) ? readiness.issues : [];
+  const isBlocked = readiness && !readiness.isReady;
+  const needsRoomConfiguration = issues.some(
+    (issue) => issue.action?.type === "configure_room"
+  );
+  const canSubmit = Boolean(
+    readiness && !readinessLoading && !readinessError && !isBlocked && !sharingSchedule
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
@@ -17,18 +37,15 @@ export function ScheduleShareDialog({
         aria-modal="true"
         aria-labelledby="share-schedule-title"
         onSubmit={onSubmit}
-        className="w-full max-w-md rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl"
+        className="w-full max-w-lg rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2
-              id="share-schedule-title"
-              className="text-base font-semibold text-ed-ink"
-            >
+            <h2 id="share-schedule-title" className="text-base font-semibold text-ed-ink">
               发送排班到飞书
             </h2>
             <p className="mt-1 text-sm text-ed-muted">
-              确认日期后，只发送当前直播间对应日期的排班。
+              发送会先固化不可变排班快照；后续状态只在外发记录中查看。
             </p>
           </div>
           <button
@@ -41,23 +58,7 @@ export function ScheduleShareDialog({
           </button>
         </div>
 
-        <div className="mt-4 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-ed-muted">直播间</span>
-            <span className="font-medium text-ed-ink">{activeRoom || "-"}</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <span className="text-ed-muted">飞书群</span>
-            <span className="font-medium text-ed-ink">
-              {activeRoomChatId ? "已配置" : "未配置"}
-            </span>
-          </div>
-        </div>
-
-        <label
-          htmlFor="share-schedule-date"
-          className="mt-4 block text-sm font-medium text-ed-ink"
-        >
+        <label htmlFor="share-schedule-date" className="mt-4 block text-sm font-medium text-ed-ink">
           发送日期
         </label>
         <input
@@ -69,7 +70,66 @@ export function ScheduleShareDialog({
           aria-label="选择发送排班日期"
         />
 
+        <div className="mt-4 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-ed-muted">固定直播间</span>
+            <span className="font-medium text-ed-ink">
+              {activeRoom || "-"}{activeRoomRecord?.slotIndex ? ` · #${activeRoomRecord.slotIndex}` : ""}
+            </span>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <span className="text-ed-muted">飞书目标</span>
+            <span className="font-medium text-ed-ink">
+              {activeRoomRecord?.larkChatId ? "已配置（已脱敏）" : "未配置"}
+            </span>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <span className="text-ed-muted">排班条目</span>
+            <span className="font-medium text-ed-ink">
+              {readinessLoading ? "核验中…" : readiness ? `${readiness.entryCount} 条` : "待核验"}
+            </span>
+          </div>
+          {readiness && (
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <span className="text-ed-muted">当前版本</span>
+              <span className="font-medium text-ed-ink">
+                排班 v{readiness.scopeGeneration} · 房间 v{readiness.roomRevision}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {readinessError && (
+          <div role="alert" className="mt-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
+            {readinessError.message}
+          </div>
+        )}
+
+        {issues.length > 0 && (
+          <div className="mt-3 space-y-2">
+            {issues.map((issue) => (
+              <div key={issue.issueKey} className={`rounded-lg border px-3 py-2 text-sm ${readinessTone(issue)}`}>
+                {issue.message || issue.ruleCode}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isBlocked && (
+          <p className="mt-3 text-sm text-ed-danger">
+            处理完阻断项后才能创建外发记录。
+          </p>
+        )}
+
         <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onRefreshReadiness}
+            disabled={readinessLoading || sharingSchedule}
+            className="rounded-lg border border-ed-border px-4 py-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink disabled:opacity-50"
+          >
+            {readinessLoading ? "核验中…" : "重新核验"}
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -78,13 +138,24 @@ export function ScheduleShareDialog({
           >
             取消
           </button>
-          <button
-            type="submit"
-            disabled={sharingSchedule}
-            className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
-          >
-            {sharingSchedule ? "发送中…" : "确认发送"}
-          </button>
+          {needsRoomConfiguration ? (
+            <button
+              type="button"
+              onClick={onConfigureRoom}
+              disabled={sharingSchedule}
+              className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
+            >
+              配置飞书目标
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
+            >
+              {sharingSchedule ? "创建外发记录…" : "确认发送"}
+            </button>
+          )}
         </div>
       </form>
     </div>

@@ -93,6 +93,16 @@ const scheduleShareDialogFile = path.join(
   "components",
   "ScheduleShareDialog.jsx"
 );
+const scheduleShareRecordsDrawerFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleShareRecordsDrawer.jsx"
+);
 const scheduleLarkSettingsDialogFile = path.join(
   __dirname,
   "..",
@@ -122,6 +132,16 @@ const useScheduleRoomSettingsFile = path.join(
   "schedule",
   "hooks",
   "useScheduleRoomSettings.js"
+);
+const useScheduleReadinessFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleReadiness.js"
 );
 const keyboardShortcutsHookFile = path.join(
   __dirname,
@@ -264,6 +284,10 @@ const scheduleExportDialog = fs.readFileSync(
 );
 const scheduleHelpDialog = fs.readFileSync(scheduleHelpDialogFile, "utf8");
 const scheduleShareDialog = fs.readFileSync(scheduleShareDialogFile, "utf8");
+const scheduleShareRecordsDrawer = fs.readFileSync(
+  scheduleShareRecordsDrawerFile,
+  "utf8"
+);
 const scheduleLarkSettingsDialog = fs.readFileSync(
   scheduleLarkSettingsDialogFile,
   "utf8"
@@ -274,6 +298,10 @@ const scheduleActionsHook = fs.readFileSync(scheduleActionsHookFile, "utf8");
 const scheduleShareHook = fs.readFileSync(scheduleShareHookFile, "utf8");
 const scheduleRoomSettingsHook = fs.readFileSync(
   useScheduleRoomSettingsFile,
+  "utf8"
+);
+const scheduleReadinessHook = fs.readFileSync(
+  useScheduleReadinessFile,
   "utf8"
 );
 const timelinePointerSessionHook = fs.readFileSync(
@@ -365,13 +393,35 @@ test("排班时间轴渲染预览和提示文案下沉到纯函数", () => {
   assert.match(timelineRendering, /shanghaiMinuteOfDay/);
 });
 
-test("排班支持双击空白新增两小时草稿和 Shift 拖动新增自定义时长", () => {
+test("排班新增先带入日期和直播间上下文，Shift 拖动才写入明确时段", () => {
   assert.doesNotMatch(view, /id="addEntryButton"/);
   assert.match(timelineGrid, /onDoubleClick/);
   assert.match(timelineGrid, /shiftKey/);
-  assert.match(timelineGrid, /endMinute: start \+ 120/);
+  assert.match(
+    timelineGrid,
+    /handleDayDoubleClick[\s\S]*?onCreate\(\{\s*scheduleDate: date,\s*roomName: activeRoom,\s*\}\);/
+  );
   assert.match(timelineGrid, /createPreview/);
   assert.match(timelineGrid, /type: "create"/);
+});
+
+test("窄屏轻点空白以对齐时点打开待确认的两小时草稿", () => {
+  assert.match(timelineGrid, /isSingleDay && e\.pointerType === "touch"/);
+  assert.match(timelineGrid, /type: "tap-create"/);
+  assert.match(timelineGrid, /interaction\.type === "tap-create"/);
+  assert.match(timelineGrid, /endMinute: interaction\.startMinute \+ 120/);
+  assert.match(scheduleHelpDialog, /窄屏轻点空白/);
+});
+
+test("排班时间轴首次进入范围定位到首条班次前，并可返回全天或当前时间", () => {
+  assert.match(timelineGrid, /positionedScopesRef/);
+  assert.match(timelineGrid, /displayStartMinute/);
+  assert.match(timelineGrid, /- 60/);
+  assert.match(timelineGrid, /8 \* 60/);
+  assert.match(timelineGrid, /scrollToTimelineMinute/);
+  assert.match(timelineGrid, /gridRef\.current\.scrollTo/);
+  assert.match(timelineGrid, /全天/);
+  assert.match(timelineGrid, /现在/);
 });
 
 test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高度", () => {
@@ -472,9 +522,13 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 
-test("排班页发送飞书时弹窗确认并默认次日", () => {
-  assert.match(scheduleToolbar, /发送当前直播间/);
+test("排班页以 record-first 外发，确认版本后只在记录抽屉处理重试和撤回", () => {
+  assert.match(scheduleToolbar, /外发排班/);
+  assert.match(scheduleToolbar, /外发记录/);
+  assert.match(scheduleToolbar, /新增班次/);
   assert.match(scheduleToolbar, /onOpenShare/);
+  assert.match(scheduleToolbar, /onOpenShareRecords/);
+  assert.match(scheduleToolbar, /onOpenNew/);
   assert.match(view, /useScheduleShare/);
   assert.match(view, /openShareConfirm/);
   assert.match(view, /shareConfirmOpen/);
@@ -485,18 +539,33 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(scheduleShareHook, /shareDateTouched/);
   assert.match(scheduleShareHook, /setInterval/);
   assert.doesNotMatch(scheduleShareHook, /addDays\(selectedDate, 1\)/);
+  assert.match(scheduleShareHook, /\/api\/schedules\/readiness/);
+  assert.match(scheduleShareHook, /\/api\/schedule-shares/);
+  assert.match(scheduleShareHook, /requestId/);
+  assert.match(scheduleShareHook, /roomId: activeRoomRecord\.slotIndex/);
+  assert.match(scheduleShareHook, /expectedGeneration: currentReadiness\.scopeGeneration/);
+  assert.match(scheduleShareHook, /expectedRoomRevision: currentReadiness\.roomRevision/);
+  assert.doesNotMatch(scheduleShareHook, /target: \{ chatId \}/);
+  assert.doesNotMatch(scheduleShareHook, /\/api\/schedules\/share-day/);
+  assert.doesNotMatch(scheduleShareHook, /lastShare/);
+  assert.doesNotMatch(scheduleShareHook, /window\.confirm/);
   assert.match(view, /onOpenShare=\{openShareConfirm\}/);
   assert.match(view, /ScheduleShareDialog/);
+  assert.match(view, /ScheduleShareRecordsDrawer/);
   assert.match(view, /ScheduleLarkSettingsDialog/);
   assert.match(scheduleShareDialog, /role="dialog"/);
   assert.match(scheduleShareDialog, /发送排班到飞书/);
   assert.match(scheduleShareDialog, /确认发送/);
   assert.match(scheduleShareDialog, /发送日期/);
   assert.match(scheduleShareDialog, /选择发送排班日期/);
-  assert.match(scheduleShareDialog, /飞书群/);
+  assert.match(scheduleShareDialog, /飞书目标/);
+  assert.match(scheduleShareDialog, /已脱敏/);
+  assert.match(scheduleShareDialog, /排班条目/);
+  assert.match(scheduleShareDialog, /当前版本/);
+  assert.match(scheduleShareDialog, /固化不可变排班快照/);
   assert.match(scheduleLarkSettingsDialog, /直播间设置/);
   assert.match(scheduleLarkSettingsDialog, /直播账号/);
-  assert.match(scheduleLarkSettingsDialog, /移除只影响后续排班/);
+  assert.match(scheduleLarkSettingsDialog, /仍被未来排班引用/);
   assert.match(scheduleLarkSettingsDialog, /群 chat_id/);
   assert.match(scheduleLarkSettingsDialog, /保存设置/);
   assert.match(scheduleToolbar, /直播间设置/);
@@ -505,28 +574,22 @@ test("排班页发送飞书时弹窗确认并默认次日", () => {
   assert.match(view, /larkChatId/);
   assert.match(view, /handleShareDaySchedule/);
   assert.match(view, /sharingSchedule/);
-  assert.match(view, /shareFeedback/);
-  assert.match(scheduleShareHook, /roomName: activeRoom/);
-  assert.match(scheduleShareHook, /date: shareDate/);
-  assert.match(scheduleShareHook, /target: \{ chatId \}/);
-  assert.match(scheduleShareHook, /\/api\/schedules\/share-day/);
-  assert.match(scheduleShareHook, /\/api\/schedules\/share-day\/revoke/);
-  assert.match(scheduleShareHook, /lastShare/);
-  assert.match(scheduleShareHook, /window\.confirm/);
-  assert.match(scheduleShareHook, /failedDeliveries/);
-  assert.match(scheduleShareHook, /recallingSchedule/);
+  assert.match(view, /focusedShareRecord/);
+  assert.match(scheduleShareRecordsDrawer, /近 30 天/);
+  assert.match(scheduleShareRecordsDrawer, /\/api\/schedule-shares\?/);
+  assert.match(scheduleShareRecordsDrawer, /\/retry/);
+  assert.match(scheduleShareRecordsDrawer, /\/revoke/);
+  assert.match(scheduleShareRecordsDrawer, /确认发起撤回/);
+  assert.match(scheduleShareRecordsDrawer, /confirmedMessagePresent/);
+  assert.match(scheduleShareRecordsDrawer, /目标已脱敏/);
   assert.match(scheduleRoomSettingsHook, /activeRoomRecord\.slotIndex/);
-  assert.match(scheduleShareDialog, /发送中…/);
-  assert.match(scheduleShareHook, /已发送/);
-  assert.match(view, /撤回本次发送/);
-  assert.match(view, /canRevokeLastShare/);
-  assert.match(view, /撤回中…/);
+  assert.match(scheduleShareDialog, /创建外发记录…/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
   assert.doesNotMatch(view, /发送排班到飞书/);
-  assert.doesNotMatch(view, /群 chat_id/);
+  assert.doesNotMatch(view, /撤回本次发送/);
   assert.doesNotMatch(view, /\/api\/schedules\/share-day/);
-  assert.doesNotMatch(view, /\/api\/schedules\/rooms\/\$\{activeRoomRecord\.slotIndex\}/);
+  assert.doesNotMatch(view, /新建直播间/);
   assert.doesNotMatch(view, /飞书调试覆盖/);
   assert.doesNotMatch(view, /localStorage/);
 });
@@ -579,22 +642,27 @@ test("短按班次选中，移动后拖动", () => {
   assert.match(timelineGrid, /onDoubleClick=\{onEdit\}/);
 });
 
-test("排班时间轴提供右键菜单、空状态和移动端横向滚动", () => {
+test("排班时间轴提供右键菜单、空状态和自适应单日移动端", () => {
   assert.match(timelineGrid, /onContextMenu/);
   assert.match(timelineGrid, /onSegmentContextMenu/);
-  assert.match(timelineGrid, /本周还没有班次/);
+  assert.match(timelineGrid, /当前范围还没有班次/);
   assert.match(timelineGrid, /min-w-\[960px\]/);
-  assert.match(timelineGrid, /overflow-visible/);
+  assert.match(timelineGrid, /isSingleDay/);
+  assert.match(timelineGrid, /min-w-full/);
+  assert.match(timelineGrid, /overflow-y-auto/);
   assert.match(view, /overflow-x-auto/);
   assert.match(view, /overflow-y-clip/);
   assert.match(timelineGrid, /min-h-\[1080px\]/);
   assert.match(view, /min-h-\[1080px\]/);
   assert.doesNotMatch(timelineGrid, /overflow-x-auto/);
   assert.doesNotMatch(timelineGrid, /overflow-y-visible/);
-  assert.doesNotMatch(timelineGrid, /overflow-auto|overflow-scroll/);
+  assert.doesNotMatch(timelineGrid, /overflow-x-auto/);
   assert.match(timelineGrid, /\[touch-action:pan-x_pan-y\]/);
   assert.doesNotMatch(timelineGrid, /\[touch-action:none\]/);
-  assert.match(timelineGrid, /aria-label="周排班时间轴"/);
+  assert.match(timelineGrid, /日排班时间轴/);
+  assert.match(timelineGrid, /周排班时间轴/);
+  assert.match(view, /useNarrowTimeline/);
+  assert.match(view, /isNarrowTimeline \? \[selectedDate\] : weekDays/);
   assert.match(view, /contextMenu/);
   assert.match(view, /handleContextEdit/);
   assert.match(view, /handleContextCopy/);
@@ -707,10 +775,100 @@ test("排班编辑器移除单场中控输入，保留常用时长模板", () =>
   assert.doesNotMatch(shiftEditor, /snapMinute/);
 });
 
-test("排班保存遇到未知服务端错误时保留草稿并给出可行动提示", () => {
-  assert.match(shiftEditor, /保存时服务端发生错误/);
-  assert.match(shiftEditor, /已保留当前内容/);
-  assert.match(shiftEditor, /saveErrorMessage/);
+test("排班编辑在右侧固定检查器中完成，并固定保留操作区", () => {
+  assert.doesNotMatch(shiftEditor, /DialogPanel/);
+  assert.match(shiftEditor, /justify-end/);
+  assert.match(shiftEditor, /role="dialog"/);
+  assert.match(shiftEditor, /aria-modal="true"/);
+  assert.match(shiftEditor, /h-\[100dvh\]/);
+  assert.match(shiftEditor, /overflow-y-auto/);
+  assert.match(shiftEditor, /Escape/);
+  assert.match(shiftEditor, /关闭排班编辑器/);
+  assert.match(shiftEditorSections, /flex-col-reverse/);
+});
+
+test("排班检查器关闭或 Esc 时显式保护未保存草稿", () => {
+  assert.match(shiftEditor, /draftFingerprint/);
+  assert.match(shiftEditor, /isDirty/);
+  assert.match(shiftEditor, /requestClose/);
+  assert.match(shiftEditor, /leavePromptOpen/);
+  assert.match(shiftEditor, /保存并关闭/);
+  assert.match(shiftEditor, /放弃修改/);
+  assert.match(shiftEditor, /继续编辑/);
+  assert.match(shiftEditor, /event\.key !== "Escape"/);
+});
+
+test("排班并发冲突刷新后逐字段核对再保存", () => {
+  assert.match(shiftEditor, /REVISION_CONFLICT/);
+  assert.match(shiftEditor, /shiftConflictFields/);
+  assert.match(shiftEditor, /refreshConflictReview/);
+  assert.match(shiftEditor, /保留我的修改/);
+  assert.match(shiftEditor, /采用最新值/);
+  assert.match(shiftEditor, /unresolvedConflictCount/);
+  assert.match(view, /entries=\{entries\}/);
+});
+
+test("排班时段重叠在检查器中即时阻止保存并高亮时间线", () => {
+  assert.match(shiftEditor, /overlappingEntries/);
+  assert.match(shiftEditor, /SCHEDULE_OVERLAP/);
+  assert.match(shiftEditor, /时段与当前直播间的已有排班重叠/);
+  assert.match(shiftEditor, /onConflictEntryIdsChange/);
+  assert.match(timelineGrid, /conflictEntryIds/);
+  assert.match(timelineCards, /isTimeConflict/);
+  assert.match(view, /setConflictEntryIds/);
+});
+
+test("直播间账号与飞书目标缺口独立表达", () => {
+  assert.match(scheduleLarkSettingsDialog, /当前房间配置状态/);
+  assert.match(scheduleLarkSettingsDialog, /仍可本地编排，外发前必须补齐/);
+  assert.match(scheduleLarkSettingsDialog, /仅影响发送，不影响本地编排/);
+  assert.match(view, /activeRoomHasAccounts/);
+  assert.match(view, /待补齐（仍可编排）/);
+  assert.match(view, /待补齐（仅影响发送）/);
+});
+
+test("移除仍被引用的账号会预览影响并聚焦到关联排班", () => {
+  assert.match(scheduleRoomSettingsHook, /ACCOUNT_IN_USE/);
+  assert.match(scheduleRoomSettingsHook, /accountInUseEntries/);
+  assert.match(scheduleLarkSettingsDialog, /受影响未来排班/);
+  assert.match(scheduleLarkSettingsDialog, /去处理关联排班/);
+  assert.match(view, /accountReferenceFocus/);
+  assert.match(view, /focusedAccountEntries/);
+  assert.match(view, /已定位至/);
+  assert.match(view, /显示全部排班/);
+  assert.match(view, /setSelectedIds\(new Set\(matchedIds\)\)/);
+});
+
+test("来自主播归属保护的排班定位参数只消费一次", () => {
+  assert.match(view, /useLocation/);
+  assert.match(view, /roomId = Number\(context\.get\("roomId"\)\)/);
+  assert.match(view, /entryId = String\(context\.get\("entryId"\)/);
+  assert.match(view, /setReadinessEntryFocus\(\{ roomName: targetRoom\.name, entryId \}\)/);
+  assert.match(view, /navigate\(location\.pathname, \{ replace: true \}\)/);
+});
+
+test("待处理气泡与发送确认复用 readiness 事实并提供可定位回流", () => {
+  assert.match(scheduleReadinessHook, /\/api\/schedules\/readiness\?/);
+  assert.match(scheduleReadinessHook, /requestSequenceRef/);
+  assert.match(view, /useScheduleReadiness/);
+  assert.match(view, /ACCOUNT_MISSING/);
+  assert.match(view, /STREAMER_ARCHIVED/);
+  assert.match(view, /SHARE_VERSION_STALE/);
+  assert.match(view, /账号待指定/);
+  assert.match(view, /定位第一条/);
+  assert.match(view, /focusReadinessEntry/);
+  assert.match(view, /发送最新排班/);
+  assert.match(view, /openLatestShare/);
+  assert.match(view, /配置飞书目标/);
+  assert.match(scheduleShareDialog, /needsRoomConfiguration/);
+  assert.match(scheduleShareDialog, /onConfigureRoom/);
+});
+
+test("排班保存遇到稳定 API 错误时保留草稿并给出可行动提示", () => {
+  assert.match(shiftEditor, /scheduleRecovery/);
+  assert.match(shiftEditor, /刷新排班并保留草稿/);
+  assert.match(scheduleActionsHook, /recoverScheduleOperation/);
+  assert.doesNotMatch(scheduleActionsHook, /alert\(err\.message\)/);
 });
 
 test("直播工作台使用左侧导航并提供三个子路由", () => {
@@ -736,14 +894,15 @@ test("直播工作台使用左侧导航并提供三个子路由", () => {
   assert.match(sidebar, /巨量数据/);
 });
 
-test("排班视觉统一保留时间轴、可操作空态和移动端横向浏览", () => {
+test("排班视觉统一保留时间轴、可操作空态和移动端一日浏览", () => {
   assert.match(view, /!hasLoadedCurrentScope && !error/);
-  assert.match(view, /role="alert"/);
-  assert.match(view, /role="status"/);
-  assert.match(timelineGrid, /本周还没有班次/);
+  assert.match(view, /PendingMessageBubble/);
+  assert.match(timelineGrid, /当前范围还没有班次/);
   assert.match(timelineGrid, /创建班次/);
   assert.match(timelineGrid, /onCreate\(\{/);
   assert.match(timelineGrid, /min-w-\[960px\]/);
+  assert.match(timelineGrid, /min-w-full/);
+  assert.match(view, /timelineWeekDays/);
   assert.match(view, /overflow-x-auto/);
   assert.doesNotMatch(
     scheduleVisualUi,
@@ -761,7 +920,7 @@ test("排班视觉统一保留时间轴、可操作空态和移动端横向浏�
   assert.match(view, /dictionaryError && rooms\.length > 0/);
   assert.match(pointerSession, /pointercancel/);
   assert.match(view, /aria-busy=\{loading \|\| dictionaryLoading\}/);
-  assert.match(view, /refreshing &&/);
+  assert.match(view, /pending: refreshing/);
   assert.match(view, /aria-pressed=\{isActive\}/);
   assert.match(timelineCards, /tabIndex=\{0\}/);
   assert.match(timelineCards, /aria-pressed=\{isSelected\}/);
@@ -809,12 +968,16 @@ test("排班提供月视图，并点击日期回到原有周时间轴继续编�
   assert.match(schedulesHook, /viewMode === "month"/);
   assert.match(monthGrid, /buildMonthGridDays/);
   assert.match(monthGrid, /查看该周时间轴/);
-  assert.match(monthGrid, /controlShifts/);
-  assert.match(monthGrid, /\{controlShift\.earlyOperator\} → \{controlShift\.lateOperator\}/);
-  assert.match(
-    monthGrid,
-    /· \{minuteLabel\(controlShift\.handoffMinute, \{ compact: true \}\)\}/
-  );
+  assert.match(monthGrid, /外发 · \{outboundLabel\}/);
+  assert.match(monthGrid, /待处理 \{shareSummary\.pendingCount\}/);
+  assert.match(view, /monthShareRecords/);
+  assert.match(view, /\/api\/schedule-shares\?/);
+  assert.match(view, /monthRangeStart/);
+  assert.match(view, /monthRangeEnd/);
+  assert.match(monthGrid, /排班密度/);
+  assert.match(monthGrid, /点击进入时间线处理/);
+  assert.doesNotMatch(monthGrid, /controlShifts/);
+  assert.doesNotMatch(monthGrid, /hostNames\?\.\[0\]/);
 });
 
 test("排班请求序列只接受最新范围响应", async () => {

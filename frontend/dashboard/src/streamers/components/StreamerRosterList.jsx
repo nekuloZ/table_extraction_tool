@@ -117,6 +117,77 @@ export function StreamersTable({ streamers, rooms, onEdit }) {
   );
 }
 
+export function StreamerSelectionList({
+  streamers,
+  rooms,
+  selectedId,
+  onSelect,
+}) {
+  return (
+    <div
+      role="list"
+      aria-label="主播人员清单"
+      className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-sm"
+    >
+      {streamers.map((streamer) => {
+        const current = String(streamer.id) === String(selectedId || "");
+        const reasons = attentionReasons(streamer);
+        const dateSummary = [
+          streamer.trialStartedOn ? `试播 ${streamer.trialStartedOn}` : "",
+          streamer.startedOn ? `合作 ${streamer.startedOn}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <div key={streamer.id} role="listitem" className="border-b border-ed-border last:border-b-0">
+          <button
+            type="button"
+            aria-current={current ? "true" : undefined}
+            onClick={() => onSelect(streamer)}
+            className={`flex w-full items-start gap-3 px-3 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ed-primary ${
+              current
+                ? "bg-ed-primary/10"
+                : "bg-ed-surface hover:bg-ed-surface-soft"
+            }`}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <strong className="truncate text-sm text-ed-ink">{streamer.name}</strong>
+                <StatusBadge streamer={streamer} />
+                {isArchivedStreamer(streamer) ? (
+                  <span className="rounded-full bg-ed-surface-soft px-2 py-0.5 text-[11px] font-medium text-ed-muted">
+                    已归档
+                  </span>
+                ) : null}
+              </span>
+              <span className="mt-1 block truncate text-xs text-ed-ink-soft">
+                {roomSummary(streamer, rooms)} · {streamerStatusLabel(streamerStage(streamer))}
+              </span>
+              {dateSummary ? (
+                <span className="mt-1 block text-[11px] text-ed-muted">
+                  {dateSummary}
+                </span>
+              ) : null}
+              {reasons.length ? (
+                <span className="mt-1 block">
+                  <AttentionBadges reasons={reasons} compact />
+                </span>
+              ) : null}
+            </span>
+            <span
+              className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                current ? "bg-ed-primary" : "bg-transparent"
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function StreamerTableRow({ streamer, rooms, onEdit }) {
   const savedStatus = streamerStage(streamer);
   const reasons = attentionReasons(streamer);

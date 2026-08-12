@@ -46,6 +46,10 @@ export function StreamerDetailView() {
   const [streamerQuery, setStreamerQuery] = useState("");
   const [error, setError] = useState("");
   const [switcherError, setSwitcherError] = useState("");
+  const returnTo = useMemo(() => {
+    const candidate = new URLSearchParams(location.search).get("returnTo") || "";
+    return candidate.startsWith("/streamers") ? candidate : "/streamers";
+  }, [location.search]);
 
   const sortedStreamers = useMemo(
     () =>
@@ -286,7 +290,7 @@ export function StreamerDetailView() {
                 type="button"
                 variant="secondary"
                 icon={ArrowLeft}
-                onClick={() => navigate("/streamers")}
+                onClick={() => navigate(returnTo)}
                 className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft"
               >
                 返回主播管理

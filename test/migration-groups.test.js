@@ -32,6 +32,18 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     joinedSql.indexOf("CREATE TABLE IF NOT EXISTS capture_tasks") <
       joinedSql.indexOf("ADD COLUMN IF NOT EXISTS executor_capture_task_id")
   );
+  assert.match(joinedSql, /ADD COLUMN IF NOT EXISTS room_id SMALLINT/i);
+  assert.match(joinedSql, /schedule room identity preflight failed/i);
+  assert.match(joinedSql, /schedule overlap preflight failed/i);
+  assert.match(joinedSql, /CREATE EXTENSION IF NOT EXISTS btree_gist/i);
+  assert.match(joinedSql, /schedule_entries_room_time_excl/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_projection_tasks/i);
+  assert.match(joinedSql, /schedule_projection_tasks_claim_idx/i);
+  assert.match(joinedSql, /ADD COLUMN IF NOT EXISTS streamer_id BIGINT/i);
+  assert.match(joinedSql, /ADD COLUMN IF NOT EXISTS host_name_snapshot TEXT/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_streamer_aliases/i);
+  assert.match(joinedSql, /schedule_streamer_identity_issues/i);
+  assert.match(joinedSql, /legacy_qualified_name/i);
 });
 
 test("迁移分组展平时拒绝重复名称和空迁移", () => {

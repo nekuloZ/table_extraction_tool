@@ -7,6 +7,7 @@ function createApp({
   config,
   snapshotRouter,
   scheduleRouter,
+  scheduleShareRouter,
   liveDataSheetRouter,
   qianchuanDataSheetRouter,
   qianchuanMaterialsRouter,
@@ -61,6 +62,9 @@ function createApp({
   }
   if (scheduleRouter) {
     app.use("/api/schedules", scheduleRouter);
+  }
+  if (scheduleShareRouter) {
+    app.use("/api/schedule-shares", scheduleShareRouter);
   }
   if (liveDataSheetRouter) {
     app.use("/api/live-data-sheets", liveDataSheetRouter);
@@ -149,6 +153,9 @@ function createApp({
       // 终端需要可判定的失败码来决定是否重试，不能把 body-parser 等边界
       // 错误全部压扁成 collector_runtime_api_rejected。
       ...(error.code || error.type ? { code: error.code || error.type } : {}),
+      ...(error.expose && error.details !== undefined
+        ? { details: error.details }
+        : {}),
     });
   });
 

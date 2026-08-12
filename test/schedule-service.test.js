@@ -57,6 +57,43 @@ test("排班读取将到点锁定状态和不可编辑原因下发给前端", as
   assert.equal(entries[1].lockReason, "");
 });
 
+test("主播归档预览返回未来受影响的精确日期，但不执行归档", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async previewArchiveStreamer(id, input) {
+        calls.push([id, input]);
+        return {
+          streamer: {
+            id: Number(id),
+            name: "主播 A",
+            room_ids: [1],
+            room_names: ["直播间 1"],
+            cooperation_status: "trialing",
+            started_on: "2026-07-01",
+            trial_started_on: "2026-06-25",
+            is_active: true,
+            revision: 4,
+          },
+          affectedEntries: [
+            { id: 11, schedule_date: "2026-01-02", room_id: 1 },
+            { id: 12, schedule_date: "2026-01-03", room_id: 2 },
+          ],
+        };
+      },
+    },
+  });
+
+  const preview = await service.previewArchiveStreamer(7);
+
+  assert.deepEqual(calls, [[7, { futureFromDate: "2026-01-01" }]]);
+  assert.equal(preview.streamer.name, "主播 A");
+  assert.deepEqual(preview.affectedEntries, [
+    { id: 11, scheduleDate: "2026-01-02", roomId: 1 },
+    { id: 12, scheduleDate: "2026-01-03", roomId: 2 },
+  ]);
+});
+
 function collectCardText(node) {
   if (!node || typeof node !== "object") return "";
   const parts = [];
@@ -226,6 +263,7 @@ test("更新排班账号后立即同步原日期和新日期的数据单", async
   });
 
   const updated = await service.update(479, {
+    revision: 1,
     scheduleDate: "2026-07-14",
     roomName: "吹风机直播间",
     startMinute: 660,
@@ -360,25 +398,92 @@ test("未开播排班不能走留痕修正接口", async () => {
   );
 });
 
-test("服务启动时把直播和千川数据单同步接入排班服务", () => {
+test("服务启动时以独立 worker 恢复直播和千川数据单投影", () => {
   const serverSource = fs.readFileSync(
     path.join(__dirname, "..", "server.js"),
     "utf8"
   );
 
-  assert.match(serverSource, /syncDataSheets:\s*async/);
-  assert.match(serverSource, /await liveDataSheetService\.ensureDay\(date\)/);
-  assert.match(serverSource, /await qianchuanDataSheetService\.ensureDay\(date\)/);
+  assert.match(serverSource, /createScheduleProjectionWorker/);
+  assert.match(serverSource, /live:\s*\{\s*ensureDay:/);
+  assert.match(serverSource, /qianchuan:\s*\{\s*ensureDay:/);
+  assert.match(serverSource, /scheduleProjectionWorker\.start\(\)/);
+  assert.match(serverSource, /scheduleProjectionWorker\.stop\(\)/);
 });
 
-test("一条排班只能有一位主播且必须填写账号", async () => {
+test("投影状态以稳定 code 返回，并允许失败任务人工重试", async () => {
+  const retried = [];
+  let drainCount = 0;
+  const service = createScheduleService({
+    requestProjectionDrain() {
+      drainCount += 1;
+    },
+    repository: {},
+    projectionRepository: {
+      async listProjectionTasks() {
+        return [
+          {
+            businessDate: "2026-08-12",
+            projectionType: "live",
+            generation: 2,
+            status: "retrying",
+            attemptCount: 1,
+            nextAttemptAt: "2026-08-12T00:00:30.000Z",
+          },
+        ];
+      },
+      async getProjectionTask() {
+        return {
+          businessDate: "2026-08-12",
+          projectionType: "qianchuan",
+          generation: 3,
+          status: "failed",
+          attemptCount: 5,
+        };
+      },
+      async retryProjectionTask(input) {
+        retried.push(input);
+        return {
+          businessDate: input.businessDate,
+          projectionType: input.projectionType,
+          generation: 4,
+          status: "pending",
+          attemptCount: 0,
+        };
+      },
+    },
+  });
+
+  const statuses = await service.listProjectionStatus({ date: "2026-08-12" });
+  assert.deepEqual(statuses[0], {
+    businessDate: "2026-08-12",
+    projectionType: "live",
+    generation: 2,
+    status: "retrying",
+    code: "PROJECTION_RETRYING",
+    attemptCount: 1,
+    nextAttemptAt: "2026-08-12T00:00:30.000Z",
+  });
+
+  const task = await service.retryProjection({
+    date: "2026-08-12",
+    projectionType: "qianchuan",
+  });
+  assert.equal(task.code, "PROJECTION_PENDING");
+  assert.equal(retried[0].projectionType, "qianchuan");
+  assert.equal(drainCount, 1);
+});
+
+test("一条排班只能有一位主播，账号可暂不指定", async () => {
+  let createdEntry = null;
   const service = createScheduleService({
     repository: {
       async findOverlap() {
         return null;
       },
       async createEntry() {
-        throw new Error("不应写入数据库");
+        createdEntry = arguments[0];
+        return { id: 1, ...createdEntry };
       },
     },
   });
@@ -394,16 +499,14 @@ test("一条排班只能有一位主播且必须填写账号", async () => {
     }),
     /一条排班只能选择一位主播/
   );
-  await assert.rejects(
-    service.create({
-      scheduleDate: "2026-06-22",
-      roomName: "华强北1号直播间",
-      startMinute: 840,
-      endMinute: 960,
-      hostNames: "曾广钰",
-    }),
-    /请选择直播账号/
-  );
+  await service.create({
+    scheduleDate: "2026-06-22",
+    roomName: "华强北1号直播间",
+    startMinute: 840,
+    endMinute: 960,
+    hostNames: "曾广钰",
+  });
+  assert.equal(createdEntry.accountName, null);
 });
 
 test("排班时长不能少于 30 分钟", async () => {
@@ -523,13 +626,14 @@ test("按周读取指定直播间并包含从前一天延续的班次", async ()
       async findRoomByName(name) {
         return { slot_index: 1, name };
       },
-      async listWeekEntries(startDate, endDate, roomName) {
-        calls.push([startDate, endDate, roomName]);
+      async listWeekEntries(startDate, endDate, roomId) {
+        calls.push([startDate, endDate, roomId]);
         return [
           {
             id: 1,
             schedule_date: "2026-06-21",
-            room_name: roomName,
+            room_id: roomId,
+            room_name: "直播间 1",
             start_minute: 1380,
             end_minute: 1560,
             host_names: ["曾广钰"],
@@ -545,7 +649,7 @@ test("按周读取指定直播间并包含从前一天延续的班次", async ()
   assert.deepEqual(calls[0], [
     "2026-06-22",
     "2026-06-29",
-    "直播间 1",
+    1,
   ]);
 });
 
@@ -556,13 +660,14 @@ test("月视图按最多 42 天范围读取指定直播间排班", async () => {
       async findRoomByName(name) {
         return { slot_index: 1, name };
       },
-      async listWeekEntries(startDate, endDate, roomName) {
-        calls.push([startDate, endDate, roomName]);
+      async listWeekEntries(startDate, endDate, roomId) {
+        calls.push([startDate, endDate, roomId]);
         return [
           {
             id: 2,
             schedule_date: "2026-07-01",
-            room_name: roomName,
+            room_id: roomId,
+            room_name: "直播间 1",
             start_minute: 600,
             end_minute: 720,
             host_names: ["林小夕"],
@@ -579,324 +684,13 @@ test("月视图按最多 42 天范围读取指定直播间排班", async () => {
   );
 
   assert.equal(entries[0].scheduleDate, "2026-07-01");
-  assert.deepEqual(calls[0], ["2026-06-29", "2026-08-10", "直播间 1"]);
+  assert.deepEqual(calls[0], ["2026-06-29", "2026-08-10", 1]);
   await assert.rejects(
     service.listRange("2026-06-01", "2026-07-14", "直播间 1"),
     /最多读取 42 天/
   );
 });
 
-test("发送当天排班到飞书时按开始日期筛选并保留跨日完整时段", async () => {
-  const sent = [];
-  const service = createScheduleService({
-    repository: {
-      async listEntries(date) {
-        assert.equal(date, "2026-06-29");
-        return [
-          {
-            id: 1,
-            schedule_date: "2026-06-29",
-            room_name: "直播间 1",
-            start_minute: 1260,
-            end_minute: 1500,
-            host_names: ["曾广钰"],
-            account_name: "大号",
-            operator_name: "陈豪",
-            operator_handoff_minute: 1380,
-            handoff_operator_name: "陈欣怡",
-          },
-          {
-            id: 2,
-            schedule_date: "2026-06-29",
-            room_name: "直播间 1",
-            start_minute: 600,
-            end_minute: 720,
-            host_names: ["卢家博"],
-            account_name: "小号",
-            operator_name: "陈欣怡",
-            notes: "重点场",
-          },
-        ];
-      },
-    },
-    larkMessenger: {
-      async sendInteractiveMessage(payload) {
-        sent.push(payload);
-        return {
-          chatId: "oc_test",
-          receiveIdType: "chat_id",
-          messageId: "om_test",
-        };
-      },
-    },
-  });
-
-  const result = await service.shareDay({
-    date: "2026-06-29",
-    target: { chatId: "oc_test" },
-  });
-
-  assert.equal(result.count, 2);
-  assert.equal(result.messageId, "om_test");
-  assert.equal(sent[0].card.header.title.content, "2026-06-29 直播排班");
-  assert.ok(
-    sent[0].card.elements.some((element) => element.tag === "column_set")
-  );
-  assert.ok(
-    collectColumnWeights(sent[0].card).every((weight) =>
-      Number.isInteger(weight)
-    )
-  );
-  const cardText = collectCardText(sent[0].card);
-  assert.match(cardText, /共 2 场 · 1 个直播间/);
-  assert.match(cardText, /\*\*中控值班\*\*/);
-  assert.match(cardText, /早班 陈豪 · 10:00-17:30/);
-  assert.match(cardText, /晚班 陈欣怡 · 17:30-次日01:00/);
-  assert.match(cardText, /\*\*时段\*\*/);
-  assert.doesNotMatch(cardText, /运营：/);
-  assert.match(result.text, /2026-06-29 直播排班/);
-  assert.match(result.text, /【直播间 1】/);
-  assert.match(result.text, /21:00-次日01:00 主播：曾广钰/);
-  assert.match(result.text, /中控值班：早班 陈豪 · 10:00-17:30；晚班 陈欣怡 · 17:30-次日01:00/);
-  assert.doesNotMatch(result.text, /接上日/);
-  assert.match(result.text, /10:00-12:00 主播：卢家博/);
-  assert.match(result.text, /账号：小号/);
-  assert.match(result.text, /备注：重点场/);
-  assert.doesNotMatch(result.text, /运营：/);
-});
-
-test("发送飞书排班优先使用已保存的中控人工调整", async () => {
-  const sent = [];
-  const service = createScheduleService({
-    repository: {
-      async listEntries() {
-        return [{
-          id: 1,
-          schedule_date: "2026-08-05",
-          room_name: "水泵直播间",
-          start_minute: 420,
-          end_minute: 1470,
-          host_names: ["kimi"],
-          account_name: "大号",
-        }];
-      },
-      async listControlShiftSnapshots() {
-        return [{
-          schedule_date: "2026-08-05",
-          start_minute: 420,
-          handoff_minute: 945,
-          end_minute: 1470,
-          early_operator: "陈豪",
-          late_operator: "陈欣怡",
-        }];
-      },
-      async listControlShiftOverrides() {
-        return [{
-          schedule_date: "2026-08-05",
-          start_minute: 480,
-          handoff_minute: 960,
-          end_minute: 1500,
-          early_operator: "刘洋",
-          late_operator: "陈豪",
-        }];
-      },
-    },
-    larkMessenger: {
-      async sendInteractiveMessage(payload) {
-        sent.push(payload);
-        return { chatId: "oc_pump", messageId: "om_override" };
-      },
-    },
-  });
-
-  const result = await service.shareDay({
-    date: "2026-08-05",
-    target: { chatId: "oc_pump" },
-  });
-
-  assert.equal(result.controlShift.isManual, true);
-  assert.match(result.text, /中控值班：早班 刘洋 · 08:00-16:00；晚班 陈豪 · 16:00-次日01:00/);
-  assert.match(collectCardText(sent[0].card), /早班 刘洋 · 08:00-16:00/);
-  assert.doesNotMatch(collectCardText(sent[0].card), /陈欣怡/);
-});
-
-test("发送当天排班到飞书时按直播间群配置分开发送", async () => {
-  const sent = [];
-  const service = createScheduleService({
-    repository: {
-      async listEntries(date) {
-        assert.equal(date, "2026-07-03");
-        return [
-          {
-            id: 1,
-            schedule_date: "2026-07-03",
-            room_name: "吹风机直播间",
-            start_minute: 480,
-            end_minute: 720,
-            host_names: ["施雨楠"],
-            account_name: "小号",
-            operator_name: "陈豪",
-          },
-          {
-            id: 2,
-            schedule_date: "2026-07-03",
-            room_name: "水泵直播间",
-            start_minute: 600,
-            end_minute: 840,
-            host_names: ["刘洋"],
-            account_name: "大号",
-            operator_name: "陈欣怡",
-          },
-        ];
-      },
-    },
-    scheduleRoomTargets: {
-      "吹风机直播间": { chatId: "oc_blower" },
-      "水泵直播间": { chatId: "oc_pump" },
-    },
-    larkMessenger: {
-      async sendInteractiveMessage(payload) {
-        sent.push(payload);
-        return {
-          chatId: payload.chatId,
-          receiveIdType: payload.receiveIdType || "chat_id",
-          messageId: `om_${sent.length}`,
-        };
-      },
-    },
-  });
-
-  const result = await service.shareDay({ date: "2026-07-03" });
-
-  assert.equal(result.count, 2);
-  assert.equal(result.sentCount, 2);
-  assert.deepEqual(
-    sent.map((item) => item.chatId),
-    ["oc_blower", "oc_pump"]
-  );
-  assert.deepEqual(
-    result.deliveries.map((item) => item.rooms),
-    [["吹风机直播间"], ["水泵直播间"]]
-  );
-  const blowerCardText = collectCardText(sent[0].card);
-  const pumpCardText = collectCardText(sent[1].card);
-  assert.match(blowerCardText, /吹风机直播间/);
-  assert.doesNotMatch(blowerCardText, /水泵直播间/);
-  assert.match(pumpCardText, /水泵直播间/);
-  assert.doesNotMatch(pumpCardText, /吹风机直播间/);
-});
-
-test("发送当天排班到飞书时可只发送当前直播间", async () => {
-  const sent = [];
-  const service = createScheduleService({
-    repository: {
-      async listEntries(date) {
-        assert.equal(date, "2026-07-03");
-        return [
-          {
-            id: 1,
-            schedule_date: "2026-07-03",
-            room_name: "吹风机直播间",
-            start_minute: 480,
-            end_minute: 720,
-            host_names: ["施雨楠"],
-            account_name: "小号",
-            operator_name: "陈豪",
-          },
-          {
-            id: 2,
-            schedule_date: "2026-07-03",
-            room_name: "水泵直播间",
-            start_minute: 600,
-            end_minute: 840,
-            host_names: ["刘洋"],
-            account_name: "大号",
-            operator_name: "陈欣怡",
-          },
-        ];
-      },
-    },
-    larkMessenger: {
-      async sendInteractiveMessage(payload) {
-        sent.push(payload);
-        return {
-          chatId: payload.chatId,
-          receiveIdType: payload.receiveIdType || "chat_id",
-          messageId: "om_room",
-        };
-      },
-    },
-  });
-
-  const result = await service.shareDay({
-    date: "2026-07-03",
-    roomName: "水泵直播间",
-    target: { chatId: "oc_pump" },
-  });
-
-  assert.equal(result.count, 1);
-  assert.equal(result.roomName, "水泵直播间");
-  assert.equal(result.sentCount, 1);
-  assert.equal(sent[0].chatId, "oc_pump");
-  const cardText = collectCardText(sent[0].card);
-  assert.match(cardText, /水泵直播间/);
-  assert.doesNotMatch(cardText, /吹风机直播间/);
-});
-
-test("撤回本次飞书排班时逐条保留成功和失败结果", async () => {
-  const revoked = [];
-  const service = createScheduleService({
-    repository: {},
-    larkMessenger: {
-      async revokeMessage({ messageId }) {
-        revoked.push(messageId);
-        if (messageId === "om_failed") {
-          throw new Error("飞书消息撤回失败：已超过撤回时限");
-        }
-        return { ok: true, messageId };
-      },
-    },
-  });
-
-  const result = await service.revokeSharedDay({
-    deliveries: [
-      {
-        messageId: "om_ok",
-        rooms: ["吹风机直播间"],
-        target: { chatId: "oc_blower", receiveIdType: "chat_id" },
-      },
-      {
-        messageId: "om_failed",
-        rooms: ["水泵直播间"],
-        target: { chatId: "oc_pump", receiveIdType: "chat_id" },
-      },
-      { messageId: "om_ok", rooms: ["重复消息"] },
-    ],
-  });
-
-  assert.deepEqual(revoked, ["om_ok", "om_failed"]);
-  assert.equal(result.requestedCount, 2);
-  assert.equal(result.revokedCount, 1);
-  assert.equal(result.failedCount, 1);
-  assert.deepEqual(
-    result.deliveries.map((delivery) => [delivery.messageId, delivery.status]),
-    [
-      ["om_ok", "revoked"],
-      ["om_failed", "failed"],
-    ]
-  );
-  assert.equal(result.deliveries[1].rooms[0], "水泵直播间");
-  assert.match(result.deliveries[1].error, /已超过撤回时限/);
-});
-
-test("撤回飞书排班缺少本次消息回执时拒绝请求", async () => {
-  const service = createScheduleService({
-    repository: {},
-    larkMessenger: { async revokeMessage() {} },
-  });
-
-  await assert.rejects(() => service.revokeSharedDay({ deliveries: [] }), /缺少本次发送/);
-});
 
 test("导出排班 Excel 支持指定月份和直播间范围", async () => {
   const calls = [];
@@ -948,7 +742,7 @@ test("导出排班 Excel 支持指定月份和直播间范围", async () => {
     roomName: "水泵直播间",
   });
 
-  assert.deepEqual(calls[0], ["2026-07-01", "2026-08-01", "水泵直播间"]);
+  assert.deepEqual(calls[0], ["2026-07-01", "2026-08-01", 1]);
   assert.match(result.filename, /直播排班表_2026-07_水泵直播间\.xlsx/);
   assert.ok(result.buffer.length > 1024);
 
@@ -998,7 +792,7 @@ test("导出排班 Excel 支持自定义日期范围并限制过大区间", asyn
     endDate: "2026-07-05",
   });
 
-  assert.deepEqual(calls[0], ["2026-07-03", "2026-07-06", ""]);
+  assert.deepEqual(calls[0], ["2026-07-03", "2026-07-06", null]);
   assert.match(result.filename, /2026-07-03至2026-07-05_全部直播间/);
   await assert.rejects(
     service.exportExcel({
@@ -1291,6 +1085,7 @@ test("直播间固定返回五列并支持改名", async () => {
   assert.equal(rooms.length, 5);
   assert.deepEqual(rooms[0], {
     slotIndex: 1,
+    revision: 0,
     name: "直播间 1",
     larkChatId: "oc_room_1",
     accountNames: ["大号", "小号", "小小号"],
@@ -1299,6 +1094,7 @@ test("直播间固定返回五列并支持改名", async () => {
   const room = await service.renameRoom(3, "华强北3号直播间");
   assert.deepEqual(room, {
     slotIndex: 3,
+    revision: 0,
     name: "华强北3号直播间",
     larkChatId: "",
     accountNames: [],
@@ -1308,6 +1104,7 @@ test("直播间固定返回五列并支持改名", async () => {
   const roomWithChat = await service.renameRoom(3, { larkChatId: "oc_room_3" });
   assert.deepEqual(roomWithChat, {
     slotIndex: 3,
+    revision: 0,
     name: "直播间 3",
     larkChatId: "oc_room_3",
     accountNames: [],
@@ -1319,6 +1116,7 @@ test("直播间固定返回五列并支持改名", async () => {
   });
   assert.deepEqual(roomWithAccounts, {
     slotIndex: 3,
+    revision: 0,
     name: "直播间 3",
     larkChatId: "",
     accountNames: ["大号", "小号", "小小号"],
@@ -1347,7 +1145,7 @@ test("新增和导入排班只能使用已配置的直播间与录用主播", as
         .map((name) => ({
           id: 1,
           name,
-          room_names: ["直播间 1"],
+          room_ids: [1],
           is_active: true,
         }));
     },
@@ -1403,7 +1201,7 @@ test("新增和导入排班只能使用已配置的直播间与录用主播", as
   );
 });
 
-test("主播支持增删改查，已用于排班时禁止删除", async () => {
+test("主播目录返回稳定 revision 与别名，已用于排班时禁止删除", async () => {
   const calls = [];
   const repository = {
     async listStreamers() {
@@ -1411,12 +1209,15 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
         {
           id: 1,
           name: "曾广钰",
+          room_ids: [1],
           room_names: ["直播间 1"],
           cooperation_status: "full_time",
           started_on: "2026-06-01",
           trial_started_on: null,
           notes: "主力",
           is_active: true,
+          revision: 3,
+          aliases: ["曾广钰"],
         },
       ];
     },
@@ -1425,49 +1226,64 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
         ? { id: 8, name, is_active: true }
         : null;
     },
+    async listRooms() {
+      return [
+        { slot_index: 1, name: "直播间 1" },
+        { slot_index: 2, name: "直播间 2" },
+      ];
+    },
     async createStreamer(streamer) {
       calls.push(["create", streamer]);
       return {
         id: 2,
         name: streamer.name,
+        room_ids: streamer.roomIds,
         room_names: streamer.roomNames,
         cooperation_status: streamer.cooperationStatus,
         started_on: streamer.startedOn || null,
         trial_started_on: streamer.trialStartedOn || null,
         notes: streamer.notes,
         is_active: streamer.isActive,
+        revision: 1,
+        aliases: [streamer.name],
       };
     },
     async getStreamer(id) {
       return {
         id: Number(id),
         name: "曾广钰",
+        room_ids: [1],
         room_names: ["直播间 1"],
         cooperation_status: "full_time",
         started_on: "2026-06-01",
         trial_started_on: null,
         notes: "主力",
         is_active: true,
+        revision: 3,
+        aliases: ["曾广钰"],
       };
     },
-    async updateStreamer(id, streamer, previousName) {
-      calls.push(["update", Number(id), streamer, previousName]);
+    async updateStreamer(id, streamer, expectedRevision) {
+      calls.push(["update", Number(id), streamer, expectedRevision]);
       return {
         id: Number(id),
         name: streamer.name,
+        room_ids: streamer.roomIds,
         room_names: streamer.roomNames,
         cooperation_status: streamer.cooperationStatus,
         started_on: streamer.startedOn || null,
         trial_started_on: streamer.trialStartedOn || null,
         notes: streamer.notes,
         is_active: streamer.isActive,
+        revision: 4,
+        aliases: ["曾广钰", streamer.name],
       };
     },
     async isStreamerUsed(id) {
       return Number(id) === 1;
     },
-    async deleteStreamer(id) {
-      calls.push(["delete", Number(id)]);
+    async deleteStreamer(id, expectedRevision) {
+      calls.push(["delete", Number(id), expectedRevision]);
       return { id: Number(id) };
     },
   };
@@ -1476,12 +1292,15 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
   assert.deepEqual(await service.listStreamers(), [
     {
       id: 1,
+      revision: 3,
       name: "曾广钰",
+      roomIds: [1],
       roomNames: ["直播间 1"],
       cooperationStatus: "full_time",
       startedOn: "2026-06-01",
       trialStartedOn: "",
       notes: "主力",
+      aliases: ["曾广钰"],
       isActive: true,
     },
   ]);
@@ -1489,12 +1308,15 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
     await service.createStreamer({ name: "卢家博", roomNames: ["直播间 2"] }),
     {
       id: 2,
+      revision: 1,
       name: "卢家博",
+      roomIds: [2],
       roomNames: ["直播间 2"],
       cooperationStatus: "full_time",
       startedOn: "",
       trialStartedOn: "",
       notes: "",
+      aliases: ["卢家博"],
       isActive: true,
     }
   );
@@ -1507,38 +1329,47 @@ test("主播支持增删改查，已用于排班时禁止删除", async () => {
     }),
     {
       id: 2,
+      revision: 1,
       name: "试播放弃",
+      roomIds: [2],
       roomNames: ["直播间 2"],
       cooperationStatus: "trialing",
       startedOn: "",
       trialStartedOn: "",
       notes: "",
+      aliases: ["试播放弃"],
       isActive: false,
     }
   );
   assert.deepEqual(
     await service.updateStreamer(1, {
+      expectedRevision: 3,
       name: "曾广钰（主号）",
       roomNames: ["直播间 1"],
       cooperationStatus: "trial_converted_full_time",
       startedOn: "2026-06-10",
       trialStartedOn: "2026-06-01",
       notes: "试播通过",
-      isActive: false,
     }),
     {
       id: 1,
+      revision: 4,
       name: "曾广钰（主号）",
+      roomIds: [1],
       roomNames: ["直播间 1"],
       cooperationStatus: "full_time",
       startedOn: "2026-06-10",
       trialStartedOn: "2026-06-01",
       notes: "试播通过",
-      isActive: false,
+      aliases: ["曾广钰", "曾广钰（主号）"],
+      isActive: true,
     }
   );
-  await assert.rejects(service.removeStreamer(1), /请归档而不是删除/);
-  assert.deepEqual(await service.removeStreamer(2), { id: 2 });
+  await assert.rejects(
+    service.removeStreamer(1, { expectedRevision: 3 }),
+    /请归档而不是删除/
+  );
+  assert.deepEqual(await service.removeStreamer(2, { expectedRevision: 1 }), { id: 2 });
   await assert.rejects(
     service.createStreamer({ name: "重复主播" }),
     /主播名称已存在/
@@ -1638,6 +1469,7 @@ function lockedScheduleEntry(overrides = {}) {
     id: 1,
     revision: 1,
     schedule_date: "2026-08-04",
+    room_id: 1,
     room_name: "直播间 1",
     start_minute: 600,
     end_minute: 720,
@@ -1669,6 +1501,9 @@ test("计划开播后仍可补录缺失排班，但既有排班不能普通编�
   const service = createScheduleService({
     now: () => new Date("2026-08-04T02:00:00.000Z"),
     repository: {
+      async listRooms() {
+        return [{ slot_index: 1, name: "直播间 1" }];
+      },
       async getEntry() {
         return existing;
       },
@@ -1699,8 +1534,8 @@ test("计划开播后仍可补录缺失排班，但既有排班不能普通编�
   });
 
   for (const action of [
-    () => service.update(1, scheduleInput()),
-    () => service.remove(1),
+    () => service.update(1, { ...scheduleInput(), revision: 1 }),
+    () => service.remove(1, { revision: 1 }),
   ]) {
     await assert.rejects(action, (error) => {
       assert.equal(error.status, 409);
@@ -1722,6 +1557,9 @@ test("批量操作允许只新增漏排班，但仍拒绝变更已开播排班",
   const service = createScheduleService({
     now: () => new Date("2026-08-04T02:00:00.000Z"),
     repository: {
+      async listRooms() {
+        return [{ slot_index: 1, name: "直播间 1" }];
+      },
       async getEntry() {
         return locked;
       },
@@ -1767,6 +1605,9 @@ test("批量、导入与复制遇到已开播场次时整体拒绝", async () =>
   const service = createScheduleService({
     now: () => new Date("2026-08-04T02:00:00.000Z"),
     repository: {
+      async listRooms() {
+        return [{ slot_index: 1, name: "直播间 1" }];
+      },
       async getEntry() {
         return locked;
       },

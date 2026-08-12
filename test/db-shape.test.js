@@ -26,6 +26,17 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /modules JSONB/i);
   assert.match(sql, /business_date, uploaded_at/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_entries/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_scope_revisions/i);
+  assert.match(sql, /PRIMARY KEY \(room_id, schedule_date\)/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_share_records/i);
+  assert.match(sql, /scope_generation BIGINT NOT NULL/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_share_deliveries/i);
+  assert.match(sql, /idempotency_key UUID NOT NULL UNIQUE/i);
+  assert.match(sql, /dispatch_deadline_at TIMESTAMPTZ NOT NULL/i);
+  assert.match(sql, /UNIQUE \(record_id, attempt_no, target_key\)/i);
+  assert.match(sql, /schedule_share_records_room_created_idx/i);
+  assert.match(sql, /schedule_share_deliveries_ready_claim_idx/i);
+  assert.match(sql, /schedule_share_deliveries_sending_lease_idx/i);
   assert.match(sql, /host_names JSONB/i);
   assert.match(sql, /start_minute SMALLINT/i);
   assert.match(sql, /operator_handoff_minute SMALLINT/i);
@@ -38,6 +49,10 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /generate_series\(1,\s*5\)/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS schedule_streamers/i);
   assert.match(sql, /room_names JSONB/i);
+  assert.match(sql, /room_ids SMALLINT\[\]/i);
+  assert.match(sql, /schedule_streamers_room_ids_check/i);
+  assert.match(sql, /cardinality\(room_ids\) BETWEEN 1 AND 5/i);
+  assert.match(sql, /ALTER COLUMN room_name DROP NOT NULL/i);
   assert.match(sql, /cooperation_status TEXT/i);
   assert.match(sql, /trial_abandoned/i);
   assert.match(sql, /started_on DATE/i);

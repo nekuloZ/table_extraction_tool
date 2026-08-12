@@ -36,6 +36,8 @@ async function request(method, path, body, options = {}) {
     const errorMessage = data?.error ?? `HTTP ${response.status}`;
     const error = new Error(errorMessage);
     error.status = response.status;
+    error.code = data?.code;
+    error.details = data?.details;
     error.data = data;
     throw error;
   }
@@ -70,6 +72,8 @@ async function download(path, fallbackFilename = "download") {
       : await response.text();
     const error = new Error(data?.error ?? `HTTP ${response.status}`);
     error.status = response.status;
+    error.code = data?.code;
+    error.details = data?.details;
     error.data = data;
     throw error;
   }
@@ -87,6 +91,6 @@ export const api = {
   post: (path, body, options) => request("POST", path, body, options),
   put: (path, body, options) => request("PUT", path, body, options),
   patch: (path, body, options) => request("PATCH", path, body, options),
-  delete: (path, options) => request("DELETE", path, null, options),
+  delete: (path, body, options) => request("DELETE", path, body, options),
   download,
 };

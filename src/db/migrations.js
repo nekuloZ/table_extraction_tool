@@ -192,6 +192,172 @@ const SCHEDULE_MIGRATIONS = [
       AND room.account_names = '[]'::jsonb
   `,
   `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS room_id SMALLINT
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS room_name_snapshot TEXT
+  `,
+  `
+    UPDATE schedule_entries
+    SET room_name_snapshot = room_name
+    WHERE room_name_snapshot IS NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_entries_room_id_time_idx
+    ON schedule_entries (room_id, schedule_date, start_minute, end_minute, id)
+  `,
+  `
+    DO $migration$
+    DECLARE
+      duplicate_rooms JSONB;
+    BEGIN
+      SELECT jsonb_agg(to_jsonb(conflict))
+      INTO duplicate_rooms
+      FROM (
+        SELECT LOWER(BTRIM(name)) AS normalized_name, array_agg(slot_index ORDER BY slot_index) AS slot_indexes
+        FROM schedule_rooms
+        GROUP BY LOWER(BTRIM(name))
+        HAVING COUNT(*) > 1
+        ORDER BY LOWER(BTRIM(name))
+        LIMIT 20
+      ) conflict;
+      IF duplicate_rooms IS NOT NULL THEN
+        RAISE EXCEPTION 'schedule room identity preflight failed: duplicate room names: %', duplicate_rooms;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS schedule_rooms_name_lower_uidx
+    ON schedule_rooms (LOWER(BTRIM(name)))
+  `,
+  `
+    UPDATE schedule_entries AS entry
+    SET room_id = room.slot_index
+    FROM schedule_rooms AS room
+    WHERE entry.room_id IS NULL
+      AND LOWER(BTRIM(entry.room_name)) = LOWER(BTRIM(room.name))
+  `,
+  `
+    DO $migration$
+    DECLARE
+      unresolved_entries JSONB;
+    BEGIN
+      SELECT jsonb_agg(to_jsonb(unresolved))
+      INTO unresolved_entries
+      FROM (
+        SELECT id, schedule_date, room_name
+        FROM schedule_entries
+        WHERE room_id IS NULL
+        ORDER BY id
+        LIMIT 20
+      ) unresolved;
+      IF unresolved_entries IS NOT NULL THEN
+        RAISE EXCEPTION 'schedule room identity preflight failed: unresolved room mappings: %', unresolved_entries;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    DO $migration$
+    DECLARE
+      overlapping_entries JSONB;
+    BEGIN
+      SELECT jsonb_agg(to_jsonb(conflict))
+      INTO overlapping_entries
+      FROM (
+        SELECT
+          earlier.id AS earlier_entry_id,
+          later.id AS later_entry_id,
+          earlier.room_id,
+          earlier.schedule_date AS earlier_schedule_date,
+          later.schedule_date AS later_schedule_date
+        FROM schedule_entries AS earlier
+        JOIN schedule_entries AS later
+          ON later.room_id = earlier.room_id
+         AND later.id > earlier.id
+         AND tsrange(
+           earlier.schedule_date + earlier.start_minute * INTERVAL '1 minute',
+           earlier.schedule_date + earlier.end_minute * INTERVAL '1 minute',
+           '[)'
+         ) && tsrange(
+           later.schedule_date + later.start_minute * INTERVAL '1 minute',
+           later.schedule_date + later.end_minute * INTERVAL '1 minute',
+           '[)'
+         )
+        ORDER BY earlier.id, later.id
+        LIMIT 20
+      ) conflict;
+      IF overlapping_entries IS NOT NULL THEN
+        RAISE EXCEPTION 'schedule overlap preflight failed: %', overlapping_entries;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ALTER COLUMN room_id SET NOT NULL,
+      ALTER COLUMN room_name_snapshot SET NOT NULL
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ALTER COLUMN room_name DROP NOT NULL
+  `,
+  `
+    CREATE EXTENSION IF NOT EXISTS btree_gist
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'schedule_entries'::regclass
+          AND conname = 'schedule_entries_room_time_excl'
+      ) THEN
+        ALTER TABLE schedule_entries
+          ADD CONSTRAINT schedule_entries_room_time_excl
+          EXCLUDE USING gist (
+            room_id WITH =,
+            tsrange(
+              schedule_date + start_minute * INTERVAL '1 minute',
+              schedule_date + end_minute * INTERVAL '1 minute',
+              '[)'
+            ) WITH &&
+          )
+          DEFERRABLE INITIALLY DEFERRED;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_projection_tasks (
+      business_date DATE NOT NULL,
+      projection_type TEXT NOT NULL
+        CHECK (projection_type IN ('live', 'qianchuan')),
+      generation BIGINT NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'claimed', 'succeeded', 'retrying', 'failed')),
+      attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+      last_error TEXT,
+      next_attempt_at TIMESTAMPTZ,
+      claim_token UUID,
+      lease_until TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (business_date, projection_type)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_projection_tasks_claim_idx
+    ON schedule_projection_tasks (
+      status, next_attempt_at, lease_until, business_date, projection_type
+    )
+  `,
+  `
     CREATE TABLE IF NOT EXISTS schedule_streamers (
       id BIGSERIAL PRIMARY KEY,
       name TEXT NOT NULL,
@@ -262,12 +428,107 @@ const SCHEDULE_MIGRATIONS = [
     ON schedule_streamers (LOWER(name))
   `,
   `
-    INSERT INTO schedule_streamers (name)
-    SELECT DISTINCT BTRIM(host.value)
-    FROM schedule_entries
-    CROSS JOIN LATERAL jsonb_array_elements_text(host_names) AS host(value)
-    WHERE BTRIM(host.value) <> ''
-    ON CONFLICT DO NOTHING
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS streamer_id BIGINT
+        REFERENCES schedule_streamers(id) ON DELETE RESTRICT
+  `,
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS host_name_snapshot TEXT
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_streamer_aliases (
+      id BIGSERIAL PRIMARY KEY,
+      streamer_id BIGINT NOT NULL
+        REFERENCES schedule_streamers(id) ON DELETE RESTRICT,
+      alias TEXT NOT NULL,
+      source TEXT NOT NULL
+        CHECK (source IN ('created', 'backfill', 'renamed', 'manual')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (streamer_id, alias)
+    )
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS schedule_streamer_aliases_alias_lower_uidx
+    ON schedule_streamer_aliases (LOWER(BTRIM(alias)))
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_streamer_identity_issues (
+      id BIGSERIAL PRIMARY KEY,
+      schedule_entry_id BIGINT NOT NULL
+        REFERENCES schedule_entries(id) ON DELETE RESTRICT,
+      host_name_snapshot TEXT NOT NULL,
+      candidate_streamer_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'resolved', 'dismissed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      resolved_at TIMESTAMPTZ,
+      UNIQUE (schedule_entry_id)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_streamer_identity_issues_pending_idx
+    ON schedule_streamer_identity_issues (status, schedule_entry_id)
+  `,
+  `
+    INSERT INTO schedule_streamer_aliases (streamer_id, alias, source)
+    SELECT streamer.id, streamer.name, 'backfill'
+    FROM schedule_streamers streamer
+    ON CONFLICT (streamer_id, alias) DO NOTHING
+  `,
+  `
+    UPDATE schedule_entries entry
+    SET host_name_snapshot = BTRIM(entry.host_names ->> 0)
+    WHERE entry.host_name_snapshot IS NULL
+      AND jsonb_array_length(entry.host_names) = 1
+      AND BTRIM(entry.host_names ->> 0) <> ''
+  `,
+  `
+    WITH unique_match AS (
+      SELECT
+        entry.id AS schedule_entry_id,
+        MIN(streamer.id) AS streamer_id
+      FROM schedule_entries entry
+      JOIN schedule_streamers streamer
+        ON LOWER(BTRIM(streamer.name)) = LOWER(BTRIM(entry.host_name_snapshot))
+      WHERE entry.streamer_id IS NULL
+        AND entry.host_name_snapshot IS NOT NULL
+        AND entry.host_name_snapshot !~ '[（(]试播[）)]'
+      GROUP BY entry.id
+      HAVING COUNT(*) = 1
+    )
+    UPDATE schedule_entries entry
+    SET streamer_id = unique_match.streamer_id
+    FROM unique_match
+    WHERE entry.id = unique_match.schedule_entry_id
+  `,
+  `
+    INSERT INTO schedule_streamer_identity_issues (
+      schedule_entry_id, host_name_snapshot, candidate_streamer_ids, reason
+    )
+    SELECT
+      entry.id,
+      COALESCE(entry.host_name_snapshot, ''),
+      COALESCE(candidates.ids, '[]'::jsonb),
+      CASE
+        WHEN entry.host_name_snapshot IS NULL OR entry.host_name_snapshot = ''
+          THEN 'missing_single_host_snapshot'
+        WHEN entry.host_name_snapshot ~ '[（(]试播[）)]'
+          THEN 'legacy_qualified_name'
+        WHEN COALESCE(candidates.count, 0) = 0 THEN 'no_matching_streamer'
+        ELSE 'ambiguous_streamer_name'
+      END
+    FROM schedule_entries entry
+    LEFT JOIN LATERAL (
+      SELECT
+        COUNT(*) AS count,
+        jsonb_agg(to_jsonb(streamer.id) ORDER BY streamer.id) AS ids
+      FROM schedule_streamers streamer
+      WHERE LOWER(BTRIM(streamer.name)) = LOWER(BTRIM(entry.host_name_snapshot))
+    ) candidates ON TRUE
+    WHERE entry.streamer_id IS NULL
+    ON CONFLICT (schedule_entry_id) DO NOTHING
   `,
   `
     WITH used_rooms AS (
@@ -311,6 +572,147 @@ const SCHEDULE_MIGRATIONS = [
       AND jsonb_array_length(streamer_rooms.room_names) > 0
   `,
   `
+    ALTER TABLE schedule_streamers
+      ADD COLUMN IF NOT EXISTS room_ids SMALLINT[]
+      NOT NULL DEFAULT '{}'::SMALLINT[]
+  `,
+  `
+    DO $migration$
+    DECLARE
+      unresolved_room_names JSONB;
+      duplicate_room_names JSONB;
+    BEGIN
+      WITH legacy_room_names AS (
+        SELECT
+          streamer.id AS streamer_id,
+          BTRIM(legacy_room.value) AS room_name,
+          ARRAY(
+            SELECT room.slot_index
+            FROM schedule_rooms room
+            WHERE LOWER(BTRIM(room.name)) = LOWER(BTRIM(legacy_room.value))
+            ORDER BY room.slot_index
+          ) AS candidate_room_ids
+        FROM schedule_streamers streamer
+        CROSS JOIN LATERAL jsonb_array_elements_text(streamer.room_names) AS legacy_room(value)
+        WHERE BTRIM(legacy_room.value) <> ''
+      ),
+      unresolved AS (
+        SELECT
+          streamer_id,
+          jsonb_agg(
+            jsonb_build_object(
+              'room_name', room_name,
+              'candidate_room_ids', candidate_room_ids
+            )
+            ORDER BY room_name
+          ) AS mappings
+        FROM legacy_room_names
+        WHERE cardinality(candidate_room_ids) <> 1
+        GROUP BY streamer_id
+        ORDER BY streamer_id
+        LIMIT 20
+      )
+      SELECT jsonb_agg(to_jsonb(unresolved))
+      INTO unresolved_room_names
+      FROM unresolved;
+
+      IF unresolved_room_names IS NOT NULL THEN
+        RAISE EXCEPTION
+          'schedule streamer room identity preflight failed: unresolved room mappings: %',
+          unresolved_room_names;
+      END IF;
+
+      WITH duplicate_values AS (
+        SELECT
+          streamer.id AS streamer_id,
+          LOWER(BTRIM(legacy_room.value)) AS normalized_room_name,
+          jsonb_agg(BTRIM(legacy_room.value) ORDER BY legacy_room.value) AS source_names
+        FROM schedule_streamers streamer
+        CROSS JOIN LATERAL jsonb_array_elements_text(streamer.room_names) AS legacy_room(value)
+        WHERE BTRIM(legacy_room.value) <> ''
+        GROUP BY streamer.id, LOWER(BTRIM(legacy_room.value))
+        HAVING COUNT(*) > 1
+        ORDER BY streamer.id, LOWER(BTRIM(legacy_room.value))
+        LIMIT 20
+      )
+      SELECT jsonb_agg(to_jsonb(duplicate_values))
+      INTO duplicate_room_names
+      FROM duplicate_values;
+
+      IF duplicate_room_names IS NOT NULL THEN
+        RAISE EXCEPTION
+          'schedule streamer room identity preflight failed: duplicate legacy room names: %',
+          duplicate_room_names;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    WITH resolved_room_ids AS (
+      SELECT
+        streamer.id AS streamer_id,
+        ARRAY_AGG(room.slot_index::SMALLINT ORDER BY room.slot_index) AS room_ids
+      FROM schedule_streamers streamer
+      CROSS JOIN LATERAL jsonb_array_elements_text(streamer.room_names) AS legacy_room(value)
+      JOIN schedule_rooms room
+        ON LOWER(BTRIM(room.name)) = LOWER(BTRIM(legacy_room.value))
+      WHERE BTRIM(legacy_room.value) <> ''
+      GROUP BY streamer.id
+    )
+    UPDATE schedule_streamers streamer
+    SET room_ids = resolved_room_ids.room_ids,
+        updated_at = NOW()
+    FROM resolved_room_ids
+    WHERE streamer.id = resolved_room_ids.streamer_id
+      AND cardinality(streamer.room_ids) = 0
+  `,
+  `
+    DO $migration$
+    DECLARE
+      unresolved_streamers JSONB;
+    BEGIN
+      SELECT jsonb_agg(to_jsonb(unresolved))
+      INTO unresolved_streamers
+      FROM (
+        SELECT id, room_names, room_ids
+        FROM schedule_streamers
+        WHERE cardinality(room_ids) = 0
+        ORDER BY id
+        LIMIT 20
+      ) unresolved;
+      IF unresolved_streamers IS NOT NULL THEN
+        RAISE EXCEPTION
+          'schedule streamer room identity preflight failed: streamers require at least one room: %',
+          unresolved_streamers;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'schedule_streamers'::regclass
+          AND conname = 'schedule_streamers_room_ids_check'
+      ) THEN
+        ALTER TABLE schedule_streamers
+          ADD CONSTRAINT schedule_streamers_room_ids_check
+          CHECK (
+            cardinality(room_ids) BETWEEN 1 AND 5
+            AND room_ids <@ ARRAY[1, 2, 3, 4, 5]::SMALLINT[]
+            AND COALESCE(array_length(array_positions(room_ids, 1::SMALLINT), 1), 0) <= 1
+            AND COALESCE(array_length(array_positions(room_ids, 2::SMALLINT), 1), 0) <= 1
+            AND COALESCE(array_length(array_positions(room_ids, 3::SMALLINT), 1), 0) <= 1
+            AND COALESCE(array_length(array_positions(room_ids, 4::SMALLINT), 1), 0) <= 1
+            AND COALESCE(array_length(array_positions(room_ids, 5::SMALLINT), 1), 0) <= 1
+          );
+      END IF;
+    END
+    $migration$
+  `,
+  `
     DO $migration$
     BEGIN
       IF NOT EXISTS (
@@ -342,18 +744,111 @@ const SCHEDULE_MIGRATIONS = [
           ADD CONSTRAINT schedule_entries_single_host_check
           CHECK (jsonb_array_length(host_names) = 1) NOT VALID;
       END IF;
-      IF NOT EXISTS (
-        SELECT 1
-        FROM pg_constraint
-        WHERE conrelid = 'schedule_entries'::regclass
-          AND conname = 'schedule_entries_account_required_check'
-      ) THEN
-        ALTER TABLE schedule_entries
-          ADD CONSTRAINT schedule_entries_account_required_check
-          CHECK (BTRIM(COALESCE(account_name, '')) <> '') NOT VALID;
-      END IF;
     END
     $migration$
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_scope_revisions (
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      schedule_date DATE NOT NULL,
+      generation BIGINT NOT NULL DEFAULT 0 CHECK (generation >= 0),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (room_id, schedule_date)
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_share_records (
+      id BIGSERIAL PRIMARY KEY,
+      request_id TEXT NOT NULL UNIQUE CHECK (length(BTRIM(request_id)) BETWEEN 1 AND 200),
+      schedule_date DATE NOT NULL,
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      room_name_snapshot TEXT NOT NULL,
+      room_revision BIGINT NOT NULL,
+      scope_generation BIGINT NOT NULL,
+      schedule_snapshot JSONB NOT NULL,
+      payload_snapshot JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_share_deliveries (
+      id BIGSERIAL PRIMARY KEY,
+      record_id BIGINT NOT NULL
+        REFERENCES schedule_share_records(id) ON DELETE RESTRICT,
+      attempt_no INTEGER NOT NULL CHECK (attempt_no >= 1),
+      target_key TEXT NOT NULL,
+      target_snapshot JSONB NOT NULL,
+      payload_snapshot JSONB NOT NULL,
+      idempotency_key UUID NOT NULL UNIQUE,
+      dispatch_deadline_at TIMESTAMPTZ NOT NULL,
+      send_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (send_status IN ('pending', 'sending', 'sent', 'failed', 'unknown')),
+      message_id TEXT,
+      attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+      next_attempt_at TIMESTAMPTZ,
+      lease_token UUID,
+      lease_until TIMESTAMPTZ,
+      dispatch_token UUID,
+      dispatch_granted_at TIMESTAMPTZ,
+      sent_at TIMESTAMPTZ,
+      error_code TEXT,
+      error_message TEXT,
+      error_detail TEXT,
+      retry_request_id TEXT UNIQUE
+        CHECK (retry_request_id IS NULL OR length(BTRIM(retry_request_id)) BETWEEN 1 AND 200),
+      revoke_status TEXT NOT NULL DEFAULT 'none'
+        CHECK (revoke_status IN ('none', 'pending', 'revoking', 'revoked', 'failed', 'unknown')),
+      revoke_request_id TEXT UNIQUE
+        CHECK (revoke_request_id IS NULL OR length(BTRIM(revoke_request_id)) BETWEEN 1 AND 200),
+      revoke_attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (revoke_attempt_count >= 0),
+      revoke_lease_token UUID,
+      revoke_lease_until TIMESTAMPTZ,
+      revoke_dispatch_token UUID,
+      revoked_at TIMESTAMPTZ,
+      revoke_error_code TEXT,
+      revoke_error_message TEXT,
+      revoke_error_detail TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (record_id, attempt_no, target_key)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_share_records_room_created_idx
+    ON schedule_share_records (room_id, created_at DESC, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_share_deliveries_ready_claim_idx
+    ON schedule_share_deliveries (next_attempt_at, id)
+    WHERE send_status = 'pending'
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_share_deliveries_sending_lease_idx
+    ON schedule_share_deliveries (lease_until, id)
+    WHERE send_status = 'sending'
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_share_deliveries_revoke_claim_idx
+    ON schedule_share_deliveries (created_at, id)
+    WHERE revoke_status = 'pending'
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_share_deliveries_revoking_lease_idx
+    ON schedule_share_deliveries (revoke_lease_until, id)
+    WHERE revoke_status = 'revoking'
+  `,
+  `
+    ALTER TABLE schedule_entries
+      DROP CONSTRAINT IF EXISTS schedule_entries_account_required_check
+  `,
+  `
+    UPDATE schedule_entries
+    SET account_name = NULL
+    WHERE BTRIM(COALESCE(account_name, '')) = ''
+      AND account_name IS NOT NULL
   `,
 ];
 

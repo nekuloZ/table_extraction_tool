@@ -21,24 +21,23 @@ test("PostgreSQL 发布门禁只接受本地、可丢弃的 gate 数据库", () 
   }
 });
 
-test("本机 gate 命令使用 Docker 自动端口和一次性容器，不依赖手工连接串", () => {
+test("本机 gate 命令复用通用 Docker harness，不依赖手工连接串", () => {
   const root = path.join(__dirname, "..");
   const packageJson = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf-8"));
   const source = fs.readFileSync(path.join(root, "scripts", "run-competitor-collection-postgres-gate.js"), "utf-8");
+  const harness = fs.readFileSync(path.join(root, "scripts", "postgres-gate-harness.js"), "utf-8");
 
   assert.equal(
     packageJson.scripts["verify:competitor-collection:postgres:local"],
     "node scripts/run-competitor-collection-postgres-gate.js"
   );
-  for (const fragment of [
-    '"run", "-d", "--rm"',
-    '"-P", IMAGE',
-    '"docker", ["stop", containerName]',
-    "POSTGRES_GATE_URL: gateUrl",
-    "127.0.0.1",
-  ]) {
-    assert.ok(source.includes(fragment), "missing " + fragment);
-  }
+  assert.match(source, /runLocalPostgresGate/);
+  assert.match(source, /verify-competitor-collection-postgres\.js/);
+  assert.match(harness, /"run",\s+"-d",\s+"--rm"/);
+  assert.match(harness, /"-P",\s+image/);
+  assert.match(harness, /"docker", \["stop", containerName\]/);
+  assert.match(harness, /POSTGRES_GATE_URL: gateUrl/);
+  assert.match(harness, /127\.0\.0\.1/);
 });
 
 test("PostgreSQL gate 覆盖失败回传的最小页面证据", () => {

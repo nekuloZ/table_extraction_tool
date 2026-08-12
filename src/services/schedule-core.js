@@ -1,7 +1,9 @@
-function scheduleError(message, status = 400) {
+function scheduleError(message, status = 400, code = undefined, details = undefined) {
   const error = new Error(message);
   error.status = status;
   error.expose = true;
+  if (code) error.code = code;
+  if (details !== undefined) error.details = details;
   return error;
 }
 

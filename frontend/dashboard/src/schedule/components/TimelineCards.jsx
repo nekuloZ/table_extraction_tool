@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 export function ShiftCard({
   segment,
   isSelected,
+  isTimeConflict = false,
   onPointerDown,
   onResizePointerDown,
   onDoubleClick,
@@ -33,11 +34,12 @@ export function ShiftCard({
   const displayTimeText = segment.continuation ? originalTimeText : timeText;
   const hostText = segment.hostNames?.join(", ") || "未选主播";
   const accountText = String(segment.accountName || "").trim();
+  const accountDisplayText = accountText || "账号待指定";
   const compactTitle = isLocked
     ? `${hostText} · ${displayTimeText}`
     : `${displayTimeText} · ${hostText}`;
   const cardLabel = `${hostText}，${displayTimeText}${
-    accountText ? `，${accountText}` : ""
+    `，${accountDisplayText}`
   }${
     isLocked
       ? `，已开播${
@@ -53,7 +55,9 @@ export function ShiftCard({
        tabIndex={0}
        aria-pressed={isSelected}
        className={`absolute inset-x-1 rounded-md border px-1.5 py-0.5 text-xs leading-tight overflow-hidden transition-colors select-none shadow-sm ${
-         isSelected
+         isTimeConflict
+           ? "cursor-pointer border-ed-danger bg-ed-danger-soft ring-2 ring-ed-danger/55 shadow-md"
+           : isSelected
            ? "bg-ed-accent/30 border-ed-accent ring-2 ring-ed-accent/60 shadow-md pl-2.5"
            : isLocked
              ? "cursor-pointer bg-ed-surface-soft border-ed-warning/45 hover:bg-ed-warning-soft"
@@ -126,9 +130,9 @@ export function ShiftCard({
           {displayTimeText}
         </div>
       )}
-      {showMeta && accountText && (
+      {(showMeta || !accountText) && (
         <div className="text-[11px] leading-tight text-ed-muted truncate">
-          {accountText}
+          {accountDisplayText}
         </div>
       )}
     </div>

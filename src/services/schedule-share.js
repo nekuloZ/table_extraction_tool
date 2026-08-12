@@ -37,6 +37,36 @@ function shareTargetKey(target = {}) {
   return `${target.receiveIdType || ""}:${target.chatId || ""}`;
 }
 
+function summarizeDeliveryOutcome(deliveries = [], successStatus = "sent") {
+  const successfulCount = deliveries.filter(
+    (delivery) => delivery.status === successStatus
+  ).length;
+  const failedCount = deliveries.length - successfulCount;
+  return {
+    outcome:
+      successfulCount && failedCount
+        ? "partial"
+        : successfulCount
+        ? "sent"
+        : "failed",
+    successfulCount,
+    failedCount,
+  };
+}
+
+function safeLarkDeliveryError(action = "send") {
+  if (action === "revoke") {
+    return {
+      code: "LARK_REVOKE_FAILED",
+      message: "飞书撤回失败，请确认机器人权限后重试。",
+    };
+  }
+  return {
+    code: "LARK_DELIVERY_FAILED",
+    message: "飞书发送失败，请检查群配置和机器人权限后重试。",
+  };
+}
+
 function visibleRangeForDate(entry, targetDate) {
   const dayOffset = daysBetween(entry.scheduleDate, targetDate);
   const startMinute = dayOffset === 0 ? Number(entry.startMinute) : 0;
@@ -247,5 +277,7 @@ module.exports = {
   groupDayScheduleEntries,
   normalizeRoomTargetMap,
   normalizeShareTarget,
+  safeLarkDeliveryError,
   shareTargetKey,
+  summarizeDeliveryOutcome,
 };

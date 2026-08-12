@@ -76,6 +76,29 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.get("/streamers/identity-issues", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listStreamerIdentityIssues() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/readiness", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listReadiness({
+          roomId: req.query.roomId,
+          date: req.query.date,
+          from: req.query.from,
+          to: req.query.to,
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/control-shifts", async (req, res, next) => {
     try {
       if (!controlShiftService) {
@@ -174,7 +197,7 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
 
   router.delete("/streamers/:id", async (req, res, next) => {
     try {
-      const data = await service.removeStreamer(req.params.id);
+      const data = await service.removeStreamer(req.params.id, req.body);
       await notify(req, data, "schedule_streamer", "remove", ["streamer"]);
       res.json({ data });
     } catch (error) {
@@ -185,7 +208,10 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
   router.get("/week", async (req, res, next) => {
     try {
       res.json({
-        data: await service.listWeek(req.query.start, req.query.room),
+        data: await service.listWeek(req.query.start, {
+          roomId: req.query.roomId,
+          roomName: req.query.room,
+        }),
       });
     } catch (error) {
       next(error);
@@ -265,26 +291,6 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
-  router.post("/share-day", async (req, res, next) => {
-    try {
-      res.json({
-        data: await service.shareDay(req.body),
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post("/share-day/revoke", async (req, res, next) => {
-    try {
-      res.json({
-        data: await service.revokeSharedDay(req.body),
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   router.post("/operations", async (req, res, next) => {
     try {
       const data = await service.applyOperations(req.body || {});
@@ -301,13 +307,79 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
         data: await service.listRange(
           req.query.start,
           req.query.end,
-          req.query.room
+          {
+            roomId: req.query.roomId,
+            roomName: req.query.room,
+          }
         ),
       });
     } catch (error) {
       next(error);
     }
   });
+
+  router.get("/streamers/:id/archive-preview", async (req, res, next) => {
+    try {
+      res.json({ data: await service.previewArchiveStreamer(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/streamers/:id/archive", async (req, res, next) => {
+    try {
+      const data = await service.archiveStreamer(req.params.id, req.body);
+      await notify(req, data, "schedule_streamer", "archive", ["isActive"], req.params.id);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/streamers/:id/restore", async (req, res, next) => {
+    try {
+      const data = await service.restoreStreamer(req.params.id, req.body);
+      await notify(req, data, "schedule_streamer", "restore", ["isActive"], req.params.id);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/projections", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.listProjectionStatus({
+          start: req.query.start,
+          end: req.query.end,
+          date: req.query.date,
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/projections/:date/:projectionType/retry", async (req, res, next) => {
+    try {
+      const data = await service.retryProjection({
+        date: req.params.date,
+        projectionType: req.params.projectionType,
+      });
+      await notify(
+        req,
+        data,
+        "schedule_projection",
+        "retry",
+        ["status", "generation"],
+        `${req.params.date}:${req.params.projectionType}`
+      );
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/", async (req, res, next) => {
     try {
       const data = await service.create(req.body);
@@ -355,7 +427,7 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
 
   router.delete("/:id", async (req, res, next) => {
     try {
-      const data = await service.remove(req.params.id);
+      const data = await service.remove(req.params.id, req.body || {});
       await notify(req, data, "schedule_entry", "remove", ["entry"]);
       res.json({ data });
     } catch (error) {

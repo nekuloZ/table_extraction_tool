@@ -12,11 +12,22 @@ export function ScheduleLarkSettingsDialog({
   onRemoveAccount,
   onMoveAccount,
   error,
+  accountInUseEntries = [],
   saving,
   onClose,
   onSubmit,
+  onResolveAccountInUse,
 }) {
   if (!isOpen) return null;
+  const hasAccounts = accountNames.length > 0;
+  const hasLarkTarget = Boolean(chatIdDraft.trim());
+  const affectedDates = [...new Set(
+    accountInUseEntries
+      .map((entry) => String(entry?.scheduleDate || "").trim())
+      .filter(Boolean)
+  )];
+  const affectedDateLabel = affectedDates.slice(0, 3).join("、");
+  const hiddenDateCount = Math.max(affectedDates.length - 3, 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
@@ -40,6 +51,28 @@ export function ScheduleLarkSettingsDialog({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        <section
+          aria-label="当前房间配置状态"
+          className="mt-4 grid gap-2 rounded-lg border border-ed-border bg-ed-surface-soft p-3 text-sm sm:grid-cols-2"
+        >
+          <div>
+            <p className="font-medium text-ed-ink">直播账号</p>
+            <p className={hasAccounts ? "mt-1 text-xs text-ed-success" : "mt-1 text-xs text-ed-warning"}>
+              {hasAccounts
+                ? `已配置 ${accountNames.length} 个账号`
+                : "待补齐：仍可本地编排，外发前必须补齐"}
+            </p>
+          </div>
+          <div>
+            <p className="font-medium text-ed-ink">飞书目标</p>
+            <p className={hasLarkTarget ? "mt-1 text-xs text-ed-success" : "mt-1 text-xs text-ed-warning"}>
+              {hasLarkTarget
+                ? "已配置：可进入发送核验"
+                : "待补齐：仅影响发送，不影响本地编排"}
+            </p>
+          </div>
+        </section>
 
         <section className="py-4">
           <div className="flex items-end gap-2">
@@ -67,7 +100,7 @@ export function ScheduleLarkSettingsDialog({
           <div className="mt-3 divide-y divide-ed-border border-y border-ed-border">
             {accountNames.length === 0 ? (
               <p className="py-4 text-sm text-ed-muted">
-                暂无账号，添加后才能创建该直播间的新排班。
+                暂无账号。仍可先录入排班，外发前需补齐账号。
               </p>
             ) : (
               accountNames.map((accountName, index) => (
@@ -109,7 +142,7 @@ export function ScheduleLarkSettingsDialog({
             )}
           </div>
           <p className="mt-2 text-xs text-ed-muted">
-            顺序会用于后续选择；移除只影响后续排班，不删除历史排班和数据单。
+            顺序会用于后续选择；若账号仍被未来排班引用，系统会阻止移除并提示先处理关联班次。
           </p>
         </section>
 
@@ -134,7 +167,22 @@ export function ScheduleLarkSettingsDialog({
             role="alert"
             className="mt-4 rounded-md border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger"
           >
-            {error}
+            <p>{error}</p>
+            {accountInUseEntries.length > 0 && (
+              <div className="mt-2 border-t border-ed-danger/20 pt-2">
+                <p className="text-xs leading-5">
+                  受影响未来排班：{accountInUseEntries.length} 条
+                  {affectedDateLabel ? `（${affectedDateLabel}${hiddenDateCount ? ` 等 ${affectedDates.length} 天` : ""}）` : ""}
+                </p>
+                <button
+                  type="button"
+                  onClick={onResolveAccountInUse}
+                  className="mt-2 rounded-md border border-ed-danger/35 bg-ed-surface px-3 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft"
+                >
+                  去处理关联排班
+                </button>
+              </div>
+            )}
           </div>
         )}
 

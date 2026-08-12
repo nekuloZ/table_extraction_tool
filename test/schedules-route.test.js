@@ -6,6 +6,7 @@ const { createApp } = require("../src/app");
 const {
   createSchedulesRouter,
 } = require("../src/routes/schedules");
+const { scheduleError } = require("../src/services/schedule-service");
 
 test("排班 API 支持粘贴预览和手工新增", async () => {
   const calls = [];
@@ -202,9 +203,9 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
 test("排班 API 支持按周和直播间读取", async () => {
   const calls = [];
   const service = {
-    async listWeek(startDate, roomName) {
-      calls.push([startDate, roomName]);
-      return [{ id: 1, roomName }];
+    async listWeek(startDate, roomReference) {
+      calls.push([startDate, roomReference]);
+      return [{ id: 1, roomName: roomReference.roomName }];
     },
   };
   const app = createApp({
@@ -217,7 +218,143 @@ test("排班 API 支持按周和直播间读取", async () => {
     .expect(200)
     .expect(({ body }) => assert.equal(body.data[0].id, 1));
 
-  assert.deepEqual(calls[0], ["2026-06-22", "直播间 1"]);
+  assert.deepEqual(calls[0], [
+    "2026-06-22",
+    { roomId: undefined, roomName: "直播间 1" },
+  ]);
+});
+
+test("排班 API 暴露 readiness，并以独立命令归档和恢复主播", async () => {
+  const calls = [];
+  const service = {
+    async listReadiness(input) {
+      calls.push(["readiness", input]);
+      return { roomId: 1, from: "2026-08-20", to: "2026-08-21", isReady: false, issues: [] };
+    },
+    async archiveStreamer(id, input) {
+      calls.push(["archive", id, input]);
+      return { streamer: { id: Number(id), isActive: false }, affectedEntries: [] };
+    },
+    async previewArchiveStreamer(id) {
+      calls.push(["archive-preview", id]);
+      return {
+        streamer: { id: Number(id), isActive: true },
+        affectedEntries: [{ id: 8, scheduleDate: "2026-08-20", roomId: 1 }],
+      };
+    },
+    async restoreStreamer(id, input) {
+      calls.push(["restore", id, input]);
+      return { streamer: { id: Number(id), isActive: true } };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/readiness?roomId=1&date=2026-08-20")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.isReady, false));
+  await request(app)
+    .get("/api/schedules/streamers/7/archive-preview")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.affectedEntries.length, 1));
+  await request(app)
+    .post("/api/schedules/streamers/7/archive")
+    .send({ expectedRevision: 4 })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.streamer.isActive, false));
+  await request(app)
+    .post("/api/schedules/streamers/7/restore")
+    .send({ expectedRevision: 5 })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.streamer.isActive, true));
+
+  assert.deepEqual(calls, [
+    ["readiness", { roomId: "1", date: "2026-08-20", from: undefined, to: undefined }],
+    ["archive-preview", "7"],
+    ["archive", "7", { expectedRevision: 4 }],
+    ["restore", "7", { expectedRevision: 5 }],
+  ]);
+});
+
+test("主播身份歧义清单和目录 revision 通过稳定 API 契约暴露", async () => {
+  const calls = [];
+  const service = {
+    async listStreamerIdentityIssues() {
+      return [{
+        id: 3,
+        scheduleEntryId: 9,
+        hostNameSnapshot: "Alice（试播）",
+        candidateStreamerIds: [],
+        reason: "legacy_qualified_name",
+        status: "pending",
+      }];
+    },
+    async removeStreamer(id, input) {
+      calls.push([id, input]);
+      return { id: Number(id) };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/streamers/identity-issues")
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data[0].reason, "legacy_qualified_name");
+      assert.equal(body.data[0].hostNameSnapshot, "Alice（试播）");
+    });
+  await request(app)
+    .delete("/api/schedules/streamers/9")
+    .send({ expectedRevision: 4 })
+    .expect(200);
+
+  assert.deepEqual(calls, [["9", { expectedRevision: 4 }]]);
+});
+
+test("排班 API 提供投影状态查询与失败任务人工重试", async () => {
+  const calls = [];
+  const service = {
+    async listProjectionStatus(input) {
+      calls.push(["list", input]);
+      return [{
+        businessDate: "2026-08-12",
+        projectionType: "live",
+        code: "PROJECTION_RETRYING",
+      }];
+    },
+    async retryProjection(input) {
+      calls.push(["retry", input]);
+      return {
+        businessDate: input.date,
+        projectionType: input.projectionType,
+        code: "PROJECTION_PENDING",
+      };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .get("/api/schedules/projections?date=2026-08-12")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data[0].code, "PROJECTION_RETRYING"));
+  await request(app)
+    .post("/api/schedules/projections/2026-08-12/qianchuan/retry")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.code, "PROJECTION_PENDING"));
+
+  assert.deepEqual(calls, [
+    ["list", { start: undefined, end: undefined, date: "2026-08-12" }],
+    ["retry", { date: "2026-08-12", projectionType: "qianchuan" }],
+  ]);
 });
 
 test("排班 API 支持按范围读取自动中控班次", async () => {
@@ -293,9 +430,9 @@ test("排班 API 支持人工调整和恢复当天中控班次", async () => {
 test("排班 API 支持按范围和直播间读取月视图数据", async () => {
   const calls = [];
   const service = {
-    async listRange(startDate, endDate, roomName) {
-      calls.push([startDate, endDate, roomName]);
-      return [{ id: 2, roomName }];
+    async listRange(startDate, endDate, roomReference) {
+      calls.push([startDate, endDate, roomReference]);
+      return [{ id: 2, roomName: roomReference.roomName }];
     },
   };
   const app = createApp({
@@ -308,7 +445,11 @@ test("排班 API 支持按范围和直播间读取月视图数据", async () => 
     .expect(200)
     .expect(({ body }) => assert.equal(body.data[0].id, 2));
 
-  assert.deepEqual(calls[0], ["2026-06-29", "2026-08-10", "直播间 1"]);
+  assert.deepEqual(calls[0], [
+    "2026-06-29",
+    "2026-08-10",
+    { roomId: undefined, roomName: "直播间 1" },
+  ]);
 });
 
 test("排班 API 支持复制上一周", async () => {
@@ -330,78 +471,6 @@ test("排班 API 支持复制上一周", async () => {
     })
     .expect(201)
     .expect(({ body }) => assert.equal(body.data.count, 8));
-});
-
-test("排班 API 支持发送当天排班到飞书", async () => {
-  const calls = [];
-  const service = {
-    async shareDay(input) {
-      calls.push(input);
-      return { date: input.date, count: 2, messageId: "om_test" };
-    },
-  };
-  const app = createApp({
-    config: { trustProxy: false },
-    scheduleRouter: createSchedulesRouter({ service }),
-  });
-
-  await request(app)
-    .post("/api/schedules/share-day")
-    .send({
-      date: "2026-06-29",
-      roomName: "水泵直播间",
-      target: { chatId: "oc_test" },
-    })
-    .expect(200)
-    .expect(({ body }) => {
-      assert.equal(body.data.date, "2026-06-29");
-      assert.equal(body.data.messageId, "om_test");
-    });
-
-  assert.deepEqual(calls[0], {
-    date: "2026-06-29",
-    roomName: "水泵直播间",
-    target: { chatId: "oc_test" },
-  });
-});
-
-test("排班 API 支持撤回本次发送的飞书消息", async () => {
-  const calls = [];
-  const service = {
-    async revokeSharedDay(input) {
-      calls.push(input);
-      return {
-        requestedCount: 2,
-        revokedCount: 1,
-        failedCount: 1,
-        deliveries: [
-          { messageId: "om_ok", status: "revoked" },
-          { messageId: "om_failed", status: "failed" },
-        ],
-      };
-    },
-  };
-  const app = createApp({
-    config: { trustProxy: false },
-    scheduleRouter: createSchedulesRouter({ service }),
-  });
-  const payload = {
-    deliveries: [
-      { messageId: "om_ok", rooms: ["吹风机直播间"] },
-      { messageId: "om_failed", rooms: ["水泵直播间"] },
-    ],
-  };
-
-  await request(app)
-    .post("/api/schedules/share-day/revoke")
-    .send(payload)
-    .expect(200)
-    .expect(({ body }) => {
-      assert.equal(body.data.revokedCount, 1);
-      assert.equal(body.data.failedCount, 1);
-    });
-
-  assert.deepEqual(calls, [payload]);
 });
 
 test("排班 API 支持导出 Excel 文件", async () => {

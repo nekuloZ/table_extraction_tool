@@ -4,12 +4,8 @@ const {
   splitHosts,
 } = require("../domain/schedule-parser");
 const { toShanghaiDate } = require("../db");
-const {
-  CONTROL_SHIFT_ASSIGNMENT,
-  buildControlShiftReport,
-  buildControlShiftReportFromShift,
-  buildManualControlShiftReport,
-} = require("../domain/control-shift");
+const { CONTROL_SHIFT_ASSIGNMENT } = require("../domain/control-shift");
+const { resolveControlShift } = require("../domain/control-shift-resolver");
 const { isScheduleEntryLocked } = require("../domain/schedule-lock");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
 const {
@@ -17,14 +13,6 @@ const {
   formatExportFilename,
   normalizeExportRange,
 } = require("./schedule-export");
-const {
-  formatDayScheduleCard,
-  formatDayScheduleMessage,
-  groupDayScheduleEntries,
-  normalizeRoomTargetMap,
-  normalizeShareTarget,
-  shareTargetKey,
-} = require("./schedule-share");
 
 function hasOwn(value, key) {
   return Object.prototype.hasOwnProperty.call(value || {}, key);
@@ -74,9 +62,17 @@ function normalizeMinute(value, name, maximum = 1440) {
 function normalizeEntry(input, { source = "manual" } = {}) {
   const scheduleDate = normalizeDate(input.scheduleDate);
   const roomName = String(input.roomName || "").trim();
+  const rawRoomId = input.roomId ?? input.room_id;
+  const roomId =
+    rawRoomId === undefined || rawRoomId === null || rawRoomId === ""
+      ? null
+      : Number(rawRoomId);
   const startMinute = normalizeMinute(input.startMinute, "开始时间");
   const endMinute = normalizeMinute(input.endMinute, "结束时间", 2880);
-  if (!roomName) throw scheduleError("请填写直播间名称");
+  if (!roomName && roomId === null) throw scheduleError("请选择直播间");
+  if (roomId !== null && (!Number.isInteger(roomId) || roomId < 1 || roomId > 5)) {
+    throw scheduleError("直播间标识无效");
+  }
   if (startMinute >= 1440 || endMinute <= startMinute) {
     throw scheduleError("结束时间必须晚于开始时间");
   }
@@ -93,17 +89,35 @@ function normalizeEntry(input, { source = "manual" } = {}) {
     throw scheduleError("一条排班只能选择一位主播");
   }
   const accountName = String(input.accountName || "").trim();
-  if (!accountName) throw scheduleError("请选择直播账号");
+  const requestedStreamerId = Number(input.streamerId ?? input.streamer_id);
+  const streamerId = Number.isSafeInteger(requestedStreamerId) && requestedStreamerId > 0
+    ? requestedStreamerId
+    : null;
+  const hostNameSnapshot = String(
+    input.hostNameSnapshot ?? input.host_name_snapshot ?? hostNames[0] ?? ""
+  ).trim();
+  if (!hostNameSnapshot) throw scheduleError("请选择一位主播");
   return {
     scheduleDate,
+    roomId,
     roomName,
+    roomNameSnapshot: String(
+      input.roomNameSnapshot ?? input.room_name_snapshot ?? ""
+    ).trim(),
     startMinute,
     endMinute,
+    streamerId,
+    hostNameSnapshot,
     hostNames,
-    accountName,
+    accountName: accountName || null,
     notes: String(input.notes || "").trim(),
     source,
   };
+}
+
+function hasStreamerId(value) {
+  const id = Number(value);
+  return value !== null && value !== undefined && Number.isSafeInteger(id) && id > 0;
 }
 
 function normalizeCorrectionReason(value) {
@@ -117,13 +131,35 @@ function normalizeCorrectionReason(value) {
 function requireEntryRevision(value) {
   const revision = Number(value);
   if (!Number.isSafeInteger(revision) || revision < 1) {
-    throw scheduleError("排班版本信息缺失，请刷新后重试", 409);
+    throw scheduleError(
+      "排班版本信息缺失，请刷新后重试",
+      409,
+      "REVISION_CONFLICT"
+    );
+  }
+  return revision;
+}
+
+function requireStreamerRevision(value) {
+  const revision = Number(value);
+  if (!Number.isSafeInteger(revision) || revision < 1) {
+    throw scheduleError(
+      "主播档案已变化，请刷新后重试",
+      409,
+      "REVISION_CONFLICT"
+    );
   }
   return revision;
 }
 
 function normalizeBusinessDate(value) {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return [
+      value.getFullYear(),
+      String(value.getMonth() + 1).padStart(2, "0"),
+      String(value.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
   return String(value || "").slice(0, 10);
 }
 
@@ -145,17 +181,6 @@ function controlShiftRecordDate(row) {
   return normalizeBusinessDate(row?.scheduleDate || row?.schedule_date);
 }
 
-function controlShiftFromRecord(row) {
-  if (!row) return null;
-  return {
-    startMinute: Number(row.startMinute ?? row.start_minute),
-    endMinute: Number(row.endMinute ?? row.end_minute),
-    handoffMinute: Number(row.handoffMinute ?? row.handoff_minute),
-    earlyOperator: String(row.earlyOperator ?? row.early_operator ?? "").trim(),
-    lateOperator: String(row.lateOperator ?? row.late_operator ?? "").trim(),
-  };
-}
-
 function buildExportControlShiftReports({ range, entries, snapshots, overrides }) {
   const entriesByDate = new Map();
   for (const entry of entries) {
@@ -171,24 +196,14 @@ function buildExportControlShiftReports({ range, entries, snapshots, overrides }
   );
   const reports = [];
   for (let date = range.startDate; date <= range.endDate; date = addDays(date, 1)) {
-    reports.push(buildControlShiftReportForDate({
+    reports.push(resolveControlShift({
       date,
-      entries: entriesByDate.get(date) || [],
+      scheduleEntries: entriesByDate.get(date) || [],
       snapshot: snapshotsByDate.get(date),
       override: overridesByDate.get(date),
     }));
   }
   return reports;
-}
-
-function buildControlShiftReportForDate({ date, entries = [], snapshot = null, override = null }) {
-  if (override) {
-    return buildManualControlShiftReport({ date, shift: controlShiftFromRecord(override) });
-  }
-  if (snapshot) {
-    return buildControlShiftReportFromShift({ date, shift: controlShiftFromRecord(snapshot) });
-  }
-  return buildControlShiftReport({ date, scheduleEntries: entries });
 }
 
 function serializeActualExportSheet(row) {
@@ -211,12 +226,24 @@ function serializeEntry(row, { referenceTime = new Date() } = {}) {
     scheduleDate: normalizeBusinessDate(
       row.schedule_date || row.scheduleDate
     ),
-    roomName: row.room_name || row.roomName || "",
+    roomName:
+      row.room_name ||
+      row.roomName ||
+      row.room_name_snapshot ||
+      row.roomNameSnapshot ||
+      "",
+    roomId: Number(row.room_id ?? row.roomId) || null,
+    roomNameSnapshot:
+      row.room_name_snapshot || row.roomNameSnapshot || row.room_name || row.roomName || "",
     startMinute: Number(row.start_minute ?? row.startMinute),
     endMinute: Number(row.end_minute ?? row.endMinute),
     hostNames: Array.isArray(row.host_names || row.hostNames)
       ? row.host_names || row.hostNames
       : [],
+    streamerId: Number(row.streamer_id ?? row.streamerId) || null,
+    hostNameSnapshot: String(
+      row.host_name_snapshot ?? row.hostNameSnapshot ?? row.host_names?.[0] ?? row.hostNames?.[0] ?? ""
+    ),
     accountName: row.account_name || row.accountName || "",
     notes: row.notes || "",
     source: row.source || "manual",
@@ -252,6 +279,7 @@ function serializeCorrection(row) {
 function serializeRoom(row) {
   return {
     slotIndex: Number(row.slot_index ?? row.slotIndex),
+    revision: Number(row.revision ?? 0),
 
     name: String(row.name || ""),
     larkChatId: String(row.lark_chat_id || row.larkChatId || ""),
@@ -333,14 +361,36 @@ function normalizeRoomNames(value) {
   ];
 }
 
+function normalizeRoomIds(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw scheduleError("主播直播间标识必须是数组");
+  }
+  const ids = [];
+  const seen = new Set();
+  for (const valueItem of value) {
+    const roomId = Number(valueItem);
+    if (!Number.isInteger(roomId) || roomId < 1 || roomId > 5) {
+      throw scheduleError("主播直播间标识无效");
+    }
+    if (!seen.has(roomId)) {
+      seen.add(roomId);
+      ids.push(roomId);
+    }
+  }
+  return ids;
+}
+
 function serializeStreamer(row) {
   const rawCooperationStatus =
     row.cooperation_status || row.cooperationStatus || "full_time";
   const cooperationStatus = normalizeCooperationStatus(rawCooperationStatus);
   return {
     id: Number(row.id),
+    revision: Number(row.revision ?? 1),
 
     name: String(row.name || ""),
+    roomIds: normalizeRoomIds(row.room_ids ?? row.roomIds),
     roomNames: normalizeRoomNames(row.room_names || row.roomNames),
     cooperationStatus: cooperationStatus || "full_time",
     startedOn: normalizeBusinessDate(row.started_on || row.startedOn || ""),
@@ -348,6 +398,7 @@ function serializeStreamer(row) {
       row.trial_started_on || row.trialStartedOn || ""
     ),
     notes: String(row.notes || ""),
+    aliases: normalizeRoomNames(row.aliases ?? row.alias_history ?? []),
     isActive: isLegacyAbandonedStatus(rawCooperationStatus)
       ? false
       : Boolean(row.is_active ?? row.isActive),
@@ -374,6 +425,7 @@ function normalizeStreamer(input, { defaultActive = true } = {}) {
   const isLegacyAbandoned = isLegacyAbandonedStatus(rawCooperationStatus);
   return {
     name,
+    roomIds: normalizeRoomIds(input?.roomIds ?? input?.room_ids),
     roomNames: normalizeRoomNames(input?.roomNames),
     cooperationStatus,
     startedOn: normalizeOptionalDate(input?.startedOn, "合作开始日期"),
@@ -428,46 +480,42 @@ function importGroupSummary(group, rows = []) {
   };
 }
 
-function normalizeRecallDeliveries(value) {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw scheduleError("缺少本次发送的飞书消息，无法撤回");
-  }
+function serializeAffectedStreamerEntries(entries = []) {
+  return entries.map((entry) => ({
+    id: Number(entry.id),
+    scheduleDate: normalizeBusinessDate(entry.schedule_date ?? entry.scheduleDate),
+    roomId: Number(entry.room_id ?? entry.roomId),
+  }));
+}
 
-  const messageIds = new Set();
-  const deliveries = [];
-  for (const delivery of value) {
-    const messageId = String(delivery?.messageId || "").trim();
-    if (!messageId || messageIds.has(messageId)) continue;
-    messageIds.add(messageId);
-    deliveries.push({
-      messageId,
-      rooms: Array.isArray(delivery?.rooms)
-        ? delivery.rooms.map((room) => String(room || "").trim()).filter(Boolean)
-        : [],
-      target: {
-        chatId: String(delivery?.target?.chatId || "").trim() || null,
-        receiveIdType:
-          String(delivery?.target?.receiveIdType || "").trim() || null,
-      },
-    });
-  }
-
-  if (!deliveries.length) {
-    throw scheduleError("本次发送未返回可撤回的飞书消息");
-  }
-  return deliveries;
+function serializeStreamerIdentityIssue(row) {
+  return {
+    id: Number(row.id),
+    scheduleEntryId: Number(row.schedule_entry_id ?? row.scheduleEntryId),
+    scheduleDate: normalizeBusinessDate(row.schedule_date ?? row.scheduleDate),
+    roomName: String(row.room_name ?? row.roomName ?? ""),
+    startMinute: Number(row.start_minute ?? row.startMinute),
+    endMinute: Number(row.end_minute ?? row.endMinute),
+    hostNameSnapshot: String(row.host_name_snapshot ?? row.hostNameSnapshot ?? ""),
+    candidateStreamerIds: Array.isArray(
+      row.candidate_streamer_ids ?? row.candidateStreamerIds
+    )
+      ? (row.candidate_streamer_ids ?? row.candidateStreamerIds).map(Number)
+      : [],
+    reason: String(row.reason || ""),
+    status: String(row.status || "pending"),
+  };
 }
 
 function createScheduleService({
   repository,
   now = () => new Date(),
-  larkMessenger = null,
-  scheduleRoomTargets = {},
   syncDataSheets = null,
   liveDataSheetRepository = null,
+  projectionRepository = repository,
+  requestProjectionDrain = null,
+  readinessService = null,
 }) {
-  const roomTargetMap = normalizeRoomTargetMap(scheduleRoomTargets);
-
   function lockedEntryLabel(entry) {
     const value = serializeEntry(entry);
     const hour = String(Math.floor(value.startMinute / 60)).padStart(2, "0");
@@ -500,7 +548,7 @@ function createScheduleService({
       const existing = await repository.listEntries(group.scheduleDate);
       const matchingRoom = existing.filter(
         (entry) =>
-          String(entry.room_name || entry.roomName || "").trim() === group.roomName
+          Number(entry.room_id ?? entry.roomId) === Number(group.roomId)
       );
       assertScheduleEntriesEditable(matchingRoom, referenceTime);
     }
@@ -564,22 +612,229 @@ function createScheduleService({
     if (dates.length) await syncDataSheets(dates);
   }
 
-  async function resolveDayControlShift(date, entries) {
-    const endExclusiveDate = addDays(date, 1);
-    const [snapshots, overrides] = await Promise.all([
-      repository.listControlShiftSnapshots
-        ? repository.listControlShiftSnapshots(date, endExclusiveDate)
-        : Promise.resolve([]),
-      repository.listControlShiftOverrides
-        ? repository.listControlShiftOverrides(date, endExclusiveDate)
-        : Promise.resolve([]),
-    ]);
-    return buildControlShiftReportForDate({
-      date,
-      entries,
-      snapshot: snapshots[0] || null,
-      override: overrides[0] || null,
+  function supportsAtomicScheduleMutation() {
+    return typeof repository.executeScheduleMutation === "function";
+  }
+
+  function requireResolvedRoom(entry) {
+    if (!Number.isInteger(Number(entry.roomId))) {
+      throw scheduleError("直播间标识解析失败，请刷新后重试", 503);
+    }
+  }
+
+  async function resolveRoomReference(entry) {
+    const roomId = Number(entry?.roomId ?? entry?.room_id);
+    if (!Number.isInteger(roomId) || roomId < 1 || roomId > 5) {
+      throw scheduleError("直播间标识解析失败，请刷新后重试", 503);
+    }
+    const room = repository.findRoomById
+      ? await repository.findRoomById(roomId)
+      : null;
+    if (repository.findRoomById && !room) {
+      throw scheduleError("直播间标识不存在，请刷新后重试", 409, "ROOM_IDENTITY_MISSING");
+    }
+    return {
+      ...entry,
+      roomId,
+      roomName: String(room?.name ?? entry?.roomName ?? entry?.room_name ?? "").trim(),
+      roomNameSnapshot:
+        entry.roomNameSnapshot ||
+        entry.room_name_snapshot ||
+        String(room?.name ?? entry?.roomName ?? entry?.room_name ?? "").trim(),
+    };
+  }
+
+  async function resolveConfiguredRoom(entry) {
+    const requestedRoomId = Number(entry.roomId);
+    let room = null;
+    if (Number.isInteger(requestedRoomId) && requestedRoomId > 0) {
+      if (typeof repository.findRoomById === "function") {
+        room = await repository.findRoomById(requestedRoomId);
+      } else if (typeof repository.listRooms === "function") {
+        room = (await repository.listRooms()).find(
+          (candidate) => Number(candidate.slot_index ?? candidate.slotIndex) === requestedRoomId
+        );
+      }
+    } else {
+      const roomName = String(entry.roomName || "").trim();
+      room = roomName && repository.findRoomByName
+        ? await repository.findRoomByName(roomName)
+        : null;
+      if (!room && roomName && typeof repository.listRooms === "function") {
+        room = (await repository.listRooms()).find(
+          (candidate) =>
+            String(candidate.name || "").trim().toLowerCase() ===
+            roomName.toLowerCase()
+        );
+      }
+    }
+    if (!room) {
+      throw scheduleError("请选择已配置的直播间", 409, "ROOM_IDENTITY_MISSING");
+    }
+    entry.roomId = Number(room.slot_index ?? room.slotIndex);
+    entry.roomName = String(room.name || "").trim();
+    entry.roomNameSnapshot = entry.roomName;
+  }
+
+  function projectionCode(status) {
+    if (status === "pending") return "PROJECTION_PENDING";
+    if (status === "claimed" || status === "retrying") return "PROJECTION_RETRYING";
+    if (status === "failed") return "PROJECTION_FAILED";
+    return "PROJECTION_SUCCEEDED";
+  }
+
+  function serializeProjectionTask(task) {
+    const status = String(task.status || "pending");
+    return {
+      businessDate: normalizeBusinessDate(task.business_date ?? task.businessDate),
+      projectionType: String(task.projection_type ?? task.projectionType ?? ""),
+      generation: Number(task.generation ?? 1),
+      status,
+      code: projectionCode(status),
+      attemptCount: Number(task.attempt_count ?? task.attemptCount ?? 0),
+      ...(task.next_attempt_at ?? task.nextAttemptAt
+        ? { nextAttemptAt: task.next_attempt_at ?? task.nextAttemptAt }
+        : {}),
+      ...(task.last_error ?? task.lastError
+        ? { lastError: task.last_error ?? task.lastError }
+        : {}),
+    };
+  }
+
+  function triggerProjectionDrain() {
+    if (typeof requestProjectionDrain !== "function") return;
+    try {
+      Promise.resolve(requestProjectionDrain()).catch(() => {});
+    } catch {
+      // 投影触发只是事实提交后的 best-effort；绝不能反向影响已保存的排班。
+    }
+  }
+
+  function projectionPending(tasks) {
+    triggerProjectionDrain();
+    return {
+      status: "pending",
+      code: "PROJECTION_PENDING",
+      tasks: tasks.map(serializeProjectionTask),
+    };
+  }
+
+  function requireProjectionRepository(method) {
+    if (typeof projectionRepository?.[method] !== "function") {
+      throw scheduleError("当前存储层不支持排班数据单投影恢复", 503, "PROJECTION_UNAVAILABLE");
+    }
+  }
+
+  function normalizeProjectionType(value) {
+    const projectionType = String(value || "").trim();
+    if (!["live", "qianchuan"].includes(projectionType)) {
+      throw scheduleError("数据单投影类型无效", 400);
+    }
+    return projectionType;
+  }
+
+  async function listProjectionStatus({ start, end, date } = {}) {
+    requireProjectionRepository("listProjectionTasks");
+    const rangeStart = date ? normalizeDate(date) : (start ? normalizeDate(start) : null);
+    const rangeEnd = date ? rangeStart : (end ? normalizeDate(end) : null);
+    if (rangeStart && rangeEnd && rangeStart > rangeEnd) {
+      throw scheduleError("投影查询开始日期不能晚于结束日期");
+    }
+    const tasks = await projectionRepository.listProjectionTasks({
+      start: rangeStart,
+      end: rangeEnd,
     });
+    return tasks.map(serializeProjectionTask);
+  }
+
+  async function retryProjection({ date, projectionType } = {}) {
+    requireProjectionRepository("getProjectionTask");
+    requireProjectionRepository("retryProjectionTask");
+    const businessDate = normalizeDate(date);
+    const type = normalizeProjectionType(projectionType);
+    const current = await projectionRepository.getProjectionTask({
+      businessDate,
+      projectionType: type,
+    });
+    if (!current) {
+      throw scheduleError("数据单投影任务不存在", 404, "PROJECTION_NOT_FOUND");
+    }
+    if (current.status === "succeeded") {
+      throw scheduleError("该数据单投影已成功，无需重试", 409, "PROJECTION_NOT_RETRYABLE");
+    }
+    if (current.status === "claimed") {
+      throw scheduleError("数据单投影正在处理", 409, "PROJECTION_RETRY_IN_PROGRESS");
+    }
+    const retried = await projectionRepository.retryProjectionTask({
+      businessDate,
+      projectionType: type,
+      now: now(),
+    });
+    if (!retried) {
+      throw scheduleError("数据单投影状态已变化，请刷新后重试", 409, "PROJECTION_RETRY_IN_PROGRESS");
+    }
+    triggerProjectionDrain();
+    return serializeProjectionTask(retried);
+  }
+
+  function fullDayScope(roomId, scheduleDate) {
+    return {
+      roomId,
+      scheduleDate,
+      startMinute: 0,
+      endMinute: 2880,
+    };
+  }
+
+  async function allRoomDayScopes(scheduleDates) {
+    if (typeof repository.listRooms !== "function") {
+      throw scheduleError("当前存储层不支持直播间范围锁", 503);
+    }
+    const rooms = await repository.listRooms();
+    const scopes = [];
+    for (const room of rooms) {
+      const roomId = Number(room.slot_index ?? room.slotIndex);
+      if (!Number.isInteger(roomId) || roomId < 1) continue;
+      for (const scheduleDate of scheduleDates) {
+        scopes.push(fullDayScope(roomId, scheduleDate));
+      }
+    }
+    if (!scopes.length) {
+      throw scheduleError("没有可用于排班写入的直播间", 503);
+    }
+    return scopes;
+  }
+
+  function copyEntryToDate(row, scheduleDate) {
+    const entry = {
+      scheduleDate,
+      roomId: Number(row.room_id ?? row.roomId),
+      roomName: String(row.room_name ?? row.roomName ?? "").trim(),
+      roomNameSnapshot: String(
+        row.room_name_snapshot ??
+          row.roomNameSnapshot ??
+          row.room_name ??
+          row.roomName ??
+          ""
+      ).trim(),
+      startMinute: Number(row.start_minute ?? row.startMinute),
+      endMinute: Number(row.end_minute ?? row.endMinute),
+      hostNames: row.host_names ?? row.hostNames ?? [],
+      streamerId: Number(row.streamer_id ?? row.streamerId) || null,
+      hostNameSnapshot: String(
+        row.host_name_snapshot ?? row.hostNameSnapshot ?? row.host_names?.[0] ?? row.hostNames?.[0] ?? ""
+      ),
+      accountName: row.account_name ?? row.accountName ?? "",
+      operatorName: row.operator_name ?? row.operatorName ?? null,
+      operatorHandoffMinute:
+        row.operator_handoff_minute ?? row.operatorHandoffMinute ?? null,
+      handoffOperatorName:
+        row.handoff_operator_name ?? row.handoffOperatorName ?? null,
+      notes: row.notes ?? "",
+      source: "manual",
+    };
+    requireResolvedRoom(entry);
+    return entry;
   }
 
   async function prepareStreamer(input, options = {}) {
@@ -587,74 +842,192 @@ function createScheduleService({
     if (!repository.listRooms) return streamer;
 
     const rooms = await repository.listRooms();
-    const allowedRooms = roomNameSet(rooms);
-    if (!streamer.roomNames.length) {
-      streamer.roomNames = [...allowedRooms];
-    }
-    const invalidRooms = streamer.roomNames.filter(
-      (roomName) => !allowedRooms.has(roomName)
+    const roomsById = new Map(
+      rooms.map((room) => [Number(room.slot_index ?? room.slotIndex), room])
     );
-    if (invalidRooms.length) {
-      throw scheduleError(`直播间不存在：${invalidRooms.join("、")}`);
+    const roomsByName = new Map(
+      rooms.map((room) => [String(room.name || "").trim().toLowerCase(), room])
+    );
+    let roomIds = streamer.roomIds;
+    if (!roomIds.length && streamer.roomNames.length) {
+      const unresolvedNames = [];
+      roomIds = streamer.roomNames.flatMap((roomName) => {
+        const room = roomsByName.get(String(roomName).toLowerCase());
+        if (!room) {
+          unresolvedNames.push(roomName);
+          return [];
+        }
+        return [Number(room.slot_index ?? room.slotIndex)];
+      });
+      if (unresolvedNames.length) {
+        throw scheduleError(`直播间不存在：${unresolvedNames.join("、")}`);
+      }
     }
+    if (!roomIds.length) {
+      roomIds = [...roomsById.keys()];
+    }
+    roomIds = [...new Set(roomIds)].sort((left, right) => left - right);
+    const invalidRoomIds = roomIds.filter((roomId) => !roomsById.has(roomId));
+    if (invalidRoomIds.length) {
+      throw scheduleError(`直播间标识不存在：${invalidRoomIds.join("、")}`);
+    }
+    streamer.roomIds = roomIds;
+    streamer.roomNames = roomIds.map((roomId) => String(roomsById.get(roomId).name));
     return streamer;
   }
 
-  async function validateReferences(entry, { allowedInactiveNames = [] } = {}) {
-    if (repository.findRoomByName) {
-      const room = await repository.findRoomByName(entry.roomName);
-      if (!room) {
-        throw scheduleError("请选择已配置的直播间");
+  function validateStreamerReferences(
+    entry,
+    streamers,
+    { allowedInactiveNames = [], allowedInactiveStreamerIds = [] } = {}
+  ) {
+    const snapshot = String(entry.hostNameSnapshot || entry.hostNames?.[0] || "").trim();
+    if (!snapshot) throw scheduleError("排班缺少主播历史名称", 409, "AMBIGUOUS_IDENTITY");
+    const allowedNames = new Set(
+      allowedInactiveNames.map((name) => String(name).toLowerCase())
+    );
+    const allowedIds = new Set(
+      allowedInactiveStreamerIds.map(Number).filter(Number.isSafeInteger)
+    );
+    const matches = hasStreamerId(entry.streamerId)
+      ? streamers.filter((streamer) => Number(streamer.id) === Number(entry.streamerId))
+      : streamers.filter((streamer) => {
+          const names = [streamer.name, ...(streamer.aliases || [])]
+            .map((name) => String(name || "").trim().toLowerCase());
+          return names.includes(snapshot.toLowerCase());
+        });
+    if (matches.length !== 1) {
+      throw scheduleError(
+        matches.length
+          ? `主播身份存在歧义：${snapshot}`
+          : `主播未录入或未录用/已归档：${snapshot}`,
+        409,
+        "AMBIGUOUS_IDENTITY",
+        {
+          hostNameSnapshot: snapshot,
+          candidateStreamerIds: matches.map((streamer) => Number(streamer.id)),
+        }
+      );
+    }
+    const streamer = matches[0];
+    const isAllowedInactive =
+      allowedIds.has(Number(streamer.id)) ||
+      allowedNames.has(snapshot.toLowerCase());
+    const isActive =
+      (streamer.is_active ?? streamer.isActive) &&
+      !isLegacyAbandonedStatus(
+        streamer.cooperation_status ?? streamer.cooperationStatus
+      );
+    if (!isActive && !isAllowedInactive) {
+      throw scheduleError(`主播未录入或未录用/已归档：${snapshot}`, 409, "AMBIGUOUS_IDENTITY");
+    }
+    const roomIds = normalizeRoomIds(streamer.room_ids ?? streamer.roomIds);
+    if (
+      !isAllowedInactive &&
+      roomIds.length > 0 &&
+      !roomIds.includes(Number(entry.roomId))
+    ) {
+      throw scheduleError(
+        `主播不属于当前直播间：${snapshot}`
+      );
+    }
+    entry.streamerId = Number(streamer.id);
+    entry.hostNameSnapshot = snapshot;
+    entry.hostNames = [snapshot];
+  }
+
+  async function validateReferences(
+    entry,
+    { allowedInactiveNames = [], allowedInactiveStreamerIds = [] } = {}
+  ) {
+    if (repository.findRoomById || repository.findRoomByName || repository.listRooms) {
+      await resolveConfiguredRoom(entry);
+    }
+    const canResolveStreamer =
+      typeof repository.findStreamersByIds === "function" ||
+      typeof repository.findStreamersByNames === "function";
+    let streamers = [];
+    if (hasStreamerId(entry.streamerId) && repository.findStreamersByIds) {
+      streamers = await repository.findStreamersByIds([entry.streamerId]);
+    } else if (repository.findStreamersByNames) {
+      streamers = await repository.findStreamersByNames([
+        entry.hostNameSnapshot || entry.hostNames?.[0],
+      ]);
+    }
+    if (streamers.length) {
+      validateStreamerReferences(
+        entry,
+        streamers,
+        { allowedInactiveNames, allowedInactiveStreamerIds }
+      );
+    } else if (canResolveStreamer && (entry.hostNameSnapshot || entry.hostNames?.length)) {
+      throw scheduleError(
+        `主播未录入或未录用/已归档：${entry.hostNameSnapshot || entry.hostNames[0]}`,
+        409,
+        "AMBIGUOUS_IDENTITY"
+      );
+    }
+  }
+
+  async function validateImportGroupReferences(groups) {
+    if (typeof repository.listRooms !== "function") {
+      for (const group of groups) {
+        for (const entry of group.entries) {
+          await validateReferences(entry);
+        }
+      }
+      return;
+    }
+
+    const roomsByName = new Map(
+      (await repository.listRooms()).map((room) => [
+        String(room.name || "").toLowerCase(),
+        room,
+      ])
+    );
+    for (const group of groups) {
+      const room = roomsByName.get(group.roomName.toLowerCase());
+      if (!room) throw scheduleError("请选择已配置的直播间");
+      const roomId = Number(room.slot_index ?? room.slotIndex);
+      group.roomId = roomId;
+      group.roomName = String(room.name || group.roomName);
+      for (const entry of group.entries) {
+        entry.roomId = roomId;
+        entry.roomName = String(room.name || entry.roomName);
+        entry.roomNameSnapshot = entry.roomName;
       }
     }
-    if (entry.hostNames.length && repository.findStreamersByNames) {
-      const streamers = await repository.findStreamersByNames(entry.hostNames);
-      const activeStreamers = streamers.filter(
-        (streamer) =>
-          (streamer.is_active ?? streamer.isActive) &&
-          !isLegacyAbandonedStatus(
-            streamer.cooperation_status ?? streamer.cooperationStatus
-          )
-      );
-      const activeNames = new Set(
-        activeStreamers.map((streamer) => String(streamer.name).toLowerCase())
-      );
-      const allowedNames = new Set(
-        allowedInactiveNames.map((name) => String(name).toLowerCase())
-      );
-      const invalidNames = entry.hostNames.filter(
-        (name) =>
-          !activeNames.has(name.toLowerCase()) &&
-          !allowedNames.has(name.toLowerCase())
-      );
-      if (invalidNames.length) {
-        throw scheduleError(
-          `主播未录入或未录用/已归档：${invalidNames.join("、")}`
-        );
-      }
-      const roomMatchedNames = new Set(
-        activeStreamers
-          .filter((streamer) => {
-            const roomNames = normalizeRoomNames(
-              streamer.room_names || streamer.roomNames
-            );
-            return (
-              roomNames.length === 0 ||
-              roomNames.includes(entry.roomName) ||
-              allowedNames.has(String(streamer.name).toLowerCase())
-            );
-          })
-          .map((streamer) => String(streamer.name).toLowerCase())
-      );
-      const roomMismatchNames = entry.hostNames.filter(
-        (name) =>
-          !roomMatchedNames.has(name.toLowerCase()) &&
-          !allowedNames.has(name.toLowerCase())
-      );
-      if (roomMismatchNames.length) {
-        throw scheduleError(
-          `主播不属于当前直播间：${roomMismatchNames.join("、")}`
-        );
+
+    const entries = groups.flatMap((group) => group.entries);
+    if (
+      typeof repository.findStreamersByIds !== "function" &&
+      typeof repository.findStreamersByNames !== "function"
+    ) {
+      return;
+    }
+    const ids = [
+      ...new Set(entries.map((entry) => Number(entry.streamerId)).filter((id) => id > 0)),
+    ];
+    const names = [
+      ...new Set(
+        entries
+          .filter((entry) => !hasStreamerId(entry.streamerId))
+          .map((entry) => entry.hostNameSnapshot || entry.hostNames?.[0])
+          .filter(Boolean)
+      ),
+    ];
+    const [byId, byName] = await Promise.all([
+      ids.length && typeof repository.findStreamersByIds === "function"
+        ? repository.findStreamersByIds(ids)
+        : [],
+      names.length && typeof repository.findStreamersByNames === "function"
+        ? repository.findStreamersByNames(names)
+        : [],
+    ]);
+    const streamers = [...new Map([...byId, ...byName].map((streamer) => [streamer.id, streamer])).values()];
+    for (const group of groups) {
+      for (const entry of group.entries) {
+        validateStreamerReferences(entry, streamers);
       }
     }
   }
@@ -663,6 +1036,9 @@ function createScheduleService({
     async listRooms() {
       return (await repository.listRooms()).map(serializeRoom);
     },
+
+    listProjectionStatus,
+    retryProjection,
 
     async renameRoom(slotValue, roomPatch) {
       const slotIndex = Number(slotValue);
@@ -681,14 +1057,32 @@ function createScheduleService({
       if (patch.hasLarkChatId) update.larkChatId = patch.larkChatId;
       if (patch.hasAccountNames) update.accountNames = patch.accountNames;
       const room = repository.updateRoom
-        ? await repository.updateRoom(slotIndex, update)
+        ? await repository.updateRoom(slotIndex, update, {
+          futureFromDate: toShanghaiDate(now()),
+        })
         : await repository.renameRoom(slotIndex, patch.name);
       if (!room) throw scheduleError("直播间不存在", 404);
       return serializeRoom(room);
     },
 
+    async listReadiness(input = {}) {
+      if (!readinessService?.get) {
+        throw scheduleError("当前服务未启用排班就绪性检查", 503, "READINESS_UNAVAILABLE");
+      }
+      return readinessService.get(input);
+    },
+
     async listStreamers() {
       return (await repository.listStreamers()).map(serializeStreamer);
+    },
+
+    async listStreamerIdentityIssues() {
+      if (typeof repository.listStreamerIdentityIssues !== "function") {
+        throw scheduleError("当前存储层不支持主播历史身份检查", 503, "IDENTITY_REVIEW_UNAVAILABLE");
+      }
+      return (await repository.listStreamerIdentityIssues()).map(
+        serializeStreamerIdentityIssue
+      );
     },
 
     async listOperators() {
@@ -705,6 +1099,23 @@ function createScheduleService({
     async updateStreamer(id, input) {
       const existing = await repository.getStreamer(id);
       if (!existing) throw scheduleError("主播不存在", 404);
+      const expectedRevision = requireStreamerRevision(
+        input?.expectedRevision ?? input?.revision
+      );
+      if (Number(existing.revision) !== expectedRevision) {
+        throw scheduleError(
+          "主播档案已被其他人更新，请刷新后重试",
+          409,
+          "REVISION_CONFLICT"
+        );
+      }
+      if (hasOwn(input, "isActive")) {
+        throw scheduleError(
+          "主播归档状态请使用独立归档或恢复操作",
+          400,
+          "STREAMER_LIFECYCLE_COMMAND_REQUIRED"
+        );
+      }
       const streamer = await prepareStreamer(input, {
         defaultActive: Boolean(existing.is_active ?? existing.isActive),
       });
@@ -715,18 +1126,103 @@ function createScheduleService({
       const updated = await repository.updateStreamer(
         id,
         streamer,
-        existing.name
+        expectedRevision,
+        { futureFromDate: toShanghaiDate(now()) }
       );
-      if (!updated) throw scheduleError("主播不存在", 404);
+      if (!updated) {
+        throw scheduleError(
+          "主播档案已被其他人更新，请刷新后重试",
+          409,
+          "REVISION_CONFLICT"
+        );
+      }
       return serializeStreamer(updated);
     },
 
-    async removeStreamer(id) {
-      if (await repository.isStreamerUsed(id)) {
-        throw scheduleError("主播已用于排班，请归档而不是删除");
+    async archiveStreamer(id, input = {}) {
+      const expectedRevision = requireStreamerRevision(
+        input?.expectedRevision ?? input?.revision
+      );
+      if (typeof repository.archiveStreamer !== "function") {
+        throw scheduleError("当前存储层不支持主播归档", 503, "STREAMER_ARCHIVE_UNAVAILABLE");
       }
-      const removed = await repository.deleteStreamer(id);
-      if (!removed) throw scheduleError("主播不存在", 404);
+      const result = await repository.archiveStreamer(id, expectedRevision, {
+        futureFromDate: toShanghaiDate(now()),
+      });
+      if (!result) {
+        throw scheduleError(
+          "主播档案已被其他人更新，请刷新后重试",
+          409,
+          "REVISION_CONFLICT"
+        );
+      }
+      return {
+        streamer: serializeStreamer(result.streamer),
+        affectedEntries: serializeAffectedStreamerEntries(result.affectedEntries),
+      };
+    },
+
+    async previewArchiveStreamer(id) {
+      if (typeof repository.previewArchiveStreamer !== "function") {
+        throw scheduleError(
+          "当前存储层不支持主播归档预览",
+          503,
+          "STREAMER_ARCHIVE_UNAVAILABLE"
+        );
+      }
+      const result = await repository.previewArchiveStreamer(id, {
+        futureFromDate: toShanghaiDate(now()),
+      });
+      if (!result) {
+        throw scheduleError("主播档案不存在", 404, "STREAMER_NOT_FOUND");
+      }
+      return {
+        streamer: serializeStreamer(result.streamer),
+        affectedEntries: serializeAffectedStreamerEntries(result.affectedEntries),
+      };
+    },
+
+    async restoreStreamer(id, input = {}) {
+      const expectedRevision = requireStreamerRevision(
+        input?.expectedRevision ?? input?.revision
+      );
+      if (typeof repository.restoreStreamer !== "function") {
+        throw scheduleError("当前存储层不支持主播恢复", 503, "STREAMER_ARCHIVE_UNAVAILABLE");
+      }
+      const restored = await repository.restoreStreamer(id, expectedRevision);
+      if (!restored) {
+        throw scheduleError(
+          "主播档案已被其他人更新，请刷新后重试",
+          409,
+          "REVISION_CONFLICT"
+        );
+      }
+      return { streamer: serializeStreamer(restored) };
+    },
+
+    async removeStreamer(id, input = {}) {
+      const expectedRevision = requireStreamerRevision(
+        input?.expectedRevision ?? input?.revision
+      );
+      if (await repository.isStreamerUsed(id)) {
+        throw scheduleError("主播已用于排班，请归档而不是删除", 409, "STREAMER_IN_USE");
+      }
+      let removed;
+      try {
+        removed = await repository.deleteStreamer(id, expectedRevision);
+      } catch (error) {
+        if (error?.code === "23503") {
+          throw scheduleError("主播已用于排班，请归档而不是删除", 409, "STREAMER_IN_USE");
+        }
+        throw error;
+      }
+      if (!removed) {
+        throw scheduleError(
+          "主播档案已被其他人更新，请刷新后重试",
+          409,
+          "REVISION_CONFLICT"
+        );
+      }
       return { id: Number(removed.id) };
     },
 
@@ -738,135 +1234,15 @@ function createScheduleService({
       );
     },
 
-    async shareDay(input = {}) {
-      const date = normalizeDate(input?.date || toShanghaiDate(now()));
-      const roomName = String(input?.roomName || input?.room_name || "").trim();
-      if (
-        !larkMessenger?.sendInteractiveMessage &&
-        !larkMessenger?.sendTextMessage
-      ) {
-        throw scheduleError("未配置飞书发送服务", 503);
-      }
-      const rows = await repository.listEntries(date);
-      const controlShift = await resolveDayControlShift(date, rows);
-      const referenceTime = now();
-      const entries = rows
-        .map((entry) => serializeEntry(entry, { referenceTime }))
-        .filter((entry) => !roomName || entry.roomName === roomName);
-      const manualTarget = normalizeShareTarget(input?.target);
-      const buckets = [];
-
-      if (manualTarget.chatId || !entries.length) {
-        buckets.push({
-          entries,
-          rooms: groupDayScheduleEntries(date, entries).map(
-            (group) => group.roomName
-          ),
-          target: manualTarget,
-        });
-      } else {
-        const bucketMap = new Map();
-        for (const group of groupDayScheduleEntries(date, entries)) {
-          const target = roomTargetMap.get(group.roomName) || {};
-          const key = shareTargetKey(target);
-          if (!bucketMap.has(key)) {
-            bucketMap.set(key, {
-              entries: [],
-              rooms: [],
-              target,
-            });
-          }
-          const bucket = bucketMap.get(key);
-          bucket.entries.push(...group.entries);
-          bucket.rooms.push(group.roomName);
-        }
-        buckets.push(...bucketMap.values());
-      }
-
-      const deliveries = [];
-      for (const bucket of buckets) {
-        const text = formatDayScheduleMessage(date, bucket.entries, { controlShift });
-        const card = formatDayScheduleCard(date, bucket.entries, { controlShift });
-        const sent = larkMessenger.sendInteractiveMessage
-          ? await larkMessenger.sendInteractiveMessage({
-              chatId: bucket.target.chatId,
-              receiveIdType: bucket.target.receiveIdType,
-              card,
-            })
-          : await larkMessenger.sendTextMessage({
-              chatId: bucket.target.chatId,
-              receiveIdType: bucket.target.receiveIdType,
-              text,
-            });
-        deliveries.push({
-          count: bucket.entries.length,
-          rooms: bucket.rooms,
-          text,
-          card,
-          target: {
-            type: "feishu",
-            chatId: sent.chatId || bucket.target.chatId || null,
-            receiveIdType:
-              sent.receiveIdType || bucket.target.receiveIdType || "chat_id",
-          },
-          messageId: sent.messageId || null,
-        });
-      }
-      const primaryDelivery = deliveries[0] || {};
-      return {
-        date,
-        roomName: roomName || null,
-        count: entries.length,
-        sentCount: deliveries.length,
-        controlShift,
-        text: primaryDelivery.text || formatDayScheduleMessage(date, entries, { controlShift }),
-        card: primaryDelivery.card || formatDayScheduleCard(date, entries, { controlShift }),
-        target: primaryDelivery.target || null,
-        messageId: primaryDelivery.messageId || null,
-        deliveries,
-      };
-    },
-
-    async revokeSharedDay(input = {}) {
-      if (!larkMessenger?.revokeMessage) {
-        throw scheduleError("未配置飞书撤回服务", 503);
-      }
-      const deliveries = normalizeRecallDeliveries(input?.deliveries);
-      const results = [];
-
-      for (const delivery of deliveries) {
-        try {
-          await larkMessenger.revokeMessage({ messageId: delivery.messageId });
-          results.push({ ...delivery, status: "revoked", error: null });
-        } catch (error) {
-          results.push({
-            ...delivery,
-            status: "failed",
-            error: error?.message || "飞书消息撤回失败，请稍后重试",
-          });
-        }
-      }
-
-      const revokedCount = results.filter(
-        (delivery) => delivery.status === "revoked"
-      ).length;
-      return {
-        requestedCount: results.length,
-        revokedCount,
-        failedCount: results.length - revokedCount,
-        deliveries: results,
-      };
-    },
-
     async exportExcel(input = {}) {
       const current = now();
       const range = normalizeExportRange(input, current);
-      if (
-        range.roomName &&
-        repository.findRoomByName &&
-        !(await repository.findRoomByName(range.roomName))
-      ) {
-        throw scheduleError("请选择已配置的直播间");
+      const roomReference = range.roomName
+        ? { roomName: range.roomName }
+        : null;
+      if (roomReference) {
+        await resolveConfiguredRoom(roomReference);
+        range.roomName = roomReference.roomName;
       }
       if (!repository.listEntriesRange) {
         throw scheduleError("当前存储层不支持排班导出", 503);
@@ -874,10 +1250,10 @@ function createScheduleService({
       const scopedEntriesRequest = repository.listEntriesRange(
         range.startDate,
         range.endExclusiveDate,
-        range.roomName
+        roomReference?.roomId || null
       );
       const allEntriesRequest = range.roomName
-        ? repository.listEntriesRange(range.startDate, range.endExclusiveDate, "")
+        ? repository.listEntriesRange(range.startDate, range.endExclusiveDate, null)
         : scopedEntriesRequest;
       const actualSheetsRequest = liveDataSheetRepository?.listByDateRange
         ? liveDataSheetRepository.listByDateRange(range.startDate, range.endDate)
@@ -919,23 +1295,37 @@ function createScheduleService({
 
     async listWeek(startValue, roomValue) {
       const startDate = normalizeDate(startValue);
-      const roomName = String(roomValue || "").trim();
-      if (!roomName) throw scheduleError("请选择直播间");
-      if (repository.findRoomByName && !(await repository.findRoomByName(roomName))) {
-        throw scheduleError("请选择已配置的直播间");
+      const roomReference =
+        roomValue && typeof roomValue === "object"
+          ? {
+              roomId: roomValue.roomId ?? roomValue.room_id,
+              roomName: roomValue.roomName ?? roomValue.room_name ?? roomValue.room,
+            }
+          : { roomName: String(roomValue || "").trim() };
+      if (!roomReference.roomId && !roomReference.roomName) {
+        throw scheduleError("请选择直播间");
       }
+      await resolveConfiguredRoom(roomReference);
       const endDate = addDays(startDate, 7);
       const referenceTime = now();
       return (
-        await repository.listWeekEntries(startDate, endDate, roomName)
+        await repository.listWeekEntries(startDate, endDate, roomReference.roomId)
       ).map((entry) => serializeEntry(entry, { referenceTime }));
     },
 
     async listRange(startValue, endValue, roomValue) {
       const startDate = normalizeDate(startValue);
       const endDate = normalizeDate(endValue);
-      const roomName = String(roomValue || "").trim();
-      if (!roomName) throw scheduleError("请选择直播间");
+      const roomReference =
+        roomValue && typeof roomValue === "object"
+          ? {
+              roomId: roomValue.roomId ?? roomValue.room_id,
+              roomName: roomValue.roomName ?? roomValue.room_name ?? roomValue.room,
+            }
+          : { roomName: String(roomValue || "").trim() };
+      if (!roomReference.roomId && !roomReference.roomName) {
+        throw scheduleError("请选择直播间");
+      }
       if (endDate <= startDate) {
         throw scheduleError("排班范围结束日期必须晚于开始日期");
       }
@@ -946,15 +1336,13 @@ function createScheduleService({
       ) {
         throw scheduleError("月视图最多读取 42 天排班");
       }
-      if (repository.findRoomByName && !(await repository.findRoomByName(roomName))) {
-        throw scheduleError("请选择已配置的直播间");
-      }
       if (!repository.listWeekEntries) {
         throw scheduleError("当前存储层不支持排班范围读取", 503);
       }
+      await resolveConfiguredRoom(roomReference);
       const referenceTime = now();
       return (
-        await repository.listWeekEntries(startDate, endDate, roomName)
+        await repository.listWeekEntries(startDate, endDate, roomReference.roomId)
       ).map((entry) => serializeEntry(entry, { referenceTime }));
     },
 
@@ -974,11 +1362,43 @@ function createScheduleService({
         throw scheduleError("没有可导入的排班数据");
       }
       const validatedGroups = groups.map(validateGroup);
+      await validateImportGroupReferences(validatedGroups);
       for (const group of validatedGroups) {
-        for (const entry of group.entries) {
-          await validateReferences(entry);
-        }
+        group.roomId = Number(group.entries[0]?.roomId);
       }
+
+      if (supportsAtomicScheduleMutation()) {
+        for (const group of validatedGroups) {
+          requireResolvedRoom(group);
+          for (const entry of group.entries) requireResolvedRoom(entry);
+        }
+        const lockEntries = [
+          ...validatedGroups.flatMap((group) => group.entries),
+          ...validatedGroups.map((group) =>
+            fullDayScope(group.roomId, group.scheduleDate)
+          ),
+        ];
+        const result = await repository.executeScheduleMutation(
+          { entries: lockEntries },
+          async (commands) => {
+            const imported = [];
+            const affectedEntries = [];
+            for (const group of validatedGroups) {
+              const existing = (await commands.listEntries(group.scheduleDate)).filter(
+                (entry) => Number(entry.room_id ?? entry.roomId) === group.roomId
+              );
+              assertScheduleEntriesEditable([...existing, ...group.entries]);
+              const replaced = await commands.replaceGroup(group);
+              affectedEntries.push(...existing, ...replaced.rows);
+              imported.push(importGroupSummary(group, replaced.rows));
+            }
+            const tasks = await commands.enqueueProjectionTasks(affectedEntries);
+            return { imported, tasks };
+          }
+        );
+        return result.imported;
+      }
+
       await assertImportGroupsEditable(validatedGroups);
 
       let imported;
@@ -1049,6 +1469,88 @@ function createScheduleService({
         [...previousRows, ...normalizedUpdates]
       );
 
+      if (supportsAtomicScheduleMutation()) {
+        for (const entry of [...normalizedUpdates, ...normalizedCreates]) {
+          requireResolvedRoom(entry);
+        }
+        const previousScopes = await Promise.all(
+          previousRows.map((row) => resolveRoomReference(row))
+        );
+        for (const entry of previousScopes) requireResolvedRoom(entry);
+        const affectedIds = [
+          ...new Set([
+            ...normalizedUpdates.map((item) => item.id),
+            ...normalizedDeletes.map((item) => item.id),
+          ]),
+        ];
+        const result = await repository.executeScheduleMutation(
+          {
+            entries: [
+              ...previousScopes,
+              ...normalizedUpdates,
+              ...normalizedCreates,
+            ],
+            entryIds: affectedIds,
+          },
+          async (commands) => {
+            const currentById = new Map();
+            for (const affectedId of affectedIds) {
+              const current = await commands.getEntry(affectedId);
+              if (!current) throw scheduleError("排班记录不存在", 404);
+              currentById.set(affectedId, current);
+            }
+            assertScheduleEntriesEditable([
+              ...currentById.values(),
+              ...normalizedUpdates,
+            ]);
+
+            const updated = [];
+            for (const entry of normalizedUpdates) {
+              const row = await commands.updateEntry(entry.id, entry, entry.revision);
+              if (!row) {
+                throw scheduleError(
+                  "排班已被其他人更新，请刷新后重试",
+                  409,
+                  "REVISION_CONFLICT"
+                );
+              }
+              updated.push(row);
+            }
+
+            const created = [];
+            for (const entry of normalizedCreates) {
+              created.push(await commands.createEntry(entry));
+            }
+
+            const deleted = [];
+            for (const entry of normalizedDeletes) {
+              const row = await commands.deleteEntry(entry.id, entry.revision);
+              if (!row) {
+                throw scheduleError(
+                  "排班已被其他人更新，请刷新后重试",
+                  409,
+                  "REVISION_CONFLICT"
+                );
+              }
+              deleted.push(row);
+            }
+            const tasks = await commands.enqueueProjectionTasks([
+              ...currentById.values(),
+              ...updated,
+              ...created,
+              ...deleted,
+            ]);
+            return { updated, created, deleted, tasks };
+          }
+        );
+        return {
+          updated: result.updated.map(serializeEntry),
+          created: result.created.map(serializeEntry),
+          deleted: result.deleted.map(serializeEntry),
+          projection: projectionPending(result.tasks),
+        };
+      }
+
       const result = await repository.applyOperations({
         updates: normalizedUpdates,
         creates: normalizedCreates,
@@ -1070,9 +1572,28 @@ function createScheduleService({
     async create(input) {
       const entry = normalizeEntry(input);
       await validateReferences(entry);
+      if (supportsAtomicScheduleMutation()) {
+        requireResolvedRoom(entry);
+        const result = await repository.executeScheduleMutation(
+          { entries: [entry] },
+          async (commands) => {
+            const overlap = await commands.findOverlap(entry);
+            if (overlap) {
+              throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
+            }
+            const created = await commands.createEntry(entry);
+            const tasks = await commands.enqueueProjectionTasks([created]);
+            return { created, tasks };
+          }
+        );
+        return {
+          ...serializeEntry(result.created),
+          projection: projectionPending(result.tasks),
+        };
+      }
       const overlap = await repository.findOverlap(entry);
       if (overlap) {
-        throw scheduleError("该直播间已有重叠排班");
+        throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
       }
       const created = serializeEntry(await repository.createEntry(entry));
       await synchronizeDataSheets([created]);
@@ -1082,15 +1603,47 @@ function createScheduleService({
     async update(id, input) {
       const existing = await repository.getEntry(id);
       if (!existing) throw scheduleError("排班记录不存在", 404);
-      assertScheduleEntriesEditable([existing]);
+      const revision = requireEntryRevision(input?.revision);
       const entry = normalizeEntry(input);
-      assertScheduleEntriesEditable([entry]);
       await validateReferences(entry, {
         allowedInactiveNames: serializeEntry(existing).hostNames,
+        allowedInactiveStreamerIds: [serializeEntry(existing).streamerId],
       });
+      if (supportsAtomicScheduleMutation()) {
+        requireResolvedRoom(entry);
+        const existingScope = await resolveRoomReference(existing);
+        requireResolvedRoom(existingScope);
+        const result = await repository.executeScheduleMutation(
+          { entries: [existingScope, entry], entryIds: [id] },
+          async (commands) => {
+            const current = await commands.getEntry(id);
+            if (!current) throw scheduleError("排班记录不存在", 404);
+            assertScheduleEntriesEditable([current]);
+            const overlap = await commands.findOverlap(entry, id);
+            if (overlap) {
+              throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
+            }
+            const updated = await commands.updateEntry(id, entry, revision);
+            if (!updated) {
+              throw scheduleError(
+                "排班已被其他人更新，请刷新后重试",
+                409,
+                "REVISION_CONFLICT"
+              );
+            }
+            const tasks = await commands.enqueueProjectionTasks([current, updated]);
+            return { updated, tasks };
+          }
+        );
+        return {
+          ...serializeEntry(result.updated),
+          projection: projectionPending(result.tasks),
+        };
+      }
+      assertScheduleEntriesEditable([existing, entry]);
       const overlap = await repository.findOverlap(entry, id);
       if (overlap) {
-        throw scheduleError("该直播间已有重叠排班");
+        throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
       }
       const updated = serializeEntry(await repository.updateEntry(id, entry));
       await synchronizeDataSheets([existing, updated]);
@@ -1098,7 +1651,10 @@ function createScheduleService({
     },
 
     async correct(id, input) {
-      if (typeof repository.correctEntry !== "function") {
+      if (
+        typeof repository.correctEntry !== "function" &&
+        !supportsAtomicScheduleMutation()
+      ) {
         throw scheduleError("当前存储层不支持排班修正", 503);
       }
       const existing = await repository.getEntry(id);
@@ -1114,17 +1670,66 @@ function createScheduleService({
       });
       await validateReferences(entry, {
         allowedInactiveNames: serializeEntry(existing).hostNames,
+        allowedInactiveStreamerIds: [serializeEntry(existing).streamerId],
       });
+      if (supportsAtomicScheduleMutation()) {
+        requireResolvedRoom(entry);
+        const existingScope = await resolveRoomReference(existing);
+        requireResolvedRoom(existingScope);
+        const result = await repository.executeScheduleMutation(
+          { entries: [existingScope, entry], entryIds: [id] },
+          async (commands) => {
+            const current = await commands.getEntry(id);
+            if (!current) throw scheduleError("排班记录不存在", 404);
+            if (!isScheduleEntryLocked(current, now())) {
+              throw scheduleError("未开播的排班请使用普通编辑", 409, "SCHEDULE_LOCKED");
+            }
+            const overlap = await commands.findOverlap(entry, id);
+            if (overlap) {
+              throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
+            }
+            const snapshotDate = normalizeBusinessDate(
+              current.schedule_date || current.scheduleDate
+            );
+            const snapshotEntries = await commands.listEntries(snapshotDate);
+            const snapshotReport = resolveControlShift({
+              date: snapshotDate,
+              scheduleEntries: snapshotEntries,
+            });
+            const corrected = await commands.correctEntry(id, {
+              entry,
+              revision,
+              reason,
+              snapshot:
+                snapshotReport.status === "scheduled"
+                  ? { date: snapshotDate, ...snapshotReport.shift }
+                  : null,
+            });
+            if (!corrected) {
+              throw scheduleError(
+                "排班已被其他人更新，请刷新后重试",
+                409,
+                "REVISION_CONFLICT"
+              );
+            }
+            return corrected;
+          }
+        );
+        return {
+          entry: serializeEntry(result.entry, { referenceTime: now() }),
+          correction: serializeCorrection(result.correction),
+        };
+      }
       const overlap = await repository.findOverlap(entry, id);
       if (overlap) {
-        throw scheduleError("该直播间已有重叠排班");
+        throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
       }
 
       const snapshotDate = normalizeBusinessDate(
         existing.schedule_date || existing.scheduleDate
       );
       const snapshotEntries = await repository.listEntries(snapshotDate);
-      const snapshotReport = buildControlShiftReport({
+      const snapshotReport = resolveControlShift({
         date: snapshotDate,
         scheduleEntries: snapshotEntries,
       });
@@ -1154,10 +1759,38 @@ function createScheduleService({
       return (await repository.listCorrections(id)).map(serializeCorrection);
     },
 
-    async remove(id) {
+    async remove(id, input = {}) {
+      const revision = requireEntryRevision(input?.revision);
       const existing = repository.getEntry
         ? await repository.getEntry(id)
         : null;
+      if (supportsAtomicScheduleMutation()) {
+        if (!existing) throw scheduleError("排班记录不存在", 404);
+        const existingScope = await resolveRoomReference(existing);
+        requireResolvedRoom(existingScope);
+        const result = await repository.executeScheduleMutation(
+          { entries: [existingScope], entryIds: [id] },
+          async (commands) => {
+            const current = await commands.getEntry(id);
+            if (!current) throw scheduleError("排班记录不存在", 404);
+            assertScheduleEntriesEditable([current]);
+            const removed = await commands.deleteEntry(id, revision);
+            if (!removed) {
+              throw scheduleError(
+                "排班已被其他人更新，请刷新后重试",
+                409,
+                "REVISION_CONFLICT"
+              );
+            }
+            const tasks = await commands.enqueueProjectionTasks([removed]);
+            return { removed, tasks };
+          }
+        );
+        return {
+          id: Number(result.removed.id),
+          projection: projectionPending(result.tasks),
+        };
+      }
       if (existing) assertScheduleEntriesEditable([existing]);
       const removed = await repository.deleteEntry(id);
       if (!removed) throw scheduleError("排班记录不存在", 404);
@@ -1170,6 +1803,43 @@ function createScheduleService({
       const targetDate = normalizeDate(input?.targetDate);
       if (sourceDate === targetDate) {
         throw scheduleError("来源日期和目标日期不能相同");
+      }
+      if (supportsAtomicScheduleMutation()) {
+        const lockEntries = await allRoomDayScopes([sourceDate, targetDate]);
+        const result = await repository.executeScheduleMutation(
+          { entries: lockEntries },
+          async (commands) => {
+            const sourceRows = await commands.listEntries(sourceDate);
+            if (!sourceRows.length) return null;
+            const targetRows = await commands.listEntries(targetDate);
+            const copiedEntries = sourceRows.map((row) =>
+              copyEntryToDate(row, targetDate)
+            );
+            assertScheduleEntriesEditable(targetRows);
+            assertScheduleEntriesEditable(copiedEntries);
+            const removed = await commands.deleteEntriesForDate(targetDate);
+            const created = [];
+            for (const entry of copiedEntries) {
+              created.push(await commands.createEntry(entry));
+            }
+            const tasks = await commands.enqueueProjectionTasks([
+              ...removed,
+              ...created,
+            ]);
+            return { created, tasks };
+          }
+        );
+        if (!result) {
+          throw scheduleError("来源日期没有可复制的排班");
+        }
+        const entries = result.created.map(serializeEntry);
+        return {
+          sourceDate,
+          targetDate,
+          count: entries.length,
+          entries,
+          projection: projectionPending(result.tasks),
+        };
       }
       await assertCopyDayEditable(sourceDate, targetDate);
       const rows = await repository.copyDay(sourceDate, targetDate);
@@ -1194,6 +1864,57 @@ function createScheduleService({
       }
       if (targetStart !== addDays(sourceStart, 7)) {
         throw scheduleError("目标周必须紧接来源周");
+      }
+      if (supportsAtomicScheduleMutation()) {
+        const sourceDates = Array.from({ length: 7 }, (_, offset) =>
+          addDays(sourceStart, offset)
+        );
+        const targetDates = Array.from({ length: 7 }, (_, offset) =>
+          addDays(targetStart, offset)
+        );
+        const lockEntries = await allRoomDayScopes([...sourceDates, ...targetDates]);
+        const result = await repository.executeScheduleMutation(
+          { entries: lockEntries },
+          async (commands) => {
+            const sourceRowsByDate = [];
+            const targetRowsByDate = [];
+            for (let offset = 0; offset < 7; offset += 1) {
+              sourceRowsByDate.push(await commands.listEntries(sourceDates[offset]));
+              targetRowsByDate.push(await commands.listEntries(targetDates[offset]));
+            }
+            const sourceRows = sourceRowsByDate.flat();
+            if (!sourceRows.length) return null;
+            const copiedEntries = sourceRowsByDate.flatMap((rows, offset) =>
+              rows.map((row) => copyEntryToDate(row, targetDates[offset]))
+            );
+            assertScheduleEntriesEditable(targetRowsByDate.flat());
+            assertScheduleEntriesEditable(copiedEntries);
+            const removed = [];
+            for (const targetDate of targetDates) {
+              removed.push(...(await commands.deleteEntriesForDate(targetDate)));
+            }
+            const created = [];
+            for (const entry of copiedEntries) {
+              created.push(await commands.createEntry(entry));
+            }
+            const tasks = await commands.enqueueProjectionTasks([
+              ...removed,
+              ...created,
+            ]);
+            return { created, tasks };
+          }
+        );
+        if (!result) {
+          throw scheduleError("上一周没有可复制的排班");
+        }
+        const entries = result.created.map(serializeEntry);
+        return {
+          sourceStart,
+          targetStart,
+          count: entries.length,
+          entries,
+          projection: projectionPending(result.tasks),
+        };
       }
       await assertCopyWeekEditable(sourceStart, targetStart);
       const rows = await repository.copyWeek(sourceStart, targetStart);
@@ -1221,6 +1942,7 @@ module.exports = {
   serializeCorrection,
   serializeRoom,
   serializeStreamer,
+  serializeStreamerIdentityIssue,
   STREAMER_COOPERATION_STATUSES,
   validateGroup,
 };

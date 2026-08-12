@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "@/api";
 import { addDays } from "@/lib/date";
+import { scheduleRecovery } from "@/lib/api-recovery";
 
 function saveBlob(blob, filename) {
   const url = window.URL.createObjectURL(blob);
@@ -67,7 +68,7 @@ export function useScheduleExport({
       setExportOpen(false);
       onExported?.(`已导出 ${result.filename}`);
     } catch (err) {
-      setExportError(err.message || "导出失败，请稍后重试。");
+      setExportError(scheduleRecovery(err).message);
     } finally {
       setExportingSchedule(false);
     }

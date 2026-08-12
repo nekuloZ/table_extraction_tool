@@ -66,6 +66,11 @@ function markClass(hour) {
     .join(" ");
 }
 
+function weekdayLabel(date) {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][weekday];
+}
+
 function elementRect(el) {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
@@ -88,6 +93,7 @@ export function TimelineGrid({
   onSegmentContextMenu,
   onDayContextMenu,
   onControlShiftEdit,
+  conflictEntryIds = new Set(),
 }) {
   const gridRef = useRef(null);
   const {
@@ -142,6 +148,7 @@ export function TimelineGrid({
     splitEntryForWeek(entry, weekStart)
   );
   const controlShiftByDate = indexControlShifts(controlShifts);
+  const positionedScopesRef = useRef(new Set());
 
   const clearInteraction = useCallback(() => {
     clearPointerSession();
@@ -202,25 +209,39 @@ export function TimelineGrid({
 
   const handleDayDoubleClick = (e, dayIndex) => {
     if (e.shiftKey) return;
-    const columnEl = e.currentTarget;
-    const start = startMinuteAtPointer(e.clientY, columnEl);
     const date = addDays(weekStart, dayIndex);
     onCreate({
       scheduleDate: date,
-      startMinute: start,
-      endMinute: start + 120,
       roomName: activeRoom,
     });
   };
 
   const handleDayPointerDown = (e, dayIndex) => {
     if (!e.shiftKey) {
-      // marquee or clear selection; handled by window pointermove/up
       if (e.button !== 0) return;
       e.preventDefault();
       const columnEl = e.currentTarget;
       const startPoint = { x: e.clientX, y: e.clientY };
       const startMinute = startMinuteAtPointer(e.clientY, columnEl);
+
+      if (isSingleDay && e.pointerType === "touch") {
+        beginPointerSession(
+          {
+            type: "tap-create",
+            dayIndex,
+            startPoint,
+            startMinute,
+          },
+          {
+            onMove: handleWindowPointerMove,
+            onUp: handleWindowPointerUp,
+            onCancel: clearInteraction,
+          }
+        );
+        return;
+      }
+
+      // Desktop pointer down starts marquee selection; handled by window pointermove/up.
       beginPointerSession(
         {
           type: "marquee",
@@ -416,6 +437,8 @@ export function TimelineGrid({
       if (preview) setMarqueeSynced(preview);
       return;
     }
+
+    if (interaction.type === "tap-create") return;
   };
 
   const handleWindowPointerUp = (e, activeInteraction) => {
@@ -465,6 +488,21 @@ export function TimelineGrid({
           scheduleDate: addDays(weekStart, preview.dayIndex),
           startMinute: start,
           endMinute: end,
+          roomName: activeRoom,
+        });
+      }
+    }
+
+    if (interaction.type === "tap-create") {
+      const distance = Math.hypot(
+        e.clientX - interaction.startPoint.x,
+        e.clientY - interaction.startPoint.y
+      );
+      if (distance <= DRAG_THRESHOLD_PX) {
+        onCreate({
+          scheduleDate: addDays(weekStart, interaction.dayIndex),
+          startMinute: interaction.startMinute,
+          endMinute: interaction.startMinute + 120,
           roomName: activeRoom,
         });
       }
@@ -543,17 +581,64 @@ export function TimelineGrid({
     shiftedCount: resizePlan?.shiftedEntries?.length || 0,
   });
 
+  const isSingleDay = weekDays.length === 1;
+  const initialFocusMinute = displayedSegments.length
+    ? Math.max(
+        0,
+        Math.min(
+          ...displayedSegments.map((segment) => segment.displayStartMinute)
+        ) - 60
+      )
+    : 8 * 60;
+  const scopeKey = `${weekStart}:${weekDays.join(",")}:${activeRoom}`;
+
+  const scrollToTimelineMinute = useCallback((minute, behavior = "smooth") => {
+    const timelineBody = gridRef.current?.querySelector("[data-timeline-body]");
+    if (!timelineBody || !gridRef.current) return;
+    const target = Math.max(
+      0,
+      timelineBody.offsetTop +
+        (Math.max(0, minute) / DAY_MINUTES) * timelineBody.offsetHeight -
+        72
+    );
+    gridRef.current.scrollTo({ top: target, behavior });
+  }, []);
+
+  useEffect(() => {
+    if (positionedScopesRef.current.has(scopeKey)) return undefined;
+    positionedScopesRef.current.add(scopeKey);
+    const frame = window.requestAnimationFrame(() => {
+      scrollToTimelineMinute(initialFocusMinute, "auto");
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [initialFocusMinute, scopeKey, scrollToTimelineMinute]);
+
   return (
     <div
-      ref={gridRef}
-      className="flex min-w-[960px] flex-col border border-ed-border rounded-xl bg-ed-surface overflow-visible select-none [touch-action:pan-x_pan-y]"
+        ref={gridRef}
+        className={`flex ${isSingleDay ? "min-w-full" : "min-w-[960px]"} max-h-[calc(100dvh-13rem)] min-h-[420px] flex-col overflow-y-auto rounded-xl border border-ed-border bg-ed-surface select-none [touch-action:pan-x_pan-y]`}
       role="region"
-      aria-label="周排班时间轴"
-    >
-      {/* Header */}
-      <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
-        <div className="w-14 shrink-0 border-r border-ed-border bg-ed-surface-soft" />
-        {weekDays.map((date, idx) => {
+      aria-label={isSingleDay ? "日排班时间轴" : "周排班时间轴"}
+      >
+        {/* Header */}
+        <div className="flex border-b border-ed-border sticky top-0 z-10 bg-ed-surface-soft">
+          <div className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border-r border-ed-border bg-ed-surface-soft px-1 py-1">
+            <button
+              type="button"
+              onClick={() => scrollToTimelineMinute(0)}
+              className="rounded px-1 text-[10px] font-medium text-ed-muted hover:bg-ed-surface hover:text-ed-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ed-primary/60"
+            >
+              全天
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToTimelineMinute(currentMinute)}
+              className="rounded px-1 text-[10px] font-medium text-ed-primary hover:bg-ed-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-ed-primary/60"
+            >
+              现在
+            </button>
+          </div>
+        {weekDays.map((date) => {
           const controlShift = controlShiftByDate.get(date);
           return (
             <div
@@ -561,7 +646,7 @@ export function TimelineGrid({
               className="flex-1 px-2 py-2 text-center border-r border-ed-border last:border-r-0 bg-ed-surface-soft"
             >
               <div className="text-xs text-ed-muted">
-                {["周一", "周二", "周三", "周四", "周五", "周六", "周日"][idx]}
+                {weekdayLabel(date)}
               </div>
               <div className="text-sm font-semibold">{date.slice(5)}</div>
               {controlShift && (
@@ -593,7 +678,7 @@ export function TimelineGrid({
         {entries.length === 0 && (
           <div className="pointer-events-none absolute left-20 right-6 top-10 z-20 flex items-center justify-between gap-4 rounded-lg border border-dashed border-ed-border bg-ed-surface/90 px-4 py-3 text-sm shadow-sm">
             <span className="text-ed-muted">
-              本周还没有班次，也可以双击空白时间点新增默认 2 小时班次。
+              当前范围还没有班次。点击“新增班次”后填写时间，或 Shift 拖动明确创建时段。
             </span>
             <button
               type="button"
@@ -601,8 +686,6 @@ export function TimelineGrid({
               onClick={() =>
                 onCreate({
                   scheduleDate: weekStart,
-                  startMinute: 720,
-                  endMinute: 840,
                   roomName: activeRoom,
                 })
               }
@@ -612,7 +695,7 @@ export function TimelineGrid({
             </button>
           </div>
         )}
-        <div className="flex min-h-[1080px]">
+            <div data-timeline-body className="flex min-h-[1080px]">
           {/* Hour labels */}
           <div className="w-14 shrink-0 relative border-r border-ed-border bg-ed-surface-soft">
             {HOUR_MARKS.map((hour) => (
@@ -753,6 +836,7 @@ export function TimelineGrid({
                       scheduleDate: segment.displayDate,
                     }}
                     isSelected={selectedIds.has(segment.id)}
+                    isTimeConflict={conflictEntryIds.has(segment.id)}
                     onPointerDown={handleSegmentPointerDown}
                     onResizePointerDown={handleResizePointerDown}
                     onDoubleClick={onEdit}

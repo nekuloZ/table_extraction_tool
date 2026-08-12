@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Layout } from "@/components/Layout";
+import { PendingMessageBubble } from "@/components/PendingMessageBubble";
 import { api } from "@/api";
+import { streamerRecovery } from "@/lib/api-recovery";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { STREAMER_STATUS_OPTIONS } from "@/lib/streamer-status";
 import {
@@ -14,80 +17,88 @@ import {
   FilterButton,
   FilterGroup,
   FilterSelect,
-  ViewModeToggle,
 } from "@/streamers/components/StreamerControls";
-import { StreamerCreateForm } from "@/streamers/components/StreamerCreateForm";
 import {
-  StreamerRosterCard,
-  StreamersTable,
+  StreamerSelectionList,
 } from "@/streamers/components/StreamerRosterList";
 import { StreamerEditDrawer } from "@/streamers/components/StreamerEditDrawer";
-import {
-  getBrowserStorage,
-  getStreamerViewport,
-  readStreamerViewPreference,
-  saveStreamerViewPreference,
-} from "@/streamers/lib/viewPreference";
 
-function currentStreamerViewport() {
-  return getStreamerViewport(
-    typeof window === "undefined" ? 1024 : window.innerWidth
-  );
-}
-
-function focusOnNextFrame(ref) {
-  if (typeof window === "undefined") return;
-  window.requestAnimationFrame(() => ref.current?.focus());
+function identityIssueSummary(issue, streamers) {
+  const candidates = (issue.candidateStreamerIds || [])
+    .map((id) => streamers.find((streamer) => Number(streamer.id) === Number(id)))
+    .filter(Boolean)
+    .map((streamer) => streamer.name);
+  return candidates.length
+    ? `候选：${candidates.join("、")}`
+    : "没有可自动确认的候选档案";
 }
 
 export function StreamersView() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const restoredContext = new URLSearchParams(location.search);
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
+  const [identityIssues, setIdentityIssues] = useState([]);
+  const [identityIssuesOpen, setIdentityIssuesOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [dataMayBeStale, setDataMayBeStale] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const rosterHeadingRef = useRef(null);
-  const createButtonRef = useRef(null);
-  const viewportRef = useRef(currentStreamerViewport());
-  const [newName, setNewName] = useState("");
-  const [newRoomName, setNewRoomName] = useState("");
-  const [newStatus, setNewStatus] = useState("trialing");
-  const [roomFilter, setRoomFilter] = useState("");
-  const [rosterFilter, setRosterFilter] = useState("hired");
-  const [stageFilter, setStageFilter] = useState("");
-  const [query, setQuery] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [viewMode, setViewMode] = useState(() =>
-    readStreamerViewPreference(
-      getBrowserStorage(typeof window === "undefined" ? undefined : window),
-      currentStreamerViewport()
-    )
+  const [roomFilter, setRoomFilter] = useState(
+    () => restoredContext.get("room") || ""
   );
-  const [editingStreamerId, setEditingStreamerId] = useState(null);
+  const [rosterFilter, setRosterFilter] = useState(
+    () => restoredContext.get("scope") || "hired"
+  );
+  const [stageFilter, setStageFilter] = useState(
+    () => restoredContext.get("stage") || ""
+  );
+  const [query, setQuery] = useState(() => restoredContext.get("query") || "");
+  const [editingStreamerId, setEditingStreamerId] = useState(
+    () => restoredContext.get("selected") || null
+  );
+  const [isWideScreen, setIsWideScreen] = useState(
+    () => typeof window !== "undefined" && window.innerWidth >= 1280
+  );
+  const [draftIsDirty, setDraftIsDirty] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState(null);
+  const [navigationPromptOpen, setNavigationPromptOpen] = useState(false);
+  const [saveRequest, setSaveRequest] = useState(0);
+  const [discardRequest, setDiscardRequest] = useState(0);
+  const restoredScrollY = Number(restoredContext.get("scrollY")) || 0;
 
-  const load = async () => {
+  const load = async ({ preserveFeedback = false } = {}) => {
     setLoading(true);
     try {
-      const [roomsResult, streamersResult] = await Promise.all([
+      const [roomsResult, streamersResult, identityIssuesResult] = await Promise.all([
         api.get("/api/schedules/rooms"),
         api.get("/api/schedules/streamers"),
+        api.get("/api/schedules/streamers/identity-issues").catch((error) => ({
+          data: [],
+          error,
+        })),
       ]);
       const nextRooms = roomsResult.data || [];
       setRooms(nextRooms);
       setStreamers(streamersResult.data || []);
+      setIdentityIssues(identityIssuesResult.data || []);
       setHasLoaded(true);
-      setNewRoomName((prev) =>
-        nextRooms.some((room) => room.name === prev)
-          ? prev
-          : nextRooms[0]?.name || ""
-      );
+      setDataMayBeStale(false);
       setRoomFilter((prev) =>
         prev && nextRooms.some((room) => room.name === prev) ? prev : ""
       );
-      setFeedback({ message: "已刷新主播列表", mode: "success" });
+      if (identityIssuesResult.error) {
+        setFeedback(streamerRecovery(identityIssuesResult.error));
+      } else if (!preserveFeedback) {
+        setFeedback(null);
+      }
+      return { ok: true };
     } catch (err) {
-      setFeedback({ message: err.message || "读取失败", mode: "error" });
+      setFeedback(streamerRecovery(err));
+      setDataMayBeStale(hasLoaded);
+      return { ok: false };
     } finally {
       setLoading(false);
     }
@@ -98,23 +109,18 @@ export function StreamersView() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    const handleResize = () => {
-      const nextViewport = getStreamerViewport(window.innerWidth);
-      if (nextViewport === viewportRef.current) return;
-      viewportRef.current = nextViewport;
-      setViewMode(
-        readStreamerViewPreference(getBrowserStorage(window), nextViewport)
-      );
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
+    if (!hasLoaded || !restoredScrollY || typeof window === "undefined") return;
+    const frame = window.requestAnimationFrame(() => window.scrollTo(0, restoredScrollY));
+    return () => window.cancelAnimationFrame(frame);
+  }, [hasLoaded, restoredScrollY]);
 
   useEffect(() => {
-    const validIds = new Set(streamers.map((streamer) => streamerId(streamer)));
-    setEditingStreamerId((prev) => (prev && !validIds.has(prev) ? null : prev));
-  }, [streamers]);
+    if (typeof window === "undefined") return undefined;
+    const syncWideScreen = () => setIsWideScreen(window.innerWidth >= 1280);
+    syncWideScreen();
+    window.addEventListener("resize", syncWideScreen);
+    return () => window.removeEventListener("resize", syncWideScreen);
+  }, []);
 
   const { hiredCount, attentionCount, archivedCount } = useMemo(
     () => buildStreamerRosterStats(streamers),
@@ -159,6 +165,20 @@ export function StreamersView() {
     });
   }, [streamers, roomFilter, rosterFilter, stageFilter, query]);
 
+  useEffect(() => {
+    setEditingStreamerId((currentId) => {
+      if (currentId === "new") return currentId;
+      const currentVisible = sortedStreamers.some(
+        (streamer) => streamerId(streamer) === String(currentId || "")
+      );
+      return currentVisible
+        ? currentId
+        : sortedStreamers[0]
+          ? streamerId(sortedStreamers[0])
+          : null;
+    });
+  }, [sortedStreamers]);
+
   const editingStreamer = useMemo(
     () =>
       streamers.find(
@@ -167,57 +187,94 @@ export function StreamersView() {
     [streamers, editingStreamerId]
   );
 
-  const handleViewModeChange = (nextViewMode) => {
-    setViewMode(nextViewMode);
-    saveStreamerViewPreference(
-      getBrowserStorage(typeof window === "undefined" ? undefined : window),
-      viewportRef.current,
-      nextViewMode
-    );
+  const isCreatingStreamer = editingStreamerId === "new";
+
+  const detailHref = (streamer) => {
+    const context = new URLSearchParams();
+    if (roomFilter) context.set("room", roomFilter);
+    if (rosterFilter) context.set("scope", rosterFilter);
+    if (stageFilter) context.set("stage", stageFilter);
+    if (query) context.set("query", query);
+    context.set("selected", streamerId(streamer));
+    if (typeof window !== "undefined" && window.scrollY > 0) {
+      context.set("scrollY", String(Math.round(window.scrollY)));
+    }
+    const returnTo = `/streamers?${context.toString()}`;
+    return `/streamers/${encodeURIComponent(streamer.name)}?returnTo=${encodeURIComponent(returnTo)}`;
   };
 
-  const closeCreateForm = () => {
-    setCreateOpen(false);
-    focusOnNextFrame(createButtonRef);
+  const guardDraftNavigation = (next) => {
+    if (!draftIsDirty) {
+      next();
+      return;
+    }
+    setPendingNavigation(() => next);
+    setNavigationPromptOpen(true);
   };
 
-  const clearFilters = () => {
+  const completePendingNavigation = () => {
+    const next = pendingNavigation;
+    setDraftIsDirty(false);
+    setNavigationPromptOpen(false);
+    setPendingNavigation(null);
+    next?.();
+    return Boolean(next);
+  };
+
+  const discardAndContinue = () => {
+    setDiscardRequest((current) => current + 1);
+    completePendingNavigation();
+  };
+
+  const saveAndContinue = () => {
+    setNavigationPromptOpen(false);
+    setSaveRequest((current) => current + 1);
+  };
+
+  const applyClearFilters = () => {
     setRoomFilter("");
     setRosterFilter("hired");
     setStageFilter("");
     setQuery("");
   };
 
-  const handleCreate = async (event) => {
-    event.preventDefault();
-    if (!newName.trim()) return;
-    if (!newRoomName) {
-      setFeedback({ message: "请先选择主播所属直播间", mode: "error" });
-      return;
-    }
-    setCreating(true);
+  const clearFilters = () => guardDraftNavigation(applyClearFilters);
+
+  const handleCreate = async (payload) => {
+    if (!payload?.name?.trim() || !payload?.roomIds?.length) return null;
     try {
       const result = await api.post("/api/schedules/streamers", {
-        name: newName.trim(),
-        roomNames: [newRoomName],
-        cooperationStatus: newStatus,
-        isActive: true,
+        ...payload,
+        name: payload.name.trim(),
       });
       setStreamers((prev) => [...prev, result.data]);
-      setNewName("");
-      setNewStatus("trialing");
-      setRoomFilter(newRoomName);
+      setEditingStreamerId(streamerId(result.data));
+      setRoomFilter("");
       setRosterFilter("hired");
       setStageFilter("");
       setQuery("");
-      setCreateOpen(false);
-      focusOnNextFrame(rosterHeadingRef);
       setFeedback({ message: `已新增主播“${result.data.name}”`, mode: "success" });
+      return result.data;
     } catch (err) {
-      setFeedback({ message: err.message || "新增失败", mode: "error" });
-    } finally {
-      setCreating(false);
+      const recovery = streamerRecovery(err);
+      if (recovery.code !== "STREAMER_ROOM_IN_USE") {
+        setFeedback(recovery);
+      }
+      throw err;
     }
+  };
+
+  const handleResolveRoomInUse = (affectedEntries) => {
+    const firstEntry = Array.isArray(affectedEntries)
+      ? affectedEntries[0]
+      : null;
+    if (!firstEntry?.roomId || !firstEntry?.scheduleDate || !firstEntry?.id) return;
+    const context = new URLSearchParams({
+      roomId: String(firstEntry.roomId),
+      date: String(firstEntry.scheduleDate),
+      entryId: String(firstEntry.id),
+    });
+    navigate(`/schedule?${context.toString()}`);
   };
 
   const handleUpdate = async (id, patch) => {
@@ -232,7 +289,7 @@ export function StreamersView() {
       });
       return result.data;
     } catch (err) {
-      setFeedback({ message: err.message || "更新失败", mode: "error" });
+      setFeedback(streamerRecovery(err));
       throw err;
     }
   };
@@ -240,15 +297,101 @@ export function StreamersView() {
   const handleDelete = async (streamer) => {
     if (!window.confirm(`删除主播“${streamer.name}”？`)) return false;
     try {
-      await api.delete(`/api/schedules/streamers/${streamer.id}`);
+      await api.delete(`/api/schedules/streamers/${streamer.id}`, {
+        expectedRevision: streamer.revision,
+      });
       setStreamers((prev) => prev.filter((item) => item.id !== streamer.id));
       setFeedback({ message: `已删除主播“${streamer.name}”`, mode: "success" });
+      return { removed: true };
+    } catch (err) {
+      const recovery = streamerRecovery(err);
+      setFeedback(recovery);
+      return {
+        removed: false,
+        archiveSuggested: recovery.code === "STREAMER_IN_USE",
+      };
+    }
+  };
+
+  const handleArchive = async (streamer) => {
+    try {
+      const result = await api.post(`/api/schedules/streamers/${streamer.id}/archive`, {
+        expectedRevision: streamer.revision,
+      });
+      const affectedEntries = Array.isArray(result.data?.affectedEntries)
+        ? result.data.affectedEntries
+        : [];
+      setStreamers((prev) =>
+        prev.map((item) => (item.id === streamer.id ? result.data.streamer : item))
+      );
+      setFeedback({
+        mode: "success",
+        message: affectedEntries.length
+          ? `已归档“${streamer.name}”；${affectedEntries.length} 条未来排班已标记为“主播已归档”，等待恢复或重新排班。`
+          : `已归档“${streamer.name}”，不会再进入新排班候选。`,
+      });
       return true;
     } catch (err) {
-      setFeedback({ message: err.message || "删除失败", mode: "error" });
+      setFeedback(streamerRecovery(err));
       return false;
     }
   };
+
+  const handleArchivePreview = async (streamer) => {
+    try {
+      const result = await api.get(
+        `/api/schedules/streamers/${streamer.id}/archive-preview`
+      );
+      return result.data;
+    } catch (err) {
+      const recovery = streamerRecovery(err);
+      setFeedback(recovery);
+      throw new Error(recovery.message);
+    }
+  };
+
+  const handleRestore = async (streamer) => {
+    try {
+      const result = await api.post(`/api/schedules/streamers/${streamer.id}/restore`, {
+        expectedRevision: streamer.revision,
+      });
+      setStreamers((prev) =>
+        prev.map((item) => (item.id === streamer.id ? result.data.streamer : item))
+      );
+      setFeedback({
+        mode: "success",
+        message: `已恢复“${streamer.name}”到录用池；历史排班保持不变。`,
+      });
+      return true;
+    } catch (err) {
+      setFeedback(streamerRecovery(err));
+      return false;
+    }
+  };
+
+  const handleRecoveryRefresh = async () => {
+    const result = await load({ preserveFeedback: true });
+    if (result.ok) {
+      setFeedback({
+        message: "已刷新主播列表；当前编辑草稿已保留，请核对后再次保存。",
+        mode: "success",
+      });
+    }
+    return result.ok;
+  };
+
+  const pendingMessages = feedback && hasLoaded
+    ? [{
+        id: "streamer-feedback",
+        title: "主播管理",
+        message: feedback.message,
+        mode: feedback.mode,
+        actionLabel: feedback.action === "refresh" ? "刷新并保留草稿" : null,
+        onAction: feedback.action === "refresh" ? handleRecoveryRefresh : null,
+        pending: loading,
+        onDismiss: () => setFeedback(null),
+      }]
+    : [];
 
   return (
     <Layout>
@@ -266,52 +409,40 @@ export function StreamersView() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={load}
-              disabled={loading || Boolean(editingStreamer)}
-              title={editingStreamer ? "请先关闭编辑抽屉" : "刷新主播列表"}
+              onClick={() => guardDraftNavigation(() => load())}
+              disabled={loading}
+              title={draftIsDirty ? "先保存或放弃当前草稿后刷新" : "刷新主播列表"}
               className="inline-flex h-10 items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink shadow-sm transition hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               刷新
             </button>
             <button
-              ref={createButtonRef}
               type="button"
-              onClick={() => setCreateOpen((open) => !open)}
-              aria-expanded={createOpen}
+              onClick={() => guardDraftNavigation(() => setEditingStreamerId("new"))}
+              aria-expanded={isCreatingStreamer}
+              disabled={!hasLoaded || dataMayBeStale}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
             >
-              {createOpen ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-              {createOpen ? "收起新增" : "新增主播"}
+              <Plus className="h-4 w-4" />
+              新增主播
             </button>
           </div>
         </header>
 
-
-        {createOpen ? (
-          <StreamerCreateForm
-            rooms={rooms}
-            name={newName}
-            roomName={newRoomName}
-            status={newStatus}
-            creating={creating}
-            onNameChange={setNewName}
-            onRoomNameChange={setNewRoomName}
-            onStatusChange={setNewStatus}
-            onSubmit={handleCreate}
-            onClose={closeCreateForm}
-          />
-        ) : null}
-
-        <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
-          <div className="grid gap-3 2xl:grid-cols-[minmax(260px,340px)_1fr_auto] 2xl:items-start">
+        <div className="grid gap-4 xl:grid-cols-[15rem_minmax(19rem,0.9fr)_minmax(24rem,1.1fr)] xl:items-start">
+          <aside className="space-y-4 xl:sticky xl:top-4">
+          <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
+          <div className="space-y-4">
             <label className="relative block">
               <span className="sr-only">搜索主播、直播间、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
               <input
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) =>
+                    guardDraftNavigation(() => setQuery(event.target.value))
+                  }
                 placeholder="搜索主播、直播间、状态或备注"
                 className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface pl-9 pr-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
               />
@@ -322,7 +453,9 @@ export function StreamersView() {
                   <FilterButton
                     key={option.value}
                     active={rosterFilter === option.value}
-                    onClick={() => setRosterFilter(option.value)}
+                        onClick={() =>
+                          guardDraftNavigation(() => setRosterFilter(option.value))
+                        }
                     label={option.label}
                   />
                 ))}
@@ -330,7 +463,9 @@ export function StreamersView() {
               <FilterGroup label="合作阶段">
                 <FilterSelect
                   value={stageFilter}
-                  onChange={setStageFilter}
+                      onChange={(value) =>
+                        guardDraftNavigation(() => setStageFilter(value))
+                      }
                   options={stageFilterOptions}
                   ariaLabel="按合作阶段筛选"
                 />
@@ -338,35 +473,50 @@ export function StreamersView() {
               <FilterGroup label="直播间">
                 <FilterButton
                   active={!roomFilter}
-                  onClick={() => setRoomFilter("")}
+                      onClick={() => guardDraftNavigation(() => setRoomFilter(""))}
                   label="全部"
                 />
                 {rooms.map((room) => (
                   <FilterButton
                     key={room.slotIndex}
                     active={roomFilter === room.name}
-                    onClick={() => setRoomFilter(room.name)}
+                        onClick={() =>
+                          guardDraftNavigation(() => setRoomFilter(room.name))
+                        }
                     label={room.name}
                   />
                 ))}
               </FilterGroup>
             </div>
-            <ViewModeToggle viewMode={viewMode} onChange={handleViewModeChange} />
           </div>
         </section>
 
-        {feedback && (
-          <div
-            role={feedback.mode === "error" ? "alert" : "status"}
-            className={`rounded-lg border px-3 py-2.5 text-sm md:px-4 md:py-3 ${
-              feedback.mode === "error"
-                ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-                : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-            }`}
-          >
-            {feedback.message}
-          </div>
-        )}
+        {identityIssues.length > 0 ? (
+          <section aria-label="主播身份待确认" className="rounded-lg border border-ed-border bg-ed-surface p-3 text-sm md:p-4">
+            <button
+              type="button"
+              aria-expanded={identityIssuesOpen}
+              onClick={() => setIdentityIssuesOpen((open) => !open)}
+              className="flex w-full items-start justify-between gap-3 text-left"
+            >
+              <span>
+                <strong className="block text-ed-ink">身份检查 · {identityIssues.length} 条待人工确认</strong>
+                <span className="mt-1 block text-xs text-ed-muted">只读展示历史快照与候选档案；系统不会自动合并或改写排班。</span>
+              </span>
+              <span className="shrink-0 text-sm text-ed-primary">{identityIssuesOpen ? "收起" : "展开检查"}</span>
+            </button>
+            {identityIssuesOpen && (
+              <ul className="mt-3 divide-y divide-ed-border border-t border-ed-border text-xs">
+                {identityIssues.map((issue) => (
+                  <li key={issue.id} className="py-2 text-ed-ink-soft">
+                    {issue.scheduleDate || "历史排班"} · {issue.roomName || "未命名直播间"} · {issue.hostNameSnapshot || "未命名主播"} · {identityIssueSummary(issue, streamers)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : null}
+          </aside>
 
         <section className="space-y-2">
           <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
@@ -382,18 +532,18 @@ export function StreamersView() {
                 显示 {sortedStreamers.length} / {streamers.length} 位
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {hasFilters ? (
+              <div className="flex flex-wrap gap-2">
+                {hasFilters ? (
                 <button
                   type="button"
                   onClick={clearFilters}
                   className="inline-flex h-9 items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
                 >
                   <X className="h-4 w-4" />
-                  清除筛选
-                </button>
-              ) : null}
-            </div>
+                    清除筛选
+                  </button>
+                ) : null}
+              </div>
           </div>
 
           {loading && !hasLoaded ? (
@@ -411,7 +561,7 @@ export function StreamersView() {
               </span>
               <button
                 type="button"
-                onClick={load}
+                onClick={() => load()}
                 className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg border border-ed-danger/35 bg-ed-surface px-3 font-medium text-ed-danger transition hover:bg-ed-surface-soft"
               >
                 <RefreshCw className="h-4 w-4" />
@@ -426,7 +576,10 @@ export function StreamersView() {
               </span>
               <button
                 type="button"
-                onClick={() => setCreateOpen(true)}
+                  disabled={dataMayBeStale}
+                  onClick={() =>
+                    guardDraftNavigation(() => setEditingStreamerId("new"))
+                    }
                 className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-ed-primary px-3 font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
               >
                 <Plus className="h-4 w-4" />
@@ -448,38 +601,111 @@ export function StreamersView() {
                 清除筛选
               </button>
             </div>
-          ) : viewMode === "table" ? (
-            <StreamersTable
-              streamers={sortedStreamers}
-              rooms={rooms}
-              onEdit={(streamer) => setEditingStreamerId(streamerId(streamer))}
-            />
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {sortedStreamers.map((streamer) => (
-                <StreamerRosterCard
-                  key={streamer.id}
-                  streamer={streamer}
+              ) : (
+                <StreamerSelectionList
+                  streamers={sortedStreamers}
                   rooms={rooms}
-                  onEdit={(nextStreamer) =>
-                    setEditingStreamerId(streamerId(nextStreamer))
+                  selectedId={editingStreamerId}
+                  onSelect={(streamer) =>
+                    guardDraftNavigation(() => setEditingStreamerId(streamerId(streamer)))
                   }
                 />
-              ))}
+              )}
+            </section>
+            <section className="hidden xl:block">
+              {editingStreamer || isCreatingStreamer ? (
+                <StreamerEditDrawer
+                  streamer={editingStreamer}
+                  rooms={rooms}
+                  onClose={() => setEditingStreamerId(null)}
+                  isNew={isCreatingStreamer}
+                  onCreate={handleCreate}
+                  onUpdate={handleUpdate}
+                  onDelete={handleDelete}
+                  onArchive={handleArchive}
+                  onArchivePreview={handleArchivePreview}
+                  onRestore={handleRestore}
+                  onResolveRoomInUse={handleResolveRoomInUse}
+                  onRefresh={handleRecoveryRefresh}
+                  fallbackFocusRef={rosterHeadingRef}
+                  embedded
+                  detailHref={editingStreamer ? detailHref(editingStreamer) : ""}
+                  onDirtyChange={setDraftIsDirty}
+                  saveRequest={saveRequest}
+                  discardRequest={discardRequest}
+                  onSaveComplete={completePendingNavigation}
+                  writesBlocked={dataMayBeStale}
+                />
+              ) : (
+                <div className="rounded-lg border border-dashed border-ed-border bg-ed-surface p-6 text-sm text-ed-muted">
+                  从人员清单选择一位主播，或新建一份完整档案。
+                </div>
+              )}
+            </section>
             </div>
-          )}
-        </section>
       </div>
-      {editingStreamer ? (
+          {!isWideScreen && (editingStreamer || isCreatingStreamer) ? (
         <StreamerEditDrawer
           streamer={editingStreamer}
           rooms={rooms}
           onClose={() => setEditingStreamerId(null)}
+          isNew={isCreatingStreamer}
+          onCreate={handleCreate}
           onUpdate={handleUpdate}
           onDelete={handleDelete}
-          fallbackFocusRef={rosterHeadingRef}
-        />
-      ) : null}
+          onArchive={handleArchive}
+          onArchivePreview={handleArchivePreview}
+          onRestore={handleRestore}
+          onResolveRoomInUse={handleResolveRoomInUse}
+              onRefresh={handleRecoveryRefresh}
+              fallbackFocusRef={rosterHeadingRef}
+              detailHref={editingStreamer ? detailHref(editingStreamer) : ""}
+              onDirtyChange={setDraftIsDirty}
+              saveRequest={saveRequest}
+              discardRequest={discardRequest}
+              onSaveComplete={completePendingNavigation}
+              writesBlocked={dataMayBeStale}
+            />
+          ) : null}
+          {navigationPromptOpen ? (
+            <div className="fixed inset-0 z-[60] flex items-end bg-ed-ink/30 p-4 sm:items-center sm:justify-center">
+              <section
+                role="alertdialog"
+                aria-modal="true"
+                aria-label="未保存主播修改"
+                className="w-full max-w-md rounded-lg border border-ed-border bg-ed-surface p-4 shadow-xl"
+              >
+                <h2 className="text-base font-semibold text-ed-ink">保留未保存修改？</h2>
+                <p className="mt-2 text-sm text-ed-ink-soft">
+                  切换主播或范围前，请保存当前配置，或明确放弃本次修改。
+                </p>
+                <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setNavigationPromptOpen(false)}
+                    className="h-10 rounded-lg border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink-soft hover:bg-ed-surface-soft"
+                  >
+                    继续编辑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={discardAndContinue}
+                    className="h-10 rounded-lg border border-ed-danger/35 bg-ed-surface px-3 text-sm font-medium text-ed-danger hover:bg-ed-danger-soft"
+                  >
+                    放弃修改
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveAndContinue}
+                    className="h-10 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface hover:opacity-90"
+                  >
+                    保存并继续
+                  </button>
+                </div>
+              </section>
+            </div>
+          ) : null}
+      <PendingMessageBubble messages={pendingMessages} />
     </Layout>
   );
 }

@@ -1,0 +1,187 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  createScheduleService,
+  serializeEntry,
+} = require("../src/services/schedule-service");
+
+test("新排班按 streamerId 写入稳定关系，同时保留名称快照", async () => {
+  const created = [];
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async findStreamersByIds(ids) {
+        return ids.map((id) => ({
+          id,
+          name: "Alicia",
+          room_names: ["直播间 1"],
+          is_active: true,
+        }));
+      },
+      async findOverlap() {
+        return null;
+      },
+      async createEntry(entry) {
+        created.push(entry);
+        return {
+          id: 9,
+          schedule_date: entry.scheduleDate,
+          room_id: entry.roomId,
+          room_name: entry.roomName,
+          streamer_id: entry.streamerId,
+          host_name_snapshot: entry.hostNameSnapshot,
+          host_names: entry.hostNames,
+          start_minute: entry.startMinute,
+          end_minute: entry.endMinute,
+          account_name: entry.accountName,
+        };
+      },
+    },
+  });
+
+  const saved = await service.create({
+    scheduleDate: "2026-10-12",
+    roomName: "直播间 1",
+    startMinute: 600,
+    endMinute: 720,
+    streamerId: 7,
+    hostNameSnapshot: "Alicia",
+    hostNames: ["Alicia"],
+    accountName: "大号",
+  });
+
+  assert.deepEqual(created[0], {
+    scheduleDate: "2026-10-12",
+    roomName: "直播间 1",
+    startMinute: 600,
+    endMinute: 720,
+    streamerId: 7,
+    hostNameSnapshot: "Alicia",
+    hostNames: ["Alicia"],
+    accountName: "大号",
+    notes: "",
+    source: "manual",
+    roomId: 1,
+    roomNameSnapshot: "直播间 1",
+  });
+  assert.equal(saved.streamerId, 7);
+  assert.equal(saved.hostNameSnapshot, "Alicia");
+});
+
+test("旧名称只能在边界解析为显式别名，歧义返回可行动错误码", async () => {
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async findStreamersByNames() {
+        return [
+          { id: 1, name: "Alicia", aliases: ["Alice"], is_active: true },
+          { id: 2, name: "Alice 2", aliases: ["Alice"], is_active: true },
+        ];
+      },
+      async findOverlap() {
+        return null;
+      },
+      async createEntry() {
+        throw new Error("identity ambiguity must block before write");
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-10-12",
+      roomName: "直播间 1",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["Alice"],
+      accountName: "大号",
+    }),
+    (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "AMBIGUOUS_IDENTITY");
+      assert.deepEqual(error.details, {
+        hostNameSnapshot: "Alice",
+        candidateStreamerIds: [1, 2],
+      });
+      return true;
+    }
+  );
+});
+
+test("排班读取同时返回稳定主播关系和不可变历史名称", () => {
+  assert.deepEqual(
+    serializeEntry({
+      id: 9,
+      revision: 2,
+      schedule_date: "2026-10-12",
+      room_id: 1,
+      room_name: "直播间 1",
+      start_minute: 600,
+      end_minute: 720,
+      streamer_id: 7,
+      host_name_snapshot: "Alice",
+      host_names: ["Alice"],
+      account_name: "大号",
+    }),
+    {
+      id: 9,
+      revision: 2,
+      scheduleDate: "2026-10-12",
+      roomName: "直播间 1",
+      roomId: 1,
+      roomNameSnapshot: "直播间 1",
+      startMinute: 600,
+      endMinute: 720,
+      hostNames: ["Alice"],
+      streamerId: 7,
+      hostNameSnapshot: "Alice",
+      accountName: "大号",
+      notes: "",
+      source: "manual",
+      lockedAt: null,
+      correctionCount: 0,
+      isCorrected: false,
+      isLocked: false,
+      lockReason: "",
+    }
+  );
+});
+
+test("主播目录的陈旧写入统一返回 REVISION_CONFLICT", async () => {
+  const service = createScheduleService({
+    repository: {
+      async getStreamer() {
+        return {
+          id: 7,
+          name: "Alicia",
+          room_names: ["直播间 1"],
+          cooperation_status: "full_time",
+          is_active: true,
+          revision: 2,
+        };
+      },
+      async findStreamerByName() {
+        return null;
+      },
+      async updateStreamer() {
+        return null;
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.updateStreamer(7, {
+      expectedRevision: 1,
+      name: "Alicia",
+      roomNames: ["直播间 1"],
+      cooperationStatus: "full_time",
+      isActive: true,
+    }),
+    (error) => error.status === 409 && error.code === "REVISION_CONFLICT"
+  );
+});

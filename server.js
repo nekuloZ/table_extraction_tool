@@ -4,6 +4,7 @@ const { createDatabase, toShanghaiDate } = require("./src/db");
 const path = require("node:path");
 const { createTencentOcr } = require("./src/ocr/tencent");
 const { createSchedulesRouter } = require("./src/routes/schedules");
+const { createScheduleSharesRouter } = require("./src/routes/schedule-shares");
 const {
   createLiveDataSheetsRouter,
 } = require("./src/routes/live-data-sheets");
@@ -60,6 +61,18 @@ const {
 const {
   createScheduleService,
 } = require("./src/services/schedule-service");
+const {
+  createScheduleProjectionWorker,
+} = require("./src/services/schedule-projection-worker");
+const {
+  createScheduleShareService,
+} = require("./src/services/schedule-share-service");
+const {
+  createScheduleShareDeliveryWorker,
+} = require("./src/services/schedule-share-delivery-worker");
+const {
+  createScheduleReadinessService,
+} = require("./src/services/schedule-readiness-service");
 const {
   createControlShiftService,
 } = require("./src/services/control-shift-service");
@@ -156,23 +169,33 @@ async function start() {
     dashboardCaptureRepository: database.qianchuanDashboardCaptureRepository,
     collaboration: collaborationNotifier
   });
+  let scheduleProjectionWorker = null;
+  const larkMessenger = createLarkOpenApiService({
+    appId: config.lark.scheduleAppId,
+    appSecret: config.lark.scheduleAppSecret,
+  });
+  const scheduleReadinessService = createScheduleReadinessService({
+    repository: database.scheduleReadinessRepository,
+  });
   const scheduleService = createScheduleService({
     repository: database.scheduleRepository,
     liveDataSheetRepository: database.liveDataSheetRepository,
-    scheduleRoomTargets: config.lark.scheduleRoomTargets,
     collaboration: collaborationNotifier,
-    syncDataSheets: async (dates) => {
-      for (const date of dates) {
-        await liveDataSheetService.ensureDay(date);
-        await qianchuanDataSheetService.ensureDay(date);
-      }
+    requestProjectionDrain: () => {
+      if (!scheduleProjectionWorker) return null;
+      return scheduleProjectionWorker.drain({
+        limit: 2,
+        deadlineAt: new Date(Date.now() + 5_000),
+      });
     },
-    larkMessenger: createLarkOpenApiService({
-      appId: config.lark.scheduleAppId,
-      appSecret: config.lark.scheduleAppSecret,
-      defaultChatId: config.lark.scheduleChatId,
-      defaultReceiveIdType: config.lark.scheduleReceiveIdType,
-    }),
+    readinessService: scheduleReadinessService,
+  });
+  scheduleProjectionWorker = createScheduleProjectionWorker({
+    repository: database.scheduleRepository,
+    projections: {
+      live: { ensureDay: (date) => liveDataSheetService.ensureDay(date) },
+      qianchuan: { ensureDay: (date) => qianchuanDataSheetService.ensureDay(date) },
+    },
   });
   const controlShiftService = createControlShiftService({
     scheduleRepository: database.scheduleRepository,
@@ -181,6 +204,20 @@ async function start() {
     service: scheduleService,
     controlShiftService,
     collaboration: collaborationNotifier,
+  });
+  let scheduleShareDeliveryWorker = null;
+  const scheduleShareService = createScheduleShareService({
+    repository: database.scheduleShareRepository,
+    messenger: larkMessenger,
+    requestDeliveryDrain: (options) =>
+      scheduleShareDeliveryWorker?.drain(options) || null,
+  });
+  scheduleShareDeliveryWorker = createScheduleShareDeliveryWorker({
+    repository: database.scheduleShareRepository,
+    messenger: larkMessenger,
+  });
+  const scheduleShareRouter = createScheduleSharesRouter({
+    service: scheduleShareService,
   });
   const qianchuanDashboardImportService = createQianchuanDashboardImportService({
     qianchuanDataSheetService,
@@ -287,6 +324,7 @@ async function start() {
     config,
     snapshotRouter,
     scheduleRouter,
+    scheduleShareRouter,
     liveDataSheetRouter,
     qianchuanDataSheetRouter,
     qianchuanMaterialsRouter,
@@ -322,6 +360,8 @@ async function start() {
   await preGenerate();
   const preGenerationTimer = setInterval(preGenerate, 60 * 60 * 1000);
   preGenerationTimer.unref();
+  scheduleProjectionWorker.start();
+  scheduleShareDeliveryWorker.start();
   competitorCollectionScheduler.start();
   const auditCleanupTimer = setInterval(() => {
     database.collaborationAuditRepository.cleanupExpired().catch((error) => {
@@ -334,6 +374,8 @@ async function start() {
     console.log(`Received ${signal}, shutting down`);
     clearInterval(preGenerationTimer);
     clearInterval(auditCleanupTimer);
+    scheduleProjectionWorker.stop();
+    scheduleShareDeliveryWorker.stop();
     competitorCollectionScheduler.stop();
     collaborationEventHub.close();
     server.close(async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/api";
+import { scheduleRecovery } from "@/lib/api-recovery";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { weekStart as calcWeekStart, addDays, monthStart } from "@/lib/date";
 import { buildMonthGridDays } from "@/schedule/lib/month-calendar";
@@ -11,9 +12,12 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
   const [activeRoom, setActiveRoom] = useState("");
   const [entries, setEntries] = useState([]);
   const [controlShifts, setControlShifts] = useState([]);
+  const [projectionTasks, setProjectionTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [controlShiftError, setControlShiftError] = useState(null);
+  const [projectionError, setProjectionError] = useState(null);
+  const [retryingProjectionKey, setRetryingProjectionKey] = useState("");
   const [errorScope, setErrorScope] = useState("");
   const [dictionaryLoading, setDictionaryLoading] = useState(true);
   const [dictionaryError, setDictionaryError] = useState(null);
@@ -57,7 +61,7 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       setDictionaryError(null);
       return { ok: true };
     } catch (err) {
-      setDictionaryError(err.message || "直播间与主播字典读取失败");
+      setDictionaryError(scheduleRecovery(err).message);
       return { ok: false, error: err };
     } finally {
       if (!silent) setDictionaryLoading(false);
@@ -82,6 +86,7 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       setLoadedScope("");
       setEntries([]);
       setControlShifts([]);
+      setProjectionTasks([]);
     }
     setLoading(true);
     setError(null);
@@ -99,11 +104,18 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       const controlShiftPath = `/api/schedules/control-shifts?start=${encodeURIComponent(
         currentRangeStart
       )}&end=${encodeURIComponent(currentRangeEnd)}`;
-      const [{ data }, controlShiftResult] = await Promise.all([
+      const projectionPath = `/api/schedules/projections?start=${encodeURIComponent(
+        currentRangeStart
+      )}&end=${encodeURIComponent(currentRangeEnd)}`;
+      const [{ data }, controlShiftResult, projectionResult] = await Promise.all([
         api.get(schedulePath),
         api.get(controlShiftPath).catch((controlShiftRequestError) => ({
           data: [],
           error: controlShiftRequestError,
+        })),
+        api.get(projectionPath).catch((projectionRequestError) => ({
+          data: [],
+          error: projectionRequestError,
         })),
       ]);
       if (!requestGuardRef.current.isCurrent(requestId)) {
@@ -114,6 +126,12 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       setControlShiftError(
         controlShiftResult.error?.message || ""
       );
+      setProjectionTasks(
+        Array.isArray(projectionResult.data) ? projectionResult.data : []
+      );
+      setProjectionError(
+        projectionResult.error ? scheduleRecovery(projectionResult.error) : null
+      );
       loadedScopeRef.current = currentScopeKey;
       setLoadedScope(currentScopeKey);
       setLastSuccessfulAt(new Date());
@@ -122,7 +140,7 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       if (!requestGuardRef.current.isCurrent(requestId)) {
         return { ok: false, superseded: true };
       }
-      setError(err.message || "排班读取失败");
+      setError(scheduleRecovery(err).message);
       setErrorScope(currentScopeKey);
       return { ok: false };
     } finally {
@@ -167,6 +185,27 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     return data;
   }, []);
 
+  const retryProjection = useCallback(async (task) => {
+    const businessDate = String(task?.businessDate || "").trim();
+    const projectionType = String(task?.projectionType || "").trim();
+    if (!businessDate || !projectionType) return { ok: false };
+    const key = `${businessDate}:${projectionType}`;
+    setRetryingProjectionKey(key);
+    setProjectionError(null);
+    try {
+      await api.post(
+        `/api/schedules/projections/${encodeURIComponent(businessDate)}/${encodeURIComponent(projectionType)}/retry`
+      );
+      await loadSchedule({ silent: true });
+      return { ok: true };
+    } catch (err) {
+      setProjectionError(scheduleRecovery(err));
+      return { ok: false };
+    } finally {
+      setRetryingProjectionKey("");
+    }
+  }, [loadSchedule]);
+
   const refreshFromRealtime = useCallback(async () => {
     await Promise.all([
       loadSchedule({ silent: true }),
@@ -193,11 +232,14 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     setActiveRoom,
     entries,
     controlShifts,
+    projectionTasks,
     setEntries,
     loading,
     refreshing,
     error: currentError,
     controlShiftError,
+    projectionError,
+    retryingProjectionKey,
     dictionaryLoading,
     dictionaryError,
     lastSuccessfulAt,
@@ -211,6 +253,7 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     saveControlShift,
     resetControlShift,
     previewLatestControlShift,
+    retryProjection,
     ...realtime,
   };
 }

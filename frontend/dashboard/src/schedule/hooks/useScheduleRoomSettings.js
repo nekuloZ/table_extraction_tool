@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "@/api";
+import { scheduleRecovery } from "@/lib/api-recovery";
 
 function normalizeAccountNames(value) {
   const seen = new Set();
@@ -17,6 +18,7 @@ export function useScheduleRoomSettings({
   activeRoom,
   activeRoomRecord,
   refreshDictionaries,
+  onResolveAccountInUse,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -24,6 +26,7 @@ export function useScheduleRoomSettings({
   const [accountNamesDraft, setAccountNamesDraft] = useState([]);
   const [newAccountName, setNewAccountName] = useState("");
   const [error, setError] = useState("");
+  const [accountInUseEntries, setAccountInUseEntries] = useState([]);
   const [feedback, setFeedback] = useState(null);
 
   const open = () => {
@@ -33,6 +36,7 @@ export function useScheduleRoomSettings({
     );
     setNewAccountName("");
     setError("");
+    setAccountInUseEntries([]);
     setFeedback(null);
     setIsOpen(true);
   };
@@ -56,6 +60,7 @@ export function useScheduleRoomSettings({
     setAccountNamesDraft((current) => [...current, name]);
     setNewAccountName("");
     setError("");
+    setAccountInUseEntries([]);
   };
 
   const removeAccount = (index) => {
@@ -63,6 +68,7 @@ export function useScheduleRoomSettings({
       current.filter((_, accountIndex) => accountIndex !== index)
     );
     setError("");
+    setAccountInUseEntries([]);
   };
 
   const moveAccount = (index, offset) => {
@@ -80,6 +86,7 @@ export function useScheduleRoomSettings({
     if (!activeRoomRecord || saving) return;
     setSaving(true);
     setError("");
+    setAccountInUseEntries([]);
     try {
       await api.put(`/api/schedules/rooms/${activeRoomRecord.slotIndex}`, {
         accountNames: normalizeAccountNames(accountNamesDraft),
@@ -92,7 +99,13 @@ export function useScheduleRoomSettings({
         message: `${activeRoom} 的直播间设置已保存。`,
       });
     } catch (err) {
-      setError(err.message || "保存直播间设置失败。");
+      const recovery = scheduleRecovery(err);
+      setError(recovery.message);
+      if (recovery.code === "ACCOUNT_IN_USE") {
+        setAccountInUseEntries(
+          Array.isArray(recovery.details?.entries) ? recovery.details.entries : []
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -107,6 +120,7 @@ export function useScheduleRoomSettings({
     newAccountName,
     setNewAccountName,
     error,
+    accountInUseEntries,
     feedback,
     open,
     close,
@@ -114,5 +128,11 @@ export function useScheduleRoomSettings({
     removeAccount,
     moveAccount,
     save,
+    resolveAccountInUse: () => {
+      if (!accountInUseEntries.length || !onResolveAccountInUse) return;
+      onResolveAccountInUse(accountInUseEntries);
+      setIsOpen(false);
+    },
+    dismissFeedback: () => setFeedback(null),
   };
 }

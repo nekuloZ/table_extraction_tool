@@ -1,37 +1,56 @@
 import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { api } from "@/api";
 import { Layout } from "@/components/Layout";
 import { useSchedules } from "@/schedule/hooks/useSchedules";
 import { useScheduleActions } from "@/schedule/hooks/useScheduleActions";
 import { useScheduleExport } from "@/schedule/hooks/useScheduleExport";
 import { useScheduleShare } from "@/schedule/hooks/useScheduleShare";
 import { useScheduleRoomSettings } from "@/schedule/hooks/useScheduleRoomSettings";
+import { useScheduleReadiness } from "@/schedule/hooks/useScheduleReadiness";
 import { ScheduleExportDialog } from "@/schedule/components/ScheduleExportDialog";
 import { ScheduleHelpDialog } from "@/schedule/components/ScheduleHelpDialog";
 import { ScheduleLarkSettingsDialog } from "@/schedule/components/ScheduleLarkSettingsDialog";
 import { ScheduleShareDialog } from "@/schedule/components/ScheduleShareDialog";
+import { ScheduleShareRecordsDrawer } from "@/schedule/components/ScheduleShareRecordsDrawer";
 import { ScheduleToolbar } from "@/schedule/components/ScheduleToolbar";
 import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ScheduleMonthGrid } from "@/schedule/components/ScheduleMonthGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import { ControlShiftEditor } from "@/schedule/components/ControlShiftEditor";
+import { PendingMessageBubble } from "@/components/PendingMessageBubble";
 import {
   shanghaiDate,
   addDays,
   addMonths,
   minuteLabel,
 } from "@/lib/date";
-import { api } from "@/api";
-import { AlertTriangle, ClipboardPaste, Copy, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { projectionRecovery } from "@/lib/api-recovery";
+import { AlertTriangle, ClipboardPaste, Copy, Pencil, RefreshCw, Trash2 } from "lucide-react";
 
-function formatRefreshTime(value) {
-  return value
-    ? value.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
-    : "";
+function accountKey(value) {
+  return String(value || "").trim().toLocaleLowerCase("zh-CN");
+}
+
+function useNarrowTimeline() {
+  const [isNarrow, setIsNarrow] = useState(false);
+
+  useEffect(() => {
+    const update = () => setIsNarrow(window.innerWidth < 768);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  return isNarrow;
 }
 
 export function ScheduleView() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState(shanghaiDate());
   const [viewMode, setViewMode] = useState("week");
+  const isNarrowTimeline = useNarrowTimeline();
   const {
     rooms,
     streamers,
@@ -39,10 +58,13 @@ export function ScheduleView() {
     setActiveRoom,
     entries,
     controlShifts,
+    projectionTasks,
     loading,
     refreshing,
     error,
     controlShiftError,
+    projectionError,
+    retryingProjectionKey,
     dictionaryLoading,
     dictionaryError,
     lastSuccessfulAt,
@@ -50,23 +72,54 @@ export function ScheduleView() {
     currentWeekStart,
     currentMonthStart,
     weekDays,
+    monthDays,
     refresh,
     refreshDictionaries,
     saveControlShift,
     resetControlShift,
     previewLatestControlShift,
+    retryProjection,
   } = useSchedules(selectedDate, { viewMode });
   const dictionaryInitialLoading = dictionaryLoading && rooms.length === 0;
   const dictionaryUnavailable = !dictionaryLoading && rooms.length === 0;
+  const timelineWeekStart = isNarrowTimeline ? selectedDate : currentWeekStart;
+  const timelineWeekDays = isNarrowTimeline ? [selectedDate] : weekDays;
 
   const activeRoomRecord =
     rooms.find((room) => room.name === activeRoom) || null;
   const activeRoomChatId = activeRoomRecord?.larkChatId || "";
+  const activeRoomHasAccounts = (activeRoomRecord?.accountNames || []).length > 0;
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [editingControlShift, setEditingControlShift] = useState(null);
-  const [creatingRoom, setCreatingRoom] = useState(false);
-  const [newRoomName, setNewRoomName] = useState("");
+  const [shareRecordsOpen, setShareRecordsOpen] = useState(false);
+  const [focusedShareRecord, setFocusedShareRecord] = useState(null);
+  const [conflictEntryIds, setConflictEntryIds] = useState(() => new Set());
+  const [monthShareRecords, setMonthShareRecords] = useState([]);
+  const [monthShareRecordsLoading, setMonthShareRecordsLoading] = useState(false);
+  const [monthShareRecordsError, setMonthShareRecordsError] = useState(false);
+  const [accountReferenceFocus, setAccountReferenceFocus] = useState(null);
+  const [readinessEntryFocus, setReadinessEntryFocus] = useState(null);
+  const monthRangeStart = monthDays[0] || "";
+  const monthRangeEnd = monthDays.length
+    ? addDays(monthDays.at(-1), 1)
+    : "";
+  const readinessRangeStart =
+    viewMode === "month" ? monthRangeStart : currentWeekStart;
+  const readinessRangeEnd =
+    viewMode === "month" ? monthRangeEnd : addDays(currentWeekStart, 7);
+  const {
+    readiness: workspaceReadiness,
+    loading: workspaceReadinessLoading,
+    error: workspaceReadinessError,
+    refresh: refreshWorkspaceReadiness,
+  } = useScheduleReadiness({
+    roomId: activeRoomRecord?.slotIndex,
+    from: readinessRangeStart,
+    to: readinessRangeEnd,
+    enabled: hasLoadedCurrentScope,
+    revisionKey: lastSuccessfulAt?.getTime() || "",
+  });
 
   const goPreviousWeek = () =>
     setSelectedDate(
@@ -77,37 +130,6 @@ export function ScheduleView() {
       viewMode === "month" ? addMonths(selectedDate, 1) : addDays(selectedDate, 7)
     );
   const goCurrentWeek = () => setSelectedDate(shanghaiDate());
-
-  const handleCreateRoom = async () => {
-    const name = newRoomName.trim();
-    if (!name) return;
-    try {
-      const room = await api.post("/api/schedules/rooms", { name });
-      setNewRoomName("");
-      setCreatingRoom(false);
-      setActiveRoom(room.name);
-      refreshDictionaries();
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const handleDeleteRoom = async (slotIndex) => {
-    if (!window.confirm("确定删除该直播间吗？")) return;
-    try {
-      await api.delete(`/api/schedules/rooms/${slotIndex}`);
-      const remaining = rooms.filter((r) => r.slotIndex !== slotIndex);
-      if (remaining.length > 0) {
-        const nextActive = remaining.find((r) => r.name === activeRoom)
-          ? activeRoom
-          : remaining[0].name;
-        setActiveRoom(nextActive);
-      }
-      refreshDictionaries();
-    } catch (err) {
-      alert(err.message);
-    }
-  };
 
   const {
     editorOpen,
@@ -122,6 +144,7 @@ export function ScheduleView() {
     savingPaste,
     operationFeedback,
     showOperationFeedback,
+    clearOperationFeedback,
     contextMenu,
     contextMenuEntry,
     contextMenuIds,
@@ -143,11 +166,85 @@ export function ScheduleView() {
   });
 
   useEffect(() => {
+    const context = new URLSearchParams(location.search);
+    const roomId = Number(context.get("roomId"));
+    const date = String(context.get("date") || "").trim();
+    const entryId = String(context.get("entryId") || "").trim();
+    if (!roomId || !date || !rooms.length) return;
+    const targetRoom = rooms.find(
+      (room) => Number(room.slotIndex) === roomId
+    );
+    if (!targetRoom) {
+      navigate(location.pathname, { replace: true });
+      return;
+    }
+    if (activeRoom !== targetRoom.name) {
+      setActiveRoom(targetRoom.name);
+      return;
+    }
+    setSelectedDate(date);
+    setViewMode("week");
+    if (entryId) {
+      setAccountReferenceFocus(null);
+      setReadinessEntryFocus({ roomName: targetRoom.name, entryId });
+    }
+    navigate(location.pathname, { replace: true });
+  }, [activeRoom, location.pathname, location.search, navigate, rooms, setActiveRoom]);
+
+  useEffect(() => {
     if (viewMode !== "month") return;
     setSelectedIds(new Set());
     setClipboardTemplate(null);
     setPasteAnchor(null);
   }, [viewMode, setClipboardTemplate, setPasteAnchor, setSelectedIds]);
+
+  useEffect(() => {
+    let disposed = false;
+    if (
+      viewMode !== "month" ||
+      !activeRoomRecord?.slotIndex ||
+      !monthRangeStart ||
+      !monthRangeEnd
+    ) {
+      setMonthShareRecords([]);
+      setMonthShareRecordsLoading(false);
+      setMonthShareRecordsError(false);
+      return undefined;
+    }
+
+    const params = new URLSearchParams({
+      roomId: String(activeRoomRecord.slotIndex),
+      from: monthRangeStart,
+      to: monthRangeEnd,
+      limit: "100",
+    });
+    setMonthShareRecordsLoading(true);
+    setMonthShareRecordsError(false);
+    api
+      .get(`/api/schedule-shares?${params.toString()}`)
+      .then(({ data }) => {
+        if (disposed) return;
+        setMonthShareRecords(
+          Array.isArray(data?.records) ? data.records : []
+        );
+      })
+      .catch(() => {
+        if (disposed) return;
+        setMonthShareRecords([]);
+        setMonthShareRecordsError(true);
+      })
+      .finally(() => {
+        if (!disposed) setMonthShareRecordsLoading(false);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [
+    activeRoomRecord?.slotIndex,
+    monthRangeEnd,
+    monthRangeStart,
+    viewMode,
+  ]);
 
   const {
     exportMode,
@@ -177,19 +274,22 @@ export function ScheduleView() {
     shareDate,
     setShareDate,
     sharingSchedule,
-    recallingSchedule,
     shareConfirmOpen,
     setShareConfirmOpen,
-    shareFeedback,
-    canRevokeLastShare,
-    lastShareCount,
+    readiness,
+    readinessLoading,
+    readinessError,
     openShareConfirm,
+    refreshReadiness,
     handleShareDaySchedule,
-    handleRevokeLastShare,
   } = useScheduleShare({
     activeRoom,
     activeRoomRecord,
-    activeRoomChatId,
+    onCreated: (record) => {
+      setMonthShareRecords((current) => [record, ...current]);
+      setFocusedShareRecord(record);
+      setShareRecordsOpen(true);
+    },
   });
 
   const {
@@ -201,18 +301,244 @@ export function ScheduleView() {
     newAccountName,
     setNewAccountName,
     error: roomSettingsError,
+    accountInUseEntries,
     feedback: roomSettingsFeedback,
+    dismissFeedback: dismissRoomSettingsFeedback,
     open: openRoomSettings,
     close: closeRoomSettings,
     addAccount,
     removeAccount,
     moveAccount,
     save: handleSaveRoomSettings,
+    resolveAccountInUse,
   } = useScheduleRoomSettings({
     activeRoom,
     activeRoomRecord,
     refreshDictionaries,
+    onResolveAccountInUse: (affectedEntries) => {
+      const firstEntry = affectedEntries[0];
+      if (!firstEntry?.scheduleDate || !firstEntry?.accountName) return;
+      setAccountReferenceFocus({
+        roomName: activeRoom,
+        accountName: firstEntry.accountName,
+        entryIds: affectedEntries.map((entry) => String(entry.id)),
+        totalCount: affectedEntries.length,
+        firstDate: firstEntry.scheduleDate,
+      });
+      setSelectedDate(firstEntry.scheduleDate);
+      setViewMode("week");
+    },
   });
+
+  const isAccountReferenceFocusActive =
+    accountReferenceFocus?.roomName === activeRoom;
+  const focusedAccountEntries = isAccountReferenceFocusActive
+    ? entries.filter(
+        (entry) =>
+          accountKey(entry.accountName) ===
+          accountKey(accountReferenceFocus.accountName)
+      )
+    : entries;
+  const workspaceIssues = Array.isArray(workspaceReadiness?.issues)
+    ? workspaceReadiness.issues
+    : [];
+  const accountMissingIssues = workspaceIssues.filter(
+    (issue) => issue.ruleCode === "ACCOUNT_MISSING"
+  );
+  const archivedStreamerIssues = workspaceIssues.filter(
+    (issue) => issue.ruleCode === "STREAMER_ARCHIVED"
+  );
+  const staleShareIssues = workspaceIssues.filter(
+    (issue) => issue.ruleCode === "SHARE_VERSION_STALE"
+  );
+  const roomConfigurationIssue = workspaceIssues.find(
+    (issue) => issue.action?.type === "configure_room"
+  );
+
+  useEffect(() => {
+    if (
+      accountReferenceFocus &&
+      accountReferenceFocus.roomName !== activeRoom
+    ) {
+      setAccountReferenceFocus(null);
+      setSelectedIds(new Set());
+    }
+  }, [accountReferenceFocus, activeRoom, setSelectedIds]);
+
+  useEffect(() => {
+    if (!accountReferenceFocus) return;
+    const matchedIds = entries
+      .filter((entry) => accountReferenceFocus.entryIds.includes(String(entry.id)))
+      .map((entry) => entry.id);
+    if (matchedIds.length) setSelectedIds(new Set(matchedIds));
+  }, [accountReferenceFocus, entries, setSelectedIds]);
+
+  useEffect(() => {
+    if (!readinessEntryFocus) return;
+    if (readinessEntryFocus.roomName !== activeRoom) {
+      setReadinessEntryFocus(null);
+      return;
+    }
+    if (entries.some((entry) => String(entry.id) === readinessEntryFocus.entryId)) {
+      setSelectedIds(new Set([readinessEntryFocus.entryId]));
+    }
+  }, [activeRoom, entries, readinessEntryFocus, setSelectedIds]);
+
+  const focusReadinessEntry = (issue) => {
+    if (!issue?.entryId || !issue?.date) return;
+    setAccountReferenceFocus(null);
+    setReadinessEntryFocus({
+      roomName: activeRoom,
+      entryId: String(issue.entryId),
+    });
+    setSelectedDate(issue.date);
+    setViewMode("week");
+  };
+
+  const configureActiveRoom = () => {
+    setShareConfirmOpen(false);
+    openRoomSettings();
+  };
+
+  const openLatestShare = (issue) => {
+    if (!issue?.date) return;
+    setSelectedDate(issue.date);
+    setViewMode("week");
+    openShareConfirm({ date: issue.date });
+  };
+
+  const pendingMessages = [
+    error && hasLoadedCurrentScope
+      ? {
+          id: "schedule-scope",
+          title: "排班范围读取失败",
+          message: error,
+          mode: "error",
+          actionLabel: "重试",
+          onAction: () => refresh(),
+          pending: refreshing,
+        }
+      : null,
+    dictionaryError && rooms.length > 0
+      ? {
+          id: "schedule-dictionary",
+          title: "字典刷新失败",
+          message: "直播间与主播信息刷新失败，已保留当前排班。",
+          mode: "warning",
+          actionLabel: "重试字典",
+          onAction: () => refreshDictionaries(),
+          pending: dictionaryLoading,
+        }
+      : null,
+    controlShiftError && hasLoadedCurrentScope
+      ? {
+          id: "control-shifts",
+          title: "中控排班读取失败",
+          message: "已保留当前直播排班，可重新读取确认。",
+          mode: "warning",
+          actionLabel: "重新读取",
+          onAction: () => refresh(),
+          pending: refreshing,
+        }
+      : null,
+    projectionError && hasLoadedCurrentScope
+      ? {
+          id: "projection-read",
+          title: "数据单同步状态未确认",
+          message: projectionError.message,
+          mode: projectionError.mode,
+          actionLabel: "刷新确认",
+          onAction: () => refresh(),
+          pending: refreshing,
+        }
+      : null,
+    workspaceReadinessError && hasLoadedCurrentScope
+      ? {
+          id: "schedule-readiness",
+          title: "待处理状态未确认",
+          message: "已保留当前排班；重新读取后再确认账号、主播和外发前置。",
+          mode: workspaceReadinessError.mode,
+          actionLabel: "重新读取",
+          onAction: refreshWorkspaceReadiness,
+          pending: workspaceReadinessLoading,
+        }
+      : null,
+    accountMissingIssues.length
+      ? {
+          id: "schedule-account-missing",
+          title: "账号待指定",
+          message: `当前范围有 ${accountMissingIssues.length} 条排班尚未指定直播账号，暂不能外发。`,
+          mode: "warning",
+          actionLabel: "定位第一条",
+          onAction: () => focusReadinessEntry(accountMissingIssues[0]),
+        }
+      : null,
+    archivedStreamerIssues.length
+      ? {
+          id: "schedule-streamer-archived",
+          title: "主播已归档",
+          message: `当前范围有 ${archivedStreamerIssues.length} 条未来排班仍引用已归档主播，暂不能外发。`,
+          mode: "warning",
+          actionLabel: "定位第一条",
+          onAction: () => focusReadinessEntry(archivedStreamerIssues[0]),
+        }
+      : null,
+    staleShareIssues.length
+      ? {
+          id: "schedule-share-stale",
+          title: "外发版本已过期",
+          message: `当前范围有 ${staleShareIssues.length} 天的排班已变更；已发送的飞书快照不会自动更新。`,
+          mode: "warning",
+          actionLabel: "发送最新排班",
+          onAction: () => openLatestShare(staleShareIssues[0]),
+        }
+      : null,
+    roomConfigurationIssue
+      ? {
+          id: "schedule-lark-target-missing",
+          title: "飞书目标待配置",
+          message: "本地编排不受影响；发送排班前请为当前直播间配置飞书目标。",
+          mode: "warning",
+          actionLabel: "配置飞书目标",
+          onAction: configureActiveRoom,
+        }
+      : null,
+    roomSettingsFeedback
+      ? {
+          id: "room-settings-saved",
+          title: "直播间设置",
+          message: roomSettingsFeedback.message,
+          mode: roomSettingsFeedback.mode,
+          onDismiss: dismissRoomSettingsFeedback,
+        }
+      : null,
+    operationFeedback
+      ? {
+          id: "schedule-operation",
+          title: "排班操作",
+          message: operationFeedback.message,
+          mode: operationFeedback.mode === "error" ? "error" : "success",
+          onDismiss: clearOperationFeedback,
+        }
+      : null,
+    ...projectionTasks.map((task) => {
+      const recovery = projectionRecovery(task);
+      if (!recovery) return null;
+      const key = `${task.businessDate}:${task.projectionType}`;
+      return {
+        id: `projection:${key}`,
+        title: "数据单同步恢复",
+        message: `${task.businessDate} · ${recovery.message}${
+          task.attemptCount > 0 ? ` 已尝试 ${task.attemptCount} 次。` : ""
+        }`,
+        mode: recovery.mode,
+        actionLabel: "手动重试",
+        pending: retryingProjectionKey === key,
+        pendingLabel: "重试中…",
+        onAction: recovery.retryable ? () => retryProjection(task) : null,
+      };
+    }),
+  ].filter(Boolean);
 
   return (
     <Layout>
@@ -225,9 +551,9 @@ export function ScheduleView() {
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {activeRoom
-                ? `${viewMode === "month" ? currentMonthStart.slice(0, 7) : `${currentWeekStart} 起`} · ${activeRoom} · 共 ${entries.length} 条排班 · 飞书群${
-                    activeRoomChatId ? "已配置" : "未配置"
-                  }`
+                ? `${viewMode === "month" ? currentMonthStart.slice(0, 7) : `${currentWeekStart} 起`} · ${activeRoom} · 共 ${entries.length} 条排班 · 账号${
+                    activeRoomHasAccounts ? "已配置" : "待补齐（仍可编排）"
+                  } · 飞书目标${activeRoomChatId ? "已配置" : "待补齐（仅影响发送）"}`
                 : "正在读取排班信息…"}
             </p>
           </div>
@@ -245,110 +571,18 @@ export function ScheduleView() {
             onOpenExport={openExportDialog}
             onOpenShare={openShareConfirm}
             exportingSchedule={exportingSchedule}
-            sharingSchedule={sharingSchedule || recallingSchedule}
+            sharingSchedule={sharingSchedule}
+            onOpenShareRecords={() => setShareRecordsOpen(true)}
+            onOpenNew={() =>
+              handleOpenNew({
+                scheduleDate: selectedDate,
+                roomName: activeRoom,
+                startMinute: null,
+                endMinute: null,
+              })
+            }
           />
         </header>
-
-        {shareFeedback && (
-          <div
-            role={shareFeedback.mode === "success" ? "status" : "alert"}
-            className={`mb-3 md:mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
-              shareFeedback.mode === "success"
-                ? "border-ed-success/35 bg-ed-success-soft text-ed-success"
-                : shareFeedback.mode === "partial"
-                  ? "border-ed-warning/35 bg-ed-warning-soft text-ed-warning"
-                  : "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-            }`}
-          >
-            <span>{shareFeedback.message}</span>
-            {canRevokeLastShare &&
-              (shareFeedback.mode === "success" || shareFeedback.mode === "partial") && (
-                <button
-                  type="button"
-                  onClick={handleRevokeLastShare}
-                  disabled={recallingSchedule}
-                  className="inline-flex h-8 shrink-0 items-center rounded-md border border-ed-danger/45 bg-ed-surface px-2.5 font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {recallingSchedule
-                    ? "撤回中…"
-                    : `撤回本次发送（${lastShareCount} 条）`}
-                </button>
-              )}
-          </div>
-        )}
-
-        {roomSettingsFeedback && (
-          <div
-            role="status"
-            className="mb-3 md:mb-4 rounded-lg border border-ed-success/35 bg-ed-success-soft px-4 py-3 text-sm text-ed-success"
-          >
-            {roomSettingsFeedback.message}
-          </div>
-        )}
-
-        {error && hasLoadedCurrentScope && (
-          <div
-            role="alert"
-            className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-3 text-sm text-ed-danger"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => refresh()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              重试
-            </button>
-          </div>
-        )}
-
-        {refreshing && (
-          <div
-            role="status"
-            className="mb-3 flex items-center gap-2 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info"
-          >
-            <RefreshCw className="h-4 w-4 animate-spin" />
-            <span>
-              正在刷新当前范围
-              {lastSuccessfulAt ? ` · 上次成功 ${formatRefreshTime(lastSuccessfulAt)}` : ""}
-            </span>
-          </div>
-        )}
-
-        {dictionaryError && rooms.length > 0 && (
-          <div
-            role="alert"
-            className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-warning"
-          >
-            <span>直播间与主播信息刷新失败，已保留当前排班。</span>
-            <button
-              type="button"
-              onClick={() => refreshDictionaries()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-warning/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              重试字典
-            </button>
-          </div>
-        )}
-
-        {controlShiftError && hasLoadedCurrentScope && (
-          <div
-            role="alert"
-            className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-warning"
-          >
-            <span>中控排班读取失败，已保留当前直播排班。</span>
-            <button
-              type="button"
-              onClick={() => refresh()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-ed-warning/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              重试
-            </button>
-          </div>
-        )}
 
         {/* Room tabs */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -358,61 +592,28 @@ export function ScheduleView() {
               room={room}
               isActive={activeRoom === room.name}
               onClick={() => setActiveRoom(room.name)}
-              onRename={(newName) => {
-                setActiveRoom(newName);
-                refreshDictionaries();
-              }}
-              onDelete={() => handleDeleteRoom(room.slotIndex)}
             />
           ))}
-          {creatingRoom ? (
-            <div className="inline-flex items-center gap-1.5">
-              <input
-                type="text"
-                value={newRoomName}
-                onChange={(e) => setNewRoomName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateRoom();
-                  if (e.key === "Escape") {
-                    setCreatingRoom(false);
-                    setNewRoomName("");
-                  }
-                }}
-                onBlur={() => {
-                  if (newRoomName.trim()) handleCreateRoom();
-                  else {
-                    setCreatingRoom(false);
-                    setNewRoomName("");
-                  }
-                }}
-                autoFocus
-                placeholder="直播间名称"
-                className="h-9 w-36 rounded-md border border-ed-primary px-3 py-2 text-sm font-medium outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatingRoom(false);
-                  setNewRoomName("");
-                }}
-                className="inline-flex h-9 items-center rounded-md border border-ed-border bg-ed-surface px-2.5 text-ed-muted hover:text-ed-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setCreatingRoom(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-muted hover:border-ed-primary hover:text-ed-primary"
-            >
-              <Plus className="h-4 w-4" />
-              新建直播间
-            </button>
-          )}
         </div>
 
         {/* Timeline */}
+        {isAccountReferenceFocusActive && (
+          <section className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-3 py-2 text-sm text-ed-ink">
+            <p>
+              正在处理账号“{accountReferenceFocus.accountName}”的关联排班：共 {accountReferenceFocus.totalCount} 条未来引用，已定位至 {accountReferenceFocus.firstDate}。
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountReferenceFocus(null);
+                setSelectedIds(new Set());
+              }}
+              className="rounded-md border border-ed-border bg-ed-surface px-3 py-1.5 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft"
+            >
+              显示全部排班
+            </button>
+          </section>
+        )}
         <div
           aria-busy={loading || dictionaryLoading}
           className="min-h-[420px] overflow-x-auto overflow-y-clip lg:min-h-[1080px]"
@@ -469,8 +670,10 @@ export function ScheduleView() {
             viewMode === "month" ? (
               <ScheduleMonthGrid
                 month={currentMonthStart}
-                entries={entries}
-                controlShifts={controlShifts}
+                entries={focusedAccountEntries}
+                shareRecords={monthShareRecords}
+                shareRecordsLoading={monthShareRecordsLoading}
+                shareRecordsError={monthShareRecordsError}
                 activeRoom={activeRoom}
                 onSelectDate={(date) => {
                   setSelectedDate(date);
@@ -479,8 +682,8 @@ export function ScheduleView() {
               />
             ) : (
               <TimelineGrid
-                weekStart={currentWeekStart}
-                weekDays={weekDays}
+                weekStart={timelineWeekStart}
+                weekDays={timelineWeekDays}
                 entries={entries}
                 controlShifts={controlShifts}
                 activeRoom={activeRoom}
@@ -494,26 +697,13 @@ export function ScheduleView() {
                 onPasteAnchorChange={setPasteAnchor}
                 onSegmentContextMenu={handleSegmentContextMenu}
                 onDayContextMenu={handleDayContextMenu}
+                conflictEntryIds={conflictEntryIds}
                 onControlShiftEdit={setEditingControlShift}
               />
             )
           )}
         </div>
       </div>
-
-      {operationFeedback && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed right-5 bottom-5 z-40 rounded-lg border px-4 py-2 text-sm shadow-lg ${
-            operationFeedback.mode === "error"
-              ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-              : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-          }`}
-        >
-          {operationFeedback.message}
-        </div>
-      )}
 
       {contextMenu && (contextMenu.type === "paste" || contextMenuEntry) && (
         <div
@@ -622,6 +812,9 @@ export function ScheduleView() {
         selectedDate={selectedDate}
         onSaved={refresh}
         onDeleted={refresh}
+        onRefresh={refresh}
+        entries={entries}
+        onConflictEntryIdsChange={setConflictEntryIds}
       />
 
       <ControlShiftEditor
@@ -655,12 +848,28 @@ export function ScheduleView() {
       <ScheduleShareDialog
         isOpen={shareConfirmOpen}
         activeRoom={activeRoom}
-        activeRoomChatId={activeRoomChatId}
+        activeRoomRecord={activeRoomRecord}
         shareDate={shareDate}
         onShareDateChange={setShareDate}
+        readiness={readiness}
+        readinessLoading={readinessLoading}
+        readinessError={readinessError}
         sharingSchedule={sharingSchedule}
         onClose={() => setShareConfirmOpen(false)}
+        onRefreshReadiness={refreshReadiness}
+        onConfigureRoom={configureActiveRoom}
         onSubmit={handleShareDaySchedule}
+      />
+
+      <ScheduleShareRecordsDrawer
+        isOpen={shareRecordsOpen}
+        activeRoom={activeRoom}
+        activeRoomRecord={activeRoomRecord}
+        focusRecord={focusedShareRecord}
+        onClose={() => {
+          setShareRecordsOpen(false);
+          setFocusedShareRecord(null);
+        }}
       />
 
       <ScheduleLarkSettingsDialog
@@ -675,93 +884,36 @@ export function ScheduleView() {
         onRemoveAccount={removeAccount}
         onMoveAccount={moveAccount}
         error={roomSettingsError}
+        accountInUseEntries={accountInUseEntries}
         saving={savingRoomSettings}
         onClose={closeRoomSettings}
         onSubmit={handleSaveRoomSettings}
+        onResolveAccountInUse={resolveAccountInUse}
       />
 
       <ScheduleHelpDialog
         isOpen={helpOpen}
         onClose={() => setHelpOpen(false)}
       />
+      <PendingMessageBubble messages={pendingMessages} />
     </Layout>
   );
 }
 
-function RoomTab({ room, isActive, onClick, onRename, onDelete }) {
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(room.name);
-
-  useEffect(() => {
-    setName(room.name);
-  }, [room.name]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!name.trim() || name === room.name) {
-      setName(room.name);
-      setEditing(false);
-      return;
-    }
-    try {
-      await api.put(`/api/schedules/rooms/${room.slotIndex}`, { name });
-      onRename(name);
-      setEditing(false);
-    } catch (err) {
-      alert(err.message);
-      setName(room.name);
-      setEditing(false);
-    }
-  };
-
-  if (editing) {
-    return (
-      <form onSubmit={handleSubmit} className="inline-block">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={handleSubmit}
-          autoFocus
-          className="px-3 py-2 rounded-md text-sm font-medium border border-ed-primary outline-none w-28"
-        />
-      </form>
-    );
-  }
-
+function RoomTab({ room, isActive, onClick }) {
   return (
-    <div
+    <button
+      type="button"
+      aria-pressed={isActive}
+      onClick={onClick}
       className={`group inline-flex items-center rounded-md border text-sm font-medium transition-colors ${
         isActive
           ? "border-ed-primary bg-ed-primary text-ed-surface"
           : "border-ed-border bg-ed-surface text-ed-ink-soft hover:text-ed-ink"
       }`}
     >
-      <button
-        type="button"
-        aria-pressed={isActive}
-        onClick={onClick}
-        onDoubleClick={() => setEditing(true)}
-        className="px-3 py-2"
-        title="双击改名"
-      >
-        {room.name}
-      </button>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onDelete();
-        }}
-        className={`px-2 py-2 opacity-0 transition-opacity group-hover:opacity-100 ${
-          isActive
-            ? "text-ed-surface/80 hover:text-ed-surface"
-            : "text-ed-muted hover:text-ed-danger"
-        }`}
-        title="删除"
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
-    </div>
+      <span className="px-3 py-2">{room.name}</span>
+      <span className="pr-2 text-xs opacity-75">#{room.slotIndex}</span>
+    </button>
   );
 }

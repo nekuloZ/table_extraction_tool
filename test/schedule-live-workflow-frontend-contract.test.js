@@ -111,7 +111,7 @@ test("关联直播数据单的千川单在前端只读实际时间", () => {
   assert.match(dialog, /请到直播数据单修改/);
 });
 
-test("中控按全量排班边界自动计算，并在周月排班直接查看", () => {
+test("中控按全量排班边界自动计算，周视图查看交接、月视图仅展示概览", () => {
   const view = source("views", "ScheduleView.jsx");
   const schedulesHook = source("schedule", "hooks", "useSchedules.js");
   const timelineGrid = source("schedule", "components", "TimelineGrid.jsx");
@@ -121,7 +121,9 @@ test("中控按全量排班边界自动计算，并在周月排班直接查看",
   assert.doesNotMatch(view, /DailyHandoffPanel|daily-handoff/);
   assert.match(schedulesHook, /\/api\/schedules\/control-shifts/);
   assert.match(timelineGrid, /中控交接/);
-  assert.match(monthGrid, /\{controlShift\.earlyOperator\} → \{controlShift\.lateOperator\}/);
+  assert.match(monthGrid, /排班密度/);
+  assert.match(monthGrid, /外发 · \{outboundLabel\}/);
+  assert.match(monthGrid, /待处理 \{shareSummary\.pendingCount\}/);
   assert.doesNotMatch(timelineCards, /formatOperatorSummary|中控 \{operatorText\}/);
-  assert.doesNotMatch(monthGrid, /formatOperatorSummary/);
+  assert.doesNotMatch(monthGrid, /controlShifts|formatOperatorSummary/);
 });

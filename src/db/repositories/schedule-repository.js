@@ -1,29 +1,41 @@
 const { withTransaction } = require("./transaction");
+const {
+  createScheduleMutationRepository,
+} = require("./schedule-mutation-repository");
+const {
+  createScheduleProjectionTaskRepository,
+} = require("./schedule-projection-task-repository");
+const {
+  createScheduleStreamerRepository,
+} = require("./schedule-streamer-repository");
 
 async function replaceScheduleGroup(client, group) {
   await client.query(
     `
       DELETE FROM schedule_entries
-      WHERE schedule_date = $1 AND room_name = $2
+      WHERE schedule_date = $1 AND room_id = $2
     `,
-    [group.scheduleDate, group.roomName]
+    [group.scheduleDate, group.roomId]
   );
   const rows = [];
   for (const entry of group.entries) {
     const result = await client.query(
       `
         INSERT INTO schedule_entries (
-          schedule_date, room_name, start_minute, end_minute,
+          schedule_date, room_id, room_name, room_name_snapshot,
+          start_minute, end_minute,
           host_names, account_name, operator_name,
           operator_handoff_minute, handoff_operator_name,
           notes, source
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'import')
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'import')
         RETURNING *
       `,
       [
         group.scheduleDate,
-        group.roomName,
+        entry.roomId,
+        null,
+        entry.roomNameSnapshot || entry.roomName,
         entry.startMinute,
         entry.endMinute,
         JSON.stringify(entry.hostNames || []),
@@ -44,14 +56,39 @@ function staleScheduleError() {
   const error = new Error("排班已被其他人更新，请刷新后重试");
   error.status = 409;
   error.expose = true;
+  error.code = "REVISION_CONFLICT";
   return error;
 }
+
+function accountKey(value) {
+  return String(value || "").trim().toLocaleLowerCase("zh-CN");
+}
+
+function accountInUseError(entries) {
+  const error = new Error("被移除账号仍有未来排班引用");
+  error.status = 409;
+  error.expose = true;
+  error.code = "ACCOUNT_IN_USE";
+  error.details = {
+    entries: entries.map((entry) => ({
+      id: Number(entry.id),
+      scheduleDate: String(entry.schedule_date || "").slice(0, 10),
+      roomId: Number(entry.room_id),
+      accountName: entry.account_name || null,
+    })),
+  };
+  return error;
+}
+
 function createScheduleRepository(pool) {
   return {
+    ...createScheduleMutationRepository(pool),
+    ...createScheduleProjectionTaskRepository(pool),
+    ...createScheduleStreamerRepository(pool),
     async listRooms() {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id, account_names
+          SELECT slot_index, name, lark_chat_id, account_names, revision
           FROM schedule_rooms
           ORDER BY slot_index
         `
@@ -62,9 +99,9 @@ function createScheduleRepository(pool) {
     async findRoomByName(name) {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id, account_names
+          SELECT slot_index, name, lark_chat_id, account_names, revision
           FROM schedule_rooms
-          WHERE LOWER(name) = LOWER($1)
+          WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1))
           LIMIT 1
         `,
         [name]
@@ -72,11 +109,11 @@ function createScheduleRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async updateRoom(slotIndex, patch = {}) {
+    async updateRoom(slotIndex, patch = {}, { futureFromDate } = {}) {
       return withTransaction(pool, async (client) => {
         const current = await client.query(
           `
-            SELECT slot_index, name, lark_chat_id, account_names
+            SELECT slot_index, name, lark_chat_id, account_names, revision
             FROM schedule_rooms
             WHERE slot_index = $1
             FOR UPDATE
@@ -97,44 +134,28 @@ function createScheduleRepository(pool) {
           patch.accountNames === undefined
             ? currentRoom.account_names || []
             : patch.accountNames;
-        if (nextName !== currentRoom.name) {
-          await client.query(
+        const nextAccountKeys = new Set(nextAccountNames.map(accountKey));
+        const removedAccountKeys = (currentRoom.account_names || [])
+          .map(accountKey)
+          .filter((accountName) => accountName && !nextAccountKeys.has(accountName));
+        if (removedAccountKeys.length) {
+          const futureEntries = await client.query(
             `
-              UPDATE schedule_entries
-              SET room_name = $1, updated_at = NOW(), revision = revision + 1
-              WHERE room_name = $2
+              SELECT id, schedule_date, room_id, account_name
+              FROM schedule_entries
+              WHERE room_id = $1
+                AND schedule_date >= $2::date
+                AND LOWER(BTRIM(COALESCE(account_name, ''))) = ANY($3::text[])
+              ORDER BY schedule_date, start_minute, end_minute, id
+              FOR SHARE
             `,
-            [nextName, currentRoom.name]
+            [
+              slotIndex,
+              futureFromDate || new Date().toISOString().slice(0, 10),
+              removedAccountKeys,
+            ]
           );
-          await client.query(
-            `
-              UPDATE schedule_streamers
-              SET
-                room_names = (
-                  SELECT COALESCE(
-                    jsonb_agg(
-                      to_jsonb(
-                        CASE
-                          WHEN room.value = $2 THEN $1
-                          ELSE room.value
-                        END
-                      )
-                      ORDER BY room.position
-                    ),
-                    '[]'::jsonb
-                  )
-                  FROM jsonb_array_elements_text(room_names)
-                    WITH ORDINALITY AS room(value, position)
-                ),
-                updated_at = NOW(), revision = revision + 1
-              WHERE EXISTS (
-                SELECT 1
-                FROM jsonb_array_elements_text(room_names) AS used(value)
-                WHERE used.value = $2
-              )
-            `,
-            [nextName, currentRoom.name]
-          );
+          if (futureEntries.rows.length) throw accountInUseError(futureEntries.rows);
         }
         const updated = await client.query(
           `
@@ -145,7 +166,7 @@ function createScheduleRepository(pool) {
               account_names = $3,
               updated_at = NOW(), revision = revision + 1
             WHERE slot_index = $4
-            RETURNING slot_index, name, lark_chat_id, account_names
+            RETURNING slot_index, name, lark_chat_id, account_names, revision
           `,
           [nextName, nextLarkChatId, JSON.stringify(nextAccountNames), slotIndex]
         );
@@ -157,209 +178,33 @@ function createScheduleRepository(pool) {
       return this.updateRoom(slotIndex, { name });
     },
 
-    async listStreamers() {
-      const result = await pool.query(
-        `
-          SELECT
-            id, name, room_names, cooperation_status,
-            started_on, trial_started_on, notes, is_active
-          FROM schedule_streamers
-          ORDER BY is_active DESC, cooperation_status, name, id
-        `
-      );
-      return result.rows;
-    },
-
-    async getStreamer(id) {
-      const result = await pool.query(
-        `
-          SELECT
-            id, name, room_names, cooperation_status,
-            started_on, trial_started_on, notes, is_active
-          FROM schedule_streamers
-          WHERE id = $1
-          LIMIT 1
-        `,
-        [id]
-      );
-      return result.rows[0] || null;
-    },
-
-    async findStreamerByName(name) {
-      const result = await pool.query(
-        `
-          SELECT
-            id, name, room_names, cooperation_status,
-            started_on, trial_started_on, notes, is_active
-          FROM schedule_streamers
-          WHERE LOWER(name) = LOWER($1)
-          LIMIT 1
-        `,
-        [name]
-      );
-      return result.rows[0] || null;
-    },
-
-    async findStreamersByNames(names) {
-      if (!names.length) return [];
-      const result = await pool.query(
-        `
-          SELECT
-            id, name, room_names, cooperation_status,
-            started_on, trial_started_on, notes, is_active
-          FROM schedule_streamers
-          WHERE LOWER(name) = ANY($1::text[])
-        `,
-        [names.map((name) => name.toLowerCase())]
-      );
-      return result.rows;
-    },
-
-    async createStreamer(streamer) {
-      const result = await pool.query(
-        `
-          INSERT INTO schedule_streamers (
-            name, room_names, cooperation_status,
-            started_on, trial_started_on, notes, is_active
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
-          RETURNING
-            id, name, room_names, cooperation_status,
-            started_on, trial_started_on, notes, is_active
-        `,
-        [
-          streamer.name,
-          JSON.stringify(streamer.roomNames || []),
-          streamer.cooperationStatus,
-          streamer.startedOn || null,
-          streamer.trialStartedOn || null,
-          streamer.notes || "",
-          streamer.isActive,
-        ]
-      );
-      return result.rows[0];
-    },
-
-    async updateStreamer(id, streamer, previousName) {
-      return withTransaction(pool, async (client) => {
-        if (streamer.name !== previousName) {
-          await client.query(
-            `
-              UPDATE schedule_entries
-              SET
-                host_names = (
-                  SELECT COALESCE(
-                    jsonb_agg(
-                      to_jsonb(
-                        CASE
-                          WHEN LOWER(host.value) = LOWER($1) THEN $2
-                          ELSE host.value
-                        END
-                      )
-                      ORDER BY host.position
-                    ),
-                    '[]'::jsonb
-                  )
-                  FROM jsonb_array_elements_text(host_names)
-                    WITH ORDINALITY AS host(value, position)
-                ),
-                updated_at = NOW(), revision = revision + 1
-              WHERE EXISTS (
-                SELECT 1
-                FROM jsonb_array_elements_text(host_names) AS used(value)
-                WHERE LOWER(used.value) = LOWER($1)
-              )
-            `,
-            [previousName, streamer.name]
-          );
-        }
-        const result = await client.query(
-          `
-            UPDATE schedule_streamers
-            SET
-              name = $1,
-              room_names = $2,
-              cooperation_status = $3,
-              started_on = $4,
-              trial_started_on = $5,
-              notes = $6,
-              is_active = $7,
-              updated_at = NOW(), revision = revision + 1
-            WHERE id = $8
-            RETURNING
-              id, name, room_names, cooperation_status,
-              started_on, trial_started_on, notes, is_active
-          `,
-          [
-            streamer.name,
-            JSON.stringify(streamer.roomNames || []),
-            streamer.cooperationStatus,
-            streamer.startedOn || null,
-            streamer.trialStartedOn || null,
-            streamer.notes || "",
-            streamer.isActive,
-            id,
-          ]
-        );
-        return result.rows[0] || null;
-      });
-    },
-
-    async isStreamerUsed(id) {
-      const result = await pool.query(
-        `
-          SELECT 1
-          FROM schedule_streamers streamer
-          JOIN schedule_entries entry
-            ON EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements_text(entry.host_names) AS host(value)
-              WHERE LOWER(host.value) = LOWER(streamer.name)
-            )
-          WHERE streamer.id = $1
-          LIMIT 1
-        `,
-        [id]
-      );
-      return Boolean(result.rows[0]);
-    },
-
-    async deleteStreamer(id) {
-      const result = await pool.query(
-        `
-          DELETE FROM schedule_streamers
-          WHERE id = $1
-          RETURNING id
-        `,
-        [id]
-      );
-      return result.rows[0] || null;
-    },
-
     async listEntries(scheduleDate) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM schedule_entries
-          WHERE schedule_date = $1
-          ORDER BY room_name, start_minute, end_minute, id
+          SELECT entries.*, rooms.name AS room_name
+          FROM schedule_entries entries
+          JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
+          WHERE entries.schedule_date = $1
+          ORDER BY entries.room_id, entries.start_minute, entries.end_minute, entries.id
         `,
         [scheduleDate]
       );
       return result.rows;
     },
 
-    async listEntriesRange(startDate, endDate, roomName = "") {
+    async listEntriesRange(startDate, endDate, roomId = null) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM schedule_entries
-          WHERE schedule_date >= $1
-            AND schedule_date < $2
-            AND ($3::text = '' OR room_name = $3)
-          ORDER BY schedule_date, room_name, start_minute, end_minute, id
+          SELECT entries.*, rooms.name AS room_name
+          FROM schedule_entries entries
+          JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
+          WHERE entries.schedule_date >= $1
+            AND entries.schedule_date < $2
+            AND ($3::smallint IS NULL OR entries.room_id = $3)
+          ORDER BY entries.schedule_date, entries.room_id, entries.start_minute,
+            entries.end_minute, entries.id
         `,
-        [startDate, endDate, roomName]
+        [startDate, endDate, roomId]
       );
       return result.rows;
     },
@@ -367,44 +212,67 @@ function createScheduleRepository(pool) {
     async listEntriesForTimelineDay(scheduleDate) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM schedule_entries
+          SELECT entries.*, rooms.name AS room_name
+          FROM schedule_entries entries
+          JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
           WHERE (
-              schedule_date + start_minute * INTERVAL '1 minute'
+              entries.schedule_date + entries.start_minute * INTERVAL '1 minute'
             ) < ($1::date + INTERVAL '1 day')
             AND (
-              schedule_date + end_minute * INTERVAL '1 minute'
+              entries.schedule_date + entries.end_minute * INTERVAL '1 minute'
             ) > $1::date
-          ORDER BY room_name, schedule_date, start_minute, end_minute, id
+          ORDER BY entries.room_id, entries.schedule_date, entries.start_minute,
+            entries.end_minute, entries.id
         `,
         [scheduleDate]
       );
       return result.rows;
     },
 
-    async listWeekEntries(startDate, endDate, roomName) {
+    async listWeekEntries(startDate, endDate, roomId) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM schedule_entries
-          WHERE room_name = $3
+          SELECT entries.*, rooms.name AS room_name
+          FROM schedule_entries entries
+          JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
+          WHERE entries.room_id = $3
             AND (
-              schedule_date + start_minute * INTERVAL '1 minute'
+              entries.schedule_date + entries.start_minute * INTERVAL '1 minute'
             ) < $2::date
             AND (
-              schedule_date + end_minute * INTERVAL '1 minute'
+              entries.schedule_date + entries.end_minute * INTERVAL '1 minute'
             ) > $1::date
-          ORDER BY schedule_date, start_minute, end_minute, id
+          ORDER BY entries.schedule_date, entries.start_minute, entries.end_minute,
+            entries.id
         `,
-        [startDate, endDate, roomName]
+        [startDate, endDate, roomId]
       );
       return result.rows;
     },
 
     async getEntry(id) {
       const result = await pool.query(
-        "SELECT * FROM schedule_entries WHERE id = $1 LIMIT 1",
+        `
+          SELECT entries.*, rooms.name AS room_name
+          FROM schedule_entries entries
+          JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
+          WHERE entries.id = $1
+          LIMIT 1
+        `,
         [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    async findRoomById(slotIndex) {
+      const result = await pool.query(
+        `
+          SELECT slot_index, name, lark_chat_id, account_names, revision
+          FROM schedule_rooms
+          WHERE slot_index = $1
+          LIMIT 1
+        `,
+        [slotIndex]
       );
       return result.rows[0] || null;
     },
@@ -494,7 +362,7 @@ function createScheduleRepository(pool) {
         `
           SELECT *
           FROM schedule_entries
-          WHERE room_name = $2
+          WHERE room_id = $2
             AND (
               schedule_date + start_minute * INTERVAL '1 minute'
             ) < (
@@ -511,7 +379,7 @@ function createScheduleRepository(pool) {
         `,
         [
           entry.scheduleDate,
-          entry.roomName,
+          entry.roomId,
           entry.startMinute,
           entry.endMinute,
           excludeId,
@@ -524,17 +392,20 @@ function createScheduleRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO schedule_entries (
-            schedule_date, room_name, start_minute, end_minute,
+            schedule_date, room_id, room_name, room_name_snapshot,
+            start_minute, end_minute,
             host_names, account_name, operator_name,
             operator_handoff_minute, handoff_operator_name,
             notes, source
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
           RETURNING *
         `,
         [
           entry.scheduleDate,
-          entry.roomName,
+          entry.roomId,
+          null,
+          entry.roomNameSnapshot || entry.roomName,
           entry.startMinute,
           entry.endMinute,
           JSON.stringify(entry.hostNames || []),
@@ -555,22 +426,26 @@ function createScheduleRepository(pool) {
           UPDATE schedule_entries
           SET
             schedule_date = $1,
-            room_name = $2,
-            start_minute = $3,
-            end_minute = $4,
-            host_names = $5,
-            account_name = $6,
-            operator_name = $7,
-            operator_handoff_minute = $8,
-            handoff_operator_name = $9,
-            notes = $10,
+            room_id = $2,
+            room_name = $3,
+            room_name_snapshot = $4,
+            start_minute = $5,
+            end_minute = $6,
+            host_names = $7,
+            account_name = $8,
+            operator_name = $9,
+            operator_handoff_minute = $10,
+            handoff_operator_name = $11,
+            notes = $12,
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $11
+          WHERE id = $13
           RETURNING *
         `,
         [
           entry.scheduleDate,
-          entry.roomName,
+          entry.roomId,
+          null,
+          entry.roomNameSnapshot || entry.roomName,
           entry.startMinute,
           entry.endMinute,
           JSON.stringify(entry.hostNames || []),
@@ -620,25 +495,29 @@ function createScheduleRepository(pool) {
 
         const updatedResult = await client.query(
           `
-            UPDATE schedule_entries
-            SET
-              schedule_date = $1,
-              room_name = $2,
-              start_minute = $3,
-              end_minute = $4,
-              host_names = $5,
-              account_name = $6,
-              notes = $7,
-              locked_at = COALESCE(locked_at, NOW()),
-              correction_count = correction_count + 1,
-              updated_at = NOW(),
-              revision = revision + 1
-            WHERE id = $8 AND revision = $9
+          UPDATE schedule_entries
+          SET
+            schedule_date = $1,
+            room_id = $2,
+            room_name = $3,
+            room_name_snapshot = $4,
+            start_minute = $5,
+            end_minute = $6,
+            host_names = $7,
+            account_name = $8,
+            notes = $9,
+            locked_at = COALESCE(locked_at, NOW()),
+            correction_count = correction_count + 1,
+            updated_at = NOW(),
+            revision = revision + 1
+          WHERE id = $10 AND revision = $11
             RETURNING *
           `,
           [
-            entry.scheduleDate,
-            entry.roomName,
+          entry.scheduleDate,
+          entry.roomId,
+          null,
+          entry.roomNameSnapshot || entry.roomName,
             entry.startMinute,
             entry.endMinute,
             JSON.stringify(entry.hostNames || []),
@@ -693,23 +572,27 @@ function createScheduleRepository(pool) {
               UPDATE schedule_entries
               SET
                 schedule_date = $1,
-                room_name = $2,
-                start_minute = $3,
-                end_minute = $4,
-                host_names = $5,
-                account_name = $6,
-                operator_name = $7,
-                operator_handoff_minute = $8,
-                handoff_operator_name = $9,
-                notes = $10,
+                room_id = $2,
+                room_name = $3,
+                room_name_snapshot = $4,
+                start_minute = $5,
+                end_minute = $6,
+                host_names = $7,
+                account_name = $8,
+                operator_name = $9,
+                operator_handoff_minute = $10,
+                handoff_operator_name = $11,
+                notes = $12,
                 updated_at = NOW(),
                 revision = revision + 1
-              WHERE id = $11 AND revision = $12
+              WHERE id = $13 AND revision = $14
               RETURNING *
             `,
             [
               entry.scheduleDate,
-              entry.roomName,
+              entry.roomId,
+              null,
+              entry.roomNameSnapshot || entry.roomName,
               entry.startMinute,
               entry.endMinute,
               JSON.stringify(entry.hostNames || []),
@@ -743,17 +626,20 @@ function createScheduleRepository(pool) {
           const result = await client.query(
             `
               INSERT INTO schedule_entries (
-                schedule_date, room_name, start_minute, end_minute,
+                schedule_date, room_id, room_name, room_name_snapshot,
+                start_minute, end_minute,
                 host_names, account_name, operator_name,
                 operator_handoff_minute, handoff_operator_name,
                 notes, source
               )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
               RETURNING *
             `,
             [
               entry.scheduleDate,
-              entry.roomName,
+              entry.roomId,
+              null,
+              entry.roomNameSnapshot || entry.roomName,
               entry.startMinute,
               entry.endMinute,
               JSON.stringify(entry.hostNames || []),
@@ -799,7 +685,7 @@ function createScheduleRepository(pool) {
             SELECT *
             FROM schedule_entries
             WHERE schedule_date = $1
-            ORDER BY room_name, start_minute, end_minute, id
+            ORDER BY room_id, start_minute, end_minute, id
           `,
           [sourceDate]
         );
@@ -813,19 +699,21 @@ function createScheduleRepository(pool) {
         const copied = await client.query(
           `
             INSERT INTO schedule_entries (
-              schedule_date, room_name, start_minute, end_minute,
+              schedule_date, room_id, room_name, room_name_snapshot,
+              start_minute, end_minute,
               host_names, account_name, operator_name,
               operator_handoff_minute, handoff_operator_name,
               notes, source
             )
             SELECT
-              $2, room_name, start_minute, end_minute,
+              $2, room_id, NULL, room_name_snapshot,
+              start_minute, end_minute,
               host_names, account_name, operator_name,
               operator_handoff_minute, handoff_operator_name,
               notes, 'manual'
             FROM schedule_entries
             WHERE schedule_date = $1
-            ORDER BY room_name, start_minute, end_minute, id
+            ORDER BY room_id, start_minute, end_minute, id
             RETURNING *
           `,
           [sourceDate, targetDate]
@@ -866,20 +754,22 @@ function createScheduleRepository(pool) {
         const copied = await client.query(
           `
             INSERT INTO schedule_entries (
-              schedule_date, room_name, start_minute, end_minute,
+              schedule_date, room_id, room_name, room_name_snapshot,
+              start_minute, end_minute,
               host_names, account_name, operator_name,
               operator_handoff_minute, handoff_operator_name,
               notes, source
             )
             SELECT
               schedule_date + ($2::date - $1::date),
-              room_name, start_minute, end_minute,
+              room_id, NULL, room_name_snapshot,
+              start_minute, end_minute,
               host_names, account_name, operator_name,
               operator_handoff_minute, handoff_operator_name,
               notes, 'manual'
             FROM schedule_entries
             WHERE schedule_date >= $1 AND schedule_date < $3
-            ORDER BY schedule_date, room_name, start_minute, id
+            ORDER BY schedule_date, room_id, start_minute, id
             RETURNING *
           `,
           [sourceStart, targetStart, sourceEnd.rows[0].value]

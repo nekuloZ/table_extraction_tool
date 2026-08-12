@@ -17,8 +17,13 @@ const modelUrl = pathToFileURL(
 ).href;
 
 test("月视图始终从周一开始生成六周日历格", async () => {
-  const { buildMonthGridDays, groupEntriesByScheduleDate, isDateInMonth } =
-    await import(modelUrl);
+  const {
+    buildMonthGridDays,
+    groupEntriesByScheduleDate,
+    groupShareRecordsByScheduleDate,
+    isDateInMonth,
+    shareStatusLabel,
+  } = await import(modelUrl);
   const days = buildMonthGridDays("2026-07-18");
 
   assert.equal(days.length, 42);
@@ -31,4 +36,28 @@ test("月视图始终从周一开始生成六周日历格", async () => {
     { id: 2, scheduleDate: "2026-07-01" },
   ]);
   assert.equal(grouped.get("2026-07-01").length, 2);
+
+  const shareRecords = groupShareRecordsByScheduleDate([
+    {
+      scheduleDate: "2026-07-01",
+      status: "sent",
+      deliverySummary: { pending: 0 },
+    },
+    {
+      scheduleDate: "2026-07-01",
+      status: "pending",
+      deliverySummary: { pending: 2 },
+    },
+    {
+      scheduleDate: "2026-07-01",
+      status: "failed",
+      deliverySummary: { pending: 0 },
+    },
+  ]);
+  assert.deepEqual(shareRecords.get("2026-07-01"), {
+    status: "failed",
+    pendingCount: 2,
+    recordCount: 3,
+  });
+  assert.equal(shareStatusLabel(shareRecords.get("2026-07-01")), "外发失败");
 });

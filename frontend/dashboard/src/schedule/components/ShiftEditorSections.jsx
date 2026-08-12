@@ -95,7 +95,7 @@ export function ShiftTimeSection({
           <input
             type="time"
             step={timeInputStepSeconds}
-            value={minuteToInput(form.startMinute)}
+            value={Number.isInteger(form.startMinute) ? minuteToInput(form.startMinute) : ""}
             onChange={(e) => onStartChange(e.target.value)}
             className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
               validationError ? "border-ed-danger" : "border-ed-border"
@@ -109,7 +109,7 @@ export function ShiftTimeSection({
           <input
             type="time"
             step={timeInputStepSeconds}
-            value={minuteToInput(form.endMinute)}
+            value={Number.isInteger(form.endMinute) ? minuteToInput(form.endMinute) : ""}
             onChange={(e) => onEndChange(e.target.value)}
             className={`w-full rounded-md border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary ${
               validationError ? "border-ed-danger" : "border-ed-border"
@@ -147,7 +147,7 @@ export function ShiftTimeSection({
             {template.label}
           </button>
         ))}
-        {form.endMinute >= 1440 && (
+        {Number(form.endMinute) >= 1440 && (
           <span className="ml-auto text-xs font-medium text-ed-accent">
             跨日班次
           </span>
@@ -208,7 +208,7 @@ export function ShiftAccountSection({
   return (
     <div>
       <label className="block text-xs font-medium text-ed-muted mb-1">
-        账号
+        账号（可稍后指定）
       </label>
       <select
         value={form.accountName}
@@ -216,7 +216,7 @@ export function ShiftAccountSection({
         className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
       >
         <option value="">
-          {accountOptions.length ? "选择账号" : "请先配置直播账号"}
+          {accountOptions.length ? "账号待指定" : "账号待指定（当前未配置账号）"}
         </option>
         {accountOptions.map((account) => (
           <option key={account} value={account}>
@@ -260,7 +260,7 @@ export function ShiftEditorActions({
   onSave,
 }) {
   return (
-    <div className="mt-6 flex flex-col-reverse gap-2 border-t border-ed-border pt-4 sm:flex-row sm:justify-end">
+    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       {!isNew && !correction && (
         <Button variant="secondary" color="rose" onClick={onDelete} disabled={locked}>
           删除

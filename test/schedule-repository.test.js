@@ -17,9 +17,11 @@ test("排班仓库导入替换失败时回滚并释放连接", async () => {
   await assert.rejects(
     repository.replaceGroup({
       scheduleDate: "2026-07-04",
+      roomId: 1,
       roomName: "水泵直播间",
       entries: [
         {
+          roomId: 1,
           startMinute: 600,
           endMinute: 720,
           hostNames: ["kimi"],
@@ -42,7 +44,7 @@ test("排班仓库多组导入在同一事务内失败回滚", async () => {
     if (["BEGIN", "ROLLBACK"].includes(statement)) return { rows: [] };
     if (statement.startsWith("DELETE FROM schedule_entries")) return { rows: [] };
     if (statement.startsWith("INSERT INTO schedule_entries")) {
-      if (params[1] === "水泵直播间") {
+      if (params[1] === 2) {
         throw new Error("second insert failed");
       }
       return {
@@ -63,9 +65,11 @@ test("排班仓库多组导入在同一事务内失败回滚", async () => {
     repository.replaceGroups([
       {
         scheduleDate: "2026-07-04",
+        roomId: 1,
         roomName: "吹风机直播间",
         entries: [
           {
+            roomId: 1,
             startMinute: 600,
             endMinute: 720,
             hostNames: ["kimi"],
@@ -75,9 +79,11 @@ test("排班仓库多组导入在同一事务内失败回滚", async () => {
       },
       {
         scheduleDate: "2026-07-04",
+        roomId: 2,
         roomName: "水泵直播间",
         entries: [
           {
+            roomId: 2,
             startMinute: 720,
             endMinute: 840,
             hostNames: ["titi"],
@@ -188,6 +194,47 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
   assert.ok(statements.includes("BEGIN"));
   assert.ok(statements.some((statement) => statement.startsWith("INSERT INTO control_shift_snapshots")));
   assert.ok(statements.some((statement) => statement.startsWith("INSERT INTO schedule_entry_corrections")));
+  assert.ok(statements.includes("COMMIT"));
+  assert.ok(fake.released);
+});
+
+test("直播间改名只更新直播间配置，不批量改写排班或主播归属", async () => {
+  const fake = createFakePool((statement) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT slot_index, name, lark_chat_id, account_names")) {
+      return {
+        rows: [
+          {
+            slot_index: 1,
+            name: "旧直播间",
+            lark_chat_id: "oc_room_1",
+            account_names: ["大号"],
+          },
+        ],
+      };
+    }
+    if (statement.startsWith("UPDATE schedule_rooms")) {
+      return {
+        rows: [
+          {
+            slot_index: 1,
+            name: "新直播间",
+            lark_chat_id: "oc_room_1",
+            account_names: ["大号"],
+          },
+        ],
+      };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createScheduleRepository(fake.pool);
+
+  const updated = await repository.updateRoom(1, { name: "新直播间" });
+
+  assert.equal(updated.name, "新直播间");
+  const statements = fake.calls.map((call) => call.statement);
+  assert.ok(statements.some((statement) => statement.startsWith("UPDATE schedule_rooms")));
+  assert.ok(!statements.some((statement) => /schedule_entries|schedule_streamers/i.test(statement)));
   assert.ok(statements.includes("COMMIT"));
   assert.ok(fake.released);
 });
