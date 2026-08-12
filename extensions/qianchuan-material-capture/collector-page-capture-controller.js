@@ -506,6 +506,9 @@
       let detailTab = null;
       try {
         await ensureCollectorContentScript(tab);
+        // 终端或插件刚更新时，当前已打开的罗盘页不会自动补注入 MAIN world bridge。
+        // 企业号精确匹配依赖该桥读取 author_id，必须在每次执行前确保它已就绪。
+        await ensureCompassIdentityMainBridge(tab);
         const resolvedDetail = await resolveCompassDetailProfileUrl(tab, async () => {
           const response = await sendTabMessage(tab.id, {
             type: "COLLECTOR_TASK_OPEN_COMPASS_DETAIL",

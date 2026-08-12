@@ -65,3 +65,60 @@ test("企业号执行只匹配人工确认的罗盘 Author ID，不按同名回�
     true
   );
 });
+
+test("企业号执行通过 MAIN world 候选读取 Author ID，不能因隔离世界读不到 React fiber 误报类目不匹配", async () => {
+  const cell = (textContent) => ({ textContent });
+  const detailButton = { textContent: "查看详情" };
+  let clickedButton = null;
+  const row = {
+    classList: { contains: () => false },
+    querySelectorAll(selector) {
+      if (selector === "td") return [cell("1"), cell("华强北高速吹风机源头工厂 粉丝数：68266"), cell("品牌"), cell("机构")];
+      if (selector === "button, a") return [detailButton];
+      return [];
+    },
+    querySelector: () => null,
+  };
+  const table = {
+    querySelectorAll(selector) {
+      if (selector.includes("thead")) return [cell("排名"), cell("账号"), cell("品牌"), cell("机构")];
+      if (selector === "tbody tr") return [row];
+      return [];
+    },
+  };
+  const adapter = CompassCompetitorPageAdapter.create({
+    document: { querySelectorAll: (selector) => selector === "table" ? [table] : [] },
+    location: { href: "https://compass.jinritemai.com/shop/chance/rank-talent" },
+    normalizeInlineText: (value) => String(value || "").trim(),
+    cellText: (element) => String(element?.textContent || "").trim(),
+    imageUrlFromElement: () => "",
+    clickElement: (element) => { clickedButton = element; },
+    isCompassCompetitorRankPage: () => true,
+    compassDomDiagnostic: () => ({ tableHeaders: ["排名", "账号", "品牌", "机构"] }),
+    searchCompassRankByName: async () => ({ searched: true, query: "华强北高速吹风机源头工厂", empty: false, timedOut: false }),
+    requestCompassIdentityCandidatesFromMainWorld: async () => [{
+      canonicalPlatformUid: "7496793301111129148",
+      name: "华强北高速吹风机源头工厂",
+      followerCount: "68266",
+    }],
+  });
+
+  const captured = await adapter.captureCompassCompetitor({
+    douyinAccountId: "7496793301111129148",
+    name: "华强北高速吹风机源头工厂",
+    targetKind: "enterprise",
+  });
+
+  assert.equal(captured.errorCode, undefined);
+  assert.equal(captured.matchedRowIndex, 0);
+  assert.equal(captured.resultSnapshot.records[0].canonicalPlatformUid, "7496793301111129148");
+  assert.equal(captured.resultSnapshot.records[0].accountName, "华强北高速吹风机源头工厂");
+
+  const opened = await adapter.openCompassCompetitorDetail({
+    douyinAccountId: "7496793301111129148",
+    name: "华强北高速吹风机源头工厂",
+    targetKind: "enterprise",
+  });
+  assert.equal(clickedButton, detailButton);
+  assert.equal(opened.detail.rankRecord.canonicalPlatformUid, "7496793301111129148");
+});

@@ -18,6 +18,8 @@
       imageUrlFromElement,
       isCompassCompetitorRankPage,
       compassDomDiagnostic,
+      requestCompassIdentityCandidatesFromMainWorld,
+      searchCompassRankByName: searchCompassRankByNameOverride,
       now = () => new Date(),
     } = dependencies;
 
@@ -170,10 +172,12 @@
       return null;
     }
 
-    function compassRankRecordFromRow(headers, row) {
+    function compassRankRecordFromRow(headers, row, resolvedAuthor = null) {
       const cells = Array.from(row?.querySelectorAll?.("td") || []).map(cellText);
       const record = compassRankRecord(headers, cells);
-      const author = compassAuthorFromRow(row, record.accountName);
+      // content script 的隔离世界看不到 React fiber。仅当主世界桥未提供候选时
+      // 才保留这条兼容读取路径，不能把它当作企业号执行期的身份来源。
+      const author = resolvedAuthor || compassAuthorFromRow(row, record.accountName);
       // 罗盘榜单的头像只存在于当前行 img，不在 React 的 author record 内。
       // 先随榜单记录回传，详情页的 DOM 读取失败时仍能写入达人档案。
       const avatar = imageUrlFromElement(row?.querySelector?.("img"));
@@ -186,8 +190,8 @@
       };
     }
 
-    function compassTargetMatchesRow(target, row, headers) {
-      const record = compassRankRecordFromRow(headers, row);
+    function compassTargetMatchesRow(target, row, headers, resolvedAuthor = null) {
+      const record = compassRankRecordFromRow(headers, row, resolvedAuthor);
       const targetId = normalizeInlineText(target?.douyinAccountId);
       return {
         // 企业号在创建时由人工从候选中确认罗盘 Author ID。执行阶段绝不能因为
@@ -195,6 +199,35 @@
         matched: Boolean(targetId && record.canonicalPlatformUid === targetId),
         record,
       };
+    }
+
+    function compassBridgeCandidateMatchesTarget(target, candidate, accountName) {
+      return (
+        normalizeInlineText(candidate?.canonicalPlatformUid) === normalizeInlineText(target?.douyinAccountId) &&
+        compassComparableText(candidate?.name || candidate?.accountName) === compassComparableText(accountName)
+      );
+    }
+
+    function compassMatchedRowIndex(rows, headers, accountName, candidates, candidate) {
+      const candidateIndex = candidates.indexOf(candidate);
+      // 主世界桥按当前 DOM 行顺序回传候选；全部行均有 ID 时可以安全按位置定位，
+      // 即使出现同名企业号也不会点击错误的“查看详情”。
+      if (candidateIndex >= 0 && candidates.length === rows.length) return candidateIndex;
+      const nameMatchedIndexes = rows
+        .map((row, index) => ({
+          index,
+          accountName: compassRankRecordFromRow(headers, row).accountName,
+        }))
+        .filter((item) => compassComparableText(item.accountName) === compassComparableText(accountName))
+        .map((item) => item.index);
+      return nameMatchedIndexes.length === 1 ? nameMatchedIndexes[0] : -1;
+    }
+
+    function compassCandidateDiagnostic(candidates = []) {
+      return candidates.slice(0, 5).map((candidate) => ({
+        canonicalPlatformUid: normalizeInlineText(candidate?.canonicalPlatformUid),
+        accountName: normalizeInlineText(candidate?.name || candidate?.accountName),
+      }));
     }
 
     async function captureCompassCompetitor(target) {
@@ -215,24 +248,67 @@
           errorMessage: "企业号需要填写与罗盘榜单完全一致的账号名；罗盘不支持按纯数字抖音号搜索",
         };
       }
-      const search = await searchCompassRankByName(accountName);
+      const search = await (searchCompassRankByNameOverride || searchCompassRankByName)(accountName);
       const rankTable = compassRankTable();
       const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
         .filter((row) => !row.classList.contains("aurora-table-measure-row"));
-      // 查询仍以名称触发罗盘筛选，但执行匹配只认已确认的 Author ID。
-      const matched = rows.map((row) => ({ row, ...compassTargetMatchesRow(target, row, rankTable?.headers || []) }))
-        .find((item) => item.matched);
-      if (!matched) {
+      let bridgeCandidates = [];
+      try {
+        if (typeof requestCompassIdentityCandidatesFromMainWorld !== "function") {
+          throw new Error("罗盘企业号身份桥未就绪，请重新加载页面采集插件");
+        }
+        // 这里必须从 MAIN world 读取 author_id。搜索行在隔离世界可见，React record 不可见；
+        // 若继续读取 DOM fiber，会让每一条已搜索到的企业号都无法完成精确匹配。
+        bridgeCandidates = await requestCompassIdentityCandidatesFromMainWorld(accountName);
+      } catch (error) {
         return {
-          errorCode: search.timedOut ? "search_not_settled" : "category_scope_mismatch",
+          errorCode: "TARGET_IDENTITY_UNCONFIRMED",
+          errorMessage: error?.message || "罗盘未返回可确认的企业号 Author ID",
+          diagnostic: {
+            ...compassDomDiagnostic(),
+            search: { query: accountName, empty: Boolean(search.empty), timedOut: Boolean(search.timedOut) },
+          },
+        };
+      }
+      const matchedCandidate = bridgeCandidates.find((candidate) =>
+        compassBridgeCandidateMatchesTarget(target, candidate, accountName)
+      );
+      const matchedRowIndex = matchedCandidate
+        ? compassMatchedRowIndex(rows, rankTable?.headers || [], accountName, bridgeCandidates, matchedCandidate)
+        : -1;
+      const matchedRow = rows[matchedRowIndex] || null;
+      const matched = matchedRow && matchedCandidate
+        ? {
+          row: matchedRow,
+          ...compassTargetMatchesRow(target, matchedRow, rankTable?.headers || [], {
+            ...matchedCandidate,
+            accountName: matchedCandidate.name || matchedCandidate.accountName,
+          }),
+        }
+        : null;
+      if (!matched) {
+        const hasVisibleRows = rows.some((row) =>
+          compassComparableText(compassRankRecordFromRow(rankTable?.headers || [], row).accountName) ===
+          compassComparableText(accountName)
+        );
+        const identityUnconfirmed = hasVisibleRows || bridgeCandidates.length > 0;
+        return {
+          errorCode: search.timedOut
+            ? "search_not_settled"
+            : identityUnconfirmed
+              ? "TARGET_IDENTITY_UNCONFIRMED"
+              : "category_scope_mismatch",
           errorMessage: search.timedOut
             ? "罗盘搜索结果未刷新完成，未进入详情采集"
+            : identityUnconfirmed
+              ? "罗盘已返回同名企业号，但未回显与当前目标绑定的 Author ID；请在工作台重新查询并人工选择对应账号"
             : search.empty
             ? "罗盘按店铺名“" + accountName + "”搜索返回“暂无数据”。当前抖店会话的一级、二级类目范围不一致，请换同类目会话后重试"
             : "罗盘当前类目范围内没有与配置店铺名完全一致的企业号，请换同一级、二级类目的抖店会话后重试",
           diagnostic: {
             ...compassDomDiagnostic(),
             search: { query: accountName, empty: Boolean(search.empty), timedOut: Boolean(search.timedOut) },
+            candidates: compassCandidateDiagnostic(bridgeCandidates),
           },
         };
       }
@@ -275,6 +351,7 @@
           records: [record],
           recordCount: 1,
         },
+        matchedRowIndex,
       };
     }
 
@@ -286,7 +363,7 @@
       const rankTable = compassRankTable();
       const matchedRow = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
         .filter((row) => !row.classList.contains("aurora-table-measure-row"))
-        .find((row) => compassTargetMatchesRow(target, row, rankTable?.headers || []).matched);
+        [Number(captured.matchedRowIndex)];
       const detailButton = Array.from(matchedRow?.querySelectorAll("button, a") || []).find(
         (element) => normalizeInlineText(element.textContent) === "查看详情"
       );

@@ -207,7 +207,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(content, /aurora-table-measure-row/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /headers\.indexOf\("账号"\)/);
   assert.match(content, /达人名/);
-  assert.match(content, /errorCode: search\.timedOut \? "search_not_settled" : "category_scope_mismatch"/);
+  assert.match(content, /requestCompassIdentityCandidatesFromMainWorld/);
+  assert.match(content, /罗盘已返回同名企业号，但未回显与当前目标绑定的 Author ID/);
   assert.match(background, /errorCode: "TARGET_IDENTITY_UNCONFIRMED"/);
   assert.match(background, /SEARCH_RESULT_EMPTY_UNCONFIRMED/);
   assert.match(background, /collectorBuyinSearchEvidence/);
