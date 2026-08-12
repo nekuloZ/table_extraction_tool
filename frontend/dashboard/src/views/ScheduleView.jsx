@@ -542,7 +542,7 @@ export function ScheduleView() {
 
   return (
     <Layout>
-      <div className="flex min-h-[calc(100vh-7rem)] flex-col md:min-h-[calc(100vh-3.5rem)]">
+      <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:min-h-[calc(100dvh-3.5rem)] lg:h-[calc(100dvh-2.5rem)] lg:min-h-0">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
@@ -616,7 +616,7 @@ export function ScheduleView() {
         )}
         <div
           aria-busy={loading || dictionaryLoading}
-          className="min-h-[420px] overflow-x-auto overflow-y-clip lg:min-h-[1080px]"
+          className="min-h-[420px] overflow-x-auto overflow-y-clip lg:min-h-0 lg:flex-1"
         >
           {dictionaryInitialLoading ? (
             <div className="flex min-h-[420px] items-center justify-center text-ed-muted">

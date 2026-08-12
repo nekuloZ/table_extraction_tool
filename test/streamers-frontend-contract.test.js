@@ -216,6 +216,8 @@ test("主播合作阶段只提供三种基础阶段", () => {
 
 test("主播管理宽屏使用范围、清单、配置三栏，暂不提供批量操作", () => {
   assert.match(view, /xl:grid-cols/);
+  assert.match(view, /max-w-screen-2xl/);
+  assert.doesNotMatch(view, /max-w-7xl/);
   assert.match(view, /StreamerSelectionList/);
   assert.match(view, /isWideScreen/);
   assert.match(view, /embedded/);

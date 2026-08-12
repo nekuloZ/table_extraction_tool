@@ -616,7 +616,7 @@ export function TimelineGrid({
   return (
     <div
         ref={gridRef}
-        className={`flex ${isSingleDay ? "min-w-full" : "min-w-[960px]"} max-h-[calc(100dvh-13rem)] min-h-[420px] flex-col overflow-y-auto rounded-xl border border-ed-border bg-ed-surface select-none [touch-action:pan-x_pan-y]`}
+        className={`flex ${isSingleDay ? "min-w-full" : "min-w-[960px]"} max-h-[calc(100dvh-13rem)] min-h-[420px] flex-col overflow-y-auto rounded-xl border border-ed-border bg-ed-surface select-none [touch-action:pan-x_pan-y] lg:h-full lg:max-h-none`}
       role="region"
       aria-label={isSingleDay ? "日排班时间轴" : "周排班时间轴"}
       >

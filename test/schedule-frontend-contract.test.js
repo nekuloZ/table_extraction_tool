@@ -642,7 +642,7 @@ test("短按班次选中，移动后拖动", () => {
   assert.match(timelineGrid, /onDoubleClick=\{onEdit\}/);
 });
 
-test("排班时间轴提供右键菜单、空状态和自适应单日移动端", () => {
+test("排班时间轴提供右键菜单、空状态和自适应单日移动端，并在宽屏填满可用工作区", () => {
   assert.match(timelineGrid, /onContextMenu/);
   assert.match(timelineGrid, /onSegmentContextMenu/);
   assert.match(timelineGrid, /当前范围还没有班次/);
@@ -653,7 +653,11 @@ test("排班时间轴提供右键菜单、空状态和自适应单日移动端",
   assert.match(view, /overflow-x-auto/);
   assert.match(view, /overflow-y-clip/);
   assert.match(timelineGrid, /min-h-\[1080px\]/);
-  assert.match(view, /min-h-\[1080px\]/);
+  assert.match(view, /lg:h-\[calc\(100dvh-2\.5rem\)\]/);
+  assert.match(view, /lg:flex-1/);
+  assert.match(timelineGrid, /lg:h-full/);
+  assert.match(timelineGrid, /lg:max-h-none/);
+  assert.doesNotMatch(view, /lg:min-h-\[1080px\]/);
   assert.doesNotMatch(timelineGrid, /overflow-x-auto/);
   assert.doesNotMatch(timelineGrid, /overflow-y-visible/);
   assert.doesNotMatch(timelineGrid, /overflow-x-auto/);
