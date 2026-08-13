@@ -57,6 +57,7 @@
 
 - 长按或拖拽时间块移动。
 - 上下边缘拉伸调整时长。
+- 双击空白时间轴会以点击时点预填开始时间，并默认创建 2 小时草稿；仍可在表单中手动调整开始和结束时间。
 - 框选可多选时间块。
 - 多选后可一起拖动。
 - 复制粘贴尽量少依赖按钮，优先使用键盘和鼠标位置。
@@ -82,7 +83,7 @@
 
 - 发送当天排班使用飞书卡片。
 - 卡片的当天中控值班优先读取人工日期调整，其次已生效中控快照，最后按当天全部直播间排班自动计算；只影响当次发送，不回写历史消息。
-- 发送成功后，排班页可撤回当前页面本次发送的所有飞书消息；逐群反馈撤回成功或失败。消息 ID 只保留在当前页面会话，刷新页面、历史发送和未返回消息 ID 的发送不提供撤回。
+- 每次发送先固化为独立记录；发送记录按创建时间保留近 30 天，未来排班的发送也会立即显示。刷新页面后仍可查看逐群状态、重试失败目标或按记录撤回已发送消息。
 - 只展示有直播排班的直播间。
 - 吹风机和水泵等不同直播间可配置不同群 ID。
 - 手动发送时优先使用当前直播间群配置。
@@ -126,8 +127,11 @@
 | POST | `/api/schedules/import` | 导入排班 |
 | POST | `/api/schedules/copy-day` | 复制一天 |
 | POST | `/api/schedules/copy-week` | 复制上一周 |
-| POST | `/api/schedules/share-day` | 发送当天排班到飞书 |
-| POST | `/api/schedules/share-day/revoke` | 撤回当前页面本次发送的飞书排班消息 |
+| POST | `/api/schedule-shares` | 创建当前直播间指定日期的飞书发送记录 |
+| GET | `/api/schedule-shares?roomId&from&to&cursor` | 按发送记录创建时间读取当前直播间近 30 天发送记录 |
+| GET | `/api/schedule-shares/:recordId` | 读取排班快照与逐目标发送/撤回状态 |
+| POST | `/api/schedule-shares/:recordId/retry` | 重试该记录失败目标 |
+| POST | `/api/schedule-shares/:recordId/revoke` | 撤回该记录已发送目标 |
 | POST | `/api/schedules` | 新增排班 |
 | PUT | `/api/schedules/:id` | 更新排班 |
 | PATCH | `/api/schedules/:id/correction` | 带原因修正已锁定排班，写修订审计，不同步实际数据单 |

@@ -22,6 +22,25 @@ function nonBlank(value) {
   return String(value || "").trim();
 }
 
+function isFutureScheduleEntry(entry, now = new Date()) {
+  const entryDate = dateFrom(entry?.schedule_date ?? entry?.scheduleDate);
+  const startMinute = Number(entry?.start_minute ?? entry?.startMinute);
+  const referenceAt = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  if (
+    !entryDate ||
+    !Number.isInteger(startMinute) ||
+    startMinute < 0 ||
+    startMinute >= 1440 ||
+    !Number.isFinite(referenceAt)
+  ) {
+    return false;
+  }
+
+  const shanghaiMidnight = Date.parse(`${entryDate}T00:00:00+08:00`);
+  if (!Number.isFinite(shanghaiMidnight)) return false;
+  return shanghaiMidnight + startMinute * 60_000 > referenceAt;
+}
+
 function datesInRange(from, to) {
   const dates = [];
   for (let date = from; date < to; date = addDays(date, 1)) dates.push(date);
@@ -70,6 +89,7 @@ function evaluateScheduleReadiness(context = {}) {
   const roomId = numberFrom(room?.slot_index ?? room?.slotIndex ?? context.roomId);
   const from = dateFrom(context.from);
   const to = dateFrom(context.to);
+  const now = context.now || new Date();
   const issues = [];
 
   if (!room || !roomId || !from || !to || from >= to) {
@@ -96,8 +116,9 @@ function evaluateScheduleReadiness(context = {}) {
     const entryDate = dateFrom(entry.schedule_date ?? entry.scheduleDate) || from;
     const streamerId = numberFrom(entry.streamer_id ?? entry.streamerId);
     const resolvedStreamerId = numberFrom(entry.streamer_id_resolved ?? streamerId);
+    const isFuture = isFutureScheduleEntry(entry, now);
 
-    if (!nonBlank(entry.account_name ?? entry.accountName)) {
+    if (isFuture && !nonBlank(entry.account_name ?? entry.accountName)) {
       issues.push(
         createIssue({
           ruleCode: "ACCOUNT_MISSING",
@@ -111,7 +132,7 @@ function evaluateScheduleReadiness(context = {}) {
       );
     }
 
-    if (resolvedStreamerId && entry.streamer_is_active === false) {
+    if (isFuture && resolvedStreamerId && entry.streamer_is_active === false) {
       issues.push(
         createIssue({
           ruleCode: "STREAMER_ARCHIVED",
@@ -130,6 +151,7 @@ function evaluateScheduleReadiness(context = {}) {
       ? entry.streamer_room_ids.map(Number)
       : [];
     if (
+      isFuture &&
       resolvedStreamerId &&
       streamerRoomIds.length > 0 &&
       !streamerRoomIds.includes(roomId)
@@ -190,4 +212,5 @@ module.exports = {
   SEVERITY_ORDER,
   compareIssues,
   evaluateScheduleReadiness,
+  isFutureScheduleEntry,
 };

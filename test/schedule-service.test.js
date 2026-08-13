@@ -86,7 +86,7 @@ test("主播归档预览返回未来受影响的精确日期，但不执行归�
 
   const preview = await service.previewArchiveStreamer(7);
 
-  assert.deepEqual(calls, [[7, { futureFromDate: "2026-01-01" }]]);
+  assert.deepEqual(calls, [[7, { futureFrom: new Date("2026-01-01T00:00:00.000Z") }]]);
   assert.equal(preview.streamer.name, "主播 A");
   assert.deepEqual(preview.affectedEntries, [
     { id: 11, scheduleDate: "2026-01-02", roomId: 1 },

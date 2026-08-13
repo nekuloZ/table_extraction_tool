@@ -34,6 +34,7 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
           rows: [{
             id: 18,
             schedule_date: "2026-08-20",
+            start_minute: 600,
             room_id: 1,
             account_name: null,
             streamer_id: 5,

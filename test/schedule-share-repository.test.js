@@ -6,6 +6,34 @@ const {
 } = require("../src/db/repositories/schedule-share-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+test("外发记录按创建时间查询，未来排班发送后也能立即撤回", async () => {
+  const calls = [];
+  const repository = createScheduleShareRepository({
+    async query(statement, params = []) {
+      calls.push({ statement, params });
+      if (statement.includes("FROM schedule_share_records record")) {
+        return { rows: [] };
+      }
+      throw new Error(`unexpected SQL: ${statement}`);
+    },
+  });
+
+  await repository.listShareRecords({
+    roomId: 1,
+    from: "2026-08-13",
+    to: "2026-08-14",
+    limit: 51,
+  });
+
+  const query = calls.find((call) =>
+    call.statement.includes("FROM schedule_share_records record")
+  );
+  assert.match(query.statement, /record\.created_at >= \(\$2::date::timestamp AT TIME ZONE 'Asia\/Shanghai'\)/);
+  assert.match(query.statement, /record\.created_at < \(\$3::date::timestamp AT TIME ZONE 'Asia\/Shanghai'\)/);
+  assert.doesNotMatch(query.statement, /record\.schedule_date >=/);
+  assert.deepEqual(query.params.slice(0, 3), [1, "2026-08-13", "2026-08-14"]);
+});
+
 test("外发重试只从没有后续尝试的失败快照创建新 attempt", async () => {
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

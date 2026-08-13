@@ -313,8 +313,8 @@ function createScheduleShareRepository(pool) {
           FROM schedule_share_records record
           LEFT JOIN schedule_share_deliveries delivery ON delivery.record_id = record.id
           WHERE record.room_id = $1
-            AND record.schedule_date >= $2::date
-            AND record.schedule_date < $3::date
+            AND record.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Shanghai')
+            AND record.created_at < ($3::date::timestamp AT TIME ZONE 'Asia/Shanghai')
             AND (
               $4::timestamptz IS NULL
               OR (record.created_at, record.id) < ($4::timestamptz, $5::bigint)

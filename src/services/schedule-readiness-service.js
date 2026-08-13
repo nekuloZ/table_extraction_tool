@@ -32,7 +32,10 @@ function generationForDate(scopeGenerations, date) {
   return Number(row?.generation || 0);
 }
 
-function createScheduleReadinessService({ repository } = {}) {
+function createScheduleReadinessService({
+  repository,
+  now = () => new Date(),
+} = {}) {
   if (!repository?.loadContext) {
     throw new Error("schedule readiness service requires repository");
   }
@@ -52,7 +55,13 @@ function createScheduleReadinessService({ repository } = {}) {
       }
       const context = await repository.loadContext({ roomId, from, to });
       if (!context.room) throw scheduleError("直播间不存在", 404, "ROOM_NOT_FOUND");
-      const readiness = evaluateScheduleReadiness({ ...context, roomId, from, to });
+      const readiness = evaluateScheduleReadiness({
+        ...context,
+        roomId,
+        from,
+        to,
+        now: now(),
+      });
       return {
         roomId,
         from,

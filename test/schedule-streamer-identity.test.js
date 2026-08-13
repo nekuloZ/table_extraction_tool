@@ -5,6 +5,35 @@ const {
   createScheduleService,
   serializeEntry,
 } = require("../src/services/schedule-service");
+const {
+  createScheduleStreamerRepository,
+} = require("../src/db/repositories/schedule-streamer-repository");
+
+test("归档预览按上海计划开始时刻筛选未开始场次", async () => {
+  let futureEntriesQuery = null;
+  const repository = createScheduleStreamerRepository({
+    async query(statement, params = []) {
+      if (statement.includes("FROM schedule_streamers streamer")) {
+        return { rows: [{ id: 7, name: "Alicia", room_ids: [1] }] };
+      }
+      if (statement.includes("FROM schedule_entries")) {
+        futureEntriesQuery = { statement, params };
+        return { rows: [] };
+      }
+      throw new Error(`unexpected SQL: ${statement}`);
+    },
+  });
+  const futureFrom = new Date("2026-08-20T01:00:00.000Z");
+
+  await repository.previewArchiveStreamer(7, { futureFrom });
+
+  assert.match(
+    futureEntriesQuery.statement,
+    /schedule_date \+ start_minute \* INTERVAL '1 minute'[\s\S]*?AT TIME ZONE 'Asia\/Shanghai' > \$2::timestamptz/
+  );
+  assert.equal(futureEntriesQuery.params[0], 7);
+  assert.equal(futureEntriesQuery.params[1], futureFrom);
+});
 
 test("新排班按 streamerId 写入稳定关系，同时保留名称快照", async () => {
   const created = [];

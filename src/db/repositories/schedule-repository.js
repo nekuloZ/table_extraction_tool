@@ -109,7 +109,7 @@ function createScheduleRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async updateRoom(slotIndex, patch = {}, { futureFromDate } = {}) {
+    async updateRoom(slotIndex, patch = {}, { futureFrom } = {}) {
       return withTransaction(pool, async (client) => {
         const current = await client.query(
           `
@@ -144,14 +144,16 @@ function createScheduleRepository(pool) {
               SELECT id, schedule_date, room_id, account_name
               FROM schedule_entries
               WHERE room_id = $1
-                AND schedule_date >= $2::date
+                AND (
+                  schedule_date + start_minute * INTERVAL '1 minute'
+                ) AT TIME ZONE 'Asia/Shanghai' > $2::timestamptz
                 AND LOWER(BTRIM(COALESCE(account_name, ''))) = ANY($3::text[])
               ORDER BY schedule_date, start_minute, end_minute, id
               FOR SHARE
             `,
             [
               slotIndex,
-              futureFromDate || new Date().toISOString().slice(0, 10),
+              futureFrom || new Date(),
               removedAccountKeys,
             ]
           );

@@ -32,19 +32,21 @@ function streamerRoomInUse(entries) {
 
 async function listFutureStreamerEntries(
   client,
-  { streamerId, roomIds = null, futureFromDate, lock = true }
+  { streamerId, roomIds = null, futureFrom, lock = true }
 ) {
   const result = await client.query(
     `
       SELECT id, schedule_date, room_id
       FROM schedule_entries
       WHERE streamer_id = $1
-        AND schedule_date >= $2::date
+        AND (
+          schedule_date + start_minute * INTERVAL '1 minute'
+        ) AT TIME ZONE 'Asia/Shanghai' > $2::timestamptz
         AND ($3::smallint[] IS NULL OR room_id = ANY($3::smallint[]))
       ORDER BY schedule_date, room_id, start_minute, end_minute, id
       ${lock ? "FOR SHARE" : ""}
     `,
-    [streamerId, futureFromDate, roomIds]
+    [streamerId, futureFrom || new Date(), roomIds]
   );
   return result.rows;
 }
@@ -246,7 +248,7 @@ function createScheduleStreamerRepository(pool) {
       });
     },
 
-    async updateStreamer(id, streamer, expectedRevision, { futureFromDate } = {}) {
+    async updateStreamer(id, streamer, expectedRevision, { futureFrom } = {}) {
       return withTransaction(pool, async (client) => {
         const current = await getStreamerWithHistory(client, id, { forUpdate: true });
         if (!current) return null;
@@ -264,7 +266,7 @@ function createScheduleStreamerRepository(pool) {
           const futureEntries = await listFutureStreamerEntries(client, {
             streamerId: id,
             roomIds: removedRoomIds,
-            futureFromDate: futureFromDate || new Date().toISOString().slice(0, 10),
+            futureFrom: futureFrom || new Date(),
           });
           if (futureEntries.length) throw streamerRoomInUse(futureEntries);
         }
@@ -305,14 +307,14 @@ function createScheduleStreamerRepository(pool) {
       });
     },
 
-    async archiveStreamer(id, expectedRevision, { futureFromDate } = {}) {
+    async archiveStreamer(id, expectedRevision, { futureFrom } = {}) {
       return withTransaction(pool, async (client) => {
         const current = await getStreamerWithHistory(client, id, { forUpdate: true });
         if (!current) return null;
         if (Number(current.revision) !== Number(expectedRevision)) return null;
         const affectedEntries = await listFutureStreamerEntries(client, {
           streamerId: id,
-          futureFromDate: futureFromDate || new Date().toISOString().slice(0, 10),
+          futureFrom: futureFrom || new Date(),
         });
         if (current.is_active) {
           const updated = await client.query(
@@ -333,12 +335,12 @@ function createScheduleStreamerRepository(pool) {
       });
     },
 
-    async previewArchiveStreamer(id, { futureFromDate } = {}) {
+    async previewArchiveStreamer(id, { futureFrom } = {}) {
       const streamer = await getStreamerWithHistory(pool, id);
       if (!streamer) return null;
       const affectedEntries = await listFutureStreamerEntries(pool, {
         streamerId: id,
-        futureFromDate: futureFromDate || new Date().toISOString().slice(0, 10),
+        futureFrom: futureFrom || new Date(),
         lock: false,
       });
       return { streamer, affectedEntries };

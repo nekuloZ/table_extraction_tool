@@ -10,6 +10,7 @@ const {
 
 test("readiness 以稳定 key 和顺序派生账号、主播、目标与外发版本问题", () => {
   const context = {
+    now: new Date("2026-08-18T01:00:00.000Z"),
     room: { slot_index: 2, lark_chat_id: "" },
     roomId: 2,
     from: "2026-08-20",
@@ -18,6 +19,7 @@ test("readiness 以稳定 key 和顺序派生账号、主播、目标与外发�
       {
         id: 19,
         schedule_date: "2026-08-19",
+        start_minute: 600,
         account_name: "",
         streamer_id: 7,
         streamer_id_resolved: 7,
@@ -84,6 +86,7 @@ test("readiness service 仅加载显式 room/date 范围并拒绝超出月概览
 
 test("readiness 按上海业务日读取 PostgreSQL DATE 解析出的 Date", () => {
   const result = evaluateScheduleReadiness({
+    now: new Date("2026-08-20T01:00:00.000Z"),
     room: { slot_index: 1, lark_chat_id: "oc_room" },
     from: "2026-08-21",
     to: "2026-08-22",
@@ -91,6 +94,7 @@ test("readiness 按上海业务日读取 PostgreSQL DATE 解析出的 Date", () 
       {
         id: 9,
         schedule_date: new Date("2026-08-20T16:00:00.000Z"),
+        start_minute: 600,
         account_name: "",
       },
     ],
@@ -113,4 +117,54 @@ test("readiness 按上海业务日读取 PostgreSQL DATE 解析出的 Date", () 
     ["ACCOUNT_MISSING:9", "SHARE_VERSION_STALE:1:2026-08-21"]
   );
   assert.equal(result.issues[0].date, "2026-08-21");
+});
+
+test("readiness 忽略历史和已开始的排班，只提示尚未开始的未来场次", () => {
+  const result = evaluateScheduleReadiness({
+    now: new Date("2026-08-20T01:00:00.000Z"),
+    room: { slot_index: 1, lark_chat_id: "oc_room" },
+    from: "2026-08-19",
+    to: "2026-08-21",
+    entries: [
+      {
+        id: 1,
+        schedule_date: "2026-08-19",
+        start_minute: 600,
+        account_name: "",
+        streamer_id: 5,
+        streamer_id_resolved: 5,
+        streamer_is_active: false,
+        streamer_room_ids: [2],
+      },
+      {
+        id: 2,
+        schedule_date: "2026-08-20",
+        start_minute: 480,
+        account_name: "",
+        streamer_id: 5,
+        streamer_id_resolved: 5,
+        streamer_is_active: false,
+        streamer_room_ids: [2],
+      },
+      {
+        id: 3,
+        schedule_date: "2026-08-20",
+        start_minute: 600,
+        account_name: "",
+        streamer_id: 5,
+        streamer_id_resolved: 5,
+        streamer_is_active: false,
+        streamer_room_ids: [2],
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    result.issues.map((issue) => issue.issueKey),
+    [
+      "ACCOUNT_MISSING:3",
+      "STREAMER_ARCHIVED:3",
+      "STREAMER_ROOM_MISMATCH:3",
+    ]
+  );
 });

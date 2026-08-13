@@ -423,16 +423,17 @@ test("排班时间轴渲染预览和提示文案下沉到纯函数", () => {
   assert.match(timelineRendering, /shanghaiMinuteOfDay/);
 });
 
-test("排班新增先带入日期和直播间上下文，Shift 拖动才写入明确时段", () => {
+test("双击空白按点击时点预填两小时草稿，Shift 拖动仍可自定义时长", () => {
   assert.doesNotMatch(view, /id="addEntryButton"/);
   assert.match(timelineGrid, /onDoubleClick/);
   assert.match(timelineGrid, /shiftKey/);
   assert.match(
     timelineGrid,
-    /handleDayDoubleClick[\s\S]*?onCreate\(\{\s*scheduleDate: date,\s*roomName: activeRoom,\s*\}\);/
+    /handleDayDoubleClick[\s\S]*?const startMinute = startMinuteAtPointer\(e\.clientY, e\.currentTarget\);[\s\S]*?onCreate\(\{\s*scheduleDate: date,\s*startMinute,\s*endMinute: startMinute \+ 120,\s*roomName: activeRoom,\s*\}\);/
   );
   assert.match(timelineGrid, /createPreview/);
   assert.match(timelineGrid, /type: "create"/);
+  assert.match(scheduleHelpDialog, /双击空白：以该时点打开 2 小时草稿/);
 });
 
 test("窄屏轻点空白以对齐时点打开待确认的两小时草稿", () => {

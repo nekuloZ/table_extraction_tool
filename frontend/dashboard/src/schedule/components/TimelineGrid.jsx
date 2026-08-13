@@ -210,8 +210,11 @@ export function TimelineGrid({
   const handleDayDoubleClick = (e, dayIndex) => {
     if (e.shiftKey) return;
     const date = addDays(weekStart, dayIndex);
+    const startMinute = startMinuteAtPointer(e.clientY, e.currentTarget);
     onCreate({
       scheduleDate: date,
+      startMinute,
+      endMinute: startMinute + 120,
       roomName: activeRoom,
     });
   };

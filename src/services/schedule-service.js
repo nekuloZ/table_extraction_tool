@@ -1058,7 +1058,7 @@ function createScheduleService({
       if (patch.hasAccountNames) update.accountNames = patch.accountNames;
       const room = repository.updateRoom
         ? await repository.updateRoom(slotIndex, update, {
-          futureFromDate: toShanghaiDate(now()),
+          futureFrom: now(),
         })
         : await repository.renameRoom(slotIndex, patch.name);
       if (!room) throw scheduleError("直播间不存在", 404);
@@ -1127,7 +1127,7 @@ function createScheduleService({
         id,
         streamer,
         expectedRevision,
-        { futureFromDate: toShanghaiDate(now()) }
+        { futureFrom: now() }
       );
       if (!updated) {
         throw scheduleError(
@@ -1147,7 +1147,7 @@ function createScheduleService({
         throw scheduleError("当前存储层不支持主播归档", 503, "STREAMER_ARCHIVE_UNAVAILABLE");
       }
       const result = await repository.archiveStreamer(id, expectedRevision, {
-        futureFromDate: toShanghaiDate(now()),
+        futureFrom: now(),
       });
       if (!result) {
         throw scheduleError(
@@ -1171,7 +1171,7 @@ function createScheduleService({
         );
       }
       const result = await repository.previewArchiveStreamer(id, {
-        futureFromDate: toShanghaiDate(now()),
+        futureFrom: now(),
       });
       if (!result) {
         throw scheduleError("主播档案不存在", 404, "STREAMER_NOT_FOUND");
