@@ -408,9 +408,9 @@
       throw error;
     }
 
-    async function compassWindowTabIds(tab) {
-      if (!Number.isInteger(tab?.windowId) || typeof chrome.tabs?.query !== "function") return null;
-      const tabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => null);
+    async function compassOpenTabIds() {
+      if (typeof chrome.tabs?.query !== "function") return null;
+      const tabs = await chrome.tabs.query({}).catch(() => null);
       if (!Array.isArray(tabs)) return null;
       return new Set(tabs.map((item) => item?.id).filter(Number.isInteger));
     }
@@ -418,13 +418,15 @@
     async function findCompassDirectDetailProfileTab(tab, existingTabIds) {
       const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
       if (currentTab?.id && isBuyinDarenProfileUrl(currentTab.url)) return currentTab;
-      if (!existingTabIds || !Number.isInteger(tab?.windowId) || typeof chrome.tabs?.query !== "function") {
+      if (!existingTabIds || typeof chrome.tabs?.query !== "function") {
         return null;
       }
-      const tabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
-      return tabs.find(
-        (item) => !existingTabIds.has(item?.id) && isBuyinDarenProfileUrl(item?.url)
-      ) || null;
+      const candidates = (await chrome.tabs.query({}).catch(() => []))
+        .filter((item) => !existingTabIds.has(item?.id) && isBuyinDarenProfileUrl(item?.url));
+      // 罗盘“查看详情”会弹出独立浏览器窗口，新标签不再与榜单共享 windowId。
+      // 优先通过 opener 精确关联；只有本次点击唯一产生一个候选时才接受无 opener 的旧浏览器行为。
+      return candidates.find((item) => item?.openerTabId === tab.id)
+        || (candidates.length === 1 ? candidates[0] : null);
     }
 
     async function readCompassDetailProfileUrlFromFetch(tabId, requestId) {
@@ -439,7 +441,7 @@
       let timeoutId = null;
       let triggerResult = null;
       let triggerPromise = null;
-      const existingTabIds = await compassWindowTabIds(tab);
+      const existingTabIds = await compassOpenTabIds();
       try {
         await attachDebugger(tab.id);
         attached = true;

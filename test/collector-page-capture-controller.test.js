@@ -14,7 +14,7 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
   const compassUrl = "https://compass.jinritemai.com/shop/chance/rank-talent";
   const detailUrl = "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=v2_direct";
   const tabs = new Map([[1, { id: 1, windowId: 9, status: "complete", url: compassUrl }]]);
-  let nextTabId = 2;
+  let nextTabId = 3;
   const controller = CollectorPageCaptureController.create({
     attachDebugger: async () => {},
     compassIdentityMainBridgeFile: "compass-identity-main-bridge.js",
@@ -30,7 +30,9 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
           return detailTab;
         },
         get: async (tabId) => tabs.get(tabId) || null,
-        query: async ({ windowId }) => [...tabs.values()].filter((item) => item.windowId === windowId),
+        query: async ({ windowId } = {}) => Number.isInteger(windowId)
+          ? [...tabs.values()].filter((item) => item.windowId === windowId)
+          : [...tabs.values()],
         remove: async (tabId) => { tabs.delete(tabId); },
       },
     },
@@ -40,7 +42,7 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
     sendTabMessage: async (tabId, message) => {
       if (message.type === "COLLECTOR_TASK_PING") return { ok: true };
       if (message.type === "COLLECTOR_TASK_OPEN_COMPASS_DETAIL") {
-        tabs.set(tabId, { id: tabId, windowId: 9, status: "loading", url: detailUrl });
+        tabs.set(2, { id: 2, openerTabId: tabId, windowId: 10, status: "loading", url: detailUrl });
         return { ok: true, data: { detail: { profile: { name: "华强北高速吹风机源头工厂" } } } };
       }
       if (message.type === "BUYIN_COMPETITOR_CAPTURE") {
@@ -57,7 +59,7 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
       }
       throw new Error("unexpected message: " + message.type);
     },
-    wait: async () => {},
+    wait: () => new Promise((resolve) => setTimeout(resolve, 1)),
   });
 
   const outcome = await controller.captureCollectorTaskForTab(
@@ -69,6 +71,7 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
   assert.equal(outcome.resultSnapshot.snapshotState, "records");
   assert.equal(outcome.evidenceSnapshot.detailResolutionSource, "direct_navigation");
   assert.equal(outcome.evidenceSnapshot.detailPageUrl, detailUrl);
+  assert.equal(tabs.get(1).url, compassUrl);
 });
 
 test("Buyin 尚未进入达人广场时，将定时采集放回队列重试", async () => {
