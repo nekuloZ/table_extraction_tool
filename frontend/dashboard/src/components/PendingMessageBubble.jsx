@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bell, ChevronDown, X } from "lucide-react";
+import { Bell, X } from "lucide-react";
 
 const toneClass = {
   error: "border-ed-danger/35 bg-ed-danger-soft text-ed-danger",
@@ -24,11 +24,14 @@ export function PendingMessageBubble({ messages = [], title = "待处理消息" 
         aria-expanded={open}
         aria-controls="pending-message-drawer"
         onClick={() => setOpen((current) => !current)}
-        className="inline-flex h-11 items-center gap-2 rounded-full border border-ed-border bg-ed-surface px-4 text-sm font-semibold text-ed-ink shadow-lg hover:bg-ed-surface-soft"
+        aria-label={`${title}，${visibleMessages.length} 条`}
+        title={`${title}（${visibleMessages.length} 条）`}
+        className="relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-ed-border bg-ed-surface text-ed-ink shadow-lg hover:bg-ed-surface-soft"
       >
         <Bell className="h-4 w-4 text-ed-warning" />
-        {title} {visibleMessages.length}
-        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+        <span className="absolute right-0 top-0 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-ed-primary px-1 text-[10px] font-semibold leading-5 text-ed-surface">
+          {visibleMessages.length > 99 ? "99+" : visibleMessages.length}
+        </span>
       </button>
 
       {open && (

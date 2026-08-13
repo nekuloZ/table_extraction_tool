@@ -33,7 +33,7 @@ export function ScheduleHelpDialog({ isOpen, onClose }) {
               id="schedule-help-title"
               className="text-base font-semibold text-ed-ink"
             >
-              排班快捷操作
+              排班操作说明
             </h2>
             <p className="mt-1 text-sm text-ed-muted">
               鼠标优先，键盘只做微调和批量操作。

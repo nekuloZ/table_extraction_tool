@@ -172,10 +172,10 @@ export function ScheduleShareRecordsDrawer({
         <header className="flex items-start justify-between gap-4 border-b border-ed-border p-5">
           <div>
             <h2 id="share-records-title" className="text-base font-semibold text-ed-ink">
-              外发记录
+              发送记录
             </h2>
             <p className="mt-1 text-sm text-ed-muted">
-              {activeRoom || "当前直播间"} · 近 30 天 · 目标已脱敏
+              {activeRoom || "当前直播间"} · 近 30 天 · 发送群已脱敏
             </p>
           </div>
           <button
@@ -198,7 +198,7 @@ export function ScheduleShareRecordsDrawer({
               {loading ? "刷新中…" : "刷新记录"}
             </button>
             {records.length === 0 && !loading ? (
-              <p className="px-2 py-3 text-sm text-ed-muted">近 30 天暂无外发记录。</p>
+              <p className="px-2 py-3 text-sm text-ed-muted">近 30 天暂无发送记录。</p>
             ) : (
               <div className="space-y-1">
                 {records.map((record) => (
@@ -279,7 +279,7 @@ export function ScheduleShareRecordsDrawer({
           <div className="absolute inset-0 flex items-center justify-center bg-black/25 px-4">
             <div role="alertdialog" aria-modal="true" aria-labelledby="revoke-share-title" className="w-full max-w-sm rounded-xl border border-ed-border bg-ed-surface p-5 shadow-xl">
               <h3 id="revoke-share-title" className="text-base font-semibold text-ed-ink">确认发起撤回</h3>
-              <p className="mt-2 text-sm text-ed-muted">撤回会以外发记录 #{revokeCandidate.id} 为边界，不会影响其他发送记录。</p>
+              <p className="mt-2 text-sm text-ed-muted">撤回会以发送记录 #{revokeCandidate.id} 为边界，不会影响其他发送记录。</p>
               {revokeCandidate.status === "unknown" && (
                 <label className="mt-3 flex items-start gap-2 text-sm text-ed-ink-soft">
                   <input type="checkbox" checked={confirmedMessagePresent} onChange={(event) => setConfirmedMessagePresent(event.target.checked)} className="mt-1" />

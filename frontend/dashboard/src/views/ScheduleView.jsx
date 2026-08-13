@@ -26,10 +26,20 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import { projectionRecovery } from "@/lib/api-recovery";
-import { AlertTriangle, ClipboardPaste, Copy, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ClipboardPaste, Copy, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 function accountKey(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
+}
+
+function formatScheduleRange(startDate, viewMode) {
+  const [year, month, day] = startDate.split("-").map(Number);
+  if (viewMode === "month") return `${year}年${month}月`;
+
+  const [, endMonth, endDay] = addDays(startDate, 6).split("-").map(Number);
+  return month === endMonth
+    ? `${month}月${day}日–${endDay}日`
+    : `${month}月${day}日–${endMonth}月${endDay}日`;
 }
 
 function useNarrowTimeline() {
@@ -496,10 +506,10 @@ export function ScheduleView() {
     roomConfigurationIssue
       ? {
           id: "schedule-lark-target-missing",
-          title: "飞书目标待配置",
-          message: "本地编排不受影响；发送排班前请为当前直播间配置飞书目标。",
+          title: "发送群待配置",
+          message: "本地编排不受影响；发送排班前请为当前直播间配置发送群。",
           mode: "warning",
-          actionLabel: "配置飞书目标",
+          actionLabel: "配置发送群",
           onAction: configureActiveRoom,
         }
       : null,
@@ -544,18 +554,26 @@ export function ScheduleView() {
     <Layout>
       <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:min-h-[calc(100dvh-3.5rem)] lg:h-[calc(100dvh-2.5rem)] lg:min-h-0">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-ed-muted">
               直播模块 · {viewMode === "month" ? "月排班" : "周排班"}
             </p>
             <h1 className="text-xl md:text-2xl font-bold text-ed-ink mt-1">直播排班</h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {activeRoom
-                ? `${viewMode === "month" ? currentMonthStart.slice(0, 7) : `${currentWeekStart} 起`} · ${activeRoom} · 共 ${entries.length} 条排班 · 账号${
-                    activeRoomHasAccounts ? "已配置" : "待补齐（仍可编排）"
-                  } · 飞书目标${activeRoomChatId ? "已配置" : "待补齐（仅影响发送）"}`
+                ? `${formatScheduleRange(viewMode === "month" ? currentMonthStart : currentWeekStart, viewMode)} · ${activeRoom} · ${entries.length} 个班次`
                 : "正在读取排班信息…"}
             </p>
+            {activeRoom && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full border border-ed-border bg-ed-surface px-2 py-1 text-ed-ink-soft">
+                  直播账号{activeRoomHasAccounts ? "已配置" : "待补齐（仍可编排）"}
+                </span>
+                <span className="rounded-full border border-ed-border bg-ed-surface px-2 py-1 text-ed-ink-soft">
+                  发送群{activeRoomChatId ? "已配置" : "待补齐（仅影响发送）"}
+                </span>
+              </div>
+            )}
           </div>
 
           <ScheduleToolbar
@@ -573,14 +591,6 @@ export function ScheduleView() {
             exportingSchedule={exportingSchedule}
             sharingSchedule={sharingSchedule}
             onOpenShareRecords={() => setShareRecordsOpen(true)}
-            onOpenNew={() =>
-              handleOpenNew({
-                scheduleDate: selectedDate,
-                roomName: activeRoom,
-                startMinute: null,
-                endMinute: null,
-              })
-            }
           />
         </header>
 
@@ -594,6 +604,23 @@ export function ScheduleView() {
               onClick={() => setActiveRoom(room.name)}
             />
           ))}
+          <button
+            type="button"
+            onClick={() =>
+              handleOpenNew({
+                scheduleDate: selectedDate,
+                roomName: activeRoom,
+                startMinute: null,
+                endMinute: null,
+              })
+            }
+            disabled={!activeRoom}
+            aria-label="新增当前直播间班次"
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-ed-primary px-3 text-sm font-semibold text-ed-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Plus className="h-4 w-4" />
+            新增班次
+          </button>
         </div>
 
         {/* Timeline */}
@@ -913,7 +940,6 @@ function RoomTab({ room, isActive, onClick }) {
       }`}
     >
       <span className="px-3 py-2">{room.name}</span>
-      <span className="pr-2 text-xs opacity-75">#{room.slotIndex}</span>
     </button>
   );
 }

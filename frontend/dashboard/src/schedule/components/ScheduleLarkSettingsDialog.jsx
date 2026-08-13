@@ -61,11 +61,11 @@ export function ScheduleLarkSettingsDialog({
             <p className={hasAccounts ? "mt-1 text-xs text-ed-success" : "mt-1 text-xs text-ed-warning"}>
               {hasAccounts
                 ? `已配置 ${accountNames.length} 个账号`
-                : "待补齐：仍可本地编排，外发前必须补齐"}
+                : "待补齐：仍可本地编排，发送前必须补齐"}
             </p>
           </div>
           <div>
-            <p className="font-medium text-ed-ink">飞书目标</p>
+            <p className="font-medium text-ed-ink">发送群</p>
             <p className={hasLarkTarget ? "mt-1 text-xs text-ed-success" : "mt-1 text-xs text-ed-warning"}>
               {hasLarkTarget
                 ? "已配置：可进入发送核验"

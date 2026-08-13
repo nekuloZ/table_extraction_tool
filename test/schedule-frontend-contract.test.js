@@ -113,6 +113,15 @@ const scheduleLarkSettingsDialogFile = path.join(
   "components",
   "ScheduleLarkSettingsDialog.jsx"
 );
+const pendingMessageBubbleFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "components",
+  "PendingMessageBubble.jsx"
+);
 const useSchedulesFile = path.join(
   __dirname,
   "..",
@@ -292,6 +301,7 @@ const scheduleLarkSettingsDialog = fs.readFileSync(
   scheduleLarkSettingsDialogFile,
   "utf8"
 );
+const pendingMessageBubble = fs.readFileSync(pendingMessageBubbleFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
 const scheduleActionsHook = fs.readFileSync(scheduleActionsHookFile, "utf8");
@@ -332,7 +342,7 @@ const scheduleVisualUi = [
 test("排班页面展示直播间标签、周一至周日七列和轻量编辑面板", () => {
   assert.doesNotMatch(view, /复制上周/);
   assert.match(view, /ScheduleToolbar/);
-  assert.match(scheduleToolbar, /快捷操作/);
+  assert.match(scheduleToolbar, /操作说明/);
   assert.match(timelineGrid, /周一/);
   assert.match(timelineGrid, /周二/);
   assert.match(timelineGrid, /周三/);
@@ -348,6 +358,26 @@ test("排班页面展示直播间标签、周一至周日七列和轻量编辑�
   assert.doesNotMatch(view, /schedule-table/);
   assert.match(timelineLib, /splitEntryForWeek/);
   assert.match(timelineGrid, /roomName/);
+});
+
+test("新增班次跟随当前直播间标签，不占用排班范围工具栏", () => {
+  assert.match(view, /aria-label="新增当前直播间班次"/);
+  assert.match(view, /roomName: activeRoom/);
+  assert.match(view, /新增班次/);
+  assert.doesNotMatch(scheduleToolbar, /新增班次/);
+  assert.doesNotMatch(scheduleToolbar, /onOpenNew/);
+});
+
+test("排班范围、操作工具和周范围信息各自清晰表达", () => {
+  assert.match(scheduleToolbar, /aria-label="排班范围"/);
+  assert.match(scheduleToolbar, /aria-label="排班工具"/);
+  assert.match(scheduleToolbar, /定位日期/);
+  assert.match(scheduleToolbar, /定位到所在周的日期/);
+  assert.match(view, /formatScheduleRange/);
+  assert.match(view, /个班次/);
+  const roomTab = view.slice(view.indexOf("function RoomTab"));
+  assert.doesNotMatch(roomTab, /slotIndex/);
+  assert.doesNotMatch(scheduleShareDialog, /slotIndex/);
 });
 
 test("排班时间轴统一为拖动、框选多选和选中态", () => {
@@ -424,20 +454,20 @@ test("排班时间轴首次进入范围定位到首条班次前，并可返回�
   assert.match(timelineGrid, /现在/);
 });
 
-test("快捷操作提示迁移到右上角帮助弹窗，不占用时间轴高度", () => {
+test("操作说明迁移到右上角帮助弹窗，不占用时间轴高度", () => {
   assert.match(scheduleToolbar, /HelpCircle/);
   assert.match(scheduleToolbar, /onOpenHelp/);
   assert.match(view, /helpOpen/);
   assert.match(view, /ScheduleHelpDialog/);
   assert.match(scheduleHelpDialog, /role="dialog"/);
-  assert.match(scheduleHelpDialog, /排班快捷操作/);
+  assert.match(scheduleHelpDialog, /排班操作说明/);
   assert.match(scheduleHelpDialog, /双击空白/);
   assert.match(scheduleHelpDialog, /Shift/);
   assert.match(scheduleHelpDialog, /拖动班次/);
   assert.match(scheduleHelpDialog, /框选多选/);
   assert.match(scheduleHelpDialog, /鼠标位置/);
   assert.match(scheduleHelpDialog, /后续时间块自动顺延/);
-  assert.doesNotMatch(view, /排班快捷操作/);
+  assert.doesNotMatch(view, /排班操作说明/);
   assert.doesNotMatch(view, /双击空白/);
   assert.doesNotMatch(view, /timeline-help/);
   assert.doesNotMatch(view, /timeline-interaction-hint/);
@@ -522,13 +552,12 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 
-test("排班页以 record-first 外发，确认版本后只在记录抽屉处理重试和撤回", () => {
-  assert.match(scheduleToolbar, /外发排班/);
-  assert.match(scheduleToolbar, /外发记录/);
-  assert.match(scheduleToolbar, /新增班次/);
+test("排班页以 record-first 发送，确认版本后只在记录抽屉处理重试和撤回", () => {
+  assert.match(scheduleToolbar, /发送排班/);
+  assert.match(scheduleToolbar, /发送记录/);
+  assert.match(view, /新增班次/);
   assert.match(scheduleToolbar, /onOpenShare/);
   assert.match(scheduleToolbar, /onOpenShareRecords/);
-  assert.match(scheduleToolbar, /onOpenNew/);
   assert.match(view, /useScheduleShare/);
   assert.match(view, /openShareConfirm/);
   assert.match(view, /shareConfirmOpen/);
@@ -558,7 +587,7 @@ test("排班页以 record-first 外发，确认版本后只在记录抽屉处理
   assert.match(scheduleShareDialog, /确认发送/);
   assert.match(scheduleShareDialog, /发送日期/);
   assert.match(scheduleShareDialog, /选择发送排班日期/);
-  assert.match(scheduleShareDialog, /飞书目标/);
+  assert.match(scheduleShareDialog, /发送群/);
   assert.match(scheduleShareDialog, /已脱敏/);
   assert.match(scheduleShareDialog, /排班条目/);
   assert.match(scheduleShareDialog, /当前版本/);
@@ -581,9 +610,9 @@ test("排班页以 record-first 外发，确认版本后只在记录抽屉处理
   assert.match(scheduleShareRecordsDrawer, /\/revoke/);
   assert.match(scheduleShareRecordsDrawer, /确认发起撤回/);
   assert.match(scheduleShareRecordsDrawer, /confirmedMessagePresent/);
-  assert.match(scheduleShareRecordsDrawer, /目标已脱敏/);
+  assert.match(scheduleShareRecordsDrawer, /发送群已脱敏/);
   assert.match(scheduleRoomSettingsHook, /activeRoomRecord\.slotIndex/);
-  assert.match(scheduleShareDialog, /创建外发记录…/);
+  assert.match(scheduleShareDialog, /创建发送记录…/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
   assert.doesNotMatch(view, /发送排班到飞书/);
@@ -822,9 +851,9 @@ test("排班时段重叠在检查器中即时阻止保存并高亮时间线", ()
   assert.match(view, /setConflictEntryIds/);
 });
 
-test("直播间账号与飞书目标缺口独立表达", () => {
+test("直播间账号与发送群缺口独立表达", () => {
   assert.match(scheduleLarkSettingsDialog, /当前房间配置状态/);
-  assert.match(scheduleLarkSettingsDialog, /仍可本地编排，外发前必须补齐/);
+  assert.match(scheduleLarkSettingsDialog, /仍可本地编排，发送前必须补齐/);
   assert.match(scheduleLarkSettingsDialog, /仅影响发送，不影响本地编排/);
   assert.match(view, /activeRoomHasAccounts/);
   assert.match(view, /待补齐（仍可编排）/);
@@ -863,9 +892,16 @@ test("待处理气泡与发送确认复用 readiness 事实并提供可定位回
   assert.match(view, /focusReadinessEntry/);
   assert.match(view, /发送最新排班/);
   assert.match(view, /openLatestShare/);
-  assert.match(view, /配置飞书目标/);
+  assert.match(view, /配置发送群/);
   assert.match(scheduleShareDialog, /needsRoomConfiguration/);
   assert.match(scheduleShareDialog, /onConfigureRoom/);
+});
+
+test("待处理消息收起时使用紧凑气泡，不遮挡排班时间轴", () => {
+  assert.match(pendingMessageBubble, /h-11 w-11/);
+  assert.match(pendingMessageBubble, /absolute right-0 top-0/);
+  assert.match(pendingMessageBubble, /aria-label=\{`\$\{title\}，\$\{visibleMessages\.length\} 条`\}/);
+  assert.doesNotMatch(pendingMessageBubble, /ChevronDown/);
 });
 
 test("排班保存遇到稳定 API 错误时保留草稿并给出可行动提示", () => {

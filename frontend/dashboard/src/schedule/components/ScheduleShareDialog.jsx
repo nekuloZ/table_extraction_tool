@@ -45,7 +45,7 @@ export function ScheduleShareDialog({
               发送排班到飞书
             </h2>
             <p className="mt-1 text-sm text-ed-muted">
-              发送会先固化不可变排班快照；后续状态只在外发记录中查看。
+              发送会先固化不可变排班快照；后续状态只在发送记录中查看。
             </p>
           </div>
           <button
@@ -74,11 +74,11 @@ export function ScheduleShareDialog({
           <div className="flex items-center justify-between gap-3">
             <span className="text-ed-muted">固定直播间</span>
             <span className="font-medium text-ed-ink">
-              {activeRoom || "-"}{activeRoomRecord?.slotIndex ? ` · #${activeRoomRecord.slotIndex}` : ""}
+              {activeRoom || "-"}
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between gap-3">
-            <span className="text-ed-muted">飞书目标</span>
+            <span className="text-ed-muted">发送群</span>
             <span className="font-medium text-ed-ink">
               {activeRoomRecord?.larkChatId ? "已配置（已脱敏）" : "未配置"}
             </span>
@@ -117,7 +117,7 @@ export function ScheduleShareDialog({
 
         {isBlocked && (
           <p className="mt-3 text-sm text-ed-danger">
-            处理完阻断项后才能创建外发记录。
+            处理完阻断项后才能创建发送记录。
           </p>
         )}
 
@@ -145,7 +145,7 @@ export function ScheduleShareDialog({
               disabled={sharingSchedule}
               className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
             >
-              配置飞书目标
+              配置发送群
             </button>
           ) : (
             <button
@@ -153,7 +153,7 @@ export function ScheduleShareDialog({
               disabled={!canSubmit}
               className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
             >
-              {sharingSchedule ? "创建外发记录…" : "确认发送"}
+              {sharingSchedule ? "创建发送记录…" : "确认发送"}
             </button>
           )}
         </div>

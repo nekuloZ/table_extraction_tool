@@ -69,7 +69,7 @@ export function scheduleRecovery(error) {
         details,
         mode: "warning",
         action: "readiness",
-        message: "排班仍有待处理项，未创建外发记录。请按核验结果补齐后再发送。",
+        message: "排班仍有待处理项，未创建发送记录。请按核验结果补齐后再发送。",
       };
     case "SCHEDULE_CHANGED":
     case "ROOM_CHANGED":
