@@ -408,6 +408,25 @@
       throw error;
     }
 
+    async function compassWindowTabIds(tab) {
+      if (!Number.isInteger(tab?.windowId) || typeof chrome.tabs?.query !== "function") return null;
+      const tabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => null);
+      if (!Array.isArray(tabs)) return null;
+      return new Set(tabs.map((item) => item?.id).filter(Number.isInteger));
+    }
+
+    async function findCompassDirectDetailProfileTab(tab, existingTabIds) {
+      const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
+      if (currentTab?.id && isBuyinDarenProfileUrl(currentTab.url)) return currentTab;
+      if (!existingTabIds || !Number.isInteger(tab?.windowId) || typeof chrome.tabs?.query !== "function") {
+        return null;
+      }
+      const tabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
+      return tabs.find(
+        (item) => !existingTabIds.has(item?.id) && isBuyinDarenProfileUrl(item?.url)
+      ) || null;
+    }
+
     async function readCompassDetailProfileUrlFromFetch(tabId, requestId) {
       const response = await sendDebuggerCommand(tabId, "Fetch.getResponseBody", { requestId });
       return compassDetailProfileUrlFromResponse(response);
@@ -420,6 +439,7 @@
       let timeoutId = null;
       let triggerResult = null;
       let triggerPromise = null;
+      const existingTabIds = await compassWindowTabIds(tab);
       try {
         await attachDebugger(tab.id);
         attached = true;
@@ -429,8 +449,11 @@
             requestStage: "Response",
           }],
         });
-        const profileUrl = await new Promise((resolve, reject) => {
+        const resolution = await new Promise((resolve, reject) => {
+          let settled = false;
           const finish = (callback, value) => {
+            if (settled) return;
+            settled = true;
             if (timeoutId) clearTimeout(timeoutId);
             if (listener) chrome.debugger.onEvent.removeListener(listener);
             listener = null;
@@ -447,7 +470,7 @@
               try {
                 const resolvedUrl = await readCompassDetailProfileUrlFromFetch(tab.id, requestId);
                 await sendDebuggerCommand(tab.id, "Fetch.continueRequest", { requestId });
-                finish(resolve, resolvedUrl);
+                finish(resolve, { profileUrl: resolvedUrl, source: "fetch_response" });
               } catch (error) {
                 await sendDebuggerCommand(tab.id, "Fetch.continueRequest", { requestId }).catch(() => {});
                 finish(reject, error);
@@ -460,11 +483,29 @@
             15 * 1000
           );
           triggerPromise = Promise.resolve(trigger())
-            .then((result) => { triggerResult = result; })
+            .then((result) => {
+              triggerResult = result;
+              // 罗盘已出现“直接在当前/新标签页打开 Buyin 主页”的行为，不会产生
+              // buyin_author_skip 回包。只接受本次点击后出现的主页，避免把已有标签误判为成功。
+              void (async () => {
+                while (!settled) {
+                  const directTab = await findCompassDirectDetailProfileTab(tab, existingTabIds);
+                  if (directTab) {
+                    finish(resolve, { profileUrl: String(directTab.url), source: "direct_navigation" });
+                    return;
+                  }
+                  await wait(250);
+                }
+              })().catch((error) => finish(reject, error));
+            })
             .catch((error) => { finish(reject, error); });
         });
         await triggerPromise;
-        return { profileUrl, detail: triggerResult || {} };
+        return {
+          profileUrl: resolution.profileUrl,
+          detail: triggerResult || {},
+          resolutionSource: resolution.source,
+        };
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
         if (listener) chrome.debugger.onEvent.removeListener(listener);
@@ -561,6 +602,7 @@
             pageRoute: "compass",
             pageUrl: tab.url || "",
             detailPageUrl,
+            detailResolutionSource: resolvedDetail.resolutionSource,
             capturedAt: new Date().toISOString(),
           },
         };

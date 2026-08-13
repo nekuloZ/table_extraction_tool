@@ -10,6 +10,67 @@ const CollectorPageCaptureController = require(path.join(
   "collector-page-capture-controller.js"
 ));
 
+test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口回包", async () => {
+  const compassUrl = "https://compass.jinritemai.com/shop/chance/rank-talent";
+  const detailUrl = "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=v2_direct";
+  const tabs = new Map([[1, { id: 1, windowId: 9, status: "complete", url: compassUrl }]]);
+  let nextTabId = 2;
+  const controller = CollectorPageCaptureController.create({
+    attachDebugger: async () => {},
+    compassIdentityMainBridgeFile: "compass-identity-main-bridge.js",
+    chrome: {
+      debugger: {
+        onEvent: { addListener: () => {}, removeListener: () => {} },
+      },
+      scripting: { executeScript: async () => {} },
+      tabs: {
+        create: async ({ url, windowId }) => {
+          const detailTab = { id: nextTabId++, windowId, status: "complete", url };
+          tabs.set(detailTab.id, detailTab);
+          return detailTab;
+        },
+        get: async (tabId) => tabs.get(tabId) || null,
+        query: async ({ windowId }) => [...tabs.values()].filter((item) => item.windowId === windowId),
+        remove: async (tabId) => { tabs.delete(tabId); },
+      },
+    },
+    collectorTaskPingMessage: "COLLECTOR_TASK_PING",
+    detachDebugger: async () => {},
+    sendDebuggerCommand: async () => ({}),
+    sendTabMessage: async (tabId, message) => {
+      if (message.type === "COLLECTOR_TASK_PING") return { ok: true };
+      if (message.type === "COLLECTOR_TASK_OPEN_COMPASS_DETAIL") {
+        tabs.set(tabId, { id: tabId, windowId: 9, status: "loading", url: detailUrl });
+        return { ok: true, data: { detail: { profile: { name: "华强北高速吹风机源头工厂" } } } };
+      }
+      if (message.type === "BUYIN_COMPETITOR_CAPTURE") {
+        return {
+          ok: true,
+          data: {
+            kind: "profile_detail",
+            payload: {
+              overview: { nickname: "华强北高速吹风机源头工厂" },
+              sceneTable: { completeness: "complete", rows: [["2026-08-13"]], rowCount: 1 },
+            },
+          },
+        };
+      }
+      throw new Error("unexpected message: " + message.type);
+    },
+    wait: async () => {},
+  });
+
+  const outcome = await controller.captureCollectorTaskForTab(
+    tabs.get(1),
+    { id: 46328, triggerType: "manual", target: { name: "华强北高速吹风机源头工厂", targetKind: "enterprise" } },
+    "compass"
+  );
+
+  assert.equal(outcome.resultSnapshot.snapshotState, "records");
+  assert.equal(outcome.evidenceSnapshot.detailResolutionSource, "direct_navigation");
+  assert.equal(outcome.evidenceSnapshot.detailPageUrl, detailUrl);
+});
+
 test("Buyin 尚未进入达人广场时，将定时采集放回队列重试", async () => {
   const controller = CollectorPageCaptureController.create({
     buyinIdentityMainBridgeFile: "buyin-identity-main-bridge.js",
