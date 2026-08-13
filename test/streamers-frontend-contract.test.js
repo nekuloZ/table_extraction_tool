@@ -242,6 +242,7 @@ test("宽屏嵌入档案面板与三栏工作台共用可用视口高度", () =>
   assert.match(view, /xl:min-h-0 xl:flex-1 xl:overflow-y-auto/);
   assert.match(view, /workbench/);
   assert.match(controls, /verticalAtWide/);
+  assert.match(controls, /xl:flex-col xl:items-start/);
   assert.match(view, /<FilterGroup label="管理视角" verticalAtWide>/);
   assert.match(rosterList, /主播<\/span>/);
   assert.match(rosterList, /可排班直播间<\/span>/);

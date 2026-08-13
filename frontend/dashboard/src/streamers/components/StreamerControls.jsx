@@ -33,7 +33,13 @@ export function FilterGroup({ label, children, verticalAtWide = false }) {
       >
         {label}
       </span>
-      <div className="flex min-w-0 flex-wrap gap-2">{children}</div>
+      <div
+        className={`flex min-w-0 flex-wrap gap-2 ${
+          verticalAtWide ? "xl:flex-col xl:items-start" : ""
+        }`}
+      >
+        {children}
+      </div>
     </div>
   );
 }
