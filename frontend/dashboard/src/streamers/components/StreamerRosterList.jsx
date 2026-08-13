@@ -122,13 +122,25 @@ export function StreamerSelectionList({
   rooms,
   selectedId,
   onSelect,
+  workbench = false,
 }) {
   return (
     <div
       role="list"
       aria-label="主播人员清单"
-      className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-sm"
+      className={`overflow-hidden bg-ed-surface ${
+        workbench ? "rounded-none border-0 shadow-none" : "rounded-lg border border-ed-border shadow-sm"
+      }`}
     >
+      {workbench ? (
+        <div className="hidden grid-cols-[minmax(9rem,1fr)_5rem_minmax(9rem,1fr)_7rem_0.75rem] gap-3 border-b border-ed-border bg-ed-surface-soft px-3 py-2 text-xs font-medium text-ed-muted xl:grid">
+          <span>主播</span>
+          <span>阶段</span>
+          <span>可排班直播间</span>
+          <span>提示</span>
+          <span className="sr-only">当前选择</span>
+        </div>
+      ) : null}
       {streamers.map((streamer) => {
         const current = String(streamer.id) === String(selectedId || "");
         const reasons = attentionReasons(streamer);
@@ -148,34 +160,48 @@ export function StreamerSelectionList({
               current
                 ? "bg-ed-primary/10"
                 : "bg-ed-surface hover:bg-ed-surface-soft"
-            }`}
+            } ${workbench ? "xl:grid xl:grid-cols-[minmax(9rem,1fr)_5rem_minmax(9rem,1fr)_7rem_0.75rem] xl:items-center xl:gap-3" : ""}`}
           >
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <strong className="truncate text-sm text-ed-ink">{streamer.name}</strong>
-                <StatusBadge streamer={streamer} />
+                <span className="xl:hidden"><StatusBadge streamer={streamer} /></span>
                 {isArchivedStreamer(streamer) ? (
                   <span className="rounded-full bg-ed-surface-soft px-2 py-0.5 text-[11px] font-medium text-ed-muted">
                     已归档
                   </span>
                 ) : null}
               </span>
-              <span className="mt-1 block truncate text-xs text-ed-ink-soft">
+              <span className="mt-1 block truncate text-xs text-ed-ink-soft xl:hidden">
                 {roomSummary(streamer, rooms)} · {streamerStatusLabel(streamerStage(streamer))}
               </span>
+              <span className="mt-1 hidden truncate text-xs text-ed-ink-soft xl:block">
+                {streamer.notes || dateSummary || "暂无备注"}
+              </span>
               {dateSummary ? (
-                <span className="mt-1 block text-[11px] text-ed-muted">
+                <span className="mt-1 block text-[11px] text-ed-muted xl:hidden">
                   {dateSummary}
                 </span>
               ) : null}
               {reasons.length ? (
-                <span className="mt-1 block">
+                <span className="mt-1 block xl:hidden">
                   <AttentionBadges reasons={reasons} compact />
                 </span>
               ) : null}
             </span>
+            {workbench ? (
+              <span className="hidden xl:block"><StatusBadge streamer={streamer} /></span>
+            ) : null}
+            {workbench ? (
+              <span className="hidden truncate text-sm text-ed-ink-soft xl:block">
+                {roomSummary(streamer, rooms)}
+              </span>
+            ) : null}
+            {workbench ? (
+              <span className="hidden min-w-0 xl:block"><AttentionBadges reasons={reasons} compact /></span>
+            ) : null}
             <span
-              className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+              className={`mt-1 h-2 w-2 shrink-0 rounded-full xl:mt-0 ${
                 current ? "bg-ed-primary" : "bg-transparent"
               }`}
               aria-hidden="true"

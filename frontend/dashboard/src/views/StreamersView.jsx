@@ -395,8 +395,8 @@ export function StreamersView() {
 
   return (
     <Layout>
-      <div className="mx-auto max-w-screen-2xl space-y-4">
-        <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div className="mx-auto max-w-screen-2xl space-y-4 xl:h-[calc(100dvh-2.5rem)] xl:space-y-0 xl:overflow-hidden xl:rounded-xl xl:border xl:border-ed-border xl:bg-ed-surface">
+        <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between xl:hidden">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
               直播模块 · 人员字典
@@ -430,11 +430,11 @@ export function StreamersView() {
           </div>
         </header>
 
-        <div className="grid gap-4 xl:grid-cols-[15rem_minmax(19rem,0.9fr)_minmax(24rem,1.1fr)] xl:items-start">
-          <aside className="space-y-4 xl:sticky xl:top-4">
-          <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
+        <div className="grid gap-4 xl:h-full xl:grid-cols-[12rem_minmax(0,1fr)_21rem] xl:gap-0">
+          <aside className="space-y-4 xl:h-full xl:space-y-0 xl:overflow-y-auto xl:border-r xl:border-ed-border xl:p-4">
+          <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none">
           <div className="space-y-4">
-            <label className="relative block">
+            <label className="relative block xl:hidden">
               <span className="sr-only">搜索主播、直播间、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
               <input
@@ -448,7 +448,7 @@ export function StreamersView() {
               />
             </label>
             <div className="space-y-3">
-              <FilterGroup label="管理视角">
+              <FilterGroup label="管理视角" verticalAtWide>
                 {rosterFilterOptions.map((option) => (
                   <FilterButton
                     key={option.value}
@@ -460,7 +460,7 @@ export function StreamersView() {
                   />
                 ))}
               </FilterGroup>
-              <FilterGroup label="合作阶段">
+              <FilterGroup label="合作阶段" verticalAtWide>
                 <FilterSelect
                   value={stageFilter}
                       onChange={(value) =>
@@ -470,7 +470,7 @@ export function StreamersView() {
                   ariaLabel="按合作阶段筛选"
                 />
               </FilterGroup>
-              <FilterGroup label="直播间">
+              <FilterGroup label="直播间" verticalAtWide>
                 <FilterButton
                   active={!roomFilter}
                       onClick={() => guardDraftNavigation(() => setRoomFilter(""))}
@@ -518,15 +518,63 @@ export function StreamersView() {
         ) : null}
           </aside>
 
-        <section className="space-y-2">
-          <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+        <section className="space-y-2 xl:flex xl:min-h-0 xl:flex-col xl:space-y-0">
+          <div className="xl:border-b xl:border-ed-border xl:p-4">
+          <div className="hidden xl:flex items-center gap-2">
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">搜索主播、直播间、录用状态或备注</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) =>
+                  guardDraftNavigation(() => setQuery(event.target.value))
+                }
+                placeholder="搜索主播、直播间或备注"
+                className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface pl-9 pr-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => guardDraftNavigation(() => load())}
+              disabled={loading}
+              title={draftIsDirty ? "先保存或放弃当前草稿后刷新" : "刷新主播列表"}
+              aria-label="刷新主播列表"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-ed-border bg-ed-surface text-ed-ink shadow-sm transition hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => guardDraftNavigation(() => setEditingStreamerId("new"))}
+              aria-label="新增主播"
+              aria-expanded={isCreatingStreamer}
+              disabled={!hasLoaded || dataMayBeStale}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-ed-primary text-ed-surface shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-3 hidden xl:flex flex-wrap gap-2">
+            {stageFilterOptions.map((option) => (
+              <FilterButton
+                key={option.value}
+                active={stageFilter === option.value}
+                onClick={() =>
+                  guardDraftNavigation(() => setStageFilter(option.value))
+                }
+                label={option.label}
+              />
+            ))}
+          </div>
+          <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between xl:mt-3">
             <div>
               <h2
                 ref={rosterHeadingRef}
                 tabIndex={-1}
                 className="text-base font-bold text-ed-ink"
               >
-                主播花名册
+                {rosterFilterOptions.find((option) => option.value === rosterFilter)?.label || "主播花名册"}
               </h2>
               <p className="text-xs text-ed-muted">
                 显示 {sortedStreamers.length} / {streamers.length} 位
@@ -545,7 +593,9 @@ export function StreamersView() {
                 ) : null}
               </div>
           </div>
+          </div>
 
+          <div className="xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
           {loading && !hasLoaded ? (
             <div className="rounded-lg border border-ed-border bg-ed-surface p-8 text-center text-sm text-ed-muted">
               正在读取主播…
@@ -606,13 +656,15 @@ export function StreamersView() {
                   streamers={sortedStreamers}
                   rooms={rooms}
                   selectedId={editingStreamerId}
+                  workbench
                   onSelect={(streamer) =>
                     guardDraftNavigation(() => setEditingStreamerId(streamerId(streamer)))
                   }
                 />
               )}
+          </div>
             </section>
-            <section className="hidden xl:block">
+            <section className="hidden xl:min-h-0 xl:border-l xl:border-ed-border xl:block">
               {editingStreamer || isCreatingStreamer ? (
                 <StreamerEditDrawer
                   streamer={editingStreamer}
@@ -637,7 +689,7 @@ export function StreamersView() {
                   writesBlocked={dataMayBeStale}
                 />
               ) : (
-                <div className="rounded-lg border border-dashed border-ed-border bg-ed-surface p-6 text-sm text-ed-muted">
+                <div className="flex h-full items-start p-6 text-sm text-ed-muted">
                   从人员清单选择一位主播，或新建一份完整档案。
                 </div>
               )}

@@ -19,10 +19,18 @@ export function SummaryTile({ icon: Icon, label, value, detail }) {
   );
 }
 
-export function FilterGroup({ label, children }) {
+export function FilterGroup({ label, children, verticalAtWide = false }) {
   return (
-    <div className="flex flex-col gap-2 md:flex-row md:items-center">
-      <span className="w-20 shrink-0 text-xs font-medium text-ed-muted">
+    <div
+      className={`flex flex-col gap-2 md:flex-row md:items-center ${
+        verticalAtWide ? "xl:flex-col xl:items-stretch" : ""
+      }`}
+    >
+      <span
+        className={`w-20 shrink-0 text-xs font-medium text-ed-muted ${
+          verticalAtWide ? "xl:w-auto" : ""
+        }`}
+      >
         {label}
       </span>
       <div className="flex min-w-0 flex-wrap gap-2">{children}</div>

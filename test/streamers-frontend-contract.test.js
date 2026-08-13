@@ -236,6 +236,23 @@ test("主播管理宽屏使用范围、清单、配置三栏，暂不提供批�
   assert.doesNotMatch(streamerUi, /type="checkbox"|启用主播|已停用/);
 });
 
+test("宽屏嵌入档案面板与三栏工作台共用可用视口高度", () => {
+  assert.match(view, /xl:h-\[calc\(100dvh-2\.5rem\)\]/);
+  assert.match(view, /xl:grid-cols-\[12rem_minmax\(0,1fr\)_21rem\]/);
+  assert.match(view, /xl:min-h-0 xl:flex-1 xl:overflow-y-auto/);
+  assert.match(view, /workbench/);
+  assert.match(controls, /verticalAtWide/);
+  assert.match(view, /<FilterGroup label="管理视角" verticalAtWide>/);
+  assert.match(rosterList, /主播<\/span>/);
+  assert.match(rosterList, /可排班直播间<\/span>/);
+  assert.match(rosterList, /xl:grid-cols-\[minmax\(9rem,1fr\)_5rem_minmax\(9rem,1fr\)_7rem_0\.75rem\]/);
+  assert.match(editDrawer, /embedded\s*\?\s*"h-full min-h-0 border-0 shadow-none"/);
+  assert.match(editDrawer, /"flex min-h-full flex-col"/);
+  assert.match(editDrawer, /sticky bottom-0 z-10 mt-auto/);
+  assert.match(editDrawer, /: "z-10 h-full max-w-xl border-l shadow-xl"/);
+  assert.doesNotMatch(editDrawer, /min-h-\[calc\(100dvh-9rem\)\]/);
+});
+
 test("主播视觉统一保留双视图并完善空态和抽屉键盘路径", () => {
   assert.match(view, /loading && !hasLoaded/);
   assert.match(view, /还没有主播档案/);

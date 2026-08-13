@@ -325,10 +325,10 @@ export function StreamerEditDrawer({
         aria-modal={embedded ? undefined : "true"}
         aria-labelledby="streamer-edit-title"
         tabIndex={-1}
-        className={`relative flex h-full w-full flex-col border-ed-border bg-ed-surface ${
+        className={`relative flex w-full flex-col border-ed-border bg-ed-surface ${
           embedded
-            ? "min-h-[calc(100dvh-9rem)] rounded-lg border shadow-sm"
-            : "z-10 max-w-xl border-l shadow-xl"
+            ? "h-full min-h-0 border-0 shadow-none"
+            : "z-10 h-full max-w-xl border-l shadow-xl"
         }`}
       >
         <header className="border-b border-ed-border px-4 py-4">
@@ -658,7 +658,7 @@ function StreamerEditorForm({
       onSubmit={onSubmit}
       className={
         drawer
-          ? "space-y-4"
+          ? "flex min-h-full flex-col"
           : `mt-3 border-t border-ed-border pt-3 ${
               dense ? "mt-0 border-t-0 pt-0" : ""
             }`
@@ -731,11 +731,12 @@ function StreamerEditorForm({
             />
           </label>
         </div>
+      </div>
 
         <div
           className={
             drawer
-              ? "sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t border-ed-border bg-ed-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4"
+              ? "sticky bottom-0 z-10 mt-auto -mx-4 flex flex-wrap gap-2 border-t border-ed-border bg-ed-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4"
               : "flex flex-wrap gap-2 lg:justify-end"
           }
         >
@@ -756,7 +757,6 @@ function StreamerEditorForm({
             {saving ? "保存中" : saveBlocked ? "请先核对冲突" : "保存"}
           </button>
         </div>
-      </div>
     </form>
   );
 }
