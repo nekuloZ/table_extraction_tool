@@ -395,7 +395,7 @@ export function StreamersView() {
 
   return (
     <Layout>
-      <div className="mx-auto max-w-screen-2xl space-y-4 xl:h-[calc(100dvh-2.5rem)] xl:space-y-0 xl:overflow-hidden xl:rounded-xl xl:border xl:border-ed-border xl:bg-ed-surface">
+    <div className="mx-auto max-w-screen-2xl space-y-4 xl:h-[calc(100dvh-2.5rem)] xl:space-y-0 xl:overflow-hidden xl:rounded-[0.75rem] xl:border xl:border-ed-border xl:bg-ed-surface">
         <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between xl:hidden">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
