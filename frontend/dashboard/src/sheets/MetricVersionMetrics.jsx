@@ -91,6 +91,48 @@ function auditForField(review, field) {
   return review?.legacyCorrectionAudits?.[field.key] || null;
 }
 
+function auditEntries(review, fields) {
+  return fields
+    .map((field) => ({ field, audit: auditForField(review, field) }))
+    .filter(({ audit }) => Boolean(audit));
+}
+
+function auditSourceLabel(audit) {
+  return audit.sourceType === "manual_calculated" ? "人工核算" : "OCR 修正";
+}
+
+function AuditHistory({ entries }) {
+  if (!entries.length) return null;
+  return (
+    <section aria-label="修正历史" className="border border-ed-warning/35 bg-ed-warning-soft/35">
+      <div className="flex items-center justify-between gap-3 border-b border-ed-warning/25 bg-ed-surface-soft px-3 py-2">
+        <h4 className="text-sm font-bold text-ed-ink">修正历史</h4>
+        <span className="text-xs font-semibold text-ed-warning">{entries.length} 项</span>
+      </div>
+      <div className="grid divide-y divide-ed-warning/20 md:grid-cols-2 md:divide-x md:divide-y-0 2xl:grid-cols-3">
+        {entries.map(({ field, audit }) => {
+          const isManualCalculation = audit.sourceType === "manual_calculated";
+          return (
+            <article key={field.key} className="min-w-0 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h5 className="truncate text-sm font-semibold text-ed-ink" title={field.label}>{field.label}</h5>
+                <span className="shrink-0 text-xs font-medium text-ed-warning">{auditSourceLabel(audit)}</span>
+              </div>
+              <p className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-ed-muted">
+                <span>{isManualCalculation ? "人工核算值" : "OCR 原值"}</span>
+                <strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(isManualCalculation ? audit.correctedValue : audit.originalValue, field)}</strong>
+                {!isManualCalculation ? <><span aria-hidden="true">→</span><span>修正值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.correctedValue, field)}</strong></> : null}
+                <span aria-hidden="true">→</span><span>前序值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.predecessorValue, field)}</strong>
+                <span aria-hidden="true">→</span><span>系统计算值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.calculatedValue, field)}</strong>
+              </p>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function missingCalculationDependencies(sheet, review, field, fieldsByKey) {
   return (field.calculationDependencies || []).filter((key) => {
     const dependency = fieldsByKey[key] || { key, calculated: false };
@@ -110,7 +152,10 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
 
   const label = (
     <div className="flex min-w-0 items-center justify-between gap-1.5">
-      <span className="truncate text-xs text-ed-muted" title={field.label}>{field.label}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-sm text-ed-muted" title={field.label}>{field.label}</span>
+        {audit ? <span className="shrink-0 text-[11px] font-semibold text-ed-warning">已修正</span> : null}
+      </span>
       {canCorrect ? (
         <button
           type="button"
@@ -126,30 +171,10 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
     </div>
   );
 
-  if (audit) {
-    const isManualCalculation = audit.sourceType === "manual_calculated";
-    const auditLabel = isManualCalculation ? "人工修正" : "已修正";
-    return (
-      <details open className="min-w-0 border-b border-r border-ed-border bg-ed-warning-soft/55">
-        <summary className="cursor-pointer px-2 py-2 marker:hidden">
-          {label}
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-ed-warning">{auditLabel}</span>
-            <strong className="shrink-0 font-mono text-sm text-ed-ink">{formatValue(audit.calculatedValue, field)}</strong>
-          </div>
-        </summary>
-        <div className="border-t border-ed-warning/20 bg-ed-surface-soft px-2 py-2 text-xs leading-5 text-ed-ink-soft">
-          {isManualCalculation ? <p>人工核算值 <strong className="text-ed-ink">{formatValue(audit.correctedValue, field)}</strong></p> : <p>OCR 原值 <strong className="text-ed-ink">{formatValue(audit.originalValue, field)}</strong> <span className="text-ed-muted">→</span> 修正值 <strong className="text-ed-ink">{formatValue(audit.correctedValue, field)}</strong></p>}
-          {hasValue(audit.predecessorValue) ? <p>前序值 <strong className="text-ed-ink">{formatValue(audit.predecessorValue, field)}</strong> <span className="text-ed-muted">→</span> 系统计算值 <strong className="text-ed-ink">{formatValue(audit.calculatedValue, field)}</strong></p> : <p>系统计算值 <strong className="text-ed-ink">{formatValue(audit.calculatedValue, field)}</strong></p>}
-        </div>
-      </details>
-    );
-  }
-
   return (
-    <div className="min-w-0 border-b border-r border-ed-border bg-ed-surface px-2 py-2">
+    <div className={`min-w-0 border-b border-r border-ed-border px-3 py-2.5 ${audit ? "bg-ed-warning-soft/35" : "bg-ed-surface"}`}>
       {label}
-      <strong className={missing ? "mt-1 block text-sm font-semibold text-ed-warning" : "mt-1 block truncate font-mono text-sm font-semibold text-ed-ink"} title={missing ? undefined : String(displayValue(value))}>
+      <strong className={missing ? "mt-1.5 block text-lg font-semibold leading-5 text-ed-warning" : "mt-1.5 block truncate font-mono text-lg font-semibold leading-5 tabular-nums text-ed-ink xl:text-xl"} title={missing ? undefined : String(displayValue(value))}>
         {missing
           ? field.calculated
             ? missingDependencies.length
@@ -173,12 +198,18 @@ function ledgerGroups(fields, calculated) {
 }
 
 function LedgerGroup({ group, sheet, review, fieldsByKey, onCorrectField, correctionDisabled }) {
+  const count = group.fields.length;
+  const gridClass = count === 10
+    ? "grid-cols-2 sm:grid-cols-4 2xl:grid-cols-5"
+    : count === 7
+      ? "grid-cols-2 sm:grid-cols-4 2xl:grid-cols-7"
+      : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4";
   return (
     <section className="min-w-0 border border-ed-border bg-ed-surface">
       <h5 className="border-b border-ed-border bg-ed-surface-soft px-2.5 py-1.5 text-xs font-semibold text-ed-ink">
         {group.title}
       </h5>
-      <div className="grid grid-cols-2 overflow-hidden sm:grid-cols-3 xl:grid-cols-4">
+      <div className={`grid overflow-hidden ${gridClass}`}>
         {group.fields.map((field) => (
           <MetricCell
             key={field.key}
@@ -233,6 +264,7 @@ export function MetricVersionMetrics({
   const fieldsByKey = Object.fromEntries(fields.map((field) => [field.key, field]));
   const inputFields = fields.filter((field) => !isCalculatedField(field));
   const calculatedFields = fields.filter((field) => isCalculatedField(field));
+  const correctionAudits = auditEntries(review, inputFields);
   const currentBaseMetrics = review?.currentVersion?.baseMetrics || {};
   const sourceMetrics = Object.keys(currentBaseMetrics).length
     ? currentBaseMetrics
@@ -243,6 +275,7 @@ export function MetricVersionMetrics({
   }
   return (
     <div id="metric-ledger" className="overflow-hidden border border-ed-border bg-ed-surface">
+      <AuditHistory entries={correctionAudits} />
       <LedgerSection
         title="录入数据"
         hint={onSubmitManual ? "来源值 · 可单项修正" : "来源值"}
