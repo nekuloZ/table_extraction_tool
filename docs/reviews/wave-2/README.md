@@ -2,9 +2,9 @@
 
 更新日期：2026-08-17  
 路线图：[其他模块完整架构级 Review 路线图](../../plans/2026-08-11-other-modules-full-architecture-review-roadmap.md)  
-状态：`complete_deployed_1.1.163`
+状态：`complete_deployed_1.1.171`
 
-Wave 2 架构级 Review、授权范围内的 Delivery、脱敏历史回放、后端回归、完整前端视觉验收及生产发布均已完成。`1.1.163`（`5c104e1`）已通过生产 manifest、容器、公开 `/health`、`/live-data` 和 `/qianchuan-data` 验证。
+Wave 2 架构级 Review、授权范围内的 Delivery、脱敏历史回放、后端回归、完整前端视觉验收及生产发布均已完成。初始完整 Delivery 于 `1.1.163`（`5c104e1`）完成；后续接播补录解锁与 revision 回传 P0 修复已作为 `1.1.171`（`0bc6351`）上线。当前生产 manifest、容器健康状态和公开 `/health` 均已核对为 `1.1.171`。
 
 ## 评审目标与改造判断
 
@@ -14,10 +14,10 @@ Wave 2 架构级 Review、授权范围内的 Delivery、脱敏历史回放、后
 
 | 记录 | 用途 | 当前状态 |
 | --- | --- | --- |
-| [Scope Manifest](scope-manifest.md) | 冻结实际入口、依赖与用户明确排除项 | Delivery 完成，待发布 |
+| [Scope Manifest](scope-manifest.md) | 冻结实际入口、依赖与用户明确排除项 | Delivery 与后续 P0 修复均已部署 |
 | [Baseline Evidence](baseline-evidence.md) | 记录文档、文件职责和 122/122 离线基线 | 已完成 |
-| [Architecture Review](architecture-review.md) | 记录状态、写入、事务、UI 和文档冷读发现 | 首轮完成，等待 P0/P1 决策 |
-| [Decision Log](decision-log.md) | 记录 `D-W2-001` 的最小 revision 写入契约 | 等待用户确认 |
+| [Architecture Review](architecture-review.md) | 记录状态、写入、事务、UI 和文档冷读发现 | 结论已确认并随 Delivery 收口 |
+| [Decision Log](decision-log.md) | 记录 `D-W2-001` 的最小 revision 写入契约 | 已确认、实施并发布 |
 | [Gate Manifest](gate-manifest.md) | 定义 Delivery 前必须实现的可执行验证 | 本地、真实样本与完整前端 Gate 已通过 |
 | [Wave 2.a Discovery 决议与 Delivery Gate](wave-2a-discovery-resolution-2026-08-13.md) | 汇总用户已确认的状态、并发、身份、版本、性能与 UI 边界 | 已冻结；后续 Delivery 必须逐片重新授权 |
 | [后端方案冻结清单](backend-freeze.md) | 锁定 Wave 2 后端合同与前端设计边界 | 实施完成；仅允许阻塞缺陷例外 |

@@ -1,7 +1,13 @@
 # Wave 2 Architecture Review
 
-更新日期：2026-08-13  
-状态：`decisions_pending`
+更新日期：2026-08-17
+状态：`complete_deployed_1.1.171`
+
+## 收口结论
+
+本页保留的是 Discovery 阶段发现的风险，不再表示待确认状态。相关状态、revision、日投影、无效人工 CRUD 与职责边界已按后续确认的 Wave 2 决策和 Delivery Gate 收口；本 Wave 没有未决架构决策。
+
+当前生产版本为 `1.1.171`（release commit `0bc6351`）。该版本包含接播数据单在 `waiting_predecessor` 时仍可创建/采用插件、OCR 与人工候选，以及候选创建后返回最新 `sheet.revision` 的 P0 修复；生产 manifest、Docker health 与公开 `/health` 已核对通过。
 
 ## 已确认事实
 
@@ -10,7 +16,7 @@
 3. 共享状态为 `pending → processing → needs_review/completed`，接播前序未完成进入 `waiting_predecessor`；`not_started` 是终止处理分支，`reset` 回到 `pending` 并保留截图版本。
 4. 指标基础值、派生值、最终值和人工修正分别落在 raw/normalized/calculated/final/manual 字段；公式仍由各自 domain 所有。
 
-## 待确认问题
+## Discovery 阶段发现与冻结处理
 
 | ID | 级别 | 证据 | 风险与最小处理方向 |
 | --- | --- | --- | --- |
@@ -20,11 +26,10 @@
 | `W2-P1-03` | P1 | `docs/modules/live-data.md` 把完成状态写为 `confirmed`，schema、共享流程、API/UI 实现使用 `completed`。 | 文档与真实状态机不一致，会误导后续功能和测试。把文档、状态表、前端 meta 与迁移约束收敛到同一命名。 |
 | `W2-P1-04` | P1 | `sheet-workflow.js` 同时持有序列化、孤儿清理、接播匹配、计算、识别、确认、上下文、重置、依赖递归等独立变化轴（788 行）。直播 service 还混合输入、实际分段、导出和快照管理（805 行）。 | 测试虽通过，未来任一状态变化仍需要穿透多个不相干职责。先稳定 mutation 合同，再按“生命周期命令 / 接播依赖 / 输入版本”拆纯规则和编排边界，保持协议不变。 |
 
-## 未确认项
+## 历史验收状态
 
-- 真实生产历史数据能否无损升级：未执行生产读写，保持 `unknown`。
-- 三条真实数据样本（正常成交、消耗无成交、接播/跨日）及其页面结果：尚未获得脱敏 fixture/验收，保持 `blocked_external`。
-- 结构化千川输入的终端/插件消息兼容：属于 Wave 3/4，只在 Wave 2 验证数据单消费结果。
+- 真实生产历史数据不进行直接写入迁移；Wave 2 以脱敏本地回放替代，并已通过正常成交、消耗无成交与接播三类样本验收。
+- 结构化千川输入的终端/插件运行时兼容仍属于 Wave 3/4；Wave 2 只确认数据单的消费、版本与审计合同。
 
 ## 不在本 Wave 的结论
 

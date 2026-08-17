@@ -2,9 +2,9 @@
 
 冻结日期：2026-08-15  
 实施完成：2026-08-17  
-状态：`backend_frozen_delivery_deployed_1.1.163`
+状态：`backend_frozen_delivery_deployed_1.1.171`
 
-发布验证：2026-08-17 已部署 `1.1.163`（commit `5c104e1`）；生产 manifest、应用容器和公开 `/health` 均通过。
+发布验证：初始完整 Delivery 已部署 `1.1.163`（commit `5c104e1`）。后续仅包含已冻结合同 P0 缺陷的 `1.1.171`（release commit `0bc6351`）已于 2026-08-17 部署；生产 manifest、应用容器 `healthy` 和公开 `/health` 均通过。
 
 ## 冻结结论
 

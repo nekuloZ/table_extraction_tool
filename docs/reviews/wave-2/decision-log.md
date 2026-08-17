@@ -1,6 +1,6 @@
 # Wave 2 决策记录
 
-更新日期：2026-08-15  
+更新日期：2026-08-17
 状态：`confirmed_and_implemented`
 
 ## D-W2-001：数据单写入使用统一 revision precondition
@@ -32,3 +32,5 @@
 
 **Decision owner：** 用户（已确认）  
 **Implementation owner：** Codex（已实施并通过 Wave 2 Delivery Gate）
+
+发布状态：初始完整 Delivery 发布为 `1.1.163`（`5c104e1`）；当前生产版本为 `1.1.171`（release commit `0bc6351`），已核对 manifest、Docker health 与公开 `/health`。
