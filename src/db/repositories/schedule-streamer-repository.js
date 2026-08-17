@@ -39,6 +39,7 @@ async function listFutureStreamerEntries(
       SELECT id, schedule_date, room_id
       FROM schedule_entries
       WHERE streamer_id = $1
+        AND cancelled_at IS NULL
         AND (
           schedule_date + start_minute * INTERVAL '1 minute'
         ) AT TIME ZONE 'Asia/Shanghai' > $2::timestamptz
@@ -216,6 +217,7 @@ function createScheduleStreamerRepository(pool) {
         JOIN schedule_entries entry ON entry.id = issue.schedule_entry_id
         JOIN schedule_rooms room ON room.slot_index = entry.room_id
         WHERE issue.status = 'pending'
+          AND entry.cancelled_at IS NULL
         ORDER BY entry.schedule_date, entry.id, issue.id
       `);
       return result.rows;
@@ -370,9 +372,10 @@ function createScheduleStreamerRepository(pool) {
       const result = await pool.query(
         `
           SELECT 1
-          FROM schedule_entries
-          WHERE streamer_id = $1
-          LIMIT 1
+      FROM schedule_entries
+      WHERE streamer_id = $1
+        AND cancelled_at IS NULL
+        LIMIT 1
         `,
         [id]
       );

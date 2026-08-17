@@ -25,7 +25,7 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import { projectionRecovery } from "@/lib/api-recovery";
-import { AlertTriangle, ClipboardPaste, Copy, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Ban, ClipboardPaste, Copy, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 function accountKey(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
@@ -166,6 +166,7 @@ export function ScheduleView() {
     handleContextEdit,
     handleContextCopy,
     handleContextDelete,
+    handleContextCancel,
     handleContextPaste,
   } = useScheduleActions({
     entries,
@@ -733,7 +734,7 @@ export function ScheduleView() {
 
       {contextMenu && (contextMenu.type === "paste" || contextMenuEntry) && (
         <div
-          className="fixed z-50 w-44 overflow-hidden rounded-lg border border-ed-border bg-ed-surface py-1 text-sm text-ed-ink shadow-xl"
+          className={`fixed z-50 overflow-hidden rounded-lg border border-ed-border bg-ed-surface py-1 text-sm text-ed-ink shadow-xl ${contextMenuEntry?.isLocked ? "w-52" : "w-44"}`}
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
@@ -772,6 +773,14 @@ export function ScheduleView() {
                   <RefreshCw className="h-4 w-4" />
                   修改实际时间
                 </a>
+                <button
+                  type="button"
+                  onClick={handleContextCancel}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-ed-danger hover:bg-ed-danger-soft"
+                >
+                  <Ban className="h-4 w-4" />
+                  取消本场（请假）
+                </button>
               </>
             ) : (
             <>

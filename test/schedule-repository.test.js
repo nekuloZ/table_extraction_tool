@@ -141,7 +141,7 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
   };
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
-    if (statement.startsWith("SELECT * FROM schedule_entries WHERE id = $1 FOR UPDATE")) {
+    if (statement.startsWith("SELECT * FROM schedule_entries WHERE id = $1 AND cancelled_at IS NULL FOR UPDATE")) {
       return { rows: [current] };
     }
     if (statement.startsWith("INSERT INTO control_shift_snapshots")) {

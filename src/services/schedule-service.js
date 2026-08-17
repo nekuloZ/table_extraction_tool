@@ -7,6 +7,7 @@ const { toShanghaiDate } = require("../db");
 const { CONTROL_SHIFT_ASSIGNMENT } = require("../domain/control-shift");
 const { resolveControlShift } = require("../domain/control-shift-resolver");
 const { isScheduleEntryLocked } = require("../domain/schedule-lock");
+const { classifySheetFact } = require("./sheet-fact-classifier");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
 const {
   buildScheduleExportWorkbook,
@@ -140,6 +141,19 @@ function requireEntryRevision(value) {
   return revision;
 }
 
+const LEAVE_CANCELLATION_REASON = "请假取消";
+
+function isScheduleEntryCancelled(entry) {
+  return Boolean(entry?.cancelled_at ?? entry?.cancelledAt);
+}
+
+function cancellationFactSignals(sheet) {
+  const status = String(sheet?.status || "");
+  return classifySheetFact(sheet).signals.filter(
+    (signal) => !(status === "not_started" && signal === "completion_record")
+  );
+}
+
 function requireStreamerRevision(value) {
   const revision = Number(value);
   if (!Number.isSafeInteger(revision) || revision < 1) {
@@ -248,6 +262,10 @@ function serializeEntry(row, { referenceTime = new Date() } = {}) {
     notes: row.notes || "",
     source: row.source || "manual",
     lockedAt: row.locked_at ?? row.lockedAt ?? null,
+    cancelledAt: row.cancelled_at ?? row.cancelledAt ?? null,
+    cancellationReason: String(
+      row.cancellation_reason ?? row.cancellationReason ?? ""
+    ),
     correctionCount: Number(row.correction_count ?? row.correctionCount ?? 0),
   };
   const isLocked = isScheduleEntryLocked(entry, referenceTime);
@@ -1652,6 +1670,9 @@ function createScheduleService({
     async update(id, input) {
       const existing = await repository.getEntry(id);
       if (!existing) throw scheduleError("排班记录不存在", 404);
+      if (isScheduleEntryCancelled(existing)) {
+        throw scheduleError("该排班已取消", 409, "SCHEDULE_CANCELLED");
+      }
       const revision = requireEntryRevision(input?.revision);
       const entry = normalizeEntry(input);
       await validateReferences(entry, {
@@ -1708,6 +1729,9 @@ function createScheduleService({
       }
       const existing = await repository.getEntry(id);
       if (!existing) throw scheduleError("排班记录不存在", 404);
+      if (isScheduleEntryCancelled(existing)) {
+        throw scheduleError("该排班已取消", 409, "SCHEDULE_CANCELLED");
+      }
       if (!isScheduleEntryLocked(existing, now())) {
         throw scheduleError("未开播的排班请使用普通编辑", 409);
       }
@@ -1813,6 +1837,9 @@ function createScheduleService({
       const existing = repository.getEntry
         ? await repository.getEntry(id)
         : null;
+      if (isScheduleEntryCancelled(existing)) {
+        throw scheduleError("该排班已取消", 409, "SCHEDULE_CANCELLED");
+      }
       if (supportsAtomicScheduleMutation()) {
         if (!existing) throw scheduleError("排班记录不存在", 404);
         const existingScope = await resolveRoomReference(existing);
@@ -1845,6 +1872,99 @@ function createScheduleService({
       if (!removed) throw scheduleError("排班记录不存在", 404);
       await synchronizeDataSheets([existing, removed]);
       return { id: Number(removed.id) };
+    },
+
+    async cancel(id, input = {}) {
+      if (!supportsAtomicScheduleMutation()) {
+        throw scheduleError("当前存储层不支持请假取消排班", 503, "SCHEDULE_CANCELLATION_UNAVAILABLE");
+      }
+      const revision = requireEntryRevision(input?.revision);
+      const existing = await repository.getEntry(id);
+      if (!existing) throw scheduleError("排班记录不存在", 404);
+      if (isScheduleEntryCancelled(existing)) {
+        throw scheduleError("该排班已取消", 409, "SCHEDULE_CANCELLED");
+      }
+      if (!isScheduleEntryLocked(existing, now())) {
+        throw scheduleError(
+          "未开播的排班请使用普通删除",
+          409,
+          "SCHEDULE_CANCEL_ONLY_LOCKED"
+        );
+      }
+      const existingScope = await resolveRoomReference(existing);
+      requireResolvedRoom(existingScope);
+      const result = await repository.executeScheduleMutation(
+        { entries: [existingScope], entryIds: [id] },
+        async (commands) => {
+          const current = await commands.getEntry(id);
+          if (!current) throw scheduleError("排班记录不存在", 404);
+          if (isScheduleEntryCancelled(current)) {
+            throw scheduleError("该排班已取消", 409, "SCHEDULE_CANCELLED");
+          }
+          if (!isScheduleEntryLocked(current, now())) {
+            throw scheduleError(
+              "未开播的排班请使用普通删除",
+              409,
+              "SCHEDULE_CANCEL_ONLY_LOCKED"
+            );
+          }
+          if (
+            typeof commands.listCancellationSheets !== "function" ||
+            typeof commands.cancelEntry !== "function"
+          ) {
+            throw scheduleError(
+              "当前存储层不支持请假取消排班",
+              503,
+              "SCHEDULE_CANCELLATION_UNAVAILABLE"
+            );
+          }
+          const linked = await commands.listCancellationSheets(id);
+          const factualSheets = [
+            ...(linked.liveSheets || []).map((sheet) => ({
+              sheetType: "live",
+              sheetId: Number(sheet.id),
+              signals: cancellationFactSignals(sheet),
+            })),
+            ...(linked.qianchuanSheets || []).map((sheet) => ({
+              sheetType: "qianchuan",
+              sheetId: Number(sheet.id),
+              signals: cancellationFactSignals(sheet),
+            })),
+          ].filter((sheet) => sheet.signals.length > 0);
+          if (factualSheets.length) {
+            throw scheduleError(
+              "已有实际直播数据，不能取消本场；请在数据单修正实际时间。",
+              409,
+              "SCHEDULE_CANCELLATION_HAS_ACTUAL",
+              { sheets: factualSheets }
+            );
+          }
+          const cancelled = await commands.cancelEntry(
+            id,
+            revision,
+            LEAVE_CANCELLATION_REASON
+          );
+          if (!cancelled) {
+            throw scheduleError(
+              "排班已被其他人更新，请刷新后重试",
+              409,
+              "REVISION_CONFLICT"
+            );
+          }
+          const tasks = await commands.enqueueProjectionTasks([
+            current,
+            cancelled.entry,
+          ]);
+          return { ...cancelled, tasks };
+        }
+      );
+      return {
+        entry: serializeEntry(result.entry, { referenceTime: now() }),
+        reason: LEAVE_CANCELLATION_REASON,
+        liveSheetIds: result.liveSheetIds,
+        qianchuanSheetIds: result.qianchuanSheetIds,
+        projection: projectionPending(result.tasks),
+      };
     },
 
     async copyDay(input) {

@@ -102,6 +102,7 @@ function createScheduleMutationRepository(pool) {
                 SELECT entries.*
                 FROM schedule_entries entries
                 WHERE entries.schedule_date = $1
+                  AND entries.cancelled_at IS NULL
                 ORDER BY entries.room_id, entries.start_minute,
                   entries.end_minute, entries.id
                 FOR UPDATE OF entries
@@ -117,6 +118,7 @@ function createScheduleMutationRepository(pool) {
                 DELETE FROM schedule_entries entries
                 WHERE entries.schedule_date = $1
                   AND entries.room_id = $2
+                  AND entries.cancelled_at IS NULL
                 RETURNING *
               `,
               [scheduleDate, roomId]
@@ -129,6 +131,7 @@ function createScheduleMutationRepository(pool) {
               `
                 DELETE FROM schedule_entries
                 WHERE schedule_date = $1
+                  AND cancelled_at IS NULL
                 RETURNING *
               `,
               [scheduleDate]
@@ -143,6 +146,7 @@ function createScheduleMutationRepository(pool) {
                 FROM schedule_entries entries
                 WHERE entries.room_id = $1
                   AND entries.schedule_date = $2
+                  AND entries.cancelled_at IS NULL
                   AND entries.start_minute < $3
                   AND entries.end_minute > $4
                   AND ($5::bigint IS NULL OR entries.id <> $5)
@@ -201,6 +205,7 @@ function createScheduleMutationRepository(pool) {
                   updated_at = NOW(),
                   revision = revision + 1
                 WHERE id = $15 AND revision = $16
+                  AND cancelled_at IS NULL
                 RETURNING *
               `,
               [
@@ -229,12 +234,134 @@ function createScheduleMutationRepository(pool) {
             const result = await client.query(
               `
                 DELETE FROM schedule_entries
-                WHERE id = $1 AND revision = $2
+                WHERE id = $1 AND revision = $2 AND cancelled_at IS NULL
                 RETURNING *
               `,
               [id, expectedRevision]
             );
             return result.rows[0] || null;
+          },
+
+          async listCancellationSheets(scheduleEntryId) {
+            const liveResult = await client.query(
+              `
+                SELECT
+                  sheet.*,
+                  EXISTS (
+                    SELECT 1 FROM sheet_metric_versions AS version
+                    WHERE version.live_data_sheet_id = sheet.id
+                  )::int AS metric_version_count,
+                  EXISTS (
+                    SELECT 1 FROM sheet_input_versions AS input
+                    WHERE input.live_data_sheet_id = sheet.id
+                  )::int AS input_version_count
+                FROM live_data_sheets AS sheet
+                WHERE sheet.schedule_entry_id = $1
+                ORDER BY sheet.id
+                FOR UPDATE OF sheet
+              `,
+              [scheduleEntryId]
+            );
+            const liveSheets = liveResult.rows;
+            const liveSheetIds = liveSheets.map((sheet) => Number(sheet.id));
+            const qianchuanResult = await client.query(
+              `
+                SELECT
+                  sheet.*,
+                  EXISTS (
+                    SELECT 1 FROM sheet_metric_versions AS version
+                    WHERE version.qianchuan_data_sheet_id = sheet.id
+                  )::int AS metric_version_count,
+                  EXISTS (
+                    SELECT 1 FROM sheet_input_versions AS input
+                    WHERE input.qianchuan_data_sheet_id = sheet.id
+                  )::int AS input_version_count,
+                  EXISTS (
+                    SELECT 1 FROM qianchuan_material_batches AS batch
+                    WHERE batch.qianchuan_data_sheet_id = sheet.id
+                  )::int AS material_batch_count
+                FROM qianchuan_data_sheets AS sheet
+                WHERE sheet.schedule_entry_id = $1
+                  OR (
+                    cardinality($2::bigint[]) > 0
+                    AND sheet.live_data_sheet_id = ANY($2::bigint[])
+                  )
+                ORDER BY sheet.id
+                FOR UPDATE OF sheet
+              `,
+              [scheduleEntryId, liveSheetIds]
+            );
+            return {
+              liveSheets,
+              qianchuanSheets: qianchuanResult.rows,
+            };
+          },
+
+          async cancelEntry(id, expectedRevision, cancellationReason) {
+            const cancelledResult = await client.query(
+              `
+                UPDATE schedule_entries
+                SET
+                  cancelled_at = NOW(),
+                  cancellation_reason = $1,
+                  locked_at = COALESCE(locked_at, NOW()),
+                  updated_at = NOW(),
+                  revision = revision + 1
+                WHERE id = $2
+                  AND revision = $3
+                  AND cancelled_at IS NULL
+                RETURNING *
+              `,
+              [cancellationReason, id, expectedRevision]
+            );
+            const entry = cancelledResult.rows[0] || null;
+            if (!entry) return null;
+
+            const liveResult = await client.query(
+              `
+                UPDATE live_data_sheets
+                SET
+                  schedule_entry_id = NULL,
+                  status = 'not_started',
+                  not_started_reason = $1,
+                  final_metrics = '{}'::jsonb,
+                  error_message = NULL,
+                  locked_at = COALESCE(locked_at, NOW()),
+                  confirmed_at = NOW(),
+                  updated_at = NOW(),
+                  revision = revision + 1
+                WHERE schedule_entry_id = $2
+                RETURNING id
+              `,
+              [cancellationReason, id]
+            );
+            const liveSheetIds = liveResult.rows.map((sheet) => Number(sheet.id));
+            const qianchuanResult = await client.query(
+              `
+                UPDATE qianchuan_data_sheets
+                SET
+                  schedule_entry_id = NULL,
+                  status = 'not_started',
+                  not_started_reason = $1,
+                  final_metrics = '{}'::jsonb,
+                  error_message = NULL,
+                  confirmed_at = NOW(),
+                  updated_at = NOW(),
+                  revision = revision + 1
+                WHERE schedule_entry_id = $2
+                  OR (
+                    cardinality($3::bigint[]) > 0
+                    AND live_data_sheet_id = ANY($3::bigint[])
+                  )
+                RETURNING id
+              `,
+              [cancellationReason, id, liveSheetIds]
+            );
+            return {
+              entry,
+              liveSheetIds,
+              qianchuanSheetIds: qianchuanResult.rows.map((sheet) => Number(sheet.id)),
+            };
           },
 
           async correctEntry(id, { entry, revision, reason, snapshot }) {
@@ -284,6 +411,7 @@ function createScheduleMutationRepository(pool) {
                   updated_at = NOW(),
                   revision = revision + 1
                 WHERE id = $11 AND revision = $12
+                  AND cancelled_at IS NULL
                 RETURNING *
               `,
               [

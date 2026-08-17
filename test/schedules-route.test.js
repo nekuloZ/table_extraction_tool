@@ -569,3 +569,32 @@ test("排班 API 支持留痕修正与读取修订历史", async () => {
     ["list", "88"],
   ]);
 });
+
+test("排班 API 支持将已开播场次按请假取消", async () => {
+  const calls = [];
+  const service = {
+    async cancel(id, input) {
+      calls.push([id, input]);
+      return {
+        entry: { id: Number(id), cancellationReason: "请假取消" },
+        reason: "请假取消",
+        liveSheetIds: [31],
+      };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .post("/api/schedules/88/cancel")
+    .send({ revision: 4 })
+    .expect(200)
+    .expect(({ body }) => {
+      assert.equal(body.data.reason, "请假取消");
+      assert.deepEqual(body.data.liveSheetIds, [31]);
+    });
+
+  assert.deepEqual(calls, [["88", { revision: 4 }]]);
+});

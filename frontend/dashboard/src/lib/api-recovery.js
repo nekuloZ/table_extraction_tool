@@ -31,6 +31,30 @@ export function scheduleRecovery(error) {
         action: "manual_review",
         message: "该场次已开播，不能再改排班；请在直播数据单核对实际时间。",
       };
+    case "SCHEDULE_CANCELLATION_HAS_ACTUAL":
+      return {
+        code,
+        details,
+        mode: "warning",
+        action: "manual_review",
+        message: "该场次已有实际直播数据，不能取消；请在直播数据单修正实际时间。",
+      };
+    case "SCHEDULE_CANCEL_ONLY_LOCKED":
+      return {
+        code,
+        details,
+        mode: "warning",
+        action: "manual_review",
+        message: "未开播的排班请使用普通删除。",
+      };
+    case "SCHEDULE_CANCELLED":
+      return {
+        code,
+        details,
+        mode: "warning",
+        action: "refresh",
+        message: "该排班已取消，请刷新查看最新排班。",
+      };
     case "SCHEDULE_OVERLAP":
       return {
         code,

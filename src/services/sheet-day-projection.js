@@ -168,6 +168,7 @@ async function lockContinuityScopes(client, businessDate) {
       SELECT room_id, schedule_date AS business_date
       FROM schedule_entries
       WHERE schedule_date = $1::date
+        AND cancelled_at IS NULL
     `,
     [businessDate]
   );
@@ -194,6 +195,7 @@ async function listLiveRowsForProjection(client, businessDate) {
       SELECT id
       FROM schedule_entries
       WHERE schedule_date = $1::date
+        AND cancelled_at IS NULL
     `,
     [businessDate]
   );
@@ -259,7 +261,12 @@ async function loadExistingScheduleIds(client, rows) {
   const ids = [...new Set(rows.map(scheduleEntryId).filter(Boolean))];
   if (!ids.length) return new Set();
   const result = await client.query(
-    `SELECT id FROM schedule_entries WHERE id = ANY($1::bigint[])`,
+    `
+      SELECT id
+      FROM schedule_entries
+      WHERE id = ANY($1::bigint[])
+        AND cancelled_at IS NULL
+    `,
     [ids]
   );
   return new Set(result.rows.map((row) => Number(row.id)));
@@ -551,6 +558,7 @@ function createSheetDayProjection({
             SELECT *
             FROM schedule_entries
             WHERE schedule_date = $1::date
+              AND cancelled_at IS NULL
             ORDER BY room_id, start_minute, id
           `,
           [date]

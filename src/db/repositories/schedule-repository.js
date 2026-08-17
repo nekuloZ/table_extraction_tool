@@ -13,7 +13,7 @@ async function replaceScheduleGroup(client, group) {
   await client.query(
     `
       DELETE FROM schedule_entries
-      WHERE schedule_date = $1 AND room_id = $2
+      WHERE schedule_date = $1 AND room_id = $2 AND cancelled_at IS NULL
     `,
     [group.scheduleDate, group.roomId]
   );
@@ -144,6 +144,7 @@ function createScheduleRepository(pool) {
               SELECT id, schedule_date, room_id, account_name
               FROM schedule_entries
               WHERE room_id = $1
+                AND cancelled_at IS NULL
                 AND (
                   schedule_date + start_minute * INTERVAL '1 minute'
                 ) AT TIME ZONE 'Asia/Shanghai' > $2::timestamptz
@@ -187,6 +188,7 @@ function createScheduleRepository(pool) {
           FROM schedule_entries entries
           JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
           WHERE entries.schedule_date = $1
+            AND entries.cancelled_at IS NULL
           ORDER BY entries.room_id, entries.start_minute, entries.end_minute, entries.id
         `,
         [scheduleDate]
@@ -202,6 +204,7 @@ function createScheduleRepository(pool) {
           JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
           WHERE entries.schedule_date >= $1
             AND entries.schedule_date < $2
+            AND entries.cancelled_at IS NULL
             AND ($3::smallint IS NULL OR entries.room_id = $3)
           ORDER BY entries.schedule_date, entries.room_id, entries.start_minute,
             entries.end_minute, entries.id
@@ -223,6 +226,7 @@ function createScheduleRepository(pool) {
             AND (
               entries.schedule_date + entries.end_minute * INTERVAL '1 minute'
             ) > $1::date
+            AND entries.cancelled_at IS NULL
           ORDER BY entries.room_id, entries.schedule_date, entries.start_minute,
             entries.end_minute, entries.id
         `,
@@ -238,6 +242,7 @@ function createScheduleRepository(pool) {
           FROM schedule_entries entries
           JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
           WHERE entries.room_id = $3
+            AND entries.cancelled_at IS NULL
             AND (
               entries.schedule_date + entries.start_minute * INTERVAL '1 minute'
             ) < $2::date
@@ -365,6 +370,7 @@ function createScheduleRepository(pool) {
           SELECT *
           FROM schedule_entries
           WHERE room_id = $2
+            AND cancelled_at IS NULL
             AND (
               schedule_date + start_minute * INTERVAL '1 minute'
             ) < (
@@ -440,7 +446,7 @@ function createScheduleRepository(pool) {
             handoff_operator_name = $11,
             notes = $12,
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $13
+          WHERE id = $13 AND cancelled_at IS NULL
           RETURNING *
         `,
         [
@@ -465,7 +471,7 @@ function createScheduleRepository(pool) {
     async correctEntry(id, { entry, revision, reason, snapshot }) {
       return withTransaction(pool, async (client) => {
         const currentResult = await client.query(
-          "SELECT * FROM schedule_entries WHERE id = $1 FOR UPDATE",
+          "SELECT * FROM schedule_entries WHERE id = $1 AND cancelled_at IS NULL FOR UPDATE",
           [id]
         );
         const current = currentResult.rows[0];
@@ -512,7 +518,7 @@ function createScheduleRepository(pool) {
             correction_count = correction_count + 1,
             updated_at = NOW(),
             revision = revision + 1
-          WHERE id = $10 AND revision = $11
+          WHERE id = $10 AND revision = $11 AND cancelled_at IS NULL
             RETURNING *
           `,
           [
@@ -556,7 +562,7 @@ function createScheduleRepository(pool) {
 
     async deleteEntry(id) {
       const result = await pool.query(
-        "DELETE FROM schedule_entries WHERE id = $1 RETURNING id",
+        "DELETE FROM schedule_entries WHERE id = $1 AND cancelled_at IS NULL RETURNING id",
         [id]
       );
       return result.rows[0] || null;
@@ -587,7 +593,7 @@ function createScheduleRepository(pool) {
                 notes = $12,
                 updated_at = NOW(),
                 revision = revision + 1
-              WHERE id = $13 AND revision = $14
+              WHERE id = $13 AND revision = $14 AND cancelled_at IS NULL
               RETURNING *
             `,
             [
@@ -615,7 +621,7 @@ function createScheduleRepository(pool) {
           const result = await client.query(
             `
               DELETE FROM schedule_entries
-              WHERE id = $1 AND revision = $2
+              WHERE id = $1 AND revision = $2 AND cancelled_at IS NULL
               RETURNING *
             `,
             [entry.id, entry.revision]
@@ -686,7 +692,7 @@ function createScheduleRepository(pool) {
           `
             SELECT *
             FROM schedule_entries
-            WHERE schedule_date = $1
+            WHERE schedule_date = $1 AND cancelled_at IS NULL
             ORDER BY room_id, start_minute, end_minute, id
           `,
           [sourceDate]
@@ -695,7 +701,7 @@ function createScheduleRepository(pool) {
           return [];
         }
         await client.query(
-          "DELETE FROM schedule_entries WHERE schedule_date = $1",
+          "DELETE FROM schedule_entries WHERE schedule_date = $1 AND cancelled_at IS NULL",
           [targetDate]
         );
         const copied = await client.query(
@@ -714,7 +720,7 @@ function createScheduleRepository(pool) {
               operator_handoff_minute, handoff_operator_name,
               notes, 'manual'
             FROM schedule_entries
-            WHERE schedule_date = $1
+            WHERE schedule_date = $1 AND cancelled_at IS NULL
             ORDER BY room_id, start_minute, end_minute, id
             RETURNING *
           `,
@@ -738,7 +744,7 @@ function createScheduleRepository(pool) {
           `
             SELECT 1
             FROM schedule_entries
-            WHERE schedule_date >= $1 AND schedule_date < $2
+            WHERE schedule_date >= $1 AND schedule_date < $2 AND cancelled_at IS NULL
             LIMIT 1
           `,
           [sourceStart, sourceEnd.rows[0].value]
@@ -749,7 +755,7 @@ function createScheduleRepository(pool) {
         await client.query(
           `
             DELETE FROM schedule_entries
-            WHERE schedule_date >= $1 AND schedule_date < $2
+            WHERE schedule_date >= $1 AND schedule_date < $2 AND cancelled_at IS NULL
           `,
           [targetStart, targetEnd.rows[0].value]
         );
@@ -770,7 +776,7 @@ function createScheduleRepository(pool) {
               operator_handoff_minute, handoff_operator_name,
               notes, 'manual'
             FROM schedule_entries
-            WHERE schedule_date >= $1 AND schedule_date < $3
+            WHERE schedule_date >= $1 AND schedule_date < $3 AND cancelled_at IS NULL
             ORDER BY schedule_date, room_id, start_minute, id
             RETURNING *
           `,

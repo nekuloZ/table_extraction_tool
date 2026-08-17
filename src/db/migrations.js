@@ -850,6 +850,16 @@ const SCHEDULE_MIGRATIONS = [
     WHERE BTRIM(COALESCE(account_name, '')) = ''
       AND account_name IS NOT NULL
   `,
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS cancellation_reason TEXT
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_entries_active_date_room_time_idx
+    ON schedule_entries (schedule_date, room_id, start_minute, end_minute, id)
+    WHERE cancelled_at IS NULL
+  `,
 ];
 
 const LIVE_DATA_MIGRATIONS = [

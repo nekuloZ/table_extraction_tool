@@ -316,8 +316,8 @@ export function useScheduleActions({
       (entry) => String(entry.id) === String(segment.id)
     );
     if (!original) return;
-    const width = 176;
-    const height = original.isLocked ? 92 : 132;
+    const width = original.isLocked ? 208 : 176;
+    const height = 132;
     const x = Math.min(event.clientX, window.innerWidth - width - 8);
     const y = Math.min(event.clientY, window.innerHeight - height - 8);
     if (!selectedIds.has(original.id)) {
@@ -360,6 +360,26 @@ export function useScheduleActions({
   const handleContextDelete = async () => {
     await deleteEntriesByIds(contextMenuIds);
     setContextMenu(null);
+  };
+
+  const handleContextCancel = async () => {
+    const entry = contextMenuEntry;
+    setContextMenu(null);
+    if (!entry?.isLocked) return;
+    const confirmed = window.confirm(
+      "确定取消本场（请假）吗？排班会从当前排班和中控计算中移除，关联数据单将保留为“未开播（请假取消）”，不能再上传数据。已有实际直播数据时无法取消。"
+    );
+    if (!confirmed) return;
+    try {
+      await api.post(`/api/schedules/${entry.id}/cancel`, {
+        revision: entry.revision,
+      });
+      await refresh();
+      setSelectedIds(new Set());
+      showOperationFeedback("已取消本场，关联数据单已标记为未开播（请假取消）。");
+    } catch (error) {
+      await recoverScheduleOperation(error);
+    }
   };
 
   const handleContextPaste = async () => {
@@ -420,6 +440,7 @@ export function useScheduleActions({
     handleContextEdit,
     handleContextCopy,
     handleContextDelete,
+    handleContextCancel,
     handleContextPaste,
   };
 }

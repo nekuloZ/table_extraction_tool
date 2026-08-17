@@ -1621,6 +1621,98 @@ test("计划开播后仍可补录缺失排班，但既有排班不能普通编�
   assert.deepEqual(calls, ["create"]);
 });
 
+test("已开播且无实际事实的排班可因请假取消，并将关联数据单归档为未开播", async () => {
+  const entry = lockedScheduleEntry({ revision: 4 });
+  const calls = [];
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T03:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return entry;
+      },
+      async executeScheduleMutation(_scope, operation) {
+        return operation({
+          async getEntry() {
+            return entry;
+          },
+          async listCancellationSheets() {
+            return {
+              liveSheets: [{ id: 31, status: "not_started", confirmed_at: "2026-08-04T03:00:00.000Z" }],
+              qianchuanSheets: [{ id: 41, status: "pending" }],
+            };
+          },
+          async cancelEntry(id, revision, reason) {
+            calls.push(["cancel", id, revision, reason]);
+            return {
+              entry: {
+                ...entry,
+                revision: 5,
+                cancelled_at: "2026-08-04T03:00:00.000Z",
+                cancellation_reason: reason,
+              },
+              liveSheetIds: [31],
+              qianchuanSheetIds: [41],
+            };
+          },
+          async enqueueProjectionTasks(rows) {
+            calls.push(["projection", rows.map((row) => Number(row.id))]);
+            return [{ business_date: "2026-08-04", projection_type: "data_sheets", status: "pending" }];
+          },
+        });
+      },
+    },
+  });
+
+  const result = await service.cancel(entry.id, { revision: 4 });
+
+  assert.equal(result.reason, "请假取消");
+  assert.equal(result.entry.cancellationReason, "请假取消");
+  assert.deepEqual(result.liveSheetIds, [31]);
+  assert.deepEqual(result.qianchuanSheetIds, [41]);
+  assert.equal(result.projection.code, "PROJECTION_PENDING");
+  assert.deepEqual(calls, [
+    ["cancel", 1, 4, "请假取消"],
+    ["projection", [1, 1]],
+  ]);
+});
+
+test("已有实际直播事实的已开播排班不能请假取消", async () => {
+  const entry = lockedScheduleEntry({ revision: 4 });
+  const service = createScheduleService({
+    now: () => new Date("2026-08-04T03:00:00.000Z"),
+    repository: {
+      async getEntry() {
+        return entry;
+      },
+      async executeScheduleMutation(_scope, operation) {
+        return operation({
+          async getEntry() {
+            return entry;
+          },
+          async listCancellationSheets() {
+            return {
+              liveSheets: [{ id: 31, status: "completed", actual_context: { end_minute: 660 } }],
+              qianchuanSheets: [],
+            };
+          },
+          async cancelEntry() {
+            throw new Error("不应取消已有实际事实的排班");
+          },
+        });
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => service.cancel(entry.id, { revision: 4 }),
+    (error) => {
+      assert.equal(error.code, "SCHEDULE_CANCELLATION_HAS_ACTUAL");
+      assert.match(error.message, /已有实际直播数据/);
+      return true;
+    }
+  );
+});
+
 test("批量操作允许只新增漏排班，但仍拒绝变更已开播排班", async () => {
   const locked = lockedScheduleEntry();
   const service = createScheduleService({
