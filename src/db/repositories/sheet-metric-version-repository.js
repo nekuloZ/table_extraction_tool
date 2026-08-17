@@ -212,6 +212,37 @@ function createSheetMetricVersionRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async findVersionById({ sheetType, sheetId, metricVersionId, client = null }) {
+      const owner = ownerFor(sheetType);
+      const queryable = client || pool;
+      const result = await queryable.query(
+        `
+          SELECT *
+          FROM sheet_metric_versions
+          WHERE id = $1
+            AND ${owner.column} = $2
+          LIMIT 1
+        `,
+        [metricVersionId, sheetId]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listVersionsForSheet({ sheetType, sheetId, client = null }) {
+      const owner = ownerFor(sheetType);
+      const queryable = client || pool;
+      const result = await queryable.query(
+        `
+          SELECT *
+          FROM sheet_metric_versions
+          WHERE ${owner.column} = $1
+          ORDER BY id DESC
+        `,
+        [sheetId]
+      );
+      return result.rows;
+    },
+
     async findLatestVersion({
       sheetType,
       sheetId,

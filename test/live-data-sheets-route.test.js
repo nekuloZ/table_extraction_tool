@@ -133,6 +133,26 @@ test("数据单 API 拒绝确认时的直接人工字段覆盖", async () => {
   assert.equal(response.body.code, "SHEET_MANUAL_OVERRIDE_REMOVED");
 });
 
+test("直播数据单恢复历史版本通过专用追加版本接口", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    liveDataSheetRouter: createRouter({
+      async restoreMetricVersion(sheetId, metricVersionId, input) {
+        calls.push([sheetId, metricVersionId, input]);
+        return { accepted: true, status: 200, sheet: { id: Number(sheetId), status: "needs_review" } };
+      },
+    }),
+  });
+
+  const response = await request(app)
+    .post("/api/live-data-sheets/8/metric-versions/31/restore")
+    .send({ expectedRevision: 4, reopen: false });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [["8", "31", { expectedRevision: 4, reopen: false }]]);
+});
+
 test("数据单 API 只接受版本化插件输入，不再开放直接指标导入", async () => {
   const calls = [];
   const app = createApp({

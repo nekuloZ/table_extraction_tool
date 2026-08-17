@@ -439,6 +439,58 @@ async function saveLiveDashboardAutoUploadState(executor, targetSheet, patch = {
   return saveLiveDashboardAutoUploadRecord(base.autoSubmissionKey, base);
 }
 
+function stableJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  return `{${Object.keys(value)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
+    .join(",")}}`;
+}
+
+async function payloadEvidence(rawPayload = {}) {
+  if (!globalThis.crypto?.subtle || typeof TextEncoder !== "function") {
+    throw new Error("当前浏览器不支持输入证据摘要，未提交数据单");
+  }
+  const bytes = new TextEncoder().encode(stableJson(rawPayload));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  const contentSha256 = Array.from(new Uint8Array(digest))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
+  return [{ inlinePayload: true, contentSha256 }];
+}
+
+async function submitVersionedInput({
+  route,
+  sheet,
+  basePatch,
+  rawPayload,
+  sourceMetadata,
+}) {
+  const businessDate = String(sheet.businessDate || sheet.business_date || "").trim();
+  const authorized = await requestJson(
+    `${route}/input-submission-targets?date=${encodeURIComponent(businessDate)}`
+  );
+  const operation = (authorized?.targets || []).find(
+    (candidate) => Number(candidate.sheetId) === Number(sheet.id)
+  );
+  if (!operation?.token || !operation?.submissionKey || !operation?.inputSchemaVersion) {
+    throw new Error("服务端未签发当前数据单的插件输入凭据，请刷新后重试");
+  }
+  return requestJson(`${route}/input-submissions`, {
+    method: "POST",
+    body: {
+      operationToken: operation.token,
+      submissionKey: operation.submissionKey,
+      inputSchemaVersion: operation.inputSchemaVersion,
+      basePatch,
+      rawPayload,
+      evidence: await payloadEvidence(rawPayload),
+      sourceMetadata,
+    },
+  });
+}
+
 async function submitLiveDashboardSchedule({ executor, schedule, state, triggerType, targetSheet = null, now = new Date() }) {
   let failureNode = "validate_snapshot";
   if (!LiveDashboardSubmission.isSnapshotFresh(state, now)) {
@@ -510,51 +562,65 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       const sheet = targetSheet || await findQianchuanDataSheetForSchedule(schedule);
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
-      savedSheet = await requestJson(
-        "/api/qianchuan-data-sheets/" + encodeURIComponent(sheet.id) + "/structured-import",
-        {
-          method: "POST",
-          body: {
-            fingerprint: snapshot.contentFingerprint || "",
-            submissionKey: isManual
-              ? `sheet:${sheetId}:manual:${submittedAt}`
-              : `sheet:${sheetId}`,
-            forceOverwrite: isManual,
-            metrics,
-            capture: {
-              source: "qianchuan_dashboard",
-              capturedAt: snapshot.capturedAt || submittedAt,
-              page: snapshot.page || {},
-              pageUrl: snapshot.page?.url || "",
-              context: snapshot.context || {},
-              scope: liveDashboardSubmissionScope(executor),
-              captureContext,
-              trend: snapshot.network?.totalTrend || { availability: "not_captured" },
-              actionLog: snapshot.network?.actionLog || { availability: "not_captured" },
-              extensionVersion: browserExtensionVersion(),
-              triggerType,
-              uploadStage: failureNode,
-            },
+      const submissionKey = isManual
+        ? `sheet:${sheetId}:manual:${submittedAt}`
+        : `sheet:${sheetId}`;
+      const rawPayload = {
+        capture: {
+          source: "qianchuan_dashboard",
+          capturedAt: snapshot.capturedAt || submittedAt,
+          page: snapshot.page || {},
+          pageUrl: snapshot.page?.url || "",
+          context: snapshot.context || {},
+          scope: liveDashboardSubmissionScope(executor),
+          captureContext,
+          trend: snapshot.network?.totalTrend || { availability: "not_captured" },
+          actionLog: snapshot.network?.actionLog || { availability: "not_captured" },
+          extensionVersion: browserExtensionVersion(),
+          triggerType,
+          uploadStage: failureNode,
+        },
+        metrics,
+      };
+          savedSheet = await submitVersionedInput({
+            route: "/api/qianchuan-data-sheets",
+            sheet,
+            basePatch: metrics,
+        rawPayload,
+        sourceMetadata: {
+          pluginVersion: browserExtensionVersion(),
+          capturedAt: snapshot.capturedAt || submittedAt,
+          executionContext: {
+            triggerType,
+            captureContext,
+            scope: liveDashboardSubmissionScope(executor),
           },
-        }
-      );
+        },
+      });
     } else {
       failureNode = "find_data_sheet";
       const sheet = targetSheet || await findLiveDataSheetForSchedule(schedule);
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
-      savedSheet = await requestJson("/api/live-data-sheets/" + encodeURIComponent(sheet.id) + "/import", {
-        method: "POST",
-        body: LiveDashboardSubmission.buildStructuredImportPayload({
+      const rawPayload = LiveDashboardSubmission.buildStructuredImportPayload({
           metrics,
           captureContext,
           source: "compass_dashboard",
           submissionKey: importSubmissionKey,
-          forceOverwrite: isManual,
           extensionVersion: browserExtensionVersion(),
           triggerType,
           uploadStage: failureNode,
-        }),
+      });
+          savedSheet = await submitVersionedInput({
+            route: "/api/live-data-sheets",
+            sheet,
+            basePatch: metrics,
+        rawPayload,
+        sourceMetadata: {
+          pluginVersion: browserExtensionVersion(),
+          capturedAt: snapshot.capturedAt || submittedAt,
+          executionContext: { triggerType, captureContext },
+        },
       });
     }
     const importResult = savedSheet || {};

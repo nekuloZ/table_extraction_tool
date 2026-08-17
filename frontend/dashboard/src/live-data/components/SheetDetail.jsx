@@ -16,8 +16,6 @@ import { StatusPill } from "@/components/StatusPill";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
 import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
-import { FallbackCorrectionPanel } from "@/sheets/FallbackCorrectionPanel";
-import { fallbackEligibility } from "@/sheets/fallbackEligibility";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
 
@@ -34,6 +32,7 @@ export function SheetDetail({
   onAdoptCandidate,
   onIgnoreCandidate,
   onReopenAndAdoptCandidate,
+  onRestoreMetricVersion,
   onConfirm,
   onReset,
   onNotStartedOpen,
@@ -68,10 +67,6 @@ export function SheetDetail({
         uploading: saving,
       }),
     [sheet, sheets, saving]
-  );
-  const fallback = useMemo(
-    () => fallbackEligibility({ sheet, review }),
-    [review, sheet]
   );
 
   useEffect(() => {
@@ -267,21 +262,15 @@ export function SheetDetail({
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
-            disabled={reviewLoading}
-            onAdopt={onAdoptCandidate}
-            onIgnore={onIgnoreCandidate}
-            onReopenAndAdopt={onReopenAndAdoptCandidate}
-          />
-        ) : null}
-
-        {fallback.eligible && review ? (
-          <FallbackCorrectionPanel
-            sheetId={sheet.id}
             disabled={!editable || reviewLoading}
-            fields={review?.metricRegistry?.fields || []}
+            sourceTitle="直播插件数据"
             onPrepareOcr={onPrepareOcr}
             onSubmitOcr={onSubmitOcr}
             onSubmitManual={onSubmitManual}
+            onAdopt={onAdoptCandidate}
+            onIgnore={onIgnoreCandidate}
+            onReopenAndAdopt={onReopenAndAdoptCandidate}
+            onRestoreMetricVersion={onRestoreMetricVersion}
           />
         ) : null}
 
@@ -311,7 +300,7 @@ export function SheetDetail({
             </button>
           </div>
 
-          <MetricVersionMetrics sheet={sheet} registry={review?.metricRegistry} />
+          <MetricVersionMetrics sheet={sheet} registry={review?.metricRegistry} review={review} />
         </section>
       </div>
 

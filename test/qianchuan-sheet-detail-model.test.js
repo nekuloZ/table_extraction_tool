@@ -271,7 +271,8 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.match(detail, /qianchuanFeedbackFromError/);
   assert.match(detail, /qianchuanFeedbackMessage/);
   assert.match(detail, /MetricVersionMetrics/);
-  assert.match(detail, /FallbackCorrectionPanel/);
+  assert.match(detail, /SheetReviewPanel/);
+  assert.match(detail, /sourceTitle="千川插件数据"/);
   assert.match(detail, /重置清零/);
   assert.match(detail, /resetDisabled/);
   assert.match(metricVersionMetrics, /registry\?\.fields/);

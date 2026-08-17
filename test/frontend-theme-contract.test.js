@@ -444,7 +444,7 @@ test("导航 active 状态同时使用边框、背景和文字，并为 hover �
   assert.match(sidebar, /focus-visible:/);
 });
 
-test("侧栏按运营、数据中心、分析和系统分组并保留全部入口", () => {
+test("侧栏按运营、数据中心、分析和系统分组保留直接入口，千川数据从数据单内切换", () => {
   const sectionLabels = ["运营", "数据中心", "分析", "系统"];
   let previousSectionIndex = -1;
   for (const label of sectionLabels) {
@@ -457,7 +457,6 @@ test("侧栏按运营、数据中心、分析和系统分组并保留全部入�
     "/schedule",
     "/streamers",
     "/live-data",
-    "/qianchuan-data",
     "/qianchuan-plans",
     "/live-comparison",
     "/competitors",
@@ -469,6 +468,7 @@ test("侧栏按运营、数据中心、分析和系统分组并保留全部入�
       `侧栏入口应且仅应出现一次: ${route}`
     );
   }
+  assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
 });
 
 test("侧栏折叠状态保留可访问名称、形状选中标记和低高度滚动", () => {
@@ -478,14 +478,14 @@ test("侧栏折叠状态保留可访问名称、形状选中标记和低高度�
   assert.match(sidebar, /overflow-y-auto/);
 });
 
-test("侧栏当天数据提醒读取两个数据单接口并提供非颜色提示", () => {
+test("数据单提醒读取两个接口，侧栏只在直播数据入口显示直接提醒", () => {
   assert.match(layout, /useDailyDataAttention/);
   assert.match(layout, /dailyDataAttention=\{dailyDataAttention\}/);
   assert.match(dailyAttentionHook, /\/api\/live-data-sheets\?date=/);
   assert.match(dailyAttentionHook, /\/api\/qianchuan-data-sheets\?date=/);
   assert.match(dailyAttentionHook, /topics: DAILY_DATA_ATTENTION_TOPICS/);
   assert.match(sidebar, /attentionKey: "live"/);
-  assert.match(sidebar, /attentionKey: "qianchuan"/);
+  assert.doesNotMatch(sidebar, /attentionKey: "qianchuan"/);
   assert.match(sidebar, /dailyDataAttention\?\.\[item\.attentionKey\]/);
   assert.match(sidebar, /aria-label=\{itemAttention\.label\}/);
   assert.match(sidebar, /title=\{itemAttention\.label\}/);

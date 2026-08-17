@@ -862,7 +862,7 @@ test("直播工作台侧栏桌面端固定在视口避免长表格滚动错位",
 });
 
 
-test("Workbench shell keeps every module visible in Demo and preserves route order", () => {
+test("Workbench shell keeps every module reachable in Demo and preserves direct-nav order", () => {
   const dashboardRoot = path.join(__dirname, "..", "frontend", "dashboard");
   const sidebarSource = fs.readFileSync(
     path.join(dashboardRoot, "src", "components", "Sidebar.jsx"),
@@ -886,7 +886,6 @@ test("Workbench shell keeps every module visible in Demo and preserves route ord
     "/schedule",
     "/streamers",
     "/live-data",
-    "/qianchuan-data",
     "/qianchuan-plans",
     "/live-comparison",
     "/competitors",
@@ -898,6 +897,7 @@ test("Workbench shell keeps every module visible in Demo and preserves route ord
     assert.ok(index > previousIndex, "nav route order changed: " + route);
     previousIndex = index;
   }
+  assert.doesNotMatch(sidebarSource, /to: "\/qianchuan-data", label: "千川数据"/);
 
   for (const route of [
     "/schedule",

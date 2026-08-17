@@ -296,6 +296,22 @@ function createLiveDataSheetsRouter({ service, config, collaboration = null }) {
     }
   );
 
+  router.post("/:id/metric-versions/:metricVersionId/restore", async (req, res, next) => {
+    try {
+      const data = await service.restoreMetricVersion(
+        req.params.id,
+        req.params.metricVersionId,
+        req.body || {}
+      );
+      if (data.accepted && data.sheet) {
+        await notify(req, data.sheet, "metric_version_restored", ["currentVersionId", "status"]);
+      }
+      res.status(data.status || 200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/:id/actual-segments", async (req, res, next) => {
     try {
       const data = await service.createActualSegment(req.params.id, req.body);

@@ -154,10 +154,10 @@ test("巨量数据模块以计划为入口并保留素材页，采集调试工�
   assert.match(sidebar, /navSections/);
   const dataCenterIndex = sidebar.indexOf('label: "数据中心"');
   const liveDataIndex = sidebar.indexOf('to: "/live-data"', dataCenterIndex);
-  const qianchuanDataIndex = sidebar.indexOf('to: "/qianchuan-data"', liveDataIndex);
-  const plansIndex = sidebar.indexOf('to: "/qianchuan-plans"', qianchuanDataIndex);
+  const plansIndex = sidebar.indexOf('to: "/qianchuan-plans"', liveDataIndex);
   assert.ok(dataCenterIndex >= 0 && liveDataIndex > dataCenterIndex);
-  assert.ok(qianchuanDataIndex > liveDataIndex && plansIndex > qianchuanDataIndex);
+  assert.ok(plansIndex > liveDataIndex);
+  assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
   assert.match(sidebar, /巨量数据/);
   assert.match(sidebar, /label: "巨量数据"/);
   assert.match(sidebar, /icon: Megaphone/);
@@ -693,9 +693,8 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /intervalMs:\s*labIntervalMs\(\)/);
   assert.match(background, /FORMAL_CAPTURE_UPLOAD/);
   assert.doesNotMatch(background, /\/api\/live-data-sheets\/auto-upload/);
-  assert.match(background, /\/api\/live-data-sheets\//);
   assert.match(background, /LIVE_DASHBOARD_FINALIZE_ALARM_NAME/);
-  assert.match(background, /\/api\/qianchuan-data-sheets\/auto-upload/);
+  assert.doesNotMatch(background, /\/api\/qianchuan-data-sheets\/auto-upload/);
   assert.match(background, /\/api\/qianchuan-materials\/import/);  assert.match(manifest, /页面采集执行器/);
   assert.match(popup, /当前页采集/);
   assert.match(popup, /添加或调整素材采集/);

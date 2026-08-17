@@ -14,8 +14,6 @@ import { StatusPill } from "@/components/StatusPill";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
 import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
-import { FallbackCorrectionPanel } from "@/sheets/FallbackCorrectionPanel";
-import { fallbackEligibility } from "@/sheets/fallbackEligibility";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
 
@@ -31,6 +29,7 @@ export function SheetDetail({
   onAdoptCandidate,
   onIgnoreCandidate,
   onReopenAndAdoptCandidate,
+  onRestoreMetricVersion,
   onConfirm,
   onReset,
   onContextOpen,
@@ -63,10 +62,6 @@ export function SheetDetail({
         uploading: saving,
       }),
     [sheet, saving]
-  );
-  const fallback = useMemo(
-    () => fallbackEligibility({ sheet, review }),
-    [review, sheet]
   );
   useEffect(() => {
     setFeedback(null);
@@ -224,21 +219,15 @@ export function SheetDetail({
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
-            disabled={reviewLoading}
-            onAdopt={onAdoptCandidate}
-            onIgnore={onIgnoreCandidate}
-            onReopenAndAdopt={onReopenAndAdoptCandidate}
-          />
-        ) : null}
-
-        {fallback.eligible && review ? (
-          <FallbackCorrectionPanel
-            sheetId={sheet.id}
             disabled={!editable || reviewLoading}
-            fields={review?.metricRegistry?.fields || []}
+            sourceTitle="千川插件数据"
             onPrepareOcr={onPrepareOcr}
             onSubmitOcr={onSubmitOcr}
             onSubmitManual={onSubmitManual}
+            onAdopt={onAdoptCandidate}
+            onIgnore={onIgnoreCandidate}
+            onReopenAndAdopt={onReopenAndAdoptCandidate}
+            onRestoreMetricVersion={onRestoreMetricVersion}
           />
         ) : null}
 
@@ -253,7 +242,7 @@ export function SheetDetail({
                   核对千川指标
                 </h3>
                 <p className="text-xs text-ed-muted">
-                  当前数据来自已采用输入；OCR 补录需后续明确采用后才会生效。
+                  录入值与系统计算分开核对。
                 </p>
               </div>
             </div>
@@ -268,7 +257,7 @@ export function SheetDetail({
             </button>
           </div>
 
-          <MetricVersionMetrics sheet={sheet} registry={review?.metricRegistry} />
+          <MetricVersionMetrics sheet={sheet} registry={review?.metricRegistry} review={review} />
         </section>
       </div>
 

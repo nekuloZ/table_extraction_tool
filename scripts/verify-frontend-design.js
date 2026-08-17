@@ -668,17 +668,6 @@ async function exerciseDataSheetWorkbench(page, item) {
   ) {
     return null;
   }
-  const filterResult = await page.evaluate(() => {
-    const index = document.querySelector('section[aria-label="数据完整性"]');
-    const button = index?.querySelector("button:not([disabled])");
-    if (!button) return { attempted: false, active: false };
-    button.click();
-    return { attempted: true, label: button.textContent?.trim() || "", active: button.getAttribute("aria-pressed") === "true" };
-  });
-  if (filterResult.attempted) {
-    await new Promise((resolve) => setTimeout(resolve, 120));
-  }
-
   const switched = await page.evaluate(() => {
     const button = [...document.querySelectorAll("button")].find(
       (node) => node.textContent?.trim() === "周视图"
@@ -703,8 +692,18 @@ async function exerciseDataSheetWorkbench(page, item) {
     return true;
   });
   if (!returned) throw new Error("could not return data sheet to day view");
-  await page.waitForSelector('section[aria-label="数据完整性"]', { timeout: 8_000 });
-  return { filterResult, weekAudit };
+  await page.waitForFunction(
+    () => [...document.querySelectorAll("button")].some(
+      (node) => node.textContent?.trim() === "周视图"
+    ),
+    { timeout: 8_000 }
+  );
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  });
+  return { weekAudit };
 }
 
 async function runVisualCase(browser, baseUrl, outputDir, item) {

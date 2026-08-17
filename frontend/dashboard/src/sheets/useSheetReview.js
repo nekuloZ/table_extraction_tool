@@ -156,6 +156,29 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     });
   }, [apiBase, refreshAfterMutation, review?.reopenPlan?.completedSheets, runMutation, selectedSheet]);
 
+  const restoreMetricVersion = useCallback(async (metricVersionId) => {
+    const sheetId = Number(selectedSheet?.id);
+    if (!Number.isInteger(sheetId)) return null;
+    const completedRevisions = Object.fromEntries(
+      (review?.reopenPlan?.completedSheets || []).map((item) => [
+        item.id,
+        item.revision,
+      ])
+    );
+    return runMutation(async () => {
+      const result = await api.post(
+        `${apiBase}/${sheetId}/metric-versions/${metricVersionId}/restore`,
+        {
+          expectedRevision: selectedSheet.revision,
+          reopen: Boolean(review?.reopenPlan?.required),
+          completedRevisions,
+        }
+      );
+      await refreshAfterMutation();
+      return result.data || null;
+    });
+  }, [apiBase, refreshAfterMutation, review?.reopenPlan, runMutation, selectedSheet]);
+
   const ignoreCandidate = useCallback(async ({ inputVersionId, reason }) => {
     return runMutation(async () => {
       const result = await api.post(`${apiBase}/input-candidates/${inputVersionId}/ignore`, {
@@ -180,6 +203,7 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     submitManual,
     adoptCandidate,
     reopenAndAdoptCandidate,
+    restoreMetricVersion,
     ignoreCandidate,
   };
 }

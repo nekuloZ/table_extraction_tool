@@ -14,6 +14,20 @@
 
 ## 2. 成熟组件
 
+### `DataSheetDomainTabs`
+
+路径：`frontend/dashboard/src/sheets/DataSheetDomainTabs.jsx`
+
+适用场景：
+
+- 直播数据单与千川数据单之间的域切换。
+- 保留当前业务日期，但不携带另一数据域的具体数据单、候选或编辑状态。
+
+边界：
+
+- 只负责路由入口与活动态，不读取、合并或转换两类数据单的指标。
+- 两个领域的列表、详情、版本和确认流程继续各自独立。
+
 ### `DataTable`
 
 路径：`frontend/dashboard/src/comparison/components/DataTable.jsx`

@@ -728,6 +728,16 @@ function createLiveDataSheetService({
       });
     },
 
+    async restoreMetricVersion(id, metricVersionId, input = {}) {
+      return requireInputAdoption().restoreMetricVersion({
+        sheetId: id,
+        metricVersionId,
+        expectedRevision: input.expectedRevision,
+        reopen: Boolean(input.reopen),
+        completedRevisions: input.completedRevisions || {},
+      });
+    },
+
     async assignUnresolvedInput(inputVersionId, input = {}) {
       return requireInputAdoption().assignUnresolvedInput({
         inputVersionId,

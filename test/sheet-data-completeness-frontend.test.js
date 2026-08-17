@@ -119,32 +119,26 @@ test("仅 SHEET_REVISION_CONFLICT 进入保留草稿的统一恢复流程", asyn
   assert.equal(isSheetRevisionConflict({ status: 500, code: "SHEET_REVISION_CONFLICT" }), false);
 });
 
-test("完整性账本、工作台薄壳和等待插件输入呈现都在双领域页面复用", () => {
+test("工作台薄壳和等待插件输入呈现都在双领域页面复用", () => {
   const read = (...parts) => fs.readFileSync(path.join(root, ...parts), "utf8");
-  const index = read("components", "DataCompletenessIndex.jsx");
   const frame = read("components", "SheetWorkbenchFrame.jsx");
   const presentation = read("components", "SheetStatusPresentation.jsx");
   const review = read("sheets", "SheetReviewPanel.jsx");
   const fallback = read("sheets", "FallbackCorrectionPanel.jsx");
   const recovery = read("sheets", "RevisionConflictRecovery.jsx");
   const reviewHook = read("sheets", "useSheetReview.js");
-  const clock = read("sheets", "useDataCompletenessClock.js");
   const live = read("views", "LiveDataView.jsx");
   const qianchuan = read("views", "QianchuanDataView.jsx");
 
-  assert.match(index, /aria-pressed/);
-  assert.match(index, /min-h-11/);
   assert.match(frame, /SheetWorkbenchFrame/);
   assert.match(presentation, /等待插件输入/);
-  assert.match(live, /DataCompletenessIndex/);
-  assert.match(qianchuan, /DataCompletenessIndex/);
+  assert.doesNotMatch(live, /DataCompletenessIndex/);
+  assert.doesNotMatch(qianchuan, /DataCompletenessIndex/);
   assert.doesNotMatch(live, /LiveMonitorBand/);
-  assert.match(review, /当前数据来源/);
-  assert.match(review, /待采用候选/);
+  assert.match(review, /数据来源/);
+  assert.match(review, /待采用输入/);
   assert.match(fallback, /截图 OCR 补录/);
   assert.match(fallback, /无截图，人工核算/);
   assert.match(recovery, /不会自动重放/);
   assert.match(reviewHook, /isSheetRevisionConflict/);
-  assert.match(clock, /setTimeout/);
-  assert.doesNotMatch(clock, /setInterval/);
 });

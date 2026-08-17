@@ -59,6 +59,7 @@ function serializeMetricVersion(version, fallbackStatus = "pending") {
 
 function serializeInput(input = {}) {
   const sourceMetadata = object(value(input, "source_metadata"));
+  const rawPayload = object(value(input, "raw_payload"));
   return {
     id: Number(value(input, "id")),
     sourceType: String(value(input, "source_type") || "unknown"),
@@ -69,6 +70,7 @@ function serializeInput(input = {}) {
     status: inputStatus(input),
     ignoredReason: value(input, "ignored_review_reason") || null,
     basePatch: object(value(input, "base_patch")),
+    originalBasePatch: object(rawPayload.ocrMetrics),
     evidence: Array.isArray(value(input, "evidence")) ? value(input, "evidence") : [],
     sourceMetadata: {
       ocrRaw: sourceMetadata.ocrRaw ?? null,
@@ -130,7 +132,7 @@ async function buildSheetReviewPresentation({
   readOnlyReason = null,
   repository = null,
 }) {
-  const [currentRaw, confirmedRaw, inputRows] = await Promise.all([
+  const [currentRaw, confirmedRaw, inputRows, metricVersionRows] = await Promise.all([
     versionRepository?.findCurrentVersion
       ? versionRepository.findCurrentVersion({ sheetType, sheetId: sheet.id })
       : null,
@@ -139,6 +141,9 @@ async function buildSheetReviewPresentation({
       : null,
     inputVersionRepository?.listInputsForSheet
       ? inputVersionRepository.listInputsForSheet({ sheetType, sheetId: sheet.id })
+      : [],
+    versionRepository?.listVersionsForSheet
+      ? versionRepository.listVersionsForSheet({ sheetType, sheetId: sheet.id })
       : [],
   ]);
   const currentVersion = serializeMetricVersion(currentRaw, sheet.status);
@@ -151,6 +156,20 @@ async function buildSheetReviewPresentation({
       : [];
   displayed.readOnlyReason = readOnlyReason || null;
   displayed.completionBlockers = completionBlockers;
+  const predecessorSheetId = Number(value(sheet, "predecessor_sheet_id"));
+  const predecessorSheet =
+    Number.isInteger(predecessorSheetId) && predecessorSheetId > 0 && repository?.getSheet
+      ? await repository.getSheet(predecessorSheetId)
+      : null;
+  const predecessorVersion = predecessorSheet && versionRepository?.findCurrentVersion
+    ? serializeMetricVersion(
+      await versionRepository.findCurrentVersion({
+        sheetType,
+        sheetId: predecessorSheetId,
+      }),
+      value(predecessorSheet, "status")
+    )
+    : null;
   const completedDownstream = await listCompletedClosure(repository, sheet);
   const completedSheets = [
     ...(displayed.status === "completed"
@@ -172,6 +191,10 @@ async function buildSheetReviewPresentation({
     readOnlyReason: readOnlyReason || null,
     currentVersion,
     confirmedVersion,
+    predecessorVersion,
+    metricVersions: (metricVersionRows || []).map((version) =>
+      serializeMetricVersion(version, sheet.status)
+    ),
     inputVersions: (inputRows || []).map(serializeInput),
     completionBlockers,
     metricRegistry: metricRegistry?.toApiMetadata

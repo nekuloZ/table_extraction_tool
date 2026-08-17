@@ -16,7 +16,8 @@ test("直播与千川数据单详情都使用版本审核读模型，不再直�
   for (const detail of [liveDetail, qianchuanDetail]) {
     assert.match(detail, /SheetReviewPanel/);
     assert.match(detail, /MetricVersionMetrics/);
-    assert.match(detail, /FallbackCorrectionPanel/);
+    assert.match(detail, /sourceTitle=/);
+    assert.match(detail, /onPrepareOcr/);
     assert.doesNotMatch(detail, /MetricEditor/);
     assert.doesNotMatch(detail, /manualOverrides/);
   }
@@ -30,6 +31,7 @@ test("审核 hook 在用户确认 OCR 或人工核算后创建审计候选并直
   assert.match(hook, /\/ocr-inputs/);
   assert.match(hook, /\/manual-inputs/);
   assert.match(hook, /input-candidates\/\$\{inputVersionId\}\/adopt/);
+  assert.match(hook, /metric-versions\/\$\{metricVersionId\}\/restore/);
   assert.match(hook, /expectedRevision/);
   assert.match(hook, /refreshAfterMutation/);
   assert.doesNotMatch(hook, /current-snapshot/);
@@ -55,8 +57,12 @@ test("OCR 恢复粘贴截图，人工核算仍必须说明原因并以一次确�
   assert.match(fallback, /截图 OCR 补录/);
   assert.match(fallback, /无截图，人工核算/);
   assert.match(panel, /manual_calculated/);
-  assert.match(panel, /核算原因/);
+  assert.match(panel, /FallbackCorrectionPanel/);
+  assert.match(panel, /人工核算/);
   assert.match(panel, /整链重开并采用/);
+  assert.match(panel, /指标版本历史/);
+  assert.match(panel, /恢复此版/);
+  assert.match(panel, /不会覆盖原版本/);
 });
 
 test("版本指标完全由服务端 registry 驱动，并明确区分缺失和真实零值", () => {
@@ -99,7 +105,31 @@ test("数据单视图把审核动作传给对应领域详情，不通过通知�
     assert.match(view, /submitManual/);
     assert.match(view, /adoptCandidate/);
     assert.match(view, /ignoreCandidate/);
+    assert.match(view, /restoreMetricVersion/);
   }
+});
+
+test("直播与千川通过同一数据单域标签切换，并为详情账本让出更多宽度", () => {
+  const tabs = source("sheets", "DataSheetDomainTabs.jsx");
+  const liveView = source("views", "LiveDataView.jsx");
+  const qianchuanView = source("views", "QianchuanDataView.jsx");
+  const liveList = source("live-data", "components", "SheetList.jsx");
+  const qianchuanList = source("qianchuan-data", "components", "SheetList.jsx");
+  const sidebar = source("components", "Sidebar.jsx");
+  const metrics = source("sheets", "MetricVersionMetrics.jsx");
+
+  assert.match(tabs, /NavLink/);
+  assert.match(tabs, /直播数据/);
+  assert.match(tabs, /千川数据/);
+  assert.match(tabs, /businessDate/);
+  assert.match(liveView, /DataSheetDomainTabs/);
+  assert.match(qianchuanView, /DataSheetDomainTabs/);
+  assert.match(liveList, /lg:w-\[280px\]/);
+  assert.match(qianchuanList, /lg:w-\[280px\]/);
+  assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
+  assert.doesNotMatch(liveList, /sheet\.productName/);
+  assert.match(liveList, /sheet\.operatorName/);
+  assert.match(metrics, /2xl:grid-cols-5/);
 });
 
 test("全局待处理气泡只提供数据单详情深链，并在详情展示候选最新状态", () => {
@@ -117,5 +147,5 @@ test("全局待处理气泡只提供数据单详情深链，并在详情展示�
   assert.match(bubble, /item\.reasonCode/);
   assert.match(bubble, /创建于/);
   assert.match(panel, /targetCandidateId/);
-  assert.match(panel, /该候选已处理或已不存在/);
+  assert.match(panel, /该待处理输入已更新/);
 });

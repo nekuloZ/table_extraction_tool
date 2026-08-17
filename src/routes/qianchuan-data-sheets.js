@@ -235,6 +235,22 @@ function createQianchuanDataSheetsRouter({
     }
   );
 
+  router.post("/:id/metric-versions/:metricVersionId/restore", async (req, res, next) => {
+    try {
+      const data = await service.restoreMetricVersion(
+        req.params.id,
+        req.params.metricVersionId,
+        req.body || {}
+      );
+      if (data.accepted && data.sheet) {
+        await notify(req, data.sheet, "metric_version_restored", ["currentVersionId", "status"]);
+      }
+      res.status(data.status || 200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/:id/confirm", async (req, res, next) => {
     try {
       if (Object.keys(req.body?.manualOverrides || {}).length) {

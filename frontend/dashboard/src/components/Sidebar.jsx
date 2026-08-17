@@ -4,7 +4,6 @@ import {
   CalendarDays,
   Users,
   BarChart3,
-  TrendingUp,
   ArrowLeftRight,
   Megaphone,
   Telescope,
@@ -84,7 +83,6 @@ const navSections = [
     label: "数据中心",
     items: [
       { to: "/live-data", label: "直播数据", icon: BarChart3, attentionKey: "live" },
-      { to: "/qianchuan-data", label: "千川数据", icon: TrendingUp, attentionKey: "qianchuan" },
       {
         to: "/qianchuan-plans",
         label: "巨量数据",

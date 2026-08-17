@@ -90,6 +90,30 @@ test("千川数据单 API 拒绝确认时的直接人工字段覆盖", async () 
   assert.equal(response.body.code, "SHEET_MANUAL_OVERRIDE_REMOVED");
 });
 
+test("千川数据单恢复历史版本通过专用追加版本接口", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    qianchuanDataSheetRouter: createRouter({
+      async restoreMetricVersion(sheetId, metricVersionId, input) {
+        calls.push([sheetId, metricVersionId, input]);
+        return { accepted: true, status: 200, sheet: { id: Number(sheetId), status: "needs_review" } };
+      },
+    }),
+  });
+
+  const response = await request(app)
+    .post("/api/qianchuan-data-sheets/12/metric-versions/41/restore")
+    .send({ expectedRevision: 6, reopen: true, completedRevisions: { 13: 2 } });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [["12", "41", {
+    expectedRevision: 6,
+    reopen: true,
+    completedRevisions: { 13: 2 },
+  }]]);
+});
+
 
 test("千川数据单 API 只接受版本化插件输入，并拒绝旧结构化导入", async () => {
   const calls = [];

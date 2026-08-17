@@ -16,12 +16,7 @@ import { useSheetWeek } from "@/hooks/useSheetWeek";
 import { sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { SheetWorkbenchFrame } from "@/components/SheetWorkbenchFrame";
-import { DataCompletenessIndex } from "@/components/DataCompletenessIndex";
-import {
-  buildDataCompletenessModel,
-  sheetIdsForCompletenessFilter,
-} from "@/sheets/dataCompleteness";
-import { useDataCompletenessClock } from "@/sheets/useDataCompletenessClock";
+import { DataSheetDomainTabs } from "@/sheets/DataSheetDomainTabs";
 import { addDays, shanghaiDate } from "@/lib/date";
 import {
   buildSheetWeekRoomTabs,
@@ -53,7 +48,6 @@ export function LiveDataView() {
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [hostFilter, setHostFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [attentionFilter, setAttentionFilter] = useState("");
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [notStartedOpen, setNotStartedOpen] = useState(false);
@@ -217,52 +211,14 @@ export function LiveDataView() {
     day.sheets,
     selectedSheet
   );
-  const integrityTick = useDataCompletenessClock({
-    enabled: !isWeekView && hasLoadedCurrentDate,
-    integrity: day.integrity,
-    sheets: visibleDaySheets,
-    businessDate: day.businessDate,
-    onDeadline: () => refreshWithFeedback().catch(() => {}),
-  });
-  const dataCompleteness = useMemo(
-    () =>
-      buildDataCompletenessModel({
-        integrity: day.integrity,
-        sheets: visibleDaySheets,
-        businessDate: day.businessDate,
-        unresolvedInputCount: unresolvedPluginInputs.inputs.length,
-      }),
-    [
-      day.businessDate,
-      day.integrity,
-      integrityTick,
-      unresolvedPluginInputs.inputs.length,
-      visibleDaySheets,
-    ]
-  );
-  const attentionSheetIds = useMemo(
-    () => sheetIdsForCompletenessFilter(dataCompleteness, attentionFilter),
-    [attentionFilter, dataCompleteness]
-  );
-  const attentionLabel =
-    dataCompleteness.items.find((item) => item.id === attentionFilter)?.label || "";
-  const handleCompletenessSelect = useCallback((item) => {
-    if (item.action === "unresolved_plugin") {
-      setUnresolvedOpen((open) => !open);
-      return;
-    }
-    setAttentionFilter((current) => (current === item.id ? "" : item.id));
-    setStatusFilter("");
-  }, []);
   const navigationSheets = useMemo(
     () =>
       visibleDaySheets.filter(
         (sheet) =>
           (!hostFilter || sheet.hostName === hostFilter) &&
-          (!statusFilter || sheet.status === statusFilter) &&
-          (!attentionSheetIds || attentionSheetIds.includes(Number(sheet.id)))
+          (!statusFilter || sheet.status === statusFilter)
       ),
-    [attentionSheetIds, hostFilter, statusFilter, visibleDaySheets]
+    [hostFilter, statusFilter, visibleDaySheets]
   );
   const navigation = useSheetNavigation({
     sheets: navigationSheets,
@@ -465,12 +421,16 @@ export function LiveDataView() {
           </div>
         )}
 
-        {!isWeekView && (hasLoadedCurrentDate || error) ? (
-          <DataCompletenessIndex
-            model={dataCompleteness}
-            activeFilter={attentionFilter}
-            onSelect={handleCompletenessSelect}
-          />
+        {!isWeekView && unresolvedPluginInputs.inputs.length ? (
+          <div className="mb-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setUnresolvedOpen((open) => !open)}
+              className="rounded-md border border-ed-warning/35 bg-ed-warning-soft px-3 py-1.5 text-xs font-semibold text-ed-warning"
+            >
+              待归属插件数据 {unresolvedPluginInputs.inputs.length}
+            </button>
+          </div>
         ) : null}
         {!isWeekView && unresolvedOpen ? (
           <UnresolvedPluginInputsPanel
@@ -499,6 +459,8 @@ export function LiveDataView() {
             {activeLastSuccessfulAt ? ` · 上次成功 ${formatTime(activeLastSuccessfulAt)}` : ""}
           </div>
         ) : null}
+
+        <DataSheetDomainTabs businessDate={selectedDate} />
 
         {isWeekView ? (
           <>
@@ -586,8 +548,6 @@ export function LiveDataView() {
                 mobileActive={mobilePane === "list"}
                 selectedItemRef={selectedItemRef}
                 onDelete={handleDeleteActualSegment}
-                attentionSheetIds={attentionSheetIds}
-                attentionLabel={attentionLabel}
               />
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
@@ -602,6 +562,7 @@ export function LiveDataView() {
                 onAdoptCandidate={sheetReview.adoptCandidate}
                 onIgnoreCandidate={sheetReview.ignoreCandidate}
                 onReopenAndAdoptCandidate={sheetReview.reopenAndAdoptCandidate}
+                onRestoreMetricVersion={sheetReview.restoreMetricVersion}
                 onConfirm={confirmSheet}
                 onReset={resetSheet}
                 onNotStartedOpen={() => setNotStartedOpen(true)}

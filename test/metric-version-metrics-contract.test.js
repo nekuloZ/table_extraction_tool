@@ -16,7 +16,7 @@ const component = fs.readFileSync(
   "utf8"
 );
 
-test("版本指标展示不含旧的字段编辑或 OCR 直写模型", () => {
+test("版本指标展示保留修正审计链，但不恢复旧的字段直写模型", () => {
   assert.match(component, /registry\?\.fields/);
   assert.match(component, /当前版本/);
   assert.match(component, /calculationDependencies/);
@@ -25,5 +25,9 @@ test("版本指标展示不含旧的字段编辑或 OCR 直写模型", () => {
   assert.doesNotMatch(component, /不可计算\/待补录/);
   assert.doesNotMatch(component, /onChange/);
   assert.doesNotMatch(component, /manualOverrides/);
-  assert.doesNotMatch(component, /OCR 累计值/);
+  assert.match(component, /originalBasePatch/);
+  assert.match(component, /OCR 累计值/);
+  assert.match(component, /修正累计值/);
+  assert.match(component, /前序输入值/);
+  assert.match(component, /系统计算值/);
 });

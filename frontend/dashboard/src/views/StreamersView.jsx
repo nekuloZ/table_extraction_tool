@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Layout } from "@/components/Layout";
-import { PendingMessageBubble } from "@/components/PendingMessageBubble";
 import { api } from "@/api";
 import { streamerRecovery } from "@/lib/api-recovery";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
@@ -394,7 +393,7 @@ export function StreamersView() {
     : [];
 
   return (
-    <Layout>
+    <Layout pendingMessages={pendingMessages}>
     <div className="mx-auto max-w-screen-2xl space-y-4 xl:h-[calc(100dvh-2.5rem)] xl:space-y-0 xl:overflow-hidden xl:rounded-[0.75rem] xl:border xl:border-ed-border xl:bg-ed-surface">
         <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between xl:hidden">
           <div>
@@ -757,7 +756,6 @@ export function StreamersView() {
               </section>
             </div>
           ) : null}
-      <PendingMessageBubble messages={pendingMessages} />
     </Layout>
   );
 }

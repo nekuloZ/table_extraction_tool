@@ -122,6 +122,15 @@ const pendingMessageBubbleFile = path.join(
   "components",
   "PendingMessageBubble.jsx"
 );
+const layoutFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "components",
+  "Layout.jsx"
+);
 const useSchedulesFile = path.join(
   __dirname,
   "..",
@@ -302,6 +311,7 @@ const scheduleLarkSettingsDialog = fs.readFileSync(
   "utf8"
 );
 const pendingMessageBubble = fs.readFileSync(pendingMessageBubbleFile, "utf8");
+const layout = fs.readFileSync(layoutFile, "utf8");
 const useSchedules = fs.readFileSync(useSchedulesFile, "utf8");
 const keyboardShortcutsHook = fs.readFileSync(keyboardShortcutsHookFile, "utf8");
 const scheduleActionsHook = fs.readFileSync(scheduleActionsHookFile, "utf8");
@@ -912,7 +922,7 @@ test("排班保存遇到稳定 API 错误时保留草稿并给出可行动提示
   assert.doesNotMatch(scheduleActionsHook, /alert\(err\.message\)/);
 });
 
-test("直播工作台使用左侧导航并提供三个子路由", () => {
+test("直播工作台侧栏保留运营与数据中心直接入口，千川数据从数据单内切换", () => {
   const sidebarFile = path.join(
     __dirname,
     "..",
@@ -927,17 +937,19 @@ test("直播工作台使用左侧导航并提供三个子路由", () => {
   assert.match(sidebar, /\/schedule/);
   assert.match(sidebar, /\/streamers/);
   assert.match(sidebar, /\/live-data/);
-  assert.match(sidebar, /\/qianchuan-data/);
   assert.match(sidebar, /\/qianchuan-plans/);
   assert.match(sidebar, /数据中心/);
-  assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data"[\s\S]*\/qianchuan-data"[\s\S]*\/qianchuan-plans"/);
+  assert.match(sidebar, /label: "数据中心"[\s\S]*\/live-data"[\s\S]*\/qianchuan-plans"/);
+  assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
   assert.doesNotMatch(sidebar, /to: "\/data-center"/);
   assert.match(sidebar, /巨量数据/);
 });
 
 test("排班视觉统一保留时间轴、可操作空态和移动端一日浏览", () => {
   assert.match(view, /!hasLoadedCurrentScope && !error/);
-  assert.match(view, /PendingMessageBubble/);
+  assert.match(view, /<Layout pendingMessages=\{pendingMessages\}>/);
+  assert.doesNotMatch(view, /PendingMessageBubble/);
+  assert.match(layout, /<PendingMessageBubble messages=\{allPendingMessages\}/);
   assert.match(timelineGrid, /当前范围还没有班次/);
   assert.match(timelineGrid, /创建班次/);
   assert.match(timelineGrid, /onCreate\(\{/);

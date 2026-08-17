@@ -18,7 +18,6 @@ import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ScheduleMonthGrid } from "@/schedule/components/ScheduleMonthGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import { ControlShiftEditor } from "@/schedule/components/ControlShiftEditor";
-import { PendingMessageBubble } from "@/components/PendingMessageBubble";
 import {
   shanghaiDate,
   addDays,
@@ -551,7 +550,7 @@ export function ScheduleView() {
   ].filter(Boolean);
 
   return (
-    <Layout>
+    <Layout pendingMessages={pendingMessages}>
       <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:min-h-[calc(100dvh-3.5rem)] lg:h-[calc(100dvh-2.5rem)] lg:min-h-0">
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div className="min-w-0">
@@ -922,7 +921,6 @@ export function ScheduleView() {
         isOpen={helpOpen}
         onClose={() => setHelpOpen(false)}
       />
-      <PendingMessageBubble messages={pendingMessages} />
     </Layout>
   );
 }

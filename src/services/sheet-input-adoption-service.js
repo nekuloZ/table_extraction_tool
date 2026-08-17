@@ -165,14 +165,21 @@ function createSheetInputAdoptionService({
     input = null,
     origin,
     causedByMetricVersionId = null,
+    baseMetricsOverride = null,
+    sourceInputVersionId = null,
+    sourceType = null,
     predecessorBaseMetrics = null,
     predecessorSheet = null,
     forceNeedsReview = true,
   }) {
     const priorVersion = await currentVersion(client, sheet);
-    const baseMetrics = input
-      ? mergePatch(extractBaseMetrics(priorVersion, sheet), input.base_patch)
-      : extractBaseMetrics(priorVersion, sheet);
+    const baseMetrics = baseMetricsOverride
+      ? jsonObject(baseMetricsOverride)
+      : input
+        ? mergePatch(extractBaseMetrics(priorVersion, sheet), input.base_patch)
+        : extractBaseMetrics(priorVersion, sheet);
+    const effectiveInputVersionId = Number(input?.id || sourceInputVersionId) || null;
+    const effectiveSourceType = input?.source_type || sourceType || null;
     const predecessorId = Number(readField(sheet, "predecessor_sheet_id"));
     const calculation = await calculate({
       sheet,
@@ -195,7 +202,12 @@ function createSheetInputAdoptionService({
         : [],
       calculationVersion,
       status,
-      ...(input ? { inputVersionId: Number(input.id), sourceType: input.source_type } : {}),
+      ...(effectiveInputVersionId
+        ? {
+            inputVersionId: effectiveInputVersionId,
+            ...(effectiveSourceType ? { sourceType: effectiveSourceType } : {}),
+          }
+        : {}),
       ...(causedByMetricVersionId
         ? { causedByMetricVersionId: Number(causedByMetricVersionId) }
         : {}),
@@ -209,7 +221,7 @@ function createSheetInputAdoptionService({
       origin,
       calculationVersion,
       versionData,
-      inputVersionId: input?.id || null,
+      inputVersionId: effectiveInputVersionId,
       causedByMetricVersionId,
       sheetStatus: status,
     });
@@ -255,6 +267,61 @@ function createSheetInputAdoptionService({
           Number(row.id) === Number(rootSheet.id)
             ? null
             : predecessorVersion?.version?.id || previous?.version?.id || null,
+        predecessorBaseMetrics:
+          predecessorVersion?.baseMetrics ||
+          extractBaseMetrics(existingPredecessorVersion, lockedPredecessor),
+        predecessorSheet: predecessorVersion?.sheet || lockedPredecessor,
+        forceNeedsReview: true,
+      });
+      versions.push(saved);
+      previous = saved;
+    }
+    return versions;
+  }
+
+  async function appendRecoveryClosure({
+    client,
+    rootSheet,
+    restoredVersion,
+    lockedSheets,
+  }) {
+    const lockedById = new Map(
+      (lockedSheets || []).map((row) => [Number(row.id), row])
+    );
+    const closure = orderClosure(
+      lockedById.get(Number(rootSheet.id)) || rootSheet,
+      [...lockedById.values()].filter((row) => Number(row.id) !== Number(rootSheet.id))
+    );
+    const restoredBaseMetrics = extractBaseMetrics(restoredVersion, rootSheet);
+    const restoredInputVersionId = sourceInputId(restoredVersion) ||
+      Number(restoredVersion?.version_data?.sourceInputVersionId) ||
+      null;
+    const restoredSourceType = restoredVersion?.version_data?.sourceType || null;
+    let previous = null;
+    const versions = [];
+    for (const row of closure) {
+      const isRoot = Number(row.id) === Number(rootSheet.id);
+      const predecessorId = Number(readField(row, "predecessor_sheet_id"));
+      const predecessorVersion = predecessorId
+        ? versions.find((entry) => Number(entry.sheet.id) === predecessorId) || null
+        : null;
+      const lockedPredecessor = predecessorId
+        ? lockedById.get(predecessorId) || null
+        : null;
+      const existingPredecessorVersion =
+        !predecessorVersion && lockedPredecessor
+          ? await currentVersion(client, lockedPredecessor)
+          : null;
+      const saved = await appendVersion({
+        client,
+        sheet: row,
+        origin: isRoot ? "recovery" : "continuation_recompute",
+        causedByMetricVersionId: isRoot
+          ? Number(restoredVersion.id)
+          : predecessorVersion?.version?.id || previous?.version?.id || null,
+        baseMetricsOverride: isRoot ? restoredBaseMetrics : null,
+        sourceInputVersionId: isRoot ? restoredInputVersionId : null,
+        sourceType: isRoot ? restoredSourceType : null,
         predecessorBaseMetrics:
           predecessorVersion?.baseMetrics ||
           extractBaseMetrics(existingPredecessorVersion, lockedPredecessor),
@@ -648,6 +715,94 @@ function createSheetInputAdoptionService({
     );
   }
 
+  async function restoreMetricVersion({
+    sheetId,
+    metricVersionId,
+    expectedRevision,
+    reopen = false,
+    completedRevisions = {},
+  }) {
+    return runLifecycle(
+      sheetId,
+      { expectedRevision },
+      async ({ client, sheet, lockedSheets }) => {
+        if (!canWriteSheet(sheet) && statusOf(sheet) !== "completed") {
+          throw sheetError("目标数据单不可恢复历史版本", {
+            status: 409,
+            code: "SHEET_METRIC_VERSION_TARGET_READ_ONLY",
+          });
+        }
+        const restoredVersion = await versionRepository.findVersionById({
+          client,
+          sheetType,
+          sheetId: sheet.id,
+          metricVersionId,
+        });
+        if (!restoredVersion) {
+          throw sheetError("要恢复的指标版本不存在", {
+            status: 404,
+            code: "SHEET_METRIC_VERSION_NOT_FOUND",
+          });
+        }
+        const current = await currentVersion(client, sheet);
+        if (Number(current?.id) === Number(restoredVersion.id)) {
+          throw sheetError("该指标版本已经是当前版本", {
+            status: 409,
+            code: "SHEET_METRIC_VERSION_ALREADY_CURRENT",
+          });
+        }
+        const downstreamIds = new Set(
+          (await loadDownstreamClosure(repository, sheet.id)).map((row) => Number(row.id))
+        );
+        const completed = (lockedSheets || []).filter(
+          (row) =>
+            (Number(row.id) === Number(sheet.id) || downstreamIds.has(Number(row.id))) &&
+            statusOf(row) === "completed"
+        );
+        if (completed.length && !reopen) {
+          throw sheetError("已完成数据单需整链重开后才能恢复历史版本", {
+            status: 409,
+            code: "SHEET_METRIC_VERSION_REOPEN_REQUIRED",
+          });
+        }
+        if (reopen) {
+          for (const row of completed) {
+            if (Number(row.id) === Number(sheet.id)) continue;
+            const expected = Number(completedRevisions?.[row.id]);
+            if (!Number.isInteger(expected) || expected !== Number(readField(row, "revision"))) {
+              throw sheetRevisionConflict({
+                sheetId: Number(row.id),
+                expectedRevision: expected || null,
+                actualRevision: Number(readField(row, "revision")),
+              });
+            }
+          }
+        }
+        const versions = await appendRecoveryClosure({
+          client,
+          rootSheet: sheet,
+          restoredVersion,
+          lockedSheets,
+        });
+        return {
+          accepted: true,
+          pending: false,
+          status: 200,
+          code: reopen
+            ? "SHEET_METRIC_VERSION_REOPENED_AND_RESTORED"
+            : "SHEET_METRIC_VERSION_RESTORED",
+          restoredMetricVersionId: Number(restoredVersion.id),
+          sheet: versions[0]?.sheet || null,
+          affectedSheetIds: versions.map((entry) => Number(entry.sheet.id)),
+        };
+      },
+      {
+        resolveAdditionalSheetIds: async ({ repository, sheetId: rootId }) =>
+          (await loadClosure(repository, rootId)).map((row) => Number(row.id)),
+      }
+    );
+  }
+
   return {
     issuePluginToken({ sheetId, submissionKey, inputSchemaVersion }) {
       return getSheet(sheetId).then((sheet) => {
@@ -671,6 +826,7 @@ function createSheetInputAdoptionService({
     createManualCandidate,
     adoptCandidate: (input) => adoptCandidate({ ...input, reopen: false }),
     reopenAndAdoptCandidate: (input) => adoptCandidate({ ...input, reopen: true }),
+    restoreMetricVersion,
     async assignUnresolvedInput({ inputVersionId, sheetId, expectedRevision }) {
       return runLifecycle(
         sheetId,

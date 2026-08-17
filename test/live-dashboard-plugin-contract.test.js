@@ -95,6 +95,7 @@ test("后台桥接会保留尚未上传的最新变更", () => {
 
 test("直播大屏自动提交按实际数据段，手动提交可选择当前或上一业务日同直播间同账号数据单", () => {
   const autoSubmissionSources = readLiveDashboardAutoSubmissionSources();
+  const submissionController = read("live-dashboard-auto-submission-controller.js");
   const contentScript = read("content-script.js");
   assert.match(autoSubmissionSources, /LIVE_DASHBOARD_FINALIZE_ALARM_NAME/);
   assert.match(autoSubmissionSources, /runScheduledLiveDashboardSubmissions/);
@@ -104,12 +105,17 @@ test("直播大屏自动提交按实际数据段，手动提交可选择当前�
   assert.match(autoSubmissionSources, /scheduleLookupDates\(businessDate\)/);
   assert.match(autoSubmissionSources, /当前或上一业务日/);
   assert.match(autoSubmissionSources, /dataSheetId/);
-  assert.match(autoSubmissionSources, /\/api\/live-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/import/);
+  assert.match(submissionController, /input-submission-targets/);
+  assert.match(submissionController, /route: "\/api\/live-data-sheets"/);
+  assert.match(submissionController, /\$\{route\}\/input-submissions/);
+  assert.match(submissionController, /operationToken/);
+  assert.doesNotMatch(submissionController, /input-submission-token/);
   assert.match(contentScript, /提交所选数据单/);
   assert.match(contentScript, /手动提交不按时间自动判断/);
   assert.match(contentScript, /自动提交按实际数据单结束执行/);
   assert.match(contentScript, /LIVE_DASHBOARD_SUBMIT_NOW/);
-  assert.match(autoSubmissionSources, /forceOverwrite: isManual/);
+  assert.match(autoSubmissionSources, /payloadEvidence/);
+  assert.doesNotMatch(autoSubmissionSources, /forceOverwrite: isManual/);
   assert.match(contentScript, /再次覆盖/);
   assert.match(contentScript, /上一业务日/);
   assert.doesNotMatch(contentScript, /refs\.submit\.textContent = "已提交"/);
@@ -381,7 +387,9 @@ test("自动提交以实际数据单为目标，并使用可持久化的延迟�
   assert.match(autoSubmissionSources, /LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW/);
   assert.match(autoSubmissionSources, /LiveDashboardSubmission\.planAutoUpload\(/);
   assert.match(autoSubmissionSources, /autoSubmissionKey/);
-  assert.match(autoSubmissionSources, /qianchuan-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/structured-import/);
+  assert.match(read("live-dashboard-auto-submission-controller.js"), /route: "\/api\/qianchuan-data-sheets"/);
+  assert.match(read("live-dashboard-auto-submission-controller.js"), /\$\{route\}\/input-submissions/);
+  assert.doesNotMatch(read("live-dashboard-auto-submission-controller.js"), /structured-import/);
   assert.match(submission, /function planAutoUpload/);
   assert.match(submission, /function autoSubmissionKey/);
   assert.match(submission, /function dueDataSheets/);

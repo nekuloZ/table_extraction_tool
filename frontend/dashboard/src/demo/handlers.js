@@ -73,15 +73,37 @@ const DEMO_REVIEW_CANDIDATES = new Map();
 
 const DEMO_METRIC_LABELS = {
   viewers: "累计观看人数",
+  cumulativeViewers: "累计观看人数",
   exposureCount: "曝光次数",
   dealPeople: "成交人数",
+  dealItems: "成交件数",
   liveRevenue: "GMV（成交金额）",
   refundAmount: "退款金额",
+  netRevenue: "净成交金额",
+  gpm: "千次观看成交金额",
+  viewConversionRate: "观看-成交率（人数）",
+  paymentRoi: "支付 ROI",
+  netRevenueRoi: "净成交 ROI",
+  exposureEntryRate: "曝光进入率",
+  returnRate: "退款率",
+  gmvAverageOrderValue: "GMV 客单价",
   qianchuanSpend: "千川消耗金额",
   qianchuanExposureCount: "曝光次数",
   qianchuanViewers: "累计观看人数",
+  qianchuanTotalDealOrders: "整体成交订单数",
   qianchuanTotalPaidAmount: "支付金额",
   qianchuanLiveRefundAmount: "退款金额",
+  qianchuanNetPaidAmount: "净支付金额",
+  qianchuanNetDealOrders: "净成交订单数",
+  qianchuanPaymentRoi: "整体支付 ROI",
+  qianchuanNetRevenueRoi: "净成交 ROI",
+  qianchuanCpm: "千次曝光成本",
+  qianchuanGpm: "千次观看成交金额",
+  qianchuanGmv: "整体成交金额",
+  qianchuanNetRevenue: "净成交金额",
+  qianchuanTotalOrderCost: "整体成交订单成本",
+  qianchuanNetOrderCost: "净成交订单成本",
+  qianchuanAverageOrderValue: "整体客单价",
 };
 
 const DEMO_CALCULATED_KEYS = new Set([
@@ -142,6 +164,8 @@ function buildDemoReview(domain, sheet) {
     readOnlyReason: null,
     currentVersion: version,
     confirmedVersion: sheet.status === "completed" ? version : null,
+    predecessorVersion: null,
+    metricVersions: version ? [version] : [],
     inputVersions: candidates,
     completionBlockers: [],
     metricRegistry: demoMetricRegistry(domain, sheet),
@@ -472,6 +496,9 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
     const candidate = updateDemoCandidate(pathname.split("/")[5], { status: "adopted" });
     return candidate ? ok({ accepted: true, status: 200 }) : notFound();
   }
+  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/metric-versions\/\d+\/restore$/.test(pathname)) {
+    return ok({ accepted: true, status: 200, code: "SHEET_METRIC_VERSION_RESTORED" });
+  }
   if (method === "POST" && /^\/api\/live-data-sheets\/input-candidates\/\d+\/ignore$/.test(pathname)) {
     const candidate = updateDemoCandidate(pathname.split("/")[4], { status: "ignored", ignoredReason: body.reason || "演示忽略" });
     return candidate ? ok({ ignored: true }) : notFound();
@@ -546,6 +573,9 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
   if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/input-candidates\/\d+\/adopt$/.test(pathname)) {
     const candidate = updateDemoCandidate(pathname.split("/")[5], { status: "adopted" });
     return candidate ? ok({ accepted: true, status: 200 }) : notFound();
+  }
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/metric-versions\/\d+\/restore$/.test(pathname)) {
+    return ok({ accepted: true, status: 200, code: "SHEET_METRIC_VERSION_RESTORED" });
   }
   if (method === "POST" && /^\/api\/qianchuan-data-sheets\/input-candidates\/\d+\/ignore$/.test(pathname)) {
     const candidate = updateDemoCandidate(pathname.split("/")[4], { status: "ignored", ignoredReason: body.reason || "演示忽略" });

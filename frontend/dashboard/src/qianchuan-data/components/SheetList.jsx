@@ -20,8 +20,6 @@ export function SheetList({
   onRetry,
   mobileActive,
   selectedItemRef,
-  attentionSheetIds = null,
-  attentionLabel = "",
 }) {
   const rooms = [
     ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
@@ -38,10 +36,7 @@ export function SheetList({
       (!hostFilter || sheet.hostName === hostFilter) &&
       (!statusFilter || sheet.status === statusFilter)
   );
-  const attentionIds = attentionSheetIds ? new Set(attentionSheetIds.map(Number)) : null;
-  const displaySheets = attentionIds
-    ? filtered.filter((sheet) => attentionIds.has(Number(sheet.id)))
-    : filtered;
+  const displaySheets = filtered;
 
   const activeSheets = roomSheets.filter((sheet) => !sheet.isScheduleOrphaned);
   const total = activeSheets.length;
@@ -53,24 +48,22 @@ export function SheetList({
   return (
     <aside
       aria-busy={initialLoading || refreshing}
-      className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[320px] lg:w-[360px]`}
+      className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[260px] lg:w-[280px]`}
     >
-      <div className="p-3 md:p-4 border-b border-ed-border">
-        <div className="flex items-center justify-between mb-3">
+      <div className="border-b border-ed-border p-3">
+        <div className="mb-2 flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
               按时段排序
             </p>
-            <h2 className="text-lg font-bold text-ed-ink">
-              {attentionLabel ? `${attentionLabel}千川单` : "当天千川单"}
-            </h2>
+            <h2 className="text-lg font-bold text-ed-ink">当天千川单</h2>
           </div>
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
             {displaySheets.length}
           </span>
         </div>
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between text-sm">
             <span className="text-ed-muted">当天进度</span>
             <strong className="text-ed-ink">
@@ -93,7 +86,7 @@ export function SheetList({
         </div>
       </div>
 
-      <div className="p-3 md:p-4 border-b border-ed-border grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2 border-b border-ed-border p-3">
         <label className="block text-sm min-w-0">
           <span className="block text-xs text-ed-muted mb-1">主播</span>
           <select
@@ -126,7 +119,7 @@ export function SheetList({
       </div>
 
       {issues.length > 0 && (
-        <div className="border-b border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning md:p-4">
+        <div className="border-b border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
           <strong className="mb-1 block">
             {issues.length} 条排班未生成千川数据单
           </strong>
@@ -139,9 +132,6 @@ export function SheetList({
       )}
 
       <div className="flex-1 overflow-auto p-2">
-        <p className="sr-only" aria-live="polite">
-          {attentionLabel ? `已筛选 ${attentionLabel}，${displaySheets.length} 条数据单。` : ""}
-        </p>
         {initialLoading ? (
           <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
             正在生成当天千川数据单…
@@ -196,7 +186,7 @@ export function SheetList({
                   key={sheet.id}
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  className={`relative w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
+                  className={`relative w-full rounded-lg border p-2 text-left transition-colors ${
                     selected
                       ? "bg-ed-primary/5 border-ed-primary"
                       : "bg-ed-surface border-ed-border hover:bg-ed-surface-soft"
@@ -220,12 +210,14 @@ export function SheetList({
                       <strong className="block text-sm text-ed-ink">
                         {sheet.hostName}
                       </strong>
-                      <span className="text-xs text-ed-muted">
-                        {sheet.roomName} · {sheet.accountName}
+                      <span
+                        className="block truncate text-xs text-ed-muted"
+                        title={[sheet.roomName, sheet.accountName, sheet.operatorName].filter(Boolean).join(" · ")}
+                      >
+                        {[sheet.roomName, sheet.accountName, sheet.operatorName || "运营未填写"]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
-                    </div>
-                    <div className="mt-1 text-xs text-ed-muted">
-                      {sheet.operatorName || "运营未填写"}
                     </div>
                   </button>
                 </div>
