@@ -43,6 +43,7 @@ function buildVersionPayload(sheet, snapshot) {
     upstreamChanged: Boolean(readField(sheet, "upstream_changed")),
     status: String(readField(sheet, "status") || "pending"),
     notes: readField(sheet, "notes") || "",
+    calculationVersion: "legacy-v1",
     savedAt: new Date().toISOString(),
   };
 }
@@ -58,24 +59,95 @@ async function getSnapshotForVersion(snapshotService, snapshotId) {
 
 async function persistCurrentSnapshotVersion({
   repository,
+  versionRepository,
+  sheetType,
   snapshotService,
   sheet,
+  client = null,
+  snapshot: suppliedSnapshot = null,
 }) {
-  if (!repository?.saveSnapshotVersions) return sheet;
   const snapshotId = nullableSnapshotId(sheet);
   if (!snapshotId) return sheet;
-  const snapshot = await getSnapshotForVersion(snapshotService, snapshotId);
+  const snapshot =
+    suppliedSnapshot ||
+    (await getSnapshotForVersion(snapshotService, snapshotId));
   const key =
     snapshotVersionKey(snapshot) || snapshotNoOcrKey(snapshotId);
   if (!key) return sheet;
+  const version = buildVersionPayload(sheet, snapshot || { id: snapshotId });
+  if (versionRepository?.appendCurrentVersion && sheetType) {
+    const saved = await versionRepository.appendCurrentVersion({
+      client,
+      sheetType,
+      sheetId: sheet.id,
+      snapshotId,
+      ocrRequestId: version.ocrRequestId,
+      versionData: version,
+    });
+    return saved.sheet || sheet;
+  }
+  if (!repository?.saveSnapshotVersions) return sheet;
   const versions = {
     ...jsonObject(readField(sheet, "snapshot_versions")),
-    [key]: buildVersionPayload(sheet, snapshot || { id: snapshotId }),
+    [key]: version,
   };
   return repository.saveSnapshotVersions(sheet.id, versions);
 }
 
-function findSnapshotVersion(sheet, snapshot) {
+async function persistConfirmedVersion({
+  versionRepository,
+  sheetType,
+  sheet,
+  client = null,
+  sourceInputVersionId = null,
+}) {
+  if (!versionRepository?.appendCurrentVersion || !sheetType) return sheet;
+  const versionData = {
+    ...buildVersionPayload(sheet, null),
+    status: "completed",
+    ...(sourceInputVersionId
+      ? { sourceInputVersionId: Number(sourceInputVersionId) }
+      : {}),
+  };
+  const saved = await versionRepository.appendCurrentVersion({
+    client,
+    sheetType,
+    sheetId: sheet.id,
+    snapshotId: nullableSnapshotId(sheet),
+    ocrRequestId: "no_ocr",
+    origin: "confirmation",
+    calculationVersion: versionData.calculationVersion,
+    versionData,
+    markConfirmed: true,
+    sheetStatus: "completed",
+  });
+  return saved.sheet || sheet;
+}
+
+function buildRecoveryVersionPayload(sheet) {
+  return {
+    ...buildVersionPayload(sheet, null),
+    snapshotId: nullableSnapshotId(sheet),
+    recoveryReason: "manual_reset",
+  };
+}
+
+async function findSnapshotVersion({
+  sheet,
+  snapshot,
+  versionRepository,
+  sheetType,
+}) {
+  const snapshotId = Number(snapshot?.id ?? snapshot?.snapshotId);
+  if (versionRepository?.findLatestVersion && sheetType && snapshotId > 0) {
+    const row = await versionRepository.findLatestVersion({
+      sheetType,
+      sheetId: sheet.id,
+      snapshotId,
+      ocrRequestId: snapshot?.ocrRequestId || snapshot?.ocr_request_id,
+    });
+    if (row?.version_data) return row.version_data;
+  }
   const versions = jsonObject(readField(sheet, "snapshot_versions"));
   const exactKey = snapshotVersionKey(snapshot);
   if (exactKey && versions[exactKey]) return versions[exactKey];
@@ -109,7 +181,12 @@ async function applySnapshotVersion({
 
 module.exports = {
   applySnapshotVersion,
+  buildRecoveryVersionPayload,
+  buildVersionPayload,
   findSnapshotVersion,
+  getSnapshotForVersion,
+  nullableSnapshotId,
+  persistConfirmedVersion,
   persistCurrentSnapshotVersion,
   snapshotVersionKey,
 };

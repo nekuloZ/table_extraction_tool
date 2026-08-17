@@ -1,9 +1,5 @@
-function sheetError(message, status = 400) {
-  const error = new Error(message);
-  error.status = status;
-  error.expose = true;
-  return error;
-}
+const { createHash } = require("node:crypto");
+const { sheetError, sheetRevisionConflict } = require("./sheet-errors");
 
 function normalizeDate(value) {
   const date = String(value || "");
@@ -26,6 +22,121 @@ function readField(row, snake) {
   return row?.[snake] ?? row?.[camelField(snake)];
 }
 
+const SCHEDULE_CONTEXT_FIELDS = [
+  "room_id",
+  "room_name",
+  "host_name",
+  "account_name",
+  "operator_name",
+  "start_minute",
+  "end_minute",
+];
+
+function jsonObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+function nullableInteger(value) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function fieldContext(row, fields = SCHEDULE_CONTEXT_FIELDS) {
+  return Object.fromEntries(
+    fields
+      .map((field) => [field, readField(row, field)])
+      .filter(([, value]) => value !== undefined)
+  );
+}
+
+function scheduleContextFromSnapshot(snapshot = {}) {
+  const context = fieldContext(snapshot);
+  context.room_id = nullableInteger(context.room_id);
+  context.room_name = String(context.room_name || "").trim();
+  context.host_name = String(context.host_name || "").trim();
+  context.account_name = String(context.account_name || "").trim();
+  context.operator_name = String(context.operator_name || "").trim();
+  context.start_minute = Number(context.start_minute);
+  context.end_minute = Number(context.end_minute);
+  if (Object.prototype.hasOwnProperty.call(snapshot, "schedule_notes")) {
+    context.schedule_notes = String(snapshot.schedule_notes || "");
+  }
+  return context;
+}
+
+function scheduleContextForSheet(sheet = {}) {
+  const stored = jsonObject(readField(sheet, "schedule_context"));
+  return scheduleContextFromSnapshot({
+    ...fieldContext(sheet),
+    ...stored,
+  });
+}
+
+function contextValuesEqual(left, right) {
+  if (left === null || left === undefined || right === null || right === undefined) {
+    return left === right;
+  }
+  if (typeof left === "number" || typeof right === "number") {
+    return Number(left) === Number(right);
+  }
+  return String(left) === String(right);
+}
+
+function hasInput(input, key) {
+  return Object.prototype.hasOwnProperty.call(input || {}, key);
+}
+
+function actualContextForInput(
+  sheet,
+  context,
+  input = {},
+  { includeProductName = false } = {}
+) {
+  const storedActual = jsonObject(readField(sheet, "actual_context"));
+  const legacyActual =
+    !Object.keys(storedActual).length &&
+    Boolean(readField(sheet, "context_overridden"))
+      ? fieldContext(sheet)
+      : {};
+  const actual = { ...legacyActual, ...storedActual };
+  const planned = scheduleContextForSheet(sheet);
+
+  for (const field of SCHEDULE_CONTEXT_FIELDS) {
+    if (
+      context[field] === undefined &&
+      (planned[field] === null || planned[field] === undefined)
+    ) {
+      delete actual[field];
+      continue;
+    }
+    if (contextValuesEqual(context[field], planned[field])) {
+      delete actual[field];
+    } else {
+      actual[field] = context[field];
+    }
+  }
+
+  if (includeProductName) {
+    if (hasInput(input, "productName") || actual.product_name) {
+      actual.product_name = context.product_name || null;
+    }
+  }
+  if (hasInput(input, "notes") || actual.notes) {
+    actual.notes = context.notes || "";
+  }
+
+  return actual;
+}
+
+function scheduleContextFingerprint(snapshot = {}) {
+  const context = scheduleContextFromSnapshot(snapshot);
+  return createHash("sha256")
+    .update(JSON.stringify(context))
+    .digest("hex");
+}
+
 function nullableNumberField(row, snake) {
   const value = readField(row, snake);
   return value === null || value === undefined ? null : Number(value);
@@ -46,7 +157,17 @@ function durationMinutes(row) {
 
 function serializeSheetBase(row) {
   const calculationWarnings = readField(row, "calculation_warnings");
-  return {
+  const roomId = nullableInteger(readField(row, "room_id"));
+  const roomNameSnapshot = String(readField(row, "room_name_snapshot") || "");
+  const sourceScheduleRevision = nullableNumberField(
+    row,
+    "source_schedule_revision"
+  );
+  const sourceScheduleFingerprint =
+    readField(row, "source_schedule_fingerprint") || null;
+  const scheduleContext = jsonObject(readField(row, "schedule_context"));
+  const actualContext = jsonObject(readField(row, "actual_context"));
+  const serialized = {
     id: Number(row.id),
     revision: Number(readField(row, "revision") || 1),
     scheduleEntryId: nullableNumberField(row, "schedule_entry_id"),
@@ -75,6 +196,17 @@ function serializeSheetBase(row) {
     contextOverridden: Boolean(readField(row, "context_overridden")),
     notes: readField(row, "notes") || "",
   };
+  if (roomId !== null) serialized.roomId = roomId;
+  if (roomNameSnapshot) serialized.roomNameSnapshot = roomNameSnapshot;
+  if (sourceScheduleRevision !== null) {
+    serialized.sourceScheduleRevision = sourceScheduleRevision;
+  }
+  if (sourceScheduleFingerprint) {
+    serialized.sourceScheduleFingerprint = sourceScheduleFingerprint;
+  }
+  if (Object.keys(scheduleContext).length) serialized.scheduleContext = scheduleContext;
+  if (Object.keys(actualContext).length) serialized.actualContext = actualContext;
+  return serialized;
 }
 
 function absoluteMinute(row, field) {
@@ -98,24 +230,35 @@ function scheduleSnapshot(
 
   const snapshot = {
     schedule_entry_id: Number(row.id),
+    room_id: nullableInteger(row.room_id ?? row.roomId),
     business_date: dateText(row.schedule_date || row.scheduleDate),
-    room_name: String(row.room_name || row.roomName || ""),
+    room_name: String(
+      row.room_name_snapshot || row.roomNameSnapshot || row.room_name || row.roomName || ""
+    ),
     host_name: String(hostNames[0] || "").trim(),
     account_name: accountName,
     start_minute: Number(row.start_minute ?? row.startMinute),
     end_minute: Number(row.end_minute ?? row.endMinute),
+    schedule_revision: Number(row.revision ?? row.scheduleRevision ?? 0) || 0,
   };
+  snapshot.room_name_snapshot = snapshot.room_name;
   if (liveDataSheetId !== undefined) {
     snapshot.live_data_sheet_id = liveDataSheetId || null;
   }
   if (includeScheduleNotes) {
     snapshot.schedule_notes = String(row.notes || "");
   }
+  snapshot.schedule_context = scheduleContextFromSnapshot(snapshot);
+  snapshot.schedule_fingerprint = scheduleContextFingerprint(snapshot);
   return snapshot;
 }
 
 function isScheduleContextOverridden(row) {
-  return Boolean(row.context_overridden ?? row.contextOverridden);
+  const actualContext = jsonObject(readField(row, "actual_context"));
+  return (
+    Object.keys(actualContext).length > 0 ||
+    Boolean(row.context_overridden ?? row.contextOverridden)
+  );
 }
 
 function scheduleContextChanged(
@@ -123,19 +266,41 @@ function scheduleContextChanged(
   snapshot,
   { compareScheduleNotes = false } = {}
 ) {
+  const storedScheduleContext = jsonObject(readField(row, "schedule_context"));
+  // 历史行只有整单覆盖标记，缺少可比较的计划快照时继续保持旧行为；
+  // Wave 2.b 迁移会把这类行补全为 schedule_context + actual_context。
+  if (
+    !Object.keys(storedScheduleContext).length &&
+    isScheduleContextOverridden(row)
+  ) {
+    return false;
+  }
+  const current = Object.keys(storedScheduleContext).length
+    ? storedScheduleContext
+    : row;
   const baseChanged =
-    dateText(row.business_date || row.businessDate) !==
+    dateText(current.business_date || current.businessDate || row.business_date || row.businessDate) !==
       snapshot.business_date ||
-    String(row.room_name || row.roomName || "") !== snapshot.room_name ||
-    String(row.host_name || row.hostName || "") !== snapshot.host_name ||
-    String(row.account_name || row.accountName || "") !==
+    nullableInteger(readField(current, "room_id")) !== snapshot.room_id ||
+    String(current.room_name || current.roomName || "") !== snapshot.room_name ||
+    String(current.host_name || current.hostName || "") !== snapshot.host_name ||
+    String(current.account_name || current.accountName || "") !==
       snapshot.account_name ||
-    Number(row.start_minute ?? row.startMinute) !== snapshot.start_minute ||
-    Number(row.end_minute ?? row.endMinute) !== snapshot.end_minute;
+    Number(current.start_minute ?? current.startMinute) !== snapshot.start_minute ||
+    Number(current.end_minute ?? current.endMinute) !== snapshot.end_minute ||
+    (readField(row, "source_schedule_revision") !== null &&
+      readField(row, "source_schedule_revision") !== undefined &&
+      Number(readField(row, "source_schedule_revision")) !==
+        Number(snapshot.schedule_revision)) ||
+    (Boolean(readField(row, "source_schedule_fingerprint")) &&
+      String(readField(row, "source_schedule_fingerprint")) !==
+        String(snapshot.schedule_fingerprint));
   if (baseChanged) return true;
   if (!compareScheduleNotes) return false;
   return (
-    String(row.schedule_notes || row.scheduleNotes || "") !==
+    String(
+      current.schedule_notes || current.scheduleNotes || row.schedule_notes || row.scheduleNotes || ""
+    ) !==
     String(snapshot.schedule_notes || "")
   );
 }
@@ -176,87 +341,26 @@ function assertSheetCanAcceptUpdates(row) {
   return row;
 }
 
-function hasCurrentSnapshot(row) {
-  const value = readField(row, "current_snapshot_id");
-  return value !== null && value !== undefined;
-}
-
-async function deleteUnsnapshottedOrphanSheets({
-  repository,
-  existingRows,
-  scheduleIds,
-}) {
-  for (const row of existingRows) {
-    const scheduleEntryId = sheetScheduleEntryId(row);
-    if (
-      !hasCurrentSnapshot(row) &&
-      (scheduleEntryId === null || !scheduleIds.has(scheduleEntryId))
-    ) {
-      await repository.deleteSheet(row.id);
-    }
-  }
+function findAutomaticPredecessors(current, candidates) {
+  const currentStart = absoluteMinute(current, "start_minute");
+  const currentRoomId = nullableInteger(readField(current, "room_id"));
+  const currentAccount = String(readField(current, "account_name") || "").trim();
+  if (!currentRoomId || !currentAccount) return [];
+  return candidates
+    .filter(
+      (candidate) =>
+        Number(candidate.id) !== Number(current.id) &&
+        nullableInteger(readField(candidate, "room_id")) === currentRoomId &&
+        String(readField(candidate, "account_name") || "").trim() ===
+          currentAccount &&
+        absoluteMinute(candidate, "end_minute") === currentStart
+    )
+    .sort((left, right) => Number(left.id) - Number(right.id));
 }
 
 function findAutomaticPredecessor(current, candidates) {
-  const currentStart = absoluteMinute(current, "start_minute");
-  return (
-    candidates
-      .filter(
-        (candidate) =>
-          Number(candidate.id) !== Number(current.id) &&
-          String(candidate.room_name || candidate.roomName) ===
-            String(current.room_name || current.roomName) &&
-          String(candidate.account_name || candidate.accountName) ===
-            String(current.account_name || current.accountName) &&
-          String(candidate.host_name || candidate.hostName) !==
-            String(current.host_name || current.hostName) &&
-          absoluteMinute(candidate, "end_minute") === currentStart
-      )
-      .sort(
-        (left, right) =>
-          absoluteMinute(right, "end_minute") -
-          absoluteMinute(left, "end_minute")
-      )[0] || null
-  );
-}
-
-async function syncAutomaticContinuationLinks({
-  repository,
-  rows,
-  candidates,
-  onChanged = async () => {},
-}) {
-  for (const row of rows) {
-    const mode = String(row.continuation_mode || row.continuationMode || "auto");
-    if (mode !== "auto") continue;
-    const previousPredecessorId =
-      row.predecessor_sheet_id ?? row.predecessorSheetId ?? null;
-    const predecessor = findAutomaticPredecessor(row, candidates);
-    const nextPredecessorId = predecessor?.id || null;
-    if (Number(previousPredecessorId || 0) === Number(nextPredecessorId || 0)) {
-      continue;
-    }
-    const updated = await repository.updateContinuation(
-      row.id,
-      nextPredecessorId
-    );
-    const newPredecessorId =
-      updated?.predecessor_sheet_id ??
-      updated?.predecessorSheetId ??
-      predecessor?.id ??
-      null;
-    if (
-      Number(previousPredecessorId || 0) !== Number(newPredecessorId || 0)
-    ) {
-      await onChanged({
-        row,
-        updated,
-        predecessor,
-        previousPredecessorId,
-        newPredecessorId,
-      });
-    }
-  }
+  const matches = findAutomaticPredecessors(current, candidates);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function sortSheetsByStartAndRoom(rows) {
@@ -436,7 +540,10 @@ function metricsForConfirmation(
   emptyMessage = "请先上传并完成截图识别"
 ) {
   if (sheet.status === "waiting_predecessor") {
-    throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
+    throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存", {
+      status: 409,
+      code: "SHEET_PREDECESSOR_PENDING",
+    });
   }
   const metrics = metricMap(sheet, metricsField);
   if (!hasMetricValues(metrics)) {
@@ -472,9 +579,7 @@ async function confirmSheetWithMetrics({
       ? { expected_revision: input.expectedRevision }
       : {}),
   });
-  if (!updated) {
-    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
-  }
+  if (!updated) throw sheetRevisionConflict();
   return updated;
 }
 
@@ -513,9 +618,7 @@ async function applySheetContextUpdate({
     context.expected_revision = input.expectedRevision;
   }
   const updated = await repository.updateContext(sheet.id, context);
-  if (!updated) {
-    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
-  }
+  if (!updated) throw sheetRevisionConflict();
   await recalculateDependents(updated);
   return updated;
 }
@@ -548,9 +651,7 @@ async function applySheetActualInfoUpdate({
       ? { expected_revision: input.expectedRevision }
       : {}),
   });
-  if (!updated) {
-    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
-  }
+  if (!updated) throw sheetRevisionConflict();
   const recalculated = await recalculateSheet(updated);
   await recalculateDependents(recalculated);
   return recalculated;
@@ -604,6 +705,9 @@ function normalizeSheetContextInput(
   ) {
     throw sheetError("数据单时段无效");
   }
+  context.actual_context = actualContextForInput(sheet, context, input, {
+    includeProductName,
+  });
   return context;
 }
 
@@ -631,11 +735,63 @@ async function resolveContinuationSetting({
     (await listContinuationCandidates(
       dateText(readField(sheet, "business_date"))
     )) || [];
+  const matches = findAutomaticPredecessors(sheet, candidates);
+  if (matches.length > 1) {
+    throw sheetError("存在多个可自动匹配的前序数据单，请手动指定", {
+      status: 409,
+      code: "SHEET_PREDECESSOR_AMBIGUOUS",
+      details: { candidateSheetIds: matches.map((candidate) => Number(candidate.id)) },
+    });
+  }
   return {
     mode,
-    predecessorSheetId:
-      findAutomaticPredecessor(sheet, candidates)?.id || null,
+    predecessorSheetId: matches[0]?.id || null,
   };
+}
+
+async function assertManualContinuationEdge({ repository, sheet, predecessorSheetId }) {
+  const predecessor = await repository.getSheet(predecessorSheetId);
+  if (!predecessor) {
+    throw sheetError("前序数据单不存在", {
+      status: 409,
+      code: "SHEET_PREDECESSOR_INVALID",
+    });
+  }
+  const sheetRoomId = nullableInteger(readField(sheet, "room_id"));
+  const predecessorRoomId = nullableInteger(readField(predecessor, "room_id"));
+  const sheetAccount = String(readField(sheet, "account_name") || "").trim();
+  const predecessorAccount = String(
+    readField(predecessor, "account_name") || ""
+  ).trim();
+  if (
+    !sheetRoomId ||
+    !predecessorRoomId ||
+    sheetRoomId !== predecessorRoomId ||
+    !sheetAccount ||
+    sheetAccount !== predecessorAccount ||
+    absoluteMinute(predecessor, "start_minute") >=
+      absoluteMinute(sheet, "start_minute")
+  ) {
+    throw sheetError("前序数据单必须是同直播间、同账号且更早开始的直播", {
+      status: 409,
+      code: "SHEET_PREDECESSOR_INVALID",
+    });
+  }
+  const visited = new Set([Number(sheet.id)]);
+  let current = predecessor;
+  while (current) {
+    const currentId = Number(current.id);
+    if (visited.has(currentId)) {
+      throw sheetError("接播关系不能形成循环", {
+        status: 409,
+        code: "SHEET_PREDECESSOR_CYCLE",
+      });
+    }
+    visited.add(currentId);
+    const nextId = nullableInteger(readField(current, "predecessor_sheet_id"));
+    current = nextId ? await repository.getSheet(nextId) : null;
+  }
+  return predecessor;
 }
 
 async function applySheetContinuationSetting({
@@ -651,15 +807,20 @@ async function applySheetContinuationSetting({
     input,
     listContinuationCandidates,
   });
+  if (mode === "manual_yes") {
+    await assertManualContinuationEdge({
+      repository,
+      sheet,
+      predecessorSheetId,
+    });
+  }
   const updated = await repository.setContinuation(
     sheet.id,
     mode,
     predecessorSheetId,
     input.expectedRevision
   );
-  if (!updated) {
-    throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
-  }
+  if (!updated) throw sheetRevisionConflict();
   const recalculated = await recalculateSheet(updated);
   await recalculateDependents(recalculated);
   return recalculated;
@@ -751,20 +912,23 @@ async function recalculateDependents({
 }
 
 module.exports = {
+  SCHEDULE_CONTEXT_FIELDS,
+  actualContextForInput,
   absoluteMinute,
   assertSheetCanAcceptUpdates,
   applySheetConfirmation,
   applySheetContextUpdate,
   applySheetActualInfoUpdate,
+  assertManualContinuationEdge,
   applySheetContinuationSetting,
   applySheetRecognition,
   applySheetRecognitionUpdate,
   calculateSheetResult,
   confirmSheetWithMetrics,
   dateText,
-  deleteUnsnapshottedOrphanSheets,
   durationMinutes,
   findAutomaticPredecessor,
+  findAutomaticPredecessors,
   hasMetricValues,
   isScheduleContextOverridden,
   isScheduleOrphanedSheet,
@@ -779,10 +943,12 @@ module.exports = {
   resolveContinuationSetting,
   runSheetProcessing,
   scheduleContextChanged,
+  scheduleContextFingerprint,
+  scheduleContextForSheet,
+  scheduleContextFromSnapshot,
   scheduleSnapshot,
   serializeSheetBase,
   sheetError,
   sortSheetsByStartAndRoom,
   statusAfterCalculation,
-  syncAutomaticContinuationLinks,
 };

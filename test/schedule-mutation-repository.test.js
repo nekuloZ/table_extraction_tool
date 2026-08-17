@@ -78,10 +78,8 @@ test("schedule mutation 在同一事务按 entry 和范围排序领取锁并写�
   assert.deepEqual(
     result.tasks.map((task) => [task.business_date, task.projection_type]),
     [
-      ["2026-08-12", "live"],
-      ["2026-08-12", "qianchuan"],
-      ["2026-08-13", "live"],
-      ["2026-08-13", "qianchuan"],
+      ["2026-08-12", "data_sheets"],
+      ["2026-08-13", "data_sheets"],
     ]
   );
   const locks = fake.calls.filter((call) =>

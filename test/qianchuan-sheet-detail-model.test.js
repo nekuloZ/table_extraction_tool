@@ -47,15 +47,14 @@ const detailFile = path.join(
   "components",
   "SheetDetail.jsx"
 );
-const metricEditorFile = path.join(
+const metricVersionMetricsFile = path.join(
   __dirname,
   "..",
   "frontend",
   "dashboard",
   "src",
-  "qianchuan-data",
-  "components",
-  "MetricEditor.jsx"
+  "sheets",
+  "MetricVersionMetrics.jsx"
 );
 
 test("千川数据单详情模型识别状态、可编辑和确认按钮", async () => {
@@ -266,19 +265,18 @@ test("千川数据单详情反馈模型保留可读错误并提供兜底文案",
 
 test("千川数据单详情组件读取模型结果而不是内联状态判断", () => {
   const detail = fs.readFileSync(detailFile, "utf8");
-  const metricEditor = fs.readFileSync(metricEditorFile, "utf8");
+  const metricVersionMetrics = fs.readFileSync(metricVersionMetricsFile, "utf8");
 
   assert.match(detail, /buildQianchuanSheetDetailState/);
   assert.match(detail, /qianchuanFeedbackFromError/);
   assert.match(detail, /qianchuanFeedbackMessage/);
-  assert.match(detail, /group\.description/);
-  assert.match(detail, /group=\{group\.key\}/);
+  assert.match(detail, /MetricVersionMetrics/);
+  assert.match(detail, /FallbackCorrectionPanel/);
   assert.match(detail, /重置清零/);
   assert.match(detail, /resetDisabled/);
-  assert.match(metricEditor, /修正 OCR 原值/);
-  assert.match(metricEditor, /OCR 原值/);
-  assert.match(metricEditor, /meta\.editable/);
-  assert.doesNotMatch(metricEditor, /最终保存值/);
+  assert.match(metricVersionMetrics, /registry\?\.fields/);
+  assert.match(metricVersionMetrics, /待补录/);
+  assert.doesNotMatch(metricVersionMetrics, /qianchuanSpend/);
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);

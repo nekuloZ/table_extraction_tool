@@ -197,8 +197,64 @@
 
 使用要求：
 
-- 页面将当天完整数据单列表与当前选中项交给 hook；不要按当前筛选结果改变快捷切换顺序。
+- 页面将当前日期、直播间与列表筛选范围内的数据单交给 hook；快捷切换和“下一条待处理”都不得跳出运营正在处理的范围。
 - 新增相同“逐条处理”工作面时优先复用，避免再实现一套全局键盘监听。
+
+### `SheetWorkbenchFrame`
+
+路径：`frontend/dashboard/src/components/SheetWorkbenchFrame.jsx`
+
+适用场景：
+
+- 直播数据和千川数据的“范围控制 → 完整性 → 列表/详情”双栏工作面。
+
+使用要求：
+
+- 只提供页面骨架和插槽；领域的指标、来源、写操作和状态推导继续留在各自模块。
+- 不向该组件传入 `domain`、API endpoint 或跨领域 metric 值。
+
+### `DataCompletenessIndex`
+
+路径：`frontend/dashboard/src/components/DataCompletenessIndex.jsx`
+
+适用场景：
+
+- 日数据单列表前，展示服务端确认的待输入、待采用、待确认、等待前序与待归属事实。
+
+已有能力：
+
+- 单行账本索引、移动端最小 44px 触控目标、`aria-pressed` 筛选状态和中性“无待办”提示。
+
+使用要求：
+
+- 调用方必须提供领域自己的只读 view model 与筛选回调；未知状态只能显示“完整性暂不可用”，不可渲染为零。
+- 点击只改变本页筛选或展开未归属队列，不能触发任何写入。
+
+### `SheetStatusPresentation`
+
+路径：`frontend/dashboard/src/components/SheetStatusPresentation.jsx`
+
+适用场景：
+
+- 直播与千川数据单的单条状态标签。
+
+使用要求：
+
+- 统一将 `pending` 呈现为“等待插件输入”；仍由各领域传入自己的 tone map。
+- 只负责单标签显示，不承载完整性计数、候选或业务指标。
+
+### `FallbackCorrectionPanel`
+
+路径：`frontend/dashboard/src/sheets/FallbackCorrectionPanel.jsx`
+
+适用场景：
+
+- 当前数据单仍需输入、候选采用或完成前补齐时的按需兜底操作。
+
+使用要求：
+
+- 先选“有截图，OCR 补录”或“无截图，人工核算”；两条路径都只创建候选。
+- 已完成且无待办的数据单不显示该组件；状态资格由 `fallbackEligibility` 纯函数决定。
 
 ## 3. 新页面开发检查
 

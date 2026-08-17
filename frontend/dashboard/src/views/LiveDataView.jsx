@@ -8,12 +8,21 @@ import { ContextDialog } from "@/live-data/components/ContextDialog";
 import { ActualSegmentDialog } from "@/live-data/components/ActualSegmentDialog";
 import { NotStartedDialog } from "@/live-data/components/NotStartedDialog";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
-import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
-import { LiveMonitorBand } from "@/live-data/components/LiveMonitorBand";
+import { useSheetReview } from "@/sheets/useSheetReview";
+import { useUnresolvedPluginInputs } from "@/sheets/useUnresolvedPluginInputs";
+import { UnresolvedPluginInputsPanel } from "@/sheets/UnresolvedPluginInputsPanel";
 import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { useSheetWeek } from "@/hooks/useSheetWeek";
+import { sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
-import { addDays, shanghaiDate, timeRange } from "@/lib/date";
+import { SheetWorkbenchFrame } from "@/components/SheetWorkbenchFrame";
+import { DataCompletenessIndex } from "@/components/DataCompletenessIndex";
+import {
+  buildDataCompletenessModel,
+  sheetIdsForCompletenessFilter,
+} from "@/sheets/dataCompleteness";
+import { useDataCompletenessClock } from "@/sheets/useDataCompletenessClock";
+import { addDays, shanghaiDate } from "@/lib/date";
 import {
   buildSheetWeekRoomTabs,
   filterSheetWeekByRoom,
@@ -27,7 +36,6 @@ import {
 } from "@/live-data/lib/sheets";
 import { Button } from "@tremor/react";
 import { ChevronLeft, ChevronRight, Calendar, Download, RotateCw, Table2 } from "lucide-react";
-import { ACCOUNTS } from "@/demo/fixtures/common";
 
 function formatTime(date) {
   if (!date) return "";
@@ -39,21 +47,24 @@ function formatTime(date) {
 }
 
 export function LiveDataView() {
-  const [selectedDate, setSelectedDate] = useState(shanghaiDate());
+  const [initialDeepLink] = useState(sheetDeepLink);
+  const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [hostFilter, setHostFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [attentionFilter, setAttentionFilter] = useState("");
+  const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [notStartedOpen, setNotStartedOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [mobilePane, setMobilePane] = useState("list");
-  const [formOpen, setFormOpen] = useState(false);
   const [actualSegmentOpen, setActualSegmentOpen] = useState(false);
   const [exportingActual, setExportingActual] = useState(false);
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
+  const deepLinkHandledRef = useRef(false);
 
   const {
     day,
@@ -70,12 +81,9 @@ export function LiveDataView() {
     selectedId,
     setSelectedId,
     selectedSheet,
-    uploading,
     refreshWithFeedback,
     refreshDictionaries,
-    createSheet,
     deleteActualSegment,
-    uploadFile,
     confirmSheet,
     markNotStarted,
     resetSheet,
@@ -84,6 +92,14 @@ export function LiveDataView() {
     remotePending,
     applyPending,
   } = useSheets(selectedDate);
+  const sheetReview = useSheetReview({
+    apiBase: "/api/live-data-sheets",
+    selectedSheet,
+    refreshDay: refreshWithFeedback,
+  });
+  const unresolvedPluginInputs = useUnresolvedPluginInputs({
+    apiBase: "/api/live-data-sheets",
+  });
   const sheetWeek = useSheetWeek(selectedDate, {
     endpoint: "/api/live-data-sheets",
     topics: ["live-data", "schedule", "streamers"],
@@ -124,6 +140,17 @@ export function LiveDataView() {
     });
   }, [setSelectedId]);
 
+  const handleAssignUnresolvedInput = useCallback(async (input, target) => {
+    await unresolvedPluginInputs.assignInput({ inputVersionId: input.id, sheet: target });
+    await refreshWithFeedback();
+    setSelectedId(target.id);
+    setMobilePane("detail");
+    setFeedback({
+      message: `插件输入 #${input.id} 已归属为数据单 #${target.id} 的候选，请审核后再采用。`,
+      mode: "success",
+    });
+  }, [refreshWithFeedback, setSelectedId, unresolvedPluginInputs]);
+
   useEffect(() => {
     if (
       !pendingWeekSelection ||
@@ -135,6 +162,23 @@ export function LiveDataView() {
     handleSheetSelect(pendingWeekSelection.sheetId);
     setPendingWeekSelection(null);
   }, [handleSheetSelect, hasLoadedCurrentDate, pendingWeekSelection, selectedDate]);
+
+  useEffect(() => {
+    if (
+      !initialDeepLink.sheetId ||
+      deepLinkHandledRef.current ||
+      !hasLoadedCurrentDate ||
+      selectedDate !== initialDeepLink.date
+    ) {
+      return;
+    }
+    deepLinkHandledRef.current = true;
+    if (!day.sheets.some((sheet) => Number(sheet.id) === initialDeepLink.sheetId)) {
+      setFeedback({ message: "该待处理项已处理，或不在当前数据单范围。", mode: "success" });
+      return;
+    }
+    handleSheetSelect(initialDeepLink.sheetId);
+  }, [day.sheets, handleSheetSelect, hasLoadedCurrentDate, initialDeepLink, selectedDate]);
 
   useEffect(() => {
     if (!isWeekView || !weekRoomTabs.length) return;
@@ -160,13 +204,6 @@ export function LiveDataView() {
     [day.sheets, setSelectedId, setSelectedRoom]
   );
 
-  const navigation = useSheetNavigation({
-    sheets: visibleDaySheets,
-    selectedId,
-    onSelect: handleSheetSelect,
-    disabled: currentInitialLoading || refreshing,
-  });
-
   const handleMobileBack = () => {
     setMobilePane("list");
     window.requestAnimationFrame(() => {
@@ -180,6 +217,59 @@ export function LiveDataView() {
     day.sheets,
     selectedSheet
   );
+  const integrityTick = useDataCompletenessClock({
+    enabled: !isWeekView && hasLoadedCurrentDate,
+    integrity: day.integrity,
+    sheets: visibleDaySheets,
+    businessDate: day.businessDate,
+    onDeadline: () => refreshWithFeedback().catch(() => {}),
+  });
+  const dataCompleteness = useMemo(
+    () =>
+      buildDataCompletenessModel({
+        integrity: day.integrity,
+        sheets: visibleDaySheets,
+        businessDate: day.businessDate,
+        unresolvedInputCount: unresolvedPluginInputs.inputs.length,
+      }),
+    [
+      day.businessDate,
+      day.integrity,
+      integrityTick,
+      unresolvedPluginInputs.inputs.length,
+      visibleDaySheets,
+    ]
+  );
+  const attentionSheetIds = useMemo(
+    () => sheetIdsForCompletenessFilter(dataCompleteness, attentionFilter),
+    [attentionFilter, dataCompleteness]
+  );
+  const attentionLabel =
+    dataCompleteness.items.find((item) => item.id === attentionFilter)?.label || "";
+  const handleCompletenessSelect = useCallback((item) => {
+    if (item.action === "unresolved_plugin") {
+      setUnresolvedOpen((open) => !open);
+      return;
+    }
+    setAttentionFilter((current) => (current === item.id ? "" : item.id));
+    setStatusFilter("");
+  }, []);
+  const navigationSheets = useMemo(
+    () =>
+      visibleDaySheets.filter(
+        (sheet) =>
+          (!hostFilter || sheet.hostName === hostFilter) &&
+          (!statusFilter || sheet.status === statusFilter) &&
+          (!attentionSheetIds || attentionSheetIds.includes(Number(sheet.id)))
+      ),
+    [attentionSheetIds, hostFilter, statusFilter, visibleDaySheets]
+  );
+  const navigation = useSheetNavigation({
+    sheets: navigationSheets,
+    selectedId,
+    onSelect: handleSheetSelect,
+    disabled: currentInitialLoading || refreshing,
+  });
 
   const handleContextSave = async ({ context, continuation }) => {
     await saveActualInfo({ context, continuation });
@@ -230,33 +320,19 @@ export function LiveDataView() {
     setViewMode("day");
   }, []);
 
-  const handleCreate = () => {
-    setFormOpen(true);
-  };
-
   const handleDeleteActualSegment = async (sheet) => {
     if (!window.confirm(`确定删除第 ${sheet.segmentNo} 段续播数据单吗？关联的千川续播数据也会删除。`)) return;
     try {
-      await deleteActualSegment(sheet.id);
+      await deleteActualSegment(sheet);
       setFeedback({ message: "已删除续播数据单", mode: "success" });
     } catch (err) {
       setFeedback({ message: err.message || "删除续播数据单失败", mode: "error" });
     }
   };
 
-  const handleFormSubmit = async (data) => {
-    try {
-      await createSheet(data);
-      setFeedback({ message: "已创建数据单", mode: "success" });
-    } catch (err) {
-      setFeedback({ message: err.message || "保存失败", mode: "error" });
-      throw err;
-    }
-  };
-
   return (
     <Layout>
-      <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:h-[calc(100vh-3.5rem)] md:min-h-0">
+      <SheetWorkbenchFrame>
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
@@ -389,6 +465,25 @@ export function LiveDataView() {
           </div>
         )}
 
+        {!isWeekView && (hasLoadedCurrentDate || error) ? (
+          <DataCompletenessIndex
+            model={dataCompleteness}
+            activeFilter={attentionFilter}
+            onSelect={handleCompletenessSelect}
+          />
+        ) : null}
+        {!isWeekView && unresolvedOpen ? (
+          <UnresolvedPluginInputsPanel
+            title="直播"
+            inputs={unresolvedPluginInputs.inputs}
+            loading={unresolvedPluginInputs.loading}
+            error={unresolvedPluginInputs.error}
+            sheets={day.sheets}
+            onRetry={unresolvedPluginInputs.refresh}
+            onAssign={handleAssignUnresolvedInput}
+          />
+        ) : null}
+
         {activeError && hasLoadedCurrentScope ? (
           <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-2.5 text-sm text-ed-danger">
             <span>{activeError}</span>
@@ -403,10 +498,6 @@ export function LiveDataView() {
             正在后台刷新，当前{isWeekView ? "周视图" : "数据和输入"}保持可用
             {activeLastSuccessfulAt ? ` · 上次成功 ${formatTime(activeLastSuccessfulAt)}` : ""}
           </div>
-        ) : null}
-
-        {!isWeekView ? (
-          <LiveMonitorBand sheet={selectedSheet} enabled={selectedDate === shanghaiDate()} />
         ) : null}
 
         {isWeekView ? (
@@ -435,7 +526,7 @@ export function LiveDataView() {
                 </button>
               ))}
             </div>
-            <div className="flex-1 overflow-x-auto">
+            <div className="flex-1 overflow-hidden">
               <SheetWeekGrid
                 week={sheetWeek.week}
                 title="直播数据"
@@ -494,15 +585,23 @@ export function LiveDataView() {
                 onRetry={handleRefresh}
                 mobileActive={mobilePane === "list"}
                 selectedItemRef={selectedItemRef}
-                onCreate={handleCreate}
                 onDelete={handleDeleteActualSegment}
+                attentionSheetIds={attentionSheetIds}
+                attentionLabel={attentionLabel}
               />
               <SheetDetail
-                sheet={selectedSheet}
+                sheet={sheetReview.reviewSheet}
                 sheets={day.sheets}
                 navigation={navigation}
-                uploading={uploading}
-                onUpload={uploadFile}
+                review={sheetReview.review}
+                targetCandidateId={Number(selectedId) === initialDeepLink.sheetId ? initialDeepLink.candidateId : null}
+                reviewLoading={sheetReview.reviewLoading}
+                onPrepareOcr={sheetReview.prepareOcr}
+                onSubmitOcr={sheetReview.submitOcr}
+                onSubmitManual={sheetReview.submitManual}
+                onAdoptCandidate={sheetReview.adoptCandidate}
+                onIgnoreCandidate={sheetReview.ignoreCandidate}
+                onReopenAndAdoptCandidate={sheetReview.reopenAndAdoptCandidate}
                 onConfirm={confirmSheet}
                 onReset={resetSheet}
                 onNotStartedOpen={() => setNotStartedOpen(true)}
@@ -510,6 +609,9 @@ export function LiveDataView() {
                 onActualSegmentOpen={() => setActualSegmentOpen(true)}
                 onImageOpen={() => setImageOpen(true)}
                 onRefresh={handleRefresh}
+                revisionConflict={sheetReview.revisionConflict}
+                onRefreshAfterConflict={sheetReview.refreshAfterConflict}
+                onRevisionConflict={sheetReview.reportRevisionConflict}
                 mobileActive={mobilePane === "detail"}
                 onMobileBack={handleMobileBack}
                 mobileBackRef={detailFocusRef}
@@ -517,7 +619,7 @@ export function LiveDataView() {
             </div>
           </>
         )}
-      </div>
+      </SheetWorkbenchFrame>
 
       <ContextDialog
         isOpen={contextOpen}
@@ -543,16 +645,6 @@ export function LiveDataView() {
         isOpen={imageOpen}
         onClose={() => setImageOpen(false)}
         snapshotId={selectedSheet?.currentSnapshotId}
-      />
-      <SheetFormDialog
-        isOpen={formOpen}
-        onClose={() => setFormOpen(false)}
-        sheet={null}
-        rooms={rooms}
-        streamers={streamers}
-        accounts={ACCOUNTS}
-        onSubmit={handleFormSubmit}
-        title="新建数据单"
       />
     </Layout>
   );

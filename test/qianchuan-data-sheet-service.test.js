@@ -8,6 +8,7 @@ const {
 function scheduleRow(overrides = {}) {
   return {
     id: 1,
+    room_id: 1,
     schedule_date: "2026-06-22",
     room_name: "直播间 1",
     start_minute: 600,
@@ -164,124 +165,12 @@ function createSnapshotService(metrics = {}) {
   };
 }
 
-test("一个计划排班的多个实际直播段分别生成千川数据单", async () => {
-  const repository = createMemoryRepository();
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() { return [scheduleRow()]; },
-    },
-    liveDataSheetRepository: {
-      async listByBusinessDate() {
-        return [
-          {
-            id: 11,
-            schedule_entry_id: 1,
-            segment_no: 1,
-            business_date: "2026-06-22",
-            room_name: "直播间 1",
-            host_name: "曾广钰",
-            account_name: "大号",
-            operator_name: "陈豪",
-            start_minute: 600,
-            end_minute: 680,
-          },
-          {
-            id: 12,
-            schedule_entry_id: 1,
-            segment_no: 2,
-            business_date: "2026-06-22",
-            room_name: "直播间 1",
-            host_name: "曾广钰",
-            account_name: "大号",
-            operator_name: "陈豪",
-            start_minute: 760,
-            end_minute: 900,
-          },
-        ];
-      },
-    },
-  });
-
-  const result = await service.ensureDay("2026-06-22");
-
-  assert.equal(result.sheets.length, 2);
-  assert.deepEqual(
-    result.sheets.map((sheet) => sheet.liveDataSheetId),
-    [11, 12]
-  );
-  assert.deepEqual(
-    result.sheets.map((sheet) => sheet.startMinute),
-    [600, 760]
-  );
-});
-
-test("关联直播数据单的 PostgreSQL 日期对象会规范化后再写入千川数据单", async () => {
-  const repository = createMemoryRepository();
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() {
-        return [scheduleRow()];
-      },
-    },
-    liveDataSheetRepository: {
-      async listByBusinessDate() {
-        return [
-          {
-            id: 11,
-            schedule_entry_id: 1,
-            segment_no: 1,
-            business_date: new Date("2026-06-22T00:00:00.000Z"),
-            room_name: "直播间 1",
-            host_name: "曾广钰",
-            account_name: "大号",
-            operator_name: "陈豪",
-            start_minute: 600,
-            end_minute: 720,
-          },
-        ];
-      },
-    },
-  });
-
-  await service.ensureDay("2026-06-22");
-
-  assert.equal(repository.rows[0].business_date, "2026-06-22");
-});
-
-test("同步多个实际直播段时批量读取已关联千川数据单", async () => {
-  const repository = createMemoryRepository();
-  let batchIds;
-  repository.listByLiveDataSheetIds = async (ids) => {
-    batchIds = ids;
-    return [];
-  };
-  repository.getByLiveDataSheetId = async () => {
-    throw new Error("不应逐段查询关联千川数据单");
-  };
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: { async listEntries() { return [scheduleRow()]; } },
-    liveDataSheetRepository: {
-      async listByBusinessDate() {
-        return [
-          { id: 11, schedule_entry_id: 1, segment_no: 1, business_date: "2026-06-22", room_name: "直播间 1", host_name: "曾广钰", account_name: "大号", operator_name: "陈豪", start_minute: 600, end_minute: 680 },
-          { id: 12, schedule_entry_id: 1, segment_no: 2, business_date: "2026-06-22", room_name: "直播间 1", host_name: "曾广钰", account_name: "大号", operator_name: "陈豪", start_minute: 760, end_minute: 900 },
-        ];
-      },
-    },
-  });
-
-  await service.ensureDay("2026-06-22");
-  assert.deepEqual(batchIds, [11, 12]);
-});
-
 test("关联直播数据单的千川数据单不允许独立改实际时间", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
       schedule_entry_id: 1,
+      room_id: 1,
       live_data_sheet_id: 11,
       business_date: "2026-06-22",
       room_name: "直播间 1",
@@ -303,96 +192,30 @@ test("关联直播数据单的千川数据单不允许独立改实际时间", as
   );
 });
 
-test("相邻场次同直播间同账号但主播变化时自动判定接播", async () => {
-  const repository = createMemoryRepository();
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() {
-        return [
-          scheduleRow(),
-          scheduleRow({
-            id: 2,
-            start_minute: 720,
-            end_minute: 840,
-            host_names: ["卢家博"],
-          }),
-          scheduleRow({
-            id: 3,
-            start_minute: 840,
-            end_minute: 900,
-            host_names: ["陈晓"],
-            account_name: "小号",
-          }),
-        ];
-      },
-    },
-  });
-
-  const result = await service.ensureDay("2026-06-22");
-
-  assert.equal(result.sheets[1].predecessorSheetId, result.sheets[0].id);
-  assert.equal(result.sheets[2].predecessorSheetId, null);
-});
-
-test("同步排班后检测到新的接播关系时重新扣减已上传指标", async () => {
+test("直播源已转为历史时，千川的 OCR、插件与人工写入统一拒绝", async () => {
   const repository = createMemoryRepository([
     {
-      id: 1,
+      id: 3,
       schedule_entry_id: 1,
+      live_data_sheet_id: 11,
+      live_source_schedule_entry_id: null,
       business_date: "2026-06-22",
+      room_id: 1,
       room_name: "直播间 1",
       host_name: "曾广钰",
       account_name: "大号",
       start_minute: 600,
       end_minute: 720,
-      status: "completed",
-      continuation_mode: "auto",
-      predecessor_sheet_id: null,
-      raw_metrics: { qianchuanGmv: { value: 10000 } },
-      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
-      final_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
-    },
-    {
-      id: 2,
-      schedule_entry_id: 2,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "卢家博",
-      account_name: "大号",
-      start_minute: 720,
-      end_minute: 840,
-      status: "needs_review",
-      continuation_mode: "auto",
-      predecessor_sheet_id: null,
-      raw_metrics: { qianchuanGmv: { value: 15000 } },
-      normalized_metrics: { qianchuanGmv: { value: 15000, kind: "currency" } },
-      final_metrics: {},
+      status: "pending",
     },
   ]);
+  const service = createQianchuanDataSheetService({ repository, scheduleRepository: {} });
 
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() {
-        return [
-          scheduleRow(),
-          scheduleRow({
-            id: 2,
-            start_minute: 720,
-            end_minute: 840,
-            host_names: ["卢家博"],
-          }),
-        ];
-      },
-    },
-  });
-
-  await service.ensureDay("2026-06-22");
-
-  const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.predecessor_sheet_id, 1);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 5000);
+  await assert.rejects(
+    () => service.importMetrics(3, { metrics: { qianchuanGmv: 100 } }),
+    (error) => error.code === "SHEET_HISTORICAL_READ_ONLY" &&
+      error.details?.readOnlyReason === "SOURCE_SCHEDULE_DELETED"
+  );
 });
 
 test("可以通过 JSON 直接导入指标而不需要截图", async () => {
@@ -935,6 +758,7 @@ test("手动设置接播关系后重新计算", async () => {
     {
       id: 1,
       schedule_entry_id: 1,
+      room_id: 1,
       business_date: "2026-06-22",
       room_name: "直播间 1",
       host_name: "曾广钰",
@@ -951,6 +775,7 @@ test("手动设置接播关系后重新计算", async () => {
     {
       id: 2,
       schedule_entry_id: 2,
+      room_id: 1,
       business_date: "2026-06-22",
       room_name: "直播间 1",
       host_name: "卢家博",
@@ -1031,291 +856,6 @@ test("未开播前序不扣减后续场次", async () => {
   assert.equal(sheet.status, "needs_review");
 });
 
-test("千川数据单重置清零会释放自动导入场次并刷新后续接播", async () => {
-  let reprocessCalls = 0;
-  const invalidatedSheetIds = [];
-  const repository = createMemoryRepository([
-    {
-      id: 1,
-      schedule_entry_id: 1,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "曾广钰",
-      account_name: "大号",
-      start_minute: 600,
-      end_minute: 720,
-      status: "completed",
-      current_snapshot_id: 21,
-      raw_metrics: { qianchuanGmv: { value: 10000 } },
-      normalized_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
-      final_metrics: { qianchuanGmv: { value: 9800, kind: "currency" } },
-      manual_overrides: { qianchuanGmv: 9800 },
-    },
-    {
-      id: 2,
-      schedule_entry_id: 2,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "卢家博",
-      account_name: "大号",
-      start_minute: 720,
-      end_minute: 840,
-      status: "completed",
-      predecessor_sheet_id: 1,
-      raw_metrics: { qianchuanGmv: { value: 15000 } },
-      normalized_metrics: { qianchuanGmv: { value: 5000, kind: "currency" } },
-      final_metrics: { qianchuanGmv: { value: 4800, kind: "currency" } },
-      manual_overrides: {},
-    },
-  ]);
-
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() {
-        return [
-          scheduleRow(),
-          scheduleRow({
-            id: 2,
-            start_minute: 720,
-            end_minute: 840,
-            host_names: ["卢家博"],
-          }),
-        ];
-      },
-    },
-    snapshotService: {
-      async reprocessSnapshotMetrics() {
-        reprocessCalls += 1;
-        return {
-          metrics: {
-            qianchuanGmv: { value: 10000, kind: "currency" },
-            qianchuanOnlineViewers: { value: 4, kind: "counter" },
-          },
-        };
-      },
-    },
-    dashboardCaptureRepository: {
-      async invalidateBySheetId(sheetId) {
-        invalidatedSheetIds.push(sheetId);
-        return [];
-      },
-    },
-  });
-
-  const result = await service.reset(1);
-  const refreshed = await service.ensureDay("2026-06-22");
-
-  assert.equal(result.status, "pending");
-  assert.equal(result.currentSnapshotId, 21);
-  assert.deepEqual(result.rawMetrics, {});
-  assert.deepEqual(result.normalizedMetrics, {});
-  assert.deepEqual(result.finalMetrics, {});
-  assert.deepEqual(result.manualOverrides, {});
-  assert.equal(reprocessCalls, 0);
-  assert.equal(refreshed.sheets[0].status, "pending");
-  assert.deepEqual(refreshed.sheets[0].rawMetrics, {});
-  assert.deepEqual(refreshed.sheets[0].normalizedMetrics, {});
-  assert.equal(repository.rows[1].status, "waiting_predecessor");
-  assert.deepEqual(repository.rows[1].normalized_metrics, {});
-  assert.deepEqual(repository.rows[1].final_metrics, {});
-  assert.deepEqual(invalidatedSheetIds, [1]);
-});
-
-test("打开当天列表时迁移旧的累计字段人工修正并刷新接播扣减", async () => {
-  const repository = createMemoryRepository([
-    {
-      id: 1,
-      schedule_entry_id: 1,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "刘洋",
-      account_name: "小号",
-      start_minute: 580,
-      end_minute: 660,
-      status: "completed",
-      continuation_mode: "auto",
-      predecessor_sheet_id: null,
-      current_snapshot_id: 21,
-      raw_metrics: {
-        qianchuanNetRevenue: { value: 0, kind: "currency" },
-      },
-      normalized_metrics: {
-        qianchuanNetRevenue: { value: 0, kind: "currency" },
-      },
-      final_metrics: {
-        qianchuanNetRevenue: { value: 1051, kind: "currency" },
-      },
-      manual_overrides: {
-        qianchuanNetRevenue: 1051,
-      },
-      calculation_warnings: [],
-    },
-    {
-      id: 2,
-      schedule_entry_id: 2,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "珍珠roro",
-      account_name: "小号",
-      start_minute: 660,
-      end_minute: 780,
-      status: "completed",
-      continuation_mode: "auto",
-      predecessor_sheet_id: 1,
-      current_snapshot_id: 22,
-      raw_metrics: {
-        qianchuanNetRevenue: { value: 3341, kind: "currency" },
-      },
-      normalized_metrics: {
-        qianchuanNetRevenue: { value: 3341, kind: "currency" },
-      },
-      final_metrics: {
-        qianchuanNetRevenue: { value: 3341, kind: "currency" },
-      },
-      manual_overrides: {},
-      calculation_warnings: [],
-    },
-  ]);
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() {
-        return [
-          scheduleRow({
-            id: 1,
-            start_minute: 580,
-            end_minute: 660,
-            host_names: ["刘洋"],
-            account_name: "小号",
-          }),
-          scheduleRow({
-            id: 2,
-            start_minute: 660,
-            end_minute: 780,
-            host_names: ["珍珠roro"],
-            account_name: "小号",
-          }),
-        ];
-      },
-    },
-  });
-
-  await service.ensureDay("2026-06-22");
-
-  const predecessor = repository.rows.find((row) => row.id === 1);
-  const dependent = repository.rows.find((row) => row.id === 2);
-  assert.equal(predecessor.raw_metrics.qianchuanNetRevenue.value, 1051);
-  assert.equal(predecessor.normalized_metrics.qianchuanNetRevenue.value, 1051);
-  assert.equal(predecessor.final_metrics.qianchuanNetRevenue.value, 1051);
-  assert.deepEqual(predecessor.manual_overrides, {});
-  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 2290);
-  assert.equal(dependent.final_metrics.qianchuanNetRevenue.value, 2290);
-});
-
-test("打开当天列表时用旧截图 OCR 缓存补齐千川在线人数", async () => {
-  let reprocessInput;
-  const repository = createMemoryRepository([
-    {
-      id: 1,
-      schedule_entry_id: 1,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "曾广钰",
-      account_name: "大号",
-      start_minute: 600,
-      end_minute: 720,
-      status: "completed",
-      current_snapshot_id: 21,
-      continuation_mode: "auto",
-      predecessor_sheet_id: null,
-      raw_metrics: {
-        qianchuanGmv: { value: 12000, kind: "currency" },
-      },
-      normalized_metrics: {
-        qianchuanGmv: { value: 12000, kind: "currency" },
-      },
-      final_metrics: {
-        qianchuanGmv: { value: 11800, kind: "currency" },
-      },
-      manual_overrides: {
-        qianchuanGmv: 11800,
-      },
-    },
-  ]);
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: {
-      async listEntries() {
-        return [scheduleRow()];
-      },
-    },
-    snapshotService: {
-      async reprocessSnapshotMetrics(snapshotId, input) {
-        reprocessInput = { snapshotId, input };
-        return {
-          id: Number(snapshotId),
-          metrics: {
-            qianchuanGmv: { value: 12000, kind: "currency" },
-            qianchuanOnlineViewers: { value: 4, kind: "counter" },
-          },
-        };
-      },
-    },
-  });
-
-  const result = await service.ensureDay("2026-06-22");
-
-  assert.equal(reprocessInput.snapshotId, 21);
-  assert.ok(reprocessInput.input.definitions);
-  assert.equal(result.sheets[0].status, "completed");
-  assert.equal(result.sheets[0].rawMetrics.qianchuanOnlineViewers.value, 4);
-  assert.equal(
-    result.sheets[0].normalizedMetrics.qianchuanOnlineViewers.value,
-    4
-  );
-  assert.equal(result.sheets[0].finalMetrics.qianchuanGmv.value, 11800);
-  assert.equal(result.sheets[0].finalMetrics.qianchuanOnlineViewers.value, 4);
-});
-
-test("排班删除后其孤儿千川数据单（含 schedule_entry_id 为空）应被清理", async () => {
-  const repository = createMemoryRepository([
-    {
-      id: 1,
-      schedule_entry_id: null,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "曾广钰",
-      account_name: "大号",
-      start_minute: 600,
-      end_minute: 720,
-      status: "pending",
-      current_snapshot_id: null,
-    },
-    {
-      id: 2,
-      schedule_entry_id: 99,
-      business_date: "2026-06-22",
-      room_name: "直播间 1",
-      host_name: "卢家博",
-      account_name: "大号",
-      start_minute: 840,
-      end_minute: 960,
-      status: "pending",
-      current_snapshot_id: null,
-    },
-  ]);
-  const service = createQianchuanDataSheetService({
-    repository,
-    scheduleRepository: { async listEntries() { return []; } },
-  });
-
-  const result = await service.ensureDay("2026-06-22");
-
-  assert.equal(repository.rows.length, 0);
-  assert.equal(result.sheets.length, 0);
-});
-
 test("千川数据单按千川大屏 scope 选择截图，单张 OCR 后复用新缓存", async () => {
   let listInput;
   let rerunInput;
@@ -1323,6 +863,8 @@ test("千川数据单按千川大屏 scope 选择截图，单张 OCR 后复用�
   const repository = createMemoryRepository([
     {
       id: 1,
+      schedule_entry_id: 1,
+      live_data_sheet_id: 11,
       business_date: "2026-06-22",
       room_name: "直播间 1",
       host_name: "曾广钰",

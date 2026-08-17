@@ -157,6 +157,7 @@ test("业绩数据和每小时数据均由当前主播真实基础数据计算",
   assert.equal(result.metrics.exposureEntryRate.value, 4.0276);
   assert.equal(result.metrics.paymentRoi.value, 3.4037);
   assert.equal(result.metrics.netRevenueRoi.value, 3.1362);
+  assert.equal(result.metrics.costPerThousandExposure.value, 52.2258);
   assert.equal(result.metrics.paymentRoi.kind, "multiple");
   assert.equal(result.metrics.hourlyExposure.value, 16300);
   assert.equal(result.metrics.hourlyViewers.value, 656.5);
@@ -267,5 +268,6 @@ test("公式分母为零时不生成无穷大指标", () => {
   assert.equal(result.metrics.viewConversionRate, undefined);
   assert.equal(result.metrics.exposureEntryRate, undefined);
   assert.equal(result.metrics.paymentRoi, undefined);
+  assert.equal(result.metrics.costPerThousandExposure, undefined);
   assert.equal(result.metrics.hourlyGmv, undefined);
 });

@@ -1,9 +1,14 @@
 const {
-  QIANCHUAN_METRIC_DEFINITION_MAP,
-} = require("./qianchuan-metric-definitions");
+  QIANCHUAN_CALCULATED_METRIC_KEYS,
+  QIANCHUAN_METRIC_REGISTRY,
+} = require("./qianchuan-metric-registry");
 const {
   applyContinuationDelta,
 } = require("./continuation-metrics");
+
+const {
+  metricDefinitionMap: QIANCHUAN_METRIC_DEFINITION_MAP,
+} = QIANCHUAN_METRIC_REGISTRY;
 
 // 千川后台中累计型的基础指标，接播时需要扣减前序数据单的最终值
 const CUMULATIVE_METRIC_KEYS = new Set([
@@ -31,24 +36,7 @@ const CUMULATIVE_METRIC_KEYS = new Set([
 ]);
 
 // 这些字段完全由基础 OCR 原值和接播扣减结果派生，不能作为人工最终覆盖值保存。
-const DERIVED_METRIC_KEYS = new Set([
-  "qianchuanNetOrderCost",
-  "qianchuanNetRevenueSettlementRate",
-  "qianchuanNetOrderSettlementRate",
-  "qianchuanRefundRate1h",
-  "qianchuanGpm",
-  "qianchuanViewConversionRate",
-  "qianchuanTotalOrderCost",
-  "qianchuanLiveRefundRate",
-  "qianchuanExposureViewRate",
-  "qianchuanProductClickRate",
-  "qianchuanFanConversionRate",
-  "qianchuanShareRate",
-  "qianchuanPaymentRoi",
-  "qianchuanNetRevenueRoi",
-  "qianchuanAverageOrderValue",
-  "qianchuanNetAverageOrderValue",
-]);
+const DERIVED_METRIC_KEYS = new Set(QIANCHUAN_CALCULATED_METRIC_KEYS);
 
 const RAW_METRIC_KEYS = new Set(
   Object.keys(QIANCHUAN_METRIC_DEFINITION_MAP).filter(
@@ -179,6 +167,15 @@ function deriveMetrics(metrics) {
   }
 
   set("qianchuanPaymentRoi", ratioMetric("qianchuanPaymentRoi", gmv, spend));
+  set(
+    "qianchuanCostPerThousandExposure",
+    ratioMetric(
+      "qianchuanCostPerThousandExposure",
+      spend,
+      exposureCount,
+      1000
+    )
+  );
   set("qianchuanNetRevenueRoi", ratioMetric("qianchuanNetRevenueRoi", netRevenue, spend));
   set("qianchuanTotalOrderCost", ratioMetric("qianchuanTotalOrderCost", spend, orders));
   set("qianchuanNetOrderCost", ratioMetric("qianchuanNetOrderCost", spend, netOrders));

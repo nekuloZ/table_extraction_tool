@@ -1,6 +1,6 @@
 const { withTransaction } = require("./transaction");
 
-const PROJECTION_TYPES = new Set(["live", "qianchuan"]);
+const PROJECTION_TYPES = new Set(["data_sheets"]);
 
 function normalizeBusinessDate(value) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
@@ -22,6 +22,8 @@ function serializeTask(row) {
     status: String(row.status || "pending"),
     attemptCount: Number(row.attempt_count ?? row.attemptCount ?? 0),
     lastError: row.last_error ?? row.lastError ?? null,
+    lastErrorCode: row.last_error_code ?? row.lastErrorCode ?? null,
+    lastErrorDetails: row.last_error_details ?? row.lastErrorDetails ?? null,
     nextAttemptAt: row.next_attempt_at ?? row.nextAttemptAt ?? null,
     claimToken: row.claim_token ?? row.claimToken ?? null,
     leaseUntil: row.lease_until ?? row.leaseUntil ?? null,
@@ -73,6 +75,7 @@ function createScheduleProjectionTaskRepository(pool) {
               lease_until = NULL,
               next_attempt_at = $1::timestamptz,
               last_error = COALESCE(last_error, 'projection lease expired'),
+              last_error_code = COALESCE(last_error_code, 'PROJECTION_LEASE_EXPIRED'),
               updated_at = NOW()
           WHERE status = 'claimed'
             AND lease_until IS NOT NULL
@@ -134,6 +137,8 @@ function createScheduleProjectionTaskRepository(pool) {
           UPDATE schedule_projection_tasks
           SET status = 'succeeded',
               last_error = NULL,
+              last_error_code = NULL,
+              last_error_details = NULL,
               next_attempt_at = NULL,
               claim_token = NULL,
               lease_until = NULL,
@@ -157,17 +162,21 @@ function createScheduleProjectionTaskRepository(pool) {
       claimToken,
       status,
       errorMessage,
+      errorCode = null,
+      errorDetails = null,
       nextAttemptAt = null,
     }) {
-      if (!["retrying", "failed"].includes(status)) {
-        throw new Error("schedule projection failure requires retrying or failed status");
+      if (!["retrying", "failed", "blocked"].includes(status)) {
+        throw new Error("schedule projection failure requires retrying, failed, or blocked status");
       }
       const result = await pool.query(
         `
           UPDATE schedule_projection_tasks
           SET status = $5,
-              last_error = $6,
-              next_attempt_at = $7::timestamptz,
+               last_error = $6,
+               last_error_code = $7,
+               last_error_details = $8::jsonb,
+               next_attempt_at = $9::timestamptz,
               claim_token = NULL,
               lease_until = NULL,
               updated_at = NOW()
@@ -185,6 +194,8 @@ function createScheduleProjectionTaskRepository(pool) {
           claimToken,
           status,
           String(errorMessage || "projection failed").slice(0, 500),
+          errorCode ? String(errorCode).slice(0, 100) : null,
+          errorDetails ? JSON.stringify(errorDetails) : null,
           nextAttemptAt,
         ]
       );
@@ -199,6 +210,8 @@ function createScheduleProjectionTaskRepository(pool) {
               generation = generation + 1,
               attempt_count = 0,
               last_error = NULL,
+              last_error_code = NULL,
+              last_error_details = NULL,
               next_attempt_at = $3::timestamptz,
               claim_token = NULL,
               lease_until = NULL,

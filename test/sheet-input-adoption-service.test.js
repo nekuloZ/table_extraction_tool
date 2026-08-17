@@ -1,0 +1,310 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  createSheetInputAdoptionService,
+} = require("../src/services/sheet-input-adoption-service");
+
+test("插件来源校验失败时保留候选，但不自动采用", async () => {
+  const persisted = [];
+  const sheet = { id: 18, revision: 7, status: "pending" };
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {},
+    inputService: {
+      verifyPluginToken() {
+        return {
+          sheetId: 18,
+          sheetType: "live",
+          baseRevision: 7,
+          submissionKey: "live-18",
+          inputSchemaVersion: "live-v1",
+        };
+      },
+      async persistRootCandidate(input) {
+        persisted.push(input);
+        return {
+          input: {
+            id: 91,
+            sheet_type: input.sheetType,
+            source_type: input.sourceType,
+            submission_key: input.submissionKey,
+          },
+          idempotent: false,
+          submissionConflict: false,
+        };
+      },
+    },
+    inputRepository: {},
+    versionRepository: {},
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    validatePluginSubmission: async () => {
+      const error = new Error("浏览器会话不属于当前连接");
+      error.code = "BROWSER_SESSION_CONNECTION_MISMATCH";
+      throw error;
+    },
+    runLifecycle: async () => {
+      throw new Error("来源未校验时不应进入采用事务");
+    },
+    calculate: async () => ({ metrics: {} }),
+    calculationVersion: "test-v1",
+  });
+
+  const result = await service.submitPlugin({
+    operationToken: "signed-token",
+    submissionKey: "live-18",
+    inputSchemaVersion: "live-v1",
+    basePatch: { liveRevenue: { value: 100 } },
+    sourceMetadata: {
+      executionContext: {
+        captureContext: { containerId: "wrong-container" },
+      },
+    },
+  });
+
+  assert.equal(result.accepted, false);
+  assert.equal(result.pending, true);
+  assert.equal(result.code, "SHEET_INPUT_SOURCE_UNVERIFIED");
+  assert.equal(result.details.sourceCode, "BROWSER_SESSION_CONNECTION_MISMATCH");
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0].sheetId, 18);
+  assert.equal(persisted[0].sourceType, "plugin_auto");
+  assert.equal(persisted[0].reviewReasonCode, "SHEET_INPUT_SOURCE_UNVERIFIED");
+});
+
+test("OCR 补录在生命周期事务内校验 expectedRevision 后仅创建候选", async () => {
+  const calls = [];
+  const sheet = { id: 18, revision: 7, status: "pending" };
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {},
+    inputService: {
+      async persistRootCandidate(input) {
+        calls.push(input);
+        return {
+          input: {
+            id: 92,
+            sheet_type: input.sheetType,
+            source_type: input.sourceType,
+            submission_key: input.submissionKey,
+          },
+          idempotent: false,
+          submissionConflict: false,
+        };
+      },
+    },
+    inputRepository: { withClient: () => ({}) },
+    versionRepository: {},
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    runLifecycle: async (sheetId, options, operation) => {
+      assert.equal(sheetId, 18);
+      assert.deepEqual(options, { expectedRevision: 7 });
+      return operation({ client: {}, sheet });
+    },
+    calculate: async () => ({ metrics: {} }),
+    calculationVersion: "test-v1",
+  });
+
+  const result = await service.createOcrCandidate({
+    sheetId: 18,
+    expectedRevision: 7,
+    input: {
+      submissionKey: "ocr-18",
+      inputSchemaVersion: "live-v1",
+      basePatch: { liveRevenue: { value: 100 } },
+      evidence: [{ contentSha256: "a".repeat(64) }],
+    },
+  });
+
+  assert.equal(result.accepted, false);
+  assert.equal(result.pending, true);
+  assert.equal(result.code, "SHEET_INPUT_MANUAL_REVIEW_REQUIRED");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].sourceType, "ocr_manual");
+  assert.equal(calls[0].sheetId, 18);
+});
+
+test("截图缺失时人工核算只创建带原因候选，不直接采用", async () => {
+  const calls = [];
+  const sheet = { id: 18, revision: 7, status: "pending" };
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {},
+    inputService: {
+      async persistRootCandidate(input) {
+        calls.push(input);
+        return {
+          input: { id: 93, sheet_type: input.sheetType, source_type: input.sourceType },
+          idempotent: false,
+          submissionConflict: false,
+        };
+      },
+    },
+    inputRepository: { withClient: () => ({}) },
+    versionRepository: {},
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    runLifecycle: async (sheetId, options, operation) => {
+      assert.equal(sheetId, 18);
+      assert.deepEqual(options, { expectedRevision: 7 });
+      return operation({ client: {}, sheet });
+    },
+    calculate: async () => ({ metrics: {} }),
+    calculationVersion: "test-v1",
+  });
+
+  const result = await service.createManualCandidate({
+    sheetId: 18,
+    expectedRevision: 7,
+    input: {
+      submissionKey: "manual-18",
+      inputSchemaVersion: "live-v1",
+      basePatch: { liveRevenue: { value: 100 } },
+      evidence: [],
+      sourceMetadata: { calculationReason: "插件异常且无可用截图，按后台账单人工核算" },
+    },
+  });
+
+  assert.equal(result.accepted, false);
+  assert.equal(result.pending, true);
+  assert.equal(result.code, "SHEET_INPUT_MANUAL_REVIEW_REQUIRED");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].sourceType, "manual_calculated");
+  assert.deepEqual(calls[0].evidence, []);
+  await assert.rejects(
+    () => service.createManualCandidate({ sheetId: 18, expectedRevision: 7, input: { basePatch: {} } }),
+    { code: "SHEET_INPUT_MANUAL_METRICS_REQUIRED" }
+  );
+  await assert.rejects(
+    () => service.createManualCandidate({
+      sheetId: 18,
+      expectedRevision: 7,
+      input: { basePatch: { liveRevenue: { value: 100 } } },
+    }),
+    { code: "SHEET_INPUT_MANUAL_REASON_REQUIRED" }
+  );
+});
+
+test("候选证据不可读时采用在写入指标版本前被阻断", async () => {
+  const calls = [];
+  const candidate = {
+    id: 94,
+    sheet_type: "live",
+    live_data_sheet_id: 18,
+    source_type: "ocr_manual",
+    evidence: [{ object_key: "missing.png" }],
+  };
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {},
+    inputService: {},
+    inputRepository: {
+      withClient: () => ({
+        async getInputForUpdate() {
+          return candidate;
+        },
+        async getAdoptedMetricVersionId() {
+          calls.push("adoption-check");
+          return null;
+        },
+      }),
+    },
+    versionRepository: {},
+    getSheet: async () => ({ id: 18, revision: 7, status: "needs_review" }),
+    canWriteSheet: () => true,
+    verifyEvidence: async () => {
+      calls.push("evidence-check");
+      const error = new Error("evidence unavailable");
+      error.code = "EVIDENCE_UNAVAILABLE";
+      throw error;
+    },
+    runLifecycle: async (sheetId, options, operation) => {
+      assert.equal(sheetId, 18);
+      assert.deepEqual(options, { expectedRevision: 7 });
+      return operation({
+        client: {},
+        sheet: { id: 18, revision: 7, status: "needs_review" },
+        lockedSheets: [{ id: 18, revision: 7, status: "needs_review" }],
+      });
+    },
+    calculate: async () => ({ metrics: {} }),
+    calculationVersion: "test-v1",
+  });
+
+  await assert.rejects(
+    () => service.adoptCandidate({ sheetId: 18, inputVersionId: 94, expectedRevision: 7 }),
+    { code: "EVIDENCE_UNAVAILABLE" }
+  );
+  assert.deepEqual(calls, ["evidence-check"]);
+});
+
+test("采用候选显式使用领域 repository 读取接播闭包", async () => {
+  const sheet = { id: 18, revision: 7, status: "needs_review" };
+  const candidate = {
+    id: 95,
+    sheet_type: "live",
+    live_data_sheet_id: 18,
+    source_type: "manual_calculated",
+    base_patch: { liveRevenue: { value: 100 } },
+  };
+  const calls = [];
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {
+      async getSheet(id) {
+        calls.push(`sheet:${id}`);
+        return sheet;
+      },
+      async listDependents(id) {
+        calls.push(`dependents:${id}`);
+        return [];
+      },
+    },
+    inputService: {},
+    inputRepository: {
+      withClient: () => ({
+        async getInputForUpdate() {
+          return candidate;
+        },
+        async getAdoptedMetricVersionId() {
+          return null;
+        },
+      }),
+    },
+    versionRepository: {
+      async findCurrentVersion() {
+        return null;
+      },
+      async appendCurrentVersion(input) {
+        calls.push(`append:${input.origin}`);
+        return { version: { id: 201 }, sheet };
+      },
+    },
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    runLifecycle: async (sheetId, options, operation) => {
+      assert.equal(sheetId, 18);
+      assert.deepEqual(options, { expectedRevision: 7 });
+      return operation({ client: {}, sheet, lockedSheets: [sheet] });
+    },
+    calculate: async () => ({ metrics: { liveRevenue: { value: 100 } }, warnings: [] }),
+    calculationVersion: "test-v1",
+  });
+
+  const result = await service.adoptCandidate({
+    sheetId: 18,
+    inputVersionId: 95,
+    expectedRevision: 7,
+  });
+
+  assert.equal(result.code, "SHEET_INPUT_ADOPTED");
+  assert.deepEqual(result.affectedSheetIds, [18]);
+  assert.deepEqual(calls, ["dependents:18", "append:input_adoption"]);
+});

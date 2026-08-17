@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { buildSheetWeekDates } from "@/lib/sheet-week";
+import { createWeekRefreshCoalescer } from "@/hooks/sheetWeekRefreshCoalescer";
 
 export function useSheetWeek(
   selectedDate,
@@ -18,6 +19,7 @@ export function useSheetWeek(
   const [lastSuccessfulAt, setLastSuccessfulAt] = useState(null);
   const requestSequenceRef = useRef(0);
   const loadedScopeRef = useRef("");
+  const realtimeCoalescerRef = useRef(null);
 
   const loadWeek = useCallback(
     async ({ silent = false } = {}) => {
@@ -83,8 +85,17 @@ export function useSheetWeek(
   }, [enabled, loadWeek]);
 
   const refreshFromRealtime = useCallback(async () => {
-    if (enabled) await loadWeek({ silent: true });
-  }, [enabled, loadWeek]);
+    if (!enabled || !scopeKey) return { ok: false, skipped: true };
+    let entry = realtimeCoalescerRef.current;
+    if (!entry || entry.scopeKey !== scopeKey) {
+      entry = {
+        scopeKey,
+        coalescer: createWeekRefreshCoalescer(() => loadWeek({ silent: true })),
+      };
+      realtimeCoalescerRef.current = entry;
+    }
+    return entry.coalescer.request();
+  }, [enabled, loadWeek, scopeKey]);
   const realtime = useRealtimeRefresh({ topics: topics || [], refresh: refreshFromRealtime });
 
   return {

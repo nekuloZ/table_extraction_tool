@@ -1,0 +1,191 @@
+function object(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+function value(row, snake) {
+  const camel = snake.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+  return row?.[snake] ?? row?.[camel];
+}
+
+function inputStatus(input = {}) {
+  if (value(input, "adopted_metric_version_id")) return "adopted";
+  if (value(input, "ignored_review_event_id")) return "ignored";
+  return "pending";
+}
+
+function metricMap(version, field) {
+  const versionData = object(value(version, "version_data"));
+  const aliases = {
+    base_metrics: ["baseMetrics", "rawMetrics"],
+    calculated_metrics: ["calculatedMetrics", "normalizedMetrics"],
+    final_metrics: ["finalMetrics"],
+  };
+  const direct = object(value(version, field));
+  if (Object.keys(direct).length) return direct;
+  for (const key of aliases[field] || []) {
+    const candidate = object(versionData[key]);
+    if (Object.keys(candidate).length) return candidate;
+  }
+  return {};
+}
+
+function versionStatus(version, fallback) {
+  return String(value(version, "version_data")?.status || fallback || "pending");
+}
+
+function serializeMetricVersion(version, fallbackStatus = "pending") {
+  if (!version) return null;
+  const versionData = object(value(version, "version_data"));
+  return {
+    id: Number(value(version, "id")),
+    origin: String(value(version, "origin") || "legacy_snapshot"),
+    createdAt: value(version, "created_at") || null,
+    sourceInputVersionId: Number(value(version, "input_version_id")) ||
+      Number(versionData.sourceInputVersionId) ||
+      null,
+    status: versionStatus(version, fallbackStatus),
+    baseMetrics: metricMap(version, "base_metrics"),
+    calculatedMetrics: metricMap(version, "calculated_metrics"),
+    finalMetrics: metricMap(version, "final_metrics"),
+    calculationWarnings: Array.isArray(value(version, "calculation_warnings"))
+      ? value(version, "calculation_warnings")
+      : Array.isArray(versionData.calculationWarnings)
+        ? versionData.calculationWarnings
+        : [],
+  };
+}
+
+function serializeInput(input = {}) {
+  const sourceMetadata = object(value(input, "source_metadata"));
+  return {
+    id: Number(value(input, "id")),
+    sourceType: String(value(input, "source_type") || "unknown"),
+    inputSchemaVersion: String(value(input, "input_schema_version") || ""),
+    reviewReasonCode: value(input, "review_reason_code") || null,
+    createdAt: value(input, "created_at") || null,
+    capturedAt: value(input, "captured_at") || null,
+    status: inputStatus(input),
+    ignoredReason: value(input, "ignored_review_reason") || null,
+    basePatch: object(value(input, "base_patch")),
+    evidence: Array.isArray(value(input, "evidence")) ? value(input, "evidence") : [],
+    sourceMetadata: {
+      ocrRaw: sourceMetadata.ocrRaw ?? null,
+      ocrStatus: sourceMetadata.ocrStatus ?? null,
+      pluginVersion: sourceMetadata.pluginVersion ?? null,
+      calculationReason: sourceMetadata.calculationReason ?? null,
+    },
+  };
+}
+
+function displaySheet(sheet, currentVersion) {
+  if (!currentVersion) return sheet;
+  const next = { ...sheet, currentVersionId: currentVersion.id };
+  if (currentVersion.status !== "completed") {
+    next.status = currentVersion.status;
+    next.rawMetrics = currentVersion.baseMetrics;
+    next.normalizedMetrics = currentVersion.calculatedMetrics;
+    next.calculatedMetrics = currentVersion.calculatedMetrics;
+    next.finalMetrics = {};
+    next.calculationWarnings = currentVersion.calculationWarnings;
+  }
+  return next;
+}
+
+async function listCompletedClosure(repository, rootSheet) {
+  if (!repository?.listDependents) return [];
+  const visited = new Set([Number(rootSheet.id)]);
+  const rows = [];
+  async function visit(sheetId) {
+    const dependents = await repository.listDependents(sheetId);
+    for (const item of dependents || []) {
+      const id = Number(item.id);
+      if (!Number.isInteger(id) || visited.has(id)) continue;
+      visited.add(id);
+      rows.push(item);
+      await visit(id);
+    }
+  }
+  await visit(rootSheet.id);
+  return rows
+    .filter((item) => String(value(item, "status")) === "completed")
+    .map((item) => ({
+      id: Number(item.id),
+      revision: Number(value(item, "revision") || 0),
+      hostName: String(value(item, "host_name") || ""),
+      roomName: String(value(item, "room_name") || ""),
+      startMinute: Number(value(item, "start_minute") || 0),
+      endMinute: Number(value(item, "end_minute") || 0),
+      role: "downstream",
+    }));
+}
+
+async function buildSheetReviewPresentation({
+  sheetType,
+  sheet,
+  versionRepository = null,
+  inputVersionRepository = null,
+  metricRegistry = null,
+  readOnlyReason = null,
+  repository = null,
+}) {
+  const [currentRaw, confirmedRaw, inputRows] = await Promise.all([
+    versionRepository?.findCurrentVersion
+      ? versionRepository.findCurrentVersion({ sheetType, sheetId: sheet.id })
+      : null,
+    versionRepository?.findConfirmedVersion
+      ? versionRepository.findConfirmedVersion({ sheetType, sheetId: sheet.id })
+      : null,
+    inputVersionRepository?.listInputsForSheet
+      ? inputVersionRepository.listInputsForSheet({ sheetType, sheetId: sheet.id })
+      : [],
+  ]);
+  const currentVersion = serializeMetricVersion(currentRaw, sheet.status);
+  const confirmedVersion = serializeMetricVersion(confirmedRaw, "completed");
+  const displayed = displaySheet(sheet, currentVersion);
+  const currentBaseMetrics = currentVersion?.baseMetrics || displayed.rawMetrics || {};
+  const completionBlockers =
+    metricRegistry?.completionBlockers && displayed.status !== "completed"
+      ? metricRegistry.completionBlockers(currentBaseMetrics)
+      : [];
+  displayed.readOnlyReason = readOnlyReason || null;
+  displayed.completionBlockers = completionBlockers;
+  const completedDownstream = await listCompletedClosure(repository, sheet);
+  const completedSheets = [
+    ...(displayed.status === "completed"
+      ? [{
+          id: Number(displayed.id),
+          revision: Number(displayed.revision || 0),
+          hostName: displayed.hostName,
+          roomName: displayed.roomName,
+          startMinute: Number(displayed.startMinute || 0),
+          endMinute: Number(displayed.endMinute || 0),
+          role: "current",
+        }]
+      : []),
+    ...completedDownstream,
+  ];
+
+  return {
+    sheet: displayed,
+    readOnlyReason: readOnlyReason || null,
+    currentVersion,
+    confirmedVersion,
+    inputVersions: (inputRows || []).map(serializeInput),
+    completionBlockers,
+    metricRegistry: metricRegistry?.toApiMetadata
+      ? metricRegistry.toApiMetadata()
+      : null,
+    reopenPlan: {
+      required: completedSheets.length > 0,
+      completedSheets,
+    },
+  };
+}
+
+module.exports = {
+  buildSheetReviewPresentation,
+  serializeInput,
+  serializeMetricVersion,
+};

@@ -513,6 +513,7 @@ function createScheduleService({
   syncDataSheets = null,
   liveDataSheetRepository = null,
   projectionRepository = repository,
+  projectionResolver = null,
   requestProjectionDrain = null,
   readinessService = null,
 }) {
@@ -680,6 +681,7 @@ function createScheduleService({
     if (status === "pending") return "PROJECTION_PENDING";
     if (status === "claimed" || status === "retrying") return "PROJECTION_RETRYING";
     if (status === "failed") return "PROJECTION_FAILED";
+    if (status === "blocked") return "PROJECTION_BLOCKED";
     return "PROJECTION_SUCCEEDED";
   }
 
@@ -697,6 +699,18 @@ function createScheduleService({
         : {}),
       ...(task.last_error ?? task.lastError
         ? { lastError: task.last_error ?? task.lastError }
+        : {}),
+      ...(task.last_error_code ?? task.lastErrorCode
+        ? { lastErrorCode: task.last_error_code ?? task.lastErrorCode }
+        : {}),
+      ...(task.last_error_details ?? task.lastErrorDetails
+        ? { lastErrorDetails: task.last_error_details ?? task.lastErrorDetails }
+        : {}),
+      ...(task.archivedLiveSheetIds
+        ? { archivedLiveSheetIds: task.archivedLiveSheetIds }
+        : {}),
+      ...(task.preservedQianchuanSheetIds
+        ? { preservedQianchuanSheetIds: task.preservedQianchuanSheetIds }
         : {}),
     };
   }
@@ -725,9 +739,15 @@ function createScheduleService({
     }
   }
 
+  function requireProjectionResolver() {
+    if (typeof projectionResolver?.preserveFactsAndReproject !== "function") {
+      throw scheduleError("当前服务不支持保留事实后重新投影", 503, "PROJECTION_UNAVAILABLE");
+    }
+  }
+
   function normalizeProjectionType(value) {
     const projectionType = String(value || "").trim();
-    if (!["live", "qianchuan"].includes(projectionType)) {
+    if (projectionType !== "data_sheets") {
       throw scheduleError("数据单投影类型无效", 400);
     }
     return projectionType;
@@ -765,6 +785,13 @@ function createScheduleService({
     if (current.status === "claimed") {
       throw scheduleError("数据单投影正在处理", 409, "PROJECTION_RETRY_IN_PROGRESS");
     }
+    if (current.status === "blocked") {
+      throw scheduleError(
+        "排班变更与已存在数据事实冲突，请先保留事实后重新投影",
+        409,
+        "PROJECTION_FACTUAL_CONFLICT"
+      );
+    }
     const retried = await projectionRepository.retryProjectionTask({
       businessDate,
       projectionType: type,
@@ -775,6 +802,27 @@ function createScheduleService({
     }
     triggerProjectionDrain();
     return serializeProjectionTask(retried);
+  }
+
+  async function preserveFactsAndReproject({
+    date,
+    projectionType,
+    generation,
+    scheduleRevisions,
+    sheetRevisions,
+  } = {}) {
+    requireProjectionResolver();
+    const businessDate = normalizeDate(date);
+    const type = normalizeProjectionType(projectionType);
+    const resolved = await projectionResolver.preserveFactsAndReproject({
+      businessDate,
+      projectionType: type,
+      generation,
+      scheduleRevisions,
+      sheetRevisions,
+    });
+    triggerProjectionDrain();
+    return serializeProjectionTask(resolved);
   }
 
   function fullDayScope(roomId, scheduleDate) {
@@ -1039,6 +1087,7 @@ function createScheduleService({
 
     listProjectionStatus,
     retryProjection,
+    preserveFactsAndReproject,
 
     async renameRoom(slotValue, roomPatch) {
       const slotIndex = Number(slotValue);

@@ -1,9 +1,9 @@
-const {
-  METRIC_DEFINITION_MAP,
-} = require("./metric-definitions");
+const { LIVE_METRIC_REGISTRY } = require("./live-metric-registry");
 const {
   applyContinuationDelta,
 } = require("./continuation-metrics");
+
+const { metricDefinitionMap: METRIC_DEFINITION_MAP } = LIVE_METRIC_REGISTRY;
 
 const BASE_METRIC_KEYS = [
   "liveRevenue",
@@ -187,6 +187,15 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
       "netRevenueRoi",
       value("netRevenue"),
       value("qianchuanSpend")
+    )
+  );
+  set(
+    "costPerThousandExposure",
+    ratioMetric(
+      "costPerThousandExposure",
+      value("qianchuanSpend"),
+      value("exposureCount"),
+      1000
     )
   );
 

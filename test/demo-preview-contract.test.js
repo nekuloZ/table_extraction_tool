@@ -25,7 +25,7 @@ const qianchuanFixtures = fs.readFileSync(
   "utf-8"
 );
 
-test("Demo 单场详情支持直接打开并稳定展示关联证据", () => {
+test("Demo 单场详情支持直接打开并演示版本化候选流", () => {
   assert.match(
     handlers,
     /findLiveDataSheet\(id\)\s*\|\|\s*getLiveDataSheets\(getToday\(\)\)/
@@ -33,8 +33,13 @@ test("Demo 单场详情支持直接打开并稳定展示关联证据", () => {
   assert.match(liveFixtures, /room === ROOMS\[0\] && i === 0/);
   assert.match(liveFixtures, /\? "needs_review"/);
   assert.match(qianchuanFixtures, /index === 0/);
-  assert.match(handlers, /qianchuan-data-sheets.*snapshots/);
-  assert.match(handlers, /qianchuan-data-sheets.*current-snapshot/);
+  assert.match(handlers, /buildDemoReview/);
+  assert.match(handlers, /ocr-previews/);
+  assert.match(handlers, /ocr-inputs/);
+  assert.match(handlers, /manual-inputs/);
+  assert.match(handlers, /manual_calculated/);
+  assert.match(handlers, /buildDemoIntegrity/);
+  assert.doesNotMatch(handlers, /current-snapshot/);
   assert.match(liveFixtures, /metricValues/);
   assert.match(qianchuanFixtures, /metricValues/);
   assert.match(qianchuanFixtures, /qianchuanGmv/);

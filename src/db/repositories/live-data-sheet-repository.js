@@ -1,5 +1,38 @@
+function jsonObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+async function resolveActualRoomContext(pool, input) {
+  const actualContext = { ...jsonObject(input.actual_context) };
+  if (!Object.prototype.hasOwnProperty.call(actualContext, "room_name")) {
+    return actualContext;
+  }
+  const result = await pool.query(
+    `
+      SELECT slot_index
+      FROM schedule_rooms
+      WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1))
+      LIMIT 1
+    `,
+    [actualContext.room_name]
+  );
+  if (!result.rows[0]) {
+    const error = new Error("实际直播间不在直播间字典中，请先在排班模块维护直播间");
+    error.status = 409;
+    error.expose = true;
+    throw error;
+  }
+  actualContext.room_id = Number(result.rows[0].slot_index);
+  return actualContext;
+}
+
 function createLiveDataSheetRepository(pool) {
   return {
+    withClient(client) {
+      return createLiveDataSheetRepository(client);
+    },
     async listByBusinessDate(businessDate) {
       const result = await pool.query(
         `
@@ -75,16 +108,15 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async getByScheduleEntryId(scheduleEntryId) {
+    async getSheetForUpdate(id) {
       const result = await pool.query(
         `
           SELECT *
           FROM live_data_sheets
-          WHERE schedule_entry_id = $1
-          ORDER BY segment_no, id
-          LIMIT 1
+          WHERE id = $1
+          FOR UPDATE
         `,
-        [scheduleEntryId]
+        [id]
       );
       return result.rows[0] || null;
     },
@@ -98,6 +130,36 @@ function createLiveDataSheetRepository(pool) {
           ORDER BY segment_no, id
         `,
         [scheduleEntryId]
+      );
+      return result.rows;
+    },
+
+    async listNeedingReview({ limit = 100 } = {}) {
+      const boundedLimit = Math.max(1, Math.min(Number(limit) || 100, 200));
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE status = 'needs_review'
+          ORDER BY business_date DESC, start_minute DESC, id DESC
+          LIMIT $1
+        `,
+        [boundedLimit]
+      );
+      return result.rows;
+    },
+
+    async listByIds(ids = []) {
+      const normalizedIds = [...new Set(ids.map(Number).filter(Number.isSafeInteger))];
+      if (!normalizedIds.length) return [];
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE id = ANY($1::bigint[])
+          ORDER BY id
+        `,
+        [normalizedIds]
       );
       return result.rows;
     },
@@ -116,11 +178,12 @@ function createLiveDataSheetRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO live_data_sheets (
-            schedule_entry_id, segment_no, business_date, room_name, host_name,
-            account_name, operator_name, start_minute, end_minute,
-            schedule_notes
+            schedule_entry_id, segment_no, room_id, room_name_snapshot,
+            business_date, room_name, host_name, account_name, operator_name,
+            start_minute, end_minute, schedule_notes, schedule_context,
+            source_schedule_revision, source_schedule_fingerprint
           )
-          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9)
+          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)
           ON CONFLICT (schedule_entry_id, segment_no)
             WHERE schedule_entry_id IS NOT NULL
           DO NOTHING
@@ -128,6 +191,8 @@ function createLiveDataSheetRepository(pool) {
         `,
         [
           snapshot.schedule_entry_id,
+          snapshot.room_id,
+          snapshot.room_name_snapshot || snapshot.room_name,
           snapshot.business_date,
           snapshot.room_name,
           snapshot.host_name,
@@ -136,6 +201,9 @@ function createLiveDataSheetRepository(pool) {
           snapshot.start_minute,
           snapshot.end_minute,
           snapshot.schedule_notes || null,
+          JSON.stringify(snapshot.schedule_context || {}),
+          Number(snapshot.schedule_revision || 0),
+          snapshot.schedule_fingerprint || "",
         ]
       );
       if (result.rows[0]) return result.rows[0];
@@ -158,20 +226,35 @@ function createLiveDataSheetRepository(pool) {
           UPDATE live_data_sheets
           SET
             business_date = $1,
-            room_name = $2,
-            host_name = $3,
-            account_name = $4,
-            operator_name = $5,
-            start_minute = $6,
-            end_minute = $7,
-            schedule_notes = $8,
+            room_id = COALESCE(
+              NULLIF(actual_context ->> 'room_id', '')::smallint,
+              $2::smallint
+            ),
+            room_name = COALESCE(actual_context ->> 'room_name', $3),
+            host_name = COALESCE(actual_context ->> 'host_name', $4),
+            account_name = COALESCE(actual_context ->> 'account_name', $5),
+            operator_name = COALESCE(actual_context ->> 'operator_name', $6),
+            start_minute = COALESCE(
+              NULLIF(actual_context ->> 'start_minute', '')::smallint,
+              $7::smallint
+            ),
+            end_minute = COALESCE(
+              NULLIF(actual_context ->> 'end_minute', '')::smallint,
+              $8::smallint
+            ),
+            schedule_notes = $9,
+            room_name_snapshot = $3,
+            schedule_context = $10::jsonb,
+            source_schedule_revision = $11,
+            source_schedule_fingerprint = $12,
+            context_overridden = (actual_context <> '{}'::jsonb),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $9
-            AND context_overridden = FALSE
+          WHERE id = $13
           RETURNING *
         `,
         [
           snapshot.business_date,
+          snapshot.room_id,
           snapshot.room_name,
           snapshot.host_name,
           snapshot.account_name,
@@ -179,6 +262,9 @@ function createLiveDataSheetRepository(pool) {
           snapshot.start_minute,
           snapshot.end_minute,
           snapshot.schedule_notes || null,
+          JSON.stringify(snapshot.schedule_context || {}),
+          Number(snapshot.schedule_revision || 0),
+          snapshot.schedule_fingerprint || "",
           id,
         ]
       );
@@ -370,19 +456,21 @@ function createLiveDataSheetRepository(pool) {
           SET
             manual_overrides = $1,
             final_metrics = $2,
-            calculated_metrics = COALESCE($3::jsonb, calculated_metrics),
-            notes = $4,
-            upstream_changed = $5,
+            raw_metrics = COALESCE($3::jsonb, raw_metrics),
+            calculated_metrics = COALESCE($4::jsonb, calculated_metrics),
+            notes = $5,
+            upstream_changed = $6,
             status = 'completed',
             confirmed_at = NOW(),
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $6 AND ($7::bigint IS NULL OR revision = $7)
+          WHERE id = $7 AND ($8::bigint IS NULL OR revision = $8)
           RETURNING *
         `,
         [
           input.manual_overrides || {},
           input.final_metrics || {},
+          input.raw_metrics || null,
           input.calculated_metrics || null,
           input.notes || null,
           Boolean(input.upstream_changed),
@@ -468,10 +556,15 @@ function createLiveDataSheetRepository(pool) {
     },
 
     async updateActualInfo(id, input) {
+      const actualContext = await resolveActualRoomContext(pool, input);
       const result = await pool.query(
         `
           UPDATE live_data_sheets
           SET
+            room_id = COALESCE(
+              NULLIF($11::jsonb ->> 'room_id', '')::smallint,
+              room_id
+            ),
             room_name = $1,
             host_name = $2,
             account_name = $3,
@@ -482,10 +575,11 @@ function createLiveDataSheetRepository(pool) {
             notes = $8,
             continuation_mode = $9,
             predecessor_sheet_id = $10,
-            context_overridden = TRUE,
+            actual_context = $11::jsonb,
+            context_overridden = ($11::jsonb <> '{}'::jsonb),
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $11 AND ($12::bigint IS NULL OR revision = $12)
+          WHERE id = $12 AND ($13::bigint IS NULL OR revision = $13)
           RETURNING *
         `,
         [
@@ -499,6 +593,7 @@ function createLiveDataSheetRepository(pool) {
           input.notes || null,
           input.continuation_mode,
           input.predecessor_sheet_id,
+          JSON.stringify(actualContext),
           id,
           input.expected_revision ?? null,
         ]
@@ -506,10 +601,15 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
     async updateContext(id, input) {
+      const actualContext = await resolveActualRoomContext(pool, input);
       const result = await pool.query(
         `
           UPDATE live_data_sheets
           SET
+            room_id = COALESCE(
+              NULLIF($9::jsonb ->> 'room_id', '')::smallint,
+              room_id
+            ),
             room_name = $1,
             host_name = $2,
             account_name = $3,
@@ -518,10 +618,11 @@ function createLiveDataSheetRepository(pool) {
             start_minute = $6,
             end_minute = $7,
             notes = $8,
-            context_overridden = TRUE,
+            actual_context = $9::jsonb,
+            context_overridden = ($9::jsonb <> '{}'::jsonb),
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $9 AND ($10::bigint IS NULL OR revision = $10)
+          WHERE id = $10 AND ($11::bigint IS NULL OR revision = $11)
           RETURNING *
         `,
         [
@@ -533,6 +634,7 @@ function createLiveDataSheetRepository(pool) {
           input.start_minute,
           input.end_minute,
           input.notes || null,
+          JSON.stringify(actualContext),
           id,
           input.expected_revision ?? null,
         ]

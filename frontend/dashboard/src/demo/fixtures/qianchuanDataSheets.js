@@ -81,7 +81,6 @@ export function buildQianchuanDataSheets(date) {
       normalizedMetrics: metrics,
       calculatedMetrics: metrics,
       finalMetrics: metrics,
-      manualOverrides: {},
       calculationWarnings: [],
       upstreamChanged: false,
     };
@@ -131,7 +130,6 @@ export function addQianchuanDataSheet(date, data) {
     normalizedMetrics: metrics,
     calculatedMetrics: metrics,
     finalMetrics: metrics,
-    manualOverrides: {},
     calculationWarnings: [],
     upstreamChanged: false,
   };

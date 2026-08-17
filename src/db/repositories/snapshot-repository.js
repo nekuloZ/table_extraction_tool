@@ -8,12 +8,12 @@ function createSnapshotRepository(pool) {
             mime_type, image_width, image_height, file_size, status,
             ocr_request_id, ocr_elapsed_ms, metrics, modules, ocr_raw,
             error_message, live_data_sheet_id, qianchuan_data_sheet_id,
-            captured_at, room_name, account_name, profile_type
+            captured_at, room_id, room_name, account_name, profile_type
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9,
             $10, $11, $12, $13, $14, $15, $16, $17,
-            $18, $19, $20, $21
+            $18, $19, $20, $21, $22
           )
           RETURNING *
         `,
@@ -36,6 +36,7 @@ function createSnapshotRepository(pool) {
           snapshot.liveDataSheetId || null,
           snapshot.qianchuanDataSheetId || null,
           snapshot.capturedAt || null,
+          snapshot.roomId || null,
           snapshot.roomName || null,
           snapshot.accountName || null,
           snapshot.profileType || null,
@@ -87,6 +88,7 @@ function createSnapshotRepository(pool) {
 
     async listSnapshotCandidates({
       businessDate,
+      roomId,
       roomName,
       accountName,
       profileType,
@@ -100,21 +102,28 @@ function createSnapshotRepository(pool) {
             image_height, file_size, status, ocr_request_id,
             ocr_elapsed_ms, metrics, modules, error_message,
             live_data_sheet_id, qianchuan_data_sheet_id,
-            room_name, account_name, profile_type
+            room_id, room_name, account_name, profile_type
           FROM snapshots
           WHERE business_date >= (
-              $1::date - CASE WHEN $5 THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END
+              $1::date - CASE WHEN $6 THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END
             )::date
             AND business_date <= (
-              $1::date + CASE WHEN $5 THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END
+              $1::date + CASE WHEN $6 THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END
             )::date
-            AND room_name = $2
-            AND account_name = $3
-            AND profile_type = $4
+            AND (
+              ($2::smallint IS NOT NULL AND (
+                room_id = $2::smallint
+                OR (room_id IS NULL AND room_name = $3)
+              ))
+              OR ($2::smallint IS NULL AND room_name = $3)
+            )
+            AND account_name = $4
+            AND profile_type = $5
           ORDER BY captured_at DESC NULLS LAST, uploaded_at DESC, id DESC
         `,
         [
           businessDate,
+          roomId ?? null,
           roomName,
           accountName,
           profileType,

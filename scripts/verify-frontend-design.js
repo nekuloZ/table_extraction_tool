@@ -655,7 +655,56 @@ function auditFailures(item, audit, zoomAudit, runtime) {
   if (runtime.httpFailures.length) {
     failures.push(`HTTP failures: ${runtime.httpFailures.join(" | ")}`);
   }
+  if (runtime.workbenchFailures.length) {
+    failures.push(`data-sheet interaction: ${runtime.workbenchFailures.join(" | ")}`);
+  }
   return failures;
+}
+
+async function exerciseDataSheetWorkbench(page, item) {
+  if (
+    item.mode !== "success" ||
+    !["live-data", "qianchuan-data"].includes(item.target)
+  ) {
+    return null;
+  }
+  const filterResult = await page.evaluate(() => {
+    const index = document.querySelector('section[aria-label="数据完整性"]');
+    const button = index?.querySelector("button:not([disabled])");
+    if (!button) return { attempted: false, active: false };
+    button.click();
+    return { attempted: true, label: button.textContent?.trim() || "", active: button.getAttribute("aria-pressed") === "true" };
+  });
+  if (filterResult.attempted) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+
+  const switched = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "周视图"
+    );
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  });
+  if (!switched) throw new Error("could not switch data sheet to week view");
+  await page.waitForSelector('section[aria-label*="周视图"]', { timeout: 8_000 });
+  const weekAudit = await page.evaluate(() => ({
+    bodyScrollWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+    mobileDaySections: document.querySelectorAll('section[aria-label*="周视图"] .md\\:hidden > section').length,
+  }));
+  const returned = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "日视图"
+    );
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  });
+  if (!returned) throw new Error("could not return data sheet to day view");
+  await page.waitForSelector('section[aria-label="数据完整性"]', { timeout: 8_000 });
+  return { filterResult, weekAudit };
 }
 
 async function runVisualCase(browser, baseUrl, outputDir, item) {
@@ -666,6 +715,7 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     pageErrors: [],
     httpFailures: [],
     keyboardFocus: false,
+    workbenchFailures: [],
   };
   page.setDefaultTimeout(15_000);
   await page.setViewport(viewport);
@@ -700,6 +750,24 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
       timeout: 20_000,
     });
     await waitForPageState(page, item);
+    try {
+      runtime.workbench = await exerciseDataSheetWorkbench(page, item);
+      if (
+        runtime.workbench?.weekAudit?.bodyScrollWidth >
+        runtime.workbench?.weekAudit?.viewportWidth + 2
+      ) {
+        runtime.workbenchFailures.push("week view has page-level horizontal overflow");
+      }
+      if (
+        runtime.workbench &&
+        item.viewport === "mobile" &&
+        runtime.workbench?.weekAudit?.mobileDaySections !== 7
+      ) {
+        runtime.workbenchFailures.push("mobile week view did not render seven vertical day sections");
+      }
+    } catch (error) {
+      runtime.workbenchFailures.push(error.message);
+    }
     audit = await collectPageAudit(page);
 
     zoomAudit = await collectZoomAudit(page);

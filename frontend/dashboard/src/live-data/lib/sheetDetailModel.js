@@ -35,12 +35,17 @@ export function formatDurationHours(hours) {
 }
 
 export function isSheetEditable(sheet = {}) {
-  return !sheet.isScheduleOrphaned && !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status);
+  return (
+    !sheet.isScheduleOrphaned &&
+    !sheet.readOnlyReason &&
+    !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status)
+  );
 }
 
 export function canConfirmSheet(sheet = {}) {
   return (
     isSheetEditable(sheet) &&
+    (sheet.completionBlockers || []).length === 0 &&
     Object.keys(sheet.calculatedMetrics || {}).length > 0
   );
 }
@@ -53,7 +58,6 @@ export function hasResettableSheetData(sheet = {}) {
       "normalizedMetrics",
       "calculatedMetrics",
       "finalMetrics",
-      "manualOverrides",
     ].some((field) => Object.keys(sheet[field] || {}).length > 0)
   );
 }
@@ -61,6 +65,7 @@ export function hasResettableSheetData(sheet = {}) {
 export function canResetSheet(sheet = {}) {
   return (
     !sheet.isScheduleOrphaned &&
+    !sheet.readOnlyReason &&
     sheet.status !== "processing" &&
     hasResettableSheetData(sheet)
   );
@@ -105,6 +110,8 @@ export function buildSheetDetailState({
     empty: false,
     status,
     isScheduleOrphaned: Boolean(sheet.isScheduleOrphaned),
+    isReadOnly: Boolean(sheet.isScheduleOrphaned || sheet.readOnlyReason),
+    readOnlyReason: sheet.readOnlyReason || null,
     predecessor: findPredecessorSheet(sheets, sheet),
     hasSnapshot: Boolean(sheet.currentSnapshotId),
     editable: isSheetEditable(sheet),
@@ -117,7 +124,7 @@ export function buildSheetDetailState({
     footerHint: footerHintForStatus(sheet.status),
     confirmLabel: confirmLabelForStatus(sheet.status),
     notStartedDisabled:
-      uploading || sheet.isScheduleOrphaned || sheet.status === "processing",
+      uploading || Boolean(sheet.isScheduleOrphaned || sheet.readOnlyReason) || sheet.status === "processing",
     resetDisabled: uploading || !canResetSheet(sheet),
   };
 }

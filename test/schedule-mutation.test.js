@@ -95,10 +95,8 @@ test("投影任务按业务日期和投影类型生成去重键", () => {
       },
     ]),
     [
-      { businessDate: "2026-08-12", projectionType: "live" },
-      { businessDate: "2026-08-12", projectionType: "qianchuan" },
-      { businessDate: "2026-08-13", projectionType: "live" },
-      { businessDate: "2026-08-13", projectionType: "qianchuan" },
+      { businessDate: "2026-08-12", projectionType: "data_sheets" },
+      { businessDate: "2026-08-13", projectionType: "data_sheets" },
     ]
   );
 });

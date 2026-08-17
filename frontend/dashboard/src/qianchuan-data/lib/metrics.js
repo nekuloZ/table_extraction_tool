@@ -178,7 +178,7 @@ export const QIANCHUAN_CUMULATIVE_METRIC_KEYS = new Set([
 ]);
 
 export const QIANCHUAN_STATUS_META = {
-  pending: { label: "待上传", tone: "neutral" },
+  pending: { label: "等待插件输入", tone: "neutral" },
   processing: { label: "识别中", tone: "info" },
   failed: { label: "识别失败", tone: "danger" },
   needs_review: { label: "待确认", tone: "warning" },

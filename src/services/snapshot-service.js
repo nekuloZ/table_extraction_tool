@@ -51,6 +51,10 @@ function serializeSnapshot(row, { includeRaw = false } = {}) {
     modules: row.modules || {},
     errorMessage: row.error_message || row.errorMessage || null,
     roomName: row.room_name || row.roomName || "",
+    roomId:
+      row.room_id === null || row.room_id === undefined
+        ? null
+        : Number(row.room_id),
     accountName: row.account_name || row.accountName || "",
     profileType: row.profile_type || row.profileType || "",
     liveDataSheetId:
@@ -110,11 +114,13 @@ function createSnapshotService({
       liveDataSheetId,
       qianchuanDataSheetId,
       capturedAt,
+      roomId,
       roomName,
       accountName,
       profileType,
       compare = true,
       definitions,
+      retainOnOcrFailure = false,
     }) {
       let dimensions;
       try {
@@ -173,6 +179,7 @@ function createSnapshotService({
           liveDataSheetId,
           qianchuanDataSheetId,
           capturedAt: normalizedCapturedAt,
+          roomId,
           roomName,
           accountName,
           profileType,
@@ -188,7 +195,7 @@ function createSnapshotService({
         };
       } catch (error) {
         if (repository.insertSnapshot) {
-          await repository
+          const failed = await repository
             .insertSnapshot({
               businessDate,
               sourceIp: normalizedIp,
@@ -205,11 +212,19 @@ function createSnapshotService({
               liveDataSheetId,
               qianchuanDataSheetId,
               capturedAt: normalizedCapturedAt,
+              roomId,
               roomName,
               accountName,
               profileType,
             })
             .catch(() => {});
+          if (retainOnOcrFailure && failed) {
+            return {
+              snapshot: serializeSnapshot(failed),
+              comparison: {},
+              ocrFailed: true,
+            };
+          }
         }
         throw error;
       }

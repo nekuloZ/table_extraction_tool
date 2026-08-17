@@ -241,15 +241,16 @@ function assertTokenBlock(block, tokens, label) {
   }
 }
 
-test("主题静态合同包含初始化、字体、RGB token 与 Tailwind 映射", () => {
+test("主题静态合同包含初始化、本地字体回退、RGB token 与 Tailwind 映射", () => {
   assert.match(indexHtml, /theme-init\.js/);
   assert.ok(
     indexHtml.indexOf("theme-init.js") < indexHtml.indexOf("<body>"),
     "theme-init.js 必须在 body 绘制前执行"
   );
-  for (const family of ["JetBrains\\+Mono", "Noto\\+Sans\\+SC", "Noto\\+Serif\\+SC", "Playfair\\+Display"]) {
-    assert.match(indexHtml, new RegExp(`family=${family}`), `Google Fonts 必须保留 ${family}`);
-  }
+  assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  assert.match(styles, /"Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif/);
+  assert.match(styles, /"JetBrains Mono", "SF Mono", Consolas, monospace/);
+  assert.match(styles, /Georgia, "Times New Roman", "Noto Serif SC", serif/);
   assert.match(themeInit, /prefers-color-scheme/);
   assert.match(themeInit, /localStorage/);
   assert.match(themeInit, /live-workbench\.theme/);

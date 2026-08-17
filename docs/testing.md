@@ -1,6 +1,6 @@
 # 测试矩阵
 
-更新日期：2026-07-13
+更新日期：2026-08-11
 
 本文档用于选择模块级验证命令。目标是每次改动都跑到足够覆盖，不靠全量测试硬扛，也不漏关键规则。
 
@@ -36,6 +36,12 @@ node --test test\qianchuan-materials.test.js test\qianchuan-material-repository.
 node --test test\qianchuan-materials-frontend-contract.test.js
 ```
 
+### 千川计划
+
+```powershell
+node --test test\qianchuan-plans.test.js
+```
+
 ### 同行采集
 
 ```powershell
@@ -68,6 +74,7 @@ node --test test\qianchuan-operator-metrics.test.js
 
 ```powershell
 node --test test\schedule-service.test.js test\schedule-repository.test.js test\schedules-route.test.js
+node --test test\control-shift-service.test.js
 node --test test\schedule-parser.test.js test\schedule-export.test.js
 node --test test\schedule-frontend-contract.test.js test\schedule-keyboard.test.js
 node --test test\schedule-timeline.test.js test\schedule-timeline-interactions.test.js test\schedule-timeline-rendering.test.js test\schedule-pointer-session.test.js
@@ -80,13 +87,20 @@ node --test test\streamer-roster.test.js test\streamers-frontend-contract.test.j
 node --test test\schedule-service.test.js test\schedules-route.test.js
 ```
 
-### 截图、OCR、R2、自动上传
+### 截图、OCR、R2、采集执行器与直播监控
 
 ```powershell
 node --test test\snapshot-service.test.js test\snapshots-route.test.js test\r2.test.js
 node --test test\extract-snapshot.test.js test\ocr-normalization.test.js
-node --test test\capture-service.test.js test\capture-lab.test.js test\capture-repository.test.js
+node --test test\capture-service.test.js test\capture-lab.test.js test\capture-repository.test.js test\live-monitoring.test.js
 node --test test\frontend-contract.test.js
+```
+
+### 评论分析、快捷回复与协作事件
+
+```powershell
+node --test test\live-comment-capture-contract.test.js test\quick-replies-route.test.js
+node --test test\collaboration-realtime.test.js
 ```
 
 ### 数据库和迁移
@@ -94,6 +108,15 @@ node --test test\frontend-contract.test.js
 ```powershell
 node --test test\db-shape.test.js test\migration-groups.test.js test\migrate.test.js
 ```
+
+### 通用 PostgreSQL migration replay gate
+
+```powershell
+# 自动创建无数据卷的本机 PostgreSQL，验证结束后自动删除
+npm run verify:postgres:local
+```
+
+该命令只接受本机 `table_extraction_gate*` 数据库，使用随机容器名和 Docker 自动端口；Wave 0 fixture 从最小历史 `snapshots` schema 升级后重放完整 migration 两次。它证明 harness 与 replay 机制可用，但不替代业务 Wave 对其实际修改 migration 提供的 N/N-1 fixture。
 
 ### 静态资源和部署契约
 
@@ -123,19 +146,24 @@ npm test
 npm --prefix frontend/dashboard run demo:dev -- --host 127.0.0.1 --port 27920
 ```
 
-成功态固定覆盖 9 个路由：
+成功态至少覆盖当前 14 个仪表盘路由：
 
 - `/schedule`
 - `/streamers`
 - `/live-data`
 - `/qianchuan-data`
+- `/qianchuan-plans`
 - `/qianchuan-materials`
+- `/qianchuan-materials/live-room`
+- `/qianchuan-materials/material`
 - `/live-comparison`
 - `/live-comparison/session/1`
 - `/competitors`
 - `/browser-sessions`
+- `/comment-analysis`
+- `/streamers/:hostName`
 
-每个路由检查 `1440 x 1000`、`900 x 1000`、`390 x 844` 三档视口，以及 Light / Dark 两套主题，共 54 个组合。检查首屏业务面、文字和控件重叠、表格固定列与横向滚动、弹窗边界、主操作可达性和 Dark tooltip 对比度。
+每个路由检查 `1440 x 1000`、`900 x 1000`、`390 x 844` 三档视口，以及 Light / Dark 两套主题，共 84 个组合。检查首屏业务面、文字和控件重叠、表格固定列与横向滚动、弹窗边界、主操作可达性和 Dark tooltip 对比度。
 
 状态抽查至少覆盖：首次 loading、empty、保留旧数据的 refresh error、partial 缺证据、授权失败、OCR 失败后草稿保留。键盘抽查覆盖 skip link、筛选、排序、展开、列设置、抽屉与弹窗关闭后的焦点返回，并核对 `aria-sort`、`aria-expanded`、`aria-busy` 和 live region。
 

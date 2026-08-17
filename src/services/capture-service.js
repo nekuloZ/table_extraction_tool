@@ -129,7 +129,6 @@ function createCaptureService({
   repository,
   qianchuanMaterialRepository,
   qianchuanMaterialService,
-  ensureQianchuanDataSheets = async () => {},
   now = () => new Date(),
 }) {
   async function requireExecutor(executorId, secret) {
@@ -291,7 +290,6 @@ function createCaptureService({
 
     async ensureMaterialTasksForDate(value) {
       const businessDate = dateText(value || now());
-      await ensureQianchuanDataSheets(businessDate);
       const rows =
         await qianchuanMaterialRepository.listCaptureTasksByBusinessDate(
           businessDate

@@ -164,6 +164,13 @@ const METRIC_DEFINITIONS = [
     module: "performance",
   },
   {
+    key: "costPerThousandExposure",
+    label: "千次曝光成本",
+    aliases: [],
+    kind: "currency",
+    module: "performance",
+  },
+  {
     key: "hourlyExposure",
     label: "每小时曝光",
     aliases: [],

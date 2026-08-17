@@ -1,14 +1,21 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Menu } from "lucide-react";
 import useTheme from "../hooks/useTheme";
 import useDailyDataAttention from "../hooks/useDailyDataAttention";
+import { useDataSheetPendingMessages } from "../hooks/useDataSheetPendingMessages";
 import { Sidebar, useSidebarCollapse } from "./Sidebar";
+import { PendingMessageBubble } from "./PendingMessageBubble";
 
-export function Layout({ children }) {
+export function Layout({ children, pendingMessages = [] }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { collapsed: sidebarCollapsed, toggleCollapsed } = useSidebarCollapse();
   const { theme, toggleTheme } = useTheme();
   const dailyDataAttention = useDailyDataAttention();
+  const { messages: dataSheetPendingMessages } = useDataSheetPendingMessages();
+  const allPendingMessages = useMemo(
+    () => [...pendingMessages, ...dataSheetPendingMessages],
+    [dataSheetPendingMessages, pendingMessages]
+  );
   const menuButtonRef = useRef(null);
 
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
@@ -69,6 +76,7 @@ export function Layout({ children }) {
         {children}
       </main>
       </div>
+      <PendingMessageBubble messages={allPendingMessages} />
     </>
   );
 }

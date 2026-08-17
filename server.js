@@ -1,6 +1,6 @@
 const { createApp } = require("./src/app");
 const { loadConfig } = require("./src/config");
-const { createDatabase, toShanghaiDate } = require("./src/db");
+const { createDatabase } = require("./src/db");
 const path = require("node:path");
 const { createTencentOcr } = require("./src/ocr/tencent");
 const { createSchedulesRouter } = require("./src/routes/schedules");
@@ -11,6 +11,9 @@ const {
 const {
   createQianchuanDataSheetsRouter,
 } = require("./src/routes/qianchuan-data-sheets");
+const {
+  createSheetPendingMessagesRouter,
+} = require("./src/routes/sheet-pending-messages");
 const {
   createQianchuanMaterialsRouter,
 } = require("./src/routes/qianchuan-materials");
@@ -37,17 +40,21 @@ const {
   createQianchuanDataSheetService,
 } = require("./src/services/qianchuan-data-sheet-service");
 const {
-  createQianchuanDashboardImportService,
-} = require("./src/services/qianchuan-dashboard-import-service");
+  createSheetPendingMessageService,
+} = require("./src/services/sheet-pending-message-service");
+const {
+  createSheetInputVersioningService,
+} = require("./src/services/sheet-input-versioning");
+const { LIVE_METRIC_REGISTRY } = require("./src/domain/live-metric-registry");
+const {
+  QIANCHUAN_METRIC_REGISTRY,
+} = require("./src/domain/qianchuan-metric-registry");
 const {
   createQianchuanMaterialService,
 } = require("./src/services/qianchuan-material-service");
 const {
   createQianchuanPlanService,
 } = require("./src/services/qianchuan-plan-service");
-const {
-  createSheetAutoUploadService,
-} = require("./src/services/sheet-auto-upload-service");
 const { createCaptureService } = require("./src/services/capture-service");
 const {
   createCaptureLabService,
@@ -64,6 +71,9 @@ const {
 const {
   createScheduleProjectionWorker,
 } = require("./src/services/schedule-projection-worker");
+const {
+  createSheetDayProjection,
+} = require("./src/services/sheet-day-projection");
 const {
   createScheduleShareService,
 } = require("./src/services/schedule-share-service");
@@ -108,12 +118,6 @@ const {
 } = require("./src/routes/collaboration-events");
 const { createCollaborationNotifier } = require("./src/collaboration/notifier");
 
-function addDays(value, days) {
-  const date = new Date(`${value}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 async function start() {
   const config = loadConfig();
   const database = createDatabase({ connectionString: config.databaseUrl });
@@ -142,31 +146,46 @@ async function start() {
     repository: database.browserSessionContainerRepository,
     collectionSessionRepository: database.competitorCollectionRepository,
   });
+  const sheetInputVersioningService = createSheetInputVersioningService({
+    repository: database.sheetInputVersionRepository,
+    registries: {
+      live: LIVE_METRIC_REGISTRY,
+      qianchuan: QIANCHUAN_METRIC_REGISTRY,
+    },
+    tokenSecret: config.sheetInputOperationSecret,
+  });
   const liveDataSheetService = createLiveDataSheetService({
+    pool: database.pool,
     repository: database.liveDataSheetRepository,
     scheduleRepository: database.scheduleRepository,
     snapshotService: service,
     browserSessionContainerService,
     actualSegmentRepository: database.liveActualSegmentRepository,
+    versionRepository: database.sheetMetricVersionRepository,
+    inputVersionRepository: database.sheetInputVersionRepository,
+    ocrPreviewRepository: database.sheetOcrPreviewRepository,
+    inputVersioningService: sheetInputVersioningService,
+    storage,
     collaboration: collaborationNotifier
-  });
-  const liveDataSheetAutoUploadService = createSheetAutoUploadService({
-    sheetService: liveDataSheetService,
-    targetType: "live_data_sheet",
-    targetLabel: "直播数据单",
   });
   const liveDataSheetRouter = createLiveDataSheetsRouter({
     service: liveDataSheetService,
-    autoUploadService: liveDataSheetAutoUploadService,
     config,
     collaboration: collaborationNotifier,
   });
   const qianchuanDataSheetService = createQianchuanDataSheetService({
+    pool: database.pool,
     repository: database.qianchuanDataSheetRepository,
     scheduleRepository: database.scheduleRepository,
     liveDataSheetRepository: database.liveDataSheetRepository,
     snapshotService: service,
+    browserSessionContainerService,
     dashboardCaptureRepository: database.qianchuanDashboardCaptureRepository,
+    versionRepository: database.sheetMetricVersionRepository,
+    inputVersionRepository: database.sheetInputVersionRepository,
+    ocrPreviewRepository: database.sheetOcrPreviewRepository,
+    inputVersioningService: sheetInputVersioningService,
+    storage,
     collaboration: collaborationNotifier
   });
   let scheduleProjectionWorker = null;
@@ -177,10 +196,16 @@ async function start() {
   const scheduleReadinessService = createScheduleReadinessService({
     repository: database.scheduleReadinessRepository,
   });
+  const sheetDayProjection = createSheetDayProjection({
+    pool: database.pool,
+    liveDataSheetRepository: database.liveDataSheetRepository,
+    qianchuanDataSheetRepository: database.qianchuanDataSheetRepository,
+  });
   const scheduleService = createScheduleService({
     repository: database.scheduleRepository,
     liveDataSheetRepository: database.liveDataSheetRepository,
     collaboration: collaborationNotifier,
+    projectionResolver: sheetDayProjection,
     requestProjectionDrain: () => {
       if (!scheduleProjectionWorker) return null;
       return scheduleProjectionWorker.drain({
@@ -192,10 +217,7 @@ async function start() {
   });
   scheduleProjectionWorker = createScheduleProjectionWorker({
     repository: database.scheduleRepository,
-    projections: {
-      live: { ensureDay: (date) => liveDataSheetService.ensureDay(date) },
-      qianchuan: { ensureDay: (date) => qianchuanDataSheetService.ensureDay(date) },
-    },
+    projector: sheetDayProjection,
   });
   const controlShiftService = createControlShiftService({
     scheduleRepository: database.scheduleRepository,
@@ -219,27 +241,22 @@ async function start() {
   const scheduleShareRouter = createScheduleSharesRouter({
     service: scheduleShareService,
   });
-  const qianchuanDashboardImportService = createQianchuanDashboardImportService({
-    qianchuanDataSheetService,
-    qianchuanDataSheetRepository: database.qianchuanDataSheetRepository,
-    captureRepository: database.qianchuanDashboardCaptureRepository,
-    browserSessionContainerService,
-  });
-  const qianchuanDataSheetAutoUploadService = createSheetAutoUploadService({
-    sheetService: qianchuanDataSheetService,
-    targetType: "qianchuan_data_sheet",
-    targetLabel: "千川数据单",
-  });
   const qianchuanDataSheetRouter = createQianchuanDataSheetsRouter({
     service: qianchuanDataSheetService,
-    autoUploadService: qianchuanDataSheetAutoUploadService,
-    structuredImportService: qianchuanDashboardImportService,
     config,
     collaboration: collaborationNotifier,
   });
+  const sheetPendingMessagesRouter = createSheetPendingMessagesRouter({
+    service: createSheetPendingMessageService({
+      inputVersionRepository: database.sheetInputVersionRepository,
+      liveDataSheetRepository: database.liveDataSheetRepository,
+      qianchuanDataSheetRepository: database.qianchuanDataSheetRepository,
+      liveDataSheetService,
+      qianchuanDataSheetService,
+    }),
+  });
   const qianchuanMaterialService = createQianchuanMaterialService({
     repository: database.qianchuanMaterialRepository,
-    ensureDataSheets: (date) => qianchuanDataSheetService.ensureDay(date),
     collaboration: collaborationNotifier,
   });
   const qianchuanPlanService = createQianchuanPlanService({
@@ -249,7 +266,6 @@ async function start() {
     repository: database.captureRepository,
     qianchuanMaterialRepository: database.qianchuanMaterialRepository,
     qianchuanMaterialService,
-    ensureQianchuanDataSheets: (date) => qianchuanDataSheetService.ensureDay(date),
   });
   const captureLabService = createCaptureLabService({
     repository: database.captureLabRepository,
@@ -327,6 +343,7 @@ async function start() {
     scheduleShareRouter,
     liveDataSheetRouter,
     qianchuanDataSheetRouter,
+    sheetPendingMessagesRouter,
     qianchuanMaterialsRouter,
     qianchuanPlansRouter,
     captureRouter,
@@ -346,20 +363,6 @@ async function start() {
   const server = app.listen(config.port, "0.0.0.0", () => {
     console.log(`OCR history dashboard listening on port ${config.port}`);
   });
-  const preGenerate = async () => {
-    const today = toShanghaiDate();
-    try {
-      await liveDataSheetService.ensureDay(today);
-      await liveDataSheetService.ensureDay(addDays(today, 1));
-      await qianchuanDataSheetService.ensureDay(today);
-      await qianchuanDataSheetService.ensureDay(addDays(today, 1));
-    } catch (error) {
-      console.error("Data sheet pre-generation failed", error);
-    }
-  };
-  await preGenerate();
-  const preGenerationTimer = setInterval(preGenerate, 60 * 60 * 1000);
-  preGenerationTimer.unref();
   scheduleProjectionWorker.start();
   scheduleShareDeliveryWorker.start();
   competitorCollectionScheduler.start();
@@ -372,7 +375,6 @@ async function start() {
 
   async function shutdown(signal) {
     console.log(`Received ${signal}, shutting down`);
-    clearInterval(preGenerationTimer);
     clearInterval(auditCleanupTimer);
     scheduleProjectionWorker.stop();
     scheduleShareDeliveryWorker.stop();

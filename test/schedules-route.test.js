@@ -336,6 +336,15 @@ test("排班 API 提供投影状态查询与失败任务人工重试", async () 
         code: "PROJECTION_PENDING",
       };
     },
+    async preserveFactsAndReproject(input) {
+      calls.push(["preserve", input]);
+      return {
+        businessDate: input.date,
+        projectionType: input.projectionType,
+        generation: 8,
+        code: "PROJECTION_PENDING",
+      };
+    },
   };
   const app = createApp({
     config: { trustProxy: false },
@@ -350,10 +359,26 @@ test("排班 API 提供投影状态查询与失败任务人工重试", async () 
     .post("/api/schedules/projections/2026-08-12/qianchuan/retry")
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.code, "PROJECTION_PENDING"));
+  await request(app)
+    .post("/api/schedules/projections/2026-08-12/data_sheets/preserve-facts-and-reproject")
+    .send({
+      generation: 7,
+      scheduleRevisions: { 41: 5 },
+      sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
+    })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.generation, 8));
 
   assert.deepEqual(calls, [
     ["list", { start: undefined, end: undefined, date: "2026-08-12" }],
     ["retry", { date: "2026-08-12", projectionType: "qianchuan" }],
+    ["preserve", {
+      date: "2026-08-12",
+      projectionType: "data_sheets",
+      generation: 7,
+      scheduleRevisions: { 41: 5 },
+      sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
+    }],
   ]);
 });
 

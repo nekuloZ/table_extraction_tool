@@ -20,6 +20,9 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "competitors",
     "collaboration",
     "quick_replies",
+    "sheet_lifecycle",
+    "sheet_input_versioning",
+    "sheet_day_projection",
   ]);
   assert.deepEqual(flattenMigrationGroups(MIGRATION_GROUPS), MIGRATIONS);
 
@@ -39,11 +42,17 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.match(joinedSql, /schedule_entries_room_time_excl/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_projection_tasks/i);
   assert.match(joinedSql, /schedule_projection_tasks_claim_idx/i);
+  assert.match(joinedSql, /last_error_code TEXT/i);
+  assert.match(joinedSql, /projection_type = 'data_sheets'/i);
   assert.match(joinedSql, /ADD COLUMN IF NOT EXISTS streamer_id BIGINT/i);
   assert.match(joinedSql, /ADD COLUMN IF NOT EXISTS host_name_snapshot TEXT/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_streamer_aliases/i);
   assert.match(joinedSql, /schedule_streamer_identity_issues/i);
   assert.match(joinedSql, /legacy_qualified_name/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS sheet_input_versions/i);
+  assert.match(joinedSql, /sheet_metric_versions_input_adoption_idx/i);
+  assert.match(joinedSql, /validate_sheet_metric_version_input_target/i);
+  assert.match(joinedSql, /manual_calculated/i);
 });
 
 test("迁移分组展平时拒绝重复名称和空迁移", () => {

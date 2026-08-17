@@ -7,6 +7,8 @@ export function SheetNavigationControls({
   canGoNext = false,
   goPrevious,
   goNext,
+  canGoNextActionable = false,
+  goNextActionable,
 }) {
   if (!total || index < 0) return null;
 
@@ -41,6 +43,16 @@ export function SheetNavigationControls({
       >
         <ChevronDown className="h-4 w-4" />
         下一条
+      </button>
+      <button
+        type="button"
+        onClick={goNextActionable}
+        disabled={!canGoNextActionable}
+        title={canGoNextActionable ? "前往当前范围内下一条待处理数据单" : "当前范围内没有下一条待处理数据单"}
+        aria-label="下一条待处理"
+        className="inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30"
+      >
+        下一条待处理
       </button>
     </div>
   );

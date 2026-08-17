@@ -44,7 +44,7 @@ export const METRIC_META = {
 };
 
 export const STATUS_META = {
-  pending: { label: "待上传", tone: "neutral" },
+  pending: { label: "等待插件输入", tone: "neutral" },
   processing: { label: "识别中", tone: "info" },
   failed: { label: "识别失败", tone: "danger" },
   waiting_predecessor: { label: "等待前序", tone: "warning" },

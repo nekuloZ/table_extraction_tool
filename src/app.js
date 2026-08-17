@@ -10,6 +10,7 @@ function createApp({
   scheduleShareRouter,
   liveDataSheetRouter,
   qianchuanDataSheetRouter,
+  sheetPendingMessagesRouter,
   qianchuanMaterialsRouter,
   qianchuanPlansRouter,
   captureRouter,
@@ -71,6 +72,9 @@ function createApp({
   }
   if (qianchuanDataSheetRouter) {
     app.use("/api/qianchuan-data-sheets", qianchuanDataSheetRouter);
+  }
+  if (sheetPendingMessagesRouter) {
+    app.use("/api/data-sheet-pending-messages", sheetPendingMessagesRouter);
   }
   if (qianchuanMaterialsRouter) {
     app.use("/api/qianchuan-materials", qianchuanMaterialsRouter);

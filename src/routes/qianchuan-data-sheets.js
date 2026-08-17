@@ -10,6 +10,14 @@ function uploadError(message) {
   return error;
 }
 
+function directManualOverrideError() {
+  const error = new Error("人工核算请先提交为候选，再显式采用和确认");
+  error.status = 400;
+  error.code = "SHEET_MANUAL_OVERRIDE_REMOVED";
+  error.expose = true;
+  return error;
+}
+
 function parseAutoUploadPayload(body = {}) {
   if (!body.payload) return body;
   try {
@@ -21,8 +29,6 @@ function parseAutoUploadPayload(body = {}) {
 
 function createQianchuanDataSheetsRouter({
   service,
-  autoUploadService,
-  structuredImportService = null,
   config,
   collaboration = null,
 }) {
@@ -68,50 +74,77 @@ function createQianchuanDataSheetsRouter({
     }
   });
 
-  router.post("/schedule/:scheduleEntryId/structured-import", async (req, res, next) => {
+  router.get("/input-submission-targets", async (req, res, next) => {
     try {
-      if (!structuredImportService) {
-        const error = new Error("Structured Qianchuan dashboard import is unavailable");
-        error.status = 503;
-        error.expose = true;
-        throw error;
+      res.json({ data: await service.listPluginInputTargets(req.query.date) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/unresolved-inputs", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listUnresolvedPluginInputs() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:id/review", async (req, res, next) => {
+    try {
+      res.json({ data: await service.getReview(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:id/input-evidence", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listInputEvidence(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/input-submissions", async (req, res, next) => {
+    try {
+      const data = await service.submitPluginInput(parseAutoUploadPayload(req.body));
+      if (data.accepted && data.sheet) {
+        await notify(req, data.sheet, "input_adopted", ["currentVersionId", "status"]);
+      } else if (data.pending && data.inputVersion?.sheetId) {
+        await notify(req, { id: data.inputVersion.sheetId }, "input_candidate_created", ["inputCandidates"]);
       }
-      const data = await structuredImportService.importSchedule(
-        req.params.scheduleEntryId,
+      res.status(data.status || (data.accepted ? 201 : 202)).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/input-submissions/:inputVersionId/assign", async (req, res, next) => {
+    try {
+      const data = await service.assignUnresolvedInput(
+        req.params.inputVersionId,
         req.body || {}
       );
-      await notify(req, data.sheet, "structured_import", ["rawMetrics"]);
-      res.status(data.idempotent ? 200 : 201).json({ data });
+      if (data.inputVersion?.sheetId) {
+        await notify(req, { id: data.inputVersion.sheetId }, "input_candidate_assigned", ["inputCandidates"]);
+      }
+      res.status(data.status || 202).json({ data });
     } catch (error) {
       next(error);
     }
   });
 
-  router.post("/:id/structured-import", async (req, res, next) => {
+  router.post("/input-candidates/:inputVersionId/ignore", async (req, res, next) => {
     try {
-      if (!structuredImportService) {
-        const error = new Error("Structured Qianchuan dashboard import is unavailable");
-        error.status = 503;
-        error.expose = true;
-        throw error;
+      const data = await service.ignoreInputCandidate(
+        req.params.inputVersionId,
+        req.body || {}
+      );
+      if (data.inputVersion?.sheetId) {
+        await notify(req, { id: data.inputVersion.sheetId }, "input_candidate_ignored", ["inputCandidates"]);
       }
-      const data = await structuredImportService.importSheet(req.params.id, req.body || {});
-      await notify(req, data.sheet, "structured_import", ["rawMetrics"]);
-      res.status(data.idempotent ? 200 : 201).json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.get("/:id/dashboard-captures", async (req, res, next) => {
-    try {
-      if (!structuredImportService?.listSheetEvidence) {
-        const error = new Error("Structured Qianchuan dashboard evidence is unavailable");
-        error.status = 503;
-        error.expose = true;
-        throw error;
-      }
-      res.json({ data: await structuredImportService.listSheetEvidence(req.params.id) });
+      res.json({ data });
     } catch (error) {
       next(error);
     }
@@ -125,78 +158,18 @@ function createQianchuanDataSheetsRouter({
     }
   });
 
-  router.get("/:id/snapshots", async (req, res, next) => {
-    try {
-      res.json({
-        data: await service.listSnapshots(req.params.id, {
-          includeAdjacentDays:
-            req.query.includeAdjacentDays === "1" ||
-            req.query.includeAdjacentDays === "true",
-        }),
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.patch("/:id/current-snapshot", async (req, res, next) => {
-    try {
-      const data = await service.setCurrentSnapshot(req.params.id, req.body);
-      await notify(req, data, "set_snapshot", ["currentSnapshotId"]);
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post("/:id/snapshots/:snapshotId/ocr", async (req, res, next) => {
-    try {
-      const data = await service.rerunSnapshotOcr(
-        req.params.id,
-        req.params.snapshotId
-      );
-      await notify(req, data, "rerun_ocr", ["rawMetrics"]);
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   router.post(
-    "/auto-upload",
+    "/:id/ocr-previews",
     uploadLimiter,
     upload.single("image"),
     async (req, res, next) => {
       try {
-        if (!autoUploadService?.upload) {
-          const error = new Error("千川数据单自动上传服务未启用");
-          error.status = 503;
-          error.expose = true;
-          throw error;
-        }
-        const data = await autoUploadService.upload(parseAutoUploadPayload(req.body), {
+        const input = parseAutoUploadPayload(req.body);
+        const data = await service.prepareOcrInput(req.params.id, {
+          ...input,
           file: req.file,
           sourceIp: req.ip,
         });
-        await notify(req, data, "auto_upload", ["rawMetrics"]);
-        res.status(data.status === "attached" ? 201 : 202).json({ data });
-      } catch (error) {
-        next(error);
-      }
-    }
-  );
-
-  router.post(
-    "/:id/upload",
-    uploadLimiter,
-    upload.single("image"),
-    async (req, res, next) => {
-      try {
-        const data = await service.upload(req.params.id, {
-          file: req.file,
-          sourceIp: req.ip,
-        });
-        await notify(req, data, "upload", ["rawMetrics"]);
         res.status(201).json({ data });
       } catch (error) {
         next(error);
@@ -204,20 +177,69 @@ function createQianchuanDataSheetsRouter({
     }
   );
 
-  router.post("/:id/import", async (req, res, next) => {
+  router.post("/:id/ocr-inputs", async (req, res, next) => {
     try {
-      const data = await service.importMetrics(req.params.id, {
-        metrics: req.body.metrics,
-      });
-      await notify(req, data, "import_metrics", ["rawMetrics"]);
-      res.status(201).json({ data });
+      const data = await service.submitOcrInput(req.params.id, req.body || {});
+      await notify(req, { id: Number(req.params.id) }, "input_candidate_created", ["inputCandidates"]);
+      res.status(data.status || 202).json({ data });
     } catch (error) {
       next(error);
     }
   });
 
+  router.post("/:id/manual-inputs", async (req, res, next) => {
+    try {
+      const data = await service.submitManualInput(req.params.id, req.body || {});
+      await notify(req, { id: Number(req.params.id) }, "input_candidate_created", ["inputCandidates"]);
+      res.status(data.status || 202).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/:id/input-candidates/:inputVersionId/adopt", async (req, res, next) => {
+    try {
+      const data = await service.adoptInputCandidate(
+        req.params.id,
+        req.params.inputVersionId,
+        req.body || {}
+      );
+      if (data.accepted && data.sheet) {
+        await notify(req, data.sheet, "input_adopted", ["currentVersionId", "status"]);
+      }
+      res.status(data.status || 200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post(
+    "/:id/input-candidates/:inputVersionId/reopen-and-adopt",
+    async (req, res, next) => {
+      try {
+        const data = await service.reopenAndAdoptInputCandidate(
+          req.params.id,
+          req.params.inputVersionId,
+          req.body || {}
+        );
+        if (data.accepted && data.sheet) {
+          await notify(req, data.sheet, "input_reopened_and_adopted", [
+            "currentVersionId",
+            "status",
+          ]);
+        }
+        res.status(data.status || 200).json({ data });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
   router.post("/:id/confirm", async (req, res, next) => {
     try {
+      if (Object.keys(req.body?.manualOverrides || {}).length) {
+        throw directManualOverrideError();
+      }
       const data = await service.confirm(req.params.id, req.body);
       await notify(req, data, "confirm", ["rawMetrics", "finalMetrics"]);
       res.json({ data });
@@ -228,7 +250,7 @@ function createQianchuanDataSheetsRouter({
 
   router.post("/:id/reset", async (req, res, next) => {
     try {
-      const data = await service.reset(req.params.id);
+      const data = await service.reset(req.params.id, req.body);
       await notify(req, data, "reset", ["status", "rawMetrics"]);
       res.json({ data });
     } catch (error) {

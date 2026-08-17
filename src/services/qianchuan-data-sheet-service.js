@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const { toShanghaiDate } = require("../db");
 const {
   buildFinalMetrics,
@@ -9,13 +10,13 @@ const {
   QIANCHUAN_METRIC_DEFINITIONS,
 } = require("../domain/qianchuan-metric-definitions");
 const {
-  assertSheetCanAcceptUpdates,
+  assertSheetCanAcceptUpdates: assertBaseSheetCanAcceptUpdates,
+  assertManualContinuationEdge,
   applySheetContextUpdate,
   applySheetContinuationSetting,
   applySheetRecognitionUpdate,
   calculateSheetResult,
   dateText,
-  deleteUnsnapshottedOrphanSheets,
   hasMetricValues,
   isScheduleContextOverridden,
   normalizeDate,
@@ -30,17 +31,30 @@ const {
   sheetError,
   sortSheetsByStartAndRoom,
   statusAfterCalculation,
-  syncAutomaticContinuationLinks,
 } = require("./sheet-workflow");
 const {
   applySnapshotVersion,
+  buildRecoveryVersionPayload,
+  buildVersionPayload,
   findSnapshotVersion,
+  getSnapshotForVersion,
+  nullableSnapshotId,
+  persistConfirmedVersion,
   persistCurrentSnapshotVersion,
 } = require("./sheet-snapshot-versions");
+const { runSheetLifecycleTransaction } = require("./sheet-lifecycle-transaction");
+const { createSheetInputAdoptionService } = require("./sheet-input-adoption-service");
+const { buildSheetReviewPresentation } = require("./sheet-review-presentation");
+const { metricVersionBaseMetrics } = require("./sheet-metric-version-values");
+const { sheetRevisionConflict } = require("./sheet-errors");
+const { QIANCHUAN_METRIC_REGISTRY } = require("../domain/qianchuan-metric-registry");
+const { createStorageEvidenceVerifier } = require("./sheet-input-evidence");
+const { historyClassification, partitionSheetsByHistory } = require("./sheet-history-classifier");
+const { buildDayIntegrity } = require("./sheet-day-integrity");
 
 function serializeSheet(row) {
   const liveDataSheetId = readField(row, "live_data_sheet_id");
-  return {
+  const serialized = {
     ...serializeSheetBase(row),
     liveDataSheetId:
       liveDataSheetId === null ||
@@ -50,6 +64,9 @@ function serializeSheet(row) {
     errorMessage: readField(row, "error_message") || null,
     confirmedAt: readField(row, "confirmed_at") || null,
   };
+  const readOnlyReason = readField(row, "read_only_reason");
+  if (readOnlyReason) serialized.readOnlyReason = String(readOnlyReason);
+  return serialized;
 }
 
 function metricMap(row, field) {
@@ -72,14 +89,70 @@ function splitRawMetricOverrides(overrides = {}) {
 }
 
 function createQianchuanDataSheetService({
+  pool,
   repository,
   scheduleRepository,
   liveDataSheetRepository,
   snapshotService,
   dashboardCaptureRepository,
+  browserSessionContainerService = null,
+  versionRepository = null,
+  inputVersionRepository = null,
+  ocrPreviewRepository = null,
+  inputVersioningService = null,
+  storage = null,
   now = () => new Date(),
 }) {
   const snapshotProfileType = "qianchuan_dashboard";
+  const verifyEvidence = storage
+    ? createStorageEvidenceVerifier({ storage, snapshotService })
+    : null;
+
+  async function assertCurrentVersionEvidence(currentVersion, client) {
+    const inputVersionId = Number(
+      currentVersion?.input_version_id || currentVersion?.version_data?.inputVersionId
+    );
+    if (!verifyEvidence || !Number.isInteger(inputVersionId) || inputVersionId <= 0) return;
+    const input = await inputVersionRepository.withClient(client).getInput(inputVersionId);
+    if (!input) {
+      throw sheetError("当前版本的候选输入不存在，不能确认", {
+        status: 409,
+        code: "EVIDENCE_UNAVAILABLE",
+      });
+    }
+    await verifyEvidence(input);
+  }
+
+  async function runLifecycle(id, input, operation, options = {}) {
+    // 内存仓库仅用于服务单测；正式实例始终从 server 注入 pool。
+    if (!pool) {
+      const sheet = await getRequiredSheet(id);
+      return operation({
+        client: null,
+        repository,
+        sheet,
+        expectedRevision: null,
+        lockSheets: async () => [],
+        lockPartitions: async () => {},
+      });
+    }
+    return runSheetLifecycleTransaction({
+      pool,
+      repository,
+      sheetId: id,
+      expectedRevision: input?.expectedRevision,
+      domain: "qianchuan",
+      additionalSheetIds: options.additionalSheetIds || [],
+      resolveAdditionalSheetIds: options.resolveAdditionalSheetIds || null,
+      operation,
+    });
+  }
+
+  function manualPredecessorLock(input = {}) {
+    return String(input?.mode || "") === "manual_yes"
+      ? [Number(input.predecessorSheetId)]
+      : [];
+  }
 
   async function getRequiredSheet(id) {
     const row = await repository.getSheet(id);
@@ -87,9 +160,260 @@ function createQianchuanDataSheetService({
     return row;
   }
 
-  async function recalculateDependents(predecessor, visited = new Set()) {
+  function classifyQianchuanHistory(sheet) {
+    const sourceMissing =
+      sheet.live_source_missing === true || sheet.liveSourceMissing === true;
+    const hasSourceSchedule =
+      Object.prototype.hasOwnProperty.call(sheet, "live_source_schedule_entry_id") ||
+      Object.prototype.hasOwnProperty.call(sheet, "liveSourceScheduleEntryId");
+    const sourceScheduleEntryId = Object.prototype.hasOwnProperty.call(
+      sheet,
+      "live_source_schedule_entry_id"
+    )
+      ? sheet.live_source_schedule_entry_id
+      : sheet.liveSourceScheduleEntryId;
+    return historyClassification(sheet, {
+      liveSheet: sourceMissing
+        ? null
+        : !hasSourceSchedule
+          ? undefined
+          : { schedule_entry_id: sourceScheduleEntryId },
+    });
+  }
+
+  function assertQianchuanSheetCanAcceptUpdates(sheet) {
+    const classification = classifyQianchuanHistory(sheet);
+    if (classification.isHistory) {
+      throw sheetError(
+        "对应直播数据单已进入历史记录，千川数据单不能继续写入。请重新排班后使用新数据单。",
+        {
+          status: 409,
+          code: "SHEET_HISTORICAL_READ_ONLY",
+          details: { readOnlyReason: classification.readOnlyReason },
+        }
+      );
+    }
+    return assertBaseSheetCanAcceptUpdates(sheet);
+  }
+
+  // 千川写入口统一经此函数检查其直播源是否已被转入历史。
+  function assertSheetCanAcceptUpdates(sheet) {
+    return assertQianchuanSheetCanAcceptUpdates(sheet);
+  }
+
+  function canReceiveInput(sheet) {
+    try {
+      assertQianchuanSheetCanAcceptUpdates(sheet);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const inputAdoption =
+    pool && inputVersionRepository && inputVersioningService && versionRepository
+      ? createSheetInputAdoptionService({
+          pool,
+          sheetType: "qianchuan",
+          repository,
+          inputService: inputVersioningService,
+          inputRepository: inputVersionRepository,
+           versionRepository,
+           getSheet: getRequiredSheet,
+           canWriteSheet: canReceiveInput,
+           validatePluginSubmission: async ({ captureContext, sheet }) => {
+             if (!browserSessionContainerService) {
+               throw sheetError("千川自动上传缺少浏览器会话校验服务", {
+                 status: 503,
+                 code: "SHEET_INPUT_SOURCE_UNVERIFIED",
+               });
+             }
+             await browserSessionContainerService.assertQianchuanSubmission({
+               captureContext,
+               sheet,
+             });
+           },
+           verifyEvidence,
+           runLifecycle,
+          calculationVersion: "qianchuan-input-v1",
+          calculate: async ({
+            sheet,
+            baseMetrics,
+            predecessorBaseMetrics,
+            predecessorSheet,
+            isContinuation,
+          }) => {
+            const predecessorStatus = String(predecessorSheet?.status || "");
+            const appliesContinuation =
+              isContinuation && predecessorStatus !== "not_started";
+            if (appliesContinuation && predecessorStatus !== "completed") {
+              return { metrics: {}, warnings: [], waitingPredecessor: true };
+            }
+            return calculateMetrics(
+              baseMetrics,
+              appliesContinuation ? predecessorBaseMetrics : null,
+              {
+                isContinuation: appliesContinuation,
+                forceContinuation:
+                  String(readField(sheet, "continuation_mode") || "auto") ===
+                  "manual_yes",
+              }
+            );
+          },
+        })
+      : null;
+
+  function requireInputAdoption() {
+    if (!inputAdoption) {
+      throw sheetError("数据单输入版本服务未启用", {
+        status: 503,
+        code: "SHEET_INPUT_VERSIONING_UNAVAILABLE",
+      });
+    }
+    return inputAdoption;
+  }
+
+  function requireOcrPreviewRepository() {
+    if (!ocrPreviewRepository) {
+      throw sheetError("OCR 预览服务未启用", {
+        status: 503,
+        code: "SHEET_OCR_PREVIEW_UNAVAILABLE",
+      });
+    }
+    return ocrPreviewRepository;
+  }
+
+  async function prepareOcrInput(id, input = {}) {
+    if (!snapshotService) throw sheetError("截图识别服务不可用", 503);
+    const sheet = await getRequiredSheet(id);
+    if (!canReceiveInput(sheet)) {
+      throw sheetError("目标数据单不可写入 OCR 补录", {
+        status: 409,
+        code: "SHEET_INPUT_TARGET_READ_ONLY",
+      });
+    }
+    if (!input.file?.buffer) throw sheetError("请选择 OCR 补录截图");
+    const contentSha256 = crypto
+      .createHash("sha256")
+      .update(input.file.buffer)
+      .digest("hex");
+    const uploaded = await snapshotService.uploadSnapshot({
+      file: input.file,
+      sourceIp: input.sourceIp,
+      businessDate: dateText(sheet.business_date || sheet.businessDate),
+      qianchuanDataSheetId: Number(sheet.id),
+      capturedAt: input.capturedAt,
+      ...(Number.isInteger(Number(sheet.room_id ?? sheet.roomId)) &&
+      Number(sheet.room_id ?? sheet.roomId) > 0
+        ? { roomId: Number(sheet.room_id ?? sheet.roomId) }
+        : {}),
+      roomName: String(sheet.room_name || sheet.roomName || ""),
+      accountName: String(sheet.account_name || sheet.accountName || ""),
+      profileType: snapshotProfileType,
+      compare: false,
+      definitions: QIANCHUAN_METRIC_DEFINITIONS,
+      retainOnOcrFailure: true,
+    });
+    const snapshot = uploaded.snapshot;
+    const details = await snapshotService.getSnapshotDetails(snapshot.id);
+    const preview = await requireOcrPreviewRepository().createPreview({
+      sheetType: "qianchuan",
+      sheetId: sheet.id,
+      snapshotId: snapshot.id,
+      contentSha256,
+      basePatch: snapshot.metrics || {},
+      sourceMetadata: {
+        ocrRaw: details.snapshot?.ocrRaw ?? null,
+        ocrStatus: snapshot.status,
+        ocrRequestId: snapshot.ocrRequestId || null,
+        evidence: {
+          objectKey: snapshot.imageObjectKey,
+          mimeType: snapshot.mimeType,
+          originalFilename: snapshot.originalFilename,
+        },
+      },
+      capturedAt: snapshot.capturedAt || null,
+    });
+    return {
+      id: preview.id,
+      snapshotId: preview.snapshot_id,
+      basePatch: preview.base_patch,
+      sourceMetadata: preview.source_metadata,
+      capturedAt: preview.captured_at || null,
+    };
+  }
+
+  async function submitOcrInput(id, input = {}) {
+    const sheet = await getRequiredSheet(id);
+    if (!canReceiveInput(sheet)) {
+      throw sheetError("目标数据单不可写入 OCR 补录", {
+        status: 409,
+        code: "SHEET_INPUT_TARGET_READ_ONLY",
+      });
+    }
+    const preview = await requireOcrPreviewRepository().getPreviewForUpdate({
+      sheetType: "qianchuan",
+      sheetId: sheet.id,
+      previewId: input.previewId,
+    });
+    if (!preview) {
+      throw sheetError("OCR 预览不存在或不属于当前数据单", {
+        status: 404,
+        code: "SHEET_OCR_PREVIEW_NOT_FOUND",
+      });
+    }
+    if (preview.submitted_input_version_id) {
+      throw sheetError("该 OCR 预览已提交为候选，请刷新后查看", {
+        status: 409,
+        code: "SHEET_OCR_PREVIEW_ALREADY_SUBMITTED",
+      });
+    }
+    const metadata = preview.source_metadata || {};
+    const result = await requireInputAdoption().createOcrCandidate({
+      sheetId: sheet.id,
+      expectedRevision: input.expectedRevision,
+      input: {
+        submissionKey:
+          input.submissionKey || `ocr-preview:${preview.id}:${preview.content_sha256}`,
+        inputSchemaVersion:
+          input.inputSchemaVersion || QIANCHUAN_METRIC_REGISTRY.schemaVersion,
+        basePatch: Object.prototype.hasOwnProperty.call(input, "basePatch")
+          ? input.basePatch
+          : preview.base_patch || {},
+        rawPayload: {
+          snapshotId: preview.snapshot_id,
+          ocrMetrics: preview.base_patch || {},
+          ocrFailed: metadata.ocrStatus === "failed",
+        },
+        evidence: [
+          {
+            snapshotId: preview.snapshot_id,
+            objectKey: metadata.evidence?.objectKey,
+            contentSha256: preview.content_sha256,
+            mimeType: metadata.evidence?.mimeType,
+            originalFilename: metadata.evidence?.originalFilename,
+          },
+        ],
+        sourceMetadata: metadata,
+        actorId: input.actorId || null,
+        actorName: input.actorName || null,
+        capturedAt: preview.captured_at || null,
+      },
+    });
+    await requireOcrPreviewRepository().markSubmitted({
+      previewId: preview.id,
+      inputVersionId: result.inputVersionId,
+    });
+    return result;
+  }
+
+  async function recalculateDependents(
+    predecessor,
+    visited = new Set(),
+    activeRepository = repository
+  ) {
     await recalculateDependentSheets({
-      repository,
+      repository: activeRepository,
       predecessor,
       calculateMetrics,
       sourceMetricsField: "raw_metrics",
@@ -106,10 +430,11 @@ function createQianchuanDataSheetService({
 
   async function recalculateSheet(
     sheet,
-    { preserveCompletion = false } = {}
+    { preserveCompletion = false } = {},
+    activeRepository = repository
   ) {
     return recalculateSheetMetrics({
-      repository,
+      repository: activeRepository,
       sheet,
       calculateMetrics,
       sourceMetricsField: "raw_metrics",
@@ -142,7 +467,7 @@ function createQianchuanDataSheetService({
       }),
       recalculateDependents,
     });
-    return serializeSheet(updated);
+    return serializeSheet(await saveCurrentVersion(updated));
   }
 
   async function applyEmptySnapshot(sheet, snapshotId) {
@@ -156,7 +481,7 @@ function createQianchuanDataSheetService({
       status: "pending",
     });
     await recalculateDependents(updated);
-    return serializeSheet(updated);
+    return serializeSheet(await saveCurrentVersion(updated));
   }
 
   async function refreshLegacyCurrentSnapshotMetrics(row) {
@@ -232,6 +557,8 @@ function createQianchuanDataSheetService({
   async function saveCurrentVersion(sheet) {
     return persistCurrentSnapshotVersion({
       repository,
+      versionRepository,
+      sheetType: "qianchuan",
       snapshotService,
       sheet,
     });
@@ -241,6 +568,9 @@ function createQianchuanDataSheetService({
     const details = await snapshotService.getSnapshotDetails(snapshotId);
     const snapshot = details.snapshot;
     const sameScope =
+      (snapshot.roomId === null ||
+        snapshot.roomId === undefined ||
+        Number(snapshot.roomId) === Number(sheet.room_id ?? sheet.roomId)) &&
       snapshot.roomName === String(sheet.room_name || sheet.roomName || "") &&
       snapshot.accountName === String(sheet.account_name || sheet.accountName || "") &&
       snapshot.profileType === snapshotProfileType;
@@ -250,13 +580,19 @@ function createQianchuanDataSheetService({
     return snapshot;
   }
 
-  async function confirmWithRawOverrides(sheet, input, rawOverrides) {
+  async function confirmWithRawOverrides(
+    sheet,
+    input,
+    rawOverrides,
+    activeRepository = repository,
+    sourceMetricsOverride = null
+  ) {
     const rawMetrics = {
-      ...metricMap(sheet, "raw_metrics"),
+      ...(sourceMetricsOverride || metricMap(sheet, "raw_metrics")),
       ...normalizeMetrics(rawOverrides),
     };
     const calculation = await calculateSheetResult({
-      repository,
+      repository: activeRepository,
       sheet,
       sourceMetrics: rawMetrics,
       predecessorMetricsField: "raw_metrics",
@@ -267,14 +603,19 @@ function createQianchuanDataSheetService({
       }),
     });
     if (calculation.waitingPredecessor) {
-      throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存");
+      throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存", {
+        status: 409,
+        code: "SHEET_PREDECESSOR_PENDING",
+      }, {
+        additionalSheetIds: manualPredecessorLock(input),
+      });
     }
     if (!hasMetricValues(calculation.metrics)) {
       throw sheetError("请先上传并完成截图识别");
     }
     let confirmed;
-    if (typeof repository.confirmWithRawMetrics === "function") {
-      confirmed = await repository.confirmWithRawMetrics(sheet.id, {
+    if (typeof activeRepository.confirmWithRawMetrics === "function") {
+      confirmed = await activeRepository.confirmWithRawMetrics(sheet.id, {
         raw_metrics: rawMetrics,
         normalized_metrics: calculation.metrics,
         final_metrics: buildFinalMetrics(calculation.metrics),
@@ -283,8 +624,7 @@ function createQianchuanDataSheetService({
         expected_revision: input.expectedRevision,
       });
     } else {
-      // 保持旧仓库适配，正式 PostgreSQL 仓库会走上方的一次性版本化写入。
-      await repository.saveRecognition(sheet.id, {
+      await activeRepository.saveRecognition(sheet.id, {
         current_snapshot_id: readField(sheet, "current_snapshot_id"),
         raw_metrics: rawMetrics,
         normalized_metrics: calculation.metrics,
@@ -293,17 +633,18 @@ function createQianchuanDataSheetService({
         calculation_warnings: calculation.warnings,
         status: statusAfterCalculation(calculation),
       });
-      confirmed = await repository.confirmSheet(sheet.id, {
+      confirmed = await activeRepository.confirmSheet(sheet.id, {
         manual_overrides: {},
         final_metrics: buildFinalMetrics(calculation.metrics),
         notes: String(input.notes || readField(sheet, "notes") || ""),
         upstream_changed: false,
+        expected_revision: input.expectedRevision,
       });
     }
     if (!confirmed) {
-      throw sheetError("此数据单已被其他人更新，请先同步后再保存", 409);
+      throw sheetRevisionConflict();
     }
-    await recalculateDependents(confirmed);
+    await recalculateDependents(confirmed, new Set(), activeRepository);
     return confirmed;
   }
 
@@ -352,138 +693,175 @@ function createQianchuanDataSheetService({
 
   return {
     async listDay(value = toShanghaiDate(now())) {
-      return this.ensureDay(value);
+      const businessDate = normalizeDate(value);
+      const rows = await repository.listByBusinessDate(businessDate);
+      const liveSheetIds = rows
+        .map((row) => Number(row.live_data_sheet_id ?? row.liveDataSheetId))
+        .filter(Number.isSafeInteger);
+      const liveRows =
+        liveDataSheetRepository?.listByIds && liveSheetIds.length
+          ? await liveDataSheetRepository.listByIds(liveSheetIds)
+          : [];
+      const liveById = new Map(liveRows.map((row) => [Number(row.id), row]));
+      const partitioned = partitionSheetsByHistory(rows, (sheet) => ({
+        liveSheet: liveById.get(Number(sheet.live_data_sheet_id ?? sheet.liveDataSheetId)) || null,
+      }));
+      sortSheetsByStartAndRoom(partitioned.current);
+      sortSheetsByStartAndRoom(partitioned.history);
+      const sheets = partitioned.current.map(serializeSheet);
+      return {
+        businessDate,
+        sheets,
+        historicalSheets: partitioned.history.map(serializeSheet),
+        historyCount: partitioned.history.length,
+        issues: [],
+        integrity: await buildDayIntegrity({
+          sheetType: "qianchuan",
+          sheets,
+          inputVersionRepository,
+        }),
+      };
     },
 
     async get(id) {
-      return serializeSheet(await getRequiredSheet(id));
+      const sheet = await getRequiredSheet(id);
+      const history = classifyQianchuanHistory(sheet);
+      return serializeSheet({ ...sheet, read_only_reason: history.readOnlyReason });
     },
 
-    async ensureDay(value = toShanghaiDate(now())) {
-      const businessDate = normalizeDate(value);
-      const scheduleRows = await scheduleRepository.listEntries(businessDate);
-      const scheduleIds = new Set(
-        scheduleRows.map((row) => Number(row.id))
-      );
-      const existingRows = await repository.listByBusinessDate(businessDate);
-
-      await deleteUnsnapshottedOrphanSheets({
+    async getReview(id) {
+      const sheet = await getRequiredSheet(id);
+      const history = classifyQianchuanHistory(sheet);
+      return buildSheetReviewPresentation({
+        sheetType: "qianchuan",
+        sheet: serializeSheet({ ...sheet, read_only_reason: history.readOnlyReason }),
+        versionRepository,
+        inputVersionRepository,
+        metricRegistry: QIANCHUAN_METRIC_REGISTRY,
+        readOnlyReason: history.readOnlyReason,
         repository,
-        existingRows,
-        scheduleIds,
       });
+    },
 
-      const issues = [];
-      const liveSheets = liveDataSheetRepository
-        ? await liveDataSheetRepository.listByBusinessDate(businessDate)
-        : null;
-      const existingByLiveDataSheetId = new Map(
-        liveSheets?.length && repository.listByLiveDataSheetIds
-          ? (
-              await repository.listByLiveDataSheetIds(
-                liveSheets.map((sheet) => Number(sheet.id))
-              )
-            ).map((sheet) => [Number(sheet.live_data_sheet_id), sheet])
-          : []
-      );
-      const scheduleById = new Map(
-        scheduleRows.map((row) => [Number(row.id), row])
-      );
-      const sourceRows = liveSheets || scheduleRows;
-      for (const sourceRow of sourceRows) {
-        const scheduleEntryId = Number(
-          sourceRow.schedule_entry_id ?? sourceRow.scheduleEntryId ?? sourceRow.id
-        );
-        const scheduleRow = scheduleById.get(scheduleEntryId) || sourceRow;
-        let snapshot;
-        try {
-          snapshot = createScheduleSnapshot(scheduleRow, {
-            liveDataSheetId: liveSheets ? Number(sourceRow.id) : null,
-          });
-          if (liveSheets) {
-            snapshot = {
-              ...snapshot,
-              business_date: dateText(
-                sourceRow.business_date || sourceRow.businessDate
-              ),
-              room_name: String(sourceRow.room_name || sourceRow.roomName || ""),
-              host_name: String(sourceRow.host_name || sourceRow.hostName || ""),
-              account_name: String(sourceRow.account_name || sourceRow.accountName || ""),
-              operator_name: String(sourceRow.operator_name || sourceRow.operatorName || ""),
-              start_minute: Number(sourceRow.start_minute ?? sourceRow.startMinute),
-              end_minute: Number(sourceRow.end_minute ?? sourceRow.endMinute),
-            };
-          }
-        } catch (error) {
-          issues.push({
-            scheduleEntryId,
-            message: error.message,
-          });
-          continue;
-        }
-        const liveDataSheetId = snapshot.live_data_sheet_id;
-        const existing =
-          (liveDataSheetId
-            ? existingByLiveDataSheetId.get(Number(liveDataSheetId)) ||
-              (!repository.listByLiveDataSheetIds && repository.getByLiveDataSheetId
-                ? await repository.getByLiveDataSheetId(liveDataSheetId)
-                : null)
-            : null) ||
-          (!liveDataSheetId
-            ? await repository.getByScheduleEntryId(snapshot.schedule_entry_id)
-            : null) ||
-          null;
-        if (!existing) {
-          const created = await repository.createFromSchedule(snapshot);
-          if (liveDataSheetId && created) {
-            existingByLiveDataSheetId.set(Number(liveDataSheetId), created);
-          }
-        } else if (
-          !isScheduleContextOverridden(existing) &&
-          scheduleContextChanged(existing, snapshot)
-        ) {
-          const updated = await repository.updateFromSchedule(existing.id, snapshot);
-          if (liveDataSheetId && updated) {
-            existingByLiveDataSheetId.set(Number(liveDataSheetId), updated);
-          }
-        }
-      }
+    async listInputEvidence(id) {
+      const review = await this.getReview(id);
+      return review.inputVersions.map((input) => ({
+        ...input,
+        metricsCount: Object.keys(input.basePatch || {}).length,
+      }));
+    },
 
-      const dayRows = await repository.listByBusinessDate(businessDate);
-      const candidates = repository.listContinuationCandidates
-        ? await repository.listContinuationCandidates(businessDate)
-        : dayRows;
-      await syncAutomaticContinuationLinks({
-        repository,
-        rows: dayRows,
-        candidates,
-        onChanged: async ({ row }) => {
-          const hasRawMetrics = Object.keys(
-            row.raw_metrics || row.rawMetrics || {}
-          ).length > 0;
-          if (!hasRawMetrics) return;
-          const latest = await repository.getSheet(row.id);
-          const recalculated = await recalculateSheet(latest, {
-            preserveCompletion: latest.status === "completed",
+    async listPluginInputTargets(value = toShanghaiDate(now())) {
+      const day = await this.listDay(value);
+      const inputSchemaVersion = "qianchuan-v1";
+      const targets = await Promise.all(
+        day.sheets.map(async (sheet) => {
+          const submissionKey = `plugin:qianchuan:${sheet.id}:${crypto.randomUUID()}`;
+          const token = await requireInputAdoption().issuePluginToken({
+            sheetId: sheet.id,
+            submissionKey,
+            inputSchemaVersion,
           });
-          await recalculateDependents(recalculated);
+          return {
+            sheetId: Number(sheet.id),
+            baseRevision: Number(sheet.revision),
+            submissionKey,
+            inputSchemaVersion,
+            token,
+          };
+        })
+      );
+      return { businessDate: day.businessDate, targets };
+    },
+
+    async listUnresolvedPluginInputs() {
+      requireInputAdoption();
+      const inputs = await inputVersionRepository.listUnresolvedPluginInputs({
+        sheetType: "qianchuan",
+      });
+      return inputs.map((input) => ({
+        id: Number(input.id),
+        submissionKey: input.submission_key,
+        capturedAt: input.captured_at || null,
+        createdAt: input.created_at || null,
+        reviewReasonCode: input.review_reason_code || "SHEET_INPUT_TARGET_UNRESOLVED",
+        evidenceCount: Array.isArray(input.evidence) ? input.evidence.length : 0,
+      }));
+    },
+
+    async submitPluginInput(input = {}) {
+      return requireInputAdoption().submitPlugin(input);
+    },
+
+    async createOcrInput(id, input = {}) {
+      return requireInputAdoption().createOcrCandidate({ sheetId: id, input });
+    },
+
+    async prepareOcrInput(id, input = {}) {
+      return prepareOcrInput(id, input);
+    },
+
+    async submitOcrInput(id, input = {}) {
+      return submitOcrInput(id, input);
+    },
+
+    async submitManualInput(id, input = {}) {
+      return requireInputAdoption().createManualCandidate({
+        sheetId: id,
+        expectedRevision: input.expectedRevision,
+        input: {
+          submissionKey:
+            input.submissionKey || `manual:qianchuan:${id}:${crypto.randomUUID()}`,
+          inputSchemaVersion:
+            input.inputSchemaVersion || QIANCHUAN_METRIC_REGISTRY.schemaVersion,
+          basePatch: input.basePatch || {},
+          rawPayload: {
+            inputMethod: "manual_calculated",
+            calculationReason: input.reason || null,
+          },
+          evidence: [],
+          sourceMetadata: {
+            calculationReason: input.reason,
+          },
+          actorId: input.actorId || null,
+          actorName: input.actorName || null,
+          capturedAt: input.capturedAt || null,
         },
       });
+    },
 
-      const sheets = await repository.listByBusinessDate(businessDate);
-      const refreshedSheets = [];
-      for (const sheet of sheets) {
-        const withOnlineViewers = await refreshLegacyCurrentSnapshotMetrics(sheet);
-        refreshedSheets.push(
-          await migrateLegacyRawOverrides(withOnlineViewers)
-        );
-      }
-      sortSheetsByStartAndRoom(refreshedSheets);
-      return {
-        businessDate,
-        sheets: refreshedSheets.map(serializeSheet),
-        issues,
-      };
+    async adoptInputCandidate(id, inputVersionId, input = {}) {
+      return requireInputAdoption().adoptCandidate({
+        sheetId: id,
+        inputVersionId,
+        expectedRevision: input.expectedRevision,
+      });
+    },
+
+    async reopenAndAdoptInputCandidate(id, inputVersionId, input = {}) {
+      return requireInputAdoption().reopenAndAdoptCandidate({
+        sheetId: id,
+        inputVersionId,
+        expectedRevision: input.expectedRevision,
+        completedRevisions: input.completedRevisions || {},
+      });
+    },
+
+    async assignUnresolvedInput(inputVersionId, input = {}) {
+      return requireInputAdoption().assignUnresolvedInput({
+        inputVersionId,
+        sheetId: input.sheetId,
+        expectedRevision: input.expectedRevision,
+      });
+    },
+
+    async ignoreInputCandidate(inputVersionId, input = {}) {
+      return requireInputAdoption().ignoreCandidate({
+        inputVersionId,
+        reason: input.reason,
+        actorId: input.actorId,
+        actorName: input.actorName,
+      });
     },
 
     async upload(id, { file, sourceIp, capturedAt } = {}) {
@@ -503,6 +881,10 @@ function createQianchuanDataSheetService({
             ),
             qianchuanDataSheetId: Number(sheet.id),
             capturedAt,
+            ...(Number.isInteger(Number(sheet.room_id ?? sheet.roomId)) &&
+            Number(sheet.room_id ?? sheet.roomId) > 0
+              ? { roomId: Number(sheet.room_id ?? sheet.roomId) }
+              : {}),
             roomName: String(sheet.room_name || sheet.roomName || ""),
             accountName: String(sheet.account_name || sheet.accountName || ""),
             profileType: snapshotProfileType,
@@ -533,61 +915,145 @@ function createQianchuanDataSheetService({
       });
     },
     async confirm(id, input = {}) {
-      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       const { rawOverrides, unsupportedKeys } = splitRawMetricOverrides(
         input.manualOverrides || {}
       );
       if (unsupportedKeys.length) {
         throw sheetError("派生指标不能人工修正，请修改对应的 OCR 原值");
       }
-      const updated = await confirmWithRawOverrides(sheet, input, rawOverrides);
-      await saveCurrentVersion(updated);
+      const updated = await runLifecycle(id, input, async ({
+        client,
+        repository: transactionRepository,
+        sheet: lockedSheet,
+      }) => {
+        const currentVersion = versionRepository?.findCurrentVersion
+          ? await versionRepository.findCurrentVersion({
+              client,
+              sheetType: "qianchuan",
+              sheetId: lockedSheet.id,
+            })
+          : null;
+        const currentBaseMetrics = metricVersionBaseMetrics(currentVersion);
+        await assertCurrentVersionEvidence(currentVersion, client);
+        const completionBlockers = currentVersion
+          ? QIANCHUAN_METRIC_REGISTRY.completionBlockers(
+              Object.keys(currentBaseMetrics).length
+                ? currentBaseMetrics
+                : metricMap(lockedSheet, "raw_metrics")
+            )
+          : [];
+        if (completionBlockers.length) {
+          throw sheetError("基础指标不完整，暂不能确认完成", {
+            status: 409,
+            code: "SHEET_COMPLETION_BLOCKED",
+            details: { blockers: completionBlockers },
+          });
+        }
+        const confirmed = await confirmWithRawOverrides(
+          assertSheetCanAcceptUpdates(lockedSheet),
+          input,
+          rawOverrides,
+          transactionRepository,
+          Object.keys(currentBaseMetrics).length ? currentBaseMetrics : null
+        );
+        return persistConfirmedVersion({
+          versionRepository,
+          sheetType: "qianchuan",
+          sheet: confirmed,
+          client,
+          sourceInputVersionId:
+            currentVersion?.input_version_id ||
+            currentVersion?.version_data?.sourceInputVersionId ||
+            null,
+        });
+      }
+      );
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
-    async reset(id) {
-      const sheet = await saveCurrentVersion(
-        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
-      );
-      const updated = await resetSheetMetrics({
-        repository,
-        sheet,
-        recalculateDependents,
+    async reset(id, input = {}) {
+      const updated = await runLifecycle(id, input, async ({
+        client,
+        repository: transactionRepository,
+        sheet: lockedSheet,
+      }) => {
+        const sheet = assertSheetCanAcceptUpdates(lockedSheet);
+        if (versionRepository?.appendRecoveryRecord) {
+          await versionRepository.appendRecoveryRecord({
+            client,
+            sheetType: "qianchuan",
+            sheetId: sheet.id,
+            versionData: buildRecoveryVersionPayload(sheet),
+          });
+        }
+        const next = await transactionRepository.resetSheet(sheet.id, {
+          expected_revision: input.expectedRevision,
+        });
+        if (!next) throw sheetRevisionConflict();
+        await recalculateDependents(next, new Set(), transactionRepository);
+        if (dashboardCaptureRepository?.invalidateBySheetId) {
+          await dashboardCaptureRepository.invalidateBySheetId(next.id, { client });
+        }
+        return next;
       });
-      if (dashboardCaptureRepository?.invalidateBySheetId) {
-        await dashboardCaptureRepository.invalidateBySheetId(updated.id);
-      }
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async updateContext(id, input = {}) {
-      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
-      if (sheet.live_data_sheet_id ?? sheet.liveDataSheetId) {
-        throw sheetError("关联直播数据单的实际时间请在直播数据单中修改", 409);
-      }
-      const updated = await applySheetContextUpdate({
-        repository,
-        sheet,
-        input,
-        recalculateDependents,
+      const updated = await runLifecycle(id, input, async ({
+        repository: transactionRepository,
+        sheet: lockedSheet,
+      }) => {
+        const sheet = assertSheetCanAcceptUpdates(lockedSheet);
+        if (sheet.live_data_sheet_id ?? sheet.liveDataSheetId) {
+          throw sheetError("关联直播数据单的实际时间请在直播数据单中修改", {
+            status: 409,
+            code: "SHEET_PREDECESSOR_INVALID",
+          });
+        }
+        return applySheetContextUpdate({
+          repository: transactionRepository,
+          sheet,
+          input,
+          recalculateDependents: (next) =>
+            recalculateDependents(next, new Set(), transactionRepository),
+        });
       });
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async setContinuation(id, input = {}) {
-      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
-      await applySheetContinuationSetting({
-        repository,
-        sheet,
-        input,
-        listContinuationCandidates: async (businessDate) =>
-          repository.listContinuationCandidates
-            ? repository.listContinuationCandidates(businessDate)
-            : [],
-        recalculateSheet,
-        recalculateDependents,
+      const updated = await runLifecycle(id, input, async ({
+        repository: transactionRepository,
+        sheet: lockedSheet,
+        lockSheets,
+      }) => {
+        const sheet = assertSheetCanAcceptUpdates(lockedSheet);
+        if (String(input.mode || "") === "manual_yes") {
+          await lockSheets([sheet.id, Number(input.predecessorSheetId)]);
+          await assertManualContinuationEdge({
+            repository: transactionRepository,
+            sheet,
+            predecessorSheetId: Number(input.predecessorSheetId),
+          });
+        }
+        return applySheetContinuationSetting({
+          repository: transactionRepository,
+          sheet,
+          input,
+          listContinuationCandidates: async (businessDate) =>
+            transactionRepository.listContinuationCandidates
+              ? transactionRepository.listContinuationCandidates(businessDate)
+              : [],
+          recalculateSheet: (next) =>
+            recalculateSheet(next, {}, transactionRepository),
+          recalculateDependents: (next) =>
+            recalculateDependents(next, new Set(), transactionRepository),
+        });
+      }, {
+        additionalSheetIds: manualPredecessorLock(input),
       });
-      return serializeSheet(await getRequiredSheet(sheet.id));
+      return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async listSnapshots(id, { includeAdjacentDays = false } = {}) {
@@ -595,6 +1061,10 @@ function createQianchuanDataSheetService({
       const sheet = await getRequiredSheet(id);
       const snapshots = await snapshotService.listCandidates({
         businessDate: dateText(sheet.business_date || sheet.businessDate),
+        ...(Number.isInteger(Number(sheet.room_id ?? sheet.roomId)) &&
+        Number(sheet.room_id ?? sheet.roomId) > 0
+          ? { roomId: Number(sheet.room_id ?? sheet.roomId) }
+          : {}),
         roomName: String(sheet.room_name || sheet.roomName || ""),
         accountName: String(sheet.account_name || sheet.accountName || ""),
         profileType: snapshotProfileType,
@@ -611,41 +1081,110 @@ function createQianchuanDataSheetService({
       };
     },
 
-    async setCurrentSnapshot(id, { snapshotId }) {
+    async setCurrentSnapshot(id, { snapshotId, expectedRevision } = {}) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const sheet = await saveCurrentVersion(
-        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
+      const initialSheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
+      const snapshot = await getScopedSnapshot(initialSheet, snapshotId);
+      const currentSnapshot = await getSnapshotForVersion(
+        snapshotService,
+        nullableSnapshotId(initialSheet)
       );
-      const snapshot = await getScopedSnapshot(sheet, snapshotId);
-      const version = findSnapshotVersion(sheet, snapshot);
-      if (version) {
-        const restored = await applySnapshotVersion({
-          repository,
-          sheet,
-          version,
-          recalculateDependents,
-        });
-        return serializeSheet(restored);
-      }
-      if (!hasRecognizedMetrics(snapshot)) {
-        return applyEmptySnapshot(sheet, Number(snapshot.id));
-      }
-      return applyRawMetrics(sheet, {
-        rawMetrics: snapshot.metrics || {},
-        snapshotId: Number(snapshot.id),
+      const version = await findSnapshotVersion({
+        sheet: initialSheet,
+        snapshot,
+        versionRepository,
+        sheetType: "qianchuan",
       });
+      const updated = await runLifecycle(id, { expectedRevision }, async ({
+        client,
+        repository: transactionRepository,
+        sheet: lockedSheet,
+      }) => {
+        const sheet = assertSheetCanAcceptUpdates(
+          await persistCurrentSnapshotVersion({
+            repository: transactionRepository,
+            versionRepository,
+            sheetType: "qianchuan",
+            snapshotService,
+            sheet: lockedSheet,
+            client,
+            snapshot: currentSnapshot,
+          })
+        );
+        let next;
+        if (version) {
+          next = await applySnapshotVersion({
+            repository: transactionRepository,
+            sheet,
+            version,
+            recalculateDependents: (dependent) =>
+              recalculateDependents(
+                dependent,
+                new Set(),
+                transactionRepository
+              ),
+          });
+        } else if (!hasRecognizedMetrics(snapshot)) {
+          next = await transactionRepository.saveRecognition(sheet.id, {
+            current_snapshot_id: Number(snapshot.id),
+            raw_metrics: {},
+            normalized_metrics: {},
+            final_metrics: {},
+            manual_overrides: {},
+            calculation_warnings: [],
+            upstream_changed: false,
+            status: "pending",
+          });
+          await recalculateDependents(next, new Set(), transactionRepository);
+        } else {
+          const rawMetrics = snapshot.metrics || {};
+          const calculation = await calculateSheetResult({
+            repository: transactionRepository,
+            sheet,
+            sourceMetrics: rawMetrics,
+            predecessorMetricsField: "raw_metrics",
+            calculateMetrics,
+            buildOptions: ({ isContinuation, forceContinuation }) => ({
+              isContinuation,
+              forceContinuation,
+            }),
+          });
+          next = await transactionRepository.saveRecognition(sheet.id, {
+            current_snapshot_id: Number(snapshot.id),
+            raw_metrics: rawMetrics,
+            normalized_metrics: calculation.metrics,
+            final_metrics: {},
+            manual_overrides: {},
+            calculation_warnings: calculation.warnings,
+            upstream_changed: false,
+            status: statusAfterCalculation(calculation),
+          });
+          await recalculateDependents(next, new Set(), transactionRepository);
+        }
+        if (versionRepository?.appendCurrentVersion) {
+          const persisted = await versionRepository.appendCurrentVersion({
+            client,
+            sheetType: "qianchuan",
+            sheetId: next.id,
+            snapshotId: Number(snapshot.id),
+            ocrRequestId: snapshot.ocrRequestId || snapshot.ocr_request_id,
+            versionData: buildVersionPayload(next, snapshot),
+          });
+          return persisted.sheet || next;
+        }
+        return next;
+      });
+      return serializeSheet(await getRequiredSheet(updated.id));
     },
 
-    async rerunSnapshotOcr(id, snapshotId) {
+    async rerunSnapshotOcr(id, snapshotId, { expectedRevision } = {}) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const sheet = await saveCurrentVersion(
-        assertSheetCanAcceptUpdates(await getRequiredSheet(id))
-      );
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
       await getScopedSnapshot(sheet, snapshotId);
       await snapshotService.rerunOcr(snapshotId, {
         definitions: QIANCHUAN_METRIC_DEFINITIONS,
       });
-      return this.setCurrentSnapshot(id, { snapshotId });
+      return this.setCurrentSnapshot(id, { snapshotId, expectedRevision });
     },
   };
 }

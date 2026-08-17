@@ -17,6 +17,7 @@ test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数�
     read("background.js"),
     read("live-dashboard-auto-submission-controller.js"),
   ].join("\n");
+  const submissionController = read("live-dashboard-auto-submission-controller.js");
   const contentScript = [read("content-script.js"), read("capture-lab-page-adapter.js")].join("\n");
 
   const mainWorld = manifest.content_scripts.find((entry) =>
@@ -41,7 +42,11 @@ test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数�
   assert.match(contentScript, /全屏原始字段/);
   assert.match(contentScript, /当前排班/);
   assert.match(contentScript, /\["compass", "qianchuan"\]\.includes\(source\?\.sourceType\)/);
-  assert.match(background, /qianchuan-data-sheets\/" \+ encodeURIComponent\(sheet\.id\) \+ "\/structured-import/);
+  assert.match(submissionController, /route: "\/api\/qianchuan-data-sheets"/);
+  assert.match(submissionController, /input-submission-targets/);
+  assert.match(submissionController, /\$\{route\}\/input-submissions/);
+  assert.doesNotMatch(submissionController, /structured-import/);
+  assert.doesNotMatch(submissionController, /input-submission-token/);
   assert.match(background, /readyForStructuredImport/);
   assert.match(background, /prepareScheduledLiveDashboardState/);
   assert.match(background, /LIVE_DASHBOARD_PREPARE_FINAL_SNAPSHOT/);

@@ -3,12 +3,13 @@ import { QIANCHUAN_SHEET_DETAIL_GROUPS } from "./metrics.js";
 export const QIANCHUAN_DETAIL_GROUPS = QIANCHUAN_SHEET_DETAIL_GROUPS;
 
 export function isQianchuanSheetEditable(sheet = {}) {
-  return !sheet.isScheduleOrphaned && sheet.status !== "processing";
+  return !sheet.isScheduleOrphaned && !sheet.readOnlyReason && sheet.status !== "processing";
 }
 
 export function canConfirmQianchuanSheet(sheet = {}) {
   return (
     isQianchuanSheetEditable(sheet) &&
+    (sheet.completionBlockers || []).length === 0 &&
     Object.keys(sheet.normalizedMetrics || {}).length > 0
   );
 }
@@ -20,7 +21,6 @@ export function hasResettableQianchuanSheetData(sheet = {}) {
       "rawMetrics",
       "normalizedMetrics",
       "finalMetrics",
-      "manualOverrides",
     ].some((field) => Object.keys(sheet[field] || {}).length > 0)
   );
 }
@@ -28,6 +28,7 @@ export function hasResettableQianchuanSheetData(sheet = {}) {
 export function canResetQianchuanSheet(sheet = {}) {
   return (
     !sheet.isScheduleOrphaned &&
+    !sheet.readOnlyReason &&
     sheet.status !== "processing" &&
     hasResettableQianchuanSheetData(sheet)
   );
@@ -68,6 +69,8 @@ export function buildQianchuanSheetDetailState({
       tone: "neutral",
     },
     isScheduleOrphaned: Boolean(sheet.isScheduleOrphaned),
+    isReadOnly: Boolean(sheet.isScheduleOrphaned || sheet.readOnlyReason),
+    readOnlyReason: sheet.readOnlyReason || null,
     groups: QIANCHUAN_DETAIL_GROUPS,
     hasSnapshot: Boolean(sheet.currentSnapshotId),
     editable: isQianchuanSheetEditable(sheet),

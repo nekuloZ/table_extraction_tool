@@ -20,19 +20,13 @@ import {
 } from "./fixtures/schedule";
 import {
   getLiveDataSheets,
-  setLiveDataSheets,
   findLiveDataSheet,
   updateLiveDataSheet,
-  addLiveDataSheet,
-  removeLiveDataSheet,
 } from "./fixtures/liveDataSheets";
 import {
   getQianchuanDataSheets,
-  setQianchuanDataSheets,
   findQianchuanDataSheet,
   updateQianchuanDataSheet,
-  addQianchuanDataSheet,
-  removeQianchuanDataSheet,
 } from "./fixtures/qianchuanDataSheets";
 import { getMaterialsAnalysis } from "./fixtures/qianchuanMaterials";
 import {
@@ -75,30 +69,190 @@ function notFound(message = "Not found") {
   return err;
 }
 
-function snapshotImageUrl(profileType) {
-  const map = {
-    compass_live_dashboard: "/demo-snapshots/live-dashboard.svg",
-    qianchuan_dashboard: "/demo-snapshots/qianchuan-dashboard.svg",
-    qianchuan_material: "/demo-snapshots/materials-page.svg",
-  };
-  return map[profileType] || "/demo-snapshots/live-dashboard.svg";
+const DEMO_REVIEW_CANDIDATES = new Map();
+
+const DEMO_METRIC_LABELS = {
+  viewers: "累计观看人数",
+  exposureCount: "曝光次数",
+  dealPeople: "成交人数",
+  liveRevenue: "GMV（成交金额）",
+  refundAmount: "退款金额",
+  qianchuanSpend: "千川消耗金额",
+  qianchuanExposureCount: "曝光次数",
+  qianchuanViewers: "累计观看人数",
+  qianchuanTotalPaidAmount: "支付金额",
+  qianchuanLiveRefundAmount: "退款金额",
+};
+
+const DEMO_CALCULATED_KEYS = new Set([
+  "netRevenue",
+  "gpm",
+  "viewConversionRate",
+  "paymentRoi",
+  "netRevenueRoi",
+  "exposureEntryRate",
+  "returnRate",
+  "gmvAverageOrderValue",
+  "qianchuanPaymentRoi",
+  "qianchuanNetRevenueRoi",
+  "qianchuanCpm",
+  "qianchuanGpm",
+  "qianchuanGmv",
+  "qianchuanNetRevenue",
+  "qianchuanTotalOrderCost",
+  "qianchuanNetOrderCost",
+  "qianchuanAverageOrderValue",
+]);
+
+function candidateKey(domain, sheetId) {
+  return `${domain}:${sheetId}`;
 }
 
-function buildSnapshots(sheetId, roomName, accountName, firstSnapshotId) {
-  const profiles = ["compass_live_dashboard", "qianchuan_dashboard", "qianchuan_material"];
-  return Array.from({ length: 3 }, (_, i) => {
-    const profileType = profiles[i % 3];
+function demoMetricRegistry(domain, sheet) {
+  const metrics = sheet?.rawMetrics || {};
+  return {
+    domain,
+    schemaVersion: `${domain}-v1`,
+    fields: Object.keys(metrics).map((key) => ({
+      key,
+      label: DEMO_METRIC_LABELS[key] || key,
+      kind: "number",
+      group: DEMO_CALCULATED_KEYS.has(key) ? "calculated" : "base",
+      acceptsInput: !DEMO_CALCULATED_KEYS.has(key),
+      calculated: DEMO_CALCULATED_KEYS.has(key),
+      requiredForCompletion: false,
+    })),
+  };
+}
+
+function buildDemoReview(domain, sheet) {
+  const candidates = DEMO_REVIEW_CANDIDATES.get(candidateKey(domain, sheet.id)) || [];
+  const version = Object.keys(sheet.rawMetrics || {}).length
+    ? {
+        id: Number(sheet.id),
+        createdAt: new Date().toISOString(),
+        status: sheet.status,
+        baseMetrics: sheet.rawMetrics || {},
+        calculatedMetrics: sheet.calculatedMetrics || {},
+        finalMetrics: sheet.finalMetrics || {},
+      }
+    : null;
+  return {
+    sheet: { ...sheet, revision: Number(sheet.revision || 1), completionBlockers: [] },
+    readOnlyReason: null,
+    currentVersion: version,
+    confirmedVersion: sheet.status === "completed" ? version : null,
+    inputVersions: candidates,
+    completionBlockers: [],
+    metricRegistry: demoMetricRegistry(domain, sheet),
+    reopenPlan: { required: false, completedSheets: [] },
+  };
+}
+
+function addDemoCandidate(domain, sheetId, sourceType, body = {}) {
+  const key = candidateKey(domain, sheetId);
+  const items = DEMO_REVIEW_CANDIDATES.get(key) || [];
+  const candidate = {
+    id: 90_000 + items.length + Number(sheetId),
+    sourceType,
+    status: "pending",
+    reviewReasonCode: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+    createdAt: new Date().toISOString(),
+    capturedAt: new Date().toISOString(),
+    basePatch: body.basePatch || {},
+    evidence: [],
+    sourceMetadata: {
+      calculationReason: sourceType === "manual_calculated" ? body.reason || "演示人工核算" : null,
+      ocrRaw: sourceType === "ocr_manual" ? { text: "演示 OCR 预览" } : null,
+    },
+  };
+  DEMO_REVIEW_CANDIDATES.set(key, [...items, candidate]);
+  return candidate;
+}
+
+function updateDemoCandidate(inputVersionId, patch) {
+  for (const [key, items] of DEMO_REVIEW_CANDIDATES.entries()) {
+    const index = items.findIndex((item) => Number(item.id) === Number(inputVersionId));
+    if (index < 0) continue;
+    const next = { ...items[index], ...patch };
+    const copied = [...items];
+    copied[index] = next;
+    DEMO_REVIEW_CANDIDATES.set(key, copied);
+    return next;
+  }
+  return null;
+}
+
+function buildDemoIntegrity(domain, sheets = []) {
+  const items = sheets.map((sheet) => {
+    const candidates = DEMO_REVIEW_CANDIDATES.get(candidateKey(domain, sheet.id)) || [];
+    const pendingCandidateCount = candidates.filter((item) => item.status === "pending").length;
+    const adopted = candidates.find((item) => item.status === "adopted") || null;
+    const completed = sheet.status === "completed";
+    const missing = sheet.status === "pending";
     return {
-      id: firstSnapshotId ? Number(firstSnapshotId) + i : 10000 + sheetId + i,
-      sheetId,
-      roomName,
-      accountName,
-      profileType,
-      ocrStatus: ["recognized", "recognized", "pending"][i % 3],
-      capturedAt: new Date(Date.now() - i * 3600000).toISOString(),
-      imageUrl: snapshotImageUrl(profileType),
+      sheetId: Number(sheet.id),
+      inputState: completed ? "confirmed" : missing ? "missing" : "received",
+      latestSourceType: adopted?.sourceType || null,
+      pendingCandidateCount,
+      adoptedInputVersionId: adopted?.id || null,
+      waitingPredecessor: sheet.status === "waiting_predecessor",
+      needsReview: sheet.status === "needs_review",
     };
   });
+  const counts = {
+    missingInput: items.filter((item) => item.inputState === "missing").length,
+    pendingCandidate: items.reduce((total, item) => total + item.pendingCandidateCount, 0),
+    needsReview: items.filter((item) => item.needsReview).length,
+    waitingPredecessor: items.filter((item) => item.waitingPredecessor).length,
+  };
+  return {
+    state: Object.values(counts).some((value) => value > 0) ? "partial" : "complete",
+    counts,
+    items,
+  };
+}
+
+function buildDemoPendingMessages() {
+  const messages = [];
+  const domains = [
+    { key: "live", path: "/live-data", label: "直播数据", sheets: getLiveDataSheets(getToday()) },
+    { key: "qianchuan", path: "/qianchuan-data", label: "千川数据", sheets: getQianchuanDataSheets(getToday()) },
+  ];
+  for (const domain of domains) {
+    for (const sheet of domain.sheets) {
+      const href = `${domain.path}?date=${encodeURIComponent(sheet.businessDate)}&sheetId=${sheet.id}`;
+      for (const candidate of DEMO_REVIEW_CANDIDATES.get(candidateKey(domain.key, sheet.id)) || []) {
+        if (candidate.status !== "pending") continue;
+        messages.push({
+          id: `sheet-input:${domain.key}:${candidate.id}`,
+          kind: "input_candidate",
+          title: `${domain.label} · ${sheet.hostName}`,
+          message: "等待人工核对",
+          href: `${href}&candidateId=${candidate.id}`,
+          createdAt: candidate.createdAt,
+        });
+      }
+      if (sheet.status === "needs_review") {
+        messages.push({
+          id: `sheet-confirmation:${domain.key}:${sheet.id}`,
+          kind: "sheet_confirmation",
+          title: `${domain.label} · ${sheet.hostName}待确认`,
+          message: "请核对当前结果后确认",
+          href,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+  }
+  return { messages, total: messages.length };
+}
+
+function handleDataSheetPendingMessages(method, pathname) {
+  if (method === "GET" && pathname === "/api/data-sheet-pending-messages") {
+    return ok(buildDemoPendingMessages());
+  }
+  return null;
 }
 
 function handleSchedule(method, pathname, searchParams, body) {
@@ -146,19 +300,11 @@ function handleSchedule(method, pathname, searchParams, body) {
     return ok([
       {
         businessDate: getToday(),
-        projectionType: "live",
-        status: "pending",
-        code: "PROJECTION_PENDING",
+        projectionType: "data_sheets",
+        status: "blocked",
+        code: "SHEET_PROJECTION_FACTUAL_CONFLICT",
         generation: 1,
         attemptCount: 0,
-      },
-      {
-        businessDate: getToday(),
-        projectionType: "qianchuan",
-        status: "failed",
-        code: "PROJECTION_FAILED",
-        generation: 1,
-        attemptCount: 1,
       },
     ]);
   }
@@ -292,12 +438,13 @@ function handleStreamer(method, pathname, searchParams, body) {
 function handleLiveDataSheet(method, pathname, searchParams, body) {
   if (method === "GET" && pathname === "/api/live-data-sheets") {
     const date = searchParams.get("date") || getToday();
-    return ok({ businessDate: date, sheets: getLiveDataSheets(date), issues: [] });
+    const sheets = getLiveDataSheets(date);
+    return ok({ businessDate: date, sheets, issues: [], integrity: buildDemoIntegrity("live", sheets) });
   }
-  if (method === "POST" && pathname === "/api/live-data-sheets") {
-    const date = body.businessDate || getToday();
-    const sheet = addLiveDataSheet(date, body);
-    return ok(sheet);
+  if (method === "GET" && /^\/api\/live-data-sheets\/\d+\/review$/.test(pathname)) {
+    const id = pathname.split("/")[3];
+    const sheet = findLiveDataSheet(id) || getLiveDataSheets(getToday()).find((item) => String(item.id) === id);
+    return sheet ? ok(buildDemoReview("live", sheet)) : notFound();
   }
   if (method === "GET" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
     const id = pathname.split("/").pop();
@@ -307,40 +454,31 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
     if (!sheet) return notFound();
     return ok(sheet);
   }
-  if (method === "PUT" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
-    const id = pathname.split("/").pop();
-    const updated = updateLiveDataSheet(id, body);
-    if (!updated) return notFound();
-    return ok(updated);
+  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/ocr-previews$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    return ok({ id: 80_000 + id, basePatch: {}, sourceMetadata: { ocrRaw: { text: "演示 OCR 预览" } } });
   }
-  if (method === "DELETE" && /^\/api\/live-data-sheets\/\d+$/.test(pathname)) {
-    const id = pathname.split("/").pop();
-    const removed = removeLiveDataSheet(id);
-    if (!removed) return notFound();
-    return ok({ ...removed, deleted: true });
+  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/ocr-inputs$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    const candidate = addDemoCandidate("live", id, "ocr_manual", body);
+    return ok({ accepted: false, pending: true, inputVersionId: candidate.id, code: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED" });
   }
-  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/upload$/.test(pathname)) {
-    const id = pathname.split("/")[3];
-    const sheet = findLiveDataSheet(id);
-    updateLiveDataSheet(id, {
-      status: "processing",
-      currentSnapshotId: Number(id) + 10000,
-    });
-    setTimeout(() => {
-      // demo 模式下保留原有成功指标，只把状态改为待确认
-      updateLiveDataSheet(id, {
-        status: "needs_review",
-        rawMetrics: sheet?.rawMetrics || {},
-        normalizedMetrics: sheet?.normalizedMetrics || {},
-        calculatedMetrics: sheet?.calculatedMetrics || {},
-        finalMetrics: sheet?.finalMetrics || {},
-      });
-    }, 1500);
-    return ok({ success: true });
+  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/manual-inputs$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    const candidate = addDemoCandidate("live", id, "manual_calculated", body);
+    return ok({ accepted: false, pending: true, inputVersionId: candidate.id, code: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED" });
+  }
+  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/input-candidates\/\d+\/adopt$/.test(pathname)) {
+    const candidate = updateDemoCandidate(pathname.split("/")[5], { status: "adopted" });
+    return candidate ? ok({ accepted: true, status: 200 }) : notFound();
+  }
+  if (method === "POST" && /^\/api\/live-data-sheets\/input-candidates\/\d+\/ignore$/.test(pathname)) {
+    const candidate = updateDemoCandidate(pathname.split("/")[4], { status: "ignored", ignoredReason: body.reason || "演示忽略" });
+    return candidate ? ok({ ignored: true }) : notFound();
   }
   if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/confirm$/.test(pathname)) {
     const id = pathname.split("/")[3];
-    updateLiveDataSheet(id, { status: "completed", finalMetrics: { ...(body.manualOverrides || {}) } });
+    updateLiveDataSheet(id, { status: "completed" });
     return ok({ success: true });
   }
   if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/not-started$/.test(pathname)) {
@@ -356,7 +494,6 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
       normalizedMetrics: {},
       calculatedMetrics: {},
       finalMetrics: {},
-      manualOverrides: {},
     });
     return ok({ success: true });
   }
@@ -370,57 +507,19 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
     updateLiveDataSheet(id, { predecessorSheetId: body.predecessorSheetId || null });
     return ok({ success: true });
   }
-  if (method === "GET" && /^\/api\/live-data-sheets\/\d+\/snapshots$/.test(pathname)) {
-    const id = Number(pathname.split("/")[3]);
-    const sheet = findLiveDataSheet(id);
-    return ok({ snapshots: buildSnapshots(id, sheet?.roomName, sheet?.accountName) });
-  }
-  if (method === "PATCH" && /^\/api\/live-data-sheets\/\d+\/current-snapshot$/.test(pathname)) {
-    const id = pathname.split("/")[3];
-    updateLiveDataSheet(id, { currentSnapshotId: body.snapshotId });
-    return ok({ success: true });
-  }
-  if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/snapshots\/\d+\/ocr$/.test(pathname)) {
-    return ok({ success: true });
-  }
   return null;
 }
 
 function handleQianchuanDataSheet(method, pathname, searchParams, body) {
   if (method === "GET" && pathname === "/api/qianchuan-data-sheets") {
     const date = searchParams.get("date") || getToday();
-    return ok({ businessDate: date, sheets: getQianchuanDataSheets(date), issues: [] });
+    const sheets = getQianchuanDataSheets(date);
+    return ok({ businessDate: date, sheets, issues: [], integrity: buildDemoIntegrity("qianchuan", sheets) });
   }
-  if (method === "POST" && pathname === "/api/qianchuan-data-sheets") {
-    const date = body.businessDate || getToday();
-    const sheet = addQianchuanDataSheet(date, body);
-    return ok(sheet);
-  }
-  if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/dashboard-captures$/.test(pathname)) {
-    return ok([]);
-  }
-  if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/snapshots$/.test(pathname)) {
-    const id = Number(pathname.split("/")[3]);
-    const sheet =
-      findQianchuanDataSheet(id) ||
-      getQianchuanDataSheets(getToday()).find((item) => Number(item.id) === id);
-    if (!sheet) return notFound();
-    return ok({
-      snapshots: buildSnapshots(
-        id,
-        sheet.roomName,
-        sheet.accountName,
-        sheet.currentSnapshotId
-      ),
-    });
-  }
-  if (method === "PATCH" && /^\/api\/qianchuan-data-sheets\/\d+\/current-snapshot$/.test(pathname)) {
+  if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/review$/.test(pathname)) {
     const id = pathname.split("/")[3];
-    updateQianchuanDataSheet(id, { currentSnapshotId: body.snapshotId });
-    return ok({ success: true });
-  }
-  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/snapshots\/\d+\/ocr$/.test(pathname)) {
-    return ok({ success: true });
+    const sheet = findQianchuanDataSheet(id) || getQianchuanDataSheets(getToday()).find((item) => String(item.id) === id);
+    return sheet ? ok(buildDemoReview("qianchuan", sheet)) : notFound();
   }
   if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+$/.test(pathname)) {
     const id = pathname.split("/").pop();
@@ -430,22 +529,27 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
     if (!sheet) return notFound();
     return ok(sheet);
   }
-  if (method === "PUT" && /^\/api\/qianchuan-data-sheets\/\d+$/.test(pathname)) {
-    const id = pathname.split("/").pop();
-    const updated = updateQianchuanDataSheet(id, body);
-    if (!updated) return notFound();
-    return ok(updated);
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/ocr-previews$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    return ok({ id: 81_000 + id, basePatch: {}, sourceMetadata: { ocrRaw: { text: "演示 OCR 预览" } } });
   }
-  if (method === "DELETE" && /^\/api\/qianchuan-data-sheets\/\d+$/.test(pathname)) {
-    const id = pathname.split("/").pop();
-    const removed = removeQianchuanDataSheet(id);
-    if (!removed) return notFound();
-    return ok({ ...removed, deleted: true });
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/ocr-inputs$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    const candidate = addDemoCandidate("qianchuan", id, "ocr_manual", body);
+    return ok({ accepted: false, pending: true, inputVersionId: candidate.id, code: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED" });
   }
-  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/upload$/.test(pathname)) {
-    const id = pathname.split("/")[3];
-    updateQianchuanDataSheet(id, { status: "needs_review" });
-    return ok({ success: true });
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/manual-inputs$/.test(pathname)) {
+    const id = Number(pathname.split("/")[3]);
+    const candidate = addDemoCandidate("qianchuan", id, "manual_calculated", body);
+    return ok({ accepted: false, pending: true, inputVersionId: candidate.id, code: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED" });
+  }
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/input-candidates\/\d+\/adopt$/.test(pathname)) {
+    const candidate = updateDemoCandidate(pathname.split("/")[5], { status: "adopted" });
+    return candidate ? ok({ accepted: true, status: 200 }) : notFound();
+  }
+  if (method === "POST" && /^\/api\/qianchuan-data-sheets\/input-candidates\/\d+\/ignore$/.test(pathname)) {
+    const candidate = updateDemoCandidate(pathname.split("/")[4], { status: "ignored", ignoredReason: body.reason || "演示忽略" });
+    return candidate ? ok({ ignored: true }) : notFound();
   }
   if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/confirm$/.test(pathname)) {
     const id = pathname.split("/")[3];
@@ -708,6 +812,7 @@ export function handleRequest(method, path, body) {
   const handlers = [
     handleStreamer,
     handleSchedule,
+    handleDataSheetPendingMessages,
     handleLiveDataSheet,
     handleQianchuanDataSheet,
     handleQianchuanMaterials,

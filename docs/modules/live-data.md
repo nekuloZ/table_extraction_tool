@@ -1,202 +1,108 @@
 # 直播数据单模块
 
-更新日期：2026-07-08
+更新日期：2026-08-14
 
 ## 1. 模块职责
 
-直播数据单模块负责把排班场次变成可核对、可确认、可追溯的直播经营数据单。
+直播数据单把排班投影的场次上下文与直播侧事实输入分开管理，形成可核对、可确认、可追溯的经营数据。
 
 只负责：
 
-- 按排班生成每日直播数据单。
-- 上传或自动挂载中控截图。
-- OCR 识别直播指标。
-- 保存原始值、标准化值、计算值、最终值。
-- 处理接播扣减、人工修正、确认、未开播、重置清零。
-- 为数据对比、主播详情、单场详情提供直播侧事实数据。
+- 读取由排班投影生成的直播数据单；日视图读取绝不触发投影、OCR 或修复。
+- 接收已授权插件的正常自动输入，并按 token、稳定目标和 `revision` 校验归属。
+- 在插件缺失、失败或需人工核对时，提供带证据的 OCR 两阶段补录/修正候选；截图也缺失时允许提交带核算原因的人工候选。
+- 保存当前待确认版本、确认版本、候选、review event 与证据时间线。
+- 按直播领域规则计算指标、处理接播和实际续播段，并在确认前拦截缺失基础字段。
 
 不负责：
 
-- 维护排班本身。
-- 使用千川数据补齐直播口径。
-- 分析素材表现。
-- 发送飞书排班。
+- 通用人工新建、编辑或删除数据单。
+- 将截图池、切换当前截图或重新 OCR 截图作为主输入流程。
+- 用千川数据填充直播字段，或把待确认结果写进经营汇总。
 
 ## 2. 用户与入口
 
 | 项 | 内容 |
 | --- | --- |
-| 主要用户 | 运营 |
+| 主要用户 | 运营、已授权直播数据插件 |
 | 页面入口 | `/live-data` |
 | API 前缀 | `/api/live-data-sheets` |
-| Primary action | 找到场次，上传截图，核对指标，确认完成 |
+| Primary action | 核对插件、OCR 或人工核算候选，显式采用后确认当前版本 |
 
-## 3. 数据来源
+## 3. 数据来源与所有权
 
-| 数据 | 来源 | 说明 |
+| 数据 | 唯一来源/所有者 | 写入方式 |
 | --- | --- | --- |
-| 场次上下文 | 排班模块 | 日期、直播间、账号、主播、时段、中控 |
-| 截图 | 手动上传 / 自动上传 / 本地截图夹 | PNG/JPEG |
-| OCR 原始值 | 腾讯云 OCR | 保存为 raw/normalized |
-| 人工修正 | 前端指标编辑器 | 只修正基础字段 |
-| 最终值 | 领域公式 + 人工修正 | 供汇总和详情使用 |
+| 场次上下文 | 排班投影 | 只生成或更新计划上下文，不提供手工 CRUD |
+| 直播基础指标 | 已授权插件 | 正常自动上传；归属、token 和目标 revision 均由服务端校验 |
+| 人工 OCR 补录/修正 | 运营提交的证据截图 | 先生成 OCR 预览，再以字段补丁创建候选；不会直接覆盖指标 |
+| 人工核算补录 | 运营 | 截图也缺失时填写基础字段和核算原因，创建 `manual_calculated` 候选；不会直接覆盖指标 |
+| 派生指标 | `live-data-sheet-metrics` | 只由领域公式计算，不人工录入 |
+| 正式经营值 | 已确认 metric version | 仅 `completed` 的确认版本可被导出和汇总读取 |
 
-## 4. 核心规则
+旧 `snapshot` 仅保留为已有记录及 OCR 证据的受控读取资源，不再是数据单可切换的输入池。
 
-### 状态
+## 4. 生命周期与指标规则
 
-典型状态：
+状态为 `pending`、`processing`、`waiting_predecessor`、`needs_review`、`completed`、`not_started`、`failed`。`reset` 是回到 `pending` 的动作，不是状态。
 
-- `pending`：待上传或待处理。
-- `processing`：OCR 或导入处理中。
-- `waiting_predecessor`：接播但前序未完成。
-- `confirmed`：已确认完成。
-- `not_started`：未开播。
-- `failed`：处理失败。
+- `needs_review`：页面主指标显示 `currentVersion`，并标记“待确认”；`confirmedVersion` 只用于“上次确认”对照。
+- `completed`：页面、导出和经营汇总读取确认版本。普通候选不得直接改变它。
+- `completionBlockers[]` 由直播 `metricRegistry` 返回。基础字段缺失显示“待补录”，派生字段依赖缺失显示“不可计算/待补录”，真实 `0` 保持为有效零值。存在阻断项时确认返回 `409 SHEET_COMPLETION_BLOCKED`。
+- OCR 采用两步式：上传证据并查看 OCR 原文/字段补丁；提交后只创建候选；在候选详情显式采用。截图也缺失时，人工核算必须填写原因并创建 `manual_calculated` 候选，同样需要显式采用。忽略候选必须二次确认并填写原因，只追加 review event，不删除候选或证据。
+- 已完成单或其下游已有完成单时，普通采用不可用；必须展示完整影响范围，并以最新 revision 走“整链重开并采用”。
+- 同直播间、账号和相邻实际时段的接播，按领域规则扣减累计字段。前序未完成时状态为 `waiting_predecessor`，不能确认。
+- 提前下播先修正实际结束时间，再新增续播段；续播段仍是场次事实操作，不属于已删除的通用数据单 CRUD。
 
-页面必须允许用户从已处理状态回退到可编辑流程；`reset` 用于清空指标和完成状态，但保留截图历史。
+## 5. 历史与并发保护
 
-### 指标
+- 排班事实冲突或来源已转历史的数据单保留版本、输入与证据时间线，返回稳定 `readOnlyReason`，并隐藏所有写入口。
+- `SHEET_REVISION_CONFLICT` 后，页面必须停止提交并刷新详情、候选、阻断项和影响范围；不得自动重试或复用旧确认。
+- `SHEET_INPUT_SCHEMA_UNSUPPORTED` 只显示证据、输入版本和原因；可重新走 OCR 或带原因的人工核算补录，不能强制采用或猜测映射。
+- 候选证据不可读时显示 `EVIDENCE_UNAVAILABLE` 并禁用采用；数据和候选仍保留，等待证据恢复或新提交。
 
-直播数据单口径见 [数据口径契约](../data-contract.md#4-直播数据单口径)。
-
-关键规则：
-
-- `netRevenue = liveRevenue - refundAmount`，不再人工录入。
-- 退款金额可人工修正；修正后净成交、退款率、净成交 ROI、每小时净成交自动重算。
-- OCR 的派生字段只可作为参考，不作为最终值。
-- 直播时长来自排班实际时段，跨日时段要按完整持续时间计算。
-
-### 接播
-
-同直播间、同账号、相邻时段且主播变化时，系统自动判断为接播。接播场次先扣减前序数据单最终值，再重算派生字段。
-
-人工可以覆盖接播判断：
-
-- 自动：按排班上下文寻找前序。
-- 手动是：指定前序数据单。
-- 手动否：不扣减。
-
-### 重置清零
-
-重置用于“数据单已能回退但还需要清空重来”的场景。
-
-规则：
-
-- 清空 raw/normalized/calculated/final/manual metrics。
-- 清空 productName、warnings、error、not_started、confirmed、locked 等处理状态。
-- 状态回到 `pending`。
-- 保留截图、当前截图指针和截图版本历史。
-- 重置后刷新后续接播场次。
-
-### 排班已删除的历史单
-
-若排班被删除但数据单已有截图，系统保留该数据单及截图作为历史核对记录，并返回 `isScheduleOrphaned: true`。这类数据单不再计入当天排班进度，前端显示“排班已删除、只读”，后端以 `409` 拦截截图上传、插件导入、截图切换、指标确认、重置和实际信息修改。重新排班后会生成新的有效数据单。
-
-## 5. 模块边界
+## 6. 实现边界
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
-| 页面 | `frontend/dashboard/src/views/LiveDataView.jsx` | 页面编排、日期/直播间/数据单选择 |
-| 前端 hook | `frontend/dashboard/src/live-data/hooks/useSheets.js`、`frontend/dashboard/src/hooks/useSheetWeek.js` | 日数据单流程；周一至周日并行读取与刷新 |
-| 前端 model | `frontend/dashboard/src/live-data/lib/*.js` | 列表筛选、详情状态、指标草稿和来源标签 |
-| route | `src/routes/live-data-sheets.js` | HTTP 边界和上传限制 |
-| service | `src/services/live-data-sheet-service.js` | 直播数据单流程编排 |
-| 共享流程 | `src/services/sheet-workflow.js` | 识别保存、确认、上下文、接播、重置、刷新下游 |
-| domain | `src/domain/live-data-sheet-metrics.js` | 直播指标归一、接播扣减、派生公式 |
-| repository | `src/db/repositories/live-data-sheet-repository.js` | SQL、状态写入、截图关联 |
+| 页面 | `frontend/dashboard/src/views/LiveDataView.jsx` | 日/周编排、选单与刷新 |
+| 详情 UI | `frontend/dashboard/src/live-data/components/SheetDetail.jsx`、`frontend/dashboard/src/sheets/*` | 指标展示、OCR 两阶段、人工核算候选、候选审核与证据时间线 |
+| 前端请求 | `frontend/dashboard/src/live-data/hooks/useSheets.js`、`frontend/dashboard/src/sheets/useSheetReview.js` | 领域操作和最新 review 刷新 |
+| route | `src/routes/live-data-sheets.js` | 领域 HTTP 边界、上传限制 |
+| service | `src/services/live-data-sheet-service.js` | 生命周期、实际分段和直播规则编排 |
+| 输入/版本 | `src/services/sheet-input-adoption-service.js`、`src/services/sheet-review-presentation.js` | 候选、采用、重开、详情读模型 |
+| domain | `src/domain/live-metric-registry.js`、`src/domain/live-data-sheet-metrics.js` | 字段状态、完成阻断和公式 |
 
-## 6. API
+## 7. API 与页面
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/live-data-sheets?date=YYYY-MM-DD` | 生成并列出当天数据单 |
-| GET | `/api/live-data-sheets/:id` | 获取单张数据单详情 |
-| GET | `/api/live-data-sheets/:id/snapshots` | 获取数据单截图池 |
-| PATCH | `/api/live-data-sheets/:id/current-snapshot` | 切换当前采用截图 |
-| POST | `/api/live-data-sheets/:id/snapshots/:snapshotId/ocr` | 重新 OCR 指定截图 |
-| POST | `/api/live-data-sheets/auto-upload` | 自动上传并按上下文挂载 |
-| POST | `/api/live-data-sheets/:id/upload` | 上传当前场次截图并 OCR |
-| POST | `/api/live-data-sheets/:id/import` | 手工导入指标 |
-| POST | `/api/live-data-sheets/:id/confirm` | 保存修正并确认 |
-| POST | `/api/live-data-sheets/:id/not-started` | 标记未开播 |
-| POST | `/api/live-data-sheets/:id/reset` | 重置清零 |
-| PATCH | `/api/live-data-sheets/:id/context` | 调整实际信息 |
-| PATCH | `/api/live-data-sheets/:id/continuation` | 设置接播判断 |
+完整路径见 [API contract](../api-contract.md#4-直播数据单)。日视图保留左侧清单和右侧详情：当前工作单与“历史/孤儿”明确分组；详情按“当前版本与上次确认 → 候选/证据 → 领域事实操作”组织。待处理消息只提供领域深链，不提供采用、忽略或重开写按钮。
 
-## 7. 前端展示
+## 8. 数据迁移 runbook
 
-- 支持日视图与周视图：日视图保留左侧列表与右侧详情；周视图先选择直播间，再按周一至周日汇总该直播间的数据单，点击单据回到对应日期的原详情继续处理。
-- 左侧列表按时段排序，展示当天进度和筛选。
-- 详情区按“截图工具 / 指标核对 / 底部操作”组织。
-- 指标分组为基础数据、业绩数据、每小时数据。
-- 已确认、未开播、等待前序、处理失败要有明确状态和反馈。
-- 危险动作“重置清零”必须有确认弹窗。
+1. 先在可丢弃 PostgreSQL 执行迁移和预检；不得直接连接生产库。
+2. 对既有已完成单只追加 `legacy_snapshot` 确认版本，保留原始字段与证据引用，不伪造插件/OCR 来源。
+3. 不能唯一回填稳定身份或证据归属的记录零写入主版本，列入清单并转为待人工核对；禁止按名称或时间自动猜配。
+4. 验证每张历史单的版本、输入和证据计数不减少；常规汇总只读取确认版本。
+5. 新输入仅走插件 token、OCR 预览→候选→采用，或截图缺失时人工核算→候选→采用。旧截图池/一步 OCR/直接字段写入口不作为兼容主路径恢复。
 
-## 8. 测试
+生产历史迁移与三条脱敏真实样本验收尚未执行，状态为 `unknown` / `blocked_external`，因此 Wave 2 不得据此标记完成或部署。
 
-修改本模块后优先运行：
+## 9. 验证
 
 ```powershell
-node --test test\live-data-sheet-metrics.test.js test\sheet-workflow.test.js test\live-data-sheet-service.test.js test\live-data-sheets-route.test.js
-node --test test\live-data-sheets-frontend-model.test.js test\metric-editor-model.test.js test\sheet-detail-model.test.js test\frontend-contract.test.js
-```
-
-涉及整体回归时运行：
-
-```powershell
-npm test
+node --test test\live-data-sheet-service.test.js test\live-data-sheets-route.test.js test\metric-registry.test.js test\sheet-input-adoption-service.test.js test\frontend-contract.test.js
 npm run build:dashboard
+npm run verify:frontend-design:smoke
 ```
 
-## 9. 新功能添加指南
+另需完成 Gate `W2-U1/U2/U4`、`W2-PG1/PG2/PG4`、`W2-P1/B1` 和用户提供的 `W2-E1` 脱敏真实样本。
 
-新增直播字段：
+## 10. Review 决议
 
-1. 先更新 `docs/data-contract.md`。
-2. 在 `src/domain/metric-definitions.js` 增加字段定义。
-3. 如果是基础字段，加入 `BASE_METRIC_KEYS`。
-4. 如果是派生字段，在 `deriveMetrics` 统一计算。
-5. 更新前端指标分组、表格列和测试。
+| 分类 | 结论 |
+| --- | --- |
+| 复用 | 排班投影、接播/实际续播事实规则、领域指标公式、全局证据受控读取 |
+| 替换 | 直接 OCR 写指标、手工覆盖与 `confirmed` 语义，替换为 OCR 或人工核算的版本化候选、`needs_review` 与 `completed` |
+| 删除 | 通用人工数据单 CRUD、把截图池当主输入、读取时隐式投影/OCR/历史修复 |
 
-新增数据单操作：
-
-1. 优先判断直播和千川数据单是否都需要。
-2. 可复用则放到 `sheet-workflow.js`。
-3. 单模块差异留在对应 service。
-4. route 只接 HTTP，hook 只接请求，页面只接状态。
-
-## 10. 已知风险
-
-- OCR 结构变化会影响字段识别，需要用真实截图抽样核对。
-- 接播判断依赖排班质量，排班错会影响扣减。
-- 重置会清空指标但保留截图，运营需要理解这是“重新核对”，不是删除历史。
-
-## 11. 设计评审纪要（2026-07-08）
-
-### 当前前端实现
-
-`LiveDataView.jsx` 采用左右分栏：左侧 `SheetList`（当天数据单列表 + 进度 + 筛选），右侧 `SheetDetail`（单张数据单上传、截图池、指标核对、确认/未开播/重置）。
-
-### 优点
-
-- 与千川数据单保持一致的左右分栏模式，降低运营学习成本。
-- 当天进度可视化：顶部进度条 + 已处理/未处理数量。
-- 直播间标签 + 主播/状态筛选组合，帮助快速定位场次。
-- 详情页按「截图工具 → 核对指标 → 底部操作」三步组织，流程清晰。
-- 状态标签颜色区分明确（待上传 / 待确认 / 已完成 / 识别失败 / 未开播）。
-- 空状态有主操作：无排班时引导去 `/schedule`。
-
-### 待补齐的设计缺口
-
-| 缺口 | 当前表现 | 建议 |
-| --- | --- | --- |
-| 刷新成功反馈 | ✅ 刷新成功后显示绿色反馈条，并在副标题显示「更新于 HH:MM:SS」 |
-| 重置确认 | 使用 `window.confirm` | 可替换为更柔和的弹窗，避免阻断 |
-| 移动端双栏 | ✅ 小屏下 `flex-col`，大屏 `lg:flex-row` 双栏 |
-| 接播提示 | 接播场次在列表中缺乏明显标识 | 可在列表项增加「接播」标签或提示 |
-| 未开播入口 | 未开播按钮在详情页底部 | 列表项也可提供快捷标记入口 |
-
-### 结论
-
-`live-data` 前端设计成熟，与 `qianchuan-data` 形成统一的工作台模式。主要缺口在操作反馈和移动端适配，不属于结构性问题。
+此决议以不丢失既有数据和证据为边界，不为旧交互叠加兼容补丁。

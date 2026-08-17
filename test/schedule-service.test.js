@@ -398,15 +398,16 @@ test("未开播排班不能走留痕修正接口", async () => {
   );
 });
 
-test("服务启动时以独立 worker 恢复直播和千川数据单投影", () => {
+test("服务启动时以单一原子投影器恢复数据单投影", () => {
   const serverSource = fs.readFileSync(
     path.join(__dirname, "..", "server.js"),
     "utf8"
   );
 
   assert.match(serverSource, /createScheduleProjectionWorker/);
-  assert.match(serverSource, /live:\s*\{\s*ensureDay:/);
-  assert.match(serverSource, /qianchuan:\s*\{\s*ensureDay:/);
+  assert.match(serverSource, /createSheetDayProjection/);
+  assert.match(serverSource, /projector:\s*sheetDayProjection/);
+  assert.doesNotMatch(serverSource, /ensureDay\(today\)/);
   assert.match(serverSource, /scheduleProjectionWorker\.start\(\)/);
   assert.match(serverSource, /scheduleProjectionWorker\.stop\(\)/);
 });
@@ -424,7 +425,7 @@ test("投影状态以稳定 code 返回，并允许失败任务人工重试", as
         return [
           {
             businessDate: "2026-08-12",
-            projectionType: "live",
+            projectionType: "data_sheets",
             generation: 2,
             status: "retrying",
             attemptCount: 1,
@@ -435,7 +436,7 @@ test("投影状态以稳定 code 返回，并允许失败任务人工重试", as
       async getProjectionTask() {
         return {
           businessDate: "2026-08-12",
-          projectionType: "qianchuan",
+          projectionType: "data_sheets",
           generation: 3,
           status: "failed",
           attemptCount: 5,
@@ -457,7 +458,7 @@ test("投影状态以稳定 code 返回，并允许失败任务人工重试", as
   const statuses = await service.listProjectionStatus({ date: "2026-08-12" });
   assert.deepEqual(statuses[0], {
     businessDate: "2026-08-12",
-    projectionType: "live",
+    projectionType: "data_sheets",
     generation: 2,
     status: "retrying",
     code: "PROJECTION_RETRYING",
@@ -467,11 +468,79 @@ test("投影状态以稳定 code 返回，并允许失败任务人工重试", as
 
   const task = await service.retryProjection({
     date: "2026-08-12",
-    projectionType: "qianchuan",
+    projectionType: "data_sheets",
   });
   assert.equal(task.code, "PROJECTION_PENDING");
-  assert.equal(retried[0].projectionType, "qianchuan");
+  assert.equal(retried[0].projectionType, "data_sheets");
   assert.equal(drainCount, 1);
+});
+
+test("事实冲突只能经保留事实后重新投影命令解除", async () => {
+  const calls = [];
+  let drainCount = 0;
+  const service = createScheduleService({
+    repository: {},
+    requestProjectionDrain() {
+      drainCount += 1;
+    },
+    projectionResolver: {
+      async preserveFactsAndReproject(input) {
+        calls.push(input);
+        return {
+          businessDate: input.businessDate,
+          projectionType: input.projectionType,
+          generation: 8,
+          status: "pending",
+          archivedLiveSheetIds: [71],
+          preservedQianchuanSheetIds: [91],
+        };
+      },
+    },
+  });
+
+  const result = await service.preserveFactsAndReproject({
+    date: "2026-08-12",
+    projectionType: "data_sheets",
+    generation: 7,
+    scheduleRevisions: { 41: 5 },
+    sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
+  });
+
+  assert.equal(result.code, "PROJECTION_PENDING");
+  assert.deepEqual(result.archivedLiveSheetIds, [71]);
+  assert.deepEqual(calls, [{
+    businessDate: "2026-08-12",
+    projectionType: "data_sheets",
+    generation: 7,
+    scheduleRevisions: { 41: 5 },
+    sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
+  }]);
+  assert.equal(drainCount, 1);
+});
+
+test("事实冲突阻断任务不能走通用重试", async () => {
+  const service = createScheduleService({
+    repository: {},
+    projectionRepository: {
+      async getProjectionTask() {
+        return {
+          businessDate: "2026-08-12",
+          projectionType: "data_sheets",
+          generation: 7,
+          status: "blocked",
+          lastErrorCode: "SHEET_PROJECTION_FACTUAL_CONFLICT",
+        };
+      },
+      async retryProjectionTask() {
+        throw new Error("不应重试事实冲突");
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => service.retryProjection({ date: "2026-08-12", projectionType: "data_sheets" }),
+    (error) => error.code === "PROJECTION_FACTUAL_CONFLICT"
+  );
 });
 
 test("一条排班只能有一位主播，账号可暂不指定", async () => {

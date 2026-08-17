@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Bell, X } from "lucide-react";
+import { Link } from "react-router-dom";
 
 const toneClass = {
   error: "border-ed-danger/35 bg-ed-danger-soft text-ed-danger",
@@ -7,6 +8,19 @@ const toneClass = {
   info: "border-ed-info/30 bg-ed-info-soft text-ed-info",
   success: "border-ed-success/35 bg-ed-success-soft text-ed-success",
 };
+
+function formatCreatedAt(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
 
 export function PendingMessageBubble({ messages = [], title = "待处理消息" }) {
   const [open, setOpen] = useState(false);
@@ -44,7 +58,7 @@ export function PendingMessageBubble({ messages = [], title = "待处理消息" 
           <header className="mb-3 flex items-center justify-between gap-3 px-1">
             <div>
               <h2 className="text-sm font-semibold text-ed-ink">{title}</h2>
-              <p className="mt-0.5 text-xs text-ed-muted">操作完成后会自动从此处收敛。</p>
+              <p className="mt-0.5 text-xs text-ed-muted">状态刷新后会自动从此处收敛。</p>
             </div>
             <button
               type="button"
@@ -62,6 +76,10 @@ export function PendingMessageBubble({ messages = [], title = "待处理消息" 
                   <div>
                     {item.title && <h3 className="font-semibold">{item.title}</h3>}
                     <p className={item.title ? "mt-1" : ""}>{item.message}</p>
+                    {item.reasonCode && <p className="mt-1 text-[11px] opacity-75">{item.reasonCode}</p>}
+                    {formatCreatedAt(item.createdAt) && (
+                      <p className="mt-1 text-[11px] opacity-75">创建于 {formatCreatedAt(item.createdAt)}</p>
+                    )}
                   </div>
                   {item.onDismiss && (
                     <button type="button" onClick={item.onDismiss} className="shrink-0 rounded p-1 hover:bg-ed-surface/60" aria-label={`忽略${item.title || "此消息"}`}>
@@ -69,7 +87,15 @@ export function PendingMessageBubble({ messages = [], title = "待处理消息" 
                     </button>
                   )}
                 </div>
-                {item.onAction && (
+                {item.href ? (
+                  <Link
+                    to={item.href}
+                    onClick={() => setOpen(false)}
+                    className="mt-3 inline-flex h-8 items-center rounded-md border border-current/35 bg-ed-surface px-2.5 text-xs font-semibold hover:bg-ed-surface-soft"
+                  >
+                    {item.actionLabel || "查看详情"}
+                  </Link>
+                ) : item.onAction ? (
                   <button
                     type="button"
                     onClick={item.onAction}
@@ -78,7 +104,7 @@ export function PendingMessageBubble({ messages = [], title = "待处理消息" 
                   >
                     {item.pending ? item.pendingLabel || "处理中…" : item.actionLabel || "处理"}
                   </button>
-                )}
+                ) : null}
               </article>
             ))}
           </div>

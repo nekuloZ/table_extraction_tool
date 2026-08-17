@@ -8,6 +8,7 @@ export function useQianchuanSheets(selectedDate) {
     businessDate: selectedDate,
     sheets: [],
     issues: [],
+    integrity: null,
   });
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -16,7 +17,6 @@ export function useQianchuanSheets(selectedDate) {
   const [loadedDate, setLoadedDate] = useState("");
   const loadedDateRef = useRef("");
   const requestSequenceRef = useRef(0);
-  const evidenceRequestSequenceRef = useRef(0);
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
   const [dictionaryError, setDictionaryError] = useState(null);
@@ -26,11 +26,6 @@ export function useQianchuanSheets(selectedDate) {
   const [selectedId, setSelectedId] = useState(null);
   const activeSheetContextRef = useRef({ date: selectedDate, sheetId: selectedId });
   activeSheetContextRef.current = { date: selectedDate, sheetId: selectedId };
-
-  const [uploading, setUploading] = useState(false);
-  const [dashboardEvidence, setDashboardEvidence] = useState([]);
-  const [dashboardEvidenceLoading, setDashboardEvidenceLoading] = useState(false);
-  const [dashboardEvidenceError, setDashboardEvidenceError] = useState(null);
 
   const loadDictionaries = useCallback(async () => {
     try {
@@ -57,7 +52,7 @@ export function useQianchuanSheets(selectedDate) {
         if (isInitial) {
           setInitialLoading(true);
           setRefreshing(false);
-          setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+          setDay({ businessDate: selectedDate, sheets: [], issues: [], integrity: null });
           setSelectedId(null);
         } else {
           setRefreshing(true);
@@ -85,7 +80,7 @@ export function useQianchuanSheets(selectedDate) {
           ? sheets.filter((sheet) => sheet.roomName === nextSelectedRoom)
           : sheets;
         setSelectedRoom(nextSelectedRoom);
-        setDay({ businessDate, sheets, issues });
+        setDay({ businessDate, sheets, issues, integrity: result.data.integrity || null });
         setSelectedId((prev) => {
           const stillExists = roomSheets.some(
             (sheet) => Number(sheet.id) === Number(prev)
@@ -136,54 +131,11 @@ export function useQianchuanSheets(selectedDate) {
     );
   }, [day.sheets, selectedId]);
 
-  const loadDashboardEvidence = useCallback(async (sheetId, { silent = false } = {}) => {
-    const requestId = ++evidenceRequestSequenceRef.current;
-    if (!sheetId) {
-      setDashboardEvidence([]);
-      setDashboardEvidenceError(null);
-      setDashboardEvidenceLoading(false);
-      return { ok: true };
-    }
-    if (!silent) {
-      setDashboardEvidence([]);
-      setDashboardEvidenceLoading(true);
-      setDashboardEvidenceError(null);
-    }
-    try {
-      const result = await api.get(
-        "/api/qianchuan-data-sheets/" + encodeURIComponent(sheetId) + "/dashboard-captures"
-      );
-      if (requestId !== evidenceRequestSequenceRef.current) {
-        return { ok: false, superseded: true };
-      }
-      setDashboardEvidence(result.data || []);
-      return { ok: true };
-    } catch (err) {
-      if (requestId !== evidenceRequestSequenceRef.current) {
-        return { ok: false, superseded: true };
-      }
-      setDashboardEvidenceError(err.message || "结构化采集证据加载失败");
-      return { ok: false, error: err };
-    } finally {
-      if (requestId === evidenceRequestSequenceRef.current && !silent) {
-        setDashboardEvidenceLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    loadDashboardEvidence(selectedId);
-  }, [loadDashboardEvidence, selectedId]);
-
   const refresh = useCallback(
     async () => {
-      const [dayResult] = await Promise.all([
-        loadDay({ preserveSelection: true }),
-        loadDashboardEvidence(selectedId, { silent: true }),
-      ]);
-      return dayResult;
+      return loadDay({ preserveSelection: true });
     },
-    [loadDay, loadDashboardEvidence, selectedId]
+    [loadDay]
   );
 
   const refreshWithFeedback = useCallback(async () => {
@@ -205,77 +157,21 @@ export function useQianchuanSheets(selectedDate) {
     [refreshWithFeedback]
   );
 
-
-  const refreshDashboardEvidence = useCallback(
-    () => loadDashboardEvidence(selectedId),
-    [loadDashboardEvidence, selectedId]
-  );
-
   const refreshFromRealtime = useCallback(async () => {
     await Promise.all([
       loadDay({ preserveSelection: true, silent: true }),
       loadDictionaries(),
-      loadDashboardEvidence(selectedId, { silent: true }),
     ]);
-  }, [loadDay, loadDictionaries, loadDashboardEvidence, selectedId]);
+  }, [loadDay, loadDictionaries]);
   const realtime = useRealtimeRefresh({
     topics: ["qianchuan-data", "schedule", "streamers"],
     refresh: refreshFromRealtime,
   });
 
-  const createSheet = useCallback(
-    async (data) => {
-      const result = await api.post("/api/qianchuan-data-sheets", {
-        ...data,
-        businessDate: selectedDate,
-      });
-      await loadDay({ preserveSelection: false });
-      return result.data;
-    },
-    [loadDay, selectedDate]
-  );
-
-  const updateSheet = useCallback(
-    async (id, data) => {
-      const result = await api.put(`/api/qianchuan-data-sheets/${id}`, data);
-      await loadDay({ preserveSelection: true });
-      return result.data;
-    },
-    [loadDay]
-  );
-
-  const deleteSheet = useCallback(
-    async (id) => {
-      await api.delete(`/api/qianchuan-data-sheets/${id}`);
-      await loadDay({ preserveSelection: false });
-    },
-    [loadDay]
-  );
-
-  const uploadFile = useCallback(
-    async (file) => {
-      if (!selectedSheet || !file || uploading) return;
-      setUploading(true);
-      try {
-        const formData = new FormData();
-        formData.append("image", file, file.name || "clipboard.png");
-        await api.post(
-          `/api/qianchuan-data-sheets/${selectedSheet.id}/upload`,
-          formData
-        );
-        await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
-      } finally {
-        setUploading(false);
-      }
-    },
-    [refreshMutationIfCurrent, selectedDate, selectedSheet, uploading]
-  );
-
   const confirmSheet = useCallback(
-    async (manualOverrides) => {
+    async () => {
       if (!selectedSheet) return;
       await api.post(`/api/qianchuan-data-sheets/${selectedSheet.id}/confirm`, {
-        manualOverrides,
         expectedRevision: selectedSheet.revision,
       });
       await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
@@ -284,7 +180,9 @@ export function useQianchuanSheets(selectedDate) {
   );
   const resetSheet = useCallback(async () => {
     if (!selectedSheet) return;
-    await api.post(`/api/qianchuan-data-sheets/${selectedSheet.id}/reset`, {});
+    await api.post(`/api/qianchuan-data-sheets/${selectedSheet.id}/reset`, {
+      expectedRevision: selectedSheet.revision,
+    });
     await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
   }, [refreshMutationIfCurrent, selectedDate, selectedSheet]);
 
@@ -316,19 +214,10 @@ export function useQianchuanSheets(selectedDate) {
     selectedId,
     setSelectedId,
     selectedSheet,
-    uploading,
-    dashboardEvidence,
-    dashboardEvidenceLoading,
-    dashboardEvidenceError,
     refresh,
     refreshWithFeedback,
     refreshDictionaries: loadDictionaries,
-    refreshDashboardEvidence,
     ...realtime,
-    createSheet,
-    updateSheet,
-    deleteSheet,
-    uploadFile,
     confirmSheet,
     resetSheet,
     updateContext,

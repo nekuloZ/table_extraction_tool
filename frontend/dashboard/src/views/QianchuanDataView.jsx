@@ -4,18 +4,27 @@ import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
 import { SheetList } from "@/qianchuan-data/components/SheetList";
 import { SheetDetail } from "@/qianchuan-data/components/SheetDetail";
 import { ContextDialog } from "@/qianchuan-data/components/ContextDialog";
-import { SheetFormDialog } from "@/live-data/components/SheetFormDialog";
+import { useSheetReview } from "@/sheets/useSheetReview";
+import { useUnresolvedPluginInputs } from "@/sheets/useUnresolvedPluginInputs";
+import { UnresolvedPluginInputsPanel } from "@/sheets/UnresolvedPluginInputsPanel";
 import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { useSheetWeek } from "@/hooks/useSheetWeek";
+import { sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
-import { addDays, shanghaiDate, timeRange } from "@/lib/date";
+import { SheetWorkbenchFrame } from "@/components/SheetWorkbenchFrame";
+import { DataCompletenessIndex } from "@/components/DataCompletenessIndex";
+import {
+  buildDataCompletenessModel,
+  sheetIdsForCompletenessFilter,
+} from "@/sheets/dataCompleteness";
+import { useDataCompletenessClock } from "@/sheets/useDataCompletenessClock";
+import { addDays, shanghaiDate } from "@/lib/date";
 import {
   buildSheetWeekRoomTabs,
   filterSheetWeekByRoom,
   summarizeSheetWeek,
 } from "@/lib/sheet-week";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
-import { ACCOUNTS } from "@/demo/fixtures/common";
 import { Button } from "@tremor/react";
 import {
   ChevronLeft,
@@ -34,17 +43,20 @@ function formatTime(date) {
 }
 
 export function QianchuanDataView() {
-  const [selectedDate, setSelectedDate] = useState(initialDate);
+  const [initialDeepLink] = useState(sheetDeepLink);
+  const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [hostFilter, setHostFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [attentionFilter, setAttentionFilter] = useState("");
+  const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [feedback, setFeedback] = useState(null);
   const [mobilePane, setMobilePane] = useState("list");
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingSheet, setEditingSheet] = useState(null);
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
+  const deepLinkHandledRef = useRef(false);
 
   const {
     day,
@@ -61,23 +73,23 @@ export function QianchuanDataView() {
     selectedId,
     setSelectedId,
     selectedSheet,
-    uploading,
-    dashboardEvidence,
-    dashboardEvidenceLoading,
-    dashboardEvidenceError,
     refresh,
+    refreshWithFeedback,
     refreshDictionaries,
-    refreshDashboardEvidence,
-    createSheet,
-    updateSheet,
-    deleteSheet,
-    uploadFile,
     confirmSheet,
     resetSheet,
     updateContext,
     remotePending,
     applyPending,
   } = useQianchuanSheets(selectedDate);
+  const sheetReview = useSheetReview({
+    apiBase: "/api/qianchuan-data-sheets",
+    selectedSheet,
+    refreshDay: refresh,
+  });
+  const unresolvedPluginInputs = useUnresolvedPluginInputs({
+    apiBase: "/api/qianchuan-data-sheets",
+  });
   const sheetWeek = useSheetWeek(selectedDate, {
     endpoint: "/api/qianchuan-data-sheets",
     topics: ["qianchuan-data", "schedule", "streamers"],
@@ -122,6 +134,14 @@ export function QianchuanDataView() {
     });
   }, [setSelectedId]);
 
+  const handleAssignUnresolvedInput = useCallback(async (input, target) => {
+    await unresolvedPluginInputs.assignInput({ inputVersionId: input.id, sheet: target });
+    await refresh();
+    setSelectedId(target.id);
+    setMobilePane("detail");
+    setFeedback({ message: `插件输入 #${input.id} 已归属为数据单 #${target.id} 的候选，请审核后再采用。` });
+  }, [refresh, setSelectedId, unresolvedPluginInputs]);
+
   useEffect(() => {
     if (
       !pendingWeekSelection ||
@@ -133,6 +153,23 @@ export function QianchuanDataView() {
     handleSheetSelect(pendingWeekSelection.sheetId);
     setPendingWeekSelection(null);
   }, [handleSheetSelect, hasLoadedCurrentDate, pendingWeekSelection, selectedDate]);
+
+  useEffect(() => {
+    if (
+      !initialDeepLink.sheetId ||
+      deepLinkHandledRef.current ||
+      !hasLoadedCurrentDate ||
+      selectedDate !== initialDeepLink.date
+    ) {
+      return;
+    }
+    deepLinkHandledRef.current = true;
+    if (!day.sheets.some((sheet) => Number(sheet.id) === initialDeepLink.sheetId)) {
+      setFeedback({ message: "该待处理项已处理，或不在当前数据单范围。", mode: "success" });
+      return;
+    }
+    handleSheetSelect(initialDeepLink.sheetId);
+  }, [day.sheets, handleSheetSelect, hasLoadedCurrentDate, initialDeepLink, selectedDate]);
 
   useEffect(() => {
     if (!isWeekView || !weekRoomTabs.length) return;
@@ -162,45 +199,11 @@ export function QianchuanDataView() {
     [day.sheets, setSelectedId, setSelectedRoom]
   );
 
-  const navigation = useSheetNavigation({
-    sheets: visibleDaySheets,
-    selectedId,
-    onSelect: handleSheetSelect,
-    disabled: currentInitialLoading || refreshing,
-  });
-
   const handleMobileBack = () => {
     setMobilePane("list");
     window.requestAnimationFrame(() => {
       selectedItemRef.current?.focus();
     });
-  };
-
-  const handleCreate = () => {
-    setEditingSheet(null);
-    setFormOpen(true);
-  };
-
-  const handleEdit = (sheet) => {
-    setEditingSheet(sheet);
-    setFormOpen(true);
-  };
-
-  const handleDelete = async (sheet) => {
-    if (!window.confirm(`确定删除 ${sheet.hostName} ${timeRange(sheet)} 的千川单吗？`)) return;
-    try {
-      await deleteSheet(sheet.id);
-    } catch (err) {
-      // feedback handled by api error boundary / toast in real app
-    }
-  };
-
-  const handleFormSubmit = async (data) => {
-    if (editingSheet) {
-      await updateSheet(editingSheet.id, data);
-    } else {
-      await createSheet(data);
-    }
   };
 
   const handleRefresh = useCallback(async () => {
@@ -213,10 +216,63 @@ export function QianchuanDataView() {
     setSelectedDate(businessDate);
     setViewMode("day");
   }, []);
+  const integrityTick = useDataCompletenessClock({
+    enabled: !isWeekView && hasLoadedCurrentDate,
+    integrity: day.integrity,
+    sheets: visibleDaySheets,
+    businessDate: day.businessDate,
+    onDeadline: () => refreshWithFeedback().catch(() => {}),
+  });
+  const dataCompleteness = useMemo(
+    () =>
+      buildDataCompletenessModel({
+        integrity: day.integrity,
+        sheets: visibleDaySheets,
+        businessDate: day.businessDate,
+        unresolvedInputCount: unresolvedPluginInputs.inputs.length,
+      }),
+    [
+      day.businessDate,
+      day.integrity,
+      integrityTick,
+      unresolvedPluginInputs.inputs.length,
+      visibleDaySheets,
+    ]
+  );
+  const attentionSheetIds = useMemo(
+    () => sheetIdsForCompletenessFilter(dataCompleteness, attentionFilter),
+    [attentionFilter, dataCompleteness]
+  );
+  const attentionLabel =
+    dataCompleteness.items.find((item) => item.id === attentionFilter)?.label || "";
+  const handleCompletenessSelect = useCallback((item) => {
+    if (item.action === "unresolved_plugin") {
+      setUnresolvedOpen((open) => !open);
+      return;
+    }
+    setAttentionFilter((current) => (current === item.id ? "" : item.id));
+    setStatusFilter("");
+  }, []);
+  const navigationSheets = useMemo(
+    () =>
+      visibleDaySheets.filter(
+        (sheet) =>
+          (!hostFilter || sheet.hostName === hostFilter) &&
+          (!statusFilter || sheet.status === statusFilter) &&
+          (!attentionSheetIds || attentionSheetIds.includes(Number(sheet.id)))
+      ),
+    [attentionSheetIds, hostFilter, statusFilter, visibleDaySheets]
+  );
+  const navigation = useSheetNavigation({
+    sheets: navigationSheets,
+    selectedId,
+    onSelect: handleSheetSelect,
+    disabled: currentInitialLoading || refreshing,
+  });
 
   return (
     <Layout>
-      <div className="flex min-h-[calc(100dvh-7rem)] flex-col md:h-[calc(100vh-3.5rem)] md:min-h-0">
+      <SheetWorkbenchFrame>
         <header className="mb-3 md:mb-4 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 md:gap-4">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
@@ -337,6 +393,29 @@ export function QianchuanDataView() {
             </button>
           </div>
         ) : null}
+        {feedback ? (
+          <div role="status" className="mb-3 rounded-lg border border-ed-info/30 bg-ed-info-soft px-4 py-2.5 text-sm text-ed-info">
+            {feedback.message}
+          </div>
+        ) : null}
+        {!isWeekView && (hasLoadedCurrentDate || error) ? (
+          <DataCompletenessIndex
+            model={dataCompleteness}
+            activeFilter={attentionFilter}
+            onSelect={handleCompletenessSelect}
+          />
+        ) : null}
+        {!isWeekView && unresolvedOpen ? (
+          <UnresolvedPluginInputsPanel
+            title="千川"
+            inputs={unresolvedPluginInputs.inputs}
+            loading={unresolvedPluginInputs.loading}
+            error={unresolvedPluginInputs.error}
+            sheets={day.sheets}
+            onRetry={unresolvedPluginInputs.refresh}
+            onAssign={handleAssignUnresolvedInput}
+          />
+        ) : null}
         {activeError && hasLoadedCurrentScope ? (
           <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-4 py-2.5 text-sm text-ed-danger">
             <span>{activeError}</span>
@@ -379,7 +458,7 @@ export function QianchuanDataView() {
                 </button>
               ))}
             </div>
-            <div className="flex-1 overflow-x-auto">
+            <div className="flex-1 overflow-hidden">
               <SheetWeekGrid
                 week={sheetWeek.week}
                 title="千川数据"
@@ -440,23 +519,28 @@ export function QianchuanDataView() {
                 onRetry={handleRefresh}
                 mobileActive={mobilePane === "list"}
                 selectedItemRef={selectedItemRef}
-                onCreate={handleCreate}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
+                attentionSheetIds={attentionSheetIds}
+                attentionLabel={attentionLabel}
               />
               <SheetDetail
-                sheet={selectedSheet}
+                sheet={sheetReview.reviewSheet}
                 navigation={navigation}
-                uploading={uploading}
-                onUpload={uploadFile}
+                review={sheetReview.review}
+                targetCandidateId={Number(selectedId) === initialDeepLink.sheetId ? initialDeepLink.candidateId : null}
+                reviewLoading={sheetReview.reviewLoading}
+                onPrepareOcr={sheetReview.prepareOcr}
+                onSubmitOcr={sheetReview.submitOcr}
+                onSubmitManual={sheetReview.submitManual}
+                onAdoptCandidate={sheetReview.adoptCandidate}
+                onIgnoreCandidate={sheetReview.ignoreCandidate}
+                onReopenAndAdoptCandidate={sheetReview.reopenAndAdoptCandidate}
                 onConfirm={confirmSheet}
                 onReset={resetSheet}
                 onContextOpen={() => setContextOpen(true)}
-                dashboardEvidence={dashboardEvidence}
-                dashboardEvidenceLoading={dashboardEvidenceLoading}
-                dashboardEvidenceError={dashboardEvidenceError}
-                onEvidenceRefresh={refreshDashboardEvidence}
                 onRefresh={handleRefresh}
+                revisionConflict={sheetReview.revisionConflict}
+                onRefreshAfterConflict={sheetReview.refreshAfterConflict}
+                onRevisionConflict={sheetReview.reportRevisionConflict}
                 mobileActive={mobilePane === "detail"}
                 onMobileBack={handleMobileBack}
                 mobileBackRef={detailFocusRef}
@@ -464,7 +548,7 @@ export function QianchuanDataView() {
             </div>
           </>
         )}
-      </div>
+      </SheetWorkbenchFrame>
 
       <ContextDialog
         isOpen={contextOpen}
@@ -474,21 +558,6 @@ export function QianchuanDataView() {
         streamers={streamers}
         onSave={updateContext}
       />
-      <SheetFormDialog
-        isOpen={formOpen}
-        onClose={() => setFormOpen(false)}
-        sheet={editingSheet}
-        rooms={rooms}
-        streamers={streamers}
-        accounts={ACCOUNTS}
-        onSubmit={handleFormSubmit}
-        title={editingSheet ? "编辑千川单" : "新建千川单"}
-      />
     </Layout>
   );
-}
-
-function initialDate() {
-  const value = new URLSearchParams(window.location.search).get("date");
-  return /^\d{4}-\d{2}-\d{2}$/.test(value || "") ? value : shanghaiDate();
 }

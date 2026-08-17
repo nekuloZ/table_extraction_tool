@@ -1,5 +1,38 @@
+function jsonObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+async function resolveActualRoomContext(pool, input) {
+  const actualContext = { ...jsonObject(input.actual_context) };
+  if (!Object.prototype.hasOwnProperty.call(actualContext, "room_name")) {
+    return actualContext;
+  }
+  const result = await pool.query(
+    `
+      SELECT slot_index
+      FROM schedule_rooms
+      WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1))
+      LIMIT 1
+    `,
+    [actualContext.room_name]
+  );
+  if (!result.rows[0]) {
+    const error = new Error("实际直播间不在直播间字典中，请先在排班模块维护直播间");
+    error.status = 409;
+    error.expose = true;
+    throw error;
+  }
+  actualContext.room_id = Number(result.rows[0].slot_index);
+  return actualContext;
+}
+
 function createQianchuanDataSheetRepository(pool) {
   return {
+    withClient(client) {
+      return createQianchuanDataSheetRepository(client);
+    },
     async listByBusinessDate(businessDate) {
       const result = await pool.query(
         `
@@ -44,25 +77,17 @@ function createQianchuanDataSheetRepository(pool) {
     async getSheet(id) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE id = $1
+          SELECT
+            sheet.*,
+            source.schedule_entry_id AS live_source_schedule_entry_id,
+            (source.id IS NULL AND sheet.live_data_sheet_id IS NOT NULL) AS live_source_missing
+          FROM qianchuan_data_sheets AS sheet
+          LEFT JOIN live_data_sheets AS source
+            ON source.id = sheet.live_data_sheet_id
+          WHERE sheet.id = $1
           LIMIT 1
         `,
         [id]
-      );
-      return result.rows[0] || null;
-    },
-
-    async getByScheduleEntryId(scheduleEntryId) {
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE schedule_entry_id = $1
-          LIMIT 1
-        `,
-        [scheduleEntryId]
       );
       return result.rows[0] || null;
     },
@@ -76,6 +101,24 @@ function createQianchuanDataSheetRepository(pool) {
           LIMIT 1
         `,
         [liveDataSheetId]
+      );
+      return result.rows[0] || null;
+    },
+
+    async getSheetForUpdate(id) {
+      const result = await pool.query(
+        `
+          SELECT
+            sheet.*,
+            source.schedule_entry_id AS live_source_schedule_entry_id,
+            (source.id IS NULL AND sheet.live_data_sheet_id IS NOT NULL) AS live_source_missing
+          FROM qianchuan_data_sheets AS sheet
+          LEFT JOIN live_data_sheets AS source
+            ON source.id = sheet.live_data_sheet_id
+          WHERE sheet.id = $1
+          FOR UPDATE OF sheet
+        `,
+        [id]
       );
       return result.rows[0] || null;
     },
@@ -94,6 +137,21 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows;
     },
 
+    async listNeedingReview({ limit = 100 } = {}) {
+      const boundedLimit = Math.max(1, Math.min(Number(limit) || 100, 200));
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE status = 'needs_review'
+          ORDER BY business_date DESC, start_minute DESC, id DESC
+          LIMIT $1
+        `,
+        [boundedLimit]
+      );
+      return result.rows;
+    },
+
     async deleteSheet(id) {
       await pool.query(
         `
@@ -108,16 +166,21 @@ function createQianchuanDataSheetRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO qianchuan_data_sheets (
-            schedule_entry_id, live_data_sheet_id, business_date, room_name,
-            host_name, account_name, operator_name, start_minute, end_minute
+            schedule_entry_id, live_data_sheet_id, room_id, room_name_snapshot,
+            business_date, room_name, host_name, account_name, operator_name,
+            start_minute, end_minute, schedule_context, actual_context,
+            source_schedule_revision, source_schedule_fingerprint,
+            context_overridden
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16)
           ON CONFLICT (live_data_sheet_id) DO NOTHING
           RETURNING *
         `,
         [
           snapshot.schedule_entry_id,
           snapshot.live_data_sheet_id || null,
+          snapshot.room_id,
+          snapshot.room_name_snapshot || snapshot.room_name,
           snapshot.business_date,
           snapshot.room_name,
           snapshot.host_name,
@@ -125,6 +188,11 @@ function createQianchuanDataSheetRepository(pool) {
           snapshot.operator_name || null,
           snapshot.start_minute,
           snapshot.end_minute,
+          JSON.stringify(snapshot.schedule_context || {}),
+          JSON.stringify(snapshot.actual_context || {}),
+          Number(snapshot.schedule_revision || 0),
+          snapshot.schedule_fingerprint || "",
+          Object.keys(jsonObject(snapshot.actual_context)).length > 0,
         ]
       );
       if (result.rows[0]) return result.rows[0];
@@ -146,19 +214,35 @@ function createQianchuanDataSheetRepository(pool) {
           UPDATE qianchuan_data_sheets
           SET
             business_date = $1,
-            room_name = $2,
-            host_name = $3,
-            account_name = $4,
-            operator_name = $5,
-            start_minute = $6,
-            end_minute = $7,
-            live_data_sheet_id = COALESCE($8, live_data_sheet_id),
+            room_id = COALESCE(
+              NULLIF(actual_context ->> 'room_id', '')::smallint,
+              $2::smallint
+            ),
+            room_name = COALESCE(actual_context ->> 'room_name', $3),
+            host_name = COALESCE(actual_context ->> 'host_name', $4),
+            account_name = COALESCE(actual_context ->> 'account_name', $5),
+            operator_name = COALESCE(actual_context ->> 'operator_name', $6),
+            start_minute = COALESCE(
+              NULLIF(actual_context ->> 'start_minute', '')::smallint,
+              $7::smallint
+            ),
+            end_minute = COALESCE(
+              NULLIF(actual_context ->> 'end_minute', '')::smallint,
+              $8::smallint
+            ),
+            live_data_sheet_id = COALESCE($9, live_data_sheet_id),
+            room_name_snapshot = $3,
+            schedule_context = $10::jsonb,
+            source_schedule_revision = $11,
+            source_schedule_fingerprint = $12,
+            context_overridden = (actual_context <> '{}'::jsonb),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $9
+          WHERE id = $13
           RETURNING *
         `,
         [
           snapshot.business_date,
+          snapshot.room_id,
           snapshot.room_name,
           snapshot.host_name,
           snapshot.account_name,
@@ -166,6 +250,9 @@ function createQianchuanDataSheetRepository(pool) {
           snapshot.start_minute,
           snapshot.end_minute,
           snapshot.live_data_sheet_id || null,
+          JSON.stringify(snapshot.schedule_context || {}),
+          Number(snapshot.schedule_revision || 0),
+          snapshot.schedule_fingerprint || "",
           id,
         ]
       );
@@ -341,10 +428,15 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
     async updateContext(id, input) {
+      const actualContext = await resolveActualRoomContext(pool, input);
       const result = await pool.query(
         `
           UPDATE qianchuan_data_sheets
           SET
+            room_id = COALESCE(
+              NULLIF($8::jsonb ->> 'room_id', '')::smallint,
+              room_id
+            ),
             room_name = $1,
             host_name = $2,
             account_name = $3,
@@ -352,9 +444,10 @@ function createQianchuanDataSheetRepository(pool) {
             start_minute = $5,
             end_minute = $6,
             notes = $7,
-            context_overridden = TRUE,
+            actual_context = $8::jsonb,
+            context_overridden = ($8::jsonb <> '{}'::jsonb),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $8
+          WHERE id = $9 AND ($10::bigint IS NULL OR revision = $10)
           RETURNING *
         `,
         [
@@ -365,6 +458,7 @@ function createQianchuanDataSheetRepository(pool) {
           input.start_minute,
           input.end_minute,
           input.notes || null,
+          JSON.stringify(actualContext),
           id,
           input.expected_revision ?? null,
         ]

@@ -6,6 +6,7 @@ const test = require("node:test");
 const root = path.join(__dirname, "..", "frontend", "dashboard", "src");
 const hook = fs.readFileSync(path.join(root, "hooks", "useSheetWeek.js"), "utf8");
 const grid = fs.readFileSync(path.join(root, "components", "SheetWeekGrid.jsx"), "utf8");
+const coalescer = fs.readFileSync(path.join(root, "hooks", "sheetWeekRefreshCoalescer.js"), "utf8");
 const liveView = fs.readFileSync(path.join(root, "views", "LiveDataView.jsx"), "utf8");
 const qianchuanView = fs.readFileSync(
   path.join(root, "views", "QianchuanDataView.jsx"),
@@ -16,6 +17,9 @@ test("直播和千川数据单提供七日周视图，并可回到原详情工�
   assert.match(hook, /Promise\.allSettled/);
   assert.match(hook, /buildSheetWeekDates/);
   assert.match(grid, /WEEKDAY_LABELS/);
+  assert.match(grid, /hidden md:block/);
+  assert.match(grid, /md:hidden/);
+  assert.doesNotMatch(grid, /min-w-\[980px\]/);
   assert.match(grid, /查看数据单详情/);
   assert.match(grid, /selectedRoom/);
   assert.match(liveView, /endpoint: "\/api\/live-data-sheets"/);
@@ -26,4 +30,7 @@ test("直播和千川数据单提供七日周视图，并可回到原详情工�
   assert.match(qianchuanView, /周视图/);
   assert.match(liveView, /weekRoomTabs/);
   assert.match(qianchuanView, /weekRoomTabs/);
+  assert.match(hook, /createWeekRefreshCoalescer/);
+  assert.match(coalescer, /trailingQueued/);
+  assert.match(coalescer, /trailingRunning/);
 });

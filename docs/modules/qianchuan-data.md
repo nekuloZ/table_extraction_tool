@@ -1,174 +1,106 @@
 # 千川数据单模块
 
-更新日期：2026-07-06
+更新日期：2026-08-14
 
 ## 1. 模块职责
 
-千川数据单模块负责按直播场次核对千川后台数据，补充消耗、成交、退款、流量和互动字段。它是千川数据对比和千川素材分析的基础，但不替代直播数据单。
+千川数据单使用千川侧事实输入核对排班场次的消耗、成交、退款、流量和互动指标。它是千川数据对比的基础，不替代直播数据单，也不复用直播指标来源。
 
 只负责：
 
-- 按排班生成每日千川数据单。
-- 上传或自动挂载千川后台截图。
-- OCR 识别千川字段。
-- 支持退款等基础字段人工修正。
-- 接播扣减千川累计字段。
-- 重算千川派生指标。
-- 为千川数据对比和素材模块提供千川事实数据。
+- 读取排班投影生成的千川数据单和关联直播场次上下文。
+- 接收已授权千川插件的自动输入，并按 token、稳定目标和 `revision` 校验归属。
+- 在插件异常、缺失或人工核对时，提供带证据的 OCR 两阶段补录/修正候选；截图也缺失时允许提交带核算原因的人工候选。
+- 保存当前待确认版本、确认版本、候选、review event 和证据时间线。
+- 以千川领域公式计算基础/派生指标、处理接播扣减，并在确认前拦截字段缺失。
 
 不负责：
 
-- 回填直播数据对比的直播口径。
-- 分析单个素材明细。
-- 替代直播数据单确认流程。
+- 手工创建、编辑或删除通用数据单。
+- 用直播数据兜底千川字段，或把待确认版本混入数据对比、导出和经营汇总。
+- 将截图池、切换当前截图或一次 OCR 写入作为正常输入路径。
 
 ## 2. 用户与入口
 
 | 项 | 内容 |
 | --- | --- |
-| 主要用户 | 运营 |
+| 主要用户 | 运营、已授权千川数据插件 |
 | 页面入口 | `/qianchuan-data` |
 | API 前缀 | `/api/qianchuan-data-sheets` |
-| Primary action | 上传千川截图，核对消耗/成交/退款，确认数据单 |
+| Primary action | 核对插件、OCR 或人工核算候选，显式采用后确认当前版本 |
 
-## 3. 数据来源
+## 3. 数据来源与所有权
 
-| 数据 | 来源 | 说明 |
+| 数据 | 唯一来源/所有者 | 写入方式 |
 | --- | --- | --- |
-| 场次上下文 | 排班模块 | 与直播数据单同一场次维度 |
-| 千川截图 | 手动上传 / 自动上传 | 千川后台页面截图 |
-| OCR 字段 | 腾讯云 OCR | 识别千川后台字段 |
-| 人工修正 | 前端指标编辑器 | 重点用于退款、金额、订单等基础字段 |
-| 最终值 | OCR + 修正 + 公式 | 供千川数据对比使用 |
+| 场次上下文 | 排班投影和关联直播场次 | 只维护计划/事实关联，不提供通用 CRUD |
+| 千川基础指标 | 已授权千川插件 | 正常自动上传；稳定目标、token 与 revision 均由服务端校验 |
+| 人工 OCR 补录/修正 | 运营提交的千川后台证据截图 | 先预览 OCR 原文和字段补丁，再创建候选 |
+| 人工核算补录 | 运营 | 截图也缺失时填写基础字段和核算原因，创建 `manual_calculated` 候选；不会直接覆盖指标 |
+| 派生指标 | `qianchuan-sheet-metrics` | 只由千川领域公式计算 |
+| 正式对比值 | 已确认 metric version | 仅 `completed` 的确认版本可进入千川数据对比 |
 
-## 4. 核心规则
+截图对象只作为证据保留和受控读取，不再构成可切换的数据单输入池。
 
-千川口径见 [数据口径契约](../data-contract.md#5-千川数据单口径)。
+## 4. 生命周期与指标规则
 
-关键规则：
+共享状态为 `pending`、`processing`、`waiting_predecessor`、`needs_review`、`completed`、`not_started`、`failed`；`reset` 是一个回到 `pending` 的动作。
 
-- 千川数据单只使用千川数据源。
-- 千川数据对比只展示有千川数据单的场次。
-- 不再使用旧直播数据兜底。
-- 退款字段允许人工修正，适配交接前下单、交接后退款的场景。
-- 人工修正基础字段后，相关派生字段必须自动重算。
+- `needs_review` 显示 `currentVersion` 作为待确认主指标，并提供 `confirmedVersion` 对照；`completed` 只读取确认版本。
+- 千川 `metricRegistry` 返回分组、标签、值状态、恢复提示和 `completionBlockers[]`。缺失基础字段显示“待补录”，派生值无法计算显示“不可计算/待补录”，真实 `0` 不得被当成缺失。
+- OCR 先保存证据和预览，再通过 `previewId + expectedRevision` 创建候选；截图也缺失时，人工核算必须填写原因并创建 `manual_calculated` 候选。两种候选都需显式采用才会切换当前版本。忽略必须二次确认且填写原因，只追加 review event。
+- 已完成单或已完成下游存在时，普通采用禁用；页面展示完整影响范围，只有“整链重开并采用”可执行。
+- 千川接播只扣减千川累计字段，不读取直播指标。关联直播单已转历史时，千川单也只读。
 
-### 接播
+## 5. 历史、归属与并发保护
 
-千川后台字段多为累计值。接播时先扣减前序场次最终值，再计算 ROI、退款率、订单成本、转化率等派生指标。
+- 历史/孤儿单明确返回 `readOnlyReason`，保留版本、输入和证据时间线，但没有补录、归属、采用、忽略、重开、确认或上下文写入口。
+- 待归属插件输入只能在同域可写单内按稳定 ID 人工选择目标，并创建保留原输入引用的子候选；名称和时间只用于检索展示。
+- `SHEET_REVISION_CONFLICT` 后，前端必须刷新数据单、候选和影响范围；不得自动重试。
+- `SHEET_INPUT_SCHEMA_UNSUPPORTED` 不可强制采用，保留原始证据并允许另建 OCR 或带原因的人工核算候选。`EVIDENCE_UNAVAILABLE` 禁止采用而不删除已有数据。
 
-累计字段包括成交、消耗、订单、退款、观看、曝光、商品曝光、商品点击、新增粉丝、评论、分享、打赏、补贴、优惠券等。
-
-### 重置清零
-
-规则与直播数据单一致：
-
-- 清空 raw/normalized/calculated/final/manual metrics。
-- 状态回到 `pending`。
-- 保留截图、当前截图和截图版本历史。
-- 刷新后续接播数据单。
-
-### 排班已删除的历史单
-
-若排班被删除但数据单已有截图，系统保留该数据单及截图作为历史核对记录，并返回 `isScheduleOrphaned: true`。这类数据单不再计入当天排班进度，前端显示“排班已删除、只读”，后端以 `409` 拦截截图上传、插件导入、截图切换、指标确认、重置和实际信息修改。重新排班后会生成新的有效数据单。
-
-## 5. 模块边界
+## 6. 实现边界
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
-| 页面 | `frontend/dashboard/src/views/QianchuanDataView.jsx` | 页面状态和数据单选择 |
-| 前端 hook | `frontend/dashboard/src/qianchuan-data/hooks/useSheets.js`、`frontend/dashboard/src/hooks/useSheetWeek.js` | 日数据单流程；周一至周日并行读取与刷新 |
-| 前端 model | `frontend/dashboard/src/qianchuan-data/lib/sheetDetailModel.js` | 详情状态、指标分组、动作可用性 |
-| route | `src/routes/qianchuan-data-sheets.js` | HTTP 边界和上传限制 |
-| service | `src/services/qianchuan-data-sheet-service.js` | 千川数据单流程编排 |
-| 共享流程 | `src/services/sheet-workflow.js` | 与直播数据单共用的生命周期 |
-| domain | `src/domain/qianchuan-sheet-metrics.js` | 千川字段归一、接播扣减、派生公式 |
-| repository | `src/db/repositories/qianchuan-data-sheet-repository.js` | SQL、状态写入、截图关联 |
+| 页面 | `frontend/dashboard/src/views/QianchuanDataView.jsx` | 日/周编排、选单与刷新 |
+| 详情 UI | `frontend/dashboard/src/qianchuan-data/components/SheetDetail.jsx`、`frontend/dashboard/src/sheets/*` | 领域指标、OCR 两阶段、人工核算候选、候选审核与证据时间线 |
+| 前端请求 | `frontend/dashboard/src/qianchuan-data/hooks/useSheets.js`、`frontend/dashboard/src/sheets/useSheetReview.js` | 领域操作和最新 review 刷新 |
+| route | `src/routes/qianchuan-data-sheets.js` | HTTP 边界、上传限制 |
+| service | `src/services/qianchuan-data-sheet-service.js` | 千川规则和生命周期编排 |
+| 输入/版本 | `src/services/sheet-input-adoption-service.js`、`src/services/sheet-review-presentation.js` | 候选、采用、重开与详情读模型 |
+| domain | `src/domain/qianchuan-metric-registry.js`、`src/domain/qianchuan-sheet-metrics.js` | 字段状态、完成阻断和千川公式 |
 
-## 6. API
+## 7. API 与页面
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/qianchuan-data-sheets?date=YYYY-MM-DD` | 生成并列出当天千川数据单 |
-| GET | `/api/qianchuan-data-sheets/:id` | 获取单张数据单详情 |
-| GET | `/api/qianchuan-data-sheets/:id/snapshots` | 获取截图池 |
-| PATCH | `/api/qianchuan-data-sheets/:id/current-snapshot` | 切换当前截图 |
-| POST | `/api/qianchuan-data-sheets/:id/snapshots/:snapshotId/ocr` | 重新 OCR 指定截图 |
-| POST | `/api/qianchuan-data-sheets/auto-upload` | 自动上传并挂载 |
-| POST | `/api/qianchuan-data-sheets/:id/upload` | 上传当前场次截图并 OCR |
-| POST | `/api/qianchuan-data-sheets/:id/import` | 手工导入指标 |
-| POST | `/api/qianchuan-data-sheets/:id/confirm` | 保存修正并确认 |
-| POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
-| PATCH | `/api/qianchuan-data-sheets/:id/context` | 调整实际信息 |
-| PATCH | `/api/qianchuan-data-sheets/:id/continuation` | 设置接播判断 |
+完整路径见 [API contract](../api-contract.md#5-千川数据单)。日视图将当前工作单和“历史/孤儿”明确分组；右侧详情先展示当前/确认版本，再展示候选与证据，最后才呈现领域事实操作。待处理消息只能深链到详情，不能跨域写入候选。
 
-## 7. 前端展示
+## 8. 数据迁移 runbook
 
-- 支持日视图与周视图：日视图保留原有上传、截图池、指标核对和确认结构；周视图先选择直播间，再按周一至周日汇总该直播间单据，点击单据回到对应日期详情。
-- 千川字段按业务模块展示：成交与消耗、退款与结算、流量与粉丝、互动指标、效率指标。
-- 退款字段可编辑，修正后派生字段立即反映。
-- 空数据要明确显示“暂无千川数据”，不能展示直播数据替代值。
+1. 在可丢弃 PostgreSQL 执行 migration、预检和回放；不连接生产库。
+2. 对既有完成单追加 `legacy_snapshot` 确认版本，完整保留旧字段和证据引用，不把它伪装成插件或 OCR 输入。
+3. 无法唯一回填关联直播单、稳定身份或证据归属的记录零写入主版本，列入人工核对清单；禁止按名称或时间自动匹配。
+4. 验证每个历史单的版本/输入/证据不减少，且对比与汇总只读 `completed` 确认版本。
+5. 新输入只允许插件 token、OCR 预览→候选→采用，或截图缺失时人工核算→候选→采用；不恢复旧截图池/一步 OCR/直接字段写入口。
 
-## 8. 测试
+生产历史迁移和 `W2-E1` 脱敏真实样本尚未执行，状态为 `unknown` / `blocked_external`；Wave 2 不能据此标记完成或部署。
 
-修改本模块后优先运行：
+## 9. 验证
 
 ```powershell
-node --test test\qianchuan-sheet-metrics.test.js test\sheet-workflow.test.js test\qianchuan-data-sheet-service.test.js test\qianchuan-data-sheets-route.test.js
-node --test test\qianchuan-sheet-detail-model.test.js test\frontend-contract.test.js
+node --test test\qianchuan-data-sheet-service.test.js test\qianchuan-data-sheets-route.test.js test\metric-registry.test.js test\sheet-input-adoption-service.test.js test\frontend-contract.test.js
+npm run build:dashboard
+npm run verify:frontend-design:smoke
 ```
 
-涉及千川数据对比时还要运行：
+还需完成 Gate `W2-U1/U2/U4`、`W2-PG1/PG2/PG4`、`W2-P1/B1` 与 `W2-E1`。
 
-```powershell
-node --test test\qianchuan-operator-metrics.test.js test\live-comparison-interpret.test.js test\comparison-frontend-contract.test.js
-```
+## 10. Review 决议
 
-## 9. 新功能添加指南
+| 分类 | 结论 |
+| --- | --- |
+| 复用 | 排班投影、千川接播事实规则、千川领域公式、受控证据读取 |
+| 替换 | 手工截图/OCR 直写、人工字段覆盖和 `confirmed`，替换为 OCR 或人工核算的版本化候选、`needs_review` 与 `completed` |
+| 删除 | 通用人工数据单 CRUD、直播数据兜底、截图池作为主输入、读取时隐式投影/OCR/修复 |
 
-新增千川字段：
-
-1. 更新 `docs/data-contract.md`。
-2. 在 `src/domain/qianchuan-metric-definitions.js` 增加定义和 OCR alias。
-3. 如果接播要扣减，加入 `CUMULATIVE_METRIC_KEYS`。
-4. 如果是派生字段，在 `deriveMetrics` 计算。
-5. 更新千川数据单 UI 和千川数据对比字段配置。
-
-新增人工修正字段：
-
-1. 确认它是基础字段。
-2. 保存到 manual overrides。
-3. 修改后必须重算依赖字段。
-
-## 10. 已知风险
-
-- 千川后台 OCR 字段多，字段缺失时不要从直播数据兜底。
-- 千川截图页面布局变化会影响 OCR alias。
-- 退款跨场次调整需要人工判断，系统只负责重算依赖指标。
-
-## 11. 设计评审纪要（2026-07-08）
-
-### 当前前端实现
-
-页面采用左右分栏：左侧 `SheetList`（当天千川单列表 + 筛选），右侧 `SheetDetail`（单张数据单上传、截图、核对、确认）。
-
-### 优点
-
-- 空状态有主操作：「当天没有千川数据单」时直接引导去 `/schedule` 排班。
-- 处理进度可视化：顶部进度条 + 已处理/未处理数量。
-- 未生成数据单有橙色提示条，明确告诉用户哪些排班还没生成千川单。
-- 数据单状态用颜色标签区分（待上传 / 待确认 / 已完成 / 识别失败）。
-- 详情页按「截图工具 → 核对指标」两步流程展示，符合操作心智。
-
-### 待补齐的设计缺口
-
-| 缺口 | 当前表现 | 建议 |
-| --- | --- | --- |
-| 刷新成功反馈 | 刷新按钮 loading 结束后无提示 | 增加轻量 toast 或最后更新时间戳 |
-| 重置确认 | 使用 `window.confirm` | 可替换为更柔和的弹窗，避免阻断 |
-| 移动端双栏 | 小屏下左右分栏可能拥挤 | 确认移动端是否切换为单栏（列表全屏 / 详情全屏） |
-| 截图为空 | 未上传截图时「查看原图」禁用 | 文案可说明「上传截图后查看原图」 |
-
-### 结论
-
-`qianchuan-data` 前端设计整体合理，主要缺口在操作反馈和移动端适配，不属于结构性问题。
+此决议以数据和证据不丢失为前提，不为旧设计叠加兼容补丁。

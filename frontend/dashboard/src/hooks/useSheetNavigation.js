@@ -9,6 +9,19 @@ function orderedSheets(sheets = []) {
   );
 }
 
+export function findNextActionableSheet(sheets = [], selectedId) {
+  const items = orderedSheets(sheets);
+  const selectedIndex = items.findIndex(
+    (sheet) => Number(sheet.id) === Number(selectedId)
+  );
+  return (
+    items.slice(selectedIndex >= 0 ? selectedIndex + 1 : 0).find((sheet) =>
+      !sheet.isScheduleOrphaned &&
+      !["completed", "not_started", "waiting_predecessor"].includes(sheet.status)
+    ) || null
+  );
+}
+
 function isTypingTarget(target) {
   if (!(target instanceof Element)) return false;
   return Boolean(
@@ -32,6 +45,15 @@ export function useSheetNavigation({ sheets = [], selectedId, onSelect, disabled
 
   const previous = useCallback(() => goTo(index - 1), [goTo, index]);
   const next = useCallback(() => goTo(index + 1), [goTo, index]);
+  const nextActionable = useMemo(
+    () => findNextActionableSheet(items, selectedId),
+    [items, selectedId]
+  );
+  const goNextActionable = useCallback(() => {
+    if (disabled || !nextActionable) return false;
+    onSelect?.(nextActionable.id);
+    return true;
+  }, [disabled, nextActionable, onSelect]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -66,5 +88,8 @@ export function useSheetNavigation({ sheets = [], selectedId, onSelect, disabled
     canGoNext: !disabled && index >= 0 && index < items.length - 1,
     goPrevious: previous,
     goNext: next,
+    nextActionable,
+    canGoNextActionable: !disabled && Boolean(nextActionable),
+    goNextActionable,
   };
 }

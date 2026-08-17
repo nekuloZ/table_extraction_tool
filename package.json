@@ -1,6 +1,6 @@
 {
   "name": "table-extraction-dashboard",
-  "version": "1.0.23",
+  "version": "1.0.28",
   "description": "Tencent OCR dashboard with global snapshot history and growth comparison",
   "main": "server.js",
   "scripts": {
@@ -23,6 +23,9 @@
     "verify:wave-1:schedule-write-integrity:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-schedule-write-integrity.js",
     "verify:wave-1:schedule-projection-recovery:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-schedule-projection-recovery.js",
     "verify:wave-1:streamer-identity:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-streamer-identity.js",
+    "verify:wave-2:sheet-lifecycle:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-sheet-lifecycle.js",
+    "verify:wave-2:day-projection:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-day-projection.js",
+    "verify:wave-2:e1:historical:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-e1-historical-replay.js",
     "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
     "verify:frontend-design": "node scripts/verify-frontend-design.js --full"
   },

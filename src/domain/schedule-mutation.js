@@ -68,10 +68,7 @@ function projectionTaskKeys(entries = []) {
   }
   return [...dates]
     .sort()
-    .flatMap((businessDate) => [
-      { businessDate, projectionType: "live" },
-      { businessDate, projectionType: "qianchuan" },
-    ]);
+    .map((businessDate) => ({ businessDate, projectionType: "data_sheets" }));
 }
 
 module.exports = {

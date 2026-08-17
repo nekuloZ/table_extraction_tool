@@ -115,7 +115,6 @@ export function buildLiveDataSheets(date) {
         normalizedMetrics: metrics,
         calculatedMetrics: metrics,
         finalMetrics: metrics,
-        manualOverrides: {},
         calculationWarnings: [],
         upstreamChanged: false,
       });
@@ -172,7 +171,6 @@ export function addLiveDataSheet(date, data) {
     normalizedMetrics: metrics,
     calculatedMetrics: metrics,
     finalMetrics: metrics,
-    manualOverrides: {},
     calculationWarnings: [],
     upstreamChanged: false,
   };

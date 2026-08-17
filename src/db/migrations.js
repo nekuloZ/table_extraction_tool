@@ -2923,6 +2923,814 @@ const DAILY_HANDOFF_MIGRATIONS = [
   `,
 ];
 
+// Wave 2.b: 数据单不再用直播间名称、整单覆盖标记和 JSONB 历史承担身份与版本职责。
+// 本组必须在 schedule/live/qianchuan 表均创建后执行，因此单独放在末尾。
+const SHEET_LIFECYCLE_MIGRATIONS = [
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS room_id SMALLINT
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS room_name_snapshot TEXT,
+      ADD COLUMN IF NOT EXISTS schedule_context JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ADD COLUMN IF NOT EXISTS actual_context JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ADD COLUMN IF NOT EXISTS source_schedule_revision BIGINT NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS source_schedule_fingerprint TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS current_version_id BIGINT,
+      ADD COLUMN IF NOT EXISTS confirmed_version_id BIGINT
+  `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ADD COLUMN IF NOT EXISTS room_id SMALLINT
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS room_name_snapshot TEXT,
+      ADD COLUMN IF NOT EXISTS schedule_context JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ADD COLUMN IF NOT EXISTS actual_context JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ADD COLUMN IF NOT EXISTS source_schedule_revision BIGINT NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS source_schedule_fingerprint TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS current_version_id BIGINT,
+      ADD COLUMN IF NOT EXISTS confirmed_version_id BIGINT
+  `,
+  `
+    UPDATE live_data_sheets AS sheet
+    SET room_id = room.slot_index,
+        room_name_snapshot = COALESCE(sheet.room_name_snapshot, room.name)
+    FROM schedule_rooms AS room
+    WHERE sheet.room_id IS NULL
+      AND LOWER(BTRIM(sheet.room_name)) = LOWER(BTRIM(room.name))
+  `,
+  `
+    UPDATE qianchuan_data_sheets AS sheet
+    SET room_id = room.slot_index,
+        room_name_snapshot = COALESCE(sheet.room_name_snapshot, room.name)
+    FROM schedule_rooms AS room
+    WHERE sheet.room_id IS NULL
+      AND LOWER(BTRIM(sheet.room_name)) = LOWER(BTRIM(room.name))
+  `,
+  `
+    DO $migration$
+    DECLARE
+      unresolved_rows JSONB;
+    BEGIN
+      SELECT jsonb_agg(to_jsonb(unresolved))
+      INTO unresolved_rows
+      FROM (
+        SELECT id, schedule_entry_id, business_date, room_name
+        FROM live_data_sheets
+        WHERE room_id IS NULL
+        ORDER BY id
+        LIMIT 20
+      ) unresolved;
+      IF unresolved_rows IS NOT NULL THEN
+        RAISE EXCEPTION 'live data sheet room identity preflight failed: %', unresolved_rows;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    DO $migration$
+    DECLARE
+      unresolved_rows JSONB;
+    BEGIN
+      SELECT jsonb_agg(to_jsonb(unresolved))
+      INTO unresolved_rows
+      FROM (
+        SELECT id, schedule_entry_id, business_date, room_name
+        FROM qianchuan_data_sheets
+        WHERE room_id IS NULL
+        ORDER BY id
+        LIMIT 20
+      ) unresolved;
+      IF unresolved_rows IS NOT NULL THEN
+        RAISE EXCEPTION 'qianchuan data sheet room identity preflight failed: %', unresolved_rows;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ALTER COLUMN room_id SET NOT NULL,
+      ALTER COLUMN room_name_snapshot SET NOT NULL
+  `,
+  `
+    ALTER TABLE qianchuan_data_sheets
+      ALTER COLUMN room_id SET NOT NULL,
+      ALTER COLUMN room_name_snapshot SET NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS live_data_sheets_room_id_time_idx
+    ON live_data_sheets (room_id, business_date, start_minute, end_minute, id)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_data_sheets_room_id_time_idx
+    ON qianchuan_data_sheets (room_id, business_date, start_minute, end_minute, id)
+  `,
+  `
+    UPDATE live_data_sheets
+    SET actual_context = jsonb_build_object(
+      'room_id', room_id,
+      'room_name', room_name,
+      'host_name', host_name,
+      'account_name', account_name,
+      'operator_name', operator_name,
+      'start_minute', start_minute,
+      'end_minute', end_minute,
+      'product_name', product_name,
+      'notes', notes
+    )
+    WHERE context_overridden = TRUE
+      AND actual_context = '{}'::jsonb
+  `,
+  `
+    UPDATE qianchuan_data_sheets
+    SET actual_context = jsonb_build_object(
+      'room_id', room_id,
+      'room_name', room_name,
+      'host_name', host_name,
+      'account_name', account_name,
+      'operator_name', operator_name,
+      'start_minute', start_minute,
+      'end_minute', end_minute,
+      'notes', notes
+    )
+    WHERE context_overridden = TRUE
+      AND actual_context = '{}'::jsonb
+  `,
+  `
+    UPDATE live_data_sheets AS sheet
+    SET
+      schedule_context = jsonb_build_object(
+        'room_id', entry.room_id,
+        'room_name', entry.room_name_snapshot,
+        'host_name', COALESCE(entry.host_names ->> 0, ''),
+        'account_name', COALESCE(entry.account_name, ''),
+        'operator_name', COALESCE(entry.operator_name, ''),
+        'start_minute', entry.start_minute,
+        'end_minute', entry.end_minute,
+        'schedule_notes', COALESCE(entry.notes, '')
+      ),
+      room_name_snapshot = entry.room_name_snapshot,
+      source_schedule_revision = COALESCE(entry.revision, 0)
+    FROM schedule_entries AS entry
+    WHERE entry.id = sheet.schedule_entry_id
+  `,
+  `
+    UPDATE qianchuan_data_sheets AS sheet
+    SET
+      schedule_context = jsonb_build_object(
+        'room_id', entry.room_id,
+        'room_name', entry.room_name_snapshot,
+        'host_name', COALESCE(entry.host_names ->> 0, ''),
+        'account_name', COALESCE(entry.account_name, ''),
+        'operator_name', COALESCE(entry.operator_name, ''),
+        'start_minute', entry.start_minute,
+        'end_minute', entry.end_minute
+      ),
+      room_name_snapshot = entry.room_name_snapshot,
+      source_schedule_revision = COALESCE(entry.revision, 0)
+    FROM schedule_entries AS entry
+    WHERE entry.id = sheet.schedule_entry_id
+  `,
+  `
+    UPDATE live_data_sheets
+    SET schedule_context = jsonb_build_object(
+      'room_id', room_id,
+      'room_name', room_name_snapshot,
+      'host_name', host_name,
+      'account_name', account_name,
+      'operator_name', COALESCE(operator_name, ''),
+      'start_minute', start_minute,
+      'end_minute', end_minute,
+      'schedule_notes', COALESCE(schedule_notes, '')
+    )
+    WHERE schedule_context = '{}'::jsonb
+  `,
+  `
+    UPDATE qianchuan_data_sheets
+    SET schedule_context = jsonb_build_object(
+      'room_id', room_id,
+      'room_name', room_name_snapshot,
+      'host_name', host_name,
+      'account_name', account_name,
+      'operator_name', COALESCE(operator_name, ''),
+      'start_minute', start_minute,
+      'end_minute', end_minute
+    )
+    WHERE schedule_context = '{}'::jsonb
+  `,
+  `
+    UPDATE live_data_sheets
+    SET context_overridden = (actual_context <> '{}'::jsonb)
+  `,
+  `
+    UPDATE qianchuan_data_sheets
+    SET context_overridden = (actual_context <> '{}'::jsonb)
+  `,
+  `
+    ALTER TABLE snapshots
+      ADD COLUMN IF NOT EXISTS room_id SMALLINT
+        REFERENCES schedule_rooms(slot_index) ON DELETE SET NULL
+  `,
+  `
+    UPDATE snapshots AS snapshot
+    SET room_id = sheet.room_id
+    FROM live_data_sheets AS sheet
+    WHERE snapshot.room_id IS NULL
+      AND snapshot.live_data_sheet_id = sheet.id
+  `,
+  `
+    UPDATE snapshots AS snapshot
+    SET room_id = sheet.room_id
+    FROM qianchuan_data_sheets AS sheet
+    WHERE snapshot.room_id IS NULL
+      AND snapshot.qianchuan_data_sheet_id = sheet.id
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS snapshots_room_id_scope_idx
+    ON snapshots (room_id, account_name, profile_type, business_date, id DESC)
+    WHERE room_id IS NOT NULL
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS sheet_metric_versions (
+      id BIGSERIAL PRIMARY KEY,
+      live_data_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE CASCADE,
+      qianchuan_data_sheet_id BIGINT
+        REFERENCES qianchuan_data_sheets(id) ON DELETE CASCADE,
+      snapshot_id BIGINT
+        REFERENCES snapshots(id) ON DELETE RESTRICT,
+      ocr_request_id TEXT NOT NULL DEFAULT 'no_ocr',
+      origin TEXT NOT NULL DEFAULT 'legacy_snapshot'
+        CHECK (origin IN ('legacy_snapshot', 'snapshot_capture', 'recovery')),
+      calculation_version TEXT NOT NULL DEFAULT 'legacy-v1',
+      version_data JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (num_nonnulls(live_data_sheet_id, qianchuan_data_sheet_id) = 1)
+    )
+  `,
+  `
+    ALTER TABLE sheet_metric_versions
+      ALTER COLUMN snapshot_id DROP NOT NULL,
+      ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'legacy_snapshot',
+      ADD COLUMN IF NOT EXISTS calculation_version TEXT NOT NULL DEFAULT 'legacy-v1'
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'sheet_metric_versions'::regclass
+          AND conname = 'sheet_metric_versions_origin_check'
+      ) THEN
+        ALTER TABLE sheet_metric_versions
+          ADD CONSTRAINT sheet_metric_versions_origin_check
+          CHECK (origin IN ('legacy_snapshot', 'snapshot_capture', 'recovery'));
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_metric_versions_live_snapshot_idx
+    ON sheet_metric_versions (live_data_sheet_id, snapshot_id, ocr_request_id, id DESC)
+    WHERE live_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_metric_versions_qianchuan_snapshot_idx
+    ON sheet_metric_versions (qianchuan_data_sheet_id, snapshot_id, ocr_request_id, id DESC)
+    WHERE qianchuan_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_metric_versions_live_current_idx
+    ON sheet_metric_versions (live_data_sheet_id, id DESC)
+    WHERE live_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_metric_versions_qianchuan_current_idx
+    ON sheet_metric_versions (qianchuan_data_sheet_id, id DESC)
+    WHERE qianchuan_data_sheet_id IS NOT NULL
+  `,
+  `
+    INSERT INTO sheet_metric_versions (
+      live_data_sheet_id, snapshot_id, ocr_request_id, origin,
+      calculation_version, version_data
+    )
+    SELECT
+      sheet.id,
+      CASE
+        WHEN EXISTS (
+          SELECT 1
+          FROM snapshots AS snapshot
+          WHERE snapshot.id = COALESCE(item.value ->> 'snapshotId', split_part(item.key, ':', 1))::bigint
+        ) THEN COALESCE(item.value ->> 'snapshotId', split_part(item.key, ':', 1))::bigint
+      END,
+      COALESCE(NULLIF(item.value ->> 'ocrRequestId', ''), NULLIF(split_part(item.key, ':', 2), ''), 'no_ocr'),
+      'legacy_snapshot',
+      COALESCE(NULLIF(item.value ->> 'calculationVersion', ''), 'legacy-v1'),
+      item.value
+    FROM live_data_sheets AS sheet
+    CROSS JOIN LATERAL jsonb_each(sheet.snapshot_versions) AS item(key, value)
+    WHERE COALESCE(item.value ->> 'snapshotId', split_part(item.key, ':', 1)) ~ '^\\d+$'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM sheet_metric_versions AS version
+        WHERE version.live_data_sheet_id = sheet.id
+          AND version.ocr_request_id = COALESCE(NULLIF(item.value ->> 'ocrRequestId', ''), NULLIF(split_part(item.key, ':', 2), ''), 'no_ocr')
+          AND version.version_data = item.value
+      )
+    ON CONFLICT DO NOTHING
+  `,
+  `
+    INSERT INTO sheet_metric_versions (
+      qianchuan_data_sheet_id, snapshot_id, ocr_request_id, origin,
+      calculation_version, version_data
+    )
+    SELECT
+      sheet.id,
+      CASE
+        WHEN EXISTS (
+          SELECT 1
+          FROM snapshots AS snapshot
+          WHERE snapshot.id = COALESCE(item.value ->> 'snapshotId', split_part(item.key, ':', 1))::bigint
+        ) THEN COALESCE(item.value ->> 'snapshotId', split_part(item.key, ':', 1))::bigint
+      END,
+      COALESCE(NULLIF(item.value ->> 'ocrRequestId', ''), NULLIF(split_part(item.key, ':', 2), ''), 'no_ocr'),
+      'legacy_snapshot',
+      COALESCE(NULLIF(item.value ->> 'calculationVersion', ''), 'legacy-v1'),
+      item.value
+    FROM qianchuan_data_sheets AS sheet
+    CROSS JOIN LATERAL jsonb_each(sheet.snapshot_versions) AS item(key, value)
+    WHERE COALESCE(item.value ->> 'snapshotId', split_part(item.key, ':', 1)) ~ '^\\d+$'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM sheet_metric_versions AS version
+        WHERE version.qianchuan_data_sheet_id = sheet.id
+          AND version.ocr_request_id = COALESCE(NULLIF(item.value ->> 'ocrRequestId', ''), NULLIF(split_part(item.key, ':', 2), ''), 'no_ocr')
+          AND version.version_data = item.value
+      )
+    ON CONFLICT DO NOTHING
+  `,
+  `
+    INSERT INTO sheet_metric_versions (
+      live_data_sheet_id, snapshot_id, ocr_request_id, origin,
+      calculation_version, version_data
+    )
+    SELECT
+      sheet.id,
+      sheet.current_snapshot_id,
+      'no_ocr',
+      'legacy_snapshot',
+      'legacy-v1',
+      jsonb_strip_nulls(jsonb_build_object(
+        'snapshotId', sheet.current_snapshot_id,
+        'ocrRequestId', NULL,
+        'productName', sheet.product_name,
+        'rawMetrics', sheet.raw_metrics,
+        'normalizedMetrics', sheet.normalized_metrics,
+        'calculatedMetrics', sheet.calculated_metrics,
+        'finalMetrics', sheet.final_metrics,
+        'manualOverrides', sheet.manual_overrides,
+        'calculationWarnings', sheet.calculation_warnings,
+        'upstreamChanged', sheet.upstream_changed,
+        'status', sheet.status,
+        'notes', sheet.notes,
+        'calculationVersion', 'legacy-v1'
+      ))
+    FROM live_data_sheets AS sheet
+    WHERE sheet.snapshot_versions = '{}'::jsonb
+      AND (
+        sheet.current_snapshot_id IS NOT NULL
+        OR sheet.raw_metrics <> '{}'::jsonb
+        OR sheet.normalized_metrics <> '{}'::jsonb
+        OR sheet.calculated_metrics <> '{}'::jsonb
+        OR sheet.final_metrics <> '{}'::jsonb
+        OR sheet.manual_overrides <> '{}'::jsonb
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM sheet_metric_versions AS version
+        WHERE version.live_data_sheet_id = sheet.id
+      )
+  `,
+  `
+    INSERT INTO sheet_metric_versions (
+      qianchuan_data_sheet_id, snapshot_id, ocr_request_id, origin,
+      calculation_version, version_data
+    )
+    SELECT
+      sheet.id,
+      sheet.current_snapshot_id,
+      'no_ocr',
+      'legacy_snapshot',
+      'legacy-v1',
+      jsonb_strip_nulls(jsonb_build_object(
+        'snapshotId', sheet.current_snapshot_id,
+        'ocrRequestId', NULL,
+        'rawMetrics', sheet.raw_metrics,
+        'normalizedMetrics', sheet.normalized_metrics,
+        'finalMetrics', sheet.final_metrics,
+        'manualOverrides', sheet.manual_overrides,
+        'calculationWarnings', '[]'::jsonb,
+        'status', sheet.status,
+        'notes', sheet.notes,
+        'calculationVersion', 'legacy-v1'
+      ))
+    FROM qianchuan_data_sheets AS sheet
+    WHERE sheet.snapshot_versions = '{}'::jsonb
+      AND (
+        sheet.current_snapshot_id IS NOT NULL
+        OR sheet.raw_metrics <> '{}'::jsonb
+        OR sheet.normalized_metrics <> '{}'::jsonb
+        OR sheet.final_metrics <> '{}'::jsonb
+        OR sheet.manual_overrides <> '{}'::jsonb
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM sheet_metric_versions AS version
+        WHERE version.qianchuan_data_sheet_id = sheet.id
+      )
+  `,
+  `
+    UPDATE live_data_sheets AS sheet
+    SET current_version_id = version.id
+    FROM (
+      SELECT DISTINCT ON (live_data_sheet_id)
+        id, live_data_sheet_id
+      FROM sheet_metric_versions
+      WHERE live_data_sheet_id IS NOT NULL
+      ORDER BY live_data_sheet_id, id DESC
+    ) AS version
+    WHERE sheet.id = version.live_data_sheet_id
+      AND version.id IS NOT NULL
+  `,
+  `
+    UPDATE qianchuan_data_sheets AS sheet
+    SET current_version_id = version.id
+    FROM (
+      SELECT DISTINCT ON (qianchuan_data_sheet_id)
+        id, qianchuan_data_sheet_id
+      FROM sheet_metric_versions
+      WHERE qianchuan_data_sheet_id IS NOT NULL
+      ORDER BY qianchuan_data_sheet_id, id DESC
+    ) AS version
+    WHERE sheet.id = version.qianchuan_data_sheet_id
+      AND version.id IS NOT NULL
+  `,
+  `
+    UPDATE live_data_sheets
+    SET confirmed_version_id = current_version_id
+    WHERE current_version_id IS NOT NULL
+      AND confirmed_version_id IS NULL
+      AND (status = 'completed' OR confirmed_at IS NOT NULL)
+  `,
+  `
+    UPDATE qianchuan_data_sheets
+    SET confirmed_version_id = current_version_id
+    WHERE current_version_id IS NOT NULL
+      AND confirmed_version_id IS NULL
+      AND (status = 'completed' OR confirmed_at IS NOT NULL)
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'live_data_sheets'::regclass
+          AND conname = 'live_data_sheets_confirmed_version_id_fkey'
+      ) THEN
+        ALTER TABLE live_data_sheets
+          ADD CONSTRAINT live_data_sheets_confirmed_version_id_fkey
+          FOREIGN KEY (confirmed_version_id)
+          REFERENCES sheet_metric_versions(id)
+          ON DELETE SET NULL;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'qianchuan_data_sheets'::regclass
+          AND conname = 'qianchuan_data_sheets_confirmed_version_id_fkey'
+      ) THEN
+        ALTER TABLE qianchuan_data_sheets
+          ADD CONSTRAINT qianchuan_data_sheets_confirmed_version_id_fkey
+          FOREIGN KEY (confirmed_version_id)
+          REFERENCES sheet_metric_versions(id)
+          ON DELETE SET NULL;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    DO $migration$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'live_data_sheets'::regclass
+          AND conname = 'live_data_sheets_current_version_id_fkey'
+      ) THEN
+        ALTER TABLE live_data_sheets
+          ADD CONSTRAINT live_data_sheets_current_version_id_fkey
+          FOREIGN KEY (current_version_id)
+          REFERENCES sheet_metric_versions(id)
+          ON DELETE SET NULL;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'qianchuan_data_sheets'::regclass
+          AND conname = 'qianchuan_data_sheets_current_version_id_fkey'
+      ) THEN
+        ALTER TABLE qianchuan_data_sheets
+          ADD CONSTRAINT qianchuan_data_sheets_current_version_id_fkey
+          FOREIGN KEY (current_version_id)
+          REFERENCES sheet_metric_versions(id)
+          ON DELETE SET NULL;
+      END IF;
+    END
+    $migration$
+  `,
+  `
+    ALTER TABLE sheet_metric_versions
+      DROP CONSTRAINT IF EXISTS sheet_metric_versions_origin_check,
+      ADD CONSTRAINT sheet_metric_versions_origin_check
+        CHECK (origin IN ('legacy_snapshot', 'snapshot_capture', 'recovery'))
+  `,
+];
+
+const SHEET_INPUT_VERSIONING_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS sheet_input_versions (
+      id BIGSERIAL PRIMARY KEY,
+      sheet_type TEXT NOT NULL CHECK (sheet_type IN ('live', 'qianchuan')),
+      live_data_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE RESTRICT,
+      qianchuan_data_sheet_id BIGINT
+        REFERENCES qianchuan_data_sheets(id) ON DELETE RESTRICT,
+      parent_input_version_id BIGINT
+        REFERENCES sheet_input_versions(id) ON DELETE RESTRICT,
+      source_type TEXT NOT NULL CHECK (source_type IN ('plugin_auto', 'ocr_manual')),
+      submission_key TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      input_schema_version TEXT NOT NULL,
+      base_patch JSONB NOT NULL DEFAULT '{}'::jsonb,
+      raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+      source_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      actor_id TEXT,
+      actor_name TEXT,
+      captured_at TIMESTAMPTZ,
+      review_reason_code TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (
+        (live_data_sheet_id IS NULL AND qianchuan_data_sheet_id IS NULL)
+        OR (
+          sheet_type = 'live'
+          AND live_data_sheet_id IS NOT NULL
+          AND qianchuan_data_sheet_id IS NULL
+        )
+        OR (
+          sheet_type = 'qianchuan'
+          AND live_data_sheet_id IS NULL
+          AND qianchuan_data_sheet_id IS NOT NULL
+        )
+      )
+    )
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS sheet_input_versions_root_idempotency_idx
+    ON sheet_input_versions (sheet_type, source_type, submission_key, payload_hash)
+    WHERE parent_input_version_id IS NULL
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS sheet_input_versions_live_assignment_idx
+    ON sheet_input_versions (parent_input_version_id, live_data_sheet_id)
+    WHERE parent_input_version_id IS NOT NULL
+      AND live_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS sheet_input_versions_qianchuan_assignment_idx
+    ON sheet_input_versions (parent_input_version_id, qianchuan_data_sheet_id)
+    WHERE parent_input_version_id IS NOT NULL
+      AND qianchuan_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_input_versions_live_pending_idx
+    ON sheet_input_versions (live_data_sheet_id, id DESC)
+    WHERE live_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_input_versions_qianchuan_pending_idx
+    ON sheet_input_versions (qianchuan_data_sheet_id, id DESC)
+    WHERE qianchuan_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE OR REPLACE FUNCTION validate_sheet_input_version_parent()
+    RETURNS trigger AS $migration$
+    DECLARE
+      parent_type TEXT;
+    BEGIN
+      IF NEW.parent_input_version_id IS NULL THEN
+        RETURN NEW;
+      END IF;
+      SELECT sheet_type INTO parent_type
+      FROM sheet_input_versions
+      WHERE id = NEW.parent_input_version_id;
+      IF parent_type IS NULL OR parent_type <> NEW.sheet_type THEN
+        RAISE EXCEPTION 'sheet input parent must be in the same domain';
+      END IF;
+      RETURN NEW;
+    END
+    $migration$ LANGUAGE plpgsql
+  `,
+  `
+    DROP TRIGGER IF EXISTS sheet_input_versions_validate_parent_trigger
+    ON sheet_input_versions
+  `,
+  `
+    CREATE TRIGGER sheet_input_versions_validate_parent_trigger
+    BEFORE INSERT OR UPDATE OF parent_input_version_id, sheet_type
+    ON sheet_input_versions
+    FOR EACH ROW
+    EXECUTE FUNCTION validate_sheet_input_version_parent()
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS sheet_input_review_events (
+      id BIGSERIAL PRIMARY KEY,
+      input_version_id BIGINT NOT NULL
+        REFERENCES sheet_input_versions(id) ON DELETE RESTRICT,
+      event_type TEXT NOT NULL CHECK (event_type = 'ignored'),
+      reason TEXT NOT NULL CHECK (BTRIM(reason) <> ''),
+      actor_id TEXT,
+      actor_name TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_input_review_events_input_idx
+    ON sheet_input_review_events (input_version_id, id DESC)
+  `,
+  `
+    ALTER TABLE sheet_metric_versions
+      ADD COLUMN IF NOT EXISTS input_version_id BIGINT
+        REFERENCES sheet_input_versions(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS caused_by_metric_version_id BIGINT
+        REFERENCES sheet_metric_versions(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS base_metrics JSONB,
+      ADD COLUMN IF NOT EXISTS calculated_metrics JSONB,
+      ADD COLUMN IF NOT EXISTS final_metrics JSONB,
+      ADD COLUMN IF NOT EXISTS calculation_warnings JSONB NOT NULL DEFAULT '[]'::jsonb
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS sheet_metric_versions_input_adoption_idx
+    ON sheet_metric_versions (input_version_id)
+    WHERE input_version_id IS NOT NULL
+  `,
+  `
+    CREATE OR REPLACE FUNCTION validate_sheet_metric_version_input_target()
+    RETURNS trigger AS $migration$
+    DECLARE
+      input_row sheet_input_versions%ROWTYPE;
+    BEGIN
+      IF NEW.input_version_id IS NULL THEN
+        RETURN NEW;
+      END IF;
+      SELECT * INTO input_row
+      FROM sheet_input_versions
+      WHERE id = NEW.input_version_id;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'sheet input version does not exist';
+      END IF;
+      IF input_row.sheet_type = 'live'
+        AND NEW.live_data_sheet_id = input_row.live_data_sheet_id
+        AND NEW.qianchuan_data_sheet_id IS NULL
+        AND input_row.live_data_sheet_id IS NOT NULL THEN
+        RETURN NEW;
+      END IF;
+      IF input_row.sheet_type = 'qianchuan'
+        AND NEW.qianchuan_data_sheet_id = input_row.qianchuan_data_sheet_id
+        AND NEW.live_data_sheet_id IS NULL
+        AND input_row.qianchuan_data_sheet_id IS NOT NULL THEN
+        RETURN NEW;
+      END IF;
+      RAISE EXCEPTION 'sheet metric version input target must match its owner sheet';
+    END
+    $migration$ LANGUAGE plpgsql
+  `,
+  `
+    DROP TRIGGER IF EXISTS sheet_metric_versions_validate_input_target_trigger
+    ON sheet_metric_versions
+  `,
+  `
+    CREATE TRIGGER sheet_metric_versions_validate_input_target_trigger
+    BEFORE INSERT OR UPDATE OF input_version_id, live_data_sheet_id, qianchuan_data_sheet_id
+    ON sheet_metric_versions
+    FOR EACH ROW
+    EXECUTE FUNCTION validate_sheet_metric_version_input_target()
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS sheet_ocr_previews (
+      id BIGSERIAL PRIMARY KEY,
+      sheet_type TEXT NOT NULL CHECK (sheet_type IN ('live', 'qianchuan')),
+      live_data_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE RESTRICT,
+      qianchuan_data_sheet_id BIGINT
+        REFERENCES qianchuan_data_sheets(id) ON DELETE RESTRICT,
+      snapshot_id BIGINT NOT NULL
+        REFERENCES snapshots(id) ON DELETE RESTRICT,
+      content_sha256 TEXT NOT NULL CHECK (content_sha256 ~ '^[a-f0-9]{64}$'),
+      base_patch JSONB NOT NULL DEFAULT '{}'::jsonb,
+      source_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      captured_at TIMESTAMPTZ,
+      submitted_input_version_id BIGINT
+        REFERENCES sheet_input_versions(id) ON DELETE RESTRICT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (num_nonnulls(live_data_sheet_id, qianchuan_data_sheet_id) = 1),
+      UNIQUE (sheet_type, snapshot_id)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_ocr_previews_owner_idx
+    ON sheet_ocr_previews (live_data_sheet_id, id DESC)
+    WHERE live_data_sheet_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS sheet_ocr_previews_qianchuan_owner_idx
+    ON sheet_ocr_previews (qianchuan_data_sheet_id, id DESC)
+    WHERE qianchuan_data_sheet_id IS NOT NULL
+  `,
+  `
+    ALTER TABLE sheet_metric_versions
+      DROP CONSTRAINT IF EXISTS sheet_metric_versions_origin_check,
+      ADD CONSTRAINT sheet_metric_versions_origin_check
+        CHECK (
+          origin IN (
+            'legacy_snapshot',
+            'snapshot_capture',
+            'recovery',
+            'input_adoption',
+            'continuation_recompute',
+            'confirmation'
+          )
+        )
+  `,
+  `
+    ALTER TABLE sheet_input_versions
+      DROP CONSTRAINT IF EXISTS sheet_input_versions_source_type_check,
+      ADD CONSTRAINT sheet_input_versions_source_type_check
+      CHECK (source_type IN ('plugin_auto', 'ocr_manual', 'manual_calculated'))
+  `,
+];
+
+const SHEET_DAY_PROJECTION_MIGRATIONS = [
+  `
+    ALTER TABLE schedule_projection_tasks
+      ADD COLUMN IF NOT EXISTS last_error_code TEXT,
+      ADD COLUMN IF NOT EXISTS last_error_details JSONB
+  `,
+  `
+    ALTER TABLE schedule_projection_tasks
+      DROP CONSTRAINT IF EXISTS schedule_projection_tasks_projection_type_check
+  `,
+  `
+    INSERT INTO schedule_projection_tasks (
+      business_date, projection_type, generation, status,
+      attempt_count, last_error, last_error_code, last_error_details,
+      next_attempt_at, claim_token, lease_until
+    )
+    SELECT
+      legacy.business_date,
+      'data_sheets',
+      MAX(legacy.generation) + 1,
+      'pending',
+      0,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL
+    FROM schedule_projection_tasks AS legacy
+    WHERE legacy.projection_type IN ('live', 'qianchuan')
+      AND NOT EXISTS (
+        SELECT 1
+        FROM schedule_projection_tasks AS current
+        WHERE current.business_date = legacy.business_date
+          AND current.projection_type = 'data_sheets'
+      )
+    GROUP BY legacy.business_date
+  `,
+  `
+    DELETE FROM schedule_projection_tasks
+    WHERE projection_type IN ('live', 'qianchuan')
+  `,
+  `
+    ALTER TABLE schedule_projection_tasks
+      ADD CONSTRAINT schedule_projection_tasks_projection_type_check
+      CHECK (projection_type = 'data_sheets')
+  `,
+  `
+    ALTER TABLE schedule_projection_tasks
+      DROP CONSTRAINT IF EXISTS schedule_projection_tasks_status_check,
+      ADD CONSTRAINT schedule_projection_tasks_status_check
+      CHECK (status IN ('pending', 'claimed', 'succeeded', 'retrying', 'failed', 'blocked'))
+  `,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -2935,6 +3743,9 @@ const MIGRATION_GROUPS = [
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
   { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },
+  { name: "sheet_lifecycle", migrations: SHEET_LIFECYCLE_MIGRATIONS },
+  { name: "sheet_input_versioning", migrations: SHEET_INPUT_VERSIONING_MIGRATIONS },
+  { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

@@ -116,4 +116,7 @@ test("视觉审计定位首个有效内容，并忽略 demo 已知的占位资�
     true
   );
   assert.equal(runner.allowHttpFailure("http://127.0.0.1/api/snapshots/10002"), false);
+  assert.match(source, /exerciseDataSheetWorkbench/);
+  assert.match(source, /could not switch data sheet to week view/);
+  assert.match(source, /mobile week view did not render seven vertical day sections/);
 });

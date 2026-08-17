@@ -1,23 +1,53 @@
-const { withTransaction } = require("./transaction");
+const { sheetError } = require("../../services/sheet-errors");
 
-function repositoryError(message, status = 409) {
-  const error = new Error(message);
-  error.status = status;
-  error.expose = true;
-  return error;
+function repositoryError(message, { status = 409, code = "SHEET_INVALID_REQUEST" } = {}) {
+  return sheetError(message, { status, code });
+}
+
+function jsonObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+async function resolveActualRoomContext(client, context, fallbackRoomId) {
+  const actualContext = { ...jsonObject(context.actual_context) };
+  if (!Object.prototype.hasOwnProperty.call(actualContext, "room_name")) {
+    return actualContext;
+  }
+  const result = await client.query(
+    `
+      SELECT slot_index
+      FROM schedule_rooms
+      WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1))
+    `,
+    [actualContext.room_name]
+  );
+  const room = result.rows.length === 1 ? result.rows[0] : null;
+  if (!room) {
+    throw repositoryError("实际直播间无法唯一映射到直播间字典", {
+      code: "SHEET_PREDECESSOR_INVALID",
+    });
+  }
+  actualContext.room_id = Number(room.slot_index ?? fallbackRoomId);
+  return actualContext;
 }
 
 async function upsertQianchuanContext(client, liveSheet) {
   const result = await client.query(
     `
       INSERT INTO qianchuan_data_sheets (
-        schedule_entry_id, live_data_sheet_id, business_date, room_name,
-        host_name, account_name, operator_name, start_minute, end_minute,
+        schedule_entry_id, live_data_sheet_id, room_id, room_name_snapshot,
+        business_date, room_name, host_name, account_name, operator_name,
+        start_minute, end_minute, schedule_context, actual_context,
+        source_schedule_revision, source_schedule_fingerprint,
         context_overridden
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16)
       ON CONFLICT (live_data_sheet_id)
       DO UPDATE SET
+        room_id = EXCLUDED.room_id,
+        room_name_snapshot = EXCLUDED.room_name_snapshot,
         business_date = EXCLUDED.business_date,
         room_name = EXCLUDED.room_name,
         host_name = EXCLUDED.host_name,
@@ -25,7 +55,11 @@ async function upsertQianchuanContext(client, liveSheet) {
         operator_name = EXCLUDED.operator_name,
         start_minute = EXCLUDED.start_minute,
         end_minute = EXCLUDED.end_minute,
-        context_overridden = TRUE,
+        schedule_context = EXCLUDED.schedule_context,
+        actual_context = EXCLUDED.actual_context,
+        source_schedule_revision = EXCLUDED.source_schedule_revision,
+        source_schedule_fingerprint = EXCLUDED.source_schedule_fingerprint,
+        context_overridden = EXCLUDED.context_overridden,
         updated_at = NOW(),
         revision = qianchuan_data_sheets.revision + 1
       RETURNING *
@@ -33,6 +67,8 @@ async function upsertQianchuanContext(client, liveSheet) {
     [
       liveSheet.schedule_entry_id,
       liveSheet.id,
+      liveSheet.room_id,
+      liveSheet.room_name_snapshot || liveSheet.room_name,
       liveSheet.business_date,
       liveSheet.room_name,
       liveSheet.host_name,
@@ -40,6 +76,11 @@ async function upsertQianchuanContext(client, liveSheet) {
       liveSheet.operator_name || null,
       liveSheet.start_minute,
       liveSheet.end_minute,
+      JSON.stringify(liveSheet.schedule_context || {}),
+      JSON.stringify(liveSheet.actual_context || {}),
+      Number(liveSheet.source_schedule_revision || 0),
+      liveSheet.source_schedule_fingerprint || "",
+      Object.keys(jsonObject(liveSheet.actual_context)).length > 0,
     ]
   );
   return result.rows[0];
@@ -67,15 +108,23 @@ async function assertNoActualSegmentOverlap(
   }
 }
 
-function createLiveActualSegmentRepository(pool) {
+function createLiveActualSegmentRepository() {
   return {
-    async updateLiveContextAndSyncQianchuan({
+    async syncQianchuanContext({ client, liveSheet }) {
+      return upsertQianchuanContext(client, liveSheet);
+    },
+
+    async resolveActualContext({ client, context, fallbackRoomId }) {
+      return resolveActualRoomContext(client, context, fallbackRoomId);
+    },
+
+    async updateLiveContext({
+      client,
       liveDataSheetId,
       context,
       continuation = null,
     }) {
-      return withTransaction(pool, async (client) => {
-        const currentResult = await client.query(
+      const currentResult = await client.query(
           `
             SELECT *
             FROM live_data_sheets
@@ -84,22 +133,26 @@ function createLiveActualSegmentRepository(pool) {
           `,
           [liveDataSheetId, context.expected_revision ?? null]
         );
-        const current = currentResult.rows[0] || null;
-        if (!current) return null;
-        if (current.schedule_entry_id !== null) {
-          await client.query("SELECT pg_advisory_xact_lock($1)", [
-            Number(current.schedule_entry_id),
-          ]);
-        }
-        await assertNoActualSegmentOverlap(client, {
-          scheduleEntryId: current.schedule_entry_id,
-          range: context,
-          excludeLiveDataSheetId: liveDataSheetId,
-        });
-        const updated = await client.query(
+      const current = currentResult.rows[0] || null;
+      if (!current) return null;
+      await assertNoActualSegmentOverlap(client, {
+        scheduleEntryId: current.schedule_entry_id,
+        range: context,
+        excludeLiveDataSheetId: liveDataSheetId,
+      });
+      const actualContext = await resolveActualRoomContext(
+        client,
+        context,
+        current.room_id
+      );
+      const updated = await client.query(
           `
             UPDATE live_data_sheets
             SET
+              room_id = COALESCE(
+                NULLIF($11::jsonb ->> 'room_id', '')::smallint,
+                room_id
+              ),
               room_name = $1,
               host_name = $2,
               account_name = $3,
@@ -108,12 +161,13 @@ function createLiveActualSegmentRepository(pool) {
               start_minute = $6,
               end_minute = $7,
               notes = $8,
-              continuation_mode = COALESCE($11, continuation_mode),
+              actual_context = $11::jsonb,
+              context_overridden = ($11::jsonb <> '{}'::jsonb),
+              continuation_mode = COALESCE($12, continuation_mode),
               predecessor_sheet_id = CASE
-                WHEN $11::text IS NULL THEN predecessor_sheet_id
-                ELSE $12
+                WHEN $12::text IS NULL THEN predecessor_sheet_id
+                ELSE $13
               END,
-              context_overridden = TRUE,
               locked_at = COALESCE(locked_at, NOW()),
               updated_at = NOW(),
               revision = revision + 1
@@ -131,19 +185,18 @@ function createLiveActualSegmentRepository(pool) {
             context.notes || null,
             liveDataSheetId,
             context.expected_revision ?? null,
+            JSON.stringify(actualContext),
             continuation?.mode || null,
             continuation?.predecessorSheetId ?? null,
           ]
         );
-        const liveSheet = updated.rows[0] || null;
-        if (!liveSheet) return null;
-        const qianchuanSheet = await upsertQianchuanContext(client, liveSheet);
-        return { liveSheet, qianchuanSheet };
-      });
+      const liveSheet = updated.rows[0] || null;
+      if (!liveSheet) return null;
+      const qianchuanSheet = await upsertQianchuanContext(client, liveSheet);
+      return { liveSheet, qianchuanSheet };
     },
 
-    async createActualSegment({ sourceSheetId, range }) {
-      return withTransaction(pool, async (client) => {
+    async createActualSegment({ client, sourceSheetId, range }) {
         const sourceResult = await client.query(
           `
             SELECT *
@@ -158,11 +211,12 @@ function createLiveActualSegmentRepository(pool) {
         if (sourceSheet.schedule_entry_id === null) {
           throw repositoryError("对应排班已删除，不能新增实际直播数据单");
         }
+        if (Number(range.start_minute) < Number(sourceSheet.end_minute)) {
+          throw repositoryError("续播开始时间必须不早于前一段实际结束时间", {
+            code: "SHEET_PREDECESSOR_INVALID",
+          });
+        }
 
-        // 同一原排班的续播段串行编号，避免并发新增时出现重复段次。
-        await client.query("SELECT pg_advisory_xact_lock($1)", [
-          Number(sourceSheet.schedule_entry_id),
-        ]);
         await assertNoActualSegmentOverlap(client, {
           scheduleEntryId: sourceSheet.schedule_entry_id,
           range,
@@ -178,17 +232,21 @@ function createLiveActualSegmentRepository(pool) {
         const inserted = await client.query(
           `
             INSERT INTO live_data_sheets (
-              schedule_entry_id, segment_no, business_date, room_name,
-              host_name, account_name, operator_name, product_name,
-              start_minute, end_minute, schedule_notes, context_overridden,
-              locked_at
+              schedule_entry_id, segment_no, room_id, room_name_snapshot,
+              business_date, room_name, host_name, account_name, operator_name,
+              product_name, start_minute, end_minute, schedule_notes,
+              schedule_context, actual_context, source_schedule_revision,
+              source_schedule_fingerprint, context_overridden, locked_at,
+              continuation_mode, predecessor_sheet_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, TRUE, NOW(), 'manual_yes', $18)
             RETURNING *
           `,
           [
             sourceSheet.schedule_entry_id,
             Number(segmentResult.rows[0].next_segment_no),
+            sourceSheet.room_id,
+            sourceSheet.room_name_snapshot || sourceSheet.room_name,
             sourceSheet.business_date,
             sourceSheet.room_name,
             sourceSheet.host_name,
@@ -198,16 +256,29 @@ function createLiveActualSegmentRepository(pool) {
             range.start_minute,
             range.end_minute,
             sourceSheet.schedule_notes || null,
+            JSON.stringify(sourceSheet.schedule_context || {}),
+            JSON.stringify({
+              ...jsonObject(sourceSheet.actual_context),
+              room_id: sourceSheet.room_id,
+              room_name: sourceSheet.room_name,
+              host_name: sourceSheet.host_name,
+              account_name: sourceSheet.account_name,
+              operator_name: sourceSheet.operator_name || "",
+              start_minute: range.start_minute,
+              end_minute: range.end_minute,
+              product_name: sourceSheet.product_name || null,
+            }),
+            Number(sourceSheet.source_schedule_revision || 0),
+            sourceSheet.source_schedule_fingerprint || "",
+            sourceSheet.id,
           ]
         );
         const liveSheet = inserted.rows[0];
         const qianchuanSheet = await upsertQianchuanContext(client, liveSheet);
         return { liveSheet, qianchuanSheet };
-      });
     },
 
-    async deleteActualSegment({ liveDataSheetId }) {
-      return withTransaction(pool, async (client) => {
+    async deleteActualSegment({ client, liveDataSheetId }) {
         const currentResult = await client.query(
           `
             SELECT *
@@ -220,14 +291,38 @@ function createLiveActualSegmentRepository(pool) {
         const current = currentResult.rows[0] || null;
         if (!current) return null;
         if (Number(current.segment_no || 1) <= 1) {
-          throw repositoryError("排班生成的主数据单不能删除");
+          throw repositoryError("排班生成的主数据单不能删除", {
+            code: "SHEET_SEGMENT_HAS_FACTS",
+          });
         }
-        if (current.schedule_entry_id !== null) {
-          await client.query("SELECT pg_advisory_xact_lock($1)", [
-            Number(current.schedule_entry_id),
-          ]);
+        const facts = await client.query(
+          `
+            SELECT EXISTS (
+              SELECT 1
+              FROM live_data_sheets AS sheet
+              WHERE sheet.id = $1
+                AND (
+                  sheet.current_snapshot_id IS NOT NULL
+                  OR sheet.current_version_id IS NOT NULL
+                  OR sheet.confirmed_version_id IS NOT NULL
+                  OR sheet.raw_metrics <> '{}'::jsonb
+                  OR sheet.normalized_metrics <> '{}'::jsonb
+                  OR sheet.calculated_metrics <> '{}'::jsonb
+                  OR sheet.final_metrics <> '{}'::jsonb
+                  OR sheet.manual_overrides <> '{}'::jsonb
+                )
+            )
+            OR EXISTS (
+              SELECT 1 FROM snapshots WHERE live_data_sheet_id = $1
+            ) AS has_facts
+          `,
+          [current.id]
+        );
+        if (facts.rows[0]?.has_facts) {
+          throw repositoryError("已有指标、版本或截图证据的续播数据单不能删除", {
+            code: "SHEET_SEGMENT_HAS_FACTS",
+          });
         }
-
         const liveDependent = await client.query(
           `
             SELECT id
@@ -238,7 +333,9 @@ function createLiveActualSegmentRepository(pool) {
           [current.id]
         );
         if (liveDependent.rows[0]) {
-          throw repositoryError("该续播数据单仍被后续数据单引用，请先处理后续续播");
+          throw repositoryError("该续播数据单仍被后续数据单引用，请先处理后续续播", {
+            code: "SHEET_SEGMENT_HAS_FACTS",
+          });
         }
 
         const qianchuanDependent = await client.query(
@@ -253,7 +350,9 @@ function createLiveActualSegmentRepository(pool) {
           [current.id]
         );
         if (qianchuanDependent.rows[0]) {
-          throw repositoryError("该续播数据单仍被后续千川数据引用，请先处理后续续播");
+          throw repositoryError("该续播数据单仍被后续千川数据引用，请先处理后续续播", {
+            code: "SHEET_SEGMENT_HAS_FACTS",
+          });
         }
 
         // 千川数据单由这条续播数据单派生；先删派生数据，避免外键置空后留下孤儿记录。
@@ -273,7 +372,6 @@ function createLiveActualSegmentRepository(pool) {
           [current.id]
         );
         return deleted.rows[0] || null;
-      });
     },
   };
 }

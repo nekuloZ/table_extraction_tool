@@ -15,6 +15,15 @@ const {
   createQianchuanDataSheetRepository,
 } = require("./repositories/qianchuan-data-sheet-repository");
 const {
+  createSheetMetricVersionRepository,
+} = require("./repositories/sheet-metric-version-repository");
+const {
+  createSheetInputVersionRepository,
+} = require("./repositories/sheet-input-version-repository");
+const {
+  createSheetOcrPreviewRepository,
+} = require("./repositories/sheet-ocr-preview-repository");
+const {
   createQianchuanMaterialRepository,
 } = require("./repositories/qianchuan-material-repository");
 const {
@@ -74,8 +83,14 @@ function createDatabase({ connectionString, pool } = {}) {
     scheduleReadinessRepository: createScheduleReadinessRepository(databasePool),
     dailyHandoffRepository: createDailyHandoffRepository(databasePool),
     liveDataSheetRepository: createLiveDataSheetRepository(databasePool),
-    liveActualSegmentRepository: createLiveActualSegmentRepository(databasePool),
+    liveActualSegmentRepository: createLiveActualSegmentRepository(),
     qianchuanDataSheetRepository: createQianchuanDataSheetRepository(databasePool),
+    sheetMetricVersionRepository:
+      createSheetMetricVersionRepository(databasePool),
+    sheetInputVersionRepository:
+      createSheetInputVersionRepository(databasePool),
+    sheetOcrPreviewRepository:
+      createSheetOcrPreviewRepository(databasePool),
     qianchuanMaterialRepository:
       createQianchuanMaterialRepository(databasePool),
     qianchuanPlanRepository: createQianchuanPlanRepository(databasePool),
@@ -108,6 +123,9 @@ module.exports = {
   createLiveDataSheetRepository,
   createLiveActualSegmentRepository,
   createQianchuanDataSheetRepository,
+  createSheetMetricVersionRepository,
+  createSheetInputVersionRepository,
+  createSheetOcrPreviewRepository,
   createQianchuanDashboardCaptureRepository,
   createQianchuanMaterialRepository,
   createQianchuanPlanRepository,

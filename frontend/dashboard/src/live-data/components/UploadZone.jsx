@@ -62,7 +62,7 @@ export function UploadZone({
       return {
         mode: "busy",
         text: uploading ? "正在上传并识别" : "正在识别",
-        detail: "通常需要几秒钟",
+        detail: "识别结果将作为待采用候选保留",
       };
     }
     if (hasSnapshot) {
@@ -120,12 +120,12 @@ export function UploadZone({
           </span>
           <div className="min-w-0">
             <strong className="block truncate text-sm text-ed-ink">
-              添加本场截图
+              OCR 人工补录
             </strong>
             <span className="block text-xs text-ed-muted">
               {hasSnapshot
-                ? "上传后立即设为当前图，旧截图和 OCR 缓存会保留。"
-                : "支持 PNG、JPEG，上传后立即执行 OCR。"}
+                ? "上传后生成候选，不会覆盖当前数据或已关联截图。"
+                : "支持 PNG、JPEG，识别结果会作为待采用候选保留。"}
             </span>
           </div>
         </div>
@@ -139,7 +139,7 @@ export function UploadZone({
             disabled={uploading}
             className="inline-flex h-8 items-center rounded-md bg-ed-primary px-3 text-sm font-medium text-ed-surface hover:bg-ed-primary/90 disabled:opacity-50"
           >
-            选择单张截图
+            上传补录截图
           </button>
           <button
             type="button"

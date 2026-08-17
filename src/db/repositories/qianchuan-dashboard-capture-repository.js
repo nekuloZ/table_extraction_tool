@@ -107,8 +107,9 @@ function createQianchuanDashboardCaptureRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async invalidateBySheetId(sheetId) {
-      const result = await pool.query(
+    async invalidateBySheetId(sheetId, { client = null } = {}) {
+      const queryable = client || pool;
+      const result = await queryable.query(
         `
           UPDATE qianchuan_dashboard_captures
           SET

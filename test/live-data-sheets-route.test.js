@@ -14,16 +14,16 @@ function createRouter(service = {}) {
   });
 }
 
-test("数据单 API 按日期列出并支持上传截图", async () => {
+test("数据单 API 按日期列出，并由服务端签发插件输入目标", async () => {
   const calls = [];
   const router = createRouter({
     async listDay(date) {
       calls.push(["list", date]);
       return { businessDate: date, sheets: [], issues: [] };
     },
-    async upload(id, input) {
-      calls.push(["upload", id, input]);
-      return { id: Number(id), status: "needs_review" };
+    async listPluginInputTargets(date) {
+      calls.push(["targets", date]);
+      return { businessDate: date, targets: [{ sheetId: 8, token: "signed" }] };
     },
   });
   const app = createApp({
@@ -34,19 +34,18 @@ test("数据单 API 按日期列出并支持上传截图", async () => {
   const listResponse = await request(app).get(
     "/api/live-data-sheets?date=2026-06-22"
   );
-  const uploadResponse = await request(app)
+  const targetResponse = await request(app).get(
+    "/api/live-data-sheets/input-submission-targets?date=2026-06-22"
+  );
+  const legacyUploadResponse = await request(app)
     .post("/api/live-data-sheets/8/upload")
-    .set("X-Forwarded-For", "203.0.113.20")
-    .attach("image", Buffer.from("fake-png"), {
-      filename: "dashboard.png",
-      contentType: "image/png",
-    });
+    .attach("image", Buffer.from("fake-png"), { filename: "dashboard.png" });
 
   assert.equal(listResponse.status, 200);
-  assert.equal(uploadResponse.status, 201);
-  assert.equal(calls[1][0], "upload");
-  assert.equal(calls[1][1], "8");
-  assert.equal(calls[1][2].sourceIp, "203.0.113.20");
+  assert.equal(targetResponse.status, 200);
+  assert.equal(targetResponse.body.data.targets[0].token, "signed");
+  assert.deepEqual(calls[1], ["targets", "2026-06-22"]);
+  assert.equal(legacyUploadResponse.status, 404);
 });
 
 test("数据单 API 支持确认、标记未开播和重置清零", async () => {
@@ -72,7 +71,7 @@ test("数据单 API 支持确认、标记未开播和重置清零", async () => 
 
   const confirmResponse = await request(app)
     .post("/api/live-data-sheets/8/confirm")
-    .send({ manualOverrides: { liveRevenue: 1200 } });
+    .send({});
   const notStartedResponse = await request(app)
     .post("/api/live-data-sheets/9/not-started")
     .send({ reason: "临时停播" });
@@ -88,67 +87,143 @@ test("数据单 API 支持确认、标记未开播和重置清零", async () => 
   assert.deepEqual(calls[2], ["reset", "10"]);
 });
 
-test("数据单 API 将浏览器容器上下文传给指标导入", async () => {
+test("直播数据单 API 只列出待归属插件输入，并通过稳定 ID 归属", async () => {
   const calls = [];
   const app = createApp({
     config: { trustProxy: false },
     liveDataSheetRouter: createRouter({
-      async importMetrics(id, input) {
-        calls.push([id, input]);
-        return { id: Number(id), status: "needs_review" };
+      async listUnresolvedPluginInputs() {
+        calls.push(["list-unresolved"]);
+        return [{ id: 41, submissionKey: "plugin:live:unknown:1" }];
+      },
+      async assignUnresolvedInput(inputVersionId, input) {
+        calls.push(["assign", inputVersionId, input]);
+        return { status: 202, inputVersion: { id: Number(inputVersionId), sheetId: input.sheetId } };
       },
     }),
   });
-  const captureContext = {
-    installationId: "install-big",
-    containerId: "container-big",
-    sourceType: "compass",
-    roomName: "水泵直播间",
-    accountName: "大号",
-  };
 
-  await request(app)
-    .post("/api/live-data-sheets/8/import")
-    .send({ metrics: {}, productName: "水泵", captureContext })
-    .expect(201);
+  const listed = await request(app).get("/api/live-data-sheets/unresolved-inputs");
+  const assigned = await request(app)
+    .post("/api/live-data-sheets/input-submissions/41/assign")
+    .send({ sheetId: 8, expectedRevision: 3 });
 
-  assert.deepEqual(calls[0], [
-    "8",
-    { metrics: {}, productName: "水泵", captureContext },
-  ]);
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.data[0].id, 41);
+  assert.equal(assigned.status, 202);
+  assert.deepEqual(calls[0], ["list-unresolved"]);
+  assert.deepEqual(calls[1], ["assign", "41", { sheetId: 8, expectedRevision: 3 }]);
 });
-test("罗盘结构化导入走服务端场次防重入口", async () => {
-  const calls = [];
+
+test("数据单 API 拒绝确认时的直接人工字段覆盖", async () => {
   const app = createApp({
     config: { trustProxy: false },
     liveDataSheetRouter: createRouter({
-      async importDashboardMetrics(id, input) {
-        calls.push([id, input]);
-        return { sheet: { id: Number(id), status: "needs_review" }, idempotent: false };
+      async confirm() {
+        throw new Error("不应调用确认服务");
       },
     }),
   });
 
-  await request(app)
-    .post("/api/live-data-sheets/8/import")
-    .send({
-      source: "compass_dashboard",
-      submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
-      forceOverwrite: true,
-      metrics: {},
-    })
-    .expect(201);
+  const response = await request(app)
+    .post("/api/live-data-sheets/8/confirm")
+    .send({ manualOverrides: { liveRevenue: 1200 } });
 
-  assert.deepEqual(calls[0], [
-    "8",
-    {
-      metrics: {},
-      productName: undefined,
-      captureContext: undefined,
-      submissionKey: "41|room-1|2026-06-22T10:00:00.000Z",
-      forceOverwrite: true,
-    },
-  ]);
+  assert.equal(response.status, 400);
+  assert.equal(response.body.code, "SHEET_MANUAL_OVERRIDE_REMOVED");
+});
+
+test("数据单 API 只接受版本化插件输入，不再开放直接指标导入", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    liveDataSheetRouter: createRouter({
+      async submitPluginInput(input) {
+        calls.push(input);
+        return { accepted: true, status: 201, sheet: { id: 8, status: "needs_review" } };
+      },
+    }),
+  });
+  const response = await request(app)
+    .post("/api/live-data-sheets/input-submissions")
+    .send({ operationToken: "signed", submissionKey: "plugin:8:1", rawPayload: {} })
+    .expect(201);
+  const legacyResponse = await request(app)
+    .post("/api/live-data-sheets/8/import")
+    .send({ metrics: {} });
+
+  assert.equal(response.body.data.accepted, true);
+  assert.equal(calls[0].operationToken, "signed");
+  assert.equal(legacyResponse.status, 404);
+});
+
+test("直播数据单审核 API 只暴露候选流，并移除截图池直写入口", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    liveDataSheetRouter: createRouter({
+      async getReview(id) {
+        calls.push(["review", id]);
+        return { sheet: { id: Number(id), status: "needs_review" } };
+      },
+      async prepareOcrInput(id, input) {
+        calls.push(["preview", id, input.file.mimetype]);
+        return { id: 17, basePatch: { liveRevenue: 1200 } };
+      },
+      async submitOcrInput(id, input) {
+        calls.push(["submit", id, input]);
+        return { status: 202, inputVersionId: 19 };
+      },
+      async submitManualInput(id, input) {
+        calls.push(["manual", id, input]);
+        return { status: 202, inputVersionId: 20 };
+      },
+      async ignoreInputCandidate(inputVersionId, input) {
+        calls.push(["ignore", inputVersionId, input.reason]);
+        return { ignored: true };
+      },
+    }),
+  });
+
+  const review = await request(app).get("/api/live-data-sheets/8/review");
+  const preview = await request(app)
+    .post("/api/live-data-sheets/8/ocr-previews")
+    .field("payload", JSON.stringify({ capturedAt: "2026-08-14T10:00:00.000Z" }))
+    .attach("image", Buffer.from("png"), {
+      filename: "evidence.png",
+      contentType: "image/png",
+    });
+  const submitted = await request(app)
+    .post("/api/live-data-sheets/8/ocr-inputs")
+    .send({ previewId: 17, basePatch: { liveRevenue: 1300 }, expectedRevision: 4 });
+  const ignored = await request(app)
+    .post("/api/live-data-sheets/input-candidates/19/ignore")
+    .send({ reason: "截图重复" });
+  const manual = await request(app)
+    .post("/api/live-data-sheets/8/manual-inputs")
+    .send({
+      basePatch: { liveRevenue: 1300 },
+      reason: "插件异常且无可用截图，按后台账单人工核算",
+      expectedRevision: 4,
+    });
+  const legacySnapshots = await request(app).get("/api/live-data-sheets/8/snapshots");
+  const legacyOcr = await request(app)
+    .post("/api/live-data-sheets/8/snapshots/4/ocr")
+    .send({});
+
+  assert.equal(review.status, 200);
+  assert.equal(preview.status, 201);
+  assert.equal(submitted.status, 202);
+  assert.equal(manual.status, 202);
+  assert.equal(ignored.status, 200);
+  assert.equal(legacySnapshots.status, 404);
+  assert.equal(legacyOcr.status, 404);
+  assert.deepEqual(calls[0], ["review", "8"]);
+  assert.deepEqual(calls[1], ["preview", "8", "image/png"]);
+  assert.deepEqual(calls[2][0], "submit");
+  assert.deepEqual(calls[3], ["ignore", "19", "截图重复"]);
+  assert.equal(calls[4][0], "manual");
+  assert.equal(calls[4][2].reason, "插件异常且无可用截图，按后台账单人工核算");
 });
 
 test("数据单 API 支持新增实际续播段和导出实际数据", async () => {

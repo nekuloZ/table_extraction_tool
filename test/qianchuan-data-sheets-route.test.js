@@ -7,10 +7,9 @@ const {
   createQianchuanDataSheetsRouter,
 } = require("../src/routes/qianchuan-data-sheets");
 
-function createRouter(service = {}, structuredImportService = null) {
+function createRouter(service = {}) {
   return createQianchuanDataSheetsRouter({
     service,
-    structuredImportService,
     config: { maxUploadBytes: 8 * 1024 * 1024, uploadRateLimit: 30 },
   });
 }
@@ -34,7 +33,7 @@ test("千川数据单 API 支持确认和重置清零", async () => {
 
   const confirmResponse = await request(app)
     .post("/api/qianchuan-data-sheets/8/confirm")
-    .send({ manualOverrides: { qianchuanSpend: 1200 } });
+    .send({});
   const resetResponse = await request(app)
     .post("/api/qianchuan-data-sheets/8/reset")
     .send({});
@@ -45,54 +44,139 @@ test("千川数据单 API 支持确认和重置清零", async () => {
   assert.deepEqual(calls[1], ["reset", "8"]);
 });
 
-
-test("structured dashboard import routes by schedule entry and keeps idempotent status", async () => {
+test("千川数据单 API 只列出待归属插件输入，并通过稳定 ID 归属", async () => {
   const calls = [];
-  const router = createRouter({}, {
-    async importSchedule(id, input) {
-      calls.push([id, input]);
-      return { idempotent: true, sheet: { id: 12, status: "needs_review" } };
-    },
+  const app = createApp({
+    config: { trustProxy: false },
+    qianchuanDataSheetRouter: createRouter({
+      async listUnresolvedPluginInputs() {
+        calls.push(["list-unresolved"]);
+        return [{ id: 51, submissionKey: "plugin:qianchuan:unknown:1" }];
+      },
+      async assignUnresolvedInput(inputVersionId, input) {
+        calls.push(["assign", inputVersionId, input]);
+        return { status: 202, inputVersion: { id: Number(inputVersionId), sheetId: input.sheetId } };
+      },
+    }),
   });
-  const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
-  const response = await request(app)
-    .post("/api/qianchuan-data-sheets/schedule/9/structured-import")
-    .send({ fingerprint: "f-1", metrics: {} });
 
-  assert.equal(response.status, 200);
-  assert.equal(calls[0][0], "9");
-  assert.equal(response.body.data.sheet.id, 12);
+  const listed = await request(app).get("/api/qianchuan-data-sheets/unresolved-inputs");
+  const assigned = await request(app)
+    .post("/api/qianchuan-data-sheets/input-submissions/51/assign")
+    .send({ sheetId: 18, expectedRevision: 6 });
+
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.data[0].id, 51);
+  assert.equal(assigned.status, 202);
+  assert.deepEqual(calls[0], ["list-unresolved"]);
+  assert.deepEqual(calls[1], ["assign", "51", { sheetId: 18, expectedRevision: 6 }]);
 });
 
-test("structured dashboard import routes by exact data sheet for actual continuation", async () => {
+test("千川数据单 API 拒绝确认时的直接人工字段覆盖", async () => {
+  const app = createApp({
+    config: { trustProxy: false },
+    qianchuanDataSheetRouter: createRouter({
+      async confirm() {
+        throw new Error("不应调用确认服务");
+      },
+    }),
+  });
+
+  const response = await request(app)
+    .post("/api/qianchuan-data-sheets/8/confirm")
+    .send({ manualOverrides: { qianchuanSpend: 1200 } });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.code, "SHEET_MANUAL_OVERRIDE_REMOVED");
+});
+
+
+test("千川数据单 API 只接受版本化插件输入，并拒绝旧结构化导入", async () => {
   const calls = [];
-  const router = createRouter({}, {
-    async importSheet(id, input) {
-      calls.push([id, input]);
-      return { idempotent: false, sheet: { id: Number(id), status: "needs_review" } };
+  const router = createRouter({
+    async submitPluginInput(input) {
+      calls.push(input);
+      return { accepted: true, status: 201, sheet: { id: 82, status: "needs_review" } };
     },
   });
   const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
   const response = await request(app)
+    .post("/api/qianchuan-data-sheets/input-submissions")
+    .send({ operationToken: "signed", submissionKey: "plugin:82:1", rawPayload: {} });
+  const legacyResponse = await request(app)
     .post("/api/qianchuan-data-sheets/82/structured-import")
-    .send({ fingerprint: "segment-2", metrics: {} });
+    .send({ metrics: {} });
 
   assert.equal(response.status, 201);
-  assert.equal(calls[0][0], "82");
-  assert.equal(response.body.data.sheet.id, 82);
+  assert.equal(calls[0].operationToken, "signed");
+  assert.equal(legacyResponse.status, 404);
 });
 
 
-test("千川数据单 API 返回结构化采集证据", async () => {
-  const router = createRouter({}, {
-    async listSheetEvidence(sheetId) {
+test("千川数据单 API 返回版本化输入证据", async () => {
+  const router = createRouter({
+    async listInputEvidence(sheetId) {
       assert.equal(sheetId, "12");
-      return [{ id: 4, status: "imported", metricsCount: 36 }];
+      return [{ id: 4, status: "adopted", metricsCount: 36 }];
     },
   });
   const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
-  const response = await request(app).get("/api/qianchuan-data-sheets/12/dashboard-captures");
+  const response = await request(app).get("/api/qianchuan-data-sheets/12/input-evidence");
 
   assert.equal(response.status, 200);
   assert.equal(response.body.data[0].metricsCount, 36);
+});
+
+test("千川 OCR 补录必须先预览再提交候选，旧截图池入口已移除", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    qianchuanDataSheetRouter: createRouter({
+      async prepareOcrInput(id, input) {
+        calls.push(["preview", id, input.file.mimetype]);
+        return { id: 27, basePatch: { qianchuanSpend: 200 } };
+      },
+      async submitOcrInput(id, input) {
+        calls.push(["submit", id, input.previewId]);
+        return { status: 202, inputVersionId: 28 };
+      },
+      async submitManualInput(id, input) {
+        calls.push(["manual", id, input]);
+        return { status: 202, inputVersionId: 29 };
+      },
+    }),
+  });
+
+  const preview = await request(app)
+    .post("/api/qianchuan-data-sheets/12/ocr-previews")
+    .attach("image", Buffer.from("png"), {
+      filename: "qianchuan.png",
+      contentType: "image/png",
+    });
+  const submitted = await request(app)
+    .post("/api/qianchuan-data-sheets/12/ocr-inputs")
+    .send({ previewId: 27, expectedRevision: 5 });
+  const manual = await request(app)
+    .post("/api/qianchuan-data-sheets/12/manual-inputs")
+    .send({
+      basePatch: { qianchuanSpend: 200 },
+      reason: "插件异常且无截图，按账户账单人工核算",
+      expectedRevision: 5,
+    });
+  const legacySnapshot = await request(app).get(
+    "/api/qianchuan-data-sheets/12/snapshots"
+  );
+  const legacySwitch = await request(app)
+    .patch("/api/qianchuan-data-sheets/12/current-snapshot")
+    .send({ snapshotId: 8 });
+
+  assert.equal(preview.status, 201);
+  assert.equal(submitted.status, 202);
+  assert.equal(manual.status, 202);
+  assert.equal(legacySnapshot.status, 404);
+  assert.equal(legacySwitch.status, 404);
+  assert.deepEqual(calls[0], ["preview", "12", "image/png"]);
+  assert.deepEqual(calls[1], ["submit", "12", 27]);
+  assert.equal(calls[2][0], "manual");
+  assert.equal(calls[2][2].reason, "插件异常且无截图，按账户账单人工核算");
 });

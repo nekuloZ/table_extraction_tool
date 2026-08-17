@@ -9,20 +9,19 @@ const {
   applySheetRecognition,
   applySheetRecognitionUpdate,
   confirmSheetWithMetrics,
-  deleteUnsnapshottedOrphanSheets,
   metricsForConfirmation,
   normalizeSheetContextInput,
   recalculateDependents,
   recalculateSheetMetrics,
   resetSheetMetrics,
   resolveContinuationSetting,
+  scheduleContextForSheet,
   runSheetProcessing,
   scheduleContextChanged,
   scheduleSnapshot,
   serializeSheetBase,
   sortSheetsByStartAndRoom,
   statusAfterCalculation,
-  syncAutomaticContinuationLinks,
 } = require("../src/services/sheet-workflow");
 
 function createRepository(rows) {
@@ -118,6 +117,71 @@ test("数据单不继承排班中控，排班同步也不覆盖实际数据单�
   );
 });
 
+test("排班快照以稳定 room_id 和 revision 标识来源", () => {
+  const snapshot = scheduleSnapshot({
+    id: 19,
+    room_id: 3,
+    room_name_snapshot: "水泵直播间",
+    schedule_date: "2026-08-13",
+    revision: 7,
+    host_names: ["伍家宜"],
+    account_name: "小号",
+    start_minute: 840,
+    end_minute: 960,
+  });
+
+  assert.equal(snapshot.room_id, 3);
+  assert.equal(snapshot.room_name, "水泵直播间");
+  assert.equal(snapshot.schedule_revision, 7);
+  assert.equal(snapshot.schedule_context.room_id, 3);
+  assert.ok(snapshot.schedule_fingerprint);
+});
+
+test("计划刷新只更新未被实际层覆盖的字段", () => {
+  const existing = {
+    business_date: "2026-08-13",
+    room_id: 1,
+    room_name: "吹风机直播间",
+    host_name: "排班主播",
+    account_name: "大号",
+    operator_name: "排班中控",
+    start_minute: 600,
+    end_minute: 720,
+    schedule_context: {
+      room_id: 1,
+      room_name: "吹风机直播间",
+      host_name: "排班主播",
+      account_name: "大号",
+      operator_name: "排班中控",
+      start_minute: 600,
+      end_minute: 720,
+    },
+    actual_context: { host_name: "实际主播" },
+  };
+  const nextSnapshot = scheduleSnapshot({
+    id: 19,
+    room_id: 1,
+    room_name_snapshot: "吹风机直播间",
+    schedule_date: "2026-08-13",
+    revision: 2,
+    host_names: ["新的排班主播"],
+    account_name: "小号",
+    start_minute: 660,
+    end_minute: 780,
+  });
+
+  assert.equal(scheduleContextChanged(existing, nextSnapshot), true);
+  assert.deepEqual(scheduleContextForSheet(existing), {
+    room_id: 1,
+    room_name: "吹风机直播间",
+    host_name: "排班主播",
+    account_name: "大号",
+    operator_name: "排班中控",
+    start_minute: 600,
+    end_minute: 720,
+  });
+});
+
 test("数据单重算没有源指标时不写库", async () => {
   const sheet = {
     id: 1,
@@ -147,6 +211,7 @@ test("数据单重算可在保留完成态时重建最终指标", async () => {
   };
   const sheet = {
     id: 2,
+    room_id: 1,
     status: "completed",
     predecessor_sheet_id: 1,
     raw_metrics: { revenue: { value: 1600 } },
@@ -500,6 +565,11 @@ test("数据单上下文归一化统一校验必填字段、跨日时段和可�
     start_minute: 1320,
     end_minute: 1500,
     notes: "",
+    actual_context: {
+      host_name: "施雨楠",
+      product_name: "新商品",
+      notes: "",
+    },
   });
 });
 
@@ -598,6 +668,11 @@ test("数据单上下文保存统一更新上下文并刷新下游", async () =>
         start_minute: 600,
         end_minute: 720,
         notes: "",
+        actual_context: {
+          host_name: "樊冰",
+          product_name: "新商品",
+          notes: "",
+        },
       },
     ],
     ["dependents", 3, "樊冰"],
@@ -658,6 +733,11 @@ test("实际信息和接播设置使用单次版本化写入", async () => {
         start_minute: 600,
         end_minute: 720,
         notes: "",
+        actual_context: {
+          host_name: "樊冰",
+          product_name: "新商品",
+          notes: "",
+        },
         continuation_mode: "manual_no",
         predecessor_sheet_id: null,
         expected_revision: 8,
@@ -708,6 +788,7 @@ test("实际信息和接播设置使用单次版本化写入", async () => {
 test("接播设置自动模式按业务日期寻找前序数据单", async () => {
   const sheet = {
     id: 2,
+    room_id: 1,
     business_date: "2026-06-30",
     room_name: "水泵直播间",
     account_name: "小号",
@@ -724,6 +805,7 @@ test("接播设置自动模式按业务日期寻找前序数据单", async () =>
       return [
         {
           id: 1,
+          room_id: 1,
           business_date: "2026-06-30",
           room_name: "水泵直播间",
           account_name: "小号",
@@ -733,6 +815,7 @@ test("接播设置自动模式按业务日期寻找前序数据单", async () =>
         },
         {
           id: 3,
+          room_id: 2,
           business_date: "2026-06-30",
           room_name: "吹风机直播间",
           account_name: "小号",
@@ -800,6 +883,7 @@ test("接播设置保存统一执行重算和下游刷新", async () => {
   const calls = [];
   const sheet = {
     id: 2,
+    room_id: 1,
     business_date: "2026-06-30",
     room_name: "水泵直播间",
     account_name: "小号",
@@ -809,6 +893,7 @@ test("接播设置保存统一执行重算和下游刷新", async () => {
   };
   const predecessor = {
     id: 1,
+    room_id: 1,
     business_date: "2026-06-30",
     room_name: "水泵直播间",
     account_name: "小号",
@@ -850,100 +935,6 @@ test("接播设置保存统一执行重算和下游刷新", async () => {
     ["recalculate", 2, 1],
     ["dependents", 2, "needs_review"],
   ]);
-});
-
-test("数据单日同步统一清理无截图孤儿单", async () => {
-  const deleted = [];
-  await deleteUnsnapshottedOrphanSheets({
-    repository: {
-      async deleteSheet(id) {
-        deleted.push(Number(id));
-      },
-    },
-    scheduleIds: new Set([101]),
-    existingRows: [
-      { id: 1, schedule_entry_id: 101, current_snapshot_id: null },
-      { id: 2, schedule_entry_id: 202, current_snapshot_id: null },
-      { id: 3, schedule_entry_id: null, current_snapshot_id: null },
-      { id: 4, schedule_entry_id: 303, current_snapshot_id: 88 },
-    ],
-  });
-
-  assert.deepEqual(deleted, [2, 3]);
-});
-
-test("数据单日同步统一更新自动接播前序链接", async () => {
-  const rows = [
-    {
-      id: 1,
-      business_date: "2026-06-30",
-      room_name: "水泵直播间",
-      account_name: "小号",
-      host_name: "前序主播",
-      start_minute: 600,
-      end_minute: 720,
-      continuation_mode: "manual_no",
-    },
-    {
-      id: 2,
-      business_date: "2026-06-30",
-      room_name: "水泵直播间",
-      account_name: "小号",
-      host_name: "当前主播",
-      start_minute: 720,
-      end_minute: 840,
-      predecessor_sheet_id: null,
-    },
-    {
-      id: 3,
-      business_date: "2026-06-30",
-      room_name: "水泵直播间",
-      account_name: "小号",
-      host_name: "手动主播",
-      start_minute: 840,
-      end_minute: 960,
-      continuation_mode: "manual_no",
-    },
-  ];
-  const updates = [];
-  const changed = [];
-
-  await syncAutomaticContinuationLinks({
-    repository: {
-      async updateContinuation(id, predecessorSheetId) {
-        updates.push({ id, predecessorSheetId });
-        const row = rows.find((item) => Number(item.id) === Number(id));
-        row.predecessor_sheet_id = predecessorSheetId;
-        return row;
-      },
-    },
-    rows,
-    candidates: rows,
-    onChanged: async ({ row, previousPredecessorId, newPredecessorId }) => {
-      changed.push({
-        id: row.id,
-        previousPredecessorId,
-        newPredecessorId,
-      });
-    },
-  });
-
-  assert.deepEqual(updates, [{ id: 2, predecessorSheetId: 1 }]);
-  assert.deepEqual(changed, [
-    { id: 2, previousPredecessorId: null, newPredecessorId: 1 },
-  ]);
-
-  updates.length = 0;
-  await syncAutomaticContinuationLinks({
-    repository: {
-      async updateContinuation(id, predecessorSheetId) {
-        updates.push({ id, predecessorSheetId });
-      },
-    },
-    rows,
-    candidates: rows,
-  });
-  assert.deepEqual(updates, []);
 });
 
 test("数据单排序统一按开播时间和直播间", () => {

@@ -243,7 +243,7 @@ test("P1：已挂载 API 需要直播间身份，并转交受限查询服务", a
   });
 });
 
-test("P1：服务端入口和直播工作台状态带均已接入", () => {
+test("P1：服务端入口保留，直播工作台已移除旧监控状态带等待重做", () => {
   const root = path.join(__dirname, "..");
   const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
   const app = fs.readFileSync(path.join(root, "src", "app.js"), "utf8");
@@ -258,20 +258,17 @@ test("P1：服务端入口和直播工作台状态带均已接入", () => {
     path.join(root, "frontend", "dashboard", "src", "views", "LiveDataView.jsx"),
     "utf8"
   );
-  const band = fs.readFileSync(
-    path.join(root, "frontend", "dashboard", "src", "live-data", "components", "LiveMonitorBand.jsx"),
-    "utf8"
-  );
 
   assert.match(server, /createLiveMonitorService/);
   assert.match(server, /liveMonitorRouter/);
   assert.match(app, /\/api\/live-monitor/);
-  assert.match(view, /LiveMonitorBand/);
-  assert.match(view, /enabled=\{selectedDate === shanghaiDate\(\)\}/);
-  assert.match(band, /\/api\/live-monitor\/status/);
-  assert.match(band, /异常时间线/);
-  assert.match(band, /数据已过期/);
-  assert.match(band, /中位/);
+  assert.doesNotMatch(view, /LiveMonitorBand/);
+  assert.equal(
+    fs.existsSync(
+      path.join(root, "frontend", "dashboard", "src", "live-data", "components", "LiveMonitorBand.jsx")
+    ),
+    false
+  );
   assert.match(bridge, /expectedCaptureIntervalSeconds/);
   assert.match(bridge, /roomName: boundExecutor\.roomName/);
   assert.match(bridge, /accountName: boundExecutor\.accountName/);

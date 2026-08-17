@@ -1,0 +1,86 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const { LIVE_METRIC_REGISTRY } = require("../src/domain/live-metric-registry");
+const {
+  QIANCHUAN_METRIC_REGISTRY,
+} = require("../src/domain/qianchuan-metric-registry");
+const { normalizeSubmission } = require("../src/services/sheet-input-versioning");
+
+test("直播 metricRegistry 以同一字段定义提供输入校验、完成阻断和 API 元数据", () => {
+  assert.deepEqual(LIVE_METRIC_REGISTRY.validateInput({
+    liveRevenue: { value: 0 },
+    netRevenue: { value: 0 },
+    unknownMetric: { value: 1 },
+  }).errors, [
+    { code: "METRIC_NOT_INPUT", metricKey: "netRevenue" },
+    { code: "METRIC_UNKNOWN", metricKey: "unknownMetric" },
+  ]);
+
+  const blockers = LIVE_METRIC_REGISTRY.completionBlockers({
+    liveRevenue: { value: 0 },
+  });
+  assert.ok(blockers.some((blocker) => blocker.metricKey === "dealPeople"));
+  assert.ok(!blockers.some((blocker) => blocker.metricKey === "liveRevenue"));
+
+  const metadata = LIVE_METRIC_REGISTRY.toApiMetadata();
+  assert.equal(metadata.domain, "live");
+  assert.equal(
+    metadata.fields.find((field) => field.key === "costPerThousandExposure")
+      .calculated,
+    true
+  );
+  assert.ok(LIVE_METRIC_REGISTRY.inputMetricKeys.includes("liveRevenue"));
+});
+
+test("live-v1 插件提交接受已标记为输入的基础字段", () => {
+  const normalized = normalizeSubmission({
+    sheetType: "live",
+    sourceType: "plugin_auto",
+    submissionKey: "metric-registry-live-v1",
+    inputSchemaVersion: "live-v1",
+    basePatch: {
+      liveRevenue: { value: 0 },
+      qianchuanSpend: { value: 0.89 },
+      dealPeople: { value: 0 },
+    },
+    rawPayload: { source: "test" },
+    evidence: [
+      {
+        objectKey: "test/live-v1.png",
+        contentSha256: "a".repeat(64),
+      },
+    ],
+    sourceMetadata: { pluginVersion: "test" },
+    registry: LIVE_METRIC_REGISTRY,
+  });
+  assert.equal(normalized.schemaSupported, true);
+  assert.deepEqual(normalized.unsupportedKeys, []);
+  assert.deepEqual(Object.keys(normalized.basePatch), [
+    "liveRevenue",
+    "qianchuanSpend",
+    "dealPeople",
+  ]);
+});
+
+test("千川 metricRegistry 不把派生字段当作输入，也不把订单数伪装为成交人数", () => {
+  const validation = QIANCHUAN_METRIC_REGISTRY.validateInput({
+    qianchuanGmv: { value: 100 },
+    qianchuanPaymentRoi: { value: 2 },
+  });
+  assert.deepEqual(validation.errors, [
+    { code: "METRIC_NOT_INPUT", metricKey: "qianchuanPaymentRoi" },
+  ]);
+
+  const metadata = QIANCHUAN_METRIC_REGISTRY.toApiMetadata();
+  assert.equal(metadata.domain, "qianchuan");
+  assert.equal(
+    metadata.fields.find((field) => field.key === "qianchuanCostPerThousandExposure")
+      .calculated,
+    true
+  );
+  assert.equal(
+    metadata.fields.some((field) => field.key === "qianchuanDealPeople"),
+    false
+  );
+});

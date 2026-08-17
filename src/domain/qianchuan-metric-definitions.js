@@ -233,6 +233,12 @@ const QIANCHUAN_METRIC_DEFINITIONS = [
     kind: "multiple",
   },
   {
+    key: "qianchuanCostPerThousandExposure",
+    label: "千次曝光成本",
+    aliases: [],
+    kind: "currency",
+  },
+  {
     key: "qianchuanNetRevenue",
     label: "净成交金额",
     aliases: ["净成交金额(元)", "净成交金额"],

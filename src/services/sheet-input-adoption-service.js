@@ -1,0 +1,736 @@
+const { withTransaction } = require("../db/repositories/transaction");
+const { sheetError, sheetRevisionConflict } = require("./sheet-errors");
+
+function readField(row, snake) {
+  const camel = snake.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+  return row?.[snake] ?? row?.[camel];
+}
+
+function jsonObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function mergePatch(baseMetrics, patch) {
+  return {
+    ...jsonObject(baseMetrics),
+    ...jsonObject(patch),
+  };
+}
+
+function sourceInputId(version) {
+  const value = Number(version?.input_version_id ?? version?.inputVersionId);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function statusOf(row) {
+  return String(readField(row, "status") || "pending");
+}
+
+function inputOwnerId(input, sheetType) {
+  return Number(
+    sheetType === "live"
+      ? input?.live_data_sheet_id
+      : input?.qianchuan_data_sheet_id
+  );
+}
+
+function serializedInput(input) {
+  return {
+    id: Number(input.id),
+    sheetType: input.sheet_type,
+    sheetId: inputOwnerId(input, input.sheet_type),
+    sourceType: input.source_type,
+    submissionKey: input.submission_key,
+    reviewReasonCode: input.review_reason_code || null,
+    createdAt: input.created_at || null,
+  };
+}
+
+async function loadDownstreamClosure(repository, rootSheetId) {
+  const rootId = Number(rootSheetId);
+  const visited = new Set();
+  const rows = [];
+  async function walk(id) {
+    if (visited.has(Number(id))) return;
+    visited.add(Number(id));
+    const children = repository.listDependents
+      ? await repository.listDependents(id)
+      : [];
+    for (const child of children || []) {
+      rows.push(child);
+      await walk(child.id);
+    }
+  }
+  await walk(rootId);
+  return rows;
+}
+
+async function loadClosure(repository, rootSheetId) {
+  const root = await repository.getSheet(rootSheetId);
+  const downstream = await loadDownstreamClosure(repository, rootSheetId);
+  const predecessorId = Number(readField(root, "predecessor_sheet_id"));
+  if (!Number.isInteger(predecessorId) || predecessorId <= 0) return downstream;
+  const predecessor = await repository.getSheet(predecessorId);
+  return predecessor ? [predecessor, ...downstream] : downstream;
+}
+
+function orderClosure(root, closureRows) {
+  const byPredecessor = new Map();
+  for (const row of closureRows) {
+    const predecessorId = Number(readField(row, "predecessor_sheet_id"));
+    const list = byPredecessor.get(predecessorId) || [];
+    list.push(row);
+    byPredecessor.set(predecessorId, list);
+  }
+  for (const rows of byPredecessor.values()) {
+    rows.sort((left, right) => Number(left.id) - Number(right.id));
+  }
+  const ordered = [];
+  function visit(row) {
+    ordered.push(row);
+    for (const child of byPredecessor.get(Number(row.id)) || []) visit(child);
+  }
+  visit(root);
+  return ordered;
+}
+
+function extractBaseMetrics(version, fallbackSheet) {
+  const candidates = [
+    version?.base_metrics,
+    version?.baseMetrics,
+    version?.version_data?.baseMetrics,
+    version?.version_data?.rawMetrics,
+    readField(fallbackSheet, "raw_metrics"),
+  ];
+  return candidates
+    .map(jsonObject)
+    .find((candidate) => Object.keys(candidate).length > 0) || {};
+}
+
+function pendingResponse(input, code, details = {}, idempotent = false) {
+  return {
+    accepted: false,
+    pending: true,
+    status: 202,
+    code,
+    inputVersion: serializedInput(input),
+    inputVersionId: Number(input.id),
+    idempotent,
+    details,
+  };
+}
+
+function createSheetInputAdoptionService({
+  pool,
+  sheetType,
+  repository,
+  inputService,
+  inputRepository,
+  versionRepository,
+  getSheet,
+  canWriteSheet,
+  validatePluginSubmission = null,
+  verifyEvidence = null,
+  runLifecycle,
+  calculate,
+  calculationVersion,
+}) {
+  if (!pool?.connect) throw new Error("数据单输入采用服务缺少事务连接池");
+  if (!repository || !inputService || !inputRepository || !versionRepository) {
+    throw new Error("数据单输入采用服务缺少版本仓库");
+  }
+
+  async function currentVersion(client, sheet) {
+    return versionRepository.findCurrentVersion({
+      sheetType,
+      sheetId: sheet.id,
+      client,
+    });
+  }
+
+  async function currentSourceIsHumanInput(client, sheet) {
+    const version = await currentVersion(client, sheet);
+    const inputVersionId =
+      sourceInputId(version) ||
+      Number(version?.version_data?.sourceInputVersionId) ||
+      null;
+    if (!inputVersionId) return false;
+    const input = await inputRepository.withClient(client).getInput(inputVersionId);
+    return ["ocr_manual", "manual_calculated"].includes(input?.source_type);
+  }
+
+  async function appendVersion({
+    client,
+    sheet,
+    input = null,
+    origin,
+    causedByMetricVersionId = null,
+    predecessorBaseMetrics = null,
+    predecessorSheet = null,
+    forceNeedsReview = true,
+  }) {
+    const priorVersion = await currentVersion(client, sheet);
+    const baseMetrics = input
+      ? mergePatch(extractBaseMetrics(priorVersion, sheet), input.base_patch)
+      : extractBaseMetrics(priorVersion, sheet);
+    const predecessorId = Number(readField(sheet, "predecessor_sheet_id"));
+    const calculation = await calculate({
+      sheet,
+      baseMetrics,
+      predecessorBaseMetrics,
+      predecessorSheet,
+      isContinuation: Number.isInteger(predecessorId) && predecessorId > 0,
+    });
+    const status = calculation.waitingPredecessor
+      ? "waiting_predecessor"
+      : forceNeedsReview
+        ? "needs_review"
+        : statusOf(sheet);
+    const versionData = {
+      baseMetrics,
+      calculatedMetrics: jsonObject(calculation.metrics),
+      finalMetrics: {},
+      calculationWarnings: Array.isArray(calculation.warnings)
+        ? calculation.warnings
+        : [],
+      calculationVersion,
+      status,
+      ...(input ? { inputVersionId: Number(input.id), sourceType: input.source_type } : {}),
+      ...(causedByMetricVersionId
+        ? { causedByMetricVersionId: Number(causedByMetricVersionId) }
+        : {}),
+    };
+    const saved = await versionRepository.appendCurrentVersion({
+      client,
+      sheetType,
+      sheetId: sheet.id,
+      snapshotId: null,
+      ocrRequestId: "no_ocr",
+      origin,
+      calculationVersion,
+      versionData,
+      inputVersionId: input?.id || null,
+      causedByMetricVersionId,
+      sheetStatus: status,
+    });
+    return {
+      version: saved.version,
+      sheet: saved.sheet,
+      baseMetrics,
+      calculation,
+    };
+  }
+
+  async function appendAdoptionClosure({ client, rootSheet, input, lockedSheets }) {
+    const lockedById = new Map(
+      (lockedSheets || []).map((row) => [Number(row.id), row])
+    );
+    const closure = orderClosure(
+      lockedById.get(Number(rootSheet.id)) || rootSheet,
+      [...lockedById.values()].filter((row) => Number(row.id) !== Number(rootSheet.id))
+    );
+    let previous = null;
+    const versions = [];
+    for (const row of closure) {
+      const predecessorId = Number(readField(row, "predecessor_sheet_id"));
+      const predecessorVersion = predecessorId
+        ? versions.find((entry) => Number(entry.sheet.id) === predecessorId) || null
+        : null;
+      const lockedPredecessor = predecessorId
+        ? lockedById.get(predecessorId) || null
+        : null;
+      const existingPredecessorVersion =
+        !predecessorVersion && lockedPredecessor
+          ? await currentVersion(client, lockedPredecessor)
+          : null;
+      const saved = await appendVersion({
+        client,
+        sheet: row,
+        input: Number(row.id) === Number(rootSheet.id) ? input : null,
+        origin:
+          Number(row.id) === Number(rootSheet.id)
+            ? "input_adoption"
+            : "continuation_recompute",
+        causedByMetricVersionId:
+          Number(row.id) === Number(rootSheet.id)
+            ? null
+            : predecessorVersion?.version?.id || previous?.version?.id || null,
+        predecessorBaseMetrics:
+          predecessorVersion?.baseMetrics ||
+          extractBaseMetrics(existingPredecessorVersion, lockedPredecessor),
+        predecessorSheet: predecessorVersion?.sheet || lockedPredecessor,
+        forceNeedsReview: true,
+      });
+      versions.push(saved);
+      previous = saved;
+    }
+    return versions;
+  }
+
+  async function persistReviewCandidate({ submission, sheetId = null, reasonCode, repository }) {
+    const result = await inputService.persistRootCandidate({
+      ...submission,
+      sheetId,
+      reviewReasonCode: reasonCode,
+      repository,
+    });
+    const code = result.submissionConflict
+      ? "SHEET_INPUT_SUBMISSION_CONFLICT"
+      : reasonCode || result.input.review_reason_code || "SHEET_INPUT_MANUAL_REVIEW_REQUIRED";
+    return pendingResponse(result.input, code, submission.details || {}, result.idempotent);
+  }
+
+  async function submitPlugin(input) {
+    let token;
+    try {
+      token = inputService.verifyPluginToken(input.operationToken);
+    } catch (error) {
+      const review = await persistReviewCandidate({
+        submission: {
+          ...input,
+          sheetType,
+          sourceType: "plugin_auto",
+        },
+        reasonCode: "SHEET_INPUT_TARGET_UNRESOLVED",
+        repository: inputRepository,
+      });
+      return {
+        ...review,
+        code: "SHEET_INPUT_TARGET_UNRESOLVED",
+        details: { tokenCode: error.code || "SHEET_INPUT_TOKEN_INVALID" },
+      };
+    }
+    if (
+      token.sheetType !== sheetType ||
+      token.submissionKey !== String(input.submissionKey || "").trim()
+    ) {
+      const review = await persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        reasonCode: "SHEET_INPUT_TARGET_UNRESOLVED",
+        repository: inputRepository,
+      });
+      return {
+        ...review,
+        details: { tokenCode: "SHEET_INPUT_TOKEN_SCOPE_MISMATCH" },
+      };
+    }
+    const sheet = await getSheet(token.sheetId);
+    if (!sheet) {
+      return persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        reasonCode: "SHEET_INPUT_TARGET_UNRESOLVED",
+        repository: inputRepository,
+      });
+    }
+    const captureContext =
+      input?.sourceMetadata?.executionContext?.captureContext ||
+      input?.rawPayload?.capture?.captureContext ||
+      null;
+    if (!validatePluginSubmission || !captureContext) {
+      return persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        sheetId: sheet.id,
+        reasonCode: "SHEET_INPUT_SOURCE_UNVERIFIED",
+        repository: inputRepository,
+      });
+    }
+    try {
+      await validatePluginSubmission({ captureContext, sheet });
+    } catch (error) {
+      const review = await persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        sheetId: sheet.id,
+        reasonCode: "SHEET_INPUT_SOURCE_UNVERIFIED",
+        repository: inputRepository,
+      });
+      return {
+        ...review,
+        details: {
+          sourceCode: error?.code || "SHEET_INPUT_SOURCE_UNVERIFIED",
+        },
+      };
+    }
+    if (!canWriteSheet(sheet)) {
+      return persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        sheetId: sheet.id,
+        reasonCode:
+          statusOf(sheet) === "completed"
+            ? "SHEET_INPUT_COMPLETED_PROTECTED"
+            : "SHEET_INPUT_TARGET_READ_ONLY",
+        repository: inputRepository,
+      });
+    }
+    if (Number(readField(sheet, "revision")) !== Number(token.baseRevision)) {
+      return persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        sheetId: sheet.id,
+        reasonCode: "SHEET_INPUT_REVISION_CONFLICT",
+        repository: inputRepository,
+      });
+    }
+
+    try {
+      return await runLifecycle(
+        sheet.id,
+        { expectedRevision: token.baseRevision },
+        async ({ client, sheet: lockedSheet, lockedSheets }) => {
+          const scopedInputs = inputRepository.withClient(client);
+          const submission = inputService.normalizeSubmission({
+            ...input,
+            sheetType,
+            sourceType: "plugin_auto",
+          });
+          if (submission.inputSchemaVersion !== token.inputSchemaVersion) {
+            return persistReviewCandidate({
+              submission,
+              sheetId: lockedSheet.id,
+              reasonCode: "SHEET_INPUT_SCHEMA_UNSUPPORTED",
+              repository: scopedInputs,
+            });
+          }
+          if (!submission.schemaSupported) {
+            return persistReviewCandidate({
+              submission,
+              sheetId: lockedSheet.id,
+              reasonCode: "SHEET_INPUT_SCHEMA_UNSUPPORTED",
+              repository: scopedInputs,
+            });
+          }
+          if (statusOf(lockedSheet) === "completed") {
+            return persistReviewCandidate({
+              submission,
+              sheetId: lockedSheet.id,
+              reasonCode: "SHEET_INPUT_COMPLETED_PROTECTED",
+              repository: scopedInputs,
+            });
+          }
+          if (await currentSourceIsHumanInput(client, lockedSheet)) {
+            return persistReviewCandidate({
+              submission,
+              sheetId: lockedSheet.id,
+              reasonCode: "SHEET_INPUT_CURRENT_MANUAL_PROTECTED",
+              repository: scopedInputs,
+            });
+          }
+          const downstreamIds = new Set(
+            (await loadDownstreamClosure(repository, lockedSheet.id)).map((row) =>
+              Number(row.id)
+            )
+          );
+          const completedDownstream = (lockedSheets || []).filter(
+            (row) => downstreamIds.has(Number(row.id)) && statusOf(row) === "completed"
+          );
+          if (completedDownstream.length) {
+            return persistReviewCandidate({
+              submission,
+              sheetId: lockedSheet.id,
+              reasonCode: "SHEET_DOWNSTREAM_COMPLETED_CONFLICT",
+              repository: scopedInputs,
+            });
+          }
+          const savedInput = await inputService.persistRootCandidate({
+            ...submission,
+            sheetId: lockedSheet.id,
+            repository: scopedInputs,
+          });
+          const adoptedVersionId = await scopedInputs.getAdoptedMetricVersionId(
+            savedInput.input.id
+          );
+          if (adoptedVersionId) {
+            return {
+              accepted: true,
+              idempotent: true,
+              status: 200,
+              code: "SHEET_INPUT_ADOPTED",
+              inputVersion: serializedInput(savedInput.input),
+              inputVersionId: Number(savedInput.input.id),
+            };
+          }
+          if (savedInput.idempotent || savedInput.submissionConflict) {
+            return pendingResponse(
+              savedInput.input,
+              savedInput.submissionConflict
+                ? "SHEET_INPUT_SUBMISSION_CONFLICT"
+                : "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+              {},
+              savedInput.idempotent
+            );
+          }
+          const versions = await appendAdoptionClosure({
+            client,
+            rootSheet: lockedSheet,
+            input: savedInput.input,
+            lockedSheets,
+          });
+          return {
+            accepted: true,
+            pending: false,
+            status: 201,
+            code: "SHEET_INPUT_ADOPTED",
+            inputVersion: serializedInput(savedInput.input),
+            inputVersionId: Number(savedInput.input.id),
+            sheet: versions[0]?.sheet || null,
+            affectedSheetIds: versions.map((entry) => Number(entry.sheet.id)),
+          };
+        },
+        {
+          resolveAdditionalSheetIds: async ({ repository, sheetId }) =>
+            (await loadClosure(repository, sheetId)).map((row) => Number(row.id)),
+        }
+      );
+    } catch (error) {
+      if (error?.code !== "SHEET_REVISION_CONFLICT") throw error;
+      return persistReviewCandidate({
+        submission: { ...input, sheetType, sourceType: "plugin_auto" },
+        sheetId: sheet.id,
+        reasonCode: "SHEET_INPUT_REVISION_CONFLICT",
+        repository: inputRepository,
+      });
+    }
+  }
+
+  async function createOcrCandidate({ sheetId, expectedRevision, input }) {
+    return runLifecycle(
+      sheetId,
+      { expectedRevision },
+      async ({ client, sheet }) => {
+        if (!canWriteSheet(sheet)) {
+          throw sheetError("目标数据单不可写入 OCR 补录", {
+            status: 409,
+            code: "SHEET_INPUT_TARGET_READ_ONLY",
+          });
+        }
+        const saved = await inputService.persistRootCandidate({
+          ...input,
+          sheetType,
+          sheetId: sheet.id,
+          sourceType: "ocr_manual",
+          reviewReasonCode: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+          repository: inputRepository.withClient(client),
+        });
+        return pendingResponse(
+          saved.input,
+          saved.submissionConflict
+            ? "SHEET_INPUT_SUBMISSION_CONFLICT"
+            : "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+          {},
+          saved.idempotent
+        );
+      }
+    );
+  }
+
+  async function createManualCandidate({ sheetId, expectedRevision, input }) {
+    if (!Object.keys(jsonObject(input?.basePatch)).length) {
+      throw sheetError("人工核算至少需要填写一个基础字段", {
+        status: 400,
+        code: "SHEET_INPUT_MANUAL_METRICS_REQUIRED",
+      });
+    }
+    const calculationReason = String(
+      input?.sourceMetadata?.calculationReason ||
+      input?.rawPayload?.calculationReason ||
+      ""
+    ).trim();
+    if (!calculationReason) {
+      throw sheetError("人工核算必须填写原因", {
+        status: 400,
+        code: "SHEET_INPUT_MANUAL_REASON_REQUIRED",
+      });
+    }
+    return runLifecycle(
+      sheetId,
+      { expectedRevision },
+      async ({ client, sheet }) => {
+        if (!canWriteSheet(sheet)) {
+          throw sheetError("目标数据单不可写入人工核算", {
+            status: 409,
+            code: "SHEET_INPUT_TARGET_READ_ONLY",
+          });
+        }
+        const saved = await inputService.persistRootCandidate({
+          ...input,
+          sheetType,
+          sheetId: sheet.id,
+          sourceType: "manual_calculated",
+          reviewReasonCode: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+          repository: inputRepository.withClient(client),
+        });
+        return pendingResponse(
+          saved.input,
+          saved.submissionConflict
+            ? "SHEET_INPUT_SUBMISSION_CONFLICT"
+            : "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+          {},
+          saved.idempotent
+        );
+      }
+    );
+  }
+
+  async function adoptCandidate({ sheetId, inputVersionId, expectedRevision, reopen = false, completedRevisions = {} }) {
+    return runLifecycle(
+      sheetId,
+      { expectedRevision },
+      async ({ client, sheet, lockedSheets }) => {
+        const scopedInputs = inputRepository.withClient(client);
+        const input = await scopedInputs.getInputForUpdate(inputVersionId);
+        if (!input || input.sheet_type !== sheetType || inputOwnerId(input, sheetType) !== Number(sheet.id)) {
+          throw sheetError("候选输入不属于当前数据单", {
+            status: 404,
+            code: "SHEET_INPUT_NOT_FOUND",
+          });
+        }
+        if (verifyEvidence) await verifyEvidence(input);
+        const adoptedVersionId = await scopedInputs.getAdoptedMetricVersionId(input.id);
+        if (adoptedVersionId) {
+          throw sheetError("该候选输入已被采用", {
+            status: 409,
+            code: "SHEET_INPUT_ALREADY_ADOPTED",
+          });
+        }
+        if (statusOf(sheet) === "completed" && !reopen) {
+          throw sheetError("已完成数据单只能通过重开并采用候选", {
+            status: 409,
+            code: "SHEET_INPUT_REOPEN_REQUIRED",
+          });
+        }
+        const downstreamIds = new Set(
+          (await loadDownstreamClosure(repository, sheet.id)).map((row) => Number(row.id))
+        );
+        const completed = (lockedSheets || []).filter(
+          (row) =>
+            (Number(row.id) === Number(sheet.id) || downstreamIds.has(Number(row.id))) &&
+            statusOf(row) === "completed"
+        );
+        if (!reopen && completed.some((row) => Number(row.id) !== Number(sheet.id))) {
+          return pendingResponse(input, "SHEET_DOWNSTREAM_COMPLETED_CONFLICT", {
+            affectedSheetIds: completed
+              .filter((row) => Number(row.id) !== Number(sheet.id))
+              .map((row) => Number(row.id)),
+          });
+        }
+        if (reopen) {
+          for (const row of completed) {
+            if (Number(row.id) === Number(sheet.id)) continue;
+            const expected = Number(completedRevisions?.[row.id]);
+            if (!Number.isInteger(expected) || expected !== Number(readField(row, "revision"))) {
+              throw sheetRevisionConflict({
+                sheetId: Number(row.id),
+                expectedRevision: expected || null,
+                actualRevision: Number(readField(row, "revision")),
+              });
+            }
+          }
+        }
+        const versions = await appendAdoptionClosure({
+          client,
+          rootSheet: sheet,
+          input,
+          lockedSheets,
+        });
+        return {
+          accepted: true,
+          pending: false,
+          status: 200,
+          code: reopen ? "SHEET_INPUT_REOPENED_AND_ADOPTED" : "SHEET_INPUT_ADOPTED",
+          inputVersion: serializedInput(input),
+          inputVersionId: Number(input.id),
+          sheet: versions[0]?.sheet || null,
+          affectedSheetIds: versions.map((entry) => Number(entry.sheet.id)),
+        };
+      },
+      {
+        resolveAdditionalSheetIds: async ({ repository, sheetId: rootId }) =>
+          (await loadClosure(repository, rootId)).map((row) => Number(row.id)),
+      }
+    );
+  }
+
+  return {
+    issuePluginToken({ sheetId, submissionKey, inputSchemaVersion }) {
+      return getSheet(sheetId).then((sheet) => {
+        if (!sheet) {
+          throw sheetError("目标数据单不可签发插件输入 token", {
+            status: 404,
+            code: "SHEET_INPUT_TARGET_NOT_FOUND",
+          });
+        }
+        return inputService.issuePluginToken({
+          sheetType,
+          sheetId: sheet.id,
+          revision: readField(sheet, "revision"),
+          submissionKey,
+          inputSchemaVersion,
+        });
+      });
+    },
+    submitPlugin,
+    createOcrCandidate,
+    createManualCandidate,
+    adoptCandidate: (input) => adoptCandidate({ ...input, reopen: false }),
+    reopenAndAdoptCandidate: (input) => adoptCandidate({ ...input, reopen: true }),
+    async assignUnresolvedInput({ inputVersionId, sheetId, expectedRevision }) {
+      return runLifecycle(
+        sheetId,
+        { expectedRevision },
+        async ({ client, sheet }) => {
+          if (!canWriteSheet(sheet)) {
+            throw sheetError("目标数据单不可归属输入", {
+              status: 409,
+              code: "SHEET_INPUT_TARGET_READ_ONLY",
+            });
+          }
+          const result = await inputService.assignUnresolvedInput({
+            inputVersionId,
+            sheetType,
+            sheetId: sheet.id,
+            repository: inputRepository.withClient(client),
+          });
+          return pendingResponse(
+            result.input,
+            "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
+            {},
+            result.idempotent
+          );
+        }
+      );
+    },
+    async ignoreCandidate({ inputVersionId, reason, actorId = null, actorName = null }) {
+      if (!String(reason || "").trim()) {
+        throw sheetError("忽略候选必须填写原因", {
+          status: 400,
+          code: "SHEET_INPUT_IGNORE_REASON_REQUIRED",
+        });
+      }
+      return withTransaction(pool, async (client) => {
+        const scopedInputs = inputRepository.withClient(client);
+        const input = await scopedInputs.getInputForUpdate(inputVersionId);
+        if (!input || input.sheet_type !== sheetType) {
+          throw sheetError("候选输入不存在", { status: 404, code: "SHEET_INPUT_NOT_FOUND" });
+        }
+        if (await scopedInputs.getAdoptedMetricVersionId(input.id)) {
+          throw sheetError("该候选输入已被采用", {
+            status: 409,
+            code: "SHEET_INPUT_ALREADY_ADOPTED",
+          });
+        }
+        const event = await scopedInputs.appendIgnoredEvent({
+          inputVersionId: input.id,
+          reason,
+          actorId,
+          actorName,
+        });
+        return { inputVersion: serializedInput(input), reviewEvent: event };
+      });
+    },
+  };
+}
+
+module.exports = {
+  createSheetInputAdoptionService,
+  extractBaseMetrics,
+  loadClosure,
+  mergePatch,
+};

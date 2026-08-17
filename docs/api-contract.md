@@ -1,6 +1,6 @@
 # API 契约
 
-更新日期：2026-08-04
+更新日期：2026-08-11
 
 本文档汇总当前后端 API。新增或修改接口时，必须同步更新本文件和对应模块文档。
 
@@ -50,16 +50,21 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/live-data-sheets?date=YYYY-MM-DD` | 生成并列出当天直播数据单 |
+| GET | `/api/live-data-sheets?date=YYYY-MM-DD` | 只读列出当天当前直播数据单；历史孤儿另在 `historicalSheets` 与 `historyCount` 返回 |
 | GET | `/api/live-data-sheets/export?month=YYYY-MM` | 导出实际直播数据单；数据单时间为实际时间 |
 | GET | `/api/live-data-sheets/:id` | 获取单张直播数据单 |
-| GET | `/api/live-data-sheets/:id/snapshots` | 获取截图池 |
-| PATCH | `/api/live-data-sheets/:id/current-snapshot` | 切换当前采用截图 |
-| POST | `/api/live-data-sheets/:id/snapshots/:snapshotId/ocr` | 重新 OCR 指定截图 |
-| POST | `/api/live-data-sheets/auto-upload` | 自动上传并挂载直播数据单 |
-| POST | `/api/live-data-sheets/:id/upload` | 上传当前场次截图 |
-| POST | `/api/live-data-sheets/:id/import` | 手工导入直播指标 |
-| POST | `/api/live-data-sheets/:id/confirm` | 保存修正并确认 |
+| GET | `/api/live-data-sheets/:id/review` | 获取当前候选、上次确认版本、指标 registry、完成阻断项、证据时间线和重开计划 |
+| GET | `/api/live-data-sheets/:id/input-evidence` | 仅读取该单版本化输入及证据摘要 |
+| GET | `/api/live-data-sheets/input-submission-targets?date=YYYY-MM-DD` | 服务端签发绑定数据单与 revision 的插件输入凭据 |
+| POST | `/api/live-data-sheets/input-submissions` | 插件提交正常自动输入；无法自动采用时保留候选，不覆盖当前版本 |
+| POST | `/api/live-data-sheets/input-submissions/:inputVersionId/assign` | 对待归属插件输入按稳定 ID 人工指定目标，并创建子候选 |
+| POST | `/api/live-data-sheets/input-candidates/:inputVersionId/ignore` | 二次确认后带原因忽略候选；只追加 review event，不删除候选或证据 |
+| POST | `/api/live-data-sheets/:id/ocr-previews` | 第一步：上传 OCR 补录证据并返回 OCR 原文/字段补丁预览 |
+| POST | `/api/live-data-sheets/:id/ocr-inputs` | 第二步：以 `previewId`、字段补丁和 `expectedRevision` 提交人工 OCR 候选 |
+| POST | `/api/live-data-sheets/:id/manual-inputs` | 截图缺失时以 `basePatch + reason + expectedRevision` 提交人工核算候选；不会直接覆盖当前版本 |
+| POST | `/api/live-data-sheets/:id/input-candidates/:inputVersionId/adopt` | 显式采用不影响已完成下游的候选 |
+| POST | `/api/live-data-sheets/:id/input-candidates/:inputVersionId/reopen-and-adopt` | 以完整 revision 集合原子重开整条已完成链路后采用 |
+| POST | `/api/live-data-sheets/:id/confirm` | 以当前待确认版本确认；缺少领域 `completionBlockers` 时返回 `409` |
 | POST | `/api/live-data-sheets/:id/not-started` | 标记未开播 |
 | POST | `/api/live-data-sheets/:id/reset` | 重置清零 |
 | PATCH | `/api/live-data-sheets/:id/context` | 调整实际信息 |
@@ -68,9 +73,26 @@
 
 同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截；创建和实际时间修改会在同一数据库事务内同步关联的千川数据单。
 
-### 4.1 罗盘结构化导入
+### 4.1 数据单输入、版本与所有权
 
-`POST /api/live-data-sheets/:id/import` 保留手工导入兼容性。罗盘插件提交时可额外携带：
+- 排班投影只生成数据单上下文；它不是指标来源。插件是正常自动输入来源；有截图时，OCR 是两阶段补录/修正工具；截图也缺失时，运营可按人工核算提交带原因的候选。
+- `GET /:id/review` 是数据单详情的唯一读模型：`currentVersion` 用于 `needs_review` 页面主指标，`confirmedVersion` 用于“上次确认”对照；经营汇总和导出只读取 `completed` 的确认版本。
+- OCR 第一步只保存证据和预览，不产生指标覆盖；第二步创建待确认候选。无截图的人工核算也只创建 `manual_calculated` 候选，必须填写核算原因。两种候选都要显式采用才会切换当前版本。已完成单或其下游已完成时，必须走 `reopen-and-adopt`，不得普通采用。
+- 值状态由领域 `metricRegistry` 返回：基础字段缺失为“待补录”，派生字段依赖缺失为“不可计算/待补录”，真实 `0` 仍是有效零值。前端不得用旧值或 `0` 伪装缺失。
+- 历史/孤儿单返回 `readOnlyReason`，仅可查看版本与证据时间线；补录、归属、采用、忽略、重开和确认均不可用。
+- 旧全局 `/api/snapshots/:id/image` 仅作为既有/新 OCR 证据的受控读取地址；它不再是数据单的截图池或输入写入口。
+
+### 4.2 全局数据单待处理摘要
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/data-sheet-pending-messages?limit=1..100` | 仅读取直播与千川已归属候选，以及每张 `needs_review` 数据单最多一条待确认摘要 |
+
+响应的 `messages[]` 只包含 `id`、`kind`、领域、原因码/阻断项摘要、创建时间和详情 `href`。气泡只展示摘要并跳转，绝不暴露采用、忽略、重开或其他跨领域写操作。候选已采用、已忽略或不存在时，领域详情显示“已处理”，并以最新读取结果收敛气泡。
+
+### 4.3 罗盘版本化输入
+
+罗盘插件先读取服务端签发的输入凭据，再提交 `POST /api/live-data-sheets/input-submissions`：
 
 ```json
 {
@@ -84,9 +106,9 @@
 }
 ```
 
-后端会校验插件安装实例、连接归属和目标数据单的直播间/账号范围；不匹配返回 `409`，不会写入数据单。
+后端会校验插件安装实例、连接归属、签名 token、目标数据单 revision 和直播间/账号范围；不匹配或过期的原始输入仍会保存为待归属候选，不会直接写入指标。
 
-### 4.2 浏览器会话代理、电脑授权与采集租约
+### 4.3 浏览器会话代理、电脑授权与采集租约
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -108,7 +130,7 @@
 
 创建独立会话时，`POST /connections/reserve` 会返回仅供插件、Native Host 和后续 `POST /connections` 传递的 `reservationToken`。认领与取消都必须原子匹配当前有效 token；取消 reservation 会留下不可认领的围栏，重新预留才会生成新的 token，因此旧配对页（包括未携带 token 的旧版流程）不能重新创建绑定记录，也不能取消后来重新预留的连接。该字段和内部 `reservationState` 均不出现在运营列表或普通连接查询中。
 
-### 4.3 同行定时采集
+### 4.4 同行定时采集
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -138,17 +160,20 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/qianchuan-data-sheets?date=YYYY-MM-DD` | 生成并列出当天千川数据单 |
+| GET | `/api/qianchuan-data-sheets?date=YYYY-MM-DD` | 只读列出当天当前千川数据单；历史孤儿另在 `historicalSheets` 与 `historyCount` 返回 |
 | GET | `/api/qianchuan-data-sheets/:id` | 获取单张千川数据单 |
-| GET | `/api/qianchuan-data-sheets/:id/snapshots` | 获取截图池 |
-| PATCH | `/api/qianchuan-data-sheets/:id/current-snapshot` | 切换当前采用截图 |
-| POST | `/api/qianchuan-data-sheets/:id/snapshots/:snapshotId/ocr` | 重新 OCR 指定截图 |
-| POST | `/api/qianchuan-data-sheets/auto-upload` | 自动上传并挂载千川数据单 |
-| POST | `/api/qianchuan-data-sheets/:id/upload` | 上传当前场次截图 |
-| POST | `/api/qianchuan-data-sheets/:id/import` | 手工导入千川指标 |
-| POST | `/api/qianchuan-data-sheets/:id/structured-import` | 浏览器大屏导入指定实际数据段的结构化千川指标 |
-| POST | `/api/qianchuan-data-sheets/schedule/:scheduleEntryId/structured-import` | 按计划排班导入结构化千川指标的兼容入口；续播采集必须使用数据单 ID 入口 |
-| POST | `/api/qianchuan-data-sheets/:id/confirm` | 保存修正并确认 |
+| GET | `/api/qianchuan-data-sheets/:id/review` | 获取当前候选、上次确认版本、指标 registry、完成阻断项、证据时间线和重开计划 |
+| GET | `/api/qianchuan-data-sheets/:id/input-evidence` | 仅读取该单版本化输入及证据摘要 |
+| GET | `/api/qianchuan-data-sheets/input-submission-targets?date=YYYY-MM-DD` | 服务端签发千川插件输入凭据 |
+| POST | `/api/qianchuan-data-sheets/input-submissions` | 提交千川插件自动输入；无法自动采用时保留候选 |
+| POST | `/api/qianchuan-data-sheets/input-submissions/:inputVersionId/assign` | 对待归属插件输入按稳定 ID 人工指定目标，并创建子候选 |
+| POST | `/api/qianchuan-data-sheets/input-candidates/:inputVersionId/ignore` | 二次确认后带原因忽略候选；只追加 review event，不删除候选或证据 |
+| POST | `/api/qianchuan-data-sheets/:id/ocr-previews` | 第一步：上传 OCR 补录证据并返回 OCR 原文/字段补丁预览 |
+| POST | `/api/qianchuan-data-sheets/:id/ocr-inputs` | 第二步：以 `previewId`、字段补丁和 `expectedRevision` 提交人工 OCR 候选 |
+| POST | `/api/qianchuan-data-sheets/:id/manual-inputs` | 截图缺失时以 `basePatch + reason + expectedRevision` 提交人工核算候选；不会直接覆盖当前版本 |
+| POST | `/api/qianchuan-data-sheets/:id/input-candidates/:inputVersionId/adopt` | 显式采用不影响已完成下游的候选 |
+| POST | `/api/qianchuan-data-sheets/:id/input-candidates/:inputVersionId/reopen-and-adopt` | 以完整 revision 集合原子重开整条已完成链路后采用 |
+| POST | `/api/qianchuan-data-sheets/:id/confirm` | 以当前待确认版本确认；缺少领域 `completionBlockers` 时返回 `409` |
 | POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
 | PATCH | `/api/qianchuan-data-sheets/:id/context` | 仅限未关联直播数据单的历史记录；关联记录的实际时间由直播数据单同步 |
 | PATCH | `/api/qianchuan-data-sheets/:id/continuation` | 覆盖接播判断 |
@@ -175,7 +200,47 @@
 - `tabType`
 - `granularity`
 
-## 7. 排班与主播
+## 7. 千川计划
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/qianchuan-plans` | 列出计划登记 |
+| POST | `/api/qianchuan-plans` | 创建计划登记 |
+| PATCH | `/api/qianchuan-plans/:id` | 更新计划登记 |
+| DELETE | `/api/qianchuan-plans/:id` | 删除计划登记 |
+
+写入 `planName`、`roomName`、`accountName` 和 `planUrl`；`qianchuanAccountName` 可为空。`planUrl` 仅接受 `https://qianchuan.jinritemai.com/uni-prom/detail`，且必须带 `aavid` 与 `adId`。服务端持久化和回传去除登录态、追踪参数后的 `canonicalUrl`；同一 `adId` 重复登记返回 `409`。
+
+## 8. 采集执行器、采集实验与直播监控
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET / POST | `/api/capture/executors` | 列出或登记采集执行器 |
+| POST | `/api/capture/executors/:id/heartbeat` | 上报执行器心跳 |
+| POST | `/api/capture/executors/:id/claim` | 领取采集任务 |
+| GET | `/api/capture/tasks?date=YYYY-MM-DD&targetType=...` | 查询采集任务 |
+| POST | `/api/capture/tasks/material` | 创建素材采集任务 |
+| POST | `/api/capture/tasks/:id/upload` | 上传采集任务结果 |
+| POST | `/api/capture/tasks/:id/fail` | 标记采集任务失败 |
+| GET / POST | `/api/capture-lab/runs` | 列出或记录采集实验运行；POST 可附 PNG/JPEG 图片 |
+| GET | `/api/capture-lab/runs/:id` | 获取单次采集实验运行 |
+| GET | `/api/live-monitor/status?roomName=...&accountName=...` | 按直播间和账号读取监控状态 |
+
+直播监控只读取 `capture-lab` 运行记录，不直接写入数据单。
+
+## 9. 快捷回复与协作事件
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET / POST | `/api/quick-replies` | 查询或创建快捷回复 |
+| PUT / DELETE | `/api/quick-replies/:id` | 更新或删除快捷回复 |
+| GET / POST | `/api/quick-replies/no-match-log` | 查询或记录未匹配评论；GET 支持 `limit`、`type` |
+| DELETE | `/api/quick-replies/no-match-log/:id` | 删除未匹配评论记录 |
+| GET | `/api/events` | 建立协作 SSE 连接 |
+
+`/api/events` 连接建立后先发送 `ready` 事件；业务变更以 `changed` 事件广播去重后的 `topics`，并附 `occurredAt`、`resourceType`、`resourceId` 与 `operation`。服务端审计先于广播写入，审计接口未向外暴露；客户端不得假设可通过 HTTP 读取审计历史。
+
+## 10. 排班与主播
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -184,9 +249,15 @@
 | GET | `/api/schedules/range?start=YYYY-MM-DD&end=YYYY-MM-DD&room=直播间` | 获取指定直播间的范围排班，最长 42 天，供月视图使用 |
 | GET | `/api/schedules/rooms` | 获取直播间、账号列表和飞书群配置 |
 | PUT | `/api/schedules/rooms/:slot` | 更新直播间名称、`accountNames` 和飞书群配置 |
+| GET | `/api/schedules/readiness?roomId&date` | 读取指定直播间、日期或最长 42 天范围的派生待处理项；单日响应同时返回 `roomRevision`、`scopeGeneration` 与 `entryCount`，供外发确认使用 |
+| GET | `/api/schedules/projections?date=YYYY-MM-DD` | 读取唯一 `data_sheets` 排班投影任务及其稳定状态、generation 与错误码 |
+| POST | `/api/schedules/projections/:date/data_sheets/retry` | 仅基础设施失败或可重试任务可开启新的 generation；`blocked` 事实冲突不能通过本接口重试 |
+| POST | `/api/schedules/projections/:date/data_sheets/preserve-facts-and-reproject` | 显式保留事实后重投影；必须提交冲突 `generation`、当前 `scheduleRevisions` 及所有涉及数据单的 `sheetRevisions` |
 | GET | `/api/schedules/streamers` | 获取主播列表 |
 | POST | `/api/schedules/streamers` | 新增主播 |
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
+| POST | `/api/schedules/streamers/:id/archive` | 以 `expectedRevision` 归档主播，并回传受影响的未来排班 |
+| POST | `/api/schedules/streamers/:id/restore` | 以 `expectedRevision` 恢复主播 |
 | DELETE | `/api/schedules/streamers/:id` | 删除主播 |
 | GET | `/api/schedules/control-shifts?start=YYYY-MM-DD&end=YYYY-MM-DD` | 按当天所有直播间的最早、最晚排班自动返回早班、晚班和交接点，最长 42 天 |
 | GET | `/api/schedules/control-shifts/:date/latest` | 仅预览指定日期当前全部排班重新计算的中控时段，忽略历史快照和人工调整，不写入任何数据 |
@@ -198,17 +269,20 @@
 | POST | `/api/schedules/import` | 导入排班 |
 | POST | `/api/schedules/copy-day` | 复制一天 |
 | POST | `/api/schedules/copy-week` | 复制上一周 |
-| POST | `/api/schedules/share-day` | 发送当天排班到飞书；卡片同时附带当天中控值班，优先人工日期调整 |
-| POST | `/api/schedules/share-day/revoke` | 撤回当前页面刚发送的飞书排班消息；请求体传回 `share-day` 响应中的 `deliveries`，逐条返回撤回结果 |
 | POST | `/api/schedules` | 新增排班 |
 | PUT | `/api/schedules/:id` | 更新排班 |
 | PATCH | `/api/schedules/:id/correction` | 修正已开播排班的计划；须提交当前 `revision` 和 `reason`，不会修改实际数据单、实际导出或飞书快照 |
 | GET | `/api/schedules/:id/corrections` | 获取已开播排班的修订审计链 |
 | DELETE | `/api/schedules/:id` | 删除排班 |
+| POST | `/api/schedule-shares` | 创建飞书外发记录；必须提交 `requestId`、`date`、`roomId`、`expectedGeneration`、`expectedRoomRevision`，目标只从直播间配置读取 |
+| GET | `/api/schedule-shares?roomId&from&to&cursor` | 分页读取当前固定直播间近 30 天外发摘要；范围最长 365 天，默认 `limit=50`、最大 100 |
+| GET | `/api/schedule-shares/:recordId` | 读取排班快照和逐目标发送/撤回状态；不返回原始 chat ID 或飞书 card/payload |
+| POST | `/api/schedule-shares/:recordId/retry` | 以新的 `requestId` 仅重试该记录最后失败目标的原快照 |
+| POST | `/api/schedule-shares/:recordId/revoke` | 以新的 `requestId` 发起按记录撤回；`unknown` 后需 `confirmedMessagePresent: true` 才能再次人工确认撤回 |
 
-排班查询会返回 `isLocked`、`lockReason`、`correctionCount` 与 `isCorrected`。到该场次计划开始时间后，服务端会拒绝对既有排班的普通修改和删除；已开播场次只能经修正接口保留审计记录，且不会同步实际数据单。历史日期遗漏的班次仍可通过新增接口或仅含 `creates` 的 operations 补录，创建后按同一锁定规则处理并同步当天数据单；导入、复制及任何会覆盖既有已开播排班的操作仍被拒绝。飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单；中控结果优先级为“人工日期调整 > 已生效中控快照 > 自动计算”。飞书发送在当次生成消息时读取同一优先级，不会回写已经发送的历史消息。发送成功后，页面只在当前会话保留本次返回的 `messageId`，可调用撤回接口逐条撤回；刷新页面、历史发送或未返回 `messageId` 的消息不提供撤回。编辑器的“同步最新排班”只把当前排班重算的开始、交接、结束时间带回未保存表单，保留早/晚班人员，必须由用户再保存才会生效。
+排班查询会返回 `isLocked`、`lockReason`、`correctionCount` 与 `isCorrected`。账号允许暂不指定，服务层以 `NULL` 持久化；外发前会由同一 readiness 规则返回 `ACCOUNT_MISSING` 并拒绝未完成的排班。`readiness` 仅按 `roomId + date` 或 `[from,to)` 读取，范围上限 42 天；单日查询还返回当前 `roomRevision`、该业务日 `scopeGeneration` 和 `entryCount`，创建外发记录必须原样携带前两者。`SHEET_PROJECTION_FACTUAL_CONFLICT` 为终态 `blocked`：只有“保留事实并重新投影”命令能解除，服务会在同一事务核对 revision、将旧直播单及其千川派生单保留为只读历史，并将新 generation 入队；不会将旧事实自动改绑到新排班。issue 以 `issueKey`、`ruleCode`、`severity`、关联条目和回流 action 返回，`ACCOUNT_MISSING`、`STREAMER_ARCHIVED`、`STREAMER_ROOM_MISMATCH`、`LARK_TARGET_MISSING` 为阻断项，`SHARE_VERSION_STALE` 为提示项。主播归档、恢复须使用独立命令；移除主播房间归属或直播间账号时，若仍存在未来排班引用，服务返回 `409 STREAMER_ROOM_IN_USE` 或 `409 ACCOUNT_IN_USE`，不落库。到该场次计划开始时间后，服务端会拒绝对既有排班的普通修改和删除；已开播场次只能经修正接口保留审计记录，且不会同步实际数据单。历史日期遗漏的班次仍可通过新增接口或仅含 `creates` 的 operations 补录，创建后按同一锁定规则处理并同步当天数据单；导入、复制及任何会覆盖既有已开播排班的操作仍被拒绝。飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单；中控结果优先级为“人工日期调整 > 已生效中控快照 > 自动计算”。飞书外发先冻结持久化 record/delivery 快照，再由 worker 限时投递；创建确认会在同一事务重算 readiness，存在阻断项时返回 `409 SCHEDULE_NOT_READY` 与相同 issue 列表，且不会创建外发记录。浏览器只用 record ID 查看、重试或撤回，刷新后仍可恢复状态。发送窗口结束且没有确认 `messageId`、或撤回结果可能已离开进程但未确认时均显示为 `unknown`，禁止自动补发/自动重试。编辑器的“同步最新排班”只把当前排班重算的开始、交接、结束时间带回未保存表单，保留早/晚班人员，必须由用户再保存才会生效。
 
-## 8. 数据对比
+## 11. 数据对比
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -237,7 +311,7 @@
 - 账号名称按数组顺序展示，保存时去空白、去重；单个名称最长 30 个字符。
 - 删除账号只影响后续新建排班和连接选项，不改写历史排班、数据单或已有连接。编辑历史对象时可临时保留其旧账号值。
 
-## 9. 接口新增规则
+## 12. 接口新增规则
 
 新增接口前先判断：
 

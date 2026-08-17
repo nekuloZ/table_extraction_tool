@@ -11,6 +11,7 @@ export function useSheets(selectedDate) {
     businessDate: selectedDate,
     sheets: [],
     issues: [],
+    integrity: null,
   });
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -28,8 +29,6 @@ export function useSheets(selectedDate) {
   const [selectedId, setSelectedId] = useState(null);
   const activeSheetContextRef = useRef({ date: selectedDate, sheetId: selectedId });
   activeSheetContextRef.current = { date: selectedDate, sheetId: selectedId };
-
-  const [uploading, setUploading] = useState(false);
 
   const loadDictionaries = useCallback(async () => {
     try {
@@ -56,7 +55,7 @@ export function useSheets(selectedDate) {
         if (isInitial) {
           setInitialLoading(true);
           setRefreshing(false);
-          setDay({ businessDate: selectedDate, sheets: [], issues: [] });
+          setDay({ businessDate: selectedDate, sheets: [], issues: [], integrity: null });
           setSelectedId(null);
         } else {
           setRefreshing(true);
@@ -78,7 +77,7 @@ export function useSheets(selectedDate) {
         const businessDate = result.data.businessDate || selectedDate;
         const nextSelectedRoom = chooseSelectedRoom(sheets, selectedRoomRef.current);
         setSelectedRoom(nextSelectedRoom);
-        setDay({ businessDate, sheets, issues });
+        setDay({ businessDate, sheets, issues, integrity: result.data.integrity || null });
         setSelectedId((prev) =>
           chooseSelectedSheetId(sheets, prev, {
             preserveSelection,
@@ -161,57 +160,25 @@ export function useSheets(selectedDate) {
     refresh: refreshFromRealtime,
   });
 
-  const createSheet = useCallback(
-    async (data) => {
-      const result = await api.post("/api/live-data-sheets", {
-        ...data,
-        businessDate: selectedDate,
-      });
-      await loadDay({ preserveSelection: false });
-      return result.data;
-    },
-    [loadDay, selectedDate]
-  );
-
-  const updateSheet = useCallback(
-    async (id, data) => {
-      const result = await api.put(`/api/live-data-sheets/${id}`, data);
-      await loadDay({ preserveSelection: true });
-      return result.data;
-    },
-    [loadDay]
-  );
-
   const deleteActualSegment = useCallback(
-    async (id) => {
-      const result = await api.delete(`/api/live-data-sheets/${id}/actual-segment`);
+    async (sheet) => {
+      const target =
+        sheet && typeof sheet === "object" ? sheet : selectedSheet;
+      if (!target?.id) return null;
+      const result = await api.delete(
+        `/api/live-data-sheets/${target.id}/actual-segment`,
+        { expectedRevision: target.revision }
+      );
       await loadDay({ preserveSelection: false });
       return result.data;
     },
-    [loadDay]
-  );
-
-  const uploadFile = useCallback(
-    async (file) => {
-      if (!selectedSheet || !file || uploading) return;
-      setUploading(true);
-      try {
-        const formData = new FormData();
-        formData.append("image", file, file.name || "clipboard.png");
-        await api.post(`/api/live-data-sheets/${selectedSheet.id}/upload`, formData);
-        await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
-      } finally {
-        setUploading(false);
-      }
-    },
-    [refreshMutationIfCurrent, selectedDate, selectedSheet, uploading]
+    [loadDay, selectedSheet]
   );
 
   const confirmSheet = useCallback(
-    async (manualOverrides) => {
+    async () => {
       if (!selectedSheet) return;
       await api.post(`/api/live-data-sheets/${selectedSheet.id}/confirm`, {
-        manualOverrides,
         expectedRevision: selectedSheet.revision,
       });
       await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
@@ -224,6 +191,7 @@ export function useSheets(selectedDate) {
       await api.post(`/api/live-data-sheets/${selectedSheet.id}/not-started`, {
         reason,
         notes,
+        expectedRevision: selectedSheet.revision,
       });
       await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
@@ -232,7 +200,9 @@ export function useSheets(selectedDate) {
 
   const resetSheet = useCallback(async () => {
     if (!selectedSheet) return;
-    await api.post(`/api/live-data-sheets/${selectedSheet.id}/reset`, {});
+    await api.post(`/api/live-data-sheets/${selectedSheet.id}/reset`, {
+      expectedRevision: selectedSheet.revision,
+    });
     await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
   }, [refreshMutationIfCurrent, selectedDate, selectedSheet]);
 
@@ -242,6 +212,7 @@ export function useSheets(selectedDate) {
       await api.patch(`/api/live-data-sheets/${selectedSheet.id}/actual-info`, {
         context,
         continuation,
+        expectedRevision: selectedSheet.revision,
       });
       await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
     },
@@ -255,6 +226,7 @@ export function useSheets(selectedDate) {
         {
           startMinute,
           endMinute,
+          expectedRevision: selectedSheet.revision,
         }
       );
       const created = result.data;
@@ -302,15 +274,11 @@ export function useSheets(selectedDate) {
     selectedId,
     setSelectedId,
     selectedSheet,
-    uploading,
     refresh,
     refreshWithFeedback,
     refreshDictionaries: loadDictionaries,
     ...realtime,
-    createSheet,
-    updateSheet,
     deleteActualSegment,
-    uploadFile,
     confirmSheet,
     markNotStarted,
     resetSheet,

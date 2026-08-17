@@ -30,7 +30,18 @@ test("千川自动接播遇到累计值倒退时不做扣减", () => {
   assert.equal(result.metrics.qianchuanOnlineViewers.value, 18);
   assert.equal(result.metrics.qianchuanPaymentRoi.value, 6.25);
   assert.equal(result.metrics.qianchuanTotalOrderCost.value, 80);
+  assert.equal(result.metrics.qianchuanCostPerThousandExposure, undefined);
   assert.deepEqual(result.warnings, []);
+});
+
+test("千川千次曝光成本由消耗和曝光次数派生", () => {
+  const result = calculateMetrics({
+    qianchuanSpend: { value: 120, kind: "currency" },
+    qianchuanExposureCount: { value: 24000, kind: "counter" },
+  });
+
+  assert.equal(result.metrics.qianchuanCostPerThousandExposure.label, "千次曝光成本");
+  assert.equal(result.metrics.qianchuanCostPerThousandExposure.value, 5);
 });
 
 test("千川下播/接播前在线人数识别为点位值，不参与接播扣减", () => {

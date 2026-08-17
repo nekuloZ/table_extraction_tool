@@ -1,7 +1,5 @@
 const { randomUUID } = require("node:crypto");
 
-const PROJECTION_TYPES = ["live", "qianchuan"];
-
 function errorMessage(error) {
   return String(error?.message || "schedule projection failed").slice(0, 500);
 }
@@ -16,7 +14,7 @@ function retryDelayMs(attemptCount, {
 
 function createScheduleProjectionWorker({
   repository,
-  projections,
+  projector,
   now = () => new Date(),
   createClaimToken = randomUUID,
   leaseTtlSeconds = 5 * 60,
@@ -32,17 +30,14 @@ function createScheduleProjectionWorker({
   for (const method of [
     "recoverExpiredProjectionTasks",
     "claimNextProjectionTask",
-    "completeProjectionTask",
     "failProjectionTask",
   ]) {
     if (typeof repository[method] !== "function") {
       throw new Error(`schedule projection worker requires repository.${method}`);
     }
   }
-  for (const projectionType of PROJECTION_TYPES) {
-    if (typeof projections?.[projectionType]?.ensureDay !== "function") {
-      throw new Error(`schedule projection worker requires ${projectionType}.ensureDay`);
-    }
+  if (typeof projector?.projectDay !== "function") {
+    throw new Error("schedule projection worker requires projector.projectDay");
   }
 
   let timer = null;
@@ -68,14 +63,13 @@ function createScheduleProjectionWorker({
       if (!task) break;
 
       try {
-        await projections[task.projectionType].ensureDay(task.businessDate);
-        const completed = await repository.completeProjectionTask({
+        const projection = await projector.projectDay({
           businessDate: task.businessDate,
           projectionType: task.projectionType,
           generation: task.generation,
           claimToken,
         });
-        outcomes.push({ task, status: completed ? "succeeded" : "stale" });
+        outcomes.push({ task, status: projection?.status || "stale", projection });
       } catch (error) {
         const exhausted = task.attemptCount >= maxAttempts;
         const status = exhausted ? "failed" : "retrying";
@@ -92,6 +86,8 @@ function createScheduleProjectionWorker({
           claimToken,
           status,
           errorMessage: errorMessage(error),
+          errorCode: error?.code || null,
+          errorDetails: error?.details || null,
           nextAttemptAt,
         });
         outcomes.push({ task, status: failed ? status : "stale", error: errorMessage(error) });
@@ -102,6 +98,7 @@ function createScheduleProjectionWorker({
       succeeded: outcomes.filter((outcome) => outcome.status === "succeeded").length,
       retrying: outcomes.filter((outcome) => outcome.status === "retrying").length,
       failed: outcomes.filter((outcome) => outcome.status === "failed").length,
+      blocked: outcomes.filter((outcome) => outcome.status === "blocked").length,
       stale: outcomes.filter((outcome) => outcome.status === "stale").length,
       outcomes,
     };

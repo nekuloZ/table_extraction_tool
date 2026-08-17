@@ -1,19 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
-import { UploadZone } from "@/live-data/components/UploadZone";
-import { LocalScreenshotLibrary } from "@/live-data/components/LocalScreenshotLibrary";
-import { SnapshotSelector } from "@/live-data/components/SnapshotSelector";
-import { MetricEditor } from "./MetricEditor";
-import { ReadonlyMetrics } from "./ReadonlyMetrics";
-import { QianchuanDashboardEvidence } from "./QianchuanDashboardEvidence";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
-import {
-  activateSheetOperationContext,
-  beginDraftRevision,
-  beginSheetOperation,
-  invalidateDraftRevision,
-} from "@/live-data/lib/sheetOperationGuard";
+import { activateSheetOperationContext, beginSheetOperation } from "@/live-data/lib/sheetOperationGuard";
 import {
   buildQianchuanSheetDetailState,
   qianchuanFeedbackFromError,
@@ -23,32 +12,42 @@ import { Button } from "@tremor/react";
 import { ArrowLeft, Eye, Edit, RotateCcw } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
+import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
+import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
+import { FallbackCorrectionPanel } from "@/sheets/FallbackCorrectionPanel";
+import { fallbackEligibility } from "@/sheets/fallbackEligibility";
+import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
+import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
 
 export function SheetDetail({
   sheet,
   navigation,
-  uploading,
-  onUpload,
+  review,
+  targetCandidateId,
+  reviewLoading,
+  onPrepareOcr,
+  onSubmitOcr,
+  onSubmitManual,
+  onAdoptCandidate,
+  onIgnoreCandidate,
+  onReopenAndAdoptCandidate,
   onConfirm,
   onReset,
   onContextOpen,
   onImageOpen,
-  dashboardEvidence = [],
-  dashboardEvidenceLoading = false,
-  dashboardEvidenceError = null,
-  onEvidenceRefresh,
   onRefresh,
+  revisionConflict,
+  onRefreshAfterConflict,
+  onRevisionConflict,
   mobileActive,
   onMobileBack,
   mobileBackRef,
 }) {
-  const [overrides, setOverrides] = useState({});
   const [feedback, setFeedback] = useState(null);
   const [imageOpen, setImageOpen] = useState(false);
-  const overridesDirtyRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const activeSheetIdRef = useRef(sheet?.id ?? null);
   const operationSequenceRef = useRef(0);
-  const draftRevisionRef = useRef(0);
 
   activateSheetOperationContext(
     activeSheetIdRef,
@@ -61,29 +60,18 @@ export function SheetDetail({
       buildQianchuanSheetDetailState({
         sheet,
         statusMeta: QIANCHUAN_STATUS_META,
-        uploading,
+        uploading: saving,
       }),
-    [sheet, uploading]
+    [sheet, saving]
+  );
+  const fallback = useMemo(
+    () => fallbackEligibility({ sheet, review }),
+    [review, sheet]
   );
   useEffect(() => {
-    overridesDirtyRef.current = false;
-    setOverrides(sheet?.manualOverrides || {});
     setFeedback(null);
     setImageOpen(false);
   }, [sheet?.id]);
-
-  useEffect(() => {
-    if (!overridesDirtyRef.current) {
-      setOverrides(sheet?.manualOverrides || {});
-    }
-  }, [sheet?.manualOverrides]);
-
-  const handleOverridesChange = (next) => {
-    invalidateDraftRevision(draftRevisionRef);
-    overridesDirtyRef.current = true;
-    setOverrides(next);
-  };
-
   if (!sheet) {
     return (
       <section className={`${mobileActive ? "flex" : "hidden"} flex-1 items-center justify-center p-12 text-center lg:flex`}>
@@ -102,7 +90,8 @@ export function SheetDetail({
   const {
     status,
     isScheduleOrphaned,
-    groups,
+    isReadOnly,
+    readOnlyReason,
     hasSnapshot,
     editable,
     confirmDisabled,
@@ -112,49 +101,23 @@ export function SheetDetail({
   } = detailState;
   const isLiveLinked = Boolean(sheet.liveDataSheetId);
 
-  const handleUpload = async (file, errorMessage) => {
-    if (errorMessage) {
-      setFeedback(qianchuanFeedbackMessage("error", errorMessage));
-      return;
-    }
-    const isCurrentOperation = beginSheetOperation(
-      activeSheetIdRef,
-      operationSequenceRef,
-      sheet.id
-    );
-    try {
-      await onUpload(file);
-      if (!isCurrentOperation()) return;
-      setFeedback(
-        qianchuanFeedbackMessage(
-          "success",
-          "截图识别完成，请核对真实指标"
-        )
-      );
-    } catch (err) {
-      if (!isCurrentOperation()) return;
-      setFeedback(qianchuanFeedbackFromError(err, "上传失败"));
-    }
-  };
-
   const handleConfirm = async () => {
     const isCurrentOperation = beginSheetOperation(
       activeSheetIdRef,
       operationSequenceRef,
       sheet.id
     );
-    const isCurrentDraftRevision = beginDraftRevision(draftRevisionRef);
+    setSaving(true);
     try {
-      await onConfirm(overrides);
+      await onConfirm();
       if (!isCurrentOperation()) return;
-      if (isCurrentDraftRevision()) {
-        overridesDirtyRef.current = false;
-        setOverrides({});
-      }
       setFeedback(qianchuanFeedbackMessage("success", "数据单已完成"));
     } catch (err) {
       if (!isCurrentOperation()) return;
+      if (isSheetRevisionConflict(err)) onRevisionConflict?.(err);
       setFeedback(qianchuanFeedbackFromError(err, "保存失败"));
+    } finally {
+      if (isCurrentOperation()) setSaving(false);
     }
   };
 
@@ -169,18 +132,17 @@ export function SheetDetail({
       operationSequenceRef,
       sheet.id
     );
-    const isCurrentDraftRevision = beginDraftRevision(draftRevisionRef);
+    setSaving(true);
     try {
       await onReset();
       if (!isCurrentOperation()) return;
-      if (isCurrentDraftRevision()) {
-        overridesDirtyRef.current = false;
-        setOverrides({});
-      }
       setFeedback(qianchuanFeedbackMessage("success", "数据单已重置清零"));
     } catch (err) {
       if (!isCurrentOperation()) return;
+      if (isSheetRevisionConflict(err)) onRevisionConflict?.(err);
       setFeedback(qianchuanFeedbackFromError(err, "重置失败"));
+    } finally {
+      if (isCurrentOperation()) setSaving(false);
     }
   };
 
@@ -203,8 +165,8 @@ export function SheetDetail({
                 {timeRange(sheet)}
               </span>
               <StatusPill tone={status.tone}>{status.label}</StatusPill>
-              {isScheduleOrphaned && (
-                <StatusPill tone="warning">排班已删除</StatusPill>
+              {isReadOnly && (
+                <StatusPill tone="warning">{isScheduleOrphaned ? "排班已删除" : "历史只读"}</StatusPill>
               )}
             </div>
             <h2 className="text-2xl font-bold text-ed-ink">
@@ -225,7 +187,7 @@ export function SheetDetail({
                 variant="secondary"
                 icon={Edit}
                 onClick={onContextOpen}
-                disabled={isScheduleOrphaned}
+                disabled={isReadOnly}
                 className="shrink-0 w-full md:w-auto"
               >
                 调整实际信息
@@ -233,9 +195,9 @@ export function SheetDetail({
             )}
           </div>
         </div>
-        {isScheduleOrphaned && (
+        {isReadOnly && (
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
-            对应排班已删除，数据单与截图只保留作历史核对，不能再上传、切换截图或修改指标。请重新排班后使用新数据单。
+            {readOnlyReason || "对应排班已删除"}，数据单与截图仅保留作历史核对，不能再上传或修改指标。
           </div>
         )}
       </div>
@@ -252,58 +214,33 @@ export function SheetDetail({
           {feedback.message}
         </div>
       )}
+      <RevisionConflictRecovery
+        conflict={revisionConflict}
+        onRefresh={onRefreshAfterConflict}
+      />
 
       <div className="flex-1 overflow-auto p-4 md:p-6 space-y-5 md:space-y-6 min-h-0">
-        <section>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded bg-ed-primary text-xs font-bold text-ed-surface">
-              01
-            </span>
-            <div>
-              <h3 className="text-base font-bold text-ed-ink">截图工具</h3>
-              <p className="text-xs text-ed-muted">
-                当前截图、单张上传、本地截图库分开处理；历史截图和 OCR 缓存都会保留。
-              </p>
-            </div>
-          </div>
-          {isScheduleOrphaned ? (
-            <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3 text-sm text-ed-muted">
-              历史截图仍可通过“查看原图”核对；截图上传、切换和 OCR 已锁定。
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <SnapshotSelector
-              sheet={sheet}
-              apiBase="/api/qianchuan-data-sheets"
-              title="当前采用截图"
-              description="按直播间、账号和千川大屏类型筛选截图；选错图时直接切换。"
-              onChanged={onRefresh}
-              onImageOpen={() => setImageOpen(true)}
-              onFeedback={setFeedback}
-            />
-              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                <UploadZone
-                  sheet={sheet}
-                  uploading={uploading}
-                  onUpload={handleUpload}
-                />
-                <LocalScreenshotLibrary
-                  sheet={sheet}
-                  uploading={uploading}
-                  onUpload={handleUpload}
-                  localPoolKeywords={["千川大屏", "qianchuan_dashboard"]}
-                />
-              </div>
-            </div>
-          )}
-        </section>
+        {review ? (
+          <SheetReviewPanel
+            review={review}
+            targetCandidateId={targetCandidateId}
+            disabled={reviewLoading}
+            onAdopt={onAdoptCandidate}
+            onIgnore={onIgnoreCandidate}
+            onReopenAndAdopt={onReopenAndAdoptCandidate}
+          />
+        ) : null}
 
-        <QianchuanDashboardEvidence
-          captures={dashboardEvidence}
-          loading={dashboardEvidenceLoading}
-          error={dashboardEvidenceError}
-          onRefresh={onEvidenceRefresh}
-        />
+        {fallback.eligible && review ? (
+          <FallbackCorrectionPanel
+            sheetId={sheet.id}
+            disabled={!editable || reviewLoading}
+            fields={review?.metricRegistry?.fields || []}
+            onPrepareOcr={onPrepareOcr}
+            onSubmitOcr={onSubmitOcr}
+            onSubmitManual={onSubmitManual}
+          />
+        ) : null}
 
         <section>
           <div className="flex items-center justify-between mb-3">
@@ -316,7 +253,7 @@ export function SheetDetail({
                   核对千川指标
                 </h3>
                 <p className="text-xs text-ed-muted">
-                  截图识别后按分组展示，可人工修正关键指标。
+                  当前数据来自已采用输入；OCR 补录需后续明确采用后才会生效。
                 </p>
               </div>
             </div>
@@ -331,47 +268,7 @@ export function SheetDetail({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4">
-            {groups.map((group) => (
-              <div key={group.key}>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-bold text-ed-ink">
-                      {group.title}
-                    </h4>
-                    {group.description && (
-                      <p
-                        className="mt-0.5 truncate text-xs text-ed-muted"
-                        title={group.description}
-                      >
-                        {group.description}
-                      </p>
-                    )}
-                  </div>
-                  {group.editable && (
-                    <span className="rounded bg-ed-info-soft px-1.5 py-0.5 text-xs text-ed-info">
-                      {group.partialEditable ? "部分可编辑" : "可编辑"}
-                    </span>
-                  )}
-                </div>
-                {group.editable ? (
-                  <MetricEditor
-                    sheet={sheet}
-                    group={group.key}
-                    editable={editable}
-                    draftOverrides={overrides}
-                    onOverridesChange={handleOverridesChange}
-                  />
-                ) : (
-                  <ReadonlyMetrics
-                    sheet={sheet}
-                    group={group.key}
-                    emptyText={group.emptyText}
-                  />
-                )}
-              </div>
-            ))}
-          </div>
+          <MetricVersionMetrics sheet={sheet} registry={review?.metricRegistry} />
         </section>
       </div>
 
@@ -392,7 +289,7 @@ export function SheetDetail({
           <Button
             onClick={handleConfirm}
             disabled={confirmDisabled}
-            loading={uploading}
+            loading={saving}
             className="w-full sm:w-auto"
           >
             {confirmLabel}

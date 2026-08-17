@@ -380,6 +380,32 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.post(
+    "/projections/:date/:projectionType/preserve-facts-and-reproject",
+    async (req, res, next) => {
+      try {
+        const data = await service.preserveFactsAndReproject({
+          date: req.params.date,
+          projectionType: req.params.projectionType,
+          generation: req.body?.generation,
+          scheduleRevisions: req.body?.scheduleRevisions,
+          sheetRevisions: req.body?.sheetRevisions,
+        });
+        await notify(
+          req,
+          data,
+          "schedule_projection",
+          "preserve_facts_and_reproject",
+          ["status", "generation"],
+          `${req.params.date}:${req.params.projectionType}`
+        );
+        res.json({ data });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
   router.post("/", async (req, res, next) => {
     try {
       const data = await service.create(req.body);

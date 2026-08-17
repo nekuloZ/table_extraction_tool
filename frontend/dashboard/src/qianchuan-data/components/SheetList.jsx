@@ -1,7 +1,7 @@
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { StatusPill } from "@/components/StatusPill";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
 
 export function SheetList({
   sheets,
@@ -20,9 +20,8 @@ export function SheetList({
   onRetry,
   mobileActive,
   selectedItemRef,
-  onCreate,
-  onEdit,
-  onDelete,
+  attentionSheetIds = null,
+  attentionLabel = "",
 }) {
   const rooms = [
     ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
@@ -39,6 +38,10 @@ export function SheetList({
       (!hostFilter || sheet.hostName === hostFilter) &&
       (!statusFilter || sheet.status === statusFilter)
   );
+  const attentionIds = attentionSheetIds ? new Set(attentionSheetIds.map(Number)) : null;
+  const displaySheets = attentionIds
+    ? filtered.filter((sheet) => attentionIds.has(Number(sheet.id)))
+    : filtered;
 
   const activeSheets = roomSheets.filter((sheet) => !sheet.isScheduleOrphaned);
   const total = activeSheets.length;
@@ -58,21 +61,13 @@ export function SheetList({
             <p className="text-xs font-semibold text-ed-muted">
               按时段排序
             </p>
-            <h2 className="text-lg font-bold text-ed-ink">当天千川单</h2>
+            <h2 className="text-lg font-bold text-ed-ink">
+              {attentionLabel ? `${attentionLabel}千川单` : "当天千川单"}
+            </h2>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onCreate}
-              className="inline-flex items-center gap-1 rounded-md bg-ed-primary px-2 py-1.5 text-xs font-medium text-ed-background hover:bg-ed-primary/90"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              新建
-            </button>
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
-              {filtered.length}
-            </span>
-          </div>
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
+            {displaySheets.length}
+          </span>
         </div>
 
         <div className="flex flex-col gap-3">
@@ -122,7 +117,7 @@ export function SheetList({
             className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
           >
             <option value="">全部状态</option>
-            <option value="pending">待上传</option>
+            <option value="pending">等待插件输入</option>
             <option value="needs_review">待确认</option>
             <option value="completed">已完成</option>
             <option value="failed">识别失败</option>
@@ -144,6 +139,9 @@ export function SheetList({
       )}
 
       <div className="flex-1 overflow-auto p-2">
+        <p className="sr-only" aria-live="polite">
+          {attentionLabel ? `已筛选 ${attentionLabel}，${displaySheets.length} 条数据单。` : ""}
+        </p>
         {initialLoading ? (
           <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
             正在生成当天千川数据单…
@@ -175,7 +173,7 @@ export function SheetList({
               前往排班
             </a>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : displaySheets.length === 0 ? (
           <div className="p-6 text-center text-sm text-ed-muted md:p-8">
             <p>没有符合当前筛选条件的千川数据单</p>
             <button
@@ -191,16 +189,14 @@ export function SheetList({
           </div>
         ) : (
           <div className="space-y-1">
-            {filtered.map((sheet) => {
-              const status =
-                QIANCHUAN_STATUS_META[sheet.status] || QIANCHUAN_STATUS_META.pending;
+            {displaySheets.map((sheet) => {
               const selected = Number(sheet.id) === Number(selectedId);
               return (
                 <div
                   key={sheet.id}
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  className={`group relative w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
+                  className={`relative w-full text-left p-2.5 md:p-3 rounded-lg border transition-colors ${
                     selected
                       ? "bg-ed-primary/5 border-ed-primary"
                       : "bg-ed-surface border-ed-border hover:bg-ed-surface-soft"
@@ -215,9 +211,7 @@ export function SheetList({
                       <span className="text-sm font-medium text-ed-primary">
                         {timeRange(sheet)}
                       </span>
-                      <StatusPill tone={status.tone}>
-                        {status.label}
-                      </StatusPill>
+                      <SheetStatusPresentation status={sheet.status} statusMeta={QIANCHUAN_STATUS_META} />
                       {sheet.isScheduleOrphaned && (
                         <StatusPill tone="warning">排班已删除</StatusPill>
                       )}
@@ -234,30 +228,6 @@ export function SheetList({
                       {sheet.operatorName || "运营未填写"}
                     </div>
                   </button>
-                  <div className="absolute top-2 right-2 hidden items-center gap-1 group-hover:flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEdit?.(sheet);
-                      }}
-                      className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-primary"
-                      aria-label="编辑"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete?.(sheet);
-                      }}
-                      className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-danger"
-                      aria-label="删除"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
                 </div>
               );
             })}

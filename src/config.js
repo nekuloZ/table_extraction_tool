@@ -44,6 +44,7 @@ function loadConfig(env = process.env) {
     uploadRateLimit: parsePositiveInteger(env.UPLOAD_RATE_LIMIT, 30),
     collaborationAuditSecret:
       env.COLLABORATION_AUDIT_SECRET || env.R2_ENCRYPTION_KEY || "",
+    sheetInputOperationSecret: env.SHEET_INPUT_OPERATION_SECRET || "",
     disableQianchuanData: env.DISABLE_QIANCHUAN_DATA === "true",
     tencent: {
       secretId: env.TENCENT_SECRET_ID || "",

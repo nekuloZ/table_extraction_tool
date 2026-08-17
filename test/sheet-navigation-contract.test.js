@@ -27,6 +27,8 @@ test("数据单快捷切换统一提供按钮与不抢输入的键盘快捷键",
   assert.match(controls, /下一条（Alt \+ ↓）/);
   assert.match(controls, /aria-keyshortcuts="Alt\+ArrowUp"/);
   assert.match(controls, /aria-keyshortcuts="Alt\+ArrowDown"/);
+  assert.match(navigationHook, /findNextActionableSheet/);
+  assert.match(controls, /下一条待处理/);
   assert.match(liveView, /useSheetNavigation/);
   assert.match(qianchuanView, /useSheetNavigation/);
 });
