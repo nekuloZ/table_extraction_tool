@@ -173,6 +173,8 @@ test("排班读取同时返回稳定主播关系和不可变历史名称", () =>
       notes: "",
       source: "manual",
       lockedAt: null,
+      cancelledAt: null,
+      cancellationReason: "",
       correctionCount: 0,
       isCorrected: false,
       isLocked: false,
