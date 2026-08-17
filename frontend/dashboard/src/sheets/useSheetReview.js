@@ -84,11 +84,19 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     const sheetId = Number(selectedSheet?.id);
     if (!Number.isInteger(sheetId) || !previewId) return null;
     return runMutation(async () => {
-      const result = await api.post(`${apiBase}/${sheetId}/ocr-inputs`, {
+      const candidate = await api.post(`${apiBase}/${sheetId}/ocr-inputs`, {
         previewId,
         basePatch,
         expectedRevision: selectedSheet.revision,
       });
+      const inputVersionId = Number(candidate.data?.inputVersionId);
+      if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
+        return candidate.data || null;
+      }
+      const result = await api.post(
+        `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
+        { expectedRevision: selectedSheet.revision }
+      );
       await refreshAfterMutation();
       return result.data || null;
     });
@@ -98,11 +106,19 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     const sheetId = Number(selectedSheet?.id);
     if (!Number.isInteger(sheetId)) return null;
     return runMutation(async () => {
-      const result = await api.post(`${apiBase}/${sheetId}/manual-inputs`, {
+      const candidate = await api.post(`${apiBase}/${sheetId}/manual-inputs`, {
         basePatch,
         reason,
         expectedRevision: selectedSheet.revision,
       });
+      const inputVersionId = Number(candidate.data?.inputVersionId);
+      if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
+        return candidate.data || null;
+      }
+      const result = await api.post(
+        `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
+        { expectedRevision: selectedSheet.revision }
+      );
       await refreshAfterMutation();
       return result.data || null;
     });

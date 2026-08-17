@@ -141,7 +141,7 @@ test("完整性账本、工作台薄壳和等待插件输入呈现都在双领�
   assert.doesNotMatch(live, /LiveMonitorBand/);
   assert.match(review, /当前数据来源/);
   assert.match(review, /待采用候选/);
-  assert.match(fallback, /有截图，OCR 补录/);
+  assert.match(fallback, /截图 OCR 补录/);
   assert.match(fallback, /无截图，人工核算/);
   assert.match(recovery, /不会自动重放/);
   assert.match(reviewHook, /isSheetRevisionConflict/);

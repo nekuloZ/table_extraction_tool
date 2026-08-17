@@ -90,6 +90,14 @@ function liveSourceMetricsForCalculation({ sheet, metrics }) {
   );
 }
 
+function liveSheetInputPatch(metrics = {}) {
+  return Object.fromEntries(
+    Object.entries(metrics || {}).filter(([key]) =>
+      LIVE_METRIC_REGISTRY.fieldByKey[key]?.acceptsInput
+    )
+  );
+}
+
 function createLiveDataSheetService({
   pool,
   repository,
@@ -302,7 +310,7 @@ function createLiveDataSheetService({
       sheetId: sheet.id,
       snapshotId: snapshot.id,
       contentSha256,
-      basePatch: snapshot.metrics || {},
+      basePatch: liveSheetInputPatch(snapshot.metrics),
       sourceMetadata: {
         ocrRaw: details.snapshot?.ocrRaw ?? null,
         ocrStatus: snapshot.status,

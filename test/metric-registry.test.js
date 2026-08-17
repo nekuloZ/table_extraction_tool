@@ -30,7 +30,21 @@ test("直播 metricRegistry 以同一字段定义提供输入校验、完成阻�
       .calculated,
     true
   );
+  assert.deepEqual(
+    metadata.fields.find((field) => field.key === "costPerThousandExposure")
+      .calculationDependencies,
+    ["qianchuanSpend", "exposureCount"]
+  );
   assert.ok(LIVE_METRIC_REGISTRY.inputMetricKeys.includes("liveRevenue"));
+  assert.deepEqual(
+    metadata.fields
+      .filter((field) => field.group === "realtime")
+      .map((field) => field.key),
+    ["onlineViewers"]
+  );
+  for (const key of ["clickConversionRate", "exposureViewRate", "viewInteractionRate"]) {
+    assert.equal(metadata.fields.some((field) => field.key === key), false);
+  }
 });
 
 test("live-v1 插件提交接受已标记为输入的基础字段", () => {
@@ -61,6 +75,11 @@ test("live-v1 插件提交接受已标记为输入的基础字段", () => {
     "qianchuanSpend",
     "dealPeople",
   ]);
+  assert.equal(
+    LIVE_METRIC_REGISTRY.validateInput({ viewInteractionRate: { value: 1 } })
+      .errors[0].code,
+    "METRIC_UNKNOWN"
+  );
 });
 
 test("千川 metricRegistry 不把派生字段当作输入，也不把订单数伪装为成交人数", () => {

@@ -23,7 +23,7 @@ export function FallbackCorrectionPanel({
         <div>
           <h3 className="text-sm font-bold text-ed-ink">补录与校正</h3>
           <p className="mt-1 text-xs text-ed-muted">
-            插件自动上传仍是正常路径。以下操作只创建候选，核对并采用后才会影响当前数据。
+            插件自动上传为主；人工修正会保留原图、版本和操作记录。
           </p>
         </div>
         {mode ? (
@@ -45,7 +45,7 @@ export function FallbackCorrectionPanel({
             onClick={() => setMode("ocr")}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <ImagePlus className="h-4 w-4" />有截图，OCR 补录
+            <ImagePlus className="h-4 w-4" />截图 OCR 补录
           </button>
           <button
             type="button"

@@ -99,6 +99,7 @@ const METRIC_DEFINITIONS = [
     aliases: ["近5分钟成交金额", "成交金额"],
     kind: "currency",
     module: "realtime",
+    sheetVisible: false,
   },
   {
     key: "onlineViewers",
@@ -113,6 +114,7 @@ const METRIC_DEFINITIONS = [
     aliases: ["进入人数"],
     kind: "counter",
     module: "realtime",
+    sheetVisible: false,
   },
   {
     key: "leftViewers",
@@ -120,6 +122,7 @@ const METRIC_DEFINITIONS = [
     aliases: ["离开人数"],
     kind: "counter",
     module: "realtime",
+    sheetVisible: false,
   },
   {
     key: "revenuePerThousandViews",
@@ -169,6 +172,7 @@ const METRIC_DEFINITIONS = [
     aliases: [],
     kind: "currency",
     module: "performance",
+    calculationDependencies: ["qianchuanSpend", "exposureCount"],
   },
   {
     key: "hourlyExposure",
@@ -186,10 +190,11 @@ const METRIC_DEFINITIONS = [
   },
   {
     key: "exposureEntryRate",
-    label: "曝光观看率（人数/次数）",
+    label: "曝光-观看率（人数/次数）",
     aliases: [],
     kind: "ratio",
-    module: "hourly",
+    module: "performance",
+    calculationDependencies: ["cumulativeViewers", "exposureCount"],
   },
   {
     key: "hourlyOrders",

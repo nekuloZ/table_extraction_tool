@@ -49,7 +49,7 @@ export function ManualCalculationFlow({
       await onSubmit({ basePatch: patch, reason: reason.trim() });
       close();
     } catch (nextError) {
-      setError(nextError?.message || "人工核算候选提交失败");
+      setError(nextError?.message || "人工核算保存失败");
     } finally {
       setSubmitting(false);
     }
@@ -71,7 +71,7 @@ export function ManualCalculationFlow({
   return (
     <div className="rounded-lg border border-ed-warning/35 bg-ed-warning-soft p-3">
       <p className="text-sm font-semibold text-ed-ink">无截图时的人工核算</p>
-      <p className="mt-1 text-xs text-ed-muted">填写已人工核算的基础字段和原因后，只会创建待确认候选；仍需显式采用和确认，不会静默覆盖当前数据。</p>
+      <p className="mt-1 text-xs text-ed-muted">填写基础字段和原因后确认保存；系统会保留本次核算的版本和原因。</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {inputFields.map((field) => (
           <label key={field.key} className="block min-w-0 text-xs text-ed-muted">
@@ -97,7 +97,7 @@ export function ManualCalculationFlow({
       <div className="mt-3 flex justify-end gap-2">
         <button type="button" onClick={close} className="h-8 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink">取消</button>
         <button type="button" disabled={disabled || submitting || !reason.trim() || !Object.keys(patch).length} onClick={() => void submit()} className="inline-flex h-8 items-center gap-1 rounded-md bg-ed-primary px-2.5 text-xs font-semibold text-ed-surface disabled:opacity-50">
-          {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}提交人工核算候选
+          {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}确认保存人工核算
         </button>
       </div>
       {error ? <p role="alert" className="mt-2 text-sm text-ed-danger">{error}</p> : null}

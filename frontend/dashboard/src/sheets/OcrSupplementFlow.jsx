@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { FileImage, Loader2, Send, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardPaste, FileImage, Loader2, Send, Upload } from "lucide-react";
 
 function plainValue(value) {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -41,9 +41,7 @@ export function OcrSupplementFlow({
     setError(null);
   }, [disabled]);
 
-  const handleFile = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
+  const prepareFile = useCallback(async (file) => {
     if (!file || preparing || disabled) return;
     setPreparing(true);
     setError(null);
@@ -56,7 +54,49 @@ export function OcrSupplementFlow({
     } finally {
       setPreparing(false);
     }
+  }, [disabled, onPrepare, preparing]);
+
+  const handleFile = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    void prepareFile(file);
   };
+
+  const handleClipboard = async () => {
+    if (!navigator.clipboard?.read) {
+      setError("当前浏览器无法读取剪贴板，请选择截图文件");
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((candidate) => candidate.startsWith("image/"));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        await prepareFile(new File([blob], "clipboard.png", { type }));
+        return;
+      }
+      setError("剪贴板中没有图片");
+    } catch (nextError) {
+      setError(nextError?.message || "无法读取剪贴板，请选择截图文件");
+    }
+  };
+
+  useEffect(() => {
+    if (preview || disabled) return undefined;
+    const onPaste = (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable='true']")) return;
+      const file = Array.from(event.clipboardData?.files || []).find((item) =>
+        item.type.startsWith("image/")
+      );
+      if (!file) return;
+      event.preventDefault();
+      void prepareFile(file);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [disabled, prepareFile, preview]);
 
   const handleSubmit = async () => {
     if (!preview?.id || submitting || disabled) return;
@@ -86,24 +126,34 @@ export function OcrSupplementFlow({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-ed-ink">OCR 人工补录 / 修正</p>
-            <p className="mt-1 text-xs text-ed-muted">先保存截图并预览 OCR 原文与字段补丁；确认后才创建候选，不会覆盖当前数据。</p>
+            <p className="mt-1 text-xs text-ed-muted">粘贴或上传截图后核对 OCR 结果，再确认保存修正。</p>
           </div>
-          <button
-            type="button"
-            disabled={disabled || preparing}
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-            {preparing ? "正在识别…" : "上传并预览"}
-          </button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={disabled || preparing}
+              onClick={() => void handleClipboard()}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ClipboardPaste className="h-4 w-4" />粘贴截图
+            </button>
+            <button
+              type="button"
+              disabled={disabled || preparing}
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              {preparing ? "正在识别…" : "选择截图"}
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm font-semibold text-ed-ink">OCR 预览已就绪</p>
-              <p className="mt-0.5 text-xs text-ed-muted">可先核对字段补丁；提交后才进入待确认候选。</p>
+              <p className="mt-0.5 text-xs text-ed-muted">可直接修改识别值；确认保存后会留下原图与修正版本。</p>
             </div>
             <a
               href={`/api/snapshots/${preview.snapshotId}/image`}
@@ -137,7 +187,7 @@ export function OcrSupplementFlow({
             <button type="button" onClick={() => { setPreview(null); setDraftPatch({}); }} className="h-9 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft">放弃本次预览</button>
             <button type="button" disabled={disabled || submitting} onClick={handleSubmit} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-ed-primary px-3 text-sm font-semibold text-ed-surface hover:bg-ed-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {submitting ? "正在提交…" : "提交为待确认候选"}
+              {submitting ? "正在保存…" : "确认保存修正"}
             </button>
           </div>
         </div>

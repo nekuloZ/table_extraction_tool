@@ -22,33 +22,37 @@ test("直播与千川数据单详情都使用版本审核读模型，不再直�
   }
 });
 
-test("审核 hook 通过候选 API 提交 OCR 或无截图人工核算，并在写后刷新版本", () => {
+test("审核 hook 在用户确认 OCR 或人工核算后创建审计候选并直接采用", () => {
   const hook = source("sheets", "useSheetReview.js");
 
   assert.match(hook, /\/review/);
   assert.match(hook, /\/ocr-previews/);
   assert.match(hook, /\/ocr-inputs/);
   assert.match(hook, /\/manual-inputs/);
+  assert.match(hook, /input-candidates\/\$\{inputVersionId\}\/adopt/);
   assert.match(hook, /expectedRevision/);
   assert.match(hook, /refreshAfterMutation/);
   assert.doesNotMatch(hook, /current-snapshot/);
 });
 
-test("OCR 与人工核算均只生成候选，人工核算必须说明原因", () => {
+test("OCR 恢复粘贴截图，人工核算仍必须说明原因并以一次确认保存", () => {
   const ocr = source("sheets", "OcrSupplementFlow.jsx");
   const manual = source("sheets", "ManualCalculationFlow.jsx");
   const fallback = source("sheets", "FallbackCorrectionPanel.jsx");
   const panel = source("sheets", "SheetReviewPanel.jsx");
 
-  assert.match(ocr, /上传并预览/);
-  assert.match(ocr, /提交为待确认候选/);
+  assert.match(ocr, /粘贴截图/);
+  assert.match(ocr, /navigator\.clipboard\.read/);
+  assert.match(ocr, /document\.addEventListener\("paste"/);
+  assert.match(ocr, /确认保存修正/);
+  assert.doesNotMatch(ocr, /提交为待确认候选/);
   assert.match(ocr, /查看 OCR 原文/);
   assert.match(manual, /无截图时的人工核算/);
   assert.match(manual, /人工核算原因/);
-  assert.match(manual, /提交人工核算候选/);
-  assert.match(manual, /不会静默覆盖当前数据/);
+  assert.match(manual, /确认保存人工核算/);
+  assert.match(manual, /系统会保留本次核算的版本和原因/);
   assert.match(fallback, /补录与校正/);
-  assert.match(fallback, /有截图，OCR 补录/);
+  assert.match(fallback, /截图 OCR 补录/);
   assert.match(fallback, /无截图，人工核算/);
   assert.match(panel, /manual_calculated/);
   assert.match(panel, /核算原因/);
@@ -61,7 +65,9 @@ test("版本指标完全由服务端 registry 驱动，并明确区分缺失和�
   assert.match(metrics, /registry\?\.fields/);
   assert.match(metrics, /field\.group/);
   assert.match(metrics, /待补录/);
-  assert.match(metrics, /不可计算\/待补录/);
+  assert.match(metrics, /缺少：/);
+  assert.match(metrics, /calculationDependencies/);
+  assert.doesNotMatch(metrics, /不可计算\/待补录/);
   assert.match(metrics, /value !== null/);
   assert.doesNotMatch(metrics, /liveRevenue|qianchuanSpend/);
 });

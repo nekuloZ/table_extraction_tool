@@ -30,6 +30,7 @@ function createMetricRegistry({
     acceptsInput: inputKeys.has(definition.key),
     calculated: calculatedKeys.has(definition.key),
     requiredForCompletion: completionKeys.has(definition.key),
+    calculationDependencies: [...(definition.calculationDependencies || [])],
   }));
   const fieldByKey = Object.fromEntries(fields.map((field) => [field.key, field]));
   const metricDefinitionMap = Object.fromEntries(

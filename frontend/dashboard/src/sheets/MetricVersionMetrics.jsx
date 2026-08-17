@@ -43,6 +43,13 @@ function metricValue(sheet, field) {
   return null;
 }
 
+function missingCalculationDependencies(sheet, field, fieldsByKey) {
+  return (field.calculationDependencies || []).filter((key) => {
+    const dependency = fieldsByKey[key] || { key, calculated: false };
+    return !hasValue(metricValue(sheet, dependency));
+  });
+}
+
 function groupedFields(fields = []) {
   const groups = new Map();
   for (const field of fields) {
@@ -55,6 +62,9 @@ function groupedFields(fields = []) {
 
 export function MetricVersionMetrics({ sheet, registry }) {
   const groups = groupedFields(registry?.fields || []);
+  const fieldsByKey = Object.fromEntries(
+    (registry?.fields || []).map((field) => [field.key, field])
+  );
   if (!groups.length) {
     return (
       <div className="rounded-lg border border-dashed border-ed-border p-4 text-sm text-ed-muted">
@@ -79,6 +89,9 @@ export function MetricVersionMetrics({ sheet, registry }) {
             {fields.map((field) => {
               const value = metricValue(sheet, field);
               const missing = !hasValue(value);
+              const missingDependencies = missing
+                ? missingCalculationDependencies(sheet, field, fieldsByKey)
+                : [];
               return (
                 <div
                   key={field.key}
@@ -89,9 +102,11 @@ export function MetricVersionMetrics({ sheet, registry }) {
                   </span>
                   <strong className={missing ? "shrink-0 text-sm font-semibold text-ed-warning" : "shrink-0 text-[15px] font-semibold text-ed-ink"}>
                     {missing
-                      ? field.acceptsInput
-                        ? "待补录"
-                        : "不可计算/待补录"
+                      ? field.calculated
+                        ? missingDependencies.length
+                          ? `缺少：${missingDependencies.map((key) => fieldsByKey[key]?.label || key).join("、")}`
+                          : "等待计算"
+                        : "待补录"
                       : formatMetric(displayValue(value), field.kind)}
                   </strong>
                 </div>
