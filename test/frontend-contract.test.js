@@ -134,7 +134,8 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   assert.match(liveList, /sheet\.operatorName/);
   assert.match(metrics, /ledgerGroups/);
   assert.match(metrics, /经营结果/);
-  assert.doesNotMatch(metrics, /2xl:grid-cols-5/);
+  // 十项经营指标在宽屏按五列排列，避免账本尾部出现大块空白。
+  assert.match(metrics, /2xl:grid-cols-5/);
   assert.doesNotMatch(metrics, /lg:grid-cols-2/);
 });
 
