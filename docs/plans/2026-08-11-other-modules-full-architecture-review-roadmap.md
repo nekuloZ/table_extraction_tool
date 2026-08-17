@@ -3,9 +3,9 @@
 生成时间：2026-08-11 17:56（Asia/Shanghai）  
 生成方式：`office-hours` 需求收敛  
 分支：`codex/wave-d-identity-workbench`  
-状态：WAVE_1_COMPLETE__W1_5_COMPLETE__WAVE_2_COMPLETE_DEPLOYED_1.1.163  
+状态：WAVE_1_COMPLETE__W1_5_COMPLETE__WAVE_2_COMPLETE_DEPLOYED_1.1.171__WAVE_3_NOT_STARTED
 计划批准：2026-08-12 00:34（Asia/Shanghai）  
-计划更新：2026-08-17（Asia/Shanghai）— Wave 2 架构级 Review、Delivery T1–T8、线上部署与验证已完成（`1.1.163` / `5c104e1`）；素材数据、千川素材、评论分析/快捷回复继续等待开发完成后再 Review  
+计划更新：2026-08-17（Asia/Shanghai）— Wave 2 架构级 Review、Delivery T1–T8 与后续 P0 修复已完成并上线（当前 `1.1.171` / `0bc6351`）；下一波调整为 Wave 3 数据对比与主播详情。素材数据、千川素材、评论分析/快捷回复继续等待开发完成后再 Review
 模式：Builder
 
 ## 1. 问题陈述
@@ -192,7 +192,7 @@ Gate Manifest 中的“命令或步骤”必须在 Discovery 关闭前落为可�
 
 Gate 失败时，模块从 `gated` 回退到 `implementing`，记录失败命令、运行环境、首个失败用例和责任切片。数据库迁移或协议变更必须给出回滚或前向修复策略。未通过的行为改动不得进入后续 Wave；已验证且依赖独立的切片可以保留。
 
-每个 Wave 除模块 gate 外，还必须执行受影响模块的累计契约回归。Wave 2、Wave 4、Wave 8 是共享契约里程碑，额外运行全量 `npm test` 和 dashboard production build。
+每个 Wave 除模块 gate 外，还必须执行受影响模块的累计契约回归。Wave 2、Wave 5、Wave 8 是共享契约里程碑，额外运行全量 `npm test` 和 dashboard production build。
 
 任何包含 migration 的 Delivery Slice 都必须在该 Slice 内运行“历史 schema fixture → 当前 migration groups → 业务断言 → 重复执行幂等断言”的升级 replay gate；不得把历史库升级验证推迟到 Wave 8。回滚不可行时，Gate Manifest 必须记录前向修复步骤、受影响版本区间和恢复证据。
 
@@ -564,7 +564,7 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 
 ## 8. Wave 2：共享数据单生命周期、直播数据单与千川数据单
 
-状态：`gated_release_pending`  
+状态：`complete_deployed_1.1.171`
 审查入口：[Wave 2 Review](../reviews/wave-2/README.md) · [Scope Manifest](../reviews/wave-2/scope-manifest.md) · [Gate Manifest](../reviews/wave-2/gate-manifest.md)
 
 ### 范围
@@ -576,7 +576,7 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 
 ### 重点问题
 
-- `pending / processing / waiting_predecessor / confirmed / not_started / failed / reset` 等状态的合法迁移。
+- `pending / processing / waiting_predecessor / needs_review / completed / not_started / failed` 等状态的合法迁移，以及 `reset` 命令的回退语义。
 - 直播与千川共享生命周期是否真正共享，差异规则是否仍留在各自 domain。
 - 接播链、跨日、前序未完成、前序重置和上游排班变化如何传播。
 - 重复上传、重复确认、处理中失败和迟到识别结果是否会覆盖新状态。
@@ -595,7 +595,41 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 - 共享状态机和各自差异规则边界明确。
 - 直播与千川任何一边新增状态或动作时，测试能提示另一边是否需要同步。
 
-## 9. Wave 3：浏览器会话代理、页面插件与采集终端共享能力
+## 9. Wave 3：直播对比、千川对比与主播详情
+
+状态：`not_started`
+前置：Wave 2 的直播/千川数据单口径、确认版本和审计合同已冻结；只读对比不得反向修改数据单。
+
+### 范围
+
+- live-comparison route/service/comparison pipeline。
+- `qianchuan-operator-metrics.js`
+- comparison 前端 model、views、DataTable 和主播详情。
+
+### 重点问题
+
+- 直播与千川同名指标不能互相兜底或混用。
+- 聚合、异常排除、排序和有效汇总的唯一口径。
+- 被异常规则排除的数据仍必须显示证据。
+- 前后端重复计算的派生指标必须确定唯一所有者。
+- 缺失千川场次不能被过滤到不可见。
+- 大表格、详情展开和筛选是否保持可解释、可访问和可维护。
+- 均值、排名、阈值与异常归因在本 Wave 定义为服务端只读口径；数据单页面只可复用其明确输出，不复制浏览器公式。
+
+### Gate
+
+- comparison、interpret、host detail 和 qianchuan operator metrics 测试。
+- 正常、无成交、异常排除、重名主播、缺失千川和大小号隔离的真实抽样。
+- 关键页面的桌面、窄屏、移动端与 Light/Dark 验证。
+
+### 退出条件
+
+- 每个基础指标、派生指标、异常排除规则和汇总字段都有唯一所有者。
+- 缺失、异常、重名和被排除数据仍然可见并能追溯到原始数据单。
+- 前端不再维护与服务端冲突的第二套计算或状态判断。
+- 三类视口与两套主题下，关键数据、错误和 partial 状态均可完成操作。
+
+## 10. Wave 4：浏览器会话代理、页面插件与采集终端共享能力
 
 ### 范围
 
@@ -629,7 +663,7 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 - 插件、Native Host、终端 outbox 和服务器错误语义一致。
 - 安装包、插件文件和实际运行系统信息能够证明版本一致。
 
-## 10. Wave 4：截图、OCR、R2 与自动上传
+## 11. Wave 5：截图、OCR、R2 与自动上传
 
 ### 范围
 
@@ -667,7 +701,7 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 - 原图、原始识别、结构化结果和人工修正可以沿证据链追溯。
 - Live Monitor 与 Capture Executor 只能展示或触发其明确授权的采集范围，失败和过期状态不会伪装为数据单事实。
 
-## 11. Wave 5：千川计划（千川素材延期）
+## 12. Wave 6：千川计划（千川素材延期）
 
 ### 本轮范围
 
@@ -693,36 +727,6 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 
 - 千川计划与真实数据单、未来素材采集结果的边界明确，计划状态不会覆盖或伪造真实经营、采集事实。
 - 千川素材不标记为 reviewed；其完整退出条件待开发完成后在独立 Delivery Slice 中重新冻结。
-
-## 12. Wave 6：直播对比、千川对比与主播详情
-
-### 范围
-
-- live-comparison route/service/comparison pipeline。
-- `qianchuan-operator-metrics.js`
-- comparison 前端 model、views、DataTable 和主播详情。
-
-### 重点问题
-
-- 直播与千川同名指标不能互相兜底或混用。
-- 聚合、异常排除、排序和有效汇总的唯一口径。
-- 被异常规则排除的数据仍必须显示证据。
-- 前后端重复计算的派生指标必须确定唯一所有者。
-- 缺失千川场次不能被过滤到不可见。
-- 大表格、详情展开和筛选是否保持可解释、可访问和可维护。
-
-### Gate
-
-- comparison、interpret、host detail 和 qianchuan operator metrics 测试。
-- 正常、无成交、异常排除、重名主播、缺失千川和大小号隔离的真实抽样。
-- 关键页面的桌面、窄屏、移动端与 Light/Dark 验证。
-
-### 退出条件
-
-- 每个基础指标、派生指标、异常排除规则和汇总字段都有唯一所有者。
-- 缺失、异常、重名和被排除数据仍然可见并能追溯到原始数据单。
-- 前端不再维护与服务端冲突的第二套计算或状态判断。
-- 三类视口与两套主题下，关键数据、错误和 partial 状态均可完成操作。
 
 ## 13. Wave 7：直播评论（评论分析与快捷回复延期）
 
@@ -963,10 +967,10 @@ complete
 
 ## 24. 下一步任务
 
-Wave 0 已完成：0.a 建立基线与登记表，0.b 完成稳定文档与开发入口纠偏，0.c 已通过通用本机 PostgreSQL migration replay smoke。接下来按依赖顺序执行：
+Wave 0、Wave 1、Wave 1.5 与 Wave 2 均已关闭；Wave 2 当前生产版本为 `1.1.171`。接下来按依赖顺序执行：
 
-1. Wave 1 与 Wave 1.5 已关闭；Wave 2 先完成共享数据单、直播数据单与千川数据单的只读 Discovery，冻结状态机、数据所有权、问题清单、Delivery 切片与 Gate Manifest。
-2. Wave 2 Delivery 仅在上述 Discovery 产物与 P0/P1 获确认后开始；任何 migration/事务变更须在该切片内运行历史 schema replay gate。
+1. **Wave 3 · 数据对比与主播详情 Discovery：** 先冻结直播/千川指标隔离、聚合与异常规则、均值/排名/阈值的唯一所有者，以及数据单向对比模块的只读复用合同；不反向修改数据单。
+2. **后续顺序：** Wave 4 浏览器会话/插件/终端共享能力 → Wave 5 截图、OCR、R2 与自动上传 → Wave 6 千川计划；每一波仍须先完成 Discovery，再由用户确认 Delivery 切片。
 3. 千川素材、直播模块素材数据、评论分析与快捷回复在开发完成前保持 `deferred_pending_development`；完成后先重新确认范围、状态机与 gate，再启动独立 Review。
 
 ## 25. 我注意到的要求
@@ -990,11 +994,11 @@ Wave 0 已完成：0.a 建立基线与登记表，0.b 完成稳定文档与开�
 | --- | --- | --- |
 | R1 | P0 | Wave 改为 Discovery 产出受限的 Delivery Slice，Wave 0 明确拆为 0.a / 0.b / 0.c。 |
 | R2 | P0 | Wave 0.c 建立通用本机 PostgreSQL gate harness，后续 Wave 禁止用占位 gate 关闭。 |
-| R3 | P0 | Wave 3 增加 N/N-1 协议兼容与迟到事件 gate。 |
+| R3 | P0 | Wave 4 增加 N/N-1 协议兼容与迟到事件 gate。 |
 | R4 | P1 | Scope、决策、gate 与脱敏证据使用固定存放位置和索引。 |
 | R5 | P1 | migration 变更在所属 Wave 执行历史 schema 升级 replay gate。 |
 | R6 | P1 | Wave 0 纳入 `docs/README.md` 和 `AGENTS.md` 的当前开发入口纠偏。 |
-| R7 | P0 | Wave 0.a 发现的千川计划、协作事件/审计、中控与 Live Monitor/Capture Executor 已按批准归属分别纳入 W5、W8、W1、W4。 |
+| R7 | P0 | Wave 0.a 发现的千川计划、协作事件/审计、中控与 Live Monitor/Capture Executor 已按批准归属分别纳入 W6、W8、W1、W5。 |
 | R8 | P0 | 用户确认千川素材、评论分析与快捷回复开发未完成；两项从当前 Review 退出，待开发完成后重新冻结独立 Delivery Slice。 |
 | R9 | P0 | 用户选择将 Wave 1 按依赖拆为 W1.a 后端事实源、W1.b 中控/外部副作用、W1.c 排班交互、W1.d 主播前端投影，避免约 60 个候选文件进入单次 Delivery。 |
 | R10 | P1 | W1.a 再拆为 `1.a1` 写入完整性和 `1.a2` 投影恢复；将稳定 room ID、排序 advisory lock、claim/lease、generation fencing 与 migration preflight 设为不可跳过 Gate。 |
