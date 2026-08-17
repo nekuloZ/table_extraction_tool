@@ -93,25 +93,47 @@ function auditForField(review, field) {
 
 function auditEntries(review, fields) {
   return fields
-    .map((field) => ({ field, audit: auditForField(review, field) }))
+    .map((field) => ({
+      field,
+      audit: auditForField(review, field) || review?.continuationAudits?.[field.key] || null,
+    }))
     .filter(({ audit }) => Boolean(audit));
 }
 
 function auditSourceLabel(audit) {
+  if (audit.sourceType === "continuation") return "接播扣减";
   return audit.sourceType === "manual_calculated" ? "人工核算" : "OCR 修正";
 }
 
 function AuditHistory({ entries }) {
   if (!entries.length) return null;
+  const hasContinuation = entries.some(({ audit }) => audit.sourceType === "continuation");
+  const hasCorrection = entries.some(({ audit }) => audit.sourceType !== "continuation");
+  const title = hasContinuation && hasCorrection
+    ? "修正与接播核算"
+    : hasContinuation
+      ? "接播核算"
+      : "修正历史";
   return (
-    <section aria-label="修正历史" className="border border-ed-warning/35 bg-ed-warning-soft/35">
+    <section aria-label={title} className="border border-ed-warning/35 bg-ed-warning-soft/35">
       <div className="flex items-center justify-between gap-3 border-b border-ed-warning/25 bg-ed-surface-soft px-3 py-2">
-        <h4 className="text-sm font-bold text-ed-ink">修正历史</h4>
+        <h4 className="text-sm font-bold text-ed-ink">{title}</h4>
         <span className="text-xs font-semibold text-ed-warning">{entries.length} 项</span>
       </div>
       <div className="grid divide-y divide-ed-warning/20 md:grid-cols-2 md:divide-x md:divide-y-0 2xl:grid-cols-3">
         {entries.map(({ field, audit }) => {
           const isManualCalculation = audit.sourceType === "manual_calculated";
+          const isContinuation = audit.sourceType === "continuation";
+          const sourceLabel = isContinuation
+            ? "本场累计值"
+            : isManualCalculation
+              ? "人工核算值"
+              : "OCR 原值";
+          const sourceValue = isContinuation
+            ? audit.sourceValue
+            : isManualCalculation
+              ? audit.correctedValue
+              : audit.originalValue;
           return (
             <article key={field.key} className="min-w-0 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -119,9 +141,9 @@ function AuditHistory({ entries }) {
                 <span className="shrink-0 text-xs font-medium text-ed-warning">{auditSourceLabel(audit)}</span>
               </div>
               <p className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-ed-muted">
-                <span>{isManualCalculation ? "人工核算值" : "OCR 原值"}</span>
-                <strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(isManualCalculation ? audit.correctedValue : audit.originalValue, field)}</strong>
-                {!isManualCalculation ? <><span aria-hidden="true">→</span><span>修正值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.correctedValue, field)}</strong></> : null}
+                <span>{sourceLabel}</span>
+                <strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(sourceValue, field)}</strong>
+                {!isManualCalculation && !isContinuation ? <><span aria-hidden="true">→</span><span>修正值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.correctedValue, field)}</strong></> : null}
                 <span aria-hidden="true">→</span><span>前序值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.predecessorValue, field)}</strong>
                 <span aria-hidden="true">→</span><span>系统计算值</span><strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(audit.calculatedValue, field)}</strong>
               </p>
@@ -264,7 +286,7 @@ export function MetricVersionMetrics({
   const fieldsByKey = Object.fromEntries(fields.map((field) => [field.key, field]));
   const inputFields = fields.filter((field) => !isCalculatedField(field));
   const calculatedFields = fields.filter((field) => isCalculatedField(field));
-  const correctionAudits = auditEntries(review, inputFields);
+  const ledgerAudits = auditEntries(review, inputFields);
   const currentBaseMetrics = review?.currentVersion?.baseMetrics || {};
   const sourceMetrics = Object.keys(currentBaseMetrics).length
     ? currentBaseMetrics
@@ -275,7 +297,7 @@ export function MetricVersionMetrics({
   }
   return (
     <div id="metric-ledger" className="overflow-hidden border border-ed-border bg-ed-surface">
-      <AuditHistory entries={correctionAudits} />
+      <AuditHistory entries={ledgerAudits} />
       <LedgerSection
         title="录入数据"
         hint={onSubmitManual ? "来源值 · 可单项修正" : "来源值"}

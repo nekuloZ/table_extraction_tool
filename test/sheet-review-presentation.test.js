@@ -62,6 +62,12 @@ test("审核读模型返回 OCR 原始值、前序版本和不可变指标版本
     liveRevenue: { value: 11491 },
   });
   assert.equal(result.predecessorVersion.id, 30);
+  assert.deepEqual(result.continuationAudits.liveRevenue, {
+    sourceType: "continuation",
+    sourceValue: { value: 8358 },
+    predecessorValue: { value: 6975 },
+    calculatedValue: { value: 1383 },
+  });
   assert.equal(result.metricVersions.length, 2);
   assert.equal(result.currentVersion.id, 31);
 });

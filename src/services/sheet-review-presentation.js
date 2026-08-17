@@ -1,3 +1,15 @@
+const {
+  CUMULATIVE_METRIC_KEYS: LIVE_CUMULATIVE_METRIC_KEYS,
+} = require("../domain/live-data-sheet-metrics");
+const {
+  CUMULATIVE_METRIC_KEYS: QIANCHUAN_CUMULATIVE_METRIC_KEYS,
+} = require("../domain/qianchuan-sheet-metrics");
+
+const CUMULATIVE_METRIC_KEYS_BY_SHEET_TYPE = {
+  live: LIVE_CUMULATIVE_METRIC_KEYS,
+  qianchuan: QIANCHUAN_CUMULATIVE_METRIC_KEYS,
+};
+
 function object(value) {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value
@@ -135,6 +147,47 @@ function legacyCorrectionAudits(sheet, currentVersion, predecessorVersion) {
   );
 }
 
+function baseMetricsForAudit(sheet, version) {
+  const versionBaseMetrics = object(version?.baseMetrics);
+  return Object.keys(versionBaseMetrics).length
+    ? versionBaseMetrics
+    : object(value(sheet, "raw_metrics"));
+}
+
+function calculatedMetricsForAudit(sheet, version) {
+  const finalMetrics = object(version?.finalMetrics);
+  const calculatedMetrics = object(version?.calculatedMetrics);
+  const sheetFinalMetrics = object(value(sheet, "final_metrics"));
+  return { finalMetrics, calculatedMetrics, sheetFinalMetrics };
+}
+
+function continuationAudits(sheetType, sheet, currentVersion, predecessorVersion) {
+  const cumulativeKeys = CUMULATIVE_METRIC_KEYS_BY_SHEET_TYPE[sheetType];
+  if (!cumulativeKeys || !predecessorVersion) return {};
+  const currentBaseMetrics = baseMetricsForAudit(sheet, currentVersion);
+  const predecessorBaseMetrics = baseMetricsForAudit(null, predecessorVersion);
+  const { finalMetrics, calculatedMetrics, sheetFinalMetrics } =
+    calculatedMetricsForAudit(sheet, currentVersion);
+
+  return Object.fromEntries(
+    [...cumulativeKeys]
+      .filter((field) =>
+        hasAuditValue(currentBaseMetrics[field]) &&
+        hasAuditValue(predecessorBaseMetrics[field])
+      )
+      .map((field) => [field, {
+        sourceType: "continuation",
+        sourceValue: currentBaseMetrics[field],
+        predecessorValue: predecessorBaseMetrics[field],
+        calculatedValue:
+          finalMetrics[field] ??
+          calculatedMetrics[field] ??
+          sheetFinalMetrics[field] ??
+          null,
+      }])
+  );
+}
+
 function displaySheet(sheet, currentVersion) {
   if (!currentVersion) return sheet;
   const next = { ...sheet, currentVersionId: currentVersion.id };
@@ -252,6 +305,12 @@ async function buildSheetReviewPresentation({
     confirmedVersion,
     predecessorVersion,
     legacyCorrectionAudits: legacyCorrectionAudits(
+      sheet,
+      currentVersion,
+      predecessorVersion
+    ),
+    continuationAudits: continuationAudits(
+      sheetType,
       sheet,
       currentVersion,
       predecessorVersion
