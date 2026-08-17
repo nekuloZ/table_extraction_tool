@@ -72,7 +72,7 @@ function notFound(message = "Not found") {
 const DEMO_REVIEW_CANDIDATES = new Map();
 
 const DEMO_METRIC_LABELS = {
-  viewers: "累计观看人数",
+  onlineViewers: "下播/接播前在线人数",
   cumulativeViewers: "累计观看人数",
   exposureCount: "曝光次数",
   dealPeople: "成交人数",

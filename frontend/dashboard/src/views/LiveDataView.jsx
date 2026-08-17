@@ -556,6 +556,8 @@ export function LiveDataView() {
                 review={sheetReview.review}
                 targetCandidateId={Number(selectedId) === initialDeepLink.sheetId ? initialDeepLink.candidateId : null}
                 reviewLoading={sheetReview.reviewLoading}
+                reviewError={sheetReview.reviewError}
+                onReviewRetry={sheetReview.refreshReview}
                 onPrepareOcr={sheetReview.prepareOcr}
                 onSubmitOcr={sheetReview.submitOcr}
                 onSubmitManual={sheetReview.submitManual}

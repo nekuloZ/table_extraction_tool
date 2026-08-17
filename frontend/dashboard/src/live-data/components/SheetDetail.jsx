@@ -19,6 +19,19 @@ import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
 
+function hasPlannedTimeRange(sheet) {
+  const startMinute = sheet?.plannedStartMinute;
+  const endMinute = sheet?.plannedEndMinute;
+  return (
+    startMinute !== null &&
+    startMinute !== undefined &&
+    endMinute !== null &&
+    endMinute !== undefined &&
+    Number.isFinite(Number(startMinute)) &&
+    Number.isFinite(Number(endMinute))
+  );
+}
+
 export function SheetDetail({
   sheet,
   sheets,
@@ -26,6 +39,8 @@ export function SheetDetail({
   review,
   targetCandidateId,
   reviewLoading,
+  reviewError,
+  onReviewRetry,
   onPrepareOcr,
   onSubmitOcr,
   onSubmitManual,
@@ -104,6 +119,8 @@ export function SheetDetail({
     notStartedDisabled,
     resetDisabled,
   } = detailState;
+  const reviewUnavailable = Boolean(reviewError) || !review;
+  const hasPlannedTime = hasPlannedTimeRange(sheet);
 
   const handleConfirm = async () => {
     const isCurrentOperation = beginSheetOperation(
@@ -182,7 +199,7 @@ export function SheetDetail({
             </p>
             <p className="mt-1 text-xs text-ed-muted">
               第 {sheet.segmentNo || 1} 段 · 原排班 #{sheet.scheduleEntryId || "-"}
-              {sheet.plannedStartMinute !== null && sheet.plannedEndMinute !== null
+              {hasPlannedTime
                 ? ` · 计划 ${timeRange({ startMinute: sheet.plannedStartMinute, endMinute: sheet.plannedEndMinute })}`
                 : ""}
               {` · 实际 ${timeRange(sheet)}`}
@@ -258,7 +275,21 @@ export function SheetDetail({
       />
 
       <div className="flex-1 overflow-auto p-4 md:p-6 space-y-5 md:space-y-6 min-h-0">
-        {review ? (
+        {reviewError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 border border-ed-danger/35 bg-ed-danger-soft px-3 py-2.5 text-sm text-ed-danger md:px-4"
+          >
+            <span>当前版本读取失败，指标和补录操作尚未加载。</span>
+            <button
+              type="button"
+              onClick={() => void onReviewRetry?.().catch(() => {})}
+              className="rounded-md border border-ed-danger/35 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger"
+            >
+              重新读取
+            </button>
+          </div>
+        ) : review ? (
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
@@ -272,9 +303,13 @@ export function SheetDetail({
             onReopenAndAdopt={onReopenAndAdoptCandidate}
             onRestoreMetricVersion={onRestoreMetricVersion}
           />
-        ) : null}
+        ) : (
+          <div role="status" className="border border-dashed border-ed-border px-4 py-3 text-sm text-ed-muted">
+            {reviewLoading ? "正在读取当前版本与指标…" : "当前版本尚未加载，请刷新后重试。"}
+          </div>
+        )}
 
-        <section>
+        {!reviewUnavailable ? <section>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded bg-ed-primary text-xs font-bold text-ed-surface">
@@ -307,7 +342,7 @@ export function SheetDetail({
             onSubmitManual={onSubmitManual}
             manualDisabled={!editable || reviewLoading}
           />
-        </section>
+        </section> : null}
       </div>
 
       <footer className="flex shrink-0 flex-col gap-3 border-t border-ed-border bg-ed-surface p-3 sm:flex-row sm:items-center sm:justify-between md:p-4">
@@ -333,11 +368,11 @@ export function SheetDetail({
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <span className="text-xs md:text-sm text-ed-muted">
-            {footerHint}
+            {reviewError ? "当前版本读取失败，请重试后再确认" : footerHint}
           </span>
           <Button
             onClick={handleConfirm}
-            disabled={!canConfirm || saving}
+            disabled={!canConfirm || saving || reviewUnavailable}
             loading={saving}
             className="w-full sm:w-auto"
           >

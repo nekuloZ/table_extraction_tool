@@ -53,7 +53,7 @@ function buildMetrics() {
   const netRevenue = liveRevenue - refundAmount;
   const qianchuanSpend = Math.round(liveRevenue * (0.15 + Math.random() * 0.15));
   return metricValues({
-    viewers,
+    onlineViewers: Math.round(1 + Math.random() * 1200),
     exposureCount: exposure,
     dealPeople,
     dealItems,
