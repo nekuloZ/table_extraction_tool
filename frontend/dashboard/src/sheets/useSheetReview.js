@@ -80,49 +80,64 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     });
   }, [apiBase, runMutation, selectedSheet?.id]);
 
+  const refreshCandidateAfterAdoptionFailure = useCallback(async () => {
+    // 候选已成功写入，但完成态数据单会拒绝普通采用；立即刷新以显示整链重开入口。
+    await refreshReview().catch(() => {});
+  }, [refreshReview]);
+
   const submitOcr = useCallback(async ({ previewId, basePatch }) => {
     const sheetId = Number(selectedSheet?.id);
     if (!Number.isInteger(sheetId) || !previewId) return null;
-    return runMutation(async () => {
-      const candidate = await api.post(`${apiBase}/${sheetId}/ocr-inputs`, {
-        previewId,
-        basePatch,
-        expectedRevision: selectedSheet.revision,
+    try {
+      return await runMutation(async () => {
+        const candidate = await api.post(`${apiBase}/${sheetId}/ocr-inputs`, {
+          previewId,
+          basePatch,
+          expectedRevision: selectedSheet.revision,
+        });
+        const inputVersionId = Number(candidate.data?.inputVersionId);
+        if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
+          return candidate.data || null;
+        }
+        const result = await api.post(
+          `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
+          { expectedRevision: selectedSheet.revision }
+        );
+        await refreshAfterMutation();
+        return result.data || null;
       });
-      const inputVersionId = Number(candidate.data?.inputVersionId);
-      if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
-        return candidate.data || null;
-      }
-      const result = await api.post(
-        `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
-        { expectedRevision: selectedSheet.revision }
-      );
-      await refreshAfterMutation();
-      return result.data || null;
-    });
-  }, [apiBase, refreshAfterMutation, runMutation, selectedSheet]);
+    } catch (error) {
+      await refreshCandidateAfterAdoptionFailure();
+      throw error;
+    }
+  }, [apiBase, refreshAfterMutation, refreshCandidateAfterAdoptionFailure, runMutation, selectedSheet]);
 
   const submitManual = useCallback(async ({ basePatch, reason }) => {
     const sheetId = Number(selectedSheet?.id);
     if (!Number.isInteger(sheetId)) return null;
-    return runMutation(async () => {
-      const candidate = await api.post(`${apiBase}/${sheetId}/manual-inputs`, {
-        basePatch,
-        reason,
-        expectedRevision: selectedSheet.revision,
+    try {
+      return await runMutation(async () => {
+        const candidate = await api.post(`${apiBase}/${sheetId}/manual-inputs`, {
+          basePatch,
+          reason,
+          expectedRevision: selectedSheet.revision,
+        });
+        const inputVersionId = Number(candidate.data?.inputVersionId);
+        if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
+          return candidate.data || null;
+        }
+        const result = await api.post(
+          `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
+          { expectedRevision: selectedSheet.revision }
+        );
+        await refreshAfterMutation();
+        return result.data || null;
       });
-      const inputVersionId = Number(candidate.data?.inputVersionId);
-      if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
-        return candidate.data || null;
-      }
-      const result = await api.post(
-        `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
-        { expectedRevision: selectedSheet.revision }
-      );
-      await refreshAfterMutation();
-      return result.data || null;
-    });
-  }, [apiBase, refreshAfterMutation, runMutation, selectedSheet]);
+    } catch (error) {
+      await refreshCandidateAfterAdoptionFailure();
+      throw error;
+    }
+  }, [apiBase, refreshAfterMutation, refreshCandidateAfterAdoptionFailure, runMutation, selectedSheet]);
 
   const adoptCandidate = useCallback(async (inputVersionId) => {
     const sheetId = Number(selectedSheet?.id);
