@@ -110,7 +110,9 @@ function createQianchuanDataSheetService({
 
   async function assertCurrentVersionEvidence(currentVersion, client) {
     const inputVersionId = Number(
-      currentVersion?.input_version_id || currentVersion?.version_data?.inputVersionId
+      currentVersion?.input_version_id ||
+        currentVersion?.version_data?.inputVersionId ||
+        currentVersion?.version_data?.sourceInputVersionId
     );
     if (!verifyEvidence || !Number.isInteger(inputVersionId) || inputVersionId <= 0) return;
     const input = await inputVersionRepository.withClient(client).getInput(inputVersionId);

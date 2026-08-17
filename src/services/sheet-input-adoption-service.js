@@ -188,7 +188,17 @@ function createSheetInputAdoptionService({
       : input
         ? mergePatch(extractBaseMetrics(priorVersion, sheet), input.base_patch)
         : extractBaseMetrics(priorVersion, sheet);
-    const effectiveInputVersionId = Number(input?.id || sourceInputVersionId) || null;
+    const adoptedInputVersionId = Number(input?.id);
+    const effectiveInputVersionId =
+      Number.isInteger(adoptedInputVersionId) && adoptedInputVersionId > 0
+        ? adoptedInputVersionId
+        : null;
+    const recoveredSourceInputVersionId = Number(sourceInputVersionId);
+    const effectiveSourceInputVersionId =
+      effectiveInputVersionId ||
+      (Number.isInteger(recoveredSourceInputVersionId) && recoveredSourceInputVersionId > 0
+        ? recoveredSourceInputVersionId
+        : null);
     const effectiveSourceType = input?.source_type || sourceType || null;
     const predecessorId = Number(readField(sheet, "predecessor_sheet_id"));
     const calculation = await calculate({
@@ -212,9 +222,10 @@ function createSheetInputAdoptionService({
         : [],
       calculationVersion,
       status,
-      ...(effectiveInputVersionId
+      ...(effectiveInputVersionId ? { inputVersionId: effectiveInputVersionId } : {}),
+      ...(effectiveSourceInputVersionId
         ? {
-            inputVersionId: effectiveInputVersionId,
+            sourceInputVersionId: effectiveSourceInputVersionId,
             ...(effectiveSourceType ? { sourceType: effectiveSourceType } : {}),
           }
         : {}),
@@ -231,6 +242,8 @@ function createSheetInputAdoptionService({
       origin,
       calculationVersion,
       versionData,
+      // input_version_id represents the one-time adoption of an input candidate.
+      // A recovery retains the source ID in version_data for audit, but cannot bind it again.
       inputVersionId: effectiveInputVersionId,
       causedByMetricVersionId,
       sheetStatus: status,
