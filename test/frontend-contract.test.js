@@ -83,6 +83,15 @@ test("版本指标完全由服务端 registry 驱动，并明确区分缺失和�
   assert.doesNotMatch(metrics, /liveRevenue|qianchuanSpend/);
 });
 
+test("接播审计链保持中性，只有 OCR 或人工修正才使用警告底色", () => {
+  const metrics = source("sheets", "MetricVersionMetrics.jsx");
+
+  assert.match(metrics, /const isCorrectionAudit = audit && audit\.sourceType !== "continuation"/);
+  assert.match(metrics, /isCorrectionAudit \? "bg-ed-warning-soft\/35" : "bg-ed-surface"/);
+  assert.match(metrics, /isContinuation \? "border-ed-border" : "border-ed-warning\/25"/);
+  assert.match(metrics, /isCorrectionAudit \? "text-ed-warning" : "text-ed-muted"/);
+});
+
 test("两类数据单列表只保留领域事实操作，移除通用数据单 CRUD", () => {
   const liveHook = source("live-data", "hooks", "useSheets.js");
   const qianchuanHook = source("qianchuan-data", "hooks", "useSheets.js");

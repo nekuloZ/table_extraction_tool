@@ -116,7 +116,9 @@ function AuditTrail({ audit, field }) {
       : audit.originalValue;
 
   return (
-    <div className="mt-2 border-t border-ed-warning/25 pt-2 text-xs text-ed-muted">
+    <div className={`mt-2 border-t pt-2 text-xs text-ed-muted ${
+      isContinuation ? "border-ed-border" : "border-ed-warning/25"
+    }`}>
       <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         <span>{sourceLabel}</span>
         <strong className="font-mono text-base font-semibold tabular-nums text-ed-ink">{formatValue(sourceValue, field)}</strong>
@@ -148,6 +150,7 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
   const value = metricValueFromVersion(review?.currentVersion, field) ?? metricValue(sheet, field);
   const missing = !hasValue(value);
   const audit = field.acceptsInput ? metricAudit(review, field) : null;
+  const isCorrectionAudit = audit && audit.sourceType !== "continuation";
   const missingDependencies = missing
     ? missingCalculationDependencies(sheet, review, field, fieldsByKey)
     : [];
@@ -157,7 +160,9 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
     <div className="flex min-w-0 items-center justify-between gap-1.5">
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="truncate text-sm text-ed-muted" title={field.label}>{field.label}</span>
-        {audit ? <span className="shrink-0 text-[11px] font-semibold text-ed-warning">{auditSourceLabel(audit)}</span> : null}
+        {audit ? <span className={`shrink-0 text-[11px] font-semibold ${
+          isCorrectionAudit ? "text-ed-warning" : "text-ed-muted"
+        }`}>{auditSourceLabel(audit)}</span> : null}
       </span>
       {canCorrect ? (
         <button
@@ -175,7 +180,9 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
   );
 
   return (
-    <div className={`min-w-0 border-b border-r border-ed-border px-3 py-2.5 ${audit ? "bg-ed-warning-soft/35" : "bg-ed-surface"}`}>
+    <div className={`min-w-0 border-b border-r border-ed-border px-3 py-2.5 ${
+      isCorrectionAudit ? "bg-ed-warning-soft/35" : "bg-ed-surface"
+    }`}>
       {label}
       <strong className={missing ? "mt-1.5 block text-lg font-semibold leading-5 text-ed-warning" : "mt-1.5 block truncate font-mono text-lg font-semibold leading-5 tabular-nums text-ed-ink xl:text-xl"} title={missing ? undefined : String(displayValue(value))}>
         {missing
