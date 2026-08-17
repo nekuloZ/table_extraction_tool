@@ -80,10 +80,18 @@ function ratioMetric(key, numerator, denominator, multiplier = 1) {
 
 function baseMetrics(metrics = {}) {
   return Object.fromEntries(
-    BASE_METRIC_KEYS.filter((key) => metrics[key]).map((key) => [
-      key,
-      { ...metrics[key] },
-    ])
+    BASE_METRIC_KEYS.filter((key) => {
+      const value = metrics[key];
+      return value !== null && value !== undefined && value !== "";
+    }).map((key) => {
+      const source = metrics[key];
+      return [
+        key,
+        source && typeof source === "object" && !Array.isArray(source)
+          ? { ...source }
+          : metric(key, numericValue(source)),
+      ];
+    })
   );
 }
 

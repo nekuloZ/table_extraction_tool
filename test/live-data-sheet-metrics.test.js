@@ -193,6 +193,28 @@ test("净成交金额自动按整体成交金额减退款金额计算且忽略�
   assert.equal(finalMetrics.netRevenue.value, 25095);
 });
 
+test("已保存为数值的人工退款金额仍参与派生指标计算", () => {
+  const calculated = calculateMetrics(
+    {
+      liveRevenue: { value: 1441, kind: "currency" },
+      dealItems: { value: 21, kind: "counter" },
+      dealPeople: { value: 20, kind: "counter" },
+      refundAmount: 218,
+      qianchuanSpend: { value: 487.61, kind: "currency" },
+      cumulativeViewers: { value: 588, kind: "counter" },
+      exposureCount: { value: 16600, kind: "counter" },
+    },
+    null,
+    { durationMinutes: 120 }
+  ).metrics;
+
+  assert.equal(calculated.refundAmount.value, 218);
+  assert.equal(calculated.netRevenue.value, 1223);
+  assert.equal(calculated.returnRate.value, 15.1284);
+  assert.equal(calculated.netRevenueRoi.value, 2.5082);
+  assert.equal(calculated.hourlyNetRevenue.value, 611.5);
+});
+
 test("人工修正作为 OCR 源值参与接播扣减和净成交重算", () => {
   const result = calculateMetrics(
     normalizeMetrics({
