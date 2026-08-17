@@ -16,7 +16,7 @@ const component = fs.readFileSync(
   "utf8"
 );
 
-test("版本指标展示保留修正审计链，但不恢复旧的字段直写模型", () => {
+test("版本指标将修正与接播审计收在对应字段内，但不恢复旧的字段直写模型", () => {
   assert.match(component, /registry\?\.fields/);
   assert.match(component, /当前版本/);
   assert.match(component, /calculationDependencies/);
@@ -28,9 +28,10 @@ test("版本指标展示保留修正审计链，但不恢复旧的字段直写�
   assert.match(component, /originalBasePatch/);
   assert.match(component, /legacyCorrectionAudits/);
   assert.match(component, /continuationAudits/);
-  assert.match(component, /接播核算/);
+  assert.match(component, /function AuditTrail/);
+  assert.doesNotMatch(component, /function AuditHistory/);
+  assert.match(component, /接播扣减/);
   assert.match(component, /本场累计值/);
-  assert.match(component, /修正历史/);
   assert.match(component, /OCR 修正/);
   assert.match(component, /OCR 原值/);
   assert.match(component, /修正值/);
