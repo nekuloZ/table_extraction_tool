@@ -26,8 +26,9 @@ test("版本指标展示保留修正审计链，但不恢复旧的字段直写�
   assert.doesNotMatch(component, /onChange/);
   assert.doesNotMatch(component, /manualOverrides/);
   assert.match(component, /originalBasePatch/);
-  assert.match(component, /OCR 累计值/);
-  assert.match(component, /修正累计值/);
-  assert.match(component, /前序输入值/);
+  assert.match(component, /legacyCorrectionAudits/);
+  assert.match(component, /OCR 原值/);
+  assert.match(component, /修正值/);
+  assert.match(component, /前序值/);
   assert.match(component, /系统计算值/);
 });

@@ -10,6 +10,7 @@ export function FallbackCorrectionPanel({
   onPrepareOcr,
   onSubmitOcr,
   onSubmitManual,
+  metricValues = {},
   variant = "default",
 }) {
   const [mode, setMode] = useState("");
@@ -39,14 +40,17 @@ export function FallbackCorrectionPanel({
       return (
         <div className="col-span-full rounded-lg border border-ed-warning/35 bg-ed-warning-soft p-3">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold text-ed-ink">人工核算</p>
+            <p className="text-sm font-semibold text-ed-ink">人工补录 / 字段修正</p>
             <button type="button" onClick={() => setMode("")} className="inline-flex h-8 items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink"><X className="h-3.5 w-3.5" />返回数据来源</button>
           </div>
           <ManualCalculationFlow
             disabled={disabled}
             fields={fields}
+            metricValues={metricValues}
             onSubmit={onSubmitManual}
             initiallyOpen
+            title="人工补录 / 字段修正"
+            onCancel={() => setMode("")}
           />
         </div>
       );
@@ -58,8 +62,8 @@ export function FallbackCorrectionPanel({
           <span className="mt-1 block text-xs leading-5 text-ed-muted">已有截图但插件异常时，提取为新候选。</span>
         </button>
         <button type="button" disabled={disabled} onClick={() => setMode("manual")} className="min-h-24 p-3 text-left transition-colors hover:bg-ed-warning-soft/45 disabled:cursor-not-allowed disabled:opacity-50">
-          <span className="block text-sm font-semibold text-ed-ink">人工核算</span>
-          <span className="mt-1 block text-xs leading-5 text-ed-muted">截图缺失时使用，需填写原因。</span>
+          <span className="block text-sm font-semibold text-ed-ink">人工补录 / 字段修正</span>
+          <span className="mt-1 block text-xs leading-5 text-ed-muted">截图缺失时补录，或只修正一个来源字段；需填写原因。</span>
         </button>
         <p className="col-span-full border-t border-ed-info/30 bg-ed-info-soft px-3 py-2 text-xs text-ed-info">不会覆盖已采用版本；每次补录都会保留来源与版本。</p>
       </div>
@@ -102,7 +106,7 @@ export function FallbackCorrectionPanel({
             onClick={() => setMode("manual")}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-ed-warning/35 bg-ed-warning-soft px-3 text-sm font-semibold text-ed-warning hover:bg-ed-warning-soft/70 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Calculator className="h-4 w-4" />无截图，人工核算
+            <Calculator className="h-4 w-4" />人工补录 / 修正
           </button>
         </div>
       ) : null}
@@ -122,8 +126,11 @@ export function FallbackCorrectionPanel({
           <ManualCalculationFlow
             disabled={disabled}
             fields={fields}
+            metricValues={metricValues}
             onSubmit={onSubmitManual}
             initiallyOpen
+            title="人工补录 / 字段修正"
+            onCancel={() => setMode("")}
           />
         </div>
       ) : null}

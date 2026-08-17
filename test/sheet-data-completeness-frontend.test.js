@@ -138,7 +138,7 @@ test("工作台薄壳和等待插件输入呈现都在双领域页面复用", ()
   assert.match(review, /数据来源/);
   assert.match(review, /待采用输入/);
   assert.match(fallback, /截图 OCR 补录/);
-  assert.match(fallback, /无截图，人工核算/);
+  assert.match(fallback, /人工补录 \/ 修正/);
   assert.match(recovery, /不会自动重放/);
   assert.match(reviewHook, /isSheetRevisionConflict/);
 });

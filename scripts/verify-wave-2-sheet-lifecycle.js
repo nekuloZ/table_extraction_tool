@@ -89,7 +89,11 @@ async function seedWave2bFixture(pool) {
           jsonb_build_object(
             'snapshotId', 1,
             'ocrRequestId', null,
-            'rawMetrics', jsonb_build_object('liveRevenue', jsonb_build_object('value', 100)),
+            'rawMetrics', jsonb_build_object(
+              'liveRevenue', jsonb_build_object('value', 100),
+              'qianchuanSpend', jsonb_build_object('value', 25),
+              'exposureCount', jsonb_build_object('value', 1000)
+            ),
             'normalizedMetrics', '{}'::jsonb,
             'calculatedMetrics', '{}'::jsonb,
             'finalMetrics', '{}'::jsonb,
@@ -177,18 +181,29 @@ async function assertWave2bSchema(pool) {
   );
 
   const versions = await pool.query(`
-    SELECT live_data_sheet_id, snapshot_id, ocr_request_id, origin,
-           calculation_version, version_data
+    SELECT id, live_data_sheet_id, snapshot_id, ocr_request_id, origin,
+           calculation_version, version_data, caused_by_metric_version_id,
+           calculated_metrics
     FROM sheet_metric_versions
     WHERE live_data_sheet_id = 1
     ORDER BY id
   `);
-  assert.equal(versions.rows.length, 1);
+  assert.equal(versions.rows.length, 2);
   assert.equal(Number(versions.rows[0].snapshot_id), 1);
   assert.equal(versions.rows[0].ocr_request_id, "no_ocr");
   assert.equal(versions.rows[0].origin, "legacy_snapshot");
   assert.equal(versions.rows[0].calculation_version, "legacy-v1");
   assert.equal(versions.rows[0].version_data.rawMetrics.liveRevenue.value, 100);
+  assert.equal(versions.rows[1].origin, "system_recalculation");
+  assert.equal(versions.rows[1].calculation_version, "live-metrics-v2");
+  assert.equal(
+    Number(versions.rows[1].caused_by_metric_version_id),
+    Number(versions.rows[0].id)
+  );
+  assert.equal(
+    Number(versions.rows[1].calculated_metrics.costPerThousandExposure.value),
+    25
+  );
 
   const qianchuanVersion = await pool.query(`
     SELECT snapshot_id, origin, calculation_version, version_data
@@ -229,7 +244,7 @@ async function assertAppendOnlyVersionStore(pool) {
   const count = await pool.query(
     "SELECT COUNT(*)::int AS count FROM sheet_metric_versions WHERE live_data_sheet_id = 1"
   );
-  assert.equal(count.rows[0].count, 2);
+  assert.equal(count.rows[0].count, 3);
 }
 
 async function assertRecoveryVersionRollsBackWithLifecycleTransaction(pool) {
@@ -707,7 +722,7 @@ async function main() {
     const replayed = await pool.query(
       "SELECT COUNT(*)::int AS count FROM sheet_metric_versions WHERE live_data_sheet_id = 1"
     );
-    assert.equal(replayed.rows[0].count, 1);
+  assert.equal(replayed.rows[0].count, 2);
     await assertAppendOnlyVersionStore(pool);
     await assertRecoveryVersionRollsBackWithLifecycleTransaction(pool);
     await assertInputVersioningSchema(pool);

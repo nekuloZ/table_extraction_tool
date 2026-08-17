@@ -42,7 +42,9 @@ function versionSource(version, inputVersions) {
   const input = (inputVersions || []).find(
     (item) => Number(item.id) === Number(version?.sourceInputVersionId)
   );
-  return sourceLabel[input?.sourceType] || (version?.origin === "recovery" ? "历史恢复" : "服务端计算");
+  if (version?.origin === "recovery") return "历史恢复";
+  if (version?.origin === "system_recalculation") return "服务端公式更新";
+  return sourceLabel[input?.sourceType] || "服务端计算";
 }
 
 export function SheetReviewPanel({
@@ -137,6 +139,7 @@ export function SheetReviewPanel({
           sheetId={review.sheet.id}
           disabled={readOnly || busy}
           fields={review.metricRegistry?.fields || []}
+          metricValues={review.currentVersion?.baseMetrics || review.sheet?.rawMetrics || {}}
           onPrepareOcr={onPrepareOcr}
           onSubmitOcr={onSubmitOcr}
           onSubmitManual={onSubmitManual}

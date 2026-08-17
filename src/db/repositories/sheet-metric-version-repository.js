@@ -35,6 +35,7 @@ function normalizeOrigin(value) {
       "input_adoption",
       "continuation_recompute",
       "confirmation",
+      "system_recalculation",
     ].includes(origin)
   ) {
     throw new Error(`未知数据单指标版本来源: ${origin}`);

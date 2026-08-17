@@ -3160,7 +3160,17 @@ const SHEET_LIFECYCLE_MIGRATIONS = [
         REFERENCES snapshots(id) ON DELETE RESTRICT,
       ocr_request_id TEXT NOT NULL DEFAULT 'no_ocr',
       origin TEXT NOT NULL DEFAULT 'legacy_snapshot'
-        CHECK (origin IN ('legacy_snapshot', 'snapshot_capture', 'recovery')),
+        CHECK (
+          origin IN (
+            'legacy_snapshot',
+            'snapshot_capture',
+            'recovery',
+            'input_adoption',
+            'continuation_recompute',
+            'confirmation',
+            'system_recalculation'
+          )
+        ),
       calculation_version TEXT NOT NULL DEFAULT 'legacy-v1',
       version_data JSONB NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -3183,7 +3193,17 @@ const SHEET_LIFECYCLE_MIGRATIONS = [
       ) THEN
         ALTER TABLE sheet_metric_versions
           ADD CONSTRAINT sheet_metric_versions_origin_check
-          CHECK (origin IN ('legacy_snapshot', 'snapshot_capture', 'recovery'));
+          CHECK (
+            origin IN (
+              'legacy_snapshot',
+              'snapshot_capture',
+              'recovery',
+              'input_adoption',
+              'continuation_recompute',
+              'confirmation',
+              'system_recalculation'
+            )
+          );
       END IF;
     END
     $migration$
@@ -3448,7 +3468,17 @@ const SHEET_LIFECYCLE_MIGRATIONS = [
     ALTER TABLE sheet_metric_versions
       DROP CONSTRAINT IF EXISTS sheet_metric_versions_origin_check,
       ADD CONSTRAINT sheet_metric_versions_origin_check
-        CHECK (origin IN ('legacy_snapshot', 'snapshot_capture', 'recovery'))
+        CHECK (
+          origin IN (
+            'legacy_snapshot',
+            'snapshot_capture',
+            'recovery',
+            'input_adoption',
+            'continuation_recompute',
+            'confirmation',
+            'system_recalculation'
+          )
+        )
   `,
 ];
 
@@ -3664,7 +3694,8 @@ const SHEET_INPUT_VERSIONING_MIGRATIONS = [
             'recovery',
             'input_adoption',
             'continuation_recompute',
-            'confirmation'
+            'confirmation',
+            'system_recalculation'
           )
         )
   `,
@@ -3673,6 +3704,93 @@ const SHEET_INPUT_VERSIONING_MIGRATIONS = [
       DROP CONSTRAINT IF EXISTS sheet_input_versions_source_type_check,
       ADD CONSTRAINT sheet_input_versions_source_type_check
       CHECK (source_type IN ('plugin_auto', 'ocr_manual', 'manual_calculated'))
+  `,
+  `
+    WITH current_versions AS (
+      SELECT
+        sheet.id AS sheet_id,
+        version.id AS caused_by_metric_version_id,
+        version.snapshot_id,
+        version.ocr_request_id,
+        version.input_version_id,
+        COALESCE(NULLIF(version.base_metrics, '{}'::jsonb), version.version_data -> 'baseMetrics', version.version_data -> 'rawMetrics', '{}'::jsonb) AS base_metrics,
+        COALESCE(NULLIF(version.calculated_metrics, '{}'::jsonb), version.version_data -> 'calculatedMetrics', '{}'::jsonb) AS calculated_metrics,
+        COALESCE(NULLIF(version.final_metrics, '{}'::jsonb), version.version_data -> 'finalMetrics', '{}'::jsonb) AS final_metrics,
+        COALESCE(version.calculation_warnings, version.version_data -> 'calculationWarnings', '[]'::jsonb) AS calculation_warnings,
+        COALESCE(version.version_data, '{}'::jsonb) AS version_data
+      FROM live_data_sheets AS sheet
+      JOIN sheet_metric_versions AS version
+        ON version.id = sheet.current_version_id
+      WHERE version.live_data_sheet_id = sheet.id
+    ),
+    normalized AS (
+      SELECT
+        current_versions.*,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanSpend' ->> 'value', base_metrics ->> 'qianchuanSpend'), '') AS spend_text,
+        NULLIF(COALESCE(base_metrics -> 'exposureCount' ->> 'value', base_metrics ->> 'exposureCount'), '') AS exposure_text
+      FROM current_versions
+      WHERE NOT (calculated_metrics ? 'costPerThousandExposure')
+        AND NOT (final_metrics ? 'costPerThousandExposure')
+    ),
+    recalculated AS (
+      SELECT
+        normalized.*,
+        jsonb_set(
+          calculated_metrics,
+          '{costPerThousandExposure}',
+          jsonb_build_object(
+            'label', '千次曝光成本',
+            'kind', 'currency',
+            'value', ROUND((spend_text::numeric / exposure_text::numeric) * 1000, 4)
+          ),
+          true
+        ) AS next_calculated_metrics
+      FROM normalized
+      WHERE spend_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+        AND exposure_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+        AND exposure_text::numeric > 0
+    ),
+    inserted AS (
+      INSERT INTO sheet_metric_versions (
+        live_data_sheet_id, snapshot_id, ocr_request_id, origin,
+        calculation_version, version_data, input_version_id,
+        caused_by_metric_version_id, base_metrics, calculated_metrics,
+        final_metrics, calculation_warnings
+      )
+      SELECT
+        sheet_id,
+        snapshot_id,
+        ocr_request_id,
+        'system_recalculation',
+        'live-metrics-v2',
+        jsonb_set(
+          jsonb_set(
+            jsonb_set(
+              CASE
+                WHEN input_version_id IS NULL THEN version_data
+                ELSE jsonb_set(version_data, '{sourceInputVersionId}', to_jsonb(input_version_id), true)
+              END,
+              '{calculatedMetrics}', next_calculated_metrics, true
+            ),
+            '{calculationVersion}', '"live-metrics-v2"'::jsonb, true
+          ),
+          '{systemRecalculationFromMetricVersionId}', to_jsonb(caused_by_metric_version_id), true
+        ),
+        NULL,
+        caused_by_metric_version_id,
+        base_metrics,
+        next_calculated_metrics,
+        final_metrics,
+        calculation_warnings
+      FROM recalculated
+      RETURNING id, live_data_sheet_id
+    )
+    UPDATE live_data_sheets AS sheet
+    SET current_version_id = inserted.id,
+        updated_at = NOW(),
+        revision = sheet.revision + 1
+    FROM inserted
+    WHERE sheet.id = inserted.live_data_sheet_id
   `,
 ];
 

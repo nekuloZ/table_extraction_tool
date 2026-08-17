@@ -300,7 +300,13 @@ export function SheetDetail({
             </button>
           </div>
 
-          <MetricVersionMetrics sheet={sheet} registry={review?.metricRegistry} review={review} />
+          <MetricVersionMetrics
+            sheet={sheet}
+            registry={review?.metricRegistry}
+            review={review}
+            onSubmitManual={onSubmitManual}
+            manualDisabled={!editable || reviewLoading}
+          />
         </section>
       </div>
 

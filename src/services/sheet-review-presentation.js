@@ -81,10 +81,66 @@ function serializeInput(input = {}) {
   };
 }
 
+function hasVersionMetrics(version) {
+  return [version?.baseMetrics, version?.calculatedMetrics, version?.finalMetrics]
+    .some((metrics) => Object.keys(object(metrics)).length > 0);
+}
+
+function auditValue(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return auditValue(value.value);
+  }
+  return value;
+}
+
+function hasAuditValue(value) {
+  const candidate = auditValue(value);
+  return candidate !== null && candidate !== undefined && candidate !== "";
+}
+
+function sameAuditValue(left, right) {
+  const first = auditValue(left);
+  const second = auditValue(right);
+  if (!hasAuditValue(first) || !hasAuditValue(second)) return false;
+  const firstNumber = Number(first);
+  const secondNumber = Number(second);
+  if (Number.isFinite(firstNumber) && Number.isFinite(secondNumber)) {
+    return Math.abs(firstNumber - secondNumber) < 0.000001;
+  }
+  return String(first) === String(second);
+}
+
+function legacyCorrectionAudits(sheet, currentVersion, predecessorVersion) {
+  const rawMetrics = object(value(sheet, "raw_metrics"));
+  const manualOverrides = object(value(sheet, "manual_overrides"));
+  const versionFinalMetrics = object(currentVersion?.finalMetrics);
+  const currentFinalMetrics = Object.keys(versionFinalMetrics).length
+    ? versionFinalMetrics
+    : object(value(sheet, "final_metrics"));
+  const predecessorBaseMetrics = predecessorVersion?.baseMetrics || {};
+  return Object.fromEntries(
+    Object.entries(manualOverrides)
+      .filter(([field, correctedValue]) =>
+        hasAuditValue(rawMetrics[field]) &&
+        hasAuditValue(correctedValue) &&
+        !sameAuditValue(rawMetrics[field], correctedValue)
+      )
+      .map(([field, correctedValue]) => [field, {
+        sourceType: "legacy_ocr_correction",
+        originalValue: rawMetrics[field],
+        correctedValue,
+        predecessorValue: predecessorBaseMetrics[field] ?? null,
+        calculatedValue: currentFinalMetrics[field] ?? null,
+      }])
+  );
+}
+
 function displaySheet(sheet, currentVersion) {
   if (!currentVersion) return sheet;
   const next = { ...sheet, currentVersionId: currentVersion.id };
-  if (currentVersion.status !== "completed") {
+  const emptyLegacySnapshot = currentVersion.origin === "legacy_snapshot" &&
+    !hasVersionMetrics(currentVersion);
+  if (currentVersion.status !== "completed" && !emptyLegacySnapshot) {
     next.status = currentVersion.status;
     next.rawMetrics = currentVersion.baseMetrics;
     next.normalizedMetrics = currentVersion.calculatedMetrics;
@@ -149,7 +205,10 @@ async function buildSheetReviewPresentation({
   const currentVersion = serializeMetricVersion(currentRaw, sheet.status);
   const confirmedVersion = serializeMetricVersion(confirmedRaw, "completed");
   const displayed = displaySheet(sheet, currentVersion);
-  const currentBaseMetrics = currentVersion?.baseMetrics || displayed.rawMetrics || {};
+  const currentVersionBaseMetrics = object(currentVersion?.baseMetrics);
+  const currentBaseMetrics = Object.keys(currentVersionBaseMetrics).length
+    ? currentVersionBaseMetrics
+    : displayed.rawMetrics || {};
   const completionBlockers =
     metricRegistry?.completionBlockers && displayed.status !== "completed"
       ? metricRegistry.completionBlockers(currentBaseMetrics)
@@ -192,6 +251,11 @@ async function buildSheetReviewPresentation({
     currentVersion,
     confirmedVersion,
     predecessorVersion,
+    legacyCorrectionAudits: legacyCorrectionAudits(
+      sheet,
+      currentVersion,
+      predecessorVersion
+    ),
     metricVersions: (metricVersionRows || []).map((version) =>
       serializeMetricVersion(version, sheet.status)
     ),

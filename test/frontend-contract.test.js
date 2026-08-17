@@ -37,7 +37,7 @@ test("审核 hook 在用户确认 OCR 或人工核算后创建审计候选并直
   assert.doesNotMatch(hook, /current-snapshot/);
 });
 
-test("OCR 恢复粘贴截图，人工核算仍必须说明原因并以一次确认保存", () => {
+test("OCR 恢复粘贴截图，人工补录支持选择单个基础字段并保留原因", () => {
   const ocr = source("sheets", "OcrSupplementFlow.jsx");
   const manual = source("sheets", "ManualCalculationFlow.jsx");
   const fallback = source("sheets", "FallbackCorrectionPanel.jsx");
@@ -49,16 +49,17 @@ test("OCR 恢复粘贴截图，人工核算仍必须说明原因并以一次确�
   assert.match(ocr, /确认保存修正/);
   assert.doesNotMatch(ocr, /提交为待确认候选/);
   assert.match(ocr, /查看 OCR 原文/);
-  assert.match(manual, /无截图时的人工核算/);
-  assert.match(manual, /人工核算原因/);
-  assert.match(manual, /确认保存人工核算/);
-  assert.match(manual, /系统会保留本次核算的版本和原因/);
+  assert.match(manual, /人工补录 \/ 字段修正/);
+  assert.match(manual, /选择基础字段/);
+  assert.match(manual, /type="checkbox"/);
+  assert.match(manual, /修正原因/);
+  assert.match(manual, /保存并采用修正/);
+  assert.match(manual, /系统计算字段不可直接改写/);
   assert.match(fallback, /补录与校正/);
   assert.match(fallback, /截图 OCR 补录/);
-  assert.match(fallback, /无截图，人工核算/);
+  assert.match(fallback, /人工补录 \/ 修正/);
   assert.match(panel, /manual_calculated/);
   assert.match(panel, /FallbackCorrectionPanel/);
-  assert.match(panel, /人工核算/);
   assert.match(panel, /整链重开并采用/);
   assert.match(panel, /指标版本历史/);
   assert.match(panel, /恢复此版/);
@@ -73,6 +74,8 @@ test("版本指标完全由服务端 registry 驱动，并明确区分缺失和�
   assert.match(metrics, /待补录/);
   assert.match(metrics, /缺少：/);
   assert.match(metrics, /calculationDependencies/);
+  assert.match(metrics, /可单项修正/);
+  assert.match(metrics, /onCorrectField/);
   assert.doesNotMatch(metrics, /不可计算\/待补录/);
   assert.match(metrics, /value !== null/);
   assert.doesNotMatch(metrics, /liveRevenue|qianchuanSpend/);
@@ -109,7 +112,7 @@ test("数据单视图把审核动作传给对应领域详情，不通过通知�
   }
 });
 
-test("直播与千川通过同一数据单域标签切换，并为详情账本让出更多宽度", () => {
+test("直播与千川通过同一数据单域标签切换，并使用紧凑分组账本", () => {
   const tabs = source("sheets", "DataSheetDomainTabs.jsx");
   const liveView = source("views", "LiveDataView.jsx");
   const qianchuanView = source("views", "QianchuanDataView.jsx");
@@ -129,7 +132,10 @@ test("直播与千川通过同一数据单域标签切换，并为详情账本�
   assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
   assert.doesNotMatch(liveList, /sheet\.productName/);
   assert.match(liveList, /sheet\.operatorName/);
-  assert.match(metrics, /2xl:grid-cols-5/);
+  assert.match(metrics, /ledgerGroups/);
+  assert.match(metrics, /经营结果/);
+  assert.doesNotMatch(metrics, /2xl:grid-cols-5/);
+  assert.doesNotMatch(metrics, /lg:grid-cols-2/);
 });
 
 test("全局待处理气泡只提供数据单详情深链，并在详情展示候选最新状态", () => {
