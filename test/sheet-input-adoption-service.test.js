@@ -190,6 +190,61 @@ test("截图缺失时人工核算只创建带原因候选，不直接采用", as
   );
 });
 
+test("OCR 与人工候选创建都返回同一事务内递增后的数据单 revision", async () => {
+  const sheet = { id: 18, revision: 7, status: "waiting_predecessor" };
+  let inputId = 100;
+  let revision = 7;
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {},
+    inputService: {
+      async persistRootCandidate(input) {
+        inputId += 1;
+        return {
+          input: { id: inputId, sheet_type: input.sheetType, source_type: input.sourceType },
+          idempotent: false,
+          submissionConflict: false,
+        };
+      },
+    },
+    inputRepository: { withClient: () => ({}) },
+    versionRepository: {},
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    runLifecycle: async (_sheetId, _options, operation) => operation({
+      client: {},
+      sheet: { ...sheet, revision },
+      repository: {
+        async touchReviewRevision(id) {
+          assert.equal(id, 18);
+          revision += 1;
+          return { ...sheet, revision };
+        },
+      },
+    }),
+    calculate: async () => ({ metrics: {} }),
+    calculationVersion: "test-v1",
+  });
+
+  const ocr = await service.createOcrCandidate({
+    sheetId: 18,
+    expectedRevision: 7,
+    input: { basePatch: { liveRevenue: { value: 100 } } },
+  });
+  const manual = await service.createManualCandidate({
+    sheetId: 18,
+    expectedRevision: 8,
+    input: {
+      basePatch: { liveRevenue: { value: 101 } },
+      sourceMetadata: { calculationReason: "截图缺失，按后台账单人工核算" },
+    },
+  });
+
+  assert.deepEqual(ocr.sheet, { id: 18, revision: 8 });
+  assert.deepEqual(manual.sheet, { id: 18, revision: 9 });
+});
+
 test("候选证据不可读时采用在写入指标版本前被阻断", async () => {
   const calls = [];
   const candidate = {

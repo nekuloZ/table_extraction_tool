@@ -518,6 +518,20 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    // 输入候选也会影响 /review 的可操作状态；单独递增 revision，避免创建候选后采用请求拿到旧版本。
+    async touchReviewRevision(id) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET updated_at = NOW(), revision = revision + 1
+          WHERE id = $1
+          RETURNING *
+        `,
+        [id]
+      );
+      return result.rows[0] || null;
+    },
+
     async markUpstreamChanged(id) {
       const result = await pool.query(
         `

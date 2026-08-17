@@ -107,7 +107,16 @@ function extractBaseMetrics(version, fallbackSheet) {
     .find((candidate) => Object.keys(candidate).length > 0) || {};
 }
 
-function pendingResponse(input, code, details = {}, idempotent = false) {
+function serializedSheetRevision(sheet) {
+  const id = Number(readField(sheet, "id"));
+  const revision = Number(readField(sheet, "revision"));
+  return Number.isInteger(id) && id > 0 && Number.isInteger(revision) && revision > 0
+    ? { id, revision }
+    : null;
+}
+
+function pendingResponse(input, code, details = {}, idempotent = false, sheet = null) {
+  const reviewSheet = serializedSheetRevision(sheet);
   return {
     accepted: false,
     pending: true,
@@ -117,6 +126,7 @@ function pendingResponse(input, code, details = {}, idempotent = false) {
     inputVersionId: Number(input.id),
     idempotent,
     details,
+    ...(reviewSheet ? { sheet: reviewSheet } : {}),
   };
 }
 
@@ -334,17 +344,34 @@ function createSheetInputAdoptionService({
     return versions;
   }
 
-  async function persistReviewCandidate({ submission, sheetId = null, reasonCode, repository }) {
+  async function persistReviewCandidate({
+    submission,
+    sheetId = null,
+    reasonCode,
+    repository: candidateRepository,
+    sheet = null,
+    sheetRepository = null,
+  }) {
     const result = await inputService.persistRootCandidate({
       ...submission,
       sheetId,
       reviewReasonCode: reasonCode,
-      repository,
+      repository: candidateRepository,
     });
     const code = result.submissionConflict
       ? "SHEET_INPUT_SUBMISSION_CONFLICT"
       : reasonCode || result.input.review_reason_code || "SHEET_INPUT_MANUAL_REVIEW_REQUIRED";
-    return pendingResponse(result.input, code, submission.details || {}, result.idempotent);
+    const updatedSheet =
+      sheet && !result.idempotent && sheetRepository?.touchReviewRevision
+        ? await sheetRepository.touchReviewRevision(sheet.id)
+        : sheet;
+    return pendingResponse(
+      result.input,
+      code,
+      submission.details || {},
+      result.idempotent,
+      updatedSheet
+    );
   }
 
   async function submitPlugin(input) {
@@ -399,6 +426,8 @@ function createSheetInputAdoptionService({
         sheetId: sheet.id,
         reasonCode: "SHEET_INPUT_SOURCE_UNVERIFIED",
         repository: inputRepository,
+        sheet,
+        sheetRepository: repository,
       });
     }
     try {
@@ -409,6 +438,8 @@ function createSheetInputAdoptionService({
         sheetId: sheet.id,
         reasonCode: "SHEET_INPUT_SOURCE_UNVERIFIED",
         repository: inputRepository,
+        sheet,
+        sheetRepository: repository,
       });
       return {
         ...review,
@@ -426,6 +457,8 @@ function createSheetInputAdoptionService({
             ? "SHEET_INPUT_COMPLETED_PROTECTED"
             : "SHEET_INPUT_TARGET_READ_ONLY",
         repository: inputRepository,
+        sheet,
+        sheetRepository: repository,
       });
     }
     if (Number(readField(sheet, "revision")) !== Number(token.baseRevision)) {
@@ -434,6 +467,8 @@ function createSheetInputAdoptionService({
         sheetId: sheet.id,
         reasonCode: "SHEET_INPUT_REVISION_CONFLICT",
         repository: inputRepository,
+        sheet,
+        sheetRepository: repository,
       });
     }
 
@@ -441,7 +476,7 @@ function createSheetInputAdoptionService({
       return await runLifecycle(
         sheet.id,
         { expectedRevision: token.baseRevision },
-        async ({ client, sheet: lockedSheet, lockedSheets }) => {
+        async ({ client, repository: transactionRepository, sheet: lockedSheet, lockedSheets }) => {
           const scopedInputs = inputRepository.withClient(client);
           const submission = inputService.normalizeSubmission({
             ...input,
@@ -454,6 +489,8 @@ function createSheetInputAdoptionService({
               sheetId: lockedSheet.id,
               reasonCode: "SHEET_INPUT_SCHEMA_UNSUPPORTED",
               repository: scopedInputs,
+              sheet: lockedSheet,
+              sheetRepository: transactionRepository,
             });
           }
           if (!submission.schemaSupported) {
@@ -462,6 +499,8 @@ function createSheetInputAdoptionService({
               sheetId: lockedSheet.id,
               reasonCode: "SHEET_INPUT_SCHEMA_UNSUPPORTED",
               repository: scopedInputs,
+              sheet: lockedSheet,
+              sheetRepository: transactionRepository,
             });
           }
           if (statusOf(lockedSheet) === "completed") {
@@ -470,6 +509,8 @@ function createSheetInputAdoptionService({
               sheetId: lockedSheet.id,
               reasonCode: "SHEET_INPUT_COMPLETED_PROTECTED",
               repository: scopedInputs,
+              sheet: lockedSheet,
+              sheetRepository: transactionRepository,
             });
           }
           if (await currentSourceIsHumanInput(client, lockedSheet)) {
@@ -478,6 +519,8 @@ function createSheetInputAdoptionService({
               sheetId: lockedSheet.id,
               reasonCode: "SHEET_INPUT_CURRENT_MANUAL_PROTECTED",
               repository: scopedInputs,
+              sheet: lockedSheet,
+              sheetRepository: transactionRepository,
             });
           }
           const downstreamIds = new Set(
@@ -494,6 +537,8 @@ function createSheetInputAdoptionService({
               sheetId: lockedSheet.id,
               reasonCode: "SHEET_DOWNSTREAM_COMPLETED_CONFLICT",
               repository: scopedInputs,
+              sheet: lockedSheet,
+              sheetRepository: transactionRepository,
             });
           }
           const savedInput = await inputService.persistRootCandidate({
@@ -521,7 +566,8 @@ function createSheetInputAdoptionService({
                 ? "SHEET_INPUT_SUBMISSION_CONFLICT"
                 : "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
               {},
-              savedInput.idempotent
+              savedInput.idempotent,
+              lockedSheet
             );
           }
           const versions = await appendAdoptionClosure({
@@ -553,6 +599,8 @@ function createSheetInputAdoptionService({
         sheetId: sheet.id,
         reasonCode: "SHEET_INPUT_REVISION_CONFLICT",
         repository: inputRepository,
+        sheet,
+        sheetRepository: repository,
       });
     }
   }
@@ -561,7 +609,7 @@ function createSheetInputAdoptionService({
     return runLifecycle(
       sheetId,
       { expectedRevision },
-      async ({ client, sheet }) => {
+      async ({ client, repository: transactionRepository, sheet }) => {
         if (!canWriteSheet(sheet)) {
           throw sheetError("目标数据单不可写入 OCR 补录", {
             status: 409,
@@ -576,13 +624,18 @@ function createSheetInputAdoptionService({
           reviewReasonCode: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
           repository: inputRepository.withClient(client),
         });
+        const updatedSheet =
+          !saved.idempotent && transactionRepository?.touchReviewRevision
+            ? await transactionRepository.touchReviewRevision(sheet.id)
+            : sheet;
         return pendingResponse(
           saved.input,
           saved.submissionConflict
             ? "SHEET_INPUT_SUBMISSION_CONFLICT"
             : "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
           {},
-          saved.idempotent
+          saved.idempotent,
+          updatedSheet
         );
       }
     );
@@ -609,7 +662,7 @@ function createSheetInputAdoptionService({
     return runLifecycle(
       sheetId,
       { expectedRevision },
-      async ({ client, sheet }) => {
+      async ({ client, repository: transactionRepository, sheet }) => {
         if (!canWriteSheet(sheet)) {
           throw sheetError("目标数据单不可写入人工核算", {
             status: 409,
@@ -624,13 +677,18 @@ function createSheetInputAdoptionService({
           reviewReasonCode: "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
           repository: inputRepository.withClient(client),
         });
+        const updatedSheet =
+          !saved.idempotent && transactionRepository?.touchReviewRevision
+            ? await transactionRepository.touchReviewRevision(sheet.id)
+            : sheet;
         return pendingResponse(
           saved.input,
           saved.submissionConflict
             ? "SHEET_INPUT_SUBMISSION_CONFLICT"
             : "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
           {},
-          saved.idempotent
+          saved.idempotent,
+          updatedSheet
         );
       }
     );
@@ -831,7 +889,7 @@ function createSheetInputAdoptionService({
       return runLifecycle(
         sheetId,
         { expectedRevision },
-        async ({ client, sheet }) => {
+        async ({ client, repository: transactionRepository, sheet }) => {
           if (!canWriteSheet(sheet)) {
             throw sheetError("目标数据单不可归属输入", {
               status: 409,
@@ -844,11 +902,16 @@ function createSheetInputAdoptionService({
             sheetId: sheet.id,
             repository: inputRepository.withClient(client),
           });
+          const updatedSheet =
+            !result.idempotent && transactionRepository?.touchReviewRevision
+              ? await transactionRepository.touchReviewRevision(sheet.id)
+              : sheet;
           return pendingResponse(
             result.input,
             "SHEET_INPUT_MANUAL_REVIEW_REQUIRED",
             {},
-            result.idempotent
+            result.idempotent,
+            updatedSheet
           );
         }
       );

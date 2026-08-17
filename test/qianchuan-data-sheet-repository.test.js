@@ -29,3 +29,19 @@ test("千川 OCR 保存按 optimistic revision 绑定全部 SQL 参数", async (
   assert.equal(call.params.length, 9);
   assert.equal(call.params.at(-1), 3);
 });
+
+test("千川审核候选可单独递增数据单 revision", async () => {
+  let call;
+  const repository = createQianchuanDataSheetRepository({
+    async query(text, params) {
+      call = { text, params };
+      return { rows: [{ id: 8, revision: 4 }] };
+    },
+  });
+
+  await repository.touchReviewRevision(8);
+
+  assert.match(call.text, /UPDATE qianchuan_data_sheets/);
+  assert.match(call.text, /revision = revision \+ 1/);
+  assert.deepEqual(call.params, [8]);
+});

@@ -2,15 +2,29 @@ import { QIANCHUAN_SHEET_DETAIL_GROUPS } from "./metrics.js";
 
 export const QIANCHUAN_DETAIL_GROUPS = QIANCHUAN_SHEET_DETAIL_GROUPS;
 
-export function isQianchuanSheetEditable(sheet = {}) {
-  return !sheet.isScheduleOrphaned && !sheet.readOnlyReason && sheet.status !== "processing";
+function workflowCapability(workflow, key, fallback) {
+  return typeof workflow?.[key] === "boolean" ? workflow[key] : fallback;
 }
 
-export function canConfirmQianchuanSheet(sheet = {}) {
+export function isQianchuanSheetEditable(sheet = {}, workflow = null) {
   return (
-    isQianchuanSheetEditable(sheet) &&
-    (sheet.completionBlockers || []).length === 0 &&
-    Object.keys(sheet.normalizedMetrics || {}).length > 0
+    workflowCapability(
+      workflow,
+      "canRecordInput",
+      !sheet.isScheduleOrphaned && !sheet.readOnlyReason && sheet.status !== "processing"
+    ) || workflowCapability(workflow, "canAdopt", false)
+  );
+}
+
+export function canConfirmQianchuanSheet(sheet = {}, workflow = null) {
+  return (
+    workflowCapability(
+      workflow,
+      "canConfirm",
+      isQianchuanSheetEditable(sheet, workflow) &&
+        (sheet.completionBlockers || []).length === 0 &&
+        Object.keys(sheet.normalizedMetrics || {}).length > 0
+    )
   );
 }
 
@@ -25,12 +39,16 @@ export function hasResettableQianchuanSheetData(sheet = {}) {
   );
 }
 
-export function canResetQianchuanSheet(sheet = {}) {
+export function canResetQianchuanSheet(sheet = {}, workflow = null) {
   return (
-    !sheet.isScheduleOrphaned &&
-    !sheet.readOnlyReason &&
-    sheet.status !== "processing" &&
-    hasResettableQianchuanSheetData(sheet)
+    workflowCapability(
+      workflow,
+      "canReset",
+      !sheet.isScheduleOrphaned &&
+        !sheet.readOnlyReason &&
+        sheet.status !== "processing" &&
+        hasResettableQianchuanSheetData(sheet)
+    )
   );
 }
 
@@ -59,6 +77,7 @@ export function buildQianchuanSheetDetailState({
   sheet,
   statusMeta = {},
   uploading = false,
+  workflow = null,
 }) {
   if (!sheet) return { empty: true };
 
@@ -73,11 +92,16 @@ export function buildQianchuanSheetDetailState({
     readOnlyReason: sheet.readOnlyReason || null,
     groups: QIANCHUAN_DETAIL_GROUPS,
     hasSnapshot: Boolean(sheet.currentSnapshotId),
-    editable: isQianchuanSheetEditable(sheet),
-    canConfirm: canConfirmQianchuanSheet(sheet),
+    editable: isQianchuanSheetEditable(sheet, workflow),
+    canRecordInput: workflowCapability(
+      workflow,
+      "canRecordInput",
+      isQianchuanSheetEditable(sheet)
+    ),
+    canConfirm: canConfirmQianchuanSheet(sheet, workflow),
     footerHint: qianchuanFooterHintForStatus(sheet.status),
     confirmLabel: qianchuanConfirmLabelForStatus(sheet.status),
-    confirmDisabled: !canConfirmQianchuanSheet(sheet) || uploading,
-    resetDisabled: uploading || !canResetQianchuanSheet(sheet),
+    confirmDisabled: !canConfirmQianchuanSheet(sheet, workflow) || uploading,
+    resetDisabled: uploading || !canResetQianchuanSheet(sheet, workflow),
   };
 }

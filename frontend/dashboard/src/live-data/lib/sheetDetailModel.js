@@ -34,19 +34,31 @@ export function formatDurationHours(hours) {
   })} 小时`;
 }
 
-export function isSheetEditable(sheet = {}) {
+function workflowCapability(workflow, key, fallback) {
+  return typeof workflow?.[key] === "boolean" ? workflow[key] : fallback;
+}
+
+export function isSheetEditable(sheet = {}, workflow = null) {
   return (
-    !sheet.isScheduleOrphaned &&
-    !sheet.readOnlyReason &&
-    !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status)
+    workflowCapability(
+      workflow,
+      "canRecordInput",
+      !sheet.isScheduleOrphaned &&
+        !sheet.readOnlyReason &&
+        !SHEET_DETAIL_LOCKED_STATUSES.has(sheet.status)
+    ) || workflowCapability(workflow, "canAdopt", false)
   );
 }
 
-export function canConfirmSheet(sheet = {}) {
+export function canConfirmSheet(sheet = {}, workflow = null) {
   return (
-    isSheetEditable(sheet) &&
-    (sheet.completionBlockers || []).length === 0 &&
-    Object.keys(sheet.calculatedMetrics || {}).length > 0
+    workflowCapability(
+      workflow,
+      "canConfirm",
+      isSheetEditable(sheet, workflow) &&
+        (sheet.completionBlockers || []).length === 0 &&
+        Object.keys(sheet.calculatedMetrics || {}).length > 0
+    )
   );
 }
 
@@ -62,12 +74,16 @@ export function hasResettableSheetData(sheet = {}) {
   );
 }
 
-export function canResetSheet(sheet = {}) {
+export function canResetSheet(sheet = {}, workflow = null) {
   return (
-    !sheet.isScheduleOrphaned &&
-    !sheet.readOnlyReason &&
-    sheet.status !== "processing" &&
-    hasResettableSheetData(sheet)
+    workflowCapability(
+      workflow,
+      "canReset",
+      !sheet.isScheduleOrphaned &&
+        !sheet.readOnlyReason &&
+        sheet.status !== "processing" &&
+        hasResettableSheetData(sheet)
+    )
   );
 }
 
@@ -94,6 +110,7 @@ export function buildSheetDetailState({
   sheets = [],
   statusMeta = {},
   uploading = false,
+  workflow = null,
 }) {
   if (!sheet) {
     return { empty: true };
@@ -114,8 +131,9 @@ export function buildSheetDetailState({
     readOnlyReason: sheet.readOnlyReason || null,
     predecessor: findPredecessorSheet(sheets, sheet),
     hasSnapshot: Boolean(sheet.currentSnapshotId),
-    editable: isSheetEditable(sheet),
-    canConfirm: canConfirmSheet(sheet),
+    editable: isSheetEditable(sheet, workflow),
+    canRecordInput: workflowCapability(workflow, "canRecordInput", isSheetEditable(sheet)),
+    canConfirm: canConfirmSheet(sheet, workflow),
     durationHours,
     durationLabel: formatDurationHours(durationHours),
     hasCalculationNotice:
@@ -125,6 +143,6 @@ export function buildSheetDetailState({
     confirmLabel: confirmLabelForStatus(sheet.status),
     notStartedDisabled:
       uploading || Boolean(sheet.isScheduleOrphaned || sheet.readOnlyReason) || sheet.status === "processing",
-    resetDisabled: uploading || !canResetSheet(sheet),
+    resetDisabled: uploading || !canResetSheet(sheet, workflow),
   };
 }

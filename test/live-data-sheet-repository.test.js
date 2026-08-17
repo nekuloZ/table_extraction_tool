@@ -64,3 +64,14 @@ test("上下文更新为空时清除实际覆盖标记，而不伪造实际字�
   assert.equal(update.params[8], "{}");
   assert.equal(update.params.at(-1), 3);
 });
+
+test("创建审核候选时可单独递增数据单 revision", async () => {
+  const { repository, calls } = createRepositoryWithRoomLookup();
+
+  await repository.touchReviewRevision(8);
+
+  const update = calls.at(-1);
+  assert.match(update.text, /UPDATE live_data_sheets/);
+  assert.match(update.text, /revision = revision \+ 1/);
+  assert.deepEqual(update.params, [8]);
+});

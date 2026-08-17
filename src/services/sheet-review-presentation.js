@@ -57,6 +57,9 @@ function serializeMetricVersion(version, fallbackStatus = "pending") {
     sourceInputVersionId: Number(value(version, "input_version_id")) ||
       Number(versionData.sourceInputVersionId) ||
       null,
+    causedByMetricVersionId: Number(value(version, "caused_by_metric_version_id")) ||
+      Number(versionData.causedByMetricVersionId) ||
+      null,
     status: versionStatus(version, fallbackStatus),
     baseMetrics: metricMap(version, "base_metrics"),
     calculatedMetrics: metricMap(version, "calculated_metrics"),
@@ -194,7 +197,6 @@ function displaySheet(sheet, currentVersion) {
   const emptyLegacySnapshot = currentVersion.origin === "legacy_snapshot" &&
     !hasVersionMetrics(currentVersion);
   if (currentVersion.status !== "completed" && !emptyLegacySnapshot) {
-    next.status = currentVersion.status;
     next.rawMetrics = currentVersion.baseMetrics;
     next.normalizedMetrics = currentVersion.calculatedMetrics;
     next.calculatedMetrics = currentVersion.calculatedMetrics;
@@ -202,6 +204,83 @@ function displaySheet(sheet, currentVersion) {
     next.calculationWarnings = currentVersion.calculationWarnings;
   }
   return next;
+}
+
+function hasResettableSheetData(sheet = {}) {
+  return (
+    String(value(sheet, "status") || "pending") !== "pending" ||
+    ["raw_metrics", "normalized_metrics", "calculated_metrics", "final_metrics"]
+      .some((field) => Object.keys(object(value(sheet, field))).length > 0)
+  );
+}
+
+function calculationKind(currentVersion) {
+  if (!currentVersion) return "none";
+  if (currentVersion.origin === "input_adoption") return "input_adoption";
+  if (currentVersion.origin === "legacy_snapshot") return "legacy_snapshot";
+  return "recalculation_only";
+}
+
+function adoptedInputForVersion(version, inputById) {
+  const inputVersionId = Number(version?.sourceInputVersionId);
+  if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) return null;
+  const input = inputById.get(inputVersionId) || null;
+  return input?.status === "adopted" ? input : null;
+}
+
+function resolveSource({ currentVersion, metricVersions, inputVersions }) {
+  const inputById = new Map(
+    (inputVersions || []).map((input) => [Number(input.id), input])
+  );
+  const directInputId = Number(currentVersion?.sourceInputVersionId);
+  const directInput = adoptedInputForVersion(currentVersion, inputById);
+  if (directInput) {
+    return {
+      state: "adopted_input",
+      inputVersionId: Number(directInput.id),
+      sourceType: directInput.sourceType,
+    };
+  }
+  if (Number.isInteger(directInputId) && directInputId > 0) {
+    return { state: "unknown", inputVersionId: directInputId, sourceType: null };
+  }
+
+  for (const version of metricVersions || []) {
+    const input = adoptedInputForVersion(version, inputById);
+    if (!input) continue;
+    return {
+      state: "adopted_input",
+      inputVersionId: Number(input.id),
+      sourceType: input.sourceType,
+    };
+  }
+
+  if (["legacy_snapshot", "recovery"].includes(currentVersion?.origin)) {
+    return { state: "unknown", inputVersionId: null, sourceType: null };
+  }
+  return { state: "awaiting_input", inputVersionId: null, sourceType: null };
+}
+
+function buildWorkflow({ sheet, displayed, currentVersion, completionBlockers, readOnlyReason }) {
+  const status = String(value(sheet, "status") || "pending");
+  const readOnly = Boolean(readOnlyReason || displayed.isScheduleOrphaned);
+  const inputLocked = readOnly || ["processing", "not_started"].includes(status);
+  const hasCalculatedMetrics = Object.keys(
+    object(currentVersion?.calculatedMetrics || displayed.calculatedMetrics)
+  ).length > 0;
+  return {
+    status,
+    canRecordInput: !inputLocked,
+    canAdopt: !inputLocked,
+    canConfirm:
+      !inputLocked &&
+      !["completed", "waiting_predecessor"].includes(status) &&
+      completionBlockers.length === 0 &&
+      hasCalculatedMetrics,
+    canReset:
+      !readOnly && status !== "processing" && hasResettableSheetData(displayed),
+    canRestore: !inputLocked,
+  };
 }
 
 async function listCompletedClosure(repository, rootSheet) {
@@ -297,6 +376,17 @@ async function buildSheetReviewPresentation({
       : []),
     ...completedDownstream,
   ];
+  const metricVersions = (metricVersionRows || []).map((version) =>
+    serializeMetricVersion(version, sheet.status)
+  );
+  const inputVersions = (inputRows || []).map(serializeInput);
+  const workflow = buildWorkflow({
+    sheet,
+    displayed,
+    currentVersion,
+    completionBlockers,
+    readOnlyReason,
+  });
 
   return {
     sheet: displayed,
@@ -304,6 +394,12 @@ async function buildSheetReviewPresentation({
     currentVersion,
     confirmedVersion,
     predecessorVersion,
+    workflow,
+    source: resolveSource({ currentVersion, metricVersions, inputVersions }),
+    calculation: {
+      kind: calculationKind(currentVersion),
+      currentVersionId: currentVersion?.id || null,
+    },
     legacyCorrectionAudits: legacyCorrectionAudits(
       sheet,
       currentVersion,
@@ -315,10 +411,8 @@ async function buildSheetReviewPresentation({
       currentVersion,
       predecessorVersion
     ),
-    metricVersions: (metricVersionRows || []).map((version) =>
-      serializeMetricVersion(version, sheet.status)
-    ),
-    inputVersions: (inputRows || []).map(serializeInput),
+    metricVersions,
+    inputVersions,
     completionBlockers,
     metricRegistry: metricRegistry?.toApiMetadata
       ? metricRegistry.toApiMetadata()

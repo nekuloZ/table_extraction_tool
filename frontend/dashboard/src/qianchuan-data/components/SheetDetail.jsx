@@ -60,8 +60,9 @@ export function SheetDetail({
         sheet,
         statusMeta: QIANCHUAN_STATUS_META,
         uploading: saving,
+        workflow: review?.workflow || null,
       }),
-    [sheet, saving]
+    [review?.workflow, sheet, saving]
   );
   useEffect(() => {
     setFeedback(null);
@@ -89,6 +90,7 @@ export function SheetDetail({
     readOnlyReason,
     hasSnapshot,
     editable,
+    canRecordInput,
     confirmDisabled,
     footerHint,
     confirmLabel,
@@ -219,7 +221,7 @@ export function SheetDetail({
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
-            disabled={!editable || reviewLoading}
+            disabled={reviewLoading}
             sourceTitle="千川插件数据"
             onPrepareOcr={onPrepareOcr}
             onSubmitOcr={onSubmitOcr}
@@ -262,7 +264,7 @@ export function SheetDetail({
             registry={review?.metricRegistry}
             review={review}
             onSubmitManual={onSubmitManual}
-            manualDisabled={!editable || reviewLoading}
+            manualDisabled={!canRecordInput || reviewLoading}
           />
         </section>
       </div>

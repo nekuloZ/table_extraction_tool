@@ -80,8 +80,9 @@ export function SheetDetail({
         sheets,
         statusMeta: STATUS_META,
         uploading: saving,
+        workflow: review?.workflow || null,
       }),
-    [sheet, sheets, saving]
+    [review?.workflow, sheet, sheets, saving]
   );
 
   useEffect(() => {
@@ -111,6 +112,7 @@ export function SheetDetail({
     predecessor,
     hasSnapshot,
     editable,
+    canRecordInput,
     canConfirm,
     hasCalculationNotice,
     calculationWarnings,
@@ -293,7 +295,7 @@ export function SheetDetail({
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
-            disabled={!editable || reviewLoading}
+            disabled={reviewLoading}
             sourceTitle="直播插件数据"
             onPrepareOcr={onPrepareOcr}
             onSubmitOcr={onSubmitOcr}
@@ -340,7 +342,7 @@ export function SheetDetail({
             registry={review?.metricRegistry}
             review={review}
             onSubmitManual={onSubmitManual}
-            manualDisabled={!editable || reviewLoading}
+            manualDisabled={!canRecordInput || reviewLoading}
           />
         </section> : null}
       </div>

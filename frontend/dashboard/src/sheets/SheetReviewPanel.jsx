@@ -47,6 +47,38 @@ function versionSource(version, inputVersions) {
   return sourceLabel[input?.sourceType] || "服务端计算";
 }
 
+function sourceSummary(review, sourceTitle) {
+  const source = review?.source || { state: "awaiting_input" };
+  const calculation = review?.calculation || { kind: "none" };
+  if (source.state === "adopted_input") {
+    return {
+      title: source.sourceType === "plugin_auto"
+        ? sourceTitle
+        : sourceLabel[source.sourceType] || sourceTitle,
+      label: "已采用",
+      tone: "success",
+      caption:
+        calculation.kind === "recalculation_only"
+          ? "当前按接播关系重新计算"
+          : "当前采用版本",
+    };
+  }
+  if (source.state === "unknown") {
+    return {
+      title: "来源待确认",
+      label: "来源未知",
+      tone: "warning",
+      caption: "保留当前计算；可用 OCR 或人工补录生成新候选。",
+    };
+  }
+  return {
+    title: "尚未采用本场数据",
+    label: "待数据",
+    tone: "warning",
+    caption: "可通过截图 OCR 或人工核算补录，再采用为当前版本。",
+  };
+}
+
 export function SheetReviewPanel({
   review,
   disabled = false,
@@ -85,16 +117,14 @@ export function SheetReviewPanel({
 
   if (!review) return null;
   const readOnly = Boolean(review.readOnlyReason);
-  const currentInput = (review.inputVersions || []).find(
-    (item) => Number(item.id) === Number(review.currentVersion?.sourceInputVersionId)
-  );
-  const currentTitle = currentInput?.sourceType === "plugin_auto"
-    ? sourceTitle
-    : sourceLabel[currentInput?.sourceType] || sourceTitle;
   const metricVersions = review.metricVersions || [];
   const completedSheets = review.reopenPlan?.completedSheets || [];
   const needsReopen = Boolean(review.reopenPlan?.required);
   const busy = disabled || actionLoading;
+  const source = sourceSummary(review, sourceTitle);
+  const canRecordInput = review.workflow?.canRecordInput !== false;
+  const canAdopt = review.workflow?.canAdopt !== false;
+  const canRestore = review.workflow?.canRestore !== false;
 
   const runAction = async (run, close) => {
     setActionError(null);
@@ -123,10 +153,10 @@ export function SheetReviewPanel({
         <article className="rounded-lg border border-ed-border bg-ed-surface-soft p-3 md:p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-ed-ink">{currentTitle} · 当前版本</p>
-              <p className="mt-1 text-xs text-ed-muted">{review.currentVersion ? versionCaption(review.currentVersion, "当前版本") : "尚未采用数据"}</p>
+              <p className="text-sm font-bold text-ed-ink">{source.title} · 当前版本</p>
+              <p className="mt-1 text-xs text-ed-muted">{review.currentVersion ? `${versionCaption(review.currentVersion, "当前版本")} · ${source.caption}` : source.caption}</p>
             </div>
-            <span className={`rounded px-2 py-1 text-xs font-semibold ${review.currentVersion ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{review.currentVersion ? "已采用" : "待数据"}</span>
+            <span className={`rounded px-2 py-1 text-xs font-semibold ${source.tone === "success" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{source.label}</span>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <a href="#metric-ledger" className="inline-flex h-8 items-center rounded-md bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink shadow-sm ring-1 ring-ed-border hover:bg-ed-canvas">查看当前版本</a>
@@ -137,7 +167,7 @@ export function SheetReviewPanel({
         <FallbackCorrectionPanel
           variant="source"
           sheetId={review.sheet.id}
-          disabled={readOnly || busy}
+          disabled={readOnly || busy || !canRecordInput}
           fields={review.metricRegistry?.fields || []}
           metricValues={review.currentVersion?.baseMetrics || review.sheet?.rawMetrics || {}}
           onPrepareOcr={onPrepareOcr}
@@ -169,7 +199,7 @@ export function SheetReviewPanel({
                       <p className="text-sm font-semibold text-ed-ink">{sourceLabel[candidate.sourceType] || candidate.sourceType} <span className={`ml-1.5 rounded px-1.5 py-0.5 text-xs ${state.tone === "warning" ? "bg-ed-warning-soft text-ed-warning" : "bg-ed-surface-soft text-ed-muted"}`}>{state.label}</span></p>
                       <p className="mt-1 text-xs text-ed-muted">{formatTime(candidate.capturedAt || candidate.createdAt)} · {reasonLabel[candidate.reviewReasonCode] || candidate.reviewReasonCode || "可采用"}</p>
                     </div>
-                    {!readOnly && !blocked ? <div className="flex gap-2"><button type="button" disabled={busy} onClick={() => needsReopen ? setReopenCandidate(candidate) : void runAction(() => onAdopt(candidate.id))} className="h-8 rounded-md bg-ed-primary px-2.5 text-xs font-semibold text-ed-surface disabled:opacity-50">{needsReopen ? "整链重开并采用" : "采用"}</button><button type="button" disabled={busy} onClick={() => { setIgnoreCandidate(candidate); setIgnoreReason(""); }} className="h-8 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink disabled:opacity-50">忽略</button></div> : null}
+                    {!readOnly && !blocked ? <div className="flex gap-2">{canAdopt ? <button type="button" disabled={busy} onClick={() => needsReopen ? setReopenCandidate(candidate) : void runAction(() => onAdopt(candidate.id))} className="h-8 rounded-md bg-ed-primary px-2.5 text-xs font-semibold text-ed-surface disabled:opacity-50">{needsReopen ? "整链重开并采用" : "采用"}</button> : null}<button type="button" disabled={busy} onClick={() => { setIgnoreCandidate(candidate); setIgnoreReason(""); }} className="h-8 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink disabled:opacity-50">忽略</button></div> : null}
                   </div>
                   <details className="mt-2 text-xs text-ed-muted"><summary className="cursor-pointer">字段与证据</summary><pre className="mt-2 max-h-40 overflow-auto rounded border border-ed-border bg-ed-surface-soft p-2 font-mono text-[11px] leading-5">{JSON.stringify(candidate.basePatch, null, 2)}</pre>{candidate.evidence?.length ? <div className="mt-2">{candidate.evidence.map((evidence) => <a key={`${candidate.id}-${evidence.snapshotId || evidence.objectKey}`} href={evidence.snapshotId ? `/api/snapshots/${evidence.snapshotId}/image` : "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ed-primary hover:underline"><Eye className="h-3.5 w-3.5" />查看证据</a>)}</div> : null}</details>
                 </article>
@@ -185,7 +215,7 @@ export function SheetReviewPanel({
           <div className="divide-y divide-ed-border border-t border-ed-border">
             {metricVersions.map((version) => {
               const isCurrent = Number(version.id) === Number(review.currentVersion?.id);
-              return <div key={version.id} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between md:px-4"><div><p className="text-sm font-semibold text-ed-ink">{versionCaption(version, `v${version.id}`)}{isCurrent ? <span className="ml-2 rounded bg-ed-success-soft px-1.5 py-0.5 text-xs text-ed-success">当前</span> : null}</p><p className="mt-0.5 text-xs text-ed-muted">{versionSource(version, review.inputVersions)}</p></div>{!isCurrent && !readOnly ? <button type="button" disabled={busy} onClick={() => { setRestoreVersion(version); setActionError(null); }} className="h-8 w-fit rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink disabled:opacity-50">恢复此版</button> : null}</div>;
+              return <div key={version.id} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between md:px-4"><div><p className="text-sm font-semibold text-ed-ink">{versionCaption(version, `v${version.id}`)}{isCurrent ? <span className="ml-2 rounded bg-ed-success-soft px-1.5 py-0.5 text-xs text-ed-success">当前</span> : null}</p><p className="mt-0.5 text-xs text-ed-muted">{versionSource(version, review.inputVersions)}</p></div>{!isCurrent && !readOnly && canRestore ? <button type="button" disabled={busy} onClick={() => { setRestoreVersion(version); setActionError(null); }} className="h-8 w-fit rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink disabled:opacity-50">恢复此版</button> : null}</div>;
             })}
           </div>
         </details>

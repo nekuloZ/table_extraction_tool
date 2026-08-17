@@ -34,7 +34,7 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [apiBase, selectedSheet?.id]);
+  }, [apiBase, selectedSheet?.id, selectedSheet?.revision]);
 
   useEffect(() => {
     void refreshReview().catch(() => {});
@@ -42,7 +42,7 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
 
   useEffect(() => {
     setRevisionConflict(null);
-  }, [apiBase, selectedSheet?.id]);
+  }, [apiBase, selectedSheet?.id, selectedSheet?.revision]);
 
   const refreshAfterMutation = useCallback(async () => {
     await Promise.all([refreshDay?.(), refreshReview()]);
@@ -99,9 +99,17 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
         if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
           return candidate.data || null;
         }
+        const latestRevision = Number(
+          candidate.data?.sheet?.revision ?? candidate.data?.revision
+        );
         const result = await api.post(
           `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
-          { expectedRevision: selectedSheet.revision }
+          {
+            expectedRevision:
+              Number.isInteger(latestRevision) && latestRevision > 0
+                ? latestRevision
+                : selectedSheet.revision,
+          }
         );
         await refreshAfterMutation();
         return result.data || null;
@@ -126,9 +134,17 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
         if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
           return candidate.data || null;
         }
+        const latestRevision = Number(
+          candidate.data?.sheet?.revision ?? candidate.data?.revision
+        );
         const result = await api.post(
           `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
-          { expectedRevision: selectedSheet.revision }
+          {
+            expectedRevision:
+              Number.isInteger(latestRevision) && latestRevision > 0
+                ? latestRevision
+                : selectedSheet.revision,
+          }
         );
         await refreshAfterMutation();
         return result.data || null;

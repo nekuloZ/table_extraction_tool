@@ -35,6 +35,8 @@ test("审核 hook 在用户确认 OCR 或人工核算后创建审计候选并直
   assert.match(hook, /await refreshCandidateAfterAdoptionFailure\(\);/);
   assert.match(hook, /metric-versions\/\$\{metricVersionId\}\/restore/);
   assert.match(hook, /expectedRevision/);
+  assert.match(hook, /candidate\.data\?\.sheet\?\.revision/);
+  assert.match(hook, /latestRevision/);
   assert.match(hook, /refreshAfterMutation/);
   assert.doesNotMatch(hook, /current-snapshot/);
 });

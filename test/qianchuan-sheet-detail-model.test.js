@@ -107,6 +107,25 @@ test("千川数据单详情模型锁定处理中和空指标状态", async () =>
   assert.equal(emptyMetrics.resetDisabled, false);
 });
 
+test("千川详情以服务端 workflow 放开接播补录，但不自行放开确认", async () => {
+  const { buildQianchuanSheetDetailState } = await import(modelUrl);
+  const state = buildQianchuanSheetDetailState({
+    sheet: { id: 14, status: "waiting_predecessor", normalizedMetrics: {} },
+    statusMeta,
+    workflow: {
+      canRecordInput: true,
+      canAdopt: true,
+      canConfirm: false,
+      canReset: true,
+    },
+  });
+
+  assert.equal(state.editable, true);
+  assert.equal(state.canRecordInput, true);
+  assert.equal(state.canConfirm, false);
+  assert.equal(state.confirmDisabled, true);
+});
+
 test("排班已删除的千川数据单在详情中只读", async () => {
   const { buildQianchuanSheetDetailState } = await import(modelUrl);
   const state = buildQianchuanSheetDetailState({

@@ -109,3 +109,105 @@ test("历史数据通过读模型保留 OCR 修正审计链，不要求伪造输
   assert.deepEqual(result.sheet.rawMetrics, { liveRevenue: { value: 11491 } });
   assert.deepEqual(result.sheet.finalMetrics, { liveRevenue: { value: 1383 } });
 });
+
+test("接播重算不覆盖数据单状态，并公开可补录的 workflow 与本场来源", async () => {
+  const inputVersion = {
+    id: 71,
+    source_type: "plugin_auto",
+    adopted_metric_version_id: 60,
+    base_patch: { liveRevenue: { value: 8000 } },
+  };
+  const result = await buildSheetReviewPresentation({
+    sheetType: "live",
+    sheet: {
+      id: 8,
+      status: "needs_review",
+      predecessorSheetId: 7,
+      rawMetrics: { liveRevenue: { value: 9000 } },
+    },
+    versionRepository: {
+      async findCurrentVersion({ sheetId }) {
+        if (Number(sheetId) === 7) {
+          return { id: 40, version_data: { baseMetrics: { liveRevenue: { value: 7000 } } } };
+        }
+        return {
+          id: 61,
+          origin: "continuation_recompute",
+          caused_by_metric_version_id: 60,
+          version_data: {
+            status: "waiting_predecessor",
+            baseMetrics: { liveRevenue: { value: 9000 } },
+            calculatedMetrics: { liveRevenue: { value: 2000 } },
+          },
+        };
+      },
+      async findConfirmedVersion() { return null; },
+      async listVersionsForSheet() {
+        return [
+          {
+            id: 61,
+            origin: "continuation_recompute",
+            caused_by_metric_version_id: 60,
+            version_data: { baseMetrics: { liveRevenue: { value: 9000 } } },
+          },
+          {
+            id: 60,
+            origin: "input_adoption",
+            input_version_id: 71,
+            version_data: { baseMetrics: { liveRevenue: { value: 8000 } } },
+          },
+        ];
+      },
+    },
+    inputVersionRepository: { async listInputsForSheet() { return [inputVersion]; } },
+    repository: {
+      async getSheet(id) { return Number(id) === 7 ? { id: 7, status: "completed" } : null; },
+      async listDependents() { return []; },
+    },
+  });
+
+  assert.equal(result.sheet.status, "needs_review");
+  assert.equal(result.currentVersion.status, "waiting_predecessor");
+  assert.deepEqual(result.workflow, {
+    status: "needs_review",
+    canRecordInput: true,
+    canAdopt: true,
+    canConfirm: true,
+    canReset: true,
+    canRestore: true,
+  });
+  assert.deepEqual(result.source, {
+    state: "adopted_input",
+    inputVersionId: 71,
+    sourceType: "plugin_auto",
+  });
+  assert.deepEqual(result.calculation, {
+    kind: "recalculation_only",
+    currentVersionId: 61,
+  });
+});
+
+test("等待前序只禁止确认，不阻塞 OCR 和人工候选输入", async () => {
+  const result = await buildSheetReviewPresentation({
+    sheetType: "live",
+    sheet: { id: 8, status: "waiting_predecessor", rawMetrics: {} },
+    versionRepository: {
+      async findCurrentVersion() {
+        return {
+          id: 61,
+          origin: "continuation_recompute",
+          version_data: { status: "waiting_predecessor", baseMetrics: {} },
+        };
+      },
+      async findConfirmedVersion() { return null; },
+      async listVersionsForSheet() { return []; },
+    },
+    inputVersionRepository: { async listInputsForSheet() { return []; } },
+    repository: { async listDependents() { return []; } },
+  });
+
+  assert.equal(result.workflow.canRecordInput, true);
+  assert.equal(result.workflow.canAdopt, true);
+  assert.equal(result.workflow.canConfirm, false);
+  assert.equal(result.source.state, "awaiting_input");
+});

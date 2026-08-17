@@ -75,6 +75,28 @@ test("数据单详情锁定处理中、等待前序和未开播状态", async ()
   assert.equal(waiting.confirmLabel, "确认并完成");
 });
 
+test("服务端 workflow 允许接播等待时继续补录，但仍禁止确认", async () => {
+  const { buildSheetDetailState } = await import(modelUrl);
+  const state = buildSheetDetailState({
+    sheet: {
+      id: 13,
+      status: "waiting_predecessor",
+      calculatedMetrics: { liveRevenue: { value: 100 } },
+    },
+    statusMeta,
+    workflow: {
+      canRecordInput: true,
+      canAdopt: true,
+      canConfirm: false,
+      canReset: true,
+    },
+  });
+
+  assert.equal(state.editable, true);
+  assert.equal(state.canRecordInput, true);
+  assert.equal(state.canConfirm, false);
+});
+
 test("排班已删除的数据单在详情中只读", async () => {
   const { buildSheetDetailState } = await import(modelUrl);
   const state = buildSheetDetailState({
