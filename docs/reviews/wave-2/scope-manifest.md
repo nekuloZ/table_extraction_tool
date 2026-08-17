@@ -1,7 +1,9 @@
 # Wave 2 Scope Manifest
 
 冻结日期：2026-08-13  
-状态：`delivery_complete_release_pending`
+状态：`delivery_complete_deployed_1.1.163`
+
+发布验证：2026-08-17 已部署 `1.1.163`（commit `5c104e1`）；只包含本 manifest 的 Wave 2 范围，未纳入素材、评论、浏览器会话或排班/主播的并行改动。
 
 ## 目标
 

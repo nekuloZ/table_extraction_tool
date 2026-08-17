@@ -2,9 +2,9 @@
 
 更新日期：2026-08-17  
 路线图：[其他模块完整架构级 Review 路线图](../../plans/2026-08-11-other-modules-full-architecture-review-roadmap.md)  
-状态：`gated_release_pending`
+状态：`complete_deployed_1.1.163`
 
-Wave 2 架构级 Review、授权范围内的 Delivery、脱敏历史回放、后端回归与完整前端视觉验收均已完成。所有本地 Gate 已通过；本次将进入隔离发布与线上验证。
+Wave 2 架构级 Review、授权范围内的 Delivery、脱敏历史回放、后端回归、完整前端视觉验收及生产发布均已完成。`1.1.163`（`5c104e1`）已通过生产 manifest、容器、公开 `/health`、`/live-data` 和 `/qianchuan-data` 验证。
 
 ## 评审目标与改造判断
 

@@ -2,7 +2,9 @@
 
 冻结日期：2026-08-15  
 实施完成：2026-08-17  
-状态：`backend_frozen_implementation_complete_release_pending`
+状态：`backend_frozen_delivery_deployed_1.1.163`
+
+发布验证：2026-08-17 已部署 `1.1.163`（commit `5c104e1`）；生产 manifest、应用容器和公开 `/health` 均通过。
 
 ## 冻结结论
 

@@ -1,7 +1,9 @@
 # Wave 2 数据单工作台前端设计方案
 
 更新日期：2026-08-17  
-状态：`implementation_complete_release_pending`
+状态：`complete_deployed_1.1.163`
+
+发布验证：2026-08-17 已部署 `1.1.163`（commit `5c104e1`）；生产 manifest、应用容器、公开 `/health`、`/live-data` 与 `/qianchuan-data` 页面均已验证。
 
 ## 目标
 

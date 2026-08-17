@@ -3,9 +3,9 @@
 生成时间：2026-08-11 17:56（Asia/Shanghai）  
 生成方式：`office-hours` 需求收敛  
 分支：`codex/wave-d-identity-workbench`  
-状态：WAVE_1_COMPLETE__W1_5_COMPLETE__WAVE_2_GATED_RELEASE_PENDING  
+状态：WAVE_1_COMPLETE__W1_5_COMPLETE__WAVE_2_COMPLETE_DEPLOYED_1.1.163  
 计划批准：2026-08-12 00:34（Asia/Shanghai）  
-计划更新：2026-08-17（Asia/Shanghai）— Wave 2 架构级 Review、Delivery T1–T8 与本地 Gate 已完成，等待隔离发布包部署及线上验证；素材数据、千川素材、评论分析/快捷回复继续等待开发完成后再 Review  
+计划更新：2026-08-17（Asia/Shanghai）— Wave 2 架构级 Review、Delivery T1–T8、线上部署与验证已完成（`1.1.163` / `5c104e1`）；素材数据、千川素材、评论分析/快捷回复继续等待开发完成后再 Review  
 模式：Builder
 
 ## 1. 问题陈述

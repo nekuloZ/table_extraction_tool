@@ -1,7 +1,9 @@
 # Wave 2 Gate Manifest
 
 更新日期：2026-08-17  
-状态：`gated_release_pending`
+状态：`complete_deployed_1.1.163`
+
+生产验证：2026-08-17，`1.1.163`（commit `5c104e1`）已通过 manifest、应用容器、公开 `/health` 及两条数据单路由访问检查。
 
 ## 评审目标与改造判断
 
