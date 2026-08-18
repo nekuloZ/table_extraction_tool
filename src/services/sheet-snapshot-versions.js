@@ -1,4 +1,5 @@
 const { readField } = require("./sheet-workflow");
+const { metricVersionBaseMetrics } = require("./sheet-metric-version-values");
 
 function jsonObject(value) {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -124,6 +125,80 @@ async function persistConfirmedVersion({
   return saved.sheet || sheet;
 }
 
+function sourceInputVersionId(version) {
+  const id = Number(
+    version?.input_version_id ||
+      version?.inputVersionId ||
+      version?.version_data?.sourceInputVersionId ||
+      version?.versionData?.sourceInputVersionId
+  );
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Actual-context and continuation edits recalculate the mutable sheet first.
+ * Record that result as a new immutable version so the review view, evidence
+ * check, and confirmation gate all observe the same calculation.
+ */
+async function persistSystemRecalculationVersion({
+  versionRepository,
+  sheetType,
+  sheet,
+  client = null,
+  currentVersion = null,
+}) {
+  if (!versionRepository?.appendCurrentVersion || !sheetType || !sheet) return sheet;
+  const current =
+    currentVersion ||
+    (versionRepository.findCurrentVersion
+      ? await versionRepository.findCurrentVersion({
+          client,
+          sheetType,
+          sheetId: sheet.id,
+        })
+      : null);
+  if (!current) return sheet;
+
+  const baseMetrics = metricVersionBaseMetrics(current);
+  if (!Object.keys(baseMetrics).length) return sheet;
+
+  const currentData = jsonObject(current.version_data || current.versionData);
+  const calculationVersion = String(
+    current.calculation_version ||
+      current.calculationVersion ||
+      currentData.calculationVersion ||
+      "system-recalculation-v1"
+  );
+  const inputVersionId = sourceInputVersionId(current);
+  const versionData = {
+    ...buildVersionPayload(sheet, null),
+    // The mutable sheet does not retain the adopted input patch. Preserve it
+    // from the preceding version to keep confirmation evidence traceable.
+    baseMetrics,
+    rawMetrics: baseMetrics,
+    calculationVersion,
+    causedByMetricVersionId: Number(current.id),
+    ...(inputVersionId ? { sourceInputVersionId: inputVersionId } : {}),
+    ...(currentData.sourceType ? { sourceType: currentData.sourceType } : {}),
+  };
+  const saved = await versionRepository.appendCurrentVersion({
+    client,
+    sheetType,
+    sheetId: sheet.id,
+    snapshotId: nullableSnapshotId(sheet),
+    ocrRequestId: "no_ocr",
+    origin: "system_recalculation",
+    calculationVersion,
+    versionData,
+    // An adopted input may only bind one metric version. The source remains
+    // in version_data for audit, while this recalculation creates no rebind.
+    inputVersionId: null,
+    causedByMetricVersionId: Number(current.id),
+    sheetStatus: String(readField(sheet, "status") || "needs_review"),
+  });
+  return saved.sheet || sheet;
+}
+
 function buildRecoveryVersionPayload(sheet) {
   return {
     ...buildVersionPayload(sheet, null),
@@ -188,5 +263,6 @@ module.exports = {
   nullableSnapshotId,
   persistConfirmedVersion,
   persistCurrentSnapshotVersion,
+  persistSystemRecalculationVersion,
   snapshotVersionKey,
 };

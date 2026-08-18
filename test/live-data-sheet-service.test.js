@@ -226,6 +226,96 @@ test("调整数据单实际信息后标记为人工覆盖", async () => {
   assert.equal(result.contextOverridden, true);
 });
 
+test("编辑实际信息后将已采用输入同步为新的可确认指标版本", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 8,
+      revision: 4,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 515,
+      end_minute: 600,
+      status: "waiting_predecessor",
+      continuation_mode: "auto",
+      predecessor_sheet_id: 1,
+      normalized_metrics: {
+        liveRevenue: { value: 913, kind: "currency" },
+      },
+    },
+  ]);
+  const versionCalls = [];
+  let currentVersion = {
+    id: 1840,
+    input_version_id: 23,
+    calculation_version: "live-input-v1",
+    version_data: {
+      status: "waiting_predecessor",
+      sourceType: "ocr_manual",
+      sourceInputVersionId: 23,
+      baseMetrics: {
+        liveRevenue: { value: 913, kind: "currency" },
+      },
+      calculatedMetrics: {},
+    },
+  };
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion() {
+        return currentVersion;
+      },
+      async appendCurrentVersion(input) {
+        versionCalls.push(input);
+        currentVersion = {
+          id: 1841,
+          input_version_id: null,
+          version_data: input.versionData,
+        };
+        const row = repository.rows[0];
+        Object.assign(row, {
+          current_version_id: 1841,
+          status: input.sheetStatus,
+        });
+        return { version: currentVersion, sheet: row };
+      },
+    },
+    actualSegmentRepository: {
+      async updateLiveContext(input) {
+        const row = repository.rows[0];
+        Object.assign(row, input.context, {
+          continuation_mode: input.continuation.mode,
+          predecessor_sheet_id: input.continuation.predecessorSheetId,
+          context_overridden: true,
+        });
+        return { liveSheet: row, qianchuanSheet: { id: 18 } };
+      },
+    },
+  });
+
+  const result = await service.saveActualInfo(8, {
+    context: { startMinute: 515, endMinute: 600 },
+    continuation: { mode: "manual_no" },
+  });
+
+  assert.equal(result.status, "needs_review");
+  assert.equal(repository.rows[0].predecessor_sheet_id, null);
+  assert.equal(versionCalls.length, 1);
+  assert.equal(versionCalls[0].origin, "system_recalculation");
+  assert.equal(versionCalls[0].inputVersionId, null);
+  assert.equal(versionCalls[0].causedByMetricVersionId, 1840);
+  assert.equal(versionCalls[0].versionData.sourceInputVersionId, 23);
+  assert.equal(versionCalls[0].versionData.sourceType, "ocr_manual");
+  assert.deepEqual(versionCalls[0].versionData.baseMetrics, {
+    liveRevenue: { value: 913, kind: "currency" },
+  });
+  assert.equal(versionCalls[0].versionData.calculatedMetrics.liveRevenue.value, 913);
+});
+
 test("实际数据单可新增断播后的续播段，并保留同一原排班关联", async () => {
   const rows = [
     {

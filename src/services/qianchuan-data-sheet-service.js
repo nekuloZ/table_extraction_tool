@@ -41,6 +41,7 @@ const {
   nullableSnapshotId,
   persistConfirmedVersion,
   persistCurrentSnapshotVersion,
+  persistSystemRecalculationVersion,
 } = require("./sheet-snapshot-versions");
 const { runSheetLifecycleTransaction } = require("./sheet-lifecycle-transaction");
 const { createSheetInputAdoptionService } = require("./sheet-input-adoption-service");
@@ -1036,6 +1037,7 @@ function createQianchuanDataSheetService({
 
     async setContinuation(id, input = {}) {
       const updated = await runLifecycle(id, input, async ({
+        client,
         repository: transactionRepository,
         sheet: lockedSheet,
         lockSheets,
@@ -1057,8 +1059,19 @@ function createQianchuanDataSheetService({
             transactionRepository.listContinuationCandidates
               ? transactionRepository.listContinuationCandidates(businessDate)
               : [],
-          recalculateSheet: (next) =>
-            recalculateSheet(next, {}, transactionRepository),
+          recalculateSheet: async (next) => {
+            const recalculated = await recalculateSheet(
+              next,
+              {},
+              transactionRepository
+            );
+            return persistSystemRecalculationVersion({
+              versionRepository,
+              sheetType: "qianchuan",
+              sheet: recalculated,
+              client,
+            });
+          },
           recalculateDependents: (next) =>
             recalculateDependents(next, new Set(), transactionRepository),
         });

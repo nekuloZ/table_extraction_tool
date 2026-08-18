@@ -41,6 +41,7 @@ const {
   nullableSnapshotId,
   persistConfirmedVersion,
   persistCurrentSnapshotVersion,
+  persistSystemRecalculationVersion,
 } = require("./sheet-snapshot-versions");
 const {
   assertActualSegmentDoesNotOverlap,
@@ -470,6 +471,20 @@ function createLiveDataSheetService({
         buildFinalMetrics(metrics, {}, {
           durationMinutes: durationMinutes(sheet),
         }),
+    });
+  }
+
+  async function recalculateAndPersistCurrentVersion(
+    sheet,
+    client,
+    activeRepository = repository
+  ) {
+    const recalculated = await recalculateSheet(sheet, {}, activeRepository);
+    return persistSystemRecalculationVersion({
+      versionRepository,
+      sheetType: "live",
+      sheet: recalculated,
+      client,
     });
   }
 
@@ -1019,12 +1034,17 @@ function createLiveDataSheetService({
             context,
           });
           if (!synchronized?.liveSheet) throw sheetRevisionConflict();
-          await recalculateDependents(
+          const versionSynced = await recalculateAndPersistCurrentVersion(
             synchronized.liveSheet,
+            client,
+            transactionRepository
+          );
+          await recalculateDependents(
+            versionSynced,
             new Set(),
             transactionRepository
           );
-          return synchronized.liveSheet;
+          return versionSynced;
         }
         return applySheetContextUpdate({
           repository: transactionRepository,
@@ -1172,17 +1192,17 @@ function createLiveDataSheetService({
             continuation,
           });
           if (!synchronized?.liveSheet) throw sheetRevisionConflict();
-          const recalculated = await recalculateSheet(
+          const versionSynced = await recalculateAndPersistCurrentVersion(
             synchronized.liveSheet,
-            {},
+            client,
             transactionRepository
           );
           await recalculateDependents(
-            recalculated,
+            versionSynced,
             new Set(),
             transactionRepository
           );
-          return recalculated;
+          return versionSynced;
         }
         return applySheetActualInfoUpdate({
           repository: transactionRepository,
@@ -1191,7 +1211,7 @@ function createLiveDataSheetService({
           includeProductName: true,
           listContinuationCandidates: async () => candidates,
           recalculateSheet: (next) =>
-            recalculateSheet(next, {}, transactionRepository),
+            recalculateAndPersistCurrentVersion(next, client, transactionRepository),
           recalculateDependents: (next) =>
             recalculateDependents(next, new Set(), transactionRepository),
         });
@@ -1203,6 +1223,7 @@ function createLiveDataSheetService({
     },
     async setContinuation(id, input = {}) {
       const updated = await runLifecycle(id, input, async ({
+        client,
         repository: transactionRepository,
         sheet: lockedSheet,
         lockSheets,
@@ -1221,7 +1242,7 @@ function createLiveDataSheetService({
               ? transactionRepository.listContinuationCandidates(businessDate)
               : [],
           recalculateSheet: (next) =>
-            recalculateSheet(next, {}, transactionRepository),
+            recalculateAndPersistCurrentVersion(next, client, transactionRepository),
           recalculateDependents: (next) =>
             recalculateDependents(next, new Set(), transactionRepository),
         });
