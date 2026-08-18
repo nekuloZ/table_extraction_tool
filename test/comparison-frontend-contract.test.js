@@ -27,7 +27,7 @@ test("Wave 3 对比页只走来源隔离的 chains API，不再保留旧解释�
   assert.doesNotMatch(api, /hostName/);
 });
 
-test("方案 C 先显示范围与账号汇总，再按账号展开场次链与审计", () => {
+test("方案 C 先显示范围与账号汇总，再让运营在全范围手动选择场次链与审计", () => {
   const app = source("App.jsx");
   const workspace = source("components/LiveComparisonWorkspace.jsx");
 
@@ -35,13 +35,19 @@ test("方案 C 先显示范围与账号汇总，再按账号展开场次链与�
   assert.doesNotMatch(app, /LiveChainTreeTable/);
   assert.match(workspace, /账号汇总对比/);
   assert.match(workspace, /直播间总计/);
-  assert.match(workspace, /账号场次明细/);
-  assert.match(workspace, /当前账号场次较少，直接按真实时段展示连续直播链/);
+  assert.match(workspace, /连续直播链/);
+  assert.match(workspace, /当前范围链量较少，直接按账号、日期和真实时段展示/);
+  assert.match(workspace, /可跨账号手动选择对比/);
   assert.match(workspace, /INLINE_CHAIN_LIMIT = 12/);
   assert.match(workspace, /InlineChainMap/);
+  assert.match(workspace, /chains\.length <= INLINE_CHAIN_LIMIT/);
+  assert.match(workspace, /const rows = orderedChains\.reduce/);
+  assert.match(workspace, /row\.chains\.map/);
   assert.match(workspace, /链内主播时段对比/);
   assert.match(workspace, /HostSessionComparisonMatrix/);
-  assert.match(workspace, /onOpenAccount=\{setActiveAccountName\}/);
+  assert.match(workspace, /全部账号/);
+  assert.match(workspace, /按账号缩窄直播链/);
+  assert.doesNotMatch(workspace, /activeAccountName|onOpenAccount|comparison-account-tabs/);
   assert.doesNotMatch(workspace, /点击上方账号，查看日期与直播链明细/);
   assert.match(workspace, /范围与账号汇总为主/);
   assert.match(workspace, /场次对比/);

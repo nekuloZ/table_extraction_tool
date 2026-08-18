@@ -239,7 +239,7 @@ function summaryState(coverage = {}) {
   return partial ? `已纳入 ${included} · 待补 ${partial}` : `已纳入 ${included}`;
 }
 
-function SummaryMatrix({ summary, source, group, onGroupChange, onAccountOpen }) {
+function SummaryMatrix({ summary, source, group, onGroupChange }) {
   const groups = METRICS[source] || METRICS.live;
   const activeGroup = groups.find((item) => item.id === group) || groups[0];
   const fields = metricsForGroup(source, activeGroup);
@@ -273,10 +273,8 @@ function SummaryMatrix({ summary, source, group, onGroupChange, onAccountOpen })
               </th>
               {accounts.map((account) => (
                 <th key={account.accountName} scope="col">
-                  <button type="button" onClick={() => onAccountOpen(account.accountName)}>
-                    <strong>{account.accountName || "账号未确认"}</strong>
-                    <span>{summaryState(account.coverage)} · {account.chainCount || 0} 条直播链</span>
-                  </button>
+                  <strong>{account.accountName || "账号未确认"}</strong>
+                  <span>{summaryState(account.coverage)} · {account.chainCount || 0} 条直播链</span>
                 </th>
               ))}
             </tr>
@@ -305,13 +303,33 @@ function SummaryMatrix({ summary, source, group, onGroupChange, onAccountOpen })
   );
 }
 
-function CompactChainSelector({ dates, selectedIds, onSelect }) {
+function CompactChainSelector({ chains, accounts, selectedIds, onSelect }) {
+  const [accountFilter, setAccountFilter] = useState("all");
+  const visibleChains = accountFilter === "all"
+    ? chains
+    : chains.filter((chain) => chain.accountName === accountFilter);
+  const dates = visibleChains.reduce((groups, chain) => {
+    const key = chain.businessDate || "未确认日期";
+    groups.set(key, [...(groups.get(key) || []), chain]);
+    return groups;
+  }, new Map());
+
   return (
-    <div className="comparison-chain-options" role="listbox" aria-multiselectable="true">
-      {dates.map((date) => (
-        <section key={date.businessDate} className="comparison-chain-date-group">
-          <h3>{displayDate(date.businessDate)}</h3>
-          {(date.chains || []).map((chain) => {
+    <div className="comparison-chain-selector">
+      <nav className="comparison-chain-filter" aria-label="按账号缩窄直播链">
+        <button type="button" className={accountFilter === "all" ? "is-active" : ""} onClick={() => setAccountFilter("all")}>全部账号 <span>{chains.length}</span></button>
+        {accounts.map((account) => {
+          const name = account.accountName || "账号未确认";
+          const count = chains.filter((chain) => chain.accountName === name).length;
+          if (!count) return null;
+          return <button key={name} type="button" className={accountFilter === name ? "is-active" : ""} onClick={() => setAccountFilter(name)}>{name} <span>{count}</span></button>;
+        })}
+      </nav>
+      <div className="comparison-chain-options" role="listbox" aria-multiselectable="true">
+        {[...dates.entries()].map(([businessDate, dateChains]) => (
+          <section key={businessDate} className="comparison-chain-date-group">
+            <h3>{displayDateWithWeekday(businessDate)} <span>{dateChains.length} 条</span></h3>
+            {dateChains.map((chain) => {
             const isSelected = selectedIds.includes(chain.chainId);
             const confirmed = chain.topologyStatus === "confirmed";
             return (
@@ -325,22 +343,40 @@ function CompactChainSelector({ dates, selectedIds, onSelect }) {
               >
                 <span className="comparison-chain-option-check" aria-hidden="true">{isSelected ? "✓" : ""}</span>
                 <span className="comparison-chain-option-main">
-                  <strong>{timeRange(chain.startMinute, chain.endMinute)}</strong>
+                  <strong>{chain.accountName} · {timeRange(chain.startMinute, chain.endMinute)}</strong>
                   <small>{hostSequence(chain)} · {confirmed ? `实际续播 ${chain.segments?.length || 1} 段` : "独立开播 / 关系待确认"}</small>
                 </span>
                 <span className={confirmed ? "is-confirmed" : ""}>{confirmed ? "已确认" : "待确认"}</span>
               </button>
             );
-          })}
-        </section>
-      ))}
+            })}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
 
-function InlineChainMap({ account, selectedIds, onSelect }) {
+function InlineChainMap({ chains, selectedIds, onSelect }) {
+  const orderedChains = [...chains].sort((left, right) => (
+    String(left.businessDate).localeCompare(String(right.businessDate))
+    || String(left.accountName).localeCompare(String(right.accountName))
+    || Number(left.startMinute) - Number(right.startMinute)
+  ));
+  const rows = orderedChains.reduce((groups, chain) => {
+    const key = `${chain.businessDate}\u0000${chain.accountName}`;
+    const row = groups.get(key) || {
+      businessDate: chain.businessDate,
+      accountName: chain.accountName,
+      chains: [],
+    };
+    row.chains.push(chain);
+    groups.set(key, row);
+    return groups;
+  }, new Map());
+
   return (
-    <div className="comparison-chain-map" role="listbox" aria-label={`${account.accountName || "当前账号"}的连续直播链`} aria-multiselectable="true">
+    <div className="comparison-chain-map" role="listbox" aria-label="当前范围的连续直播链" aria-multiselectable="true">
       <div className="comparison-chain-map-axis" aria-hidden="true">
         <span>账号 / 日期</span>
         <div>
@@ -349,15 +385,15 @@ function InlineChainMap({ account, selectedIds, onSelect }) {
           ))}
         </div>
       </div>
-      {(account.dates || []).map((date) => (
-        <div className="comparison-chain-map-row" key={date.businessDate}>
+      {[...rows.values()].map((row) => (
+        <div className="comparison-chain-map-row" key={`${row.businessDate}:${row.accountName}`}>
           <div className="comparison-chain-map-row-label">
-            <strong>{displayDateWithWeekday(date.businessDate)}</strong>
-            <span>{account.accountName || "账号未确认"}</span>
+            <strong>{displayDateWithWeekday(row.businessDate)}</strong>
+            <span>{row.accountName || "账号未确认"}</span>
           </div>
           <div className="comparison-chain-map-track">
             {CHAIN_MAP_TICKS.map((tick) => <i key={tick} style={{ left: `${chainMapPosition(tick)}%` }} />)}
-            {(date.chains || []).map((chain) => {
+            {row.chains.map((chain) => {
               const isSelected = selectedIds.includes(chain.chainId);
               const sessions = timelineHostSessions(chain);
               const showHostSegments = isSelected && sessions.length > 1;
@@ -389,46 +425,26 @@ function InlineChainMap({ account, selectedIds, onSelect }) {
   );
 }
 
-function AccountDetails({ accounts, activeAccountName, selectedIds, onOpenAccount, onSelect, onClear, notice }) {
-  const activeAccount = accounts.find((account) => account.accountName === activeAccountName) || null;
-  const selected = chainsForSelection(
-    accounts.flatMap((account) => (account.dates || []).flatMap((date) => date.chains || [])),
-    selectedIds
-  );
-  const chainCount = (activeAccount?.dates || []).reduce((total, date) => total + (date.chains || []).length, 0);
-  const useInlineMap = chainCount > 0 && chainCount <= INLINE_CHAIN_LIMIT;
+function AccountDetails({ accounts, chains, selectedIds, onSelect, onClear, notice }) {
+  const selected = chainsForSelection(chains, selectedIds);
+  const useInlineMap = chains.length > 0 && chains.length <= INLINE_CHAIN_LIMIT;
 
   return (
     <section className="comparison-panel comparison-account-details" aria-labelledby="comparison-account-details-title">
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-account-details-title">账号场次明细</h2>
-          <p>{useInlineMap ? "当前账号场次较少，直接按真实时段展示连续直播链；同链内会标出主播交接。" : "当前账号场次较多，使用紧凑列表选择需要复核的直播链。"}</p>
+          <h2 id="comparison-account-details-title">连续直播链</h2>
+          <p>{useInlineMap ? "当前范围链量较少，直接按账号、日期和真实时段展示；可跨账号手动选择对比。" : "当前范围链量较多，默认显示全部账号的紧凑列表；需要时再按账号缩窄。"}</p>
         </div>
         <div className="comparison-picker-actions">
           <span className="comparison-counter">{selected.length} / 4 场次对比</span>
           {selected.length ? <button type="button" className="comparison-button" onClick={onClear}>清空场次</button> : null}
         </div>
       </header>
-      <div className="comparison-account-tabs" role="tablist" aria-label="账号场次明细">
-        {accounts.map((account) => (
-          <button
-            key={account.accountName}
-            type="button"
-            role="tab"
-            aria-selected={activeAccount?.accountName === account.accountName}
-            className={activeAccount?.accountName === account.accountName ? "is-active" : ""}
-            onClick={() => onOpenAccount(account.accountName)}
-          >
-            <strong>{account.accountName || "账号未确认"}</strong>
-            <span>{(account.dates || []).reduce((total, date) => total + (date.chains || []).length, 0)} 条直播链</span>
-          </button>
-        ))}
-      </div>
-      {!activeAccount ? <p className="comparison-account-empty">当前范围没有可展开的账号场次。</p> : (
+      {!chains.length ? <p className="comparison-account-empty">当前范围没有可选择的连续直播链。</p> : (
         useInlineMap
-          ? <InlineChainMap account={activeAccount} selectedIds={selectedIds} onSelect={onSelect} />
-          : <CompactChainSelector dates={activeAccount.dates || []} selectedIds={selectedIds} onSelect={onSelect} />
+          ? <InlineChainMap chains={chains} selectedIds={selectedIds} onSelect={onSelect} />
+          : <CompactChainSelector chains={chains} accounts={accounts} selectedIds={selectedIds} onSelect={onSelect} />
       )}
       {notice ? <p className="comparison-picker-notice" role="status">{notice}</p> : null}
     </section>
@@ -620,7 +636,6 @@ export function LiveComparisonWorkspace({ data }) {
   const accounts = data?.accounts || [];
   const availableIds = useMemo(() => chains.map((chain) => chain.chainId).join("|"), [chains]);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [activeAccountName, setActiveAccountName] = useState("");
   const [groupId, setGroupId] = useState("business");
   const [notice, setNotice] = useState("");
 
@@ -631,18 +646,6 @@ export function LiveComparisonWorkspace({ data }) {
     setGroupId("business");
     setNotice("");
   }, [availableIds]);
-
-  useEffect(() => {
-    const current = accounts.find((account) => account.accountName === activeAccountName);
-    if (current) return;
-
-    // 场次明细是常规阅读路径：默认打开第一个有场次的账号，
-    // 仅把其余账号的细节收起，避免首次进入得到无意义的空白区域。
-    const firstWithChains = accounts.find((account) => (
-      account.dates || []
-    ).some((date) => (date.chains || []).length));
-    setActiveAccountName(firstWithChains?.accountName || accounts[0]?.accountName || "");
-  }, [accounts, activeAccountName]);
 
   const selected = chainsForSelection(chains, selectedIds);
   const focused = selected[0] || null;
@@ -671,13 +674,11 @@ export function LiveComparisonWorkspace({ data }) {
         source={data.source}
         group={groupId}
         onGroupChange={setGroupId}
-        onAccountOpen={setActiveAccountName}
       />
       <AccountDetails
         accounts={accounts}
-        activeAccountName={activeAccountName}
+        chains={chains}
         selectedIds={selectedIds}
-        onOpenAccount={setActiveAccountName}
         onSelect={handleSelect}
         onClear={() => {
           setSelectedIds([]);
