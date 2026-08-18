@@ -282,7 +282,7 @@ function AccountDetails({ accounts, activeAccountName, selectedIds, onOpenAccoun
       <header className="comparison-panel-head">
         <div>
           <h2 id="comparison-account-details-title">账号场次明细</h2>
-          <p>先选择账号，再按日期查看直播链；只有需要细粒度复核时才选择 2–4 条场次。</p>
+          <p>默认展开一个有场次的账号；切换账号查看日期与直播链，只有细粒度复核时才选择 2–4 条场次。</p>
         </div>
         <div className="comparison-picker-actions">
           <span className="comparison-counter">{selected.length} / 4 场次对比</span>
@@ -304,7 +304,7 @@ function AccountDetails({ accounts, activeAccountName, selectedIds, onOpenAccoun
           </button>
         ))}
       </div>
-      {!activeAccount ? <p className="comparison-account-empty">点击上方账号，查看日期与直播链明细。</p> : (
+      {!activeAccount ? <p className="comparison-account-empty">当前范围没有可展开的账号场次。</p> : (
         <div className="comparison-chain-options" role="listbox" aria-multiselectable="true">
           {(activeAccount.dates || []).map((date) => (
             <section key={date.businessDate} className="comparison-chain-date-group">
@@ -515,9 +515,15 @@ export function LiveComparisonWorkspace({ data }) {
   }, [availableIds]);
 
   useEffect(() => {
-    if (activeAccountName && !accounts.some((account) => account.accountName === activeAccountName)) {
-      setActiveAccountName("");
-    }
+    const current = accounts.find((account) => account.accountName === activeAccountName);
+    if (current) return;
+
+    // 场次明细是常规阅读路径：默认打开第一个有场次的账号，
+    // 仅把其余账号的细节收起，避免首次进入得到无意义的空白区域。
+    const firstWithChains = accounts.find((account) => (
+      account.dates || []
+    ).some((date) => (date.chains || []).length));
+    setActiveAccountName(firstWithChains?.accountName || accounts[0]?.accountName || "");
   }, [accounts, activeAccountName]);
 
   const selected = chainsForSelection(chains, selectedIds);
@@ -553,6 +559,7 @@ export function LiveComparisonWorkspace({ data }) {
         accounts={accounts}
         activeAccountName={activeAccountName}
         selectedIds={selectedIds}
+        onOpenAccount={setActiveAccountName}
         onSelect={handleSelect}
         onClear={() => {
           setSelectedIds([]);

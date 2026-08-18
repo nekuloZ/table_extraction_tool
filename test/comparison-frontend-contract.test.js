@@ -36,7 +36,9 @@ test("方案 C 先显示范围与账号汇总，再按账号展开场次链与�
   assert.match(workspace, /账号汇总对比/);
   assert.match(workspace, /直播间总计/);
   assert.match(workspace, /账号场次明细/);
-  assert.match(workspace, /先选择账号，再按日期查看直播链/);
+  assert.match(workspace, /默认展开一个有场次的账号/);
+  assert.match(workspace, /onOpenAccount=\{setActiveAccountName\}/);
+  assert.doesNotMatch(workspace, /点击上方账号，查看日期与直播链明细/);
   assert.match(workspace, /范围与账号汇总为主/);
   assert.match(workspace, /场次对比/);
   assert.match(workspace, /绝不自动把多日场次塞进对比/);
