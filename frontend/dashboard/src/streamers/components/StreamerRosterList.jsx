@@ -6,6 +6,7 @@ import {
   attentionReasons,
   isArchivedStreamer,
   roomSummary,
+  streamerId,
   streamerStage,
 } from "@/streamers/lib/roster";
 import {
@@ -59,7 +60,7 @@ export function StreamerRosterCard({ streamer, rooms, onEdit }) {
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ed-border pt-2">
         <div className="flex flex-wrap gap-1">
           <Link
-            to={`/streamers/${encodeURIComponent(streamer.name)}`}
+            to={`/streamers/${encodeURIComponent(streamerId(streamer))}`}
             className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm font-medium text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
           >
             <FileText className="h-4 w-4" />
@@ -257,7 +258,7 @@ function StreamerTableRow({ streamer, rooms, onEdit }) {
       <td className="px-3 py-2 align-top">
         <div className="flex flex-nowrap gap-1.5 whitespace-nowrap">
           <Link
-            to={`/streamers/${encodeURIComponent(streamer.name)}`}
+            to={`/streamers/${encodeURIComponent(streamerId(streamer))}`}
             title="查看详情"
             aria-label={`查看${streamer.name}详情`}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ed-ink-soft transition hover:bg-ed-surface-soft hover:text-ed-ink"
