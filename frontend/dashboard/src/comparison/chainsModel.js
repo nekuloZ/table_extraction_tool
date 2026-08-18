@@ -18,6 +18,28 @@ function copyMetricMap(metrics = {}) {
   );
 }
 
+function normalizeCoverage(coverage = {}) {
+  return {
+    included: numberOrNull(coverage.included) || 0,
+    pending: numberOrNull(coverage.pending) || 0,
+    needs_review: numberOrNull(coverage.needs_review) || 0,
+    missing_source: numberOrNull(coverage.missing_source) || 0,
+    identity_unresolved: numberOrNull(coverage.identity_unresolved) || 0,
+  };
+}
+
+function normalizeSummaryItem(item = {}) {
+  return {
+    accountName: item.accountName || "",
+    roomId: numberOrNull(item.roomId),
+    roomName: item.roomName || "",
+    chainCount: numberOrNull(item.chainCount) || 0,
+    durationMinutes: numberOrNull(item.durationMinutes) || 0,
+    coverage: normalizeCoverage(item.coverage),
+    metrics: copyMetricMap(item.metrics),
+  };
+}
+
 function normalizeSheet(sheet = {}) {
   return {
     source: sheet.source || "",
@@ -65,13 +87,7 @@ function normalizeChain(chain = {}) {
     startMinute: numberOrNull(chain.startMinute),
     endMinute: numberOrNull(chain.endMinute),
     metrics: copyMetricMap(chain.metrics),
-    coverage: {
-      included: numberOrNull(chain.coverage?.included) || 0,
-      pending: numberOrNull(chain.coverage?.pending) || 0,
-      needs_review: numberOrNull(chain.coverage?.needs_review) || 0,
-      missing_source: numberOrNull(chain.coverage?.missing_source) || 0,
-      identity_unresolved: numberOrNull(chain.coverage?.identity_unresolved) || 0,
-    },
+    coverage: normalizeCoverage(chain.coverage),
     segments: (chain.segments || []).map(normalizeSheet),
     hostSessions: (chain.hostSessions || []).map(normalizeHostSession),
   };
@@ -87,12 +103,10 @@ export function normalizeComparisonChains(payload = {}) {
     endDate: payload.endDate || "",
     roomId: numberOrNull(payload.roomId),
     streamerId: numberOrNull(payload.streamerId),
-    coverage: {
-      included: numberOrNull(payload.coverage?.included) || 0,
-      pending: numberOrNull(payload.coverage?.pending) || 0,
-      needs_review: numberOrNull(payload.coverage?.needs_review) || 0,
-      missing_source: numberOrNull(payload.coverage?.missing_source) || 0,
-      identity_unresolved: numberOrNull(payload.coverage?.identity_unresolved) || 0,
+    coverage: normalizeCoverage(payload.coverage),
+    summary: {
+      roomTotal: normalizeSummaryItem(payload.summary?.roomTotal),
+      accountTotals: (payload.summary?.accountTotals || []).map(normalizeSummaryItem),
     },
     accounts: (payload.accounts || []).map((account) => ({
       accountName: account.accountName || "",

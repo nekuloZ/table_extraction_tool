@@ -204,7 +204,7 @@ function deriveLiveMetrics(base, durationMinutes) {
   return derived;
 }
 
-function deriveQianchuanMetrics(base) {
+function deriveQianchuanMetrics(base, durationMinutes = 0) {
   const value = (key) => numericValue(base[key]?.value);
   const gmv = value("qianchuanGmv");
   const spend = value("qianchuanSpend");
@@ -231,6 +231,24 @@ function deriveQianchuanMetrics(base) {
   set("qianchuanShareRate", ratio(value("qianchuanShares"), viewers, 100));
   set("qianchuanAverageOrderValue", ratio(gmv, totalOrders));
   set("qianchuanNetAverageOrderValue", ratio(netRevenue, netOrders));
+  set("qianchuanTotalOrderCost", ratio(spend, totalOrders));
+  set("qianchuanNetOrderCost", ratio(spend, netOrders));
+
+  const hours = Number(durationMinutes) / 60;
+  if (Number.isFinite(hours) && hours > 0) {
+    for (const [key, baseKey] of Object.entries({
+      qianchuanHourlyGmv: "qianchuanGmv",
+      qianchuanHourlyNetRevenue: "qianchuanNetRevenue",
+      qianchuanHourlySpend: "qianchuanSpend",
+      qianchuanHourlyExposure: "qianchuanExposureCount",
+      qianchuanHourlyViewers: "qianchuanViewers",
+      qianchuanHourlyOrders: "qianchuanTotalDealOrders",
+      qianchuanHourlyNetOrders: "qianchuanNetDealOrders",
+    })) {
+      const baseValue = value(baseKey);
+      if (Number.isFinite(baseValue)) set(key, rounded(baseValue / hours));
+    }
+  }
   return derived;
 }
 
@@ -260,7 +278,7 @@ function aggregateSourceMetrics(source, sheets = []) {
   const derived =
     source === "live"
       ? deriveLiveMetrics(base, duration)
-      : deriveQianchuanMetrics(base);
+      : deriveQianchuanMetrics(base, duration);
 
   return {
     source,

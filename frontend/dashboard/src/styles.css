@@ -366,6 +366,22 @@ textarea {
 .comparison-matrix td.is-missing { color: var(--cmp-muted); font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 12px; font-weight: 500; }
 .comparison-matrix-panel footer { padding: 9px 14px; border-top: 1px solid var(--cmp-line); background: var(--cmp-panel-2); color: var(--cmp-muted); font-size: 11px; }
 
+.comparison-summary-table thead th { min-width: 168px; }
+.comparison-summary-table thead th.is-room-total,
+.comparison-summary-table td.is-room-total { background: color-mix(in srgb, var(--cmp-panel-2) 84%, var(--cmp-panel)); }
+.comparison-summary-table thead button { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.comparison-summary-table thead button:hover strong { color: var(--cmp-accent); text-decoration: underline; text-underline-offset: 3px; }
+.comparison-summary-table thead button:focus-visible { outline: 2px solid var(--cmp-accent); outline-offset: 3px; }
+
+.comparison-account-tabs { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px 14px; border-bottom: 1px solid var(--cmp-line); background: var(--cmp-panel-2); }
+.comparison-account-tabs button { display: inline-flex; min-height: 36px; align-items: baseline; gap: 7px; padding: 0 10px; border: 1px solid var(--cmp-line); border-radius: 4px; background: transparent; color: var(--cmp-soft); text-align: left; }
+.comparison-account-tabs button:hover { border-color: var(--cmp-accent); color: var(--cmp-ink); }
+.comparison-account-tabs button.is-active { border-color: var(--cmp-primary); background: var(--cmp-primary); color: rgb(var(--ed-background)); }
+.comparison-account-tabs strong { font-size: 12px; }
+.comparison-account-tabs span { color: var(--cmp-muted); font-family: "JetBrains Mono", "SF Mono", Consolas, monospace; font-size: 10px; }
+.comparison-account-tabs button.is-active span { color: inherit; opacity: .72; }
+.comparison-account-empty { margin: 0; padding: 16px 14px; color: var(--cmp-muted); font-size: 12px; }
+
 .comparison-evidence {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -576,6 +592,15 @@ html.dark .comparison-matrix tbody th span { color: var(--cmp-muted); font-size:
 html.dark .comparison-matrix td { padding: 10px 12px; color: #f5f0e6; font-family: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace; font-size: 16px; font-weight: 600; }
 html.dark .comparison-matrix td.is-missing { color: var(--cmp-muted); font-family: inherit; font-size: 13px; font-weight: 400; }
 html.dark .comparison-matrix-panel footer { padding: 10px 14px; border-color: var(--cmp-line); background: #171511; color: var(--cmp-muted); font-size: 12px; }
+html.dark .comparison-summary-table thead th.is-room-total,
+html.dark .comparison-summary-table td.is-room-total { background: #211e18; }
+html.dark .comparison-summary-table thead button:hover strong { color: #e3bc62; }
+html.dark .comparison-account-tabs { border-color: var(--cmp-line); background: #171511; }
+html.dark .comparison-account-tabs button { border-color: var(--cmp-line); color: var(--cmp-soft); }
+html.dark .comparison-account-tabs button:hover { border-color: #e3bc62; color: #f5f0e6; }
+html.dark .comparison-account-tabs button.is-active { border-color: #f5f0e6; background: #211e18; color: #f5f0e6; }
+html.dark .comparison-account-tabs span { color: var(--cmp-muted); }
+html.dark .comparison-account-empty { color: var(--cmp-muted); }
 
 html.dark .comparison-evidence { margin-top: 0; border-color: var(--cmp-line); background: #171511; }
 html.dark .comparison-evidence-mark { border-color: #79ccb6; color: #9adeca; }

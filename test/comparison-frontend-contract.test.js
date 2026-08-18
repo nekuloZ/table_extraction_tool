@@ -27,21 +27,25 @@ test("Wave 3 对比页只走来源隔离的 chains API，不再保留旧解释�
   assert.doesNotMatch(api, /hostName/);
 });
 
-test("方案 C 使用紧凑选链器、指标矩阵与按需审计，而不是旧树形或多日时间轴", () => {
+test("方案 C 先显示范围与账号汇总，再按账号展开场次链与审计", () => {
   const app = source("App.jsx");
   const workspace = source("components/LiveComparisonWorkspace.jsx");
 
   assert.match(app, /LiveComparisonWorkspace/);
   assert.doesNotMatch(app, /LiveChainTreeTable/);
-  assert.match(workspace, /方案 C 的对比工作面/);
-  assert.match(workspace, /按实际续播关系分链/);
-  assert.match(workspace, /选择 2–4 条后并列对比/);
-  assert.match(workspace, /尚未选择场次。先选 2 条直播链/);
+  assert.match(workspace, /账号汇总对比/);
+  assert.match(workspace, /直播间总计/);
+  assert.match(workspace, /账号场次明细/);
+  assert.match(workspace, /先选择账号，再按日期查看直播链/);
+  assert.match(workspace, /范围与账号汇总为主/);
+  assert.match(workspace, /场次对比/);
   assert.match(workspace, /绝不自动把多日场次塞进对比/);
   assert.doesNotMatch(workspace, /ChainTimeline|TimelineChain|comparison-timeline/);
   assert.match(workspace, /经营结果/);
   assert.match(workspace, /流量与转化/);
   assert.match(workspace, /效率与成本/);
+  assert.match(workspace, /每小时效率/);
+  assert.doesNotMatch(workspace, /扩展字段/);
   assert.match(workspace, /查看审计与数据单/);
   assert.match(workspace, /fetchComparisonSheetReview/);
   assert.match(workspace, /OCR 原值/);

@@ -66,7 +66,7 @@ function EmptyState({ source }) {
 }
 
 /**
- * 数据对比首页：只读取一个来源的账号→日期→连续开播链。
+ * 数据对比首页：先读取一个来源的范围/账号汇总，再按账号展开连续开播链。
  * 不保留前端指标缓存，也不混入解释、评分或跨来源补值。
  */
 export default function ComparisonApp({
@@ -181,7 +181,7 @@ export default function ComparisonApp({
           <div>
             <p className="comparison-eyebrow">{eyebrow || "分析模块"}</p>
             <h1>{pageTitle || "直播对比"}</h1>
-            <p>{description || "选择连续直播链，核对同来源、同口径的完整指标。"}</p>
+            <p>{description || "先比较直播间与账号总计，再按需展开场次链核对证据。"}</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             {onBack ? (
@@ -236,7 +236,7 @@ export default function ComparisonApp({
             })}
           </select>
         </label>
-        <span className="comparison-range-hint">可同时选择 <strong>2–4</strong> 条直播链</span>
+        <span className="comparison-range-hint">先看范围总计与账号总计；场次对比按需选择</span>
       </section>
 
       {roomsError ? (

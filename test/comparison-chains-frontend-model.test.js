@@ -12,6 +12,21 @@ test("chains 前端模型只保留服务端返回的来源指标，不在浏览�
   const result = normalizeComparisonChains({
     source: "live",
     roomId: 2,
+    summary: {
+      roomTotal: {
+        chainCount: 2,
+        durationMinutes: 240,
+        coverage: { included: 2 },
+        metrics: { liveRevenue: { label: "GMV", kind: "currency", value: 300 } },
+      },
+      accountTotals: [{
+        accountName: "小号",
+        chainCount: 2,
+        durationMinutes: 240,
+        coverage: { included: 2 },
+        metrics: { liveRevenue: { label: "GMV", kind: "currency", value: 300 } },
+      }],
+    },
     accounts: [
       {
         accountName: "小号",
@@ -37,6 +52,9 @@ test("chains 前端模型只保留服务端返回的来源指标，不在浏览�
   assert.equal(metrics.liveRevenue.value, 100);
   assert.equal(metrics.qianchuanSpend, undefined);
   assert.equal(metrics.paymentRoi, undefined);
+  assert.equal(result.summary.roomTotal.metrics.liveRevenue.value, 300);
+  assert.equal(result.summary.accountTotals[0].accountName, "小号");
+  assert.equal(result.summary.accountTotals[0].metrics.liveRevenue.value, 300);
   assert.equal(result.accounts[0].dates[0].chains[0].topologyStatus, "confirmed");
   assert.deepEqual(result.accounts[0].dates[0].chains[0].segments[0], {
     source: "",

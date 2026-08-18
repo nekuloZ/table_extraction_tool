@@ -29,22 +29,22 @@ const METRICS = {
     {
       id: "business",
       label: "经营结果",
-      fields: ["qianchuanGmv", "qianchuanNetRevenue", "qianchuanSpend", "qianchuanTotalDealOrders", "qianchuanNetDealOrders", "qianchuanRefundAmount1h", "qianchuanLiveRefundAmount"],
+      fields: ["qianchuanGmv", "qianchuanTotalPaidAmount", "qianchuanNetRevenue", "qianchuanNetPaidAmount", "qianchuanTotalDealOrders", "qianchuanNetDealOrders", "qianchuanRefundAmount1h", "qianchuanLiveRefundAmount", "qianchuanCouponAmount", "qianchuanPlatformSubsidy", "qianchuanPreSaleEstimate"],
     },
     {
       id: "traffic",
       label: "流量与转化",
-      fields: ["qianchuanViewers", "qianchuanExposureCount", "qianchuanProductExposure", "qianchuanProductClicks", "qianchuanNewFans", "qianchuanExposureViewRate", "qianchuanViewConversionRate", "qianchuanProductClickRate", "qianchuanFanConversionRate"],
+      fields: ["qianchuanViewers", "qianchuanExposureCount", "qianchuanOnlineViewers", "qianchuanProductExposure", "qianchuanProductClicks", "qianchuanNewFans", "qianchuanComments", "qianchuanShares", "qianchuanTips", "qianchuanExposureViewRate", "qianchuanViewConversionRate", "qianchuanProductClickRate", "qianchuanFanConversionRate", "qianchuanShareRate"],
     },
     {
       id: "efficiency",
       label: "效率与成本",
-      fields: ["qianchuanPaymentRoi", "qianchuanNetRevenueRoi", "qianchuanGpm", "qianchuanCostPerThousandExposure", "qianchuanAverageOrderValue", "qianchuanNetAverageOrderValue", "qianchuanRefundRate1h", "qianchuanLiveRefundRate"],
+      fields: ["qianchuanSpend", "qianchuanPaymentRoi", "qianchuanNetRevenueRoi", "qianchuanGpm", "qianchuanCostPerThousandExposure", "qianchuanAverageOrderValue", "qianchuanNetAverageOrderValue", "qianchuanTotalOrderCost", "qianchuanNetOrderCost", "qianchuanRefundRate1h", "qianchuanLiveRefundRate"],
     },
     {
-      id: "extra",
-      label: "扩展字段",
-      fields: ["qianchuanComments", "qianchuanShares", "qianchuanTips", "qianchuanCouponAmount", "qianchuanPlatformSubsidy", "qianchuanPreSaleEstimate"],
+      id: "hourly",
+      label: "每小时效率",
+      fields: ["qianchuanHourlyGmv", "qianchuanHourlyNetRevenue", "qianchuanHourlySpend", "qianchuanHourlyExposure", "qianchuanHourlyViewers", "qianchuanHourlyOrders", "qianchuanHourlyNetOrders"],
     },
   ],
 };
@@ -71,14 +71,18 @@ const METRIC_META = {
   hourlyGmv: ["每小时 GMV", "currency", "系统计算"],
   hourlyNetRevenue: ["每小时净成交", "currency", "系统计算"],
   qianchuanGmv: ["整体成交金额", "currency", "来源值"],
+  qianchuanTotalPaidAmount: ["用户实际支付金额", "currency", "来源值"],
   qianchuanNetRevenue: ["净成交金额", "currency", "来源值"],
+  qianchuanNetPaidAmount: ["用户实际支付净成交金额", "currency", "来源值"],
   qianchuanSpend: ["整体消耗", "currency", "来源值"],
   qianchuanTotalDealOrders: ["整体成交订单数", "counter", "来源值"],
   qianchuanNetDealOrders: ["净成交订单数", "counter", "来源值"],
   qianchuanRefundAmount1h: ["1 小时内退款金额", "currency", "来源值"],
+  qianchuanRefundOrders1h: ["1 小时内退款订单数", "counter", "来源值"],
   qianchuanLiveRefundAmount: ["直播间退款金额", "currency", "来源值"],
   qianchuanViewers: ["观看人数", "counter", "来源值"],
   qianchuanExposureCount: ["曝光次数", "counter", "来源值"],
+  qianchuanOnlineViewers: ["下播/接播前在线", "counter", "实时数据"],
   qianchuanProductExposure: ["商品曝光次数", "counter", "来源值"],
   qianchuanProductClicks: ["商品点击次数", "counter", "来源值"],
   qianchuanNewFans: ["新增粉丝数", "counter", "来源值"],
@@ -86,6 +90,7 @@ const METRIC_META = {
   qianchuanViewConversionRate: ["观看成交转化率", "percent", "系统计算"],
   qianchuanProductClickRate: ["商品点击率", "percent", "系统计算"],
   qianchuanFanConversionRate: ["粉丝转化率", "percent", "系统计算"],
+  qianchuanShareRate: ["分享率", "percent", "系统计算"],
   qianchuanPaymentRoi: ["整体支付 ROI", "ratio", "系统计算"],
   qianchuanNetRevenueRoi: ["净成交 ROI", "ratio", "系统计算"],
   qianchuanGpm: ["千次观看成交金额", "currency", "系统计算"],
@@ -94,12 +99,21 @@ const METRIC_META = {
   qianchuanNetAverageOrderValue: ["净成交客单价", "currency", "系统计算"],
   qianchuanRefundRate1h: ["1 小时内退款率", "percent", "系统计算"],
   qianchuanLiveRefundRate: ["直播间退款率", "percent", "系统计算"],
+  qianchuanTotalOrderCost: ["整体成交订单成本", "currency", "系统计算"],
+  qianchuanNetOrderCost: ["净成交订单成本", "currency", "系统计算"],
   qianchuanComments: ["评论次数", "counter", "来源值"],
   qianchuanShares: ["分享次数", "counter", "来源值"],
   qianchuanTips: ["打赏次数", "counter", "来源值"],
   qianchuanCouponAmount: ["券补贴", "currency", "来源值"],
   qianchuanPlatformSubsidy: ["平台补贴", "currency", "来源值"],
   qianchuanPreSaleEstimate: ["预售预估", "currency", "来源值"],
+  qianchuanHourlyGmv: ["每小时整体成交金额", "currency", "系统计算"],
+  qianchuanHourlyNetRevenue: ["每小时净成交金额", "currency", "系统计算"],
+  qianchuanHourlySpend: ["每小时消耗", "currency", "系统计算"],
+  qianchuanHourlyExposure: ["每小时曝光", "counter", "系统计算"],
+  qianchuanHourlyViewers: ["每小时观看", "counter", "系统计算"],
+  qianchuanHourlyOrders: ["每小时整体成交订单数", "counter", "系统计算"],
+  qianchuanHourlyNetOrders: ["每小时净成交订单数", "counter", "系统计算"],
 };
 
 function number(value, digits = 0) {
@@ -184,60 +198,118 @@ function hostSequence(chain) {
   return names.length ? names.join(" → ") : "主播未确认";
 }
 
-function ChainPicker({ chains, selectedIds, onSelect, onClear, notice }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const selected = chainsForSelection(chains, selectedIds);
-  const dates = useMemo(() => {
-    const groups = new Map();
-    for (const chain of chains) {
-      const date = chain.businessDate || "日期未确认";
-      groups.set(date, [...(groups.get(date) || []), chain]);
-    }
-    return [...groups.entries()].map(([date, entries]) => ({
-      date,
-      chains: entries.sort((left, right) =>
-        left.accountName.localeCompare(right.accountName, "zh-CN") || left.startMinute - right.startMinute
-      ),
-    }));
-  }, [chains]);
+function summaryState(coverage = {}) {
+  const included = Number(coverage.included || 0);
+  const partial = Number(coverage.pending || 0) + Number(coverage.needs_review || 0) + Number(coverage.missing_source || 0);
+  return partial ? `已纳入 ${included} · 待补 ${partial}` : `已纳入 ${included}`;
+}
+
+function SummaryMatrix({ summary, source, group, onGroupChange, onAccountOpen }) {
+  const groups = METRICS[source] || METRICS.live;
+  const activeGroup = groups.find((item) => item.id === group) || groups[0];
+  const fields = metricsForGroup(source, activeGroup);
+  const roomTotal = summary?.roomTotal || {};
+  const accounts = summary?.accountTotals || [];
 
   return (
-    <section className="comparison-panel comparison-chain-picker" aria-labelledby="comparison-chain-picker-title">
+    <section className="comparison-panel comparison-summary-matrix" aria-labelledby="comparison-summary-title">
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-chain-picker-title">对比场次</h2>
-          <p>按实际续播关系分链；选择 2–4 条后并列对比。</p>
+          <h2 id="comparison-summary-title">账号汇总对比</h2>
+          <p>当前日期与直播间范围内的总值；比率和每小时指标由后端按总基础值重算。</p>
+        </div>
+        <span className="comparison-counter">{accounts.length} 个账号</span>
+      </header>
+      <nav className="comparison-field-tabs" aria-label="汇总指标分组">
+        {groups.map((item) => (
+          <button key={item.id} type="button" className={item.id === activeGroup.id ? "is-active" : ""} onClick={() => onGroupChange(item.id)}>
+            {item.label}<span>{item.fields.length}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="comparison-matrix-scroll">
+        <table className="comparison-matrix comparison-summary-table">
+          <thead>
+            <tr>
+              <th scope="col">指标</th>
+              <th scope="col" className="is-room-total">
+                <strong>直播间总计</strong>
+                <span>{summaryState(roomTotal.coverage)} · {roomTotal.chainCount || 0} 条直播链</span>
+              </th>
+              {accounts.map((account) => (
+                <th key={account.accountName} scope="col">
+                  <button type="button" onClick={() => onAccountOpen(account.accountName)}>
+                    <strong>{account.accountName || "账号未确认"}</strong>
+                    <span>{summaryState(account.coverage)} · {account.chainCount || 0} 条直播链</span>
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map((field) => {
+              const roomMetric = roomTotal.metrics?.[field.key];
+              return (
+                <tr key={field.key}>
+                  <th scope="row"><strong>{field.label}</strong><span>{field.origin}</span></th>
+                  <td className={Number.isFinite(roomMetric?.value) ? "is-room-total" : "is-missing"}>
+                    {formatMetric(roomMetric || { kind: field.kind }, field.key)}
+                  </td>
+                  {accounts.map((account) => {
+                    const metric = account.metrics?.[field.key];
+                    return <td key={account.accountName} className={Number.isFinite(metric?.value) ? "" : "is-missing"}>{formatMetric(metric || { kind: field.kind }, field.key)}</td>;
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <footer>直播与千川分别按各自来源汇总；缺值保持“待补录”，不会跨来源补齐。</footer>
+    </section>
+  );
+}
+
+function AccountDetails({ accounts, activeAccountName, selectedIds, onOpenAccount, onSelect, onClear, notice }) {
+  const activeAccount = accounts.find((account) => account.accountName === activeAccountName) || null;
+  const selected = chainsForSelection(
+    accounts.flatMap((account) => (account.dates || []).flatMap((date) => date.chains || [])),
+    selectedIds
+  );
+
+  return (
+    <section className="comparison-panel comparison-account-details" aria-labelledby="comparison-account-details-title">
+      <header className="comparison-panel-head">
+        <div>
+          <h2 id="comparison-account-details-title">账号场次明细</h2>
+          <p>先选择账号，再按日期查看直播链；只有需要细粒度复核时才选择 2–4 条场次。</p>
         </div>
         <div className="comparison-picker-actions">
-          <span className="comparison-counter">{selected.length} / {chains.length} 已选</span>
-          {selected.length ? <button type="button" className="comparison-button" onClick={onClear}>清空</button> : null}
-          <button
-            type="button"
-            className="comparison-button is-primary"
-            aria-expanded={isOpen}
-            aria-controls="comparison-chain-options"
-            onClick={() => setIsOpen((value) => !value)}
-          >
-            {isOpen ? "收起场次" : "选择场次"}
-          </button>
+          <span className="comparison-counter">{selected.length} / 4 场次对比</span>
+          {selected.length ? <button type="button" className="comparison-button" onClick={onClear}>清空场次</button> : null}
         </div>
       </header>
-      <div className="comparison-picker-summary" aria-live="polite">
-        {selected.length ? selected.map((chain, index) => (
-          <button key={chain.chainId} type="button" onClick={() => onSelect(chain.chainId)}>
-            <em>{String(index + 1).padStart(2, "0")}</em>
-            <span>{selectionLabel(chain)}</span>
-            <i aria-label="移除该场次">×</i>
+      <div className="comparison-account-tabs" role="tablist" aria-label="账号场次明细">
+        {accounts.map((account) => (
+          <button
+            key={account.accountName}
+            type="button"
+            role="tab"
+            aria-selected={activeAccount?.accountName === account.accountName}
+            className={activeAccount?.accountName === account.accountName ? "is-active" : ""}
+            onClick={() => onOpenAccount(account.accountName)}
+          >
+            <strong>{account.accountName || "账号未确认"}</strong>
+            <span>{(account.dates || []).reduce((total, date) => total + (date.chains || []).length, 0)} 条直播链</span>
           </button>
-        )) : <p>尚未选择场次。先选 2 条直播链，才显示指标对比。</p>}
+        ))}
       </div>
-      {notice ? <p className="comparison-picker-notice" role="status">{notice}</p> : null}
-      {isOpen ? (
-        <div id="comparison-chain-options" className="comparison-chain-options" role="listbox" aria-multiselectable="true">
-          {dates.map(({ date, chains: dateChains }) => (
-            <section key={date} className="comparison-chain-date-group">
-              <h3>{displayDate(date)}</h3>
-              {dateChains.map((chain) => {
+      {!activeAccount ? <p className="comparison-account-empty">点击上方账号，查看日期与直播链明细。</p> : (
+        <div className="comparison-chain-options" role="listbox" aria-multiselectable="true">
+          {(activeAccount.dates || []).map((date) => (
+            <section key={date.businessDate} className="comparison-chain-date-group">
+              <h3>{displayDate(date.businessDate)}</h3>
+              {(date.chains || []).map((chain) => {
                 const isSelected = selectedIds.includes(chain.chainId);
                 const confirmed = chain.topologyStatus === "confirmed";
                 return (
@@ -251,7 +323,7 @@ function ChainPicker({ chains, selectedIds, onSelect, onClear, notice }) {
                   >
                     <span className="comparison-chain-option-check" aria-hidden="true">{isSelected ? "✓" : ""}</span>
                     <span className="comparison-chain-option-main">
-                      <strong>{chain.accountName} · {timeRange(chain.startMinute, chain.endMinute)}</strong>
+                      <strong>{timeRange(chain.startMinute, chain.endMinute)}</strong>
                       <small>{hostSequence(chain)} · {confirmed ? `实际续播 ${chain.segments?.length || 1} 段` : "独立开播 / 关系待确认"}</small>
                     </span>
                     <span className={confirmed ? "is-confirmed" : ""}>{confirmed ? "已确认" : "待确认"}</span>
@@ -261,7 +333,8 @@ function ChainPicker({ chains, selectedIds, onSelect, onClear, notice }) {
             </section>
           ))}
         </div>
-      ) : null}
+      )}
+      {notice ? <p className="comparison-picker-notice" role="status">{notice}</p> : null}
     </section>
   );
 }
@@ -359,7 +432,7 @@ function ChainEvidence({ chain, source }) {
   );
 }
 
-function Matrix({ selected, source, group, onGroupChange }) {
+function SessionComparisonMatrix({ selected, source, group, onGroupChange }) {
   const groups = METRICS[source] || METRICS.live;
   const activeGroup = groups.find((item) => item.id === group) || groups[0];
   const fields = metricsForGroup(source, activeGroup);
@@ -368,7 +441,7 @@ function Matrix({ selected, source, group, onGroupChange }) {
     <section className="comparison-panel comparison-matrix-panel" aria-labelledby="comparison-matrix-title">
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-matrix-title">{activeGroup.label}</h2>
+          <h2 id="comparison-matrix-title">场次对比 · {activeGroup.label}</h2>
           <p>{source === "live" ? "直播数据单字段与系统衍生指标。" : "千川数据单字段与系统衍生指标。"}</p>
         </div>
         <span className="comparison-counter">{fields.length} 个字段</span>
@@ -421,13 +494,15 @@ function Matrix({ selected, source, group, onGroupChange }) {
 }
 
 /**
- * 方案 C 的对比工作面：先选择真实续播链，再并列对照来源隔离的字段，最后按需打开数据单审计。
+ * 对比页以范围与账号汇总为主，场次链只承担细粒度比较和审计证据。
  * 组件不在浏览器中合并链、重算指标或解释异常。
  */
 export function LiveComparisonWorkspace({ data }) {
   const chains = useMemo(() => flattenedChains(data), [data]);
+  const accounts = data?.accounts || [];
   const availableIds = useMemo(() => chains.map((chain) => chain.chainId).join("|"), [chains]);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [activeAccountName, setActiveAccountName] = useState("");
   const [groupId, setGroupId] = useState("business");
   const [notice, setNotice] = useState("");
 
@@ -438,6 +513,12 @@ export function LiveComparisonWorkspace({ data }) {
     setGroupId("business");
     setNotice("");
   }, [availableIds]);
+
+  useEffect(() => {
+    if (activeAccountName && !accounts.some((account) => account.accountName === activeAccountName)) {
+      setActiveAccountName("");
+    }
+  }, [accounts, activeAccountName]);
 
   const selected = chainsForSelection(chains, selectedIds);
   const focused = selected[0] || null;
@@ -461,8 +542,16 @@ export function LiveComparisonWorkspace({ data }) {
 
   return (
     <div className="comparison-workspace">
-      <ChainPicker
-        chains={chains}
+      <SummaryMatrix
+        summary={data.summary}
+        source={data.source}
+        group={groupId}
+        onGroupChange={setGroupId}
+        onAccountOpen={setActiveAccountName}
+      />
+      <AccountDetails
+        accounts={accounts}
+        activeAccountName={activeAccountName}
         selectedIds={selectedIds}
         onSelect={handleSelect}
         onClear={() => {
@@ -471,7 +560,7 @@ export function LiveComparisonWorkspace({ data }) {
         }}
         notice={notice}
       />
-      {selected.length >= 2 ? <Matrix selected={selected} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
+      {selected.length >= 2 ? <SessionComparisonMatrix selected={selected} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
       {focused ? <ChainEvidence key={focused.chainId} chain={focused} source={data.source} /> : null}
     </div>
   );

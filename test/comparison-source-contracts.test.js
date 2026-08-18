@@ -54,6 +54,8 @@ test("千川来源只消费千川 contract，并自动计算千次曝光成本",
         qianchuanGmv: 1200,
         qianchuanExposureCount: 6000,
         qianchuanViewers: 400,
+        qianchuanTotalDealOrders: 12,
+        qianchuanNetDealOrders: 10,
         liveRevenue: 9999,
       }),
     }),
@@ -62,6 +64,10 @@ test("千川来源只消费千川 contract，并自动计算千次曝光成本",
   assert.equal(result.metrics.liveRevenue, undefined);
   assert.equal(result.metrics.qianchuanPaymentRoi.value, 4);
   assert.equal(result.metrics.qianchuanCostPerThousandExposure.value, 50);
+  assert.equal(result.metrics.qianchuanTotalOrderCost.value, 25);
+  assert.equal(result.metrics.qianchuanNetOrderCost.value, 30);
+  assert.equal(result.metrics.qianchuanHourlyGmv.value, 600);
+  assert.equal(result.metrics.qianchuanHourlySpend.value, 150);
 });
 
 test("仅实际 predecessorSheetId 连续接播合并为一条直播链；下播后重开拆成另一条链", () => {

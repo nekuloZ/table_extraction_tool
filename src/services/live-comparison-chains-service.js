@@ -1,5 +1,6 @@
 const {
   COMPARISON_SOURCES,
+  aggregateSourceMetrics,
   assertSource,
 } = require("../domain/comparison/source-metric-contracts");
 const { buildLiveChainTree } = require("./comparison/live-chain-model");
@@ -109,6 +110,59 @@ function coverageForAccounts(accounts) {
   return coverage;
 }
 
+function chainsForAccount(account) {
+  return (account?.dates || []).flatMap((date) => date.chains || []);
+}
+
+function coverageForAccount(account) {
+  const coverage = {
+    included: 0,
+    pending: 0,
+    needs_review: 0,
+    missing_source: 0,
+    identity_unresolved: 0,
+  };
+  for (const chain of chainsForAccount(account)) mergeCoverage(coverage, chain.coverage);
+  return coverage;
+}
+
+function rowAccountName(row) {
+  return String(row?.account_name ?? row?.accountName ?? "");
+}
+
+// 汇总只使用当前来源的原始数据单行，再让 metric contract 重算比率与每小时指标。
+// 不能把 chain 上已经派生的 ROI、比率或 hourly 指标再相加。
+function buildRangeSummary({ source, tree, sourceSheets }) {
+  const accountTotals = (tree.accounts || []).map((account) => {
+    const accountSheets = sourceSheets.filter(
+      (sheet) => rowAccountName(sheet) === account.accountName
+    );
+    const aggregate = aggregateSourceMetrics(source, accountSheets);
+    return {
+      accountName: account.accountName,
+      roomId: account.roomId,
+      roomName: account.roomName,
+      chainCount: chainsForAccount(account).length,
+      coverage: coverageForAccount(account),
+      durationMinutes: aggregate.durationMinutes,
+      metrics: aggregate.metrics,
+    };
+  });
+  const aggregate = aggregateSourceMetrics(source, sourceSheets);
+
+  return {
+    roomTotal: {
+      roomId: tree.accounts?.[0]?.roomId ?? null,
+      roomName: tree.accounts?.[0]?.roomName || "",
+      chainCount: accountTotals.reduce((total, account) => total + account.chainCount, 0),
+      coverage: coverageForAccounts(tree.accounts || []),
+      durationMinutes: aggregate.durationMinutes,
+      metrics: aggregate.metrics,
+    },
+    accountTotals,
+  };
+}
+
 function requireComparisonRepository(repository, source) {
   if (!repository?.listComparisonRange) {
     throw comparisonError(`${source} comparison repository 未配置`, 503);
@@ -189,6 +243,11 @@ function createLiveComparisonChainsService({
       roomId: normalizedRoomId,
       streamerId: normalizedStreamerId,
       coverage: coverageForAccounts(tree.accounts),
+      summary: buildRangeSummary({
+        source,
+        tree,
+        sourceSheets: sheets || [],
+      }),
       accounts: tree.accounts,
     };
   }
@@ -207,4 +266,5 @@ function createLiveComparisonChainsService({
 module.exports = {
   createLiveComparisonChainsService,
   missingSourceSheets,
+  buildRangeSummary,
 };

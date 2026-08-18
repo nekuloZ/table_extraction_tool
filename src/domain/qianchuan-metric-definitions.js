@@ -256,6 +256,50 @@ const QIANCHUAN_METRIC_DEFINITIONS = [
     aliases: [],
     kind: "currency",
   },
+
+  // 对比页范围聚合后派生；没有 OCR/插件别名，不能被录入流程当作来源字段。
+  {
+    key: "qianchuanHourlyGmv",
+    label: "每小时整体成交金额",
+    aliases: [],
+    kind: "currency",
+  },
+  {
+    key: "qianchuanHourlyNetRevenue",
+    label: "每小时净成交金额",
+    aliases: [],
+    kind: "currency",
+  },
+  {
+    key: "qianchuanHourlySpend",
+    label: "每小时消耗",
+    aliases: [],
+    kind: "currency",
+  },
+  {
+    key: "qianchuanHourlyExposure",
+    label: "每小时曝光",
+    aliases: [],
+    kind: "counter",
+  },
+  {
+    key: "qianchuanHourlyViewers",
+    label: "每小时观看",
+    aliases: [],
+    kind: "counter",
+  },
+  {
+    key: "qianchuanHourlyOrders",
+    label: "每小时整体成交订单数",
+    aliases: [],
+    kind: "counter",
+  },
+  {
+    key: "qianchuanHourlyNetOrders",
+    label: "每小时净成交订单数",
+    aliases: [],
+    kind: "counter",
+  },
 ];
 
 const QIANCHUAN_METRIC_DEFINITION_MAP = Object.fromEntries(

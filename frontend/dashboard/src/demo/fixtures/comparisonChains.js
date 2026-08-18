@@ -114,6 +114,25 @@ export function buildDemoComparisonChains({ source, roomId, streamerId = null })
     roomId: room.slotIndex,
     streamerId: streamerId ? Number(streamerId) : null,
     coverage: chain.coverage,
+    summary: {
+      roomTotal: {
+        roomId: room.slotIndex,
+        roomName: room.name,
+        chainCount: 1,
+        durationMinutes: chain.endMinute - chain.startMinute,
+        coverage: chain.coverage,
+        metrics: chain.metrics,
+      },
+      accountTotals: [{
+        accountName: "大号",
+        roomId: room.slotIndex,
+        roomName: room.name,
+        chainCount: 1,
+        durationMinutes: chain.endMinute - chain.startMinute,
+        coverage: chain.coverage,
+        metrics: chain.metrics,
+      }],
+    },
     accounts: [{ accountName: "大号", roomId: room.slotIndex, roomName: room.name, dates: [{ businessDate: date, chains: [chain] }] }],
   };
 }
