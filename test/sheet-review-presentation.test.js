@@ -72,6 +72,42 @@ test("审核读模型返回 OCR 原始值、前序版本和不可变指标版本
   assert.equal(result.currentVersion.id, 31);
 });
 
+test("未实际扣减的累计值不标记为接播扣减", async () => {
+  const result = await buildSheetReviewPresentation({
+    sheetType: "live",
+    sheet: {
+      id: 8,
+      status: "completed",
+      predecessorSheetId: 7,
+      rawMetrics: { liveRevenue: { value: 11112 } },
+    },
+    versionRepository: {
+      async findCurrentVersion({ sheetId }) {
+        return Number(sheetId) === 7
+          ? { id: 30, version_data: { baseMetrics: { liveRevenue: { value: 5553 } } } }
+          : {
+              id: 31,
+              version_data: {
+                status: "completed",
+                baseMetrics: { liveRevenue: { value: 11112 } },
+                calculatedMetrics: { liveRevenue: { value: 11112 } },
+                finalMetrics: { liveRevenue: { value: 11112 } },
+              },
+            };
+      },
+      async findConfirmedVersion() { return null; },
+      async listVersionsForSheet() { return []; },
+    },
+    inputVersionRepository: { async listInputsForSheet() { return []; } },
+    repository: {
+      async getSheet(id) { return Number(id) === 7 ? { id: 7, status: "completed" } : null; },
+      async listDependents() { return []; },
+    },
+  });
+
+  assert.equal(result.continuationAudits.liveRevenue, undefined);
+});
+
 test("历史数据通过读模型保留 OCR 修正审计链，不要求伪造输入版本", async () => {
   const result = await buildSheetReviewPresentation({
     sheetType: "live",

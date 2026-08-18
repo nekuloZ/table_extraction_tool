@@ -164,6 +164,14 @@ function calculatedMetricsForAudit(sheet, version) {
   return { finalMetrics, calculatedMetrics, sheetFinalMetrics };
 }
 
+function continuationDeltaApplied(sourceValue, predecessorValue, calculatedValue) {
+  const source = Number(auditValue(sourceValue));
+  const predecessor = Number(auditValue(predecessorValue));
+  const calculated = Number(auditValue(calculatedValue));
+  return [source, predecessor, calculated].every(Number.isFinite) &&
+    Math.abs(calculated - (source - predecessor)) < 0.000001;
+}
+
 function continuationAudits(sheetType, sheet, currentVersion, predecessorVersion) {
   const cumulativeKeys = CUMULATIVE_METRIC_KEYS_BY_SHEET_TYPE[sheetType];
   if (!cumulativeKeys || !predecessorVersion) return {};
@@ -174,20 +182,28 @@ function continuationAudits(sheetType, sheet, currentVersion, predecessorVersion
 
   return Object.fromEntries(
     [...cumulativeKeys]
-      .filter((field) =>
-        hasAuditValue(currentBaseMetrics[field]) &&
-        hasAuditValue(predecessorBaseMetrics[field])
-      )
-      .map((field) => [field, {
-        sourceType: "continuation",
-        sourceValue: currentBaseMetrics[field],
-        predecessorValue: predecessorBaseMetrics[field],
-        calculatedValue:
-          finalMetrics[field] ??
+      .map((field) => {
+        const calculatedValue =
           calculatedMetrics[field] ??
+          finalMetrics[field] ??
           sheetFinalMetrics[field] ??
-          null,
-      }])
+          null;
+        return [field, {
+          sourceType: "continuation",
+          sourceValue: currentBaseMetrics[field],
+          predecessorValue: predecessorBaseMetrics[field],
+          calculatedValue,
+        }];
+      })
+      .filter(([, audit]) =>
+        hasAuditValue(audit.sourceValue) &&
+        hasAuditValue(audit.predecessorValue) &&
+        continuationDeltaApplied(
+          audit.sourceValue,
+          audit.predecessorValue,
+          audit.calculatedValue
+        )
+      )
   );
 }
 

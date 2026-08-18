@@ -143,7 +143,12 @@ function nullableNumberField(row, snake) {
 }
 
 function metricMap(row, field) {
-  return readField(row, field) || {};
+  const fields = Array.isArray(field) ? field : [field];
+  for (const candidateField of fields) {
+    const metrics = readField(row, candidateField) || {};
+    if (hasMetricValues(metrics)) return metrics;
+  }
+  return {};
 }
 
 function hasMetricValues(metrics) {
@@ -308,10 +313,13 @@ function scheduleContextChanged(
 function predecessorMetricsForCalculation(
   predecessor,
   metricsField,
+  metricsOverride = null,
   prepareMetrics = ({ metrics }) => metrics
 ) {
   if (!predecessor || predecessor.status === "not_started") return null;
-  const metrics = readField(predecessor, metricsField) || {};
+  const metrics = hasMetricValues(metricsOverride)
+    ? metricsOverride
+    : metricMap(predecessor, metricsField);
   return prepareMetrics({ sheet: predecessor, metrics });
 }
 
@@ -380,6 +388,7 @@ async function calculateSheetResult({
   sheet,
   sourceMetrics,
   predecessorMetricsField,
+  predecessorMetricsOverride = null,
   calculateMetrics,
   buildOptions = () => ({}),
   prepareSourceMetrics = ({ metrics }) => metrics,
@@ -407,6 +416,7 @@ async function calculateSheetResult({
           ? predecessorMetricsForCalculation(
               predecessor,
               predecessorMetricsField,
+              predecessorMetricsOverride,
               preparePredecessorMetrics
             )
           : null,
@@ -858,12 +868,13 @@ async function recalculateDependents({
       ? calculateMetrics(
           prepareSourceMetrics({
             sheet: dependent,
-            metrics: readField(dependent, sourceMetricsField) || {},
+            metrics: metricMap(dependent, sourceMetricsField),
           }),
           isContinuation
             ? predecessorMetricsForCalculation(
                 predecessor,
                 predecessorMetricsField,
+                null,
                 preparePredecessorMetrics
               )
             : null,

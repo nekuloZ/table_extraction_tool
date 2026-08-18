@@ -662,6 +662,83 @@ test("上传识别后先进入待确认，确认后解锁等待中的接播数�
   assert.equal(repository.rows[1].status, "needs_review");
 });
 
+test("确认插件数据时从前序不可变基础指标扣减累计值", async () => {
+  const predecessorMetrics = {
+    liveRevenue: { value: 5553, kind: "currency" },
+    dealItems: { value: 69, kind: "number" },
+    dealPeople: { value: 69, kind: "number" },
+    refundAmount: { value: 456.07, kind: "currency" },
+    qianchuanSpend: { value: 1693.77, kind: "currency" },
+    cumulativeViewers: { value: 2054, kind: "number" },
+    exposureCount: { value: 37100, kind: "number" },
+    onlineViewers: { value: 9, kind: "number" },
+  };
+  const currentMetrics = {
+    liveRevenue: { value: 11112, kind: "currency" },
+    dealItems: { value: 139, kind: "number" },
+    dealPeople: { value: 136, kind: "number" },
+    refundAmount: { value: 832.57, kind: "currency" },
+    qianchuanSpend: { value: 2933.64, kind: "currency" },
+    cumulativeViewers: { value: 3276, kind: "number" },
+    exposureCount: { value: 64300, kind: "number" },
+    onlineViewers: { value: 7, kind: "number" },
+  };
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "前序主播",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "completed",
+      raw_metrics: { liveRevenue: { value: 1 } },
+    },
+    {
+      id: 2,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "当前主播",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "needs_review",
+      continuation_mode: "manual_yes",
+      predecessor_sheet_id: 1,
+      raw_metrics: currentMetrics,
+    },
+  ]);
+  let persistedVersion;
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion({ sheetId }) {
+        return Number(sheetId) === 1
+          ? { id: 71, version_data: { baseMetrics: predecessorMetrics } }
+          : { id: 72, version_data: { baseMetrics: currentMetrics } };
+      },
+      async appendCurrentVersion(input) {
+        persistedVersion = input;
+        return {
+          version: { id: 73, version_data: input.versionData },
+          sheet: repository.rows[1],
+        };
+      },
+    },
+  });
+
+  const confirmed = await service.confirm(2);
+
+  assert.equal(confirmed.finalMetrics.liveRevenue.value, 5559);
+  assert.equal(confirmed.finalMetrics.qianchuanSpend.value, 1239.87);
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 5559);
+  assert.equal(repository.rows[1].calculated_metrics.qianchuanSpend.value, 1239.87);
+  assert.equal(persistedVersion.versionData.calculatedMetrics.liveRevenue.value, 5559);
+  assert.equal(persistedVersion.versionData.calculatedMetrics.qianchuanSpend.value, 1239.87);
+});
+
 test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => {
   const repository = createLifecycleRepository([
     {

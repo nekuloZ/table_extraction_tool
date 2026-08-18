@@ -18,6 +18,7 @@ const {
   durationMinutes,
   findAutomaticPredecessor,
   isScheduleContextOverridden,
+  metricMap,
   normalizeDate,
   readField,
   recalculateDependents: recalculateDependentSheets,
@@ -90,6 +91,8 @@ function liveSourceMetricsForCalculation({ sheet, metrics }) {
     readField(sheet, "manual_overrides") || {}
   );
 }
+
+const LIVE_METRIC_SOURCE_FIELDS = ["normalized_metrics", "raw_metrics"];
 
 function liveSheetInputPatch(metrics = {}) {
   return Object.fromEntries(
@@ -433,8 +436,8 @@ function createLiveDataSheetService({
       repository: activeRepository,
       predecessor,
       calculateMetrics,
-      sourceMetricsField: "normalized_metrics",
-      predecessorMetricsField: "normalized_metrics",
+      sourceMetricsField: LIVE_METRIC_SOURCE_FIELDS,
+      predecessorMetricsField: LIVE_METRIC_SOURCE_FIELDS,
       saveMetricsField: "calculated_metrics",
       buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
         isContinuation,
@@ -456,8 +459,8 @@ function createLiveDataSheetService({
       repository: activeRepository,
       sheet,
       calculateMetrics,
-      sourceMetricsField: "normalized_metrics",
-      predecessorMetricsField: "normalized_metrics",
+      sourceMetricsField: LIVE_METRIC_SOURCE_FIELDS,
+      predecessorMetricsField: LIVE_METRIC_SOURCE_FIELDS,
       saveMetricsField: "calculated_metrics",
       buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
         isContinuation,
@@ -494,7 +497,7 @@ function createLiveDataSheetService({
       repository,
       sheet,
       sourceMetrics: normalizedMetrics,
-      predecessorMetricsField: "normalized_metrics",
+      predecessorMetricsField: LIVE_METRIC_SOURCE_FIELDS,
       calculateMetrics,
       buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
         isContinuation,
@@ -535,10 +538,12 @@ function createLiveDataSheetService({
   async function calculateFinalMetricsForConfirmation(
     sheet,
     manualOverrides,
-    sourceMetricsOverride = null
+    sourceMetricsOverride = null,
+    predecessorMetricsOverride = null
   ) {
     const sourceMetrics =
-      sourceMetricsOverride || readField(sheet, "normalized_metrics") || {};
+      sourceMetricsOverride ||
+      metricMap(sheet, LIVE_METRIC_SOURCE_FIELDS);
     if (!Object.keys(sourceMetrics).length) {
       throw sheetError("请先上传并完成截图识别");
     }
@@ -549,7 +554,8 @@ function createLiveDataSheetService({
         manual_overrides: manualOverrides,
       },
       sourceMetrics,
-      predecessorMetricsField: "normalized_metrics",
+      predecessorMetricsField: LIVE_METRIC_SOURCE_FIELDS,
+      predecessorMetricsOverride,
       calculateMetrics,
       buildOptions: ({ sheet, isContinuation, forceContinuation }) => ({
         isContinuation,
@@ -914,6 +920,19 @@ function createLiveDataSheetService({
             })
           : null;
         const baseMetrics = metricVersionBaseMetrics(currentVersion);
+        const predecessorSheetId = Number(
+          readField(sheet, "predecessor_sheet_id")
+        );
+        const predecessorVersion =
+          Number.isInteger(predecessorSheetId) && predecessorSheetId > 0 &&
+          versionRepository?.findCurrentVersion
+            ? await versionRepository.findCurrentVersion({
+                client,
+                sheetType: "live",
+                sheetId: predecessorSheetId,
+              })
+            : null;
+        const predecessorBaseMetrics = metricVersionBaseMetrics(predecessorVersion);
         await assertCurrentVersionEvidence(currentVersion, client);
         const completionBlockers = currentVersion
           ? LIVE_METRIC_REGISTRY.completionBlockers(
@@ -936,7 +955,10 @@ function createLiveDataSheetService({
         const calculation = await calculateFinalMetricsForConfirmation(
           sheet,
           manualOverrides,
-          Object.keys(baseMetrics).length ? baseMetrics : null
+          Object.keys(baseMetrics).length ? baseMetrics : null,
+          Object.keys(predecessorBaseMetrics).length
+            ? predecessorBaseMetrics
+            : null
         );
         const next = await transactionRepository.confirmSheet(sheet.id, {
           manual_overrides: manualOverrides,
@@ -1341,7 +1363,7 @@ function createLiveDataSheetService({
             repository: transactionRepository,
             sheet,
             sourceMetrics: normalizedMetrics,
-            predecessorMetricsField: "normalized_metrics",
+            predecessorMetricsField: LIVE_METRIC_SOURCE_FIELDS,
             calculateMetrics,
             buildOptions: ({ sheet: current, isContinuation, forceContinuation }) => ({
               isContinuation,
