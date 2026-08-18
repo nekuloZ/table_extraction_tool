@@ -1,7 +1,7 @@
 # Wave 3 直播对比后端实施方案
 
 更新日期：2026-08-18
-状态：直播对比后端核心已实施；全量回归与完整视觉门槛通过；待授权部署
+状态：直播对比已实施并部署；全量回归与完整视觉门槛通过
 
 ## 1. 目标与边界
 
@@ -114,4 +114,7 @@ NO UNRESOLVED DECISIONS
 - `source=qianchuan` 先读取直播侧拓扑，再以 `live_data_sheet_id`（唯一时才允许 `scheduleEntryId`）映射千川来源。缺失来源返回 `missing_source` 和空指标，不回退直播数据。
 - contract 已补充 `topologyStatus`、`topologyLiveSheetId`、`predecessorLiveSheetId` 与来源段证据；前端仅据直播侧真实前序关系展示续播。
 - 已覆盖无前序相接、跨空档续播、千川缺来源、跨午夜、无效前序及脱敏历史样本；Wave 3 专项回归 43/43 通过，`npm run build:dashboard`、视觉 smoke 22/22 与完整视觉门槛 106/106 通过。
-- 未部署、未暂存、未提交。三个既存全局回归已分别修复为插件版本同步、DOM 契约重新满足及排班测试冻结时钟；`npm run test:serial` 全绿后，部署仍需用户授权。
+- 全量 `npm run test:serial` 通过（1084/1084）。既存全局回归已分别修复为插件版本同步、DOM 契约重新满足及排班测试冻结时钟。
+- 已部署 `1.1.176`（`30a5879`）：生产 manifest、应用容器与公网 `/health` 均已验证，`/live-comparison` 返回 HTTP 200。
+- 初次 `1.1.175` 发布发现遗留的 `StreamerDetailView` 仍引用已删除的旧对比模块，Docker 构建失败且未切换 manifest；补入依赖迁移后以 `1.1.176` 成功发布，无需回滚。
+- 发布集仅包含 Wave 3 相关提交；工作区其余并行改动保持未暂存、未发布。
