@@ -1,7 +1,7 @@
 # 数据对比与主播详情模块
 
 更新日期：2026-08-18
-状态：Wave 3 Delivery 进行中，未部署
+状态：Wave 3 Delivery 已发布；接播历史重算与紧凑选链器修复待发布
 
 ## 1. 模块目的
 
@@ -37,7 +37,7 @@ source + 日期范围 + roomId
 | service | `src/services/live-comparison-chains-service.js` | 数据库范围查询、缺失来源补位、链级覆盖状态。 |
 | domain | `src/domain/comparison/source-metric-contracts.js`、`src/services/comparison/live-chain-model.js` | 来源字段合同和无 I/O 的连续链聚合。 |
 | shell | `frontend/dashboard/src/comparison/App.jsx` | 来源切换、范围选择和手动刷新；没有浏览器端公式或 payload 缓存。 |
-| 树表 | `frontend/dashboard/src/comparison/components/LiveChainTreeTable.jsx` | 专用于真实层级，不复用旧 `DataTable`。 |
+| 对比工作面 | `frontend/dashboard/src/comparison/components/LiveComparisonWorkspace.jsx` | 紧凑选链器、字段矩阵与按需审计；范围变化不自动选入场次，不在主页面铺开多日时间轴。 |
 | 审计读取 | `frontend/dashboard/src/comparison/sheetReviewApi.js` | 展开具体来源单后读取各自 `/review`，无跨源读取。 |
 | 主播详情 | `frontend/dashboard/src/views/StreamerDetailView.jsx` | `/streamers/:streamerId` 复用同一只读树，只请求该稳定身份。 |
 
@@ -53,6 +53,20 @@ source + 日期范围 + roomId
 链及数据单可显示 `included`、`pending`、`needs_review`、`missing_source`、`identity_unresolved`。未完成、缺来源和身份未确认都不能静默丢弃。
 
 接播在审计中显示“本场累计值 → 前序值 → 系统计算值”。历史 OCR 修正显示“OCR 原值 → 修正值 → 前序值 → 系统计算值”。审计版本属于原来源数据单，只在展开时加载，避免范围查询携带全量版本载荷。
+
+若已完成的历史接播曾把累计值直接保存为分段值，可使用受控维护脚本先预览候选项：
+
+```powershell
+node scripts\repair-live-continuation-metrics.js --start-date 2026-08-17 --end-date 2026-08-17
+```
+
+预览不会写入数据库。确认候选项后才追加 `system_recalculation` 指标版本：
+
+```powershell
+node scripts\repair-live-continuation-metrics.js --start-date 2026-08-17 --end-date 2026-08-17 --apply
+```
+
+该修复只更新 `calculated_metrics`、`final_metrics` 与当前指标版本，原始插件/OCR/人工输入版本及已确认状态保持不变。
 
 ## 5. 验收
 

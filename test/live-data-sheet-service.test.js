@@ -739,6 +739,112 @@ test("确认插件数据时从前序不可变基础指标扣减累计值", async
   assert.equal(persistedVersion.versionData.calculatedMetrics.qianchuanSpend.value, 1239.87);
 });
 
+test("历史已完成接播只追加系统重算版本，保留原始累计值和确认状态", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      revision: 2,
+      business_date: "2026-08-17",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "前序主播",
+      account_name: "小小号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "completed",
+      normalized_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+        dealPeople: { value: 10, kind: "counter" },
+      },
+      calculated_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+        dealPeople: { value: 10, kind: "counter" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 1000, kind: "currency" },
+        dealPeople: { value: 10, kind: "counter" },
+      },
+    },
+    {
+      id: 2,
+      revision: 4,
+      business_date: "2026-08-17",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "接播主播",
+      account_name: "小小号",
+      start_minute: 840,
+      end_minute: 960,
+      status: "completed",
+      predecessor_sheet_id: 1,
+      normalized_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+        dealPeople: { value: 14, kind: "counter" },
+      },
+      // 模拟历史版本错误地直接保存累计值，未作接播扣减。
+      calculated_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+        dealPeople: { value: 14, kind: "counter" },
+      },
+      final_metrics: {
+        liveRevenue: { value: 1500, kind: "currency" },
+        dealPeople: { value: 14, kind: "counter" },
+      },
+    },
+  ]);
+  repository.listByDateRange = async () => repository.rows;
+  const versions = new Map([
+    [2, {
+      id: 41,
+      version_data: {
+        baseMetrics: {
+          liveRevenue: { value: 1500, kind: "currency" },
+          dealPeople: { value: 14, kind: "counter" },
+        },
+        sourceType: "plugin_auto",
+      },
+    }],
+  ]);
+  const appended = [];
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion({ sheetId }) {
+        return versions.get(Number(sheetId)) || null;
+      },
+      async appendCurrentVersion(input) {
+        appended.push(input);
+        const next = { id: 42, version_data: input.versionData };
+        versions.set(Number(input.sheetId), next);
+        return { version: next, sheet: repository.rows.find((row) => row.id === input.sheetId) };
+      },
+    },
+  });
+
+  const preview = await service.inspectHistoricalContinuationRepairs({
+    startDate: "2026-08-17",
+    endDate: "2026-08-17",
+  });
+  assert.deepEqual(preview.candidates.map((item) => item.sheetId), [2]);
+  assert.equal(preview.candidates[0].changedMetricKeys.includes("liveRevenue"), true);
+
+  const result = await service.repairHistoricalContinuationMetrics({
+    startDate: "2026-08-17",
+    endDate: "2026-08-17",
+  });
+  assert.deepEqual(result.repaired.map((item) => item.sheetId), [2]);
+  assert.equal(repository.rows[1].status, "completed");
+  assert.equal(repository.rows[1].normalized_metrics.liveRevenue.value, 1500);
+  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
+  assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 500);
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].origin, "system_recalculation");
+  assert.equal(appended[0].calculationVersion, "live-continuation-repair-v1");
+  assert.equal(appended[0].versionData.recalculationReason, "reapply_continuation_delta");
+  assert.equal(appended[0].versionData.baseMetrics.liveRevenue.value, 1500);
+});
+
 test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => {
   const repository = createLifecycleRepository([
     {

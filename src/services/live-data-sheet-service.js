@@ -93,6 +93,7 @@ function liveSourceMetricsForCalculation({ sheet, metrics }) {
 }
 
 const LIVE_METRIC_SOURCE_FIELDS = ["normalized_metrics", "raw_metrics"];
+const CONTINUATION_REPAIR_CALCULATION_VERSION = "live-continuation-repair-v1";
 
 function liveSheetInputPatch(metrics = {}) {
   return Object.fromEntries(
@@ -100,6 +101,22 @@ function liveSheetInputPatch(metrics = {}) {
       LIVE_METRIC_REGISTRY.fieldByKey[key]?.acceptsInput
     )
   );
+}
+
+function metricValueForDiff(metric) {
+  const value = metric && typeof metric === "object" ? metric.value : metric;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function changedMetricKeys(before = {}, after = {}) {
+  const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+  return [...keys].filter((key) => {
+    const previous = metricValueForDiff(before[key]);
+    const next = metricValueForDiff(after[key]);
+    if (previous === null || next === null) return previous !== next;
+    return Math.abs(previous - next) > 0.000001;
+  });
 }
 
 function createLiveDataSheetService({
@@ -491,6 +508,179 @@ function createLiveDataSheetService({
     });
   }
 
+  function normalizeContinuationRepairRange(input = {}) {
+    const startDate = String(input.startDate || "").trim();
+    const endDate = String(input.endDate || startDate).trim();
+    if (!startDate || !endDate) {
+      throw sheetError("历史接播重算必须指定开始和结束日期", {
+        status: 400,
+        code: "SHEET_RECALCULATION_RANGE_REQUIRED",
+      });
+    }
+    const normalizedStart = normalizeDate(startDate);
+    const normalizedEnd = normalizeDate(endDate);
+    if (normalizedStart > normalizedEnd) {
+      throw sheetError("历史接播重算的开始日期不能晚于结束日期", {
+        status: 400,
+        code: "SHEET_RECALCULATION_RANGE_INVALID",
+      });
+    }
+    return { startDate: normalizedStart, endDate: normalizedEnd };
+  }
+
+  async function previewCompletedContinuationRepair(
+    sheet,
+    activeRepository = repository,
+    client = null
+  ) {
+    const predecessorSheetId = Number(readField(sheet, "predecessor_sheet_id"));
+    if (String(readField(sheet, "status") || "") !== "completed") {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "not_completed" };
+    }
+    if (!Number.isInteger(predecessorSheetId) || predecessorSheetId <= 0) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "not_continuation" };
+    }
+    if (!versionRepository?.findCurrentVersion) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "versioning_unavailable" };
+    }
+    const currentVersion = await versionRepository.findCurrentVersion({
+      client,
+      sheetType: "live",
+      sheetId: sheet.id,
+    });
+    if (!currentVersion) {
+      // 没有指标版本时不修改已完成历史；先保留原始记录，避免制造无法还原的修复。
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "current_version_missing" };
+    }
+    if (!Object.keys(metricVersionBaseMetrics(currentVersion)).length) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "current_version_metrics_missing" };
+    }
+    const sourceMetrics = metricMap(sheet, LIVE_METRIC_SOURCE_FIELDS);
+    if (!Object.keys(sourceMetrics).length) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "source_metrics_missing" };
+    }
+    const calculation = await calculateSheetResult({
+      repository: activeRepository,
+      sheet,
+      sourceMetrics,
+      predecessorMetricsField: LIVE_METRIC_SOURCE_FIELDS,
+      calculateMetrics,
+      buildOptions: ({ sheet: target, isContinuation, forceContinuation }) => ({
+        isContinuation,
+        durationMinutes: durationMinutes(target),
+        forceContinuation,
+      }),
+      prepareSourceMetrics: liveSourceMetricsForCalculation,
+      preparePredecessorMetrics: liveSourceMetricsForCalculation,
+    });
+    if (calculation.waitingPredecessor) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "predecessor_pending" };
+    }
+    const finalMetrics = buildFinalMetrics(calculation.metrics, {}, {
+      durationMinutes: durationMinutes(sheet),
+    });
+    const changedCalculatedKeys = changedMetricKeys(
+      readField(sheet, "calculated_metrics") || {},
+      calculation.metrics
+    );
+    const changedFinalKeys = changedMetricKeys(
+      readField(sheet, "final_metrics") || {},
+      finalMetrics
+    );
+    const changedKeys = [...new Set([...changedCalculatedKeys, ...changedFinalKeys])];
+    return {
+      sheetId: Number(sheet.id),
+      predecessorSheetId,
+      status: changedKeys.length ? "candidate" : "unchanged",
+      changedMetricKeys: changedKeys,
+      calculation,
+      finalMetrics,
+    };
+  }
+
+  async function inspectHistoricalContinuationRepairs(input = {}) {
+    const range = normalizeContinuationRepairRange(input);
+    if (!repository.listByDateRange) {
+      throw sheetError("当前数据单仓库不支持按日期检查历史接播", {
+        status: 503,
+        code: "SHEET_RECALCULATION_UNAVAILABLE",
+      });
+    }
+    const rows = await repository.listByDateRange(range.startDate, range.endDate);
+    const items = [];
+    for (const sheet of rows) {
+      const result = await previewCompletedContinuationRepair(sheet);
+      if (result.status !== "skipped" || result.reason !== "not_continuation") {
+        items.push(result);
+      }
+    }
+    return {
+      ...range,
+      inspected: rows.length,
+      candidates: items.filter((item) => item.status === "candidate"),
+      unchanged: items.filter((item) => item.status === "unchanged"),
+      skipped: items.filter((item) => item.status === "skipped"),
+    };
+  }
+
+  async function repairHistoricalContinuationMetrics(input = {}) {
+    const inspection = await inspectHistoricalContinuationRepairs(input);
+    const repaired = [];
+    const skipped = [...inspection.skipped];
+    for (const candidate of inspection.candidates) {
+      const current = await getRequiredSheet(candidate.sheetId);
+      const expectedRevision = Number(readField(current, "revision"));
+      try {
+        const result = await runLifecycle(
+          candidate.sheetId,
+          { expectedRevision },
+          async ({ client, repository: transactionRepository, sheet }) => {
+            const lockedPreview = await previewCompletedContinuationRepair(
+              sheet,
+              transactionRepository,
+              client
+            );
+            if (lockedPreview.status !== "candidate") return lockedPreview;
+            const recalculated = await recalculateSheet(
+              sheet,
+              { preserveCompletion: true },
+              transactionRepository
+            );
+            await persistSystemRecalculationVersion({
+              versionRepository,
+              sheetType: "live",
+              sheet: recalculated,
+              client,
+              calculationVersion: CONTINUATION_REPAIR_CALCULATION_VERSION,
+              recalculationReason: "reapply_continuation_delta",
+            });
+            return {
+              ...lockedPreview,
+              status: "repaired",
+            };
+          },
+          { additionalSheetIds: [candidate.predecessorSheetId] }
+        );
+        if (result.status === "repaired") repaired.push(result);
+        else skipped.push(result);
+      } catch (error) {
+        skipped.push({
+          sheetId: candidate.sheetId,
+          status: "skipped",
+          reason: error?.code || error?.message || "recalculation_failed",
+        });
+      }
+    }
+    return {
+      startDate: inspection.startDate,
+      endDate: inspection.endDate,
+      inspected: inspection.inspected,
+      repaired,
+      unchanged: inspection.unchanged,
+      skipped,
+    };
+  }
+
   async function applyRawMetrics(sheet, { rawMetrics, productName, snapshotId }) {
     const normalizedMetrics = normalizeMetrics(rawMetrics);
     const updated = await applySheetRecognitionUpdate({
@@ -649,6 +839,10 @@ function createLiveDataSheetService({
         repository,
       });
     },
+
+    // 仅供受控维护脚本调用：先 dry-run，再显式 apply；不会覆盖任何来源或人工版本。
+    inspectHistoricalContinuationRepairs,
+    repairHistoricalContinuationMetrics,
 
     async listInputEvidence(id) {
       const review = await this.getReview(id);

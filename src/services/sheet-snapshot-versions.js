@@ -146,6 +146,8 @@ async function persistSystemRecalculationVersion({
   sheet,
   client = null,
   currentVersion = null,
+  calculationVersion: suppliedCalculationVersion = null,
+  recalculationReason = null,
 }) {
   if (!versionRepository?.appendCurrentVersion || !sheetType || !sheet) return sheet;
   const current =
@@ -164,7 +166,8 @@ async function persistSystemRecalculationVersion({
 
   const currentData = jsonObject(current.version_data || current.versionData);
   const calculationVersion = String(
-    current.calculation_version ||
+    suppliedCalculationVersion ||
+      current.calculation_version ||
       current.calculationVersion ||
       currentData.calculationVersion ||
       "system-recalculation-v1"
@@ -178,6 +181,7 @@ async function persistSystemRecalculationVersion({
     rawMetrics: baseMetrics,
     calculationVersion,
     causedByMetricVersionId: Number(current.id),
+    ...(recalculationReason ? { recalculationReason } : {}),
     ...(inputVersionId ? { sourceInputVersionId: inputVersionId } : {}),
     ...(currentData.sourceType ? { sourceType: currentData.sourceType } : {}),
   };

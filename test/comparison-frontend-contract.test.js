@@ -27,7 +27,7 @@ test("Wave 3 对比页只走来源隔离的 chains API，不再保留旧解释�
   assert.doesNotMatch(api, /hostName/);
 });
 
-test("方案 C 使用选链时间轴、指标矩阵与按需审计，而不是旧树形对比页", () => {
+test("方案 C 使用紧凑选链器、指标矩阵与按需审计，而不是旧树形或多日时间轴", () => {
   const app = source("App.jsx");
   const workspace = source("components/LiveComparisonWorkspace.jsx");
 
@@ -35,7 +35,10 @@ test("方案 C 使用选链时间轴、指标矩阵与按需审计，而不是�
   assert.doesNotMatch(app, /LiveChainTreeTable/);
   assert.match(workspace, /方案 C 的对比工作面/);
   assert.match(workspace, /按实际续播关系分链/);
-  assert.match(workspace, /可同时选择 2–4 条直播链/);
+  assert.match(workspace, /选择 2–4 条后并列对比/);
+  assert.match(workspace, /尚未选择场次。先选 2 条直播链/);
+  assert.match(workspace, /绝不自动把多日场次塞进对比/);
+  assert.doesNotMatch(workspace, /ChainTimeline|TimelineChain|comparison-timeline/);
   assert.match(workspace, /经营结果/);
   assert.match(workspace, /流量与转化/);
   assert.match(workspace, /效率与成本/);

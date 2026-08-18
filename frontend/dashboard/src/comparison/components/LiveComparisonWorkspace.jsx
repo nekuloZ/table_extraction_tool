@@ -1,9 +1,6 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { fetchComparisonSheetReview } from "../sheetReviewApi";
-
-const AXIS_START = 6 * 60;
-const AXIS_END = 26 * 60;
 
 const METRICS = {
   live: [
@@ -155,6 +152,11 @@ function selectionLabel(chain) {
   return `${chain.accountName} · ${displayDate(chain.businessDate)} · ${timeRange(chain.startMinute, chain.endMinute)}`;
 }
 
+function chainsForSelection(chains, selectedIds) {
+  const byId = new Map(chains.map((chain) => [chain.chainId, chain]));
+  return selectedIds.map((id) => byId.get(id)).filter(Boolean);
+}
+
 function coverageLabel(coverage = {}) {
   const labels = [
     ["included", "已纳入"],
@@ -175,150 +177,91 @@ function metricsForGroup(source, group) {
   });
 }
 
-function timelinePosition(startMinute, endMinute) {
-  const start = Math.max(AXIS_START, Number(startMinute) || AXIS_START);
-  const end = Math.min(AXIS_END, Math.max(start + 30, Number(endMinute) || start + 30));
-  return {
-    left: `${((start - AXIS_START) / (AXIS_END - AXIS_START)) * 100}%`,
-    width: `${Math.max(2.5, ((end - start) / (AXIS_END - AXIS_START)) * 100)}%`,
-  };
+function hostSequence(chain) {
+  const names = (chain.hostSessions || [])
+    .map((session) => String(session.hostName || "").trim())
+    .filter(Boolean);
+  return names.length ? names.join(" → ") : "主播未确认";
 }
 
-function TimelineChain({ chain, selected, onSelect }) {
-  const segments = chain.segments?.length
-    ? chain.segments
-    : [{ startMinute: chain.startMinute, endMinute: chain.endMinute, hostName: chain.hostSessions?.[0]?.hostName }];
-  const hasGap = segments.some((segment, index) => (
-    index > 0 && Number(segment.startMinute) > Number(segments[index - 1].endMinute)
-  ));
-  const sharedClasses = `comparison-chain ${selected ? "is-selected" : ""} ${chain.topologyStatus !== "confirmed" ? "is-unconfirmed" : ""}`;
-
-  if (hasGap) {
-    return (
-      <>
-        {segments.map((segment, index) => {
-          const next = segments[index + 1];
-          const gapStart = Number(segment.endMinute);
-          const gapEnd = Number(next?.startMinute);
-          return (
-            <Fragment key={`${chain.chainId}:${segment.sourceSheetId || index}`}>
-              <button
-                type="button"
-                aria-pressed={selected}
-                title={`${selectionLabel(chain)} · 续播第 ${index + 1} 段`}
-                className={sharedClasses}
-                style={timelinePosition(segment.startMinute, segment.endMinute)}
-                onClick={() => onSelect(chain.chainId)}
-              >
-                <span className="comparison-chain-single"><i aria-hidden="true" />{segment.hostName || "主播未确认"} · {timeRange(segment.startMinute, segment.endMinute)}</span>
-              </button>
-              {Number.isFinite(gapStart) && Number.isFinite(gapEnd) && gapEnd > gapStart ? (
-                <span
-                  className="comparison-continuation-link"
-                  style={timelinePosition(gapStart, gapEnd)}
-                  aria-hidden="true"
-                ><span>续播</span></span>
-              ) : null}
-            </Fragment>
-          );
-        })}
-      </>
-    );
-  }
-
-  const { left, width } = timelinePosition(chain.startMinute, chain.endMinute);
-
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      title={`${selectionLabel(chain)} · ${chain.topologyStatus === "confirmed" ? "实际续播" : "独立开播"}`}
-      className={sharedClasses}
-      style={{ left, width }}
-      onClick={() => onSelect(chain.chainId)}
-    >
-      <span className="comparison-chain-content">
-        {(chain.hostSessions || []).length > 1 ? (
-          (chain.hostSessions || []).map((session) => (
-            <span key={session.hostSessionId} className="comparison-chain-segment">
-              {session.hostName || "主播未确认"}
-            </span>
-          ))
-        ) : (
-          <span className="comparison-chain-single">
-            <i aria-hidden="true" />
-            {(chain.hostSessions || [])[0]?.hostName || chain.segments?.[0]?.hostName || "主播未确认"} · {timeRange(chain.startMinute, chain.endMinute)}
-          </span>
-        )}
-      </span>
-    </button>
-  );
-}
-
-function ChainTimeline({ chains, selectedIds, onSelect, notice }) {
-  const days = useMemo(() => {
-    const dayMap = new Map();
+function ChainPicker({ chains, selectedIds, onSelect, onClear, notice }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const selected = chainsForSelection(chains, selectedIds);
+  const dates = useMemo(() => {
+    const groups = new Map();
     for (const chain of chains) {
-      if (!dayMap.has(chain.businessDate)) dayMap.set(chain.businessDate, new Map());
-      const accounts = dayMap.get(chain.businessDate);
-      if (!accounts.has(chain.accountName)) accounts.set(chain.accountName, []);
-      accounts.get(chain.accountName).push(chain);
+      const date = chain.businessDate || "日期未确认";
+      groups.set(date, [...(groups.get(date) || []), chain]);
     }
-    return [...dayMap.entries()].map(([date, accounts]) => ({
+    return [...groups.entries()].map(([date, entries]) => ({
       date,
-      accounts: [...accounts.entries()].map(([accountName, entries]) => ({
-        accountName,
-        roomName: entries[0]?.roomName,
-        chains: entries.sort((left, right) => left.startMinute - right.startMinute),
-      })),
+      chains: entries.sort((left, right) =>
+        left.accountName.localeCompare(right.accountName, "zh-CN") || left.startMinute - right.startMinute
+      ),
     }));
   }, [chains]);
 
   return (
-    <section className="comparison-panel comparison-timeline-panel" aria-labelledby="comparison-timeline-title">
+    <section className="comparison-panel comparison-chain-picker" aria-labelledby="comparison-chain-picker-title">
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-timeline-title">直播链</h2>
-          <p>按实际续播关系分链；仅在存在前序关系时连接。</p>
+          <h2 id="comparison-chain-picker-title">对比场次</h2>
+          <p>按实际续播关系分链；选择 2–4 条后并列对比。</p>
         </div>
-        <span className="comparison-counter">{selectedIds.length} / {chains.length} 已选</span>
+        <div className="comparison-picker-actions">
+          <span className="comparison-counter">{selected.length} / {chains.length} 已选</span>
+          {selected.length ? <button type="button" className="comparison-button" onClick={onClear}>清空</button> : null}
+          <button
+            type="button"
+            className="comparison-button is-primary"
+            aria-expanded={isOpen}
+            aria-controls="comparison-chain-options"
+            onClick={() => setIsOpen((value) => !value)}
+          >
+            {isOpen ? "收起场次" : "选择场次"}
+          </button>
+        </div>
       </header>
-      <div className="comparison-axis comparison-timeline-grid">
-        <span>账号 / 日期</span>
-        <div className="comparison-axis-times">
-          {["06:00", "09:00", "12:00", "15:00", "18:00", "21:00", "24:00", "次日 02:00"].map((label) => <span key={label}>{label}</span>)}
+      <div className="comparison-picker-summary" aria-live="polite">
+        {selected.length ? selected.map((chain, index) => (
+          <button key={chain.chainId} type="button" onClick={() => onSelect(chain.chainId)}>
+            <em>{String(index + 1).padStart(2, "0")}</em>
+            <span>{selectionLabel(chain)}</span>
+            <i aria-label="移除该场次">×</i>
+          </button>
+        )) : <p>尚未选择场次。先选 2 条直播链，才显示指标对比。</p>}
+      </div>
+      {notice ? <p className="comparison-picker-notice" role="status">{notice}</p> : null}
+      {isOpen ? (
+        <div id="comparison-chain-options" className="comparison-chain-options" role="listbox" aria-multiselectable="true">
+          {dates.map(({ date, chains: dateChains }) => (
+            <section key={date} className="comparison-chain-date-group">
+              <h3>{displayDate(date)}</h3>
+              {dateChains.map((chain) => {
+                const isSelected = selectedIds.includes(chain.chainId);
+                const confirmed = chain.topologyStatus === "confirmed";
+                return (
+                  <button
+                    key={chain.chainId}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`comparison-chain-option ${isSelected ? "is-selected" : ""}`}
+                    onClick={() => onSelect(chain.chainId)}
+                  >
+                    <span className="comparison-chain-option-check" aria-hidden="true">{isSelected ? "✓" : ""}</span>
+                    <span className="comparison-chain-option-main">
+                      <strong>{chain.accountName} · {timeRange(chain.startMinute, chain.endMinute)}</strong>
+                      <small>{hostSequence(chain)} · {confirmed ? `实际续播 ${chain.segments?.length || 1} 段` : "独立开播 / 关系待确认"}</small>
+                    </span>
+                    <span className={confirmed ? "is-confirmed" : ""}>{confirmed ? "已确认" : "待确认"}</span>
+                  </button>
+                );
+              })}
+            </section>
+          ))}
         </div>
-      </div>
-      <div className="comparison-timeline-days">
-        {days.map((day) => (
-          <section key={day.date} className="comparison-timeline-day">
-            <div className="comparison-day-label">{displayDate(day.date)}</div>
-            {day.accounts.map((account) => (
-              <div className="comparison-timeline-row" key={`${day.date}:${account.accountName}`}>
-                <div className="comparison-account-label">
-                  <strong>{account.accountName}</strong>
-                  <span>{account.roomName}</span>
-                </div>
-                <div className="comparison-track">
-                  {account.chains.map((chain) => (
-                    <TimelineChain
-                      key={chain.chainId}
-                      chain={chain}
-                      selected={selectedIds.includes(chain.chainId)}
-                      onSelect={onSelect}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </section>
-        ))}
-      </div>
-      <footer className="comparison-timeline-foot">
-        <span><i className="comparison-legend-line is-continuation" />实际续播连接</span>
-        <span><i className="comparison-legend-line is-restart" />独立开播 / 关系待确认</span>
-        <span className="comparison-selection-note">{notice || "可同时选择 2–4 条直播链。"}</span>
-      </footer>
+      ) : null}
     </section>
   );
 }
@@ -446,24 +389,23 @@ function Matrix({ selected, source, group, onGroupChange }) {
           <thead>
             <tr>
               <th scope="col">指标</th>
-              {selected.map((chain, index) => (
+              {selected.map((chain) => (
                 <th key={chain.chainId} scope="col">
                   <strong>{chain.accountName} · {timeRange(chain.startMinute, chain.endMinute)}</strong>
                   <span>{displayDate(chain.businessDate)} · {chain.topologyStatus === "confirmed" ? `续播 ${chain.segments?.length || 1} 段` : "独立/待确认"}</span>
-                  {index === 0 ? <em>当前审计</em> : null}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {fields.map((field, rowIndex) => (
+            {fields.map((field) => (
               <tr key={field.key}>
                 <th scope="row"><strong>{field.label}</strong><span>{field.origin}</span></th>
-                {selected.map((chain, columnIndex) => {
+                {selected.map((chain) => {
                   const metric = chain.metrics?.[field.key];
                   const missing = !Number.isFinite(metric?.value);
                   return (
-                    <td key={chain.chainId} className={`${missing ? "is-missing" : ""} ${rowIndex === 0 && columnIndex === 0 ? "is-focused" : ""}`}>
+                    <td key={chain.chainId} className={missing ? "is-missing" : ""}>
                       {formatMetric(metric || { kind: field.kind }, field.key)}
                     </td>
                   );
@@ -491,26 +433,18 @@ export function LiveComparisonWorkspace({ data }) {
 
   useEffect(() => {
     const available = chains.map((chain) => chain.chainId);
-    setSelectedIds((current) => {
-      const retained = current.filter((id) => available.includes(id)).slice(0, 4);
-      const target = Math.min(3, available.length);
-      if (retained.length >= target) return retained;
-      return [...retained, ...available.filter((id) => !retained.includes(id))].slice(0, target);
-    });
+    // 范围切换后只保留仍在当前返回集中的用户显式选择，绝不自动把多日场次塞进对比。
+    setSelectedIds((current) => current.filter((id) => available.includes(id)).slice(0, 4));
     setGroupId("business");
     setNotice("");
   }, [availableIds]);
 
-  const selected = chains.filter((chain) => selectedIds.includes(chain.chainId));
-  const focused = selected[0] || chains[0] || null;
+  const selected = chainsForSelection(chains, selectedIds);
+  const focused = selected[0] || null;
 
   function handleSelect(chainId) {
     setSelectedIds((current) => {
       if (current.includes(chainId)) {
-        if (current.length <= Math.min(2, chains.length)) {
-          setNotice("对比至少保留 2 条直播链。");
-          return current;
-        }
         setNotice("");
         return current.filter((id) => id !== chainId);
       }
@@ -527,8 +461,17 @@ export function LiveComparisonWorkspace({ data }) {
 
   return (
     <div className="comparison-workspace">
-      <ChainTimeline chains={chains} selectedIds={selectedIds} onSelect={handleSelect} notice={notice} />
-      {selected.length ? <Matrix selected={selected} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
+      <ChainPicker
+        chains={chains}
+        selectedIds={selectedIds}
+        onSelect={handleSelect}
+        onClear={() => {
+          setSelectedIds([]);
+          setNotice("");
+        }}
+        notice={notice}
+      />
+      {selected.length >= 2 ? <Matrix selected={selected} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
       {focused ? <ChainEvidence key={focused.chainId} chain={focused} source={data.source} /> : null}
     </div>
   );
