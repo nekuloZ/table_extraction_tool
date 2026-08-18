@@ -198,6 +198,41 @@ function hostSequence(chain) {
   return names.length ? names.join(" → ") : "主播未确认";
 }
 
+const INLINE_CHAIN_LIMIT = 12;
+const CHAIN_MAP_START_MINUTE = 6 * 60;
+const CHAIN_MAP_END_MINUTE = 26 * 60;
+const CHAIN_MAP_TICKS = [6, 9, 12, 15, 18, 21, 24, 26].map((hour) => hour * 60);
+
+function displayDateWithWeekday(value) {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return displayDate(value);
+  return `${displayDate(value)} 周${["日", "一", "二", "三", "四", "五", "六"][date.getDay()]}`;
+}
+
+function chainMapPosition(minute) {
+  const numeric = Number(minute);
+  if (!Number.isFinite(numeric)) return 0;
+  const bounded = Math.max(CHAIN_MAP_START_MINUTE, Math.min(CHAIN_MAP_END_MINUTE, numeric));
+  return ((bounded - CHAIN_MAP_START_MINUTE) / (CHAIN_MAP_END_MINUTE - CHAIN_MAP_START_MINUTE)) * 100;
+}
+
+function chainMapWidth(startMinute, endMinute) {
+  return Math.max(3, chainMapPosition(endMinute) - chainMapPosition(startMinute));
+}
+
+function timelineHostSessions(chain) {
+  const sessions = (chain.hostSessions || []).filter((session) => (
+    Number.isFinite(session.startMinute) && Number.isFinite(session.endMinute)
+  ));
+  if (sessions.length) return sessions;
+  return [{
+    hostSessionId: `${chain.chainId}:fallback`,
+    hostName: hostSequence(chain),
+    startMinute: chain.startMinute,
+    endMinute: chain.endMinute,
+  }];
+}
+
 function summaryState(coverage = {}) {
   const included = Number(coverage.included || 0);
   const partial = Number(coverage.pending || 0) + Number(coverage.needs_review || 0) + Number(coverage.missing_source || 0);
@@ -270,19 +305,105 @@ function SummaryMatrix({ summary, source, group, onGroupChange, onAccountOpen })
   );
 }
 
+function CompactChainSelector({ dates, selectedIds, onSelect }) {
+  return (
+    <div className="comparison-chain-options" role="listbox" aria-multiselectable="true">
+      {dates.map((date) => (
+        <section key={date.businessDate} className="comparison-chain-date-group">
+          <h3>{displayDate(date.businessDate)}</h3>
+          {(date.chains || []).map((chain) => {
+            const isSelected = selectedIds.includes(chain.chainId);
+            const confirmed = chain.topologyStatus === "confirmed";
+            return (
+              <button
+                key={chain.chainId}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`comparison-chain-option ${isSelected ? "is-selected" : ""}`}
+                onClick={() => onSelect(chain.chainId)}
+              >
+                <span className="comparison-chain-option-check" aria-hidden="true">{isSelected ? "✓" : ""}</span>
+                <span className="comparison-chain-option-main">
+                  <strong>{timeRange(chain.startMinute, chain.endMinute)}</strong>
+                  <small>{hostSequence(chain)} · {confirmed ? `实际续播 ${chain.segments?.length || 1} 段` : "独立开播 / 关系待确认"}</small>
+                </span>
+                <span className={confirmed ? "is-confirmed" : ""}>{confirmed ? "已确认" : "待确认"}</span>
+              </button>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function InlineChainMap({ account, selectedIds, onSelect }) {
+  return (
+    <div className="comparison-chain-map" role="listbox" aria-label={`${account.accountName || "当前账号"}的连续直播链`} aria-multiselectable="true">
+      <div className="comparison-chain-map-axis" aria-hidden="true">
+        <span>账号 / 日期</span>
+        <div>
+          {CHAIN_MAP_TICKS.map((tick) => (
+            <span key={tick} style={{ left: `${chainMapPosition(tick)}%` }}>{tick === 26 * 60 ? "次日 02:00" : minuteLabel(tick)}</span>
+          ))}
+        </div>
+      </div>
+      {(account.dates || []).map((date) => (
+        <div className="comparison-chain-map-row" key={date.businessDate}>
+          <div className="comparison-chain-map-row-label">
+            <strong>{displayDateWithWeekday(date.businessDate)}</strong>
+            <span>{account.accountName || "账号未确认"}</span>
+          </div>
+          <div className="comparison-chain-map-track">
+            {CHAIN_MAP_TICKS.map((tick) => <i key={tick} style={{ left: `${chainMapPosition(tick)}%` }} />)}
+            {(date.chains || []).map((chain) => {
+              const isSelected = selectedIds.includes(chain.chainId);
+              const sessions = timelineHostSessions(chain);
+              const showHostSegments = isSelected && sessions.length > 1;
+              return (
+                <button
+                  key={chain.chainId}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  title={`${selectionLabel(chain)} · ${hostSequence(chain)}`}
+                  className={`comparison-chain-map-block ${isSelected ? "is-selected" : ""} ${chain.topologyStatus === "confirmed" ? "is-confirmed" : "is-unconfirmed"}`}
+                  style={{ left: `${chainMapPosition(chain.startMinute)}%`, width: `${chainMapWidth(chain.startMinute, chain.endMinute)}%` }}
+                  onClick={() => onSelect(chain.chainId)}
+                >
+                  {showHostSegments ? sessions.map((session, index) => {
+                    const duration = Math.max(1, Number(chain.endMinute) - Number(chain.startMinute));
+                    const left = ((Number(session.startMinute) - Number(chain.startMinute)) / duration) * 100;
+                    const width = ((Number(session.endMinute) - Number(session.startMinute)) / duration) * 100;
+                    return <span key={session.hostSessionId || `${chain.chainId}:${index}`} className="comparison-chain-map-host" style={{ left: `${Math.max(0, left)}%`, width: `${Math.max(8, width)}%` }}>{session.hostName || "主播未确认"}</span>;
+                  }) : <span>{hostSequence(chain)} · {timeRange(chain.startMinute, chain.endMinute)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <footer><span className="is-selected">■ 已选择</span><span>□ 独立开播 / 关系待确认</span><span>点击场次加入或移出对比</span></footer>
+    </div>
+  );
+}
+
 function AccountDetails({ accounts, activeAccountName, selectedIds, onOpenAccount, onSelect, onClear, notice }) {
   const activeAccount = accounts.find((account) => account.accountName === activeAccountName) || null;
   const selected = chainsForSelection(
     accounts.flatMap((account) => (account.dates || []).flatMap((date) => date.chains || [])),
     selectedIds
   );
+  const chainCount = (activeAccount?.dates || []).reduce((total, date) => total + (date.chains || []).length, 0);
+  const useInlineMap = chainCount > 0 && chainCount <= INLINE_CHAIN_LIMIT;
 
   return (
     <section className="comparison-panel comparison-account-details" aria-labelledby="comparison-account-details-title">
       <header className="comparison-panel-head">
         <div>
           <h2 id="comparison-account-details-title">账号场次明细</h2>
-          <p>默认展开一个有场次的账号；切换账号查看日期与直播链，只有细粒度复核时才选择 2–4 条场次。</p>
+          <p>{useInlineMap ? "当前账号场次较少，直接按真实时段展示连续直播链；同链内会标出主播交接。" : "当前账号场次较多，使用紧凑列表选择需要复核的直播链。"}</p>
         </div>
         <div className="comparison-picker-actions">
           <span className="comparison-counter">{selected.length} / 4 场次对比</span>
@@ -305,34 +426,9 @@ function AccountDetails({ accounts, activeAccountName, selectedIds, onOpenAccoun
         ))}
       </div>
       {!activeAccount ? <p className="comparison-account-empty">当前范围没有可展开的账号场次。</p> : (
-        <div className="comparison-chain-options" role="listbox" aria-multiselectable="true">
-          {(activeAccount.dates || []).map((date) => (
-            <section key={date.businessDate} className="comparison-chain-date-group">
-              <h3>{displayDate(date.businessDate)}</h3>
-              {(date.chains || []).map((chain) => {
-                const isSelected = selectedIds.includes(chain.chainId);
-                const confirmed = chain.topologyStatus === "confirmed";
-                return (
-                  <button
-                    key={chain.chainId}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    className={`comparison-chain-option ${isSelected ? "is-selected" : ""}`}
-                    onClick={() => onSelect(chain.chainId)}
-                  >
-                    <span className="comparison-chain-option-check" aria-hidden="true">{isSelected ? "✓" : ""}</span>
-                    <span className="comparison-chain-option-main">
-                      <strong>{timeRange(chain.startMinute, chain.endMinute)}</strong>
-                      <small>{hostSequence(chain)} · {confirmed ? `实际续播 ${chain.segments?.length || 1} 段` : "独立开播 / 关系待确认"}</small>
-                    </span>
-                    <span className={confirmed ? "is-confirmed" : ""}>{confirmed ? "已确认" : "待确认"}</span>
-                  </button>
-                );
-              })}
-            </section>
-          ))}
-        </div>
+        useInlineMap
+          ? <InlineChainMap account={activeAccount} selectedIds={selectedIds} onSelect={onSelect} />
+          : <CompactChainSelector dates={activeAccount.dates || []} selectedIds={selectedIds} onSelect={onSelect} />
       )}
       {notice ? <p className="comparison-picker-notice" role="status">{notice}</p> : null}
     </section>
@@ -432,23 +528,26 @@ function ChainEvidence({ chain, source }) {
   );
 }
 
-function SessionComparisonMatrix({ selected, source, group, onGroupChange }) {
+function SessionComparisonMatrix({ selected, source, group, onGroupChange, compareMode = "chains", parentChain = null }) {
   const groups = METRICS[source] || METRICS.live;
   const activeGroup = groups.find((item) => item.id === group) || groups[0];
   const fields = metricsForGroup(source, activeGroup);
+  const isHostComparison = compareMode === "hosts";
 
   return (
     <section className="comparison-panel comparison-matrix-panel" aria-labelledby="comparison-matrix-title">
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-matrix-title">场次对比 · {activeGroup.label}</h2>
-          <p>{source === "live" ? "直播数据单字段与系统衍生指标。" : "千川数据单字段与系统衍生指标。"}</p>
+          <h2 id="comparison-matrix-title">{isHostComparison ? "链内主播时段对比" : "场次对比"} · {activeGroup.label}</h2>
+          <p>{isHostComparison ? "同一条连续直播链内，各主播时段的当前来源指标。" : (source === "live" ? "直播数据单字段与系统衍生指标。" : "千川数据单字段与系统衍生指标。")}</p>
         </div>
         <span className="comparison-counter">{fields.length} 个字段</span>
       </header>
       <div className="comparison-selection-strip" aria-label="当前对比场次">
-        <span>比较场次</span>
-        {selected.map((chain, index) => <span key={chain.chainId}><em>{String(index + 1).padStart(2, "0")}</em>{selectionLabel(chain)}</span>)}
+        <span>{isHostComparison ? "当前直播链" : "比较场次"}</span>
+        {isHostComparison
+          ? <span><em>链</em>{selectionLabel(parentChain || {})}</span>
+          : selected.map((chain, index) => <span key={chain.chainId}><em>{String(index + 1).padStart(2, "0")}</em>{selectionLabel(chain)}</span>)}
       </div>
       <nav className="comparison-field-tabs" aria-label="指标分组">
         {groups.map((item) => (
@@ -465,7 +564,7 @@ function SessionComparisonMatrix({ selected, source, group, onGroupChange }) {
               {selected.map((chain) => (
                 <th key={chain.chainId} scope="col">
                   <strong>{chain.accountName} · {timeRange(chain.startMinute, chain.endMinute)}</strong>
-                  <span>{displayDate(chain.businessDate)} · {chain.topologyStatus === "confirmed" ? `续播 ${chain.segments?.length || 1} 段` : "独立/待确认"}</span>
+                  <span>{isHostComparison ? (chain.identityStatus === "identity_unresolved" ? "身份待确认" : "当前来源时段") : `${displayDate(chain.businessDate)} · ${chain.topologyStatus === "confirmed" ? `续播 ${chain.segments?.length || 1} 段` : "独立/待确认"}`}</span>
                 </th>
               ))}
             </tr>
@@ -488,9 +587,28 @@ function SessionComparisonMatrix({ selected, source, group, onGroupChange }) {
           </tbody>
         </table>
       </div>
-      <footer>所有数值由当前来源的后端聚合返回；缺值显示“待补录”，不以 0 补齐，也不跨来源回填。</footer>
+      <footer>{isHostComparison ? "仅比较该条直播链内的主播时段；指标来自当前来源，不跨来源补齐。" : "所有数值由当前来源的后端聚合返回；缺值显示“待补录”，不以 0 补齐，也不跨来源回填。"}</footer>
     </section>
   );
+}
+
+function HostSessionComparisonMatrix({ chain, source, group, onGroupChange }) {
+  const sessions = (chain.hostSessions || []).filter((session) => (
+    Number.isFinite(session.startMinute) && Number.isFinite(session.endMinute)
+  ));
+  if (sessions.length < 2) return null;
+
+  const hostPeriods = sessions.map((session, index) => ({
+    ...chain,
+    chainId: `${chain.chainId}:host:${session.hostSessionId || index}`,
+    accountName: session.hostName || "主播未确认",
+    startMinute: session.startMinute,
+    endMinute: session.endMinute,
+    identityStatus: session.identityStatus,
+    metrics: session.metrics,
+  }));
+
+  return <SessionComparisonMatrix selected={hostPeriods} source={source} group={group} onGroupChange={onGroupChange} compareMode="hosts" parentChain={chain} />;
 }
 
 /**
@@ -568,6 +686,7 @@ export function LiveComparisonWorkspace({ data }) {
         notice={notice}
       />
       {selected.length >= 2 ? <SessionComparisonMatrix selected={selected} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
+      {selected.length === 1 ? <HostSessionComparisonMatrix chain={selected[0]} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
       {focused ? <ChainEvidence key={focused.chainId} chain={focused} source={data.source} /> : null}
     </div>
   );

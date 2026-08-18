@@ -1,7 +1,7 @@
 # 数据对比与主播详情模块
 
 更新日期：2026-08-18
-状态：Wave 3 范围/账号汇总改造已完成本地验证，待发布
+状态：Wave 3 范围/账号汇总已发布；账号链图与链内主播对比迭代待发布
 
 ## 1. 模块目的
 
@@ -11,8 +11,8 @@
 source + 日期范围 + roomId
   -> 直播间总计（当前范围的已确认来源数据）
     -> 账号总计（经营结果 / 流量与转化 / 效率与成本 / 每小时效率）
-      -> 账号明细 -> 日期 -> 连续开播链（下播后再次开播即为另一条）
-        -> 主播场次（连续接播保留在同一链）
+      -> 账号明细 -> 日期 -> 连续开播链（少量场次直接画链图；下播后再次开播即为另一条）
+        -> 主播场次（单选链时可横向对比链内主播时段；连续接播保留在同一链）
           -> 来源数据单 -> 按需审计版本
 ```
 
@@ -24,6 +24,7 @@ source + 日期范围 + roomId
 | 指标计算 | 服务端负责派生、范围总计、账号总计与缺失语义；浏览器只格式化和渲染。比率、ROI、客单价和每小时指标都由范围基础值/总时长重新计算，不能相加或平均场次派生值。 |
 | 连续直播 | 仅直播数据单有效 `predecessorSheetId` 前序边可合为一条链；时间只用于定位。时间相接但无前序必拆，有空档但有效前序仍同链。 |
 | 主播身份 | 路由与归集仅使用 `streamerId`；名称是展示快照。身份未确认行保留为证据，不进入主播详情汇总。 |
+| 链图与链内主播对比 | 当前账号不超过 12 条链时直接显示日期/时段链图；超过才改为紧凑选择列表。选中一条含多位主播的链时，以该链的 `hostSessions` 比较各主播时段的当前来源指标；这不是独立的“主播对比”页面。 |
 | 审计 | 每个来源数据单显示状态和前序数据单；展开时才从所属数据单模块读取版本、OCR 修正或接播扣减审计。 |
 | 不做 | 自动异常解释、评分、均值/排名、阈值和可执行建议不属于 Wave 3。 |
 
@@ -37,7 +38,7 @@ source + 日期范围 + roomId
 | service | `src/services/live-comparison-chains-service.js` | 数据库范围查询、缺失来源补位、直播间总计、账号总计与链级覆盖状态。 |
 | domain | `src/domain/comparison/source-metric-contracts.js`、`src/services/comparison/live-chain-model.js` | 来源字段合同和无 I/O 的连续链聚合。 |
 | shell | `frontend/dashboard/src/comparison/App.jsx` | 来源切换、范围选择和手动刷新；没有浏览器端公式或 payload 缓存。 |
-| 对比工作面 | `frontend/dashboard/src/comparison/components/LiveComparisonWorkspace.jsx` | 账号总计四组指标矩阵、按账号展开的场次明细、细粒度场次对比与按需审计；范围变化不自动选入场次，不在主页面铺开多日时间轴。 |
+| 对比工作面 | `frontend/dashboard/src/comparison/components/LiveComparisonWorkspace.jsx` | 账号总计四组指标矩阵、按账号展开的场次链图（超过 12 条才使用紧凑列表）、单链内主播时段对比、跨链对比与按需审计；范围变化不自动选入场次。 |
 | 审计读取 | `frontend/dashboard/src/comparison/sheetReviewApi.js` | 展开具体来源单后读取各自 `/review`，无跨源读取。 |
 | 主播详情 | `frontend/dashboard/src/views/StreamerDetailView.jsx` | `/streamers/:streamerId` 复用同一只读树，只请求该稳定身份。 |
 

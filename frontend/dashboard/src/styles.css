@@ -382,6 +382,31 @@ textarea {
 .comparison-account-tabs button.is-active span { color: inherit; opacity: .72; }
 .comparison-account-empty { margin: 0; padding: 16px 14px; color: var(--cmp-muted); font-size: 12px; }
 
+.comparison-chain-map { overflow-x: auto; background: var(--cmp-panel-2); }
+.comparison-chain-map-axis,
+.comparison-chain-map-row { display: grid; grid-template-columns: 132px minmax(760px, 1fr); }
+.comparison-chain-map-axis { min-width: 892px; border-bottom: 1px solid var(--cmp-line); color: var(--cmp-muted); font-family: "JetBrains Mono", "SF Mono", Consolas, monospace; font-size: 10px; }
+.comparison-chain-map-axis > span { padding: 8px 10px; border-right: 1px solid var(--cmp-line); }
+.comparison-chain-map-axis > div { position: relative; min-height: 30px; }
+.comparison-chain-map-axis > div > span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; }
+.comparison-chain-map-axis > div > span:first-child { transform: none; }
+.comparison-chain-map-axis > div > span:last-child { transform: translateX(-100%); }
+.comparison-chain-map-row { min-width: 892px; border-bottom: 1px solid var(--cmp-line); }
+.comparison-chain-map-row-label { display: grid; align-content: center; gap: 3px; min-height: 58px; padding: 9px 10px; border-right: 1px solid var(--cmp-line); background: var(--cmp-panel); }
+.comparison-chain-map-row-label strong { color: var(--cmp-soft); font-family: "JetBrains Mono", "SF Mono", Consolas, monospace; font-size: 11px; }
+.comparison-chain-map-row-label span { color: var(--cmp-muted); font-size: 11px; }
+.comparison-chain-map-track { position: relative; min-height: 58px; }
+.comparison-chain-map-track > i { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--cmp-line) 68%, transparent); pointer-events: none; }
+.comparison-chain-map-track > i:first-child { display: none; }
+.comparison-chain-map-block { position: absolute; top: 11px; height: 36px; min-width: 34px; padding: 0; overflow: hidden; border: 1px solid color-mix(in srgb, var(--cmp-line) 82%, var(--cmp-soft)); border-radius: 4px; background: var(--cmp-panel); color: var(--cmp-soft); text-align: left; }
+.comparison-chain-map-block:hover { z-index: 1; border-color: var(--cmp-accent); color: var(--cmp-ink); }
+.comparison-chain-map-block.is-selected { border-color: var(--cmp-success); background: color-mix(in srgb, var(--cmp-success) 12%, var(--cmp-panel)); color: var(--cmp-ink); }
+.comparison-chain-map-block > span { display: block; overflow: hidden; padding: 9px 8px; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.comparison-chain-map-host { position: absolute; top: 0; bottom: 0; overflow: hidden; box-sizing: border-box; border-right: 1px solid color-mix(in srgb, var(--cmp-success) 65%, var(--cmp-line)); padding: 9px 8px; color: inherit; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.comparison-chain-map-host:last-child { border-right: 0; }
+.comparison-chain-map footer { display: flex; flex-wrap: wrap; gap: 12px; min-width: 892px; padding: 8px 10px; color: var(--cmp-muted); font-size: 11px; }
+.comparison-chain-map footer .is-selected { color: var(--cmp-success); }
+
 .comparison-evidence {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -601,6 +626,18 @@ html.dark .comparison-account-tabs button:hover { border-color: #e3bc62; color: 
 html.dark .comparison-account-tabs button.is-active { border-color: #f5f0e6; background: #211e18; color: #f5f0e6; }
 html.dark .comparison-account-tabs span { color: var(--cmp-muted); }
 html.dark .comparison-account-empty { color: var(--cmp-muted); }
+html.dark .comparison-chain-map { background: #171511; }
+html.dark .comparison-chain-map-axis,
+html.dark .comparison-chain-map-row { border-color: var(--cmp-line); }
+html.dark .comparison-chain-map-axis > span,
+html.dark .comparison-chain-map-row-label { border-color: var(--cmp-line); }
+html.dark .comparison-chain-map-row-label { background: #1a1814; }
+html.dark .comparison-chain-map-row-label strong { color: #f5f0e6; }
+html.dark .comparison-chain-map-track > i { background: #2d2922; }
+html.dark .comparison-chain-map-block { border-color: #6f6a5d; background: #302d27; color: #f5f0e6; }
+html.dark .comparison-chain-map-block:hover { border-color: #e3bc62; }
+html.dark .comparison-chain-map-block.is-selected { border-color: #79ccb6; background: #173d32; color: #f5f0e6; }
+html.dark .comparison-chain-map-host { border-color: #3c8f77; }
 
 html.dark .comparison-evidence { margin-top: 0; border-color: var(--cmp-line); background: #171511; }
 html.dark .comparison-evidence-mark { border-color: #79ccb6; color: #9adeca; }
