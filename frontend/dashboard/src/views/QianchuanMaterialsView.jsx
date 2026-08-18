@@ -3,7 +3,7 @@ import DateRangeFilter, {
   buildDateRangeParams,
   getDefaultDateRangeParams,
 } from "@/comparison/components/DateRangeFilter";
-import { resolveDateRange } from "@/comparison/dataLoaders";
+import { resolveDateRange } from "@/comparison/dateRange";
 import { Layout } from "@/components/Layout";
 import { QianchuanModuleTabs } from "@/components/QianchuanModuleTabs";
 import {
