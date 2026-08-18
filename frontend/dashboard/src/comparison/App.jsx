@@ -6,7 +6,7 @@ import { fetchComparisonChains, fetchStreamerComparisonSessions } from "./chains
 import { normalizeComparisonChains } from "./chainsModel";
 import { resolveDateRange } from "./dateRange";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
-import { LiveChainTreeTable } from "./components/LiveChainTreeTable";
+import { LiveComparisonWorkspace } from "./components/LiveComparisonWorkspace";
 
 const DATA_SOURCES = [
   { id: "live", label: "直播数据", note: "按账号、日期和连续开播链核对直播来源。" },
@@ -175,13 +175,13 @@ export default function ComparisonApp({
   const isFirstLoad = state.loading && !state.data;
 
   return (
-    <div className="mx-auto flex min-h-full max-w-[1680px] flex-col gap-4 pb-8">
-      <header className="border-b border-ed-border pb-4">
+    <div className="comparison-page mx-auto flex min-h-full max-w-[1680px] flex-col gap-4 pb-8">
+      <header className="comparison-page-head">
         <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-end">
           <div>
-            <p className="text-xs font-semibold text-ed-muted">{eyebrow || "数据中心 · 场次对比"}</p>
-            <h1 className="mt-1 text-2xl font-bold text-ed-ink">{pageTitle || `${activeSource.label}对比`}</h1>
-            <p className="mt-1 text-sm text-ed-muted">{description || activeSource.note}</p>
+            <p className="comparison-eyebrow">{eyebrow || "分析模块"}</p>
+            <h1>{pageTitle || "直播对比"}</h1>
+            <p>{description || "选择连续直播链，核对同来源、同口径的完整指标。"}</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             {onBack ? (
@@ -193,21 +193,6 @@ export default function ComparisonApp({
                 返回主播列表
               </button>
             ) : null}
-            <label className="grid gap-1 text-xs font-medium text-ed-muted">
-              直播间
-              <select
-                value={Number.isInteger(selectedRoomId) ? selectedRoomId : ""}
-                onChange={handleRoomChange}
-                disabled={!rooms.length}
-                className="h-9 min-w-44 rounded-md border border-ed-border bg-ed-surface px-2 text-sm font-medium text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/15 disabled:cursor-not-allowed disabled:text-ed-muted"
-              >
-                {!currentRoom ? <option value="">选择直播间</option> : null}
-                {rooms.map((room) => {
-                  const roomId = roomIdOf(room);
-                  return roomId ? <option key={roomId} value={roomId}>{room.name || `直播间 ${roomId}`}</option> : null;
-                })}
-              </select>
-            </label>
             <button
               type="button"
               onClick={() => loadChains({ refresh: true })}
@@ -221,8 +206,8 @@ export default function ComparisonApp({
         </div>
       </header>
 
-      <section className="space-y-3" aria-label="对比范围">
-        <div className="flex flex-wrap gap-1 border border-ed-border bg-ed-surface p-1" role="tablist" aria-label="数据来源">
+      <section className="comparison-controls" aria-label="对比范围">
+        <div className="comparison-source-tabs" role="tablist" aria-label="数据来源">
           {DATA_SOURCES.map((item) => (
             <button
               key={item.id}
@@ -230,16 +215,28 @@ export default function ComparisonApp({
               role="tab"
               aria-selected={source === item.id}
               onClick={() => handleSourceChange(item.id)}
-              className={[
-                "rounded px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus",
-                source === item.id ? "bg-ed-ink text-ed-surface" : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink",
-              ].join(" ")}
+              className={source === item.id ? "is-active" : ""}
             >
               {item.label}
             </button>
           ))}
         </div>
-        <DateRangeFilter params={rangeParams} onChange={handleRangeChange} />
+        <div className="comparison-range-filter"><DateRangeFilter params={rangeParams} onChange={handleRangeChange} /></div>
+        <label className="comparison-room-select">
+          <span>直播间</span>
+          <select
+            value={Number.isInteger(selectedRoomId) ? selectedRoomId : ""}
+            onChange={handleRoomChange}
+            disabled={!rooms.length}
+          >
+            {!currentRoom ? <option value="">选择直播间</option> : null}
+            {rooms.map((room) => {
+              const roomId = roomIdOf(room);
+              return roomId ? <option key={roomId} value={roomId}>{room.name || `直播间 ${roomId}`}</option> : null;
+            })}
+          </select>
+        </label>
+        <span className="comparison-range-hint">可同时选择 <strong>2–4</strong> 条直播链</span>
       </section>
 
       {roomsError ? (
@@ -256,7 +253,7 @@ export default function ComparisonApp({
       ) : null}
 
       {state.data ? (
-        <section className="flex flex-wrap items-center justify-between gap-2 border border-ed-border bg-ed-surface px-3 py-2">
+        <section className="comparison-status-line">
           <CoverageLine coverage={state.data.coverage} />
           <span className="text-xs text-ed-muted">
             {state.loading ? "正在刷新…" : state.updatedAt ? `更新于 ${formatUpdatedAt(state.updatedAt)}` : ""}
@@ -264,7 +261,7 @@ export default function ComparisonApp({
         </section>
       ) : null}
 
-      {isFirstLoad ? <LoadingState /> : hasData ? <LiveChainTreeTable data={state.data} /> : !state.loading ? <EmptyState source={source} /> : null}
+      {isFirstLoad ? <LoadingState /> : hasData ? <LiveComparisonWorkspace data={state.data} /> : !state.loading ? <EmptyState source={source} /> : null}
     </div>
   );
 }

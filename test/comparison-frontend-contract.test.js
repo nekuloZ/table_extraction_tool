@@ -27,20 +27,24 @@ test("Wave 3 对比页只走来源隔离的 chains API，不再保留旧解释�
   assert.doesNotMatch(api, /hostName/);
 });
 
-test("连续开播链使用专用树组件，保留数据单和接播证据但不评分", () => {
-  const tree = source("components/LiveChainTreeTable.jsx");
+test("方案 C 使用选链时间轴、指标矩阵与按需审计，而不是旧树形对比页", () => {
+  const app = source("App.jsx");
+  const workspace = source("components/LiveComparisonWorkspace.jsx");
 
-  assert.match(tree, /账号 → 日期 → 连续开播链 → 主播场次 → 来源数据单/);
-  assert.match(tree, /<details/);
-  assert.match(tree, /predecessorLiveSheetId/);
-  assert.match(tree, /topologyStatus/);
-  assert.match(tree, /续播关系待确认/);
-  assert.match(tree, /identity_unresolved/);
-  assert.match(tree, /fetchComparisonSheetReview/);
-  assert.match(tree, /OCR 原值/);
-  assert.match(tree, /本场累计值/);
-  assert.match(tree, /不补值、不跨来源合并，也不对指标做评分或解释/);
-  assert.doesNotMatch(tree, /DataTable|anomaly|score|rating/);
+  assert.match(app, /LiveComparisonWorkspace/);
+  assert.doesNotMatch(app, /LiveChainTreeTable/);
+  assert.match(workspace, /方案 C 的对比工作面/);
+  assert.match(workspace, /按实际续播关系分链/);
+  assert.match(workspace, /可同时选择 2–4 条直播链/);
+  assert.match(workspace, /经营结果/);
+  assert.match(workspace, /流量与转化/);
+  assert.match(workspace, /效率与成本/);
+  assert.match(workspace, /查看审计与数据单/);
+  assert.match(workspace, /fetchComparisonSheetReview/);
+  assert.match(workspace, /OCR 原值/);
+  assert.match(workspace, /本场累计值/);
+  assert.match(workspace, /不在浏览器中合并链、重算指标或解释异常/);
+  assert.doesNotMatch(workspace, /DataTable|anomaly|score|rating/);
 });
 
 test("来源数据单审计按需读取各自数据单 review，不混用直播和千川来源", () => {
