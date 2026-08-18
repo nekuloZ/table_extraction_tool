@@ -9,6 +9,12 @@ function getField(sheet, snake, camel = snake) {
 }
 
 function normalizeDate(value) {
+  // pg returns PostgreSQL DATE columns as JavaScript Date instances. String(Date)
+  // yields a locale-formatted weekday instead of the ISO business date, which
+  // makes the absolute timeline invalid and hides every database-backed chain.
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
+  }
   return String(value || "").slice(0, 10);
 }
 

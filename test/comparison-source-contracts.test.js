@@ -158,6 +158,24 @@ test("跨午夜链保留开始业务日期且时段不被截断", () => {
   assert.equal(date.chains[0].topologyStatus, "confirmed");
 });
 
+test("PostgreSQL DATE 返回 Date 实例时仍保留场次链", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({
+        id: 51,
+        business_date: new Date("2026-08-18T00:00:00.000Z"),
+        start_minute: 360,
+        end_minute: 510,
+      }),
+    ],
+  });
+
+  assert.equal(tree.accounts.length, 1);
+  assert.equal(tree.accounts[0].dates[0].businessDate, "2026-08-18");
+  assert.equal(tree.accounts[0].dates[0].chains[0].chainId, "live-chain:51");
+});
+
 test("身份未确认场次保留证据，不与同名主播自动合并", () => {
   const tree = buildLiveChainTree({
     source: "live",
